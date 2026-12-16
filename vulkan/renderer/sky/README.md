@@ -26,7 +26,9 @@ Sky, cloud and atmosphere pass. `SkyRenderer` draws a procedural sky with volume
 - Every frame renders the sky into a **2048x1024 equirectangular** color target.
   With clouds disabled the probe is view-independent and cached; with clouds
   active it re-renders every frame because the cloud field is camera- and
-  time-dependent.
+  time-dependent. After any sky-UBO signature change every
+  `MAX_FRAMES_IN_FLIGHT` ring slot is refreshed over the next frames, so the
+  composite/fog never samples a stale equirect target.
 - The composite uses the probe as the background and the water/solid shading
   samples it as the environment fallback for reflection misses.
 - The on-screen sky is a fullscreen draw inside the solid color pass; the probe

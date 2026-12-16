@@ -91,6 +91,47 @@ It is the single artist "what colour are the clouds" control: warm white for a
 sunny summer, grey-blue for rain/storm, cold blue for winter. Weather presets
 multiply it; the Clouds tab and the Season tab expose it directly.
 
+## Moon illusion, atmosphere and Moonlight
+
+`MoonSettings` (nested in `SkySettings`, per scene) keeps the physical Moon
+controls (position/distance/eccentricity/orbit/brightness/earthshine/tint) and
+adds independent **Moon Illusion** (enable, max magnification 1.0–1.6, horizon
+influence, curve), **atmospheric** refraction enable + vertical compression +
+halo enable/intensity/radius, and **Moonlight** (enable, intensity multiplier,
+subtle cool-white colour, phase-based radiometric curve vs linear fraction,
+atmospheric attenuation, shadows enable/softness). Each frame `MyApp` derives
+one `weather::MoonRuntime` from the active scene's MoonSettings, live sun
+direction and AtmosphereSettings. The physical direction is authoritative for
+Moonlight and shadows; the refraction-lifted apparent direction/magnification
+drive only the sky disc and halo. Stars, the Milky Way photo and the Sun are
+never magnified by the Moon Illusion.
+
+Moonlight radiance is `kMoonlightCalibration(0.55) * moon.brightness *
+moon.moonlightIntensity * P(alpha) * (384400/d)^2 * atmosphericTransmittance *
+moon.moonlightColor * horizonGate`, where `P(alpha)` is the Lambert-sphere
+phase function `(sin α + (π-α) cos α)/π` (Full 1, quarter ~0.318, New 0) or
+the illuminated fraction when `moonlightPhaseIntensity` is off. Earthshine is
+excluded. The derived `DirectionalLightUniform moonLight` is appended to
+`UniformObject`; solid/compact shading loops, grass, foliage, tree impostors,
+water specular/volume/foam, clouds, atmospheric SDF, dust and the atmosphere
+lunar single-scatter consume it. Moon shadows reuse the existing LOD-locked SDF
+shadow march with a per-light softness override and are active at night/twilight
+(while the Sun is high its shadows dominate and no second shadow march is
+added). Cloud illumination uses the existing shared cloud transmittance along
+the physical Moon direction; ambient terms remain unshadowed.
+
+Weather transitions blend the Moon fields through `lerpMoon()` and sanitize
+them with `sanitizeMoon()`, but `WeatherSystem::write()` preserves the live
+orbit phase and user-owned Illusion/refraction/halo/Moonlight style fields so
+season/preset/time changes never reset them. The Moon tab (`MoonWidget`) keeps
+all existing controls, adds the Moon Illusion/Atmosphere/Moonlight sections,
+Realistic/Cinematic/Exaggerated presets, and live calculated readouts
+(physical/apparent diameter, magnification, elevation, refraction/compression,
+transmittance, illuminated fraction/phase name, Moonlight intensity). Headless
+overrides are documented in [`celestial-sky.md`](celestial-sky.md), and
+`scripts/test_moon_system.sh` / `scripts/bench_moon.sh` cover captures and
+performance.
+
 ## Sky, Milky Way, moon and aurora
 
 All celestial parameters stay in `SkySettings` — the nested `night`, `stars`,
@@ -104,8 +145,10 @@ All celestial parameters stay in `SkySettings` — the nested `night`, `stars`,
 - The real Milky Way panorama: `stars.mapEnabled`, `stars.mapIntensity`,
   `stars.mapTiltDeg` and `stars.mapYawDeg`, plus the procedural
   `stars.intensity`.
-- The physically lit moon: `moon.enabled`, base azimuth/elevation, distance,
-  eccentricity, orbit speed/phase/inclination, brightness, earthshine and tint.
+- The physically lit Moon: `moon.enabled`, base azimuth/elevation, distance,
+  eccentricity, orbit speed/phase/inclination, brightness, earthshine and tint,
+  plus the separate Moon Illusion/atmosphere/halo/Moonlight blocks described
+  above.
   Real LROC albedo, normal and packed surface maps drive the disc (bindings
   30/31/32); the phase still follows the light direction, so moving the sun
   through time of day changes the phase.
@@ -115,14 +158,18 @@ All celestial parameters stay in `SkySettings` — the nested `night`, `stars`,
 Weather desaturates/darkens the day gradient, dims stars and the moon and can
 hide the night sky behind an overcast deck.
 
-The moon's apparent radius is `asin(1737.4 km / distance)`: the default
-384400 km mean gives the real 0.52° diameter, and the optional eccentricity
-moves it between ~0.49° and ~0.56°. Auto orbit advances the live phase at the
-real 27.32-day sidereal rate scaled by `moon.orbitSpeed`; the phase is added to
-the authored base azimuth and the 5.145° inclination wobbles the elevation, so
-the moon actually crosses the sky instead of staying pinned. Weather writes
-every moon field except `moon.orbitPhaseDeg`, which it saves and restores around
-the copy so a look change never restarts the orbit.
+The physical Moon radius is `asin(1737.4 km / distance)`: the default 384400 km
+mean gives the real 0.52° diameter, and the optional eccentricity moves it
+between ~0.49° and ~0.56°. Auto orbit advances the live phase at the real
+27.32-day sidereal rate scaled by `moon.orbitSpeed`; the phase is added to the
+authored base azimuth and the 5.145° inclination wobbles the elevation, so the
+Moon actually crosses the sky instead of staying pinned. See *Moon illusion,
+atmosphere and Moonlight* above for the derived `MoonRuntime`, artistic
+apparent magnification/refraction, halo and physical Moonlight; Weather writes
+the existing moon position/distance/brightness/tint palette fields but
+preserves the live `orbitPhaseDeg` and the user-owned Illusion/refraction/halo/
+Moonlight settings around the copy so a look change never restarts the orbit or
+resets Moon styling.
 
 ## Aurora
 
@@ -394,6 +441,18 @@ terrain's large-scale shadows while removing the blocky snowfield acne.
 
 The Snow weather preset forces the layer on and lowers the air temperature, so
 snow works even in a warm season; Rain warms the air and melts most of it.
+Near the melt boundary (`snowWetness()`), snow shading darkens/cools the albedo,
+lowers roughness and adds a water-like Fresnel reflection boost for a wet melt
+crust; the same expression is used by the compact water-secondary solid path.
+The `SnowWetness` debug view shows R=wetness and G=coverage, and
+`SurfaceWetness` shows R=snow melt wetness, G=procedural wet film and B=standing
+puddle. The SDF water path now consumes the existing `WaterSettings` foam and
+volumetric fields (`WaterFoam.glsl`): whitecaps from the Gerstner profile,
+shoreline contact foam from the refracted water-column depth, and single
+scattering volume in-scatter; existing debug IDs 33/35/37 are dispatched by
+the water shading pass. `VULKAN_WATER_FOAM=0|1` toggles `enableFoam` for
+headless A/B runs, and `VULKAN_REFLECTIONS=0|1`/`VULKAN_REFRACTIONS=0|1` expose
+the existing global gates for per-feature benchmarks.
 
 ## Ground flying dust
 
@@ -437,11 +496,12 @@ switches `enabled` at the halfway point and rounds `octaves` (1..6) and `steps`
 (`1.8`) and **Fog** (`1.2`) force dust on (lifting a zero density to `0.35`)
 and the other presets never enable it and use multipliers `<= 1`.
 
-The weather-system save format is version **4**: version 2 added the aurora
+The weather-system save format is version **5**: version 2 added the aurora
 block, version 3 added the dust block (the live `dust_` block is written after
-`snow_`) and version 4 adds `AuroraSettings::type`; load() rejects older
-versions. The enclosing `SceneEnvironment`
-document is format version **8** (see *Scene ownership*). For headless captures,
+`snow_`), version 4 added `AuroraSettings::type`, and version 5 extends the
+moon block with the Moon Illusion/refraction/halo/Moonlight fields; load()
+rejects older versions. The enclosing `SceneEnvironment` document is format
+version **9** (see *Scene ownership*). For headless captures,
 `VULKAN_DUST=0|1` disables/enables the live block (enabling with non-positive
 density lifts it to `0.35`), `VULKAN_DUST_DENSITY=<x>` sets the live density
 (>= 0), and the `[Weather]` log line reports `dust=<0|1>` /
@@ -480,7 +540,7 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Sky | day gradient, warmth/exponent/flare. |
 | Night | night horizon/zenith colours and intensity. |
 | Stars | procedural star intensity and the Milky Way photo controls. |
-| Moon | enable, base position, distance/eccentricity, orbit phase/speed/inclination, brightness, earthshine and tint. |
+| Moon | physical controls (enable, base position, distance/eccentricity, orbit phase/speed/inclination, brightness, earthshine, tint), Moon Illusion section, atmospheric refraction/compression/halo, Moonlight section, Realistic/Cinematic/Exaggerated presets and calculated readouts. |
 | Aurora | live editor for `SkySettings::aurora`: **Type** combo before tuning (IFS Fractal, Ridged Noise, Plasma Curtain, Plasma Vortex, Vertical Volumetric), master enable toggle, intensity, animation speed, coverage density threshold, height fade, nonlinear twist/warp, IFS iterations (8–48 chaos-game steps per compute sample chain, disabled for procedural types), glow and low/high ribbon colours. Edits are mirrored into the active season palette with `notifySeasonEdited()` so type/enable/values survive transitions; when weather is enabled and the target sun is above the horizon it shows a night-only note and a **Switch to Night** button. Season palettes keep their own aurora block (with an Aurora Type combo) in the Season tab. |
 | Clouds | all three tiers, wind response, detail, cloud tint and lighting. |
 | Atmosphere | fog, scattering, cloud-shadow quality and the atmospheric-rays toggle. |
@@ -507,14 +567,16 @@ weather state or light collection is shared between tabs.
 per-layer water, wind, the `initialized` flag and the scene's WeatherSystem
 state (selection, palettes with their aurora and dust blocks, transition
 settings, snow, dust and foliage tint). The scene-environment block is format
-version 8, which adds `AuroraSettings::type` to the aurora blocks; version 7
-added the atmospheric SDF repetition mask settings, version 6 added its
-`surfaceMode` and `brushIndex`, version 5 added its `windDrivenPositions` and
-`organicRotation` motion toggles, version 4 added its positioning fields
-(`positionMode`, `fbmFrequency`, `fbmOctaves`), version 3 added the nested
-atmospheric SDF block and version 2 added aurora. The nested weather-system
-state is format version 4 (version 2 added aurora, version 3 added dust,
-version 4 adds `AuroraSettings::type`), and older versions are rejected rather
+version 9, which extends `MoonSettings` with Moon Illusion/refraction/halo/
+Moonlight; version 8 added `AuroraSettings::type` to the aurora blocks;
+version 7 added the atmospheric SDF repetition mask settings, version 6 added
+its `surfaceMode` and `brushIndex`, version 5 added its
+`windDrivenPositions` and `organicRotation` motion toggles, version 4 added its
+positioning fields (`positionMode`, `fbmFrequency`, `fbmOctaves`), version 3
+added the nested atmospheric SDF block and version 2 added aurora. The nested
+weather-system state is format version 5 (version 2 added aurora, version 3
+added dust, version 4 added `AuroraSettings::type`, version 5 extends the moon
+block), and older versions are rejected rather
 than misread. The document
 is parsed on the content thread into a pending buffer and moved into
 the scene on the main thread after the build join, so an active frame never
@@ -523,10 +585,14 @@ reads a half-replaced WeatherSystem. Borrowed renderer pointers are not saved.
 ## Headless overrides
 
 The weather system applies its default look before the UI exists. `MyApp`
-re-asserts the `VULKAN_SUN`, `VULKAN_CLOUDS`/`VULKAN_CLOUD_*`,
+re-asserts the `VULKAN_SUN` (optional third component sets directional
+intensity; `0` disables the residual night sun for Moonlight isolation),
+`VULKAN_CLOUDS`/`VULKAN_CLOUD_*`,
 `VULKAN_ATMOSPHERE`/`VULKAN_ATMOSPHERE_RAYS`/`VULKAN_FOG_*` and `VULKAN_SKY_MAP`/`VULKAN_MOON` overrides
 afterwards, so existing capture scripts keep their exact framing and time of
-day. `VULKAN_GRAPHICS_QUALITY=maximum|minimal` selects the boot graphics preset
+day. `VULKAN_CLOUD_TIME=<seconds>` freezes the shared environment clock used by
+clouds, water waves, dust and vegetation/foliage sway for reproducible captures.
+`VULKAN_GRAPHICS_QUALITY=maximum|minimal` selects the boot graphics preset
 (default Minimal; re-applied after scene loads); explicit `Settings` gate
 overrides such as `VULKAN_CLOUDS` are applied after the preset.
 
@@ -557,6 +623,9 @@ VULKAN_ATM_SDF_MASK_FREQ=<x>
 VULKAN_ATM_SDF_MASK_OCTAVES=<1..8>
 VULKAN_ATM_SDF_MASK_THRESHOLD=<0..1>
 VULKAN_ATM_SDF_MASK_SCALE=<0.05..1>
+VULKAN_WATER_FOAM=0|1
+VULKAN_REFLECTIONS=0|1
+VULKAN_REFRACTIONS=0|1
 ```
 
 `WeatherSystem::applyEnvOverrides()` applies the weather selection; `MyApp`'s

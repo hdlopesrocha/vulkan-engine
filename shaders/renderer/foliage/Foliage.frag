@@ -85,9 +85,16 @@ void main() {
     const float ao = clamp(paramsSample.r, 0.0, 1.0);
     const float roughness = clamp(paramsSample.g, 0.04, 1.0);
     const float sunAmount = max(dot(normal, sunDirection), 0.0);
-    // Thin leaves transmit a little light: a weak back-lit lobe keeps the
-    // underside from going flat black when the sun is behind the card.
+    // Thin leaves transmit light from behind and along the view direction
+    // (looking through the card toward the sun); the view-dependent lobe
+    // gives backlit leaves a natural glow without changing their opacity.
     const float backLight = max(dot(-normal, sunDirection), 0.0);
+    const float leafBacklit = clamp(dot(-normal, sunDirection) * 0.5 + 0.5,
+                                    0.0, 1.0);
+    const float leafThroughView =
+        pow(clamp(dot(-viewDirection, sunDirection), 0.0, 1.0), 3.0);
+    const float leafTransmission =
+        backLight * 0.16 + leafThroughView * leafBacklit * 0.20;
 
     vec3 tint = max(inTint, vec3(0.0));
     vec3 albedo = max(colorSample.rgb, vec3(0.0)) * tint;
@@ -104,8 +111,24 @@ void main() {
         pow(max(dot(normal, halfDirection), 0.0), specularPower) *
         (1.0 - roughness) * 0.18 * ao;
 
-    vec3 lit = albedo * (sunColor * (sunAmount + backLight * 0.22) + ambient) +
+    vec3 lit = albedo * (sunColor * (sunAmount + leafTransmission) + ambient) +
                sunColor * specular;
+    // Moonlight: same leaf transmission/roughness response as the sun term,
+    // driven by the scene's derived lunar direction/radiance.
+    if (ubo.moonLight.directionEnabled.w > 0.5) {
+        vec3 moonL = -foliageSafeNormalize(ubo.moonLight.directionEnabled.xyz,
+                                           vec3(0.0, 1.0, 0.0));
+        vec3 moonRad = ubo.moonLight.colorShadow.rgb;
+        float moonNdotL = max(dot(normal, moonL), 0.0);
+        float moonBack = max(dot(-normal, moonL), 0.0);
+        float moonBacklit = clamp(dot(-normal, moonL) * 0.5 + 0.5, 0.0, 1.0);
+        float moonThrough = pow(clamp(dot(-viewDirection, moonL), 0.0, 1.0), 3.0);
+        float moonTrans = moonBack * 0.16 + moonThrough * moonBacklit * 0.20;
+        vec3 moonH = foliageSafeNormalize(moonL + viewDirection, normal);
+        float moonSpec = pow(max(dot(normal, moonH), 0.0), specularPower) *
+                         (1.0 - roughness) * 0.18 * ao;
+        lit += albedo * moonRad * (moonNdotL + moonTrans) + moonRad * moonSpec;
+    }
 
     // Point lights (scene-owned lights plus the optional tree emitter). Cards
     // are unshadowed: no shadow tracing, range cutoff then inverse-power
@@ -122,7 +145,9 @@ void main() {
         vec3 radiance = light.colorShadow.rgb *
                         sceneLightAttenuation(light.attenuation.xyz, dist);
         float diffuse = max(dot(normal, L), 0.0);
-        float back = max(dot(-normal, L), 0.0) * 0.22;
+        float back = max(dot(-normal, L), 0.0) * 0.16 +
+                     pow(clamp(dot(-viewDirection, L), 0.0, 1.0), 3.0) *
+                     clamp(dot(-normal, L) * 0.5 + 0.5, 0.0, 1.0) * 0.20;
         float pointSpecular = 0.0;
         if (diffuse > 0.0) {
             vec3 hL = foliageSafeNormalize(L + viewDirection, normal);

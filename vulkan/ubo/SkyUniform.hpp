@@ -5,7 +5,7 @@
 #include <glm/glm.hpp>
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
-// flying-dust UBO (std140, 848 B), set=0 binding=6.
+// flying-dust + moon illusion/moonlight UBO (std140, 976 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -200,8 +200,30 @@ struct alignas(16) SkyUniform {
     alignas(16) glm::vec4 atmSdfMask{0.0f};        // offset 816
     // x maskMinScale (0.05..1), yzw reserved 0.
     alignas(16) glm::vec4 atmSdfMaskParams{0.0f};  // offset 832
+
+    // ── Moon appearance, artistic illusion, refraction and Moonlight ──
+    // Derived once per frame by weather::computeMoonRuntime() and packed by
+    // SkySphere::fillSkyUniform. moonDirection above is the authoritative
+    // physical direction (used by Moonlight/shadows); moonApparentDirection is
+    // the refraction-lifted visual direction used only by the sky disc/halo.
+    alignas(16) glm::vec3 moonApparentDirection{0.0f, 0.0f, 1.0f}; // offset 848
+    float moonApparentMagnification = 1.0f;                       // offset 860
+    // x enabled, y maxMagnification (1..1.6), z horizonInfluence, w curve.
+    alignas(16) glm::vec4 moonIllusionParams{0.0f};               // offset 864
+    // x refractionEnabled, y refractionLiftRad, z verticalCompression, w haze01.
+    alignas(16) glm::vec4 moonAtmosphereParams{0.0f};             // offset 880
+    // x haloEnabled, y haloIntensity, z haloRadiusRad, w elevationDeg.
+    alignas(16) glm::vec4 moonHaloParams{0.0f};                   // offset 896
+    // rgb final linear Moonlight radiance, w Moonlight active (0/1).
+    alignas(16) glm::vec4 moonLightColor{0.0f};                   // offset 912
+    // x illuminatedFraction, y phaseAngleRad, z phaseFactor, w lightIntensity.
+    alignas(16) glm::vec4 moonPhaseParams{0.0f};                  // offset 928
+    // x castShadows, y shadowSoftness, z physicalDiameterDeg, w apparentDiameterDeg.
+    alignas(16) glm::vec4 moonShadowParams{0.0f};                 // offset 944
+    // rgb atmospheric transmittance along the Moon path, w atmosphereEnabled.
+    alignas(16) glm::vec4 moonTransmittance{1.0f};                // offset 960
 };
-static_assert(sizeof(SkyUniform) == 848, "SkyUniform must be 848 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 976, "SkyUniform must be 976 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -326,3 +348,12 @@ static_assert(offsetof(SkyUniform, dustWind) == 784, "dustWind offset");
 static_assert(offsetof(SkyUniform, atmSdfMotion) == 800, "atmSdfMotion offset");
 static_assert(offsetof(SkyUniform, atmSdfMask) == 816, "atmSdfMask offset");
 static_assert(offsetof(SkyUniform, atmSdfMaskParams) == 832, "atmSdfMaskParams offset");
+static_assert(offsetof(SkyUniform, moonApparentDirection) == 848, "moonApparentDirection offset");
+static_assert(offsetof(SkyUniform, moonApparentMagnification) == 860, "moonApparentMagnification offset");
+static_assert(offsetof(SkyUniform, moonIllusionParams) == 864, "moonIllusionParams offset");
+static_assert(offsetof(SkyUniform, moonAtmosphereParams) == 880, "moonAtmosphereParams offset");
+static_assert(offsetof(SkyUniform, moonHaloParams) == 896, "moonHaloParams offset");
+static_assert(offsetof(SkyUniform, moonLightColor) == 912, "moonLightColor offset");
+static_assert(offsetof(SkyUniform, moonPhaseParams) == 928, "moonPhaseParams offset");
+static_assert(offsetof(SkyUniform, moonShadowParams) == 944, "moonShadowParams offset");
+static_assert(offsetof(SkyUniform, moonTransmittance) == 960, "moonTransmittance offset");

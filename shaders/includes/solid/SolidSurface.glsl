@@ -5,6 +5,7 @@
 #include "../weather/Clouds.glsl"
 #include "../weather/Snow.glsl"
 #include "../weather/Foliage.glsl"
+#include "../vegetation/VegetationClump.glsl"
 #include "../TextureMapping.glsl"
 #include "MaterialMixSample.glsl"
 #include "../lighting/SceneLighting.glsl"
@@ -191,16 +192,17 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // normal; the raster path derives it from the geometry normal and bends
     // the shading normal by the same snow-height gradient.
     float snowCoverage = fragSnowCoverage;
+    vec3 snowBaseN = normalize(worldNormal);
     if (snowCoverage < 0.0) {
         // The screen-space derivative normal jitters on the marched snow
         // surface; the analytic shading normal is stable across cells and is
         // the correct base for the slope gate.
-        vec3 snowBaseN = normalize(worldNormal);
         snowCoverage = snowPresence(fragPosWorld, snowBaseN);
         if (snowCoverage > 0.001) {
             worldNormal = snowAdjustNormal(fragPosWorld, snowBaseN, worldNormal);
         }
     }
+    float snowWetAmount = 0.0;
     if (snowCoverage > 0.001) {
         // Amount controls accumulation, not a linear 25%-white wash: even a
         // thin snow layer should read as the authored snow material rather
@@ -264,11 +266,16 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         float snowLuma = clamp(
             dot(snowAlbedo, vec3(0.299, 0.587, 0.114)) / 0.45, 0.0, 1.0);
         vec3 snowTint = sky.snowColor * mix(0.85, 1.15, snowLuma);
+        // Wet/melting snow: darker, slightly cooler and glossier crust. The
+        // factor is zero below freezing, so dry snow keeps its authored look.
+        float snowWet = snowWetness(fragPosWorld, snowBaseN) * snowOpacity;
+        snowWetAmount = snowWet;
+        snowTint = mix(snowTint, snowTint * vec3(0.60, 0.66, 0.74), snowWet);
         albedoColor = mix(albedoColor, snowTint, snowOpacity);
-        roughnessValue = mix(
-            roughnessValue,
-            clamp(sky.snowRoughness * (0.75 + 0.5 * snowRough), 0.0, 1.0),
-            snowOpacity);
+        float snowRoughnessValue = clamp(
+            sky.snowRoughness * (0.75 + 0.5 * snowRough), 0.0, 1.0);
+        snowRoughnessValue = mix(snowRoughnessValue, 0.24, snowWet);
+        roughnessValue = mix(roughnessValue, snowRoughnessValue, snowOpacity);
         // Snow bridges fine crevices; retain the texture AO only as a light
         // break-up on top of the lifted procedural floor.
         ambientOcclusion = mix(
@@ -297,10 +304,20 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     float totalShadow = 0.0;
     // Volumetric cloud shadows: project the fragment along the scene's primary
     // sun onto the three cloud slabs. Clouds only attenuate that sun, not local
-    // point lights.
+    // point lights. Moonlight reuses the same shared transmittance along the
+    // physical Moon direction (clouds never dim ambient terms).
     float cloudShadow = 0.0;
     if (ubo.lightCounts.x > 0u && (sky.cloudsEnabled != 0u) && NdotL > 0.01) {
         cloudShadow = cloudShadowAt(fragPosWorld);
+    }
+    const bool moonLightOn = ubo.moonLight.directionEnabled.w > 0.5;
+    const vec3 toMoon = moonLightOn
+        ? -normalize(ubo.moonLight.directionEnabled.xyz)
+        : vec3(0.0, 1.0, 0.0);
+    float moonCloudShadow = 0.0;
+    if (moonLightOn && ubo.moonLight.colorShadow.w > 0.5 &&
+        (sky.cloudsEnabled != 0u) && dot(worldNormal, toMoon) > 0.01) {
+        moonCloudShadow = 1.0 - cloudSunTransmittance(fragPosWorld, toMoon);
     }
 
     // Blend material parameters (ambient/specular) by barycentric weights.
@@ -351,22 +368,25 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // loop, duplicating the (very large) shadow march per light.
     uint directionalCount = ubo.lightCounts.x;
     uint pointCount = ubo.lightCounts.y;
-    uint lightCount = directionalCount + pointCount;
+    uint lightCount = directionalCount + pointCount + (moonLightOn ? 1u : 0u);
+    float moonShadowVisibility = 0.0;
 
     // Publish the sampled opacity for the visibility tests inside this shading
     // call (shadow and GI weights are bounded by the layer's visible weight).
     rmShadeOpacity = albedoOpacity;
 
-    // One shared loop for both light types. Keeping a single
-    // solidShadowTraceRange call site is deliberate: the SDF shadow march is
-    // the largest inlined helper in this module, and cloning it per type made
-    // the RADV cold compile much slower.
+    // One shared loop for all scene directional/point lights plus the derived
+    // Moon directional entry. Keeping a single solidShadowTraceRange call site
+    // is deliberate: the SDF shadow march is the largest inlined helper in this
+    // module, and cloning it per type made RADV cold compile much slower.
     for (uint i = 0u; i < lightCount; ++i) {
         vec3 L;
         vec3 radiance;
         float shadowMaxT = 0.0;
+        float lightSoftness = ubo.shadowSoftness;
         bool castShadows = false;
         bool primaryDirectional = false;
+        bool moonDirectional = false;
 
         if (i < directionalCount) {
             DirectionalLightData light = ubo.directionalLights[i];
@@ -374,12 +394,22 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
             radiance = light.colorShadow.rgb;
             castShadows = light.colorShadow.w > 0.5;
             primaryDirectional = (i == 0u);
-            // Directional shadows use the scene's shadow-distance bound.
+            shadowMaxT = (ubo.shadowMaxDistance > 0.0)
+                ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
+                : max(ubo.farPlane, 1.0);
+        } else if (i == directionalCount && moonLightOn) {
+            DirectionalLightData light = ubo.moonLight;
+            L = -normalize(light.directionEnabled.xyz);
+            radiance = light.colorShadow.rgb;
+            castShadows = light.colorShadow.w > 0.5;
+            lightSoftness = light.params.y;
+            moonDirectional = true;
             shadowMaxT = (ubo.shadowMaxDistance > 0.0)
                 ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
                 : max(ubo.farPlane, 1.0);
         } else {
-            PointLightData light = ubo.pointLights[i - directionalCount];
+            uint pointIndex = i - directionalCount - (moonLightOn ? 1u : 0u);
+            PointLightData light = ubo.pointLights[pointIndex];
             vec3 delta = light.positionRange.xyz - fragPosWorld;
             float distanceSquared = dot(delta, delta);
             if (distanceSquared < 1.0e-8) continue;
@@ -391,9 +421,6 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                        sceneLightAttenuation(light.attenuation.xyz,
                                              distanceToLight);
             castShadows = light.colorShadow.w > 0.5;
-            // Finite shadow ray: stop at the light. The 1 mm trim keeps the
-            // endpoint from self-intersecting while still allowing occluders
-            // right up to the light to register.
             shadowMaxT = max(distanceToLight - 1.0e-3, 0.0);
         }
 
@@ -404,31 +431,35 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         if (ubo.shadowsEnabled != 0u && castShadows && shadowMaxT > 0.0) {
 #ifdef SOLID_SHADOW_TRACE
             int shadowHint = 0;
-            // Visible contribution weight of this layer/light: the shadow ray
-            // is rejected with zero steps when the whole layer contribution
-            // is below the configured visibility epsilon (or its class is
-            // already resolved). Otherwise it marches with full fidelity.
             float shadowWeight = rmLayerRemainingT * rmShadeOpacity * ndl *
                 max(max(radiance.r, radiance.g), radiance.b);
 #ifdef RAY_VISIBILITY_GLSL
             visibility = solidShadowTraceRange(fragPosWorld, worldNormal, L,
                                                shadowMaxT, RV_CLASS_SHADOW,
-                                               shadowWeight, shadowHint);
+                                               shadowWeight, lightSoftness,
+                                               shadowHint);
 #else
             visibility = solidShadowTraceRange(fragPosWorld, worldNormal, L,
-                                               shadowMaxT, shadowHint);
+                                               shadowMaxT, lightSoftness,
+                                               shadowHint);
 #endif
 #endif
         }
         if (primaryDirectional) {
             shadow = visibility;
             visibility = 1.0 - (1.0 - visibility) * (1.0 - cloudShadow);
+        } else if (moonDirectional) {
+            visibility = 1.0 - (1.0 - visibility) * (1.0 - moonCloudShadow);
         }
         float lit = 1.0 - visibility;
+        if (moonDirectional) moonShadowVisibility = lit;
         directDiffuse += albedoColor * radiance * ndl * lit;
         vec3 reflectDir = reflect(-L, worldNormal);
         float spec = (ndl > 0.0) ? pow(max(dot(viewDir, reflectDir), 0.0), specPower) : 0.0;
-        directSpecular += radiance * spec * lit * blendedSpec.x;
+        // Contact/cavity occlusion also attenuates direct specular; the
+        // diffuse term keeps its own albedo/AO energy.
+        directSpecular += radiance * spec * lit * blendedSpec.x *
+                          mix(1.0, aoBlend, 0.55);
     }
     totalShadow = 1.0 - (1.0 - shadow) * (1.0 - cloudShadow);
 
@@ -441,6 +472,13 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     float envFresnelFactor = 0.0;
     if (ubo.cubemapCapture == 0u && ubo.reflectionsEnabled != 0u) {
         blendedRefStrength = c0.reflectionStrength * w.x + c1.reflectionStrength * w.y + c2.reflectionStrength * w.z;
+        // Wet snow adds a thin water-like Fresnel sheen; dry snow keeps the
+        // underlying material's reflection strength unchanged.
+        if (snowWetAmount > 0.0) {
+            blendedRefStrength = mix(blendedRefStrength,
+                                     max(blendedRefStrength, 0.50),
+                                     snowWetAmount);
+        }
         // Skip non-reflective surfaces (the mix factor below collapses to zero).
         if (blendedRefStrength > 1e-4) {
             vec3 reflN = normalize(fragNormal);
@@ -449,23 +487,30 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
             float fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 5.0);
             float rough = clamp(roughnessValue * roughnessFactor, 0.0, 1.0);
             vec3 reflDir = reflect(-reflV, reflN);
-            vec3 skyApprox = proceduralSkyGradient(normalize(reflDir), sky.horizonColor,
+            vec3 reflD = normalize(reflDir);
+            vec3 skyApprox = proceduralSkyGradient(reflD, sky.horizonColor,
                                              sky.zenithColor, sky.exponent);
-            skyApprox *= aoBlend * (1.0 - rough * 0.5);
+            // Rough-lobe prefilter approximation: blend the mirror sample
+            // toward the average sky/horizon radiance as roughness rises
+            // instead of multiplying the reflection away to zero. This keeps
+            // broad rough-surface energy while smoothing the sky gradient.
+            vec3 skyAverage = mix(sky.horizonColor, sky.zenithColor, 0.5) *
+                              (0.70 + 0.30 * aoBlend);
+            skyApprox = mix(skyApprox, skyAverage, clamp(rough, 0.0, 1.0) * 0.72);
+            skyApprox *= aoBlend;
             if (sky.cloudsEnabled != 0u) {
                 float reflDay = smoothstep(-0.2, 0.2, -ubo.lightElevation);
-                skyApprox += cloudApproxForReflection(normalize(reflDir),
-                    normalize(-ubo.lightDirection), reflDay) * aoBlend;
+                skyApprox += cloudApproxForReflection(reflD,
+                    normalize(-ubo.lightDirection), reflDay) *
+                    aoBlend * (1.0 - rough * 0.5);
             }
             envReflection = skyApprox;
             // Reflectivity: the material's reflectionStrength lerps between a
             // physical Fresnel mirror (0) and a full mirror at every angle
-            // (1) — same convention as the water reflectionStrength — shaped
-            // by the Schlick Fresnel term, then faded by the rasterized
-            // material roughness (smooth ≈ full mirror, rough ≈ matte lit
-            // color only).
+            // (1), with a smooth roughness attenuation that retains a broad
+            // rough reflection lobe rather than reaching zero at rough=1.
             envFresnelFactor = mix(fresnel, 1.0, clamp(blendedRefStrength, 0.0, 1.0))
-                * (1.0 - clamp(rough, 0.0, 1.0));
+                * mix(1.0, 0.28, clamp(rough, 0.0, 1.0));
         }
     }
 
@@ -609,6 +654,12 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         // R = SDF sun visibility, G = unused (channel stability), B = combined
         // term actually shaded (sun + clouds).
         outColor = vec4(shadow, shadow, totalShadow, 1.0);
+        return;
+    }
+    if (debugMode == DEBUG_MODE_MOON_SHADOW_CONTRIBUTION) {
+        // Moon directional visibility actually shaded on this surface
+        // (1 = moonlit, 0 = moon shadowed / no Moonlight / N.L = 0).
+        outColor = vec4(vec3(moonShadowVisibility), 1.0);
         return;
     }
     if (debugMode == DEBUG_MODE_REFLECTION_COLOR) {
@@ -929,6 +980,177 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // (legacy per-corner/per-projection material debug views removed — the
     // canonical MaterialIndex / NormalMap / HeightMap / TriplanarWeights
     // views above cover them)
+
+    // ── Visual realism diagnostics ──────────────────────────────────────
+    if (debugMode == DEBUG_MODE_SNOW_WETNESS) {
+        vec3 dbgN = normalize(geomN);
+        float cov = snowPresence(fragPosWorld, dbgN);
+        float wet = snowWetness(fragPosWorld, dbgN);
+        outColor = vec4(clamp(wet, 0.0, 1.0), clamp(cov, 0.0, 1.0),
+                        0.0, 1.0);
+        return;
+    }
+    if (debugMode == DEBUG_MODE_SURFACE_WETNESS) {
+        float snowWetDbg = snowWetness(fragPosWorld, normalize(geomN)) *
+                           snowPresence(fragPosWorld, normalize(geomN));
+        float procFilm = clamp(c0.wet * w.x + c1.wet * w.y + c2.wet * w.z,
+                               0.0, 1.0);
+        float procWater = clamp(c0.water * w.x + c1.water * w.y + c2.water * w.z,
+                                0.0, 1.0);
+        outColor = vec4(clamp(snowWetDbg, 0.0, 1.0), procFilm, procWater, 1.0);
+        return;
+    }
+    if (debugMode == DEBUG_MODE_VEGETATION_CLUMP) {
+        outColor = vec4(vec3(clamp(vegetationClump(fragPosWorld), 0.0, 1.0)), 1.0);
+        return;
+    }
+
+    // ── Universal procedural SDF diagnostics ────────────────────────────
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+    if (debugMode >= DEBUG_MODE_SDF_COMBINED && debugMode <= DEBUG_MODE_SDF_SEAM) {
+        const int dbgBrush = texIndices.x;
+        if (!proc3BrushEnabled(dbgBrush)) {
+            outColor = vec4(0.05, 0.05, 0.07, 1.0);
+            return;
+        }
+        const ProceduralTextureParamsGpu pp = proc3BrushParams(dbgBrush);
+        const float ws = proc3WorldScale(fragUVScale0, 1.0);
+        const vec3 qd = fragPosWorldNotDisplaced * ws;
+        const float tileWorld = 1.0 / max(ws, 1.0e-6);
+        const Proc3Fields df = proc3FamilyFields(pp, qd);
+        const Proc3Sample ds = procEvaluateMaterial3D(pp, qd);
+        const float rows = max(1.0, floor(pp.shapeA.x + 0.5));
+        const float aspect = clamp(pp.shapeA.y, 0.2, 4.0);
+        const vec3 counts = vec3(max(2.0, floor(rows * max(aspect, 0.5) + 0.5)),
+                                 rows, max(2.0, floor(rows * 0.55 + 0.5)));
+        const vec3 cc = qd * counts;
+        const vec3 cf = fract(cc);
+        const vec3 cellId = floor(cc);
+        const float edgeDist = 0.5 - max(max(abs(cf.x - 0.5), abs(cf.y - 0.5)),
+                                         abs(cf.z - 0.5));
+        const float gridLine = 1.0 - smoothstep(0.0, 0.045, edgeDist);
+        const float ch = procSdfHash3(mod(cellId, counts), float(pp.header.w % 100000u));
+        const vec3 cellColor = vec3(ch, fract(ch * 7.13 + 0.17),
+                                    fract(ch * 13.7 + 0.41));
+        if (debugMode == DEBUG_MODE_SDF_DISTANCE) {
+            const float d = clamp(ds.relief, -1.0, 1.0);
+            const vec3 col = d >= 0.0 ? mix(vec3(0.55), vec3(0.0, 1.0, 0.2), d)
+                                      : mix(vec3(0.55), vec3(1.0, 0.05, 0.05), -d);
+            outColor = vec4(col, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_NORMAL) {
+            outColor = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_LAYERS || debugMode == DEBUG_MODE_SDF_COMPONENTS ||
+            debugMode == DEBUG_MODE_SDF_MATERIAL_WEIGHTS) {
+            vec3 w = vec3(clamp(ds.primaryWeight, 0.0, 1.0),
+                          clamp(ds.secondaryWeight, 0.0, 1.0),
+                          clamp(ds.jointWeight, 0.0, 1.0));
+            w = mix(w, vec3(1.0, 0.85, 0.1), clamp(ds.accentWeight, 0.0, 1.0));
+            if (debugMode == DEBUG_MODE_SDF_LAYERS) {
+                w = mix(w, vec3(0.1, 0.75, 1.0), clamp(ds.water, 0.0, 1.0));
+                w = mix(w, vec3(0.9, 0.95, 1.0), clamp(ds.wet * 0.5, 0.0, 0.5));
+            }
+            outColor = vec4(w, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_REPETITION_CELLS ||
+            debugMode == DEBUG_MODE_SDF_CELL_IDS) {
+            vec3 col = debugMode == DEBUG_MODE_SDF_CELL_IDS
+                ? cellColor * 0.65 : vec3(0.12, 0.14, 0.18);
+            col = mix(col, vec3(0.95, 0.95, 0.95), gridLine * 0.85);
+            outColor = vec4(col, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_GEOMETRIC_RELIEF) {
+            const float t = clamp(0.5 + 0.5 * ds.relief, 0.0, 1.0);
+            vec3 heat = mix(vec3(0.0, 0.1, 0.8), vec3(0.1, 0.9, 0.2),
+                            clamp(t * 2.0, 0.0, 1.0));
+            heat = mix(heat, vec3(0.95, 0.1, 0.05), clamp(t * 2.0 - 1.0, 0.0, 1.0));
+            outColor = vec4(heat, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_LIPSCHITZ) {
+            const float L = proc3LipschitzBound(pp);
+            const float t = clamp((L - 1.0) / 1.5, 0.0, 1.0);
+            outColor = vec4(mix(vec3(0.05, 0.25, 0.9), vec3(1.0, 0.15, 0.05), t), 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_LAYER_THICKNESS) {
+            const float snowT = snowHeight(fragPosWorld, geomN) /
+                                max(sky.snowMaxHeight, 1.0e-3);
+            outColor = vec4(clamp(snowT, 0.0, 1.0),
+                            clamp(df.waterMask, 0.0, 1.0),
+                            clamp(df.wetMask, 0.0, 1.0), 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_DETAIL_LOD) {
+            outColor = vec4(clamp(pp.qualityParams.x / 2.0, 0.0, 1.0),
+                            clamp(pp.qualityParams.y, 0.0, 1.0),
+                            clamp(pp.qualityParams.z / 5.0, 0.0, 1.0), 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_EVALUATION_COUNT ||
+            debugMode == DEBUG_MODE_SDF_EMPTY_SKIP) {
+            outColor = vec4(vec3(debugMode == DEBUG_MODE_SDF_EVALUATION_COUNT
+                                     ? df.cellHash
+                                     : smoothstep(-0.02, 0.08, df.sdSolid)),
+                            1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_SHADOW_CONSISTENCY) {
+            // Sample the same combined SDF (+ snow shell) slightly along the
+            // light direction and compare with the hit field.
+            const vec3 ld = normalize(-ubo.lightDirection);
+            const vec3 q2 = qd + ld * (0.02 * max(ws, 1.0e-6));
+            const Proc3Fields df2 = proc3FamilyFields(pp, q2);
+            const float f0 = min(df.sdSolid, df.sdAccent);
+            const float f1 = min(df2.sdSolid, df2.sdAccent);
+            const float diff = abs(f1 - f0);
+            const float snow0 = snowHeight(fragPosWorld, geomN);
+            const float snow1 = snowHeight(fragPosWorld + ld * 0.05, geomN);
+            const float sdiff = abs(snow1 - snow0);
+            const float err = clamp(diff * 4.0 + sdiff * 4.0, 0.0, 1.0);
+            outColor = vec4(err, 1.0 - err, 0.15, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_SEAM) {
+            // Compare the field on both sides of the nearest X repetition face.
+            const float eps = 0.04 / max(counts.x, 1.0);
+            const float sign = cf.x < 0.5 ? -1.0 : 1.0;
+            const vec3 qa = qd + vec3(sign * eps, 0.0, 0.0);
+            const vec3 qb = qd - vec3(sign * eps, 0.0, 0.0);
+            ProceduralTextureParamsGpu pn = pp;
+            pn.header.w = pp.header.w + 1u; // nearby hash cell for discontinuity
+            const float fa = procMaterial3DSolidWorld(pp, qa, tileWorld);
+            const float fb = procMaterial3DSolidWorld(pp, qb, tileWorld);
+            const float jump = abs(fa - fb) / max(eps * ws * 4.0, 1.0e-5);
+            const float err = clamp(jump, 0.0, 1.0);
+            outColor = vec4(vec3(err, 1.0 - err, 0.1), 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_WIREFRAME) {
+            const float contour = 1.0 - smoothstep(0.0, 0.05,
+                abs(fract(ds.relief * 6.0) - 0.5));
+            vec3 col = vec3(0.03, 0.04, 0.06);
+            col = mix(col, vec3(0.15, 0.85, 0.95), gridLine * 0.85);
+            col = mix(col, vec3(1.0, 0.72, 0.15), contour * 0.65);
+            col = mix(col, cellColor * 0.35, 0.25);
+            outColor = vec4(col, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SDF_COMBINED) {
+            const vec3 col = mix(vec3(0.06, 0.07, 0.09), cellColor,
+                                 clamp(0.25 + 0.5 * (0.5 + 0.5 * ds.relief), 0.0, 1.0));
+            const float contour = 1.0 - smoothstep(0.0, 0.05,
+                abs(fract(ds.relief * 6.0) - 0.5));
+            outColor = vec4(mix(col, vec3(1.0), contour * 0.35), 1.0);
+            return;
+        }
+    }
+#endif
 
     // Energy-conserving blend between lit color and environment reflection.
     // reflectionStrength=0 → lit color only; =1 → physical Fresnel mirror

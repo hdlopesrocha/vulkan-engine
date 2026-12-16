@@ -60,11 +60,22 @@ caller supplies the wind-blended wave direction and amplitude, normally from
 
 ## Functions
 
+### `MoonAtmosphere.glsl`
+
+Requires the canonical `sky` block; no additional bindings and no render pass.
+
+- `float celestialAirmass(float elevationRadians)` — Kasten–Young (1989) relative optical airmass, clamped to [1, 40] (1 zenith, ~38 horizon).
+- `vec3 celestialTransmittance(vec3 dir)` — per-channel atmosphere transmittance using the existing Rayleigh/Mie coefficients, scale height and homogeneous distance-haze density; unit when atmosphere is disabled.
+- `float celestialHaze()` — authored haze metric in [0,1] from the existing fog-density/distance-haze fields.
+- `vec3 celestialMoonHalo(vec3 dir)` — analytic subtle forward-scattering halo around the apparent Moon (`moonHaloParams`, brightness/transmittance/haze/elevation dependent); evaluated before clouds, zero when Moon/halo disabled.
+
 ### `Atmosphere.glsl`
 
 The cloud-shadowed ray quadrature lives in `PostProcessRenderer.frag`; a zero
 `sky.volumetricShadowSteps` (Minimal graphics preset) makes it return unit
 transmittance without marching.
+
+- `vec3 atmosphereLunarScatter(vec3 rayDir)` — small lunar single-scatter contribution using the existing Rayleigh/Mie phase mixture and `sky.moonLightColor`; zero at New Moon, below the horizon or when Moonlight is disabled; adds to fog/aerial-perspective in-scatter rather than a constant night-sky lift.
 
 - `float atmosphereDecayShape(float x)` — `(1 - exp(-x)) / x`, Taylor-stable near 0.
 - `float atmosphereRayIntegral(float originY, float dirY, float length, float refAlt, float falloff)` — closed-form integral of the exponential height profile along a ray.
@@ -79,6 +90,8 @@ transmittance without marching.
 - `float atmosphereDensityAt(vec3 p)` — density at a world position (height fog × optional noise).
 
 ### `AtmosphericSdf.glsl`
+
+- `atmosphericSdfShadeSolid()`/`atmosphericSdfShadeWater()` consume the derived `ubo.moonLight` in their scene lighting loops (including lunar water specular), in addition to the scene directional/point lights.
 
 Reads the `sky.atmSdf*` fields (`SkyUniform`, set 0 binding 6 / post binding 21)
 and includes `../brush/BrushSdfPrimitives.glsl` for the shared shape SDFs,
@@ -203,6 +216,8 @@ octaves. Disabled mode (`sky.dustMode.x < 0.5`) costs one uniform compare in
 the post-process consumer. Fragment-stage only (`gl_FragCoord`).
 
 ### `Clouds.glsl`
+
+- Moonlight terms: cloud lighting adds the derived physical Moonlight (`sky.moonLightColor`/`moonPhaseParams`) with a lunar cloud-reflection approximation, and `cloudLightTransmittance()` aliases the existing cloud-shadow transmittance used by Moonlight cloud shadows. No extra descriptors.
 
 - `vec2 cloudWindDir()` / `vec2 cloudWindVec(float speedMul)` — prevailing drift direction/vector from `sky.cloudWindDrift`.
 - `vec2 cloudWindShear(vec3 p, float tierScale, float speedMul)` — bounded gust/tornado shear in cloud-domain units.
@@ -395,14 +410,12 @@ stays IFS-only; `auroraFrame`/`skyAuroraTex` are unused by types 1..4).
 
 ### `CelestialSphere.glsl`
 
-- `float celestialAirmass(float elevationRadians)` — Kasten & Young relative airmass, clamped to [1,40].
-- `vec3 celestialTransmittance(vec3 dir)` — per-channel extinction for a celestial direction.
-- `float celestialHaze()` — authored fog density/distance haze in [0,1]; disables with the atmosphere gate.
-- `float celestialMagnification(vec3 dir)` — airmass × haze magnification for near-horizon celestial features (1 = none).
-- `vec3 celestialMagnifiedDirection(vec3 dir)` — samples the celestial sphere at a smaller altitude to enlarge the Milky Way/star photo near the horizon.
+`celestialAirmass()`, `celestialTransmittance()` and `celestialHaze()` live in `MoonAtmosphere.glsl` (included above) and are shared by the stars and Moon.
+
 - `vec3 celestialMapDirection(vec3 dir)` — world direction → galactic photo frame (`sky.starMapTilt`, `sky.starMapYaw`).
-- `vec3 celestialStarMap(vec3 dir, float mask)` — equirectangular star photo, falling back to `starField()`.
-- `vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir)` — lit moon disc with phase from the scene sun. `moonDir` is the CPU-composed base position plus the live orbit phase/inclination from `SkySphere::fillSkyUniform`; `moonAngularRadius` is derived from the physical distance and is scaled by `celestialMagnification(moonDir)`, so a low moon in haze appears larger/closer. When `sky.moonTexturesEnabled != 0`, it samples the lunar albedo at binding 30, the tangent-space normal at 31 and the packed roughness/AO/height at 32, mapping the near-side normal to the lunar equirectangular frame; otherwise it uses the procedural surface.
+- `vec3 celestialStarMap(vec3 dir, float mask)` — equirectangular star photo, falling back to `starField()`; physical view direction only, never scaled by Moon Illusion.
+- `vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir)` — lit Moon disc with phase from the physical scene sun. `moonDir`/`moonDirection` is the authoritative physical direction; the disc is centred on the refraction-lifted `sky.moonApparentDirection`, uses `sky.moonAngularRadius * sky.moonApparentMagnification` and vertical compression `sky.moonAtmosphereParams.z`. When `sky.moonTexturesEnabled != 0`, it samples the lunar albedo at binding 30, the tangent-space normal at 31 and the packed roughness/AO/height at 32, mapping the near-side normal to the lunar equirectangular frame; otherwise it uses the procedural surface. Haze only affects transmittance/halo, never magnification.
+- `vec3 celestialMoonBoundaryDebug(vec3 dir)` — debug overlay drawing the physical angular radius (red) and apparent magnified radius (green) rings around the physical and apparent directions (view 128).
 
 ### `WindField.glsl`
 
@@ -435,6 +448,7 @@ authored look.
 - `float snowNoise01(vec3 p)` — one smooth low-frequency organic 0..1 sample at `sky.snowNoiseScale`; fine detail comes from the Snow_001 texture instead of a second noise octave.
 - `void snowSample(vec3 p, vec3 n, out float presence, out float height, out float noise01)` — one full sample; `n` is the base terrain normal.
 - `float snowPresence(vec3 p, vec3 n)` — albedo coverage in [0,1] (amount applied).
+- `float snowWetness(vec3 p, vec3 n)` — melt-crust wetness factor in [0,1] derived from the same altitude temperature, noise, melt/freeze span and slope gate as `snowSample()`; 0 below freezing, peaks near the melt transition while coverage exists and fades at full melt. Shading-only (no geometry/Lipschitz change).
 - `float snowHeight(vec3 p, vec3 n)` — outward geometric offset in metres.
 - `vec3 snowHeightGradient(vec3 p, vec3 baseN)` — world-space gradient of the height field (tetrahedron stencil).
 - `vec3 snowSurfaceNormal(vec3 p, vec3 baseN)` — `normalize(baseN - grad(snow))`, for the raster/bump path.
@@ -446,6 +460,16 @@ authored look.
 `assets/textures/Snow_001` material. `SolidSurface.glsl` samples its COLOR/NORMAL/
 ROUGH/OCC maps with triplanar mapping for the visible snow surface; the dynamic
 layer still owns the procedural depth field.
+
+### `WaterFoam.glsl`
+
+- `float waterFoamNoise(vec3 p, float time, WaterParamsNamed wp)` — advected two-octave `perlin2()` breakup noise in [0,1] at `foamNoisePeriodScale` and `foamNoiseSpeed`.
+- `float waterCrestFoam(float crest, float slope, vec3 p, float time, float depth, WaterParamsNamed wp)` — breaking-crest whitewater from the normalized Gerstner profile/slope (`crest`, `slope`), threshold/edge/coverage/trail/decay/noise fields and `foamColorAmount`; `foamNoiseAmount * 2.8` opens advected lace holes (0 solid, 1 fully broken) and the trail is gated by the crest so calm troughs stay clean.
+- `float waterContactFoam(float depth, float crest, vec3 p, float time, WaterParamsNamed wp)` — shoreline contact foam peaked at zero normal water depth and falling off squared over `foamContactWidth` (concentrated at the waterline on gentle shelves), pulsed by the crest between `foamContactFloor` and 1 and broken by foam noise; returns 0 when `depth < 0` (refraction lobe unavailable) to avoid an extra depth march.
+- `vec3 waterFoamRadiance(WaterParamsNamed wp, vec3 sunColor, float sunVisibility)` — white foam diffuse + ambient floor from `foamColor`, `foamDiffuseFloor` and `foamAmbient`.
+- `float waterVolumetricPhase(float cosTheta, float g)` — normalised Henyey-Greenstein phase.
+- `vec3 waterVolumetricInscatter(WaterParamsNamed wp, vec3 viewDir, vec3 sunDir, float depth, vec3 sunColor)` — single-scattering water-column in-scatter using `volumetricStrength`, `volumetricDensity`, `volumetricPhaseG`, `volumetricColor`; folded into the refracted side before Fresnel composition.
+- `vec2 waterFallbackWaveDir(WaterParamsNamed wp)` — normalized authored wave direction fallback for the water shore-direction debug view.
 
 ## Types
 
@@ -481,9 +505,10 @@ Shared constants:
 
 - Binding contracts: `SkyUniform sky` is set 0 binding 6 (binding 21 in the post-process set); `skyStarMap` is binding 29; the lunar albedo/normal/packed-surface maps are bindings 30/31/32; `skyAuroraTex` is a `sampler2DArray` at binding 33; `WindField windField` is binding 27. All are declared by this folder; do not redeclare them in consumers.
 - All sky parameters arrive in `SkyUniform sky`; the type is canonical and mirrored by `vulkan/ubo/SkyUniform.hpp`. Do not redeclare the block in more than one include of a module.
+- `MoonAtmosphere.glsl` itself declares no bindings and is included by `CelestialSphere.glsl` and `Atmosphere.glsl`; it reads only `sky`.
 - `Atmosphere.glsl` deliberately does not depend on `ubo`; it takes the sun direction and ray origin explicitly. It clamps optical depth so transmittance stays finite in [0,1].
 - Cloud functions read `sky`; the tier order is 0 low, 1 mid, 2 high. `Clouds.glsl` owns the shared wind sampling (`windSVF`) and the SDF puff field.
-- Stars and the celestial map are functions of the **view direction**, never screen-space positions, so the sky dome and the equirectangular probe agree. `CelestialSphere.glsl` needs `skyStarMap` at binding 29 and the lunar albedo/normal/packed-surface maps at bindings 30/31/32.
+- Stars and the celestial map are functions of the **view direction**, never screen-space positions, so the sky dome and the equirectangular probe agree. Stars, constellations and the Milky Way use the physical view direction only and are unaffected by Moon Illusion; only the Moon disc and halo use `sky.moonApparentDirection`/`moonApparentMagnification`/`moonAtmosphereParams`. `CelestialSphere.glsl` needs `skyStarMap` at binding 29 and the lunar albedo/normal/packed-surface maps at bindings 30/31/32.
 - `Aurora.glsl` is a pure function of `dir`, the `sky.aurora*` fields and the global sky clock (`sky.auroraTime`, scaled by `auroraSpeed`); type 0 additionally reads the frame's layer of `skyAuroraTex` (binding 33, layer `sky.auroraFrame`). The texture is produced before the sky pass by [`computation/weather/`](../../computation/weather/API.md); the 3-layer array is a frame-in-flight ring, not temporal accumulation, and each frame replays deterministic per-thread orbits, so the density is stable and only the twist phase animates it. Both sky shaders call `auroraRadiance(dir, 1 - dayFactor)` and add it before the cloud march. Shared early-outs return zero when `auroraEnabled == 0u`, by day (`nightMask <= 0.001`), below the horizon (`dir.y <= 0`) or with `auroraIntensity <= 0`, so an aurora-free sky is unchanged; the type 0 sampler also returns zero outside the texture patch or when the sampled density is 0. Types 1..4 (`AuroraVariants.glsl`) are procedural sky-fragment functions with no extra bindings or textures and consume all shared controls directly in the sampler (`auroraCoverage`, `auroraTwist`, `auroraGlow`, `auroraHeight`, colours, intensity, speed/time), while `auroraIterations` remains IFS-only. Type dispatch is numeric `int(sky.auroraType + 0.5)` with 0 Ifs, 1 RidgedNoise, 2 Plasma, 3 PlasmaVortex, 4 VerticalVolumetric; invalid/out-of-range/non-finite values fall back to 0. All variants produce additive linear RGB radiance with the shared horizon fade `smoothstep(0, 0.08, dir.y)` and top fade `1 - smoothstep(top*0.72, top, dir.y)` (`top = max(sky.auroraHeight, 0.05)`) multiplied by `nightMask`; procedural direction domains avoid the equirect azimuth seam (the vortex uses a world-space tangent projection rather than an azimuth angle). Values are sanitised by `SkySphere::fillSkyUniform` (`weather/AuroraSettings.hpp`); the IFS domain constants are duplicated in `SkyRenderer.cpp` and must match `AuroraIfs.glsl`. Type 0 limitations: fixed 256x256 single azimuth/elevation patch, 8-bit quantised per-bin mean address (colour bands are per cell), and compute cost scales with `iterations` per thread (262144 accumulate threads at 256x256). Procedural limitations/costs: RidgedNoise evaluates two domain-warp Perlin taps plus 4- and 2-octave ridged fBm; Plasma and PlasmaVortex are sine-only; VerticalVolumetric evaluates 12 constant-bound `perlinNoise3D` samples per pixel (one per step) plus per-step coverage/glow gates. Types 1..4 have no texture-patch restriction and are plain direction/time functions safe in both the on-screen sky and equirect shaders.
 - `Dust.glsl` is a pure procedural volume (no particle simulation, no
   per-frame CPU state beyond the dust fields of `SkyUniform`). It requires the
@@ -499,9 +524,11 @@ Shared constants:
 - `AtmosphericSdf.glsl` reuses `BrushSdfPrimitives.glsl` (no shape copies), includes `noise/Perlin.glsl` for the Perlin FBM positioning mode and organic rotation, includes `WindField.glsl` for the shared wind velocity samples, requires the canonical `sky` block, the consumer's binding-27 `windField` block and the post-process surface bindings 34..41 (scene UBO, four material texture arrays, materials/brush-map/water-params SSBOs), and declares those bindings itself. Surface shading is selected by `sky.atmSdfMotion.z` / `.w`: Solid samples the selected brush/material (triplanar textures + scene lights), Water uses the selected water-palette layer with the wind/ripple normal and Fresnel sky reflection. Positioning is configurable via `positionMode` (0 Fibonacci golden-ratio sequence, 1 procedural blue-noise IGN projections — a procedural blue-noise-like hash, not a precomputed texture, 2 Perlin FBM with a fixed domain phase and 5× full-range fBm normalization); every mode produces offsets in `[-1, 1]^3 * jitter`, with jitter clamped to `<= 0.25` so the offset centers stay within the 2x2x2 cell neighborhood. The optional cell-space mask (`atmSdfMask`/`atmSdfMaskParams`) skips cells below its coverage threshold and scales surviving cells from `maskMinScale` at the blob edge to 1.0 in the core using Perlin fBm or ridged Perlin noise; disabled mode costs one compare and enabled mode adds one scalar mask eval per candidate cell per step. Two default-off motion toggles in `sky.atmSdfMotion` extend behavior: `x` (`windDrivenPositions`) samples `windSVF` at each cell center on the shared wind clock and blends the cell offset toward the local wind direction inside the same jitter envelope; `y` (`organicRotation`) replaces the uniform world-Y spin with a per-cell Perlin-noise tumbling quaternion driven by `rotationSpeed` (0.5 rad/s at 0). Perlin FBM is expensive (three scalar fBm evaluations per candidate cell per ray-march step, with octaves scaling the cost); wind motion adds one `windSVF` sample per cell per step and organic rotation three single-octave Perlin taps per cell per step only when enabled. Shape `sdfType` 10 (SVG extrusion) renders the tapered-capsule fallback from the packed params exactly like the brush preview, `boundRadius` is assumed conservative for cell pruning, and a shape whose bound radius exceeds about half the spacing can spill outside the 2x2x2 candidate cells and be clipped (keep spacing comfortably larger than the bound radius). Disabled mode (`atmSdfMode.x < 0.5`) returns alpha 0; the post composite gates on the same field so disabled costs one uniform compare.
 - The wind field is a pure function of position and the caller's clock; there is no authored direction. Vegetation, clouds, SDF smoke, water and the wind passes must sample `windSVF()` rather than inventing a wind vector.
 - `windFbm3()` clamps frequencies and octave count (`WIND_FBM_MAX_OCTAVES`); keep the caller's octaves within the compile-time bound.
-- Wave direction and amplitude are caller-supplied and already wind-blended; the train adds no direction of its own. The normal is the inverse-transpose Jacobian of the Gerstner sum (not finite differences), so the raster and raymarched paths agree. `waterRippleNormal()` uses the undisplaced base normal for its tangent frame. Do not treat `foam`/`contact` as produced here; wind/pressure growth is the caller's responsibility.
-- `snowSample()`/`snowHeight()` take the **base** terrain normal for the procedural depth field; the raymarch coverage uses the final snow-gradient-perturbed normal so the slope gate does not jump at octree cell seams.
+- Wave direction and amplitude are caller-supplied and already wind-blended; the train adds no direction of its own. The normal is the inverse-transpose Jacobian of the Gerstner sum (not finite differences), so the raster and raymarched paths agree. `waterRippleNormal()` uses the undisplaced base normal for its tangent frame. Do not treat `WaterWaveField.foam`/`contact` as produced by `waterWaveField()`; `WaterFoam.glsl` derives both from the returned crest profile/slope and column depth.
+- `snowSample()`/`snowHeight()` take the **base** terrain normal for the procedural depth field; the raymarch coverage uses the final snow-gradient-perturbed normal so the slope gate does not jump at octree cell seams. `snowWetness()` is evaluated with the same base normal at the shading hit and only modulates albedo/roughness/reflection.
 - `snowHeight()` is the only geometric term. The raymarch subtracts it from the field; the shading path samples Snow_001 for albedo/normal/roughness/AO and uses the snow gradient for the normal correction.
 - The SDF shadow march evaluates `rmFieldEx` with `rmShadowFieldPass`, which skips the snow shell and traces the base terrain; the near-origin cell skip removes false cell-shaped self-shadows.
 - All snow thresholds are sanitised on the CPU (`SnowSettings` in `weather/`); the GLSL still uses defined `smoothstep`/division forms for edited live values.
 - Related API: [`../API.md`](../API.md), [`../../ubo/API.md`](../../ubo/API.md), [`../../ssbo/API.md`](../../ssbo/API.md), [`../../types/API.md`](../../types/API.md), [`../noise/API.md`](../noise/API.md), [`../sdf/API.md`](../sdf/API.md), [`../vegetation/API.md`](../vegetation/API.md), [`../../renderer/sky/API.md`](../../renderer/sky/API.md), [`../../renderer/wind/API.md`](../../renderer/wind/API.md), [`../../../docs/atmosphere.tex`](../../../docs/atmosphere.tex), [`../../../docs/celestial-sky.md`](../../../docs/celestial-sky.md), [`../../../docs/foliage_variations.md`](../../../docs/foliage_variations.md).
+
+- `float snowHeightLipschitzWorld(float normalLip)` — conservative world-space Lipschitz bound of `snowHeight(p, n(p))` with `normalLip >= ||Dn||_2`: includes Temperature lapse/jitter, `perlinNoise3D` octave (`0.5*21.25*noiseScale`), `tempCoverage` and slope smoothstep slopes, wind sastrugi, flatness and compaction product rule. Used by `rmFieldExLip()` for conservative snow-layer stepping.

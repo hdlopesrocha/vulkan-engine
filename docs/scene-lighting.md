@@ -24,14 +24,26 @@ of the same type keeps edited lights.
    once per frame. Only enabled lights are packed (max 4 directional, 32
    point); the first enabled directional is mirrored into the legacy
    `lightDirection`/`lightElevation`/`lightColor` fields used by the sky, water,
-   raster surfaces and diffuse GI.
+   raster surfaces and diffuse GI. `MyApp::updateMoonRuntime()` derives the
+   active scene's `weather::MoonRuntime` once per frame and appends the
+   scene-owned `DirectionalLightUniform moonLight` entry to the same UBO from
+   the scene's `MoonSettings`, live Sun direction and `AtmosphereSettings`
+   (never a global light).
 2. The octree raymarch shading loops `ubo.lightCounts.x/y`:
    - directional: `L = -direction`, `N·L`, material diffuse/specular and
-     `solidShadowTrace` (SDF sun shadow);
+     `solidShadowTrace` (SDF sun shadow); direct specular is attenuated by the
+     cavity AO and the environment reflection blends the mirror sky sample
+     toward an average sky radiance with increasing roughness while retaining a
+     small rough Fresnel floor;
    - point: surface-to-light vector, distance, normalized `L`, distance
      attenuation `1/(kc + kl*d + kq*d²)`, optional range cutoff, material
      diffuse/specular and a finite `solidShadowTraceRange` that stops at the
      light distance.
+   - derived Moon: the appended `ubo.moonLight` uses the same solid lighting
+     loop and SDF shadow call site, with physical Moon direction, radiometric
+     phase/distance/transmittance radiance, optional cloud transmittance and a
+     per-light shadow softness (`moonLight.params.y`); Moon shadows are skipped
+     while the Sun is above the horizon to avoid a second shadow march.
 3. Disabled lights are not uploaded and cost no shader work.
 4. Tiled scene windows upload each pane's own scene lights into that pane's UBO,
    so two open scenes never share a sun.
@@ -150,10 +162,12 @@ authored `SkySettings`, `CloudSettings`, `AtmosphereSettings`, per-layer
 settings, the four editable season palettes (with their aurora and dust
 blocks, including `AuroraSettings::type`), snow block, live dust block and
 foliage tint/strength. The enclosing scene-environment document is format
-version 8 (version 7 added the atmospheric SDF repetition mask settings;
-version 8 adds `AuroraSettings::type` to the aurora blocks); the nested
-weather-system state is format version 4 (version 4 adds
-`AuroraSettings::type`, version 3 added the dust block). Borrowed renderer targets are not serialized; the live blocks are
+version 9 (version 7 added the atmospheric SDF repetition mask settings;
+version 8 added `AuroraSettings::type` to the aurora blocks; version 9 extends
+`MoonSettings` with Moon Illusion, refraction/compression, halo and Moonlight
+controls); the nested weather-system state is format version 5 (version 4
+added `AuroraSettings::type`, version 3 added the dust block, version 5
+extends the moon block). Borrowed renderer targets are not serialized; the live blocks are
 restored and the scene's weather system is rebound after activation.
 
 V4 files remain readable and restore lights only; V1-V3 receive the preset for
@@ -170,7 +184,8 @@ reading it.
   attenuation edge cases, tree emitter anchor/glow and extra point light,
   aurora/dust blends and live sanitization, dust env overrides, per-scene
   weather state, preset coverage including the Desert sun, GPU packing,
-  serialization round-trip and malformed-input safety).
+  serialization round-trip and malformed-input safety, and the Moon
+  model/phase/Lambert/preset/serialize checks).
 - GPU/visual: run `VULKAN_LIGHTING_TEST=1 VULKAN_HIDE_UI=1 VULKAN_SHADOWS=1
   VULKAN_BENCH_EXIT_AFTER=<n>` from `bin/`, then use the Lights tab for the
   configurations above. `VULKAN_SHADOWS=1` enables the global shadow master

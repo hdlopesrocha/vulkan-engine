@@ -271,7 +271,8 @@ vec3 atmosphericSdfShadeSolid(int brush, vec3 p, vec3 geomN, vec3 V,
 
     uint dirCount = sceneUbo.lightCounts.x;
     uint pointCount = sceneUbo.lightCounts.y;
-    uint lightCount = dirCount + pointCount;
+    const bool moonLightOn = sceneUbo.moonLight.directionEnabled.w > 0.5;
+    uint lightCount = dirCount + pointCount + (moonLightOn ? 1u : 0u);
     for (uint i = 0u; i < lightCount; ++i) {
         vec3 L;
         vec3 radiance;
@@ -279,8 +280,13 @@ vec3 atmosphericSdfShadeSolid(int brush, vec3 p, vec3 geomN, vec3 V,
             DirectionalLightData light = sceneUbo.directionalLights[i];
             L = -normalize(light.directionEnabled.xyz);
             radiance = light.colorShadow.rgb;
+        } else if (i == dirCount && moonLightOn) {
+            DirectionalLightData light = sceneUbo.moonLight;
+            L = -normalize(light.directionEnabled.xyz);
+            radiance = light.colorShadow.rgb;
         } else {
-            PointLightData light = sceneUbo.pointLights[i - dirCount];
+            uint pointIndex = i - dirCount - (moonLightOn ? 1u : 0u);
+            PointLightData light = sceneUbo.pointLights[pointIndex];
             vec3 delta = light.positionRange.xyz - p;
             float distSq = dot(delta, delta);
             if (distSq < 1.0e-8) continue;
@@ -299,7 +305,7 @@ vec3 atmosphericSdfShadeSolid(int brush, vec3 p, vec3 geomN, vec3 V,
                      m.specularParams.x;
         directSpecular += radiance * spec * ndl;
     }
-    if (lightCount == 0u && day > 0.0) {
+    if (dirCount == 0u && pointCount == 0u && !moonLightOn && day > 0.0) {
         vec3 L = normalize(sunDir);
         float ndl = max(dot(worldNormal, L), 0.0);
         vec3 radiance = vec3(1.0, 0.96, 0.88) * day;
@@ -384,6 +390,16 @@ vec4 atmosphericSdfShadeWater(int brush, vec3 p, vec3 geomN, vec3 V,
     float spec = pow(max(dot(Nw, halfDir), 0.0), max(wp.specularPower, 1.0)) *
                  max(wp.specularIntensity, 0.0) * day;
     color += vec3(1.0, 0.97, 0.90) * spec * 0.6;
+    if (sceneUbo.moonLight.directionEnabled.w > 0.5) {
+        vec3 toMoon = -normalize(sceneUbo.moonLight.directionEnabled.xyz);
+        vec3 moonRad = max(sceneUbo.moonLight.colorShadow.rgb, vec3(0.0));
+        vec3 moonH = normalize(toMoon + normalize(V));
+        float moonPower = max(mix(max(wp.specularPower, 1.0), 10.0, 0.55), 2.0);
+        float moonSpec = pow(max(dot(Nw, moonH), 0.0), moonPower) *
+                         max(wp.specularIntensity, 0.0) * 0.6 *
+                         max(dot(Nw, toMoon), 0.0);
+        color += moonRad * moonSpec;
+    }
     color += waterTint * max(emission, 0.0) * 0.5;
 
     float transparency = clamp(wp.transparency, 0.0, 1.0);

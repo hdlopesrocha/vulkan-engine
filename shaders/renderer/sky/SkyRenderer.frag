@@ -7,6 +7,7 @@ layout(location = VARY_NORMAL) in vec3 fragNormal;
 
 #include "../../includes/SceneBindings.glsl"
 #include "../../includes/weather/SkyView.glsl"
+#include "../../includes/weather/Atmosphere.glsl"
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/weather/Clouds.glsl"
@@ -88,7 +89,10 @@ void main() {
     vec3 sunColor = mix(ubo.lightColor, ubo.lightColor * warmTint,
                         clamp(sunFactor * userWarmth * 0.5, 0.0, 1.0));
     // Sky background before clouds (gradient + stars + aurora + moon + sun disc).
-    vec3 color = baseColor + stars + aurora + moon + sunColor * flare;
+    vec3 halo = celestialMoonHalo(viewDir);
+    vec3 lunarScatter = atmosphereLunarScatter(viewDir) * (1.0 - dayFactor);
+    vec3 color = baseColor + stars + aurora + moon + halo + lunarScatter +
+                 sunColor * flare;
     // Volumetric clouds: raymarched through the three altitude tiers from the
     // camera position. Slab intersection decides visibility, so this covers
     // every direction: from below, from above (cloud tops), from inside, and
@@ -117,6 +121,10 @@ void main() {
     // selected volume diagnostic. The equirect probe always renders the
     // final image so reflections stay clean.
     int dbgMode = ubo.debugMode;
+    if (dbgMode == DEBUG_MODE_MOON_BOUNDARY) {
+        outColor = vec4(celestialMoonBoundaryDebug(viewDir), 1.0);
+        return;
+    }
     if (dbgMode >= DEBUG_MODE_CLOUD_SDF && dbgMode <= DEBUG_MODE_CLOUD_SKIP) {
         vec3 dbgCol = cloudDebugView(ubo.viewPosition, cloudViewDir,
                                      normalize(sunDir), dbgMode - DEBUG_MODE_CLOUD_SDF + 1);

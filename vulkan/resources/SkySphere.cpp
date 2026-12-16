@@ -87,37 +87,57 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.starMapTilt = glm::radians(skySettings->stars.mapTiltDeg);
         out.starMapYaw = glm::radians(skySettings->stars.mapYawDeg);
 
-        // Same spherical convention as Light::setFromSpherical, so the moon
-        // azimuth is directly comparable to the sun azimuth in the widget.
-        // The authored azimuth/elevation is the BASE position; with auto orbit
-        // the live phase rotates the moon around the sky and its inclination
-        // wobbles the elevation. The phase is live state (not a palette value),
-        // so weather transitions never reset the orbit.
-        const float phase = glm::radians(skySettings->moon.orbitPhaseDeg);
-        const float orbitAz = skySettings->moon.autoOrbit ? phase : 0.0f;
-        const float orbitEl = skySettings->moon.autoOrbit
-            ? glm::radians(skySettings->moon.orbitInclinationDeg) * std::sin(phase)
-            : 0.0f;
-        const float moonAz = glm::radians(skySettings->moon.azimuthDeg) + orbitAz;
-        const float moonEl = glm::radians(skySettings->moon.elevationDeg) + orbitEl;
-        out.moonDirection = glm::vec3(std::cos(moonEl) * std::sin(moonAz),
-                                      std::sin(moonEl),
-                                      std::cos(moonEl) * std::cos(moonAz));
-        // Real physical apparent size: asin(R_moon / distance). A mean
-        // distance of 384400 km gives the familiar ~0.52 degree diameter;
-        // eccentricity moves it between ~0.49 and ~0.56 degrees.
-        const float minDistance = kMoonRadiusKm * 1.01f;
-        const float meanDistance = std::max(skySettings->moon.distanceKm, minDistance);
-        const float variation = std::max(skySettings->moon.distanceVariationKm, 0.0f);
-        const float distance = std::max(meanDistance - variation * std::cos(phase),
-                                        minDistance);
-        out.moonAngularRadius =
-            std::clamp(std::asin(kMoonRadiusKm / distance), 0.0005f, 0.1f);
-        out.moonTint = skySettings->moon.tint;
-        out.moonBrightness = std::max(skySettings->moon.brightness, 0.0f);
-        out.moonEarthshine = std::max(skySettings->moon.earthshine, 0.0f);
-        out.moonEnabled = skySettings->moon.enabled ? 1u : 0u;
+        // Derived lunar geometry/illusion/phase/Moonlight. MyApp supplies the
+        // per-frame MoonRuntime (active sun + atmosphere); before the first
+        // update, compute a geometry-only fallback with the default night sun.
+        const MoonSettings moon = weather::sanitizeMoon(skySettings->moon);
+        weather::MoonRuntime moonRuntime = moonRuntime_;
+        if (!moonRuntimeValid_) {
+            AtmosphereSettings fallbackAtmosphere;
+            moonRuntime = weather::computeMoonRuntime(
+                moon, glm::vec3(0.0f, -1.0f, 0.0f),
+                atmosphereSettings ? *atmosphereSettings : fallbackAtmosphere);
+        }
+        out.moonDirection = moonRuntime.physicalDirection;
+        out.moonAngularRadius = moonRuntime.physicalAngularRadiusRad;
+        out.moonTint = moon.tint;
+        out.moonBrightness = moon.brightness;
+        out.moonEarthshine = moon.earthshine;
+        out.moonEnabled = moon.enabled ? 1u : 0u;
         out.moonTexturesEnabled = moonTexturesAvailable_ ? 1u : 0u;
+        out.moonApparentDirection = moonRuntime.apparentDirection;
+        out.moonApparentMagnification = moonRuntime.apparentMagnification;
+        out.moonIllusionParams = glm::vec4(
+            moon.illusionEnabled ? 1.0f : 0.0f,
+            moon.illusionMaxMagnification,
+            moon.illusionHorizonInfluence,
+            moon.illusionCurve);
+        out.moonAtmosphereParams = glm::vec4(
+            moon.atmosphericRefraction ? 1.0f : 0.0f,
+            moonRuntime.refractionOffsetRad,
+            moonRuntime.verticalCompression,
+            moonRuntime.haze01);
+        out.moonHaloParams = glm::vec4(
+            moonRuntime.haloEnabled ? 1.0f : 0.0f,
+            moonRuntime.haloIntensity,
+            moonRuntime.haloRadiusRad,
+            moonRuntime.elevationDeg);
+        out.moonLightColor = glm::vec4(
+            moonRuntime.moonlightColor,
+            moonRuntime.moonlightEnabled ? 1.0f : 0.0f);
+        out.moonPhaseParams = glm::vec4(
+            moonRuntime.illuminatedFraction,
+            moonRuntime.phaseAngleRad,
+            moonRuntime.phaseFactor,
+            moonRuntime.moonlightIntensity);
+        out.moonShadowParams = glm::vec4(
+            moonRuntime.castShadows ? 1.0f : 0.0f,
+            moonRuntime.shadowSoftness,
+            moonRuntime.physicalAngularDiameterDeg,
+            moonRuntime.apparentAngularDiameterDeg);
+        out.moonTransmittance = glm::vec4(
+            moonRuntime.atmosphericTransmittance,
+            (atmosphereSettings && atmosphereSettings->enabled) ? 1.0f : 0.0f);
     }
     // Clouds share the same UBO. When no CloudSettings are attached the
     // toggles stay zero (= disabled), keeping old sky-only behavior.

@@ -31,7 +31,8 @@ struct Context {
 
 Borrowed references assembled by `WeatherWidget::render()`. `sky` is the day
 gradient editor; `night`, `stars`, `moon` and `aurora` bind `sky.night`,
-`sky.stars`, `sky.moon` and `sky.aurora` respectively. `atmosphere` binds
+`sky.stars`, `sky.moon` and `sky.aurora` respectively; `moon` also borrows the
+active scene's lights/atmosphere pointers for live calculated Moon readouts. `atmosphere` binds
 `AtmosphereSettings` and `atmosphericSdf` binds the nested
 `AtmosphereSettings::atmosphericSdf` block. `livePreview` controls whether
 Season/Snow/Dust edits call `notifySeasonEdited()` immediately.
@@ -42,7 +43,7 @@ Season/Snow/Dust edits call `notifySeasonEdited()` immediately.
 
 Single weather editor window.
 
-- `WeatherWidget(weather::WeatherSystem* weather, lighting::LightCollection* lights, SkySettings& sky, CloudSettings& clouds, AtmosphereSettings& atmosphere, WaterRenderer* waterRenderer, std::vector<WaterSettings>* waterParams, VegetationRenderer* vegetationRenderer, Settings* settings)` — binds the initial scene's system and light collection plus the live blocks; constructs the shared sub-panels, including `NightWidget(sky.night)`, `StarWidget(sky.stars)`, `MoonWidget(sky.moon)`, `AuroraWidget(sky.aurora)`, `AtmosphericSdfWidget(atmosphere.atmosphericSdf)` and `WindParticlesWidget(settings, vegetationRenderer)`.
+- `WeatherWidget(weather::WeatherSystem* weather, lighting::LightCollection* lights, SkySettings& sky, CloudSettings& clouds, AtmosphereSettings& atmosphere, WaterRenderer* waterRenderer, std::vector<WaterSettings>* waterParams, VegetationRenderer* vegetationRenderer, Settings* settings)` — binds the initial scene's system and light collection plus the live blocks; constructs the shared sub-panels, including `NightWidget(sky.night)`, `StarWidget(sky.stars)`, `MoonWidget(sky.moon, lights, &atmosphere)` (rebound with `setLightCollection`/`setAtmosphereSettings` on scene switch), `AuroraWidget(sky.aurora)`, `AtmosphericSdfWidget(atmosphere.atmosphericSdf)` and `WindParticlesWidget(settings, vegetationRenderer)`.
 - `~WeatherWidget() override` — destroys the composed sub-panels.
 - `void setActiveScene(weather::WeatherSystem* weather, lighting::LightCollection* lights)` — rebinds the editor to the incoming scene's own weather system and lights on a tab switch.
 - `void setLightCollection(lighting::LightCollection* lights)` — rebinds only the Lights tab (used by the per-frame light target refresh).

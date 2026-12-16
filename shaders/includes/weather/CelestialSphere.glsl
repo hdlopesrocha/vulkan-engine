@@ -38,6 +38,7 @@
 // photo at binding 29, and Perlin noise from includes/noise/Perlin.glsl.
 
 #include "../noise/Perlin.glsl"
+#include "MoonAtmosphere.glsl"
 #include "Stars.glsl"
 
 layout(set = 0, binding = 29) uniform sampler2D skyStarMap;
@@ -48,69 +49,6 @@ layout(set = 0, binding = 29) uniform sampler2D skyStarMap;
 layout(set = 0, binding = 30) uniform sampler2D moonAlbedoMap;
 layout(set = 0, binding = 31) uniform sampler2D moonNormalMap;
 layout(set = 0, binding = 32) uniform sampler2D moonSurfaceMap;
-
-const float CELESTIAL_PI = 3.14159265358979323846;
-
-// Relative optical airmass (Kasten & Young 1989), clamped to the range the
-// formula is meaningful in. 1 at the zenith, ~38 at the horizon.
-float celestialAirmass(float elevationRadians) {
-    float e = clamp(degrees(elevationRadians), 0.0, 90.0);
-    float m = 1.0 / (sin(elevationRadians) + 0.50572 * pow(e + 6.07995, -1.6364));
-    return clamp(m, 1.0, 40.0);
-}
-
-// Per-channel transmittance of the atmosphere between the observer and a
-// celestial source in direction `dir`. Uses the SAME Rayleigh/Mie coefficients
-// and scale height as the scene atmosphere (Atmosphere.glsl), but with a real
-// air-mass rather than the artist fog slab: the moon at 2° elevation passes
-// through ~28 air masses and loses almost all of its blue light.
-vec3 celestialTransmittance(vec3 dir) {
-    if (sky.atmosphereEnabled == 0u) return vec3(1.0);
-    float m = celestialAirmass(max(dir.y, 0.0));
-    float H = max(sky.atmosphereHeight, 1.0);
-    vec3 beta = max(sky.scatterRayleigh, vec3(0.0)) + max(sky.scatterMie, vec3(0.0));
-    vec3 tau = beta * (H * m);
-    return exp(-clamp(tau, vec3(0.0), vec3(40.0)));
-}
-
-// ── Atmospheric lens ──────────────────────────────────────────────────────
-// A low ray passes through a long air column; the same haze that reddens and
-// dims the moon also bends the apparent sky. This is an artistic version of
-// that refraction: the airmass and the authored fog density scale a small
-// angular magnification near the horizon. It is applied to the Milky Way /
-// star photo and to the moon disc, not to the sun.
-float celestialHaze() {
-    if (sky.atmosphereEnabled == 0u) return 0.0;
-    const float densityHaze = max(sky.fogDensity, 0.0) * 1.2e4;
-    const float distanceHaze = max(sky.fogDistanceDensity, 0.0) * 1.5e5;
-    return clamp(densityHaze + distanceHaze, 0.0, 1.0);
-}
-
-float celestialMagnification(vec3 dir) {
-    if (sky.atmosphereEnabled == 0u) return 1.0;
-    const float elevation = clamp(dir.y, 0.0, 1.0);
-    const float air = clamp((celestialAirmass(asin(elevation)) - 1.0) / 12.0,
-                            0.0, 1.25);
-    const float horizon = 1.0 - smoothstep(0.05, 0.55, elevation);
-    return 1.0 + 0.30 * air * horizon * celestialHaze();
-}
-
-// Magnify the celestial sphere by sampling a smaller altitude for the same
-// azimuth: source features subtend a larger angle near the horizon while the
-// zenith stays fixed. The horizon itself stays at altitude 0, so the fade and
-// the ground clip are unchanged.
-vec3 celestialMagnifiedDirection(vec3 dir) {
-    const float mag = celestialMagnification(dir);
-    if (mag <= 1.001) return dir;
-    const float y = clamp(dir.y, -1.0, 1.0);
-    const float horizontal = sqrt(max(1.0 - y * y, 0.0));
-    if (horizontal < 1.0e-5) return dir;
-    const float sampledAltitude = asin(y) / mag;
-    const float c = cos(sampledAltitude);
-    const float s = sin(sampledAltitude);
-    return normalize(vec3(dir.x / horizontal * c, s,
-                          dir.z / horizontal * c));
-}
 
 // Direction in the star photo's frame (galactic equator horizontal in the
 // source panorama, re-inclined here).
@@ -128,10 +66,13 @@ vec3 celestialMapDirection(vec3 dir) {
 // Equirectangular lookup of the real star photo. `mask` is the night factor
 // times the authored star intensity.
 vec3 celestialStarMap(vec3 dir, float mask) {
-    const vec3 lensDir = celestialMagnifiedDirection(normalize(dir));
-    if (sky.starMapEnabled == 0u) return starField(lensDir, mask);
+    // Moon Illusion affects ONLY the Moon disc/halo. The star photo and
+    // procedural star field stay on the physical view direction (never
+    // magnified, shifted or haze-lensed).
+    const vec3 starDir = normalize(dir);
+    if (sky.starMapEnabled == 0u) return starField(starDir, mask);
     if (mask <= 0.001) return vec3(0.0);
-    vec3 p = celestialMapDirection(lensDir);
+    vec3 p = celestialMapDirection(starDir);
     float u = atan(p.z, p.x) / (2.0 * CELESTIAL_PI) + 0.5;
     float v = acos(clamp(p.y, -1.0, 1.0)) / CELESTIAL_PI;
     vec3 c = texture(skyStarMap, vec2(u, v)).rgb;
@@ -148,37 +89,46 @@ vec3 celestialStarMap(vec3 dir, float mask) {
 // scene light direction; the phase therefore follows the sun automatically.
 vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir) {
     if (sky.moonEnabled == 0u) return vec3(0.0);
-    // Keep the disc above the horizon: fade the whole body out as its centre
-    // approaches 0° elevation. The airmass extinction already makes it very
-    // faint there, so this only removes the below-horizon ghost.
-    float horizon = smoothstep(-0.01, 0.01, moonDir.y);
+    // Apparent sky position is refraction-lifted by the CPU MoonRuntime; the
+    // physical moonDir remains the lighting/shadow direction and the phase
+    // source. Fall back to the physical direction if the runtime is missing.
+    vec3 appDir = sky.moonApparentDirection;
+    float appLen2 = dot(appDir, appDir);
+    appDir = (appLen2 > 1.0e-10) ? appDir * inversesqrt(appLen2)
+                                 : normalize(moonDir);
+    // Keep the disc above the horizon smoothly as its apparent center crosses.
+    float horizon = smoothstep(-0.01, 0.01, appDir.y);
     if (horizon <= 0.0) return vec3(0.0);
 
-    // The atmosphere magnifies the disc near the horizon; the angular radius
-    // grows with the same airmass/fog every other celestial term uses.
-    const float moonMagnification = celestialMagnification(moonDir);
+    // Clockwise physical radius from distance times artistic magnification ONLY;
+    // atmospheric refraction/lens terms are intentionally absent from the size.
+    const float moonMagnification = max(sky.moonApparentMagnification, 1.0);
     const float angularRadius = sky.moonAngularRadius * moonMagnification;
-    float mu = dot(dir, moonDir);
+    float mu = dot(dir, appDir);
     float sinR = max(sin(angularRadius), 1.0e-6);
     float cosR = cos(angularRadius);
     if (mu < cosR) return vec3(0.0);
 
-    // Local basis across the disc. |q| = 1 at the limb, 0 at its centre.
-    vec3 reference = (abs(moonDir.y) > 0.99) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-    vec3 right = normalize(cross(moonDir, reference));
-    vec3 up = cross(right, moonDir);
-    vec3 tangent = dir - moonDir * mu;
+    // Local basis across the apparent disc. |q| = 1 at the apparent limb.
+    vec3 reference = (abs(appDir.y) > 0.99) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+    vec3 right = normalize(cross(appDir, reference));
+    vec3 up = cross(right, appDir);
+    vec3 tangent = dir - appDir * mu;
     vec2 q = vec2(dot(tangent, right), dot(tangent, up)) / sinR;
-    if (dot(q, q) > 1.0) return vec3(0.0);
-    float z = sqrt(max(1.0 - dot(q, q), 0.0));
+    // Differential atmospheric refraction flattens the disc vertically near the
+    // horizon (independent of artistic magnification).
+    float verticalScale = clamp(sky.moonAtmosphereParams.z, 0.25, 1.0);
+    q.y /= verticalScale;
+    float q2 = dot(q, q);
+    if (q2 > 1.0) return vec3(0.0);
+    float z = sqrt(max(1.0 - q2, 0.0));
 
     // Surface normal of the visible near hemisphere: it points back at the
-    // observer (the basis vectors are tangent and -moonDir is toward the eye).
-    vec3 n = right * q.x + up * q.y - moonDir * z;
+    // observer (the basis vectors are tangent and -appDir is toward the eye).
+    vec3 n = right * q.x + up * q.y - appDir * z;
 
-    // Angular edge antialiasing (the disc is only a few pixels wide).
-    float ang = acos(clamp(mu, -1.0, 1.0));
-    float edge = 1.0 - smoothstep(angularRadius * 0.90, angularRadius, ang);
+    // Elliptical limb antialiasing matching the compressed apparent disc.
+    float edge = 1.0 - smoothstep(0.90, 1.0, sqrt(q2));
 
     // Albedo and relief first, then light the normal-mapped surface.
     vec3 albedo;
@@ -188,7 +138,7 @@ vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir) {
         // Map the visible near-side normal into the lunar equirectangular
         // frame (u = longitude, v = latitude; v=0 is the north pole). The
         // sub-Earth point is u=0.5, v=0.5, matching the LROC map centre.
-        vec3 front = -moonDir;
+        vec3 front = -appDir;
         vec3 worldUp = vec3(0.0, 1.0, 0.0);
         vec3 north = worldUp - front * dot(worldUp, front);
         if (dot(north, north) < 1.0e-5) {
@@ -268,6 +218,30 @@ vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir) {
     // horizon; overhead it is essentially white.
     vec3 radiance = surface * sky.moonBrightness * celestialTransmittance(dir);
     return radiance * (edge * horizon);
+}
+
+// Debug boundary overlay: red = physical angular boundary, green = apparent
+// (artistic magnification) boundary, faint blue fill = apparent disc. Only the
+// Moon is compared; stars/Milky Way use the physical direction and are never
+// magnified.
+vec3 celestialMoonBoundaryDebug(vec3 dir) {
+    vec3 d = normalize(dir);
+    vec3 phys = normalize(sky.moonDirection);
+    vec3 app = sky.moonApparentDirection;
+    float al2 = dot(app, app);
+    app = (al2 > 1.0e-10) ? app * inversesqrt(al2) : phys;
+    float physR = max(sky.moonAngularRadius, 1.0e-6);
+    float appR = physR * max(sky.moonApparentMagnification, 1.0);
+    float angP = acos(clamp(dot(d, phys), -1.0, 1.0));
+    float angA = acos(clamp(dot(d, app), -1.0, 1.0));
+    float px = max(fwidth(angP), 1.0e-4);
+    float ringP = 1.0 - smoothstep(px * 0.5, px * 2.0, abs(angP - physR));
+    float ringA = 1.0 - smoothstep(px * 0.5, px * 2.0, abs(angA - appR));
+    float discA = 1.0 - smoothstep(max(appR - px, 0.0), appR + px, angA);
+    vec3 c = vec3(0.25, 0.4, 0.75) * discA * 0.35;
+    c += vec3(0.1, 1.0, 0.25) * ringA;
+    c += vec3(1.0, 0.15, 0.1) * ringP;
+    return c;
 }
 
 #endif // CELESTIAL_SPHERE_GLSL

@@ -7,7 +7,7 @@
 #include "DirectionalLightUniform.hpp"
 #include "PointLightUniform.hpp"
 
-// Canonical scene UBO (std140, 2208 B). Single definition shared with the GLSL
+// Canonical scene UBO (std140, 2256 B). Single definition shared with the GLSL
 // twin shaders/ubo/UniformObject.glsl — same names, fields and offsets;
 // uploaded verbatim (memcpy) by MyApp/ImpostorCapture.
 // Matrices and position/light/colour vectors keep their conceptual grouping;
@@ -118,9 +118,16 @@ struct alignas(16) UniformObject {
     alignas(16) glm::uvec4 mappingChartGridDim{0u};  // offset 2160 x=wordOffset, yzw=dim
     alignas(16) glm::uvec4 mappingChartMeta{0u};     // offset 2176 x=dataWordOffset
     alignas(16) glm::vec4 mappingParams{0.0f};       // offset 2192 x=seedBlend, y=overlapBlend, z=invIters, w=invTol
+    // Appended after all existing fields so offsets above are unchanged.
+    // Directional lunar light derived once per frame from the active scene's
+    // MoonRuntime: directionEnabled.xyz follows the existing light convention
+    // (FROM the Moon toward the scene), colorShadow.rgb is the final linear
+    // lunar radiance, colorShadow.w = castShadows, params.x = intensity,
+    // params.y = lunar shadow softness override, params.zw reserved.
+    alignas(16) DirectionalLightUniform moonLight{}; // offset 2208
 };
-static_assert(sizeof(UniformObject) == 2208,
-              "UniformObject must be 2208 bytes (std140)");
+static_assert(sizeof(UniformObject) == 2256,
+              "UniformObject must be 2256 bytes (std140)");
 static_assert(offsetof(UniformObject, viewProjection) == 0, "viewProjection offset");
 static_assert(offsetof(UniformObject, invViewProjection) == 64, "invViewProjection offset");
 static_assert(offsetof(UniformObject, viewPosition) == 128, "viewPosition offset");
@@ -177,3 +184,4 @@ static_assert(offsetof(UniformObject, mappingChartGridMin) == 2144, "mappingChar
 static_assert(offsetof(UniformObject, mappingChartGridDim) == 2160, "mappingChartGridDim offset");
 static_assert(offsetof(UniformObject, mappingChartMeta) == 2176, "mappingChartMeta offset");
 static_assert(offsetof(UniformObject, mappingParams) == 2192, "mappingParams offset");
+static_assert(offsetof(UniformObject, moonLight) == 2208, "moonLight offset");

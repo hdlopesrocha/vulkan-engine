@@ -1,6 +1,8 @@
 #ifndef ATMOSPHERE_GLSL
 #define ATMOSPHERE_GLSL
 
+#include "MoonAtmosphere.glsl"
+
 // ── Atmospheric depth fog, height fog, aerial perspective and scattering ───
 //
 // One analytic model shared by every consumer (post composite, terrain,
@@ -168,6 +170,31 @@ vec3 atmosphereScatterChromaticity(vec3 rayDir, vec3 sunDir, vec3 origin) {
     return chroma / l;
 }
 
+// Lunar single-scatter contribution to atmospheric radiance. Reuses the same
+// Rayleigh/Mie phase mixture and coefficients as sunlight, but scales by the
+// derived lunar radiance (which already carries phase, distance, atmospheric
+// transmittance and Moonlight settings). Disabled/New Moon/Below-horizon states
+// produce zero via sky.moonLightColor.w. This is not a constant night-sky lift:
+// the phase lobe concentrates near the Moon direction and the Moon sets the
+// scale. `sky.atmosphereEnabled` gates it with the rest of the scattering.
+vec3 atmosphereLunarScatter(vec3 rayDir) {
+    if (sky.atmosphereEnabled == 0u || sky.moonLightColor.w < 0.5) return vec3(0.0);
+    vec3 moonCol = max(sky.moonLightColor.rgb, vec3(0.0));
+    if (dot(moonCol, ATMOSPHERE_LUMA) <= 1.0e-7) return vec3(0.0);
+    vec3 moonDir = normalize(sky.moonDirection);
+    float mu = clamp(dot(normalize(rayDir), moonDir), -1.0, 1.0);
+    vec3 betaR = max(sky.scatterRayleigh, vec3(0.0));
+    vec3 betaM = max(sky.scatterMie, vec3(0.0));
+    vec3 betaSum = betaR + betaM;
+    if (dot(betaSum, vec3(1.0)) <= 1.0e-12) return vec3(0.0);
+    vec3 phase = (betaR * atmosphereRayleighPhase(mu) +
+                  betaM * atmosphereMiePhase(mu, sky.scatterMieG)) /
+                 max(betaSum, vec3(1.0e-9));
+    // Phase functions are normalised to 1/(4*pi); renormalise the isotropic
+    // lobe to 1 and keep the moonlit haze subtle in the existing exposure.
+    return moonCol * phase * (4.0 * 3.14159265358979) * 0.02;
+}
+
 // In-scattered radiance along a view ray.
 //
 // Two physically motivated terms, both expressed as radiance:
@@ -195,9 +222,13 @@ vec3 atmosphereInscatter(vec3 rayDir, vec3 sunDir, vec3 origin, vec3 skyRadiance
                        clamp(sky.sunScatterAmbient, 0.0, 1.0));
     vec3 sun = chroma * lSky * max(sky.sunScatterIntensity, 0.0)
              * clamp(cloudTransmittance, 0.0, 1.0) * max(dayFactor, 0.0);
+    // Moonlight single scatter joins the physical in-scatter at night/twilight
+    // (scaled by the derived lunar radiance; zero for new/disabled/below Moon).
+    vec3 lunar = atmosphereLunarScatter(rayDir) *
+                 (1.0 - clamp(dayFactor, 0.0, 1.0));
 
     float blend = clamp(sky.scatterStrength, 0.0, 1.0);
-    vec3 inScatter = mix(skyRadiance, ambient + sun, blend);
+    vec3 inScatter = mix(skyRadiance, ambient + sun + lunar, blend);
     if (any(isnan(inScatter)) || any(isinf(inScatter))) return skyRadiance;
     return max(inScatter, vec3(0.0));
 }

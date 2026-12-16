@@ -12,10 +12,10 @@ Block overview:
 
 | Type | Header | Size | Binding | GLSL twin |
 |---|---|---|---|---|
-| `UniformObject` | `UniformObject.hpp` | 2208 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
+| `UniformObject` | `UniformObject.hpp` | 2256 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
 | `DirectionalLightUniform` | `DirectionalLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
 | `PointLightUniform` | `PointLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
-| `SkyUniform` | `SkyUniform.hpp` | 848 B (53 x `vec4`) | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
+| `SkyUniform` | `SkyUniform.hpp` | 976 B (61 x `vec4`) | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
 | `WaterUBO` | `WaterUBO.hpp` | 176 B | post-process set 0, binding 5 | `../../shaders/ubo/WaterUBO.glsl` |
 | `WaterRenderUBO` | `WaterRenderUBO.hpp` | 32 B | set 0, binding 10 | `../../shaders/ubo/WaterRenderUBO.glsl` |
 | `BrushSdfUBO` | `BrushSdfUBO.hpp` | 352 B (22 x `vec4`) | set 1, binding 0 | `../../shaders/includes/brush/BrushSdf.glsl` |
@@ -29,7 +29,7 @@ Block overview:
 | `TornadoSettings` | `TornadoSettings.hpp` | CPU-only | none | none (packed into `WindTornado`) |
 | `WindFieldSettings` | `WindFieldSettings.hpp` | CPU-only | none | none (packed into `WindField`) |
 
-### `UniformObject` (2208 B)
+### `UniformObject` (2256 B)
 
 | Group | Fields / offsets |
 |---|---|
@@ -46,9 +46,10 @@ Block overview:
 | Foliage | `glm::vec3 foliageTint` @320; `float foliageTintStrength` @332 (0 = authored vegetation colour) |
 | Scene lights | `glm::uvec4 lightCounts` @336 (x directional count, y point count); `DirectionalLightUniform directionalLights[4]` @352; `PointLightUniform pointLights[32]` @544 |
 | Surface mapping | `glm::uvec4 mappingFlags` @2080 (x mode 0/1/2, y optional GPU stats enable, z seed count, w chart count); `glm::vec4 mappingSeedGridMin` @2096 (xyz grid min, w cell size); `glm::uvec4 mappingSeedGridDim` @2112 (x word offset, yzw dims); `glm::uvec4 mappingSeedMeta` @2128 (x data word offset, y max connections, z walk steps, w curvature-aware); `glm::vec4 mappingChartGridMin` @2144; `glm::uvec4 mappingChartGridDim` @2160; `glm::uvec4 mappingChartMeta` @2176 (x chart data word offset); `glm::vec4 mappingParams` @2192 (x seed blend width, y chart overlap blend, z inverse iterations, w inverse tolerance) |
+| Moonlight | `DirectionalLightUniform moonLight` @2208 — derived physical moonlight direction (scene→Moon in `directionEnabled.xyz`), linear radiance (`colorShadow.rgb`), shadow enable (`colorShadow.w`), intensity (`params.x`), penumbra softness (`params.y`) |
 
-`static_assert` pins the size to 2208 bytes and every listed offset. All fields
-before @2080 keep their original offsets. The mapping table data/grid/stats
+`static_assert` pins the size to 2256 bytes and every listed offset. All fields
+before @2080 keep their original offsets, and `moonLight` is appended at 2208. The mapping table data/grid/stats
 buffers are bound at set 0 bindings 42/43/44 (see `SceneDescriptorLayout`).
 
 ### `DirectionalLightUniform` (48 B)
@@ -57,7 +58,7 @@ buffers are bound at set 0 bindings 42/43/44 (see `SceneDescriptorLayout`).
 |---|---|
 | `directionEnabled` | `glm::vec4` @0 — xyz normalized direction FROM light toward scene, w enabled |
 | `colorShadow` | `glm::vec4` @16 — rgb colour × intensity, w `castShadows` |
-| `params` | `glm::vec4` @32 — x intensity, yzw reserved |
+| `params` | `glm::vec4` @32 — x intensity, zw reserved; y carries per-light penumbra softness for the derived `moonLight` entry |
 
 ### `PointLightUniform` (48 B)
 
@@ -75,7 +76,7 @@ tree emitter) at `pointLights[pointCount]` when `pointCount < kMaxPointLights`:
 `colorShadow = (extraPointRadiance, 0)`, and
 `attenuation = (1.0, 0.09, 0.032, 1.0)`.
 
-### `SkyUniform` (848 B)
+### `SkyUniform` (976 B)
 
 | Group | Fields / offsets |
 |---|---|
@@ -95,8 +96,10 @@ tree emitter) at `pointLights[pointCount]` when `pointCount < kMaxPointLights`:
 | Ground flying dust | `glm::vec4 dustMode` @704 (x enabled 0/1, y steps 8..64, z maxDistance m, w baseHeight m); `dustShape` @720 (x height m, y coverage 0..1, z noiseScale 1/m, w fbmOctaves 1..6); `dustWarp` @736 (x domainWarp 0..4, y turbulence 0..1, z windResponse 0..4, w speed 0..5); `dustMaterial` @752 (x density 0..2, y brightness 0..3, zw reserved 0); `dustColor` @768 (rgb colour, w reserved 0); `dustWind` @784 (xy host-integrated shared-wind drift m, zw reserved 0) |
 | Atmospheric SDF motion/surface | `glm::vec4 atmSdfMotion` @800 (x windDrivenPositions 0/1, y organicRotation 0/1, z surfaceMode 0 solid / 1 water, w brushIndex 0..255) |
 | Atmospheric SDF mask | `glm::vec4 atmSdfMask` @816 (x maskMode 0 disabled / 1 Perlin FBM / 2 ridged Perlin, y maskFrequency cell units, z maskOctaves, w maskThreshold 0..1); `glm::vec4 atmSdfMaskParams` @832 (x maskMinScale 0.05..1, yzw reserved 0) |
+| Moon appearance / illusion | `glm::vec3 moonApparentDirection` @848 (refraction-lifted sky direction for disc/halo); `float moonApparentMagnification` @860; `glm::vec4 moonIllusionParams` @864 (x enabled, y maxMagnification 1..1.6, z horizonInfluence, w curve); `glm::vec4 moonAtmosphereParams` @880 (x refractionEnabled, y refractionLiftRad, z verticalCompression, w haze01); `glm::vec4 moonHaloParams` @896 (x haloEnabled, y haloIntensity, z haloRadiusRad, w elevationDeg) |
+| Moonlight / phase / debug | `glm::vec4 moonLightColor` @912 (rgb final linear Moonlight radiance, w active 0/1); `glm::vec4 moonPhaseParams` @928 (x illuminatedFraction, y phaseAngleRad, z phaseFactor, w lightIntensity); `glm::vec4 moonShadowParams` @944 (x castShadows, y shadowSoftness, z physicalDiameterDeg, w apparentDiameterDeg); `glm::vec4 moonTransmittance` @960 (rgb atmospheric transmittance along the Moon path, w atmosphereEnabled) |
 
-`static_assert` pins the size to 848 bytes (53 x `vec4`) and every listed offset. `SkySphere::fillSkyUniform` packs the aurora block from `SkySettings::aurora` (`weather/AuroraSettings.hpp`), clamping `auroraType` to 0..`kAuroraTypeCount - 1` and sanitising every value. `AuroraType::Ifs` (0) drives the GPU chaos-game compute passes (`auroraCoverage`, `auroraTwist`, `auroraIterations` and `auroraGlow` feed the resolves; `auroraFrame` selects the per-frame layer 0..2 of the 3-layer 256×256 RGBA32F aurora texture array sampled at binding 33, with 4 coincident sample chains per bin, resolve normalisation by `samples * AURORA_CHAINS`, 3×3 smoothing blended 0.4 raw + 0.6 smoothed before coverage/sqrt shaping and a 5×5 separable Gaussian glow). Types 1..4 (ridged noise, plasma curtain, plasma vortex, vertical volumetric) are evaluated procedurally in the sky shader from the same block and do not read the texture array; `auroraIterations` is IFS-only. `auroraTime` is the global sky clock (`setCloudTime`) scaled by `auroraSpeed`. `SkySphere::init`/`update` set `auroraFrame` from `app->getCurrentFrame() % 3` after `fillSkyUniform`. It also packs the atmospheric SDF block from `AtmosphereSettings::atmosphericSdf` (`weather/AtmosphericSdfSettings.hpp`) whenever `AtmosphereSettings` are attached, even when `AtmosphereSettings::enabled` is false, sanitising every value (including `positionMode` 0..2, `fbmFrequency` 0.01..8, `fbmOctaves` 1..8), packing the primitive parameters with the shared brush conventions (`params0`/`params1`) and packing the `windDrivenPositions`/`organicRotation` booleans as 0/1 into `atmSdfMotion.xy`, the `surfaceMode` into `.z` (0 solid, 1 water), the clamped 0..255 `brushIndex` into `.w`, the mask mode/frequency/octaves/threshold into `atmSdfMask` (mode 0..2, frequency 0.001..4, octaves 1..8, threshold 0..1) and the clamped 0.05..1 minimum scale into `atmSdfMaskParams.x` (yzw 0); without attached settings the block stays zero/disabled. The ground flying-dust block is packed from the attached `DustSettings` (`weather/DustSettings.hpp`) with every value sanitised (steps 8..64, coverage 0..1, height >= 0.1, octaves 1..6, domainWarp/windResponse 0..4, turbulence 0..1, speed 0..5, maxDistance >= 1, density/brightness/colour >= 0, `baseHeight` pass-through, `enabled` preserved); `dustWind` carries the host-integrated shared-wind drift (`setDustWindDrift`) regardless of the settings pointer. Without attached settings all dust fields stay zero/disabled.
+`static_assert` pins the size to 976 bytes (61 x `vec4`) and every listed offset. `moonDirection` remains the authoritative physical direction used by Moonlight/shadows; `moonApparentDirection`, `moonApparentMagnification` and `moonAtmosphereParams.z` drive only the sky disc/halo. The Moon fields are filled from `weather::MoonRuntime` by `SkySphere::fillSkyUniform` (with a defensive fallback when no runtime was set). `SkySphere::fillSkyUniform` packs the aurora block from `SkySettings::aurora` (`weather/AuroraSettings.hpp`), clamping `auroraType` to 0..`kAuroraTypeCount - 1` and sanitising every value. `AuroraType::Ifs` (0) drives the GPU chaos-game compute passes (`auroraCoverage`, `auroraTwist`, `auroraIterations` and `auroraGlow` feed the resolves; `auroraFrame` selects the per-frame layer 0..2 of the 3-layer 256×256 RGBA32F aurora texture array sampled at binding 33, with 4 coincident sample chains per bin, resolve normalisation by `samples * AURORA_CHAINS`, 3×3 smoothing blended 0.4 raw + 0.6 smoothed before coverage/sqrt shaping and a 5×5 separable Gaussian glow). Types 1..4 (ridged noise, plasma curtain, plasma vortex, vertical volumetric) are evaluated procedurally in the sky shader from the same block and do not read the texture array; `auroraIterations` is IFS-only. `auroraTime` is the global sky clock (`setCloudTime`) scaled by `auroraSpeed`. `SkySphere::init`/`update` set `auroraFrame` from `app->getCurrentFrame() % 3` after `fillSkyUniform`. It also packs the atmospheric SDF block from `AtmosphereSettings::atmosphericSdf` (`weather/AtmosphericSdfSettings.hpp`) whenever `AtmosphereSettings` are attached, even when `AtmosphereSettings::enabled` is false, sanitising every value (including `positionMode` 0..2, `fbmFrequency` 0.01..8, `fbmOctaves` 1..8), packing the primitive parameters with the shared brush conventions (`params0`/`params1`) and packing the `windDrivenPositions`/`organicRotation` booleans as 0/1 into `atmSdfMotion.xy`, the `surfaceMode` into `.z` (0 solid, 1 water), the clamped 0..255 `brushIndex` into `.w`, the mask mode/frequency/octaves/threshold into `atmSdfMask` (mode 0..2, frequency 0.001..4, octaves 1..8, threshold 0..1) and the clamped 0.05..1 minimum scale into `atmSdfMaskParams.x` (yzw 0); without attached settings the block stays zero/disabled. The ground flying-dust block is packed from the attached `DustSettings` (`weather/DustSettings.hpp`) with every value sanitised (steps 8..64, coverage 0..1, height >= 0.1, octaves 1..6, domainWarp/windResponse 0..4, turbulence 0..1, speed 0..5, maxDistance >= 1, density/brightness/colour >= 0, `baseHeight` pass-through, `enabled` preserved); `dustWind` carries the host-integrated shared-wind drift (`setDustWindDrift`) regardless of the settings pointer. Without attached settings all dust fields stay zero/disabled.
 
 ### `WaterUBO` (176 B)
 

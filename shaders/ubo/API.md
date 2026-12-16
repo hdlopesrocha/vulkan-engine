@@ -27,7 +27,7 @@ None.
 
 ## Types
 
-### `UniformObject` — 2208 B, CPU twin `vulkan/ubo/UniformObject.hpp`
+### `UniformObject` — 2256 B, CPU twin `vulkan/ubo/UniformObject.hpp`
 
 | Field (offset) | | |
 |---|---|---|
@@ -46,9 +46,11 @@ None.
 | `float diffuseGIIntensity` (300) | `uint diffuseGISteps` (304) | |
 | `vec3 foliageTint` (320) | `float foliageTintStrength` (332) | |
 
+Appended `DirectionalLightData moonLight` at offset 2208 (48 B): `directionEnabled` (scene→Moon direction, enabled), `colorShadow` (linear Moonlight radiance, castShadows), `params` (intensity, shadow softness in y). Size pinned to 2256 B.
+
 Flags are `uint` compared with `== 0u` / `!= 0u`; `debugMode` is `int`.
 
-### `SkyUniform` — 848 B (53 x `vec4`), CPU twin `vulkan/ubo/SkyUniform.hpp`
+### `SkyUniform` — 976 B (61 x `vec4`), CPU twin `vulkan/ubo/SkyUniform.hpp`
 
 Field groups and offsets, in declaration order:
 
@@ -63,6 +65,7 @@ Field groups and offsets, in declaration order:
 - Ground flying dust: `vec4 dustMode` 704 (x enabled 0/1, y steps 8..64, z maxDistance m, w baseHeight m), `vec4 dustShape` 720 (x height m, y coverage 0..1, z noiseScale 1/m, w fbmOctaves 1..6), `vec4 dustWarp` 736 (x domainWarp 0..4, y turbulence 0..1, z windResponse 0..4, w speed 0..5), `vec4 dustMaterial` 752 (x density 0..2, y brightness 0..3, zw reserved 0), `vec4 dustColor` 768 (rgb colour, w reserved 0), `vec4 dustWind` 784 (xy host-integrated shared-wind drift m, zw reserved 0).
 - Atmospheric SDF motion/surface: `vec4 atmSdfMotion` 800 (x windDrivenPositions 0/1, y organicRotation 0/1, z surfaceMode 0 solid / 1 water, w brushIndex 0..255).
 - Atmospheric SDF mask: `vec4 atmSdfMask` 816 (x maskMode 0 disabled / 1 Perlin FBM / 2 ridged Perlin, y maskFrequency cell units, z maskOctaves, w maskThreshold 0..1), `vec4 atmSdfMaskParams` 832 (x maskMinScale 0.05..1, yzw reserved 0).
+- Moon appearance/illusion/Moonlight: `vec3 moonApparentDirection` 848, `moonApparentMagnification` 860, `vec4 moonIllusionParams` 864 (enabled, maxMagnification, horizonInfluence, curve), `vec4 moonAtmosphereParams` 880 (refractionEnabled, refractionLiftRad, verticalCompression, haze01), `vec4 moonHaloParams` 896 (haloEnabled, haloIntensity, haloRadiusRad, elevationDeg), `vec4 moonLightColor` 912 (rgb Moonlight radiance, w active), `vec4 moonPhaseParams` 928 (illuminatedFraction, phaseAngleRad, phaseFactor, lightIntensity), `vec4 moonShadowParams` 944 (castShadows, shadowSoftness, physicalDiameterDeg, apparentDiameterDeg), `vec4 moonTransmittance` 960 (rgb transmittance, w atmosphereEnabled). Source of the fields: [`../../includes/weather/MoonAtmosphere.glsl`](../../includes/weather/MoonAtmosphere.glsl), [`CelestialSphere.glsl`](../../includes/weather/CelestialSphere.glsl), [`Clouds.glsl`](../../includes/weather/Clouds.glsl), [`SolidSurface.glsl`](../../includes/solid/SolidSurface.glsl), and `weather::MoonRuntime`.
 
 ### `SdfParamsUBO` — 80 B, CPU twin `vulkan/ubo/SdfParamsUBO.hpp`
 

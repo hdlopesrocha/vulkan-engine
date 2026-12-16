@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../../weather/MoonRuntime.hpp"
+
 #include "../Renderer.hpp"
 #include "../../core/VulkanApp.hpp"
 #include "../../core/TrackedHandle.hpp"
@@ -55,6 +57,9 @@ public:
 
     // Update sky internals (e.g. SkySphere animation)
     void update(VulkanApp* app);
+    // Publish the per-frame derived Moon state (from MyApp/WeatherSystem).
+    // Queued until the SkySphere exists, then forwarded live.
+    void setMoonRuntime(const weather::MoonRuntime& runtime);
 
     void cleanup(VulkanApp* app) override;
 
@@ -178,6 +183,8 @@ private:
     // Live SkySettings (owned by SceneRenderer), stored by init(app, settings,
     // descriptorSet) so recordAuroraCompute reads the current aurora block.
     SkySettings* skySettings_ = nullptr;
+    bool hasPendingMoonRuntime = false;
+    weather::MoonRuntime pendingMoonRuntime{};
 
     TrackedHandle<VkShaderModule> skyFragModule;
     TrackedHandle<VkShaderModule> skyGridFragModule;

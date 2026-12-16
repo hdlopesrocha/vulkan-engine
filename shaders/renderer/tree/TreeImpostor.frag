@@ -142,6 +142,20 @@ void main() {
 
     vec3 lit = color * sunColor * (NdotL + backLight * 0.22) + ambient +
                sunColor * specular;
+    // Moonlight shares the same bark/leaf response (trunks do not transmit).
+    if (ubo.moonLight.directionEnabled.w > 0.5) {
+        vec3 moonL = impostorSafeNormalize(-ubo.moonLight.directionEnabled.xyz,
+                                           vec3(0.0, 1.0, 0.0));
+        vec3 moonRad = ubo.moonLight.colorShadow.rgb;
+        float moonNdotL = max(dot(N, moonL), 0.0);
+        float moonBack = max(dot(-N, moonL), 0.0) * foliageMask;
+        vec3 moonH = impostorSafeNormalize(moonL + V, N);
+        float moonSpec = pow(max(dot(N, moonH), 0.0),
+                             mix(64.0, 8.0, roughness)) *
+                         (1.0 - roughness) * 0.18 * ao;
+        lit += color * moonRad * (moonNdotL + moonBack * 0.22) +
+               moonRad * moonSpec;
+    }
 
     // Point lights (scene-owned lights plus the optional tree emitter).
     // Impostors are unshadowed: range cutoff then inverse-power attenuation.

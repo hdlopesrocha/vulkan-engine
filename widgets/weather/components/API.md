@@ -47,10 +47,12 @@ Star field editor bound to the `StarSettings` block.
 
 Moon editor bound to the `MoonSettings` block.
 
-- `explicit MoonWidget(MoonSettings& settings)` — binds the settings block.
+- `explicit MoonWidget(MoonSettings& settings, lighting::LightCollection* lights = nullptr, const AtmosphereSettings* atmosphere = nullptr)` — binds the settings block plus optional live scene lights (Sun geometry) and atmosphere block for readout/fallback calculations.
 - `void render() override` — draws the standalone panel.
-- `void renderContent()` — enable, base azimuth/elevation, distance, distance variation, auto orbit, orbit phase/speed/inclination, brightness, earthshine and tint (Weather panel's Moon tab). Draws a live apparent-diameter readout using `2*asin(kMoonRadiusKm/distance)` with the phase-eccentricity distance.
+- `void renderContent()` — draws the Moon tab: physical controls (enable, base azimuth/elevation, distance, distance variation, auto orbit, orbit phase/speed/inclination, brightness, earthshine, tint), Moon Illusion (`illusionEnabled`, `illusionMaxMagnification`, `illusionHorizonInfluence`, `illusionCurve`), atmospheric refraction/compression and halo (`atmosphericRefraction`, `atmosphericCompression`, `haloEnabled`/`Intensity`/`RadiusDeg`), Moonlight (`moonlightEnabled`, `moonlightIntensity`, `moonlightColor`, `moonlightPhaseIntensity`, `moonlightAtmosphericAttenuation`, `moonlightShadows`, `moonlightShadowSoftness`), preset buttons for `weather::MoonPreset::Realistic`/`Cinematic`/`Exaggerated` (`applyMoonPreset`) and live calculated readouts from the same `weather::computeMoonRuntime()` path used by the renderer (physical/apparent diameter, magnification, elevation, refraction, compression, transmittance, illuminated fraction/phase name, Moonlight intensity).
 - `const MoonSettings& settings() const` — live settings accessor used by the Weather look summary for the apparent diameter.
+- `void setLightCollection(lighting::LightCollection* lights)` — rebinds the live Sun direction source on scene switch.
+- `void setAtmosphereSettings(const AtmosphereSettings* atmosphere)` — rebinds the live atmosphere block on scene switch.
 
 ### `AuroraWidget` (`AuroraWidget.hpp`)
 

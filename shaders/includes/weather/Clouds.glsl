@@ -342,6 +342,16 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
     float phase = cloudPhaseHG(cosTheta, clamp(sky.sunForwardG, -0.9, 0.9));
     // Silver lining: bright rim when looking near the sun through thin cloud.
     float silver = pow(max(cosTheta, 0.0), 6.0) * clamp(sky.silverLining, 0.0, 2.0);
+    // Derived Moonlight: zero at New Moon, below the horizon or when disabled;
+    // phase/distance/atmosphere are already folded into sky.moonLightColor.
+    const vec3 moonDir = normalize(sky.moonDirection);
+    const vec3 moonColor = (sky.moonLightColor.w > 0.5)
+        ? max(sky.moonLightColor.rgb, vec3(0.0)) : vec3(0.0);
+    const bool moonActive = dot(moonColor, moonColor) > 1.0e-10;
+    const float moonCos = dot(viewDir, moonDir);
+    const float moonPhase = cloudPhaseHG(moonCos, clamp(sky.sunForwardG, -0.9, 0.9));
+    const float moonSilver = pow(max(moonCos, 0.0), 6.0) *
+                             clamp(sky.silverLining, 0.0, 2.0) * 0.35;
 
     vec3 ambient = (skyBackground * 0.7 + vec3(0.35, 0.38, 0.42) * 0.3)
                  * (0.25 + 0.75 * dayFactor);
@@ -389,20 +399,38 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
                        * max(sky.densityScale, 0.0);
             if (dens > 0.003) {
                 // Light march toward the sun (cheap density: puff field +
-                // reduced base noise, no warp/detail/erosion).
-                float lightTrans = 1.0;
-                float ldt = max(geom.y, 1.0) / float(lsteps);
-                vec3 lp = p + sunDir * ldt * 0.5;
-                for (int j = 0; j < 6; ++j) {
-                    if (j >= lsteps) break;
-                    lightTrans *= exp(-cloudDensityCheapAt(lp) * ldt * 0.012);
-                    lp += sunDir * ldt;
+                // reduced base noise, no warp/detail/erosion). At night the
+                // sun term is zero, so skip its march and spend the samples on
+                // the Moon light march instead.
+                const float ldt = max(geom.y, 1.0) / float(lsteps);
+                const float beers = exp(-dens * dt * 0.012);
+                const float powder = 1.0 - exp(-dens * dt * 0.05);
+                vec3 directLight = vec3(0.0);
+                if (dayFactor > 0.001) {
+                    float lightTrans = 1.0;
+                    vec3 lp = p + sunDir * ldt * 0.5;
+                    for (int j = 0; j < 6; ++j) {
+                        if (j >= lsteps) break;
+                        lightTrans *= exp(-cloudDensityCheapAt(lp) * ldt * 0.012);
+                        lp += sunDir * ldt;
+                    }
+                    directLight += sunColor *
+                        (phase * 2.2 + silver * powder) * lightTrans * dayFactor;
                 }
-                float beers = exp(-dens * dt * 0.012);
-                float powder = 1.0 - exp(-dens * dt * 0.05);
-                vec3 s = (sunColor * (phase * 2.2 + silver * powder) * lightTrans
-                        + ambient * (0.5 + 0.5 * powder)) * dayFactor
-                        + ambient * 0.08;
+                if (moonActive) {
+                    float lightTransM = 1.0;
+                    vec3 lpM = p + moonDir * ldt * 0.5;
+                    for (int j = 0; j < 6; ++j) {
+                        if (j >= lsteps) break;
+                        lightTransM *= exp(-cloudDensityCheapAt(lpM) * ldt * 0.012);
+                        lpM += moonDir * ldt;
+                    }
+                    directLight += moonColor *
+                        (moonPhase * 2.2 + moonSilver * powder) * lightTransM;
+                }
+                vec3 s = directLight
+                       + ambient * (0.5 + 0.5 * powder) * dayFactor
+                       + ambient * 0.08;
                 float a = (1.0 - beers) * transmittance;
                 accum += s * a;
                 transmittance *= beers;
@@ -521,6 +549,12 @@ float cloudSunTransmittance(vec3 worldPos, vec3 sunDirTo) {
     return cloudSunTransmittanceEx(worldPos, sunDirTo, false);
 }
 
+// Directional-light alias (Moonlight and any future directional light reuse
+// the exact same shared cloud transmittance field).
+float cloudLightTransmittance(vec3 worldPos, vec3 dirToLight) {
+    return cloudSunTransmittanceEx(worldPos, dirToLight, false);
+}
+
 // Lite transmittance for the volumetric fog quadrature (multi-tap).
 float cloudSunTransmittanceLite(vec3 worldPos, vec3 sunDirTo) {
     return cloudSunTransmittanceEx(worldPos, sunDirTo, true);
@@ -548,8 +582,10 @@ float cloudShadowAt(vec3 worldPos) {
 // returns the cloud albedo to add over the gradient sky for a reflect ray.
 // (Planar factors, weights and colors unchanged.)
 vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor) {
-    if (sky.cloudsEnabled == 0u) return vec3(0.0);
-    if (reflDir.y < 0.02 || dayFactor <= 0.01) return vec3(0.0);
+    if (sky.cloudsEnabled == 0u || reflDir.y < 0.02) return vec3(0.0);
+    const bool moonActive = sky.moonLightColor.w > 0.5 &&
+                            dot(sky.moonLightColor.rgb, sky.moonLightColor.rgb) > 1.0e-10;
+    if (dayFactor <= 0.01 && !moonActive) return vec3(0.0);
     float cov = 0.0;
     float wsum = 0.0;
     if (sky.lowEnabled != 0u) { cov += cloudShadowField(reflDir.xz / max(reflDir.y, 0.05) * 2000.0, 0) * 0.5; wsum += 0.5; }
@@ -557,12 +593,24 @@ vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor) {
     if (sky.highEnabled != 0u) { cov += cloudShadowField(reflDir.xz / max(reflDir.y, 0.05) * 9000.0, 2) * 0.25; wsum += 0.25; }
     if (wsum <= 0.0) return vec3(0.0);
     cov /= wsum;
-    float sunAmt = max(dot(reflDir, sunDir), 0.0);
-    vec3 cloudCol = mix(vec3(0.75, 0.78, 0.82), vec3(1.05, 1.0, 0.95),
-                        pow(sunAmt, 3.0) * dayFactor);
-    cloudCol *= max(sky.cloudTint, vec3(0.0));
-    return cloudCol * cov * smoothstep(0.02, 0.25, reflDir.y) * dayFactor
-         * clamp(sky.exposure, 0.1, 3.0);
+    vec3 result = vec3(0.0);
+    if (dayFactor > 0.01) {
+        float sunAmt = max(dot(reflDir, sunDir), 0.0);
+        vec3 cloudCol = mix(vec3(0.75, 0.78, 0.82), vec3(1.05, 1.0, 0.95),
+                            pow(sunAmt, 3.0) * dayFactor);
+        cloudCol *= max(sky.cloudTint, vec3(0.0));
+        result += cloudCol * cov * smoothstep(0.02, 0.25, reflDir.y) * dayFactor
+                * clamp(sky.exposure, 0.1, 3.0);
+    }
+    if (moonActive) {
+        float moonAmt = max(dot(reflDir, normalize(sky.moonDirection)), 0.0);
+        vec3 moonCloud = max(sky.moonLightColor.rgb, vec3(0.0)) *
+                         (0.55 + 0.45 * pow(moonAmt, 2.0)) *
+                         max(sky.cloudTint, vec3(0.0));
+        result += moonCloud * cov * smoothstep(0.02, 0.25, reflDir.y) * 1.6 *
+                  clamp(sky.exposure, 0.1, 3.0);
+    }
+    return result;
 }
 
 // ---- Development debug views (§29) ----

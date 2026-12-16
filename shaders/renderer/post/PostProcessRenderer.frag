@@ -4,6 +4,7 @@
 
 #include "../../includes/Locations.glsl"
 #include "../../includes/BlendModes.glsl"
+#include "../../includes/DebugModes.glsl"
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/weather/WindField.glsl"
 #include "../../ubo/SkyUniform.glsl"
@@ -665,5 +666,41 @@ void main() {
         }
     }
 
+    // Moon scalar diagnostics (full-screen readouts of the shared derived
+    // state already packed in SkyUniform; shadow contribution is emitted by
+    // the solid shader and boundary overlay by the sky shader).
+    int dbg = sceneUbo.debugMode;
+    if (dbg >= DEBUG_MODE_MOON_PHYSICAL_DIAMETER &&
+        dbg <= DEBUG_MODE_MOON_HALO_CONTRIBUTION &&
+        dbg != DEBUG_MODE_MOON_SHADOW_CONTRIBUTION) {
+        vec3 moonDbg = vec3(0.0);
+        if (dbg == DEBUG_MODE_MOON_PHYSICAL_DIAMETER) {
+            moonDbg = vec3(clamp(sky.moonShadowParams.z, 0.0, 1.0));
+        } else if (dbg == DEBUG_MODE_MOON_APPARENT_DIAMETER) {
+            moonDbg = vec3(clamp(sky.moonShadowParams.w, 0.0, 1.0));
+        } else if (dbg == DEBUG_MODE_MOON_MAGNIFICATION) {
+            moonDbg = vec3(clamp((sky.moonApparentMagnification - 1.0) / 0.6, 0.0, 1.0));
+        } else if (dbg == DEBUG_MODE_MOON_ELEVATION) {
+            moonDbg = vec3(clamp(sky.moonHaloParams.w / 90.0, 0.0, 1.0));
+        } else if (dbg == DEBUG_MODE_MOON_REFRACTION) {
+            float arcmin = abs(sky.moonAtmosphereParams.y) * 180.0 / PI * 60.0;
+            moonDbg = vec3(clamp(arcmin / 36.0, 0.0, 1.0));
+        } else if (dbg == DEBUG_MODE_MOON_COMPRESSION) {
+            moonDbg = vec3(clamp((1.0 - sky.moonAtmosphereParams.z) / 0.3, 0.0, 1.0));
+        } else if (dbg == DEBUG_MODE_MOON_TRANSMITTANCE) {
+            moonDbg = clamp(sky.moonTransmittance.rgb, vec3(0.0), vec3(1.0));
+        } else if (dbg == DEBUG_MODE_MOON_ILLUMINATION) {
+            moonDbg = vec3(clamp(sky.moonPhaseParams.x, 0.0, 1.0));
+        } else if (dbg == DEBUG_MODE_MOONLIGHT_INTENSITY) {
+            moonDbg = vec3(clamp(sky.moonPhaseParams.w / 0.75, 0.0, 1.0));
+        } else if (dbg == DEBUG_MODE_MOONLIGHT_DIRECTION) {
+            vec3 md = normalize(sky.moonDirection);
+            moonDbg = md * 0.5 + 0.5;
+        } else if (dbg == DEBUG_MODE_MOON_HALO_CONTRIBUTION) {
+            moonDbg = vec3(celestialMoonHalo(normalize(viewDir)));
+        }
+        outColor = vec4(clamp(moonDbg, 0.0, 1.0), 1.0);
+        return;
+    }
     outColor = vec4(finalColor, 1.0);
 }

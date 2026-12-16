@@ -193,6 +193,7 @@ void SkyRenderer::init(VulkanApp* app, SkySettings &settings, VkDescriptorSet de
         skySphere->setCloudWindDrift(pendingCloudWindDrift);
         skySphere->setDustWindDrift(pendingDustWindDrift);
         if (hasPendingCloudsEnabled) skySphere->setCloudsEnabled(pendingCloudsEnabled);
+        if (hasPendingMoonRuntime) skySphere->setMoonRuntime(pendingMoonRuntime);
         skySphere->init(app, settings, descriptorSet);
     } else if (descriptorSet != VK_NULL_HANDLE && skySphere) {
         // SkySphere already created — write its buffer to this additional descriptor set
@@ -247,6 +248,12 @@ void SkyRenderer::setRaycastPixelSize(int px) {
 
 void SkyRenderer::update(VulkanApp* app) {
     if (skySphere) skySphere->update(app);
+}
+
+void SkyRenderer::setMoonRuntime(const weather::MoonRuntime& runtime) {
+    pendingMoonRuntime = runtime;
+    hasPendingMoonRuntime = true;
+    if (skySphere) skySphere->setMoonRuntime(runtime);
 }
 
 Buffer SkyRenderer::getSkyUniformBuffer() const {

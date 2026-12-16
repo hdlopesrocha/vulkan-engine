@@ -41,9 +41,14 @@ vec3 grassShade(vec3 albedo, vec3 N, vec3 L, vec3 worldPos, bool shadowPass) {
     vec3 V = normalize(ubo.viewPosition - worldPos);
     vec3 H = normalize(L + V);
     float NdotH = (NdotL > 0.0) ? max(dot(N, H), 0.0) : 0.0;
-    // Light shining through the blade from behind brightens it.
+    // Thin-blade transmission: light from behind the surface plus a
+    // view-dependent lobe strongest when the camera looks through the blade
+    // toward the sun. Both blades and impostors share this exact expression,
+    // so the LOD hand-off remains bit-consistent.
     float backlit = clamp(dot(-N, L) * 0.5 + 0.5, 0.0, 1.0);
-    float transl = pow(backlit, 2.0) * kGrassTransl;
+    float throughView = pow(clamp(dot(-V, L), 0.0, 1.0), 3.0);
+    float transl = (pow(backlit, 2.0) * 0.65 +
+                    pow(backlit, 1.5) * throughView * 0.55) * kGrassTransl;
     vec3 ambient  = kGrassAmbient            * ubo.lightColor;
     vec3 diffuse  = NdotL                    * ubo.lightColor;
     vec3 specular = pow(NdotH, kGrassShine) * kGrassSpecular * ubo.lightColor;
@@ -53,7 +58,30 @@ vec3 grassShade(vec3 albedo, vec3 N, vec3 L, vec3 worldPos, bool shadowPass) {
         shadow = 1.0 - (1.0 - shadow) * (1.0 - cloudShadow);
     }
     vec3 lighting = ambient + (diffuse + specular) * (1.0 - shadow);
-    return albedo * lighting + albedo * transl * ubo.lightColor * (1.0 - shadow);
+    vec3 result = albedo * lighting +
+                  albedo * transl * ubo.lightColor * (1.0 - shadow);
+    // Physical Moonlight: independent directional contribution using the same
+    // two-sided thin-blade response and cloud transmittance. Zero when disabled,
+    // below the horizon, New Moon or occluded by a cloud.
+    if (ubo.moonLight.directionEnabled.w > 0.5) {
+        vec3 moonL = -normalize(ubo.moonLight.directionEnabled.xyz);
+        vec3 moonRad = ubo.moonLight.colorShadow.rgb;
+        float moonNdotL = max(dot(N, moonL), 0.0);
+        vec3 moonH = normalize(moonL + V);
+        float moonNdotH = (moonNdotL > 0.0) ? max(dot(N, moonH), 0.0) : 0.0;
+        float moonBacklit = clamp(dot(-N, moonL) * 0.5 + 0.5, 0.0, 1.0);
+        float moonThrough = pow(clamp(dot(-V, moonL), 0.0, 1.0), 3.0);
+        float moonTransl = (pow(moonBacklit, 2.0) * 0.65 +
+                            pow(moonBacklit, 1.5) * moonThrough * 0.55) * kGrassTransl;
+        float moonShadow = 0.0;
+        if (!shadowPass && ubo.moonLight.colorShadow.w > 0.5 && (sky.cloudsEnabled != 0u) && moonNdotL > 0.01) {
+            moonShadow = 1.0 - cloudSunTransmittance(worldPos, moonL);
+        }
+        float moonLit = 1.0 - moonShadow;
+        result += albedo * moonRad * (moonNdotL + moonTransl) * moonLit;
+        result += moonRad * pow(moonNdotH, kGrassShine) * kGrassSpecular * moonLit;
+    }
+    return result;
 }
 
 #endif // GRASS_SHADING_GLSL

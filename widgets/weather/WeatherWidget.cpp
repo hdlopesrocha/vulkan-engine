@@ -29,7 +29,7 @@ WeatherWidget::WeatherWidget(weather::WeatherSystem* weatherSystem,
     skyWidget = std::make_unique<SkyWidget>(sky);
     nightWidget = std::make_unique<NightWidget>(sky.night);
     starWidget = std::make_unique<StarWidget>(sky.stars);
-    moonWidget = std::make_unique<MoonWidget>(sky.moon);
+    moonWidget = std::make_unique<MoonWidget>(sky.moon, lights, &atmosphere);
     auroraWidget = std::make_unique<AuroraWidget>(sky.aurora);
     cloudWidget = std::make_unique<CloudWidget>(clouds);
     atmosphereWidget = std::make_unique<AtmosphereWidget>(atmosphere);
@@ -47,10 +47,12 @@ void WeatherWidget::setActiveScene(weather::WeatherSystem* weatherSystem,
                                    lighting::LightCollection* lights) {
     weather = weatherSystem;
     if (lightWidget) lightWidget->setCollection(lights);
+    if (moonWidget) moonWidget->setLightCollection(lights);
 }
 
 void WeatherWidget::setLightCollection(lighting::LightCollection* lights) {
     if (lightWidget) lightWidget->setCollection(lights);
+    if (moonWidget) moonWidget->setLightCollection(lights);
 }
 
 void WeatherWidget::render() {

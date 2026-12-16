@@ -170,8 +170,17 @@ vec4 raymarchGroundDust(vec3 origin, vec3 dir, float maxT,
                    (0.35 + 0.65 * day);
     float forward = 0.45 +
         0.55 * pow(max(dot(rd, sun), 0.0), 4.0);
-    vec3 scatterColor = dustColor * brightness *
-        (ambient + vec3(1.0, 0.96, 0.88) * (forward * day * 1.1));
+    vec3 directScatter = vec3(1.0, 0.96, 0.88) * (forward * day * 1.1);
+    // Moonlight forward scattering through the dust/fog layer (reuses the
+    // derived lunar radiance; zero for New Moon/disabled/below horizon).
+    if (sky.moonLightColor.w > 0.5) {
+        vec3 moonDir = normalize(sky.moonDirection);
+        float moonForward = 0.45 +
+            0.55 * pow(max(dot(rd, moonDir), 0.0), 4.0);
+        directScatter += max(sky.moonLightColor.rgb, vec3(0.0)) *
+                         (moonForward * 1.25);
+    }
+    vec3 scatterColor = dustColor * brightness * (ambient + directScatter);
 
     // Front-to-back march with a per-pixel dither on the start offset to break
     // up slice banding without temporal noise.

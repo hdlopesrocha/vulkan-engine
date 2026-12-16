@@ -1,11 +1,14 @@
-# Celestial sky: real stars and the moon
+# Celestial sky: real stars and the Moon
 
 The sky renderer (`vulkan/renderer/sky/`) draws the night sky from a real
-equirectangular photograph and a physically lit moon. Both the on-screen sky
+equirectangular photograph and a physically lit Moon. Both the on-screen sky
 (`shaders/renderer/sky/SkyRenderer.frag`) and the 2048×1024 reflection probe
 (`SkyRendererEquirect.frag`) include the same
-`shaders/includes/weather/CelestialSphere.glsl`, so reflections and the image behind
-the geometry agree.
+`shaders/includes/weather/CelestialSphere.glsl` and `MoonAtmosphere.glsl`, so
+reflections and the image behind the geometry agree. Moonlight is derived once
+per frame on the CPU (`weather/MoonRuntime.*`) from the same physical Moon
+direction and Sun geometry and drives the scene lighting/shadows; the artistic
+Moon Illusion never changes lighting intensity.
 
 ## Star photograph
 
@@ -27,60 +30,84 @@ pole is at the bottom edge.
 * If the file is missing, a 1×1 black fallback is bound (the descriptor is
   statically used, so it must stay valid) and the shader falls back to the
   procedural direction-space star lattice in `shaders/includes/weather/Stars.glsl`.
+* Stars, constellations and the Milky Way use only the physical view direction.
+  The old haze-dependent star/photo magnification was removed: Moon Illusion
+  affects only the Moon disc and its halo.
 
 Stars fade out below the horizon and are extinguished near it by the same
-air-mass model as the moon.
+air-mass model as the Moon.
 
-## Moon
+## Physical Moon
 
-The moon is a sphere at the authored azimuth/elevation, with the real mean
-apparent diameter (0.52°) at the real mean distance. It has no separate phase
-uniform: the phase is
-computed per pixel from the scene light direction.
+The Moon is a sphere at the authored azimuth/elevation with the real physical
+angular radius `asin(1737.4 km / distance)` (default 384400 km → ~0.52°
+diameter; eccentricity moves it between ~0.49° and ~0.56°). `MoonRuntime` also
+keeps the physical direction, current distance, physical angular diameter,
+apparent refraction-lifted direction, apparent diameter and atmospheric
+transmission as separate fields.
 
-* **Direction** — `moonDirection` in the Sky UBO, built from the authored
-  `MoonSettings::azimuthDeg`/`elevationDeg` base position plus the live orbit
-  phase (`moon.orbitPhaseDeg`) and inclination wobble. `WeatherSystem` advances
-  the phase at the real sidereal rate scaled by `moon.orbitSpeed`, so the moon
-  moves across the sky as the clock runs; the SDF weather system also owns the
-  season's moon distance/eccentricity and brightness.
-* **Phase** — a local tangent basis across the disc gives the visible near-side
-  normal `n` (pointing back at the observer), perturbed by the lunar normal
-  map. The shading blends Lambert with a Lommel-Seeliger term
-  `mu0/(mu0+mu)`; a full moon has the sun opposite the moon and a new moon has
-  it behind. Moving the sun through the Light widget therefore walks through
-  the correct waxing/waning shapes.
-* **Surface** — real lunar maps: LROC albedo, a tangent-space normal map
-  generated from the LOLA elevation, and a packed roughness/AO/height map.
-  The shader maps the visible near-side normal to the lunar equirectangular
-  frame and samples all three (bindings 30/31/32), then lights the
-  normal-mapped surface with a Lambert + Lommel-Seeliger blend. The fallback
-  path keeps the procedural highlands/maria. A faint blue earth-shine lights
-  the dark side; `MoonSettings::tint` (neutral by default) is an optional
-  art tint.
-* **Atmospheric colour** — moonlight is attenuated per channel along the
-  observer's path: Kasten & Young relative airmass × the authored Rayleigh/Mie
-  coefficients and scale height. At 22° the moon is only slightly warm; at 2°
-  the blue channel is almost gone, so the disc turns deep orange-red and is
-  strongly dimmed. Overhead it is neutral white.
-* **Atmospheric lens** — the same airmass/fog path that extinguishes the moon
-  also magnifies the apparent sky. `celestialMagnification()` rises with the
-  airmass and the authored fog density, and `celestialMagnifiedDirection()`
-  samples the Milky Way/star photo at a smaller altitude so its features grow
-  toward the horizon. The moon disc uses the same factor on its angular radius:
-  at the default 22° it is only a few percent larger, while a low moon in dense
-  haze can look up to roughly 1.35x closer. The effect is disabled with the
-  atmosphere gate, and the sun's angular size is intentionally untouched.
-* **Daytime** — there is no day/night gate. A moon above the horizon is lit and
-  added to the sky at full radiance, so it stays visible against the bright
-  daytime sky exactly like the real one.
-* **Clouds and terrain** — the moon is added before the cloud raymarch (clouds
-  occlude it) and the sky pass depth-tests against the terrain depth.
+* **Direction** — `SkySphere::fillSkyUniform` consumes the CPU `MoonRuntime`
+  built from the active scene's `MoonSettings`, live Sun direction and
+  `AtmosphereSettings`. `moonDirection` is the authoritative physical unit
+  direction (scene → Moon) used by Moon phase, Moonlight and shadows;
+  `moonApparentDirection` is the refraction-lifted visual direction used only by
+  the sky disc and halo. Main sky and equirect reflection share the same values.
+* **Phase** — the shader computes the visible near-hemisphere normal per pixel
+  from the apparent disc basis and normal map and lights it from the live sun
+  direction with Lambert + Lommel—Seeliger; moving the Sun walks through New,
+  Waxing/Waning Crescent, Quarters, Gibbous and Full. `MoonRuntime` computes the
+  phase angle, illuminated fraction and a radiometric Lambert phase factor for
+  Moonlight. Earthshine remains a separate faint blue dark-side display term
+  and never contributes to ground illumination.
+* **Surface** — real lunar maps: LROC albedo, tangent-space normal map from
+  LOLA elevation and packed roughness/AO/height (bindings 30/31/32) with a
+  procedural highland/maria fallback. Texture coordinates and phase shading use
+  the normalized apparent disc coordinates and stay stable when the apparent
+  size changes. `moon.tint` is an optional surface tint.
+* **Moon Illusion (artistic, Moon only)** — `illusionEnabled` (default true),
+  `illusionMaxMagnification` (1.0..1.6, default 1.35), `illusionHorizonInfluence`
+  (0..1, default 0.5 → 41° horizon band) and `illusionCurve` (default 2.2)
+  define a smooth nonlinear elevation curve:
+  `h = 1 - smoothstep(0, 1, elevation / span)`, `mag = 1 + (max-1) * h^curve`.
+  The final apparent diameter is `physicalDiameter * mag`; the physical radius
+  is never changed and the curve is disabled cleanly at max=1.0. The old
+  fog-density/haze magnification of the whole sky is gone, so the effect works
+  in clear air and never distorts stars, constellations, the Milky Way or Sun.
+* **Atmospheric refraction and distortion** — when enabled and the atmosphere
+  is active, `MoonRuntime` computes a smooth Bennett-style horizon lift
+  (strongest near the horizon, fading smoothly below it, scaled by existing
+  scattering/haze fields) and applies it only to the apparent sky direction.
+  Differential refraction compresses the disc vertically near the horizon
+  (`verticalCompression` in `[0.75, 1]`), independently of artistic
+  magnification. Moonlight and shadows use the physical direction.
+* **Extinction and haze** — `celestialTransmittance()` reuses the existing
+  Kasten–Young airmass with the scene's Rayleigh/Mie coefficients and scale
+  height and adds the existing homogeneous distance-haze density. The Moon
+  dims and reddens near the horizon; overhead it is nearly neutral. Haze also
+  increases halo prominence and atmospheric scattering but never drives the
+  artistic magnification.
+* **Atmospheric halo** — `celestialMoonHalo()` adds a subtle analytic
+  forward-scattering halo around the apparent Moon in both sky shaders before
+  the cloud march: brightness-, elevation-, haze- and transmittance-dependent,
+  with configurable enable/intensity/radius (`haloIntensity` default 0.25,
+  `haloRadiusDeg` default 4°). It uses no render pass, texture fetch or
+  descriptor.
+* **Atmospheric lunar scattering** — `Atmosphere.glsl::atmosphereLunarScatter()`
+  contributes a small lunar single-scatter term using the existing Rayleigh/Mie
+  phase mixture and lunar radiance, to fog/aerial-perspective in-scatter and
+  night sky background; zero at New Moon, when Moonlight is disabled or below
+  the horizon, and not a constant night-sky lift.
+* **Clouds and terrain** — Moon disc, halo and lunar scattering are added before
+  the cloud march so clouds occlude them; the sky pass depth-tests against
+  terrain. Clouds receive a separate directional Moonlight term and water gets
+  a wave-perturbed Moon BRDF highlight; reflection probes use the same sky
+  shaders.
+* **Daytime** — no day/night gate hides the Moon above the horizon; moving the
+  Sun/weather changes the phase and relative daylight contrast naturally.
 
-The `moon.tint` defaults to neutral white; the visible colour comes from the
-LROC albedo and atmospheric extinction on top of it. The real-map assets and
-their licences are documented in [`assets/textures/sky/README.md`](../assets/textures/sky/README.md);
-the normal/surface maps are regenerated from the LOLA elevation with
+The real-map assets and their licences are documented in
+[`assets/textures/sky/README.md`](../assets/textures/sky/README.md); the
+normal/surface maps are regenerated from the LOLA elevation with
 `scripts/generate_moon_maps.py`.
 
 ## Settings and headless overrides
@@ -96,65 +123,96 @@ are the nested `StarSettings stars` block (`weather/StarSettings.hpp`) and the
 | `stars.mapIntensity` | 1.0 | photo radiance multiplier |
 | `stars.mapTiltDeg` | 62.6 | galactic-plane inclination |
 | `stars.mapYawDeg` | 0 | spin around the zenith |
-| `moon.enabled` | true | draw the moon |
+| `moon.enabled` | true | draw the Moon / allow Moonlight |
 | `moon.azimuthDeg` | 135 | same azimuth convention as Light |
 | `moon.elevationDeg` | 22 | base elevation above the horizon |
-| `moon.distanceKm` | 384400 | mean distance; angular size = 2·asin(R/d) |
+| `moon.distanceKm` | 384400 | mean distance; physical angular size = 2·asin(R/d) |
 | `moon.distanceVariationKm` | 0 | orbital eccentricity (0..30000) |
 | `moon.autoOrbit` | true | advance the orbit phase with the sidereal month |
 | `moon.orbitPhaseDeg` | 0 | live orbital phase (base azimuth + phase) |
 | `moon.orbitInclinationDeg` | 5.145 | elevation wobble of the orbit |
 | `moon.orbitSpeed` | 1.0 | real-time multiplier (1 = real rate) |
-| `moon.brightness` | 1.1 | lit-surface multiplier |
-| `moon.earthshine` | 0.02 | dark-side glow |
+| `moon.brightness` | 1.1 | lit-surface / Moonlight multiplier |
+| `moon.earthshine` | 0.02 | dark-side display glow (never a light source) |
 | `moon.tint` | (1.0, 1.0, 1.0) | surface albedo tint |
+| `moon.illusionEnabled` | true | enable the artistic Moon Illusion |
+| `moon.illusionMaxMagnification` | 1.35 | horizon apparent-size magnification (1.0..1.6) |
+| `moon.illusionHorizonInfluence` | 0.5 | horizon curve band width (0..1) |
+| `moon.illusionCurve` | 2.2 | smooth falloff exponent |
+| `moon.atmosphericRefraction` | true | gravitational/refractive apparent lift |
+| `moon.atmosphericCompression` | 0.6 | vertical flattening near horizon (0..1) |
+| `moon.haloEnabled` | true | analytic atmospheric halo |
+| `moon.haloIntensity` | 0.25 | halo strength (0..2) |
+| `moon.haloRadiusDeg` | 4.0 | halo angular radius (0.5..15°) |
+| `moon.moonlightEnabled` | true | directional Moonlight source |
+| `moon.moonlightIntensity` | 1.0 | user Moonlight multiplier (0..4) |
+| `moon.moonlightColor` | (0.88, 0.92, 1.0) | subtle cool-white Moonlight colour |
+| `moon.moonlightPhaseIntensity` | true | Lambert radiometric curve vs linear fraction |
+| `moon.moonlightAtmosphericAttenuation` | true | attenuate Moonlight by atmospheric transmittance |
+| `moon.moonlightShadows` | true | optional night/twilight SDF Moonlight shadows |
+| `moon.moonlightShadowSoftness` | 16.0 | penumbra scale (0 = hard) |
 
-Headless capture overrides (`MyApp::applySkyEnvOverrides`):
+Presets in the Moon tab (`MoonPreset.hpp`) are **Realistic**
+(maxMag 1.0, subtle halo/Moonlight), **Cinematic** (1.35x, moderate halo and
+Moonlight) and **Exaggerated** (1.6x, stronger horizon influence/halo/
+Moonlight). They only change Moon controls; physical/orbit fields and all
+other weather/light/scene settings are untouched.
+
+Headless capture overrides (`MyApp::applySkyEnvOverrides` and `applySunEnvOverride`):
 
 ```
-VULKAN_SKY_MAP=0|1              photo off/on (0 = procedural fallback)
+VULKAN_SKY_MAP=0|1
 VULKAN_SKY_MAP_INTENSITY=<x>
 VULKAN_SKY_MAP_TILT=<deg>
 VULKAN_SKY_MAP_YAW=<deg>
+VULKAN_SUN="azimuth,elevation[,intensity]"  (optional intensity; 0 disables the residual sun for Moonlight isolation)
 VULKAN_MOON="azimuth,elevation"
-VULKAN_MOON_DIAMETER=<deg>   (maps to the physical distance R/sin(d/2))
-VULKAN_MOON_DISTANCE=<km>    (direct physical distance override)
+VULKAN_MOON_DIAMETER=<deg>       (physical distance R/sin(d/2))
+VULKAN_MOON_DISTANCE=<km>
 VULKAN_MOON_BRIGHTNESS=<x>
 VULKAN_MOON_EARTHSHINE=<x>
 VULKAN_MOON_OFF=1
+VULKAN_MOON_PRESET=realistic|cinematic|exaggerated
+VULKAN_MOON_ILLUSION=0|1
+VULKAN_MOON_ILLUSION_MAX=<1..1.6>
+VULKAN_MOON_ILLUSION_HORIZON=<0..1>
+VULKAN_MOON_ILLUSION_CURVE=<x>
+VULKAN_MOON_REFRACTION=0|1
+VULKAN_MOON_COMPRESSION=<0..1>
+VULKAN_MOON_HALO=0|1
+VULKAN_MOON_HALO_INTENSITY=<x>
+VULKAN_MOON_HALO_RADIUS=<deg>
+VULKAN_MOONLIGHT=0|1
+VULKAN_MOONLIGHT_INTENSITY=<x>
+VULKAN_MOONLIGHT_COLOR="r,g,b"
+VULKAN_MOONLIGHT_PHASE=0|1
+VULKAN_MOONLIGHT_ATMO=0|1
+VULKAN_MOONLIGHT_SHADOWS=0|1
+VULKAN_MOONLIGHT_SHADOW_SOFTNESS=<x>
+VULKAN_MOON_ORBIT_PHASE=<deg>   (disables autoOrbit)
 ```
 
-The equirect probe is cached by a 96-float input signature that includes the
-night colours, star-photo orientation/intensity, moon position/phase inputs,
-sun colour/intensity and cloud parameters, so changing any of them re-renders
-the environment map.
-
-The weather/season system (`weather/`) drives these same `SkySettings` fields:
-the season palette owns star/Milky-Way radiance and moon brightness, the live
-sun elevation (whether set by a time-of-day preset, the Lights tab or
-`VULKAN_SUN`) drives the day factor that reveals them, and the weather preset
-dims them under cloud. See [weather.md](weather.md).
+The equirect probe is cached by the `SKY_SIG_SIZE` input signature (now 192
+floats) that includes the Moon appearance/illusion/refraction/halo/Moonlight
+fields, atmosphere scattering/haze fields, Sun and cloud inputs, so changing any
+of them re-renders the environment map. Because the probe is a ring of
+`MAX_FRAMES_IN_FLIGHT` targets, a signature change refreshes every ring slot
+over the next frames (never just one slot), so post-process fog and reflections
+always sample a map that matches the current frame's sky state.
 
 ## Tests
 
-`scripts/test_sky_celestial.sh` captures day and night frames and asserts:
-
-* the photo is loaded (6000×3000) and a night frame has ≥3× the lit-pixel count
-  of the procedural fallback, with >0.5% coverage (the Milky Way),
-* the daylight moon raises the centre peak from ~158 to ~223 (visible),
-* the daytime disc is neutral white (`r/g ≈ 1`, `b/g ≈ 1`),
-* the 22° moon has `r/b ≈ 1.9` (allowed 1.05–2.0), the 2° moon has
-  `r/b > 2.5` and is substantially dimmer — the atmospheric-colour contract.
-  Both are measured on the moon-minus-moon-off difference, because the now
-  visible night dome would otherwise dilute the tiny low-altitude disc,
-* no validation errors or device loss in any capture.
-
-`scripts/test_sky_stars.sh` still covers the procedural fallback with
-`VULKAN_SKY_MAP=0` (round stars, no streaks, yaw-stable count). Both sky tests
-run with `VULKAN_NO_TREES=1` as an explicit control; the isolated TestScene also
-sets `SceneType::globalForest = false` and `sceneForest = false`, so its
-raymarch table stays at 2 roots / ~900 nodes instead of 11 roots / ~220k nodes
-(which can trip the GPU watchdog). The celestial test asserts that 2-layer table.
-
-Captures land in `logs/celestial/` and `logs/stars/` (ignored by git, per the
-repository capture conventions).
+* `scripts/test_sky_celestial.sh` captures day/night frames and asserts the
+  Milky Way photo vs procedural fallback, daylight Moon visibility, neutral
+  high-Moon colour and low-Moon reddening/dimming.
+* `scripts/test_moon_system.sh` runs the CPU Moon model/preset/serialization
+  tests and headless captures for zenith/45°/20°/10°/3°/1° appearance,
+  Illusion on/off and physical-vs-apparent boundary debug, refraction/halo/haze
+  A/B, star-map invariance with Illusion enabled, sunlit/moonlit clouds,
+  daytime Sun+Moon, full/gibbous/quarter/crescent/new Moonlight ordering on the
+  Realism Test scene using paired Moonlight-off baselines at the same Sun/Moon
+  geometry, Moonlight shadows, terrain Moonlight independence from
+  Illusion and grass Moonlight, with validation-clean log checks.
+* `scripts/bench_moon.sh` measures the AMD Radeon 680M cost of Moon off/new/
+  quarter/full, Moon shadows off, atmospheric attenuation off, maximum Illusion
+  and halo off on the Realism Test scene.

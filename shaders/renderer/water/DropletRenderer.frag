@@ -142,6 +142,15 @@ void main() {
     if (hl > 1e-4) {
         color += ubo.lightColor * 0.35 * pow(max(dot(n, hv / hl), 0.0), 96.0);
     }
+    if (ubo.moonLight.directionEnabled.w > 0.5) {
+        vec3 toMoon = -normalize(ubo.moonLight.directionEnabled.xyz);
+        vec3 hvm = toMoon - v;
+        float hml = length(hvm);
+        if (hml > 1e-4) {
+            color += max(ubo.moonLight.colorShadow.rgb, vec3(0.0)) * 0.35 *
+                     pow(max(dot(n, hvm / hml), 0.0), 96.0);
+        }
+    }
 
     // Debug views: 1 = flat normal, 2 = march step count heat (blue -> red).
     if (pc.params.w > 1.5) {

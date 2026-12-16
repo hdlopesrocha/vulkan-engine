@@ -193,10 +193,17 @@ void drawWeatherTab(Context& ctx) {
     ImGui::Text("Stars: intensity %.2f, real map %s (%.2fx)",
                 target.stars.intensity, target.stars.mapEnabled ? "on" : "off",
                 target.stars.mapIntensity);
-    ImGui::Text("Moon: %.0f km, %.3f° apparent diameter, orbit %s",
+    const MoonSettings& liveMoon = ctx.moon.settings();
+    ImGui::Text("Moon: %.0f km, %.3f° physical, illusion max %.2fx, orbit %s",
                 target.moon.distanceKm,
-                apparentMoonDiameterDeg(ctx.moon.settings()),
+                apparentMoonDiameterDeg(liveMoon),
+                liveMoon.illusionEnabled ? liveMoon.illusionMaxMagnification : 1.0f,
                 target.moon.autoOrbit ? "on" : "off");
+    ImGui::Text("Moonlight: %s, intensity %.2fx, phase curve %s, shadows %s",
+                liveMoon.moonlightEnabled ? "on" : "off",
+                liveMoon.moonlightIntensity,
+                liveMoon.moonlightPhaseIntensity ? "radiometric" : "linear",
+                liveMoon.moonlightShadows ? "on" : "off");
     ImGui::Text("Aurora: %s, type %s, intensity %.2f, iterations %d",
                 target.aurora.enabled ? "enabled" : "disabled",
                 kAuroraTypeNames[std::clamp(static_cast<int>(target.aurora.type),

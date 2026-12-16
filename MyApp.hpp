@@ -37,6 +37,8 @@
 
 #include "vulkan/ubo/UniformObject.hpp"
 #include "vulkan/ubo/SkyUniform.hpp"
+#include "weather/MoonRuntime.hpp"
+#include "weather/MoonPreset.hpp"
 #include "vulkan/core/VulkanApp.hpp"
 #include "vulkan/includes/debug/DebugMode.hpp"
 #include "vulkan/streaming/PublishTarget.hpp"
@@ -381,8 +383,12 @@ public:
     // equirect probe reads (incl. night colours, the star photo, the moon,
     // the aurora block and the sun colour/intensity) plus the quantised cloud
     // clock. 128 floats with the unused tail zeroed.
-    static constexpr size_t SKY_SIG_SIZE = 128;
+    static constexpr size_t SKY_SIG_SIZE = 192;
     uint32_t skyRenderRuns = 0;          // frames actually rendered so far
+    // Consecutive frames still to render after a signature change: the
+    // equirect probe is a ring of SKY_FRAMES targets, so every slot must be
+    // refreshed before the cache is considered current again.
+    uint32_t skySigWarmupLeft = 0;
     float skySig[SKY_SIG_SIZE] = {};     // last rendered input signature (sky + clouds + quantized time)
     bool skySigValid = false;            // skySig holds a rendered frame's values
     // Guards skySig/skySigValid/skyRenderRuns: the render task commits them
@@ -662,6 +668,8 @@ public:
     bool hasEnvironmentEnvOverrides() const;
     void applyPersistentEnvOverrides();
     weather::WeatherSystem* activeWeather_ = nullptr;
+    // Per-frame derived lunar geometry/illusion/phase/Moonlight state.
+    weather::MoonRuntime moonRuntime_{};
     // Weather/season/time-of-day driver: each scene owns its own instance in
     // its SceneEnvironment; activeWeather_ points at the active scene's system.
     EventManager eventManager;
@@ -1224,6 +1232,11 @@ public:
                 this, &textureArrayManager, &materialManager, &materialMixLibrary,
                 &brushMap, sourceCount, proceduralPoolLayers)) {
             std::cerr << "[MyApp] procedural material generator failed to initialize\n";
+        } else if (proceduralMaterials_->loadProfiles("procedural_materials.bin")) {
+            std::cout << "[ProceduralMaterials] loaded persistent profiles "
+                         "(procedural_materials.bin)" << std::endl;
+            if (std::getenv("VULKAN_SDF_QUALITY") == nullptr)
+                settings.proceduralSdf = proceduralMaterials_->quality();
         }
     }
 
@@ -1611,7 +1624,11 @@ public:
         if (std::getenv("VULKAN_NO_SHADOWS") != nullptr) settings.enableShadows = false;
         if (std::getenv("VULKAN_SHADOWS") != nullptr) settings.enableShadows = true;
         if (std::getenv("VULKAN_NO_REFLECTIONS") != nullptr) settings.enableReflections = false;
+        if (const char* env = std::getenv("VULKAN_REFLECTIONS"))
+            settings.enableReflections = env[0] != '0';
         if (std::getenv("VULKAN_NO_REFRACTIONS") != nullptr) settings.enableRefractions = false;
+        if (const char* env = std::getenv("VULKAN_REFRACTIONS"))
+            settings.enableRefractions = env[0] != '0';
         if (const char* env = std::getenv("VULKAN_DIFFUSE_GI"))
             settings.diffuseGIEnabled = env[0] != '0';
         if (const char* env = std::getenv("VULKAN_CLOUDS"))
@@ -1644,8 +1661,37 @@ public:
                    std::getenv("VULKAN_BLEND_TEST") != nullptr) {
             settings.displacementEnabled = true;
         }
+        // The dedicated SDF Materials test scene always exercises live 3D SDF
+        // geometry unless displacement is explicitly disabled.
+        if (std::getenv("VULKAN_SDF_MATERIALS_TEST") != nullptr ||
+            std::getenv("VULKAN_SDF_MATERIAL_SCENE") != nullptr) {
+            if (std::getenv("VULKAN_DISPLACEMENT") == nullptr)
+                settings.displacementEnabled = true;
+        }
+        // The realism scene's material heights are live-displaced only when
+        // its optional procedural-material path is requested (its default
+        // loaded-material scene stays on the fast flat pipelines).
+        if (std::getenv("VULKAN_REALISM_TEST") != nullptr &&
+            std::getenv("VULKAN_REALISM_PROCEDURAL") != nullptr &&
+            std::getenv("VULKAN_DISPLACEMENT") == nullptr) {
+            settings.displacementEnabled = true;
+        }
         if (const char* env = std::getenv("VULKAN_DISPLACEMENT_AO"))
             settings.displacementAOEnabled = env[0] != '0';
+        // Procedural SDF material quality preset override for headless tests
+        // and the AMD Radeon 680M benchmark matrix:
+        // VULKAN_SDF_QUALITY=performance|balanced|high|ultra.
+        if (const char* env = std::getenv("VULKAN_SDF_QUALITY")) {
+            const std::string q = env;
+            ProceduralSdfQuality qualityPreset = ProceduralSdfQuality::Balanced;
+            if (q == "performance" || q == "Performance")
+                qualityPreset = ProceduralSdfQuality::Performance;
+            else if (q == "high" || q == "High" || q == "high-quality")
+                qualityPreset = ProceduralSdfQuality::HighQuality;
+            else if (q == "ultra" || q == "Ultra" || q == "ultra-quality")
+                qualityPreset = ProceduralSdfQuality::UltraQuality;
+            settings.proceduralSdf = ProceduralSdfSettings::preset(qualityPreset);
+        }
         if (!sceneRenderer) return;
         const bool maximum = quality == GraphicsQuality::Maximum;
         sceneRenderer->getAtmosphereSettings().raysEnabled = maximum;
@@ -1660,8 +1706,9 @@ public:
     // §Reference scenes). Applied once, next to the atmosphere overrides.
     //   VULKAN_CLOUD_COVERAGE=<0..1>  sets all three tier coverages
     //   VULKAN_CLOUD_SHADOW=<0..1>    CloudSettings::shadowStrength
-    //   VULKAN_CLOUD_TIME=<seconds>   freeze the cloud clock (stationary clouds;
-    //                                 also freezes the wind drift and shear)
+    //   VULKAN_CLOUD_TIME=<seconds>   freeze the shared environment clock
+    //                                 (stationary clouds/water waves/dust and
+    //                                 vegetation/foliage sway, no wind drift)
     void applyCloudEnvOverrides() {
         if (!sceneRenderer) return;
         CloudSettings& c = sceneRenderer->getCloudSettings();
@@ -1691,19 +1738,43 @@ public:
                   << std::endl;
     }
 
-    // Headless sun override: VULKAN_SUN="azimuth,elevation" in degrees, using
-    // the Light direction-space convention of the test scripts (a sun ABOVE
-    // the horizon has a negative elevation). Re-applied after the weather
-    // system pushes its default look so an explicit env request wins.
+    // Headless sun override: VULKAN_SUN="azimuth,elevation[,intensity]" in
+    // degrees, using the Light direction-space convention of the test scripts
+    // (a sun ABOVE the horizon has a negative elevation). The optional third
+    // value replaces the directional intensity; 0 disables the residual
+    // time-of-day sun so Moonlight captures isolate the lunar source. Re-applied
+    // after the weather system pushes its default look so an explicit env
+    // request wins.
     void applySunEnvOverride() {
         if (const char* sun = std::getenv("VULKAN_SUN")) {
-            float azi = 0.0f, elev = 0.0f;
-            if (std::sscanf(sun, "%f,%f", &azi, &elev) == 2) {
+            float azi = 0.0f, elev = 0.0f, intensity = 0.0f;
+            const int parsed = std::sscanf(sun, "%f,%f,%f", &azi, &elev, &intensity);
+            if (parsed >= 2) {
                 if (lighting::DirectionalLight* primary = activeDirectionalLight()) {
                     primary->setFromSpherical(azi, elev);
+                    if (parsed >= 3)
+                        primary->setIntensity(std::max(intensity, 0.0f));
                 }
             }
         }
+    }
+
+    // Derive the per-frame lunar state once from the active scene's own
+    // MoonSettings, live sun direction and AtmosphereSettings. Published to
+    // SkyRenderer (SkyUniform) and reused for UniformObject::moonLight so
+    // sky, reflections, lighting and shadows cannot disagree.
+    void updateMoonRuntime() {
+        if (!sceneRenderer) return;
+        glm::vec3 sunDirTo(0.0f, -1.0f, 0.0f);
+        if (lighting::DirectionalLight* sun = activeDirectionalLight()) {
+            const glm::vec3 d = sun->getDirection();
+            if (glm::dot(d, d) > 1.0e-12f) sunDirTo = -glm::normalize(d);
+        }
+        moonRuntime_ = weather::computeMoonRuntime(
+            sceneRenderer->getSkySettings().moon, sunDirTo,
+            sceneRenderer->getAtmosphereSettings());
+        if (sceneRenderer->skyRenderer)
+            sceneRenderer->skyRenderer->setMoonRuntime(moonRuntime_);
     }
 
     // Headless overrides for the celestial sphere + moon (night-sky captures).
@@ -1751,6 +1822,54 @@ public:
             s.moon.earthshine = std::max(0.0f, static_cast<float>(std::atof(env)));
         if (const char* env = std::getenv("VULKAN_MOON_OFF"))
             if (env[0] != '0') s.moon.enabled = false;
+        if (const char* env = std::getenv("VULKAN_MOON_PRESET")) {
+            std::string v(env);
+            for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (v == "realistic") weather::applyMoonPreset(s.moon, weather::MoonPreset::Realistic);
+            else if (v == "cinematic") weather::applyMoonPreset(s.moon, weather::MoonPreset::Cinematic);
+            else if (v == "exaggerated") weather::applyMoonPreset(s.moon, weather::MoonPreset::Exaggerated);
+        }
+        if (const char* env = std::getenv("VULKAN_MOON_ILLUSION"))
+            s.moon.illusionEnabled = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_MOON_ILLUSION_MAX"))
+            s.moon.illusionMaxMagnification = static_cast<float>(std::atof(env));
+        if (const char* env = std::getenv("VULKAN_MOON_ILLUSION_HORIZON"))
+            s.moon.illusionHorizonInfluence = static_cast<float>(std::atof(env));
+        if (const char* env = std::getenv("VULKAN_MOON_ILLUSION_CURVE"))
+            s.moon.illusionCurve = static_cast<float>(std::atof(env));
+        if (const char* env = std::getenv("VULKAN_MOON_REFRACTION"))
+            s.moon.atmosphericRefraction = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_MOON_COMPRESSION"))
+            s.moon.atmosphericCompression = static_cast<float>(std::atof(env));
+        if (const char* env = std::getenv("VULKAN_MOON_HALO"))
+            s.moon.haloEnabled = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_MOON_HALO_INTENSITY"))
+            s.moon.haloIntensity = static_cast<float>(std::atof(env));
+        if (const char* env = std::getenv("VULKAN_MOON_HALO_RADIUS"))
+            s.moon.haloRadiusDeg = static_cast<float>(std::atof(env));
+        if (const char* env = std::getenv("VULKAN_MOONLIGHT"))
+            s.moon.moonlightEnabled = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_MOONLIGHT_INTENSITY"))
+            s.moon.moonlightIntensity = static_cast<float>(std::atof(env));
+        if (const char* env = std::getenv("VULKAN_MOONLIGHT_COLOR")) {
+            float r = s.moon.moonlightColor.r, g = s.moon.moonlightColor.g,
+                  b = s.moon.moonlightColor.b;
+            if (std::sscanf(env, "%f,%f,%f", &r, &g, &b) == 3)
+                s.moon.moonlightColor = glm::vec3(r, g, b);
+        }
+        if (const char* env = std::getenv("VULKAN_MOONLIGHT_PHASE"))
+            s.moon.moonlightPhaseIntensity = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_MOONLIGHT_ATMO"))
+            s.moon.moonlightAtmosphericAttenuation = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_MOONLIGHT_SHADOWS"))
+            s.moon.moonlightShadows = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_MOONLIGHT_SHADOW_SOFTNESS"))
+            s.moon.moonlightShadowSoftness = static_cast<float>(std::atof(env));
+        if (const char* env = std::getenv("VULKAN_MOON_ORBIT_PHASE")) {
+            s.moon.autoOrbit = false;
+            s.moon.orbitPhaseDeg = static_cast<float>(std::atof(env));
+        }
+        s.moon = weather::sanitizeMoon(s.moon);
         std::cout << "[MyApp] sky: starMap=" << (s.stars.mapEnabled ? 1 : 0)
                   << " intensity=" << s.stars.mapIntensity
                   << " tilt=" << s.stars.mapTiltDeg
@@ -1969,6 +2088,11 @@ public:
         // only one set.
         if (std::getenv("VULKAN_SHADOWS") != nullptr) settings.enableShadows = true;
         if (std::getenv("VULKAN_NO_REFLECTIONS") != nullptr) settings.enableReflections = false;
+        if (const char* env = std::getenv("VULKAN_REFLECTIONS"))
+            settings.enableReflections = env[0] != '0';
+        if (std::getenv("VULKAN_NO_REFRACTIONS") != nullptr) settings.enableRefractions = false;
+        if (const char* env = std::getenv("VULKAN_REFRACTIONS"))
+            settings.enableRefractions = env[0] != '0';
         // Headless tree-family gates (same toggles as the Settings widget).
         if (const char* env = std::getenv("VULKAN_CORK_TREES"))
             settings.corkTreesEnabled = env[0] != '0';
@@ -2151,6 +2275,13 @@ public:
             wp.tessMaxLevel = 1.0f;
             waterParams.push_back(wp); // Add a third layer to demonstrate pagination in UI even without texture arrays
         }
+        // Headless water foam A/B: VULKAN_WATER_FOAM=0|1 controls the existing
+        // per-layer enableFoam flag (the SDF water path now consumes it for
+        // whitecap and shoreline contact foam).
+        if (const char* env = std::getenv("VULKAN_WATER_FOAM")) {
+            const bool on = env[0] != '0';
+            for (WaterSettings& wp : waterParams) wp.enableFoam = on;
+        }
     }
 
     void createWorldAndBrushes() {
@@ -2269,6 +2400,12 @@ public:
                 sceneManager_->requestGenerate(scene::kTestType, options);
             } else if (kind == "lighting") {
                 sceneManager_->requestGenerate(scene::kLightingTestType, {});
+            } else if (kind == "realism" || kind == "realism-test" ||
+                       kind == "realismtest") {
+                sceneManager_->requestGenerate(scene::kRealismTestType, {});
+            } else if (kind == "sdf-materials" || kind == "sdf" ||
+                       kind == "sdfmaterials") {
+                sceneManager_->requestGenerate(scene::kSdfMaterialTestType, {});
             } else if (kind == "surface-mapping" || kind == "mapping" ||
                        kind == "surfacemapping") {
                 scene::LoadOptions options;
@@ -2733,6 +2870,13 @@ public:
             std::cout << "[MyApp::setup] Test Objects scene selected: "
                       << kTestShapeNames[static_cast<size_t>(selectedTestShape_)]
                       << "\n";
+        } else if (std::getenv("VULKAN_REALISM_TEST") != nullptr) {
+            sceneManager_->requestGenerate(scene::kRealismTestType, {});
+            std::cout << "[MyApp::setup] Realism test scene selected\n";
+        } else if (std::getenv("VULKAN_SDF_MATERIALS_TEST") != nullptr ||
+                   std::getenv("VULKAN_SDF_MATERIAL_SCENE") != nullptr) {
+            sceneManager_->requestGenerate(scene::kSdfMaterialTestType, {});
+            std::cout << "[MyApp::setup] SDF Materials test scene selected\n";
         } else if (std::getenv("VULKAN_SURFACE_MAPPING_SCENE") != nullptr) {
             scene::LoadOptions options;
             options.testMaterialBrushes = testMaterialBrushes_;
@@ -3019,7 +3163,10 @@ public:
 
         // Pump dirty procedural material slots before frame recording. The
         // generator coalesces/throttles edits and dispatches only dirty stages.
-        if (proceduralMaterials_) proceduralMaterials_->update(this, deltaTime);
+        if (proceduralMaterials_) {
+            proceduralMaterials_->setQuality(settings.proceduralSdf);
+            proceduralMaterials_->update(this, deltaTime);
+        }
 
         if (deltaTime > 0.0f) profiler_.times().fps = 1.0f / deltaTime;
         auto cpuUpdateT0 = std::chrono::high_resolution_clock::now();
@@ -3228,6 +3375,12 @@ public:
 
         mainTime += deltaTime;
         lastFrameDelta = deltaTime;
+        // Frozen clock (VULKAN_CLOUD_TIME, reference scenes): every shared-wind
+        // consumer (clouds, water ripples, weather dust, vegetation/foliage
+        // sway) samples the same deterministic clock, so separate runs are
+        // reproducible.
+        const float sceneClock =
+            (cloudTimeFreeze_ >= 0.0f) ? cloudTimeFreeze_ : mainTime;
         // Weather transitions (season/time-of-day/preset) write the live
         // scene's directional light and settings blocks before the sky/cloud/
         // atmosphere uploads below. The active scene owns its WeatherSystem;
@@ -3235,7 +3388,7 @@ public:
         refreshPrimaryLightBinding();
         if (activeWeather_) activeWeather_->update(deltaTime);
         if (sceneRenderer && sceneRenderer->vegetationRenderer) {
-            sceneRenderer->vegetationRenderer->setWindTime(mainTime);
+            sceneRenderer->vegetationRenderer->setWindTime(sceneClock);
             sceneRenderer->vegetationRenderer->setImpostorDistance(settings.impostorDistance);
         }
         if (sceneRenderer && sceneRenderer->foliageRenderer) {
@@ -3259,7 +3412,7 @@ public:
             }
             sceneRenderer->foliageRenderer->setSettings(drawSettings);
             sceneRenderer->foliageRenderer->update(
-                mainTime, windDirection, windStrength);
+                sceneClock, windDirection, windStrength);
             // The far billboards use the same bulk wind so the hand-off
             // between cards and impostors does not change the sway direction.
             if (sceneRenderer->treeImpostorRenderer) {
@@ -3269,11 +3422,7 @@ public:
             }
         }
         if (sceneRenderer && sceneRenderer->skyRenderer) {
-            // Frozen clock (reference scenes): a pure function of the sampled
-            // time, so separate runs form a reproducible time series.
-            const float cloudClock =
-                (cloudTimeFreeze_ >= 0.0f) ? cloudTimeFreeze_ : mainTime;
-            sceneRenderer->skyRenderer->setCloudTime(cloudClock);
+            sceneRenderer->skyRenderer->setCloudTime(sceneClock);
             if (cloudDriftOverride_) {
                 cloudWindDrift_ = cloudDriftValue_;
                 sceneRenderer->skyRenderer->setCloudWindDrift(cloudWindDrift_);
@@ -3333,6 +3482,7 @@ public:
             // Ray-cast quality also drives the sky cloud raymarch (one cloud
             // ray per NxN screen-pixel block).
             sceneRenderer->skyRenderer->setRaycastPixelSize(settings.raycastPixelSize);
+            updateMoonRuntime();
             sceneRenderer->skyRenderer->update(this);
         }
 
@@ -3576,6 +3726,24 @@ public:
             uboStatic.lightElevation = 1.0f;
             uboStatic.lightColor = glm::vec3(0.0f);
             uboStatic.lightCounts = glm::uvec4(0u);
+        }
+        // Derived scene-owned Moonlight directional entry (appended; existing
+        // directional light slots/offsets and LightCollection limits unchanged).
+        uboStatic.moonLight = DirectionalLightUniform{};
+        if (moonRuntime_.moonlightEnabled) {
+            // moonRuntime_.lightDirection is Moon -> scene (the existing
+            // directional convention: shaders negate it to get L toward light).
+            glm::vec3 dir = moonRuntime_.lightDirection;
+            const float len = glm::length(dir);
+            if (len > 1.0e-8f) dir /= len;
+            else dir = glm::vec3(0.0f, 1.0f, 0.0f);
+            uboStatic.moonLight.directionEnabled = glm::vec4(dir, 1.0f);
+            uboStatic.moonLight.colorShadow = glm::vec4(
+                moonRuntime_.moonlightColor,
+                moonRuntime_.castShadows ? 1.0f : 0.0f);
+            uboStatic.moonLight.params = glm::vec4(
+                moonRuntime_.moonlightIntensity,
+                moonRuntime_.shadowSoftness, 0.0f, 0.0f);
         }
         // Seasonal foliage target shared by grass, solid foliage materials and
         // tree impostors (weather/Foliage.glsl).
@@ -4186,6 +4354,8 @@ public:
         // applies unchanged (cloudT collapses to 0).
         {
             const SkySettings& sky = this->sceneRenderer->getSkySettings();
+            const AtmosphereSettings& atmosphere =
+                this->sceneRenderer->getAtmosphereSettings();
             const CloudSettings& clouds = this->sceneRenderer->getCloudSettings();
             const glm::vec3 skyLightDir = [&]() {
                 lighting::DirectionalLight* sun = activeDirectionalLight();
@@ -4241,7 +4411,29 @@ public:
                 sky.aurora.twist, static_cast<float>(sky.aurora.iterations),
                 sky.aurora.glow,
                 sky.aurora.colorLow.x, sky.aurora.colorLow.y, sky.aurora.colorLow.z,
-                sky.aurora.colorHigh.x, sky.aurora.colorHigh.y, sky.aurora.colorHigh.z
+                sky.aurora.colorHigh.x, sky.aurora.colorHigh.y, sky.aurora.colorHigh.z,
+                sky.moon.tint.r, sky.moon.tint.g, sky.moon.tint.b,
+                sky.moon.illusionEnabled ? 1.0f : 0.0f,
+                sky.moon.illusionMaxMagnification, sky.moon.illusionHorizonInfluence,
+                sky.moon.illusionCurve,
+                sky.moon.atmosphericRefraction ? 1.0f : 0.0f,
+                sky.moon.atmosphericCompression,
+                sky.moon.haloEnabled ? 1.0f : 0.0f,
+                sky.moon.haloIntensity, sky.moon.haloRadiusDeg,
+                sky.moon.moonlightEnabled ? 1.0f : 0.0f,
+                sky.moon.moonlightIntensity,
+                sky.moon.moonlightColor.r, sky.moon.moonlightColor.g,
+                sky.moon.moonlightColor.b,
+                sky.moon.moonlightPhaseIntensity ? 1.0f : 0.0f,
+                sky.moon.moonlightAtmosphericAttenuation ? 1.0f : 0.0f,
+                sky.moon.moonlightShadows ? 1.0f : 0.0f,
+                sky.moon.moonlightShadowSoftness,
+                atmosphere.enabled ? 1.0f : 0.0f,
+                atmosphere.scatteringScale,
+                atmosphere.rayleigh.r, atmosphere.rayleigh.g, atmosphere.rayleigh.b,
+                atmosphere.mie.r, atmosphere.mie.g, atmosphere.mie.b,
+                atmosphere.atmosphereHeight,
+                atmosphere.distanceDensity, atmosphere.density
             }};
             bool skySigChanged = false;
             uint32_t skyRuns = 0;
@@ -4256,14 +4448,18 @@ public:
                 }
                 skyRuns = skyRenderRuns;
             }
+            if (skySigChanged) skySigWarmupLeft = VulkanApp::MAX_FRAMES_IN_FLIGHT;
             // Clouds and the animated aurora force a re-render every frame
             // (see comments above): continuous time and, for clouds, the
             // camera-anchored origin. Cloudless aurora-off skies keep the H8
-            // cache (signature check only).
+            // cache (signature check only); a changed signature refreshes all
+            // ring slots over the next SKY_FRAMES frames so no frame can
+            // sample a stale equirect target.
             const bool skyNeedsRender = !this->sceneRenderer->skyRenderer
-                || skyRuns < SKY_CACHE_WARMUP || skySigChanged ||
+                || skyRuns < SKY_CACHE_WARMUP || skySigWarmupLeft > 0 ||
                 cloudsActive || auroraActive;
             if (skyNeedsRender) {
+                if (skySigWarmupLeft > 0) --skySigWarmupLeft;
                 // NOTE: the signature commits only inside the task, after
                 // beginAsyncTask succeeds. Committing it here would mark a
                 // skipped/failed task as rendered, freezing a stale image
@@ -5218,6 +5414,9 @@ public:
                     if (ImGui::MenuItem("Lighting Test")) {
                         sceneManager_->requestGenerate(scene::kLightingTestType, {});
                     }
+                    if (ImGui::MenuItem("SDF Materials")) {
+                        sceneManager_->requestGenerate(scene::kSdfMaterialTestType, {});
+                    }
                     ImGui::EndMenu();
                 }
                 if (ImGui::BeginMenu("Scene Tabs",
@@ -5245,6 +5444,8 @@ public:
                         sceneManager_->requestNewTab(scene::kMusicType, {}, true);
                     if (ImGui::MenuItem("New Lighting Test Tab"))
                         sceneManager_->requestNewTab(scene::kLightingTestType, {}, true);
+                    if (ImGui::MenuItem("New SDF Materials Tab"))
+                        sceneManager_->requestNewTab(scene::kSdfMaterialTestType, {}, true);
                     ImGui::Separator();
                     if (ImGui::MenuItem("Close Current Tab", nullptr, false,
                                         sceneManager_->tabCount() > 1))
@@ -5421,6 +5622,8 @@ public:
                         sceneManager_->requestNewTab(scene::kMusicType, {}, true);
                     if (ImGui::MenuItem("Lighting Test"))
                         sceneManager_->requestNewTab(scene::kLightingTestType, {}, true);
+                    if (ImGui::MenuItem("SDF Materials"))
+                        sceneManager_->requestNewTab(scene::kSdfMaterialTestType, {}, true);
                     ImGui::EndPopup();
                 }
                 sceneTabBarHeight = ImGui::GetWindowSize().y;
@@ -5906,8 +6109,12 @@ public:
         surfaceMappingManager_.reset();
     }
     // Procedural generator owns intermediates, per-slot storage views and a
-    // timestamp query pool; release them while the device is still valid.
-    if (proceduralMaterials_) proceduralMaterials_->shutdown(this);
+    // timestamp query pool; persist edited profiles/quality first, then release
+    // them while the device is still valid.
+    if (proceduralMaterials_) {
+        proceduralMaterials_->saveProfiles("procedural_materials.bin");
+        proceduralMaterials_->shutdown(this);
+    }
 
     // Scene windows own independent offscreen targets/descriptors and ImGui
     // texture handles. Remove them while ImGui and the device are still alive.

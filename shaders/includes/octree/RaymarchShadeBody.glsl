@@ -151,6 +151,24 @@ vec3 rmWaterLobeBackground(bool isReflection, vec3 dir, vec3 toSun,
     return bg;
 }
 
+// Moonlight water specular lobe: incident lunar radiance reflected through
+// the same wave-perturbed interface normal N, with a broadened exponent for
+// water roughness so the highlight spreads/elongates across ripples instead of
+// projecting a hard Moon disc. Zero when Moonlight is disabled/below horizon.
+vec3 rmWaterMoonSpecular(vec3 N, vec3 V, vec3 toMoon, vec3 moonColor,
+                         WaterParamsNamed wp) {
+    if (sky.moonLightColor.w < 0.5) return vec3(0.0);
+    vec3 col = max(moonColor, vec3(0.0));
+    if (dot(col, col) <= 1.0e-10) return vec3(0.0);
+    float ndl = max(dot(N, toMoon), 0.0);
+    if (ndl <= 0.0) return vec3(0.0);
+    vec3 H = normalize(toMoon + V);
+    float power = max(mix(max(wp.specularPower, 1.0), 10.0, 0.55), 2.0);
+    float spec = pow(max(dot(N, H), 0.0), power);
+    float strength = max(wp.specularIntensity, 0.0) * 0.35;
+    return col * (spec * strength * ndl);
+}
+
 #ifndef OCTREE_SOLID_ONLY_SHADE
 // Shade one raymarched solid hit: reconstruct the material payload, fill the
 // shared fragment globals and run the raster solid shading body. Returns the
@@ -215,7 +233,9 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     float foliageWeight = c0.foliageWeight * w.x + c1.foliageWeight * w.y + c2.foliageWeight * w.z;
     if (foliageWeight > 0.0) albedoColor = applyFoliageTint(albedoColor, foliageWeight);
     // Dynamic snow layer (same presence/normal logic as SolidSurface).
-    float snowCoverage = snowPresence(pos, normalize(worldNormal));
+    vec3 snowBaseN = normalize(worldNormal);
+    float snowCoverage = snowPresence(pos, snowBaseN);
+    float snowWetAmount = 0.0;
     if (snowCoverage > 0.001) {
         float coverageAA = clamp(fwidth(snowCoverage), 1.0e-4, 0.25);
         float snowOpacity = smoothstep(0.02 - coverageAA, 0.45 + coverageAA, snowCoverage);
@@ -232,9 +252,15 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
             snowAlbedo = computeTriplanarAlbedoUVs(snowWeights, SNOW_MATERIAL_INDEX, snowUVX, snowUVY, snowUVZ);
         }
         float snowLuma = clamp(dot(snowAlbedo, vec3(0.299, 0.587, 0.114)) / 0.45, 0.0, 1.0);
-        albedoColor = mix(albedoColor, sky.snowColor * mix(0.85, 1.15, snowLuma), snowOpacity);
+        vec3 snowTint = sky.snowColor * mix(0.85, 1.15, snowLuma);
+        float snowWet = snowWetness(pos, snowBaseN) * snowOpacity;
+        snowWetAmount = snowWet;
+        snowTint = mix(snowTint, snowTint * vec3(0.60, 0.66, 0.74), snowWet);
+        albedoColor = mix(albedoColor, snowTint, snowOpacity);
         albedoOpacity = mix(albedoOpacity, 1.0, snowOpacity);
-        roughnessValue = mix(roughnessValue, clamp(sky.snowRoughness, 0.0, 1.0), snowOpacity);
+        float snowRough = clamp(sky.snowRoughness, 0.0, 1.0);
+        snowRough = mix(snowRough, 0.24, snowWet);
+        roughnessValue = mix(roughnessValue, snowRough, snowOpacity);
     }
     vec4 blendedMatFlags = c0.materialFlags * w.x + c1.materialFlags * w.y + c2.materialFlags * w.z;
     vec4 blendedRA = c0.roughnessAOParams * w.x + c1.roughnessAOParams * w.y + c2.roughnessAOParams * w.z;
@@ -251,15 +277,26 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     float cloudShadow = 0.0;
     if (ubo.lightCounts.x > 0u && sky.cloudsEnabled != 0u && dot(worldNormal, toSun) > 0.01)
         cloudShadow = cloudShadowAt(pos);
+    const bool moonLightOn = ubo.moonLight.directionEnabled.w > 0.5;
+    const vec3 toMoon = moonLightOn
+        ? -normalize(ubo.moonLight.directionEnabled.xyz)
+        : vec3(0.0, 1.0, 0.0);
+    float moonCloudShadow = 0.0;
+    if (moonLightOn && ubo.moonLight.colorShadow.w > 0.5 &&
+        sky.cloudsEnabled != 0u && dot(worldNormal, toMoon) > 0.01) {
+        moonCloudShadow = 1.0 - cloudSunTransmittance(pos, toMoon);
+    }
     uint directionalCount = ubo.lightCounts.x;
     uint pointCount = ubo.lightCounts.y;
-    uint lightCount = directionalCount + pointCount;
+    uint lightCount = directionalCount + pointCount + (moonLightOn ? 1u : 0u);
     for (uint i = 0u; i < lightCount; ++i) {
         vec3 L;
         vec3 radiance;
         float shadowMaxT = 0.0;
+        float lightSoftness = ubo.shadowSoftness;
         bool castShadows = false;
         bool primaryDirectional = false;
+        bool moonDirectional = false;
         if (i < directionalCount) {
             DirectionalLightData light = ubo.directionalLights[i];
             L = -normalize(light.directionEnabled.xyz);
@@ -269,8 +306,19 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
             shadowMaxT = (ubo.shadowMaxDistance > 0.0)
                 ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
                 : max(ubo.farPlane, 1.0);
+        } else if (i == directionalCount && moonLightOn) {
+            DirectionalLightData light = ubo.moonLight;
+            L = -normalize(light.directionEnabled.xyz);
+            radiance = light.colorShadow.rgb;
+            castShadows = light.colorShadow.w > 0.5;
+            lightSoftness = light.params.y;
+            moonDirectional = true;
+            shadowMaxT = (ubo.shadowMaxDistance > 0.0)
+                ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
+                : max(ubo.farPlane, 1.0);
         } else {
-            PointLightData light = ubo.pointLights[i - directionalCount];
+            uint pointIndex = i - directionalCount - (moonLightOn ? 1u : 0u);
+            PointLightData light = ubo.pointLights[pointIndex];
             vec3 delta = light.positionRange.xyz - pos;
             float d2 = dot(delta, delta);
             if (d2 < 1.0e-8) continue;
@@ -288,10 +336,13 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
         if (ubo.shadowsEnabled != 0u && castShadows && shadowMaxT > 0.0) {
             int shadowHint = 0;
             visibility = solidShadowTraceRange(pos, worldNormal, L, shadowMaxT,
-                                               RV_CLASS_SHADOW, 1.0, shadowHint);
+                                               RV_CLASS_SHADOW, 1.0,
+                                               lightSoftness, shadowHint);
         }
         if (primaryDirectional)
             visibility = 1.0 - (1.0 - visibility) * (1.0 - cloudShadow);
+        else if (moonDirectional)
+            visibility = 1.0 - (1.0 - visibility) * (1.0 - moonCloudShadow);
         float lit = 1.0 - visibility;
         directDiffuse += albedoColor * radiance * ndl * lit;
         vec3 reflDir = reflect(-L, worldNormal);
@@ -307,6 +358,11 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
         float blendedRefStrength =
             c0.reflectionStrength * w.x + c1.reflectionStrength * w.y +
             c2.reflectionStrength * w.z;
+        if (snowWetAmount > 0.0) {
+            blendedRefStrength = mix(blendedRefStrength,
+                                     max(blendedRefStrength, 0.50),
+                                     snowWetAmount);
+        }
         if (blendedRefStrength > 1e-4) {
             vec3 reflN = normalize(N);
             vec3 reflV = normalize(viewDir);
@@ -317,10 +373,13 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
             vec3 skyApprox = proceduralSkyGradient(
                 normalize(reflDir), sky.horizonColor, sky.zenithColor,
                 sky.exponent);
-            skyApprox *= aoBlend * (1.0 - rough * 0.5);
+            vec3 skyAverage = mix(sky.horizonColor, sky.zenithColor, 0.5) *
+                              (0.70 + 0.30 * aoBlend);
+            skyApprox = mix(skyApprox, skyAverage, rough * 0.72);
+            skyApprox *= aoBlend;
             float envFresnel = mix(fresnel, 1.0,
                                    clamp(blendedRefStrength, 0.0, 1.0)) *
-                               (1.0 - rough);
+                               mix(1.0, 0.28, rough);
             finalColor = mix(finalColor, skyApprox, envFresnel);
         }
     }
@@ -382,9 +441,20 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
 // far), so the default path already scales its work with the visible water.
 vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
                            vec3 N, vec3 Nw, vec3 V, float nearestT,
-                           float remainingTransmittance) {
+                           float remainingTransmittance, RmWaterSurface wave,
+                           out float foamCrestOut, out float foamContactOut,
+                           out float waterDepthOut) {
     const uint pixel = rvmPixelIndex();
     vec3 toSun = normalize(-ubo.lightDirection);
+    const bool moonLightOn = ubo.moonLight.directionEnabled.w > 0.5;
+    const vec3 toMoon = moonLightOn
+        ? -normalize(ubo.moonLight.directionEnabled.xyz) : vec3(0.0, 1.0, 0.0);
+    const vec3 moonColor = moonLightOn
+        ? max(ubo.moonLight.colorShadow.rgb, vec3(0.0)) : vec3(0.0);
+    foamCrestOut = 0.0;
+    foamContactOut = 0.0;
+    waterDepthOut = -1.0;
+    float refrDepth = -1.0;
     vec3 rd = -V;
     float ndv = clamp(dot(Nw, V), 0.0, 1.0);
     // Raster water Fresnel: Schlick base + refraction/reflection mix.
@@ -539,6 +609,12 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
                 vec3 layerCol = shaded.rgb;
                 if (!isReflection) {
                     thickness = min(hitT, max(wp.maxThickness, 0.0));
+                    if (refrDepth < 0.0) {
+                        // Measured normal water column depth for contact foam
+                        // and volumetric in-scatter: the refracted ray's path
+                        // length projected onto the interface normal.
+                        refrDepth = hitT * abs(dot(lobeDir, N));
+                    }
                     vec3 mediumTrans = exp(-min(
                         wp.absorption * max(thickness * wp.absorptionScale, 0.0),
                         vec3(2.5)));
@@ -591,6 +667,38 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     // instead of a marched hit.
     vec3 color = refrCol;
     if (reflectionAllowed) color = mix(refrCol, reflCol, reflMix);
+
+    // Existing per-layer water authoring fields now drive the SDF water path:
+    // single-scattering water-volume in-scatter on the refracted side, then
+    // breaking-crest and shoreline-contact foam using the already-evaluated
+    // Gerstner sample and the measured refracted column depth.
+    const float time = sky.windTime;
+    const float sunVisibility = clamp(1.0 - surfaceShadow, 0.0, 1.0);
+    const vec3 sunColor = max(ubo.lightColor, vec3(0.0));
+    const float volumetricDepth = max(refrDepth, 0.0);
+    const vec3 inScatter = waterVolumetricInscatter(
+        wp, -V, toSun, volumetricDepth, sunColor * sunVisibility);
+    color += inScatter * (reflectionAllowed ? (1.0 - reflMix) : 1.0);
+    if (moonLightOn) {
+        // Moonlit water-column scattering (same scattering coefficients/phase)
+        // and the BRDF highlight from the physical lunar direction.
+        vec3 moonIn = waterVolumetricInscatter(
+            wp, -V, toMoon, volumetricDepth, moonColor);
+        color += moonIn * (reflectionAllowed ? (1.0 - reflMix) : 1.0) * 0.6;
+        color += rmWaterMoonSpecular(Nw, V, toMoon, moonColor, wp);
+    }
+
+    foamCrestOut = waterCrestFoam(wave.crest, wave.slope, hitPos, time,
+                                  refrDepth, wp);
+    foamContactOut = waterContactFoam(refrDepth, wave.crest, hitPos, time, wp);
+    waterDepthOut = refrDepth;
+    const float foamMask = clamp(max(foamCrestOut, foamContactOut), 0.0, 1.0);
+    if (foamMask > 0.0) {
+        vec3 foamRadiance = waterFoamRadiance(wp, sunColor, sunVisibility);
+        if (moonLightOn)
+            foamRadiance += max(wp.foamColor, vec3(0.0)) * moonColor * 0.35;
+        color = mix(color, foamRadiance, foamMask);
+    }
     return color * mix(1.0, 0.55, surfaceShadow);
 }
 
@@ -614,6 +722,11 @@ vec3 rmShadeCompactWaterHit(vec3 rd, vec3 acceptedNormal) {
     if (dot(N, rd) > 0.0) N = -N;
     vec3 V = -rd;
     vec3 toSun = normalize(-ubo.lightDirection);
+    const bool moonLightOn = ubo.moonLight.directionEnabled.w > 0.5;
+    const vec3 toMoon = moonLightOn
+        ? -normalize(ubo.moonLight.directionEnabled.xyz) : vec3(0.0, 1.0, 0.0);
+    const vec3 moonColor = moonLightOn
+        ? max(ubo.moonLight.colorShadow.rgb, vec3(0.0)) : vec3(0.0);
     float ndv = clamp(dot(N, V), 0.0, 1.0);
     float fresnel = clamp(0.02 + 0.98 * pow(1.0 - ndv,
                           clamp(wp.fresnelPower, 1.0, 8.0)), 0.0, 1.0);
@@ -636,6 +749,8 @@ vec3 rmShadeCompactWaterHit(vec3 rd, vec3 acceptedNormal) {
                      max(wp.specularPower, 1.0)) *
                  max(wp.specularIntensity, 0.0);
     color += vec3(1.0, 0.97, 0.90) * spec;
+    if (moonLightOn)
+        color += rmWaterMoonSpecular(N, V, toMoon, moonColor, wp);
     if (any(isnan(color)) || any(isinf(color))) color = wp.waterColor;
     return clamp(color, 0.0, 1.0);
 }
@@ -785,6 +900,14 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
                         uint nearestNode, uint nearestRoot, int nearestBrush,
                         vec3 nearestNormal) {
     rmCount(RM_COUNTER_HITS);
+    if (ubo.debugMode == DEBUG_MODE_SDF_ITERATIONS) {
+        const float t = clamp(float(rmDebugIterations) / 1024.0, 0.0, 1.0);
+        vec3 heat = mix(vec3(0.0, 0.0, 0.8), vec3(0.1, 0.9, 0.2),
+                        clamp(t * 2.0, 0.0, 1.0));
+        heat = mix(heat, vec3(0.95, 0.1, 0.05), clamp(t * 2.0 - 1.0, 0.0, 1.0));
+        outColor = vec4(heat, 1.0);
+        return;
+    }
     // Effective primary LOD at the accepted hit. Preserved verbatim so every
     // shadow ray launched while shading this surface evaluates the same octree
     // representation (rmShadowMarchRoot). rmTraversePrimary also sets it for
@@ -1082,8 +1205,12 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
         // the body bounds both secondary lobes without recomputing it (the
         // local hitDist above stays as-is: it feeds the wave footprint, and
         // reusing nearestT there would perturb the near-water AA by rounding).
+        float foamCrest = 0.0;
+        float foamContact = 0.0;
+        float waterDepth = -1.0;
         vec3 color = shadeRaymarchWaterSDF(wp, hitPos, shadePos, N, Nw, V,
-                                           nearestT, 1.0);
+                                           nearestT, 1.0, wave,
+                                           foamCrest, foamContact, waterDepth);
         // Sun specular highlight (the raster water adds it separately).
         vec3 toSun = normalize(-ubo.lightDirection);
         vec3 halfDir = normalize(toSun + V);
@@ -1098,6 +1225,23 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
             if (rvmEnabled())
                 rvmAccumulatePrimaryOpacity(rvmPixelIndex(), 1.0);
             outColor = rmVisibilityDebugColor();
+            return;
+        }
+        if (ubo.debugMode == DEBUG_MODE_WATER_FOAM_MASK) {
+            outColor = vec4(clamp(foamCrest, 0.0, 1.0),
+                            clamp(foamContact, 0.0, 1.0), 0.0, 1.0);
+            return;
+        }
+        if (ubo.debugMode == DEBUG_MODE_WATER_CONTACT) {
+            outColor = vec4(clamp(0.5 + 0.5 * wave.crest, 0.0, 1.0),
+                            clamp(foamContact, 0.0, 1.0), 0.0, 1.0);
+            return;
+        }
+        if (ubo.debugMode == DEBUG_MODE_SHORE_DIRECTION) {
+            vec2 sd = waterFallbackWaveDir(wp);
+            // RG = packed fallback direction (xz), B = measured-depth flag
+            // (0 in the SDF raymarch path: no screen-space depth gradient).
+            outColor = vec4(sd.x * 0.5 + 0.5, sd.y * 0.5 + 0.5, 0.0, 1.0);
             return;
         }
         outColor = vec4(clamp(color, 0.0, 1.0), 1.0);

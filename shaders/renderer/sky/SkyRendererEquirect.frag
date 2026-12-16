@@ -10,6 +10,8 @@
 
 #include "../../includes/SceneBindings.glsl"
 #include "../../includes/weather/SkyView.glsl"
+#include "../../includes/weather/Atmosphere.glsl"
+#include "../../includes/DebugModes.glsl"
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/weather/Clouds.glsl"
 #include "../../includes/weather/CelestialSphere.glsl"
@@ -105,7 +107,10 @@ void main() {
     vec3 sunColor = mix(ubo.lightColor, ubo.lightColor * warmTint,
                         clamp(sunFactor * userWarmth * 0.5, 0.0, 1.0));
 
-    vec3 color = baseColor + stars + aurora + moon + sunColor * flare;
+    vec3 halo = celestialMoonHalo(dir);
+    vec3 lunarScatter = atmosphereLunarScatter(dir) * (1.0 - dayFactor);
+    vec3 color = baseColor + stars + aurora + moon + halo + lunarScatter +
+                 sunColor * flare;
     // Volumetric clouds in the reflection probe, marched from the camera like
     // the on-screen sky (camera-dependent: MyApp bypasses the H8 cache and
     // re-renders every frame while clouds are active). No direction guard:
@@ -118,6 +123,10 @@ void main() {
                                      + vec3(0.02) * (1.0 - dayFactor),
                                      color, dayFactor, halfSteps);
         color = color * clouds.a + clouds.rgb;
+    }
+    if (ubo.debugMode == DEBUG_MODE_MOON_BOUNDARY) {
+        outColor = vec4(celestialMoonBoundaryDebug(dir), 1.0);
+        return;
     }
     outColor = vec4(color, 1.0);
 }

@@ -1,7 +1,7 @@
 #ifndef UNIFORM_OBJECT_GLSL
 #define UNIFORM_OBJECT_GLSL
 
-// Canonical scene UBO (std140, 2208 B). Single definition shared with the CPU:
+// Canonical scene UBO (std140, 2256 B). Single definition shared with the CPU:
 // vulkan/ubo/UniformObject.hpp — same names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   viewProjection 0, invViewProjection 64, viewPosition 128,
@@ -22,7 +22,7 @@
 //   directionalLights 352, pointLights 544, mappingFlags 2080,
 //   mappingSeedGridMin 2096, mappingSeedGridDim 2112, mappingSeedMeta 2128,
 //   mappingChartGridMin 2144, mappingChartGridDim 2160, mappingChartMeta 2176,
-//   mappingParams 2192.
+//   mappingParams 2192, moonLight 2208.
 // Flags are uint (compare with == 0u / != 0u); debugMode is int.
 const uint LIGHT_MAX_DIRECTIONAL = 4u;
 const uint LIGHT_MAX_POINT = 32u;
@@ -100,6 +100,11 @@ struct UniformObject {
     uvec4 mappingChartGridDim; // offset 2160 x=wordOffset, yzw=dim
     uvec4 mappingChartMeta;    // offset 2176 x=dataWordOffset
     vec4 mappingParams;        // offset 2192 x=seedBlend, y=overlapBlend, z=invIters, w=invTol
+    // Dedicated derived Moonlight directional record (offsets unchanged above).
+    // directionEnabled.xyz = FROM Moon toward scene, colorShadow.rgb = final
+    // linear lunar radiance, colorShadow.w = castShadows, params.x = intensity,
+    // params.y = lunar shadow softness, params.zw reserved.
+    DirectionalLightData moonLight; // offset 2208
 };
 
 #endif // UNIFORM_OBJECT_GLSL

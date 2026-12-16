@@ -3,12 +3,19 @@
 #include "../../Widget.hpp"
 #include "../../../weather/MoonSettings.hpp"
 
-// Moon editor: base position, real distance/eccentricity, orbit and surface
-// look. Illumination comes from the Light direction, so there is no separate
-// moon-phase control; the Orbit Phase slider is the live orbital position.
+namespace lighting { class LightCollection; }
+struct AtmosphereSettings;
+
+// Moon editor: physical position/distance/orbit, artistic Moon Illusion,
+// atmospheric refraction/compression/halo, physical Moonlight and presets.
+// Illumination direction comes from the scene's live sun geometry; no separate
+// moon-phase slider is needed. Real-time readouts use the same CPU MoonRuntime
+// calculation as the renderer.
 class MoonWidget : public Widget {
 public:
-    explicit MoonWidget(MoonSettings& settings);
+    explicit MoonWidget(MoonSettings& settings,
+                        lighting::LightCollection* lights = nullptr,
+                        const AtmosphereSettings* atmosphere = nullptr);
 
     void render() override;
     // Draws the controls without opening a window (Weather widget Moon tab).
@@ -16,7 +23,13 @@ public:
 
     // Live settings accessor for the Weather look summary (apparent diameter).
     const MoonSettings& settings() const { return moon; }
+    // Scene switches replace the light collection; the live settings blocks
+    // (sky/atmosphere) keep stable addresses owned by SceneRenderer.
+    void setLightCollection(lighting::LightCollection* lights) { lights_ = lights; }
+    void setAtmosphereSettings(const AtmosphereSettings* atmosphere) { atmosphere_ = atmosphere; }
 
 private:
     MoonSettings& moon;
+    lighting::LightCollection* lights_ = nullptr;
+    const AtmosphereSettings* atmosphere_ = nullptr;
 };

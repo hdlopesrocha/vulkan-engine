@@ -2,7 +2,7 @@
 #define SKY_UNIFORM_GLSL
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
-// flying-dust UBO (std140, 848 B), set=0 binding=6.
+// flying-dust + moon illusion/moonlight UBO (std140, 976 B), set=0 binding=6.
 // Single definition shared with the CPU: vulkan/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -46,8 +46,12 @@
 //   atmSdfPrimitive1 672, atmSdfExtras 688, then the ground flying-dust block
 //   (weather/DustSettings): dustMode 704, dustShape 720, dustWarp 736,
 //   dustMaterial 752, dustColor 768, dustWind 784, atmSdfMotion 800,
-//   atmSdfMask 816, atmSdfMaskParams 832.
-// 848 is the std140 block size (multiple of 16, 53 x vec4).
+//   atmSdfMask 816, atmSdfMaskParams 832, then the moon block:
+//   moonApparentDirection 848, moonApparentMagnification 860,
+//   moonIllusionParams 864, moonAtmosphereParams 880, moonHaloParams 896,
+//   moonLightColor 912, moonPhaseParams 928, moonShadowParams 944,
+//   moonTransmittance 960.
+// 976 is the std140 block size (multiple of 16, 61 x vec4).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -250,6 +254,17 @@ struct SkyUniform {
     vec4 atmSdfMask;             // offset 816
     // x maskMinScale (0.05..1), yzw reserved 0.
     vec4 atmSdfMaskParams;       // offset 832
+
+    // ── Moon appearance, illusion, refraction and Moonlight ──
+    vec3 moonApparentDirection;  // offset 848  refraction-lifted visual direction
+    float moonApparentMagnification; // offset 860  artistic scale (physical radius unchanged)
+    vec4 moonIllusionParams;     // offset 864  x enabled, y maxMag, z horizonInfluence, w curve
+    vec4 moonAtmosphereParams;   // offset 880  x refractionEnabled, y liftRad, z compression, w haze01
+    vec4 moonHaloParams;         // offset 896  x haloEnabled, y intensity, z radiusRad, w elevationDeg
+    vec4 moonLightColor;         // offset 912  rgb Moonlight radiance, w active
+    vec4 moonPhaseParams;        // offset 928  x illuminatedFraction, y phaseAngleRad, z phaseFactor, w intensity
+    vec4 moonShadowParams;       // offset 944  x castShadows, y softness, z physicalDeg, w apparentDeg
+    vec4 moonTransmittance;      // offset 960  rgb transmittance, w atmosphereEnabled
 };
 
 #endif // SKY_UNIFORM_GLSL

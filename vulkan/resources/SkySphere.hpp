@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/VulkanApp.hpp"
+#include "../../weather/MoonRuntime.hpp"
 #include <vector>
 #include <memory>
 
@@ -47,6 +48,13 @@ public:
     // Whether the real lunar albedo/normal/surface maps were loaded and bound
     // (bindings 30/31/32). False keeps the procedural moon path.
     void setMoonTexturesAvailable(bool available) { moonTexturesAvailable_ = available; }
+    // Derived lunar geometry/illusion/Moonlight state for the current frame.
+    // MyApp computes it once from the active scene's MoonSettings, sun and
+    // atmosphere, then fills both SkyUniform and UniformObject::moonLight.
+    void setMoonRuntime(const weather::MoonRuntime& runtime) {
+        moonRuntime_ = runtime;
+        moonRuntimeValid_ = true;
+    }
 
     // Write sky UBO buffer to an additional descriptor set (for multi-frame setups)
     void writeDescriptorSet(VulkanApp* app, VkDescriptorSet descriptorSet);
@@ -82,5 +90,10 @@ private:
     bool starMapAvailable_ = false;
     // True when the real lunar maps are loaded and bound at 30/31/32.
     bool moonTexturesAvailable_ = false;
+    // Last derived lunar state (valid after the first MyApp update). The
+    // fallback computes geometry/phase with a default sun direction so the
+    // initial init() upload still has sane values before the first frame.
+    weather::MoonRuntime moonRuntime_{};
+    bool moonRuntimeValid_ = false;
     // Note: no stored VulkanApp*; callers must pass VulkanApp* to init/update as needed
 };
