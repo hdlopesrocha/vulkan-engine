@@ -13,11 +13,12 @@ class TextureArrayManager;
 class Brush3dManager;
 class Settings;
 
-// Interactive editor for the GPU procedural texture generator. Every source
+// Interactive editor for the GPU procedural material generator. Every source
 // material in the 113-entry catalogue has its own profile (family, subtype,
-// colours, geometry/junction controls, imperfections, roughness/shininess and
-// explicit imperfections) and a generated counterpart addressed by the
-// brushIndex MSB. Title is exactly "Procedural Materials".
+// colours, 3D SDF component percentages/organic mix/relief depth, geometry and
+// junction controls, imperfections, roughness/shininess) plus a generated
+// texture-array counterpart addressed by the brushIndex MSB. Title is exactly
+// "Procedural Materials".
 class ProceduralMaterialsWidget : public Widget {
 public:
     ProceduralMaterialsWidget(ProceduralMaterialGenerator* generator,
@@ -32,6 +33,7 @@ private:
     void drawMaterialSelector(bool& changed);
     void drawMaterialInfo(bool& changed);
     void drawColours(bool& changed);
+    void drawComponents(bool& changed);
     void drawStructure(bool& changed);
     void drawImperfections(bool& changed);
     void drawSurface(bool& changed);

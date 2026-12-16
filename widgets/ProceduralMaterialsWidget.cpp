@@ -82,11 +82,12 @@ void ProceduralMaterialsWidget::render() {
 
     bool changed = false;
     std::vector<ImGuiComponents::ColumnSection> sections;
-    sections.reserve(7);
+    sections.reserve(8);
     sections.push_back({[&]() { drawMaterialSelector(changed); }});
     sections.push_back({[&]() { drawPreview(); }, 390.0f});
     sections.push_back({[&]() { drawMaterialInfo(changed); }});
     sections.push_back({[&]() { drawColours(changed); }});
+    sections.push_back({[&]() { drawComponents(changed); }});
     sections.push_back({[&]() { drawStructure(changed); }});
     sections.push_back({[&]() { drawImperfections(changed); }});
     sections.push_back({[&]() { drawSurface(changed); }});
@@ -297,6 +298,38 @@ void ProceduralMaterialsWidget::drawColours(bool& changed) {
                                 "%.2f", "How strongly joint/crack colour bleeds into faces.");
     changed |= SliderFloatField("Accent Amount", &s.accentAmount, 0.0f, 1.0f,
                                 "%.2f", "Coverage of moss/rust/pattern/glaze accents.");
+}
+
+void ProceduralMaterialsWidget::drawComponents(bool& changed) {
+    using namespace ImGuiComponents;
+    ImGuiHelpers::SectionTitle("3D SDF Components & Biome Mixing");
+    ColSeparator();
+    ProceduralTextureSettings& s = generator->settings(selectedBase);
+    changed |= SliderFloatField("Primary Component %", &s.primaryFraction, 0.0f, 100.0f,
+                                "%.1f", "Target surface share of the primary 3D SDF solid component.");
+    changed |= SliderFloatField("Secondary Component %", &s.secondaryFraction, 0.0f, 100.0f,
+                                "%.1f", "Target share of the secondary 3D SDF colour/structure component.");
+    changed |= SliderFloatField("Joint / Crevice %", &s.jointFraction, 0.0f, 100.0f,
+                                "%.1f", "Share of the recessed joint/crevice component vs. solid faces.");
+    changed |= SliderFloatField("Accent / Moss %", &s.accentFraction, 0.0f, 100.0f,
+                                "%.1f", "Target coverage of the 3D accent component (moss, rust, glaze, crystal).");
+    ImGuiHelpers::SetTooltipIfHovered(
+        "The four percentages are normalized by the shared 3D SDF evaluator. They select "
+        "component coverage/weights inside each material and across mixed biome/ground contributions.");
+    changed |= SliderFloatField("Organic Mixing", &s.organicBlend, 0.0f, 1.0f,
+                                "%.2f", "Widens and noise-perturbs component boundaries for organic biome/ground blends.");
+    changed |= SliderFloatField("3D SDF Relief (m)", &s.sdfRelief, 0.0f, 4.0f,
+                                "%.2f", "Physical world-space relief depth of the 3D SDF composition (metres).");
+    bool enabled = s.sdfEnabled;
+    if (ImGui::Checkbox("Live 3D SDF Material (ray-marched)", &enabled)) {
+        s.sdfEnabled = enabled;
+        changed = true;
+    }
+    ImGuiHelpers::SetTooltipIfHovered(
+        "Evaluate the 3D SDF components at world-space sample points during ray marching and "
+        "shading. When disabled the baked texture-array slice is used as fallback.");
+    ImGui::TextDisabled("3D field: 4 components (primary/secondary/joint/accent), world-space q = pos * uvScale");
+    ImGui::TextDisabled("Generator preview bakes the z=0.5 slice of this same 3D evaluator; ray march uses full 3D.");
 }
 
 void ProceduralMaterialsWidget::drawStructure(bool& changed) {
