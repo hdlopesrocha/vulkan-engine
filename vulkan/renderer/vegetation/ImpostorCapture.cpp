@@ -96,21 +96,21 @@ void ImpostorCapture::cleanup(VulkanApp* app) {
     captureInstMapped = nullptr;
 
     if (capturePipeline != VK_NULL_HANDLE) {
-        app->resources.removePipeline(capturePipeline);
-        vkDestroyPipeline(device, capturePipeline, nullptr);
+        app->releasePipeline(capturePipeline);
+        capturePipeline = VK_NULL_HANDLE;
     }
     if (capturePipelineLayout != VK_NULL_HANDLE) {
-        app->resources.removePipelineLayout(capturePipelineLayout);
-        vkDestroyPipelineLayout(device, capturePipelineLayout, nullptr);
+        app->releasePipelineLayout(capturePipelineLayout);
+        capturePipelineLayout = VK_NULL_HANDLE;
     }
 
     if (uboDescSetLayout != VK_NULL_HANDLE) {
-        app->resources.removeDescriptorSetLayout(uboDescSetLayout);
-        vkDestroyDescriptorSetLayout(device, uboDescSetLayout, nullptr);
+        app->releaseDescriptorSetLayout(uboDescSetLayout);
+        uboDescSetLayout = VK_NULL_HANDLE;
     }
     if (texDescSetLayout != VK_NULL_HANDLE) {
-        app->resources.removeDescriptorSetLayout(texDescSetLayout);
-        vkDestroyDescriptorSetLayout(device, texDescSetLayout, nullptr);
+        app->releaseDescriptorSetLayout(texDescSetLayout);
+        texDescSetLayout = VK_NULL_HANDLE;
     }
 
     if (depthView   != VK_NULL_HANDLE) { app->resources.removeImageView(depthView);   vkDestroyImageView(device, depthView, nullptr); }
@@ -733,6 +733,7 @@ void ImpostorCapture::createPipeline(VulkanApp* app) {
     VkShaderModule vertShader = app->getOrCreateShaderModule("shaders/renderer/vegetation/ImpostorCapture.vert.spv");
     VkShaderModule fragShader = app->getOrCreateShaderModule("shaders/renderer/vegetation/ImpostorCapture.frag.spv");
 
+    (void)device;
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[0].stage  = VK_SHADER_STAGE_VERTEX_BIT;
@@ -756,105 +757,34 @@ void ImpostorCapture::createPipeline(VulkanApp* app) {
         VkVertexInputAttributeDescription{ ATTR_INSTANCE, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0 },
     };
 
-    VkPipelineVertexInputStateCreateInfo vertexInput{};
-    vertexInput.sType                           = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    vertexInput.vertexBindingDescriptionCount   = 2;
-    vertexInput.pVertexBindingDescriptions      = bindingDescs;
-    vertexInput.vertexAttributeDescriptionCount = static_cast<uint32_t>(attrs.size());
-    vertexInput.pVertexAttributeDescriptions    = attrs.data();
-
-    VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
-    inputAssembly.sType    = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-
-    VkPipelineViewportStateCreateInfo viewportState{};
-    viewportState.sType         = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-    viewportState.viewportCount = 1;
-    viewportState.scissorCount  = 1;
-
-    VkDynamicState dynStates[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-    VkPipelineDynamicStateCreateInfo dynState{};
-    dynState.sType             = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-    dynState.dynamicStateCount = 2;
-    dynState.pDynamicStates    = dynStates;
-
-    VkPipelineRasterizationStateCreateInfo rasterizer{};
-    rasterizer.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-    rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
-    rasterizer.cullMode    = VK_CULL_MODE_NONE;
-    rasterizer.frontFace   = VK_FRONT_FACE_CLOCKWISE;
-    rasterizer.lineWidth   = 1.0f;
-
-    VkPipelineMultisampleStateCreateInfo multisample{};
-    multisample.sType                = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-
-    // Three color blend attachments (albedo, normal, depth).
-    VkPipelineColorBlendAttachmentState blendAtts[3]{};
-    for (auto& b : blendAtts) {
-        b.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
-                         | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-        b.blendEnable    = VK_FALSE;
-    }
-    VkPipelineColorBlendStateCreateInfo colorBlend{};
-    colorBlend.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    colorBlend.attachmentCount = 3;
-    colorBlend.pAttachments    = blendAtts;
-
-    VkPipelineDepthStencilStateCreateInfo depthStencil{};
-    depthStencil.sType            = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depthStencil.depthTestEnable  = VK_TRUE;
-    depthStencil.depthWriteEnable = VK_TRUE;
-    depthStencil.depthCompareOp   = VK_COMPARE_OP_LESS;
-
     VkPushConstantRange pcRange{};
     pcRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     pcRange.size       = sizeof(CapturePC);
 
-    VkDescriptorSetLayout layouts[3] = { uboDescSetLayout, texDescSetLayout, sharedVegRenderer->getWindParamsDescSetLayout() };
-    VkPipelineLayoutCreateInfo layoutInfo{};
-    layoutInfo.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    layoutInfo.setLayoutCount         = 3;
-    layoutInfo.pSetLayouts            = layouts;
-    layoutInfo.pushConstantRangeCount = 1;
-    layoutInfo.pPushConstantRanges    = &pcRange;
-    if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &capturePipelineLayout) != VK_SUCCESS)
-        throw std::runtime_error("ImpostorCapture: pipelineLayout creation failed");
-    app->resources.addPipelineLayout(capturePipelineLayout, "ImpostorCapture: capturePipelineLayout");
+    GraphicsPipelineConfig cfg{};
+    cfg.polygonMode = VK_POLYGON_MODE_FILL;
+    cfg.cullMode = VK_CULL_MODE_NONE;
+    cfg.frontFace = VK_FRONT_FACE_CLOCKWISE;
+    cfg.depthTestEnable = true;
+    cfg.depthWriteEnable = true;
+    cfg.depthCompareOp = VK_COMPARE_OP_LESS;
+    cfg.colorFormats = {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
+                        VK_FORMAT_R32_SFLOAT};
+    cfg.depthFormat = VK_FORMAT_D32_SFLOAT;
+    cfg.blendEnable = false;
 
-    VkGraphicsPipelineCreateInfo pipelineInfo{};
-    pipelineInfo.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    pipelineInfo.stageCount          = 2;
-    pipelineInfo.pStages             = stages;
-    pipelineInfo.pVertexInputState   = &vertexInput;
-    pipelineInfo.pInputAssemblyState = &inputAssembly;
-    pipelineInfo.pViewportState      = &viewportState;
-    pipelineInfo.pDynamicState       = &dynState;
-    pipelineInfo.pRasterizationState = &rasterizer;
-    pipelineInfo.pMultisampleState   = &multisample;
-    pipelineInfo.pColorBlendState    = &colorBlend;
-    pipelineInfo.pDepthStencilState  = &depthStencil;
-    pipelineInfo.layout              = capturePipelineLayout;
-
-    // Dynamic rendering (no render pass)
-    VkFormat colorFormats[3] = { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32_SFLOAT };
-    VkPipelineRenderingCreateInfo renderingInfo{};
-    renderingInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    renderingInfo.colorAttachmentCount = 3;
-    renderingInfo.pColorAttachmentFormats = colorFormats;
-    renderingInfo.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
-    pipelineInfo.pNext = &renderingInfo;
-    pipelineInfo.renderPass = VK_NULL_HANDLE;
-
-    pipelineInfo.subpass             = 0;
-    {
-        std::lock_guard<std::mutex> compileLock(pipelineCompileMutex());
-        if (vkCreateGraphicsPipelines(device, app->getPipelineCache(), 1, &pipelineInfo, nullptr, &capturePipeline) != VK_SUCCESS)
-            throw std::runtime_error("ImpostorCapture: pipeline creation failed");
-    }
-    app->resources.addPipeline(capturePipeline, "ImpostorCapture: capturePipeline");
-
-    // Shader modules are cached by VulkanApp — kept alive for app lifetime.
+    std::vector<VkDescriptorSetLayout> layouts = {
+        uboDescSetLayout, texDescSetLayout,
+        sharedVegRenderer->getWindParamsDescSetLayout()};
+    auto pipelineAndLayout = app->createGraphicsPipeline(
+        {stages[0], stages[1]},
+        std::vector<VkVertexInputBindingDescription>{bindingDescs[0],
+                                                     bindingDescs[1]},
+        attrs, layouts, &pcRange, cfg);
+    capturePipeline = pipelineAndLayout.first;
+    capturePipelineLayout = pipelineAndLayout.second;
+    if (capturePipeline == VK_NULL_HANDLE)
+        throw std::runtime_error("ImpostorCapture: pipeline creation failed");
 }
 
 void ImpostorCapture::createUBO(VulkanApp* app) {

@@ -961,6 +961,8 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
         octreeRaymarchRenderer->init(app);
     }
 
+    if (app) app->noteScenePipelinesReady();
+
     // Register listener so we update the main descriptor set when texture arrays are allocated later
     if (textureArrayManager) {
         textureArrayManager->addAllocationListener([this, app, textureArrayManager]() {

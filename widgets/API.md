@@ -281,11 +281,11 @@ Per-clip video panel with transport, live previews and video-slot material assig
 
 ### `VulkanResourcesManagerWidget` (`VulkanResourcesManagerWidget.hpp`)
 
-Instance/device/swapchain/queue/descriptor/pipeline views plus per-queue in-flight activity history.
+Instance/device/swapchain/queue/descriptor/pipeline views, per-queue in-flight activity history and the Pipeline Manager diagnostics tree (`PipelineStats`: requests/unique/dedup, compile counts/times/failures/queue/workers, shader-module and layout reuse, persistent cache load/save, graphics-library/binary statistics and prewarm counters).
 
 - `VulkanResourcesManagerWidget(VulkanResourceManager* mgr_)` — binds the resource manager (not owned).
-- `void updateWithApp(VulkanApp* app)` — per-frame cached value refresh; the app pointer is not stored.
-- `void render() override` — draws the panels.
+- `void updateWithApp(VulkanApp* app)` — per-frame cached value refresh (including `app->getPipelineStats()`); the app pointer is not stored.
+- `void render() override` — draws the panels, including the `Pipeline Manager` tree node.
 
 ### Weather editor and components
 

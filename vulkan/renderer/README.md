@@ -9,7 +9,7 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 | File / folder | Purpose |
 |---|---|
 | `Renderer.hpp` | Lifecycle interface for renderers: `cleanup(VulkanApp*)` and `setCmdState(CommandBufferState*)`. |
-| `RendererUtils.hpp`, `.cpp` | VMA image creation, fullscreen pipeline builder, layout transitions, dynamic-rendering scope helpers and blade constants; `.cpp` holds `BarrierStats::endFrameReport`. |
+| `RendererUtils.hpp`, `.cpp` | VMA image creation, fullscreen pipeline builder (builds a canonical `GraphicsPipelineDesc`, shares shader modules/layouts and deduplicates through `PipelineManager`), layout transitions, dynamic-rendering scope helpers and blade constants; `.cpp` holds `BarrierStats::endFrameReport`. |
 | `SceneRenderer.hpp`, `.cpp` | Scene orchestrator: staged init (`beginInit`/`pollInit`/`finishInit`), layer state, chunk drain/publish, descriptor sets (including the material-mixing upload manager wiring and set-0 bindings 42–44 surface-mapping buffers via `setSurfaceMappingBuffers` and binding 45 procedural profile table via `setProceduralMaterialBuffer`) and sub-renderer ownership. |
 | `SceneDescriptorLayout.hpp`, `.cpp` | Builds the set-0 scene layout and per-frame/static sets (frame UBO, texture arrays, materials, sky, water, wind field, hierarchical material-mixing noise + tables, surface-mapping tables 42–44 and procedural profile table 45); optional descriptor-buffer query layout. |
 | `SceneLayerState.hpp`, `.cpp` | Per-layer chunk map, deferred-delete map, recursive mutex and generation `ThreadPool`. |

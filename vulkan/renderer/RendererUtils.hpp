@@ -3,6 +3,9 @@
 #include "../core/PipelineCompileLock.hpp"
 
 #include "../core/VulkanApp.hpp"
+#include "../pipeline/PipelineHash.hpp"
+#include "../pipeline/PipelineManager.hpp"
+#include <algorithm>
 #include <vulkan/vulkan.h>
 #include <atomic>
 #include <cstdint>
@@ -135,6 +138,12 @@ inline VkPipeline buildFullscreenPipeline(
     ca.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                         VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     ca.blendEnable    = opts.blendEnable ? VK_TRUE : VK_FALSE;
+    ca.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    ca.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+    ca.colorBlendOp = VK_BLEND_OP_ADD;
+    ca.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    ca.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    ca.alphaBlendOp = VK_BLEND_OP_ADD;
 
     // Effective colour formats: an explicit per-attachment list wins, else the
     // caller's single format is replicated colorAttachmentCount times. Both the
@@ -189,13 +198,78 @@ inline VkPipeline buildFullscreenPipeline(
     pi.pNext = &renderingInfo;
     pi.renderPass = VK_NULL_HANDLE;
 
-    VkPipeline pipeline = VK_NULL_HANDLE;
-    {
-        std::lock_guard<std::mutex> compileLock(pipelineCompileMutex());
-        if (vkCreateGraphicsPipelines(device, app->getPipelineCache(), 1, &pi, nullptr, &pipeline) != VK_SUCCESS)
-            throw std::runtime_error(std::string("Failed to create pipeline: ") + name);
+    PipelineManager& manager = app->pipelineManager();
+    GraphicsPipelineDesc desc;
+    desc.flags = pi.flags;
+    if (!manager.pipelineLayoutKey(layout, desc.layoutKey)) {
+        uint64_t handle = 0;
+        std::memcpy(&handle, &layout, std::min(sizeof(handle), sizeof(layout)));
+        PipelineHash::appendU8(desc.layoutKey, 0x7fu);
+        PipelineHash::appendU64(desc.layoutKey, handle);
     }
-    app->resources.addPipeline(pipeline, name);
+    for (const VkPipelineShaderStageCreateInfo& stage : stages) {
+        ShaderStageKey key;
+        manager.shaderStageKeyFromCreateInfo(stage, key);
+        desc.stages.push_back(std::move(key));
+    }
+    desc.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    desc.primitiveRestartEnable = VK_FALSE;
+    desc.patchControlPoints = 0;
+    desc.viewportCount = 1;
+    desc.scissorCount = 1;
+    desc.dynamicStates = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    desc.depthClampEnable = rs.depthClampEnable;
+    desc.rasterizerDiscardEnable = rs.rasterizerDiscardEnable;
+    desc.polygonMode = rs.polygonMode;
+    desc.cullMode = rs.cullMode;
+    desc.frontFace = rs.frontFace;
+    desc.depthBiasEnable = rs.depthBiasEnable;
+    desc.lineWidth = rs.lineWidth;
+    desc.rasterizationSamples = ms.rasterizationSamples;
+    desc.sampleShadingEnable = ms.sampleShadingEnable;
+    desc.minSampleShading = ms.minSampleShading;
+    desc.alphaToCoverageEnable = ms.alphaToCoverageEnable;
+    desc.alphaToOneEnable = ms.alphaToOneEnable;
+    desc.depthTestEnable = ds.depthTestEnable;
+    desc.depthWriteEnable = ds.depthWriteEnable;
+    desc.depthCompareOp = ds.depthCompareOp;
+    desc.depthBoundsTestEnable = ds.depthBoundsTestEnable;
+    desc.minDepthBounds = ds.minDepthBounds;
+    desc.maxDepthBounds = ds.maxDepthBounds;
+    desc.stencilTestEnable = ds.stencilTestEnable;
+    desc.logicOpEnable = cb.logicOpEnable;
+    desc.logicOp = cb.logicOp;
+    for (uint32_t i = 0; i < effectiveColorCount; ++i) {
+        GraphicsPipelineDesc::ColorBlendAttachment attachment;
+        attachment.blendEnable = ca.blendEnable;
+        attachment.srcColorBlendFactor = ca.srcColorBlendFactor;
+        attachment.dstColorBlendFactor = ca.dstColorBlendFactor;
+        attachment.colorBlendOp = ca.colorBlendOp;
+        attachment.srcAlphaBlendFactor = ca.srcAlphaBlendFactor;
+        attachment.dstAlphaBlendFactor = ca.dstAlphaBlendFactor;
+        attachment.alphaBlendOp = ca.alphaBlendOp;
+        attachment.colorWriteMask = ca.colorWriteMask;
+        desc.colorAttachments.push_back(attachment);
+    }
+    desc.colorFormats = effectiveColorFormats;
+    desc.depthFormat = depthFormat;
+    desc.stencilFormat = VK_FORMAT_UNDEFINED;
+    desc.viewMask = 0;
+    desc.renderingLayerCount = 1;
+
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    std::string error;
+    auto create = [&](VkPipeline* out) -> VkResult {
+        VkResult result = vkCreateGraphicsPipelines(
+            device, app->getPipelineCache(), 1, &pi, nullptr, out);
+        if (result == VK_SUCCESS && *out != VK_NULL_HANDLE) {
+            app->resources.addPipeline(*out, name);
+        }
+        return result;
+    };
+    pipeline = manager.getOrCreateGraphics(desc, layout, create, name, &error);
+    if (pipeline == VK_NULL_HANDLE)
+        throw std::runtime_error(std::string("Failed to create pipeline: ") + name);
     return pipeline;
 }
 

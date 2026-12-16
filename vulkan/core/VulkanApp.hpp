@@ -36,6 +36,13 @@ struct ImGui_ImplVulkan_InitInfo;
 #include "QueueSegment.hpp"
 #include "MemoryHeapBudget.hpp"
 #include "BatchTransition.hpp"
+#include "../pipeline/ComputePipelineDesc.hpp"
+#include "../pipeline/GraphicsPipelineDesc.hpp"
+#include "../pipeline/PipelineBinaryCache.hpp"
+#include "../pipeline/PipelineCacheStore.hpp"
+#include "../pipeline/PipelineManager.hpp"
+#include "../pipeline/PipelinePriority.hpp"
+#include "../pipeline/PipelineStats.hpp"
 
 class SceneDescriptorLayout;
 class SceneQueues;
@@ -75,6 +82,9 @@ class VulkanApp {
     // Whether VK_KHR_pipeline_binary (Vulkan 1.4) is supported by the physical device.
     // When true, per-pipeline binary keys can be used for granular cache invalidation.
     bool pipelineBinarySupported = false;
+    // Whether VK_EXT_graphics_pipeline_library is advertised and enabled.
+    bool graphicsPipelineLibrarySupported = false;
+    bool graphicsPipelineLibraryEnabled = false;
     // Whether VK_EXT_descriptor_buffer is supported AND enabled on this device.
     // When true, renderers may write descriptors directly into host-visible
     // descriptor-buffer memory (vkGetDescriptorEXT) and bind them with
@@ -494,8 +504,54 @@ public:
         Buffer createDeviceLocalBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage);
         VkShaderModule createShaderModule(const std::vector<char>& code);
         // Load SPIR-V from path once and cache the VkShaderModule for reuse.
-        // Subsequent calls with the same path return the cached module.
+        // Subsequent calls with the same path (or identical SPIR-V content)
+        // return the cached module.
         VkShaderModule getOrCreateShaderModule(const std::string& path);
+        // Unified pipeline infrastructure. Every pipeline request routes
+        // through this manager (canonical description, dedupe, layout/module
+        // reuse, async compilation, diagnostics).
+        PipelineManager& pipelineManager();
+        const PipelineManager& pipelineManager() const;
+        PipelineStats getPipelineStats() const;
+        void printPipelineStats() const;
+        // Logs one startup timing milestone (`[PipelineTiming] name=...ms`).
+        void logStartupMilestone(const char* milestone) const;
+        // Marks essential scene pipelines ready; the next drawn frame logs
+        // the first-scene-frame milestone.
+        void noteScenePipelinesReady();
+
+        // Deduplicated descriptor-set layout and pipeline-layout factories.
+        // Returned handles are owned by the central registries and shared
+        // between identical requests; release*() drops a caller reference.
+        VkDescriptorSetLayout createDescriptorSetLayout(
+            const VkDescriptorSetLayoutBinding* bindings, uint32_t bindingCount,
+            VkDescriptorSetLayoutCreateFlags flags = 0,
+            const VkDescriptorBindingFlags* bindingFlags = nullptr,
+            const char* name = nullptr);
+        VkPipelineLayout createPipelineLayout(
+            const VkDescriptorSetLayout* setLayouts, uint32_t setLayoutCount,
+            const VkPushConstantRange* pushConstantRanges = nullptr,
+            uint32_t pushConstantRangeCount = 0,
+            VkPipelineLayoutCreateFlags flags = 0,
+            const char* name = nullptr);
+        void releaseDescriptorSetLayout(VkDescriptorSetLayout layout);
+        void releasePipelineLayout(VkPipelineLayout layout);
+        void releasePipeline(VkPipeline pipeline);
+
+        // Compute pipeline creation through the central registry. The caller
+        // keeps ownership of the supplied layout (created via
+        // createPipelineLayout or an existing shared layout).
+        VkPipeline createComputePipeline(
+            const VkPipelineShaderStageCreateInfo& stage,
+            VkPipelineLayout layout, VkPipelineCreateFlags flags = 0,
+            const char* name = nullptr,
+            PipelinePriority priority = PipelinePriority::High);
+        // Managed graphics creation entry point for renderer helpers that
+        // build their own canonical description.
+        VkPipeline createGraphicsPipelineManaged(
+            GraphicsPipelineDesc desc, VkPipelineLayout layout,
+            const std::function<VkResult(VkPipeline*)>& create,
+            const char* name = nullptr);
     // Refactored: Accepts set layouts and optional push constant range, returns pipeline and layout
     // Main implementation accepts a vector of attribute descriptions so callers
     // that already have std::vector (e.g. vk_layouts::defaultAttributes()) can pass it directly.
@@ -803,13 +859,19 @@ public:
         std::array<std::mutex, SINGLE_TIME_CMD_RING_SIZE> singleTimeSlotMutexes;
         void createSingleTimeCmdRing();
 
-        // Cache: shader file path → VkShaderModule, created on first use and kept for app lifetime.
-        // Destruction is handled by VulkanResourceManager at shutdown (createShaderModule registers
-        // each module with resources).
-        std::unordered_map<std::string, VkShaderModule> m_shaderModuleCache;
-        // Renderers pre-create pipelines from parallel setup threads, so the
-        // module cache needs its own lock (the map itself is not thread-safe).
-        std::mutex m_shaderModuleMutex;
+        // Unified pipeline manager (created after the device and pipeline
+        // cache exist; destroyed in cleanup before resource manager teardown).
+        std::unique_ptr<PipelineManager> pipelineManager_;
+        std::unique_ptr<PipelineCacheStore> pipelineCacheStore_;
+        std::unique_ptr<PipelineBinaryCache> pipelineBinaryCache_;
+        std::chrono::steady_clock::time_point startupTime_ =
+            std::chrono::steady_clock::now();
+        std::atomic<bool> firstFrameMilestoneLogged_{false};
+        std::atomic<bool> scenePipelinesReady_{false};
+        std::atomic<bool> firstSceneFrameLogged_{false};
+        std::mutex m_registeredPipelinesMutex;
+        void createPipelineManager();
+        void printPipelineStatsIfRequested() const;
 
         // Single mutex guarding all submission/tracking state below.
         // Replaces per-object mutexes to eliminate lock-ordering deadlocks.

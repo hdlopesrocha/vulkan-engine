@@ -2017,17 +2017,12 @@ void IndirectRenderer::initSlots(VulkanApp* app,
             }
         }
 
-        VkPipelineLayoutCreateInfo plinfo{};
-        plinfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        plinfo.setLayoutCount = 1;
-        plinfo.pSetLayouts = &computeDescriptorSetLayout;
-        plinfo.pushConstantRangeCount = 1;
-        plinfo.pPushConstantRanges = &pc;
-
-        if (vkCreatePipelineLayout(app->getDevice(), &plinfo, nullptr, &computePipelineLayout) != VK_SUCCESS) {
+        computePipelineLayout = app->createPipelineLayout(
+            &computeDescriptorSetLayout, 1, &pc, 1, 0,
+            "IndirectRenderer: computePipelineLayout");
+        if (computePipelineLayout == VK_NULL_HANDLE) {
             throw std::runtime_error("failed to create compute pipeline layout!");
         }
-        app->resources.addPipelineLayout(computePipelineLayout, "IndirectRenderer: computePipelineLayout");
 
         VkShaderModule compModule = app->getOrCreateShaderModule("shaders/computation/indirect/IndirectRenderer.comp.spv");
 
@@ -2037,15 +2032,12 @@ void IndirectRenderer::initSlots(VulkanApp* app,
         stage.module = compModule;
         stage.pName = "main";
 
-        VkComputePipelineCreateInfo pipelineInfo{};
-        pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-        pipelineInfo.stage = stage;
-        pipelineInfo.layout = computePipelineLayout;
-
-        if (withPipelineCompileLock([&] { return vkCreateComputePipelines(app->getDevice(), app->getPipelineCache(), 1, &pipelineInfo, nullptr, &computePipeline); }) != VK_SUCCESS) {
+        computePipeline = app->createComputePipeline(
+            stage, computePipelineLayout, 0,
+            "IndirectRenderer: computePipeline");
+        if (computePipeline == VK_NULL_HANDLE) {
             throw std::runtime_error("failed to create compute pipeline!");
         }
-        app->resources.addPipeline(computePipeline, "IndirectRenderer: computePipeline");
 
         VkDescriptorPoolSize irPoolSize = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048};
         computeDescriptorPool = descAlloc.createPool(

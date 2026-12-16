@@ -463,14 +463,11 @@ void FoliageRenderer::destroyPipeline(VulkanApp* app) {
         pipelineLayout_ = VK_NULL_HANDLE;
         return;
     }
-    VkDevice device = app->getDevice();
     if (pipeline_ != VK_NULL_HANDLE) {
-        app->resources.removePipeline(pipeline_);
-        vkDestroyPipeline(device, pipeline_, nullptr);
+        app->releasePipeline(pipeline_);
     }
     if (pipelineLayout_ != VK_NULL_HANDLE) {
-        app->resources.removePipelineLayout(pipelineLayout_);
-        vkDestroyPipelineLayout(device, pipelineLayout_, nullptr);
+        app->releasePipelineLayout(pipelineLayout_);
     }
     pipeline_ = VK_NULL_HANDLE;
     pipelineLayout_ = VK_NULL_HANDLE;
@@ -498,9 +495,7 @@ void FoliageRenderer::cleanup(VulkanApp* app) {
         }
         destroyPipeline(app);
         if (descriptorSetLayout_ != VK_NULL_HANDLE) {
-            app->resources.removeDescriptorSetLayout(descriptorSetLayout_);
-            vkDestroyDescriptorSetLayout(app->getDevice(), descriptorSetLayout_,
-                                         nullptr);
+            app->releaseDescriptorSetLayout(descriptorSetLayout_);
         }
         if (atlasSampler_ != VK_NULL_HANDLE) {
             app->resources.removeSampler(atlasSampler_);

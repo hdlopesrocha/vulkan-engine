@@ -472,35 +472,24 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         // One pipeline layout shared by the telemetry debug pass and the R1
         // traversal pass (same sets 0/1/2/3 and the same push-constant block).
         {
-            VkPipelineLayoutCreateInfo layoutInfo{};
-            layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-            layoutInfo.setLayoutCount = static_cast<uint32_t>(setLayouts.size());
-            layoutInfo.pSetLayouts = setLayouts.data();
-            layoutInfo.pushConstantRangeCount = 1;
-            layoutInfo.pPushConstantRanges = &pushRange;
-            if (vkCreatePipelineLayout(app->getDevice(), &layoutInfo, nullptr,
-                                       &pipelineLayout_) != VK_SUCCESS) {
+            pipelineLayout_ = app->createPipelineLayout(
+                setLayouts.data(), static_cast<uint32_t>(setLayouts.size()),
+                &pushRange, 1, 0, "OctreeRaymarchRenderer: pipelineLayout");
+            if (pipelineLayout_ == VK_NULL_HANDLE) {
                 throw std::runtime_error("vkCreatePipelineLayout failed (raymarch)");
             }
-            app->resources.addPipelineLayout(pipelineLayout_,
-                                             "OctreeRaymarchRenderer: pipelineLayout");
         }
 
         // Sharing layout for the two shading pipelines.
         std::vector<VkDescriptorSetLayout> shadingSetLayouts = setLayouts;
         {
-            VkPipelineLayoutCreateInfo layoutInfo{};
-            layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-            layoutInfo.setLayoutCount = static_cast<uint32_t>(shadingSetLayouts.size());
-            layoutInfo.pSetLayouts = shadingSetLayouts.data();
-            layoutInfo.pushConstantRangeCount = 1;
-            layoutInfo.pPushConstantRanges = &pushRange;
-            if (vkCreatePipelineLayout(app->getDevice(), &layoutInfo, nullptr,
-                                       &shadingLayout_) != VK_SUCCESS) {
+            shadingLayout_ = app->createPipelineLayout(
+                shadingSetLayouts.data(),
+                static_cast<uint32_t>(shadingSetLayouts.size()), &pushRange, 1,
+                0, "OctreeRaymarchRenderer: shadingLayout");
+            if (shadingLayout_ == VK_NULL_HANDLE) {
                 throw std::runtime_error("vkCreatePipelineLayout failed (shading)");
             }
-            app->resources.addPipelineLayout(shadingLayout_,
-                                             "OctreeRaymarchRenderer: shadingLayout");
         }
 
         // The small march-telemetry debug module is built lazily on the first
@@ -570,42 +559,30 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                     app->getBrushParamsDescriptorSetLayout(),
                     setLayout_
                 };
-                VkPipelineLayoutCreateInfo layoutInfo{};
-                layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-                layoutInfo.setLayoutCount = static_cast<uint32_t>(deriveSetLayouts.size());
-                layoutInfo.pSetLayouts = deriveSetLayouts.data();
-                layoutInfo.pushConstantRangeCount = 1;
-                layoutInfo.pPushConstantRanges = &derivePush;
-
-                if (vkCreatePipelineLayout(app->getDevice(), &layoutInfo, nullptr,
-                                           &deriveLayout_) != VK_SUCCESS) {
+                deriveLayout_ = app->createPipelineLayout(
+                    deriveSetLayouts.data(),
+                    static_cast<uint32_t>(deriveSetLayouts.size()), &derivePush,
+                    1, 0, "OctreeRaymarchRenderer: deriveLayout");
+                if (deriveLayout_ == VK_NULL_HANDLE) {
                     std::cerr << "[OctreeRaymarchRenderer] failed to create the derive "
                                  "pipeline layout; using the fragment fallback."
                               << std::endl;
-                    deriveLayout_ = VK_NULL_HANDLE;
                 } else {
-                    app->resources.addPipelineLayout(
-                        deriveLayout_, "OctreeRaymarchRenderer: deriveLayout");
-
-                    VkComputePipelineCreateInfo info{};
-                    info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-                    info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-                    info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-                    info.stage.module = deriveModule;
-                    info.stage.pName = "main";
-                    info.layout = deriveLayout_;
+                    VkPipelineShaderStageCreateInfo info{};
+                    info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+                    info.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+                    info.module = deriveModule;
+                    info.pName = "main";
                     std::cout << "[OctreeRaymarchRenderer] compiling derive "
                                  "compute pipeline..." << std::endl;
                     const auto deriveCompileStart = std::chrono::steady_clock::now();
-                    if (vkCreateComputePipelines(app->getDevice(), app->getPipelineCache(),
-                                                 1, &info, nullptr,
-                                                 &derivePipeline_) != VK_SUCCESS) {
+                    derivePipeline_ = app->createComputePipeline(
+                        info, deriveLayout_, 0,
+                        "OctreeRaymarchRenderer: derivePipeline");
+                    if (derivePipeline_ == VK_NULL_HANDLE) {
                         std::cerr << "[OctreeRaymarchRenderer] failed to create the derive "
                                      "pipeline; using the fragment fallback." << std::endl;
-                        derivePipeline_ = VK_NULL_HANDLE;
                     } else {
-                        app->resources.addPipeline(
-                            derivePipeline_, "OctreeRaymarchRenderer: derivePipeline");
                         // T10: the derive pass shares the node-record layout but
                         // has its own module; its compile cost is independent.
                         std::cout << "[OctreeRaymarchRenderer] derive pipeline="
@@ -831,16 +808,13 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
             app->destroyBuffer(visibilityStatsBuffer_);
         }
         visibilityStatsBuffer_ = {};
-        // The derive pipeline/layout are registered with VulkanResourceManager
-        // at creation; remove before destroying so shutdown does not free them
-        // twice.
+        // Release the registry references; shared pipelines/layouts survive
+        // while other renderers still own them.
         if (derivePipeline_ != VK_NULL_HANDLE) {
-            if (app->resources.removePipeline(derivePipeline_))
-                vkDestroyPipeline(app->getDevice(), derivePipeline_, nullptr);
+            app->releasePipeline(derivePipeline_);
         }
         if (deriveLayout_ != VK_NULL_HANDLE) {
-            if (app->resources.removePipelineLayout(deriveLayout_))
-                vkDestroyPipelineLayout(app->getDevice(), deriveLayout_, nullptr);
+            app->releasePipelineLayout(deriveLayout_);
         }
     }
     derivePipeline_ = VK_NULL_HANDLE;
@@ -1615,7 +1589,16 @@ void OctreeRaymarchRenderer::recordDerive(VkCommandBuffer cmd, uint32_t frameInd
 bool OctreeRaymarchRenderer::ensureTelemetryPipeline(VulkanApp* app,
                                                      uint32_t variant) {
     if (variant >= kShaderVariantCount) return false;
+    {
+        std::lock_guard<std::mutex> lock(telemetryAsyncMutex_);
+        if (telemetryAsyncReady_[variant] != VK_NULL_HANDLE) {
+            telemetryPipeline_[variant] = telemetryAsyncReady_[variant];
+            telemetryAsyncReady_[variant] = VK_NULL_HANDLE;
+        }
+    }
     if (telemetryPipeline_[variant] != VK_NULL_HANDLE) return true;
+    // Queued (or failed): never block the render thread for this optional
+    // debug pipeline; the pass is skipped until the worker publishes it.
     if (telemetryPipelineAttempted_[variant]) return false;
     if (!app || pipelineLayout_ == VK_NULL_HANDLE ||
         app->getDescriptorSetLayout() == VK_NULL_HANDLE ||
@@ -1629,70 +1612,63 @@ bool OctreeRaymarchRenderer::ensureTelemetryPipeline(VulkanApp* app,
         return false;
     }
     telemetryPipelineAttempted_[variant] = true;
-    try {
-        ShaderStage vertStage(
-            app->getOrCreateShaderModule("shaders/renderer/Fullscreen.vert.spv"),
-            VK_SHADER_STAGE_VERTEX_BIT);
-        ShaderStage fragStage(
-            app->getOrCreateShaderModule(kTelemetryModulePaths[variant]),
-            VK_SHADER_STAGE_FRAGMENT_BIT);
-        if (vertStage.info.module == VK_NULL_HANDLE ||
-            fragStage.info.module == VK_NULL_HANDLE) {
-            if (!loggedTelemetryUnavailable_) {
-                loggedTelemetryUnavailable_ = true;
-                std::cerr << "[OctreeRaymarchRenderer] missing "
-                          << kTelemetryModulePaths[variant]
-                          << " or Fullscreen.vert.spv; telemetry views skipped."
+
+    const std::string asyncKey =
+        "OctreeRaymarchRenderer: march telemetry:" + std::to_string(variant);
+    const bool queued = app->pipelineManager().asyncCompiler().enqueue(
+        asyncKey, PipelinePriority::Low,
+        [this, app, variant]() -> bool {
+            try {
+                ShaderStage vertStage(
+                    app->getOrCreateShaderModule(
+                        "shaders/renderer/Fullscreen.vert.spv"),
+                    VK_SHADER_STAGE_VERTEX_BIT);
+                ShaderStage fragStage(
+                    app->getOrCreateShaderModule(kTelemetryModulePaths[variant]),
+                    VK_SHADER_STAGE_FRAGMENT_BIT);
+                if (vertStage.info.module == VK_NULL_HANDLE ||
+                    fragStage.info.module == VK_NULL_HANDLE) {
+                    std::cerr << "[OctreeRaymarchRenderer] missing "
+                              << kTelemetryModulePaths[variant]
+                              << " or Fullscreen.vert.spv; telemetry views "
+                                 "skipped."
+                              << std::endl;
+                    return false;
+                }
+                RendererUtils::FullscreenPipelineOpts opts{};
+                opts.depthTestEnable = true;
+                opts.depthWriteEnable = true;
+                opts.depthCompareOp = VK_COMPARE_OP_LESS;
+                opts.colorFormats = {app->getSwapchainImageFormat()};
+                VkPipeline pipeline = RendererUtils::buildFullscreenPipeline(
+                    app->getDevice(), app, app->getSwapchainImageFormat(),
+                    VK_FORMAT_D32_SFLOAT, pipelineLayout_,
+                    {vertStage.info, fragStage.info}, opts,
+                    "OctreeRaymarchRenderer: march telemetry");
+                if (pipeline == VK_NULL_HANDLE) return false;
+                {
+                    std::lock_guard<std::mutex> lock(telemetryAsyncMutex_);
+                    telemetryAsyncReady_[variant] = pipeline;
+                }
+                std::cout << "[OctreeRaymarchRenderer] march-telemetry pipeline="
+                          << pipeline << " (ready asynchronously)"
                           << std::endl;
-            }
-            return false;
-        }
-
-        RendererUtils::FullscreenPipelineOpts opts{};
-        opts.depthTestEnable = true;
-        opts.depthWriteEnable = true;
-        opts.depthCompareOp = VK_COMPARE_OP_LESS;
-        opts.colorFormats = { app->getSwapchainImageFormat() };
-
-        std::cout << "[OctreeRaymarchRenderer] compiling march-telemetry pipeline ("
-                  << shaderVariantName(variant) << ") on first use..." << std::endl;
-        const auto compileStart = std::chrono::steady_clock::now();
-        telemetryPipeline_[variant] = RendererUtils::buildFullscreenPipeline(
-            app->getDevice(), app, app->getSwapchainImageFormat(),
-            VK_FORMAT_D32_SFLOAT, pipelineLayout_,
-            { vertStage.info, fragStage.info }, opts,
-            "OctreeRaymarchRenderer: march telemetry");
-        const double compileMs = std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - compileStart).count();
-
-        // The app owns the shader modules; do not destroy them with the stage
-        // holders.
-        vertStage.info.module = VK_NULL_HANDLE;
-        fragStage.info.module = VK_NULL_HANDLE;
-
-        if (telemetryPipeline_[variant] == VK_NULL_HANDLE) {
-            if (!loggedTelemetryUnavailable_) {
-                loggedTelemetryUnavailable_ = true;
-                std::cerr << "[OctreeRaymarchRenderer] march-telemetry pipeline "
-                             "creation returned null; telemetry views skipped."
+                return true;
+            } catch (const std::exception& e) {
+                std::cerr << "[OctreeRaymarchRenderer] march-telemetry "
+                             "pipeline failed ("
+                          << e.what() << "); telemetry views skipped."
                           << std::endl;
+                return false;
             }
-            return false;
-        }
-        std::cout << "[OctreeRaymarchRenderer] march-telemetry pipeline="
-                  << telemetryPipeline_[variant] << " ("
-                  << shaderVariantName(variant) << ", compiled in " << compileMs
-                  << " ms)" << std::endl;
-        return true;
-    } catch (const std::exception& e) {
-        if (!loggedTelemetryUnavailable_) {
-            loggedTelemetryUnavailable_ = true;
-            std::cerr << "[OctreeRaymarchRenderer] march-telemetry pipeline "
-                         "failed (" << e.what() << "); telemetry views skipped."
-                      << std::endl;
-        }
-        return false;
+        });
+    if (queued) {
+        std::cout << "[OctreeRaymarchRenderer] march-telemetry pipeline queued "
+                     "(low priority, "
+                  << shaderVariantName(variant)
+                  << "); telemetry views skipped until ready" << std::endl;
     }
+    return false;
 }
 
 void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,

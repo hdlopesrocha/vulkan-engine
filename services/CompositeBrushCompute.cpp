@@ -50,26 +50,21 @@ void CompositeBrushCompute::createPipeline(VulkanApp* app, VkDescriptorSetLayout
         bindings[i].descriptorCount = 1;
         bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
-    VkDescriptorSetLayoutCreateInfo dli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dli.bindingCount = 2;
-    dli.pBindings = bindings;
-    if (vkCreateDescriptorSetLayout(device, &dli, nullptr, &descLayout_) != VK_SUCCESS)
+    (void)device;
+    descLayout_ = app->createDescriptorSetLayout(
+        bindings, 2, 0, nullptr, "CompositeBrushCompute: descLayout");
+    if (descLayout_ == VK_NULL_HANDLE)
         throw std::runtime_error("CompositeBrushCompute: descriptor set layout");
-    app->resources.addDescriptorSetLayout(descLayout_, "CompositeBrushCompute: descLayout");
 
     VkPushConstantRange pcr{};
     pcr.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     pcr.offset = 0;
     pcr.size = sizeof(EvaluatePC);
     VkDescriptorSetLayout setLayouts[2] = {descLayout_, brushSetLayout};
-    VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pli.setLayoutCount = 2;
-    pli.pSetLayouts = setLayouts;
-    pli.pushConstantRangeCount = 1;
-    pli.pPushConstantRanges = &pcr;
-    if (vkCreatePipelineLayout(device, &pli, nullptr, &layout_) != VK_SUCCESS)
+    layout_ = app->createPipelineLayout(
+        setLayouts, 2, &pcr, 1, 0, "CompositeBrushCompute: pipeline layout");
+    if (layout_ == VK_NULL_HANDLE)
         throw std::runtime_error("CompositeBrushCompute: pipeline layout");
-    app->resources.addPipelineLayout(layout_, "CompositeBrushCompute: layout");
 
     VkShaderModule sm = app->getOrCreateShaderModule(
         "shaders/computation/brush/CompositeBrushEvaluate.comp.spv");
@@ -78,15 +73,10 @@ void CompositeBrushCompute::createPipeline(VulkanApp* app, VkDescriptorSetLayout
     stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     stage.module = sm;
     stage.pName = "main";
-    VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-    cpi.stage = stage;
-    cpi.layout = layout_;
-    if (withPipelineCompileLock([&] {
-            return vkCreateComputePipelines(device, app->getPipelineCache(), 1, &cpi,
-                                            nullptr, &pipeline_);
-        }) != VK_SUCCESS)
+    pipeline_ = app->createComputePipeline(
+        stage, layout_, 0, "CompositeBrushCompute: compute pipeline");
+    if (pipeline_ == VK_NULL_HANDLE)
         throw std::runtime_error("CompositeBrushCompute: compute pipeline");
-    app->resources.addPipeline(pipeline_, "CompositeBrushCompute: pipeline");
 
     VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2};
     VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};

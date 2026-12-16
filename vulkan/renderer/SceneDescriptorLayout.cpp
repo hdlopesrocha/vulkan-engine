@@ -275,19 +275,15 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     bindingFlagsInfo.bindingCount = layoutBindingCount;
     bindingFlagsInfo.pBindingFlags = bindingFlags.data();
 
-    VkDescriptorSetLayoutCreateInfo layoutInfo{};
-    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layoutInfo.pNext = &bindingFlagsInfo;
-    layoutInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
-    layoutInfo.bindingCount = layoutBindingCount;
-    layoutInfo.pBindings = bindings.data();
-
-    if (vkCreateDescriptorSetLayout(app.device, &layoutInfo, nullptr, &descriptorSetLayout_) != VK_SUCCESS) {
+    (void)bindingFlagsInfo;
+    descriptorSetLayout_ = app.createDescriptorSetLayout(
+        bindings.data(), layoutBindingCount,
+        VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
+        bindingFlags.data(),
+        "SceneDescriptorLayout: descriptorSetLayout");
+    if (descriptorSetLayout_ == VK_NULL_HANDLE) {
         throw std::runtime_error("failed to create descriptor set layout!");
     }
-
-    // Register the main descriptor set layout for inspection/cleanup
-    app.registerDescriptorSetLayout(descriptorSetLayout_, "SceneDescriptorLayout: descriptorSetLayout");
 
     // Allocate the main UBO/sampler/materials descriptor sets (one per frame)
     const uint32_t MAIN_DESC_SETS = VulkanApp::MAX_FRAMES_IN_FLIGHT;
@@ -329,15 +325,12 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
         brushParamsBindings[i].stageFlags = compositeStages;
     }
 
-    VkDescriptorSetLayoutCreateInfo brushParamsLayoutInfo{};
-    brushParamsLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    brushParamsLayoutInfo.bindingCount = 4;
-    brushParamsLayoutInfo.pBindings = brushParamsBindings;
-
-    if (vkCreateDescriptorSetLayout(app.device, &brushParamsLayoutInfo, nullptr, &brushParamsDescriptorSetLayout_) != VK_SUCCESS) {
+    brushParamsDescriptorSetLayout_ = app.createDescriptorSetLayout(
+        brushParamsBindings, 4, 0, nullptr,
+        "SceneDescriptorLayout: brushParamsDescriptorSetLayout");
+    if (brushParamsDescriptorSetLayout_ == VK_NULL_HANDLE) {
         throw std::runtime_error("failed to create brush params descriptor set layout!");
     }
-    app.registerDescriptorSetLayout(brushParamsDescriptorSetLayout_, "SceneDescriptorLayout: brushParamsDescriptorSetLayout");
 
     // If we later add a normal map sampler (binding 2), extend bindings dynamically when required by the app.
 
@@ -356,20 +349,19 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
 #ifndef VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT
 #define VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT 0x00000010
 #endif
-        VkDescriptorSetLayoutCreateInfo queryInfo{};
-        queryInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         // DESCRIPTOR_BUFFER_BIT must NOT be combined with
         // UPDATE_AFTER_BIND_POOL_BIT (VUID-flags-08002), and the
         // UPDATE_AFTER_BIND binding flag is meaningless for host-written
         // descriptor memory — so the query layout carries the DB bit alone
         // with no binding-flags pNext. This also matches the future cutover
         // main layout (direct host writes need no update-after-bind).
-        queryInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-        queryInfo.bindingCount = layoutBindingCount;
-        queryInfo.pBindings = bindings.data();
-        if (vkCreateDescriptorSetLayout(app.device, &queryInfo, nullptr, &descriptorBufferQueryLayout_) != VK_SUCCESS) {
+        descriptorBufferQueryLayout_ = app.createDescriptorSetLayout(
+            bindings.data(), layoutBindingCount,
+            VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT,
+            nullptr,
+            "SceneDescriptorLayout: descriptorBufferQueryLayout");
+        if (descriptorBufferQueryLayout_ == VK_NULL_HANDLE) {
             throw std::runtime_error("failed to create descriptor-buffer query layout!");
         }
-        app.registerDescriptorSetLayout(descriptorBufferQueryLayout_, "SceneDescriptorLayout: descriptorBufferQueryLayout");
     }
 }

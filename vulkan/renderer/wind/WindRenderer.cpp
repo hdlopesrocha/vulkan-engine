@@ -151,35 +151,31 @@ void WindRenderer::createDescriptors(VulkanApp* app) {
 void WindRenderer::createComputePipeline(VulkanApp* app) {
     VkDevice device = app->getDevice();
 
-    VkPipelineLayoutCreateInfo layoutInfo{};
-    layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    layoutInfo.setLayoutCount = 1;
-    layoutInfo.pSetLayouts = &descriptorSetLayout_;
-    if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &computePipelineLayout_) != VK_SUCCESS) {
+    (void)device;
+    computePipelineLayout_ = app->createPipelineLayout(
+        &descriptorSetLayout_, 1, nullptr, 0, 0,
+        "WindRenderer: computePipelineLayout");
+    if (computePipelineLayout_ == VK_NULL_HANDLE) {
         std::cerr << "[WindRenderer] failed to create compute pipeline layout" << std::endl;
-        computePipelineLayout_ = VK_NULL_HANDLE;
         return;
     }
-    app->resources.addPipelineLayout(computePipelineLayout_, "WindRenderer: computePipelineLayout");
 
     VkShaderModule module = app->getOrCreateShaderModule("shaders/computation/wind/WindParticles.comp.spv");
     if (module == VK_NULL_HANDLE) {
         std::cerr << "[WindRenderer] missing shaders/computation/wind/WindParticles.comp.spv" << std::endl;
         return;
     }
-    VkComputePipelineCreateInfo pipelineInfo{};
-    pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-    pipelineInfo.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    pipelineInfo.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    pipelineInfo.stage.module = module;
-    pipelineInfo.stage.pName = "main";
-    pipelineInfo.layout = computePipelineLayout_;
-    if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, app->getPipelineCache(), 1, &pipelineInfo, nullptr, &computePipeline_); }) != VK_SUCCESS) {
+    VkPipelineShaderStageCreateInfo stage{};
+    stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    stage.module = module;
+    stage.pName = "main";
+    computePipeline_ = app->createComputePipeline(
+        stage, computePipelineLayout_, 0, "WindRenderer: computePipeline");
+    if (computePipeline_ == VK_NULL_HANDLE) {
         std::cerr << "[WindRenderer] failed to create compute pipeline" << std::endl;
-        computePipeline_ = VK_NULL_HANDLE;
         return;
     }
-    app->resources.addPipeline(computePipeline_, "WindRenderer: computePipeline");
 }
 
 void WindRenderer::createTrailPipeline(VulkanApp* app) {

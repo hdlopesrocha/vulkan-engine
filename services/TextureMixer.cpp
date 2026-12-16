@@ -177,34 +177,25 @@ void TextureMixer::createComputePipeline(VulkanApp* app) {
 	flagsCreateInfo.bindingCount = 15;
 	flagsCreateInfo.pBindingFlags = bindingFlags;
 
-	VkDescriptorSetLayoutCreateInfo layoutInfo{};
-	layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-	layoutInfo.bindingCount = 15;
-	layoutInfo.pBindings = bindings;
-	layoutInfo.pNext = &flagsCreateInfo;
-	layoutInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
-
-	if (vkCreateDescriptorSetLayout(app->getDevice(), &layoutInfo, nullptr, &computeDescriptorSetLayout) != VK_SUCCESS) {
+	(void)flagsCreateInfo;
+	computeDescriptorSetLayout = app->createDescriptorSetLayout(
+		bindings, 15, VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
+		bindingFlags, "TextureMixer: computeDescriptorSetLayout");
+	if (computeDescriptorSetLayout == VK_NULL_HANDLE) {
 		throw std::runtime_error("failed to create compute descriptor set layout!");
 	}
-	app->resources.addDescriptorSetLayout(computeDescriptorSetLayout, "TextureMixer: computeDescriptorSetLayout");
 
 	VkPushConstantRange pushConstantRange{};
 	pushConstantRange.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 	pushConstantRange.offset = 0;
 	pushConstantRange.size = sizeof(PerlinPushConstants);
 
-	VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
-	pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	pipelineLayoutInfo.setLayoutCount = 1;
-	pipelineLayoutInfo.pSetLayouts = &computeDescriptorSetLayout;
-	pipelineLayoutInfo.pushConstantRangeCount = 1;
-	pipelineLayoutInfo.pPushConstantRanges = &pushConstantRange;
-
-	if (vkCreatePipelineLayout(app->getDevice(), &pipelineLayoutInfo, nullptr, &computePipelineLayout) != VK_SUCCESS) {
+	computePipelineLayout = app->createPipelineLayout(
+		&computeDescriptorSetLayout, 1, &pushConstantRange, 1, 0,
+		"TextureMixer: computePipelineLayout");
+	if (computePipelineLayout == VK_NULL_HANDLE) {
 		throw std::runtime_error("failed to create compute pipeline layout!");
 	}
-	app->resources.addPipelineLayout(computePipelineLayout, "TextureMixer: computePipelineLayout");
 
 	VkShaderModule computeShaderModule = app->getOrCreateShaderModule("shaders/computation/TextureMixer.comp.spv");
 
@@ -214,15 +205,12 @@ void TextureMixer::createComputePipeline(VulkanApp* app) {
 	computeShaderStageInfo.module = computeShaderModule;
 	computeShaderStageInfo.pName = "main";
 
-	VkComputePipelineCreateInfo pipelineInfo{};
-	pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-	pipelineInfo.stage = computeShaderStageInfo;
-	pipelineInfo.layout = computePipelineLayout;
-
-	if (withPipelineCompileLock([&] { return vkCreateComputePipelines(app->getDevice(), app->getPipelineCache(), 1, &pipelineInfo, nullptr, &computePipeline); }) != VK_SUCCESS) {
+	computePipeline = app->createComputePipeline(
+		computeShaderStageInfo, computePipelineLayout, 0,
+		"TextureMixer: computePipeline");
+	if (computePipeline == VK_NULL_HANDLE) {
 		throw std::runtime_error("failed to create compute pipeline!");
 	}
-	app->resources.addPipeline(computePipeline, "TextureMixer: computePipeline");
 
 	// Clear local shader module reference; destruction handled by VulkanResourceManager
 	computeShaderModule = VK_NULL_HANDLE;

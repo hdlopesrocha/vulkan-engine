@@ -6,6 +6,12 @@
 #include "../renderer/SceneDescriptorLayout.hpp"
 #include "../renderer/SceneQueues.hpp"
 #include "../sync/SubmissionTracker.hpp"
+#include "../pipeline/PipelineCacheIdentity.hpp"
+#include "../pipeline/PipelineCacheStore.hpp"
+#include "../pipeline/PipelineHash.hpp"
+#include "../pipeline/PipelineManager.hpp"
+#include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <thread>
 #include <execinfo.h>
@@ -169,6 +175,7 @@ static std::string wallClockNow() {
 }
 
 void VulkanApp::initVulkan() {
+    startupTime_ = std::chrono::steady_clock::now();
     loadBuildTimestamp();
     createInstance();
     setupDebugMessenger();
@@ -188,19 +195,51 @@ void VulkanApp::initVulkan() {
     commandBuffers = createCommandBuffers();
     createSyncObjects();
     initImGui();
+    logStartupMilestone("init_vulkan_done");
+}
+
+void VulkanApp::logStartupMilestone(const char* milestone) const {
+    const double elapsedMs =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - startupTime_)
+            .count();
+    printf("[PipelineTiming] %s=%.2f ms\n", milestone ? milestone : "milestone",
+           elapsedMs);
+    fflush(stdout);
+}
+
+void VulkanApp::noteScenePipelinesReady() {
+    scenePipelinesReady_.store(true, std::memory_order_release);
+    logStartupMilestone("scene_pipelines_ready");
 }
 
 
 void VulkanApp::createPipelineCache() {
-    // Try to load existing cache data from disk
+    pipelineCacheStore_ = std::make_unique<PipelineCacheStore>(
+        PipelineCacheIdentity::fromVulkan(physicalDevice), "cache/pipelines",
+        "pipeline_cache.bin");
+
+    const auto loadStart = std::chrono::steady_clock::now();
+    PipelineCacheStore::LoadResult loaded = pipelineCacheStore_->load();
+    const double loadMs = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - loadStart)
+                              .count();
     std::vector<char> cacheData;
-    std::ifstream file("pipeline_cache.bin", std::ios::binary | std::ios::ate);
-    if (file.is_open()) {
-        size_t size = static_cast<size_t>(file.tellg());
-        file.seekg(0);
-        cacheData.resize(size);
-        file.read(cacheData.data(), static_cast<std::streamsize>(size));
-        file.close();
+    if (loaded.found && loaded.valid) {
+        cacheData = std::move(loaded.data);
+        if (loaded.loadedLegacy) {
+            printf("[VulkanApp] Loaded legacy pipeline cache (%zu bytes from %s)\n",
+                   cacheData.size(), loaded.path.c_str());
+        } else {
+            printf("[VulkanApp] Loaded device pipeline cache (%zu bytes from %s)\n",
+                   cacheData.size(), loaded.path.c_str());
+        }
+    } else if (loaded.found && !loaded.valid) {
+        std::cerr << "[VulkanApp] Warning: discarding invalid pipeline cache "
+                  << loaded.path << ": " << loaded.error << std::endl;
+    } else {
+        printf("[VulkanApp] No pipeline cache for %s; starting cold\n",
+               pipelineCacheStore_->identity().toString().c_str());
     }
 
     VkPipelineCacheCreateInfo ci{};
@@ -210,12 +249,164 @@ void VulkanApp::createPipelineCache() {
         ci.pInitialData = cacheData.data();
     }
 
-    if (vkCreatePipelineCache(device, &ci, nullptr, &pipelineCache) != VK_SUCCESS) {
+    VkResult cacheResult = vkCreatePipelineCache(device, &ci, nullptr, &pipelineCache);
+    if (cacheResult != VK_SUCCESS && !cacheData.empty()) {
+        // A corrupted or incompatible blob must never prevent startup: retry
+        // with an empty cache and discard the invalid initial data.
+        std::cerr << "[VulkanApp] Warning: pipeline cache data rejected ("
+                  << cacheResult << "), retrying with empty cache" << std::endl;
+        cacheData.clear();
+        ci.initialDataSize = 0;
+        ci.pInitialData = nullptr;
+        cacheResult = vkCreatePipelineCache(device, &ci, nullptr, &pipelineCache);
+    }
+    if (cacheResult != VK_SUCCESS) {
         std::cerr << "[VulkanApp] Warning: Failed to create pipeline cache, proceeding without" << std::endl;
         pipelineCache = VK_NULL_HANDLE;
     } else {
-        printf("[VulkanApp] Created pipeline cache (%zu bytes loaded from disk)%s\n",
-            cacheData.size(), pipelineBinarySupported ? " [VK_KHR_pipeline_binary available]" : "");
+        printf("[VulkanApp] Created pipeline cache (%zu bytes loaded from disk, %.2f ms)%s\n",
+               cacheData.size(), loadMs,
+               pipelineBinarySupported ? " [VK_KHR_pipeline_binary available]" : "");
+    }
+
+    createPipelineManager();
+    if (pipelineManager_) {
+        pipelineManager_->noteCacheLoad(cacheData.size(), loadMs,
+                                        !cacheData.empty());
+    }
+}
+
+void VulkanApp::createPipelineManager() {
+    if (pipelineManager_) return;
+    PipelineManager::Hooks hooks;
+    hooks.createShaderModule = [this](const std::vector<char>& code) -> VkShaderModule {
+        VkShaderModuleCreateInfo createInfo{};
+        createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        createInfo.codeSize = code.size();
+        createInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
+        VkShaderModule module = VK_NULL_HANDLE;
+        if (vkCreateShaderModule(device, &createInfo, nullptr, &module) != VK_SUCCESS)
+            return VK_NULL_HANDLE;
+        resources.addShaderModule(module, "PipelineManager: shaderModule");
+        return module;
+    };
+    hooks.destroyShaderModule = [this](VkShaderModule module) {
+        resources.removeShaderModule(module);
+        vkDestroyShaderModule(device, module, nullptr);
+    };
+    hooks.readShaderFile = [](const std::string& path) {
+        return FileReader::readFile(path);
+    };
+    hooks.createDescriptorSetLayout =
+        [this](const DescriptorSetLayoutDesc& desc) -> VkDescriptorSetLayout {
+        std::vector<VkDescriptorSetLayoutBinding> bindings;
+        bindings.reserve(desc.bindings.size());
+        std::vector<std::vector<VkSampler>> immutableStorage;
+        immutableStorage.reserve(desc.bindings.size());
+        std::vector<VkDescriptorBindingFlags> bindingFlags;
+        bindingFlags.reserve(desc.bindings.size());
+        bool anyBindingFlags = false;
+        for (const auto& b : desc.bindings) {
+            VkDescriptorSetLayoutBinding out{};
+            out.binding = b.binding;
+            out.descriptorType = b.descriptorType;
+            out.descriptorCount = b.descriptorCount;
+            out.stageFlags = b.stageFlags;
+            if (!b.immutableSamplers.empty()) {
+                immutableStorage.push_back(b.immutableSamplers);
+                out.pImmutableSamplers = immutableStorage.back().data();
+            }
+            bindings.push_back(out);
+            bindingFlags.push_back(b.bindingFlags);
+            if (b.bindingFlags != 0) anyBindingFlags = true;
+        }
+        VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
+        flagsInfo.sType =
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
+        flagsInfo.bindingCount = static_cast<uint32_t>(bindingFlags.size());
+        flagsInfo.pBindingFlags = bindingFlags.data();
+        VkDescriptorSetLayoutCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        info.flags = desc.flags;
+        info.bindingCount = static_cast<uint32_t>(bindings.size());
+        info.pBindings = bindings.data();
+        if (anyBindingFlags) info.pNext = &flagsInfo;
+        VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+        if (vkCreateDescriptorSetLayout(device, &info, nullptr, &layout) != VK_SUCCESS)
+            return VK_NULL_HANDLE;
+        resources.addDescriptorSetLayout(layout, "PipelineManager: descriptorSetLayout");
+        return layout;
+    };
+    hooks.destroyDescriptorSetLayout = [this](VkDescriptorSetLayout layout) {
+        resources.removeDescriptorSetLayout(layout);
+        vkDestroyDescriptorSetLayout(device, layout, nullptr);
+    };
+    hooks.createPipelineLayout =
+        [this](const PipelineLayoutDesc& desc) -> VkPipelineLayout {
+        VkPipelineLayoutCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        info.flags = desc.flags;
+        info.setLayoutCount = static_cast<uint32_t>(desc.setLayouts.size());
+        info.pSetLayouts =
+            desc.setLayouts.empty() ? nullptr : desc.setLayouts.data();
+        info.pushConstantRangeCount =
+            static_cast<uint32_t>(desc.pushConstantRanges.size());
+        info.pPushConstantRanges = desc.pushConstantRanges.empty()
+                                       ? nullptr
+                                       : desc.pushConstantRanges.data();
+        VkPipelineLayout layout = VK_NULL_HANDLE;
+        if (vkCreatePipelineLayout(device, &info, nullptr, &layout) != VK_SUCCESS)
+            return VK_NULL_HANDLE;
+        resources.addPipelineLayout(layout, "PipelineManager: pipelineLayout");
+        return layout;
+    };
+    hooks.destroyPipelineLayout = [this](VkPipelineLayout layout) {
+        resources.removePipelineLayout(layout);
+        vkDestroyPipelineLayout(device, layout, nullptr);
+    };
+    hooks.destroyPipeline = [this](VkPipeline pipeline) {
+        resources.removePipeline(pipeline);
+        vkDestroyPipeline(device, pipeline, nullptr);
+    };
+    unsigned workers = 1;
+    if (const char* env = std::getenv("VULKAN_PIPELINE_WORKERS")) {
+        const int parsed = std::atoi(env);
+        if (parsed > 0 && parsed <= 16) workers = static_cast<unsigned>(parsed);
+    }
+    unsigned concurrency = 1;
+    if (const char* env = std::getenv("VULKAN_PIPELINE_COMPILE_CONCURRENCY")) {
+        const int parsed = std::atoi(env);
+        if (parsed > 0 && parsed <= 16)
+            concurrency = static_cast<unsigned>(parsed);
+    }
+    hooks.asyncWorkers = workers;
+    hooks.maxConcurrentCompiles = concurrency;
+    hooks.registryDeduplication = true;
+    if (const char* env = std::getenv("VULKAN_PIPELINE_REGISTRY")) {
+        hooks.registryDeduplication = std::atoi(env) != 0;
+        if (!hooks.registryDeduplication) {
+            printf("[VulkanApp] Pipeline registry deduplication disabled by "
+                   "VULKAN_PIPELINE_REGISTRY=0 (benchmark baseline)\n");
+        }
+    }
+    hooks.pipelineLibrariesSupported = graphicsPipelineLibrarySupported;
+    hooks.pipelineLibrariesEnabled = graphicsPipelineLibraryEnabled;
+    hooks.pipelineBinariesSupported = pipelineBinarySupported;
+    pipelineManager_ = std::make_unique<PipelineManager>(std::move(hooks));
+
+    if (pipelineBinarySupported) {
+        const char* binEnv = std::getenv("VULKAN_PIPELINE_BINARIES");
+        if (binEnv && strcmp(binEnv, "1") == 0) {
+            const PipelineCacheIdentity identity =
+                pipelineCacheStore_
+                    ? pipelineCacheStore_->identity()
+                    : PipelineCacheIdentity::fromVulkan(physicalDevice);
+            pipelineBinaryCache_ = std::make_unique<PipelineBinaryCache>(
+                device, identity, true, "cache/pipeline_binaries");
+            printf("[VulkanApp] Pipeline binary persistence %s\n",
+                   pipelineBinaryCache_->available() ? "enabled"
+                                                     : "entry points unavailable");
+        }
     }
 }
 
@@ -239,13 +430,32 @@ void VulkanApp::savePipelineCache() {
         return;
     }
 
-    std::ofstream file("pipeline_cache.bin", std::ios::binary);
-    if (file.is_open()) {
-        file.write(cacheData.data(), static_cast<std::streamsize>(cacheData.size()));
-        file.close();
-        printf("[VulkanApp] Saved pipeline cache (%zu bytes)\n", cacheData.size());
+    const auto saveStart = std::chrono::steady_clock::now();
+    bool saved = false;
+    if (pipelineCacheStore_) {
+        std::string error;
+        saved = pipelineCacheStore_->save(cacheData, &error);
+        if (!saved) {
+            std::cerr << "[VulkanApp] Warning: Failed to save pipeline cache: "
+                      << error << std::endl;
+        }
     } else {
-        std::cerr << "[VulkanApp] Warning: Failed to save pipeline cache to disk" << std::endl;
+        std::ofstream file("pipeline_cache.bin", std::ios::binary);
+        if (file.is_open()) {
+            file.write(cacheData.data(), static_cast<std::streamsize>(cacheData.size()));
+            file.close();
+            saved = true;
+        }
+    }
+    const double saveMs = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - saveStart)
+                              .count();
+    if (pipelineManager_) {
+        pipelineManager_->noteCacheSave(saved ? cacheData.size() : 0, saveMs);
+    }
+    if (saved) {
+        printf("[VulkanApp] Saved pipeline cache (%zu bytes, %.2f ms)\n",
+               cacheData.size(), saveMs);
     }
 }
 
@@ -422,6 +632,10 @@ void VulkanApp::cleanup() {
     // is CPU-only (no Vulkan), so it is safe on both the normal and the
     // device-lost path.
     stopBackgroundThreads();
+    // Stop unified pipeline compiler workers before the device wait/teardown:
+    // a worker must not be inside vkCreate*Pipelines while resources are
+    // destroyed. Running jobs finish; queued jobs are dropped.
+    if (pipelineManager_) pipelineManager_->stopWorkers();
     bool isDeviceLost = false;
     if (device != VK_NULL_HANDLE) {
         VkResult waitRes = deviceWaitIdle();
@@ -444,6 +658,11 @@ void VulkanApp::cleanup() {
         // teardown. This includes skipping clean() (manager teardown) — any
         // non-Vulkan resources it would free are reclaimed by the OS too.
         deviceLost.store(true);
+        // Deliberately leak Vulkan-managed pipeline objects on device loss
+        // instead of issuing destroy calls against a lost device.
+        if (pipelineManager_) pipelineManager_.release();
+        pipelineBinaryCache_.reset();
+        pipelineCacheStore_.reset();
         // Threads were already stopped above (CPU-only, no Vulkan).
         glfwTerminate();
         return;
@@ -625,10 +844,22 @@ void VulkanApp::cleanup() {
         }
         m_deferredDestroys.clear();
     }
+    // Save the persistent pipeline cache while all compiled data is still
+    // resident (before manager/resource teardown) so diagnostics include the
+    // measured save time.
+    savePipelineCache();
+    // Diagnostics and unified pipeline teardown happen after all renderers
+    // have released their handles and before ResourceManager sweeps remaining
+    // resources. Registry destroy callbacks remove each handle from the
+    // resource manager, preventing double destroys.
+    printPipelineStatsIfRequested();
+    if (pipelineManager_) {
+        pipelineManager_->shutdown();
+        pipelineManager_.reset();
+    }
     printf("[VulkanApp] about to vkDestroyDevice(device=%p)\n", (void*)device);
         resources.cleanup(device);
         vma.destroy();
-        savePipelineCache();
         if (pipelineCache != VK_NULL_HANDLE) {
             vkDestroyPipelineCache(device, pipelineCache, nullptr);
             pipelineCache = VK_NULL_HANDLE;
@@ -3623,41 +3854,118 @@ void VulkanApp::updateDescriptorSet(std::initializer_list<VkWriteDescriptorSet> 
 
 
 VkShaderModule VulkanApp::createShaderModule(const std::vector<char>& code) {
-    VkShaderModuleCreateInfo createInfo{};
-    createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    createInfo.codeSize = code.size();
-    createInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
-
-    VkShaderModule shaderModule;
-    if (vkCreateShaderModule(device, &createInfo, nullptr, &shaderModule) != VK_SUCCESS) {
+    if (!pipelineManager_) createPipelineManager();
+    VkShaderModule module = pipelineManager_->getOrCreateShaderModuleByContent(code);
+    if (module == VK_NULL_HANDLE)
         throw std::runtime_error("failed to create shader module!");
-    }
-    // Track shader module creation
-    resources.addShaderModule(shaderModule, "VulkanApp: shaderModule");
-    return shaderModule;
+    return module;
 }
 
 VkShaderModule VulkanApp::getOrCreateShaderModule(const std::string& path) {
-    {
-        std::lock_guard<std::mutex> lk(m_shaderModuleMutex);
-        auto it = m_shaderModuleCache.find(path);
-        if (it != m_shaderModuleCache.end())
-            return it->second;
+    if (!pipelineManager_) createPipelineManager();
+    return pipelineManager_->getOrCreateShaderModule(path);
+}
+
+PipelineManager& VulkanApp::pipelineManager() {
+    if (!pipelineManager_) createPipelineManager();
+    return *pipelineManager_;
+}
+
+const PipelineManager& VulkanApp::pipelineManager() const {
+    return *pipelineManager_;
+}
+
+PipelineStats VulkanApp::getPipelineStats() const {
+    if (!pipelineManager_) return PipelineStats{};
+    return pipelineManager_->stats();
+}
+
+void VulkanApp::printPipelineStats() const {
+    if (!pipelineManager_) return;
+    const PipelineStats stats = pipelineManager_->stats();
+    std::cout << stats.format() << std::flush;
+}
+
+void VulkanApp::printPipelineStatsIfRequested() const {
+    if (!pipelineManager_) return;
+    // Always print the compact summary at shutdown; it is one block, not a
+    // per-frame log, and makes cold/warm benchmark runs self-describing.
+    printPipelineStats();
+}
+
+void VulkanApp::releaseDescriptorSetLayout(VkDescriptorSetLayout layout) {
+    if (pipelineManager_) pipelineManager_->releaseDescriptorSetLayout(layout);
+}
+
+void VulkanApp::releasePipelineLayout(VkPipelineLayout layout) {
+    if (pipelineManager_) pipelineManager_->releasePipelineLayout(layout);
+}
+
+void VulkanApp::releasePipeline(VkPipeline pipeline) {
+    if (pipelineManager_ && pipelineManager_->releasePipeline(pipeline)) return;
+    if (pipeline != VK_NULL_HANDLE) {
+        resources.removePipeline(pipeline);
+        vkDestroyPipeline(device, pipeline, nullptr);
     }
-    auto code = FileReader::readFile(path);
-    VkShaderModule module = createShaderModule(code);
-    {
-        std::lock_guard<std::mutex> lk(m_shaderModuleMutex);
-        auto it = m_shaderModuleCache.find(path);
-        if (it != m_shaderModuleCache.end()) {
-            // Lost the race: another setup thread cached this module. Keep the
-            // cached one and destroy our duplicate.
-            if (module != VK_NULL_HANDLE) vkDestroyShaderModule(device, module, nullptr);
-            return it->second;
+}
+
+VkDescriptorSetLayout VulkanApp::createDescriptorSetLayout(
+    const VkDescriptorSetLayoutBinding* bindings, uint32_t bindingCount,
+    VkDescriptorSetLayoutCreateFlags flags,
+    const VkDescriptorBindingFlags* bindingFlags, const char* name) {
+    (void)name;
+    if (!pipelineManager_) createPipelineManager();
+    return pipelineManager_->getOrCreateDescriptorSetLayout(
+        bindings, bindingCount, flags, bindingFlags);
+}
+
+VkPipelineLayout VulkanApp::createPipelineLayout(
+    const VkDescriptorSetLayout* setLayouts, uint32_t setLayoutCount,
+    const VkPushConstantRange* pushConstantRanges,
+    uint32_t pushConstantRangeCount, VkPipelineLayoutCreateFlags flags,
+    const char* name) {
+    (void)name;
+    if (!pipelineManager_) createPipelineManager();
+    return pipelineManager_->getOrCreatePipelineLayout(
+        setLayouts, setLayoutCount, pushConstantRanges, pushConstantRangeCount,
+        flags);
+}
+
+VkPipeline VulkanApp::createComputePipeline(
+    const VkPipelineShaderStageCreateInfo& stage, VkPipelineLayout layout,
+    VkPipelineCreateFlags flags, const char* name, PipelinePriority priority) {
+    (void)priority;
+    if (!pipelineManager_) createPipelineManager();
+    ComputePipelineDesc desc;
+    desc.flags = flags;
+    if (!pipelineManager_->shaderStageKeyFromCreateInfo(stage, desc.stage))
+        return VK_NULL_HANDLE;
+    auto create = [&](VkPipeline* out) -> VkResult {
+        VkComputePipelineCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        info.flags = flags;
+        info.stage = stage;
+        info.layout = layout;
+        VkResult result =
+            vkCreateComputePipelines(device, pipelineCache, 1, &info, nullptr, out);
+        if (result == VK_SUCCESS && *out != VK_NULL_HANDLE) {
+            resources.addPipeline(*out, name ? name : "VulkanApp: computePipeline");
+            {
+                std::lock_guard<std::mutex> lk(m_registeredPipelinesMutex);
+                registeredPipelines.push_back(*out);
+            }
         }
-        m_shaderModuleCache[path] = module;
-    }
-    return module;
+        return result;
+    };
+    return pipelineManager_->getOrCreateCompute(desc, layout, create, name);
+}
+
+VkPipeline VulkanApp::createGraphicsPipelineManaged(
+    GraphicsPipelineDesc desc, VkPipelineLayout layout,
+    const std::function<VkResult(VkPipeline*)>& create, const char* name) {
+    if (!pipelineManager_) createPipelineManager();
+    return pipelineManager_->getOrCreateGraphics(std::move(desc), layout, create,
+                                                 name);
 }
 
 VkDevice VulkanApp::getDevice() const {
@@ -3692,6 +4000,7 @@ std::pair<VkPipeline, VkPipelineLayout> VulkanApp::createGraphicsPipeline(
 
     std::vector<VkPipelineShaderStageCreateInfo> shaderStages(stages);
     const std::vector<VkVertexInputAttributeDescription>& attributeDescriptions = descriptions;
+    if (!pipelineManager_) createPipelineManager();
 
     VkPipelineVertexInputStateCreateInfo vertexInputInfo{};
     vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -3744,6 +4053,14 @@ std::pair<VkPipeline, VkPipelineLayout> VulkanApp::createGraphicsPipeline(
         colorBlendAttachment.colorWriteMask = 0;
     }
     colorBlendAttachment.blendEnable = blendEnable ? VK_TRUE : VK_FALSE;
+    // Normalize factors when blending is disabled so ignored state cannot
+    // split otherwise identical pipelines.
+    colorBlendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    colorBlendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+    colorBlendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
+    colorBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    colorBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    colorBlendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
     if (blendEnable) {
         colorBlendAttachment.srcColorBlendFactor = blendSrcColorFactor;
         colorBlendAttachment.dstColorBlendFactor = blendDstColorFactor;
@@ -3763,35 +4080,28 @@ std::pair<VkPipeline, VkPipelineLayout> VulkanApp::createGraphicsPipeline(
         effectiveColorFormats = colorFormats;
     }
 
+    std::vector<VkPipelineColorBlendAttachmentState> colorBlendAttachments(
+        effectiveColorFormats.size(), colorBlendAttachment);
     VkPipelineColorBlendStateCreateInfo colorBlending{};
     colorBlending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     colorBlending.logicOpEnable = VK_FALSE;
     colorBlending.attachmentCount = static_cast<uint32_t>(effectiveColorFormats.size());
-    colorBlending.pAttachments = effectiveColorFormats.empty() ? nullptr : &colorBlendAttachment;
+    colorBlending.pAttachments = effectiveColorFormats.empty() ? nullptr : colorBlendAttachments.data();
 
-    VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
-    pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipelineLayoutInfo.setLayoutCount = static_cast<uint32_t>(setLayouts.size());
-    pipelineLayoutInfo.pSetLayouts = setLayouts.empty() ? nullptr : setLayouts.data();
     // Diagnostic: print provided set layouts for easier debugging of descriptor mismatches
     if (setLayouts.empty()) {
         std::cerr << "[createGraphicsPipeline] setLayouts count=0\n";
     }
-    if (pushConstantRange) {
-        pipelineLayoutInfo.pushConstantRangeCount = 1;
-        pipelineLayoutInfo.pPushConstantRanges = pushConstantRange;
-    } else {
-        pipelineLayoutInfo.pushConstantRangeCount = 0;
-        pipelineLayoutInfo.pPushConstantRanges = nullptr;
-    }
 
     VkPipelineLayout pl = existingLayout;
     if (pl == VK_NULL_HANDLE) {
-        if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &pl) != VK_SUCCESS) {
+        pl = createPipelineLayout(setLayouts.empty() ? nullptr : setLayouts.data(),
+                                  static_cast<uint32_t>(setLayouts.size()),
+                                  pushConstantRange, pushConstantRange ? 1u : 0u,
+                                  0, "VulkanApp: pipelineLayout");
+        if (pl == VK_NULL_HANDLE) {
             throw std::runtime_error("failed to create pipeline layout!");
         }
-        // Track pipeline layout for cleanup
-        resources.addPipelineLayout(pl, "VulkanApp: pipelineLayout");
     }
 
     VkPipelineDepthStencilStateCreateInfo depthStencil{};
@@ -3801,6 +4111,7 @@ std::pair<VkPipeline, VkPipelineLayout> VulkanApp::createGraphicsPipeline(
     depthStencil.depthCompareOp = depthCompare;
     depthStencil.depthBoundsTestEnable = VK_FALSE;
     depthStencil.stencilTestEnable = VK_FALSE;
+    depthStencil.maxDepthBounds = 0.0f;
 
     // If tessellation shaders are present, set input assembly topology to patch list and add tessellation state
     bool hasTessellation = false;
@@ -3825,6 +4136,78 @@ std::pair<VkPipeline, VkPipelineLayout> VulkanApp::createGraphicsPipeline(
     pipelineRenderingInfo.depthAttachmentFormat = depthFormat;
     pipelineRenderingInfo.stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
 
+    GraphicsPipelineDesc desc;
+    desc.flags = 0;
+    if (!pipelineManager_->pipelineLayoutKey(pl, desc.layoutKey)) {
+        uint64_t handle = 0;
+        std::memcpy(&handle, &pl, std::min(sizeof(handle), sizeof(pl)));
+        PipelineHash::appendU8(desc.layoutKey, 0x7fu);
+        PipelineHash::appendU64(desc.layoutKey, handle);
+    }
+    for (const auto& stage : shaderStages) {
+        ShaderStageKey key;
+        pipelineManager_->shaderStageKeyFromCreateInfo(stage, key);
+        desc.stages.push_back(std::move(key));
+    }
+    for (const auto& binding : bindingDescriptions) {
+        desc.vertexBindings.push_back(
+            {binding.binding, binding.stride, binding.inputRate});
+    }
+    for (const auto& attribute : attributeDescriptions) {
+        desc.vertexAttributes.push_back(
+            {attribute.location, attribute.binding, attribute.format,
+             attribute.offset});
+    }
+    desc.topology = hasTessellation ? VK_PRIMITIVE_TOPOLOGY_PATCH_LIST : topology;
+    desc.primitiveRestartEnable = VK_FALSE;
+    desc.patchControlPoints = hasTessellation ? 3u : 0u;
+    desc.viewportCount = 1;
+    desc.scissorCount = 1;
+    desc.dynamicStates = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
+                          VK_DYNAMIC_STATE_DEPTH_BIAS};
+    desc.depthClampEnable = rasterizer.depthClampEnable;
+    desc.rasterizerDiscardEnable = rasterizer.rasterizerDiscardEnable;
+    desc.polygonMode = rasterizer.polygonMode;
+    desc.cullMode = rasterizer.cullMode;
+    desc.frontFace = rasterizer.frontFace;
+    desc.depthBiasEnable = rasterizer.depthBiasEnable;
+    desc.lineWidth = rasterizer.lineWidth;
+    desc.rasterizationSamples = multisampling.rasterizationSamples;
+    desc.sampleShadingEnable = multisampling.sampleShadingEnable;
+    desc.minSampleShading = multisampling.minSampleShading;
+    desc.alphaToCoverageEnable = multisampling.alphaToCoverageEnable;
+    desc.alphaToOneEnable = multisampling.alphaToOneEnable;
+    desc.depthTestEnable = depthStencil.depthTestEnable;
+    desc.depthWriteEnable = depthStencil.depthWriteEnable;
+    desc.depthCompareOp = depthStencil.depthCompareOp;
+    desc.depthBoundsTestEnable = depthStencil.depthBoundsTestEnable;
+    desc.minDepthBounds = depthStencil.minDepthBounds;
+    desc.maxDepthBounds = depthStencil.maxDepthBounds;
+    desc.stencilTestEnable = depthStencil.stencilTestEnable;
+    desc.logicOpEnable = colorBlending.logicOpEnable;
+    desc.logicOp = colorBlending.logicOp;
+    for (size_t i = 0; i < effectiveColorFormats.size(); ++i) {
+        GraphicsPipelineDesc::ColorBlendAttachment attachment;
+        attachment.blendEnable = colorBlendAttachment.blendEnable;
+        attachment.srcColorBlendFactor =
+            colorBlendAttachment.srcColorBlendFactor;
+        attachment.dstColorBlendFactor =
+            colorBlendAttachment.dstColorBlendFactor;
+        attachment.colorBlendOp = colorBlendAttachment.colorBlendOp;
+        attachment.srcAlphaBlendFactor =
+            colorBlendAttachment.srcAlphaBlendFactor;
+        attachment.dstAlphaBlendFactor =
+            colorBlendAttachment.dstAlphaBlendFactor;
+        attachment.alphaBlendOp = colorBlendAttachment.alphaBlendOp;
+        attachment.colorWriteMask = colorBlendAttachment.colorWriteMask;
+        desc.colorAttachments.push_back(attachment);
+    }
+    desc.colorFormats = effectiveColorFormats;
+    desc.depthFormat = depthFormat;
+    desc.stencilFormat = VK_FORMAT_UNDEFINED;
+    desc.viewMask = 0;
+    desc.renderingLayerCount = 1;
+
     VkGraphicsPipelineCreateInfo pipelineInfo{};
     pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     pipelineInfo.stageCount = static_cast<uint32_t>(shaderStages.size());
@@ -3843,18 +4226,202 @@ std::pair<VkPipeline, VkPipelineLayout> VulkanApp::createGraphicsPipeline(
 
     pipelineInfo.pNext = &pipelineRenderingInfo;
     pipelineInfo.renderPass = VK_NULL_HANDLE;
-    VkPipeline graphicsPipeline;
-    {
-        // Serialize vendor shader compilation: see PipelineCompileLock.hpp.
-        std::lock_guard<std::mutex> compileLock(pipelineCompileMutex());
-        if (vkCreateGraphicsPipelines(device, pipelineCache, 1, &pipelineInfo, nullptr, &graphicsPipeline) != VK_SUCCESS) {
-            throw std::runtime_error("failed to create graphics pipeline!");
+    VkPipeline graphicsPipeline = VK_NULL_HANDLE;
+    std::string error;
+
+    const std::string pipelineKey =
+        PipelineManager::graphicsPipelineKey(desc);
+    std::vector<VkPipelineBinaryKHR> restoredBinaries;
+    VkPipelineBinaryInfoKHR binaryInfo{};
+    binaryInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_BINARY_INFO_KHR;
+    bool binaryChainAttached = false;
+    auto releaseRestoredBinaries = [&]() {
+        if (pipelineBinaryCache_ && !restoredBinaries.empty()) {
+            pipelineBinaryCache_->destroyBinaries(restoredBinaries);
+        }
+        restoredBinaries.clear();
+        if (binaryChainAttached) {
+            pipelineRenderingInfo.pNext = nullptr;
+            binaryChainAttached = false;
+        }
+    };
+    if (pipelineBinaryCache_ && pipelineBinaryCache_->available()) {
+        PipelineBinaryCache::Blob blob;
+        if (pipelineBinaryCache_->load(pipelineKey, blob) &&
+            pipelineBinaryCache_->restore(blob, restoredBinaries)) {
+            binaryInfo.binaryCount =
+                static_cast<uint32_t>(restoredBinaries.size());
+            binaryInfo.pPipelineBinaries = restoredBinaries.data();
+            pipelineRenderingInfo.pNext = &binaryInfo;
+            binaryChainAttached = true;
+        } else {
+            pipelineManager_->notePipelineBinaryMiss();
         }
     }
-    // Track pipeline for cleanup
-    resources.addPipeline(graphicsPipeline, "VulkanApp: graphicsPipeline");
-    std::cout << "graphics pipeline created\n";
-    registeredPipelines.push_back(graphicsPipeline);
+
+    auto createGraphics = [&](VkPipeline* out) -> VkResult {
+        VkResult result = VK_ERROR_INITIALIZATION_FAILED;
+        bool created = false;
+        GraphicsPipelineLibrary& libraries =
+            pipelineManager_->graphicsLibraries();
+        if (libraries.shouldUse()) {
+            auto createComponent = [&](uint32_t flags) -> VkPipeline {
+                const std::vector<uint8_t> componentKey =
+                    GraphicsPipelineLibrary::componentKey(desc, flags);
+                return libraries.getOrCreateComponent(
+                    flags, componentKey, [&]() -> VkPipeline {
+                        VkGraphicsPipelineCreateInfo partial = pipelineInfo;
+                        partial.flags = pipelineInfo.flags |
+                                        VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
+                        // Graphics pipeline libraries partition shader state:
+                        // vertex-input and fragment-output libraries carry no
+                        // shader stages, pre-rasterization carries vertex /
+                        // tessellation / geometry stages, fragment carries the
+                        // fragment stage. All fixed-function state stays valid
+                        // for every subset; library creation ignores subsets
+                        // not included in the flags.
+                        std::vector<VkPipelineShaderStageCreateInfo> subsetStages;
+                        if (flags &
+                            GraphicsPipelineLibrary::kPreRasterizationShaders) {
+                            for (uint32_t s = 0; s < pipelineInfo.stageCount;
+                                 ++s) {
+                                const VkShaderStageFlagBits stage =
+                                    pipelineInfo.pStages[s].stage;
+                                if (stage == VK_SHADER_STAGE_VERTEX_BIT ||
+                                    stage ==
+                                        VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT ||
+                                    stage ==
+                                        VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT ||
+                                    stage == VK_SHADER_STAGE_GEOMETRY_BIT) {
+                                    subsetStages.push_back(
+                                        pipelineInfo.pStages[s]);
+                                }
+                            }
+                        } else if (flags &
+                                   GraphicsPipelineLibrary::kFragmentShader) {
+                            for (uint32_t s = 0; s < pipelineInfo.stageCount;
+                                 ++s) {
+                                if (pipelineInfo.pStages[s].stage ==
+                                    VK_SHADER_STAGE_FRAGMENT_BIT) {
+                                    subsetStages.push_back(
+                                        pipelineInfo.pStages[s]);
+                                }
+                            }
+                        }
+                        partial.stageCount =
+                            static_cast<uint32_t>(subsetStages.size());
+                        partial.pStages = subsetStages.empty()
+                                              ? nullptr
+                                              : subsetStages.data();
+                        partial.layout =
+                            (flags & (GraphicsPipelineLibrary::
+                                          kPreRasterizationShaders |
+                                      GraphicsPipelineLibrary::
+                                          kFragmentShader))
+                                ? pipelineInfo.layout
+                                : VK_NULL_HANDLE;
+                        VkGraphicsPipelineLibraryCreateInfoEXT libraryInfo{};
+                        libraryInfo.sType =
+                            VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT;
+                        libraryInfo.flags =
+                            static_cast<VkGraphicsPipelineLibraryFlagsEXT>(flags);
+                        libraryInfo.pNext = pipelineInfo.pNext;
+                        partial.pNext = &libraryInfo;
+                        VkPipeline component = VK_NULL_HANDLE;
+                        if (vkCreateGraphicsPipelines(device, pipelineCache, 1,
+                                                      &partial, nullptr,
+                                                      &component) != VK_SUCCESS) {
+                            return VK_NULL_HANDLE;
+                        }
+                        resources.addPipeline(
+                            component,
+                            "VulkanApp: graphicsPipelineLibraryComponent");
+                        return component;
+                    });
+            };
+            VkPipeline vertexInput = createComponent(
+                GraphicsPipelineLibrary::kVertexInputInterface);
+            VkPipeline preRaster = createComponent(
+                GraphicsPipelineLibrary::kPreRasterizationShaders);
+            VkPipeline fragment = createComponent(
+                GraphicsPipelineLibrary::kFragmentShader);
+            VkPipeline fragmentOutput = createComponent(
+                GraphicsPipelineLibrary::kFragmentOutputInterface);
+            if (vertexInput != VK_NULL_HANDLE && preRaster != VK_NULL_HANDLE &&
+                fragment != VK_NULL_HANDLE &&
+                fragmentOutput != VK_NULL_HANDLE) {
+                VkPipeline libraryHandles[4] = {vertexInput, preRaster, fragment,
+                                                fragmentOutput};
+                VkPipelineLibraryCreateInfoKHR linkInfo{};
+                linkInfo.sType =
+                    VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR;
+                linkInfo.libraryCount = 4;
+                linkInfo.pLibraries = libraryHandles;
+                linkInfo.pNext = &pipelineRenderingInfo;
+                VkGraphicsPipelineCreateInfo linkCreate{};
+                linkCreate.sType =
+                    VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+                linkCreate.pNext = &linkInfo;
+                linkCreate.layout = pipelineInfo.layout;
+                bool linked = false;
+                VkPipeline linkedPipeline = libraries.linkComponents(
+                    {vertexInput, preRaster, fragment, fragmentOutput},
+                    [&]() -> VkPipeline {
+                        VkPipeline linkedOut = VK_NULL_HANDLE;
+                        if (vkCreateGraphicsPipelines(
+                                device, pipelineCache, 1, &linkCreate, nullptr,
+                                &linkedOut) != VK_SUCCESS) {
+                            return VK_NULL_HANDLE;
+                        }
+                        return linkedOut;
+                    },
+                    &linked);
+                if (linked && linkedPipeline != VK_NULL_HANDLE) {
+                    *out = linkedPipeline;
+                    result = VK_SUCCESS;
+                    created = true;
+                }
+            }
+            if (!created) {
+                libraries.noteFallback();
+            }
+        }
+        if (!created) {
+            result = vkCreateGraphicsPipelines(
+                device, pipelineCache, 1, &pipelineInfo, nullptr, out);
+            if (result != VK_SUCCESS && binaryChainAttached) {
+                // Stored binary was incompatible with this driver/cache state:
+                // drop it and retry conventional creation once.
+                releaseRestoredBinaries();
+                result = vkCreateGraphicsPipelines(
+                    device, pipelineCache, 1, &pipelineInfo, nullptr, out);
+            }
+        }
+        releaseRestoredBinaries();
+        if (result == VK_SUCCESS && *out != VK_NULL_HANDLE) {
+            resources.addPipeline(*out, "VulkanApp: graphicsPipeline");
+            {
+                std::lock_guard<std::mutex> lk(m_registeredPipelinesMutex);
+                registeredPipelines.push_back(*out);
+            }
+            if (pipelineBinaryCache_ && pipelineBinaryCache_->available()) {
+                PipelineBinaryCache::Blob blob;
+                if (pipelineBinaryCache_->extract(*out, blob) &&
+                    pipelineBinaryCache_->store(pipelineKey, blob)) {
+                    pipelineManager_->notePipelineBinaryStored();
+                }
+            }
+            std::cout << "graphics pipeline created\n";
+        }
+        return result;
+    };
+    graphicsPipeline = pipelineManager_->getOrCreateGraphics(
+        desc, pl, createGraphics, nullptr, &error);
+    releaseRestoredBinaries();
+    if (graphicsPipeline == VK_NULL_HANDLE) {
+        if (existingLayout == VK_NULL_HANDLE) releasePipelineLayout(pl);
+        throw std::runtime_error("failed to create graphics pipeline!");
+    }
     return {graphicsPipeline, pl};
 }
 
@@ -4109,6 +4676,13 @@ void VulkanApp::registerDescriptorSetLayout(VkDescriptorSetLayout layout, const 
 VulkanApp::~VulkanApp() = default;
 
 void VulkanApp::drawFrame() {
+    if (!firstFrameMilestoneLogged_.exchange(true)) {
+        logStartupMilestone("first_frame_start");
+    }
+    if (scenePipelinesReady_.load(std::memory_order_acquire) &&
+        !firstSceneFrameLogged_.exchange(true)) {
+        logStartupMilestone("first_scene_frame_start");
+    }
     // Frame GPU-time probe: report any frame that took >100 ms of wall time so
     // amdgpu-watchdog-scale frames (>2 s GPU time per submission) are visible.
     struct FrameProbe {
@@ -5892,6 +6466,9 @@ void VulkanApp::createLogicalDevice() {
     // (the loader/validation would warn); their KHR feature structs are still valid to chain.
     bool maintenance5Supported = false;
     pipelineBinarySupported = deviceSupports14; // core in 1.4
+    bool pipelineBinaryExtFound = false;
+    bool graphicsPipelineLibraryExtFound = false;
+    bool pipelineLibraryExtFound = false;
     bool dynRenderLocalReadSupported = deviceSupports14; // core in 1.4
     bool maintenance6Supported = deviceSupports14;       // core in 1.4
     bool descriptorBufferExtFound = false;
@@ -5906,6 +6483,13 @@ void VulkanApp::createLogicalDevice() {
             }
             if (strcmp(ext.extensionName, VK_KHR_PIPELINE_BINARY_EXTENSION_NAME) == 0) {
                 pipelineBinarySupported = true;
+                pipelineBinaryExtFound = true;
+            }
+            if (strcmp(ext.extensionName, VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME) == 0) {
+                graphicsPipelineLibraryExtFound = true;
+            }
+            if (strcmp(ext.extensionName, VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME) == 0) {
+                pipelineLibraryExtFound = true;
             }
             if (strcmp(ext.extensionName, VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME) == 0) {
                 dynRenderLocalReadSupported = true;
@@ -5917,6 +6501,41 @@ void VulkanApp::createLogicalDevice() {
                 descriptorBufferExtFound = true;
             }
         }
+    }
+
+    // Feature detection (not extension-name assumptions): pipeline binary and
+    // graphics pipeline library are optional capabilities queried explicitly.
+    if (pipelineBinarySupported) {
+        VkPhysicalDevicePipelineBinaryFeaturesKHR pbFeat{};
+        pbFeat.sType =
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR;
+        VkPhysicalDeviceFeatures2 pbF2{};
+        pbF2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        pbF2.pNext = &pbFeat;
+        vkGetPhysicalDeviceFeatures2(physicalDevice, &pbF2);
+        pipelineBinarySupported = pbFeat.pipelineBinaries == VK_TRUE;
+    }
+    graphicsPipelineLibrarySupported = false;
+    graphicsPipelineLibraryEnabled = false;
+    if (graphicsPipelineLibraryExtFound && pipelineLibraryExtFound) {
+        VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT gplFeat{};
+        gplFeat.sType =
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT;
+        VkPhysicalDeviceFeatures2 gplF2{};
+        gplF2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        gplF2.pNext = &gplFeat;
+        vkGetPhysicalDeviceFeatures2(physicalDevice, &gplF2);
+        graphicsPipelineLibrarySupported =
+            gplFeat.graphicsPipelineLibrary == VK_TRUE;
+    }
+    if (const char* env = std::getenv("VULKAN_PIPELINE_LIBRARIES")) {
+        graphicsPipelineLibraryEnabled =
+            graphicsPipelineLibrarySupported && strcmp(env, "1") == 0;
+    }
+    if (graphicsPipelineLibrarySupported) {
+        printf("[VulkanApp] VK_EXT_graphics_pipeline_library supported (%s)\n",
+               graphicsPipelineLibraryEnabled ? "enabled via VULKAN_PIPELINE_LIBRARIES=1"
+                                              : "disabled; conventional creation");
     }
     // Hardware RT is retired: no acceleration structures, ray queries or RT
     // pipelines exist anywhere in the renderer.
@@ -5936,6 +6555,15 @@ void VulkanApp::createLogicalDevice() {
     const bool descriptorBufferFeatSupported =
         descriptorBufferExtFound && descriptorBufferFeaturesQuery.descriptorBuffer == VK_TRUE;
     // Enabling struct chained into VkDeviceCreateInfo::pNext only when supported.
+    VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT graphicsPipelineLibraryFeaturesEnable{};
+    graphicsPipelineLibraryFeaturesEnable.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT;
+    graphicsPipelineLibraryFeaturesEnable.graphicsPipelineLibrary =
+        graphicsPipelineLibraryEnabled ? VK_TRUE : VK_FALSE;
+    if (graphicsPipelineLibraryEnabled) {
+        extensions.push_back(VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME);
+        extensions.push_back(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
+    }
     VkPhysicalDeviceDescriptorBufferFeaturesEXT descriptorBufferFeaturesEnable{};
     descriptorBufferFeaturesEnable.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT;
     descriptorBufferFeaturesEnable.descriptorBuffer = VK_TRUE;
@@ -5954,11 +6582,13 @@ void VulkanApp::createLogicalDevice() {
     if (maintenance5Supported && !deviceSupports14) {
         extensions.push_back(VK_KHR_MAINTENANCE5_EXTENSION_NAME);
     }
-    if (pipelineBinarySupported && !deviceSupports14) {
+    if (pipelineBinarySupported && pipelineBinaryExtFound && !deviceSupports14) {
         extensions.push_back(VK_KHR_PIPELINE_BINARY_EXTENSION_NAME);
         printf("[VulkanApp] VK_KHR_pipeline_binary supported — enabling for granular pipeline cache invalidation\n");
-    } else if (deviceSupports14) {
+    } else if (pipelineBinarySupported && deviceSupports14) {
         printf("[VulkanApp] Vulkan 1.4 — pipeline binary is core, VK_KHR_pipeline_binary not explicitly enabled\n");
+    } else if (!pipelineBinarySupported) {
+        printf("[VulkanApp] VK_KHR_pipeline_binary unavailable — pipeline cache only\n");
     }
     if (dynRenderLocalReadSupported && !deviceSupports14) {
         extensions.push_back(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME);
@@ -5975,6 +6605,10 @@ void VulkanApp::createLogicalDevice() {
 
     // Rewire pNext for the optional head structs.
     VkBaseOutStructure* chainHead = reinterpret_cast<VkBaseOutStructure*>(&vulkan14Features);
+    if (graphicsPipelineLibraryEnabled) {
+        graphicsPipelineLibraryFeaturesEnable.pNext = chainHead;
+        chainHead = reinterpret_cast<VkBaseOutStructure*>(&graphicsPipelineLibraryFeaturesEnable);
+    }
     if (descriptorBufferFeatSupported) {
         descriptorBufferFeaturesEnable.pNext = chainHead;
         chainHead = reinterpret_cast<VkBaseOutStructure*>(&descriptorBufferFeaturesEnable);

@@ -83,14 +83,11 @@ void SkyRenderer::init(VulkanApp* app) {
 
     // Fullscreen gradient pipeline
     {
-        VkPipelineLayoutCreateInfo layoutInfo{};
-        layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        layoutInfo.setLayoutCount = 1;
-        layoutInfo.pSetLayouts = setLayouts.data();
-        VkPipelineLayout fsLayout = VK_NULL_HANDLE;
-        if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &fsLayout) != VK_SUCCESS)
+        VkPipelineLayout fsLayout = app->createPipelineLayout(
+            setLayouts.data(), static_cast<uint32_t>(setLayouts.size()),
+            nullptr, 0, 0, "SkyRenderer: fullscreenGradientPipelineLayout");
+        if (fsLayout == VK_NULL_HANDLE)
             throw std::runtime_error("Failed to create sky fullscreen pipeline layout!");
-        app->resources.addPipelineLayout(fsLayout, "SkyRenderer: fullscreenGradientPipelineLayout");
         skyFullscreenPipelineLayout = fsLayout;
 
         RendererUtils::FullscreenPipelineOpts opts{};
@@ -106,14 +103,11 @@ void SkyRenderer::init(VulkanApp* app) {
 
     // Fullscreen grid pipeline
     {
-        VkPipelineLayoutCreateInfo layoutInfo{};
-        layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        layoutInfo.setLayoutCount = 1;
-        layoutInfo.pSetLayouts = setLayouts.data();
-        VkPipelineLayout fsGridLayout = VK_NULL_HANDLE;
-        if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &fsGridLayout) != VK_SUCCESS)
+        VkPipelineLayout fsGridLayout = app->createPipelineLayout(
+            setLayouts.data(), static_cast<uint32_t>(setLayouts.size()),
+            nullptr, 0, 0, "SkyRenderer: fullscreenGridPipelineLayout");
+        if (fsGridLayout == VK_NULL_HANDLE)
             throw std::runtime_error("Failed to create sky fullscreen grid pipeline layout!");
-        app->resources.addPipelineLayout(fsGridLayout, "SkyRenderer: fullscreenGridPipelineLayout");
         skyFullscreenGridPipelineLayout = fsGridLayout;
 
         RendererUtils::FullscreenPipelineOpts opts{};
@@ -783,46 +777,35 @@ void SkyRenderer::createAuroraResources(VulkanApp* app) {
     bindings[1].descriptorCount = 1;
     bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     bindings[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-    VkDescriptorSetLayoutCreateInfo dli{};
-    dli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dli.bindingCount = 2;
-    dli.pBindings = bindings;
-    if (vkCreateDescriptorSetLayout(device, &dli, nullptr, &auroraDescriptorSetLayout) != VK_SUCCESS)
+    (void)device;
+    auroraDescriptorSetLayout = app->createDescriptorSetLayout(
+        bindings, 2, 0, nullptr, "SkyRenderer: auroraDescriptorSetLayout");
+    if (auroraDescriptorSetLayout == VK_NULL_HANDLE)
         throw std::runtime_error("SkyRenderer: failed to create aurora descriptor set layout");
-    app->resources.addDescriptorSetLayout(auroraDescriptorSetLayout,
-                                           "SkyRenderer: auroraDescriptorSetLayout");
 
     VkPushConstantRange pcr{};
     pcr.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     pcr.offset = 0;
     pcr.size = sizeof(AuroraPushConstants);
-    VkPipelineLayoutCreateInfo pli{};
-    pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pli.setLayoutCount = 1;
-    pli.pSetLayouts = &auroraDescriptorSetLayout;
-    pli.pushConstantRangeCount = 1;
-    pli.pPushConstantRanges = &pcr;
-    if (vkCreatePipelineLayout(device, &pli, nullptr, &auroraPipelineLayout) != VK_SUCCESS)
+    auroraPipelineLayout = app->createPipelineLayout(
+        &auroraDescriptorSetLayout, 1, &pcr, 1, 0,
+        "SkyRenderer: auroraPipelineLayout");
+    if (auroraPipelineLayout == VK_NULL_HANDLE)
         throw std::runtime_error("SkyRenderer: failed to create aurora pipeline layout");
-    app->resources.addPipelineLayout(auroraPipelineLayout, "SkyRenderer: auroraPipelineLayout");
 
     auto createPipeline = [&](const char* path, const char* name, VkPipeline& outPipeline) {
         VkShaderModule module = app->getOrCreateShaderModule(path);
         if (module == VK_NULL_HANDLE)
             throw std::runtime_error(std::string("SkyRenderer: failed to load shader ") + path);
-        VkComputePipelineCreateInfo cpi{};
-        cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-        cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        cpi.stage.module = module;
-        cpi.stage.pName = "main";
-        cpi.layout = auroraPipelineLayout;
-        if (withPipelineCompileLock([&] {
-                return vkCreateComputePipelines(device, app->getPipelineCache(), 1, &cpi,
-                                                nullptr, &outPipeline);
-            }) != VK_SUCCESS)
+        VkPipelineShaderStageCreateInfo stage{};
+        stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        stage.module = module;
+        stage.pName = "main";
+        outPipeline = app->createComputePipeline(
+            stage, auroraPipelineLayout, 0, name);
+        if (outPipeline == VK_NULL_HANDLE)
             throw std::runtime_error(std::string("SkyRenderer: failed to create ") + name);
-        app->resources.addPipeline(outPipeline, name);
     };
     createPipeline("shaders/computation/weather/AuroraAccumulate.comp.spv",
                    "SkyRenderer: auroraAccumulatePipeline", auroraAccumulatePipeline);
@@ -1048,16 +1031,12 @@ void SkyRenderer::createOffscreenTargets(VulkanApp* app) {
         pushRange.size = sizeof(float) * 2;
 
         VkDescriptorSetLayout setLayout = app->getDescriptorSetLayout();
-        VkPipelineLayoutCreateInfo layoutInfo{};
-        layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        layoutInfo.setLayoutCount = 1;
-        layoutInfo.pSetLayouts = &setLayout;
-        layoutInfo.pushConstantRangeCount = 1;
-        layoutInfo.pPushConstantRanges = &pushRange;
-
-        if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &skyEquirectPipelineLayout) != VK_SUCCESS)
+        (void)device;
+        skyEquirectPipelineLayout = app->createPipelineLayout(
+            &setLayout, 1, &pushRange, 1, 0,
+            "SkyRenderer: skyEquirectPipelineLayout");
+        if (skyEquirectPipelineLayout == VK_NULL_HANDLE)
             throw std::runtime_error("Failed to create sky equirect pipeline layout!");
-        app->resources.addPipelineLayout(skyEquirectPipelineLayout, "SkyRenderer: skyEquirectPipelineLayout");
 
         skyEquirectPipeline = RendererUtils::buildFullscreenPipeline(
             device, app, colorFormat, VK_FORMAT_UNDEFINED, skyEquirectPipelineLayout, stages,

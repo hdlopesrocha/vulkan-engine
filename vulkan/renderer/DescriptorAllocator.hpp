@@ -43,25 +43,11 @@ struct DescriptorAllocator {
         const VkDescriptorBindingFlags* bindingFlags = nullptr,
         const char* name = "")
     {
-        VkDescriptorSetLayoutCreateInfo info{};
-        info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        info.flags = flags;
-        info.bindingCount = bindingCount;
-        info.pBindings = bindings;
-
-        VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
-        if (bindingFlags) {
-            flagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
-            flagsInfo.bindingCount = bindingCount;
-            flagsInfo.pBindingFlags = bindingFlags;
-            info.pNext = &flagsInfo;
-        }
-
-        VkDescriptorSetLayout layout = VK_NULL_HANDLE;
-        if (vkCreateDescriptorSetLayout(device, &info, nullptr, &layout) != VK_SUCCESS) {
+        VkDescriptorSetLayout layout = app->createDescriptorSetLayout(
+            bindings, bindingCount, flags, bindingFlags, name);
+        if (layout == VK_NULL_HANDLE) {
             throw std::runtime_error(std::string("DescriptorAllocator: createLayout failed - ") + (name ? name : "unnamed"));
         }
-        if (name) app->resources.addDescriptorSetLayout(layout, name);
         return layout;
     }
 

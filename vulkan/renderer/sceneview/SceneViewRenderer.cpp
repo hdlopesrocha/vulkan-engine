@@ -204,25 +204,16 @@ void SceneViewRenderer::createCompositeResources(VulkanApp* app) {
     bindings[2].descriptorCount = 1;
     bindings[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    VkDescriptorSetLayoutCreateInfo layoutInfo{};
-    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layoutInfo.bindingCount = 3;
-    layoutInfo.pBindings = bindings;
-    if (vkCreateDescriptorSetLayout(app->getDevice(), &layoutInfo, nullptr,
-                                    &compositeLayout_) != VK_SUCCESS)
+    compositeLayout_ = app->createDescriptorSetLayout(
+        bindings, 3, 0, nullptr, "SceneViewRenderer: compositeLayout");
+    if (compositeLayout_ == VK_NULL_HANDLE)
         throw std::runtime_error("SceneViewRenderer: composite set layout failed");
-    app->resources.addDescriptorSetLayout(compositeLayout_,
-                                          "SceneViewRenderer: compositeLayout");
 
-    VkPipelineLayoutCreateInfo pli{};
-    pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pli.setLayoutCount = 1;
-    pli.pSetLayouts = &compositeLayout_;
-    if (vkCreatePipelineLayout(app->getDevice(), &pli, nullptr,
-                               &compositePipelineLayout_) != VK_SUCCESS)
+    compositePipelineLayout_ = app->createPipelineLayout(
+        &compositeLayout_, 1, nullptr, 0, 0,
+        "SceneViewRenderer: compositePipelineLayout");
+    if (compositePipelineLayout_ == VK_NULL_HANDLE)
         throw std::runtime_error("SceneViewRenderer: composite pipeline layout failed");
-    app->resources.addPipelineLayout(compositePipelineLayout_,
-                                     "SceneViewRenderer: compositePipelineLayout");
 
     VkDescriptorPoolSize sizes[] = {
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * FRAMES},
@@ -531,18 +522,15 @@ void SceneViewRenderer::cleanup(VulkanApp* app) {
         compositeSets_.fill(VK_NULL_HANDLE);
     }
     if (compositePipeline_ != VK_NULL_HANDLE) {
-        vkDestroyPipeline(app->getDevice(), compositePipeline_, nullptr);
-        app->resources.removePipeline(compositePipeline_);
+        app->releasePipeline(compositePipeline_);
         compositePipeline_ = VK_NULL_HANDLE;
     }
     if (compositePipelineLayout_ != VK_NULL_HANDLE) {
-        vkDestroyPipelineLayout(app->getDevice(), compositePipelineLayout_, nullptr);
-        app->resources.removePipelineLayout(compositePipelineLayout_);
+        app->releasePipelineLayout(compositePipelineLayout_);
         compositePipelineLayout_ = VK_NULL_HANDLE;
     }
     if (compositeLayout_ != VK_NULL_HANDLE) {
-        vkDestroyDescriptorSetLayout(app->getDevice(), compositeLayout_, nullptr);
-        app->resources.removeDescriptorSetLayout(compositeLayout_);
+        app->releaseDescriptorSetLayout(compositeLayout_);
         compositeLayout_ = VK_NULL_HANDLE;
     }
     if (sampler_ != VK_NULL_HANDLE) {

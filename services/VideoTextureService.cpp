@@ -1289,31 +1289,23 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         bindings[2].descriptorCount = 1;
         bindings[2].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 
-        VkDescriptorSetLayoutCreateInfo layoutInfo{};
-        layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        layoutInfo.bindingCount = 3;
-        layoutInfo.pBindings = bindings;
-        if (vkCreateDescriptorSetLayout(app->getDevice(), &layoutInfo, nullptr, &descLayout) != VK_SUCCESS) {
+        descLayout = app->createDescriptorSetLayout(
+            bindings, 3, 0, nullptr, "VideoTextureService: descLayout");
+        if (descLayout == VK_NULL_HANDLE) {
             warn("failed to create compute descriptor set layout");
             return false;
         }
-        app->resources.addDescriptorSetLayout(descLayout, "VideoTextureService: descLayout");
 
         VkPushConstantRange range{};
         range.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         range.offset = 0;
         range.size = sizeof(VideoConvertPushConstants);
-        VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
-        pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        pipelineLayoutInfo.setLayoutCount = 1;
-        pipelineLayoutInfo.pSetLayouts = &descLayout;
-        pipelineLayoutInfo.pushConstantRangeCount = 1;
-        pipelineLayoutInfo.pPushConstantRanges = &range;
-        if (vkCreatePipelineLayout(app->getDevice(), &pipelineLayoutInfo, nullptr, &pipelineLayout) != VK_SUCCESS) {
+        pipelineLayout = app->createPipelineLayout(
+            &descLayout, 1, &range, 1, 0, "VideoTextureService: pipelineLayout");
+        if (pipelineLayout == VK_NULL_HANDLE) {
             warn("failed to create compute pipeline layout");
             return false;
         }
-        app->resources.addPipelineLayout(pipelineLayout, "VideoTextureService: pipelineLayout");
 
         VkShaderModule module = app->getOrCreateShaderModule("shaders/computation/video/VideoYuvToRgba.comp.spv");
         if (module == VK_NULL_HANDLE) {
@@ -1325,15 +1317,12 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
         stage.module = module;
         stage.pName = "main";
-        VkComputePipelineCreateInfo pipelineInfo{};
-        pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-        pipelineInfo.stage = stage;
-        pipelineInfo.layout = pipelineLayout;
-        if (withPipelineCompileLock([&] { return vkCreateComputePipelines(app->getDevice(), app->getPipelineCache(), 1, &pipelineInfo, nullptr, &pipeline); }) != VK_SUCCESS) {
+        pipeline = app->createComputePipeline(
+            stage, pipelineLayout, 0, "VideoTextureService: pipeline");
+        if (pipeline == VK_NULL_HANDLE) {
             warn("failed to create compute pipeline");
             return false;
         }
-        app->resources.addPipeline(pipeline, "VideoTextureService: pipeline");
 
         VkSamplerCreateInfo samplerInfo{};
         samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;

@@ -232,21 +232,16 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
     // atmosphere inputs and tree-emitter halo block). The atmospheric SDF
     // surface resources live in set 0 (bindings 34-41) so this layout stays
     // valid in both the classic and descriptor-buffer descriptor paths.
-    VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
-    pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipelineLayoutInfo.setLayoutCount = 1;
-    pipelineLayoutInfo.pSetLayouts = &descriptorSetLayout;
     VkPushConstantRange windPushRange{};
     windPushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     windPushRange.offset = 0;
     windPushRange.size = 64; // windTime + sun/atmosphere + emitter halo (64-B aligned)
-    pipelineLayoutInfo.pushConstantRangeCount = 1;
-    pipelineLayoutInfo.pPushConstantRanges = &windPushRange;
-
-    if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &pipelineLayout) != VK_SUCCESS) {
+    pipelineLayout = app->createPipelineLayout(
+        &descriptorSetLayout, 1, &windPushRange, 1, 0,
+        "PostProcessRenderer: pipelineLayout");
+    if (pipelineLayout == VK_NULL_HANDLE) {
         throw std::runtime_error("Failed to create post-process pipeline layout!");
     }
-    app->resources.addPipelineLayout(pipelineLayout, "PostProcessRenderer: pipelineLayout");
 
     // Load shaders (cached by VulkanApp)
     VkShaderModule vertModule = app->getOrCreateShaderModule("shaders/renderer/Fullscreen.vert.spv");

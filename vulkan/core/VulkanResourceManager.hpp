@@ -87,6 +87,7 @@ public:
     bool removeBufferVma(VkBuffer buf, VmaAllocation alloc = VK_NULL_HANDLE);
     bool removePipeline(VkPipeline p);
     bool removePipelineLayout(VkPipelineLayout pl);
+    bool removeShaderModule(VkShaderModule m);
     bool removeDescriptorPool(VkDescriptorPool dp);
     bool removeDescriptorSetLayout(VkDescriptorSetLayout dsl);
     // VMA-aware image tracking

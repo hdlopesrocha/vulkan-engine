@@ -98,16 +98,13 @@ void TreeImpostorRenderer::cleanup(VulkanApp* app) {
     assets_.clear();
 
     if (app && pipeline_ != VK_NULL_HANDLE) {
-        app->resources.removePipeline(pipeline_);
-        vkDestroyPipeline(app->getDevice(), pipeline_, nullptr);
+        app->releasePipeline(pipeline_);
     }
     if (app && pipelineLayout_ != VK_NULL_HANDLE) {
-        app->resources.removePipelineLayout(pipelineLayout_);
-        vkDestroyPipelineLayout(app->getDevice(), pipelineLayout_, nullptr);
+        app->releasePipelineLayout(pipelineLayout_);
     }
     if (app && descSetLayout_ != VK_NULL_HANDLE) {
-        app->resources.removeDescriptorSetLayout(descSetLayout_);
-        vkDestroyDescriptorSetLayout(app->getDevice(), descSetLayout_, nullptr);
+        app->releaseDescriptorSetLayout(descSetLayout_);
     }
     pipeline_ = VK_NULL_HANDLE;
     pipelineLayout_ = VK_NULL_HANDLE;

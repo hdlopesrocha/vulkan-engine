@@ -41,14 +41,10 @@ void RenderTargetsWidget::init(VulkanApp* app_, int width, int height) {
         b.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         b.descriptorCount = 1;
         b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        VkDescriptorSetLayoutCreateInfo li{};
-        li.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        li.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
-        li.bindingCount = 1;
-        li.pBindings = &b;
-        if (vkCreateDescriptorSetLayout(device, &li, nullptr, &linearizeDescriptorSetLayout) == VK_SUCCESS) {
-            app->resources.addDescriptorSetLayout(linearizeDescriptorSetLayout, "RenderTargetsWidget: linearizeDescriptorSetLayout");
-        } else linearizeDescriptorSetLayout = VK_NULL_HANDLE;
+        linearizeDescriptorSetLayout = app->createDescriptorSetLayout(
+            &b, 1, VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
+            nullptr, "RenderTargetsWidget: linearizeDescriptorSetLayout");
+        (void)device;
     }
 
     // Pipeline layout with push constants (near, far)
@@ -57,15 +53,9 @@ void RenderTargetsWidget::init(VulkanApp* app_, int width, int height) {
         pcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         pcr.offset = 0;
         pcr.size = sizeof(float) * 3;
-        VkPipelineLayoutCreateInfo pli{};
-        pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        pli.setLayoutCount = 1;
-        pli.pSetLayouts = &linearizeDescriptorSetLayout;
-        pli.pushConstantRangeCount = 1;
-        pli.pPushConstantRanges = &pcr;
-        if (vkCreatePipelineLayout(device, &pli, nullptr, &linearizePipelineLayout) == VK_SUCCESS) {
-            app->resources.addPipelineLayout(linearizePipelineLayout, "RenderTargetsWidget: linearizePipelineLayout");
-        } else linearizePipelineLayout = VK_NULL_HANDLE;
+        linearizePipelineLayout = app->createPipelineLayout(
+            &linearizeDescriptorSetLayout, 1, &pcr, 1, 0,
+            "RenderTargetsWidget: linearizePipelineLayout");
     }
 
     // Create graphics pipeline from SPV files (if available)
@@ -75,7 +65,6 @@ void RenderTargetsWidget::init(VulkanApp* app_, int width, int height) {
         try { vert = app->getOrCreateShaderModule("shaders/RenderTargetsWidget.vert.spv"); } catch (...) { }
         try { frag = app->getOrCreateShaderModule("shaders/RenderTargetsWidget.frag.spv"); } catch (...) { }
         if (vert != VK_NULL_HANDLE && frag != VK_NULL_HANDLE) {
-
             VkPipelineShaderStageCreateInfo stages[2]{};
             stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
@@ -86,85 +75,30 @@ void RenderTargetsWidget::init(VulkanApp* app_, int width, int height) {
             stages[1].module = frag;
             stages[1].pName = "main";
 
-            VkPipelineVertexInputStateCreateInfo vi{};
-            vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-
-            VkPipelineInputAssemblyStateCreateInfo ia{};
-            ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-            ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-
-            VkPipelineViewportStateCreateInfo vs{};
-            vs.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-            vs.viewportCount = 1;
-            vs.scissorCount = 1;
-
-            VkPipelineRasterizationStateCreateInfo rs{};
-            rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-            rs.depthClampEnable = VK_FALSE;
-            rs.rasterizerDiscardEnable = VK_FALSE;
-            rs.polygonMode = VK_POLYGON_MODE_FILL;
-            rs.lineWidth = 1.0f;
-            rs.cullMode = VK_CULL_MODE_NONE;
-            rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-            rs.depthBiasEnable = VK_FALSE;
-
-            VkPipelineMultisampleStateCreateInfo ms{};
-            ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-            ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-
-            VkPipelineDepthStencilStateCreateInfo ds{};
-            ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-            ds.depthTestEnable = VK_FALSE;
-            ds.depthWriteEnable = VK_FALSE;
-
-            VkPipelineColorBlendAttachmentState ca{};
-            ca.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-            ca.blendEnable = VK_FALSE;
-
-            VkPipelineColorBlendStateCreateInfo cb{};
-            cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-            cb.logicOpEnable = VK_FALSE;
-            cb.attachmentCount = 1;
-            cb.pAttachments = &ca;
-
-            std::array<VkDynamicState,2> dyn = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-            VkPipelineDynamicStateCreateInfo dynInfo{};
-            dynInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-            dynInfo.dynamicStateCount = static_cast<uint32_t>(dyn.size());
-            dynInfo.pDynamicStates = dyn.data();
-
-            VkGraphicsPipelineCreateInfo pi{};
-            pi.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-            pi.stageCount = 2;
-            pi.pStages = stages;
-            pi.pVertexInputState = &vi;
-            pi.pInputAssemblyState = &ia;
-            pi.pViewportState = &vs;
-            pi.pRasterizationState = &rs;
-            pi.pMultisampleState = &ms;
-            pi.pDepthStencilState = &ds;
-            pi.pColorBlendState = &cb;
-            pi.pDynamicState = &dynInfo;
-            pi.layout = linearizePipelineLayout;
-            pi.renderPass = VK_NULL_HANDLE;
-
-            VkFormat colorFmt = VK_FORMAT_R8G8B8A8_UNORM;
-            VkPipelineRenderingCreateInfo pri{};
-            pri.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-            pri.colorAttachmentCount = 1;
-            pri.pColorAttachmentFormats = &colorFmt;
-            pri.depthAttachmentFormat = VK_FORMAT_UNDEFINED;
-            pi.pNext = &pri;
-
-            bool created = false;
-            {
-                std::lock_guard<std::mutex> compileLock(pipelineCompileMutex());
-                created = vkCreateGraphicsPipelines(device, app->getPipelineCache(), 1, &pi, nullptr, &linearizePipeline) == VK_SUCCESS;
-            }
-            if (created) {
-                app->resources.addPipeline(linearizePipeline, "RenderTargetsWidget: linearizePipeline");
+            VkPushConstantRange pcr{};
+            pcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+            pcr.offset = 0;
+            pcr.size = sizeof(float) * 3;
+            GraphicsPipelineConfig cfg{};
+            cfg.cullMode = VK_CULL_MODE_NONE;
+            cfg.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+            cfg.depthTestEnable = false;
+            cfg.depthWriteEnable = false;
+            cfg.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+            cfg.colorFormats = {VK_FORMAT_R8G8B8A8_UNORM};
+            cfg.depthFormat = VK_FORMAT_UNDEFINED;
+            cfg.blendEnable = false;
+            auto created = app->createGraphicsPipeline(
+                {stages[0], stages[1]},
+                std::vector<VkVertexInputBindingDescription>{},
+                std::vector<VkVertexInputAttributeDescription>{},
+                {linearizeDescriptorSetLayout}, &pcr, cfg);
+            linearizePipeline = created.first;
+            if (linearizePipeline != VK_NULL_HANDLE) {
                 std::cout << "[RenderTargetsWidget] Created linearizePipeline=" << (void*)linearizePipeline << " layout=" << (void*)linearizePipelineLayout << std::endl;
-            } else linearizePipeline = VK_NULL_HANDLE;
+            } else {
+                linearizePipeline = VK_NULL_HANDLE;
+            }
         }
     }
 

@@ -24,6 +24,7 @@ void VulkanResourcesManagerWidget::updateWithApp(VulkanApp* app) {
     cachedRegisteredPipelines = app->getRegisteredPipelines();
     cachedDescriptorPool = app->getDescriptorPool();
     cachedImGuiDescriptorPool = app->getImGuiDescriptorPool();
+    cachedPipelineStats = app->getPipelineStats();
     hasAppCache = true;
 
     // Cache logical queue handles and sample the activity history (one slot per
@@ -99,6 +100,56 @@ void VulkanResourcesManagerWidget::render() {
             ImGui::Text("DescriptorPool: %s", handleToString(reinterpret_cast<uint64_t>(cachedDescriptorPool), showHex).c_str());
             ImGui::Text("ImGui DescriptorPool: %s", handleToString(reinterpret_cast<uint64_t>(cachedImGuiDescriptorPool), showHex).c_str());
 
+            ImGui::TreePop();
+        }
+
+        if (ImGui::TreeNode("Pipeline Manager")) {
+            const PipelineStats& s = cachedPipelineStats;
+            ImGui::Text("Requests: %llu  Unique: %llu  Deduplicated: %llu",
+                        static_cast<unsigned long long>(s.totalRequests),
+                        static_cast<unsigned long long>(s.uniquePipelines),
+                        static_cast<unsigned long long>(s.deduplicatedRequests));
+            ImGui::Text("Graphics: %llu req / %llu unique   Compute: %llu req / %llu unique",
+                        static_cast<unsigned long long>(s.graphicsRequests),
+                        static_cast<unsigned long long>(s.graphicsUnique),
+                        static_cast<unsigned long long>(s.computeRequests),
+                        static_cast<unsigned long long>(s.computeUnique));
+            ImGui::Text("Compile: %llu ops  total %.2f ms  avg %.2f ms  max %.2f ms",
+                        static_cast<unsigned long long>(s.totalCompileCount),
+                        s.totalCompileMs, s.averageCompileMs, s.maxCompileMs);
+            ImGui::Text("Queue: %llu  Workers: %llu  Active: %llu  Failures: %llu",
+                        static_cast<unsigned long long>(s.compileQueueSize),
+                        static_cast<unsigned long long>(s.compileWorkers),
+                        static_cast<unsigned long long>(s.activeCompilationWorkers),
+                        static_cast<unsigned long long>(s.creationFailures));
+            ImGui::Text("Reuse: shader modules %llu/%llu  layouts %llu/%llu  descriptor layouts %llu/%llu",
+                        static_cast<unsigned long long>(s.shaderModuleReuses),
+                        static_cast<unsigned long long>(s.shaderModulesCreated),
+                        static_cast<unsigned long long>(s.pipelineLayoutReuses),
+                        static_cast<unsigned long long>(s.pipelineLayoutsCreated),
+                        static_cast<unsigned long long>(s.descriptorSetLayoutReuses),
+                        static_cast<unsigned long long>(s.descriptorSetLayoutsCreated));
+            ImGui::Text("Persistent cache: load %.2f ms (%llu B)  save %.2f ms (%llu B)",
+                        s.cacheLoadMs,
+                        static_cast<unsigned long long>(s.cacheLoadBytes),
+                        s.cacheSaveMs,
+                        static_cast<unsigned long long>(s.cacheSaveBytes));
+            ImGui::Text("Pipeline libraries: supported %d  enabled %d  components %llu (reused %llu)  linked %llu",
+                        s.pipelineLibrariesSupported ? 1 : 0,
+                        s.pipelineLibrariesEnabled ? 1 : 0,
+                        static_cast<unsigned long long>(s.pipelineLibraryComponentsCreated),
+                        static_cast<unsigned long long>(s.pipelineLibraryComponentReuses),
+                        static_cast<unsigned long long>(s.pipelineLibraryLinkedPipelines));
+            ImGui::Text("Pipeline binaries: supported %d  restored %llu  stored %llu  misses %llu",
+                        static_cast<int>(s.pipelineBinariesSupported),
+                        static_cast<unsigned long long>(s.pipelineBinariesRestored),
+                        static_cast<unsigned long long>(s.pipelineBinariesStored),
+                        static_cast<unsigned long long>(s.pipelineBinaryRestoreMisses));
+            ImGui::Text("Prewarm: scene switches %llu  queued %llu  reused %llu  cancelled %llu",
+                        static_cast<unsigned long long>(s.sceneSwitches),
+                        static_cast<unsigned long long>(s.prewarmRequirementsQueued),
+                        static_cast<unsigned long long>(s.prewarmRequirementsReused),
+                        static_cast<unsigned long long>(s.prewarmRequirementsCancelled));
             ImGui::TreePop();
         }
 

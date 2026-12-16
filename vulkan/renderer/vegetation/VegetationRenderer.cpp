@@ -246,38 +246,32 @@ void VegetationRenderer::preallocate(VulkanApp* app, uint32_t maxChunks,
         bindings[1].descriptorCount = 1;
         bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutCreateInfo layoutInfo{};
-        layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        layoutInfo.bindingCount = 2;
-        layoutInfo.pBindings = bindings;
-        if (vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &vegBakeDescSetLayout) != VK_SUCCESS)
+        (void)device;
+        vegBakeDescSetLayout = app->createDescriptorSetLayout(
+            bindings, 2, 0, nullptr,
+            "VegetationRenderer: bake descriptor set layout");
+        if (vegBakeDescSetLayout == VK_NULL_HANDLE)
             throw std::runtime_error("VegetationRenderer: failed to create bake descriptor set layout");
-        app->resources.addDescriptorSetLayout(vegBakeDescSetLayout, "VegetationRenderer: bakeDescSetLayout");
 
         VkPushConstantRange pcRange{};
         pcRange.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         pcRange.offset = 0;
         pcRange.size = sizeof(uint32_t);
-        VkPipelineLayoutCreateInfo plInfo{};
-        plInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        plInfo.setLayoutCount = 1;
-        plInfo.pSetLayouts = &vegBakeDescSetLayout;
-        plInfo.pushConstantRangeCount = 1;
-        plInfo.pPushConstantRanges = &pcRange;
-        if (vkCreatePipelineLayout(device, &plInfo, nullptr, &vegBakePipelineLayout) != VK_SUCCESS)
+        vegBakePipelineLayout = app->createPipelineLayout(
+            &vegBakeDescSetLayout, 1, &pcRange, 1, 0,
+            "VegetationRenderer: bake pipeline layout");
+        if (vegBakePipelineLayout == VK_NULL_HANDLE)
             throw std::runtime_error("VegetationRenderer: failed to create bake pipeline layout");
-        app->resources.addPipelineLayout(vegBakePipelineLayout, "VegetationRenderer: bakePipelineLayout");
 
-        VkComputePipelineCreateInfo pipeInfo{};
-        pipeInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-        pipeInfo.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        pipeInfo.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        pipeInfo.stage.module = bakeModule;
-        pipeInfo.stage.pName = "main";
-        pipeInfo.layout = vegBakePipelineLayout;
-        if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, app->getPipelineCache(), 1, &pipeInfo, nullptr, &vegBakePipeline); }) != VK_SUCCESS)
+        VkPipelineShaderStageCreateInfo bakeStage{};
+        bakeStage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        bakeStage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        bakeStage.module = bakeModule;
+        bakeStage.pName = "main";
+        vegBakePipeline = app->createComputePipeline(
+            bakeStage, vegBakePipelineLayout, 0, "VegetationRenderer: bakePipeline");
+        if (vegBakePipeline == VK_NULL_HANDLE)
             throw std::runtime_error("VegetationRenderer: failed to create bake pipeline");
-        app->resources.addPipeline(vegBakePipeline, "VegetationRenderer: bakePipeline");
 
         VkDescriptorPoolSize poolSize{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 };
         VkDescriptorPoolCreateInfo poolInfo{};
@@ -1960,39 +1954,34 @@ void VegetationRenderer::ensurePlacementPipeline(VulkanApp* app) {
         bindings[5 + b].descriptorCount = 1;
         bindings[5 + b].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
-    VkDescriptorSetLayoutCreateInfo dli{};
-    dli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dli.bindingCount = 9;
-    dli.pBindings = bindings;
-    if (vkCreateDescriptorSetLayout(device, &dli, nullptr, &vegPlacementDescSetLayout) != VK_SUCCESS)
+    (void)device;
+    vegPlacementDescSetLayout = app->createDescriptorSetLayout(
+        bindings, 9, 0, nullptr,
+        "VegetationRenderer: placement descriptor set layout");
+    if (vegPlacementDescSetLayout == VK_NULL_HANDLE)
         throw std::runtime_error("VegetationRenderer: placement descriptor set layout");
-    app->resources.addDescriptorSetLayout(vegPlacementDescSetLayout, "VegetationRenderer: vegPlacementDescSetLayout");
 
     VkPushConstantRange pcr{};
     pcr.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     pcr.offset = 0;
     pcr.size = sizeof(VegPlacementPC);
-    VkPipelineLayoutCreateInfo pli{};
-    pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pli.setLayoutCount = 1;
-    pli.pSetLayouts = &vegPlacementDescSetLayout;
-    pli.pushConstantRangeCount = 1;
-    pli.pPushConstantRanges = &pcr;
-    if (vkCreatePipelineLayout(device, &pli, nullptr, &vegPlacementPipelineLayout) != VK_SUCCESS)
+    vegPlacementPipelineLayout = app->createPipelineLayout(
+        &vegPlacementDescSetLayout, 1, &pcr, 1, 0,
+        "VegetationRenderer: placement pipeline layout");
+    if (vegPlacementPipelineLayout == VK_NULL_HANDLE)
         throw std::runtime_error("VegetationRenderer: placement pipeline layout");
-    app->resources.addPipelineLayout(vegPlacementPipelineLayout, "VegetationRenderer: vegPlacementPipelineLayout");
 
     VkShaderModule module = app->getOrCreateShaderModule("shaders/computation/vegetation/VegetationPlacement.comp.spv");
-    VkComputePipelineCreateInfo cpi{};
-    cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-    cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    cpi.stage.module = module;
-    cpi.stage.pName = "main";
-    cpi.layout = vegPlacementPipelineLayout;
-    if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, app->getPipelineCache(), 1, &cpi, nullptr, &vegPlacementPipeline); }) != VK_SUCCESS)
+    VkPipelineShaderStageCreateInfo placementStage{};
+    placementStage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    placementStage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    placementStage.module = module;
+    placementStage.pName = "main";
+    vegPlacementPipeline = app->createComputePipeline(
+        placementStage, vegPlacementPipelineLayout, 0,
+        "VegetationRenderer: vegPlacementPipeline");
+    if (vegPlacementPipeline == VK_NULL_HANDLE)
         throw std::runtime_error("VegetationRenderer: placement pipeline");
-    app->resources.addPipeline(vegPlacementPipeline, "VegetationRenderer: vegPlacementPipeline");
 
     VkDescriptorPoolSize ps[2] = {};
     ps[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;

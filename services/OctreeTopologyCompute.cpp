@@ -179,28 +179,21 @@ void OctreeTopologyCompute::init(VulkanApp* vkApp) {
         bindings[b].descriptorCount = 1;
         bindings[b].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
-    VkDescriptorSetLayoutCreateInfo dli{};
-    dli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dli.bindingCount = kBindingCount;
-    dli.pBindings = bindings;
-    if (vkCreateDescriptorSetLayout(device, &dli, nullptr, &descLayout) != VK_SUCCESS)
+    (void)device;
+    descLayout = vkApp->createDescriptorSetLayout(
+        bindings, kBindingCount, 0, nullptr, "OctreeTopologyCompute: desc layout");
+    if (descLayout == VK_NULL_HANDLE)
         throw std::runtime_error("OctreeTopologyCompute: desc layout");
-    vkApp->resources.addDescriptorSetLayout(descLayout, "OctreeTopologyCompute: descLayout");
 
     VkPushConstantRange pcr{};
     pcr.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     pcr.offset = 0;
     pcr.size = sizeof(TopologyPC);
 
-    VkPipelineLayoutCreateInfo pli{};
-    pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pli.setLayoutCount = 1;
-    pli.pSetLayouts = &descLayout;
-    pli.pushConstantRangeCount = 1;
-    pli.pPushConstantRanges = &pcr;
-    if (vkCreatePipelineLayout(device, &pli, nullptr, &layout) != VK_SUCCESS)
+    layout = vkApp->createPipelineLayout(
+        &descLayout, 1, &pcr, 1, 0, "OctreeTopologyCompute: pipeline layout");
+    if (layout == VK_NULL_HANDLE)
         throw std::runtime_error("OctreeTopologyCompute: pipeline layout");
-    vkApp->resources.addPipelineLayout(layout, "OctreeTopologyCompute: layout");
 
     VkShaderModule sm = vkApp->getOrCreateShaderModule("shaders/computation/octree/OctreeTriangles.comp.spv");
 
@@ -210,13 +203,10 @@ void OctreeTopologyCompute::init(VulkanApp* vkApp) {
     ssi.module = sm;
     ssi.pName = "main";
 
-    VkComputePipelineCreateInfo cpi{};
-    cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-    cpi.stage = ssi;
-    cpi.layout = layout;
-    if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, vkApp->getPipelineCache(), 1, &cpi, nullptr, &pipeline); }) != VK_SUCCESS)
+    pipeline = vkApp->createComputePipeline(
+        ssi, layout, 0, "OctreeTopologyCompute: pipeline");
+    if (pipeline == VK_NULL_HANDLE)
         throw std::runtime_error("OctreeTopologyCompute: pipeline");
-    vkApp->resources.addPipeline(pipeline, "OctreeTopologyCompute: pipeline");
 
     // Virtual-refinement pass: same descriptor set layout, different push
     // constants.  The descriptor set is compatible because it is allocated
@@ -226,15 +216,12 @@ void OctreeTopologyCompute::init(VulkanApp* vkApp) {
     refineRange.offset = 0;
     refineRange.size = sizeof(RefinePC);
 
-    VkPipelineLayoutCreateInfo refinePli{};
-    refinePli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    refinePli.setLayoutCount = 1;
-    refinePli.pSetLayouts = &descLayout;
-    refinePli.pushConstantRangeCount = 1;
-    refinePli.pPushConstantRanges = &refineRange;
-    if (vkCreatePipelineLayout(device, &refinePli, nullptr, &refineLayout) != VK_SUCCESS)
+    (void)device;
+    refineLayout = vkApp->createPipelineLayout(
+        &descLayout, 1, &refineRange, 1, 0,
+        "OctreeTopologyCompute: refine pipeline layout");
+    if (refineLayout == VK_NULL_HANDLE)
         throw std::runtime_error("OctreeTopologyCompute: refine pipeline layout");
-    vkApp->resources.addPipelineLayout(refineLayout, "OctreeTopologyCompute: refineLayout");
     initRefinePipeline(device, "shaders/computation/octree/OctreeVirtualRefine.comp.spv");
 
     // Diagnostic GPU timestamps (VULKAN_SETUP_DIAG only).  The query pool is
@@ -295,13 +282,11 @@ void OctreeTopologyCompute::initRefinePipeline(VkDevice device, const char* modu
     ssi.module = sm;
     ssi.pName = "main";
 
-    VkComputePipelineCreateInfo cpi{};
-    cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-    cpi.stage = ssi;
-    cpi.layout = refineLayout;
-    if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, app->getPipelineCache(), 1, &cpi, nullptr, &refinePipeline); }) != VK_SUCCESS)
+    (void)device;
+    refinePipeline = app->createComputePipeline(
+        ssi, refineLayout, 0, "OctreeTopologyCompute: refine pipeline");
+    if (refinePipeline == VK_NULL_HANDLE)
         throw std::runtime_error("OctreeTopologyCompute: refine pipeline");
-    app->resources.addPipeline(refinePipeline, "OctreeTopologyCompute: refinePipeline");
 }
 
 void OctreeTopologyCompute::ensureCapacity(size_t nodeCount, size_t cellCount) {

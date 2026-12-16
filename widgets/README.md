@@ -38,7 +38,7 @@ service pointers where noted).
 | `OctreeExplorerWidget.hpp/.cpp` | Recursive octree/layer browser with node flags and optional debug-cube output. |
 | `RenderTargetsWidget.hpp/.cpp` | Thumbnails of sky, solid colour/depth, water colour/depth and offscreen brush previews, with a depth-linearize pipeline. |
 | `QueueTimelineWidget.hpp/.cpp` | Per-queue timeline from `VulkanApp`'s `QueueSegment` snapshots (latest-frame grid or rolling Gantt). |
-| `VulkanResourcesManagerWidget.hpp/.cpp` | Instance/device/swapchain/queue/descriptor/pipeline views plus per-queue in-flight activity history. |
+| `VulkanResourcesManagerWidget.hpp/.cpp` | Instance/device/swapchain/queue/descriptor/pipeline views, per-queue in-flight activity history, and a Pipeline Manager diagnostics tree (requests/unique/dedup, compile timings/failures/queue/workers, shader/layout reuse, cache load/save, GPL/binary/prewarm counters). |
 | `RadialMenu.hpp/.cpp`, `RadialMenuIcons.hpp`, `Page.hpp`, `SubPage.hpp`, `RingType.hpp` | Radial HUD: page/subpage/texture/label/HSV rings, navigation stack and Font Awesome codepoint labels. Driven by `events/RadialMenuHandler`. |
 | `StatsOverlay.hpp/.cpp`, `StatsOverlayData.hpp`, `StatsMemoryBudget.hpp` | Top-left performance overlay; `app::StatsOverlayData` (and its `app::StatsMemoryBudget` rows) is filled by the app, so the overlay holds no application back-pointer. |
 

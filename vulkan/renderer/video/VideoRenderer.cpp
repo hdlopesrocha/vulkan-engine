@@ -109,18 +109,14 @@ bool VideoRenderer::createVideoDescriptorSet(VulkanApp* app) {
     bindings[1].descriptorCount = 1;
     bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    VkDescriptorSetLayoutCreateInfo layoutInfo{};
-    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layoutInfo.bindingCount = 2;
-    layoutInfo.pBindings = bindings;
     // set (1) is written while the layer is idle (init / array reload), not
     // every frame, so no update-after-bind feature is required.
-    if (vkCreateDescriptorSetLayout(app->getDevice(), &layoutInfo, nullptr,
-                                    &videoSetLayout.handle) != VK_SUCCESS) {
+    videoSetLayout.handle = app->createDescriptorSetLayout(
+        bindings, 2, 0, nullptr, "VideoRenderer: video set layout");
+    if (videoSetLayout.handle == VK_NULL_HANDLE) {
         std::cerr << "[VideoRenderer] failed to create the video array set layout\n";
         return false;
     }
-    app->resources.addDescriptorSetLayout(videoSetLayout.handle, "VideoRenderer: video set layout");
 
     VkDescriptorPoolSize size{};
     size.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;

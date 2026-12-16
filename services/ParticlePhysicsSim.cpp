@@ -86,28 +86,21 @@ void ParticlePhysicsSim::createPipeline() {
         bindings[b].descriptorCount = 1;
         bindings[b].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
-    VkDescriptorSetLayoutCreateInfo dli{};
-    dli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dli.bindingCount = 10;
-    dli.pBindings = bindings;
-    if (vkCreateDescriptorSetLayout(device, &dli, nullptr, &descLayout_) != VK_SUCCESS)
+    (void)device;
+    descLayout_ = app_->createDescriptorSetLayout(
+        bindings, 10, 0, nullptr, "ParticlePhysicsSim: descriptor set layout");
+    if (descLayout_ == VK_NULL_HANDLE)
         throw std::runtime_error("ParticlePhysicsSim: descriptor set layout");
-    app_->resources.addDescriptorSetLayout(descLayout_, "ParticlePhysicsSim: descLayout");
 
     VkPushConstantRange pcr{};
     pcr.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     pcr.offset = 0;
     pcr.size = sizeof(ParticlePhysicsPC);
 
-    VkPipelineLayoutCreateInfo pli{};
-    pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pli.setLayoutCount = 1;
-    pli.pSetLayouts = &descLayout_;
-    pli.pushConstantRangeCount = 1;
-    pli.pPushConstantRanges = &pcr;
-    if (vkCreatePipelineLayout(device, &pli, nullptr, &layout_) != VK_SUCCESS)
+    layout_ = app_->createPipelineLayout(
+        &descLayout_, 1, &pcr, 1, 0, "ParticlePhysicsSim: pipeline layout");
+    if (layout_ == VK_NULL_HANDLE)
         throw std::runtime_error("ParticlePhysicsSim: pipeline layout");
-    app_->resources.addPipelineLayout(layout_, "ParticlePhysicsSim: layout");
 
     VkShaderModule sm = app_->getOrCreateShaderModule("shaders/computation/physics/ParticlePhysics.comp.spv");
     VkPipelineShaderStageCreateInfo ssi{};
@@ -116,13 +109,10 @@ void ParticlePhysicsSim::createPipeline() {
     ssi.module = sm;
     ssi.pName = "main";
 
-    VkComputePipelineCreateInfo cpi{};
-    cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-    cpi.stage = ssi;
-    cpi.layout = layout_;
-    if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, app_->getPipelineCache(), 1, &cpi, nullptr, &pipeline_); }) != VK_SUCCESS)
+    pipeline_ = app_->createComputePipeline(
+        ssi, layout_, 0, "ParticlePhysicsSim: compute pipeline");
+    if (pipeline_ == VK_NULL_HANDLE)
         throw std::runtime_error("ParticlePhysicsSim: compute pipeline");
-    app_->resources.addPipeline(pipeline_, "ParticlePhysicsSim: pipeline");
 
     VkDescriptorPoolSize ps{};
     ps.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;

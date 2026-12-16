@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -461,6 +462,12 @@ private:
 
     std::array<VkPipeline, kShaderVariantCount> telemetryPipeline_{};
     std::array<bool, kShaderVariantCount> telemetryPipelineAttempted_{};
+    // Optional march-telemetry pipeline is compiled asynchronously at low
+    // priority; the worker publishes the finished handle here and the render
+    // thread picks it up on a later frame (telemetry view is skipped until
+    // ready, never binding an unfinished pipeline).
+    std::mutex telemetryAsyncMutex_;
+    std::array<VkPipeline, kShaderVariantCount> telemetryAsyncReady_{};
     bool loggedSplitUnavailable_ = false;
     bool loggedTelemetryUnavailable_ = false;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;

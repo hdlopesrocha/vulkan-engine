@@ -315,25 +315,17 @@ void ProceduralMaterialGenerator::createPipelines(VulkanApp* app) {
         bindings[b].descriptorCount = 1;
         bindings[b].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
-    VkDescriptorSetLayoutCreateInfo layoutInfo{};
-    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layoutInfo.bindingCount = 8;
-    layoutInfo.pBindings = bindings;
-    if (vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr,
-                                    &descriptorSetLayout_) != VK_SUCCESS)
+    (void)device;
+    descriptorSetLayout_ = app->createDescriptorSetLayout(
+        bindings, 8, 0, nullptr, "ProceduralMaterialGenerator: descriptor layout");
+    if (descriptorSetLayout_ == VK_NULL_HANDLE)
         throw std::runtime_error("ProceduralMaterialGenerator: descriptor layout");
-    app->resources.addDescriptorSetLayout(descriptorSetLayout_,
-                                          "ProceduralMaterialGenerator: descriptor layout");
 
-    VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
-    pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipelineLayoutInfo.setLayoutCount = 1;
-    pipelineLayoutInfo.pSetLayouts = &descriptorSetLayout_;
-    if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr,
-                               &pipelineLayout_) != VK_SUCCESS)
+    pipelineLayout_ = app->createPipelineLayout(
+        &descriptorSetLayout_, 1, nullptr, 0, 0,
+        "ProceduralMaterialGenerator: pipeline layout");
+    if (pipelineLayout_ == VK_NULL_HANDLE)
         throw std::runtime_error("ProceduralMaterialGenerator: pipeline layout");
-    app->resources.addPipelineLayout(pipelineLayout_,
-                                     "ProceduralMaterialGenerator: pipeline layout");
 
     const char* paths[kStageCount] = {
         "shaders/computation/procedural/ProceduralTextureSurface.comp.spv",
@@ -344,18 +336,11 @@ void ProceduralMaterialGenerator::createPipelines(VulkanApp* app) {
         if (module == VK_NULL_HANDLE)
             throw std::runtime_error(std::string("ProceduralMaterialGenerator: missing ") + paths[i]);
         ShaderStage stage(module, VK_SHADER_STAGE_COMPUTE_BIT);
-        VkComputePipelineCreateInfo ci{};
-        ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-        ci.stage = stage.info;
-        ci.layout = pipelineLayout_;
-        const VkResult r = withPipelineCompileLock([&] {
-            return vkCreateComputePipelines(device, app->getPipelineCache(), 1,
-                                            &ci, nullptr, &pipelines_[i]);
-        });
-        if (r != VK_SUCCESS)
+        pipelines_[i] = app->createComputePipeline(
+            stage.info, pipelineLayout_, 0,
+            (std::string("ProceduralMaterialGenerator: pipeline ") + paths[i]).c_str());
+        if (pipelines_[i] == VK_NULL_HANDLE)
             throw std::runtime_error(std::string("ProceduralMaterialGenerator: pipeline ") + paths[i]);
-        app->resources.addPipeline(pipelines_[i],
-                                   "ProceduralMaterialGenerator: pipeline");
     }
 
     VkShaderModule previewModule = app->getOrCreateShaderModule(
@@ -363,18 +348,11 @@ void ProceduralMaterialGenerator::createPipelines(VulkanApp* app) {
     if (previewModule == VK_NULL_HANDLE)
         throw std::runtime_error("ProceduralMaterialGenerator: missing preview shader");
     ShaderStage previewStage(previewModule, VK_SHADER_STAGE_COMPUTE_BIT);
-    VkComputePipelineCreateInfo previewCi{};
-    previewCi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-    previewCi.stage = previewStage.info;
-    previewCi.layout = pipelineLayout_;
-    const VkResult pr = withPipelineCompileLock([&] {
-        return vkCreateComputePipelines(device, app->getPipelineCache(), 1,
-                                        &previewCi, nullptr, &previewPipeline_);
-    });
-    if (pr != VK_SUCCESS)
+    previewPipeline_ = app->createComputePipeline(
+        previewStage.info, pipelineLayout_, 0,
+        "ProceduralMaterialGenerator: preview pipeline");
+    if (previewPipeline_ == VK_NULL_HANDLE)
         throw std::runtime_error("ProceduralMaterialGenerator: preview pipeline");
-    app->resources.addPipeline(previewPipeline_,
-                               "ProceduralMaterialGenerator: preview pipeline");
 }
 
 void ProceduralMaterialGenerator::createDescriptorResources(VulkanApp* app) {
@@ -597,46 +575,28 @@ void ProceduralMaterialGenerator::createThumbnailResources(VulkanApp* app) {
     cb[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     cb[1].descriptorCount = 1;
     cb[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-    VkDescriptorSetLayoutCreateInfo tdli{};
-    tdli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    tdli.bindingCount = 2;
-    tdli.pBindings = cb;
-    if (vkCreateDescriptorSetLayout(device, &tdli, nullptr,
-                                    &thumbnailComputeSetLayout_) != VK_SUCCESS)
-        throw std::runtime_error("ProceduralMaterialGenerator: thumbnail compute layout");
-    app->resources.addDescriptorSetLayout(
-        thumbnailComputeSetLayout_,
+    (void)device;
+    thumbnailComputeSetLayout_ = app->createDescriptorSetLayout(
+        cb, 2, 0, nullptr,
         "ProceduralMaterialGenerator: thumbnail compute layout");
-    VkPipelineLayoutCreateInfo tpli{};
-    tpli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    tpli.setLayoutCount = 1;
-    tpli.pSetLayouts = &thumbnailComputeSetLayout_;
-    if (vkCreatePipelineLayout(device, &tpli, nullptr,
-                               &thumbnailPipelineLayout_) != VK_SUCCESS)
-        throw std::runtime_error("ProceduralMaterialGenerator: thumbnail pipeline layout");
-    app->resources.addPipelineLayout(
-        thumbnailPipelineLayout_,
+    if (thumbnailComputeSetLayout_ == VK_NULL_HANDLE)
+        throw std::runtime_error("ProceduralMaterialGenerator: thumbnail compute layout");
+    thumbnailPipelineLayout_ = app->createPipelineLayout(
+        &thumbnailComputeSetLayout_, 1, nullptr, 0, 0,
         "ProceduralMaterialGenerator: thumbnail pipeline layout");
+    if (thumbnailPipelineLayout_ == VK_NULL_HANDLE)
+        throw std::runtime_error("ProceduralMaterialGenerator: thumbnail pipeline layout");
 
     VkShaderModule thumbModule = app->getOrCreateShaderModule(
         "shaders/computation/procedural/ProceduralTextureThumbnail.comp.spv");
     if (thumbModule == VK_NULL_HANDLE)
         throw std::runtime_error("ProceduralMaterialGenerator: missing thumbnail shader");
     ShaderStage thumbStage(thumbModule, VK_SHADER_STAGE_COMPUTE_BIT);
-    {
-        VkComputePipelineCreateInfo tci{};
-        tci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-        tci.stage = thumbStage.info;
-        tci.layout = thumbnailPipelineLayout_;
-        const VkResult r = withPipelineCompileLock([&] {
-            return vkCreateComputePipelines(device, app->getPipelineCache(), 1,
-                                            &tci, nullptr, &thumbnailPipeline_);
-        });
-        if (r != VK_SUCCESS)
-            throw std::runtime_error("ProceduralMaterialGenerator: thumbnail pipeline");
-        app->resources.addPipeline(thumbnailPipeline_,
-                                   "ProceduralMaterialGenerator: thumbnail pipeline");
-    }
+    thumbnailPipeline_ = app->createComputePipeline(
+        thumbStage.info, thumbnailPipelineLayout_, 0,
+        "ProceduralMaterialGenerator: thumbnail pipeline");
+    if (thumbnailPipeline_ == VK_NULL_HANDLE)
+        throw std::runtime_error("ProceduralMaterialGenerator: thumbnail pipeline");
 
     VkDescriptorPoolSize cps[2]{};
     cps[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;

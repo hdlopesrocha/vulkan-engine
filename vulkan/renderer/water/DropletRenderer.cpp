@@ -33,29 +33,22 @@ void DropletRenderer::init(VulkanApp* vkApp) {
     bindings[1].descriptorCount = 1;
     bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    VkDescriptorSetLayoutCreateInfo dli{};
-    dli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dli.bindingCount = 2;
-    dli.pBindings = bindings;
-    if (vkCreateDescriptorSetLayout(device, &dli, nullptr, &setLayout_) != VK_SUCCESS)
+    (void)device;
+    setLayout_ = vkApp->createDescriptorSetLayout(
+        bindings, 2, 0, nullptr, "DropletRenderer: setLayout");
+    if (setLayout_ == VK_NULL_HANDLE)
         throw std::runtime_error("DropletRenderer: descriptor set layout");
-    vkApp->resources.addDescriptorSetLayout(setLayout_, "DropletRenderer: setLayout");
 
     VkPushConstantRange pcr{};
     pcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     pcr.offset = 0;
     pcr.size = sizeof(DropletRenderPC);
 
-    VkPipelineLayoutCreateInfo pli{};
-    pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     const VkDescriptorSetLayout setLayouts[2] = {vkApp->getDescriptorSetLayout(), setLayout_};
-    pli.setLayoutCount = 2;
-    pli.pSetLayouts = setLayouts;
-    pli.pushConstantRangeCount = 1;
-    pli.pPushConstantRanges = &pcr;
-    if (vkCreatePipelineLayout(device, &pli, nullptr, &layout_) != VK_SUCCESS)
+    layout_ = vkApp->createPipelineLayout(
+        setLayouts, 2, &pcr, 1, 0, "DropletRenderer: layout");
+    if (layout_ == VK_NULL_HANDLE)
         throw std::runtime_error("DropletRenderer: pipeline layout");
-    vkApp->resources.addPipelineLayout(layout_, "DropletRenderer: layout");
 
     VkDescriptorPoolSize ps[2] = {};
     ps[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;

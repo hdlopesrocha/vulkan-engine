@@ -2,6 +2,7 @@
 
 #include "Widget.hpp"
 #include "../vulkan/core/VulkanResourceManager.hpp"
+#include "../vulkan/pipeline/PipelineStats.hpp"
 #include <memory>
 #include <array>
 #include <cstdint>
@@ -30,6 +31,7 @@ private:
     std::vector<VkPipeline> cachedRegisteredPipelines;
     VkDescriptorPool cachedDescriptorPool = VK_NULL_HANDLE;
     VkDescriptorPool cachedImGuiDescriptorPool = VK_NULL_HANDLE;
+    PipelineStats cachedPipelineStats{};
     bool hasAppCache = false;
     bool showHex = true;
 
