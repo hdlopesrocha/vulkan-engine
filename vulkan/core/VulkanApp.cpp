@@ -340,7 +340,33 @@ void VulkanApp::initWindow() {
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     // explicit allow window resizing
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
-    window = glfwCreateWindow(WIDTH, HEIGHT, "Vulkan Engine", nullptr, nullptr);
+    // Optional startup window resolution override (benchmarks / headless
+    // captures); default remains the fixed 1280x720 window.
+    auto envDimension = [](const char* name, uint32_t fallback) -> uint32_t {
+        const char* text = std::getenv(name);
+        if (!text || !*text) return fallback;
+        char* end = nullptr;
+        const long parsed = std::strtol(text, &end, 10);
+        if (end == text || *end != '\0' || parsed < 64 || parsed > 8192)
+            return fallback;
+        return static_cast<uint32_t>(parsed);
+    };
+    const uint32_t initialWidth =
+        envDimension("VULKAN_WINDOW_WIDTH", WIDTH);
+    const uint32_t initialHeight =
+        envDimension("VULKAN_WINDOW_HEIGHT", HEIGHT);
+    windowedWidth = static_cast<int>(initialWidth);
+    windowedHeight = static_cast<int>(initialHeight);
+    GLFWmonitor* startupMonitor = nullptr;
+    if (const char* full = std::getenv("VULKAN_WINDOW_FULLSCREEN")) {
+        if (full[0] != '\0' && full[0] != '0') {
+            startupMonitor = glfwGetPrimaryMonitor();
+            if (startupMonitor) glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
+        }
+    }
+    window = glfwCreateWindow(static_cast<int>(initialWidth),
+                              static_cast<int>(initialHeight),
+                              "Vulkan Engine", startupMonitor, nullptr);
     // Headless verification: keep the real GPU surface (unlike a virtual X
     // server, which forces software Vulkan) but never map the window on the
     // user's desktop. Rendering/presentation still target the hidden window.
@@ -815,7 +841,12 @@ VkExtent2D VulkanApp::chooseSwapExtent(const VkSurfaceCapabilitiesKHR& capabilit
     if (capabilities.currentExtent.width != UINT32_MAX) {
         return capabilities.currentExtent;
     } else {
-        VkExtent2D actualExtent = {WIDTH, HEIGHT};
+        int fbWidth = static_cast<int>(WIDTH);
+        int fbHeight = static_cast<int>(HEIGHT);
+        if (window) glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
+        VkExtent2D actualExtent = {
+            static_cast<uint32_t>(std::max(fbWidth, 1)),
+            static_cast<uint32_t>(std::max(fbHeight, 1))};
         actualExtent.width = std::max(capabilities.minImageExtent.width, std::min(capabilities.maxImageExtent.width, actualExtent.width));
         actualExtent.height = std::max(capabilities.minImageExtent.height, std::min(capabilities.maxImageExtent.height, actualExtent.height));
         return actualExtent;
