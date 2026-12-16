@@ -10,7 +10,8 @@ ids. They carry no Vulkan, renderer or widget dependency.
 
 | File / folder | Purpose |
 | --- | --- |
-| `Settings.hpp` | Global runtime settings: shadow/reflection/refraction/GI gates, clouds, vegetation, grass mode, ray-marching, SDF march cost, droplets, LoD/tessellation, debug flags, camera planes, the UI theme and the wind sub-settings. Default values are the Minimal quality preset (only the primary octree Solid/Water march; grass off, trees on). |
+| `Settings.hpp` | Global runtime settings: shadow/reflection/refraction/GI gates, clouds, vegetation, grass mode, ray-marching, SDF march cost, droplets, LoD/tessellation, debug flags, global surface mapping mode and its SDF/spline parameters, camera planes, the UI theme and the wind sub-settings. Default values are the Minimal quality preset (only the primary octree Solid/Water march; grass off, trees on). |
+| `SurfaceMappingMode.hpp` | Global `SurfaceMappingMode` enum (`Triplanar = 0`, `SdfSurfaceFollowing = 1`, `SmoothedGeodesicSplines = 2`), name table/count, `surfaceMappingModeName()` and `surfaceMappingModeFromInt()`. Aliased as `Settings::SurfaceMappingMode`. |
 | `WaterSettings.hpp` | Per-layer water look: tint/absorption, refraction/IOR, depth fade, noise spectrum, reflection strength and SDF reflection/refraction gates. |
 | `WindParticlesSettings.hpp`, `WindRaymarchSettings.hpp` | Presentation settings for the wind-trail particles (count, trail life, color ramp, width, spawn band) and the wind isosurface raymarcher (target speed, distance, steps, opacity). |
 | `BrushEntry.hpp`, `BrushSdfTarget.hpp` | One editable SDF brush: primitive id (0..12, including prism sides/radius/half-depth), CSG mode, layer, transform, capsule/torus/tapered/prism shape parameters, effect, sweep, secondary-SDF, opacity/HSV and SVG options; the target is a self-contained SDF description for two-shape interpolation. Includes the controller translation helper. |

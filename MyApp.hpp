@@ -66,6 +66,7 @@
 #include "utils/LayerFoliage.hpp"
 #include "scenes/RemoteScene.hpp"
 #include "widgets/SettingsWidget.hpp"
+#include "mapping/SurfaceMappingManager.hpp"
 #include "weather/AuroraType.hpp"
 #include "weather/CloudSettings.hpp"
 #include "weather/SkySettings.hpp"
@@ -388,6 +389,7 @@ public:
     // from a worker thread after its command buffer begins (see below).
     std::mutex skySigMutex;
     std::shared_ptr<SettingsWidget> settingsWidget;
+    std::unique_ptr<SurfaceMappingManager> surfaceMappingManager_;
     std::shared_ptr<WeatherWidget> weatherWidget;
     std::shared_ptr<GraphicsQualityWidget> graphicsQualityWidget;
     std::shared_ptr<RenderTargetsWidget> renderTargetsWidget;
@@ -2249,6 +2251,12 @@ public:
                 sceneManager_->requestGenerate(scene::kTestType, options);
             } else if (kind == "lighting") {
                 sceneManager_->requestGenerate(scene::kLightingTestType, {});
+            } else if (kind == "surface-mapping" || kind == "mapping" ||
+                       kind == "surfacemapping") {
+                scene::LoadOptions options;
+                options.testMaterialBrushes = testMaterialBrushes_;
+                sceneManager_->requestGenerate(scene::kSurfaceMappingTestType,
+                                               options);
             }
             std::cout << "[MyApp] headless scene generation requested: "
                       << kind << std::endl;
@@ -2339,6 +2347,23 @@ public:
         // Re-wire impostors now that VegetationRenderer::init() has stored the render pass.
         if (impostorService) impostorService->rewire();
 
+        // Global surface texture mapping subsystem: creates its persistent
+        // storage buffers and binds them into set 0 bindings 42..44.
+        if (!surfaceMappingManager_) {
+            surfaceMappingManager_ = std::make_unique<SurfaceMappingManager>();
+            if (surfaceMappingManager_->initialize(this, &settings) && sceneRenderer) {
+                sceneRenderer->setSurfaceMappingBuffers(
+                    surfaceMappingManager_->dataBuffer(),
+                    surfaceMappingManager_->dataBufferSize(),
+                    surfaceMappingManager_->gridBuffer(),
+                    surfaceMappingManager_->gridBufferSize(),
+                    surfaceMappingManager_->statsBuffer(),
+                    surfaceMappingManager_->statsBufferSize());
+                sceneRenderer->updateTextureDescriptorSet(this, &textureArrayManager);
+                surfaceMappingManager_->clearBuffersDirty();
+            }
+        }
+
         printf("[MyApp::setup] Created and initialized SceneRenderer\n");
     }
 
@@ -2420,7 +2445,8 @@ public:
         // Create settings widget (was missing previously)
         settingsWidget = std::make_shared<SettingsWidget>(
             settings, &sceneRenderer->getAtmosphereSettings(),
-            &sceneRenderer->getCloudSettings(), &sceneRenderer->getSkySettings());
+            &sceneRenderer->getCloudSettings(), &sceneRenderer->getSkySettings(),
+            surfaceMappingManager_.get());
         // One weather window with tabs for the light/sky/stars/clouds/
         // atmosphere/water/wind blocks (their standalone windows are gone).
         // The widget is rebound to each active scene's own WeatherSystem.
@@ -2676,6 +2702,12 @@ public:
             std::cout << "[MyApp::setup] Test Objects scene selected: "
                       << kTestShapeNames[static_cast<size_t>(selectedTestShape_)]
                       << "\n";
+        } else if (std::getenv("VULKAN_SURFACE_MAPPING_SCENE") != nullptr) {
+            scene::LoadOptions options;
+            options.testMaterialBrushes = testMaterialBrushes_;
+            sceneManager_->requestGenerate(scene::kSurfaceMappingTestType,
+                                           options);
+            std::cout << "[MyApp::setup] Surface Mapping test scene selected\n";
         } else if (std::getenv("VULKAN_DESERT_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kDesertType, {});
             std::cout << "[MyApp::setup] Desert scene selected\n";
@@ -3077,8 +3109,10 @@ public:
         const bool raymarchReady =
             useRemote || !sceneRenderer || !sceneRenderer->octreeRaymarchRenderer ||
             (raymarchTable_.version != 0 && !raymarchBuildFuture_.valid());
+        const bool mappingReady =
+            !surfaceMappingManager_ || surfaceMappingManager_->readyForCapture();
         if (benchExitAfterFrames_ > 0 && sceneContentReady() &&
-            !sceneContentLoading() && raymarchReady) {
+            !sceneContentLoading() && raymarchReady && mappingReady) {
             if (++benchReadyFrames_ >= benchExitAfterFrames_) {
                 std::cout << "[Bench] capture frame reached (" << benchExitAfterFrames_
                           << " ready frames); requesting exit" << std::endl;
@@ -3318,6 +3352,24 @@ public:
         // changed the builder inputs. No-op in the steady state.
         refreshTreeFoliageAssets();
 
+        // Surface-map preprocessing pump + GPU buffer publication (descriptor
+        // refresh only when a buffer capacity changes; steady state is a
+        // no-op). Runs before preRenderPass packs the scene UBO.
+        if (surfaceMappingManager_) {
+            surfaceMappingManager_->update(this, camera.getPosition());
+            if (surfaceMappingManager_->buffersDirty() && sceneRenderer) {
+                sceneRenderer->setSurfaceMappingBuffers(
+                    surfaceMappingManager_->dataBuffer(),
+                    surfaceMappingManager_->dataBufferSize(),
+                    surfaceMappingManager_->gridBuffer(),
+                    surfaceMappingManager_->gridBufferSize(),
+                    surfaceMappingManager_->statsBuffer(),
+                    surfaceMappingManager_->statsBufferSize());
+                sceneRenderer->updateTextureDescriptorSet(this, &textureArrayManager);
+                surfaceMappingManager_->clearBuffersDirty();
+            }
+        }
+
         profiler_.times().cpuUpdate = std::chrono::duration<float, std::milli>(
             std::chrono::high_resolution_clock::now() - cpuUpdateT0).count();
     }
@@ -3404,7 +3456,8 @@ public:
         const bool benchSceneReady =
             sceneContentReady() && !sceneContentLoading() &&
             (useRemote || !sceneRenderer || !sceneRenderer->octreeRaymarchRenderer ||
-             (raymarchTable_.version != 0 && !raymarchBuildFuture_.valid()));
+             (raymarchTable_.version != 0 && !raymarchBuildFuture_.valid())) &&
+            (!surfaceMappingManager_ || surfaceMappingManager_->readyForCapture());
         const bool benchWindowOpen =
             benchExitAfterFrames_ == 0 ||
             benchReadyFrames_ > benchSampledReadyFrames_;
@@ -3505,6 +3558,18 @@ public:
         uboStatic.ambientOcclusionEnabled = settings.aoEnabled ? 1u : 0u;
         uboStatic.triplanarThreshold = settings.triplanarThreshold;
         uboStatic.triplanarExponent = settings.triplanarExponent;
+        if (surfaceMappingManager_) {
+            surfaceMappingManager_->applyToUniformObject(uboStatic);
+        } else {
+            uboStatic.mappingFlags = glm::uvec4(0u);
+            uboStatic.mappingSeedGridMin = glm::vec4(0.0f);
+            uboStatic.mappingSeedGridDim = glm::uvec4(0u);
+            uboStatic.mappingSeedMeta = glm::uvec4(0u);
+            uboStatic.mappingChartGridMin = glm::vec4(0.0f);
+            uboStatic.mappingChartGridDim = glm::uvec4(0u);
+            uboStatic.mappingChartMeta = glm::uvec4(0u);
+            uboStatic.mappingParams = glm::vec4(0.0f);
+        }
         uboStatic.tessNearDist = settings.tessMinDistance;
         uboStatic.tessFarDist = settings.tessMaxDistance;
         uboStatic.tessellationFactor = settings.tessellationFactor;
@@ -5751,6 +5816,13 @@ public:
     // may have left work in flight.
     deviceWaitIdle();
 
+    // Surface mapping manager owns the seed/chart SSBOs; log final counters
+    // and release them while the device is still valid.
+    if (surfaceMappingManager_) {
+        surfaceMappingManager_->logStats("shutdown");
+        surfaceMappingManager_->shutdown(this);
+        surfaceMappingManager_.reset();
+    }
     // Procedural generator owns intermediates, per-slot storage views and a
     // timestamp query pool; release them while the device is still valid.
     if (proceduralMaterials_) proceduralMaterials_->shutdown(this);

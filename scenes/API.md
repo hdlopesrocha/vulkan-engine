@@ -478,3 +478,12 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - Material Group ids are stable only within one library build: `buildSceneVegetationRules` deliberately looks groups up by name and stores ids, so a runtime edit that removes or renames a group drops its rules instead of pointing at a different material. `sceneForestConfigurations()` values are starting points; the active densities live in `VegetationDistribution`.
 - `Scene`, `LocalScene`, `RemoteScene` and `SceneMaterialTable` are Vulkan-free and shared with the headless server and the offline Blender exporter; `SceneManager`, `SceneTab`, `SceneTypeRegistry`, `SceneMaterialController` and `SceneDebugOverlayController` are app-only and excluded from `bin/server`.
 - The tiled workspace and its per-pane rendering are described in [docs/scene-windows.md](../docs/scene-windows.md); layer/impostor types and the shared catalogues are in [utils/API.md](../utils/API.md).
+
+### `SurfaceMappingTestLoader` (`SurfaceMappingTestLoader.hpp`)
+Dedicated surface mapping test scene loader (also available as scene type
+`kSurfaceMappingTestType = "surface-mapping"`). Implements the
+`SceneLoaderCallback` contract.
+- `void setMaterialBrushes(const std::array<int, 2>& brushes)` — per-role material override; role 0 material is applied to all five test objects (`VULKAN_TEST_MATERIAL_BASE=6` selects checkerboard `Linoleum_Floor_001`).
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — builds A sphere, B torus, C rock/perlin terrain, D recursive composite CSG and E wide wavy terrain slab (8 m tiles on objects, 16 m on the slab) inside one ±512 m root cube with `TextureType::Triplanar`.
+- `SceneCameraPose cameraPose() const override` — overview pose at `(0, 175, 480)` facing the scene.
+

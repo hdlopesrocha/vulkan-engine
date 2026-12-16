@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../models/tree/foliage/FoliageSettings.hpp"
+#include "SurfaceMappingMode.hpp"
 #include "WindParticlesSettings.hpp"
 #include "WindRaymarchSettings.hpp"
 
@@ -161,6 +162,35 @@ public:
     // Triplanar
     float triplanarThreshold = 0.12f;
     float triplanarExponent = 1.0f;
+
+    // ── Surface texture mapping ────────────────────────────────────────────
+    // Global selector for Triplanar-mode surfaces. Trail/loaded/Procedural
+    // material sampling is unchanged; only the coordinate-generation algorithm
+    // for per-vertex TextureType::Triplanar switches. Explicit ProjectionX/Y/Z,
+    // Angular and Custom vertices retain their existing semantics.
+    using SurfaceMappingMode = ::SurfaceMappingMode;
+    SurfaceMappingMode surfaceMappingMode = SurfaceMappingMode::Triplanar;
+
+    // SDF Surface-Following (Implicit UVs: pointwise logarithmic maps with
+    // CPU seed placement / geodesic seed graph and frame+offset alignment).
+    float sdfMappingSeedSpacing = 30.0f;    // metres, world-space seed lattice
+    float sdfMappingMaxPatchRadius = 36.0f; // metres, max log-map walk radius
+    int sdfMappingIntegrationSteps = 16;    // bounded log-map walk iterations (4..64)
+    bool sdfMappingCurvatureAware = true;   // curvature-aware second-order walk
+    float sdfMappingBlendWidth = 4.0f;      // metres, smooth seed frontier blend
+    int sdfMappingMaxConnections = 6;       // seed adjacency degree (1..8)
+
+    // Smoothed Geodesic Splines (Madan & Levin 2025: radial curves with
+    // adaptive curvature substepping, holonomy smoothing, periodic/natural
+    // cubic splines and a bounded inverse query).
+    int splineMappingRadialCurves = 12;     // even radial directions (4..32)
+    float splineMappingRadialStep = 4.0f;   // metres per radial control step
+    float splineMappingMaxRadius = 32.0f;   // metres, max chart radius
+    int splineMappingMaxRadialSteps = 8;    // radial control steps (1..16)
+    float splineMappingNormalAlignment = 0.70710678f; // cos(pi/4) substep gate
+    float splineMappingHolonomyStrength = 0.05f;      // periodic Laplacian regularizer (0..1)
+    float splineMappingSampleDensity = 1.0f;          // overlap sampling multiplier (0.25..4)
+    float splineMappingOverlapBlend = 6.0f;           // metres, chart overlap blend width
 
     // LoD rendering: per-chunk LoD ladder selection. Each chunk publishes
     // decimated levels (0 = full detail, N = coarsest). The GPU gate walks the

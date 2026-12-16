@@ -66,7 +66,10 @@ foliage ranges), [`scenes/API.md`](scenes/API.md) (`LandmarkLayer`) and
   `VULKAN_NO_REFRACTIONS`, `VULKAN_DIFFUSE_GI`, `VULKAN_CLOUDS`,
   `VULKAN_GRASS`/`VULKAN_NO_VEG`, `VULKAN_DROPLETS`/`VULKAN_NO_DROPLETS`,
   `VULKAN_WIND_RAYMARCH`; `VULKAN_ATMOSPHERE_RAYS` overrides the preset's
-  atmospheric-ray gate.
+  atmospheric-ray gate. Surface texture mapping headless overrides:
+  `VULKAN_SURFACE_MAPPING_MODE=triplanar|sdf|spline`,
+  `VULKAN_SURFACE_MAPPING_STATS=1`, `VULKAN_SURFACE_MAPPING_SCENE=1`
+  (dedicated A–E test scene), `VULKAN_SURFACE_MAPPING_DEBUG_SEEDS=1`.
 
 Key owned state: `Settings settings`, `SceneRenderer* sceneRenderer`,
 `std::unique_ptr<scene::SceneManager> sceneManager_`, `World* world`,
@@ -88,6 +91,7 @@ to widgets and loaders are documented in the folder API files for `scenes/`,
 | Shader interfaces | [shaders/API.md](shaders/API.md), [shaders/includes/API.md](shaders/includes/API.md), [shaders/types/API.md](shaders/types/API.md) |
 | World data | [space/API.md](space/API.md), [sdf/API.md](sdf/API.md), [models/tree/API.md](models/tree/API.md), [math/API.md](math/API.md), [painters/API.md](painters/API.md) |
 | Materials and vegetation rules | [materials/API.md](materials/API.md), [vegetation/API.md](vegetation/API.md) |
+| Surface texture mapping | [mapping/API.md](mapping/API.md), [types/API.md](types/API.md) (`SurfaceMappingMode`, `Settings`) |
 | Scene-owned lights and weather | [lighting/API.md](lighting/API.md), [scenes/API.md](scenes/API.md) |
 | Weather and seasons | [weather/API.md](weather/API.md) |
 | Services and server | [services/API.md](services/API.md), [server/API.md](server/API.md), [server/web/src/API.md](server/web/src/API.md) |

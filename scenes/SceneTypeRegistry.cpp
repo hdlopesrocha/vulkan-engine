@@ -16,6 +16,7 @@
 #include "PatternTestLoader.hpp"
 #include "SceneType.hpp"
 #include "TestSceneLoader.hpp"
+#include "SurfaceMappingTestLoader.hpp"
 
 namespace scene {
 
@@ -247,6 +248,24 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         true,
         false,
+        false,
+    });
+
+    registry.add(SceneType{
+        kSurfaceMappingTestType,
+        "Surface Mapping",
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            auto loader = std::make_unique<SurfaceMappingTestLoader>();
+            loader->setMaterialBrushes(options.testMaterialBrushes);
+            return loader;
+        },
+        [](const LoadOptions&) {
+            SurfaceMappingTestLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
         false,
     });
 

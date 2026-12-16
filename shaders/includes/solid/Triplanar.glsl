@@ -82,3 +82,49 @@ float computeTriplanarAODominant(in vec3 triW, in int brushIndex, in vec2 uvX, i
     vec2 uv = uvX * dx + uvY * dy + uvZ * (1.0 - dx - dy);
     return texture(aoArray, vec3(uv, float(brushLayer(brushIndex)))).r;
 }
+
+// ── Single-mapping surface-following fetches ───────────────────────────
+// Used when the global SDF Surface-Following / Smoothed Geodesic Splines
+// algorithm is active. The UV is already in the material's texture space
+// (world-metre chart coordinate * per-vertex UV scale * contribution scale).
+vec4 computeSurfaceMappedAlbedoAlpha(in int brushIndex, in vec2 uv) {
+    surfaceMappingCountFetch(1u);
+    return texture(albedoArray, vec3(uv, float(brushLayer(brushIndex))));
+}
+vec3 computeSurfaceMappedAlbedo(in int brushIndex, in vec2 uv) {
+    return computeSurfaceMappedAlbedoAlpha(brushIndex, uv).rgb;
+}
+vec3 computeSurfaceMappedNormal(in int brushIndex, in vec2 uv, in vec3 surfaceN) {
+    surfaceMappingCountFetch(1u);
+    vec3 nSample = texture(normalArray, vec3(uv, float(brushLayer(brushIndex)))).rgb * 2.0 - 1.0;
+    nSample = applyNormalConvention(normalize(nSample),
+                                    materials[brushBaseIndex(brushIndex)].normalParams);
+    SurfaceMappingResult sm = surfaceMappingGet();
+    vec3 n = normalize(surfaceN);
+    vec3 T = surfaceMappingProjectTangent(sm.tangent, n);
+    if (length(T) < 1.0e-4)
+        T = cross(n, sm.bitangent);
+    if (length(T) < 1.0e-4)
+        T = surfaceMappingProjectTangent(vec3(1.0, 0.0, 0.0), n);
+    if (length(T) < 1.0e-4)
+        T = surfaceMappingProjectTangent(vec3(0.0, 0.0, 1.0), n);
+    T = normalize(T);
+    vec3 B = normalize(cross(n, T));
+    return normalize(nSample.x * T + nSample.y * B + nSample.z * n);
+}
+float computeSurfaceMappedRoughness(in int brushIndex, in vec2 uv) {
+    surfaceMappingCountFetch(1u);
+    return texture(roughnessArray, vec3(uv, float(brushLayer(brushIndex)))).r;
+}
+float computeSurfaceMappedAO(in int brushIndex, in vec2 uv) {
+    surfaceMappingCountFetch(1u);
+    return texture(aoArray, vec3(uv, float(brushLayer(brushIndex)))).r;
+}
+float sampleSurfaceMappedHeight(in int brushIndex, in vec2 uv, in float lod, in bool explicitLod) {
+    surfaceMappingCountFetch(1u);
+    vec2 tc = mappingHeightUV(uv, brushIndex);
+    int layer = brushLayer(brushIndex);
+    return clamp(explicitLod ? textureLod(heightArray, vec3(tc, float(layer)), lod).r
+                             : texture(heightArray, vec3(tc, float(layer))).r,
+                 0.0, 1.0);
+}

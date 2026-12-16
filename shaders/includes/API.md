@@ -61,6 +61,21 @@ See [`procedural/API.md`](procedural/API.md) and [`noise/API.md`](noise/API.md).
 - `float procTileFbm(vec2 uv, float baseFrequency, int octaves, float persistence, float lacunarity, float seed)` / `float procTilePerlin(vec2 p, float period, float seed)` — seamless periodic noise with integer-rounded periods.
 - Consumes `ProceduralTextureParamsGpu` from [`../ssbo/ProceduralTextureParams.glsl`](../ssbo/ProceduralTextureParams.glsl) (generator compute binding 0, not a scene binding).
 
+### Surface mapping (`SurfaceMapping.glsl`)
+
+Requires `ubo` and the octree raymarch table declarations (`rmRoots`, `rmNode*`, `pc.rootCount`) when the SDF sampler is used; declares set 0 bindings 42 (`vec4 mappingWords[]`), 43 (`uint mappingGrid[]`) and 44 (`uint mappingStats[]`).
+
+- `struct SurfaceMappingResult { vec2 uv; vec3 tangent; vec3 bitangent; vec3 normal; vec3 seedPos; vec3 chartOrigin; float valid; float fallback; float invalid; float mode; float seedId; float chartId; float steps; float curvature; float chartBoundary; float overlapWeight; float distortion; }` — one coherent world-metre coordinate and right-handed frame plus diagnostics.
+- `void surfaceMappingPrepare(vec3 pos, vec3 geomN)` — evaluates the selected global mode once per shaded hit (no-op/Triplanar fallback when mode is 0 or no cache).
+- `bool surfaceMappingSelected()` / `bool surfaceMappingActive()` / `SurfaceMappingResult surfaceMappingGet()` — whether the global algorithm is selected and whether a valid patch was found; cached result accessor.
+- `SurfaceMappingResult surfaceMappingEvaluateRaw(vec3 pos, vec3 geomN)` / `SurfaceMappingResult surfaceMappingEvaluatePoint(vec3 pos, vec3 geomN)` — uncached point evaluation for displacement/shadow field sampling.
+- `void surfaceMappingCountFetch(uint n)` — increments the optional mapping texture-fetch diagnostic counter.
+- `vec3 surfaceMappingProjectTangent(vec3 v, vec3 n)` — orthogonalizes a tangent vector against the hit normal.
+- `vec3 surfaceMappingHashColor(float id)` — stable chart/seed debug color.
+- `float surfaceMappingCurvatureEstimate(vec3 pos, vec3 tangent)` — SDF directional curvature estimate for debug view 93.
+- Helpers: `smEmptyResult()`, `smStatsOn()`, `smStatAdd(uint,uint)`, `smMinimalRotation(vec3,vec3)`, `smNodeGradient(...)`, `smSdfValueGradient(vec3,out vec3)`, `smProjectOntoSurface(...)`, `smComputeLogMap(...)`, `smEvalChartSpline(...)`, `smInvertChart(...)`.
+- `SURFACE_MAPPING_RAW_ONLY` compiles only the raw evaluator plus tiny cached/debug stubs (octree traversal/telemetry use `SURFACE_MAPPING_DISABLED` instead, which also disables the raw evaluator).
+
 ### Texture mapping (`TextureMapping.glsl`)
 
 - `bool mappingUsesTriplanar(in int mode)` — true for the triplanar mapping id.
@@ -69,7 +84,8 @@ See [`procedural/API.md`](procedural/API.md) and [`noise/API.md`](noise/API.md).
 - `vec2 textureMappingAngularUV(in MaterialNamed m, in vec3 pos)` — spherical UV around `m.mappingOrigin` with the legacy material tiling.
 - `vec3 computeMappingTriplanarWeights(in vec3 geomN, in float threshold, in float exponent)` — parameterized weights (no UBO dependency).
 - `vec2 dominantMappingUV(in vec3 weights, in vec2 uvX, in vec2 uvY, in vec2 uvZ)` — UV of the largest-weight projection.
-- `void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geomN, in vec2 fragUV, in float threshold, in float exponent, out vec2 uvX, out vec2 uvY, out vec2 uvZ, out vec3 weights)` — per-corner UVs/weights for one vertex's mapping mode.
+- `void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geomN, in vec2 fragUV, in float threshold, in float exponent, out vec2 uvX, out vec2 uvY, out vec2 uvZ, out vec3 weights)` — per-corner UVs/weights for one vertex's mapping mode; `Triplanar` corners take the active surface-mapping UV when `surfaceMappingActive()`, explicit modes keep their own semantics.
+- `vec2 mappingHeightUV(in vec2 uv, in int brushIndex)` — applies the material's `invertHeight`/`invertWidth` flags to a mapped height lookup.
 
 ### Video bump / carver (`VideoBump.glsl`)
 
@@ -159,6 +175,7 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 - 59..64: `PRIMARY_LOD`, `SHADOW_LOD`, `SHADOW_VISIBILITY`, `SHADOW_DISTANCE`, `SHADOW_LOD_MISSING`, `PRIMARY_MARCH_ITERATIONS` (split-record primary march-step heat, 0..1024)
 - 65..69: `MATERIAL_GROUP` (dominant group hue), `GROUP_MIXER_MASK` (level-1 variation weights in RGB), `TERRAIN_MIXER_MASK` (level-2 group partition in RGB), `FINAL_BLEND_WEIGHTS` (final contribution shares in RGB), `MATERIAL_VARIATION` (dominant texture variation hue)
 - 70..75: `VEGETATION_GRASS_DENSITY`, `VEGETATION_BUSH_DENSITY`, `VEGETATION_GROUND_DENSITY`, `VEGETATION_TREE_DENSITY`, `VEGETATION_CANOPY`, `VEGETATION_TYPE` (material-driven vegetation diagnostics; the density views show exactly the values placement consumes, so a mismatch against the visible tufts separates a mixing bug from a placement bug)
+- 80..94: `SURFACE_MAPPING_CHECKERBOARD`, `SURFACE_MAPPING_UV_DENSITY`, `SURFACE_MAPPING_TANGENT`, `SURFACE_MAPPING_BITANGENT`, `SURFACE_MAPPING_NORMAL`, `SURFACE_MAPPING_SEEDS`, `SURFACE_MAPPING_CHART_ORIGINS`, `SURFACE_MAPPING_CHART_BOUNDARIES`, `SURFACE_MAPPING_CHART_OVERLAP`, `SURFACE_MAPPING_CHART_IDS`, `SURFACE_MAPPING_INVALID`, `SURFACE_MAPPING_FALLBACK`, `SURFACE_MAPPING_STEPS`, `SURFACE_MAPPING_CURVATURE`, `SURFACE_MAPPING_DISTORTION` (global surface texture mapping diagnostics in the solid shading path)
 
 ### Blend / mapping / image ids
 

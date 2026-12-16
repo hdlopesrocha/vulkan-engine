@@ -12,7 +12,7 @@ Block overview:
 
 | Type | Header | Size | Binding | GLSL twin |
 |---|---|---|---|---|
-| `UniformObject` | `UniformObject.hpp` | 2080 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
+| `UniformObject` | `UniformObject.hpp` | 2208 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
 | `DirectionalLightUniform` | `DirectionalLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
 | `PointLightUniform` | `PointLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
 | `SkyUniform` | `SkyUniform.hpp` | 848 B (53 x `vec4`) | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
@@ -29,7 +29,7 @@ Block overview:
 | `TornadoSettings` | `TornadoSettings.hpp` | CPU-only | none | none (packed into `WindTornado`) |
 | `WindFieldSettings` | `WindFieldSettings.hpp` | CPU-only | none | none (packed into `WindField`) |
 
-### `UniformObject` (2080 B)
+### `UniformObject` (2208 B)
 
 | Group | Fields / offsets |
 |---|---|
@@ -45,8 +45,11 @@ Block overview:
 | Diffuse GI | `uint32_t diffuseGIEnabled` @288; `uint32_t diffuseGISamples = 4u` @292; `float diffuseGIDistance = 128.0f` @296; `float diffuseGIIntensity = 1.0f` @300; `uint32_t diffuseGISteps = 48u` @304 |
 | Foliage | `glm::vec3 foliageTint` @320; `float foliageTintStrength` @332 (0 = authored vegetation colour) |
 | Scene lights | `glm::uvec4 lightCounts` @336 (x directional count, y point count); `DirectionalLightUniform directionalLights[4]` @352; `PointLightUniform pointLights[32]` @544 |
+| Surface mapping | `glm::uvec4 mappingFlags` @2080 (x mode 0/1/2, y optional GPU stats enable, z seed count, w chart count); `glm::vec4 mappingSeedGridMin` @2096 (xyz grid min, w cell size); `glm::uvec4 mappingSeedGridDim` @2112 (x word offset, yzw dims); `glm::uvec4 mappingSeedMeta` @2128 (x data word offset, y max connections, z walk steps, w curvature-aware); `glm::vec4 mappingChartGridMin` @2144; `glm::uvec4 mappingChartGridDim` @2160; `glm::uvec4 mappingChartMeta` @2176 (x chart data word offset); `glm::vec4 mappingParams` @2192 (x seed blend width, y chart overlap blend, z inverse iterations, w inverse tolerance) |
 
-`static_assert` pins the size to 2080 bytes and every listed offset.
+`static_assert` pins the size to 2208 bytes and every listed offset. All fields
+before @2080 keep their original offsets. The mapping table data/grid/stats
+buffers are bound at set 0 bindings 42/43/44 (see `SceneDescriptorLayout`).
 
 ### `DirectionalLightUniform` (48 B)
 

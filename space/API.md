@@ -14,7 +14,8 @@ Root `BoundingCube` plus `chunkSize`; owns nodes, the allocator, the thread pool
 - `void reset()` — when a root exists, recycles every node/block and reinitializes the root.
 - `void shape(NodeOperationResult &r, OctreeNodeFrame frame, const ShapeArgs &args, OctreeThreadContext *threadContext, OctreeNodeDataHandler &updateHandler, OctreeNodeDataHandler &deleteHandler)` — recursive build entry (also callable from the traversal).
 - `bool intersect(const Ray& ray, glm::vec3& outPos) const` — nearest surface-cell hit; takes the shared lock.
-- `float getSdfAt(const glm::vec3 &pos) const` — trilinearly interpolated stored field; `INFINITY` outside the root.
+- `float getSdfAt(const glm::vec3 &pos) const` — trilinearly interpolated stored field (finite-corner reconstruction for cells with unknown corners); `INFINITY` outside the root.
+- `bool getSdfAndGradient(const glm::vec3 &pos, float &value, glm::vec3 &gradient) const` — stored trilinear value plus unnormalized gradient (tetrahedral finite difference when a cell has non-finite corners), matching the GPU raymarch sampler used by surface mapping.
 - `int heightRootToChunk(int lod, float minSize) const` — `floor(log2(chunkSize / minSize)) - lod`; negative means the frontier is too deep for the chunk.
 - `bool isChunkNode(float nodeLength) const` — `chunkSize/2 < nodeLength <= chunkSize`.
 - `bool isThreadNode(float nodeLength, float minSize, int threadSize) const` — whether a node falls in the fork band `(minSize*threadSize/4, minSize*threadSize]`.

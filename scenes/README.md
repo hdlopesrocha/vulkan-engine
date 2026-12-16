@@ -16,6 +16,7 @@ the saved `.scene` bundle directory: bundles are read and written through
 
 | File / folder | Purpose |
 |---|---|
+| `SurfaceMappingTestLoader.hpp/.cpp` | Dedicated `surface-mapping` test scene (A sphere, B torus, C complex rock terrain, D recursive SDF CSG, E wavy chunk/LoD terrain slab) sharing one material so the global mapping mode can be compared without geometry/material changes; `VULKAN_SURFACE_MAPPING_SCENE=1` or `VULKAN_GENERATE_SCENE=surface-mapping`. |
 | `Scene.hpp/.cpp` | Abstract scene: dynamic layer list, loader entry point, chunk-topology flattening, SDF region/raymarch tables, debug cube walks, layer id constants, scene-owned `LightCollection`, and the per-scene `SceneEnvironment` (weather system + sky/cloud/atmosphere/water/wind blocks). |
 | `SceneEnvironment.hpp/.cpp` | Scene-owned weather document: `SkySettings`, `CloudSettings`, `AtmosphereSettings`, per-layer `WaterSettings`, `WindSettings`, the scene's own `weather::WeatherSystem`, and an `initialized` flag. `copyLiveToSceneEnvironment` / `copySceneEnvironmentToLive` mirror the live renderer/widget blocks on deactivate/activate so every tab keeps its own look. |
 | `SceneLightPresets.hpp/.cpp` | Authored per-scene light configurations (`applySceneLightPreset`), including the neutral default, terrain-scene suns, the Desert sun and the Lighting Test's directional + five point lights. Presets replace, never append. |

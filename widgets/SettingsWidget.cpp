@@ -6,18 +6,21 @@
 #include "components/ColumnLayout.hpp"
 #include "components/ColumnSection.hpp"
 #include "vulkan/includes/debug/DebugMode.hpp"
+#include "../mapping/SurfaceMappingManager.hpp"
 #include <algorithm>
 #include <vector>
 
 SettingsWidget::SettingsWidget(Settings& settingsRef,
                                AtmosphereSettings* atmosphereRef,
                                CloudSettings* cloudsRef,
-                               SkySettings* skyRef)
+                               SkySettings* skyRef,
+                               SurfaceMappingManager* mappingRef)
     : Widget("Settings", u8"\uf013"),
       settings(settingsRef),
       atmosphere(atmosphereRef),
       clouds(cloudsRef),
-      sky(skyRef) {
+      sky(skyRef),
+      surfaceMapping(mappingRef) {
     isOpen = false;
 }
 
@@ -45,7 +48,7 @@ void SettingsWidget::render() {
     // ---- so every block stays similarly sized and columns pack without big
     // ---- empty gaps.
     std::vector<ImGuiComponents::ColumnSection> sections;
-    sections.reserve(14);
+    sections.reserve(16);
 
     // 0: Rendering (core toggles — most used)
     sections.emplace_back([this]() {
@@ -350,6 +353,172 @@ void SettingsWidget::render() {
         ImGuiComponents::TooltipOnHover("? (>1 = steeper)");
     });
 
+    // 10b: Surface Texture Mapping (global algorithm selector + diagnostics + stats)
+    sections.emplace_back([this]() {
+        ImGuiHelpers::SectionTitle("Surface Texture Mapping");
+        ImGuiComponents::ColSeparator();
+        {
+            int mode = static_cast<int>(settings.surfaceMappingMode);
+            ImGuiComponents::FieldLabel("Algorithm",
+                "Global coordinate generator for Triplanar-mode surfaces");
+            ImGui::SetNextItemWidth(kSettingsColWidth);
+            if (ImGui::Combo("##SurfaceMappingMode", &mode,
+                             kSurfaceMappingModeNames,
+                             static_cast<int>(kSurfaceMappingModeCount))) {
+                settings.surfaceMappingMode =
+                    surfaceMappingModeFromInt(mode);
+            }
+            ImGuiComponents::TooltipOnHover(
+                "Triplanar: original weighted X/Y/Z world projections (reference/fallback).\n"
+                "SDF Surface-Following: Implicit UVs pointwise logarithmic maps, parallel\n"
+                "  transport and geodesic Voronoi blending over CPU-placed seeds.\n"
+                "Smoothed Geodesic Splines: radial geodesic charts with curvature-aware\n"
+                "  substepping, holonomy smoothing and periodic/natural cubic splines.\n"
+                "Explicit Projection X/Y/Z, Angular and Custom vertices keep their own\n"
+                "mapping modes. Applied immediately without a scene rebuild.");
+        }
+        // Mapping diagnostic shortcuts (same canonical DebugMode IDs as the
+        // general Debug Visualisation combo).
+        {
+            static const int kDiagModes[] = {
+                0,
+                static_cast<int>(DebugMode::SurfaceMappingCheckerboard),
+                static_cast<int>(DebugMode::SurfaceMappingUVDensity),
+                static_cast<int>(DebugMode::SurfaceMappingTangent),
+                static_cast<int>(DebugMode::SurfaceMappingBitangent),
+                static_cast<int>(DebugMode::SurfaceMappingNormal),
+                static_cast<int>(DebugMode::SurfaceMappingSeeds),
+                static_cast<int>(DebugMode::SurfaceMappingChartOrigins),
+                static_cast<int>(DebugMode::SurfaceMappingChartBoundaries),
+                static_cast<int>(DebugMode::SurfaceMappingChartOverlap),
+                static_cast<int>(DebugMode::SurfaceMappingChartIds),
+                static_cast<int>(DebugMode::SurfaceMappingInvalid),
+                static_cast<int>(DebugMode::SurfaceMappingFallback),
+                static_cast<int>(DebugMode::SurfaceMappingSteps),
+                static_cast<int>(DebugMode::SurfaceMappingCurvature),
+                static_cast<int>(DebugMode::SurfaceMappingDistortion),
+            };
+            static const char* kDiagNames[] = {
+                "Off (material render)", "Mapping Checkerboard", "Mapping UV Density",
+                "Mapping Tangent", "Mapping Bitangent", "Mapping Normal",
+                "Mapping Seeds", "Mapping Chart Origins", "Mapping Chart Boundaries",
+                "Mapping Chart Overlap", "Mapping Chart IDs", "Mapping Invalid Regions",
+                "Mapping Fallback Regions", "Mapping Step Count", "Mapping Curvature",
+                "Mapping UV Distortion",
+            };
+            int current = static_cast<int>(debugModeFromInt(settings.debugMode));
+            int diagIndex = 0;
+            for (int i = 0; i < static_cast<int>(std::size(kDiagModes)); ++i)
+                if (kDiagModes[i] == current) { diagIndex = i; break; }
+            ImGuiComponents::FieldLabel("Mapping Diagnostic", "Mapping debug visualisation");
+            ImGui::SetNextItemWidth(kSettingsColWidth);
+            if (ImGui::Combo("##MappingDiagnostic", &diagIndex, kDiagNames,
+                             static_cast<int>(std::size(kDiagNames)))) {
+                settings.debugMode = kDiagModes[diagIndex];
+            }
+            ImGuiComponents::TooltipOnHover(
+                "Dedicated surface-mapping diagnostics: checkerboard continuity,\n"
+                "UV density/distortion, tangent/bitangent/normal frames, seed/chart\n"
+                "positions, chart boundaries/overlap/ids, invalid/fallback regions,\n"
+                "integration step count and SDF curvature.");
+        }
+        const bool sdfMode =
+            settings.surfaceMappingMode == Settings::SurfaceMappingMode::SdfSurfaceFollowing;
+        const bool splineMode =
+            settings.surfaceMappingMode == Settings::SurfaceMappingMode::SmoothedGeodesicSplines;
+        if (sdfMode) {
+            if (ImGui::CollapsingHeader("Advanced SDF Surface-Following")) {
+                ImGui::PushID("SdfMapping");
+                ImGuiComponents::FieldLabel("Seed Spacing (m)", "World-space seed lattice spacing");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderFloat("##SdfSeedSpacing", &settings.sdfMappingSeedSpacing, 4.0f, 128.0f, "%.1f m");
+                ImGuiComponents::FieldLabel("Max Geodesic Patch Radius (m)", "Maximum log-map walk radius");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderFloat("##SdfMaxPatchRadius", &settings.sdfMappingMaxPatchRadius, 8.0f, 256.0f, "%.1f m");
+                ImGuiComponents::FieldLabel("Integration Steps", "Bounded log-map walk iterations");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderInt("##SdfSteps", &settings.sdfMappingIntegrationSteps, 4, 64, "%d");
+                ImGui::Checkbox("Curvature-Aware Integration", &settings.sdfMappingCurvatureAware);
+                ImGuiComponents::TooltipOnHover("Second-order geodesic step using secant directional curvature");
+                ImGuiComponents::FieldLabel("Patch Blending Width (m)", "Seed frontier smooth blend width");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderFloat("##SdfBlendWidth", &settings.sdfMappingBlendWidth, 0.1f, 64.0f, "%.1f m");
+                ImGuiComponents::FieldLabel("Max Seed Connections", "Seed adjacency graph degree");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderInt("##SdfConnections", &settings.sdfMappingMaxConnections, 1, 8, "%d");
+                ImGui::PopID();
+            }
+        } else if (splineMode) {
+            if (ImGui::CollapsingHeader("Advanced Smoothed Geodesic Splines")) {
+                ImGui::PushID("SplineMapping");
+                ImGuiComponents::FieldLabel("Radial Curves", "Even radial directions per chart");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                int curves = settings.splineMappingRadialCurves;
+                if (ImGui::SliderInt("##SplineRadialCurves", &curves, 4, 32, "%d")) {
+                    curves &= ~1;
+                    settings.splineMappingRadialCurves = std::clamp(curves, 4, 32);
+                }
+                ImGuiComponents::FieldLabel("Radial Step Size (m)", "Geodesic distance per radial control step");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderFloat("##SplineRadialStep", &settings.splineMappingRadialStep, 0.25f, 16.0f, "%.2f m");
+                ImGuiComponents::FieldLabel("Max Chart Radius (m)", "Maximum chart validity radius");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderFloat("##SplineMaxRadius", &settings.splineMappingMaxRadius, 2.0f, 256.0f, "%.1f m");
+                ImGuiComponents::FieldLabel("Max Radial Steps", "Maximum radial control points");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderInt("##SplineMaxSteps", &settings.splineMappingMaxRadialSteps, 1, 16, "%d");
+                ImGuiComponents::FieldLabel("Normal Alignment Threshold", "Adaptive substep normal dot gate");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderFloat("##SplineNormalAlign", &settings.splineMappingNormalAlignment, 0.10f, 0.95f, "%.3f");
+                ImGuiComponents::FieldLabel("Holonomy Smoothing", "Cyclic Laplacian regularization");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderFloat("##SplineHolonomy", &settings.splineMappingHolonomyStrength, 0.001f, 1.0f, "%.3f");
+                ImGuiComponents::FieldLabel("Chart Sampling Density", "Overlap alignment sampling multiplier");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderFloat("##SplineDensity", &settings.splineMappingSampleDensity, 0.25f, 4.0f, "%.2f");
+                ImGuiComponents::FieldLabel("Overlap Blending Width (m)", "Smooth cross-chart UV blend band");
+                ImGui::SetNextItemWidth(kSettingsColWidth);
+                ImGui::SliderFloat("##SplineOverlapBlend", &settings.splineMappingOverlapBlend, 0.1f, 64.0f, "%.1f m");
+                ImGui::PopID();
+            }
+        }
+        // Runtime information (numbers come from the CPU/GPU mapping manager).
+        if (surfaceMapping) {
+            const SurfaceMappingManager::Stats& st = surfaceMapping->stats();
+            ImGui::TextDisabled("Algorithm: %s", surfaceMappingModeName(st.mode));
+            ImGui::TextDisabled("Cache: %s%s  generation: %.2f ms (avg %.2f ms)",
+                st.ready ? "ready" : (st.building ? "building" : "stale"),
+                st.cacheValid ? "" : " (triplanar fallback)",
+                st.lastGenerationMs, st.averageGenerationMs);
+            ImGui::TextDisabled("Seeds: %u active, %u valid, %u invalid, %u edges",
+                st.activeSeeds, st.validSeeds, st.invalidSeeds, st.seedEdges);
+            ImGui::TextDisabled("Charts: %u active, %u valid, %u invalid",
+                st.activeCharts, st.validCharts, st.invalidCharts);
+            ImGui::TextDisabled("Candidates: S %u/%u  C %u/%u  builds %u (full %u inc %u)",
+                st.acceptedSeeds, st.rejectedSeeds,
+                st.acceptedCharts, st.rejectedCharts,
+                static_cast<unsigned>(st.buildCount), st.fullBuilds,
+                st.incrementalBuilds);
+            ImGui::TextDisabled("CPU SDF evals: %llu  discarded builds: %llu",
+                (unsigned long long)st.cpuSdfEvals,
+                (unsigned long long)st.discards);
+            ImGui::TextDisabled("GPU memory: %.2f MiB data + %.2f MiB grid",
+                double(st.dataBytes) / (1024.0 * 1024.0),
+                double(st.gridBytes) / (1024.0 * 1024.0));
+            if (st.gpuStatsEnabled) {
+                ImGui::TextDisabled("GPU: hits=%llu invalid=%llu fallback=%llu",
+                    (unsigned long long)st.gpuValidHits,
+                    (unsigned long long)st.gpuInvalidHits,
+                    (unsigned long long)st.gpuFallbackHits);
+                ImGui::TextDisabled("GPU: sdf=%llu walkSteps=%llu chartEvals=%llu invIters=%llu",
+                    (unsigned long long)st.gpuSdfEvals,
+                    (unsigned long long)st.gpuWalkSteps,
+                    (unsigned long long)st.gpuChartEvals,
+                    (unsigned long long)st.gpuInverseIterations);
+            }
+        }
+    });
+
     // 11: Debug Visualisation (advanced — last)
     sections.emplace_back([this]() {
         ImGuiHelpers::SectionTitle("Debug Visualisation");
@@ -470,7 +639,8 @@ void SettingsWidget::render() {
     static std::vector<float> cachedH;
     static const std::vector<float> estimates = {
         230.0f, 230.0f, 540.0f, 240.0f, 210.0f, 190.0f,
-        0.0f,   0.0f,   180.0f, 210.0f, 300.0f, 150.0f,
+        0.0f,   0.0f,   180.0f, 210.0f, 300.0f, 360.0f,
+        150.0f,
     };
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 }

@@ -218,9 +218,32 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     textureMixerBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT |
                                      VK_SHADER_STAGE_COMPUTE_BIT;
 
+    // Bindings 42/43/44: global surface texture mapping tables. 42 = mapping
+    // data (vec4 seeds/chart splines), 43 = spatial grid heads, 44 = optional
+    // GPU counters. Bound to the same static fallback/material buffers until
+    // SurfaceMappingManager publishes its buffers.
+    auto makeMappingStorageBinding = [](uint32_t binding) {
+        VkDescriptorSetLayoutBinding b{};
+        b.binding = binding;
+        b.descriptorCount = 1;
+        b.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        b.pImmutableSamplers = nullptr;
+        b.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT |
+                       VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
+                       VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT |
+                       VK_SHADER_STAGE_COMPUTE_BIT;
+        return b;
+    };
+    const VkDescriptorSetLayoutBinding mappingDataBinding =
+        makeMappingStorageBinding(42);
+    const VkDescriptorSetLayoutBinding mappingGridBinding =
+        makeMappingStorageBinding(43);
+    const VkDescriptorSetLayoutBinding mappingStatsBinding =
+        makeMappingStorageBinding(44);
+
     // Binding numbers are sparse by design: 11 (legacy 360 cubemap) is
     // intentionally absent.
-    std::array<VkDescriptorSetLayoutBinding, 24> bindings = {
+    std::array<VkDescriptorSetLayoutBinding, 27> bindings = {
         uboLayoutBinding, samplerLayoutBinding, normalSamplerBinding, heightSamplerBinding,
         materialBinding, skyBinding, waterParamsBinding, waterRenderUBOBinding,
         roughnessSamplerBinding, aoSamplerBinding,
@@ -229,7 +252,8 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
         moonMapBindings[0], moonMapBindings[1], moonMapBindings[2],
         auroraBinding,
         mixNoiseBinding, mixBufferBindings[0], mixBufferBindings[1],
-        mixBufferBindings[2], textureMixerBinding
+        mixBufferBindings[2], textureMixerBinding,
+        mappingDataBinding, mappingGridBinding, mappingStatsBinding
     };
 
     const uint32_t layoutBindingCount = static_cast<uint32_t>(bindings.size());
@@ -238,7 +262,7 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     // (the only UPDATE_AFTER_BIND binding, for swapchain-resize view churn)
     // is gone. SSR views are the only resizable image bindings and they are
     // rewritten only while the device is idle.
-    std::array<VkDescriptorBindingFlags, 28> bindingFlags{};
+    std::array<VkDescriptorBindingFlags, 32> bindingFlags{};
     bindingFlags.fill(0);
 
     VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo{};

@@ -320,15 +320,32 @@ float rmSampleDisplacementHeight(RmDisplacement d, MaterialNamed m, int texType,
     vec2 scale = uvScale * d.frequency;
     vec2 uvX, uvY, uvZ;
     vec3 w;
-    computeMaterialUVs(texType, d.material, p, n, scale,
-                       ubo.triplanarThreshold, ubo.triplanarExponent,
-                       uvX, uvY, uvZ, w);
+    // Global surface mapping: one coherent single-mapping fetch replaces the
+    // three triplanar projections; an invalid patch falls back to Triplanar.
+    bool surfaceMapped = false;
+#ifndef OCTREE_NO_MAPPING_FIELD
+    if (mappingUsesTriplanar(texType) && ubo.mappingFlags.x != 0u) {
+        SurfaceMappingResult sm = surfaceMappingEvaluatePoint(p, n);
+        if (sm.valid > 0.5) {
+            uvX = sm.uv * scale;
+            uvY = vec2(0.0);
+            uvZ = vec2(0.0);
+            w = vec3(1.0, 0.0, 0.0);
+            surfaceMapped = true;
+        }
+    }
+#endif
+    if (!surfaceMapped) {
+        computeMaterialUVs(texType, d.material, p, n, scale,
+                           ubo.triplanarThreshold, ubo.triplanarExponent,
+                           uvX, uvY, uvZ, w);
+    }
 
     // Procedural displacement source: a world-space 2D Perlin field in the
     // same projection frame as the material mapping. This is the "procedural
     // displacement function" path; no height texture is sampled.
     if (d.textureIndex == -2) {
-        if (mappingUsesTriplanar(texType)) {
+        if (mappingUsesTriplanar(texType) && !surfaceMapped) {
             float nX = perlin2(uvX) * w.x;
             float nY = perlin2(uvY) * w.y;
             float nZ = perlin2(uvZ) * w.z;
@@ -340,7 +357,7 @@ float rmSampleDisplacementHeight(RmDisplacement d, MaterialNamed m, int texType,
 
     const int heightBrush = d.textureIndex >= 0 ? d.textureIndex : d.material;
     int layer = brushLayer(heightBrush);
-    if (mappingUsesTriplanar(texType)) {
+    if (mappingUsesTriplanar(texType) && !surfaceMapped) {
         float hX = w.x > 0.0 ? rmHeightSampleLod(uvX, layer, m.invertHeight, m.invertWidth, lod) : 0.0;
         float hY = w.y > 0.0 ? rmHeightSampleLod(uvY, layer, m.invertHeight, m.invertWidth, lod) : 0.0;
         float hZ = w.z > 0.0 ? rmHeightSampleLod(uvZ, layer, m.invertHeight, m.invertWidth, lod) : 0.0;
@@ -1222,10 +1239,24 @@ float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
 
     float h;
     if (d.legacy) {
-        // Bit-identical to the previous tessellation bump path.
+        // Bit-identical to the previous tessellation bump path unless the
+        // global surface-following algorithm replaces the Triplanar mapping.
         if (mappingUsesTriplanar(texType)) {
-            h = sampleHeightTriplanarWLod(p, n, computeTriplanarWeights(n),
-                                          material, uvScale, lod);
+            bool mapped = false;
+#ifndef OCTREE_NO_MAPPING_FIELD
+            if (ubo.mappingFlags.x != 0u) {
+                SurfaceMappingResult sm = surfaceMappingEvaluatePoint(p, n);
+                if (sm.valid > 0.5) {
+                    h = rmHeightSampleLod(sm.uv * uvScale, brushLayer(material),
+                                          m.invertHeight, m.invertWidth, lod);
+                    mapped = true;
+                }
+            }
+#endif
+            if (!mapped) {
+                h = sampleHeightTriplanarWLod(p, n, computeTriplanarWeights(n),
+                                              material, uvScale, lod);
+            }
         } else {
             vec2 uvX, uvY, uvZ;
             vec3 w;

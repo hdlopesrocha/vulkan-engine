@@ -10,6 +10,7 @@
 // (SceneBindings.glsl) before including this file.
 
 #include "../types/MaterialNamed.glsl"
+#include "SurfaceMapping.glsl"
 
 // Mapping modes (keep in sync with TextureType in math/TextureType.hpp).
 const int TEXTURE_MAPPING_TRIPLANAR = 0;
@@ -99,6 +100,16 @@ vec2 dominantMappingUV(in vec3 weights, in vec2 uvX, in vec2 uvY, in vec2 uvZ) {
 void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geomN, in vec2 fragUV,
                         in float threshold, in float exponent,
                         out vec2 uvX, out vec2 uvY, out vec2 uvZ, out vec3 weights) {
+    // Global surface-following mapping replaces only Triplanar-mode vertices;
+    // explicit Projection/Angular/Custom modes keep their own semantics below.
+    // A failed patch falls through to the untouched three-projection fallback.
+    if (mode == TEXTURE_MAPPING_TRIPLANAR && surfaceMappingActive()) {
+        uvX = surfaceMappingGet().uv * fragUV;
+        uvY = vec2(0.0);
+        uvZ = vec2(0.0);
+        weights = vec3(1.0, 0.0, 0.0);
+        return;
+    }
     MaterialNamed m = materialNamed(materials[brushBaseIndex(brushIndex)]);
     uvX = vec2(0.0);
     uvY = vec2(0.0);
@@ -132,6 +143,17 @@ void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geo
             weights = computeMappingTriplanarWeights(geomN, threshold, exponent);
             break;
     }
+}
+
+// Height sampling flips matching the legacy triplanar path; surface-mapped
+// height/bump fetches pass their world-metre mapped UV through this helper so
+// material invert flags apply consistently.
+vec2 mappingHeightUV(in vec2 uv, in int brushIndex) {
+    MaterialNamed m = materialNamed(materials[brushBaseIndex(brushIndex)]);
+    vec2 tc = uv;
+    if (m.invertHeight) tc.y = 1.0 - tc.y;
+    if (m.invertWidth) tc.x = 1.0 - tc.x;
+    return tc;
 }
 
 #endif // TEXTURE_MAPPING_GLSL

@@ -27,7 +27,7 @@ None.
 
 ## Types
 
-### `UniformObject` — 336 B, CPU twin `vulkan/ubo/UniformObject.hpp`
+### `UniformObject` — 2208 B, CPU twin `vulkan/ubo/UniformObject.hpp`
 
 | Field (offset) | | |
 |---|---|---|
@@ -105,6 +105,7 @@ Field groups and offsets, in declaration order:
 
 - Every struct mirrors one CPU struct with the same names, fields and offsets; the C++ side verifies size/offset with `static_assert`. Update the `.glsl` and `.hpp` in the same change.
 - Do not repack a block to remove std140 padding: the host upload is a verbatim `memcpy`, and dynamic-offset blocks (for example `CaptureUBO`) must keep a stride that is a multiple of `minUniformBufferOffsetAlignment`.
+- Appended surface-mapping fields: `mappingFlags` (`x` mode, `y` stats, `z` seed count, `w` chart count), `mappingSeedGridMin`/`mappingSeedGridDim`/`mappingSeedMeta`, `mappingChartGridMin`/`mappingChartGridDim`/`mappingChartMeta` and `mappingParams` (`x` seed blend width, `y` chart overlap blend, `z` inverse iterations, `w` inverse tolerance); see [`../../vulkan/ubo/API.md`](../../vulkan/ubo/API.md) for the offsets.
 - `CaptureUBO` is only 112 B. The capture vertex stage still declares a `UniformObject` block; only `viewProjection` (offset 0) is in range, and the only other field it reads is dead-branched because capture forces `impostorDistance = 0`. Do not read other `UniformObject` tail fields through the capture descriptor.
 - Wind parameters carry no authored direction: the direction comes from the shared 3D fBm field. `WindField` is embedded in set 0 binding 27; `WindParamsUBO` is a separate set 2 block.
 - Related API: [`../types/API.md`](../types/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`../includes/API.md`](../includes/API.md).

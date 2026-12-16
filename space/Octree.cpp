@@ -160,6 +160,77 @@ float Octree::getSdfAt(const glm::vec3 &pos) const {
     return INFINITY;
 }
 
+bool Octree::getSdfAndGradient(const glm::vec3 &pos, float &value,
+                               glm::vec3 &gradient) const {
+    if (!contains(pos)) return false;
+    OctreeNode *candidate = root;
+    OctreeNode *node = candidate;
+    BoundingCube candidateCube = *this;
+    BoundingCube nodeCube = candidateCube;
+    while (candidate) {
+        node = candidate;
+        nodeCube = candidateCube;
+        const int i = getNodeIndex(pos, candidateCube);
+        candidateCube = nodeCube.getChild(i);
+        ChildBlock *block = node->getBlock(*allocator);
+        candidate = block != nullptr ? block->get(i, *allocator) : nullptr;
+    }
+    if (!node) return false;
+    float sdf[8];
+    for (int i = 0; i < 8; ++i) sdf[i] = node->sdf[i];
+    value = SDF::interpolate(sdf, pos, nodeCube);
+    if (!std::isfinite(value)) return false;
+
+    // Mirror SDF::getNormalFromPosition() / the GPU smNodeGradient(), but
+    // keep the unnormalized gradient (Newton projection needs grad/|grad|^2).
+    bool allFinite = true;
+    for (int i = 0; i < 8; ++i)
+        if (!std::isfinite(sdf[i])) allFinite = false;
+    if (allFinite) {
+        const glm::vec3 local = (pos - nodeCube.getMin()) / nodeCube.getLength();
+        const float x = local.x, y = local.y, z = local.z;
+        const float dx =
+            (1.0f - y) * (1.0f - z) * (sdf[4] - sdf[0]) +
+            (1.0f - y) * z * (sdf[5] - sdf[1]) +
+            y * (1.0f - z) * (sdf[6] - sdf[2]) +
+            y * z * (sdf[7] - sdf[3]);
+        const float dy =
+            (1.0f - x) * (1.0f - z) * (sdf[2] - sdf[0]) +
+            (1.0f - x) * z * (sdf[3] - sdf[1]) +
+            x * (1.0f - z) * (sdf[6] - sdf[4]) +
+            x * z * (sdf[7] - sdf[5]);
+        const float dz =
+            (1.0f - x) * (1.0f - y) * (sdf[1] - sdf[0]) +
+            (1.0f - x) * y * (sdf[3] - sdf[2]) +
+            x * (1.0f - y) * (sdf[5] - sdf[4]) +
+            x * y * (sdf[7] - sdf[6]);
+        gradient = glm::vec3(dx, dy, dz) / nodeCube.getLength();
+    } else {
+        // Unknown/INF corners: tetrahedral finite difference of the same
+        // finite-corner trilinear reconstruction used by SDF::interpolate().
+        const float h = std::max(nodeCube.getLengthX() * 0.005f, 1.0e-4f);
+        const glm::vec3 kTetra[4] = {
+            glm::vec3( 0.57735027f,  0.57735027f,  0.57735027f),
+            glm::vec3( 0.57735027f, -0.57735027f, -0.57735027f),
+            glm::vec3(-0.57735027f,  0.57735027f, -0.57735027f),
+            glm::vec3(-0.57735027f, -0.57735027f,  0.57735027f)};
+        const float f0 = SDF::interpolate(sdf, pos, nodeCube);
+        gradient = glm::vec3(0.0f);
+        if (std::isfinite(f0)) {
+            for (int i = 0; i < 4; ++i) {
+                const float fi = SDF::interpolate(sdf, pos + kTetra[i] * h,
+                                                  nodeCube);
+                if (std::isfinite(fi))
+                    gradient += (fi - f0) * kTetra[i];
+            }
+            gradient *= 3.0f / (4.0f * h);
+        }
+    }
+    return std::isfinite(gradient.x) && std::isfinite(gradient.y) &&
+           std::isfinite(gradient.z) &&
+           glm::dot(gradient, gradient) > 1.0e-16f;
+}
+
 
 
 

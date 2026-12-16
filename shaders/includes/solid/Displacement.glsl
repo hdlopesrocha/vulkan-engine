@@ -3,6 +3,11 @@
 #include "../TextureMapping.glsl"
 // Tessellation displacement function
 vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worldNormal, vec2 uv, ivec3 texIndices, ivec3 texTypes, vec3 weights) {
+    // Use the same canonical surface mapping as the shading pass; the
+    // per-vertex Triplanar path switches to one coherent mapped UV, while
+    // explicit projection/angular/custom vertices keep their own mapping.
+    surfaceMappingPrepare(worldPos, worldNormal);
+    const bool mappedHit = surfaceMappingActive();
 
     MaterialNamed matX = materialNamed(materials[brushBaseIndex(texIndices.x)]);
     MaterialNamed matY = materialNamed(materials[brushBaseIndex(texIndices.y)]);
@@ -19,7 +24,7 @@ vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worl
     // Material 0. Triplanar materials keep the world-space triplanar fetch;
     // every other mapping mode samples at the UV of its dominant axis.
     if (matX.mappingEnabled) {
-        if (mappingUsesTriplanar(texTypes.x)) {
+        if (mappingUsesTriplanar(texTypes.x) && !mappedHit) {
             h0 = sampleHeightTriplanarW(worldPos, worldNormal, triplanarWeights, texIndices.x, uv);
         } else {
             vec2 uvX, uvY, uvZ;
@@ -30,7 +35,7 @@ vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worl
     }
     // Material 1
     if (matY.mappingEnabled) {
-        if (mappingUsesTriplanar(texTypes.y)) {
+        if (mappingUsesTriplanar(texTypes.y) && !mappedHit) {
             h1 = sampleHeightTriplanarW(worldPos, worldNormal, triplanarWeights, texIndices.y, uv);
         } else {
             vec2 uvX, uvY, uvZ;
@@ -41,7 +46,7 @@ vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worl
     }
     // Material 2
     if (matZ.mappingEnabled) {
-        if (mappingUsesTriplanar(texTypes.z)) {
+        if (mappingUsesTriplanar(texTypes.z) && !mappedHit) {
             h2 = sampleHeightTriplanarW(worldPos, worldNormal, triplanarWeights, texIndices.z, uv);
         } else {
             vec2 uvX, uvY, uvZ;
@@ -77,9 +82,19 @@ float materialDisplacementLod(int texIndex, int texType, vec2 uv,
 
     float h = 0.5;
     if (mappingUsesTriplanar(texType)) {
-        vec3 triplanarWeights = computeTriplanarWeights(worldNormal);
-        h = sampleHeightTriplanarWLod(worldPos, worldNormal, triplanarWeights,
-                                      texIndex, uv, 0.0);
+        bool mapped = false;
+        if (ubo.mappingFlags.x != 0u) {
+            SurfaceMappingResult sm = surfaceMappingEvaluatePoint(worldPos, worldNormal);
+            if (sm.valid > 0.5) {
+                h = sampleHeightLod(sm.uv * uv, texIndex, 0.0);
+                mapped = true;
+            }
+        }
+        if (!mapped) {
+            vec3 triplanarWeights = computeTriplanarWeights(worldNormal);
+            h = sampleHeightTriplanarWLod(worldPos, worldNormal, triplanarWeights,
+                                          texIndex, uv, 0.0);
+        }
     } else {
         vec2 uvX, uvY, uvZ;
         vec3 mappingWeights;

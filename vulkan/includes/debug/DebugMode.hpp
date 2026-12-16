@@ -120,6 +120,22 @@ enum class DebugMode : int {
     // ── Forest / LOD inspection ────────────────────────────────────────
     ForestCoverage,  // green = hit material is the Forest Floor group (OSM woodland)
     HitLod,          // accepted raymarch hit cell level, one hue per level
+    // ── Surface texture mapping diagnostics (solid path) ────────────────
+    SurfaceMappingCheckerboard, // world-metre checkerboard of generated mapping UV
+    SurfaceMappingUVDensity,    // UV derivative density heatmap (du/dv per pixel)
+    SurfaceMappingTangent,      // world-space parallel-transported / spline tangent
+    SurfaceMappingBitangent,    // world-space bitangent (right-handed with normal)
+    SurfaceMappingNormal,       // geometric normal basis of the mapping frame
+    SurfaceMappingSeeds,        // nearest seed id + seed positions (Implicit UVs)
+    SurfaceMappingChartOrigins, // chart origin positions (Smoothed Geodesic Splines)
+    SurfaceMappingChartBoundaries, // chart r/validityRadius contour
+    SurfaceMappingChartOverlap, // number of overlapping valid charts
+    SurfaceMappingChartIds,     // stable hash color of the winning chart id
+    SurfaceMappingInvalid,      // red where selected mapping has no valid patch
+    SurfaceMappingFallback,     // yellow where Triplanar fallback is active
+    SurfaceMappingSteps,        // geodesic walk / inverse iteration count heat
+    SurfaceMappingCurvature,    // SDF directional curvature heat
+    SurfaceMappingDistortion,   // UV Jacobian anisotropy heat
     Count
 };
 
@@ -202,6 +218,21 @@ inline constexpr const char* kDebugModeNames[] = {
     "Vegetation Type",
     "Forest Coverage (green = Forest Floor group)",
     "Raymarch Hit LOD (hue per cell level)",
+    "Mapping Checkerboard (UV)",
+    "Mapping UV Density",
+    "Mapping Tangent (world)",
+    "Mapping Bitangent (world)",
+    "Mapping Normal (world)",
+    "Mapping Seeds",
+    "Mapping Chart Origins",
+    "Mapping Chart Boundaries",
+    "Mapping Chart Overlap",
+    "Mapping Chart IDs",
+    "Mapping Invalid Regions",
+    "Mapping Fallback Regions",
+    "Mapping Step Count",
+    "Mapping Curvature",
+    "Mapping UV Distortion",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

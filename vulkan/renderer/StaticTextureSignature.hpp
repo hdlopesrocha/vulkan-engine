@@ -19,6 +19,10 @@ struct StaticTextureSignature {
     VkBuffer terrainMixers = VK_NULL_HANDLE;
     VkBuffer materialMixRefs = VK_NULL_HANDLE;
     VkBuffer textureMixers = VK_NULL_HANDLE;
+    // Surface texture mapping tables (bindings 42..44).
+    VkBuffer mappingData = VK_NULL_HANDLE;
+    VkBuffer mappingGrid = VK_NULL_HANDLE;
+    VkBuffer mappingStats = VK_NULL_HANDLE;
     // Bumped by TextureArrayManager::allocate()/destroy(). Included so a
     // (re)allocation always forces the descriptor refresh even if the
     // driver recycles image/sampler handles to the previous values
@@ -36,6 +40,9 @@ struct StaticTextureSignature {
                terrainMixers == o.terrainMixers &&
                materialMixRefs == o.materialMixRefs &&
                textureMixers == o.textureMixers &&
+               mappingData == o.mappingData &&
+               mappingGrid == o.mappingGrid &&
+               mappingStats == o.mappingStats &&
                textureVersion == o.textureVersion;
     }
 };

@@ -70,6 +70,14 @@ public:
     Buffer materialsBuffer;
     // Per-brush image source table (binding 28, owned by MaterialManager).
     Buffer brushMapBuffer_;
+    // Global surface texture mapping tables (bindings 42..44, owned by
+    // SurfaceMappingManager). Fallback buffers alias materials until published.
+    Buffer surfaceMappingDataBuffer_{};
+    Buffer surfaceMappingGridBuffer_{};
+    Buffer surfaceMappingStatsBuffer_{};
+    VkDeviceSize surfaceMappingDataSize_ = 0;
+    VkDeviceSize surfaceMappingGridSize_ = 0;
+    VkDeviceSize surfaceMappingStatsSize_ = 0;
     MaterialManager* materialManagerPtr = nullptr;
     // Hierarchical material mixing tables + noise array (bindings 14-17).
     // Owned by MyApp; SceneRenderer only reads the handles when writing the
@@ -239,6 +247,12 @@ public:
     bool initStarted() const { return initStarted_; }
     // Re-update main descriptor set when texture arrays are (re)allocated
     void updateTextureDescriptorSet(VulkanApp* app, TextureArrayManager * textureArrayManager);
+    // Publish the SurfaceMappingManager owned mapping buffers into bindings
+    // 42..44. Invalidates the static signature so the next descriptor update
+    // rewrites them (both classic set and descriptor-buffer mirror).
+    void setSurfaceMappingBuffers(const Buffer& data, VkDeviceSize dataSize,
+                                  const Buffer& grid, VkDeviceSize gridSize,
+                                  const Buffer& stats, VkDeviceSize statsSize);
 
     // Scene resources the post-process atmospheric SDF surface shading reads
     // (per-frame scene UBO + material/brush/water tables + the four material

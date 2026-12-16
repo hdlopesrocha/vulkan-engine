@@ -72,8 +72,21 @@
 // so the per-layer octree SDF structure can be inspected directly.
 
 // The node-table interface (set=2 bindings) comes first so the table struct is
-// visible before the shading includes below.
+// visible before the shading includes below. SdfCell and the push-constant
+// block come next because SurfaceMapping.glsl (included through TextureMapping)
+// evaluates the same SDF field and needs the shared raymarch rootCount/mask.
+#include "../../includes/octree/SdfCell.glsl"
 #include "../../includes/octree/RaymarchTable.glsl"
+
+layout(push_constant) uniform OctreeRaymarchPush {
+    vec4 viewport;
+    uint rootCount;
+    uint tableVersion;
+    uint nodeCount;
+    uint flags;
+    uint hiddenRootMask;
+    uint primarySteps;
+} pc;
 
 #include "../../includes/Locations.glsl"
 #include "../../includes/SceneBindings.glsl"
@@ -90,7 +103,11 @@
 #include "../../includes/solid/Triplanar.glsl"
 #include "../../includes/solid/Displacement.glsl"
 // Shared true-displacement field definition: camera and shadow rays evaluate
-// the identical displaced field/materials.
+// the identical displaced field/materials. The field keeps the Triplanar
+// height projection in the raymarch loop so the traversal module stays within
+// RADV cold-compile bounds; surface-following algorithms route all shading
+// material channels (including height/bump/normal) through the mapped frame.
+#define OCTREE_NO_MAPPING_FIELD 1
 #include "../../includes/octree/DisplacementField.glsl"
 // Dynamic weather snow: field offset + coverage shared with SolidSurface.
 #include "../../includes/weather/Snow.glsl"
@@ -107,21 +124,6 @@
 layout(set = 0, binding = 19) uniform sampler2D ssrColorTex;
 layout(set = 0, binding = 20) uniform sampler2D ssrDepthTex;
 
-// Set=2: octree node table (bindings declared in RaymarchTable.glsl).
-
-layout(push_constant) uniform OctreeRaymarchPush {
-    vec4 viewport;       // xy = solid pass target extent in pixels
-    uint rootCount;      // number of layer roots in the set-2 root buffer
-    uint tableVersion;   // low 32 bits of the table revision (future caches)
-    uint nodeCount;      // records uploaded for this frame slot
-    uint flags;          // bit1 = cheap child-exit test (phase 4 F5)
-    uint hiddenRootMask; // bit per root entry, see rmRootVisible()
-    // Primary camera-ray step budget (T1 step-budget A/B). The renderer clamps
-    // VULKAN_PRIMARY_STEPS to [RM_PRIMARY_MIN_STEPS, RM_MAX_STEPS] and pushes
-    // it; the default push is RM_MAX_STEPS, so an unset environment marches
-    // with exactly the historical budget. Shadow rays never read this.
-    uint primarySteps;
-} pc;
 
 // Per-frame root visibility gate for the impostor hand-off. A layer that owns
 // a baked billboard asset keeps its (static) SDF resident in the node table:
@@ -209,11 +211,9 @@ float fragSnowCoverage = -1.0;
 bool roughnessEnabled = (ubo.roughnessEnabled != 0u);
 bool aoEnabled = (ubo.ambientOcclusionEnabled != 0u);
 
-// Shared SDF cell helpers (the raster mass-point vertex solver and the analytic
-// normal) plus the LandBrush / NormalBrush material resolver. The raymarch
-// itself only uses the analytic normal and trilinear field; its surface
-// position/normal come from the direct ray hit.
-#include "../../includes/octree/SdfCell.glsl"
+// LandBrush / NormalBrush material resolver. SdfCell was included above before
+// the mapping/TextureMapping includes so SurfaceMapping.glsl sees the same
+// analytic cell normal helpers.
 #include "../../includes/octree/LandBrush.glsl"
 // Material + Lipschitz helpers shared with the once-per-revision payload pass
 // (OctreeDerive.comp): the cached payload and this fallback use one rule.
@@ -2333,6 +2333,11 @@ vec3 rmIndirectAlbedo(uint node, int material, vec3 p, vec3 n) {
     if (!brushIsValid(material)) return vec3(0.0);
     int texType = int(rmNodes[node].hsv0.w + 0.5);
     vec2 uvScale = rmNodes[node].hsv1.xy;
+    if (mappingUsesTriplanar(texType) && ubo.mappingFlags.x != 0u) {
+        SurfaceMappingResult sm = surfaceMappingEvaluatePoint(p, n);
+        if (sm.valid > 0.5)
+            return computeSurfaceMappedAlbedo(material, sm.uv * uvScale);
+    }
     vec2 uvX, uvY, uvZ;
     vec3 weights;
     computeMaterialUVs(texType, material, p, n, uvScale,

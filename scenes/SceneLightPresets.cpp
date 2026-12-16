@@ -104,6 +104,14 @@ void applySceneLightPreset(lighting::LightCollection& lights,
         addSun(lights, "Displacement Key", 60.0f, 35.0f, glm::vec3(1.0f), 1.1f);
         return;
     }
+    if (typeId == kSurfaceMappingTestType) {
+        // Even studio key + soft fill for material/mapping inspection.
+        addSun(lights, "Mapping Key", 60.0f, 42.0f, glm::vec3(1.0f), 1.05f);
+        addPoint(lights, "Mapping Fill", glm::vec3(260.0f, 160.0f, 280.0f),
+                 glm::vec3(1.0f, 0.86f, 0.70f), 420.0f,
+                 glm::vec3(1.0f, 0.04f, 0.001f), 1400.0f);
+        return;
+    }
     if (typeId == kLightingTestType) {
         // A neutral key light plus five coloured point lights at different
         // heights, distances, colours, intensities and attenuation models.

@@ -94,3 +94,23 @@ const int DEBUG_MODE_VEGETATION_TYPE = 75;
 //   HIT_LOD: one hue per stored-cell level of the accepted raymarch hit.
 const int DEBUG_MODE_FOREST = 76;
 const int DEBUG_MODE_HIT_LOD = 77;
+
+// Surface texture mapping diagnostics (global algorithm selector).
+// These views inspect the generated surface-following coordinate frame and
+// chart/seed validity; in Triplanar mode they fall back to a world-space
+// checkerboard / neutral mapping display.
+const int DEBUG_MODE_SURFACE_MAPPING_CHECKERBOARD = 80;
+const int DEBUG_MODE_SURFACE_MAPPING_UV_DENSITY = 81;
+const int DEBUG_MODE_SURFACE_MAPPING_TANGENT = 82;
+const int DEBUG_MODE_SURFACE_MAPPING_BITANGENT = 83;
+const int DEBUG_MODE_SURFACE_MAPPING_NORMAL = 84;
+const int DEBUG_MODE_SURFACE_MAPPING_SEEDS = 85;
+const int DEBUG_MODE_SURFACE_MAPPING_CHART_ORIGINS = 86;
+const int DEBUG_MODE_SURFACE_MAPPING_CHART_BOUNDARIES = 87;
+const int DEBUG_MODE_SURFACE_MAPPING_CHART_OVERLAP = 88;
+const int DEBUG_MODE_SURFACE_MAPPING_CHART_IDS = 89;
+const int DEBUG_MODE_SURFACE_MAPPING_INVALID = 90;
+const int DEBUG_MODE_SURFACE_MAPPING_FALLBACK = 91;
+const int DEBUG_MODE_SURFACE_MAPPING_STEPS = 92;
+const int DEBUG_MODE_SURFACE_MAPPING_CURVATURE = 93;
+const int DEBUG_MODE_SURFACE_MAPPING_DISTORTION = 94;

@@ -10,7 +10,7 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 |---|---|
 | `Renderer.hpp` | Lifecycle interface for renderers: `cleanup(VulkanApp*)` and `setCmdState(CommandBufferState*)`. |
 | `RendererUtils.hpp`, `.cpp` | VMA image creation, fullscreen pipeline builder, layout transitions, dynamic-rendering scope helpers and blade constants; `.cpp` holds `BarrierStats::endFrameReport`. |
-| `SceneRenderer.hpp`, `.cpp` | Scene orchestrator: staged init (`beginInit`/`pollInit`/`finishInit`), layer state, chunk drain/publish, descriptor sets (including the material-mixing upload manager wiring) and sub-renderer ownership. |
+| `SceneRenderer.hpp`, `.cpp` | Scene orchestrator: staged init (`beginInit`/`pollInit`/`finishInit`), layer state, chunk drain/publish, descriptor sets (including the material-mixing upload manager wiring and set-0 bindings 42–44 surface-mapping buffers via `setSurfaceMappingBuffers`) and sub-renderer ownership. |
 | `SceneDescriptorLayout.hpp`, `.cpp` | Builds the set-0 scene layout and per-frame/static sets (frame UBO, texture arrays, materials, sky, water, wind field, hierarchical material-mixing noise + tables); optional descriptor-buffer query layout. |
 | `SceneLayerState.hpp`, `.cpp` | Per-layer chunk map, deferred-delete map, recursive mutex and generation `ThreadPool`. |
 | `SceneQueues.hpp` | Assigns scene roles (vegetation, SDF, bbox, brush, solid, sky) to parallel graphics queues. |
@@ -27,7 +27,7 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 | `SlotAllocator.hpp` | Stable, non-compacting draw-entry slots for the indirect renderer. |
 | `PackedSpaceAllocator.hpp` | Best-fit free-space allocator for the shared vertex/index element pools. |
 | `PendingDeleteEntry.hpp` | Deferred mesh-slot free aged out after `MAX_FRAMES_IN_FLIGHT` frames. |
-| `StaticTextureSignature.hpp` | Sampler/view/buffer/version snapshot (including the binding 14–17 mixing sources) used to skip redundant set-0 descriptor refreshes. |
+| `StaticTextureSignature.hpp` | Sampler/view/buffer/version snapshot (including the binding 14–17 mixing sources and bindings 42–44 mapping buffers) used to skip redundant set-0 descriptor refreshes. |
 | [`brush/`](brush/README.md) | SDF brush preview pass and its params set. |
 | [`debug/`](debug/README.md) | Wireframe bounding-box and SDF-sign cube overlays. |
 | [`indirect/`](indirect/README.md) | Slotted packed-pool mesh renderer, GPU culling and upload integration. |

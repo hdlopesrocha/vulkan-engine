@@ -63,6 +63,12 @@ class Octree: public BoundingCube {
     );
     bool intersect(const Ray& ray, glm::vec3& outPos) const;
     float getSdfAt(const glm::vec3 &pos) const;
+    // Value + unnormalized trilinear gradient from the same node cell used by
+    // getSdfAt(). Returns false outside the root cube, on missing nodes or
+    // non-finite fields/degenerate gradients. Used by CPU surface-mapping
+    // chart/seed preprocessing (the GPU raymarcher uses the matching
+    // rmTrilinearSdf/sdfCellNormal helpers).
+    bool getSdfAndGradient(const glm::vec3 &pos, float &value, glm::vec3 &gradient) const;
 
     // Triangle topology (the adaptive walker) no longer lives here: it moved to
     // OctreeTriangleTessellator (space/OctreeTriangleTessellator.hpp) — the

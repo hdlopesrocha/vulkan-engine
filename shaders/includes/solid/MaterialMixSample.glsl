@@ -111,6 +111,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         for (int i = 0; i < mixResult.count; ++i) weights[i] = mixResult.contributions[i].weight;
     }
 
+    const bool surfaceMapped = triplanar && surfaceMappingActive();
     vec3 normalAccum = vec3(0.0);
     float dominantWeight = -1.0;
     int dominantMaterial = brush;
@@ -132,10 +133,15 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         const vec2 sy = uvY * s;
         const vec2 sz = uvZ * s;
 
-        result.albedo += computeTriplanarAlbedoUVs(mw, m, sx, sy, sz) * cw;
+        vec3 albedo = surfaceMapped
+            ? computeSurfaceMappedAlbedo(m, sx)
+            : computeTriplanarAlbedoUVs(mw, m, sx, sy, sz);
+        result.albedo += albedo * cw;
 
         if (sampleNormal && cw >= normalCutoff) {
-            if (triplanar) {
+            if (surfaceMapped) {
+                normalAccum += computeSurfaceMappedNormal(m, sx, surfaceN) * cw;
+            } else if (triplanar) {
                 normalAccum += computeTriplanarNormalBlended(mw, m, surfaceN,
                                                              sx, sy, sz) * cw;
             } else {
@@ -161,8 +167,12 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             dominantMaterial = m;
             result.dominantMaterial = m;
             result.dominantGroup = c.group;
-            result.roughness = computeTriplanarRoughnessDominant(mw, m, sx, sy, sz);
-            result.ao = computeTriplanarAODominant(mw, m, sx, sy, sz);
+            result.roughness = surfaceMapped
+                ? computeSurfaceMappedRoughness(m, sx)
+                : computeTriplanarRoughnessDominant(mw, m, sx, sy, sz);
+            result.ao = surfaceMapped
+                ? computeSurfaceMappedAO(m, sx)
+                : computeTriplanarAODominant(mw, m, sx, sy, sz);
         }
 
         // Vegetation compatibility and debug group bookkeeping.

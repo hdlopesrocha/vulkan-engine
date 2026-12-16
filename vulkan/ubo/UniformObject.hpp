@@ -7,7 +7,7 @@
 #include "DirectionalLightUniform.hpp"
 #include "PointLightUniform.hpp"
 
-// Canonical scene UBO (std140, 2080 B). Single definition shared with the GLSL
+// Canonical scene UBO (std140, 2208 B). Single definition shared with the GLSL
 // twin shaders/ubo/UniformObject.glsl — same names, fields and offsets;
 // uploaded verbatim (memcpy) by MyApp/ImpostorCapture.
 // Matrices and position/light/colour vectors keep their conceptual grouping;
@@ -108,9 +108,19 @@ struct alignas(16) UniformObject {
         directionalLights[kMaxDirectionalLights]{}; // offset 352
     alignas(16) PointLightUniform
         pointLights[kMaxPointLights]{}; // offset 544
+    // Global surface texture mapping selection and compact GPU mapping tables
+    // (appended after the lighting block; all earlier offsets are unchanged).
+    alignas(16) glm::uvec4 mappingFlags{0u};      // offset 2080 x=mode, y=stats, z=seedCount, w=chartCount
+    alignas(16) glm::vec4 mappingSeedGridMin{0.0f}; // offset 2096 xyz=min, w=cellSize
+    alignas(16) glm::uvec4 mappingSeedGridDim{0u};  // offset 2112 x=wordOffset, yzw=dim
+    alignas(16) glm::uvec4 mappingSeedMeta{0u};     // offset 2128 x=dataWordOffset, y=maxConnections
+    alignas(16) glm::vec4 mappingChartGridMin{0.0f}; // offset 2144 xyz=min, w=cellSize
+    alignas(16) glm::uvec4 mappingChartGridDim{0u};  // offset 2160 x=wordOffset, yzw=dim
+    alignas(16) glm::uvec4 mappingChartMeta{0u};     // offset 2176 x=dataWordOffset
+    alignas(16) glm::vec4 mappingParams{0.0f};       // offset 2192 x=seedBlend, y=overlapBlend, z=invIters, w=invTol
 };
-static_assert(sizeof(UniformObject) == 2080,
-              "UniformObject must be 2080 bytes (std140)");
+static_assert(sizeof(UniformObject) == 2208,
+              "UniformObject must be 2208 bytes (std140)");
 static_assert(offsetof(UniformObject, viewProjection) == 0, "viewProjection offset");
 static_assert(offsetof(UniformObject, invViewProjection) == 64, "invViewProjection offset");
 static_assert(offsetof(UniformObject, viewPosition) == 128, "viewPosition offset");
@@ -159,3 +169,11 @@ static_assert(offsetof(UniformObject, directionalLights) == 352,
               "directionalLights offset");
 static_assert(offsetof(UniformObject, pointLights) == 544,
               "pointLights offset");
+static_assert(offsetof(UniformObject, mappingFlags) == 2080, "mappingFlags offset");
+static_assert(offsetof(UniformObject, mappingSeedGridMin) == 2096, "mappingSeedGridMin offset");
+static_assert(offsetof(UniformObject, mappingSeedGridDim) == 2112, "mappingSeedGridDim offset");
+static_assert(offsetof(UniformObject, mappingSeedMeta) == 2128, "mappingSeedMeta offset");
+static_assert(offsetof(UniformObject, mappingChartGridMin) == 2144, "mappingChartGridMin offset");
+static_assert(offsetof(UniformObject, mappingChartGridDim) == 2160, "mappingChartGridDim offset");
+static_assert(offsetof(UniformObject, mappingChartMeta) == 2176, "mappingChartMeta offset");
+static_assert(offsetof(UniformObject, mappingParams) == 2192, "mappingParams offset");

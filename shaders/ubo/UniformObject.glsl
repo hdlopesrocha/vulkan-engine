@@ -1,7 +1,7 @@
 #ifndef UNIFORM_OBJECT_GLSL
 #define UNIFORM_OBJECT_GLSL
 
-// Canonical scene UBO (std140, 2080 B). Single definition shared with the CPU:
+// Canonical scene UBO (std140, 2208 B). Single definition shared with the CPU:
 // vulkan/ubo/UniformObject.hpp — same names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   viewProjection 0, invViewProjection 64, viewPosition 128,
@@ -19,7 +19,10 @@
 //   diffuseGIDistance 296, diffuseGIIntensity 300, diffuseGISteps 304,
 //   raymarchLodPixels 308, raymarchLodFullDist 312, raymarchLodFarDist 316,
 //   foliageTint 320, foliageTintStrength 332, lightCounts 336,
-//   directionalLights 352, pointLights 544.
+//   directionalLights 352, pointLights 544, mappingFlags 2080,
+//   mappingSeedGridMin 2096, mappingSeedGridDim 2112, mappingSeedMeta 2128,
+//   mappingChartGridMin 2144, mappingChartGridDim 2160, mappingChartMeta 2176,
+//   mappingParams 2192.
 // Flags are uint (compare with == 0u / != 0u); debugMode is int.
 const uint LIGHT_MAX_DIRECTIONAL = 4u;
 const uint LIGHT_MAX_POINT = 32u;
@@ -88,6 +91,15 @@ struct UniformObject {
     uvec4 lightCounts;             // offset 336  x directional, y point
     DirectionalLightData directionalLights[LIGHT_MAX_DIRECTIONAL]; // offset 352
     PointLightData pointLights[LIGHT_MAX_POINT];                   // offset 544
+    // Global surface texture mapping selection + compact GPU mapping tables.
+    uvec4 mappingFlags;        // offset 2080 x=mode, y=statsEnabled, z=seedCount, w=chartCount
+    vec4 mappingSeedGridMin;   // offset 2096 xyz=min, w=cellSize
+    uvec4 mappingSeedGridDim;  // offset 2112 x=wordOffset, yzw=dim
+    uvec4 mappingSeedMeta;     // offset 2128 x=dataWordOffset, y=maxConnections
+    vec4 mappingChartGridMin;  // offset 2144 xyz=min, w=cellSize
+    uvec4 mappingChartGridDim; // offset 2160 x=wordOffset, yzw=dim
+    uvec4 mappingChartMeta;    // offset 2176 x=dataWordOffset
+    vec4 mappingParams;        // offset 2192 x=seedBlend, y=overlapBlend, z=invIters, w=invTol
 };
 
 #endif // UNIFORM_OBJECT_GLSL

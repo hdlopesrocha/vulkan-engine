@@ -441,6 +441,24 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
             job->scoped = result.scoped;
             const bool samplesPending = static_cast<bool>(job->table);
             if (samplesPending) startRaymarchSamples(std::move(job));
+            if (surfaceMappingManager_ && world) {
+                Scene& activeScene = world->activeScene();
+                std::vector<std::shared_ptr<Octree>> solidOctrees;
+                for (size_t li = 0; li < activeScene.layerCount(); ++li) {
+                    Layer* layer = activeScene.layerAt(li);
+                    if (!layer || !layer->enabled()) continue;
+                    if (layer->renderer() != LayerRendererType::Solid) continue;
+                    std::shared_ptr<Octree> tree = layer->octreeRef();
+                    if (tree && tree->root) solidOctrees.push_back(std::move(tree));
+                }
+                const bool scopedDirty = result.dirty.valid &&
+                                         !result.dirty.wholeLayer &&
+                                         result.mode == RaymarchBuildMode::Incremental;
+                surfaceMappingManager_->notifySceneRevision(
+                    raymarchTable_.version,
+                    !scopedDirty && result.mode != RaymarchBuildMode::Incremental,
+                    scopedDirty, result.dirty.min, result.dirty.max, solidOctrees);
+            }
             std::cout << "[raymarch] published revision " << raymarchTable_.version
                       << ": " << raymarchTable_.nodes.size() << " nodes, build "
                       << result.buildMs << " ms ("

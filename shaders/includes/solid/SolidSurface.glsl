@@ -63,6 +63,11 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // the surface, which flips the snow slope gate off and makes the base
     // terrain show through; make it face the same way as the shading normal.
     if (dot(geomN, N) < 0.0) geomN = -geomN;
+    // Global surface-mapping selection: generate one coherent coordinate and
+    // tangent frame from the canonical undisplaced hit, reused by every corner
+    // contribution and map fetch below. Triplanar mode leaves this a no-op.
+    surfaceMappingPrepare(fragPosWorldNotDisplaced, geomN);
+    const bool surfaceMappedHit = surfaceMappingActive();
     vec3 worldNormal = N;
 
     // Precompute triplanar blend weights from geometric normal (abs^2 normalized)
@@ -208,28 +213,42 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         // albedo detail, normal breakup, roughness and AO. World-space
         // triplanar mapping keeps the snow readable on every slope without a
         // UV seam, and the user's snowColor remains the tint/brightness.
-        vec3 snowWeights = computeMappingTriplanarWeights(
-            geomN, ubo.triplanarThreshold, ubo.triplanarExponent);
         // Snow is a global layer, not a painted material: its UV scale must
-        // not follow fragUV (the per-node terrain mapping scale). That scale
-        // changes at octree-cell seams, which tiles the snow texture
-        // brightness per cell and leaves a faint grid even when coverage is
-        // continuous. A fixed world-space scale gives one seamless snowfield.
+        // not follow fragUV (the per-node terrain mapping scale). A fixed
+        // world-space scale gives one seamless snowfield; when a global
+        // surface-following algorithm is active it uses the same canonical
+        // hit mapping and tangent frame as the terrain material.
         vec2 snowScale = vec2(0.01);
-        vec2 snowUVX = textureMappingUV(TEXTURE_AXIS_X, fragPosWorld,
-                                              geomN, snowScale);
-        vec2 snowUVY = textureMappingUV(TEXTURE_AXIS_Y, fragPosWorld,
-                                              geomN, snowScale);
-        vec2 snowUVZ = textureMappingUV(TEXTURE_AXIS_Z, fragPosWorld,
-                                              geomN, snowScale);
-        vec3 snowAlbedo = computeTriplanarAlbedoUVs(
-            snowWeights, SNOW_MATERIAL_INDEX, snowUVX, snowUVY, snowUVZ);
-        float snowRough = computeTriplanarRoughnessDominant(
-            snowWeights, SNOW_MATERIAL_INDEX, snowUVX, snowUVY, snowUVZ);
-        float snowAO = computeTriplanarAODominant(
-            snowWeights, SNOW_MATERIAL_INDEX, snowUVX, snowUVY, snowUVZ);
-        vec3 snowNormal = computeTriplanarNormalBlended(
-            snowWeights, SNOW_MATERIAL_INDEX, geomN, snowUVX, snowUVY, snowUVZ);
+        vec3 snowAlbedo;
+        float snowRough;
+        float snowAO;
+        vec3 snowNormal;
+        if (surfaceMappedHit) {
+            vec2 snowUV = surfaceMappingGet().uv * snowScale;
+            snowAlbedo = computeSurfaceMappedAlbedo(SNOW_MATERIAL_INDEX, snowUV);
+            snowRough = computeSurfaceMappedRoughness(SNOW_MATERIAL_INDEX, snowUV);
+            snowAO = computeSurfaceMappedAO(SNOW_MATERIAL_INDEX, snowUV);
+            snowNormal = computeSurfaceMappedNormal(SNOW_MATERIAL_INDEX, snowUV,
+                                                    geomN);
+        } else {
+            vec3 snowWeights = computeMappingTriplanarWeights(
+                geomN, ubo.triplanarThreshold, ubo.triplanarExponent);
+            vec2 snowUVX = textureMappingUV(TEXTURE_AXIS_X, fragPosWorld,
+                                                  geomN, snowScale);
+            vec2 snowUVY = textureMappingUV(TEXTURE_AXIS_Y, fragPosWorld,
+                                                  geomN, snowScale);
+            vec2 snowUVZ = textureMappingUV(TEXTURE_AXIS_Z, fragPosWorld,
+                                                  geomN, snowScale);
+            snowAlbedo = computeTriplanarAlbedoUVs(
+                snowWeights, SNOW_MATERIAL_INDEX, snowUVX, snowUVY, snowUVZ);
+            snowRough = computeTriplanarRoughnessDominant(
+                snowWeights, SNOW_MATERIAL_INDEX, snowUVX, snowUVY, snowUVZ);
+            snowAO = computeTriplanarAODominant(
+                snowWeights, SNOW_MATERIAL_INDEX, snowUVX, snowUVY, snowUVZ);
+            snowNormal = computeTriplanarNormalBlended(
+                snowWeights, SNOW_MATERIAL_INDEX, geomN, snowUVX, snowUVY,
+                snowUVZ);
+        }
 
         // Snow_001 is a grey detail map; keep the authored color as the base
         // and use the texel luminance as ±25% break-up so the snow stays
@@ -483,19 +502,25 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         float h1 = 0.0;
         float h2 = 0.0;
         if (w.x > 0.0) {
-            h0 = mappingUsesTriplanar(texTypes.x)
-                ? sampleHeightTriplanar(fragPosWorld, worldNormal, texIndices.x, uv)
-                : texture(heightArray, vec3(dominantMappingUV(mw0, uv0X, uv0Y, uv0Z), float(brushLayer(texIndices.x)))).r;
+            h0 = surfaceMappedHit && mappingUsesTriplanar(texTypes.x)
+                ? sampleSurfaceMappedHeight(texIndices.x, dominantMappingUV(mw0, uv0X, uv0Y, uv0Z), 0.0, false)
+                : (mappingUsesTriplanar(texTypes.x)
+                    ? sampleHeightTriplanar(fragPosWorld, worldNormal, texIndices.x, uv)
+                    : texture(heightArray, vec3(dominantMappingUV(mw0, uv0X, uv0Y, uv0Z), float(brushLayer(texIndices.x)))).r);
         }
         if (w.y > 0.0) {
-            h1 = mappingUsesTriplanar(texTypes.y)
-                ? sampleHeightTriplanar(fragPosWorld, worldNormal, texIndices.y, uv)
-                : texture(heightArray, vec3(dominantMappingUV(mw1, uv1X, uv1Y, uv1Z), float(brushLayer(texIndices.y)))).r;
+            h1 = surfaceMappedHit && mappingUsesTriplanar(texTypes.y)
+                ? sampleSurfaceMappedHeight(texIndices.y, dominantMappingUV(mw1, uv1X, uv1Y, uv1Z), 0.0, false)
+                : (mappingUsesTriplanar(texTypes.y)
+                    ? sampleHeightTriplanar(fragPosWorld, worldNormal, texIndices.y, uv)
+                    : texture(heightArray, vec3(dominantMappingUV(mw1, uv1X, uv1Y, uv1Z), float(brushLayer(texIndices.y)))).r);
         }
         if (w.z > 0.0) {
-            h2 = mappingUsesTriplanar(texTypes.z)
-                ? sampleHeightTriplanar(fragPosWorld, worldNormal, texIndices.z, uv)
-                : texture(heightArray, vec3(dominantMappingUV(mw2, uv2X, uv2Y, uv2Z), float(brushLayer(texIndices.z)))).r;
+            h2 = surfaceMappedHit && mappingUsesTriplanar(texTypes.z)
+                ? sampleSurfaceMappedHeight(texIndices.z, dominantMappingUV(mw2, uv2X, uv2Y, uv2Z), 0.0, false)
+                : (mappingUsesTriplanar(texTypes.z)
+                    ? sampleHeightTriplanar(fragPosWorld, worldNormal, texIndices.z, uv)
+                    : texture(heightArray, vec3(dominantMappingUV(mw2, uv2X, uv2Y, uv2Z), float(brushLayer(texIndices.z)))).r);
         }
         float h = h0 * w.x + h1 * w.y + h2 * w.z;
         outColor = vec4(vec3(h), 1.0);
@@ -586,6 +611,199 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         heat = mix(heat, vec3(1.0, 0.0, 0.0), clamp((t - 0.5) * 2.0, 0.0, 1.0));
         outColor = vec4(heat, 1.0);
         return;
+    }
+
+    // ── Surface texture mapping diagnostics ─────────────────────────────
+    if (debugMode >= DEBUG_MODE_SURFACE_MAPPING_CHECKERBOARD &&
+        debugMode <= DEBUG_MODE_SURFACE_MAPPING_DISTORTION) {
+        const SurfaceMappingResult sm = surfaceMappingGet();
+        const bool selected = surfaceMappingSelected();
+        const bool valid = selected && surfaceMappingActive();
+        const vec3 p0 = fragPosWorldNotDisplaced;
+        if (debugMode == DEBUG_MODE_SURFACE_MAPPING_CHECKERBOARD) {
+            vec2 cuv;
+            vec3 col;
+            if (selected && !valid) {
+                outColor = vec4(1.0, 0.0, 1.0, 1.0);
+                return;
+            }
+            if (valid) {
+                cuv = sm.uv;
+            } else {
+                // Triplanar reference: 1 m checker in the dominant world plane.
+                vec3 an = abs(geomN);
+                if (an.y >= an.x && an.y >= an.z) cuv = p0.xz;
+                else if (an.x >= an.z) cuv = p0.zy;
+                else cuv = p0.xy;
+            }
+            float sq = mod(floor(cuv.x) + floor(cuv.y), 2.0);
+            col = mix(vec3(0.86, 0.84, 0.80), vec3(0.16, 0.24, 0.40), sq);
+            vec2 f = abs(fract(cuv) - 0.5);
+            float line = smoothstep(0.45, 0.50, max(f.x, f.y));
+            col = mix(col, vec3(0.05), line * 0.5);
+            outColor = vec4(col, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SURFACE_MAPPING_UV_DENSITY) {
+            if (!valid) {
+                outColor = vec4(selected ? vec3(0.8, 0.0, 0.4) : vec3(0.15), 1.0);
+                return;
+            }
+            vec2 duvdx = dFdx(sm.uv);
+            vec2 duvdy = dFdy(sm.uv);
+            float d = length(duvdx) + length(duvdy);
+            float tHeat = clamp(d / max(fwidth(p0).x + fwidth(p0).y, 1.0e-5), 0.0, 4.0) * 0.25;
+            vec3 heat = mix(vec3(0.05, 0.05, 0.35), vec3(0.1, 0.9, 0.2), clamp(tHeat * 2.0, 0.0, 1.0));
+            heat = mix(heat, vec3(0.95, 0.15, 0.05), clamp(tHeat * 2.0 - 1.0, 0.0, 1.0));
+            outColor = vec4(heat, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SURFACE_MAPPING_TANGENT ||
+            debugMode == DEBUG_MODE_SURFACE_MAPPING_BITANGENT ||
+            debugMode == DEBUG_MODE_SURFACE_MAPPING_NORMAL) {
+            if (!valid) {
+                outColor = vec4(selected ? vec3(0.5, 0.0, 0.25) : vec3(0.15), 1.0);
+                return;
+            }
+            vec3 v = debugMode == DEBUG_MODE_SURFACE_MAPPING_TANGENT ? sm.tangent
+                    : (debugMode == DEBUG_MODE_SURFACE_MAPPING_BITANGENT ? sm.bitangent
+                                                                          : sm.normal);
+            outColor = vec4(v * 0.5 + 0.5, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SURFACE_MAPPING_SEEDS) {
+            if (!selected) {
+                outColor = vec4(0.15, 0.15, 0.2, 1.0);
+                return;
+            }
+            if (!valid || sm.mode != 1.0) {
+                outColor = vec4(0.8, 0.0, 0.3, 1.0);
+                return;
+            }
+            vec3 col = surfaceMappingHashColor(sm.seedId) * 0.55;
+            float d = distance(p0, sm.seedPos);
+            float marker = 1.0 - smoothstep(0.8, 1.6, d);
+            col = mix(col, vec3(1.0, 0.45, 0.05), marker);
+            outColor = vec4(col, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SURFACE_MAPPING_CHART_ORIGINS ||
+            debugMode == DEBUG_MODE_SURFACE_MAPPING_CHART_BOUNDARIES ||
+            debugMode == DEBUG_MODE_SURFACE_MAPPING_CHART_OVERLAP ||
+            debugMode == DEBUG_MODE_SURFACE_MAPPING_CHART_IDS) {
+            if (!selected) {
+                outColor = vec4(0.15, 0.15, 0.2, 1.0);
+                return;
+            }
+            if (!valid) {
+                outColor = vec4(0.8, 0.0, 0.3, 1.0);
+                return;
+            }
+            if (debugMode == DEBUG_MODE_SURFACE_MAPPING_CHART_ORIGINS ||
+                debugMode == DEBUG_MODE_SURFACE_MAPPING_CHART_IDS) {
+                vec3 col = surfaceMappingHashColor(sm.chartId) * 0.55;
+                if (debugMode == DEBUG_MODE_SURFACE_MAPPING_CHART_ORIGINS) {
+                    float cellSize = max(ubo.mappingChartGridMin.w, 1.0e-3);
+                    ivec3 baseCell = ivec3(floor((p0 - ubo.mappingChartGridMin.xyz) / cellSize));
+                    uint chartCount = min(ubo.mappingFlags.w, SM_MAX_CHARTS);
+                    float best = 1.0e30;
+                    for (int dz = -1; dz <= 1; ++dz)
+                        for (int dy = -1; dy <= 1; ++dy)
+                            for (int dx = -1; dx <= 1; ++dx) {
+                                int gi = smChartGridIndex(baseCell + ivec3(dx, dy, dz));
+                                if (gi < 0) continue;
+                                uint slot = mappingGrid[gi];
+                                for (int guard = 0; guard < 16 && slot != SM_EMPTY_GRID; ++guard) {
+                                    if (slot >= chartCount) break;
+                                    int chart = int(slot);
+                                    best = min(best, distance(p0, smChartHeader(chart, 0).xyz));
+                                    float nextF = smChartHeader(chart, 4).w;
+                                    if (nextF < 0.0) break;
+                                    slot = uint(nextF + 0.5);
+                                }
+                            }
+                    float marker = 1.0 - smoothstep(0.8, 1.6, best);
+                    col = mix(col, vec3(1.0, 0.9, 0.15), marker);
+                }
+                outColor = vec4(col, 1.0);
+                return;
+            }
+            if (debugMode == DEBUG_MODE_SURFACE_MAPPING_CHART_BOUNDARIES) {
+                float b = sm.chartBoundary;
+                vec3 col = vec3(0.1, 0.3, 0.85);
+                col = mix(col, vec3(0.95, 0.2, 0.1), smoothstep(0.75, 1.0, b));
+                col = mix(col, vec3(1.0, 1.0, 1.0),
+                          smoothstep(0.96, 1.0, b) * (1.0 - smoothstep(1.0, 1.02, b)));
+                outColor = vec4(col, 1.0);
+                return;
+            }
+            // Overlap: number of valid blended chart candidates.
+            float t = clamp(sm.overlapWeight / 4.0, 0.0, 1.0);
+            vec3 heat = mix(vec3(0.05, 0.08, 0.4), vec3(0.1, 0.9, 0.25), clamp(t * 2.0, 0.0, 1.0));
+            heat = mix(heat, vec3(0.95, 0.25, 0.05), clamp(t * 2.0 - 1.0, 0.0, 1.0));
+            outColor = vec4(heat, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SURFACE_MAPPING_INVALID ||
+            debugMode == DEBUG_MODE_SURFACE_MAPPING_FALLBACK) {
+            if (!selected) {
+                outColor = vec4(0.15, 0.15, 0.2, 1.0);
+                return;
+            }
+            if (debugMode == DEBUG_MODE_SURFACE_MAPPING_INVALID) {
+                outColor = valid ? vec4(0.05, 0.45, 0.10, 1.0)
+                                 : vec4(0.95, 0.05, 0.05, 1.0);
+            } else {
+                outColor = valid ? vec4(0.02, 0.02, 0.05, 1.0)
+                                 : vec4(0.95, 0.80, 0.05, 1.0);
+            }
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SURFACE_MAPPING_STEPS) {
+            if (!valid) {
+                outColor = vec4(selected ? vec3(0.6, 0.0, 0.2) : vec3(0.15), 1.0);
+                return;
+            }
+            float denom = sm.mode == 1.0 ? 32.0 : 8.0;
+            float t = clamp(sm.steps / denom, 0.0, 1.0);
+            vec3 heat = mix(vec3(0.05, 0.05, 0.35), vec3(0.1, 0.9, 0.2), clamp(t * 2.0, 0.0, 1.0));
+            heat = mix(heat, vec3(0.95, 0.15, 0.05), clamp(t * 2.0 - 1.0, 0.0, 1.0));
+            outColor = vec4(heat, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SURFACE_MAPPING_CURVATURE) {
+            if (!valid) {
+                outColor = vec4(selected ? vec3(0.4, 0.0, 0.2) : vec3(0.15), 1.0);
+                return;
+            }
+            float c = surfaceMappingCurvatureEstimate(p0, sm.tangent);
+            float t = clamp(c / 2.0, 0.0, 1.0);
+            vec3 heat = mix(vec3(0.05, 0.05, 0.35), vec3(0.1, 0.9, 0.2), clamp(t * 2.0, 0.0, 1.0));
+            heat = mix(heat, vec3(0.95, 0.15, 0.05), clamp(t * 2.0 - 1.0, 0.0, 1.0));
+            outColor = vec4(heat, 1.0);
+            return;
+        }
+        if (debugMode == DEBUG_MODE_SURFACE_MAPPING_DISTORTION) {
+            if (!valid) {
+                outColor = vec4(selected ? vec3(0.4, 0.0, 0.2) : vec3(0.15), 1.0);
+                return;
+            }
+            vec2 dux = dFdx(sm.uv);
+            vec2 duy = dFdy(sm.uv);
+            vec3 pdx = dFdx(p0);
+            vec3 pdy = dFdy(p0);
+            float wx = max(length(pdx), 1.0e-5);
+            float wy = max(length(pdy), 1.0e-5);
+            float sx = length(dux) / wx;
+            float sy = length(duy) / wy;
+            float ratio = max(sx, 1.0e-4) / max(sy, 1.0e-4);
+            float norm = clamp((abs(log2(ratio)) + 0.5 * abs(sx - 1.0) +
+                                0.5 * abs(sy - 1.0)) / 2.0, 0.0, 1.0);
+            vec3 heat = mix(vec3(0.05, 0.35, 0.1), vec3(1.0, 0.9, 0.1), clamp(norm * 2.0, 0.0, 1.0));
+            heat = mix(heat, vec3(0.95, 0.1, 0.05), clamp(norm * 2.0 - 1.0, 0.0, 1.0));
+            outColor = vec4(heat, 1.0);
+            return;
+        }
     }
 
     // ── Hierarchical material mixing diagnostics ──
@@ -722,6 +940,9 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         finalColor = hsvToRgb(texHSV);
     }
     
+    // Optional surface-mapping texture-fetch counter (mapping-related fetches).
+    if (smStatsOn() && surfaceMappingSelected())
+        smStatAdd(SM_STAT_TEXTURE_FETCHES, gSurfaceMapTextureFetchCount);
     // Final output (single color target)
     outColor = vec4(finalColor, 1.0);
 }

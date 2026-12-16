@@ -207,8 +207,8 @@ Thumbnail viewer for sky/solid/water/brush/SDF/vegetation targets with a depth-l
 
 Global `Settings` editor with optional pointers to the atmosphere/cloud/sky blocks and the editor-theme selector. Solid/water visibility is not here: it is the per-layer Render gate in `LayersWidget`.
 
-- `explicit SettingsWidget(Settings& settings, AtmosphereSettings* atmosphere = nullptr, CloudSettings* clouds = nullptr, SkySettings* sky = nullptr)` — binds the global settings and optional sub-blocks (none owned).
-- `void render() override` — draws the editor; the reset control restores application defaults, including the futuristic editor theme.
+- `explicit SettingsWidget(Settings& settings, AtmosphereSettings* atmosphere = nullptr, CloudSettings* clouds = nullptr, SkySettings* sky = nullptr, SurfaceMappingManager* mapping = nullptr)` — binds the global settings, optional sub-blocks and the optional surface-mapping manager used for runtime diagnostics (none owned).
+- `void render() override` — draws the editor; the reset control restores application defaults, including the futuristic editor theme and `Triplanar` surface mapping. The **Surface Texture Mapping** section selects the global mode immediately, exposes mapping diagnostic shortcuts (IDs 80–94), collapsible advanced SDF/Spline parameter controls with UI clamping, and live runtime readouts (cache/build state, seeds/charts, accepted/rejected candidates, CPU SDF evaluations, GPU memory and optional GPU counters).
 
 ### `StatsOverlay` (`StatsOverlay.hpp`)
 

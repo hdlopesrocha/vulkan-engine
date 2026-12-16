@@ -64,6 +64,14 @@ subtraction; see
   attenuation and ray-marched point-light shadows.
 - **Editor theme** — default futuristic navy/cyan ImGui style set in Rajdhani,
   with a lossless switch back to the classic ImGui dark theme and stock font.
+- **Surface texture mapping** — a global algorithm selector for Triplanar-mode
+  terrain corners: original Triplanar (reference/fallback), **SDF
+  Surface-Following** (Implicit UVs logarithmic maps over CPU-placed seeds with
+  parallel transport and geodesic Voronoi blending), and **Smoothed Geodesic
+  Splines** (Madan & Levin 2025 radial charts with holonomy smoothing and
+  periodic/natural cubic splines), with one coherent coordinate across material
+  channels, dynamic snow, diagnostics and a dedicated A–E test scene. See
+  [docs/surface_texture_mapping.md](docs/surface_texture_mapping.md).
 - **Hierarchical terrain materials** — Material Groups blend up to four
   authored variations per family (Grass, Rock, Soil, Sand, Mud, Forest Floor,
   Moss, Gravel, Leaves, Snow, Paving, ...) in two GPU-evaluated noise levels,
@@ -161,6 +169,7 @@ top-level API index are in [API.md](API.md).
 | Area | Start here |
 |------|-----------|
 | Scene-owned lighting and weather | [docs/scene-lighting.md](docs/scene-lighting.md) |
+| Surface texture mapping algorithms and diagnostics | [docs/surface_texture_mapping.md](docs/surface_texture_mapping.md) |
 | Documentation index, reports and design notes | [docs/README.md](docs/README.md) |
 | Octree meshing book (LaTeX chapters) | [docs/parts/README.md](docs/parts/README.md) |
 | RenderDoc capture analysis | [docs/renderdoc/README.md](docs/renderdoc/README.md) |
