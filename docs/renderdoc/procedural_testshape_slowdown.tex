@@ -1,0 +1,374 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{textcomp}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{evM}{RGB}{0,110,180}
+\definecolor{evC}{RGB}{160,70,160}
+\definecolor{evS}{RGB}{70,130,70}
+\definecolor{evE}{RGB}{150,80,60}
+\newcommand{\evM}{\textcolor{evM}{[M]}}
+\newcommand{\evC}{\textcolor{evC}{[C]}}
+\newcommand{\evS}{\textcolor{evS}{[S]}}
+\newcommand{\evE}{\textcolor{evE}{[E]}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\path{#1}}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=4pt,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  backgroundcolor=\color{gray!8},
+  rulecolor=\color{gray!45},
+  aboveskip=6pt,
+  belowskip=6pt,
+}
+
+\setlength{\emergencystretch}{3em}
+\sloppy
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+
+\title{\textbf{Procedural TestShape Slowdown --- RenderDoc Investigation}}
+\author{OpenCode performance analysis}
+\date{16 December 2026}
+
+\begin{document}
+\maketitle
+
+\noindent\textbf{Status:} investigation report, \textbf{no shader fix applied in this change}.\\
+Evidence tags follow \fpath{docs/renderdoc/README.md}: \evM{} measured GPU timestamp, \evC{} RenderDoc capture/XML export, \evS{} source/Git/SPIR-V observation, \evE{} estimate.
+
+\tableofcontents
+\medskip
+
+\section{\texorpdfstring{Executive summary}{Executive summary}}
+
+The TestShape Cube (\code{base 57}, \code{Pavement_Brick_001}) became roughly \textbf{7$\times$ slower per frame} after the live 3D procedural material evaluator was included in the octree shader prelude --- and it is slow for \textbf{loaded textures too}, not only procedural ones.
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.300\textwidth}R{0.155\textwidth}R{0.215\textwidth}R{0.210\textwidth}@{}}
+\toprule
+\textbf{TestShape Cube, Minimal flat, 1280$\times$720} & \textbf{Current tree} & \textbf{Pre-procedural octree SPIR-V control} & \textbf{Regression} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{TestShape Cube, Minimal flat, 1280$\times$720} & \textbf{Current tree} & \textbf{Pre-procedural octree SPIR-V control} & \textbf{Regression} \\
+\midrule
+\endhead
+Loaded texture, default camera, GPU \evM & 233.85 ms & 33.49 ms & \textbf{+200.36 ms (7.0$\times$)} \\
+Loaded texture, default camera, ray-march trace \evM & 215.65 ms & 17.30 ms & \textbf{+198.35 ms (12.5$\times$)} \\
+Procedural texture, default camera, GPU \evM & 229.10 ms & --- (old shader has no live path) & same flat-path cost \\
+Loaded texture, fullscreen Cube, GPU \evM & 201.84 ms & 59.15 ms & \textbf{+142.69 ms (3.4$\times$)} \\
+Loaded texture, fullscreen Cube, trace \evM & 154.23 ms & 19.34 ms & \textbf{+134.89 ms (8.0$\times$)} \\
+Procedural texture, fullscreen Cube, GPU \evM & 199.98 ms & --- & same flat-path cost \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\textbf{Root cause:} \fpath{OctreeRaymarchTrace.frag} (and the solid/water/telemetry octree shaders) includes the entire live 3D procedural evaluator through
+\begin{center}
+\fpath{RaymarchPrelude.glsl} $\to$ \fpath{DisplacementField.glsl}
+$\to$ \fpath{ProceduralMaterialScene.glsl} $\to$
+\fpath{ProceduralMaterial3D.glsl} $\to$ \fpath{ProceduralSdf.glsl}.
+\end{center}
+Adding that runtime branch grew the trace SPIR-V module from \textbf{303,560 to 407,464 bytes (+34.2\,\%)} and produced a \textbf{$\sim$12$\times$ trace-pass slowdown} even when the material is a loaded texture and \code{Settings::displacementEnabled == false} (Minimal flat). The trace cost is invariant to \code{VULKAN_PRIMARY_STEPS} (64/256/1024) and to disabling the visibility map, which points to per-invocation shader cost (driver register pressure/spills/occupancy and instruction footprint), not extra march steps or extra Vulkan work.
+
+RenderDoc confirms the Vulkan workload is unchanged between loaded and procedural TestShape: both captures have \textbf{6 draws, 1 dispatch, 7 graphics pipelines, 11 shader modules, 36 pipeline barriers, 22 timestamps and 11 queue submits}, with identical shader module sizes. There is no extra pass, draw, pipeline bind or dispatch to explain the slowdown. The cost is entirely in the per-pixel shaders.
+
+When true displacement is explicitly enabled (\code{VULKAN_DISPLACEMENT=1} / Maximum), procedural CSG adds a second, smaller regression on top of the baseline: fullscreen loaded 464.91 ms trace vs procedural 655.48 ms trace (+190.57 ms, +41.0\,\%) \evM.
+
+\section{\texorpdfstring{Scope and environment}{Scope and environment}}
+
+\begin{itemize}
+  \item Application: current debug build (\code{-O0 -g -DDEBUG}), 1280$\times$720, hidden UI, local scene, video/vegetation/trees off.
+  \item Scene: \code{VULKAN_TEST_SCENE=1}, default shape \textbf{Cube}, material base \textbf{57} (\code{Pavement_Brick_001}), loaded (\code{VULKAN_TEST_MATERIAL_PROC=0}) vs procedural (\code{VULKAN_TEST_MATERIAL_PROC=1}, MSB brush).
+  \item GPU: AMD Radeon 680M (RADV REMBRANDT), Mesa 25.2.8, Vulkan 1.4.318, Ryzen 9 6900HX, Ubuntu 24.04.5, RenderDoc v1.45.
+  \item Benchmarks use \code{VULKAN_BENCH_REPORT=1 VULKAN_HIDE_UI=1 VULKAN_BENCH_EXIT_AFTER=8/12}; \code{[Bench]} values are GPU timestamp means (medians tracked separately in \fpath{timings.csv}). The default-camera Cube runs use \code{VULKAN_TEST_SCENE_CLEAN=1}; the fullscreen runs add \code{VULKAN_CAMERA="0,0,160,0,0,0"}.
+\end{itemize}
+
+Raw evidence: \fpath{docs/renderdoc/data/procedural_test/README.md} (\fpath{timings.csv}, \fpath{capture_loaded.json}, \fpath{capture_proc.json}, \fpath{shader_sizes.json}). Capture thumbnails: \fpath{docs/renderdoc/figures/procedural_test/}. The 2.1 GB \code{.rdc} files and XML exports stay outside the repository.
+
+\section{\texorpdfstring{RenderDoc captures --- loaded vs procedural}{RenderDoc captures --- loaded vs procedural}}
+
+Capture method: the \code{rdtrigger} shim from \fpath{docs/renderdoc/tools/run_capture.sh} waited for the \code{[LocalScene] SDF raymarch table:} line, then triggered one capture. Both captures were exported to XML with \code{renderdoccmd convert -f ... -i rdc -c xml}.
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.360\textwidth}R{0.230\textwidth}R{0.250\textwidth}@{}}
+\toprule
+\textbf{Capture} & \textbf{Loaded} & \textbf{Procedural} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Capture} & \textbf{Loaded} & \textbf{Procedural} \\
+\midrule
+\endhead
+Frame & 11643 & 13395 \\
+\code{.rdc} size & 2,200,270,647 B & 2,204,471,496 B \\
+Chunks & 1,813 & 1,813 \\
+\code{vkCmdDraw} & 6 & 6 \\
+\code{vkCmdDispatch} & 1 & 1 \\
+\code{vkCmdBeginRendering} / \code{vkCmdEndRendering} & 6 / 6 & 6 / 6 \\
+\code{vkCmdPipelineBarrier2} & 36 & 36 \\
+\code{vkCmdWriteTimestamp2} & 22 & 22 \\
+\code{vkQueueSubmit2} submissions & 11 & 11 \\
+\code{vkCreateGraphicsPipelines} & 7 & 7 \\
+\code{vkCreateShaderModule} & 11 & 11 \\
+\code{vkCreateImage} / \code{vkCreateImageView} & 86 / 1,045 & 86 / 1,045 \\
+\code{vkCreateBuffer} & 41 & 41 \\
+\code{vkUpdateDescriptorSets} & 1 & 1 \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\evC{} Both captures contain the same final-frame pass sequence:
+\begin{enumerate}
+  \item Cull dispatch (\code{vkCmdDispatch}), then the primary trace render scope with \textbf{three RGBA32F attachments} and a fullscreen \code{vkCmdDraw} using the \code{OctreeRaymarchTrace} module (\textbf{407,464 B}).
+  \item A second fullscreen render scope with two sequential draws: solid shade (\code{OctreeRaymarchShade}, \textbf{898,140 B}) and water shade (\code{OctreeRaymarchWaterShade}, \textbf{805,056 B}).
+  \item Auxiliary/post-processing scopes and the ImGui draw.
+\end{enumerate}
+
+The only capture difference is the material state: the procedural capture uses the MSB brush (\code{0x80000000 | 57}) and the binding-45 profile table record for base 57 (\code{componentB.w = 1}); the loaded capture uses brush 57 and the baked source layer. The resulting images differ only inside the Cube (thumbnail difference mean RGB $\approx$ (3.26, 2.72, 2.33), bounding box \code{(320, 80)--(944, 688)}) \evC.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/procedural_test/loaded_thumb.png}
+  \centering\small Loaded texture capture
+\end{minipage}\hfill
+\begin{minipage}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/procedural_test/proc_thumb.png}
+  \centering\small Procedural (MSB) capture
+\end{minipage}
+\caption{TestShape Cube capture thumbnails (loaded vs procedural). The images differ only inside the Cube; the Vulkan workload is identical. \evC}
+\label{fig:thumbs}
+\end{figure}
+
+\textbf{Conclusion:} RenderDoc rules out an extra fullscreen pass, extra draw, extra dispatch, descriptor/pipeline churn, memory traffic or CPU-side pass overhead. The slowdown lives inside the per-pixel octree shaders themselves.
+
+\section{\texorpdfstring{Shader evidence}{Shader evidence}}
+
+The octree prelude walks this include chain on every octree entry point:
+
+\begin{lstlisting}
+OctreeRaymarchTrace.frag
+  -> includes/octree/RaymarchPrelude.glsl
+    -> includes/octree/DisplacementField.glsl
+      -> includes/procedural/ProceduralMaterialScene.glsl
+        -> includes/procedural/ProceduralMaterial3D.glsl
+          -> includes/procedural/ProceduralSdf.glsl
+\end{lstlisting}
+
+The procedural branch is guarded at runtime in \code{rmDisplacementParams()} / \code{rmBaseFieldEx()} (\code{if (d.procedural) { ... procMaterial3DSolidWorld(...) ... }}), so the driver cannot remove it from the loaded-texture or Minimal-flat path. The same include chain also reaches the solid and water shading passes through \fpath{MaterialMixSample.glsl} (\code{proc3BrushEnabled} / \code{procEvaluateMaterial3D}).
+
+Compiled with the project's \code{glslc --target-env=vulkan1.3 -Ishaders/includes} flags, comparing pre-procedural \code{c71fe61a} with the current tree \evS:
+
+\begingroup\scriptsize\setlength{\tabcolsep}{2.5pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.235\textwidth}R{0.068\textwidth}R{0.068\textwidth}R{0.075\textwidth}R{0.110\textwidth}R{0.110\textwidth}R{0.112\textwidth}@{}}
+\toprule
+\textbf{Module} & \textbf{Old bytes} & \textbf{New bytes} & \textbf{Growth} & \textbf{Old functions $\to$ new} & \textbf{Old calls $\to$ new} & \textbf{Old branches $\to$ new} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Module} & \textbf{Old bytes} & \textbf{New bytes} & \textbf{Growth} & \textbf{Old functions $\to$ new} & \textbf{Old calls $\to$ new} & \textbf{Old branches $\to$ new} \\
+\midrule
+\endhead
+\code{OctreeRaymarchTrace} & 303,560 & 407,464 & \textbf{+34.2\%} & 162 $\to$ 190 & 429 $\to$ 551 & 469 $\to$ 580 \\
+\code{OctreeRaymarchShade} & 770,708 & 898,140 & +16.5\% & 326 $\to$ 363 & 1,050 $\to$ 1,203 & 1,217 $\to$ 1,337 \\
+\code{OctreeRaymarchWaterShade} & 677,068 & 805,056 & +18.9\% & 282 $\to$ 319 & 917 $\to$ 1,072 & 1,041 $\to$ 1,163 \\
+\code{OctreeRaymarchTelemetry} & 307,228 & 411,308 & +33.9\% & 163 $\to$ 191 & 438 $\to$ 561 & 478 $\to$ 590 \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+Trace disassembly grows from 18,295 to 24,475 lines (+34.3\,\%), \code{OpLoad} from 3,058 to 4,157 (+35.9\,\%), and \code{OpAccessChain} from 1,031 to 1,471 (+42.7\,\%). That is a large amount of cold procedural code embedded in the hottest fullscreen shader; on RADV the added address/register footprint and cold function graph is the plausible source of the per-pixel issue-rate/occupancy collapse (the runtime A/B below measures the effect; no GPU duration counter is available on this RADV host, matching the earlier RenderDoc report).
+
+\section{\texorpdfstring{Timing A/B evidence}{Timing A/B evidence}}
+
+All rows are 1280$\times$720, hidden UI, local TestShape Cube, material base 57.
+
+\begingroup\scriptsize\setlength{\tabcolsep}{2.5pt}\renewcommand{\arraystretch}{1.06}
+\begin{longtable}{@{}L{0.290\textwidth}L{0.085\textwidth}R{0.075\textwidth}R{0.090\textwidth}R{0.085\textwidth}R{0.085\textwidth}R{0.075\textwidth}@{}}
+\toprule
+\textbf{Case} & \textbf{Variant} & \textbf{Frames} & \textbf{GPU mean \evM} & \textbf{Trace \evM} & \textbf{Solid shade \evM} & \textbf{Trace share} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Case} & \textbf{Variant} & \textbf{Frames} & \textbf{GPU mean \evM} & \textbf{Trace \evM} & \textbf{Solid shade \evM} & \textbf{Trace share} \\
+\midrule
+\endhead
+Default camera, Minimal flat & loaded & 8 & 233.85 ms & 215.65 ms & 17.17 ms & 92\% \\
+Default camera, Minimal flat & procedural & 8 & 229.10 ms & 209.94 ms & 17.97 ms & 92\% \\
+Default camera, Minimal flat, \code{VULKAN_PRIMARY_STEPS=256} & loaded & 8 & 237.80 ms & 219.14 ms & 17.55 ms & 92\% \\
+Default camera, Minimal flat, \code{VULKAN_PRIMARY_STEPS=64} & loaded & 8 & 234.41 ms & 216.19 ms & 17.21 ms & 92\% \\
+Default camera, Minimal flat, \code{VULKAN_VISIBILITY=0} & loaded & 8 & 243.31 ms & 222.67 ms & 17.72 ms & 92\% \\
+Fullscreen camera, Minimal flat & loaded & 12 & 201.84 ms & 154.23 ms & 46.60 ms & 76\% \\
+Fullscreen camera, Minimal flat & procedural & 12 & 199.98 ms & 151.73 ms & 47.23 ms & 76\% \\
+Default camera, \textbf{old octree SPIR-V control} & loaded & 12 & \textbf{33.49 ms} & \textbf{17.30 ms} & 15.07 ms & 52\% \\
+Fullscreen camera, \textbf{old octree SPIR-V control} & loaded & 12 & \textbf{59.15 ms} & \textbf{19.34 ms} & 38.80 ms & 33\% \\
+Fullscreen camera, \code{VULKAN_DISPLACEMENT=1} & loaded & 8 & 507.29 ms & 464.91 ms & 41.33 ms & 92\% \\
+Fullscreen camera, \code{VULKAN_DISPLACEMENT=1} & procedural & 8 & 695.92 ms & 655.48 ms & 39.52 ms & 94\% \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\textbf{Notes:}
+\begin{itemize}
+  \item \textbf{Old SPIR-V control \evS/\evM:} the exact same current \fpath{bin/app}, scene, settings and C++ were run with only the four octree \code{.spv} files replaced by their \code{c71fe61a} pre-procedural builds (built with the same \code{glslc} command) and the corresponding warm pipeline cache. The loaded default camera drops from \textbf{233.85 to 33.49 ms GPU} and the trace from \textbf{215.65 to 17.30 ms}; the fullscreen Cube drops from \textbf{201.84 to 59.15 ms GPU} and trace from \textbf{154.23 to 19.34 ms}. This isolates the regression to the octree shader change, not to C++ recording, scene content or GPU clock.
+  \item \textbf{Step budget and visibility are not the bottleneck \evM:} changing \code{VULKAN_PRIMARY_STEPS} from 1024 to 64 leaves the trace at 216--219 ms, and \code{VULKAN_VISIBILITY=0} gives 222.67 ms. A normal march-budget or visibility-map problem would change those; this cost is paid per invocation even on the flat path.
+  \item \textbf{Procedural flat vs loaded is essentially equal \evM:} in Minimal flat, the procedural material's geometry path is disabled by \code{displacementEnabled = false}, so both only shade differently; the measured difference is within noise (+0.6--0.9 ms solid shade on the fullscreen Cube). The slowdown the user sees when selecting a procedural TestShape is therefore mostly the global shader-linking regression that already affects the loaded texture.
+  \item \textbf{When displacement is active \evM:} \code{VULKAN_DISPLACEMENT=1} also stamps the configured height displacement onto every mapping-enabled material in \code{setupTexturesFinish()}, so the loaded row is not a ``no displacement'' row; the differential between procedural and loaded in that mode (\textbf{+190.57 ms trace, +41\%}) is the live \code{procMaterial3DSolidWorld} / \code{proc3FamilyFields} cost over the same in-band march path. Default-camera rows for the same flag were $\sim$1055--1082 ms trace for both and are dominated by the global displacement band plus the shader regression.
+  \item \textbf{Shading path \evS/\evM:} \code{evaluateCornerMix()} evaluates \code{procEvaluateMaterial3D()} for every procedural contribution: \code{proc3FamilyFields()} (13-family branch tree) plus two 2-octave \code{proc3Fbm()} calls (\code{procTileFbm3} $\to$ \code{procTilePerlin3} with 8 corner hashes per octave). In this Minimal flat test its extra solid-shade cost is small (+0.6 ms fullscreen) compared with the trace regression, but it bloats the solid/water shade modules by 16.5\%/18.9\% and will scale with procedural coverage, multi-material blends and Maximum secondary-ray shading.
+  \item \textbf{Global activation hazard \evS:} \code{MyApp::preRenderPass()} calls \code{ProceduralMaterialGenerator::hasActiveSdfMaterials()} over all 113 catalogue profiles. Every profile defaults to \code{sdfEnabled = true} (\code{resetProceduralTextureSettings}), so the check returns true even when the scene uses only loaded-texture brushes; with \code{displacementEnabled = true} this sets \code{ubo.displacementEnabled = 1}, expands root rejection boxes by \code{maxSdfReliefMeters()} and selects the displaced budget globally. The Minimal-flat default added in the previous change masks that for the default preset, but Maximum/loaded scenes still pay it.
+\end{itemize}
+
+\section{\texorpdfstring{Suggested improvements (prioritized)}{Suggested improvements (prioritized)}}
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.035\textwidth}L{0.085\textwidth}L{0.435\textwidth}L{0.355\textwidth}@{}}
+\toprule
+\textbf{ID} & \textbf{Severity} & \textbf{Change} & \textbf{Expected effect} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Severity} & \textbf{Change} & \textbf{Expected effect} \\
+\midrule
+\endhead
+P0 & Critical & \textbf{Split flat/base octree pipelines from the procedural-CSG pipeline.} Compile trace/solid-shade/water-shade/telemetry with a \code{OCTREE_NO_PROCEDURAL_SDF}-style define (or a SPIR-V specialization constant and two pipeline variants) that excludes \code{ProceduralMaterialScene} / \code{ProceduralMaterial3D} and the procedural branches. Select the flat variant when \code{ubo.displacementEnabled == 0} (Minimal flat, loaded-only scenes) and lazily create/use the procedural variant when a procedural brush or true procedural CSG is active. & Removes the entire cold evaluator from the hot flat shader; the old-SPIR-V control already demonstrates \textbf{17.3 ms trace / 33.5 ms GPU} for default Cube and \textbf{19.3 ms trace / 59.2 ms GPU} fullscreen, vs the current \textbf{215 ms / 234 ms} and \textbf{154 ms / 202 ms}. \\
+P1 & High & \textbf{Track active procedural materials instead of all 113 defaults.} Expose the set/count/max relief of procedural base brushes actually referenced by the active scene/material mix; use it for \code{hasActiveSdfMaterials()}, \code{maxSdfReliefMeters()}, the \code{ubo.displacementEnabled} gate and the Renderer's pipeline-variant selection. Keep a conservative fallback only when a procedural brush is present. & Loaded-only scenes stay on the flat pipeline even under Maximum; avoids root-box expansion and in-band displacement budget for unrelated materials. \\
+P2 & High & \textbf{Separate geometry-only procedural SDF from shading.} Give the raymarcher a lean \code{proc3SolidFields}/family evaluator that omits shading-only outputs and fBm; keep \code{procEvaluateMaterial3D()} for shading. If possible specialize one family branch per pipeline/compute dispatch or hoist family selection outside the per-sample branch tree. & Shrinks trace/shade module sizes and register pressure; cuts per-sample CSG work for \code{VULKAN_DISPLACEMENT=1}/Maximum procedural surfaces ($\sim$190 ms differential on the fullscreen Cube) and makes future family additions cheaper. \\
+P3 & Medium & \textbf{Reduce procedural shading detail cost.} \code{procEvaluateMaterial3D()} currently runs two independent 2-octave 3D fBm fields (four \code{procTilePerlin3} octaves = 32 corner-gradient evaluations per shaded contribution). Reuse \code{detail} for grain, use the cheaper analytic \code{proc3Wave} for one channel, or sample the already-generated slice/cache for the micro-detail modulation while keeping the 3D composition for albedo/component weights. A/B the look on all 13 family representatives. & Cuts procedural shade cost and code size; especially relevant under Maximum shadows/GI/reflections and mixed materials. \\
+P4 & Medium & \textbf{Add a flat-path and shader-size guard.} Add a fast headless TestShape Cube benchmark (loaded + procedural, Minimal flat and displacement-on) to \code{scripts/test_procedural_materials.sh} or a new \code{scripts/bench_procedural_testshape.sh}, and fail if trace GPU exceeds a budget or if the trace/shade SPIR-V sizes exceed a threshold. Keep a RenderDoc event-count check (6 draws / 1 dispatch) for regressions. & Prevents another ``suddenly slow'' shader-link regression from landing unnoticed; documents the cold-compile/cache cost. \\
+P5 & Low & \textbf{Guard pipeline-cache cost for the new variants.} Use \code{scripts/pipeline_cache_snapshot.sh} per variant; create the heavy procedural pipeline lazily only on first procedural use, and log which variant is active. & Preserves warm startup for loaded/Minimal users while keeping the procedural path available. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{\texorpdfstring{Recommended implementation prompt (copy-paste)}{Recommended implementation prompt (copy-paste)}}
+
+\begin{lstlisting}
+Goal: fix the TestShape Cube slowdown (233 ms -> ~33 ms GPU target on loaded
+Minimal flat) without removing live 3D procedural materials from procedural
+brushes or Maximum.
+
+Context:
+- Current `OctreeRaymarchTrace.frag` -> `RaymarchPrelude.glsl` ->
+  `DisplacementField.glsl` -> `ProceduralMaterialScene.glsl` ->
+  `ProceduralMaterial3D.glsl` -> `ProceduralSdf.glsl` links the full 3D
+  procedural evaluator into every octree shader. Trace SPIR-V is 407,464 B
+  vs 303,560 B at c71fe61a (+34.2%); runtime is 215 ms trace / 234 ms GPU
+  on the default TestShape Cube and 154 ms / 202 ms on a fullscreen Cube even
+  with a loaded texture and Minimal flat (`displacementEnabled == false`).
+- Swapping only the four octree SPIR-V files to c71fe61a recovers 17.3 ms
+  trace / 33.5 ms GPU (default) and 19.3 ms / 59.2 ms (fullscreen).
+- RenderDoc shows identical 6 draws / 1 dispatch / 7 pipelines / 11 shader
+  modules between loaded and procedural captures; no extra Vulkan work.
+- `hasActiveSdfMaterials()` currently scans all 113 default profiles (all
+  `sdfEnabled = true`), activating `ubo.displacementEnabled` globally when
+  the master switch is on, even for loaded-only scenes.
+
+Steps:
+1. Add a compile-time variant for the octree shaders (e.g.
+   `OCTREE_NO_PROCEDURAL_SDF`) or a specialization-constant pipeline variant
+   that completely excludes `ProceduralMaterialScene.glsl` /
+   `ProceduralMaterial3D.glsl` and all `d.procedural`/`proc3*` branches from
+   `DisplacementField.glsl`, `RaymarchPrelude.glsl`, `MaterialMixSample.glsl`
+   and the octree entry points. Keep the existing full variant for live
+   procedural geometry/material shading.
+2. Select the flat variant when the frame has no active procedural material
+   CSG path (`ubo.displacementEnabled == 0` or no active procedural brush).
+   Create the procedural variant lazily and log the selected variant once.
+3. Replace the all-defaults scan in `ProceduralMaterialGenerator::
+   hasActiveSdfMaterials()/maxSdfReliefMeters()` with a check over procedural
+   base brushes actually referenced by the active scene/material mix (keep a
+   safe fallback when a procedural brush is loaded). Use the result to drive
+   `ubo.displacementEnabled`, `ubo.displacementMaxBound` and variant choice.
+4. In the procedural producer, split the geometry-only solid/gap SDF path used
+   by `rmBaseFieldEx` from the shading-only output/fBm path; make sure the
+   trace (no shading) never computes shading fBm and the shading pass does not
+   recompute geometry-only work twice. For the shading evaluator, reduce the
+   two independent 2-octave `proc3Fbm` calls (reuse detail for grain or use the
+   analytic periodic wave for one channel) if the visual A/B on the 13 family
+   representatives stays acceptable.
+5. Add a headless TestShape Cube benchmark/check for loaded and procedural
+   (Minimal flat + `VULKAN_DISPLACEMENT=1`, default and close camera) and a
+   SPIR-V size guard around the trace module.
+
+Acceptance:
+- `make -j8 debug` passes.
+- Default-camera loaded TestShape Cube Minimal flat: trace <= 25 ms and GPU
+  <= 45 ms on the reference host (old-shader control: 17.3 / 33.5 ms).
+- Fullscreen loaded/procedural Minimal flat: trace <= 30 ms, GPU <= 70 ms.
+- Procedural TestShape still renders the live 3D composition when the
+  procedural/CSG variant is active; Maximum + `VULKAN_DISPLACEMENT=1` remains
+  validation-clean and produces the expected displaced/procedural screenshot.
+- RenderDoc capture remains 6 draws / 1 dispatch / 7 graphics pipelines;
+  loaded-only scenes never bind the procedural shader variant.
+- Run `scripts/test_procedural_materials.sh` and `scripts/test_surface_mapping.sh`;
+  keep logs/run.log free of validation errors.
+\end{lstlisting}
+
+\subsection{\texorpdfstring{Optional follow-up prompt (procedural-only path)}{Optional follow-up prompt (procedural-only path)}}
+
+\begin{lstlisting}
+Goal: make live 3D procedural CSG and shading cheaper once the flat/procedural
+pipeline split is in place.
+
+Evidence: fullscreen TestShape Cube with `VULKAN_DISPLACEMENT=1`: loaded
+464.91 ms trace vs procedural 655.48 ms trace (+190.57 ms, +41%); procedural
+flat shading is only +0.6 ms over loaded in Minimal, while the solid shade
+module is 898,140 B (+16.5%) and contains two 2-octave 3D fBm calls per
+procedural contribution.
+
+Do:
+1. Profile `proc3FamilyFields` / `procMaterial3DSolidWorld` per family with a
+   representative base and count the per-march-sample work; specialize the
+   family branch (or hoist the family/subtype selection) so the trace only
+   compiles/executes the active family's structural recipe.
+2. Split `Proc3Fields` into geometry-only and shading-only outputs; remove
+   hash/fBm work from the geometry path and remove unused geometry work from
+   `procEvaluateMaterial3D`.
+3. Replace one of the two `proc3Fbm` calls in `procEvaluateMaterial3D` with
+   the analytic periodic wave or reuse the detail field; keep the four-role
+   colour/component mix and organic blends intact. A/B all 13 family
+   representatives at 1024 textures and compare screenshots/benchmarks.
+4. Re-run `scripts/test_procedural_materials.sh`, add `VULKAN_BENCH_REPORT=1`
+   for all 113 bases' generation timing, and record the new trace/shade SPIR-V
+   sizes and GPU timings.
+\end{lstlisting}
+
+\section{\texorpdfstring{What not to do}{What not to do}}
+
+\begin{itemize}
+  \item Do not remove the live 3D evaluator from the default procedural path; the regression is from linking it into the \textbf{flat} path and from its size/cost, not from the feature existing.
+  \item Do not mask the issue by only lowering \code{VULKAN_PRIMARY_STEPS} or disabling visibility: both measured A/Bs leave the trace at $\sim$215--223 ms.
+  \item Do not use the RenderDoc capture size (2.1 GB) as a metric; the captures contain the full 156-layer texture arrays and are mostly resource dumps.
+\end{itemize}
+
+\end{document}

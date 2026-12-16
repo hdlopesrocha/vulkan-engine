@@ -48,7 +48,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
 | `folder_dependency_graph.svg` | Directed graph of dependencies between source folders and their subfolders, derived from resolved `#include` paths across the codebase; arrow weights are include counts. |
 | `parts/` | Chapter sources included by `gpu_octree_meshing.tex` (see `parts/README.md`). |
-| `renderdoc/` | RenderDoc capture analysis, the Main scene loader/rendering audit, the scene-forest performance audit, and the current RenderDoc + callgrind iteration (`performance_iteration4.tex` + `iteration4_plan.md`), with measured data and figures (see `renderdoc/README.md`). |
+| `renderdoc/` | RenderDoc capture analysis, the Main scene loader/rendering audit, the scene-forest performance audit, the current RenderDoc + callgrind iteration (`performance_iteration4.tex` + `iteration4_plan.md`), and the procedural TestShape slowdown investigation (`procedural_testshape_slowdown.tex` + source `.md`), with measured data and figures (see `renderdoc/README.md`). |
 
 ## Notes
 
