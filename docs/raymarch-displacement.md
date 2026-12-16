@@ -49,6 +49,25 @@ is enabled independently per material by a non-zero
 `displacementStrength`/`displacementAmplitude` and the global
 `Settings::displacementEnabled` flag.
 
+**Procedural 3D SDF materials.** Every procedural brush (MSB set) whose profile
+has `componentB.w = 1` also resolves to a displaced field. `RmDisplacement`
+gains `procedural = true`; `h(p) = procMaterial3DField(profile, p *
+proc3WorldScale(uvScale, 1)) * proc3ReliefMeters(profile)`. The profile comes
+from the scene-wide 113-record table at set 0 binding 45, `q` is a world-anchored
+isotropic 3D tile coordinate, and the 3D field is a four-component SDF
+composition (primary/secondary/joint/accent). `maxAbs` is
+`componentB.y * shapeD.w * shapeB.w` metres, the profile wavelength is
+`min(tile / (2 * patternCells), tile / 16)` with `tile = 1 / max(|uvScale|)`,
+using cheap analytic periodic 3D waves/primitives for structural geometry (periodic 3D fBm is reserved for shading detail colour/roughness); the exact same `procMaterial3DField()` drives the SDF hit normal through
+`rmDisplacedNormal()`, SDF AO probes, shadows, water secondary rays and the
+raster `applyDisplacement()` / `materialDisplacementLod()` helpers. Shading
+additionally evaluates `procEvaluateMaterial3D()` at the undisplaced world
+position for albedo/roughness/AO and component percentages. The baked texture
+arrays remain fallback/preview when the live 3D path or global displacement is
+disabled. `MyApp::preRenderPass()` folds the generator's
+`maxSdfReliefMeters()` into `ubo.displacementMaxBound` and the global
+`displacementEnabled` gate.
+
 ### Material controls
 
 `MaterialProperties` (CPU) and the packed `Material` SSBO (GPU) carry:
@@ -172,8 +191,11 @@ No octree node is allocated for displacement. The traversal still walks the
 stored Surface hierarchy, and the stored cell AABB gives the conservative
 spatial interval. The displacement band does two things:
 
-* Empty/Solid child skipping is suspended for displaced materials, because the
-  offset can push the surface across a cell border;
+* Empty/Solid child skipping uses `rmCanSkipDisplacedChild()`: the parent
+  trilinear field at the eight child corners bounds the base field over the
+  whole child (multilinear interpolation range), and the child is skipped only
+  when the base field stays beyond the global displacement bound (otherwise the
+  parent field is sampled through the child);
 * the in-band step is clamped to the material feature wavelength, which can be
   much finer than the cell, so detail finer than the octree resolution is
   resolved analytically inside the cell ("virtual" refinement).
@@ -580,6 +602,12 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
   extremely short ramps are filtered detail. A three-stage
   sphere -> cylinder -> cone chain is authored with separate materials/strokes,
   not one two-target control.
+* Procedural 3D SDF materials use the same `F = base - h3D(p)` offset convention
+  as height-map displacement, so their full 3D shape, component contrast, normals
+  and cavity AO are ray-marched but topologically detached overhangs beyond the
+  base surface are not generated; the linear 3D composite field is also not a
+  strict unit SDF (clamped relief), so the march relies on the declared physical
+  relief bound and profile wavelength.
 * Water is never displaced by the solid material height map (the Gerstner
   swell is a shading normal/height offset, not a change of the lake's SDF
   interface); this preserves the existing water/terrain contract.

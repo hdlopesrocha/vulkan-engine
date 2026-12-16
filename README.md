@@ -76,7 +76,12 @@ subtraction; see
   authored variations per family (Grass, Rock, Soil, Sand, Mud, Forest Floor,
   Moss, Gravel, Leaves, Snow, Paving, ...) in two GPU-evaluated noise levels,
   and the same mix drives the grass and tree density of the terrain under them.
-- **GPU procedural materials for every texture** — a compute-only generator
+- **GPU procedural 3D SDF materials for every texture** — every procedural
+  material is a true four-component volumetric SDF composition (primary,
+  secondary, joint/crevice, accent/moss/rust) evaluated live during ray
+  marching for surface displacement/normals and during shading for
+  world-space albedo/roughness/AO, with component percentages and organic
+  biome/ground mixing; a compute-only generator
   implements all 113 source textures across 13 material families and subtypes
   (brick bonds, rocks, sand/mud kinds, wood, roofs/tiles/azulejo, bark, metal,
   organic/crystal, ...) with deep per-texture controls and coherent albedo,

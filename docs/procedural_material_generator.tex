@@ -217,7 +217,7 @@ catalogue entry maps to a valid family/subtype.}
 \subsection{Complete profile parameters}
 
 \code{ProceduralTextureSettings} exposes 40 editable fields, packed into the
-192-byte \code{ProceduralTextureParamsGpu} record (std430 mirror in
+224-byte \code{ProceduralTextureParamsGpu} record (std430 mirror in
 \code{shaders/ssbo/ProceduralTextureParams.glsl}):
 \begin{itemize}[noitemsep]
   \item \textbf{Colour}: primary, secondary, joint/crevice, accent/moss/
@@ -311,7 +311,7 @@ height/roughness/AO in \code{.r}.
   \item Vulkan-free CPU model: \code{services/} \code{ProceduralTextureFamily.hpp/.cpp},
         \code{ProceduralTextureSettings.hpp/.cpp},
         \code{ProceduralTextureCatalog.hpp/.cpp}.
-  \item 192-byte GPU record: \code{vulkan/ssbo/ProceduralTextureParamsGpu.hpp}
+  \item 224-byte GPU record: \code{vulkan/ssbo/ProceduralTextureParamsGpu.hpp}
         and \code{shaders/ssbo/ProceduralTextureParams.glsl}.
   \item \code{ProceduralSdf.glsl} (periodic 3D noise/Voronoi, SDF
         primitives/operators, top and AO helpers) and
@@ -358,7 +358,7 @@ All three passes use 8$\times$8 workgroups and one descriptor layout:
 \toprule
 Binding & Type & Resource \\
 \midrule
-0 & \code{STORAGE\_BUFFER} & 192-byte \code{ProceduralTextureParamsGpu} \\
+0 & \code{STORAGE\_BUFFER} & 224-byte \code{ProceduralTextureParamsGpu} \\
 1 & \code{STORAGE\_IMAGE} (\code{rgba32f}) & \code{surfaceTex}: R height, G roughness, B SDF cavity AO \\
 2 & \code{STORAGE\_IMAGE} (\code{rgba8}) & cache-layer albedo output \\
 3 & \code{STORAGE\_IMAGE} (\code{rgba8}) & cache-layer normal output \\
@@ -378,7 +378,7 @@ Binding & Type & Resource \\
 \toprule
 Pass & Shader & Output \\
 \midrule
-1 & \code{ProceduralTextureSurface.comp} & bakes 3D SDF top surface/cavity: writes albedo and height/roughness/SDF-AO \code{surfaceTex} \\
+1 & \code{ProceduralTextureSurface.comp} & evaluates the shared 3D SDF material slice for preview/fallback: writes albedo and height/roughness/SDF-AO \code{surfaceTex} \\
 2 & \code{ProceduralTextureNormal.comp} & height gradient $\to$ normal; two-radius height cavity combined with stored SDF AO $\to$ AO; writes normal/height/roughness/AO \\
 3 & \code{ProceduralTexturePreview.comp} & fixed-light lit preview from the actual generated layers into the shared preview RGBA8 image \\
 \bottomrule
@@ -419,7 +419,7 @@ views and descriptors and \code{regenerateAssignedNow()} regenerates assigned
 slots.
 
 At 1024$^2$ generator-owned scratch is one RGBA32F intermediate (16 MiB) and one
-RGBA8 preview (4 MiB), plus the shared 192-byte parameter buffer. The 8 added
+RGBA8 preview (4 MiB), plus the shared 224-byte parameter buffer. The 8 added
 reserve layers account for 213 MiB of texture-array allocation; the 33 reused
 mixer layers were already allocated. Measured generation at 1024$^2$ on AMD
 RADV Rembrandt (debug build) is ~1--7 ms GPU (~5--10 ms CPU wall) for
@@ -527,7 +527,7 @@ place without any octree/raymarch rebuild.
 
 \code{scripts/test\_procedural\_materials.sh} first compiles and runs
 \code{tests/procedural\_material\_test.cpp} with \code{g++ -std=c++23}: 1889 CPU
-checks covering the 192-byte GPU layout and offsets, MSB encode/decode/
+checks covering the 224-byte GPU layout and offsets, MSB encode/decode/
 validity/discard safety, all 13 family tables and subtype names, all 113
 catalogue entries (unique names, valid family/subtype, finite/usable defaults,
 positive frequencies and seed), known source mappings, full field packing
@@ -569,7 +569,7 @@ Procedural cache & 41 slots & 32 Material Group variations + 9 direct slots;
 all fit simultaneously \\
 Scratch intermediate & 16 MiB & single RGBA32F height/roughness field \\
 Shared preview & 4 MiB & one RGBA8 combined preview image \\
-Parameter SSBO & 192 B & host-visible, copied per dispatch \\
+Parameter SSBO & 224 B & host-visible, copied per dispatch \\
 Descriptor sets & 41 compute + 1 preview & persistent storage views; no
 per-dispatch writes \\
 Timestamp queries & 4 & optional surface/normal/preview stage timings \\
@@ -626,7 +626,7 @@ Hook & Value & Verified behaviour \\
 The implemented subsystem provides GPU-only procedural counterparts for all 113
 source materials, selected through the brushIndex MSB without changing loaded
 textures, Material Group semantics or the octree layout. The CPU catalogue and
-40-field profile, 13 families with seamless 3D SDF-built subtypes, two-stage
+complete profile including 3D component percentages/organic mixing/relief depth, 13 families with true 3D SDF composite subtypes (primary/secondary/joint/accent) evaluated live during ray marching and shading, two-stage
 coherent five-map compute generator with shared preview, live editor widget,
 test-scene material pickers sorted by base brushIndex, and Open World-reusing
 Dynamic Materials scene are complete, documented and validation-clean.

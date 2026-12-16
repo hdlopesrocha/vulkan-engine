@@ -284,3 +284,15 @@ errors. The dedicated checkerboard debug captures (view 80) showed continuous
 mapped checker coordinates across the A–E scene with explicit magenta
 invalid/fallback regions (SDF ~0.3% of visible hits; Spline concentrated on
 the complex CSG/rock and sharp chart boundaries).
+
+## Interaction with live 3D procedural materials
+
+Procedural brushes (`brushIndex` MSB set) now evaluate their true volumetric
+four-component 3D SDF material directly at a world-anchored isotropic tile
+coordinate (`q = worldPos * worldUVScale`) in both the ray-march displacement
+field and solid shading. That coordinate is inherently continuous across
+octree cells and charts, so the global surface-mapping selector remains applied
+to loaded textures, dynamic snow, raster TES displacement helpers and debug
+views without affecting the procedural 3D field. The baked procedural slice
+maps still resolve through `BrushMap` as the preview/fallback when the live 3D
+SDF path (`componentB.w`) or global displacement is disabled.
