@@ -122,7 +122,8 @@ bool ProceduralSdfBounds::cellLattice(const ProceduralTextureParamsGpu& p,
     } else if (fam == 6) {
         float cellY = maxf(2.0f, rows);
         float cellX = maxf(2.0f, std::floor(cellY * maxf(aspect, 0.5f) + 0.5f));
-        float cellZ = maxf(2.0f, std::floor(cellY * 0.55f + 0.5f));
+        // Bricks are square in plan: match the shader's cellZ = cellX.
+        float cellZ = cellX;
         int b = 1;
         if (sub == 4 || sub == 5 || sub == 6) {
             cellX = cellY = cellZ = maxf(2.0f, rows);

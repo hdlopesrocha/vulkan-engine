@@ -135,10 +135,12 @@ and role masks:
   stones on rocky/clay subtypes and puddle accent biases.
 * **Gravel**: bounded-neighbour repeated pebble SDF (3x3x3 candidate search with conservative promotion) unioned with a denser complementary filler pebble lattice, each with its own material/colour role.
 * **Masonry**: 3D rounded-box bricks/blocks with interleaved bond lattices, per-cell imperfect dimensions/mortar shifts, varied bevels and true SDF corner chips carved by conservative sphere cuts (`proc3ImperfectBlock`)
-  (along Y each alternating layer shifts by half a brick in both X and Z, so
-  junctions are covered by a full brick above and every vertical face reads as
-  running bond), recessed mortar joints, rubble/cobble ellipsoids, hex paver
-  prisms, corner erosion and raised 3D chips.
+  (bricks are square in plan: cell counts and block half-extents are equal along
+  X and Z, so their world-space footprints are square; along Y each alternating
+  layer shifts by half a brick in both X and Z, so junctions are covered by a
+  full brick above and every vertical face reads as running bond), recessed
+  mortar joints, rubble/cobble ellipsoids, hex paver prisms, corner erosion and
+  raised 3D chips.
 * **Tile / roof / ceramic**: rounded-box tiles with the same per-cell dimension/mortar variation and chipped corners, slab∩cylinder barrel roof tiles, extruded hex prisms, square∩diamond octagon tiles, real geometric azulejo/patchwork motif relief (petal lobes/ring/diamond/corner arcs/insets) plus matching secondary colour masks and opened joints.
 * **Wood**: elongated rounded-box planks, anisotropic 3D fibre fields, 3D knots
   (torus/ellipsoid bosses), hex wood prisms and a continuous raw-grain field.

@@ -51,7 +51,7 @@ field, or a scalar surface shift) from its profile (`componentB.z`).
   wet organic/flesh surfaces; dry materials have zero water.
 - The octree raymarch field composes `procMaterial3DSolidWorld()` (normalized by the packed conservative `lipParams` bound) with the base
   terrain through real union/carve CSG inside a bounded shell, so protruding
-  bricks/pebbles/leaves and carved mortar/joints change silhouettes, cast
+  bricks (square X/Z footprint: equal in-plane cell counts and half extents)/pebbles/leaves and carved mortar/joints change silhouettes, cast
   shadows and use the combined-field SDF normal; SurfaceShift materials use the
   scalar shift path. Shading uses `procEvaluateMaterial3D()` for world-space
   albedo/roughness/AO/water/component weights. The generator bakes the

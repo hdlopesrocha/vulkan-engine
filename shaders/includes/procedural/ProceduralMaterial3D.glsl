@@ -747,7 +747,8 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
     } else if (fam == 6) { // ── Masonry (blocks + mortar + pattern) ────────
         float cellY = max(2.0, rows);
         float cellX = max(2.0, floor(cellY * max(aspect, 0.5) + 0.5));
-        float cellZ = max(2.0, floor(cellY * 0.55 + 0.5));
+        // Bricks are square in plan: world X and Z cell counts match.
+        float cellZ = cellX;
         int bond = 1;
         if (sub == 4 || sub == 5 || sub == 6) {
             cellX = max(2.0, rows); cellY = max(2.0, rows);
@@ -824,9 +825,11 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
             } else {
                 float br = clamp(bevel * (0.78 + 0.34 * c.hash),
                                  0.008, 0.11);
+                // Square X/Z brick footprint: equal half extents on both
+                // in-plane axes (Y keeps the stacked brick height).
                 vec3 hb = vec3(0.5 - jw * 0.55 - br,
                                0.5 - jw * 0.55 - br,
-                               0.5 - jw * 0.75 - br);
+                               0.5 - jw * 0.55 - br);
                 vec3 l = local;
                 if (sub == 1 || sub == 2) {
                     float block = mod(floor(c.cell.x * 0.5) +
@@ -834,7 +837,7 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
                     if (block > 0.5) l.xz = l.zx;
                     hb = vec3(0.47 - jw * 0.55 - br,
                               0.5 - jw * 0.55 - br,
-                              0.23 - jw * 0.55 - br);
+                              0.47 - jw * 0.55 - br);
                 }
                 vec3 shifted;
                 float brick = proc3ImperfectBlock(l, hb, br, c.hash, c.hash2,
