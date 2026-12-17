@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reference scenes A-F + the five comparative configurations from the
-# atmospheric validation plan (docs/atmosphere.tex, "Reference scenes").
+# atmospheric validation plan (the handbook weather/sky/atmosphere chapter, "Reference scenes").
 #
 # Every run uses the SAME procedural landscape, camera, resolution and frame
 # count; only the atmospheric/cloud configuration changes. Outputs land in

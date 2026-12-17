@@ -1,0 +1,761 @@
+\chapter{The Vulkan runtime: device, frames and memory}
+\label{chap:vulkan-runtime}
+
+The Vulkan layer is intentionally small and explicit. \code{VulkanApp} owns the
+instance, physical and logical device, swapchain, frame slots, queues, command
+pools, descriptor helpers and deferred-destruction machinery. \code{MyApp}
+derives from it and composes the application controllers and the scene renderer.
+Everything a renderer allocates is either registered with
+\code{VulkanResourceManager} or destroyed through a deferred callback on the
+fence of its last use. This chapter follows one frame from device creation to
+presentation, then follows memory from a CPU producer to a device-local buffer
+and back through destruction.
+
+\section{Runtime contract and device bootstrap}
+\label{sec:runtime-bootstrap}
+
+The instance requests Vulkan 1.4 (\code{VK_API_VERSION_1_4}) and enables the
+Khronos validation layers and debug messenger in debug builds. The physical
+device selector accepts Vulkan 1.2 or newer and requires
+\code{drawIndirectCount}, because the indirect renderer calls the core
+\code{vkCmdDrawIndexedIndirectCount} entry point. Vulkan 1.3 and 1.4
+capabilities are opted into only after querying the physical device and its
+feature structures; a 1.3 device remains a supported fallback. Shaders are
+compiled with \code{--target-env=vulkan1.3} into SPIR-V 1.6, so the shader
+binary contract is independent of whether the device advertises 1.4.
+
+The bring-up order in \code{VulkanApp::initVulkan()} is deliberate:
+
+\begin{enumerate}
+  \item create the window, instance, debug messenger and surface;
+  \item pick a physical device and create the logical device with the queue
+        families, required extensions and feature-gated optional extensions;
+  \item load or create the persistent pipeline cache and construct the unified
+        \code{PipelineManager};
+  \item initialize VMA, register the allocator with
+        \code{VulkanResourceManager}, and initialize the persistent staging
+        ring;
+  \item create the swapchain, image views, per-image command pools, the
+        asynchronous command-buffer ring, the single-time command ring, depth
+        resources, command buffers and synchronization objects;
+  \item initialize ImGui and begin the staged boot loop
+        (\code{setupStep()} once per presented frame).
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{3.5cm}L{4.1cm}Y@{}}
+\toprule
+Capability & How it is detected & Use and fallback \\
+\midrule
+Vulkan 1.4 features &
+\code{VkPhysicalDeviceProperties::apiVersion} and feature structs; extensions
+listed by \code{vkEnumerateDeviceExtensionProperties} &
+\code{dynamicRenderingLocalRead} and \code{maintenance6} are carried by
+\code{VkPhysicalDeviceVulkan14Features} and enabled when supported. Pipeline
+binaries are core on 1.4; on 1.3 the \code{VK_KHR_pipeline_binary} feature is
+queried only if advertised. \\
+Synchronization2 and timeline semaphores &
+\code{VkPhysicalDeviceSynchronization2FeaturesKHR} and
+\code{VkPhysicalDeviceVulkan12Features::timelineSemaphore} chained into device
+creation &
+Every barrier uses \code{vkCmdPipelineBarrier2}; every submission uses
+\code{vkQueueSubmit2}. Per-producer timeline semaphores replace binary
+per-consumer semaphores. \\
+Dynamic rendering &
+\code{VkPhysicalDeviceDynamicRenderingFeaturesKHR::dynamicRendering} &
+All passes use \code{vkCmdBeginRendering}/\code{vkCmdEndRendering}; no
+\code{VkRenderPass} or \code{VkFramebuffer} is created. \\
+Descriptor indexing &
+\code{VkPhysicalDeviceVulkan12Features::descriptorIndexing}; update-after-bind
+fields are requested where needed &
+Used for arrays and descriptor layout flexibility. The renderer does not rely
+on rewriting a descriptor set that is referenced by a pending command buffer;
+static bindings are written once and per-frame resources get their own slots. \\
+Buffer device address &
+\code{VkPhysicalDeviceVulkan12Features::bufferDeviceAddress} queried;
+VMA is created with \code{VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT} &
+Enabled when GPU-assisted validation or descriptor buffers require it; the
+runtime flag is exposed through \code{supportsBufferDeviceAddress()}.
+Buffers that request the device-address usage bit are created only on this
+path. \\
+Descriptor buffers &
+\code{VK_EXT_descriptor_buffer} extension, its feature query and all five
+device entry points resolved through \code{vkGetDeviceProcAddr} &
+The post-process set is the live descriptor-buffer binding when supported
+(host-visible per-frame descriptor buffers written with \code{vkGetDescriptorEXT}
+and a per-slot write cache). Scene set 0 allocates three host-visible
+descriptor buffers from a query-only duplicate layout and mirrors its static
+bindings into them, but its main layout keeps classic flags because a
+descriptor-buffer set cannot be mixed with the classic set-1/set-2 binds in the
+same pipeline layout; classic set 0 remains authoritative until that cutover.
+Renderers fall back to classic \code{vkUpdateDescriptorSets} sets. \\
+Scalar block layout &
+GLSL \code{GL_EXT_scalar_block_layout} where tightly packed records are
+declared (particles, droplets, topology pools) &
+The octree hot records are deliberately laid out as \code{vec4}-aligned
+records, so their \code{std430} and scalar layouts are byte-identical and the
+raymarch path does not depend on the optional scalar-block-layout feature. \\
+\bottomrule
+\end{tabularx}
+\caption{Runtime features, detection points and fallbacks. Detection is by
+queried feature and extension availability, not by version assumption alone.}
+\label{tab:runtime-feature-detection}
+\end{table}
+
+\begin{decisionbox}[Feature-gated device setup]
+The instance API version is a request, not a promise. Optional device features
+are chained into \code{VkDeviceCreateInfo::pNext} only after their extension
+strings and feature bits have been checked. The same rule applies to every
+renderer: a capability flag is queried once at startup and every use has an
+explicit fallback.
+\end{decisionbox}
+
+\begin{pitfallbox}[Assuming a 1.4 device from a 1.4 instance]
+An instance created with \code{VK_API_VERSION_1_4} can still expose only a
+Vulkan 1.2 or 1.3 physical device. The engine therefore checks
+\code{VkPhysicalDeviceProperties::apiVersion} and feature structures separately,
+and never enables a 1.4 structure on a device that does not report it.
+\end{pitfallbox}
+
+\section{Object ownership and allocation}
+\label{sec:runtime-ownership}
+
+\code{VulkanApp} is the single owner of device-wide objects. Its public
+factories create buffers, images, samplers, descriptor sets and pipelines, and
+register the resulting handles with \code{VulkanResourceManager}. Renderers
+store handles in small value types (\code{Buffer}, \code{TextureImage},
+\code{TrackedHandle}) and never call raw destruction on shared objects they did
+not create.
+
+\code{VulkanResourceManager} is a handle registry keyed by integer handle
+value, with a human-readable description for diagnostics. Every
+\code{add*()} records an object; every explicit owner destruction calls the
+matching \code{remove*()} first, which prevents double destruction when the
+manager later sweeps the remaining entries. Its \code{cleanup(device)} runs at
+the end of shutdown in dependency order: pipelines and pipeline layouts before
+shader modules, image views before images, buffers before device memory, and
+descriptor pools, sets, semaphores, fences and command pools before the device
+is destroyed. A device-lost cleanup clears the registries without issuing
+\code{vkDestroy*} calls, because destroying objects still referenced by lost
+work would violate the in-use validation rules.
+
+\code{VmaContext} wraps the Vulkan Memory Allocator with dynamically loaded
+entry points. Only \fpath{vulkan/core/VmaImpl.cpp} compiles
+\code{VMA_IMPLEMENTATION}; lightweight headers include
+\fpath{vulkan/core/VmaTypes.hpp} and only translation units that call the VMA
+API include \fpath{vulkan/core/VmaConfig.hpp}. VMA suballocates device-local
+and host-visible resources into large heaps, so the renderer minimizes raw
+\code{vkAllocateMemory} calls. \code{Buffer} bundles the \code{VkBuffer}, its
+VMA allocation, optional device memory and a persistently mapped pointer;
+\code{TextureImage} bundles an image, allocation, view and mip count.
+Long-lived tables use capacity-sized buffers that grow only when their
+contents outgrow them, and shaders index records by offset or index rather than
+receiving one binding per object.
+
+\begin{modulebox}[Runtime module map]
+\begin{itemize}
+  \item \fpath{vulkan/core/}: \code{VulkanApp} device, swapchain, frame loop,
+        resource factories, layout tracking, timeline/fence helpers and
+        \code{VulkanResourceManager}.
+  \item \fpath{vulkan/resources/}: reusable buffers, texture arrays, material
+        and mixing tables, sky uniform buffer and the one-shot staging ring.
+  \item \fpath{vulkan/renderer/}: \code{SceneRenderer} and subsystem renderers,
+        plus \code{DescriptorAllocator}, \code{DescriptorWriter},
+        \code{DescriptorBuffer}, \code{Set0DescriptorBuffers},
+        \code{CommandBufferState}, \code{SlotAllocator} and packed-pool
+        helpers.
+  \item \fpath{vulkan/streaming/}: lock-free MPSC upload queues, fixed staging
+        slots, \code{UploadManager} and \code{TerrainStreamer}.
+  \item \fpath{vulkan/sync/}: diagnostic submission ring used for stall
+        attribution; it never participates in synchronization decisions.
+  \item \fpath{vulkan/pipeline/}: canonical pipeline registry, compiler,
+        prewarmer and persistent caches; see \cref{chap:pipeline-management}.
+\end{itemize}
+\end{modulebox}
+
+\begin{invariantbox}[Creation and destruction order]
+Resources are created in dependency order and destroyed in the reverse order.
+Every handle created through a factory is tracked; every owner that destroys a
+tracked handle removes it from the manager first. A deferred callback runs only
+after its fence has signaled, and never after the device or its owning renderer
+has been torn down.
+\end{invariantbox}
+
+\section{Descriptors, sets and descriptor buffers}
+\label{sec:runtime-descriptors}
+
+Descriptor resources are built through a small set of helpers:
+
+\begin{itemize}
+  \item \code{DescriptorAllocator} creates layouts through
+        \code{VulkanApp::createDescriptorSetLayout()} (which deduplicates and
+        reference-counts layout content; see
+        \cref{chap:pipeline-management}), creates pools and allocates sets
+        through \code{allocateDescriptorSetsThreadSafe()} under
+        \code{descriptorAllocMutex}. Every created pool, set and layout is
+        registered with \code{VulkanResourceManager}.
+  \item \code{DescriptorWriter} batches \code{VkWriteDescriptorSet} records and
+        keeps buffer and image info storage in a \code{std::deque}, so pointers
+        remain stable until one \code{vkUpdateDescriptorSets} flush. The
+        writer is used for init-time and on-change updates, never for
+        per-frame churn.
+  \item \code{SceneDescriptorLayout} owns the fixed scene set 0 (camera UBO,
+        texture arrays, materials, sky/water/wind blocks, material-mixing
+        tables, optional sky resources and mapping/procedural tables). A
+        cached \code{StaticTextureSignature} suppresses redundant writes when
+        none of the bound views, buffers or versions has changed.
+  \item \code{DescriptorBuffer}/\code{DescriptorBufferHelper} and
+        \code{Set0DescriptorBuffers} implement the descriptor-buffer path.
+        Writes use \code{vkGetDescriptorEXT} with exact byte ranges (that API
+        forbids \code{VK_WHOLE_SIZE}). The post-process set uses the live path
+        when supported: its layout carries \code{DESCRIPTOR_BUFFER_BIT_EXT},
+        the pipeline carries the matching create flag, and its per-frame
+        descriptor buffers use a per-slot write cache. The scene set 0 path is
+        a warm starter implementation: \code{SceneDescriptorLayout} creates a
+        query-only duplicate layout with the descriptor-buffer bit, allocates
+        three host-visible per-frame descriptor buffers and populates the
+        static bindings through \code{vkGetDescriptorEXT}, while the main
+        layout deliberately keeps its classic flags (flipping it would forbid
+        mixing classic set-1/set-2 binds in the same pipeline layout) and the
+        classic sets remain authoritative. If the extension, feature or any
+        entry point is unavailable, all renderers use classic descriptor sets.
+\end{itemize}
+
+Set 0 is deliberately a fixed layout rather than descriptor arrays, with a
+deliberate hole at binding 11 from the retired environment cubemap. Bindings
+14--17 are written for every pipeline with valid fallbacks before the
+material-mixing manager publishes its tables, and are refreshed only when the
+underlying resources change. Per-frame image views, SSR sources and post-process
+image bindings are separate per-slot sets or descriptor-buffer mirrors. This is
+why the render loop never updates a descriptor set that a pending command
+buffer may still read.
+
+\begin{invariantbox}[No in-flight descriptor mutation]
+A descriptor set referenced by a pending command buffer is not updated until
+that command buffer has completed. Per-frame resources are triple-buffered and
+static bindings are write-once. Descriptor writes that depend on scene state
+happen on the main thread before the async pass command buffers are recorded;
+the descriptor-buffer path writes into host memory that is not a classic
+descriptor set at all.
+\end{invariantbox}
+
+\begin{pitfallbox}[Update-after-bind is not a free pass]
+The engine requests the descriptor-indexing update-after-bind feature bits, but
+some drivers (notably RADV on a 1.4 device) ignore those fields in the
+monolithic features struct. The renderer therefore does not depend on
+update-after-bind for correctness: scene sets are write-once, frame sets are
+per-slot, and update descriptor writes are never issued against a set that is
+still in flight.
+\end{pitfallbox}
+
+\section{Queues, command buffers and the frame protocol}
+\label{sec:runtime-frames}
+
+The device requests up to nine queues from the graphics family, clamped to the
+family's reported queue count. Index 0 is the main \code{graphicsQueue}; the
+remaining distinct handles are collected in \code{parallelGraphicsQueues} after
+deduplication. \code{SceneQueues::configure()} assigns the scene roles from that
+pool: vegetation uses \code{pg[1]}, SDF \code{pg[2]}, bounding boxes
+\code{pg[3]}, solid \code{pg[5]}, sky \code{pg[7]} and brush preview
+\code{pg[8]}. When the device exposes fewer queues, each role aliases the main
+graphics queue; passes remain correct and simply lose hardware parallelism.
+\code{geometryTransferQueue()} is acquired from index 4 when available and
+otherwise falls back to the main graphics queue. Uploads deliberately avoid a
+dedicated transfer-only family on the reference RADV configuration, where that
+family proved unstable with copies later consumed by rendering.
+
+Command-buffer ownership follows the lifetime of the work:
+
+\begin{itemize}
+  \item One primary command buffer and one command pool exist per swapchain
+        image. Each frame resets only the pool belonging to the acquired image,
+        so in-flight frames cannot share command-buffer state.
+  \item A ring of 64 transient pools, command buffers and fences serves
+        asynchronous pass tasks. A ring slot is reused only after its previous
+        fence signals; the wait is bounded and reports the stuck slot.
+  \item A ring of four single-time pools, command buffers and fences serves
+        synchronous and asynchronous one-shot recording; distinct slots can
+        record concurrently and each slot serializes only against itself.
+  \item Queue submissions are serialized by \code{getQueueSubmitMutex()}
+        (currently one application-wide mutex) and host fence operations by a
+        process-wide fence mutex, because aliased queue handles and shared
+        fences are externally synchronized in Vulkan. Submission entries are
+        recorded in the diagnostic \code{SubmissionTracker} ring with short
+        tags such as \code{frame}, \code{upload}, \code{async-q} or
+        \code{single}.
+\end{itemize}
+
+Three frames are in flight (\code{VulkanApp::MAX_FRAMES_IN_FLIGHT = 3}).
+Per-frame resources (UBOs, descriptor-buffer slots, offscreen targets,
+hit-record and visibility buffers, and \code{getCurrentFrame()}-indexed
+subsystem state) are indexed by the CPU frame slot; swapchain image resources
+are indexed by the acquired image. The frame protocol is:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}rL{4.4cm}Y@{}}
+\toprule
+Step & Operation & Synchronization point \\
+\midrule
+1 & Wait for the oldest in-flight frame on \code{frameTimeline} &
+Target value is \code{counter - maxFrames + 1}. The wait is bounded to 250\,ms
+per call; a stale timeline that does not advance for 2\,s dumps the submission
+ring and calls the stall hook, then proceeds because the binary slot fence
+below is authoritative. \\
+2 & Process pending async command buffers and deferred destroys &
+Completed fences run their callbacks, free command buffers and retire
+resources before the slot is reused. \\
+3 & Wait for the previous binary fence of the current CPU slot &
+\code{waitTrackedFence()} is the reliable CPU throttle and must precede
+\code{vkAcquireNextImageKHR}: it frees this slot's acquire semaphore for
+reuse. Fences are created fresh for each frame, never reset, and destroyed
+once signaled. \\
+4 & Acquire the next swapchain image &
+Per-slot acquire semaphore with a 1\,s timeout; timeout returns for this frame
+(minimized window), \code{OUT_OF_DATE} recreates the swapchain. \\
+5 & Record this frame's image use and timeline value &
+\code{imagesInFlight[imageIndex]} stores the timeline value that last acquired
+the image; if it is older than the new value, the frame submits waits on that
+timeline value at color-attachment/early-fragment stages. \\
+6 & Attach extra waits &
+Fresh binary semaphores from async uploads are consumed once; persistent
+per-producer timeline waits registered by the scene frame graph are attached
+with their frame value. \\
+7 & Record the main command buffer &
+\code{preRenderPass()} records compute/barrier work; a swapchain
+\code{UNDEFINED -> COLOR_ATTACHMENT_OPTIMAL} barrier opens the dynamic
+rendering scope; \code{draw()} records the scene composite, overlays and
+ImGui; the swapchain transitions back to \code{PRESENT_SRC_KHR}. \\
+8 & Submit and present &
+One \code{vkQueueSubmit2} waits on the acquire semaphore, extra semaphores,
+persistent timelines and (if needed) the image's previous timeline value. It
+signals the per-image render-finished binary semaphore and a strictly
+increasing \code{frameTimeline} value. Present waits on the former. \\
+9 & Finish the frame &
+Process pending submissions and deferred destroys, call \code{postSubmit()},
+run barrier statistics, then advance \code{currentFrame} modulo three. \\
+\bottomrule
+\end{tabularx}
+\caption{The per-frame protocol in the main frame loop.}
+\label{tab:runtime-frame-protocol}
+\end{table}
+
+\input{figures/tikz/frame-timeline}
+
+The per-slot command buffers and fences are independent of the per-swapchain
+image command buffers: an acquired image uses its own pool and command buffer,
+while the CPU ring slot controls descriptor slots, UBO slots and the binary
+fence throttle. The frame fence is destroyed by its deferred callback after it
+signals, which also clears the slot pointer atomically with respect to
+\code{waitTrackedFence()}. The render loop never calls
+\code{vkDeviceWaitIdle} or \code{vkQueueWaitIdle}; those calls belong to
+shutdown and major resource rebuilds.
+
+\begin{invariantbox}[Frame-slot contract]
+A resource tagged with a frame slot may be written only while that slot is the
+current CPU slot. A slot is not reused until both its previous binary fence has
+signaled and the frame timeline has passed the oldest in-flight value. Every
+semaphore wait registered for a frame belongs to a producer that will signal
+that exact value; conditional producers register nothing on skipped frames.
+\end{invariantbox}
+
+\begin{pitfallbox}[Reset fences, stale timelines and unconsumed semaphores]
+Fences are never reset because a worker or deferred pump may still observe a
+previous fence handle; each frame creates a new fence and destroys it after it
+signals. The timeline wait is bounded because some drivers report stale
+timeline counters; a timeout is diagnostic, not permission to reuse work that
+the binary fence still protects. A signaled binary semaphore must be consumed
+by a queue wait before it is destroyed, which is why persistent timeline
+semaphores and one-shot binary signal semaphores use different registration
+paths.
+\end{pitfallbox}
+
+\section{Deferred destruction and submission diagnostics}
+\label{sec:runtime-deferred}
+
+Two helpers schedule destruction against GPU completion:
+
+\begin{itemize}
+  \item \code{deferDestroyUntilFence(fence, fn)} appends \code{(fence, fn)} to
+        the deferred list. The pump polls the tracked fence and runs \code{fn}
+        only after the fence signals; a null fence is treated as
+        \code{deferDestroyUntilAllPending()}.
+  \item \code{deferDestroyUntilAllPending(fn)} waits until no pending async
+        command buffer and no per-frame in-flight fence remains signaled-unsafe.
+        It is the fallback for resources whose exact last use is not represented
+        by a single fence.
+\end{itemize}
+
+Callbacks run outside the submission mutex so a callback that waits or submits
+cannot deadlock the pump. At normal shutdown, after \code{deviceWaitIdle()} the
+deferred list is flushed before renderer cleanup, because callbacks may capture
+renderer-owned containers. At device loss, callbacks are skipped: issuing
+destroys against a lost device would only produce validation errors.
+
+\code{SubmissionTracker} is a 128-entry fixed ring of submission records
+(sequence, steady-clock milliseconds, system-clock seconds and a short tag). It
+is claimed with an atomic index and copied into unbuffered standard error by
+\code{dump()} when a frame-slot fence wait exceeds 500\,ms, when the timeline
+stalls, or when a debug watchdog triggers. It is diagnostic only: no lifetime or
+synchronization decision reads it. The frame loop also has a hitch probe that
+reports frames over 100\,ms (every line with \code{VULKAN_BENCH_REPORT}, at
+most one line per second otherwise) and an acquire-timeout line that always
+prints.
+
+\section{Swapchain and scene-view resizing}
+\label{sec:runtime-resize}
+
+The GLFW resize callback only sets a flag. A resize is handled after
+acquisition or presentation returns \code{OUT_OF_DATE}/\code{SUBOPTIMAL}:
+
+\begin{enumerate}
+  \item wait for a non-zero framebuffer size with \code{glfwWaitEvents()};
+  \item call \code{deviceWaitIdle()} and wait on the current frame-timeline
+        value;
+  \item destroy swapchain image views, depth resources, per-image command
+        buffers, the swapchain and clear the tracked image-layout map;
+  \item recreate the swapchain, image views, command pool, depth resources,
+        command buffers and synchronization objects;
+  \item invoke \code{onSwapchainResized(width, height)} so every size-dependent
+        renderer recreates its offscreen resources;
+  \item shut down and reinitialize the ImGui Vulkan backend and descriptor pool
+        with the new image count, invoking \code{preImGuiShutdown()} before the
+        old backend is destroyed and \code{onImGuiRecreated()} after the new
+        pool exists;
+  \item reset \code{imagesInFlight} to the new swapchain image count.
+\end{enumerate}
+
+\code{SceneRenderer::onSwapchainResized()} resizes the solid targets, the
+octree hit-record images and visibility maps, video targets, vegetation
+targets, brush targets, SDF/debug/bounding-box targets, the sky offscreen
+targets and the post-process render size. The post-process
+\code{setRenderSize()} invalidates its descriptor write cache so a driver that
+recycles a destroyed image-view handle value cannot leave a stale binding.
+The solid SSR bindings are rewritten because the previous-frame solid images
+are new handles. The sky cache is invalidated and warmed over the next frames.
+Texture-array resolution changes and vegetation render-scale changes use the
+same idle-rebuild contract inside \code{preRenderPass()}.
+
+Tiled scene windows have their own independent targets. \code{SceneViewRenderer::resize()}
+waits for the device, recreates per-pane targets and forwards the pane extent
+to the per-view \code{OctreeRaymarchRenderer::onSwapchainResized()} so its
+hit-record images and visibility buffers match the pane. The caller republishes
+the ImGui texture ids returned by \code{finalView()}.
+
+\begin{pitfallbox}[Render area and stale image handles]
+Every dynamic-rendering pass must use the same extent as its attachments
+(\code{VUID-VkRenderingInfo-pNext-06079}). The vegetation pass uses its own
+target extent rather than the swapchain extent, and scene-view panes use their
+own target extents. Reusing an old image-view handle value after recreation is
+why the post-process and sky caches are invalidated explicitly instead of
+relying on handle comparison alone.
+\end{pitfallbox}
+
+\section{Uploads, streaming and barriers}
+\label{sec:runtime-uploads}
+
+There are two complementary host-to-device paths. One-shot uploads use the
+persistent \code{StagingRingBuffer}; streamed chunk geometry uses the fixed-slot
+\code{UploadManager}. Both end in explicit transfer commands, and both publish
+their result through a fence/semaphore dependency rather than a wait on the
+main thread.
+
+\input{figures/tikz/staging-ring}
+
+\subsection{One-shot staging ring}
+
+\code{StagingRingBuffer} is a VMA-backed host-visible, persistently mapped
+buffer created with sequential-write access. The default capacity is 4\,MiB; a
+free list hands out 16-byte-aligned blocks and merges neighbours on release.
+\code{VulkanApp::createDeviceLocalBufferAsync()} copies data into a ring block,
+creates a device-local destination buffer with \code{TRANSFER_DST} and the
+caller's usage flags, records a buffer copy on the one-shot async path and
+schedules \code{stagingRing.release(alloc)} on the transfer fence via
+\code{deferDestroyUntilFence()}. When the ring is full or fragmented, the same
+helper falls back to a dedicated host-coherent staging buffer and defers its
+destruction on the transfer fence.
+
+The one-shot submission has its own binary signal semaphore registered in
+\code{m_extraWaitSemaphores}, so the next frame waits for the copy before any
+shader reads the new buffer. The ring block is not recycled until the fence
+signals. This is the path used by startup tables, texture uploads and
+initialization-time device-local buffers.
+
+\subsection{Streamed chunk uploads}
+
+\code{TerrainStreamer} owns one \code{UploadManager} and two worker thread
+pools, one each for the solid and water stream categories. Producers build an
+\code{UploadJob} containing a priority, one or more \code{BufferUpload} records
+(destination \code{Buffer}, destination offset and CPU bytes) and a
+main-thread completion callback, then push it into a per-category lock-free
+Vyukov-style \code{MPSCQueue}. Workers never touch Vulkan destination buffers;
+they own only the CPU payload.
+
+On the main thread, \code{TerrainStreamer::update()} calls
+\code{prepareFrameWaits()} followed by \code{processUploads()}. The manager:
+
+\begin{enumerate}
+  \item polls each busy staging slot's fence without blocking and runs
+        \code{onComplete} for completed slots on the main thread;
+  \item acquires a free slot from the fixed 32-slot pool (4\,MiB per slot in
+        the scene renderer: 2\,MiB vertex plus 2\,MiB index); slot exhaustion is
+        the only back-pressure and stops the pump without a per-frame cap;
+  \item selects the highest-priority job across the solid and water queues,
+        re-pushing losers to the back of their own queue;
+  \item records a memory barrier before the copy so earlier draws or transfers
+        on the upload queue cannot still be reading the destination range,
+        copies each payload into the slot, flushes the written VMA range, and
+        records the copy into the slot's reusable command buffer;
+  \item submits the slot with its fence and a fresh binary signal semaphore,
+        then registers that semaphore as a next-frame wait exactly once.
+\end{enumerate}
+
+Staging slots are recycled only after their fence signals. A job larger than
+the slot size is rejected by the caller. The per-frame path never waits on the
+GPU; \code{flush()} is a blocking drain used only for full rebuilds, and
+\code{destroy()} waits for in-flight transfers and drains queued jobs before
+the staging pool is destroyed. The subsystem is pumped every frame by
+\code{MyApp}; at present solid and water chunk copies still also flow through
+the indirect renderer path, so the streaming module is the common upload
+infrastructure and the migration point for chunk geometry.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[box,fill=blue!7,text width=2.5cm] (src) at (1.5,2.6) {CPU producer\\bytes ready};
+  \node[box,fill=green!7,text width=2.8cm] (slot) at (5.15,2.6) {staging slot\\mapped, flushed};
+  \node[box,fill=orange!8,text width=3.0cm] (copy) at (9.0,2.6) {pre-copy barrier\\\code{ALL_COMMANDS -> COPY}};
+  \node[box,fill=purple!7,text width=2.6cm] (dst) at (12.65,2.6) {device-local\\destination};
+  \draw[flow] (src) -- (slot);
+  \draw[flow] (slot) -- (copy);
+  \draw[flow] (copy) -- node[above] {\code{vkCmdCopyBuffer}} (dst);
+  \node[box,fill=green!5,text width=3.2cm] (fence) at (3.0,1.2) {submit on upload queue\\fence + binary semaphore};
+  \node[box,fill=blue!5,text width=3.2cm] (frame) at (7.0,1.2) {next frame submit\\waits binary / timeline};
+  \node[box,fill=orange!7,text width=3.0cm] (bar) at (11.25,1.2) {consumer read barrier\\\code{TRANSFER_WRITE -> SHADER_READ}};
+  \draw[flow] (copy) -- (fence);
+  \draw[flow] (fence) -- node[above] {once} (frame);
+  \draw[flow] (frame) -- (bar);
+  \draw[flowd] (fence.south) .. controls +(0,-0.6) and +(0,-0.6) .. node[below] {fence signaled: release ring slice / slot} (src.south);
+  \node[note,anchor=west,text width=14.2cm] at (0.0,0.15)
+    {One-shot uploads release their ring block on the transfer fence; streamed uploads recycle a fixed slot and fire the main-thread completion callback only after its fence signals.};
+\end{tikzpicture}
+\caption{Upload and barrier flow. A producer never writes a device-local
+resource directly; the copy is ordered after older readers, its write is made
+visible to shaders by an explicit access/layout barrier, and host memory is
+recycled only after the completion fence signals.}
+\label{fig:upload-barrier-flow}
+\end{figure}
+
+\begin{algorithm}[htbp]
+\centering
+\caption{Deferred upload with explicit visibility}
+\label{alg:upload-barrier}
+\begin{algorithmic}[1]
+\State Allocate a staging block or pool slot; copy CPU bytes and flush the mapped range.
+\State Record a memory barrier from all prior readers/writers to \code{COPY} transfer-write.
+\State Record \code{vkCmdCopyBuffer}(staging, destination).
+\State Record a transfer-write to shader-read barrier (buffer or image layout) for the consumer stages.
+\State Submit with a fence and a signal semaphore; register the semaphore as a future frame wait.
+\State Defer staging release and slot recycling on the fence; publish completion on the main thread.
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Barriers, layouts and access masks}
+\label{sec:runtime-barriers}
+
+All synchronization records \code{VkDependencyInfo} with
+\code{vkCmdPipelineBarrier2}. Image transitions go through
+\code{RendererUtils::transitionImageLayout()} or
+\code{VulkanApp::recordTransitionImageLayoutLayer()}; both map the
+old/new layout pair to explicit source and destination stages and access
+masks. The application tracks the authoritative layout per image and array
+layer in \code{imageLayerLayouts}. Layout updates recorded into a command
+buffer are held in \code{commandBufferPendingLayouts} and promoted to the
+authoritative map only when the command buffer retires; this prevents claiming
+a new layout before the GPU has executed the barrier.
+
+Boundaries that matter in practice:
+
+\begin{itemize}
+  \item \textbf{Outside dynamic rendering.} A pipeline barrier inside a
+        dynamic-rendering scope may only use framebuffer-space stages; layout
+        transitions, host barriers and compute-to-fragment barriers are
+        recorded outside the scope. The split octree pass is therefore two
+        scopes with the hit-record layout transition between them.
+  \item \textbf{Transfer visibility.} A transfer write becomes shader-visible
+        only after a barrier whose destination stage includes the consuming
+        stage and whose destination access includes the read access. The
+        octree table publish uses \code{TRANSFER_WRITE -> SHADER_READ} for
+        both the fragment march and the derive compute pass; texture uploads
+        additionally transition to \code{TRANSFER_DST_OPTIMAL} and then to
+        \code{SHADER_READ_ONLY_OPTIMAL}.
+  \item \textbf{Storage-buffer publication.} A compute pass that writes a
+        storage buffer is separated from a fragment/vertex consumer by a
+        \code{COMPUTE_SHADER SHADER_STORAGE_WRITE -> ... SHADER_STORAGE_READ}
+        memory barrier; the SVSO shared-cache clear uses the analogous
+        \code{TRANSFER_WRITE -> FRAGMENT_SHADER} barrier. The visibility map
+        uses a fragment-storage-write to fragment-storage-read/write barrier
+        between its trace and shade scopes.
+  \item \textbf{Swapchain transitions.} The acquired image is transitioned
+        from \code{UNDEFINED} to \code{COLOR_ATTACHMENT_OPTIMAL} under the
+        acquire semaphore (with color-attachment and early-fragment stages in
+        the wait mask), and from \code{COLOR_ATTACHMENT_OPTIMAL} or
+        \code{TRANSFER_SRC_OPTIMAL} to \code{PRESENT_SRC_KHR} before
+        present.
+  \item \textbf{Barrier accounting.} \code{RendererUtils::BarrierStats} counts
+        per-frame \code{vkCmdPipelineBarrier2} calls when
+        \code{VULKAN_BARRIER_STATS=1} is set; the typical frame budget is
+        documented as under twenty barriers per frame.
+\end{itemize}
+
+\section{Memory, buffer and descriptor conventions}
+\label{sec:runtime-memory-conventions}
+
+\begin{itemize}
+  \item \textbf{Host-visible memory is persistent and mapped.} UBOs, small
+        dynamic SSBOs, staging and descriptor buffers are created with VMA
+        host-access flags and mapped once. Uniform updates are \code{memcpy}
+        into the mapped range; there is no per-frame map/unmap.
+  \item \textbf{Device-local memory is for GPU reads and copies.} Large tables
+        (octree nodes/roots, texture arrays, packed mesh pools, hit records,
+        visibility maps) live in device-local allocations. A host-visible
+        mirror is kept only when an incremental upload path needs to diff
+        against the previous revision.
+  \item \textbf{Capacity buffers grow only when necessary.} Material groups,
+        terrain mixers, brush tables, instance streams and mesh pools are sized
+        by capacity, zero-padded to capacity so shaders can index without
+        range checks, and reallocated only when the content outgrows them.
+  \item \textbf{Descriptor ranges are size-clamped.} \code{VulkanApp} records
+        the exact creation size of every buffer; whole-buffer descriptors use
+        \code{getClampedWholeSizeRange()} because
+        \code{VkDescriptorBufferInfo::range} must not exceed
+        \code{maxStorageBufferRange} nor the buffer's creation size, and
+        descriptor-buffer writes always use explicit byte ranges.
+  \item \textbf{Alignment is observed.} Storage-buffer offsets respect
+        \code{minStorageBufferOffsetAlignment}; staging ring blocks are
+        16-byte aligned; headless buffer/image copy offsets and row pitches
+        honor device limits. Offsets are used instead of one buffer per object.
+  \item \textbf{CPU and GPU layouts are mirrored explicitly.} Shared headers
+        under \fpath{vulkan/ubo/}, \fpath{vulkan/ssbo/} and
+        \fpath{shaders/types/} are kept in sync by hand and pinned with
+        \code{static_assert} on sizes and offsets where practical.
+  \item \textbf{Images have a single tracked layout.} Every transition goes
+        through the layout helpers; code that exploits an implicit layout
+        updates the tracker explicitly. Persistent images that stay in
+        \code{GENERAL} (the IFS aurora density array) are documented and bound
+        with that layout.
+\end{itemize}
+
+\section{GPU profiling and timing}
+\label{sec:runtime-profiler}
+
+\code{app::GpuProfiler} owns three timestamp query pools of 32 queries each,
+one per frame slot. It reads \code{timestampPeriod} from the physical-device
+limits and chooses \code{vkCmdWriteTimestamp2} when synchronization2 is
+available, otherwise falls back to legacy \code{vkCmdWriteTimestamp}. Start
+marks use \code{ALL_COMMANDS} so a start timestamp waits for the previous
+queue tail rather than absorbing it. End marks use \code{ALL_COMMANDS} by
+default; a raster pass can name a narrower stage (for example
+\code{COLOR_ATTACHMENT_OUTPUT}) so the timestamp covers fragment output.
+
+Each command buffer resets and writes its own query slots exactly once per
+frame; this keeps cross-command-buffer reset/write races impossible:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.0cm}L{2.8cm}Y@{}}
+\toprule
+Slots & Owner command buffer & Interval \\
+\midrule
+0--3 & solid & Octree traversal (0/1) and octree shading (2/3). \\
+8--11 & solid & On-screen sky (8/9) and solid colour pass (10/11). \\
+12--13 & vegetation & Vegetation offscreen pass. \\
+16--19 & main & Post-process composite (16/17) and ImGui (18/19). \\
+20--21 & main & Video layer pass (reset without timestamps when no shape is active). \\
+22--23 & SDF & Generic SDF and debug SDF pass. \\
+24--25 & cull & Indirect cull dispatch. \\
+26--27 & brush & Brush preview pass. \\
+28--31 & solid & Leaf cards (28/29) and tree impostors (30/31), attribution sub-intervals of the solid pass. \\
+\bottomrule
+\end{tabularx}
+\caption{GPU profiler query-slot ownership. Retired depth-prepass (6/7) and
+raster-water (14/15) slots are never written or read.}
+\label{tab:gpu-profiler-slots}
+\end{table}
+
+Readback is non-blocking: \code{vkGetQueryPoolResults()} is called with
+\code{VK_QUERY_RESULT_WITH_AVAILABILITY_BIT} and without a wait bit, and
+each interval is accepted only when both availability bits are set. A readback
+happens at the start of the frame for the slot being reused, so the CPU never
+stalls the GPU for timings. \code{Times::gpuTotal()} sums traversal, sky,
+solid, vegetation, SDF, post-process, ImGui, cull, brush and video; leaf-card
+and impostor intervals are deliberately not added again because they lie
+inside the solid pass. The profiler prints \code{[gpu]} lines only when the
+total exceeds 40\,ms, every 32nd readback under \code{VULKAN_BENCH_REPORT}
+and at most once per second otherwise. When a frame-slot fence wait or timeline
+stall triggers the stall hook, \code{dumpStall()} reads every pool with
+availability bits and names the interval whose end timestamp is missing.
+
+SDF fragment-atomic counters are separate and opt-in: they require
+\code{fragmentStoresAndAtomics}, read back with a three-frame slot latency and
+are gated by \code{SdfRenderer::setProfileCounters()}. Benchmark runs accumulate
+steady-state means and median/p95 samples for GPU total, update time, record
+time and the T6 record sub-buckets (cull, UBO build, descriptor refresh and
+barrier/async-pass join).
+
+\section{Shutdown order}
+\label{sec:runtime-shutdown}
+
+Normal shutdown runs after the main loop exits, or after a setup exception.
+The order is chosen so no worker thread can submit while the device is being
+idled and no deferred callback touches a renderer that has already been
+destroyed:
+
+\begin{enumerate}
+  \item cancel frame capture and fail pending capture requests;
+  \item stop background CPU threads and scene workers, then stop the pipeline
+        compiler workers (running jobs finish; queued jobs are dropped);
+  \item wait for the device idle; if this returns \code{VK_ERROR_DEVICE_LOST},
+        release the pipeline manager and caches without issuing Vulkan
+        destroys, terminate GLFW and return (the device-lost path);
+  \item write the exit screenshot if one was recorded;
+  \item drain pending command buffers and deferred destroys before renderer
+        cleanup, because callbacks may access renderer-owned state;
+  \item call \code{clean()} (scene windows, services, video workers, remote
+        streaming, all thread pools, renderers and their upload managers);
+  \item clean up the staging ring buffer while the device is valid;
+  \item flush deferred destroys again, drain any leftover binary signal
+        semaphores with an empty queue submit and idle, destroy the frame
+        timeline semaphore, and shut down ImGui;
+  \item destroy the swapchain, surface, window and GLFW state;
+  \item wait for all pending async command buffers and flush the remaining
+        deferred callbacks;
+  \item save the persistent pipeline cache (device-specific file plus legacy
+        raw mirror) and print pipeline diagnostics;
+  \item shut down \code{PipelineManager}: optional component caches,
+        pipelines, pipeline layouts, descriptor-set layouts and shader
+        modules;
+  \item let \code{VulkanResourceManager} destroy all remaining tracked
+        objects, destroy VMA, destroy the driver pipeline cache, wait idle
+        once more, destroy the device, the debug messenger and the instance.
+\end{enumerate}
+
+\begin{decisionbox}[Why pipeline caches save before manager shutdown]
+\code{VulkanApp::savePipelineCache()} queries the driver cache while the
+device and \code{VkPipelineCache} are still alive. Saving before
+\code{PipelineManager::shutdown()} and before \code{VkPipelineCache}
+destruction preserves all compiled data from the current run, while the
+manager shutdown remains a pure dependency-ordered destroy of the registry
+objects.
+\end{decisionbox}
+
+\begin{pitfallbox}[Destroying while work is in flight]
+Calling \code{vkDestroy*} on an object referenced by a submitted command buffer
+is invalid even if the host has logically finished with it. The engine's answer
+is uniform: defer the destroy on the fence that guards the last use; drain
+one-shot upload semaphores by waiting on the queue before destroying them;
+and on device loss, skip Vulkan destruction entirely and let process teardown
+reclaim the handles. Missing any of these produces in-use validation errors or
+use-after-free in deferred callbacks.
+\end{pitfallbox}

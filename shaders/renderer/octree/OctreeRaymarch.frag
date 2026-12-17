@@ -3,7 +3,7 @@
 // ── Octree SDF raymarcher: dormant legacy single-pass module ───────────────
 // NOT built and NOT loaded by the renderer. The shipped path is the split pair
 // OctreeRaymarchTrace.frag -> OctreeRaymarchShade.frag /
-// OctreeRaymarchWaterShade.frag. The five march-telemetry debug views use
+// OctreeRaymarchWaterShade.frag. The march-telemetry debug views use
 // OctreeRaymarchTelemetry.frag, a march-only module that never includes
 // RaymarchShadeBody.glsl. This file is kept only as the source reference for
 // the pre-split full march+shading path; `make shaders` excludes it, and the

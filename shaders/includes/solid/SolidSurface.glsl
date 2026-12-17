@@ -123,34 +123,46 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // Hierarchical material evaluation (level 1 group variations, level 2
     // terrain group blend). One call per corner; the returned contributions
     // are already normalized and capped at four.
-    CornerMix c0 = evaluateCornerMix(texIndices.x, uv0X, uv0Y, uv0Z, mw0,
-                                     mappingUsesTriplanar(texTypes.x),
-                                     fragPosWorldNotDisplaced, geomN, N,
-                                     sampleNormals, fragUVScale0);
-    // Uniform patches (the common case) evaluate once: a corner whose slot is
-    // identical to an already-evaluated corner has the same brush, mapping
-    // mode, UVs and blend result. Zero-weight corners reuse c0 as well, since
-    // their output is multiplied by 0 below. This keeps the mixed path at one
-    // evaluation for legacy/flat patches and at most three for seam patches.
-    const bool c1Same = (texIndices.y == texIndices.x &&
-                         texTypes.y == texTypes.x);
-    const bool c2Same0 = (texIndices.z == texIndices.x &&
-                          texTypes.z == texTypes.x);
-    const bool c2Same1 = (texIndices.z == texIndices.y &&
-                          texTypes.z == texTypes.y);
-    CornerMix c1 = (w.y <= 0.0 || c1Same)
-        ? c0
-        : evaluateCornerMix(texIndices.y, uv1X, uv1Y, uv1Z, mw1,
-                            mappingUsesTriplanar(texTypes.y),
-                            fragPosWorldNotDisplaced, geomN, N, sampleNormals,
-                            fragUVScale1);
-    CornerMix c2 = (w.z <= 0.0 || c2Same0)
-        ? c0
-        : (c2Same1 ? c1
-                   : evaluateCornerMix(texIndices.z, uv2X, uv2Y, uv2Z, mw2,
-                                       mappingUsesTriplanar(texTypes.z),
-                                       fragPosWorldNotDisplaced, geomN, N,
-                                       sampleNormals, fragUVScale2));
+    // Uniform patches (the common case) evaluate once: a corner whose
+    // (brush, mapping mode) slot equals an earlier corner reuses its result,
+    // and zero-weight corners reuse c0. The loop keeps one static
+    // evaluateCornerMix() call site so the inliner expands it once rather than
+    // once per corner.
+    const int cornerBrush[3] = int[3](texIndices.x, texIndices.y, texIndices.z);
+    const int cornerType[3] = int[3](texTypes.x, texTypes.y, texTypes.z);
+    const vec2 cornerUvX[3] = vec2[3](uv0X, uv1X, uv2X);
+    const vec2 cornerUvY[3] = vec2[3](uv0Y, uv1Y, uv2Y);
+    const vec2 cornerUvZ[3] = vec2[3](uv0Z, uv1Z, uv2Z);
+    const vec3 cornerMw[3] = vec3[3](mw0, mw1, mw2);
+    const float cornerW[3] = float[3](w.x, w.y, w.z);
+    const vec2 cornerScale[3] = vec2[3](fragUVScale0, fragUVScale1, fragUVScale2);
+    CornerMix cornerMix[3];
+    for (int ci = 0; ci < 3; ++ci) {
+        int src = -1;
+        if (ci > 0 && cornerW[ci] <= 0.0) {
+            src = 0;
+        } else if (ci > 0) {
+            for (int j = 0; j < ci; ++j) {
+                if (cornerBrush[j] == cornerBrush[ci] &&
+                    cornerType[j] == cornerType[ci]) {
+                    src = j;
+                    break;
+                }
+            }
+        }
+        if (src >= 0) {
+            cornerMix[ci] = cornerMix[src];
+        } else {
+            cornerMix[ci] = evaluateCornerMix(
+                cornerBrush[ci], cornerUvX[ci], cornerUvY[ci], cornerUvZ[ci],
+                cornerMw[ci], mappingUsesTriplanar(cornerType[ci]),
+                fragPosWorldNotDisplaced, geomN, N, sampleNormals,
+                cornerScale[ci]);
+        }
+    }
+    CornerMix c0 = cornerMix[0];
+    CornerMix c1 = cornerMix[1];
+    CornerMix c2 = cornerMix[2];
 
     vec3 albedoColor = c0.albedo * w.x + c1.albedo * w.y + c2.albedo * w.z;
     // Material opacity sampled from the existing RGBA8 albedo textures. It is
@@ -544,13 +556,36 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         return;
     }
 #ifndef OCTREE_NO_PROCEDURAL_SDF
-    if (debugMode == DEBUG_MODE_LAB_HEIGHT_RELIEF ||
+    const bool labPreviewMode =
+        debugMode == DEBUG_MODE_LAB_HEIGHT_RELIEF ||
         debugMode == DEBUG_MODE_LAB_MATERIAL_DISTRIBUTION ||
         debugMode == DEBUG_MODE_LAB_SDF_GEOMETRY ||
-        debugMode == DEBUG_MODE_LAB_NOISE_VISUALIZATION) {
+        debugMode == DEBUG_MODE_LAB_NOISE_VISUALIZATION;
+    const bool sdfDiagMode =
+        debugMode >= DEBUG_MODE_SDF_COMBINED && debugMode <= DEBUG_MODE_SDF_SEAM;
+    if (labPreviewMode ||
+        (sdfDiagMode && proc3IsLabBrush(texIndices.x) &&
+         proc3BrushEnabled(texIndices.x))) {
         if (proc3IsLabBrush(texIndices.x)) {
             ProcLabDebug ld = procLabDebugSample(
                 texIndices.x, fragPosWorldNotDisplaced, fragUVScale0, 1.0);
+            if (sdfDiagMode) {
+                if (debugMode == DEBUG_MODE_SDF_NORMAL) {
+                    outColor = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+                } else if (debugMode == DEBUG_MODE_SDF_DISTANCE ||
+                           debugMode == DEBUG_MODE_SDF_GEOMETRIC_RELIEF) {
+                    outColor = vec4(
+                        vec3(clamp(0.5 + 0.5 * ld.relief, 0.0, 1.0)), 1.0);
+                } else if (debugMode == DEBUG_MODE_SDF_WIREFRAME ||
+                           debugMode == DEBUG_MODE_SDF_COMBINED) {
+                    outColor = vec4(mix(vec3(0.08, 0.10, 0.14),
+                                        vec3(0.95, 0.80, 0.30),
+                                        ld.contour * 0.85), 1.0);
+                } else {
+                    outColor = vec4(clamp(ld.distributionColor, 0.0, 1.0), 1.0);
+                }
+                return;
+            }
             if (debugMode == DEBUG_MODE_LAB_MATERIAL_DISTRIBUTION) {
                 outColor = vec4(clamp(ld.distributionColor, 0.0, 1.0), 1.0);
             } else if (debugMode == DEBUG_MODE_LAB_NOISE_VISUALIZATION) {
@@ -1142,35 +1177,12 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
             outColor = vec4(0.05, 0.05, 0.07, 1.0);
             return;
         }
-        if (proc3IsLabBrush(dbgBrush)) {
-            // Lab compositions have no single base profile: derive the SDF
-            // diagnostic views from the composed lab sample instead of reading
-            // an unrelated catalogue record.
-            ProcLabDebug ld = procLabDebugSample(
-                dbgBrush, fragPosWorldNotDisplaced, fragUVScale0, 1.0);
-            if (debugMode == DEBUG_MODE_SDF_NORMAL) {
-                outColor = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
-            } else if (debugMode == DEBUG_MODE_SDF_DISTANCE ||
-                       debugMode == DEBUG_MODE_SDF_GEOMETRIC_RELIEF) {
-                outColor = vec4(vec3(clamp(0.5 + 0.5 * ld.relief, 0.0, 1.0)),
-                                1.0);
-            } else if (debugMode == DEBUG_MODE_SDF_WIREFRAME ||
-                       debugMode == DEBUG_MODE_SDF_COMBINED) {
-                outColor = vec4(mix(vec3(0.08, 0.10, 0.14),
-                                    vec3(0.95, 0.80, 0.30),
-                                    ld.contour * 0.85),
-                                1.0);
-            } else {
-                outColor = vec4(clamp(ld.distributionColor, 0.0, 1.0), 1.0);
-            }
-            return;
-        }
         const ProceduralTextureParamsGpu pp = proc3BrushParams(dbgBrush);
         const float ws = proc3WorldScale(fragUVScale0, 1.0);
         const vec3 qd = fragPosWorldNotDisplaced * ws;
         const float tileWorld = 1.0 / max(ws, 1.0e-6);
         const Proc3Fields df = proc3FamilyFields(pp, qd);
-        const Proc3Sample ds = procEvaluateMaterial3D(pp, qd);
+        const Proc3Sample ds = proc3EvaluateFieldsLod(pp, df, qd, 0.0);
         const float rows = max(1.0, floor(pp.shapeA.x + 0.5));
         const float aspect = clamp(pp.shapeA.y, 0.2, 4.0);
         const vec3 counts = vec3(max(2.0, floor(rows * max(aspect, 0.5) + 0.5)),
@@ -1256,35 +1268,54 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                             1.0);
             return;
         }
-        if (debugMode == DEBUG_MODE_SDF_SHADOW_CONSISTENCY) {
-            // Sample the same combined SDF (+ snow shell) slightly along the
-            // light direction and compare with the hit field.
-            const vec3 ld = normalize(-ubo.lightDirection);
-            const vec3 q2 = qd + ld * (0.02 * max(ws, 1.0e-6));
-            const Proc3Fields df2 = proc3FamilyFields(pp, q2);
-            const float f0 = min(df.sdSolid, df.sdAccent);
-            const float f1 = min(df2.sdSolid, df2.sdAccent);
-            const float diff = abs(f1 - f0);
-            const float snow0 = snowHeight(fragPosWorld, geomN);
-            const float snow1 = snowHeight(fragPosWorld + ld * 0.05, geomN);
-            const float sdiff = abs(snow1 - snow0);
-            const float err = clamp(diff * 4.0 + sdiff * 4.0, 0.0, 1.0);
-            outColor = vec4(err, 1.0 - err, 0.15, 1.0);
-            return;
-        }
-        if (debugMode == DEBUG_MODE_SDF_SEAM) {
-            // Compare the field on both sides of the nearest X repetition face.
-            const float eps = 0.04 / max(counts.x, 1.0);
-            const float sign = cf.x < 0.5 ? -1.0 : 1.0;
-            const vec3 qa = qd + vec3(sign * eps, 0.0, 0.0);
-            const vec3 qb = qd - vec3(sign * eps, 0.0, 0.0);
-            ProceduralTextureParamsGpu pn = pp;
-            pn.header.w = pp.header.w + 1u; // nearby hash cell for discontinuity
-            const float fa = procMaterial3DSolidWorld(pp, qa, tileWorld);
-            const float fb = procMaterial3DSolidWorld(pp, qb, tileWorld);
-            const float jump = abs(fa - fb) / max(eps * ws * 4.0, 1.0e-5);
-            const float err = clamp(jump, 0.0, 1.0);
-            outColor = vec4(vec3(err, 1.0 - err, 0.1), 1.0);
+        if (debugMode == DEBUG_MODE_SDF_SHADOW_CONSISTENCY ||
+            debugMode == DEBUG_MODE_SDF_SEAM) {
+            const bool shadowCase =
+                debugMode == DEBUG_MODE_SDF_SHADOW_CONSISTENCY;
+            vec3 qs[2] = vec3[2](vec3(0.0), vec3(0.0));
+            int sampleCount = 0;
+            vec3 ld = vec3(0.0);
+            float eps = 0.0;
+            float sign = 0.0;
+            if (shadowCase) {
+                ld = normalize(-ubo.lightDirection);
+                qs[0] = qd + ld * (0.02 * max(ws, 1.0e-6));
+                sampleCount = 1;
+            } else {
+                eps = 0.04 / max(counts.x, 1.0);
+                sign = cf.x < 0.5 ? -1.0 : 1.0;
+                qs[0] = qd + vec3(sign * eps, 0.0, 0.0);
+                qs[1] = qd - vec3(sign * eps, 0.0, 0.0);
+                sampleCount = 2;
+            }
+            float extra[2] = float[2](0.0, 0.0);
+            for (int si = 0; si < 2; ++si) {
+                if (si >= sampleCount) break;
+                extra[si] = proc3FamilySd(pp, qs[si]);
+            }
+            if (shadowCase) {
+                // Sample the same combined SDF (+ snow shell) slightly along
+                // the light direction and compare with the hit field.
+                const float f0 = min(df.sdSolid, df.sdAccent);
+                const float f1 = extra[0];
+                const float diff = abs(f1 - f0);
+                const float snow0 = snowHeight(fragPosWorld, geomN);
+                const float snow1 = snowHeight(fragPosWorld + ld * 0.05, geomN);
+                const float sdiff = abs(snow1 - snow0);
+                const float err = clamp(diff * 4.0 + sdiff * 4.0, 0.0, 1.0);
+                outColor = vec4(err, 1.0 - err, 0.15, 1.0);
+            } else {
+                // Compare the field on both sides of the nearest X repetition
+                // face.
+                const float invL = pp.lipParams.y > 0.0
+                    ? pp.lipParams.y : 1.0 / proc3LipschitzBound(pp);
+                const float fa = extra[0] * max(tileWorld, 1.0e-6) * invL;
+                const float fb = extra[1] * max(tileWorld, 1.0e-6) * invL;
+                const float jump =
+                    abs(fa - fb) / max(eps * ws * 4.0, 1.0e-5);
+                const float err = clamp(jump, 0.0, 1.0);
+                outColor = vec4(vec3(err, 1.0 - err, 0.1), 1.0);
+            }
             return;
         }
         if (debugMode == DEBUG_MODE_SDF_WIREFRAME) {

@@ -1,0 +1,157 @@
+\chapter{Mathematical foundations and field contracts}
+\label{chap:math}
+
+\input{figures/tikz/sdf-geometry}
+
+This chapter collects the mathematical machinery shared by terrain, water,
+procedural materials, meshing and validation. It is the common language used by
+the shader modules and their CPU mirrors.
+
+\section{Signed distance fields and composition}
+
+A signed distance field (SDF) $F:\R^3\to\R$ is negative inside a solid, zero on
+its boundary and positive in free space. The engine uses approximate SDFs
+wherever that is cheaper, but always tracks the properties it relies on:
+\begin{itemize}
+\item \textbf{Sign accuracy:} the zero crossing belongs to the correct solid
+region and respects material-cell discontinuities.
+\item \textbf{Conservative gradient bound:} a positive $L$ with
+  $F(x)-F(y)\le L\norm{x-y}$ on the relevant region. A true SDF has $L=1$; a
+  displaced or warped field may have $L>1$ or be only locally bounded.
+\item \textbf{Locality:} the field can be evaluated independently at arbitrary
+  world points without mesh connectivity.
+\end{itemize}
+
+Standard operations preserve signs and expose conservative bounds:
+\begin{align}
+  \text{union:}\quad & F_{A\cup B} = \min(F_A,F_B), \\
+  \text{intersection:}\quad & F_{A\cap B} = \max(F_A,F_B), \\
+  \text{subtraction:}\quad & F_{A\setminus B} = \max(F_A,-F_B), \\
+  \text{polynomial smooth union:}\quad &
+  F_{\text{sm}} = \operatorname{mix}(F_B,F_A,h)
+  - k\,h(1-h),\quad
+  h=\clip\!\left(\tfrac12+\tfrac{F_B-F_A}{2k},0,1\right).
+\end{align}
+The smooth operator is used where an organic transition is desired; otherwise
+hard min/max preserves the sharper field. Exact primitive formulas in
+\fpath{sdf/primitives/} and operations in \fpath{sdf/operations/} are the
+authoritative definitions for CPU and shader twins.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[box,fill=blue!6,text width=2.7cm] (world) at (1.5,2.6) {world point $p$};
+  \node[box,fill=orange!7,text width=2.9cm] (tile) at (4.8,2.6) {tile coordinate\\$q=p\cdot w_s$};
+  \node[box,fill=green!6,text width=2.9cm] (field) at (8.3,2.6) {normalised field\\$F_{\text{world}}=\dfrac{sd(q)\,t_{\text{world}}}{L_q}$};
+  \node[box,fill=purple!7,text width=2.5cm] (step) at (11.8,2.6) {safe step\\$\Delta t=\eta\,c/L$};
+  \draw[flow] (world) -- (tile);
+  \draw[flow] (tile) -- (field);
+  \draw[flow] (field) -- (step);
+  \node[note,anchor=west,text width=12.6cm] at (0.0,1.65)
+    {world unit metres: $t_{\text{world}}$ is the world size of one tile; $w_s$ maps world metres to tile space.};
+  \node[note,anchor=west,text width=12.6cm] at (0.0,1.10)
+    {the CPU \code{ProceduralSdfBounds} service derives $L_q$ analytically from the same recipe/parameters used by the shader;\\GPU validation compares finite-difference gradients against the packed bound for all 113 profiles.};
+  \node[note,anchor=west,text width=12.6cm] at (0.0,0.45)
+    {material-cell lattices expose discontinuities at integer faces; the march clamps steps to the next face and compares the sign on the far side.};
+\end{tikzpicture}
+\caption{World-space and tile-space field normalisation used by procedural
+materials. The Lipschitz bound is checked numerically so a conservative shader
+step can never tunnel through a material}.
+\label{fig:field-normalisation}
+\end{figure}
+
+\section{Conservative sphere tracing with clearance}
+
+The primary, shadow, water-secondary and indirect marches all follow the same
+safe-step rule. At a sample $p=o+t r$, the field evaluator returns not only the
+signed value $d=F(p)$ but also a regional Lipschitz bound $L$ and a guaranteed
+clearance $c\le |F(p)|$. For any point $x$ within distance $c/L$ of $p$,
+Lipschitz continuity gives
+\begin{equation}
+  |F(x)| \ge |F(p)| - L\|x-p\| > 0
+  \quad\text{if}\quad
+  \|x-p\| < \frac{c}{L}.
+  \label{eq:clearance-ball}
+\end{equation}
+Therefore the ray can advance safely by
+\begin{equation}
+  \Delta t = \eta\,\frac{c}{\max(L,\epsilon)},\qquad \eta=\code{RM_STEP_ETA}=0.98.
+  \label{eq:safe-step}
+\end{equation}
+The step is always clamped to the current real cell exit and material-cell
+boundary. If $\Delta t$ underflows or would not advance $t$, the march nudges a
+finite epsilon or leaves the cell; it never spends the whole budget on a
+zero-length step.
+
+\begin{keyidea}
+The safety proof is local and geometric. The field does not have to be a true
+SDF and the Lipschitz bound does not have to be tight; it only has to be a
+valid upper bound on the gradient over the region being traversed. Tight bounds
+give larger steps; loose bounds still converge conservatively.
+\end{keyidea}
+
+\section{Trilinear octree cells and LOD}
+
+An octree cell stores eight corner SDF samples. Inside the cell, the base field
+is reconstructed by trilinear interpolation:
+\begin{equation}
+  d(x,y,z)=\sum_{i,j,k\in\{0,1\}} c_{ijk}\,
+  B_i(x)B_j(y)B_k(z),
+\end{equation}
+with corner ordering bit 2 = $x$, bit 1 = $y$, bit 0 = $z$ (matching
+\code{CUBE_CORNERS}). The trilinear gradient is the analytic derivative of this
+polynomial; it is used for base normals and is bounded by the cell's stored
+payload Lipschitz bound. Surface children recursively refine the field; Empty
+and Solid children are skipped under conservative conditions. When a child is
+pruned or missing, the parent's trilinear field keeps the surface continuous
+and the hit ring reconstructs the material blend.
+
+\section{Material cells and discontinuities}
+
+Procedural recipes may contain integer lattice cells (masonry bonds, tiles,
+planks, pebbles, etc.) whose local coordinates jump at cell faces. A continuous
+Lipschitz bound crossing such a face would be invalid. The engine therefore
+exposes \code{proc3CellLattice} and \code{proc3CellBoundaryDistance}:
+\begin{enumerate}
+\item evaluate the actual warped cell coordinate $c=(w(q)+\text{offset})\cdot
+  \text{counts}$ and its conservative speed bound $J_w$;
+\item return the nearest fraction-to-integer-face distance divided by the speed
+  bound;
+\item clamp a march step to that distance and nudge across the face so the
+  $d>0 \leftrightarrow d\le0$ comparison samples the far side.
+\end{enumerate}
+The SVSO virtual hierarchy additionally checks whether a whole virtual cell
+lies inside one integer lattice cell using the same warp Jacobian and bond-row
+rules; otherwise it subdivides or falls back to the exact march.
+
+\section{Noise, lattices and coordinate spaces}
+
+The material library uses periodic integer-period tile noise (fBm, ridged,
+turbulence, Voronoi) and analytic waves so fields are seamless across tile
+boundaries, repetition and chunk/LOD edges. Per-sample distance LOD fades noise
+octaves continuously according to the world pixel footprint $q_\text{pixel}$:
+\begin{equation}
+  B_{\text{oct}}=\max\!\left(\log_2\!\frac{t_{\text{world}}}{f\,q_\text{pixel}}+0.5,\,0\right),
+  \qquad w_i=\clip(B_{\text{oct}}-i,0,1).
+\end{equation}
+Only shading samples apply distance LOD; geometry, bounds and validation always
+use full detail so the marched zero set does not swim with camera distance.
+Object-space Lab mapping transforms world points by an inverse rotation and
+mapping scale; that transform is part of the Lab GPU revision and cache key.
+
+\section{Numerical conventions}
+
+\begin{itemize}
+\item All world-space fields use metres; tile-space profiles are normalised by
+  $L_q$ and world tile size before use in the march.
+\item NaN/Inf samples are detected and replaced by a conservative value in the
+  march; bounds validation rejects non-finite or non-positive Lipschitz terms
+  rather than pruning.
+\item The hit epsilon combines a cell-size term and screen-space tolerance;
+  the hit band and crossing refinement move only inside the bracket and never
+  cross material boundaries silently.
+\item SDF normals for CSG/displaced fields come from the combined field
+  gradient (or tetrahedral reconstruction where appropriate); water uses the
+  analytic surface normal plus wave detail. Normal orientation is corrected to
+  face the ray at shading time.
+\end{itemize}

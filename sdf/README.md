@@ -31,5 +31,5 @@ negative inside the solid.
   finalized outline as a `SignedDistance2D` profile for `RevolveDistanceFunction`;
   the GPU text path adds `SdfPrimitiveType::TextGlyph`, per-glyph containers and
   the R16 glyph atlas to the existing `SdfScene`/`SdfRenderer`. See [`../docs/text-sdf.md`](../docs/text-sdf.md).
-- See `docs/octree.tex`, `docs/raymarch-displacement.md`, `docs/secondary_sdf_blending.md` and `docs/text-sdf.md` for the terrain, in-shader displacement and font-to-SDF text paths.
-- See [`docs/sdf-analytic-normals.tex`](../docs/sdf-analytic-normals.tex) for the feasibility analysis of true analytic gradients (`SignedDistanceFunction::normal`) versus the current lattice, heightfield and fragment finite differences, including per-primitive formulae.
+- See `docs/handbook/chapters/geometry/09-octree-and-meshing.tex`, `docs/raymarch-displacement.md`, `docs/secondary_sdf_blending.md` and `docs/text-sdf.md` for the terrain, in-shader displacement and font-to-SDF text paths.
+- See [`docs/handbook/chapters/quality/26-decision-register.tex`](../docs/handbook/chapters/quality/26-decision-register.tex) for the feasibility analysis of true analytic gradients (`SignedDistanceFunction::normal`) versus the current lattice, heightfield and fragment finite differences, including per-primitive formulae.

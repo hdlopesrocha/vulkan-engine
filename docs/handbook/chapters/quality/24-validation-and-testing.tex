@@ -1,0 +1,399 @@
+\chapter{Validation, testing and verification methodology}
+\label{chap:validation}
+
+\input{figures/tikz/validation-matrix}
+
+The engine is verified at four levels that answer different questions.
+\Cref{fig:validation-matrix} shows the stack. Static protocol and data-layout
+contracts are guarded by standalone CPU tests; mathematical field contracts are
+checked numerically on the GPU; real rendered frames must be validation-clean
+and deterministic under the headless harness; and measurements, image
+differences and logs are preserved as evidence. A change is only verified for
+the paths it actually exercised. If a test, capture or benchmark did not run,
+the result must not be reported as verified.
+
+\begin{keyidea}[Verification is layered, not a single green run]
+A clean validation log proves that the layers did not report API,
+synchronization, memory or shader-access errors for the exercised commands. It
+does not prove that a field is conservative, that a material layout matches its
+CPU mirror, or that a visual result matches another configuration. Each layer
+has a distinct failure mode and a distinct test mechanism.
+\end{keyidea}
+
+\section{Vulkan validation and synchronization validation}
+
+Debug builds (\code{make -j8 debug}, \code{-O0 -g -DDEBUG}) enable the Khronos
+validation layers and synchronization validation by default. The instance is
+created with validation enabled, and validation features are chained through
+\code{VkValidationFeaturesEXT}:
+
+\begin{itemize}
+  \item \code{VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT}
+  is always requested when layers are enabled, so missing barriers, wrong
+  stage/access masks and layout hazards are reported on debug runs.
+  \item \code{VULKAN_GPU_ASSISTED=1} additionally enables
+  \code{VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT} and
+  \code{VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_RESERVE_BINDING_SLOT_EXT},
+  and requests \code{bufferDeviceAddress} at device creation because shader
+  instrumentation needs it.
+  \item \code{VULKAN_GPU_ASSISTED} follows the same value convention as
+  other boolean flags (non-empty and not a leading \code{0} enables it).
+\end{itemize}
+
+Validation layers are controlled by \fpath{vulkan/core/vulkan.hpp}. In debug
+builds they are on unless \code{VULKAN_NO_VALIDATION=1} is set as a temporary
+isolation escape hatch (for example when debugging a driver shader-compiler
+path). Release builds do not enable them by default, but \code{VK_VALIDATION}
+forces them on in a non-debug build to reproduce hangs that appear only with
+optimized code. Tests and verification runs must not set
+\code{VULKAN_NO_VALIDATION}.
+
+\begin{invariantbox}[Validation-clean means zero diagnostics]
+For a debug run to count as verification-clean, the log must contain no
+\code{Validation Error}, no \code{VUID-}, no device-loss line and no other
+validation/API error. Warnings are investigated rather than ignored. The test
+scripts enforce this by scanning each per-case log and failing the run before
+recording evidence.
+\end{invariantbox}
+
+\subsection{GPU-assisted validation}
+
+GPU-assisted validation instruments shaders so invalid descriptor accesses,
+out-of-bounds buffer reads and push-constant misuse are reported at draw or
+dispatch time with a precise operation. It is valuable when hunting an opaque
+\code{VK_ERROR_DEVICE_LOST}, a suspected descriptor race or an out-of-range
+shader read that static validation cannot see. It is not a routine benchmark
+mode:
+
+\begin{itemize}
+  \item It requires buffer device address and adds instrumented shader code and
+  reserved descriptor resources, so it changes performance and memory
+  behaviour; timings taken under it are not reportable performance results.
+  \item Older integrated devices (for example RADV RENOIR) do not expose the
+  required feature; the option is queried and is opt-in for that reason.
+  \item During the earlier performance audit on the reference host,
+  GPU-assisted validation was observed to abort in \code{vkCreateDevice}; that
+  host-specific limitation is documented in \fpath{docs/handbook/chapters/quality/25-performance-method-and-measurements.tex} and
+  is a known caveat, not a reason to skip synchronization validation or the
+  CPU/GPU contract checks. Run GPU-assisted validation on a debugging host
+  where device creation succeeds and report explicitly if it fails to start.
+\end{itemize}
+
+\section{Logging, captures and evidence conventions}
+
+The \fpath{logs/} folder is a local, ignored runtime area; only its README is
+tracked. Build and run targets maintain two shared logs automatically:
+
+\begin{itemize}
+  \item \code{make -j8 debug} tees build output (compiler, shader compilation,
+  linker) to \fpath{logs/build.log} while preserving the exit status.
+  \item \code{make run}, \code{make run-debug} and the test targets that invoke
+  the binary from \fpath{bin/} tee application output to \fpath{logs/run.log}.
+\end{itemize}
+
+Do not redirect make output into logs yourself. For every test or task, write
+all other logs, screenshots, CSV tables and diagnostics under
+\fpath{logs/<task>/}, one folder per task and one stable file per case (for
+example \code{logs/ray-visibility/visibility_on.log} next to its
+\code{.png}). Never write captures to the repository root, \fpath{bin/},
+\fpath{docs/} or beside sources. Logs stay one level below
+\fpath{logs/<task>/}: the ignore patterns cover \code{logs/**/*.png} and
+\code{logs/**/*.csv} there, not deeper nested trees. A rerun overwrites the
+previous case rather than accumulating numbers. Machine-readable tables use
+\code{summary.csv} / \code{results.csv}. Captures are referenced from
+documentation by relative path, never copied into \fpath{docs/}.
+
+Use \code{VULKAN_BENCH_EXIT_AFTER=<frames>} for clean automatable exits: the
+app waits for content, the first raymarch table revision, surface mapping
+readiness and pending procedural pipelines, counts the requested ready frames,
+writes \fpath{bin/screenshot.png}, and requests clean exit. Copy that file into
+the task folder after the process finishes. Do not kill the interactive app or
+use a timeout as an exit mechanism for a normal verification run; test
+harnesses that use \code{timeout} do so only to bound a failing case and must
+treat a timeout as failure.
+
+Useful log checks after a run:
+
+\begin{verbatim}
+grep -n "error:\|warning:" logs/build.log
+grep -n "Validation Error\|VUID\|ERROR\|Device lost" logs/run.log
+grep -n "stale timeline\|frame-slot fence\|\[stall\]\|\[gpu\]" logs/run.log
+grep -n "graphics pipeline\|pipeline cache\|persistent" logs/run.log
+grep -n "^\[Bench\] frames=" logs/run.log
+\end{verbatim}
+
+If the bounded frame-timeline wait reports a \code{stale timeline} warning, the
+binary frame-slot fence remains the authoritative throttle; the message is
+rate-limited and appears only after the GPU timeline has not advanced for a
+full stall window. Still investigate why the timeline did not advance. Copy
+\fpath{logs/run.log} into the task folder before reproducing an intermittent
+failure if both runs must be preserved.
+
+\begin{pitfallbox}[Do not redirect or discard logs]
+\code{make -j8 debug} and \code{make run[-debug]} already tee to
+\fpath{logs/build.log} and \fpath{logs/run.log}. Adding \code{> logs/...} around
+make truncates or duplicates the shared log. Logs can contain paths, GPU/driver
+names and captured scene data; keep them local and reference captures under
+\fpath{logs/<task>/}.
+\end{pitfallbox}
+
+\section{CPU contract and mirror tests}
+
+The tests in \fpath{tests/} are standalone programs compiled with plain
+\code{g++} (no Vulkan device or window for the CPU set). They pin serializable
+data layouts, CPU/GLSL twins, parser/validation rules, scene documents and
+enum/name parity. A mirror must include the same clamps and constants as its
+shader or engine source; when a constant changes, update the mirror and test in
+the same change.
+
+\begin{longtable}{@{}L{3.6cm}L{1.9cm}L{8.4cm}@{}}
+\caption{Standalone CPU contract tests in \fpath{tests/} (runners in
+\fpath{scripts/}). Counts are the reported checks where the test documents
+them; tests without a fixed count print their own pass/fail summary.}
+\label{tab:val-cpu-tests}\\
+\toprule
+Test source & Checks & Scope and runner \\
+\midrule
+\endfirsthead
+\toprule
+Test source & Checks & Scope and runner \\
+\midrule
+\endhead
+\code{atmosphere_math_test.cpp} & randomized sweep & Dependency-free mirror of \fpath{shaders/includes/weather/Atmosphere.glsl}: height integral/Taylor branch, density profile, transmittance range/monotonicity, NaN/underflow/huge inputs, Rayleigh/HG phase, cloud-shadow projection and 20{,}000-case randomized stability sweep. Runner \code{test_atmosphere_math.sh}. \\
+\code{composite_brush_test.cpp} & runtime summary & Recursive composite brushes: CPU evaluation of union/intersection/subtraction and smooth variants, validation (operand counts, bad refs, cycles), post-order compilation/parameter references, serialization round-trip, revision caching and CPU twin of the GLSL interpreter. Runner \code{test_composite_brush.sh}. \\
+\code{subtracted_distance_function_test.cpp} & 16 & \code{SubtractedDistanceFunction} distance, subset bounds/centre, conservative cube containment, bias and infinite-base behaviour. Runner \code{test_subtracted_distance_function.sh}. \\
+\code{octree_paint_refine_test.cpp} & runtime summary & Octree material preservation on terminal/promoted surface cells: finer paint subdivides existing surface leaves without clearing inherited brushes; interior painted cells get the new material; promoted cells take the painter's material. Runner \code{test_octree_paint.sh}. \\
+\code{open_world_sdf_test.cpp} & 53 & \code{OpenWorldSurface}: Main constants/defaults, configurable base shape, infinite-field semantics, signs/shore crossings, overhang fill, determinism, octave/gain/inflation sensitivity, Lipschitz bound, box clipping and CPU trilinear-normal regression. Runner \code{test_open_world_sdf.sh}. \\
+\code{land_brush_test.cpp} & 56{,}004 & Wet/shore placement invariants: mud, mud rocks and wet ground/rock only at or below 6\,m above the water line; stone-path materials absent from the Land Brush. Run by \code{test_material_mix.sh}. \\
+\code{surface_mapping_test.cpp} & 243 & Surface mapping CPU rules: minimal-rotation parallel transport, periodic tridiagonal solver vs dense product, planar chart spline values/derivatives/inverse/out-of-domain rejection, overlapping chart UV alignment, mode name/int/bit resolution, per-material organic defaults and combined GPU table offsets. Runner \code{test_surface_mapping.sh}. \\
+\code{procedural_material_test.cpp} & 2{,}481 & Procedural material model: 288-byte profile layout/offsets, component packing, quality/Lipschitz/cell-lattice payloads, 3D SDF defaults, \code{brushIndex} MSB encode/decode and map range, 13 families/subtypes, all 113 catalogue entries, settings packing/equality/reset. Runner \code{test_procedural_materials.sh}. \\
+\code{procedural_texture_lab_test.cpp} & 2{,}653 & Procedural SDF Texture Studio/Lab: coverage normalization/background/disabled/max-active selection, duplicate/independent seeds, full parameter packing, 215{,}632-byte GPU table layout, deterministic packing/randomization, all 113 individual graph definitions (hashes/topologies/validation/maps/anomalies), graph editing/fallback and preset v2 graph round-trip. Runner \code{test_procedural_texture_lab.sh}. Note: \fpath{tests/README.md} still lists an older 1{,}974-check figure for the same file; the runner and \fpath{docs/procedural_texture_lab.md} report 2{,}653 checks. Treat the runner output as authoritative and update the local README when touched. \\
+\code{visual_realism_test.cpp} & 941 & Visual-realism regression: deterministic world-space vegetation clump field range/mean/overload parity, finite positive conservative bounds for all 113 profiles, float32-matched tile lattice counts, appended debug IDs 113--115/name parity and realism scene id. Runner \code{test_visual_realism.sh}; \code{VISUAL_REALISM_SKIP_GPU=1} runs CPU only. \\
+\code{universal_sdf_test.cpp} & 144 & Universal SDF architecture: periodic waves, repetition/wrapped-hash periodicity and negative coordinates, chunk/LOD stability, bounded $3\times3\times3$ pebble search vs brute force, volumetric layer shell zero sets, smooth union, conservative Lipschitz step, quality presets and catalogue coverage. Runner \code{test_universal_sdf.sh}. \\
+\code{sdf_lipschitz_gpu_test.cpp} & GPU & Headless Vulkan compute validation: dispatches \code{ProceduralSdfValidation.comp} over 113 profiles $\times$ 512 samples and \code{SnowValidation.comp} for snow height/shell gradients; fails above ratio 1.03. Sky uniform size is pinned to \code{sizeof(SkyUniform)} (976\,B). Runner \code{test_universal_sdf.sh}. \\
+\code{texture_mixer_test.cpp} & runtime summary & Reusable explicit-weight Texture Mixers: single/two/three-material blends, normalization, invalid ids/duplicates, dedup and mixer budget, consecutive-stroke blending, weighted vegetation density and CPU/GPU layout parity. Runner \code{test_texture_mixer.sh}. \\
+\code{material_mix_test.cpp} & 3{,}847 & Hierarchical material mixing and vegetation distribution: seamless/deterministic noise slices, six SSBO record sizes, single-\code{int} brush contract, scene-library validation, level-1/level-2 normalization, direct-material passthrough, variation, group-to-vegetation densities, four forest archetypes and deterministic candidate rejection including the full transition matrix. Runner \code{test_material_mix.sh}. \\
+\code{lighting_collection_test.cpp} & 419 & Scene-owned lighting/weather: light create/remove/duplicate, per-scene isolation, attenuation edges, GPU packing, presets, serialization, tree light emitter/extra point upload, aurora/dust blends and sanitization, complete \code{SceneEnvironment}/\code{WeatherSystem} round-trip (including Atmospheric SDF and aurora types), malformed input safety, per-scene weather/environment mirroring and the Moon model (physical phase/size, Lambert Moonlight, independence from illusion/earthshine, refraction/compression, presets, sanitize/lerp/serialization). Runner \code{test_scene_lights.sh}. \\
+\code{united_distance_function_test.cpp} & runtime summary & \code{UnitedDistanceFunction} union distance, enclosing bounds/centre, conservative containment, bias and infinite operands. Runner \code{test_united_distance_function.sh}. \\
+\code{sdf_shapes_test.cpp} & runtime summary & SDF operations and primitives: revolve/twist wrappers, triangular/hexagonal/generic N-sided prisms, vesica, capped torus, chain link, glyph profile 2D and revolution; bounds, scale, rotation and bias. Runner \code{test_sdf_shapes.sh}. \\
+\code{tree_union_test.cpp} & runtime summary & Multi-input tree union vs direct \code{min} reference (empty/infinite/null operands), enclosing AABB, preset coverage, single-apply octree stamp and node/occupancy equivalence with legacy per-segment stamp; optional timing via \code{TREE_UNION_BENCH=1}. Runner \code{test_tree_union.sh}. \\
+\code{pipeline_test.cpp} & 157 & Unified pipeline management: canonical hashing/serialization/equality, concurrent identical-request dedup, failure/retry/exception handling, content-addressed shader module reuse, layout/descriptor dedup and reference counting, async priority/duplicate suppression/cancellation/failure/shutdown, scene prewarm/switch/reuse, GPL component keys/cache/link/fallback, persistent cache validation/corruption/identity/atomic save, pipeline-binary validation and manager integration/statistics/specialization keys. Runner \code{test_pipelines.sh}; \code{--bench} runs the registry microbenchmark. \\
+\code{plant_test.cpp} & 246 & Desert plant system: Fibonacci/golden-angle helpers, four-family/two-generation catalogue metadata and layer names, deterministic cactus/agave/yucca/sunflower generation, capsule packaging and octree stamp. Runner \code{test_plants.sh}. \\
+\code{text_sdf_test.cpp} & 65 & Font-to-SDF text: FreeType outlines, HarfBuzz shaping, exact line/quadratic/cubic distance with holes, extruded glyph distances, tight AABBs, text union/classification, one container/instance per glyph, repeated-glyph cache reuse, height/depth cache keys and bounds. Runner \code{test_text_sdf.sh}. \\
+\code{virtual_sdf_octree_test.cpp} & 11 & Experimental SVSO mirror: \code{VirtualSdfCacheEntryGpu} 40-byte layout/offsets, flag bits, stats word count, max depth and stack constants. Runner \code{test_virtual_sdf_octree.sh}. \\
+\bottomrule
+\end{longtable}
+
+The CPU tests are intentionally fast and run without assets, a GPU or a
+window. The only Vulkan test in this list, \code{sdf_lipschitz_gpu_test.cpp},
+is a focused compute validation and is described next. Test runners return
+non-zero on failure; scripts and agents must inspect both the exit status and
+the log for validation errors.
+
+\section{GPU numerical Lipschitz validation}
+
+The conservative step in \cref{chap:math} depends on a declared Lipschitz upper
+bound that must actually bound the evaluated field. The GPU validation suite
+tests that contract numerically rather than assuming the analytical formula is
+correct:
+
+\begin{itemize}
+  \item \code{ProceduralSdfValidation.comp} samples all 113 procedural
+  material profiles at 512 scattered tile-space points per profile (57{,}856
+  samples). At each sample it computes central-difference gradients of the
+  combined field, primary solid component, accent component and
+  SurfaceShift offset and compares their magnitudes against the packed
+  conservative bounds in the profile payload. The test prints the maximum
+  gradient/bound ratio per component and fails if any ratio exceeds 1.03
+  (the 3\% tolerance absorbs finite-difference truncation/rounding while
+  remaining tight enough to catch an underestimated bound).
+  \item \code{SnowValidation.comp} compares \code{snowHeight(p,n(p))} and the
+  combined volumetric shell gradient against \code{snowHeightLipschitzWorld}
+  with the same ratio limit. It uses \code{sizeof(SkyUniform)} for the uniform
+  buffer layout (976 bytes) and binds the shared sky/weather block.
+\end{itemize}
+
+The latest recorded visual-realism validation on the AMD Radeon 680M (RADV
+REMBRANDT) reported maximum actual-gradient/declared-bound ratios of
+combined 0.9992, solid 0.9992, accent 0.7026, SurfaceShift 0.9992, snow height
+0.0145 and combined snow shell 0.1478, all below the 1.03 limit. These are
+numerical bound checks, not visual-quality scores. The bounds are conservative
+by design; a loose bound costs steps, not correctness. Invalid, non-finite or
+non-positive bounds are rejected by validation and disable pruning in SVSO
+rather than being trusted.
+
+\begin{pitfallbox}[Bound validation does not cover hand-authored graphs]
+The GPU validation covers the 113 authored procedural profiles and the snow
+shell. The SDF Graph Studio allows hand-edited graphs up to 24 nodes; the graph
+evaluator uses a conservative allowance of twice the legacy profile shift bound,
+and CPU validation rejects malformed graphs, but an extreme hand-authored graph
+can still require smaller relief values for clean marching. The SVSO cache-key
+revision includes the material and Lab revisions, and unsupported bounds fall
+back to the exact march; neither mechanism turns a bad hand-authored graph
+into a validated field.
+\end{pitfallbox}
+
+\section{Headless scripts, image comparison and harness rules}
+
+Most acceptance scripts run the real application headlessly. They set
+\code{VULKAN_HIDE_UI=1}, often \code{VULKAN_NO_VEG=1} or
+\code{VULKAN_NO_TREES=1}, deterministic camera/weather variables,
+\code{VULKAN_DEBUG_MODE=<id>} when capturing a specific debug view,
+\code{VULKAN_TEXTURE_ARRAY_SIZE=<px>} for low-memory captures/tests and
+\code{VULKAN_BENCH_EXIT_AFTER}, run \fpath{bin/app} from an isolated
+working directory, then require that every case exits zero, produces the
+expected log markers and contains no validation/VUID/device-loss error. The
+script writes per-case logs, screenshots and summary CSV under
+\fpath{logs/<task>/}. Tests use only the sanctioned exit path and never kill
+the app on success.
+
+The CPU-only exceptions that do not launch the app are the standalone runners:
+\code{test_atmosphere_math.sh}, \code{test_scene_lights.sh},
+\code{test_plants.sh}, \code{test_octree_paint.sh},
+\code{test_material_mix.sh}, \code{test_text_sdf.sh},
+\code{test_open_world_sdf.sh}, \code{test_sdf_shapes.sh},
+\code{test_surface_mapping.sh}, \code{test_texture_mixer.sh},
+\code{test_tree_union.sh}, \code{test_united_distance_function.sh},
+\code{test_subtracted_distance_function.sh},
+\code{test_composite_brush.sh}, \code{test_pipelines.sh},
+\code{PROCEDURAL_SKIP_GPU=1 scripts/test_procedural_materials.sh},
+\code{PROCEDURAL_LAB_SKIP_GPU=1 scripts/test_procedural_texture_lab.sh},
+\code{VISUAL_REALISM_SKIP_GPU=1 scripts/test_visual_realism.sh} and
+\code{UNIVERSAL_SDF_SKIP_GPU=1 scripts/test_universal_sdf.sh}. Scripts
+that need the compiled app expect \code{make -j8 debug} to have run first.
+
+Image comparison uses \fpath{scripts/png_diff.py}, which reports the mean
+absolute per-channel difference on the 0--255 scale, the percentage of
+differing pixels and the maximum channel difference. Some scripts use
+\fpath{png_region_stats.py}, \fpath{png_stars.py} or
+\fpath{png_celestial.py} for region luminance, star counts or Moon colour.
+Thresholds are part of the acceptance contract (for example SVSO default
+maximum mean 0.35); comparisons should state the threshold, resolution,
+camera and weather used. A deterministic camera and frozen cloud clock
+(\code{VULKAN_CLOUD_TIME=0}) reduce run-to-run noise; they do not eliminate
+driver or host variance.
+
+\begin{longtable}{@{}L{4.1cm}L{4.6cm}L{5.6cm}@{}}
+\caption{Validation and acceptance scripts in \fpath{scripts/}. Runners marked
+CPU are Vulkan-free or CPU-only; GPU runners boot the real app headlessly and
+scan every log for validation errors.}
+\label{tab:val-scripts}\\
+\toprule
+Script(s) & Kind & Evidence and checks \\
+\midrule
+\endfirsthead
+\toprule
+Script(s) & Kind & Evidence and checks \\
+\endhead
+\code{test_universal_sdf.sh} & CPU + GPU & Compiles/runs the 144-check universal SDF test and the headless GPU Lipschitz validation (113 profiles $\times$ 512 + snow; ratio limit 1.03); guards flat/procedural trace SPIR-V ($\leq 340{,}000$ / $\leq 600{,}000$ B); unless skipped, runs SDF Materials pads 0 (brick) and 4 (snow) with validation-clean logs and screenshots under \fpath{logs/universal_sdf/}. \\
+\code{test_procedural_materials.sh} & CPU + GPU & 2{,}481-check procedural material test; guards the flat/procedural trace SPIR-V split; runs loaded vs procedural brick difference, loaded-only flat/flat with no procedural variant compiled, procedural Minimal flat (\code{trace=flat shade=procedural}), material-picker thumbnails for all 113 bases and refresh after edit, live profile edit without scene rebuild, multi-material mixed picks, all 13 family representatives and 113 bases including cache eviction, and Dynamic Materials procedural Land Brush with $\geq 33$ Material Group generations. \code{PROCEDURAL_SKIP_GPU=1} stops after CPU. \\
+\code{test_procedural_texture_lab.sh} & CPU + GPU & Runs the Lab/Studio CPU test (2{,}653 checks per runner/docs; see CPU table note), eight built-in representative compositions, loaded fallback comparison, all ten preview modes, live table/graph edit without octree rebuild, rounded cube/plane/extend shape rebuilds and validation-clean logs under \fpath{logs/procedural_texture_lab/}. \code{PROCEDURAL_LAB_SKIP_GPU=1} runs CPU only. \\
+\code{test_virtual_sdf_octree.sh} & CPU + GPU & 11-check SVSO CPU mirror; guards flat/procedural/virtual SPIR-V; runs Procedural Texture Lab (2 active entries), SDF Materials brick and Visibility Test in exact baseline vs local vs local+shared modes; checks validation-clean logs, \code{[SVSO]} counters and bounded image differences; cycles debug views 138--147 through the separate virtual trace pipeline; defaults to 320$\times$180 and 256\,px texture arrays, \code{MAX_DIFF_MEAN=0.35}, logs under \fpath{logs/virtual-sdf-octree/test/}. \code{SKIP_GPU=1} runs CPU only. \\
+\code{test_ray_visibility.sh} & GPU & Runs the transparent-stack Visibility Test with visibility on vs \code{VULKAN_VISIBILITY=0}; requires differing images and per-class \code{generated = rejected + entered} counters. Opaque Displacement Test ON vs OFF must agree; \code{VULKAN_OPACITY_THRESHOLD=1.0} must remain validation-clean. Logs under \fpath{logs/ray_visibility/}. \\
+\code{bench_ray_visibility.sh}, \code{bench_ray_visibility_rejection.sh} & GPU bench & A/B timing and rejection sweeps for visibility, opacity threshold/layers/epsilon and per-class counters; fixed deterministic camera, \code{[Bench]} parsing and \code{png_diff.py} comparisons. Rejection harness defaults to \code{VULKAN_BENCH_FRAMES=16}, three epsilon values plus a visibility-off control, and is described in \fpath{scripts/README.md}. \\
+\code{test_surface_mapping.sh} & CPU & 243-check surface-mapping test: parallel transport, chart spline solver, UV alignment, per-material defaults and GPU table offsets. \\
+\code{bench_surface_mapping.sh} & GPU bench & Dedicated surface-mapping scene per resolution and mode (triplanar/sdf/spline), parses \code{[Bench]} and \code{[SurfaceMapping] stats} into \fpath{logs/surface_mapping_bench/summary.csv}. \\
+\code{test_visual_realism.sh} & CPU + GPU & 941-check visual-realism test, SPIR-V trace-size guards and (unless \code{VISUAL_REALISM_SKIP_GPU=1}) validation-clean headless captures of the Realism scene: overview, shoreline default/no-foam/foam-mask/contact, masonry wall, grass, dry/wet snow and snow-melt/surface-wetness/clump debug views; logs under \fpath{logs/visual_realism/}. \\
+\code{bench_visual_realism.sh} & GPU bench & 12-frame steady-state warm-cache benchmark of Realism scene defaults and per-feature toggles (foam, reflections, refractions, snow, dry/wet snow, grass), writing \fpath{logs/visual_realism_bench/results.csv}; results are feature-cost evidence, not a speedup claim. \\
+\code{test_pipelines.sh}, \code{bench_pipelines.sh} & CPU + GPU bench & 157-check pipeline-management test (and \code{--bench} registry microbenchmark); benchmark harness for cold/warm cache, registry on/off, 2 workers/2 compile slots, optional GPL, optional pipeline binaries and corrupted-cache recovery, parsing \code{[PipelineTiming]}/\code{[PipelineStats]} into \fpath{logs/pipeline_bench/summary.csv}. \\
+\code{test_atmosphere.sh}, \code{test_atmosphere_math.sh}, \code{test_cloud_shadow_consistency.sh} & GPU/CPU & Atmosphere math mirror; shader compilation/settings-application checks for fog, zero density, sun elevation and cloud-shadow drift consistency with deterministic captures. \\
+\code{test_sky_stars.sh}, \code{test_sky_celestial.sh}, \code{test_sky_aurora.sh}, \code{test_moon_system.sh} & GPU/CPU & Night-sky/Milky-Way stability and Moon reddening/visibility, Moon physical/illusion/Moonlight acceptance and switchable aurora captures/A-B checks; CPU checks run where available; logs under their task folders. \\
+\code{test_raymarch_displacement.sh}, \code{compare_raymarch_eps.sh}, \code{compare_raymarch_param.sh} & GPU & True displacement acceptance and deterministic A/B captures for screen-space hit epsilon and parametric child exit; images and logs are written under their task folders. \\
+\code{test_octree_paint.sh}, \code{test_material_mix.sh}, \code{test_texture_mixer.sh}, \code{test_tree_union.sh}, \code{test_open_world_sdf.sh}, \code{test_scene_lights.sh}, \code{test_subtracted_distance_function.sh}, \code{test_united_distance_function.sh}, \code{test_sdf_shapes.sh}, \code{test_composite_brush.sh}, \code{test_text_sdf.sh}, \code{test_plants.sh} & CPU & Standalone CPU regression runners for the contracts listed in \cref{tab:val-cpu-tests}. \\
+\code{test_desert.sh}, \code{test_droplets.sh}, \code{test_grass.sh}, \code{test_trees.sh}, \code{test_forests.sh}, \code{test_lighting_scene.sh} & GPU & Headless scene/biome regressions: Desert plant layers/atlases/counts; droplet physics falling/collision/settling in software Vulkan; grass placement/cull A/B; tree layers and forest placement; lighting-scene directional/point/mixed profiles with validation checks and \code{[Bench]} records. \\
+\code{verify_octree_partial_publish.py}, \code{pipeline_cache_snapshot.sh}, \code{check_bench_log.py} & Harness & Headless partial-upload verifier drives one brush stroke against a running server and compares publish path/bytes/hash and fixed-camera PNGs with \code{VULKAN_OCTREE_PARTIAL_UPLOAD=0}; cache snapshot/restore helper with shader-variant fingerprints; read-only bench-log parser comparing \code{[Bench] frames=N} with the requested exit window and reporting timings/sub-timers. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Note on transport validation.} There is no standalone
+\code{test_unified_transport.sh}; the unified ray-transport A--F acceptance
+and timing runner is \code{scripts/bench_unified_ray_transport.sh}, which
+also scans per-mode logs for validation errors, records exit screenshots and
+keeps raw repeats. Do not describe that harness as a completed full-matrix
+pass unless its logs actually contain every requested cell.
+
+\section{Recent SVSO validation evidence and limits}
+
+The experimental Shared Virtual SDF Octree has a dedicated acceptance script
+and a smoke run whose recorded evidence must be read precisely:
+
+\begin{itemize}
+  \item The CPU contract mirror passed \code{11 checks, 0 failures}, and the
+  trace-size guard in that run reported flat 336{,}752\,B, procedural
+  579{,}676\,B and virtual 640{,}668\,B.
+  \item \fpath{docs/virtual_sdf_octree.md} records that all ten SVSO diagnostic
+  views 138--147 were exercised with validation layers enabled and no
+  validation/synchronization errors were reported for that validated smoke
+  run. These views route through the separate \code{OctreeRaymarchVirtualTrace}
+  pipeline and the tiny virtual-debug passthrough, not the normal trace/shade
+  modules.
+  \item In the saved lab sweep log, local and shared SVSO captures against the
+  baseline differed by mean absolute values of 0.0483 and 0.0624 respectively
+  (threshold 0.35), with the expected SVSO counter activity.
+  \item The same sweep later failed in the SDF Materials baseline capture: the
+  log shows \code{radv/amdgpu: The CS has been cancelled because the context is
+  lost} and \code{vkQueueSubmit2 returned VK_ERROR_DEVICE_LOST}, followed by
+  degraded cleanup. The harness correctly reported a validation/device error.
+  This intermittent RADV device-lost/timeout event was not investigated and
+  the sweep was not rerun to completion. Therefore the record supports
+  validation-clean smoke evidence for the ten debug views and the completed
+  lab comparison, but \emph{not} a claim that the entire SVSO acceptance matrix
+  passed on that run. A clean, repeatable sweep is required before promotion.
+\end{itemize}
+
+The measured smoke timing also shows no net speedup (see
+\cref{chap:performance}); SVSO remains experimental and off by default.
+
+\section{Documentation and code-change validation}
+
+Documentation is part of the change contract. Before a code change is complete:
+
+\begin{enumerate}
+  \item Update the affected folder \fpath{README.md} (file map and behaviour)
+  and its \fpath{API.md} for every public class, method, struct, enum, shader
+  interface, binding or entry-point change. Update every parent or sibling
+  index that points at a changed folder and any topic note in \fpath{docs/}
+  whose description is now wrong. Delete stale sections rather than leaving a
+  link to a removed file or feature.
+  \item Update the corresponding handbook chapter, figures, tables and decision
+  records when a mechanism, algorithm, layout, control, debug view, test or
+  measured decision changes. Figures must remain reproducible: TikZ sources
+  under \fpath{docs/handbook/figures/tikz/}, generated charts from
+  \fpath{docs/handbook/tools/generate_charts.py}, AI concept art captioned as
+  illustrative only.
+  \item Run \code{make -j8 debug} and resolve all errors/warnings; verify the
+  relevant CPU tests, the relevant validation-clean headless capture and the
+  regression script; and for handbook changes run \code{make docs} (ordinary
+  two-pass \code{pdflatex} into \fpath{logs/handbook/}, no shell escape or
+  network required).
+  \item Check that no generated capture was committed outside the curated
+  figure inputs and that all task artifacts are under \fpath{logs/<task>/}.
+\end{enumerate}
+
+The definitive LaTeX handbook supersedes historical standalone reports and
+stale tables. Retired or rejected mechanisms appear only as short decision
+records in \cref{chap:decisions}, never as active features.
+
+\section{Performance-log review before trusting numbers}
+
+A benchmark is only evidence after the log and harness are audited:
+
+\begin{itemize}
+  \item Confirm \code{[Bench] frames=N} matches the requested
+  \code{VULKAN_BENCH_EXIT_AFTER=N} (use \fpath{scripts/check_bench_log.py});
+  an extra or missing frame usually means the readiness gate or report window
+  was misread.
+  \item Inspect the first and last \code{[frame]} hitch lines and \code{[gpu]}
+  slow-frame lines; distinguish startup/load frames from the steady window.
+  \item Check \code{[PipelineTiming]}, \code{[PipelineStats]} and
+  \code{[SVSO]} lines for compile totals, dedup counters, cache load/save and
+  fallback/failure counts. An enabled experimental path that silently fell
+  back must not be reported as active.
+  \item Compare images with \code{png_diff.py} using a documented threshold and
+  keep the A/A noise floor where single runs are reported.
+  \item Review raw repeats and medians, not only means; p95 is a tail signal
+  and a single noisy run under host contention is not a regression or a win.
+  \item Scan every per-case log for validation errors, synchronization errors,
+  device loss, stale timelines and missing captures before accepting any
+  number.
+\end{itemize}

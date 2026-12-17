@@ -1,0 +1,576 @@
+\chapter{Vegetation, procedural trees, foliage and impostors}
+\label{chap:vegetation}
+
+\input{figures/tikz/vegetation-pipeline}
+
+Vegetation is driven by the same hierarchical material mix that paints the
+terrain. A material group id owns authored vegetation rules; the CPU
+\code{VegetationDistribution} turns a blended material sample into grass,
+bush, ground-cover and tree densities, a tint and a forest configuration;
+placement turns those densities into blade tufts and procedural tree
+instances. Three representations cover the distance range: instanced bladed
+grass and its Fibonacci-view impostor quads, branch SDF capsules for near
+trees, shared instanced leaf cards for near foliage, and a twelve-by-four-view
+baked impostor atlas for far trees. Desert plants reuse the same whole-plant
+capsule stamp, card template and impostor atlas pipeline.
+
+\section{Material-driven vegetation rules}
+
+\fpath{vegetation/} is a pure CPU library and the second consumer of the
+two-level \code{MaterialMixEvaluator} (the terrain shader is the first). Rules
+are data keyed by Material Group id, not code: nothing in the folder knows a
+material or species name. The authors and built-in tables live in
+\fpath{scenes/SceneVegetationRules.*} and \fpath{scenes/SceneMaterialGroups.*};
+the exact signatures are in \fpath{vegetation/README.md} and
+\fpath{vegetation/API.md}.
+
+\paragraph{Rule records.}
+\code{VegetationType} enumerates the kinds a spawner understands: Grass,
+WildGrass, GroundPlant, Bush, Fern, Tree, Moss and Count. One
+\code{VegetationRule} selects a type and species key and carries the authored
+density, \code{minContribution}, \code{transitionSharpness}, minimum/maximum
+slope and height gates, tint and \code{colourInfluence}.
+\code{MaterialVegetationRules} groups the rules for one group id, optionally
+attaches a \code{ForestConfiguration}, carries per-type scale multipliers and
+a group tint. \code{ForestSpecies} is one species entry with name, family key,
+proportion, scale multiplier and spacing multiplier; its family key indexes
+the tree/plant catalogue rather than a C++ subclass.
+
+\code{ForestConfiguration} is the editable archetype attached to tree-bearing
+groups: tree density, minimum and maximum spacing, clustering, canopy
+coverage, scale range, rotation variation, understory bush/ground/grass
+densities, forest-floor coverage, canopy attenuation, clearing chance and
+scale, minimum normal Y, maximum height and the species list. Four factories
+(\code{sparseForestConfiguration()}, \code{medium}, \code{dense} and
+\code{veryDense}) provide density-ordered starting points, not fixed presets;
+every field remains editable. \code{speciesFor()} resolves a deterministic
+species pick weighted by the authored proportions, and \code{speciesTotal()}
+sums the proportions.
+
+\paragraph{Sampling.}
+\code{MaterialVegetationContext} bundles a \code{MaterialMixEvaluator}, a
+\code{VegetationDistribution} and a seed (default 1337), exposing
+\code{sampleAt()} and \code{treeCandidateAccepted()} in one object. The
+evaluator runs the two-level mix for a vertex brush index at a world position
+and returns one to four \code{MaterialMixSampleCpu} contributions
+(\code{material}, \code{group}, \code{weight}, \code{scale});
+\code{VegetationDistribution::sample()} does not re-evaluate the material mix
+but consumes those contributions:
+
+\begin{enumerate}
+  \item Look up \code{rulesForGroup(group)} for each contribution.
+  \item For each rule, compute its shaped contribution. The contribution
+  weight is shaped by
+  \begin{equation}
+    c_{\text{rule}}=\operatorname{smoothstep}(\text{minContribution},1,
+    \text{weight})^{\text{transitionSharpness}},
+  \end{equation}
+  so sharpness 1 is linear, values above 1 require a dominant material and
+  values below 1 survive small mixes. The rule's density multiplies this
+  shaped factor and its per-type group scale, then the slope gate
+  (\code{minSlope}/\code{maxSlope} on $n_y$) and height gate
+  (\code{minHeight}/\code{maxHeight} on world Y).
+  \item Accumulate into the four independent lanes \code{density.x} (grass
+  and wild grass), \code{density.y} (bush), \code{density.z} (ground plants,
+  ferns and moss) and \code{density.w} (trees). Lanes are bounded and clamped
+  to $[0,1]$, never normalized against each other: one material may grow both
+  grass and trees.
+  \item Blend the rule/group tint by contribution and \code{colourInfluence}
+  and record the dominant type and canopy coverage.
+\end{enumerate}
+
+The strongest tree-bearing group selects the returned forest configuration.
+When a forest is selected, its tree/bush/ground/grass densities scale the four
+lanes, then canopy suppression is asymmetric: grass is multiplied by
+$1-\text{attenuation}$, ground cover by $1-0.5\,\text{attenuation}$ so
+shade-tolerant ground plants survive under a tighter canopy, and bush density
+is not attenuated. \code{forestFloorCoverage} scales the forest-floor ground
+cover lane. The returned \code{VegetationSample} holds the four densities,
+canopy coverage, dominant type, tint and a pointer to the forest
+configuration inside the distribution's own rule storage. That pointer stays
+valid only until the next \code{setRules()} or distribution destruction;
+callers must not cache it across either.
+
+\paragraph{Deterministic clearing gate.}
+\code{treeCandidateAccepted(position, forest, seed)} is a pure function of
+world position, seed and the forest configuration's \code{clustering},
+\code{clearingChance} and \code{clearingScale}. It creates groves and
+clearings but performs no spacing or collision test and chooses no species;
+the placement caller owns spacing and species selection. The built-in rule
+table authors rules for Grass, Ground Grass, Forest Floor, Leaves, Soil, Rock,
+Moss, Sand, Mud and Gravel, with forest configurations on the five
+tree-bearing groups; Snow, Paving and Canyon Rock intentionally have no
+vegetation rules. Both the mix library and the rules are built once at
+application setup, and \code{VULKAN_MATERIAL_MIX=0} collapses the two-level
+mix for a legacy A/B without touching placement code. Headless rules can be
+overridden with \code{VULKAN_FOREST_DENSITY=sparse|medium|dense|verydense}
+and \code{VULKAN_FOREST_SEED}.
+
+\begin{invariantbox}[: Rules are data, densities are bounded]
+No material or species name is hardcoded in the distribution or spawner.
+Replacing the rule table at runtime changes density, spacing, clustering and
+scale without touching placement code. Example planes consume the shared
+\code{MaterialMixLibrary} and \code{VegetationDistribution} built once, so
+GPU terrain density, CPU grass sampling and forest placement cannot drift
+apart.
+\end{invariantbox}
+
+\section{Bladed grass pipeline}
+
+\subsection{Live CPU sampling and placement buckets}
+
+The live bladed-grass path is \code{app::VegetationSampler::buildVegetationSamples()},
+a pure CPU pass over the published octree raymarch table. It produces a new
+immutable bucket set and statistics for the host without touching Vulkan or
+application state. Samples are partitioned into immutable 512 m spatial
+buckets keyed by integer chunk coordinates and the node id (the current sampler
+has no fixed seven-bucket partition; the 512 m bucket coordinate is the
+content-addressed unit); a scoped dirty
+rebuild replaces only buckets intersecting the edited brush region and keeps
+untouched bucket payloads shared by pointer, with a full rebuild fallback
+when the structural entry count changes. This is the live placement path;
+the GPU-resident \code{VegetationPlacement.comp} pass is a retained reference
+implementation.
+
+For each surface node, the sampler resolves the terrain material with the
+same land classification the shader uses, rejects non-grass materials, and
+evaluates \code{MaterialVegetationContext::sampleAt()} once per node to get
+\code{density.x}. It scales the candidate count from that material-driven
+density and scatters deterministic candidates in the surface footprint,
+projecting each candidate onto the trilinear SDF with a short fixed-point
+refinement so blades sit on the real zero set. Candidate coordinates come
+from a node-index-seeded generator, and each candidate is accepted through
+the world-space, deterministic \code{vegetation::clumpAt(x,y,z)} field in
+$[0.55,1]$ (the same formula as \code{VegetationClump.glsl} and debug view
+\code{VegetationClump}): dense clumps pass, clearings thin out, and a scoped
+rebuild reproduces a full rebuild exactly at bucket boundaries. Both biome
+tree roots (\code{isTreeLayer}) and desert plant roots (\code{isPlantLayer})
+are skipped so tree and plant capsules never seed grass. Accepted samples are
+passed to \code{grass::placeInstances()}, which produces one 32-byte instance
+record per tuft.
+
+\subsection{Tuft geometry, colour and wind}
+
+The base mesh contains twelve blades, one triangle per blade (left base,
+right base, tip), so one tuft is 36 vertices and 36 indices (12 triangles).
+The vertex shader expands the canonical triangle into a prostrate, upright
+tuft using per-blade deterministic hashes, terrain normal tilt, per-instance
+variant, rotation fraction and height scale. The \code{BladeGrass.glsl} helper
+defines the blade count and the canonical per-blade hash and three colour
+palettes (meadow/foliage, lawn, wild/dry); the per-instance variant selects
+one palette and the root-to-tip gradient.
+
+The instance payload stays exactly 32 bytes:
+\begin{center}
+\code{vec4(position, variant + rotationFraction)}, \quad
+\code{vec4(surfaceNormal, dominantTerrainBrush)}.
+\end{center}
+The dominant terrain material rides in the normal's fourth component. The
+fragment shader samples \code{albedoArray} at the tuft's world XZ scaled by
+0.20, divides by the texel luminance to preserve detail luminance, blends
+that hue in with weight 0.65 and multiplies by the owning Material Group's
+\code{vegetationTint}. There is no global green tint, so a dry yellow layer
+produces dry yellow blades and a dark forest layer produces dark blades. The
+same material id is forwarded to the capture pass so baked impostors match
+the live tufts.
+
+\begin{metricbox}[: Bladed grass GPU path (retained reference)]
+\code{VegetationPlacement.comp} reads a packed chunk's vertex/index span and
+writes 32-byte instance records using the same dominant-vertex material gate,
+biome mask, area-weighted slots and \code{mixVegetationDensity()} as the CPU
+path, with a deterministic hash in place of the CPU PRNG.
+\code{VegetationRendererBake.comp} bakes time-independent per-instance
+height scale once per chunk version. The renderer's \code{init()} sets
+\code{useGpuPlacement = false} because the terrain is a raymarched SDF with no
+GPU chunk mesh, so this pipeline is retained as the reference implementation
+and is never dispatched live. Its private layout still binds the material-
+mixing records at the documented indices so an A/B can be restored. Live
+grass therefore uses the CPU sampler and \code{grass::placeInstances()}.
+\end{metricbox}
+
+Live instances are drained asynchronously into per-chunk device-local buffers
+by \code{VegetationRenderer::processPendingChunks()}, batched through one
+staging buffer per drain. The renderer keeps its own per-frame colour and
+depth targets and records on the vegetation queue; the solid pass does not
+share its depth, and the post-process composite resolves vegetation against
+solid depth. The pass is gated by a fence-complete consolidation generation
+and a warmup guard so a steady-empty frame records no work. The shared
+\code{IndirectRenderer.comp} dispatch culls and compacts vegetation commands
+alongside terrain, SDF-debug and bounding-box streams.
+
+The vegetation pass is a depth prepass followed by a colour pass:
+\code{drawDepth()} writes blade depth with no colour and no discard, and
+\code{drawColor()} tests \code{LESS_OR_EQUAL} against that depth and does not
+write depth. Wind sway and skew use the shared vector fBm field at set 0
+binding 27 (\code{WindField.glsl}); the vertex shader leans and twists each
+blade along the local wind with gust modulation, and \code{NormalTilt.glsl}
+tilts the blade onto the terrain normal. Instance records carry the terrain
+material as a flat integer, and generated chunks carry a baked height scale
+auxiliary buffer. Far tufts beyond \code{impostorDistance} are replaced by
+camera-facing impostor quads rendered through the impostor vertex/fragment
+twins and depth prepass; those quads sample the captured albedo, normal and
+depth arrays and reconstruct the captured surface depth.
+
+\subsection{Far grass impostors}
+
+\code{ImpostorCapture} bakes twenty Fibonacci-distributed view directions for
+each of the three billboard types (meadow, lawn, wild) into a 60-layer atlas
+(20 views times 3 types), each layer 256 pixels with nine mip levels for
+albedo and normal and an exact reprojected depth array. The capture records
+all 60 views in one submit from the same procedural blade layout; wind is
+disabled during capture because the capture pipeline has no shared wind
+binding, so the canonical blade hash and geometry match the live shader
+exactly. View selection at runtime uses the same Fibonacci directions and the
+camera-to-tuft direction; the depth pass reconstructs the captured depth and
+writes \code{gl_FragDepth}, so the impostor matches the blade prepass. This
+network is displayed in chapter 8, so its \code{ImpostorCapture} contract is
+summarized under the services chapter; the important invariant is that the
+procedural blade hash, palette and depth reconstruction are shared between
+live blades and captured quads.
+
+\section{Procedural trees and whole-tree SDF stamps}
+
+\code{models/tree/} generates trees with a space-colonization skeleton after
+Runions, Lane and Prusinkiewicz: an attractor field defines the crown
+envelope, a growth solver adds branches toward attractors, and a taper
+function assigns radii along growth order. \code{TreePresets} supplies the
+fourteen paper archetypes (Dense, Open, Smooth Sparse, Very Sparse, Fan Shrub,
+Fan Wiggly, Spreading, Spreading Wiggly, Columnar, Conical, Envelope Shrub,
+Mature Tree, Pendulous and Leafy Tree) plus the three-generation cork oak,
+eucalyptus and pine age series used by the biome forest. Crown shapes include
+ellipsoid, sphere, cylinder, cone, inverted cone, teardrop, umbrella, fan and
+box; taper modes include exponential, linear, inverse power, sigmoid, discrete
+branch order, pipe model and Da Vinci pipe model. Foliage clusters are
+generated on outer branches by a deterministic weighted sampler and drive
+leaf cards and impostor captions; they are not stamped as SDF leaf volumes.
+The old \code{FoliageDistanceFunction} SDF foliage primitive was removed as
+dead code, and \code{TreeHandler::applyToOctree()} emits branches only.
+
+Each tree's branch segments are converted to one
+\code{TaperedCapsuleDistanceFunction} per segment, collected into
+\code{tree::TreeGeometry}, wrapped in one \code{MultiUnionDistanceFunction}
+with a flat bounding-volume hierarchy over segment bounds, and stamped into
+the target octree with one \code{Octree::apply()} per tree instance. The hard
+union is $F=\min_i F_i$ with no blend extent, so its enclosing AABB is exact
+for the collected capsules; a future smooth union would need to widen the
+box by its blend radius. The branch radius floor is
+\code{minSize * 0.5 / scale}, and the preset generation caps (\code{maxNodes},
+\code{maxClusters}) keep tree skeletons light. Optional per-tree light
+emission is disabled for every preset by default and exposed only in the
+Generated Tree editor; the tree light geometry is a crown-centre point light
+with an optional post-process halo.
+
+\begin{metricbox}[: Single-union stamp versus per-segment applies]
+On the development host, replacing one \code{Octree::apply()} per branch with
+one whole-tree union changed Cork Oak Old (922 branches) from 459 ms to
+173 ms (2.6 times), Paper 6b conical (471 branches) from 277 ms to 109 ms
+(2.5 times) and Paper 3a dense (412 branches) from 185 ms to 107 ms (1.7
+times). Forest LOD measurements at a 6 m leaf similarly reduced Cork Oak Old
+from 590 ms to 245 ms, Paper 6b from 325 ms to 134 ms and Paper 3a from
+224 ms to 150 ms. Stored node counts changed only by a handful of nodes on
+the same root; near-surface occupancy was identical outside points within
+0.03 m of the zero crossing. The union's BVH keeps each distance/corner
+query local to nearby capsules, and collecting capsules costs about 0.2 ms
+per tree.
+\end{metricbox}
+
+\subsection{Shared model cache and forest placement}
+
+The app-owned \code{BiomeTreeCache} generates and bakes the nine biome tree
+models once (three families times three generations) and returns an immutable
+set of \code{BiomeTreeModel} entries, each holding the \code{TreeHandler} and
+its shared \code{LayerImpostorAtlas}. The first forest that needs trees pays
+the one-time generation and impostor bake; Main/Open World, Lisbon and Madeira
+then only place instances, build per-layer leaf-card templates and stamp the
+SDF. The cache is thread-safe with cancellation and its build concurrency is
+bounded by \code{VULKAN_TREE_BAKE_UNITS}. \code{GlobalTrees} owns the shared
+Main/Open World layers; Lisbon and Madeira create scene-local layers with
+the same ids 3..11, as described in the scenes and worlds chapter.
+
+\code{sceneforest::build()} is the shared placement and stamp entry point. It
+resolves the cached models, calls \code{treeimpostor::findBiomeForests} to
+place groves and instances, stamps the SDF branch union into the target
+octrees and creates per-layer card templates and impostor instances. With
+\code{BuildSettings::forestMask} set to an OSM \code{ForestMask}, only
+candidates inside mapped woodland are accepted and the grass-material gate
+becomes a land/slope gate; the 32 m candidate lattice is hash-split across
+the three family passes so together they cover each eligible cell once, and a
+capped budget visits cells in hash order. \code{BuildSettings::fullDensity}
+enables the unmasked lattice for the app-global forest. \code{prioritizeView}
+and \code{preferredCenter} start the nearest unit first; placement, instance
+order and stamp work are identical under ordering. \code{SceneForestBuild}
+runs the same build on its own worker thread and exposes completed units
+through a single-thread callback so the scene can attach cards and impostors
+progressively.
+
+\code{memorySafeTreesPerFamily()} guards the authored defaults. It uses a
+conservative 768 KiB per tree and caps the request to the smaller of one
+quarter of physical RAM and half of currently available RAM, and clamps the
+total to the measured 15,000-tree complete-render ceiling, which is the
+default fallback cap when a scene requests more. The guard logs a
+memory warning only when it lowers the request; \code{VULKAN_TREE_MEMORY_BUDGET_MB}
+and \code{VULKAN_TREE_MEMORY_GUARD=0} tune it, while an explicit
+\code{VULKAN_TREES_PER_FAMILY} bypasses it for density sweeps. Global Main
+and Open World request 5,000 trees per family through this guard; Main's
+procedural gates expose about 760 eligible cells and the default fills 713
+trees. Lisbon and Madeira request 13,100 trees per family (39,300 total)
+before the guard reduces the count on a given host.
+
+\subsection{Measured forest scaling and the node-table wall}
+
+The stress report in \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex} measured the
+Madeira scene-local forest across 7,200, 15,000 and higher requests. The
+series below is the measured 64 m-scatter baseline from that report; the
+current loaders use the 32 m mapped-woodland lattice and shared card sets.
+The key result is that placement is cheap (about 1.2--1.3 s at every level)
+while the tree SDF stamp is about 98\% of stamp busy time and the raymarch
+node table saturates at 7,200 trees because terrain alone already occupies
+5.36 million of the 7,340,032-node cap. The 18,839 placement ceiling in the
+table is the old 64 m woodland pool limit, not the requested total.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{forest-scaling.png}
+\caption{Measured Madeira forest scaling from the stress runs in the forest
+density report: generation time, octree node saturation at the 7,340,032-node
+cap and CPU/GPU memory versus generated tree count. Crosses mark incomplete
+runs; the chart is an analysis figure generated from recorded run data, not a
+rendered frame.}
+\label{fig:forest-scaling}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.0cm}Y@{}}
+\toprule
+Measured quantity & Result from the density report \\
+\midrule
+Scale series & Requests 7,200 and 15,000 generated and rendered; requests at 7,500--13,100 per family clamped to 18,839 placements by the old 64 m pool; 18,000 uploaded all cards but was killed at the table rebuild. \\
+Generation and stamp & Placement 1.16--1.30 s; stamp 407.9 s (7,200), 930.2 s (15,000) and 1,270.8 s (18,839) with SDF busy share 98.3--98.4\% and leaf-card builder about 2\%. \\
+Raymarch nodes & Cap 7,340,032 nodes of 96 B each. Terrain alone 5,358,286; 7,200 stores 1,981,739 forest nodes and prunes 8,137,261 surface children (19.6\% stored); 15,000 stores the same 1.98M and prunes 13,962,124 (12.4\% stored). \\
+Memory and frames & Pre-sharing: 7,200 trees used about 10.78M cards, 7.25 GiB CPU RSS and 7,086 MB VRAM at 3.22 FPS; 15,000 used 22.45M cards, 12.10 GiB RSS and 7,977 MB VRAM at 3.00 FPS; the 18,000 run reached 8,319 of 8,621 MB VRAM before the table rebuild. \\
+Shared-card change & After uploading one local-space card set per model, nine sets hold 13,472 shared cards (1.03 MiB); 15,000 tree transforms add 0.69 MiB, while rendered instances remain 22,453,296 cards. Post-sharing runs completed 15,000 and 18,000 at 6,264 MB VRAM with 10.50/11.68 GiB CPU RSS and 3.06/2.83 FPS. \\
+Main default & Shared global forest fills 713 trees from Main's eligible cells, nine shared card sets and 1,066,688 rendered cards, with 2.9 GiB peak RSS. \\
+\bottomrule
+\end{tabularx}
+\caption{Measured forest scaling limits and the shared-card change.}
+\label{tab:forest-scaling}
+\end{table}
+
+The practical consequences are explicit. The node limit is the SDF
+representation wall: doubling from 7,200 to 15,000 adds no stored forest
+detail and only increases pruning, and higher tree counts eventually exceed
+the device-local memory budget when the card upload and table rebuild
+coexist. This is why the default host-memory guard clamps to the measured
+15,000 complete-render ceiling and why the current code shares card sets per
+model. Raising the ceiling further requires streaming a near ring or
+instancing canonical tree SDFs; coarser forest leaves and card-LOD caps are
+the configuration-level levers documented in the report.
+
+\section{Leaf cards and far tree impostors}
+
+\subsection{Shared leaf-card renderer}
+
+\code{foliage::FoliageSystem} is a deterministic Vulkan-free CPU builder. For
+one tree model it walks \code{tree.generator.foliage}, scatters cards inside
+each selected cluster ellipsoid, re-orthonormalises each card basis after the
+model transform, applies tilt and a deterministic phase, and lowers card
+stiffness from about 1 near the trunk to about 0.1 at the crown. Every card
+gets a rank 0..15 inside its cluster packed above its atlas cell in
+\code{FoliageInstance::atlasCell}; with more than sixteen cards per cluster
+the rank repeats, and with fewer it still spans 0..15 so the vertex shader's
+rank LOD thins every cluster proportionally. \code{buildTemplate()} produces
+one local-space card set per tree model; every tree instance stores only one
+48-byte transform. \code{buildTree()}/\code{appendTree()} remain explicit
+transform variants for one-off assets.
+
+The atlas is built from the CC0 AmbientCG leaf source sheets by
+\fpath{scripts/build_leaf_atlas.sh}. Three 2048 by 1024 maps (\code{color},
+\code{normal}, \code{params}) each pack a 4 by 2 grid of 512-pixel cells;
+cells 0--5 are populated: 0/1 cork oak, 2/3 eucalyptus and 4/5 pine, each a
+deterministic ten-leaf spray around a short stem. The params map packs
+R = AO, G = roughness, B = opacity, A = 1, and the normal map is
+tangent-space. \code{FoliageRenderer::init()} splits the six populated cells
+into six array layers per map, each with a full mip chain (sRGB colour, linear
+normal and params); array layers plus clamp-to-edge prevent a coarse mip of
+one spray from bleeding into a neighbouring cell. Embedded atlas layout and
+representation facts are summarized below.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{3.2cm}Y@{}}
+\toprule
+Representation & Layout and per-instance contract \\
+\midrule
+Leaf-card atlas & Three RGBA maps (colour sRGB, normal linear, params linear) of 2048 by 1024, 4 by 2 cells of 512 px; cells 0--5 populated (cork 0/1, eucalyptus 2/3, pine 4/5); six 512 px array layers per map with full per-layer mips; params R AO, G roughness, B opacity, A 1. \\
+Leaf-card geometry & One shared unit quad per renderer: 4 vertices (position and UV, 64 B) plus 6 32-bit indices (24 B); one indexed instanced draw per shared card set with instance count card count times tree count. \\
+Card and tree records & \code{FoliageInstance} is 80 B (centre/size, axis X/stiffness, axis Y/phase, packed axis Z cell/rank, tint/fade) shared per model; one 48 B per-tree transform (position, scale, rotation quaternion) per placement. \\
+Leaf-card shading & Two-sided opaque alpha-cutout quad, no blending, depth test/write; no alpha-to-coverage because the solid target is single-sample. Branch sway and per-card flutter run in the vertex shader from the shared wind. \\
+Tree impostor atlas & 12 yaw columns (30 degrees apart) by 4 pitch rows (6, 22, 42 and 90 degrees camera elevation), 256 px cells: 3072 by 1024 RGBA8 premultiplied albedo + coverage with a 12-level mip chain (12 MiB base + 4 MiB mips per model). \\
+Impostor shading atlas & 128 px cells in the same 12 by 4 layout: 1536 by 512 RGBA8, RG octahedral tree-space normal, B foliage/trunk mask, A baked canopy AO; sampled at LOD 0 only (no mips) and re-lit by the live scene light. \\
+Impostor runtime & Vertex shader blends the four nearest atlas cells (two yaw columns by two pitch rows) and culls instances nearer than the per-asset hand-off distance; fragment shader normalises premultiplied coverage, applies a screen-space Bayer dither as the single-sample A2C approximation, and rotates/flips the stored normal into the world viewer hemisphere. \\
+Bake quality tier & Pitch rows 1 (22 degrees) and 3 (90 degrees) bake at full 256 px colour and 128 px shading; rows 0 and 2 use half resolution and area downsampling into the fixed cell grid. \code{VULKAN_BAKE_FULL_QUALITY=1} forces all rows to full resolution. \\
+\bottomrule
+\end{tabularx}
+\caption{Leaf-card and tree-impostor atlases and payload layouts.}
+\label{tab:foliage-atlases}
+\end{table}
+
+\code{FoliageRenderer::setForest()} uploads the shared card sets and tree
+transforms once per scene publish into two storage buffers; \code{draw()}
+composes them in the vertex shader and records one indexed instanced draw per
+shared set inside the active solid colour/depth scope after terrain and tree
+impostors. Cards are two-sided (\code{VK_CULL_MODE_NONE}) with depth test and
+depth write, alpha cutout and no blending. Alpha-to-coverage is intentionally
+not enabled because the solid target is single-sample; the fragment shader
+emits alpha 1 and discards below the cutoff. The vertex stage applies a
+height/stiffness-based whole-card sway along the wind and a per-corner
+flutter along the card normal/wind/up, with a per-tree phase offset so
+neighbouring trees do not sway in lockstep. The branch SDF remains static;
+only cards move.
+
+The per-card projected-height LOD runs in the vertex shader with no extra
+compute or indirect stage. The projected height is
+\begin{equation}
+  h_{\text{proj}}=\frac{0.5\,s\,|P_{1,1}|}
+  {\max(\text{cameraDistance},10^{-3})},
+\end{equation}
+where $P_{1,1}$ is the vertical projection scale (so the metric is
+resolution-independent). Cards keep all 16 ranks when
+$h_{\text{proj}}\ge0.010$ (about 11 px at 1080p), 8 ranks down to 0.003
+(about 3 px) and 4 ranks below that. The LOD uses the pre-fade card size so
+the limit cannot flicker as a card shrinks at the cull edge; ranks at or
+above the limit take the degenerate vertex path. At the audit cork camera
+this drops 74,150 of 161,664 cards (45.9\%) before rasterisation while
+leaving near crowns untouched. The complementary build-time rank cap is
+opt-in and off by default: \code{VULKAN_FOLIAGE_CARD_RANKS=<1..16>} caps the
+shared template globally and \code{VULKAN_FOLIAGE_CARD_LOD=<metres>:<far
+ranks>} selects a near/far cap, while the default keeps all 16 ranks and the
+runtime 16/8/4 tiers. A build-time cap changes the shared template and is
+therefore global to every instance of that model; per-instance distance
+thinning remains the vertex shader's job. \code{FoliageSettings::cullDistance}
+(default 2500 m) fades cards out at the edge and is capped at the impostor
+hand-off distance so near cards and far billboards meet without a gap.
+
+\begin{decisionbox}[: Keep shared cards per model, thin ranks at runtime]
+A per-card world-space stream grows with tree count and forced the old forest
+to hold hundreds of megabytes to gigabytes of card copies. The current design
+uploads one local-space card set per tree model and one 48-byte transform per
+tree, then composes world cards in the vertex shader. Build-time card LOD is
+kept opt-in because it changes the shared template for every instance and
+cannot vary with camera distance; the default runtime projected-height LOD
+(16/8/4 ranks) is the distance control, and the near crown keeps every rank.
+The far impostor hand-off is independent of card LOD.
+\end{decisionbox}
+
+\subsection{Near/far hand-off and root visibility}
+
+\code{TreeImpostorRenderer} uploads each layer's shared atlas once and draws
+instanced camera-facing quads in the solid colour/depth pass. The vertex
+shader selects the nearest two yaw columns and cross-fades the two nearest
+pitch rows, culls instances inside the per-asset hand-off distance (or inside
+the full-impostor near-zero distance when the layer's Render gate is off) and
+applies wind sway only to the upper quad vertices scaled by the instance sway
+value (zero for static landmarks). The fragment shader samples the four
+cells, divides the premultiplied sum by its coverage alpha, applies the
+coverage dither, rotates the shading normal by the same tree yaw used for the
+SDF stamp and re-lights it with the live scene sun and Moonlight. The shading
+atlas is sampled with explicit LOD 0 because averaging opposite-facing leaf
+normals across cells would cancel the canopy normal.
+
+Near and far representations share the same tree model, world transform and
+leaf art. The SDF tree and leaf cards own the near range; the billboard owns
+the far range. \code{MyApp} computes the per-frame hidden-root bitmask (a
+32-bit push constant in the raymarch renderer) and the matching billboard/card
+hand-off in the same frame, so no frame can show both a stale SDF root and no
+billboard. A layer with Render on and Impostor off keeps the real SDF at all
+distances; Render off and Impostor on pushes a near-zero cull distance so the
+billboard covers the near range while the hidden-root mask hides the real
+root; both on use the automatic split with reveal at 110\% of the impostor
+distance and hide at 130\% hysteresis. The root stays in the raymarch table
+even while hidden; switching representations only changes the visibility bit,
+the impostor instance cull and the visible leaf-card prefix, never requiring a
+table rebuild or re-upload. For Lisbon/Madeira the nine forest roots form the
+trailing table tail, so the per-frame pass trims trailing hidden roots and the
+matching leaf-card tail; landmark layers use static impostors with zero sway.
+
+\begin{pitfallbox}[: Forcing card LOD or hiding roots affects more than one
+representation]
+A build-time rank cap removes ranks from the shared template for every
+instance and changes the card hash; it must be gated against the maximal
+overdraw replay before becoming a default. The runtime LOD tiers only
+degenerate vertices, never remove cards, and are safe to keep on. On the
+hand-off side, hiding an SDF root without removing its leaf-card tail leaves
+near cards floating over billboards, and trimming only the root count without
+the card prefix mismatches instance counts. Both are updated together in the
+same per-frame pass, with hysteresis preventing chatter.
+\end{pitfallbox}
+
+\section{Desert plants}
+
+\code{models/plants/} implements four Fibonacci-patterned families for the
+Desert biome: Saguaro Cactus, Spiral Agave, Flowering Yucca and Desert
+Sunflower, each with a young and mature generation (eight models total). The
+golden angle used throughout is $2\pi(1-1/\varphi)\approx137.5078^\circ$;
+successive organs placed at multiples of it never align. Cactus ribs and
+spines spiral on Fibonacci counts (8/13 and 21/34), agave and yucca leaves
+radiate at golden-angle azimuths, yucca flower clusters sit on a
+golden-angle spike, and the sunflower places flower clusters on a
+Fibonacci/Vogel disc and stem leaves on a spiral. \code{plantbiome::generatePlant()}
+returns a species-neutral \code{tree::TreeHandler} built from standalone
+capsules with two-node branches, so \code{TreeGeometry}, whole-plant union
+stamping, \code{FoliageSystem} card templates and \code{treeimpostor::bakeAtlas}
+operate unchanged. The near plant SDF uses the green \code{Abstract_Organic_004}
+material (index 82) and a 0.35 m minimum mesh size; models are normalised to
+the origin/+Y and scaled to world metres from their catalogue height.
+
+\code{PlantCache} mirrors \code{BiomeTreeCache}: it lazily generates the eight
+models once and bakes their twelve-by-four impostor atlases with an explicit
+leaf-cell pair base (pine cells for yucca, cork cells for sunflower; cactus
+and agave carry no leaf cards), bounded by \code{VULKAN_PLANT_BAKE_UNITS}
+(default four workers). \code{DesertLoader} creates eight scene-local layers
+with reserved ids 17..24, named from the plant catalogue. With default
+\code{VULKAN_PLANTS_PER_LAYER=10} it places eighty instances across the eight
+layers: two golden-angle showcase rings south of the origin in front of the
+default camera plus a Fibonacci-disc scatter filtered by map bounds, rock
+exclusion radii, slope (\code{normal.y >= 0.86}), height band and a 13 m
+minimum spacing. Each spot stamps one whole-plant capsule union into its
+layer's octree through \code{TreeHandler::applyToOctree()} and shares one
+per-layer leaf-card template, layer tint and 48-byte transforms; every layer
+gets one shared twelve-by-four impostor atlas with an impostor hand-off
+distance of 65 m. \code{app::VegetationSampler} skips plant roots
+(\code{isPlantLayer}) alongside tree roots so the grass sampler never seeds
+blades around plant capsules. Saved bundles restore plant layers by matching
+their reserved names, and \fpath{scripts/test_plants.sh} (CPU catalogue and
+generate/stamp checks) plus \fpath{scripts/test_desert.sh} (headless 80
+instances across eight layers, validation clean) cover the system.
+
+\begin{modulebox}[: Vegetation module map]
+\fpath{vegetation/} holds rule records, forest configuration,
+\code{VegetationDistribution} and \code{MaterialVegetationContext};
+\fpath{materials/} owns the mix evaluator and library;
+\fpath{models/tree/} owns the attractor field, generator, skeleton presets and
+\code{TreeHandler}; \fpath{models/tree/foliage/} owns leaf-card settings,
+atlas cell families and \code{FoliageSystem}; \fpath{models/plants/} owns the
+Fibonacci plant catalogue and generator; \fpath{scenes/} owns
+\code{GlobalTrees}, \code{PlantCache}, \code{BiomeForestBuilder} and forest
+placement; \fpath{utils/} owns \code{TreeImpostor}, \code{LayerImpostor} and
+\code{GrassPlacement}; \fpath{app/} owns the live \code{VegetationSampler};
+\fpath{vulkan/renderer/vegetation/}, \fpath{foliage/} and \fpath{tree/} own
+the GPU passes; \fpath{shaders/renderer/vegetation/},
+\fpath{shaders/renderer/foliage/}, \fpath{shaders/renderer/tree/} and
+\fpath{shaders/includes/vegetation/} hold the corresponding shader code.
+\end{modulebox}
+
+\begin{retiredbox}[: Retired foliage SDF, per-segment stamps and per-instance cards]
+The old \code{FoliageDistanceFunction} SDF foliage volume is removed; tree
+SDFs contain branch capsules only and leaf cards are the sole near leaf
+representation. The per-branch \code{Octree::apply()} stamp loop is replaced
+by one whole-tree union stamp per instance. The old world-space per-instance
+leaf-card vector (80 bytes per card per tree, copied and concatenated per
+scene) is replaced by shared local-space card sets and 48-byte per-tree
+transforms. The retained GPU grass placement compute path is a reference
+implementation only, not the live grass path. Forest density numbers from the
+early per-segment baseline are historical; the shared-card and 32 m lattice
+update supersedes them.
+\end{retiredbox}

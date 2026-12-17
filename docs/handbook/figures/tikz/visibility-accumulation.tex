@@ -1,0 +1,38 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % ray layers
+  \draw[flow,line width=1.0pt] (0.2,1.8) -- (12.2,1.8);
+  \node[labelbox] at (0.55,2.08) {camera ray};
+  \foreach \x/\lab/\col/\al in {
+    2.4/{layer 0\\opaque solid}/{blue!25}/{$\alpha=1$},
+    5.6/{layer 1\\transparent}/{orange!25}/{$\alpha=0.35$},
+    8.7/{layer 2\\transparent}/{green!22}/{$\alpha=0.25$},
+    11.1/{later root\\water/solid}/{purple!18}/{accumulate}} {
+    \filldraw[fill=\col,draw=ink!45,rounded corners=2pt] (\x-0.75,1.18) rectangle (\x+0.75,2.42);
+    \node[align=center] at (\x,1.80) {\lab\\\al};
+  }
+  \draw[ray] (0.9,2.48) -- (2.15,2.48);
+  \node[note,anchor=west] at (2.75,2.85) {front-to-back colour/opacity accumulation until \code{opacityThreshold} or an opaque layer};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (4.6,2.55) -- (6.6,2.55)
+    node[midway,above=4pt] {continue behind transparent hit};
+  % visibility pixel
+  \node[font=\small\bfseries] at (6.2,0.48) {8 B/px frame-slot visibility map};
+  \foreach \i/\lab/\col in {
+    0/{bits 0–31: depth quantization}/{panel},
+    1/{bits 32–47: Q16 opacity + 2-bit state}/{blue!8},
+    2/{bits 48–55: resolved ray-class mask}/{green!9},
+    3/{bits 56–63: state flags/epoch}/{orange!9}} {
+    \filldraw[fill=\col,draw=ink!30] (\i*3.0,0.02) rectangle ++(2.9,0.35);
+    \node[tiny] at (\i*3.0+1.45,0.195) {\lab};
+  }
+  \node[note,anchor=west,text width=12.2cm] at (0,-0.35)
+    {primary, water-lobe, shadow and GI rays query their class bit before marching; rejected rays perform zero steps; resolved pixels skip already-finished classes};
+\end{tikzpicture}
+\caption{Front-to-back visibility accumulation and the per-pixel ray visibility
+map. Opaque hits terminate a pixel; transparent hits continue the primary ray
+from just behind the accepted hit and accumulate straight colour and coverage
+alpha. The 8-byte visibility word lets secondary ray classes reject pixels in
+which their contribution cannot be visible.}
+\label{fig:visibility-accumulation}
+\end{figure}

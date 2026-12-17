@@ -36,12 +36,7 @@ float procGraphShiftLipschitzWorld(const ProceduralSdfGraphGpu g,
 }
 
 #ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
-Proc3Sample procGraphSampleToProc3Lod(const ProceduralSdfGraphGpu g,
-                                      const ProceduralTextureParamsGpu p,
-                                      vec3 q, float qPixel) {
-    const ProcGraphSample s = procGraphEvaluateStudioLod(g, p, q, qPixel);
-    if (s.validity <= 0.5f)
-        return procEvaluateMaterial3DLod(p, q, qPixel);
+Proc3Sample procGraphSampleToProc3Convert(const ProcGraphSample s) {
     Proc3Sample r;
     r.height = clamp(s.height, 0.0f, 1.0f);
     r.relief = clamp(-s.sd * 1.65f, -1.0f, 1.0f);
@@ -58,10 +53,102 @@ Proc3Sample procGraphSampleToProc3Lod(const ProceduralSdfGraphGpu g,
     return r;
 }
 
+Proc3Sample procGraphSampleToProc3Lod(const ProceduralSdfGraphGpu g,
+                                      const ProceduralTextureParamsGpu p,
+                                      vec3 q, float qPixel) {
+    const ProcGraphSample s = procGraphEvaluateStudioLod(g, p, q, qPixel);
+    if (s.validity <= 0.5f)
+        return procEvaluateMaterial3DLod(p, q, qPixel);
+    return procGraphSampleToProc3Convert(s);
+}
+
 Proc3Sample procGraphSampleToProc3(const ProceduralSdfGraphGpu g,
                                    const ProceduralTextureParamsGpu p,
                                    vec3 q) {
     return procGraphSampleToProc3Lod(g, p, q, 0.0);
+}
+
+// Shading sample of one procedural entry: graph studio sample when a graph is
+// present and allowed, legacy 3D profile evaluator otherwise. The studio
+// evaluation and legacy fallback each have one static call site; the previous
+// wrapper duplicated the fallback evaluator in both branches.
+Proc3Sample procEntrySampleLod(bool allowGraph, bool useEntryGraphs,
+                               int graphIndex,
+                               const ProceduralTextureParamsGpu p, vec3 q,
+                               float qPixel) {
+    if (allowGraph) {
+        ProceduralSdfGraphGpu g;
+        if (useEntryGraphs) g = proceduralLab.entryGraphs[graphIndex];
+        else g = proceduralLab.definitionGraphs[graphIndex];
+        if (g.header.x > 0u && g.header.w != PROC_GRAPH_NO_INPUT) {
+            const ProcGraphSample s = procGraphEvaluateStudioLod(g, p, q, qPixel);
+            if (s.validity > 0.5f) return procGraphSampleToProc3Convert(s);
+        }
+    }
+    return procEvaluateMaterial3DLod(p, q, qPixel);
+}
+
+// Sample + raw normalized geometry relief (clamp(-sd * 1.65, -1, 1)) of
+// one procedural entry from a single graph/legacy evaluation. Used by the
+// material mixer to obtain both the shading sample and the bump height
+// without duplicating the procedural evaluator.
+Proc3Sample procEntrySampleAndGeoRelief(
+        bool allowGraph, bool useEntryGraphs, int graphIndex,
+        const ProceduralTextureParamsGpu p, vec3 q, float qPixel,
+        out float geoRelief) {
+    geoRelief = 0.0;
+    if (allowGraph) {
+        ProceduralSdfGraphGpu g;
+        if (useEntryGraphs) g = proceduralLab.entryGraphs[graphIndex];
+        else g = proceduralLab.definitionGraphs[graphIndex];
+        if (g.header.x > 0u && g.header.w != PROC_GRAPH_NO_INPUT) {
+            const ProcGraphSample s = procGraphEvaluateStudioLod(g, p, q, qPixel);
+            if (s.validity > 0.5f) {
+                geoRelief = clamp(-s.sd * 1.65, -1.0, 1.0);
+                return procGraphSampleToProc3Convert(s);
+            }
+        }
+    }
+    const Proc3Fields f = proc3FamilyFields(p, q);
+    const Proc3Sample r = proc3EvaluateFieldsLod(p, f, q, qPixel);
+    geoRelief = clamp(-min(f.sdSolid, f.sdAccent) * 1.65, -1.0, 1.0);
+    return r;
+}
+
+// Raw geometry/height pair for one procedural entry. Graph evaluation and the
+// legacy family evaluator each have one static call site; graph geometry uses
+// the graph field even without an output node, while the height matches the
+// original studio sample/legacy fallback contract.
+void procEntryRaw(bool allowGraph, bool useEntryGraphs, int graphIndex,
+                  const ProceduralTextureParamsGpu p, vec3 q, float qPixel,
+                  out float sd, out float height) {
+    bool hasGraph = false;
+    bool graphValid = false;
+    ProcGraphValue gv;
+    if (allowGraph) {
+        ProceduralSdfGraphGpu g;
+        if (useEntryGraphs) g = proceduralLab.entryGraphs[graphIndex];
+        else g = proceduralLab.definitionGraphs[graphIndex];
+        hasGraph = g.header.x > 0u;
+        graphValid = hasGraph && g.header.w != PROC_GRAPH_NO_INPUT;
+        if (hasGraph) gv = procGraphEvaluateValueLod(g, p, q, qPixel);
+    }
+    if (!hasGraph || !graphValid) {
+        Proc3Fields f = proc3FamilyFields(p, q);
+        const float fsd = min(f.sdSolid, f.sdAccent);
+        const float fh = clamp(0.5 + 0.5 * proc3ReliefOfFields(p, f),
+                               0.0, 1.0);
+        if (!hasGraph) {
+            sd = fsd;
+            height = fh;
+        } else {
+            sd = gv.sd;
+            height = fh;
+        }
+    } else {
+        sd = gv.sd;
+        height = clamp(gv.height, 0.0, 1.0);
+    }
 }
 #endif
 
@@ -112,6 +199,88 @@ float proc3ReliefMeters(const ProceduralTextureParamsGpu p) {
            clamp(p.shapeB.w, 0.0, 2.0);
 }
 
+// Signed tile-space field of one procedural entry: graph SDF when a graph is
+// present and allowed, legacy 3D family field otherwise. Both evaluators share
+// this single static call site so inlining does not duplicate them per branch.
+float procEntryGeometrySd(bool allowGraph, bool useEntryGraphs, int graphIndex,
+                          const ProceduralTextureParamsGpu p, vec3 q) {
+    if (allowGraph) {
+        ProceduralSdfGraphGpu g;
+        if (useEntryGraphs) g = proceduralLab.entryGraphs[graphIndex];
+        else g = proceduralLab.definitionGraphs[graphIndex];
+        if (g.header.x > 0u)
+            return procGraphEvaluateGeometrySdf(g, p, q);
+    }
+    return proc3FamilySd(p, q);
+}
+
+void procProceduralBrushGeometry(int material, ProceduralTextureParamsGpu pp,
+                                 vec3 p, vec2 uvS, float contributionScale,
+                                 float matBand, bool shift,
+                                 bool allowNonLabGraph,
+                                 out float shiftWorld, out float rawSd) {
+    const bool lab = proc3IsLabBrush(material);
+    const int count = lab ? procLabActiveCount() : 1;
+    ProcLabWeights lw;
+    if (lab) lw = procLabComputeWeights(p);
+    const float globalScale = max(proceduralLab.backgroundResponse.w, 1.0e-4);
+    const float wsNonLab = proc3WorldScale(uvS, contributionScale);
+    const int base = clamp(brushBaseIndex(material), 0, 112);
+    shiftWorld = 0.0;
+    rawSd = 0.0;
+    for (int i = 0; i < count; ++i) {
+        float w = 1.0;
+        float relief = matBand;
+        bool allowGraph = false;
+        bool useEntryGraphs = false;
+        int graphIndex = base;
+        ProceduralTextureParamsGpu params = pp;
+        vec3 q = p * wsNonLab;
+        if (lab) {
+            const ProceduralLabEntryGpu e = proceduralLab.entries[i];
+            w = lw.w[i];
+            relief = procLabEntryReliefMeters(e.params);
+            if (w <= 1.0e-6 || relief <= 1.0e-6) continue;
+            allowGraph = true;
+            useEntryGraphs = true;
+            graphIndex = i;
+            params = e.params;
+            const float ws = procLabEntryWorldScale(
+                uvS, contributionScale * globalScale * e.coverage.y);
+            q = lw.coord * ws;
+        } else if (allowNonLabGraph) {
+            allowGraph = true;
+        }
+        const float sd = procEntryGeometrySd(allowGraph, useEntryGraphs,
+                                             graphIndex, params, q);
+        if (lab) {
+            shiftWorld += w * clamp(-sd * 1.65, -1.0, 1.0) * relief;
+        } else {
+            rawSd = sd;
+            if (shift)
+                shiftWorld = clamp(-sd * 1.65, -1.0, 1.0) * matBand;
+        }
+    }
+}
+
+// World-space signed displacement (metres) of the composed Lab 3D SDF relief:
+// weighted sum of each active entry's actual graph/legacy shift field at its
+// own tile coordinate and mapping scale. Routes through the shared
+// procProceduralBrushGeometry() loop so shading/preview code does not inline a
+// second copy of the geometry interpreter.
+float procLabGeometryDisplacementMeters(vec3 worldPos, vec2 uvScale,
+                                        float contributionScale) {
+    if (procLabActiveCount() <= 0) return 0.0;
+    const int labBrush = brushMakeProcedural(BRUSH_LAB_BASE);
+    float shiftWorld;
+    float rawSd;
+    procProceduralBrushGeometry(labBrush, proc3BrushParams(labBrush), worldPos,
+                                uvScale, contributionScale,
+                                procLabGeometryReliefMeters(), true, false,
+                                shiftWorld, rawSd);
+    return shiftWorld;
+}
+
 float proc3BrushReliefMeters(int brush) {
     if (proc3IsLabBrush(brush)) return procLabGeometryReliefMeters();
     if (!brushIsProcedural(brush) || brushBaseIndex(brush) < 0) return 0.0;
@@ -153,65 +322,126 @@ float proc3BrushCellBoundaryDistance(int brush, vec3 worldPos, vec3 worldDir,
 float proc3DisplacementMeters(int brush, vec3 worldPos, vec2 uvScale,
                               float contributionScale) {
     if (!proc3BrushEnabled(brush)) return 0.0;
-    if (proc3IsLabBrush(brush))
-        return procLabGeometryDisplacementMeters(worldPos, uvScale, contributionScale);
+    const bool lab = proc3IsLabBrush(brush);
     ProceduralTextureParamsGpu p = proc3BrushParams(brush);
-    float reliefM = proc3ReliefMeters(p);
-    if (!(reliefM > 1.0e-6)) return 0.0;
-    float ws = proc3WorldScale(uvScale, contributionScale);
-    vec3 q = worldPos * ws;
-    const int base = clamp(brushBaseIndex(brush), 0, 112);
-    const ProceduralSdfGraphGpu g = proceduralLab.definitionGraphs[base];
-    if (g.header.x > 0u) return procGraphShiftWorld(g, p, q, reliefM);
-    float tileWorld = 1.0 / max(ws, 1.0e-6);
-    return procMaterial3DShiftWorld(p, q, tileWorld, reliefM);
+    float reliefM = lab ? procLabGeometryReliefMeters() : proc3ReliefMeters(p);
+    if (!lab && !(reliefM > 1.0e-6)) return 0.0;
+    float shiftWorld;
+    float rawSd;
+    procProceduralBrushGeometry(brush, p, worldPos, uvScale, contributionScale,
+                                reliefM, true, true, shiftWorld, rawSd);
+    return shiftWorld;
 }
 
 // Normalized 0..1 height (slice/debug helper).
-float proc3NormalizedHeight(int brush, vec3 worldPos, vec2 uvScale,
-                            float contributionScale) {
-    if (!proc3BrushEnabled(brush)) return 0.5;
-    if (proc3IsLabBrush(brush)) {
-        float relief = procLabGeometryReliefMeters();
-        if (!(relief > 1.0e-6)) return 0.5;
-        float h = procLabGeometryDisplacementMeters(worldPos, uvScale, contributionScale);
-        return clamp(0.5 + 0.5 * (h / relief), 0.0, 1.0);
-    }
+// Combined shading sample + normalized 0..1 geometry height of one procedural
+// contribution. Both derive from the same per-entry evaluation (graph sample or
+// legacy 3D fields), so the material mixer runs the procedural evaluator once
+// instead of separately for shading and bump dominance.
+Proc3Sample proc3EvaluateBrushSampleAndHeightLod(
+        int brush, vec3 worldPos, vec2 uvScale, float contributionScale,
+        float pixelWorld, out float geoHeight) {
+    geoHeight = 0.5;
+    if (!proc3BrushEnabled(brush)) return Proc3Sample(0.5, 0.0, vec3(0.0), 0.5,
+                                                      0.0, 1.0, 0.0, 0.0, 0.0,
+                                                      0.0, 0.0, 0.0);
+    const bool lab = proc3IsLabBrush(brush);
+    Proc3Sample res;
+    res.height = 0.0;
+    res.relief = 0.0;
+    res.albedo = vec3(0.0);
+    res.roughness = 0.0;
+    res.metallic = 0.0;
+    res.ao = 0.0;
+    res.primaryWeight = 0.0;
+    res.secondaryWeight = 0.0;
+    res.jointWeight = 0.0;
+    res.accentWeight = 0.0;
+    res.water = 0.0;
+    res.wet = 0.0;
+    ProcLabWeights lw;
+    int count = 1;
+    float mappingScale = 1.0;
     ProceduralTextureParamsGpu p = proc3BrushParams(brush);
-    vec3 q = proc3TileCoord(worldPos, uvScale, contributionScale);
-    const int base = clamp(brushBaseIndex(brush), 0, 112);
-    const ProceduralSdfGraphGpu g = proceduralLab.definitionGraphs[base];
-    if (g.header.x > 0u)
-        return procGraphSampleToProc3(g, p, q).height;
-    return procMaterial3DHeight(p, q);
-}
-
-// Full shading sample for one procedural contribution. Normal procedural
-// brushes keep the single-profile evaluator; the reserved lab brush evaluates
-// the active composition (all 3D material properties blended, never a flat
-// colour mix).
-Proc3Sample proc3EvaluateBrushSampleLod(int brush, vec3 worldPos,
-                                        vec2 uvScale, float contributionScale,
-                                        float pixelWorld) {
-    if (proc3IsLabBrush(brush)) {
-        return procEvaluateLabSampleLod(brush, worldPos, uvScale,
-                                        contributionScale, pixelWorld);
+    float wsNonLab = proc3WorldScale(uvScale, contributionScale);
+    int base = clamp(brushBaseIndex(brush), 0, 112);
+    float geoShift = 0.0;
+    if (lab) {
+        lw = procLabComputeWeights(worldPos);
+        count = procLabActiveCount();
+        mappingScale = proceduralLab.mapping.x > 0.5
+            ? max(abs(proceduralLab.mapping.y), 1.0e-6) : 1.0;
+        res.albedo += proceduralLab.background.rgb * lw.background;
+        res.roughness += clamp(proceduralLab.backgroundResponse.x, 0.02, 1.0) *
+                         lw.background;
+        res.metallic += clamp(proceduralLab.backgroundResponse.y, 0.0, 1.0) *
+                        lw.background;
+        res.ao += lw.background;
+        res.height += 0.5 * lw.background;
     }
-    ProceduralTextureParamsGpu p = proc3BrushParams(brush);
-    float ws = proc3WorldScale(uvScale, contributionScale);
-    vec3 q = worldPos * ws;
-    float qPixel = max(pixelWorld, 0.0) * ws;
-    const int base = clamp(brushBaseIndex(brush), 0, 112);
-    const ProceduralSdfGraphGpu g = proceduralLab.definitionGraphs[base];
-    if (g.header.x > 0u)
-        return procGraphSampleToProc3Lod(g, p, q, qPixel);
-    return procEvaluateMaterial3DLod(p, q, qPixel);
+    const float globalScale = max(proceduralLab.backgroundResponse.w, 1.0e-4);
+    for (int i = 0; i < count; ++i) {
+        float w = 1.0;
+        bool useEntryGraphs = false;
+        int graphIndex = base;
+        ProceduralTextureParamsGpu params = p;
+        vec3 q = worldPos * wsNonLab;
+        float qPixel = max(pixelWorld, 0.0) * wsNonLab;
+        float relief = 0.0;
+        if (lab) {
+            w = lw.w[i];
+            if (w <= 1.0e-6) continue;
+            ProceduralLabEntryGpu e = proceduralLab.entries[i];
+            relief = procLabEntryReliefMeters(e.params);
+            float ws = procLabEntryWorldScale(
+                uvScale, contributionScale * globalScale * e.coverage.y);
+            params = e.params;
+            q = lw.coord * ws;
+            qPixel = max(pixelWorld, 0.0) * mappingScale * ws;
+            useEntryGraphs = true;
+            graphIndex = i;
+        }
+        float geoRelief = 0.0;
+        Proc3Sample ps = procEntrySampleAndGeoRelief(
+            true, useEntryGraphs, graphIndex, params, q, qPixel, geoRelief);
+        if (!lab) {
+            geoHeight = clamp(ps.height, 0.0, 1.0);
+            return ps;
+        }
+        res.albedo += ps.albedo * w;
+        res.roughness += ps.roughness * w;
+        res.metallic += ps.metallic * w;
+        res.ao += ps.ao * w;
+        res.water += ps.water * w;
+        res.wet += ps.wet * w;
+        res.relief += ps.relief * w;
+        res.height += ps.height * w;
+        res.primaryWeight += ps.primaryWeight * w;
+        res.secondaryWeight += ps.secondaryWeight * w;
+        res.jointWeight += ps.jointWeight * w;
+        res.accentWeight += ps.accentWeight * w;
+        if (relief > 1.0e-6)
+            geoShift += w * geoRelief * relief;
+    }
+    res.albedo = clamp(res.albedo, 0.0, 1.0);
+    res.roughness = clamp(res.roughness, 0.02, 1.0);
+    res.metallic = clamp(res.metallic, 0.0, 1.0);
+    res.ao = clamp(res.ao, 0.0, 1.0);
+    res.water = clamp(res.water, 0.0, 1.0);
+    res.wet = clamp(res.wet, 0.0, 1.0);
+    res.relief = clamp(res.relief, -1.0, 1.0);
+    res.height = clamp(res.height, 0.0, 1.0);
+    const float reliefTotal = procLabGeometryReliefMeters();
+    geoHeight = (reliefTotal > 1.0e-6)
+        ? clamp(0.5 + 0.5 * (geoShift / reliefTotal), 0.0, 1.0)
+        : 0.5;
+    return res;
 }
-
 Proc3Sample proc3EvaluateBrushSample(int brush, vec3 worldPos, vec2 uvScale,
                                      float contributionScale) {
-    return proc3EvaluateBrushSampleLod(brush, worldPos, uvScale,
-                                       contributionScale, 0.0);
+    float geoHeight;
+    return proc3EvaluateBrushSampleAndHeightLod(
+        brush, worldPos, uvScale, contributionScale, 0.0, geoHeight);
 }
 #endif
 

@@ -1,0 +1,465 @@
+\chapter{Water rendering, foam and GPU droplets}
+\label{chap:water}
+
+\input{figures/tikz/water-lobes}
+
+Water is not a raster mesh or a separate water pass in the current renderer.
+A water layer is an ordinary octree root layer whose renderer kind is
+\code{LayerRendererType::Water}; the octree raymarcher marches solid and water
+roots in one traversal, writes a compact hit record and shades the accepted
+water surface inside the solid pass. The shading body then traces a reflection
+lobe and a refraction lobe through the same conservative SDF octree, composes
+them with the authored Fresnel/mirror mix, adds volumetric scattering, foam
+and Moonlight, and applies a surface SDF shadow. The second half of the
+chapter documents the independent GPU droplet simulation: particles collide
+with the same trilinear octree SDF and are rendered as ray-marched refractive
+spheres through a separate billboard pass.
+
+\section{Water as a transparent octree root layer}
+
+The flattened raymarch table stores one entry per renderable layer root with
+\code{kind} equal to 0 for Solid and 1 for Water. Primary traversal orders
+root intervals front-to-back and keeps the nearest accepted hit across every
+visible terrain root. A candidate water hit is accepted only when its
+geometric normal is sufficiently horizontal:
+\begin{equation}
+  \left|n_y\right| > 1.0\times 10^{-3},
+\end{equation}
+so the top and bottom faces of a water prism are visible (including from below
+the surface) while vertical side walls are rejected and treated as a
+non-surface. Solid layers carry no such restriction. Water roots never receive
+the solid material bump/displacement or the dynamic snow shell, and their
+marching target uses a finer relative LoD cell size
+(\code{RM_WATER_LOD_SCALE = 0.25}) so thin water prisms do not break into
+dotted islands at distance.
+
+The phrase ``water is transparent'' refers to how the layer is composed, not
+to alpha blending in the solid target. The water shader evaluates refraction
+through the volume to the lake/sea bed and reflection from the surface, mixes
+them with Fresnel, and writes the final opaque colour with alpha 1. Because
+the layer is still marked as a water root, the ray-visibility and opacity
+system treats it as its own surface kind: reflection and refraction lobes
+register \code{RV_CLASS_REFLECTION} and \code{RV_CLASS_REFRACTION}, the
+surface SDF sun shadow uses the distinct \code{RV_CLASS_WATER_SHADOW} class,
+and the per-pixel visibility predicate can reject a lobe or shadow before its
+march when its remaining contribution weight is below the configured epsilon.
+A generic transparent solid layer above water can continue the primary ray
+through its sampled opacity and then hit the water root in the same frame;
+the Visibility Test scene's optional water slab behind alpha plates exercises
+exactly this continuation. The water result itself is resolved completely
+inside \code{shadeRaymarchWaterSDF()} and therefore writes alpha 1.
+
+\paragraph{Surface motion and normals.}
+The SDF water interface is geometrically flat; the base interface normal
+comes from the trilinear interpolation of the octree corner SDF samples,
+while the visible swell and ripples are a shading normal and lobe-origin
+deformation. \code{rmWaterSurface()}
+samples the shared wind field for the local wind direction and speed, applies
+a saturating wind-sea amplitude response, evaluates the Gerstner wave train
+through the shared \code{Gerstner.glsl} helper, and combines the analytic
+inverse-transpose Jacobian normal with the per-pixel fBm ripple normal from
+\code{waterRippleNormal()}. The surface returns the perturbed interface normal
+\code{Nw}, a vertical height offset, the normalized swell crest and slope for
+foam, and a calm mask. Waves are disabled cleanly when \code{enableWaves} or
+bump amplitude is zero, in which case the ripple normal is still evaluated so
+the water does not collapse to a flat mirror. The surface uses the deep-water
+sentinel depth $-1$ because a water layer does not store a local column depth;
+this disables the shallow-water amplitude fade that would otherwise flatten
+the whole lake, leaving the shoreline case to the contact foam's measured
+refracted depth. Reflection and refraction ray origins are moved by the wave
+height and normal so the animated normal visibly moves both lobes.
+
+\section{Reflection, refraction and Fresnel composition}
+
+\code{shadeRaymarchWaterSDF()} receives the hit position, shading position,
+geometric normal \code{N}, wave normal \code{Nw}, view vector, camera-to-hit
+distance \code{nearestT}, the remaining pixel transmittance, and the sampled
+\code{RmWaterSurface}. Its authored composition mirrors the water material
+model:
+
+\begin{itemize}
+  \item The Schlick-style Fresnel base is
+  \begin{equation}
+    F=\clip\!\left(0.02+0.98(1-\vect{N}_w\cdot\vect{V})^{\text{fresnelPower}},
+    0,1\right),
+  \end{equation}
+  with \code{fresnelPower} clamped to 1..8. The reflection lobe's mirror
+  weight is \code{mix(F, 1, reflectionStrength)} unless
+  \code{uniformReflection} is set, in which case it is simply
+  \code{clamp(reflectionStrength,0,1)}. This exact expression is shared with
+  the historical raster water reference so the authored Reflection Strength
+  keeps its meaning: 1 is a full mirror, 0 is physical Fresnel only.
+  \item Global gates \code{ubo.reflectionsEnabled} and
+  \code{ubo.refractionsEnabled} combine with per-layer
+  \code{enableReflection}/\code{enableRefraction}. A disabled lobe performs
+  no secondary march at all rather than being marched and multiplied by zero.
+  The reflection lobe additionally respects the per-layer
+  \code{reflectionSkipWeight}: if its composed mirror weight is below that
+  threshold it takes the miss-path sky fallback directly.
+  \item Refraction bends the view ray with Snell's law,
+  $\vect{t}=\operatorname{refract}(\vect{r},\vect{N}_w,1/\max(\text{IOR},1))$.
+  Total internal reflection falls back to the reflected direction.
+  \code{refractionStrength} then interpolates between the straight-through
+  view direction and the Snell-bent direction (0 means no bending). The
+  refracted ray starts just below the real interface,
+  \code{hitPos - N * 0.02}, not on the wave-displaced shading point, because
+  the SDF plane itself does not geometrically displace; the swell is a
+  shading/rotational deformation.
+  \item The reflection direction is the mirror of the view about \code{Nw},
+  clamped so its Y component is never below zero (a height field cannot
+  mirror the sky below the horizon), and its origin starts just above the
+  surface, \code{shadePos + Nw * 0.05}.
+\end{itemize}
+
+Both lobes share one loop and therefore one call site for
+\code{rmMarchSolidRoots()} and the compact \code{rmShadeSolidHit()} body.
+Loop index 0 is refraction and index 1 is reflection; the lobe count is
+computed at runtime so disabling refraction preserves the reflection slot.
+Keeping one call site matters for pipeline size: duplicating the secondary
+march and shading graph in two branches roughly doubles the generated split
+shading module. Each lobe marches the solid roots with front-to-back
+transport, accumulating up to \code{pc.opacityLayers} layers (clamped 1..16)
+so transparent solid geometry in the secondary path resolves with the same
+opacity rule as the primary path. Each iteration passes its remaining lobe
+weight to the ray-visibility predicate; when refraction reaches the solid bed,
+the bed is shaded with the compact solid path and its own shadow logic.
+
+For the refracted bed, the path length inside the water is
+\code{thickness = min(hitT, maxThickness)}. The measured normal water depth
+for foam and volumetric terms is
+\code{refrDepth = hitT * abs(dot(lobeDir, N))}. The bed colour is attenuated
+by Beer--Lambert absorption with the layer's authored absorption vector and
+absorption scale,
+\begin{equation}
+  \vect{T}_{\text{med}}=\exp\!\left(-\min(
+  \vect{\sigma}_a\,\cdot\text{thickness}\cdot\text{absorptionScale},\,
+  2.5)\right),
+\end{equation}
+then tinted toward \code{waterColor} by a depth falloff
+$1-\exp(-\text{thickness}\cdot\text{depthFalloff})$ (optionally multiplied by
+a shore-fade smoothstep over \code{tintShoreFadeDepth}), scaled by the layer
+tint and clamped to $1-\text{transparency}$. The result is
+\code{mix(bed * mediumTrans, waterColor, tintBlend)}. A refraction lobe that
+misses, is gated off, or is contribution-rejected uses
+\code{rmWaterLobeBackground(false)}: a deep-water tint mixed about 85\% toward
+\code{waterColor}. A reflection miss uses the procedural sky gradient plus
+the cloud reflection approximation. The final colour begins as the
+refraction result and, when reflection is allowed, is mixed with the
+reflection lobe by \code{reflMix}.
+
+\subsection{Surface shadow and composition factor}
+
+The water surface traces one LOD-locked SDF sun shadow through
+\code{solidShadowTrace()} with ray class \code{RV_CLASS_WATER_SHADOW}; there
+is no shadow map. The march inherits the water hit's effective LoD and is
+skipped when shadows are disabled or the surface contribution is rejected.
+The refracted solid bed carries its own shadow from the compact solid shading
+path. The returned water colour is then multiplied by
+\begin{equation}
+  \text{color}\;\leftarrow\;\text{color}\cdot
+  \operatorname{mix}(1.0,\,0.55,\,\text{surfaceShadow}),
+\end{equation}
+where \code{surfaceShadow} is 0 for unshadowed and 1 for fully occluded. The
+0.55 shadow floor is an authored water convention: a shadowed wave still
+receives some scattered/ambient light rather than collapsing to black, while
+the direct highlight and bed shadow add the rest of the occlusion.
+\code{remainingTransmittance} from an upper transparent layer scales the
+contribution weight used for visibility rejection and transport accounting.
+
+\subsection{Lobe budgets, distance LOD and optional caps}
+
+Secondary rays use \code{RM_SECONDARY_STEPS = 512} in the default path. The
+refraction lobe always keeps that budget because the lake/sea bed is a
+primary visible surface, not a decorative lobe. Reflection uses a
+camera-to-water distance LOD: full 512 steps up to
+\code{RM_WATER_REFLECTION_LOD_FULL_DIST = 400} m, ramping smoothly down to the
+floor \code{RM_WATER_REFLECTION_LOD_MIN_STEPS = 256} at
+\code{RM_WATER_REFLECTION_LOD_FAR_DIST = 2000} m. The input is the accepted
+camera-ray distance to the water hit, so near water keeps the exact full
+path and far water spends less work on a mirror ray that is mostly sky.
+
+An additional opt-in distance-cap set is controlled by
+\code{VULKAN_WATER_DISTANCE_CAPS=1} (the
+\code{RM_WATER_DISTANCE_CAPS_FLAG} bit in the raymarch push constants). It is
+off by default. When enabled:
+
+\begin{itemize}
+  \item reflections past \code{RM_WATER_REFLECTION_MAX_DIST = 900} m skip their
+  secondary march and take the existing procedural-sky/cloud fallback;
+  \item the water surface SDF shadow is traced only up to
+  \code{RM_WATER_SHADOW_MAX_DIST = 1400} m and fades out across
+  \code{RM_WATER_SHADOW_FADE_START = 1000} m to \code{1400} m, so the cap
+  cannot draw a hard shadow edge across far water.
+\end{itemize}
+
+The caps are deliberately not the default: the measured A/B showed that on
+the reference views they removed real far-water reflection content and
+flattened the surface, even though they saved measurable work on the shading
+pass. The always-on reflection step LOD is the budget rule that applies
+without changing the near-water image.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{4.3cm}Y@{}}
+\toprule
+Rule & Default and effect \\
+\midrule
+Refraction lobe budget & 512 steps, independent of distance; bed is a visible surface. \\
+Reflection lobe budget & 512 steps up to 400 m, smoothly reduced to 256 at 2000 m and beyond. \\
+Detail ripple LOD & Ripple/wave detail fades with camera distance (about 200 to 1000 m) so far water does not alias. \\
+Optional reflection cap & Disabled by default; \code{VULKAN_WATER_DISTANCE_CAPS=1} skips reflection past 900 m to sky/cloud fallback. \\
+Optional shadow cap & Disabled by default; same switch fades surface shadow from 1000 to 1400 m to unshadowed. \\
+Reflection skip weight & Per-layer weight below \code{reflectionSkipWeight} skips the march and takes the sky fallback. \\
+Lobe gates & Disabled reflection/refraction lobes are not marched; disabled layers keep the authored tint. \\
+\bottomrule
+\end{tabularx}
+\caption{Water lobe step budgets, gates and optional distance caps.}
+\label{tab:water-budgets}
+\end{table}
+
+\subsection{Foam, contact foam and volumetric scattering}
+
+\code{WaterFoam.glsl} is a binding-free helper library that consumes the
+existing per-layer \code{WaterSettings} foam/volumetric fields, so no new
+parameters or bindings are needed. It evaluates three effects from quantities
+already available in the water shading function:
+
+\begin{enumerate}
+  \item \textbf{Breaking-crest whitewater} uses the Gerstner swell crest and
+  slope returned by \code{rmWaterSurface()} with \code{foamCrestThreshold},
+  edge hardness, coverage, trail phase, decay and advected 2D foam noise.
+  The trail decays with the measured refracted depth, and a mask floor lets
+  quiet water retain a faint foam trace. The result is gated by
+  \code{enableFoam} and scaled by the authored foam colour amount.
+  \item \textbf{Shoreline contact foam} peaks where the measured water-column
+  depth approaches zero and falls off over \code{foamContactWidth}, broken by
+  the same advected noise and pulsed by the passing swell. It returns zero
+  whenever the refraction lobe did not provide a measured depth (refraction
+  gated off, no bed hit, or depth below zero), so no extra depth ray is
+  launched just to draw contact foam.
+  \item \textbf{Single-scattering water volume} integrates a physical
+  Henyey--Greenstein phase function normalized to $1/(4\pi)$ at $g=0$ over
+  the measured normal depth with an exponential scatter fraction and the
+  authored \code{volumetricColor}, strength and phase parameter. It is added
+  on the refracted side, weighted by $(1-\text{reflMix})$ when reflection is
+  enabled, and never double-counted with the bed shading.
+\end{enumerate}
+
+The authored foam mask is \code{max(crestFoam, contactFoam)}, mixed with
+\code{waterFoamRadiance} (ambient floor plus direct sun/Moon lighting and
+the authored foam colour) when non-zero. When Moonlight is active, a
+dedicated water-column scatter term and a wave-perturbed Blinn--Phong style
+lunar specular lobe (\code{rmWaterMoonSpecular}) add a broadened highlight
+distributed by water roughness; the reflection probe already contains the
+atmospheric Moon through the equirect sky pass. Three debug views expose the
+new fields and are dispatched by the water shading body: id 33
+\code{WaterContact} shows signed swell crest in R and contact foam in G; id
+35 \code{WaterFoamMask} shows whitecap in R and contact foam in G; id 37
+\code{ShoreDirection} shows the fallback shore-direction encoding in RG with
+the measured-depth flag in B (zero in the SDF path because there is no
+screen-space depth gradient to measure from).
+
+\begin{decisionbox}[: One lobe loop and no extra depth ray]
+Reflection and refraction share one loop and one secondary-march/shading call
+site to keep the generated shader module small and compilation bounded.
+Contact foam reuses the refracted lobe's measured depth instead of tracing a
+second depth ray when refraction is disabled. Reflection is the only lobe
+whose step budget scales with camera distance; the surface shadow inherits the
+primary LoD and uses its own ray class so visibility rejection can stop it
+independently of the refracted bed.
+\end{decisionbox}
+
+\begin{retiredbox}[: Legacy raster water targets and composite blur]
+Water was once rasterized into its own colour/depth targets with a separate
+underwater pass and a depth-guided blur in the post composite. That path is
+retired: water shading now writes directly into the solid colour/depth target
+with alpha 1, and there is no water geometry pass. \code{WaterRenderer}
+remains a small parameter service that uploads per-layer \code{WaterParams}
+and the shared \code{WaterRenderUBO}; it creates a zeroed 1x1 dummy colour
+view and dummy depth accessors for the composite's historical water inputs,
+and the composite's water-blur branch is disabled when no water layer needs
+it. The LayerRendererType water kind, \code{enableBlur}/blur fields and the
+composite's water texture bindings still exist for layout compatibility, but
+a reader must not mistake them for a live offscreen water pass. In
+particular, \code{createRenderTargets()} and \code{destroyRenderTargets()} are
+no-ops and the composite samples the dummy view.
+\end{retiredbox}
+
+\section{GPU water droplets}
+
+Droplets are an independent GPU particle simulation rendered with a
+ray-marched refractive billboard pass. They reuse the same octree SDF table
+the terrain mesh pipeline consumes, so a droplet collides with the trilinear
+interpolation of the SDF corner samples and is rendered with the same radius
+setting. The collision table and the rendering sphere are separate consumer
+passes but share one field and one radius; changing the render mode cannot
+change the collision shape.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[io,text width=2.8cm] (oct) at (1.7,3.0) {\textbf{Octree region}\\flattened node table\\from the active scene};
+  \node[cpu,text width=2.8cm] (wsv) at (1.7,1.55) {\textbf{World SDF query}\\root descent + trilinear\\corner interpolation};
+  \node[gpu,text width=3.35cm] (sim) at (5.6,2.4) {\textbf{ParticlePhysicsSim}\\one dispatch per substep\\spawn / integrate / hash / contacts / finalize};
+  \node[gpu,text width=2.7cm] (state) at (8.85,2.4) {\textbf{state SSBO}\\particle record\\(positions, velocities)};
+  \node[gpu,text width=2.9cm] (drop) at (8.85,0.6) {\textbf{DropletRenderer}\\instanced billboard\\sphere-trace refraction/reflection};
+  \node[box,fill=panel,text width=2.7cm] (solid) at (12.0,1.5) {\textbf{solid colour + depth}\\depth test on, write off\\premultiplied coverage};
+  \draw[flow] (oct) -- (wsv);
+  \draw[flow] (wsv) -- (sim);
+  \draw[flow] (sim) -- (state);
+  \draw[flow] (state) -- (drop);
+  \draw[flow] (drop) -- (solid);
+  \node[note,anchor=west,text width=12.8cm] at (0.0,-0.15)
+    {collision: sphere vs SDF (gradient normal), flat water plane at y=0, particle-particle spatial hash (8192 buckets, 64 slots each);};
+  \node[note,anchor=west,text width=12.8cm] at (0.0,-0.65)
+    {solver: Jacobi-style contacts (reads neighbours, writes own record; half impulses) and explicit compute-to-compute / compute-to-vertex barriers;};
+  \node[note,anchor=west,text width=12.8cm] at (0.0,-1.15)
+    {rendering: six non-indexed billboard vertices instanced over the state buffer, 32-step sphere trace, refraction IOR taps, reflection sky view, Schlick Fresnel, gl\_FragDepth};
+\end{tikzpicture}
+\caption{GPU droplet pipeline. The simulation and the billboard renderer are
+independent passes over one shared SDF region; both use the same droplet
+radius.}
+\label{fig:droplet-pipeline}
+\end{figure}
+
+\subsection{Simulation passes and collision reuse}
+
+\code{LocalScene::buildSdfRegionTable()} flattens the octree subtrees
+intersecting the simulation region into an array of \code{OctreeGpuNode}
+records using the same node layout as the GPU topology pass: entry 0 is the
+world root, node type 1 is surface, 2 solid, 0 empty, the leaf flag lives in
+bit 0 of \code{flags}, corner bit order is bit 2 = X, bit 1 = Y, bit 0 = Z,
+and infinite samples denote missing data. The region table is built once per
+scene, never per frame; a moving rigid body is just a particle position. The
+shader-side query \code{sdfNodeAt}/\code{sdfAt}/\code{sdfGradient} in
+\fpath{shaders/includes/physics/WorldSdf.glsl} mirrors the walker's
+arithmetic.
+
+\code{services::ParticlePhysicsSim} owns a device-local state buffer of up to
+8,192 particles (default 2,048), an 8,192-bucket spatial hash with 64 slots
+per bucket, an 8,192-entry counter buffer and an 8-byte stats output. It
+records one compute pipeline with six passes selected by a push-constant id:
+
+\begin{enumerate}
+  \item \textbf{Spawn}: deterministic hash of particle index and seed selects
+  a uniform point in the spawn sphere, a small random launch velocity and the
+  active flag.
+  \item \textbf{Integrate}: semi-implicit Euler applies gravity and linear
+  damping, saves the previous position and advances the particle by the
+  fixed substep; the frame delta is split into \code{substeps} (default 4),
+  clamped to 0.1 s per frame so a hitch cannot tunnel a particle through the
+  SDF in one step.
+  \item \textbf{Grid clear} followed by \textbf{grid scatter}: zero the bucket
+  counts, then each active particle atomically claims a bucket slot; bucket
+  overflow is counted and the particle is dropped from the hash rather than
+  corrupting neighbour queries.
+  \item \textbf{Contacts}: one solver iteration performs a 27-cell neighbour
+  sweep, solves particle-particle sphere contacts, queries the terrain SDF
+  for contact (gradient normal, restitution and Coulomb-clamped friction) and
+  solves the flat water plane at \code{waterLevel}. The solver is Jacobi
+  style: an invocation reads neighbours but writes only its own record, so
+  the result is independent of workgroup scheduling; each side of a pair
+  applies half the shared momentum-conserving impulse and a split positional
+  correction. Defaults are 3 solver iterations per substep, restitution 0.25,
+  friction 0.35 and damping 0.02.
+  \item \textbf{Finalize}: particles outside the region or escaped below the
+  floor are retired (counted with the terrain contact counter), and resting
+  particles are damped. The simulation re-seeds deterministically every 30 s
+  (or on explicit reset).
+\end{enumerate}
+
+All state is device-local; the host never uploads particle data per frame.
+Host traffic is limited to the node region table once per scene, the
+radius/mass pattern once per shape change, and optional diagnostics readback.
+Explicit \code{vkCmdPipelineBarrier2} barriers publish each pass into the
+next, and a final compute-to-vertex/fragment barrier makes the freshly written
+state visible to the draw in the same command buffer. \code{ParticlePhysicsSim}
+exposes \code{uploadRegion()}, \code{setParticleShape()}, \code{requestReset()},
+\code{dispatch()}, a terrain-height probe through the uploaded table,
+blocking diagnostic stats/probe reads and the state buffer for the renderer.
+The default spawn volume is a 128 m sphere above the terrain
+(\code{spawnCenter} around height 2000 with the collision region supplied by
+the scene), and the particle radius defaults to 1.5 m.
+
+\subsection{Rendering and integration}
+
+\code{DropletRenderer} draws inside the solid colour/depth scope after the
+opaque geometry and terrain/foliage draws. It binds the droplet state buffer
+and the active sky/environment view through its own set 1, and draws six
+non-indexed vertices per instance (a camera-facing billboard built from the
+inverse view-projection basis) instanced over the active state count. There
+is no vertex buffer and no cull-mode guesswork: every covered pixel shades
+once. The fragment stage sphere-traces a droplet SDF for up to 32 steps with
+an analytic sphere-entry fallback, computes refraction through the sphere
+using the configured IOR with entry and exit taps (total internal reflection
+falls back to reflection), samples the sky view along the reflection
+direction, mixes by Schlick Fresnel, feathers silhouette coverage and writes
+\code{gl_FragDepth} from the hit point so later draws depth-test against the
+droplet. Depth test is on and depth write is off with premultiplied coverage
+blending, so droplets are occluded by terrain, water and vegetation and
+composite with the solid scene. \code{app::DropletController} owns the
+simulation, the renderer and the active scene's collision region: it builds
+the region once on scene ensure, dispatches the physics into the solid
+command buffer before draw, forwards draw calls and performs throttled stats
+readback; scene/tab changes destroy the simulation while keeping pipelines.
+The master switch and tuning live in \code{Settings} and the Droplets widget
+(toggle, count, spawn radius/height, radius, reseed interval, gravity,
+restitution, friction, damping, IOR, solver iterations, substeps, stats).
+Headless overrides include \code{VULKAN_DROPLETS}, \code{VULKAN_DROPLET_COUNT},
+\code{VULKAN_DROPLET_RADIUS}, \code{VULKAN_DROPLET_DT} and
+\code{VULKAN_NO_DROPLETS}; Maximum enables droplets without stats while the
+Minimal preset leaves them off.
+
+\begin{invariantbox}[: One radius, one field]
+Collision and rendering both read the same droplet radius setting, and the
+collision surface is the trilinear SDF built from the same \code{OctreeGpuNode}
+layout the topology pass consumes. Render mode, billboard coverage and shader
+detail cannot change the physical contact shape. The region table is
+scratch-free after its one upload; per-frame work never reads particle state
+back to the host.
+\end{invariantbox}
+
+\subsection{Known limits and validation}
+
+Contacts are sphere-based: the narrow phase is an exact sphere-versus-SDF
+distance and gradient query, not an arbitrary rigid-body manifold solver.
+There is no continuous collision detection; because the terrain is a volume
+SDF, a fast droplet that overshoots is pushed back over the next solver
+iterations instead of permanently tunnelling, whereas thin geometry would
+need conservative advancement. Contacts are rebuilt every substep with no
+warm starting, so resting stacks are stable but not perfectly rigid. The
+water-plane contact uses the flat sea-level plane and does not query a water
+layer SDF, and the renderer has one ray-marched mode rather than adaptive
+meshes. \fpath{scripts/test_droplets.sh} runs the debug build on the lavapipe
+software rasterizer under Xvfb with a forced 0.25 s per-frame delta and checks
+that the SDF region table has at least a thousand nodes, particles start at
+cloud level and fall, terrain contacts appear, they settle below 100 m/s,
+the periodic re-seed lifts the cloud, the spatial hash reports zero
+overflow, and the run contains no Vulkan validation errors.
+
+\begin{pitfallbox}[: Water is not an alpha layer in the solid target]
+Do not try to make water transparent by writing alpha below 1 or by
+compositing a separate water target. The surface composes its own reflection
+and refraction result and writes alpha 1; transparency through water is
+already resolved by the refraction lobe seeing the solid bed. The ray
+visibility continuation for transparent solid layers above water is a
+separate mechanism, and secondary water lobes never spawn diffuse GI. The
+opt-in distance caps must stay off by default because they cut visible
+reflection detail; the always-on reflection step LOD is the safe budget.
+\end{pitfallbox}
+
+\begin{modulebox}[: Water and droplet code map]
+\fpath{shaders/includes/octree/RaymarchPrelude.glsl} contains water surface
+wave sampling and root/march rules; \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}
+contains \code{shadeRaymarchWaterSDF()} and compact secondary solid shading;
+\fpath{shaders/includes/weather/Gerstner.glsl} and
+\fpath{shaders/includes/weather/WaterFoam.glsl} provide pure wave/foam math;
+\fpath{shaders/includes/physics/WorldSdf.glsl},
+\fpath{shaders/includes/physics/ParticlePhysics.glsl} and
+\fpath{shaders/computation/physics/ParticlePhysics.comp} implement droplet
+physics; \fpath{services/ParticlePhysicsSim.*} and
+\fpath{app/DropletController.*} own the simulation; \fpath{vulkan/renderer/water/}
+holds the parameter service and \code{DropletRenderer}; the water shaders are
+\fpath{shaders/renderer/water/}. Parameter and proxy types are documented in
+\fpath{weather/}, \fpath{types/WaterSettings.hpp} and \fpath{vulkan/ssbo/}.
+\end{modulebox}

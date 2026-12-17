@@ -1,0 +1,206 @@
+\chapter{Architecture, ownership and data flow}
+\label{chap:architecture}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=0.80\textheight,keepaspectratio]{folder-dependencies.pdf}
+\caption{Derived top-level source dependency graph. Edges are resolved
+\code{\#include} counts; only edges with at least two includes are drawn so the
+architectural layering remains readable. Regenerate it with
+\texttt{docs/handbook/tools/generate\_charts.py}.}
+\label{fig:folder-dependencies}
+\end{figure}
+
+\section{The runtime in one page}
+
+The engine has one desktop application and one headless CPU server. Both share
+the Vulkan-free scene and world documents.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{frame-passes.pdf}
+\caption{A typical scene frame: CPU update/record, compute pre-passes, octree
+trace and split shading, raster scene passes, post-process composite and present.
+The exact pass set is scene- and feature-dependent; arrows show the dominant
+dependencies and queue ordering.}
+\label{fig:frame-passes}
+\end{figure}
+
+At startup \code{CommandLine} parses arguments and \code{VULKAN_*} overrides
+and \code{MyApp} (derived from \code{VulkanApp}) constructs the subsystem
+objects. \code{VulkanApp} owns the instance, device, swapchain, frame slots and
+the three-frames-in-flight submission loop. \code{SceneRenderer} owns the
+renderer stack and pass orchestration. \code{World} owns the active local scene
+and chunk manager; \code{SceneManager} owns scene documents, tabs and scene
+windows. GPU services live under \fpath{services/} and are initialized before
+the first scene frame.
+
+\section{Folder map}
+
+Every source folder is intended to be understandable in isolation. The table
+below is the architectural index; the folder's own \fpath{README.md} gives the
+file map and \fpath{API.md} gives exact signatures.
+
+\begin{longtable}{@{}L{2.6cm}L{12.0cm}@{}}
+\caption{Top-level code and tool folders.}
+\label{tab:folder-map}\\
+\toprule
+Folder & Responsibility and key components \\
+\midrule
+\endfirsthead
+\toprule
+Folder & Responsibility and key components \\
+\midrule
+\endhead
+\fpath{app/} & Application controllers composed by \code{MyApp}: command line,
+single-instance lock, bench camera, agent controller/JSON, Blender export,
+droplets, GPU profiler, ImGui theme, ProceduralTextureLab GPU table, raymarch
+samples/results, vegetation sampler, brush history/sync/preview, scene material
+overrides. None implement UI or scene loading. \\
+\fpath{vulkan/} & Device and runtime layer: \fpath{core/} (\code{VulkanApp},
+resources/VMA, upload and compile locks, queues), \fpath{pipeline/} (canonical
+descriptions, registry, async compiler, cache/GPL/binary stores, diagnostics),
+\fpath{resources/} (texture/material/sky buffers, staging, allocation),
+\fpath{streaming/} (MPSC queue, upload manager, terrain streamer),
+\fpath{sync/} (cross-thread submission tracker), \fpath{ubo/}, \fpath{ssbo/},
+\fpath{includes/} and \fpath{renderer/} (scene renderer and per-subsystem
+renderers). \\
+\fpath{shaders/} & GLSL entry points and shared libraries mirroring the C++
+tree: \fpath{renderer/}, \fpath{computation/}, \fpath{includes/}, \fpath{ubo/},
+\fpath{ssbo/}, \fpath{types/}. Compiled SPIR-V goes to \fpath{bin/shaders/}. \\
+\fpath{space/} & Octree world: node records and allocator, SDF shape
+application, simplification/LOD, thread pool and traversal, CPU Surface Nets
+tessellator (offline/export reference), serialization. \\
+\fpath{sdf/} & Signed-distance library: \fpath{core/} field/lattice
+abstractions, \fpath{primitives/}, \fpath{operations/} (CSG, sweep, extrude,
+revolve, bend, twist), \fpath{effects/} (noise/Voronoi/rock chop),
+\fpath{composition/} recursive composite brushes, \fpath{types/} CPU scene
+builder and GPU-layout records. \\
+\fpath{services/} & Heavier CPU/GPU services: procedural material generator and
+bounds/family/settings, procedural SDF validation/preview compute, video decode
+and texture ring, impostor capture, audio FFT, octree topology compute,
+particle physics, noise library. \\
+\fpath{scenes/} & Scene documents and loaders: \code{Scene}/\code{LocalScene}/
+\code{RemoteScene}, scene-owned environment and light presets, type registry,
+loaders for all scenes, global trees, biome/scene forest builder and caches,
+DEM/OSM integration, shared scene material table, infinite-terrain listener. \\
+\fpath{models/} & Vulkan-free CPU model compositions: procedural trees
+(attractor field, generator, presets), tree foliage leaf cards, desert plants,
+statues/buildings/infrastructure landmarks, OSM/forest/water masks, UTM/GeoJSON
+helpers and Blender export. \\
+\fpath{weather/}, \fpath{lighting/} & Weather/season/time-of-day model, presets,
+snow, Moon/sky/atmosphere/cloud settings; light collection and per-scene light
+presets. \\
+\fpath{materials/}, \fpath{painters/}, \fpath{vegetation/} & Hierarchical
+material mixing CPU library and material/mapping painters; vegetation rules
+that turn material mixes into grass/bush/ground/tree densities and forest
+configurations. \\
+\fpath{mapping/} & Surface texture mapping CPU state: per-material mode,
+placeholder/seed/chart data, GPU tables and diagnostics. \\
+\fpath{math/}, \fpath{utils/}, \fpath{types/}, \fpath{events/} & Camera,
+height functions, geometry/bounding/frustum, noise/wind, utility geometry and
+file helpers; settings/scene/brush value types; input controllers and event
+system. \\
+\fpath{text/} & Font-to-SDF text: FreeType outlines, HarfBuzz shaping,
+per-glyph SDFs/atlas, logical \code{TextObject} and GPU SDF integration. \\
+\fpath{server/} & POSIX HTTP/WebSocket server, chunk stream protocol, scene
+server binding, agent JSON/base64 helpers and web viewer. \\
+\fpath{widgets/} & ImGui debug/editor panels and weather tabs; compiled only
+with \code{USE_IMGUI}. \\
+\fpath{tests/}, \fpath{scripts/} & Standalone CPU mirrors, headless GPU tests,
+benchmarks, captures and generator/validation scripts. \\
+\fpath{docs/}, \fpath{docs/handbook/} & Topic markdown notes and this definitive
+LaTeX handbook; \fpath{logs/} holds task-scoped captures and logs only. \\
+\bottomrule
+\end{longtable}
+
+\section{Ownership and invariants}
+
+The architecture is built from four kinds of objects:
+
+\begin{description}[leftmargin=1.4em,style=nextline]
+\item[Value types and CPU mirrors]
+Plain records in \fpath{types/}, \fpath{math/}, \fpath{materials/},
+\fpath{weather/}, \fpath{sdf/types/} and CPU/GLSL mirror headers. They contain
+no Vulkan handles; byte layouts are pinned where they cross the GPU boundary.
+\item[Documents and scenes]
+\code{Scene}, \code{LocalScene}, \code{RemoteScene} and \code{SceneEnvironment}
+own scene content, layers, lights and weather state. Serialization is in
+\fpath{scenes/}; saved bundles are versioned and append-only at the tail.
+\item[GPU owners]
+\code{VulkanApp}, \code{VulkanResourceManager}, \code{SceneRenderer} and each
+renderer own handles with RAII/deferred release. They never outlive the device
+and clean up in reverse creation order.
+\item[Controllers and services]
+Controllers in \fpath{app/} wrap long-lived jobs or subsystems for
+\code{MyApp}; services in \fpath{services/} implement \code{init}/\code{cleanup}
+and are owned by the application/renderer stack.
+\end{description}
+
+\begin{invariantbox}[Publication before read]
+A resource shared between threads or passes is written completely, then made
+visible by a barrier, semaphore or atomic state publication before any consumer
+reads it. Frame-slot resources are never shared across in-flight frames without
+synchronization. The octree table, material/profile tables, procedural Lab
+table and pipeline handles each follow this rule in their own domain.
+\end{invariantbox}
+
+\begin{invariantbox}[One authoritative geometry]
+The active terrain/water surface is the same field in every ray: camera,
+shadow, water reflection/refraction, AO and diffuse GI use the shared conservative
+field evaluator and Lipschitz bounds. Raster SDF effects and the CPU mesher are
+separate consumers of the same SDF definitions, not a second terrain truth.
+\end{invariantbox}
+
+\section{Threading model}
+
+\begin{itemize}
+\item \textbf{Render/main thread:} window events, scene updates, ImGui,
+command-buffer recording, descriptors/push constants, queue submission and
+present.
+\item \textbf{Background content/scene workers:} asynchronous scene loading,
+octree builds and stamping (thread pool per \code{LocalScene} and global
+forest), table build/sampling futures. Results are drained on the main thread at
+controlled points.
+\item \textbf{Pipeline async compiler workers:} compile graphics/compute
+pipelines without blocking the render thread; publish handles through a
+mailbox. Tested by \fpath{scripts/test_pipelines.sh} and measured in
+\fpath{docs/handbook/chapters/runtime/06-pipeline-management.tex}.
+\item \textbf{Upload/streaming:} producers enqueue staging writes/copies; the
+render thread records transfers into command buffers and releases ring slices
+after fence/timeline completion.
+\item \textbf{Server threads:} HTTP/WebSocket connections and chunk push run on
+server threads; commands are queued to the main thread. Render capture requests
+are fulfilled on the main thread after a presented frame.
+\item \textbf{GPU sub-passes:} graphics queue plus a parallel queue pool when the
+device exposes enough queues; compute pre-passes and culling are ordered with
+explicit barriers/timeline semaphores.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{source-inventory.png}
+\caption{Current source footprint by top-level module (non-empty C++/GLSL/Python/script lines). The chart is generated from the working tree by
+\fpath{docs/handbook/tools/generate_charts.py} and illustrates where the
+implementation's complexity lives.}
+\label{fig:source-inventory}
+\end{figure}
+
+\section{Cross-cutting design decisions}
+
+\begin{itemize}
+\item \textbf{Compile-time specialization, runtime feature detection.}
+Flat/procedural/geometry-only/virtual octree shader modules are selected at
+runtime through asynchronous compilation; optional Vulkan features (descriptor
+indexing, BDA, descriptor buffer, pipeline libraries, binaries) are queried and
+fall back cleanly.
+\item \textbf{Data-driven authoring.} Procedural profiles, SDF graphs, material
+groups, vegetation rules, weather presets and scene documents are data records
+with stable ids and explicit revisions, not hard-coded per-material branches.
+\item \textbf{Conservative math and mirror tests.} The SDF Lipschitz bound,
+material-cell lattice, snow shell and ray-march step invariants are checked by
+CPU mirrors and GPU gradient validation (\cref{chap:validation}).
+\item \textbf{Documentation is structured with the code.} Folder README/API
+files are the local truth; this handbook is the cross-cutting visual
+explanation. Both are updated with code changes.
+\end{itemize}

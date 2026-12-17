@@ -1,0 +1,53 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % (a) interval proof
+  \begin{scope}[shift={(0,0)}]
+    \node[font=\small\bfseries] at (2.35,3.75) {(a) Conservative cell interval};
+    \draw[ink!40,fill=panel] (0.35,1.05) rectangle (2.15,2.75);
+    \draw[ink!22,dashed] (1.25,1.05) -- (1.25,2.75);
+    \draw[ink!22,dashed] (0.35,1.90) -- (2.15,1.90);
+    \fill[accent] (1.25,1.90) circle (2pt);
+    \node[labelbox,above right=0pt and -1pt] at (1.25,1.9) {centre $s_0$};
+    \foreach \x/\y in {0.35/1.05,2.15/1.05,0.35/2.75,2.15/2.75} {
+      \fill[accent2] (\x,\y) circle (1.8pt);
+    }
+    \node[note,align=center] at (1.25,0.63) {$r_c=\frac{\sqrt3}{2}s,\quad r_v=\sqrt3 s$};
+    \draw[->,draw=ink!45] (0.15,0.15) -- (4.75,0.15) node[right] {$F$};
+    \draw[decorate,decoration={brace,amplitude=3.5pt}] (0.85,2.92) -- (2.85,2.92)
+      node[midway,above=4pt] {intersect sample intervals};
+    % interval bars
+    \draw[good,line width=1.1pt] (0.75,0.15) -- (2.35,0.15);
+    \node[above=1pt,text=good] at (1.55,0.18) {$[F(s)-Lr,\;F(s)+Lr]$};
+    \draw[red!70!black,line width=1.0pt,dashed] (3.15,0.15) -- (4.45,0.15);
+    \node[above=1pt,text=red!70!black] at (3.8,0.18) {margin};
+    \node[note,align=center,anchor=west,text width=3.0cm] at (2.75,1.85)
+      {$\mathrm{lower}>0$: outside\\$\mathrm{upper}<0$: inside\\otherwise inconclusive};
+  \end{scope}
+  % (b) traversal / fallback
+  \begin{scope}[shift={(5.3,0)}]
+    \node[font=\small\bfseries] at (2.85,3.75) {(b) Near-to-far virtual traversal};
+    \node[box,minimum width=1.5cm] (root) at (0.0,3.0) {real node};
+    \node[box,fill=green!8,draw=good!60,minimum width=1.4cm] (out) at (-1.8,1.75) {outside\\skip};
+    \node[box,fill=blue!7,draw=accent!60,minimum width=1.4cm] (sub) at (0.15,1.75) {subdivide\\8 children};
+    \node[box,fill=orange!8,draw=accent2!70,minimum width=1.4cm] (in) at (2.25,1.75) {inside\\skip only if\\proven inside};
+    \node[box,fill=red!6,draw=bad!65,minimum width=1.8cm] (leaf) at (0.15,0.45) {unresolved leaf\\hold + exact march};
+    \draw[flow] (root) -- (out);
+    \draw[flow] (root) -- (sub);
+    \draw[flow] (root) -- (in);
+    \draw[flow] (sub) -- (leaf);
+    \draw[flow] (root.south east) to[bend left=16,text=black]
+      node[note,pos=0.50,right] {material lattice unsafe} (leaf.north east);
+    \node[note,align=left,anchor=west,text width=4.0cm] at (-2.0,-0.15)
+      {children intersect the ray only; fixed stack $32$, depth $\le 6$,\\node budget per camera ray};
+  \end{scope}
+\end{tikzpicture}
+\caption{The experimental Shared Virtual SDF Octree (SVSO) replaces a uniform
+cell with a conservative Lipschitz interval. Sampling at the centre or corners
+yields an interval; proven-outside cells are skipped, proven-inside cells are
+skipped only after the ray is already inside (so front crossings are never
+lost), and inconclusive cells subdivide until a leaf falls back to the exact
+march. A material-cell lattice discontinuity proof can stop subdivision or
+force fallback. Geometry source: \fpath{shaders/includes/octree/VirtualSdfOctree.glsl}.}
+\label{fig:svso-interval}
+\end{figure}

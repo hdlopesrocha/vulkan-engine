@@ -1,0 +1,28 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[box,fill=blue!7,text width=2.7cm] (http) at (1.5,2.9) {HTTP / WebSocket\\POSIX server};
+  \node[box,fill=green!7,text width=2.7cm] (api) at (4.8,2.9) {\texttt{AgentApi} JSON\\commands + queries};
+  \node[box,fill=orange!7,text width=2.7cm] (queue) at (8.1,2.9) {command queue\\drained on main thread};
+  \node[box,fill=purple!7,text width=2.7cm] (app) at (11.5,2.9) {MyApp state\\scene · camera · brush};
+  \draw[flow] (http) -- (api);
+  \draw[flow] (api) -- (queue);
+  \draw[flow] (queue) -- (app);
+  \node[box,fill=green!6,text width=5.0cm] (render) at (2.75,1.45)
+    {\texttt{GET /render}: enqueue capture request\\next presented frame returns PNG/JPEG};
+  \draw[flow] (app.south) .. controls (11.0,1.6) .. (render.east);
+  \node[box,fill=blue!6,text width=5.0cm] (chunks) at (9.3,1.45)
+    {\texttt{SceneServer}: CHK1 chunk protocol\\snapshot · upsert · delete · gzip};
+  \draw[flow] (http.south) .. controls (2.3,0.9) .. (chunks.west);
+  \node[note,anchor=west,text width=12.4cm] at (0.0,0.45)
+    {Widgets: ImGui panels edit live Settings/renderer handles (Weather tabs, Raymarch, Procedural Materials, Lab, Brush, Layers, Settings); no widget owns scene loading or scene document logic.};
+  \node[note,anchor=west,text width=12.4cm] at (0.0,0.0)
+    {Input: keyboard, mouse, gamepad and Wiimote/Nunchuk publish controller-agnostic actions to the active camera/brush page.};
+\end{tikzpicture}
+\caption{Automation, server streaming and editor UI. Network clients submit
+JSON commands that are executed on the application's main thread; render
+requests capture the next presented frame. The same server streams scene chunks
+for RemoteScene. ImGui panels edit live state by pointer; input publishers
+translate devices into controller actions.}
+\label{fig:agent-ui}
+\end{figure}

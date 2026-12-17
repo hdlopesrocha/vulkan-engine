@@ -1,0 +1,35 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.52cm,y=0.72cm,every node/.style={font=\scriptsize}]
+  \foreach \i in {0,1,2} {
+    \node[anchor=east] at (-0.2,2.3-\i*0.9) {frame slot \i};
+  }
+  \draw[->,draw=ink!45] (0,0.25) -- (22,0.25) node[right] {time};
+  \foreach \i/\x in {0/0.2,1/7.2,2/14.2} {
+    \filldraw[fill=blue!10,draw=accent!55,rounded corners=1pt]
+      (\x,2.08-\i*0.9) rectangle ++(3.5,0.42);
+    \node at (\x+1.75,2.29-\i*0.9) {CPU update + record};
+    \filldraw[fill=orange!10,draw=accent2!65,rounded corners=1pt]
+      (\x+3.1,2.08-\i*0.9) rectangle ++(4.9,0.42);
+    \node at (\x+5.55,2.29-\i*0.9) {GPU passes (trace + shade + scene + post)};
+  }
+  \foreach \x in {3.7,10.7,17.7} {
+    \draw[good!70!black,line width=0.9pt] (\x,0.3) -- (\x,2.95);
+    \node[tiny,above,text=good!55!black] at (\x,2.92) {submit};
+  }
+  \foreach \x in {8.5,15.5} {
+    \draw[purple!65!black,line width=0.8pt,dashed] (\x,0.3) -- (\x,2.95);
+    \node[tiny,above,text=purple!55!black] at (\x,2.92) {present};
+  }
+  \draw[decorate,decoration={brace,amplitude=4pt},draw=ink!55]
+    (0.2,0.48) -- (15.5,0.48) node[midway,below=4pt] {frames in flight (\code{RAYMARCH_FRAMES}=3)};
+  \node[note,align=left,anchor=west,text width=12.5cm] at (0.0,-0.45)
+    {fence wait on slot \i\ guarantees its previous GPU work finished before reuse;\\timeline semaphores order queue submissions; deferred destroys release resources when their fence signals};
+\end{tikzpicture}
+\caption{Two-dimensional frame timeline. The application records ahead into
+three independent slots. CPU command recording overlaps GPU execution; presenting
+a frame waits for its slot fence and the swapchain image semaphore. The same
+slot ownership model applies to hit-record images, visibility maps, the SVSO
+cache and per-slot descriptor sets.}
+\label{fig:frame-timeline}
+\end{figure}

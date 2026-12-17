@@ -99,6 +99,21 @@ layout(push_constant) uniform OctreeRaymarchPush {
     uint transportMediumSteps;
     float transportContributionEpsilon;
     uint transportReserved;
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+    // Shared Virtual SDF Octree runtime controls (SVSO experimental trace).
+    // Only the separate virtual trace module declares these fields; the normal
+    // flat/procedural trace and telemetry push blocks remain 72 B, and the
+    // renderer pipeline layout's 104 B range safely covers both. 104 B fits the
+    // 128 B minimum push-constant budget.
+    uint virtualFlags;        // bit0 local, bit1 shared cache, bit2 stats
+    uint virtualMaxDepth;     // 1..6 virtual subdivision levels below the node
+    uint virtualMaxNodes;     // per-ray virtual node visit budget
+    float virtualMinCellSize; // world-space minimum virtual cell edge (0 = none)
+    uint virtualStrategy;     // low2 sampling mode, bit2 parent interval reuse
+    uint virtualTableRevHi;   // high 32 bits of the octree table revision
+    uint virtualMaterialRevLo; // low 32 bits of material/lab/transform revision
+    uint virtualMaterialRevHi; // high 32 bits of that revision
+#endif
 } pc;
 
 #include "../../includes/Locations.glsl"
@@ -670,38 +685,19 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
     if (d.procedural) {
         vec2 uvS = rmNodes[id].hsv1.xy;
         float matBand = max(d.maxAbs, 1.0e-4);
-        if (proc3IsLabBrush(material)) {
-            // Lab composition: weighted combination of the active entries'
-            // true 3D SDF relief fields, evaluated in the lab mapping space.
-            float Lshift = proc3BrushShiftLipschitzWorld(material, uvS, 1.0);
-            float Lmat = LB + Lshift;
-            float outerBand = matBand + extraBand;
-            float tol = max(sz * 2.0e-3, 1.0e-4);
-            maxDisp = matBand;
-            if (abs(base) > outerBand + tol) {
-                early = true;
-                csgField = false;
-                lip = Lmat + extraLip;
-                clearance = max(abs(base) - outerBand, 0.0);
-                return base;
-            }
-            float h = procLabGeometryDisplacementMeters(p, uvS, 1.0);
-            float f = base - h;
-            lip = Lmat;
-            clearance = abs(f);
-            csgField = false;
-            return f;
-        }
-        ProceduralTextureParamsGpu pp = proc3BrushParams(material);
-        float ws = proc3WorldScale(uvS, 1.0);
-        float tileWorld = 1.0 / max(ws, 1.0e-6);
-        bool shift = proc3SurfaceShift(pp);
-        float Lshift = shift
-            ? procMaterial3DShiftLipschitzWorld(pp, tileWorld, matBand)
-            : 0.0;
-        float Lmat = shift ? (LB + Lshift) : max(LB, 1.0);
-        float outerBand = matBand + extraBand;
-        float tol = max(sz * 2.0e-3, 1.0e-4);
+        const bool lab = proc3IsLabBrush(material);
+        const ProceduralTextureParamsGpu pp = proc3BrushParams(material);
+        const float ws = proc3WorldScale(uvS, 1.0);
+        const float tileWorld = 1.0 / max(ws, 1.0e-6);
+        const bool shift = proc3SurfaceShift(pp);
+        const float Lshift = lab
+            ? proc3BrushShiftLipschitzWorld(material, uvS, 1.0)
+            : (shift
+                   ? procMaterial3DShiftLipschitzWorld(pp, tileWorld, matBand)
+                   : 0.0);
+        const float Lmat = (lab || shift) ? (LB + Lshift) : max(LB, 1.0);
+        const float outerBand = matBand + extraBand;
+        const float tol = max(sz * 2.0e-3, 1.0e-4);
         maxDisp = matBand;
         if (abs(base) > outerBand + tol) {
             // Outside both the material shell and extra (snow) bound:
@@ -713,16 +709,21 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
             clearance = max(abs(base) - outerBand, 0.0);
             return base;
         }
-        if (shift) {
-            float h = procMaterial3DShiftWorld(pp, p * ws, tileWorld, matBand);
-            float f = base - h;
+        float shiftWorld;
+        float rawSd;
+        procProceduralBrushGeometry(material, pp, p, uvS, 1.0, matBand, shift,
+                                    false, shiftWorld, rawSd);
+        if (lab || shift) {
+            float f = base - shiftWorld;
             lip = Lmat;
             clearance = abs(f);
             csgField = false;
             return f;
         }
         csgField = true;
-        float materialSdf = procMaterial3DSolidWorld(pp, p * ws, tileWorld);
+        float invL = pp.lipParams.y > 0.0 ? pp.lipParams.y
+                                          : 1.0 / proc3LipschitzBound(pp);
+        float materialSdf = rawSd * max(tileWorld, 1.0e-6) * invL;
         float R = matBand;
         float shell = abs(base) - R;
         float addSolid = min(base, max(materialSdf, shell));
@@ -781,8 +782,9 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
     }
     int texType = int(rmNodes[id].hsv0.w + 0.5);
     vec2 uvScale = rmNodes[id].hsv1.xy;
-    float disp = rmDisplacementValue(d, mat, material, texType, uvScale, p,
-                                     sdfCellNormal(sdf, mn, sz, p), 0.0);
+    float disp = rmDisplacementValueLegacy(d, mat, material, texType, uvScale,
+                                           p, sdfCellNormal(sdf, mn, sz, p),
+                                           0.0);
     float f = base - disp;
     lip = Lmat;
     csgField = false;
@@ -971,18 +973,20 @@ vec3 rmCsgNormal(uint id, vec3 p, int material, float eps) {
     float faceDist = max(min(min(dFace.x, dFace.y), dFace.z), 0.0);
     float h = max(min(eps, faceDist * 0.5), 1.0e-6);
 
-    float b0, m0;
-    bool c0;
-    float f0 = rmBaseFieldEx(id, p, material, false, b0, m0, c0);
-    if (!rmIsFinite(f0)) return rmNodeNormal(id, p);
-
     vec3 grad = vec3(0.0);
-    for (int i = 0; i < 4; ++i) {
+    float f0 = 0.0;
+    for (int i = 0; i < 5; ++i) {
         float b, m;
         bool c;
-        float fi = rmBaseFieldEx(id, p + kTetra[i] * h, material, false, b, m, c);
-        if (!rmIsFinite(fi)) continue;
-        grad += (fi - f0) * kTetra[i];
+        const int ti = max(i - 1, 0);
+        const vec3 sampleP = p + kTetra[ti] * ((i == 0) ? 0.0 : h);
+        float fi = rmBaseFieldEx(id, sampleP, material, false, b, m, c);
+        if (i == 0) {
+            if (!rmIsFinite(fi)) return rmNodeNormal(id, p);
+            f0 = fi;
+        } else if (rmIsFinite(fi)) {
+            grad += (fi - f0) * kTetra[ti];
+        }
     }
     grad *= 3.0 / (4.0 * h);
     float gl = dot(grad, grad);
@@ -997,25 +1001,7 @@ vec3 rmCsgNormal(uint id, vec3 p, int material, float eps) {
 // crossing, clamped to the band so the hit can never leave it. Only called
 // when the screen-space tolerance is active; the plain node epsilon keeps the
 // historical acceptance at the sampled t.
-float rmRefineHit(uint node, vec3 ro, vec3 rd, int material, bool waterRoot,
-                  float tPrev, float dPrev, float t, float d, float eps) {
-    if (!(tPrev < t) || !(abs(t - tPrev) > 1e-8) || abs(dPrev) <= eps) return t;
-    float t0 = tPrev, f0 = dPrev;
-    float t1 = t, f1 = d;
-    for (int i = 0; i < 2; ++i) {
-        float den = f1 - f0;
-        if (abs(den) < 1e-12) break;
-        float tn = clamp(t1 - f1 * (t1 - t0) / den, min(t0, t1), max(t0, t1));
-        tn = clamp(tn, t - eps, t + eps);   // never move off the hit band
-        rmCount(RM_COUNTER_BISECT_EVALS);
-        float bBase, bMax;
-        float fn = rmField(node, ro + rd * tn, material, waterRoot, bBase, bMax);
-        if (isnan(fn)) break;
-        t0 = t1; f0 = f1; t1 = tn; f1 = fn;
-        if (abs(f1) < 1e-6) break;
-    }
-    return clamp(t1, t - eps, t + eps);
-}
+
 
 // Tessellation level the raster TCS would request for this material at this
 // world position (computeEdgeTess with the hit's distance). Feeds the
@@ -1079,19 +1065,22 @@ vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
     vec3 dFace = min(p - mn, cellMax - p);
     float faceDist = max(min(min(dFace.x, dFace.y), dFace.z), 0.0);
     float h = max(min(eps, faceDist * 0.5), 1e-6);
-    float f0 = rmDisplacementValue(d, m, material, texType, uvScale, p,
-                                   baseNormal, 0.0);
-    dispAtHit = f0;
-
+    float f0 = 0.0;
     vec3 gradDisp = vec3(0.0);
-    for (int i = 0; i < 4; ++i) {
-        vec3 q = p + kTetra[i] * h;
+    for (int i = 0; i < 5; ++i) {
+        const int ti = max(i - 1, 0);
+        vec3 q = p + kTetra[ti] * ((i == 0) ? 0.0 : h);
         // Recompute the base normal at the sample so the triplanar weights
         // follow the real surface orientation instead of freezing the hit
         // basis (the field itself does the same during the march).
-        vec3 nq = rmNodeNormal(id, q);
+        vec3 nq = (i == 0) ? baseNormal : rmNodeNormal(id, q);
         float fi = rmDisplacementValue(d, m, material, texType, uvScale, q, nq, 0.0);
-        gradDisp += (fi - f0) * kTetra[i];
+        if (i == 0) {
+            f0 = fi;
+            dispAtHit = fi;
+        } else {
+            gradDisp += (fi - f0) * kTetra[ti];
+        }
     }
     gradDisp *= 3.0 / (4.0 * h);
 
@@ -1645,47 +1634,121 @@ float rmCellDepth(uint rootNode, uint node) {
     return clamp(log2(rootSize / max(nodeSize, 1e-8)) / 16.0, 0.0, 1.0);
 }
 
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+// Experimental Shared Virtual SDF Octree module (only compiled into the
+// separate OctreeRaymarchVirtualTrace.frag pipeline so the normal trace and
+// telemetry modules stay unchanged).
+#include "../../includes/octree/VirtualSdfOctree.glsl"
+#endif
+#endif
+
 // Safeguarded root refinement for a sign-change bracket [t0,t1] of the
 // displaced field. The first two iterations bisect (guaranteed bracket
 // reduction); later iterations try a secant step clamped to the bracket and
 // fall back to bisection when the secant leaves it. The loop stops on the
 // residual or interval-width tolerance, so a hard iteration cap never
 // determines ordinary precision.
+// Unified field-sample refinement for both the hit-band secant and the
+// crossing bracket. One static rmField() call site covers both algorithms
+// (mode 0 = hit band, mode 1 = crossing); the previous separate functions
+// duplicated the complete procedural field evaluator after inlining.
+float rmRefineField(int mode, uint node, vec3 ro, vec3 rd, int material,
+                    bool waterRoot, float a0, float fa0, float a1, float fa1,
+                    float eps, out float residual, out int iters) {
+    residual = abs(fa1);
+    iters = 0;
+
+    // Mode 0: secant refinement of a tolerance-band hit, clamped to the band.
+    float hitT0 = a0, hitF0 = fa0, hitT1 = a1, hitF1 = fa1;
+    int hitIter = 0;
+    const float hitBaseT = a1;
+    if (mode == 0) {
+        if (!(hitT0 < hitT1) || !(abs(hitT1 - hitT0) > 1.0e-8) ||
+            abs(hitF0) <= eps)
+            return hitT1;
+    }
+
+    // Mode 1: safeguarded bisection/secant refinement of a sign change.
+    float lo = a0, flo = fa0, hi = a1, fhi = fa1;
+    float fieldEps = max(eps * 0.05, 1.0e-6);
+    int step = 0;
+    bool finalSample = false;
+
+    while (true) {
+        float sampleT;
+        bool sampleIsHit = false;
+        bool sampleIsFinal = false;
+        bool countSample = false;
+
+        if (mode == 0) {
+            if (hitIter >= 2 || abs(hitF1 - hitF0) < 1.0e-12)
+                return clamp(hitT1, hitBaseT - eps, hitBaseT + eps);
+            float den0 = hitF1 - hitF0;
+            sampleT = clamp(hitT1 - hitF1 * (hitT1 - hitT0) / den0,
+                            min(hitT0, hitT1), max(hitT0, hitT1));
+            sampleT = clamp(sampleT, hitBaseT - eps, hitBaseT + eps);
+            sampleIsHit = true;
+            countSample = true;
+        } else {
+            bool done = finalSample || step >= RM_REFINE_STEPS;
+            if (done) {
+                sampleT = 0.5 * (lo + hi);
+                sampleIsFinal = true;
+            } else if (hi - lo <= fieldEps) {
+                finalSample = true;
+                continue;
+            } else {
+                float den1 = fhi - flo;
+                if (step >= 2 && abs(den1) > 1.0e-12) {
+                    sampleT = hi - fhi * (hi - lo) / den1;
+                    if (!(sampleT > lo && sampleT < hi))
+                        sampleT = 0.5 * (lo + hi);
+                } else {
+                    sampleT = 0.5 * (lo + hi);
+                }
+                countSample = true;
+            }
+        }
+
+        if (countSample) rmCount(RM_COUNTER_BISECT_EVALS);
+        float bBase, bMax;
+        float fm = rmField(node, ro + rd * sampleT, material, waterRoot,
+                           bBase, bMax);
+        if (sampleIsHit) {
+            if (isnan(fm))
+                return clamp(hitT1, hitBaseT - eps, hitBaseT + eps);
+            hitT0 = hitT1;
+            hitF0 = hitF1;
+            hitT1 = sampleT;
+            hitF1 = fm;
+            ++hitIter;
+            if (abs(hitF1) < 1.0e-6)
+                return clamp(hitT1, hitBaseT - eps, hitBaseT + eps);
+        } else {
+            if (sampleIsFinal) {
+                if (!isnan(fm)) residual = abs(fm);
+                return sampleT;
+            }
+            ++iters;
+            if (isnan(fm)) {
+                finalSample = true;
+                continue;
+            }
+            if (fm > 0.0) { lo = sampleT; flo = fm; }
+            else { hi = sampleT; fhi = fm; }
+            residual = abs(fm);
+            ++step;
+            if (residual <= fieldEps) finalSample = true;
+        }
+    }
+}
+
 float rmRefineCrossing(uint node, vec3 ro, vec3 rd, int material, bool waterRoot,
                        float t0, float f0, float t1, float f1, float eps,
                        out float residual, out int iters) {
-    float lo = t0, flo = f0;
-    float hi = t1, fhi = f1;
-    residual = abs(f1);
-    iters = 0;
-    float fieldEps = max(eps * 0.05, 1.0e-6);
-    for (int i = 0; i < RM_REFINE_STEPS; ++i) {
-        if (hi - lo <= fieldEps) break;
-        float t;
-        float den = fhi - flo;
-        if (i >= 2 && abs(den) > 1.0e-12) {
-            t = hi - fhi * (hi - lo) / den;
-            if (!(t > lo && t < hi)) t = 0.5 * (lo + hi);
-        } else {
-            t = 0.5 * (lo + hi);
-        }
-        rmCount(RM_COUNTER_BISECT_EVALS);
-        float bBase, bMax;
-        float fm = rmField(node, ro + rd * t, material, waterRoot, bBase, bMax);
-        ++iters;
-        if (isnan(fm)) break;
-        if (fm > 0.0) { lo = t; flo = fm; }
-        else { hi = t; fhi = fm; }
-        residual = abs(fm);
-        if (residual <= fieldEps) break;
-    }
-    float tHit = 0.5 * (lo + hi);
-    // Final residual at the returned parameter (debug/validation). The
-    // caller's hit position uses this midpoint, not the last secant sample.
-    float bBase, bMax;
-    float fr = rmField(node, ro + rd * tHit, material, waterRoot, bBase, bMax);
-    if (!isnan(fr)) residual = abs(fr);
-    return tHit;
+    return rmRefineField(1, node, ro, rd, material, waterRoot,
+                         t0, f0, t1, f1, eps, residual, iters);
 }
 
 // March one layer root, stopping at tMax. Adaptive descent: the ray is
@@ -1812,6 +1875,12 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
     // True after skipping an all-outside child: the ray is known to approach
     // the next sampled cell from air, even though no sample was taken there.
     bool prevOutside = false;
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+    // Last exact sample was inside (used only to permit skipping a virtual
+    // cell proven entirely inside after the front crossing was already handled).
+    bool vsoPrevInside = false;
+    uint vsoPrevInsideNode = 0xFFFFFFFFu;
+#endif
 
     for (int iter = 0; iter < stepBudget; ++iter) {
         ++rmDebugShadowSteps; // reset by solidShadowTrace; debug telemetry only
@@ -1825,6 +1894,10 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
             --depth;
             node = stackNode[depth];
             nodeExit = stackExit[depth];
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+            vsoPrevInside = false;
+            vsoPrevInsideNode = 0xFFFFFFFFu;
+#endif
             continue;
         }
 
@@ -1913,6 +1986,10 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                     node = uint(child);
                     nodeExit = cellExit;
                     rmCount(RM_COUNTER_NODE_VISITS);
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+                    vsoPrevInside = false;
+                    vsoPrevInsideNode = 0xFFFFFFFFu;
+#endif
                     continue; // p is already inside the child: keep t
                 }
             } else if (!rmNodeChildPruned(node, slot) &&
@@ -1963,6 +2040,10 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 }
                 if (!bumpActive || emptySkip || displacedSkip) {
                     prevOutside = childType == RM_TYPE_EMPTY;
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+                    vsoPrevInside = false;
+                    vsoPrevInsideNode = 0xFFFFFFFFu;
+#endif
                     t = max(cellExit, t + nudge); // nudge guards a zero-length skip
                     if (rmTransportIntervalMerge()) {
                         // Interval merging (transport flag D): coalesce adjacent
@@ -2021,6 +2102,34 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
             // parent field, but only up to the end of this child cell.
         }
 
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+        // Experimental SVSO: skip/reject virtual cells for procedural fields
+        // before evaluating the exact field at t. The exact march remains the
+        // leaf fallback and the sole authority for accepted hits.
+        if (rmVsoLocalEnabled() && !waterRoot && !vsoBudgetExhausted) {
+            int vsoMaterial = rmCachedBrush(node);
+            bool vsoPrevInsideNodeOk =
+                vsoPrevInside && vsoPrevInsideNode == node;
+            if (rmVsoMaterialProcedural(vsoMaterial)) {
+                float vsoNewT;
+                bool vsoNewInside, vsoNewOutside;
+                if (rmVsoAdvance(node, vsoMaterial, ro, rd, invRd, t,
+                                 cellExit, vsoPrevInsideNodeOk, vsoNewT,
+                                 vsoNewInside, vsoNewOutside) &&
+                    vsoNewT > t) {
+                    t = vsoNewT;
+                    cachedNode = 0xFFFFFFFFu;
+                    cachedT = -1.0;
+                    prevNode = 0xFFFFFFFFu;
+                    prevOutside = vsoNewOutside;
+                    vsoPrevInside = vsoNewInside;
+                    vsoPrevInsideNode = vsoNewInside ? node : 0xFFFFFFFFu;
+                    continue;
+                }
+            }
+        }
+#endif
+
         int material = rmCachedBrush(node);
         float baseD;
         float maxDisp;
@@ -2039,10 +2148,18 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
             csgD = cachedCsg;
         } else {
             rmCount(RM_COUNTER_FIELD_EVALS);
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+            ++vsoRayExactFieldEvals;
+            if (brushIsProcedural(material)) ++vsoRayExactProcFieldEvals;
+#endif
             d = rmFieldExLip(node, p, material, waterRoot, baseD, maxDisp,
                              csgD, lip, clearance);
         }
         if (isnan(d)) d = 1.0; // defensive: never let a bad sample freeze the march
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+        vsoPrevInside = (d <= 0.0);
+        vsoPrevInsideNode = node;
+#endif
         float eps = rmHitEpsilon(nodeSize, t);
         // The stellated icosahedron is deliberately sharp: its conservative
         // plane field approaches zero on the circumsphere between spikes. A
@@ -2069,51 +2186,156 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
         // treating a material seam as a crossing there.
         bool fromOutside = prevOutside ||
             (prevNode != 0xFFFFFFFFu && prevNode != node && prevD > 0.0);
-        if (fromOutside && d <= 0.0 &&
-            (!csgD || (prevNode != 0xFFFFFFFFu &&
-                       rmCachedBrush(prevNode) == material))) {
-            float tHit = t;
-            float normalEps = clamp(rmPixelWorldSize(tHit) * 0.5,
-                                    nodeSize * 2.0e-4, nodeSize * 0.05);
-            vec3 candidateBase, candidateNormal;
-            float candidateDisp;
-            if (rmHitAllowed(node, ro + rd * tHit, rd, material, waterRoot,
-                             true, normalEps, candidateBase, candidateNormal,
-                             candidateDisp)) {
-                hitNode = node;
-                hitT = tHit;
-                hitBrush = material;
-                hitNormal = candidateNormal;
-                rmDebugIterations = iter;
-                rmDebugStep = abs(t - prevT);
-                rmDebugResidual = abs(d);
-                rmDebugRefineIters = 0;
-                rmDebugDisplacement = candidateDisp;
-                rmDebugBound = maxDisp;
-                rmHitStackDepth = depth;
-                for (int i = 0; i < depth; ++i) rmHitStackNode[i] = stackNode[i];
-                return true;
-            }
-        }
-        prevOutside = false;
 
-        if (abs(d) <= eps) {
-            // Screen-space tolerance: the accepted sample can sit up to `eps`
-            // (a few pixels at distance) before the true crossing. Refine with
-            // the secant of the two same-node samples that bracket it, clamped
-            // to the band.
+        // Candidate-hit acceptance funnel: cross-node front crossing, the
+        // tolerance-band hit and the within-cell sign-change refinement all
+        // reach rmHitAllowed() through this single static call site. The NIR
+        // inliner expands a callee per call site, so the previous three sites
+        // duplicated the complete normal/field evaluator three times.
+        bool advanceOuter = false;
+        int hitAttempt = 0; // 0 = cross-node, 1 = tolerance, 2 = sign change
+        while (hitAttempt < 3) {
             float tHit = t;
-            if (ubo.raymarchScreenEps > 0.0 && prevNode == node)
-                tHit = rmRefineHit(node, ro, rd, material, waterRoot,
-                                   prevT, prevD, t, d, eps);
-            // Raster-parity visibility: solid back faces and DISCARD_BRUSH_INDEX
-            // cells are not shaded; water accepts only the +Y surface (top
-            // plane, from either side), not the volume sides/bottom.
+            bool frontCrossing = false;
+            bool haveCandidate = false;
+            float candDebugStep = 0.0;
+            float candDebugResidual = abs(d);
+            int candDebugRefineIters = 0;
+            int refineMode = -1;
+            float refineA0 = 0.0, refineA1 = 0.0;
+            float refineB0 = 0.0, refineB1 = 0.0;
+
+            if (hitAttempt == 0) {
+                if (fromOutside && d <= 0.0 &&
+                    (!csgD || (prevNode != 0xFFFFFFFFu &&
+                               rmCachedBrush(prevNode) == material))) {
+                    frontCrossing = true;
+                    candDebugStep = abs(t - prevT);
+                    haveCandidate = true;
+                } else {
+                    prevOutside = false;
+                    hitAttempt = 1;
+                    continue;
+                }
+            } else if (hitAttempt == 1) {
+                prevOutside = false;
+                if (abs(d) <= eps) {
+                    // Screen-space tolerance: the accepted sample can sit up
+                    // to `eps` before the true crossing. Refine with the secant
+                    // of the two same-node bracket samples, clamped to the band.
+                    if (ubo.raymarchScreenEps > 0.0 && prevNode == node) {
+                        refineMode = 0;
+                        refineA0 = prevT; refineA1 = prevD;
+                        refineB0 = t; refineB1 = d;
+                    }
+                    // Raster-parity visibility: solid back faces and
+                    // DISCARD_BRUSH_INDEX cells are not shaded; water accepts
+                    // only the +Y surface, not the volume sides/bottom.
+                    frontCrossing = (prevNode == node && prevD > 0.0);
+                    candDebugStep =
+                        (prevNode == node) ? abs(t - prevT) : 0.0;
+                    haveCandidate = true;
+                } else {
+                    hitAttempt = 2;
+                    continue;
+                }
+            } else {
+                // Conservative sphere-trace step. rmFieldExLip returns a
+                // proven Lipschitz bound `lip` and a guaranteed lower bound
+                // `clearance` on the true combined |F| at this sample.
+                float stepLen = RM_STEP_ETA * clearance / max(lip, 1.0e-6);
+                // Confined secondary CSG (intersection/subtraction): F >=
+                // base > 0 whenever base > 0, so base/L_B is also a valid safe
+                // step.
+                if (csgD && baseD > 0.0 && rmCsgConfinedToBase(material)) {
+                    float confined =
+                        RM_STEP_ETA * baseD / max(rmNodeLipBound(node), 1.0e-6);
+                    if (confined > stepLen) stepLen = confined;
+                }
+                stepLen = rmClampToMaterialCell(material, node, p, rd, t,
+                                                stepLen);
+                float tNext = min(t + stepLen, cellExit);
+                // Numerical guard: a zero/negative step would spin the
+                // bounded loop for its whole budget on one sample. Advance a
+                // hair or leave the cell.
+                if (!(tNext > t)) {
+                    float tAdvance = min(
+                        t + max(1.0e-7 * max(1.0, abs(t)), 1.0e-9), nodeExit);
+                    if (!(tAdvance > t)) return false;
+                    t = tAdvance;
+                    prevNode = 0xFFFFFFFFu;
+                    advanceOuter = true;
+                    break;
+                }
+                float dNextBase;
+                float dNextMax;
+                float dNextLip;
+                float dNextClear;
+                bool dNextCsg;
+                rmCount(RM_COUNTER_FIELD_EVALS);
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+                ++vsoRayExactFieldEvals;
+                if (brushIsProcedural(material))
+                    ++vsoRayExactProcFieldEvals;
+#endif
+                float dNext = rmFieldExLip(node, ro + rd * tNext, material,
+                                           waterRoot, dNextBase, dNextMax,
+                                           dNextCsg, dNextLip, dNextClear);
+                if (isnan(dNext)) {
+                    // Cache only finite values: the displacement branch
+                    // consumes baseD/maxDisp too, and a NaN there would poison
+                    // the next reuse.
+                    dNext = -1.0;
+                    dNextBase = -1.0;
+                    dNextMax = 0.0;
+                    dNextLip = 1.0;
+                    dNextClear = 0.0;
+                    dNextCsg = false;
+                }
+
+                // Sign change inside this cell: safeguarded secant/bisection.
+                if (d > 0.0 && dNext <= 0.0) {
+                    refineMode = 1;
+                    refineA0 = t; refineA1 = d;
+                    refineB0 = tNext; refineB1 = dNext;
+                    frontCrossing = true;
+                    candDebugStep = stepLen;
+                    haveCandidate = true;
+                } else {
+                    cachedNode = node;
+                    cachedT = tNext;
+                    cachedD = dNext;
+                    cachedBase = dNextBase;
+                    cachedMaxDisp = dNextMax;
+                    cachedLip = dNextLip;
+                    cachedClearance = dNextClear;
+                    cachedCsg = dNextCsg;
+                    // Bracket endpoint for the next iteration's hit refinement.
+                    prevNode = node;
+                    prevT = t;
+                    prevD = d;
+                    t = tNext;
+                    break;
+                }
+            }
+
+            if (!haveCandidate) continue;
+            if (refineMode >= 0) {
+                float refineResidual;
+                int refineIters;
+                tHit = rmRefineField(refineMode, node, ro, rd, material,
+                                     waterRoot, refineA0, refineA1, refineB0,
+                                     refineB1, eps, refineResidual,
+                                     refineIters);
+                if (refineMode == 1) {
+                    candDebugResidual = refineResidual;
+                    candDebugRefineIters = refineIters;
+                }
+            }
             float normalEps = clamp(rmPixelWorldSize(tHit) * 0.5,
                                     nodeSize * 2.0e-4, nodeSize * 0.05);
             vec3 candidateBase, candidateNormal;
             float candidateDisp;
-            const bool frontCrossing = (prevNode == node && prevD > 0.0);
             if (rmHitAllowed(node, ro + rd * tHit, rd, material, waterRoot,
                              frontCrossing, normalEps, candidateBase,
                              candidateNormal, candidateDisp)) {
@@ -2122,116 +2344,36 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 hitBrush = material;
                 hitNormal = candidateNormal;
                 rmDebugIterations = iter;
-                rmDebugStep = (prevNode == node) ? abs(t - prevT) : 0.0;
-                rmDebugResidual = abs(d);
-                rmDebugRefineIters = 0;
-                rmDebugDisplacement = candidateDisp;
-                rmDebugBound = maxDisp;
-                // Preserve this hit's ancestor chain for the hit path; later
-                // root marches only overwrite it when they find a nearer hit.
-                rmHitStackDepth = depth;
-                for (int i = 0; i < depth; ++i) rmHitStackNode[i] = stackNode[i];
-                return true;
-            }
-            rmCount(RM_COUNTER_DISCARD_SKIPS);
-            t += rmRejectStepConservative(clearance, lip, t);
-            prevNode = 0xFFFFFFFFu;
-            continue;
-        }
-
-        // Conservative sphere-trace step. rmFieldExLip returns a proven
-        // Lipschitz bound `lip` and a guaranteed lower bound `clearance` on
-        // the true combined |F| at this sample. For any displacement s with
-        // |s| < clearance / lip, |F(p + rd*s)| keeps the same sign (Lipschitz
-        // inequality), so the safe step is eta * clearance / lip.
-        float stepLen = RM_STEP_ETA * clearance / max(lip, 1.0e-6);
-        // Confined secondary CSG (intersection/subtraction): F >= base > 0
-        // whenever base > 0, so base/L_B is also a valid safe step.
-        if (csgD && baseD > 0.0 && rmCsgConfinedToBase(material)) {
-            float confined = RM_STEP_ETA * baseD / max(rmNodeLipBound(node), 1.0e-6);
-            if (confined > stepLen) stepLen = confined;
-        }
-        stepLen = rmClampToMaterialCell(material, node, p, rd, t, stepLen);
-        float tNext = min(t + stepLen, cellExit);
-        // Numerical guard: a zero/negative step would spin the bounded loop
-        // for its whole budget on one sample. Advance a hair or leave the cell.
-        if (!(tNext > t)) {
-            float tAdvance = min(t + max(1.0e-7 * max(1.0, abs(t)), 1.0e-9), nodeExit);
-            if (!(tAdvance > t)) return false;
-            t = tAdvance;
-            prevNode = 0xFFFFFFFFu;
-            continue;
-        }
-        float dNextBase;
-        float dNextMax;
-        float dNextLip;
-        float dNextClear;
-        bool dNextCsg;
-        rmCount(RM_COUNTER_FIELD_EVALS);
-        float dNext = rmFieldExLip(node, ro + rd * tNext, material, waterRoot,
-                                   dNextBase, dNextMax, dNextCsg,
-                                   dNextLip, dNextClear);
-        if (isnan(dNext)) {
-            // Cache only finite values: the displacement branch consumes
-            // baseD/maxDisp too, and a NaN there would poison the next reuse.
-            dNext = -1.0;
-            dNextBase = -1.0;
-            dNextMax = 0.0;
-            dNextLip = 1.0;
-            dNextClear = 0.0;
-            dNextCsg = false;
-        }
-
-        // Sign change inside this cell: safeguarded secant/bisection refine.
-        if (d > 0.0 && dNext <= 0.0) {
-            float refineResidual;
-            int refineIters;
-            float tHit = rmRefineCrossing(node, ro, rd, material, waterRoot,
-                                          t, d, tNext, dNext, eps,
-                                          refineResidual, refineIters);
-            float normalEps = clamp(rmPixelWorldSize(tHit) * 0.5,
-                                    nodeSize * 2.0e-4, nodeSize * 0.05);
-            vec3 candidateBase, candidateNormal;
-            float candidateDisp;
-            if (rmHitAllowed(node, ro + rd * tHit, rd, material, waterRoot,
-                             d > 0.0, normalEps, candidateBase,
-                             candidateNormal, candidateDisp)) {
-                hitNode = node;
-                hitT = tHit;
-                hitBrush = material;
-                hitNormal = candidateNormal;
-                rmDebugIterations = iter;
-                rmDebugStep = stepLen;
-                rmDebugResidual = refineResidual;
-                rmDebugRefineIters = refineIters;
+                rmDebugStep = candDebugStep;
+                rmDebugResidual = candDebugResidual;
+                rmDebugRefineIters = candDebugRefineIters;
                 rmDebugDisplacement = candidateDisp;
                 rmDebugBound = maxDisp;
                 rmHitStackDepth = depth;
-                for (int i = 0; i < depth; ++i) rmHitStackNode[i] = stackNode[i];
+                for (int i = 0; i < depth; ++i)
+                    rmHitStackNode[i] = stackNode[i];
                 return true;
             }
+            if (hitAttempt == 0) {
+                prevOutside = false;
+                hitAttempt = 1;
+                continue;
+            }
             rmCount(RM_COUNTER_DISCARD_SKIPS);
-            // tHit moved at most |tHit - t| from the sampled point; remove
-            // that much from the conservative clearance before advancing.
-            float rejectClearance = max(clearance - lip * abs(tHit - t), 0.0);
-            t = tHit + rmRejectStepConservative(rejectClearance, lip, tHit);
+            if (hitAttempt == 1) {
+                t += rmRejectStepConservative(clearance, lip, t);
+            } else {
+                // tHit moved at most |tHit - t| from the sampled point;
+                // remove that much from the conservative clearance.
+                float rejectClearance =
+                    max(clearance - lip * abs(tHit - t), 0.0);
+                t = tHit + rmRejectStepConservative(rejectClearance, lip, tHit);
+            }
             prevNode = 0xFFFFFFFFu;
-            continue;
+            advanceOuter = true;
+            break;
         }
-
-        cachedNode = node;
-        cachedT = tNext;
-        cachedD = dNext;
-        cachedBase = dNextBase;
-        cachedMaxDisp = dNextMax;
-        cachedLip = dNextLip;
-        cachedClearance = dNextClear;
-        cachedCsg = dNextCsg;
-        // Bracket endpoint for the next iteration's hit refinement.
-        prevNode = node;
-        prevT = t;
-        prevD = d;
-        t = tNext;
+        if (advanceOuter) continue;
     }
     return false;
 }
@@ -2288,6 +2430,53 @@ float rmSdfAO(uint rootNode, uint hitNode, vec3 p, vec3 n, int material,
     return clamp(1.0 - 0.5 * occ, 0.0, 1.0);
 }
 
+// Debug-only reconstruction of the solid hit normal used by the displacement
+// diagnostic views and the shadow-debug ray origin. It mirrors the normal
+// selection in rmResolveHitShading() without resolving the full shading payload
+// (which would duplicate the complete resolver in this module).
+vec3 rmDebugSolidNormal(uint rootNode, uint node, int material, vec3 hitPos,
+                        vec3 rd, vec3 acceptedNormal) {
+    vec3 baseNormal = rmNodeNormal(node, hitPos);
+    if (dot(baseNormal, baseNormal) <= 1.0e-12) {
+        baseNormal = (dot(acceptedNormal, acceptedNormal) > 1.0e-12)
+            ? normalize(acceptedNormal) : vec3(0.0, 1.0, 0.0);
+    }
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+    const bool procCsg = rmProceduralCsgActive(material);
+#else
+    const bool procCsg = false;
+#endif
+    const bool csg = rmSecondaryCsgActive(material) || procCsg;
+    vec3 n;
+    if (csg || rmFieldDisplacementActive(material)) {
+        n = (dot(acceptedNormal, acceptedNormal) > 1.0e-12)
+            ? normalize(acceptedNormal) : baseNormal;
+    } else {
+        // Undisplaced solid: ring-blended per-cell normal with direct gradient
+        // fallback, matching rmResolveHitShading().
+        vec3 fallbackNormal = baseNormal;
+        if (dot(fallbackNormal, fallbackNormal) <= 1.0e-12)
+            fallbackNormal = rmNodeNormal(node, hitPos);
+        const float ringFootprint =
+            rmLodCellSize(length(hitPos - ubo.viewPosition)) * RM_RING_LOD_FACTOR;
+        uint blendCell;
+        RmSurfaceBlend blend;
+        if (rmNodeSize(node) <= ringFootprint) {
+            blendCell = node;
+            blend = rmDefaultBlend(node);
+        } else {
+            bool nonSurface;
+            blendCell = rmFindNodeFromStack(rootNode, node, hitPos, nonSurface);
+            if (blendCell == RM_INVALID_NODE || nonSurface) blendCell = node;
+            blend = rmBlendAtHit(rootNode, blendCell, hitPos);
+        }
+        n = (dot(blend.normal, blend.normal) > 1.0e-12)
+            ? normalize(blend.normal) : fallbackNormal;
+    }
+    if (dot(n, rd) > 0.0) n = -n;
+    return n;
+}
+
 RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
                                  vec3 hitPos, vec3 rd, vec3 acceptedNormal) {
     RmHitShading h;
@@ -2308,22 +2497,25 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
         baseNormal = (dot(acceptedNormal, acceptedNormal) > 1e-12)
             ? normalize(acceptedNormal) : vec3(0.0, 1.0, 0.0);
     }
-    float snowDisplacement = snowActive() ? snowHeight(hitPos, baseNormal) : 0.0;
-    float hitDisplacement = (csg ? 0.0
-                                 : rmDisplacement(node, material, hitPos, baseNormal)) +
-                            snowDisplacement;
+    // Fixed-point displacement inversion. One rmDisplacement()/snowHeight()
+    // call site covers the initial hit sample and both refinement iterations
+    // (the NIR inliner duplicates them per static site otherwise).
+    float hitDisplacement = 0.0;
     h.basePos = hitPos;
-    if (hitDisplacement != 0.0) {
-        h.basePos = hitPos - baseNormal * hitDisplacement;
-        for (int i = 0; i < 2 && hitDisplacement != 0.0; ++i) {
+    for (int iter = 0; iter <= 2; ++iter) {
+        vec3 sampleP = hitPos;
+        if (iter > 0) {
+            if (hitDisplacement == 0.0) break;
             baseNormal = rmNodeNormal(node, h.basePos);
-            const float terrainDisp = csg ? 0.0
-                : rmDisplacement(node, material, h.basePos, baseNormal);
-            const float snowDisp = snowActive()
-                ? snowHeight(h.basePos, baseNormal) : 0.0;
-            hitDisplacement = terrainDisp + snowDisp;
-            h.basePos = hitPos - baseNormal * hitDisplacement;
+            sampleP = h.basePos;
         }
+        const float terrainDisp = csg ? 0.0
+            : rmDisplacement(node, material, sampleP, baseNormal);
+        const float snowDisp = snowActive()
+            ? snowHeight(sampleP, baseNormal) : 0.0;
+        hitDisplacement = terrainDisp + snowDisp;
+        if (iter > 0 || hitDisplacement != 0.0)
+            h.basePos = hitPos - baseNormal * hitDisplacement;
     }
     h.baseNormal = baseNormal;
 
@@ -3061,6 +3253,20 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
     // float round-off from the stored cube sizes.
     float lodTol = max(lodCell * 1.0e-3, 1.0e-5);
 
+    // Carry-forward sample (exact intra-ray reuse, matching rmMarchRoot):
+    // each positive step evaluates the field at tNext and the next iteration
+    // samples the same node at the same t again. Reuse that exact value when
+    // neither the node nor the parameter changed; the equality test is the
+    // only validity condition needed.
+    uint scNode = 0xFFFFFFFFu;
+    float scT = -1.0;
+    float scD = 0.0;
+    float scBase = 0.0;
+    float scMax = 0.0;
+    float scLip = 1.0;
+    float scClear = 0.0;
+    bool scCsg = false;
+
     for (int iter = 0; iter < RM_SHADOW_STEPS; ++iter) {
         if (iter >= stepBudget) break;
         ++rmDebugShadowSteps;
@@ -3255,96 +3461,122 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
         }
 
         int material = rmCachedBrush(node);
-        float baseD;
-        float maxDisp;
-        float lip;
-        float clearance;
-        bool csgD;
-        float d = rmFieldExLip(node, p, material, false, baseD, maxDisp, csgD,
-                               lip, clearance);
-        if (isnan(d)) { d = 1.0; lip = 1.0; clearance = 0.0; } // defensive
         // Tolerance follows the cell actually sampled (the inherited LOD in
         // the normal case, the explicit fallback cell in a missing-LOD region).
         float eps = max(nodeSize * 2.0e-3, 1.0e-4);
-
-        if (d <= 0.0) {
-            // A lifted origin can still sample inside the receiver's own cell:
-            // the trilinear reconstruction is not a distance field and can be
-            // negative over a broad patch at the inherited LOD. Near the origin,
-            // skip the whole owning cell instead of re-testing inside the same
-            // false-negative region; only a negative sample beyond that first
-            // cell counts as an occluder. This is what removes the cell-shaped
-            // self-shadow blocks without a world-space bias large enough to
-            // detach every contact shadow.
-            if (t <= biasDist * 1.5) {
-                float tAdvance = min(cellExit,
-                                     t + max(biasDist * 2.0, nodeSize));
-                if (tAdvance > t) {
-                    t = tAdvance;
-                    continue;
+        float fieldT = t;
+        bool outerContinue = false;
+        // One rmFieldExLip() call site covers both the current sample and the
+        // next step sample. The NIR inliner expands a callee per static site,
+        // so the previous two sites duplicated the complete field evaluator.
+        for (int samplePhase = 0; samplePhase < 2; ++samplePhase) {
+            float baseD;
+            float maxDisp;
+            float lip;
+            float clearance;
+            bool csgD;
+            float d;
+            if (samplePhase == 0 && node == scNode && t == scT) {
+                // Exact reuse: same node, same parameter, same field expression.
+                d = scD;
+                baseD = scBase;
+                maxDisp = scMax;
+                lip = scLip;
+                clearance = scClear;
+                csgD = scCsg;
+            } else {
+                d = rmFieldExLip(node, ro + rd * fieldT, material, false,
+                                 baseD, maxDisp, csgD, lip, clearance);
+            }
+            if (samplePhase == 0) {
+                if (isnan(d)) {
+                    d = 1.0;
+                    lip = 1.0;
+                    clearance = 0.0;
+                } // defensive
+                if (d <= 0.0) {
+                    // A lifted origin can still sample inside the receiver's
+                    // own cell: the trilinear reconstruction is not a distance
+                    // field and can be negative over a broad patch at the
+                    // inherited LOD. Near the origin, skip the whole owning
+                    // cell instead of re-testing inside the same false-negative
+                    // region; only a negative sample beyond that first cell
+                    // counts as an occluder.
+                    if (t <= biasDist * 1.5) {
+                        float tAdvance = min(cellExit,
+                                             t + max(biasDist * 2.0, nodeSize));
+                        if (tAdvance > t) {
+                            t = tAdvance;
+                            outerContinue = true;
+                            break;
+                        }
+                    }
+                    occlT = t;
+                    return true;
                 }
+                // Occlusion is proven only by the field sign: an inside sample
+                // above, or a sign change at the next sample below.
+                // Soft-shadow penumbra estimate (IQ-style): the closest
+                // approach of the ray to the field bounds the visibility.
+                if (softness > 0.0 &&
+                    t > max(biasDist * 4.0, eps * 4.0)) {
+                    visibility = min(visibility,
+                                     softness * d / max(t, 1.0e-4));
+                }
+                // Conservative step, identical to the primary march's field
+                // rule: eta * clearance / lip from rmFieldExLip.
+                float stepLen =
+                    RM_STEP_ETA * clearance / max(lip, 1.0e-6);
+                if (csgD && baseD > 0.0 && rmCsgConfinedToBase(material)) {
+                    float confined = RM_STEP_ETA * baseD /
+                                     max(rmNodeLipBound(node), 1.0e-6);
+                    if (confined > stepLen) stepLen = confined;
+                }
+                stepLen = rmClampToMaterialCell(material, node, p, rd, t,
+                                                stepLen);
+                float safeSpan = stepLen;
+                if (!coarser && !isnan(safeSpan) && !isinf(safeSpan) &&
+                    t + safeSpan >= t1)
+                    return false;
+
+                float tNext = min(t + stepLen, cellExit);
+                if (!(tNext > t)) {
+                    float tAdvance = min(
+                        t + max(1.0e-7 * max(1.0, abs(t)), 1.0e-9), nodeExit);
+                    if (!(tAdvance > t)) return false;
+                    t = tAdvance;
+                    outerContinue = true;
+                    break;
+                }
+                fieldT = tNext;
+            } else {
+                if (isnan(d)) {
+                    d = -1.0;
+                } else {
+                    scNode = node;
+                    scT = fieldT;
+                    scD = d;
+                    scBase = baseD;
+                    scMax = maxDisp;
+                    scLip = lip;
+                    scClear = clearance;
+                    scCsg = csgD;
+                }
+                // Any sign change or inside sample occludes. The shadow does
+                // not need the primary's exact crossing position.
+                if (d <= 0.0) {
+                    if (fieldT <= biasDist * 1.5) {
+                        t = fieldT;
+                        outerContinue = true;
+                        break;
+                    }
+                    occlT = fieldT;
+                    return true;
+                }
+                t = fieldT;
             }
-            occlT = t;
-            return true;
         }
-        // Occlusion is proven only by the field sign: an inside sample above,
-        // or a sign change at the next sample below. A positive |d| <= eps
-        // sample is NOT contact here. The trilinear terrain reconstruction is
-        // not a unit-gradient distance field: its interpolated gradient can
-        // dip below 1 inside a cell (and jump at cell seams), so the same
-        // positive field band means different world distances from one cell
-        // to the next. Treating that band as an occluder made every coarse
-        // terrain cell shadow itself while the seams (where the gradient
-        // jumps above 1) stayed lit -- the cell-shaped self-shadow pattern.
-        // This is the same reason the secondary-SDF CSG path already ignores
-        // the magnitude test (its shallow fields cover a wide outside band).
-
-        // Soft-shadow penumbra estimate (IQ-style): the closest approach of the
-        // ray to the field bounds the visibility. Skipped when softness is 0
-        // (hard shadows) and for the first few bias lengths so contact pixels
-        // are not darkened by the lifted origin.
-        if (softness > 0.0 && t > max(biasDist * 4.0, eps * 4.0)) {
-            visibility = min(visibility,
-                             softness * d / max(t, 1.0e-4));
-        }
-
-        // Conservative step, identical to the primary march's field rule:
-        // eta * clearance / lip from rmFieldExLip. The confined secondary-CSG
-        // shortcut uses base/L_B (safe because F >= base > 0).
-        float stepLen = RM_STEP_ETA * clearance / max(lip, 1.0e-6);
-        if (csgD && baseD > 0.0 && rmCsgConfinedToBase(material)) {
-            float confined = RM_STEP_ETA * baseD / max(rmNodeLipBound(node), 1.0e-6);
-            if (confined > stepLen) stepLen = confined;
-        }
-        stepLen = rmClampToMaterialCell(material, node, p, rd, t, stepLen);
-        float safeSpan = stepLen;
-        if (!coarser && !isnan(safeSpan) && !isinf(safeSpan) &&
-            t + safeSpan >= t1) return false;
-
-        float tNext = min(t + stepLen, cellExit);
-        if (!(tNext > t)) {
-            float tAdvance = min(t + max(1.0e-7 * max(1.0, abs(t)), 1.0e-9), nodeExit);
-            if (!(tAdvance > t)) return false;
-            t = tAdvance;
-            continue;
-        }
-        float nb, nm, nlip, nclear;
-        bool ncsg;
-        float dNext = rmFieldExLip(node, ro + rd * tNext, material, false,
-                                   nb, nm, ncsg, nlip, nclear);
-        if (isnan(dNext)) dNext = -1.0;
-
-        // Any sign change or inside sample occludes. The shadow does not need
-        // the primary's exact crossing position, only visibility.
-        if (dNext <= 0.0) {
-            if (tNext <= biasDist * 1.5) {
-                t = tNext;
-                continue;
-            }
-            occlT = tNext;
-            return true;
-        }
-        t = tNext;
+        if (outerContinue) continue;
     }
     return false;
 }
@@ -3648,6 +3880,9 @@ bool rmTraversePrimaryFrom(vec3 ro, vec3 rd, float tStart,
                            out uint nearestRoot, out int nearestBrush,
                            out vec3 nearestNormal) {
     rmCount(RM_COUNTER_RAYS);
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+    rmVsoResetRay();
+#endif
     rmHitStackDepth = 0;
     // The out parameters are the march's accumulators: initialize them here so
     // the moved loop body preserves the original march order.

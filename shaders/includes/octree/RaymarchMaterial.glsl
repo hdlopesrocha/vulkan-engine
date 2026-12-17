@@ -35,7 +35,7 @@ int rmResolveMaterialAtCorners(int raw, vec3 pos, vec3 n) {
 }
 
 // Conservative Lipschitz bound of the node's trilinear reconstruction
-// (docs/raymarch-octree.tex section 6.2). Per-axis maximum edge difference of
+// (handbook chapter 10). Per-axis maximum edge difference of
 // the eight corner samples over the cell edge length; a step of |f| / L cannot
 // cross the isosurface. Any non-finite corner returns 2.0 (the classical safe
 // factor), so sentinel cells keep the fixed 0.5 step.

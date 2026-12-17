@@ -473,6 +473,12 @@ public:
     // (set 0 binding 46) and scene-activation bookkeeping.
     ProceduralTextureLabState labState_;
     std::unique_ptr<app::ProceduralTextureLabGpu> labGpu_;
+    // SVSO cache invalidation: a monotonic 64-bit material revision bumped
+    // whenever the packed procedural profile table or the lab composition
+    // table/transform changes (never a node table version substitute).
+    uint64_t virtualLastParamsRevision_ = ~0ull;
+    uint64_t virtualLastLabRevision_ = ~0ull;
+    uint64_t virtualMaterialRevision_ = 0;
     bool labSceneActive_ = false;
     bool labSavedSettingsValid_ = false;
     int labSavedDebugMode_ = 0;
@@ -1797,7 +1803,7 @@ public:
         }
     }
 
-    // Headless cloud overrides for the reference scenes (docs/atmosphere.tex
+    // Headless cloud overrides for the reference scenes (docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex
     // §Reference scenes). Applied once, next to the atmosphere overrides.
     //   VULKAN_CLOUD_COVERAGE=<0..1>  sets all three tier coverages
     //   VULKAN_CLOUD_SHADOW=<0..1>    CloudSettings::shadowStrength
@@ -2280,6 +2286,57 @@ public:
         if (const char* env = std::getenv("VULKAN_RAY_TRANSPORT_EPSILON")) {
             settings.rayTransportContributionEpsilon =
                 std::clamp(static_cast<float>(std::atof(env)), 0.0f, 0.05f);
+        }
+        // Optional headless texture-array resolution override (256..4096) for
+        // low-memory captures and shader-compile experiments.
+        if (const char* env = std::getenv("VULKAN_TEXTURE_ARRAY_SIZE")) {
+            settings.textureArraySize =
+                std::clamp(std::atoi(env), 256, 4096);
+        }
+        // Experimental Shared Virtual SDF Octree overrides. Defaults stay off;
+        // these mirror the Raymarch widget controls for headless A/B runs.
+        if (const char* env = std::getenv("VULKAN_PROCEDURAL_VIRTUAL_OCTREE")) {
+            settings.proceduralVirtualOctreeEnabled =
+                env[0] != '\0' && env[0] != '0';
+        }
+        if (const char* env = std::getenv("VULKAN_PROCEDURAL_VIRTUAL_SHARED_CACHE")) {
+            settings.proceduralVirtualSharedCache =
+                env[0] != '\0' && env[0] != '0';
+        }
+        if (const char* env = std::getenv("VULKAN_PROCEDURAL_VIRTUAL_DEPTH")) {
+            settings.proceduralVirtualMaxDepth =
+                std::clamp(std::atoi(env), 1, 6);
+        }
+        if (const char* env = std::getenv("VULKAN_PROCEDURAL_VIRTUAL_MAX_NODES")) {
+            settings.proceduralVirtualMaxNodes =
+                std::clamp(std::atoi(env), 1, 1024);
+        }
+        if (const char* env = std::getenv("VULKAN_PROCEDURAL_VIRTUAL_MIN_CELL")) {
+            settings.proceduralVirtualMinCellSize =
+                std::clamp(static_cast<float>(std::atof(env)), 0.0f, 100000.0f);
+        }
+        if (const char* env = std::getenv("VULKAN_PROCEDURAL_VIRTUAL_STRATEGY")) {
+            std::string s(env);
+            for (char& c : s) c = static_cast<char>(std::tolower(
+                static_cast<unsigned char>(c)));
+            int strategy = settings.proceduralVirtualStrategy;
+            if (s == "centre" || s == "center") strategy = 0;
+            else if (s == "corners") strategy = 1;
+            else if (s == "adaptive") strategy = 2;
+            else if (s == "adaptive-reuse" || s == "adaptive_reuse" ||
+                     s == "adaptive_parent") strategy = 6;
+            else if (s == "centre-reuse" || s == "center-reuse") strategy = 4;
+            else {
+                char* end = nullptr;
+                const long v = std::strtol(s.c_str(), &end, 0);
+                if (end != s.c_str() && *end == '\0')
+                    strategy = static_cast<int>(v);
+            }
+            settings.proceduralVirtualStrategy = std::clamp(strategy, 0, 7);
+        }
+        if (const char* env = std::getenv("VULKAN_PROCEDURAL_VIRTUAL_STATS")) {
+            settings.proceduralVirtualStats =
+                env[0] != '\0' && env[0] != '0';
         }
         // VULKAN_BENCH_EXIT_AFTER=<frames>: request a clean exit (and the
         // normal exit screenshot) after N frames rendered once content is
@@ -3996,8 +4053,8 @@ public:
         glm::mat4 viewProj = camera.getViewProjectionMatrix();
         uboStatic.viewProjection = viewProj;
         uboStatic.invViewProjection = glm::inverse(viewProj);
-        // Debug-only camera dump for tools/overdraw_heatmap.py (the same
-        // viewProj the foliage draw consumes this frame).
+        // Debug-only foliage overdraw camera dump (legacy diagnostic format;
+        // the foliage draw consumes the same viewProj this frame).
         if (const char* dumpPath = std::getenv("VULKAN_DUMP_FOLIAGE")) {
             const std::string file = std::string(dumpPath) + ".vp";
             if (FILE* f = std::fopen(file.c_str(), "wb")) {
@@ -4203,14 +4260,48 @@ public:
         // stay on the flat variant; the first procedural request queues the
         // procedural pipelines on the asynchronous pipeline compiler and the
         // renderer keeps the flat variant bound until they are published.
+        // Virtual SDF debug views are displayed by the dedicated SVSO
+        // passthrough pipeline over the hit record, so they never need the
+        // heavy procedural solid/water shading modules.
+        const bool virtualDebugView =
+            isVirtualSdfDebugMode(settings.debugMode);
+        const bool proceduralShadeNeeded =
+            activeProceduralMaterial && !virtualDebugView;
         if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
             sceneRenderer->octreeRaymarchRenderer->setProceduralShaderRequired(
                 activeProceduralSdf && uboStatic.displacementEnabled != 0u,
-                activeProceduralMaterial);
+                proceduralShadeNeeded);
+            // SVSO material/table revision: bump only when the packed profile
+            // table or the lab composition/transform table actually changed.
+            const uint64_t paramsRev = proceduralMaterials_
+                ? proceduralMaterials_->sceneParamsRevision() : 0ull;
+            const uint64_t labRev = labGpu_
+                ? labGpu_->lastUploadedRevision() : 0ull;
+            if (paramsRev != virtualLastParamsRevision_ ||
+                labRev != virtualLastLabRevision_) {
+                virtualLastParamsRevision_ = paramsRev;
+                virtualLastLabRevision_ = labRev;
+                ++virtualMaterialRevision_;
+            }
+            sceneRenderer->octreeRaymarchRenderer->setVirtualSdfConfig(
+                settings.proceduralVirtualOctreeEnabled,
+                settings.proceduralVirtualSharedCache,
+                static_cast<uint32_t>(std::clamp(
+                    settings.proceduralVirtualMaxDepth, 1, 6)),
+                static_cast<uint32_t>(std::clamp(
+                    settings.proceduralVirtualMaxNodes, 1, 1024)),
+                std::clamp(settings.proceduralVirtualMinCellSize,
+                           0.0f, 100000.0f),
+                static_cast<uint32_t>(std::clamp(
+                    settings.proceduralVirtualStrategy, 0, 7)),
+                settings.proceduralVirtualStats,
+                virtualMaterialRevision_,
+                activeProceduralSdf && uboStatic.displacementEnabled != 0u,
+                isVirtualSdfDebugMode(settings.debugMode));
         }
         proceduralShaderTrace_ =
             activeProceduralSdf && uboStatic.displacementEnabled != 0u;
-        proceduralShaderShade_ = activeProceduralMaterial;
+        proceduralShaderShade_ = proceduralShadeNeeded;
         uboStatic.nearPlane = settings.nearPlane;
         uboStatic.farPlane = settings.farPlane;
         uboStatic.normalMappingEnabled = settings.normalMappingEnabled ? 1u : 0u;

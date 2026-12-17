@@ -1,0 +1,33 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[box,fill=blue!7,text width=2.35cm] (font) at (1.2,2.8) {TTF/OTF\\FreeType outline\\lines + Béziers};
+  \node[box,fill=green!7,text width=2.35cm] (shape) at (4.0,2.8) {HarfBuzz\\shaping\\ligatures + kerning};
+  \node[box,fill=orange!7,text width=2.55cm] (glyph) at (7.1,2.8) {per-glyph extruded\\3D SDF + bounds};
+  \node[box,fill=purple!7,text width=2.45cm] (cache) at (10.2,2.8) {glyph cache\\R16 atlas};
+  \node[box,fill=panel,text width=2.45cm] (out) at (13.1,2.8) {\code{TextObject}: GPU\\SDF instances};
+  \draw[flow] (font) -- (shape);
+  \draw[flow] (shape) -- (glyph);
+  \draw[flow] (glyph) -- (cache);
+  \draw[flow] (cache) -- (out);
+  % contour inset
+  \begin{scope}[shift={(0,-0.25)}]
+    \draw[ink!30,fill=panel,rounded corners=2pt] (0.2,0.15) rectangle (4.0,1.85);
+    \node[font=\small\bfseries] at (2.1,1.95) {(a) exact outline distance};
+    \draw[accent,line width=1.0pt] (1.0,0.55) -- (1.0,1.35) .. controls (1.2,1.55) .. (2.0,1.45)
+      .. controls (2.8,1.55) .. (3.1,1.10) .. controls (2.7,0.85) .. (2.0,0.9)
+      .. controls (1.6,0.95) .. (1.0,0.55) -- cycle;
+    \fill[accent2] (1.8,1.1) circle (1.8pt);
+    \foreach \r in {0.15,0.28,0.41} \draw[accent2!50,dashed] (1.8,1.1) circle (\r);
+    \node[note,anchor=west] at (4.25,1.55) {even-odd winding inside test\\exact distance to Bézier curves};
+    \node[note,anchor=west] at (4.25,0.95) {revolved profile = extruded\\3D SDF volume};
+    \node[note,anchor=west,text width=7.0cm] at (4.25,0.30)
+      {one cached glyph is shared by repeated characters;\\each glyph remains a separate tightly bounded SDF instance};
+  \end{scope}
+\end{tikzpicture}
+\caption{Font-to-SDF text. FreeType supplies vector outlines, HarfBuzz shapes
+each line, and every needed glyph is converted to an extruded signed-distance
+volume. Repeating characters share one cached SDF and R16 atlas record while
+remaining independent bounded instances inside the logical \code{TextObject}.}
+\label{fig:text-sdf}
+\end{figure}

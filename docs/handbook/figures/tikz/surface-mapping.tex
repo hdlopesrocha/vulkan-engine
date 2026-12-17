@@ -1,0 +1,55 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % Triplanar
+  \begin{scope}[shift={(0,0)}]
+    \node[font=\small\bfseries] at (1.75,3.85) {(a) Triplanar};
+    \draw[ink!40,fill=panel] (0.15,1.25) rectangle (3.35,3.15);
+    \fill[blue!8] (0.95,1.65) rectangle (2.25,2.65);
+    \draw[accent,line width=1.0pt] (0.95,1.65) rectangle (2.25,2.65);
+    \draw[accent2!75!black] (0.95,1.65) -- (2.25,2.65);
+    \draw[accent2!75!black] (1.6,1.65) -- (1.6,2.65);
+    \draw[ink!55] (1.4,2.15) -- (2.85,2.15) node[right] {$x$};
+    \draw[ink!55] (1.4,2.15) -- (1.4,3.05) node[above] {$y$};
+    \node[note,align=center] at (1.75,0.80) {project $p$ on dominant\\world axes; blend weights};
+    \node[tiny,align=center] at (1.75,0.25) {reference/fallback; no surface connectivity};
+  \end{scope}
+  % SDF Surface-Following
+  \begin{scope}[shift={(4.05,0)}]
+    \node[font=\small\bfseries] at (1.85,3.85) {(b) SDF Surface-Following};
+    \draw[ink!40,fill=panel] (0.15,1.25) rectangle (3.55,3.15);
+    \draw[accent,line width=1.1pt] (0.75,2.55) .. controls (1.5,2.9) .. (2.05,2.1)
+      .. controls (2.5,1.45) .. (3.2,1.7);
+    \foreach \x/\y in {0.95/2.56,1.65/2.45,2.15/1.65,2.9/1.65} {
+      \fill[accent2] (\x,\y) circle (2pt);
+    }
+    \draw[flow] (0.95,2.56) .. controls (1.55,2.42) .. (1.65,2.45);
+    \draw[flow] (1.65,2.45) .. controls (2.2,2.4) .. (2.15,1.65);
+    \draw[flow] (2.15,1.65) .. controls (2.55,1.56) .. (2.9,1.65);
+    \node[note,align=center] at (1.85,0.80)
+      {logarithmic maps around CPU-placed seeds\\parallel transport + geodesic Voronoi};
+    \node[tiny,align=center] at (1.85,0.25) {organic/natural materials default};
+  \end{scope}
+  % Smoothed Geodesic Splines
+  \begin{scope}[shift={(8.2,0)}]
+    \node[font=\small\bfseries] at (1.85,3.85) {(c) Geodesic Splines};
+    \draw[ink!40,fill=panel] (0.15,1.25) rectangle (3.55,3.15);
+    \draw[accent,line width=1.1pt] (0.65,2.05) .. controls (1.4,2.8) .. (2.05,2.2)
+      .. controls (2.55,1.7) .. (3.25,2.35);
+    \draw[accent2!80!black,line width=0.9pt] (0.75,2.15) circle (0.48);
+    \draw[good!70!black,line width=0.9pt] (2.4,2.25) circle (0.42);
+    \fill[accent2] (0.75,2.15) circle (1.8pt);
+    \fill[good!70!black] (2.4,2.25) circle (1.8pt);
+    \node[note,align=center] at (1.85,0.80)
+      {radial charts + holonomy smoothing\\periodic/natural cubic splines};
+    \node[tiny,align=center] at (1.85,0.25) {one tangent frame shared by all PBR channels};
+  \end{scope}
+\end{tikzpicture}
+\caption{Per-material surface texture mapping. Triplanar is the simple
+orientation-only reference; SDF Surface-Following transports frames over
+logarithmic maps and blends seed charts with geodesic Voronoi; Smoothed
+Geodesic Splines builds radial charts with holonomy smoothing and cubic splines.
+All three produce one coherent coordinate and tangent frame for every material
+channel. See \fpath{mapping/} and \fpath{shaders/includes/SurfaceMapping.glsl}.}
+\label{fig:surface-mapping}
+\end{figure}

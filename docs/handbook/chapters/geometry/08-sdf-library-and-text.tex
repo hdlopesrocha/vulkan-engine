@@ -1,0 +1,848 @@
+\chapter{The SDF library, composite brushes and font-to-SDF text}
+\label{chap:sdf-library}
+
+The engine uses signed distance fields in two distinct but deliberately mirrored
+roles. On the CPU, fields describe brushes, terrain, landmarks and extruded
+text during octree construction, simplification and offline export; on the GPU,
+canonical layout records describe the independent SDF effect scene rendered by
+the generic proxy-cube ray marcher. Around both sits a common contract:
+negative values are inside the solid, positive values are outside, zero is the
+surface, and a field that is only approximate must still expose a conservative
+gradient bound. This chapter documents the CPU library, its recursive composite
+brushes, the canonical GPU records and renderer, and the font-to-SDF text path
+that implements both the CPU field interface and the GPU scene records.
+
+\begin{modulebox}[SDF and text subsystem]
+\begin{tabularx}{\linewidth}{@{}L{3.8cm}Y@{}}
+\toprule
+Location & Responsibility \\
+\midrule
+\fpath{sdf/core/} & \code{SignedDistanceFunction}, \code{SignedDistance2D},
+\code{HeightFieldSurface}, lattice helpers in \code{SDF}. \\
+\fpath{sdf/primitives/} & Analytic solids, prisms, polyhedra, mesh fields,
+heightfields, roads, SVG extrusion and octree-difference volumes. \\
+\fpath{sdf/operations/} & Per-corner \code{Add}/\code{Delete}/\code{Paint}
+operations and wrapper fields for CSG, sweeps, extrusion, revolution, bend and
+twist. \\
+\fpath{sdf/effects/} & Noise, Voronoi and rock-chop wrappers that keep the
+field conservative for octree classification and sphere tracing. \\
+\fpath{sdf/composition/} & Recursive editable composite brush, CPU evaluator,
+GPU compiler, compiled program and versioned serializer. \\
+\fpath{sdf/types/} & Canonical std430 GPU records, CPU \code{SdfScene} builder,
+smoke, bullet, flame and lava authoring types. \\
+\fpath{text/} & Font loading, HarfBuzz shaping, vector outlines, exact glyph
+SDFs, R16 atlas, CPU text field and logical text object. \\
+\fpath{vulkan/renderer/sdf/} and \fpath{shaders/renderer/sdf/} & Per-frame slot
+buffers, glyph atlas upload, proxy-cube instanced draw and fragment marcher for
+fire, smoke and text. \\
+\bottomrule
+\end{tabularx}
+\end{modulebox}
+
+\begin{keyidea}
+The CPU field library and the GPU effect renderer are not the same execution
+path. CPU \code{SignedDistanceFunction} instances drive octree stamping,
+simplification, brush previews and the headless exporter. The runtime SDF
+surface/volume renderer consumes the canonical GPU records created by the CPU
+\code{SdfScene} builder and evaluates its SDFs entirely in
+\fpath{shaders/renderer/sdf/}. The two share conventions, enum values and
+composition rules, not a common runtime interpreter.
+\end{keyidea}
+
+\section{Core field contracts and lattice helpers}
+
+\subsection{Placed fields and 2D profiles}
+
+\code{SignedDistanceFunction} is the abstract base for every placed CPU field.
+Its protected state holds a conservative \code{BoundingSphere m_sphere}, a
+centre and a \code{Transformation m_model}. A derived field implements
+\code{distance(p)} in world metres; default implementations provide conservative
+cube tests through \code{check(cube)} and \code{isContained(cube)} using the
+stored sphere. Derived primitives fill \code{m_sphere} in their constructor
+body, after the base exists, because \code{getSphere()} may read
+\code{getCenter()}. The base also exposes the model rotation and scale and two
+capability queries:
+
+\begin{itemize}
+\item \code{isInfinite()} returns true for unbounded fields such as an infinite
+heightfield. \code{Octree::expand} treats an infinite field as already
+dominated and leaves the root fixed; finite clips are composed around it.
+\item \code{heightFieldSurface()} returns a \code{HeightFieldSurface *} when the
+octree may cache an expensive per-$(x,z)$ column sample. The cache is
+described below.
+\end{itemize}
+
+\code{SignedDistance2D} is the minimal normalized 2D profile interface consumed
+by extrude and revolve wrappers and by glyph profile views. It carries no
+model transform: a profile is a shape in normalized local units and the wrapper
+model scales it into world space. Its only methods are \code{distance(p)} and
+\code{maxRadius()}, the latter a conservative distance from the profile origin
+to its farthest point.
+
+\code{HeightFieldSurface} is a capability interface, not a shape base. It
+splits a heightfield query into an expensive \code{sampleColumn(x,z)} returning
+a \code{HeightFieldColumn} (height and normal) and a cheap
+\code{distanceFromColumn(p,column)} that applies the $y$ term and any clip
+distance. During one \code{Octree::apply}, the per-thread
+\code{ShapeSdfCache} stores one column per $(x,z)$ key. The cache is
+generation-tagged: each apply receives a process-wide new generation, and a
+new apply invalidates prior entries without walking or clearing the map. The
+same object also holds a packed 21-bit-per-axis lattice cache for SDF corner
+evaluations, with a hash-map fallback for non-lattice positions; corner
+evaluation exploits the canonical lattice indexing to avoid repeated
+float-key hashing.
+
+\subsection{Corner ordering, interpolation and the infinity sentinel}
+
+All octree and lattice code uses the \code{CUBE_CORNERS} numbering convention:
+corner index bits are bit 2 $=x$, bit 1 $=y$, bit 0 $=z$. Thus corner 0 is
+$(0,0,0)$, corner 1 is $(0,0,1)$, corner 2 is $(0,1,0)$ and corner 7 is
+$(1,1,1)$. \code{SDF_EDGES} lists the twelve cube edges in the same corner
+numbering, and the shader twin \fpath{shaders/includes/octree/SdfCell.glsl}
+repeats both tables verbatim.
+
+\code{SDF::interpolate(sdf, position, cube)} evaluates the trilinear polynomial
+inside a cell. A corner may carry \code{INFINITY} as a ``no data'' sentinel
+(pruned or outside the known domain). A naive \code{mix(a,b,t)} is unsafe
+because the factor at an exact endpoint can be zero while the other operand is
+infinite, producing $0\cdot\infty=\mathrm{NaN}$. The helper \code{lerpSDF}
+therefore guards \code{t <= 0} and \code{t >= 1}, returns the finite endpoint
+there, and lets an infinite endpoint dominate for any interior $t$. This
+matches a union field growing without bound toward unknown space and prevents a
+silent NaN from defeating the simplifier's re-interpolation check or corrupting
+vertex placement. \code{SDF::eval} classifies the eight corners while skipping
+infinite entries: all non-negative is \code{Empty}, all negative is
+\code{Solid}, a mix is \code{Surface}, and all unknown is reported as
+\code{Empty} (no known solid or crossing).
+
+\code{SDF::getChildSDF} extracts the eight corners of child $i$ by interpolating
+the parent field at the child's corners rather than flood-filling the whole
+child with infinity when one parent corner is unknown. A single sentinel only
+poisons the child corners whose trilinear stencil actually depends on it, so
+\code{Octree::shape} can still descend and materialize real geometry in the
+finite part of the child. \code{SDF::copySDF} is a plain eight-float copy.
+
+\subsection{Mass-point vertices and analytic gradients}
+
+\code{SDF::getPosition} and \code{SDF::getNormalFromPosition} are CPU-only
+reference routines used by the offline Blender exporter. The runtime raymarcher
+never calls them: the hit position is the direct ray parameter $p=o+t\,r$, and
+the mesh payload is produced on the GPU by \code{OctreeTriangles.comp}, which
+must remain bit-identical to these CPU reference functions.
+
+The vertex rule is the Surface-Nets mass point. If the cell is not classified
+as \code{Surface} the routine returns the cube centre. If any corner is
+exactly zero, it snaps to that corner: neighbouring cells sharing a corner then
+emit the identical point and cannot split a shared edge into a crack.
+Otherwise it averages the crossing points of all twelve finite straddling edges
+using $t=d_0/(d_0-d_1)$ clamped to $[0,1]$; edges touching an infinite corner
+are skipped. With no finite crossing it falls back to the centre. The resulting
+point is clamped to the cube. This is $C^0$, needs no linear system, and cannot
+suffer the underconstrained-direction failure of a full QEF solver.
+
+The normal is the analytic gradient of the same trilinear polynomial. The
+$x$ derivative differences corners across bit 2 and weights them by the
+bilinear $(y,z)$ factors; the $y$ derivative uses bit-1 differences weighted by
+$(x,z)$; the $z$ derivative uses bit-0 differences weighted by $(x,y)$. The
+mixed weights must never be swapped between axes. The gradient is divided by
+the cube edge length, normalized, and falls back to $+Y$ when the length is
+non-finite or below $10^{-6}$.
+
+\begin{pitfallbox}[Lattice corners and sentinels]
+Three bugs recur whenever this code is touched. First, using \code{glm::mix}
+directly on sentinel corners creates NaN at exact boundary parameters. Second,
+swapping the mixed $(x,z)$ or $(y,z)$ weights in the gradient rotates normals
+on non-axis-aligned faces while leaving axis-aligned tests green. Third,
+changing the corner bit order in any one of the CPU helper, the octree,
+\code{SdfCell.glsl} or \code{OctreeTriangles.comp} breaks bit-exact agreement
+between export and runtime meshing. Keep the corner table, edge table and
+float operation order synchronized across all four.
+\end{pitfallbox}
+
+\section{Primitive library}
+
+Every primitive derives from \code{SignedDistanceFunction}, is placed by a
+\code{Transformation}, and returns a conservative world-space distance. The
+sampling \code{bias} passed during construction is the octree leaf size:
+sharp polyhedra expand or bevel their defining field by roughly one cell so a
+trilinear lattice can reproduce the silhouette without aliasing. The list below
+is grouped by implementation strategy.
+
+\begin{longtable}{@{}L{4.2cm}L{10.4cm}@{}}
+\caption{CPU primitive families and their defining behaviour.}
+\label{tab:sdf-primitives}\\
+\toprule
+Primitive family & Definition and special handling \\
+\midrule
+\endfirsthead
+\toprule
+Primitive family & Definition and special handling \\
+\midrule
+\endhead
+\code{BoxDistanceFunction}, \code{RoundedBoxDistanceFunction} &
+Axis-aligned box with shared \code{boxDistance} helper; rounded box shrinks
+half extents by a clamped corner radius, subtracts that radius, and adds a
+Minkowski sphere. Box evaluates in scaled local space; rounded radius is
+clamped to $0.95$ of the smallest half extent. \\
+\code{SphereDistanceFunction}, \code{CapsuleDistanceFunction},
+\code{TaperedCapsuleDistanceFunction} &
+Closed-form analytic solids. Sphere and capsule multiply local distance by the
+minimum model scale under non-uniform scaling. Tapered capsule caches inverse
+rotation, axis and derived scale in the constructor; treat its public fields as
+read-only after construction. \\
+\code{CylinderDistanceFunction}, \code{TaperedCylinderDistanceFunction},
+\code{ConeDistanceFunction} &
+Finite Y-aligned analytic solids with top and bottom caps; tapered cylinder
+stores bottom radius at $y=-h$ and top radius at $y=+h$. \\
+\code{TorusDistanceFunction}, \code{CappedTorusDistanceFunction},
+\code{ChainLinkDistanceFunction} &
+Torus in local XZ; capped torus is a torus arc around local Y centered on $+X$
+with a sweep angle and rounded sweep-sphere caps; chain link sweeps a round
+tube around a stadium centerline in local XY with straight segments and
+semicircular ends. Parameter values are clamped to positive minima and the
+result is scaled by minimum model scale. \\
+\code{TriangularPrismDistanceFunction}, \code{HexagonalPrismDistanceFunction},
+\code{PrismDistanceFunction} &
+Regular prisms in XY extruded along local Z. Triangular keeps vertex $+Y$;
+hexagonal keeps flat top and bottom; the generic N-sided prism accepts
+\code{sides >= 3}, vertices at $k\,2\pi/\mathrm{sides}$ with the first on $+X$,
+and computes the exact regular-polygon 2D distance in $O(1)$ by symmetry
+folding (rotate by $-\pi/N$, fold the polar angle into $[-\pi/N,\pi/N]$, then
+use the apothem and half-edge against the Z slab). All use the box-intersection
+combine and minimum safe scale. \\
+\code{Vesica2DDistanceFunction}, \code{RevolvedVesicaDistanceFunction} &
+Normalized vertical vesica piscis 2D profile (intersection of two offset
+circles) and its 360-degree revolution around an arbitrary local axis through
+\code{RevolveDistanceFunction}. \\
+\code{PyramidDistanceFunction}, \code{TetrahedronDistanceFunction},
+\code{OctahedronDistanceFunction}, \code{DodecahedronDistanceFunction},
+\code{IcosahedronDistanceFunction} &
+Pyramid and tetrahedron cache world-space faces; octahedron has a local closed
+form; dodecahedron and icosahedron delegate to
+\code{ConvexPolyhedronDistanceFunction}, an exact convex-hull field with cached
+face planes and a sampling-bias bevel. Cached world-space polyhedra remain exact
+under affine transforms. \\
+\code{ConvexPolyhedronDistanceFunction}, \code{StarPolyhedronDistanceFunction},
+\code{StarTetrahedron/Hexahedron/Octahedron/Dodecahedron/Icosahedron} &
+Convex base hull plus one triangular pyramid per face, evaluated as a union of
+convex pieces. \code{RegularPolyhedronMeshes} supplies unit-circumradius
+tetrahedron, hexahedron, octahedron, dodecahedron and icosahedron hulls. \\
+\code{ObjDistanceFunction}, \code{TriangleDistanceFunction},
+\code{TriangleStripDistanceFunction} &
+OBJ loader with BVH-accelerated closest-triangle distance and angle-weighted
+pseudo-normal sign for non-closed meshes; shared segment/triangle math; thick
+four-vertex triangle strip brush. \\
+\code{SvgPolygonDistanceFunction}, \code{SvgShape} &
+Dependency-free SVG parser for paths, primitives, transforms and fills; the
+polygon field is a normalized extruded profile clipped by the model box using
+an even-odd fill rule. The loader also tries \code{bin/} and \code{../}
+prefixes and leaves an empty field (no-op apply) on failure. \\
+\code{HeightMapDistanceFunction}, \code{SatelliteDistance} &
+Infinite heightfield implementing \code{HeightFieldSurface}; the satellite
+variant owns a 16-bit GDAL/raster DEM and its height function, mosaics tile
+lists in memory, and exposes the maximum reliable tile size. Both are infinite
+and must be clipped by an \code{IntersectedDistanceFunction} box or sphere
+before use as an octree root. \\
+\code{RoadDistanceFunction}, \code{RoadSpline} &
+Catmull-Rom road spline with position, tangent, up and closest-point-in-range
+queries; the field builds a width/height ribbon along a parameter interval with
+optional start and end caps and an optional spherical clip. \\
+\code{OctreeDifferenceFunction} &
+Box or sphere volume minus an existing octree field,
+$\max(\mathrm{volume}, -(\sdf_{\mathrm{tree}}+\mathrm{bias}))$, used to fill
+water volumes around already-built terrain. The box overload keeps the legacy
+model transform; the sphere overload is world space. It references the octree
+and must not outlive it. \\
+\code{CrenellatedWallDistanceFunction}, \code{RobeDistanceFunction} &
+Higher-level landmark solids: a single crenellated curtain-wall field (body,
+wall-walk, merlon row, optional parapet) and a flared fluted robe of revolution
+with eased radius profile and a conservative fold-slope correction. \\
+\bottomrule
+\end{longtable}
+
+Two details matter across the table. First, non-uniform model scale is handled
+differently by different families: sphere, capsule, tapered capsule, tapered
+cylinder, prism, capped torus and chain link multiply local distance by the
+minimum scale axis, the box evaluates in scaled local space, and cached
+world-space polyhedra remain exact under affine transforms. Second, wrapper and
+primitive objects reference external resources (a \code{HeightMap}, an
+\code{Octree}, a \code{RoadSpline}, an \code{SvgShape}), so those resources
+must outlive the field. Most fields are constructed, applied and destroyed
+synchronously inside one \code{Octree::apply}; persistent fields must keep
+their referenced data alive for the whole tree lifetime.
+
+\section{Operations and deformation wrappers}
+
+Per-corner CSG during octree stamping is expressed by the
+\code{SignedDistanceOperation} contract, with a single
+\code{combine(existing, shape)} method plus four traversal hints:
+\code{propagatesFromInfinity()}, \code{preservesSolid()},
+\code{preservesEmpty()} and \code{paintsVertices()}. The three concrete
+operations are:
+
+\begin{align}
+  \text{Add:}\quad & \min(d_{\mathrm{existing}}, d_{\mathrm{shape}}), \\
+  \text{Delete:}\quad & \max(d_{\mathrm{existing}}, -d_{\mathrm{shape}}), \\
+  \text{Paint:}\quad & \min(d_{\mathrm{existing}},
+    \max(d_{\mathrm{existing}}, d_{\mathrm{shape}})).
+\end{align}
+
+Add propagates through infinity, preserves solid subtrees and does not preserve
+empty subtrees. Delete cannot propagate from infinity, preserves solid, can
+skip non-solid geometry and keeps empty subtrees skippable. Paint is
+material-only: its combined value leaves the surface unchanged, it preserves
+both solid and empty subtrees, and \code{paintsVertices()} makes the traversal
+reach pruned regions so material, HSV, texture technique and UV state can be
+painted. These flags drive \code{Octree::shape} pruning, so changing them
+changes which subtrees are visited.
+
+The wrapper fields compose existing fields by reference:
+
+\begin{itemize}
+\item \code{InterpolatedDistanceFunction} linearly mixes two fields by a
+factor clamped to $[0,1]$ and returns the smallest sphere enclosing both input
+spheres. Its containment logic only claims containment when both operands
+contain the cube and only claims disjointness when both are disjoint.
+\item \code{IntersectedDistanceFunction} evaluates $\max(a,b)$, forwards the
+finite clip bounds of the pair, and implements \code{HeightFieldSurface} when
+exactly one operand is a heightfield. This is the standard way to clip an
+infinite terrain or satellite heightfield to a finite domain without losing the
+per-column cache.
+\item \code{SubtractedDistanceFunction} evaluates
+$\max(d_{\mathrm{base}}, -d_{\mathrm{cut}})$. The result is a subset of the
+base, so its centre, conservative bound and infinity flag follow the base;
+containment uses the base and disjointness also accounts for a cut that fills
+the cube.
+\item \code{UnitedDistanceFunction} evaluates $\min(a,b)$ and computes the
+smallest sphere enclosing both operand bounds; it is infinite when either side
+is infinite.
+\item \code{MultiUnionDistanceFunction} is a genuine $N$-input union with a
+flat BVH over operand bounds. It returns the exact minimum over operands whose
+reported value is not smaller than the distance to their AABB (exact
+primitives, uniform-scale capsules) and prunes others by box lower bounds. The
+pruning never changes occupancy; a strongly under-reporting field can make the
+returned value slightly less negative than the full minimum. The CPU text
+field and procedural tree stamps use this wrapper to apply a whole model with
+one \code{Octree::apply}.
+\item \code{SweepSignedDistanceFunction<T>} stores two placements of the same
+primitive by value and sweeps between them. \code{ExtrudeDistanceFunction}
+takes a shared \code{SignedDistance2D} profile and extrudes it along local Z,
+combining the scaled 2D distance $d_2$ with the Z slab distance
+$d_z=|z|-\text{halfDepth}$ through the box-intersection combine
+$d=\max(\max(d_2,d_z),0)+\min(\max(d_2,d_z),0)$. \code{RevolveDistanceFunction} revolves a profile around an
+arbitrary local axis (default local Y), with profile $x$ as radial distance and
+$y$ as axial coordinate; the axis is normalized and a near-zero axis falls back
+to local Y.
+\item \code{BendDistanceFunction} rotates each local YZ slice around local X
+by $\theta=\mathrm{bendRate}\cdot x$ and divides the returned field by the
+conservative factor $1+|\mathrm{bendRate}|\,r$, where $r=\sqrt{y^2+z^2}$ is the
+distance from the bend axis. \code{TwistDistanceFunction} rotates around an
+arbitrary local axis by $\mathrm{twistRate}\cdot\mathrm{axial}$ and divides by
+$1+|\mathrm{twistRate}|\,r_{\perp}$ with the radial distance from that axis.
+\end{itemize}
+
+\begin{invariantbox}[Lifetime and conservativeness of wrappers]
+Composition wrappers, effects and \code{CompositeBrushSdf} reference their
+operands; they do not own them. Every operand must outlive the wrapper, which
+is naturally satisfied when the brush or tree geometry is built and applied in
+one synchronous call. Wrappers that cannot produce an exact Euclidean distance
+must divide or clamp their result so the returned field remains conservative:
+sphere tracing, the octree half-diagonal test and the simplifier all rely on
+that bound rather than on exactness.
+\end{invariantbox}
+
+\section{Effects and conservative Lipschitz bounds}
+
+\code{SignedDistanceEffect} wraps a referenced source field, expands the
+conservative sphere for the expected amplitude and forwards
+\code{isInfinite()}. Each subclass returns a conservative field whose zero set
+is the desired perturbed surface. The implementation divides by a Lipschitz
+factor rather than trying to preserve exact distance:
+
+\begin{longtable}{@{}L{3.1cm}L{4.3cm}L{7.2cm}@{}}
+\caption{CPU effect wrappers and the conservative divisors used in source.}
+\label{tab:sdf-effects}\\
+\toprule
+Effect & Signal & Conservative factor used \\
+\midrule
+\endfirsthead
+\toprule
+Effect & Signal & Conservative factor used \\
+\midrule
+\endhead
+\code{PerlinDistortDistanceEffect} & Six-octave fractal Perlin vector
+displacement of query space, per-axis offset seeds, brightness/contrast shaping
+& $L = 1 + 18\,A\,f$ (source uses the signed amplitude; typical amplitude is
+non-negative). Bounds sphere is padded by $1.97A$. \\
+\code{PerlinCarveDistanceEffect} & Thresholded six-octave Perlin adds only
+above the threshold, producing eroded pockets; threshold is a mutable member
+& $L = 1 + 6\,A\,f$ in the source; sphere padded by $1.97A$. \\
+\code{RidgedNoiseDistortDistanceEffect} & Six-octave normalized
+$(1-|\mathrm{Perlin}|)^2$ ridge vector remapped to $[-1,1]$, used as a
+query-space warp & $L = 1 + 36.6\,|A|\,f\,\max(1,|\mathrm{contrast}|)$; the
+$36.6$ bound is the doubled raw ridge gradient bound of $18.3$ after the
+$[-1,1]$ remap. \\
+\code{RidgedNoiseCarveDistanceEffect} & Thresholded ridge carve, only crests
+above threshold contribute distance & $L = 1 + 18.3\,|A|\,f\,
+\max(1,|\mathrm{contrast}|)$. \\
+\code{SineDistortDistanceEffect} & Fixed-frequency product-of-sines vector
+warp with offset & $L = 1 + 1.5\,A\,f$; bounds sphere padded by $0.5A$. \\
+\code{VoronoiCarveDistanceEffect} & 27-cell Voronoi F1 distance with a $0.3$
+Perlin domain warp, normalized by $\sqrt{3}$, carved with
+brightness/contrast & $L = 1 + |A\cdot\mathrm{contrast}|\cdot
+\frac{2}{\sqrt{3}\,\mathrm{cellSize}}$; the $2$ is the conservative bound on
+the Perlin warp Jacobian. A degenerate cell size returns the unmodified base
+field. \\
+\code{RockChopDistanceEffect} & Deterministic position-seeded half-space cuts
+rounded by polynomial smooth max, plus four-octave Perlin roughening &
+$L = 1 + 8\,|A_{\mathrm{noise}}|\,f_{\mathrm{noise}}$; cut count is clamped to
+$24$, cut planes are found by marching from the centre and pushed inward by a
+fraction of the bounding radius. \\
+\bottomrule
+\end{longtable}
+
+The ridge gradient bound comes from six octave terms of at most
+$2\,|\nabla\mathrm{Perlin}|\le 3$ divided by the normalization
+$\sum \mathrm{amp}=1.96875$, giving $18.3$ per unit frequency; the distort
+variant's $2\cdot\mathrm{ridge}-1$ remap doubles that to $36.6$. The
+brightness/contrast helper scales the field before the final division, which is
+why the ridged and Voronoi formulas include $\max(1,|\mathrm{contrast}|)$ or
+its equivalent. Rock chop samples the source along each generated normal to
+place the cutting plane just inside the actual surface, so the same effect
+parameter produces distinct silhouettes for different placements. It is
+deterministic for a given world position and size.
+
+\begin{pitfallbox}[Effect bounds and CPU/GPU split]
+The CPU effects execute during octree stamping; the generic GPU SDF scene uses
+shader-side effect code under \fpath{shaders/includes/sdf/}. Do not assume a
+CPU effect formula automatically matches a GPU shader effect, and do not lower
+a divisor without re-checking sphere tracing and simplifier safety. The Perlin
+distort and carve source divisors above do not fold the contrast slider into
+their factor, whereas brightness is a constant offset and contrast can scale
+the field; if contrast is used with those effects, verify the effective bound
+rather than assuming the printed factor is invariant to it. Keep the source of
+truth for each path explicit.
+\end{pitfallbox}
+
+\section{Recursive composite brushes}
+
+A composite brush combines existing primitive brushes through nested SDF
+operations. It has two representations. The CPU
+\code{sdf/composition/CompositeBrush} is an editable, index-addressed graph of
+\code{CompositePrimitive} records and \code{OperationNode}s and is the single
+source of truth. \code{CompiledCompositeBrush} is a flat instruction array,
+parameter array and GPU primitive-record array regenerated from the CPU graph;
+it is never edited or serialized independently.
+
+\subsection{CPU model and validation}
+
+\code{CompositePrimitive} carries the SDF-relevant subset of \code{BrushEntry}:
+primitive id, transform, capsule/torus/tapered/prism parameters, effect, sweep,
+SVG path and material. Each operation owns its own parameter type in a
+\code{std::variant}: \code{UnionParameters},
+\code{IntersectionParameters} and \code{SubtractionParameters} are empty;
+\code{SmoothOperationParameters} stores blend radius $k$;
+\code{BlendParameters} stores linear mix factor. Operands are
+\code{BrushOperand} records (\code{index} and \code{isOperation} fields)
+reference the primitive or operation arena, so editing one record does not
+rebuild unrelated branches and
+copying a \code{BrushEntry} for undo is cheap.
+
+\code{validateCompositeBrush} checks root and operand references, requires at
+least two operands for union and intersection, exactly two for subtraction and
+blend, rejects non-finite smoothing radii or blend factors, rejects primitive
+ids outside the supported range, and rejects cycles with a three-state
+depth-first walk limited to depth 64. Compilation refuses an invalid graph.
+The seven operation ids are Union, Intersection, Subtraction, SmoothUnion,
+SmoothIntersection, SmoothSubtraction and Blend. Folding follows the same
+conventions as the standalone wrappers: hard min, max, and $\max(\mathrm{base},
+-\mathrm{cut})$; smooth variants use the polynomial Inigo-Quilez smooth
+minimum/maximum with per-node $k$ clamped by the GLSL combinators to $[0,2]$;
+Blend uses \code{opInterpolation}, mixing the two operands by a factor clamped
+to $[0,1]$.
+
+\code{CompositeBrushEvaluator} constructs each primitive through the existing
+\code{*DistanceFunction} classes, optionally wraps it in an effect or sweep,
+and folds operands in order. Its conservative bounds come from the constructed
+fields. \code{CompositeBrushSdf} adapts the evaluator to
+\code{SignedDistanceFunction}, so \code{Octree::apply}, effects and painters
+reuse the ordinary stamping path. \code{BrushEntry::useComposite} selects this
+path; with the flag off, the original single-primitive behaviour is unchanged.
+
+\subsection{Post-order compilation and GPU execution}
+
+\code{compileCompositeBrush} walks the graph in post-order. Before emitting an
+operation's children it reserves a contiguous window of result slots for all of
+that operation's operands; each child writes its result directly into its
+reserved slot. This keeps every operand range \code{[start, start+count)} valid
+even when one operand is a deep subtree and another is a single primitive. A
+primitive instruction stores the index into the GPU primitive-record array,
+not the CPU arena index, because the same operand may be emitted more than
+once through a shared graph node. Root slot 0 is reserved first. Smooth
+operations add one \code{vec4} parameter record and store its index in the
+instruction.
+
+\begin{keyidea}[Slot reservation in post-order compilation]
+The compiler emits a linear instruction stream for a stack-free interpreter.
+Reserving an operation's operand window before visiting its children means
+every child, however deep, already knows its destination slot; after the
+children finish, all operands of the parent are contiguous. Each instruction
+is five 32-bit words (20 bytes): operation id, operand start, operand count,
+destination slot and parameter index. Primitives are an operation kind whose
+instruction references a 160-byte GPU primitive record (ten \code{vec4}
+values, matching the brush packing). The GPU evaluator in
+\fpath{shaders/includes/brush/CompositeBrushSdf.glsl} walks the linear program
+with a local \code{float[256]} stack, reusing the existing effect warp, raw
+shape distance helpers and \code{sdfCombine}; there is no recursion or pointer
+traversal.
+\end{keyidea}
+
+Subtraction is emitted as \code{sdfCombine(cut, base, SDF_OP_SUBTRACTION, k)}
+so it matches the CPU $\max(\mathrm{base},-\mathrm{cut})$ convention; the
+existing GLSL \code{opSubtraction(d1,d2)} subtracts its first argument from the
+second. Primitive-specific packing includes capsule/tapered capsule with
+\code{params0 = (capsuleA, radius)}, torus and tapered cylinder radii in
+\code{params0.xy}, and the generic prism with
+\code{params0 = (float(prismSides), prismRadius, prismHalfDepth, 0)}.
+\code{flags.x} carries the clamped primitive id from 0 to 12.
+
+The compiled program is evaluated by the CPU \code{CompositeBrushEvaluator} in
+tools and tests and by the shared GLSL evaluator in the fragment preview and
+solid shaders; there is no separate compute pass. A line-by-line CPU twin of
+the GLSL interpreter is compared against CPU evaluation by
+\fpath{scripts/test_composite_brush.sh} together with operation nesting,
+validation/cycles, serialization round-trips and prism tests.
+
+\subsection{Serialization and revision caching}
+
+\code{CompositeBrushSerializer} writes a versioned binary record of primitives,
+operations, parameter kinds, operand order and the root reference. The format
+magic is \code{CMPSDFB2}, version 2; each primitive record appends
+\code{prismSides}, \code{prismRadius} and \code{prismHalfDepth} after the SVG
+tint/fill flag. Version 1 files are rejected. Deserialization rejects bad
+magic/version, truncated input, excessive counts and trailing bytes, then
+rebuilds the recursive CPU model; the GPU program is recompiled from it.
+
+For rendering, \code{BrushSdfRenderer} allocates fixed-capacity storage
+buffers of 256 entries per frame slot at initialization and writes bindings 1
+to 3 of the brush descriptor set once. \code{setCompositeProgram()} uploads
+only when the compilation result changed and patches the \code{xComposite}
+control word (enabled, instruction count, result slot, parameter count) in the
+per-frame \code{BrushSdfUBO}. A host-to-shader \code{vkCmdPipelineBarrier2}
+is recorded only on frames that received an upload. \code{MyApp} keeps one
+\code{CompiledCompositeBrush} and recompiles only when
+\code{CompositeBrush::revision()} changes; \code{isUpToDateWith()} performs
+the revision check. Buffer capacities match the compiler limits, so no buffer
+or descriptor is recreated at runtime.
+
+Current limitations are bounded and documented: the ImGui brush editor does
+not yet expose a tree view for composing brushes (the C++ API is the current
+authoring surface); SVG primitives are CPU-only and the GPU primitive table
+falls back to the existing tapered-capsule behaviour for \code{sdfType == 10};
+the legacy two-SDF interpolation fields of \code{BrushEntry} and the
+secondary-SDF material pattern still apply to the single-primitive path, while
+shape blending is available as the nested Blend operation.
+
+\section{Canonical GPU SDF records and the SDF renderer}
+
+\subsection{Scene records and CPU builder}
+
+The records in \fpath{sdf/types/} are stored in their upload layout, so the
+renderer copies vectors directly into storage buffers without a conversion
+pass. Every record has a GLSL twin under \fpath{shaders/types/} and sizes and
+offsets are pinned by \code{static_assert}.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.5cm}L{1.2cm}Y@{}}
+\toprule
+Record & Bytes & Contents and contract \\
+\midrule
+\code{SdfInstance} & 96 & Position, uniform scale, XYZ Euler rotation
+$R=R_xR_yR_z$, height scale, radius scale, intensity, seed, definition index,
+material index, container index, glyph index (fills padding), precomputed
+rotated world AABB minimum and maximum. Uploaded verbatim as set 1 binding 0. \\
+\code{SdfDefinition} & 48 & Two tagged \code{vec4} parameter blocks selected by
+the primitive type, plus primitive id, operation id, deform flags and
+\code{smoothK}. Set 1 binding 1. \\
+\code{SdfMaterial} & 96 & Base colour RGBA, roughness, metallic, opacity,
+shading mode, emission colour and intensity, density, absorption, scattering,
+temperature scale, noise scale, turbulence, rise speed, and reserved textured
+surface layer/tiling fields. Set 1 binding 2. \\
+\code{SdfContainer} & 48 & Broadphase AABB, uniform-grid resolution $>0$,
+global cell start and shader hint flags (bit 0 marks text containers). Set 1
+binding 3. \\
+\code{SdfGridCell} & 8 & Offset and count into the global index buffer. Set 1
+binding 4. \\
+\code{SdfGlyphRecord} & 48 & Glyph atlas rectangle, padded local bounds, and
+distance range plus tight outline half extents. Set 1 binding 11. \\
+\bottomrule
+\end{tabularx}
+\caption{Canonical GPU-layout records uploaded verbatim into the SDF renderer.}
+\label{tab:sdf-gpu-records}
+\end{table}
+
+Enum values mirror the GLSL constants. \code{SdfPrimitiveType} has Sphere,
+Box, RoundedBox, Capsule, Cylinder, Cone, Torus, Plane, Flame, Smoke, Grass
+(11, retained unused so later ids stay stable), TextGlyph (12) and the retired
+id 10. \code{SdfOpType} has Union, Intersection, Subtraction, SmoothUnion,
+SmoothIntersection, SmoothSubtraction and Interpolation.
+\code{SdfMaterialType} has Surface, Emissive, Volume and Transparent;
+\code{SdfDeformFlags} has Noise, Twist, Bend, Taper and Repeat bits.
+Parameter blocks for primitives cover sphere radius; box half extents;
+rounded-box extents and corner radius; Y-aligned capsule radius and half
+height; cylinder radius and half height; cone base radius and height; torus
+major/minor radii; plane normal and offset; flame base radius, height, tip
+radius, spikiness and spike frequency; smoke maximum radius and seed; grass
+clump radius, blade height/width/count, curvature, wind lean/gain and tip
+width; and text glyph extrusion half depth in local em units.
+
+The CPU \code{sdf_gpu::SdfScene} builder owns definitions, materials, glyph
+records, containers, instances, grid cells and the global index buffer, plus a
+shared immutable glyph atlas pointer. \code{addInstance} immediately computes
+a conservative rotated world AABB; glyph records must be added before the text
+instances that reference them. \code{rebuild()} refreshes every instance AABB,
+rebuilds the per-container uniform grids and each cell start offset, and the
+per-container membership is derived from \code{SdfInstance::containerIdx}.
+\code{merge()} concatenates scenes with index remapping, including rebasing
+glyph indices for text. Factories create the smoke-bomb scene (one Smoke
+definition, gray volumetric material, one container and instance) and fire
+from per-anchor flame shapes; \code{eulerAlignYToNormal} computes the shortest
+arc XYZ euler rotation taking $+Y$ to a surface normal.
+
+Tuning and state records accompany the scene: \code{Smoke} (176 bytes) packs
+growth, dissipation, wind, bullet interaction, pressure, turbulence, shadow,
+heat, shape, colour and gold specular parameters; \code{Bullet} (48 bytes) is
+one of eight smoke-local ballistic slots; \code{SmokeFragBullet} (656 bytes)
+is the nested runtime block carrying the smoke tuning, eight bullets, local
+world transform, tracer state and sphere. \code{SdfSmokeConfig},
+\code{SdfBulletConfig}, \code{SdfLavaConfig} and \code{SdfEffectConfig} are
+CPU authoring/tuning aggregates that the renderer packs into those runtime
+blocks and scene factories, not uploaded scene records themselves.
+\code{SdfStats} and the six-uint \code{SdfProfileCounters} block provide CPU
+and optional GPU diagnostics.
+
+\subsection{Proxy-cube ray-marched passes}
+
+The SDF renderer is independent of the terrain octree. Each container is drawn
+as one instanced unit-cube proxy expanded to the container AABB by
+\code{SdfRenderer.vert}; the fragment shader intersects the pixel ray with the
+container, clamps against the scene depth (and optional water depth), walks
+the container's uniform grid by DDA and evaluates the accumulated scene SDF
+definitions, operations and materials in world space. Surface, volume,
+emissive and transparent modes share traversal and differ in shading and
+accumulation; misses or accumulated alpha below $0.01$ discard. The renderer
+writes its own offscreen colour and depth targets and writes
+\code{gl_FragDepth} from the hit distance; the post-process composite layers
+the result over the scene.
+
+Frame-slot isolation is the central resource rule. \code{SdfFrameSlot} exists
+for each in-flight frame and holds both staging buffers and device-local twins
+for instances, definitions, materials, containers, grid cells, grid indices
+and glyph records, plus host-visible small parameter and smoke blocks. Large
+arrays are staged and copied through transfer barriers; only the small blocks
+are written directly. The R16 glyph atlas is per slot too: its staging copy is
+recorded into an atlas image that this slot owns, so editing text cannot mutate
+an atlas an in-flight frame is sampling. Descriptor sets are rewritten only
+when a slot buffer is reallocated or the external depth views change, never
+blindly per frame. \code{prepareCull()} uploads pending slot data and records
+the host/transfer-to-shader barriers outside any render pass; \code{render()}
+draws the proxy instances into the offscreen targets and leaves them in
+shader-read layout for the composite.
+
+Two fragment pipeline variants share the vertex module, descriptor layout and
+pipeline layout: the generic \code{SdfRenderer.frag} and the surface variant
+compiled with \code{SDF_VARIANT=1} as \code{SdfRendererSurface.frag}. Surface
+and Transparent modes use the surface variant when available and fall back to
+the generic pipeline otherwise; the surface variant compiles out the smoke
+two-phase resolve. Optional profile counters use six atomic counters when the
+device supports fragment stores and atomics; their readback has three-frame
+latency. Culling preparation and effects scene state (lava anchor ingestion
+with per-chunk replace/remove and one coalesced rebuild per frame, smoke
+settings and bullet slots, text merge) are owned by the renderer rather than
+the shaders.
+
+\begin{metricbox}[Pinned record footprints]
+The GPU-facing SDF records for one scene instance are compact and fixed:
+\code{SdfInstance} 96 B, \code{SdfDefinition} 48 B, \code{SdfMaterial} 96 B,
+\code{SdfContainer} 48 B, \code{SdfGridCell} 8 B and \code{SdfGlyphRecord}
+48 B. Smoke state adds 176 B and the nested smoke runtime block is 656 B for
+eight bullet slots. Any layout change requires editing the CPU header, the
+GLSL twin and the \code{static_assert}s in the same change.
+\end{metricbox}
+
+\section{Font-to-SDF text}
+
+The text subsystem turns a UTF-8 string and a TTF/OTF font into one logical
+scene object built from independent extruded glyph SDF volumes. It reuses the
+engine's SDF conventions: negative inside, world metres, the \code{SdfModel}
+transform $R=R_xR_yR_z$, and local-Z extrusion identical to
+\code{ExtrudeDistanceFunction}. There is no text-only rendering pipeline and no
+triangle-mesh fallback.
+
+\input{figures/tikz/text-sdf}
+
+\subsection{From font bytes to exact glyph fields}
+
+The pipeline has seven stages:
+
+\begin{enumerate}
+\item \textbf{Font loading.} \code{text::FontFace} opens the file with
+FreeType and creates a HarfBuzz face and font. Path resolution follows the SVG
+loader convention: the path itself, \code{bin/} prefix and \code{../} prefix.
+Font bytes are hashed with FNV-1a; that hash is the cache identity.
+\item \textbf{Shaping.} Each line is shaped with HarfBuzz. Unicode mapping,
+ligatures, kerning, mark and diacritic positioning, left-to-right and
+right-to-left runs and non-Latin scripts are HarfBuzz output; no bitmap
+rasterization is involved. Lines are split on newline sequences and empty lines
+still advance the baseline. Each line is one HarfBuzz run; full paragraph bidi
+splitting is not performed.
+\item \textbf{Outline extraction.} Only glyphs present in the shaped string are
+loaded. FreeType \code{FT_Outline_Decompose} returns the original line,
+quadratic and cubic Bézier curves in em units, without scale, hinting or
+bitmap conversion. Holes and disconnected contours remain intact. Absolute
+bounds are exact per-curve extrema (endpoints plus derivative roots).
+\item \textbf{Glyph SDF generation.} \code{text::GlyphSdf} evaluates the vector
+distance from each texel to the Bézier curves directly; the sign uses the
+nonzero winding rule. The small flattened polyline cache is used only for the
+inside/outside test, never for the distance. The result is a single-channel
+R16 field with distance padding and a stored em-space range. Encoding is
+$v=\tfrac12-\tfrac{d}{2\,\mathrm{rangeEm}}$, with row 0 the local bottom row;
+a bilinear CPU \code{sample()} exists for validation.
+\item \textbf{Extrusion.} \code{GlyphDistanceFunction} on the CPU and
+\code{sdTextGlyph()} on the GPU combine the 2D distance $d_2$ with the local Z
+slab distance $d_z$ through
+\begin{equation}
+  d = \max(d_2,d_z,0) + \min(\max(d_2,d_z),0),
+\end{equation}
+so front, back and side walls are parts of one signed field. The CPU class
+keeps the original outline; the texture is a sampling representation, not a
+replacement outline.
+\item \textbf{Composition.} \code{TextObject} shapes and lays out lines in em
+units, converts em to metres, and emits one \code{SdfDefinition} of type
+\code{TextGlyph} plus one surface material for the object; one
+\code{SdfGlyphRecord} per unique glyph (atlas rectangle, padded local bounds,
+distance range, tight outline half extents); one 1$\times$1$\times$1
+\code{SdfContainer} and one \code{SdfInstance} per placed glyph with its own
+world AABB and \code{glyphIdx}; and one CPU \code{GlyphDistanceFunction} per
+placed glyph inside a \code{TextDistanceFunction}. The CPU text field exposes
+the exact union minimum through \code{MultiUnionDistanceFunction} and keeps the
+tight per-glyph AABBs.
+\item \textbf{Ray marching.} The existing \code{SdfRenderer} merges the text
+scene with lava and smoke scenes. Because every glyph is its own container and
+instance, the proxy rasterizer and shader AABB test reject each glyph
+independently; the hardware depth test resolves overlapping glyphs. Text is
+always shaded as an opaque surface, even if the global SDF mode is Volume or
+Emissive.
+\end{enumerate}
+
+\subsection{Cache identity and atlas packing}
+
+\code{GlyphCache} stores immutable glyph SDFs keyed by \code{GlyphSdfKey}:
+font content hash, glyph id, SDF pixels per em, requested height in millimetres
+and extrusion depth in millimetres. Repeated characters share one cached SDF
+and one atlas record. Editing text only generates missing keys; changing the
+font path or pressing Reload font rereads the file, while unchanged content
+hashes still hit the cache. The default cache capacity is 2048 entries.
+
+\code{GlyphAtlasBuilder} shelf-packs unique glyph SDFs into one
+512\textsuperscript{2} to 2048\textsuperscript{2} \code{R16_UNORM} atlas and emits matching
+records in input order. The atlas is repacked from cached pixels; the renderer
+uploads a per-slot atlas image only when the atlas content revision changes.
+The atlas carries one shared immutable revision pointer; the SDF renderer owns
+one \code{TextObject}, so a single atlas per merged scene is sufficient.
+Exceeding the 2048-square packing limit at a large unique-glyph count and high
+resolution fails with an explicit error; lowering em size or resolution
+reduces the footprint.
+
+\begin{invariantbox}[Text object and scene consistency]
+\code{TextObject} owns one \code{FontFace}, one \code{GlyphCache}, the current
+\code{SdfScene}, the atlas and the CPU \code{TextDistanceFunction}. Its
+\texttt{scene()} and \texttt{atlas()} are consumed under the renderer's scene
+mutex; \code{SdfRenderer::applyText()} rebuilds and re-merges only on the main
+thread. Glyph instances must be added after their glyph records, and merged
+scenes must rebase glyph indices. The GPU path relies on
+\code{SdfContainer::flags} carrying the text-container hint so the smoke
+march-start dither is skipped; without it thin glyphs could be skipped
+entirely. Per-slot atlas images prevent an edit from touching an in-flight
+frame.
+\end{invariantbox}
+
+\subsection{World dimensions and test-scene integration}
+
+World dimensions are metres. \code{Config::heightMeters} is the typographic em
+size, the classic ``font size''; visible glyph bounds can be smaller, exactly
+as in normal typesetting. \code{widthMeters = 0} keeps natural proportions; a
+positive value applies an explicit horizontal stretch, changing X scale while
+compensating Z scale so \code{depthMeters} remains exact. \code{depthMeters}
+is the full front-to-back thickness centred on local Z. \code{position} is the
+world centre of the laid-out glyph bounds, not the baseline; rotation is XYZ
+Euler radians and \code{scale} multiplies em size.
+
+\code{TestShape::Text} reuses the same font-to-SDF core. The shared test-object
+catalogue shapes the configured character with \code{text::FontFace}, extracts
+the vector outline and builds one \code{text::GlyphDistanceFunction} using the
+actual glyph bounding-box height in metres, natural or explicit width, and full
+extrusion depth. It is stamped into the test octree with
+\code{AddSignedDistanceOperation}, so the existing SDF pipeline renders, lights
+and shadows it. Its \code{bounds()} is the exact rotated outline extent plus
+depth, and the octree minimum cell is derived from the requested height (about
+twenty cells across the glyph), not a fixed world size. The Test Scene widget
+and the scene-generate agent command expose character, font path, height, width
+and depth.
+
+The same vector outline can be consumed as a \code{SignedDistance2D} profile
+through \code{text::GlyphProfile2D}, which centres the finalized outline on its
+bounding-box centre in em units and forwards distance queries to
+\code{GlyphOutline::distance()}. Wrapped in a \code{RevolveDistanceFunction},
+profile $x$ is radial and profile $y$ is axial, so a glyph symmetric across
+the vertical axis is revolved from its right half. This is the mechanism behind
+the Test Shape Revolve X entry and the analytic revolved vesica/robe
+primitives; no triangles or parallel font path are introduced.
+
+\begin{decisionbox}[Text bounds and cache keys]
+The SDF atlas stores glyph geometry independently of the placed instance.
+Height and depth are part of the cache key because they change SDF resolution
+or extrusion half-depth in local units; text content changes only select
+different glyph ids. The instance transform carries world position, rotation
+and per-object width stretch, while each placed glyph has its own AABB so the
+marcher can reject it independently. Keeping the SDF in local em units and
+converting once at the object level avoids resampling the atlas for layout
+changes and keeps repeated characters shared.
+\end{decisionbox}
+
+\begin{pitfallbox}[Text atlas and mount limits]
+A single atlas is packed for the merged scene and caps at 2048 square pixels;
+very large unique-glyph sets at high resolution fail with an error rather than
+silently truncating. HarfBuzz shapes each line as one run, so mixed-direction
+paragraph text is not split into bidi runs beyond what HarfBuzz resolves for a
+single run. The atlas revision is slot-isolated: mutating cached pixels in
+place would corrupt in-flight frames; always publish a new immutable atlas
+revision. Text containers deliberately bypass volumetric smoke dither and
+always shade opaque, so a material-mode experiment must not assume text follows
+the global Volume mode.
+\end{pitfallbox}
+
+\section{Validation surfaces and maintenance notes}
+
+The CPU SDF library, composite brush compiler and text subsystem are exercised
+by CPU tests and headless scenes rather than by a single monolithic test:
+\fpath{scripts/test_composite_brush.sh} runs the 60-plus composite checks
+including the CPU twin of the GLSL interpreter; the text pipeline has CPU
+outline/SDF validation and is exercised through the Test Shape text and
+Revolve X entries; the GPU SDF renderer is validated through the fire, smoke
+and text scenes and its profile counters. The CPU and GPU layouts are pinned by
+\code{static_assert}s on the CPU side and matching GLSL declarations on the
+shader side, so a field change is a synchronized change across headers,
+shaders, docs and tests.
+
+When extending the library, keep the distinction between *runtime* GPU
+evaluation and *offline/CPU* construction explicit. CPU primitives stamp
+octree corners during scene construction; the runtime raymarcher reads only
+the flattened octree table and the canonical GPU SDF scene records. The
+recursive composite brush is CPU-authoritative and compiled to a linear
+program for GPU preview and shading. Font outlines are CPU/FreeType/HarfBuzz
+data; the runtime text path consumes only the R16 atlas, glyph records and
+per-glyph instances. Documentation of a new primitive or effect should state
+which side owns its definition and whether the other side has a mirrored or
+deliberately approximated implementation.

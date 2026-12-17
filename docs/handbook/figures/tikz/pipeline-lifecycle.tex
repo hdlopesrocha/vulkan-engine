@@ -1,0 +1,39 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % request path
+  \node[box,fill=blue!7,text width=2.25cm] (req) at (0,2.3) {renderer request\\\textbf{canonical pipeline desc}};
+  \node[box,fill=green!7,text width=2.2cm] (registry) at (3.05,2.3) {pipeline registry\\lookup by key};
+  \node[box,fill=orange!8,text width=2.25cm] (create) at (6.25,2.3) {async compiler\\priority queue / credit};
+  \node[box,fill=purple!7,text width=2.1cm] (mailbox) at (9.35,2.3) {mailbox\\ready / failed};
+  \node[box,fill=blue!7,text width=2.1cm] (adopt) at (12.1,2.3) {render thread\\adopt handle};
+  \draw[flow] (req) -- (registry);
+  \draw[flow] (registry) -- node[above] {miss} (create);
+  \draw[flow] (create) -- node[above] {worker} (mailbox);
+  \draw[flow] (mailbox) -- (adopt);
+  \draw[flowd] (registry.north) to[bend left=24]
+    node[above,text=ink!65] {hit: return existing / deduplicated wait} (adopt.north);
+  % registries below
+  \node[box,fill=green!5,text width=2.6cm] (mod) at (1.3,0.95)
+    {content-addressed\\\textbf{shader modules}};
+  \node[box,fill=green!5,text width=2.25cm] (lay) at (4.2,0.95)
+    {\textbf{layout registry}\\descriptor / pipeline};
+  \node[box,fill=orange!7,text width=2.6cm] (cache) at (7.45,0.95)
+    {device-specific\\\textbf{persistent cache}};
+  \node[box,fill=purple!6,text width=2.3cm] (gpl) at (10.55,0.95)
+    {GPL / pipeline binary\\opt-in + fallback};
+  \draw[flow] (registry) -- (mod);
+  \draw[flow] (registry) -- (lay);
+  \draw[flow] (create) -- (cache);
+  \draw[flow] (cache) -- (gpl);
+  \node[note,anchor=west,text width=13.4cm] at (0.0,-0.45)
+    {same canonical key never calls the driver twice: duplicate requests share one in-flight wait; failures are recorded once and fallback stays available};
+\end{tikzpicture}
+\caption{Unified pipeline management. Every renderer describes a pipeline with
+a canonical, address-independent description; the registry deduplicates keys,
+shader modules and layouts, and moves driver pipeline creation to a
+priority worker. Finished handles cross a mutex-protected mailbox and are
+adopted on the render thread. The device pipeline cache and optional
+GPL/pipeline-binary paths are measured and fall back cleanly.}
+\label{fig:pipeline-lifecycle}
+\end{figure}

@@ -1,0 +1,25 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[box,fill=blue!7,text width=3.0cm] (doc) at (1.65,3.0) {\textbf{Scene document}\\layers · lights · environment\\\code{.scene} bundle};
+  \node[box,fill=green!7,text width=3.0cm] (local) at (5.8,3.0) {\textbf{LocalScene}\\octree layers · SDF table\\scene-local forest};
+  \node[box,fill=orange!7,text width=3.0cm] (remote) at (10.0,3.0) {\textbf{RemoteScene}\\chunk stream\\server / agent};
+  \node[box,fill=purple!7,text width=3.0cm] (mgr) at (7.9,1.55) {\textbf{SceneManager / tabs}\\active scene · multi-scene\\workspace · scene views};
+  \draw[flow] (doc) -- (local);
+  \draw[flow] (local) -- (mgr);
+  \draw[flow] (remote) -- (mgr);
+  \draw[flowd] (doc) -- (remote);
+  \node[note,anchor=west,text width=12.3cm] at (0.0,0.95)
+    {loaders: Main · Open World · Lisbon · Madeira · Desert · Test · Music · Lighting Test · Realism · Surface Mapping · Lab scenes};
+  \node[note,anchor=west,text width=12.3cm] at (0.0,0.40)
+    {DEM/OSM helpers: GDAL heightmaps, OSM forest mask, OSM lakes/rivers, scene-local biome forest, GlobalTrees for shared Main/Open World forest};
+  \node[note,anchor=west,text width=12.3cm] at (0.0,-0.10)
+    {each scene owns its light collection, weather system, sky/cloud/atmosphere/water/wind blocks and optional raymarch table revision};
+\end{tikzpicture}
+\caption{Scene and world document architecture. A scene is a layered
+document with its own environment and light collection. LocalScene owns octree
+layers and builds the raymarch table; RemoteScene consumes streamed chunks from
+the server. Loaders range from compact test scenes to real-world DEM/OSM
+worlds.}
+\label{fig:scene-system}
+\end{figure}

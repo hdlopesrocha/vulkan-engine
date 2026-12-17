@@ -158,6 +158,12 @@ public:
     // and updated whenever a profile is edited or packed.
     [[nodiscard]] const Buffer& sceneParamsBuffer() const { return sceneParamsBuffer_; }
     [[nodiscard]] VkDeviceSize sceneParamsBufferSize() const { return sceneParamsSize_; }
+    // Monotonic revision of the live host-coherent 288-byte profile table
+    // (incremented whenever a packed profile/quality record is written). The
+    // experimental SVSO shared cache includes it in its invalidation key.
+    [[nodiscard]] uint64_t sceneParamsRevision() const {
+        return sceneParamsRevision_;
+    }
     // Active scene brush indices referenced by the active raymarch table
     // (raw signed brush values, MSB preserved; DISCARD excluded). The
     // generator expands procedural brushes and explicit Texture Mixer entries
@@ -266,6 +272,7 @@ private:
     Buffer paramsBuffer_{};
     Buffer sceneParamsBuffer_{};
     VkDeviceSize sceneParamsSize_ = 0;
+    uint64_t sceneParamsRevision_ = 0;
 
     TextureImage surfaceTex_{};  // RGBA32F height/roughness intermediate
     uint32_t resWidth_ = 0;

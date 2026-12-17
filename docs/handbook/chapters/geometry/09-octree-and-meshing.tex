@@ -1,0 +1,874 @@
+\chapter{The octree world, GPU meshing and offline export}
+\label{chap:octree-meshing}
+
+The octree is the engine's CPU-side world document: a sparse adaptive lattice of
+cells that stores one signed-distance sample per corner, material/mapping state
+and explicit level-of-detail metadata. It is built and edited by stamping
+\code{SignedDistanceFunction} shapes through recursive CSG operations, then
+consumed by three distinct downstream paths:
+
+\begin{enumerate}
+\item the CPU \code{LocalScene} flattens surface nodes into the GPU raymarch
+table used by the only solid/water terrain renderer (\cref{chap:raymarcher});
+\item the GPU topology service runs the adaptive Surface-Nets mesher
+\code{OctreeTriangles.comp} to write chunk geometry into packed device-local
+vertex and index pools;
+\item the offline Blender/glTF exporter walks the tree on the CPU with
+\code{OctreeTriangleTessellator} and \code{Tesselator} to emit a triangle mesh
+and material sidecar.
+\end{enumerate}
+
+This chapter documents the tree representation, stamping and simplification,
+serialization, raymarch-table construction and publication, the once-per-revision
+derive pass, the GPU mesher, and the offline export. The terrain and water
+\emph{rendering} path is the raymarch table of \cref{chap:raymarcher}; the
+surface-nets mesher is still active for chunk geometry pools, but it is not the
+shipped terrain/water renderer. Several older reports describe a QEF payload
+cache, virtual refinement, a raster terrain path or cascaded-shadow-map/RT
+renderer features; those are retired and are not current behaviour.
+
+\begin{modulebox}[Octree, meshing and export]
+\begin{tabularx}{\linewidth}{@{}L{3.9cm}Y@{}}
+\toprule
+Location & Responsibility \\
+\midrule
+\fpath{space/} & \code{Octree}, \code{OctreeNode}, \code{ChildBlock},
+pooled allocators, simplifier, thread pool, shape cache, CPU Surface-Nets
+walker, serialization. \\
+\fpath{utils/OctreeRaymarchTable.*} & CPU raymarch table, 96-byte node and
+48-byte root records, host build provenance, brush lists and byte hash. \\
+\fpath{scenes/LocalScene.cpp} & Layer eligibility, parallel per-layer BFS
+slice build, cap retry, dirty-layer incremental splice and verification. \\
+\fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp} & Revision upload,
+64 KiB page diff, adopt/partial/full policy, barriers and derive dispatch. \\
+\fpath{shaders/computation/octree/} & \code{OctreeTriangles.comp} mesher,
+\code{OctreeDerive.comp} material/Lipschitz cache and legacy no-op
+\code{OctreeVirtualRefine.comp}. \\
+\fpath{services/OctreeTopologyCompute.*} & Topology lanes, input flattening,
+span reservation, overflow retry and dispatch. \\
+\fpath{utils/BlenderExport.*}, \fpath{utils/GltfWriter.*},
+\fpath{app/BlenderExportController.*} and
+\fpath{scripts/blender/octree_import.py} & Offline mesh walk, triangle
+dedup/CCW conversion, glTF sidecar/script emission and server export. \\
+\bottomrule
+\end{tabularx}
+\end{modulebox}
+
+\section{Node storage and the octree world}
+
+\subsection{Nodes, children and allocation}
+
+\code{OctreeNode} is the fundamental lattice cell. It stores eight corner SDF
+samples, a signed brush index (whose most significant bit marks the procedural
+material counterpart), HSV tint, texture-coordinate technique, a two-float UV
+scale/mapping payload, a packed type/flags byte, a child-block index, a stored
+\code{lod} and \code{chunkLod}, and a revision counter. Types are
+\code{Empty}, \code{Solid} and \code{Surface}. Remember that \code{lod} and
+\code{chunkLod} are stored $+1$ shifted: value 0 means ``unset'', and the
+public getters expose the stored value directly. Node construction through the
+pooled allocator must reset these fields explicitly; the allocator returns raw
+recycled storage, so an uninitialized \code{chunkLod} can fabricate thousands of
+spurious mesh chunks.
+
+Children are held in a \code{ChildBlock}: eight node indices with
+\code{UINT_MAX} marking an absent slot. \code{OctreeAllocator} wraps two
+\code{Allocator<T>} block pools (1024-element blocks) for nodes and child
+blocks, providing $O(1)$ index-to-pointer mapping, bulk lookup of eight child
+indices, allocation and deallocation, and reset. Addresses are recycled. This
+is why change collectors key events by the shared \code{NodeID}
+(\code{uintptr_t}) and replace entries on repeated visits rather than
+comparing stored versions through a possibly recycled pointer.
+
+\code{Octree} owns the root cube (its minimum corner and edge length), the
+\code{chunkSize} that defines upload chunks, the allocator, a cooperative
+fork-join \code{ThreadPool} and a shared mutex. Traversal takes the mutex in
+shared mode; \code{apply} takes it exclusively. \code{OctreeSharedLock} is a
+nesting-aware read guard: because \code{std::shared_mutex} is not recursive,
+only the outermost guard locks. Workers must each use their own reusable
+\code{OctreeThreadContext}, which owns a generation-tagged
+\code{ShapeSdfCache} for lattice corner samples and heightfield columns.
+
+\begin{invariantbox}[Corner classification and infinity]
+\code{SDF::eval} classifies a node from its eight corner signs while skipping
+\code{INFINITY} corners. A cell whose stored corners cross zero must be typed
+\code{Surface}; the stamping code explicitly promotes that case even when a
+centre-based fast path classified the cell otherwise. A cell whose corners are
+all on one side cannot contain an unbumped crossing: \code{Empty} and
+\code{Solid} children may be skipped by both the mesh walker and the raymarcher.
+A pruned or absent \code{Surface} child instead falls back to the parent's
+trilinear field. Never store a crossing cell as non-surface; both consumers
+would skip its entire subtree and leave a hole.
+\end{invariantbox}
+
+\subsection{Root expansion}
+
+Before a stamp, \code{Octree::expand} grows the root cube until it contains the
+shape's conservative bounding sphere. Infinite fields (an unclipped
+heightfield, for example) are left alone: no finite cube can contain them, and
+their finite clips are composed as an intersection with a finite shape. For a
+finite field, each expansion doubles the root edge around a new centre chosen
+from the shape centre's octant; the old root is installed as the corresponding
+child of the new root. If the old root was an empty node with an empty child
+block it is recycled instead of becoming dead weight. The loop repeats until
+the bounding sphere is contained, throwing on an impossible infinite recursion
+guard.
+
+\section{Stamping, CSG and adaptive simplification}
+
+\subsection{The apply and shape recursion}
+
+\code{Octree::apply} is the single public mutation entry point. It builds a
+\code{ShapeArgs} aggregate containing the per-corner operation, the shape
+field, the material painter, the texture-coordinate painter, the simplifier,
+the requested \code{minSize}, and after expansion the cache origin, spacing
+and a new cache generation. It then enters \code{shape} on the root frame.
+
+The recursive \code{shape} pass combines field construction and tree update in
+one traversal:
+
+\begin{enumerate}
+\item Evaluate the shape field at the cell's eight corners and at the cell
+centre using the per-thread cache. A leaf is a cell at or below
+\code{minSize} that has no children; leaf cells skip subdivision and are
+painted directly if the shape reaches them.
+\item Fast paths use the operation's traversal flags. If a whole cell is
+outside the shape's half-diagonal test and the operation preserves solid or
+empty subtrees, the traversal can classify or skip without descending. An
+all-infinite untouched cell can be seeded from the shape centre when the
+operation propagates from infinity. If material-only \code{Paint} must reach a
+pruned chunk, its \code{paintsVertices()} flag forces material writes even
+where geometry is unchanged.
+\item Otherwise test the shape centre against the cell half-diagonal and the
+shape's containment query for the cell cube. If the shape can affect the cell,
+\code{shapeChildren} evaluates the eight children; otherwise it combines the
+stored field with the shape corners and keeps the existing type.
+\item At internal cells, eight child results are compared and simplified. A
+\code{Simplifier} may accept collapsing all children into the parent as one
+terminal cell of the ladder. Child results are materialized, the parent's
+brush/HSV/texture/UV tally is computed, and LOD metadata is aggregated as
+described next.
+\item After combining, if the stored result field crosses zero while the
+result type is not \code{Surface}, the cell is promoted to \code{Surface}. A
+promoted cell receives the painter material using the shape's own corner
+classification, and any old non-surface children are released so the mesh and
+raymarch walkers do not descend into children that disagree with the stored
+crossing.
+\item Node properties are written once at the end of the call. A node that
+becomes non-surface releases its subtree and reports deleted subtrees through
+the delete handler. A chunk node whose \code{chunkLod} is set and which remains
+a surface increments its version and invokes the update handler so the scene
+can schedule a geometry refresh.
+\end{enumerate}
+
+Material painters only read the node and write the result frame; the stamping
+path never calls \code{SDF::getPosition} or computes a surface vertex. The node
+is written once after all branches resolve, avoiding partially painted nodes
+observed by the painter. A terminal inherited surface node materialized from an
+existing interpolated field keeps its parent's brush and material state; the
+internal-cell brush/LoD aggregation runs only when the apply actually populated
+children, so a terminal inherited surface cannot inherit an invalid discard
+brush and punch a hole in the raymarch.
+
+\subsection{Threading and the fork band}
+
+\code{shapeChildren} forks work when the child edge length lies in the fork
+band $( \mathrm{minSize}\cdot 16/4,\ \mathrm{minSize}\cdot 16 ]$, with
+\code{threadSize} fixed at 16. That band covers nodes that fork eight
+$8\,\mathrm{minSize}$ children, each of which can fork eight
+$4\,\mathrm{minSize}$ grandchildren, for at most 64 tasks per fork. The depth
+of the fork tree is bounded at two levels; task granularity is a pure function
+of position, so which worker computes a cell cannot change its bytes. Child
+frames and \code{ShapeArgs} are copied into tasks, shared result storage lives
+in a heap block so an exception unwind cannot leave a task writing a destroyed
+stack object, and all futures are joined on both normal and unwind paths.
+
+\subsection{LOD ladder, chunk ladder and simplification}
+
+The octree maintains two related ladders. The \code{lod} field is the mesh
+simplification rung: a leaf is stored as 1; a node whose children were
+collapsed by the simplifier is also stored as 1 and stops the adaptive walk
+there; an internal unsimplified surface node takes the minimum positive child
+value plus one. Chunk nodes at or above \code{chunkSize} keep aggregating one
+rung per size and are never collapsed by the simplifier, because removing a
+rung would make a target-LOD lookup find nothing. The \code{chunkLod} field is
+the chunk-publication ladder: \code{isChunkNode} is true when
+$\mathrm{chunkSize}/2 < L \le \mathrm{chunkSize}$, \code{isChunk} marks the
+node, and chunk LOD propagates upward as the minimum positive child value plus
+one. \code{heightRootToChunk(lod, minSize)} gives the number of subdivision
+levels a chunk-size node can hold above \code{minSize}:
+\begin{equation}
+  \mathrm{levels} = \left\lfloor \log_2\!\left(
+    \frac{\max(\mathrm{chunkSize},\mathrm{minSize})}
+         {\max(\mathrm{minSize},1)}\right)\right\rfloor,
+  \qquad
+  \mathrm{height} = \mathrm{levels} - \mathrm{lod}.
+\end{equation}
+A negative result means the requested LOD is deeper than that chunk frontier.
+
+\code{Simplifier::simplify} collapses eight children into a parent only when
+all of the following hold:
+
+\begin{itemize}
+\item all surface children share the same brush index (mixed materials would
+lose a boundary);
+\item no child is an unsimplified leaf or sits at the chunk border
+(\code{chunkCube.getLengthX()/2} guard prevents adjacent chunks from taking
+different collapse decisions at a shared edge);
+\item the parent's own eight corner samples actually cross zero
+(\code{SDF::eval(sdf) == Surface}); collapsing a cell whose coarse corners are
+all one side would place a centre vertex and bridge to the real surface with a
+long spike;
+\item re-interpolating the parent field at every corner of all eight child
+cells (the full $3\times3\times3$ half-cell lattice) reproduces each child's
+stored sample within $\text{cellLength}\cdot
+\text{toleranceMultiplier}$; infinite sentinels carry no error information and
+are skipped.
+\end{itemize}
+
+The brush tally selects the last valid painted surface child in slot order,
+preserving the historical last-writer-wins material inheritance rather than
+introducing a majority vote that would change parent materials and meshes. The
+tally is computed even when collapse is rejected, so the caller can reuse it
+for internal-cell material aggregation.
+
+\begin{decisionbox}[Adaptive detail with conservative collapse]
+The tree stores every surface node down to the requested \code{minSize}, but
+the simplifier can terminate a subtree early when the coarse field reproduces
+the fine corners within tolerance. This keeps the tree compact for smooth
+terrain while preserving all detail at material boundaries, chunk borders,
+thin features and re-interpolation failures. Both the raymarch table build and
+the GPU mesher still walk the full stored hierarchy; the stored \code{lod}
+rung tells the specific consumer where to stop.
+\end{decisionbox}
+
+\section{Serialization}
+
+\code{OctreeFile} serializes a whole tree as a 16-byte-packed header followed
+by a node count and an array of packed node records. The header
+\code{OctreeSerialized} stores root minimum, root length and \code{chunkSize}.
+Each \code{OctreeNodeSerialized} stores the eight SDF floats, eight child
+indices (0 means absent), brush index, texture type, UV data, HSV, type bits,
+stored \code{lod} and \code{chunkLod}. Writing flattens the recursive tree into
+that array; reading reconstructs the full tree from the stream.
+
+\code{OctreeNodeFile} adds per-node and per-chunk compressed storage. A subtree
+walk saves a node record and either recurses into children or, in chunked mode
+when the cube edge is at or below \code{chunkSize}, writes the chunk to a
+named gzip-compressed side file. Loading mirrors that traversal, allocating
+from the pool, restoring the SDF/type/LOD/brush state and reconnecting child
+blocks. Serialization preserves SDF corner samples and material state, not
+renderer GPU resources; each consumer re-derives its own GPU tables or mesh
+pools after load.
+
+\section{The flattened raymarch table}
+
+\subsection{Layer eligibility and surface-only nodes}
+
+\code{LocalScene::buildRaymarchTable} snapshots every eligible terrain layer in
+canonical layer order. A layer qualifies when its renderer kind is Solid or
+Water, it has an octree, and it is either enabled or has a baked impostor
+asset. A layer with a baked impostor stays resident in the table even while
+hidden, because its octree is static and the per-frame real/impostor switch
+hides its root through \code{setHiddenRootMask} instead of rebuilding and
+uploading the table every time the camera crosses the hand-off distance. Video
+layers are excluded. A layer whose root is not \code{Surface} has no
+isosurface and contributes no root entry or nodes.
+
+The table stores \emph{surface nodes only}. Each layer begins with its root
+node index and one 48-byte root entry containing the root node index, stable
+layer id, renderer kind (0 solid, 1 water), padding, and a conservative surface
+AABB. The surface AABB is the union of the cubes of every stored surface cell
+plus every pruned surface child (the shader samples the parent field over that
+child cube, so the region is reachable geometry), falling back to the root cube
+only for a root-only/empty surface layer. It deliberately excludes the full
+layer root cube, which would make root rejection useless.
+
+Every stored node is a 96-byte \code{OctreeRaymarchNode}, a field-for-field
+mirror of the shader \code{RaymarchNode}:
+
+\begin{longtable}{@{}L{2.2cm}L{1.2cm}L{11.0cm}@{}}
+\caption{The 96-byte raymarch node record and its fields.}
+\label{tab:raymarch-node-record}\\
+\toprule
+Member & Bytes & Meaning \\
+\midrule
+\endfirsthead
+\toprule
+Member & Bytes & Meaning \\
+\midrule
+\endhead
+\code{sdf0}, \code{sdf1} & 32 & Eight corner samples, split into two
+\code{vec4}s; may contain the positive-infinity sentinel. \\
+\code{cubeMinSize} & 16 & Cube minimum corner in $xyz$ and edge length in $w$. \\
+\code{meta} & 16 & \code{x}: stored LOD on the host, overwritten with the
+resolved material index by the derive pass; \code{y}: absolute \code{childBase}
+for stored surface children; \code{z}: signed brush index; \code{w}: flags
+packing leaf bit, derived-payload bit, 8-bit pruned mask and sixteen bits of
+two-bit child types. \\
+\code{hsv0} & 16 & HSV tint in $xyz$, texture technique in $w$. \\
+\code{hsv1} & 16 & UV/mapping data in $xy$ (and $z$ overwritten with the
+derived inverse Lipschitz bound), and the 8-bit stored-child presence mask in
+$w$. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Child masks, pruned children and type bits}
+
+A node's stored surface children are appended contiguously in breadth-first
+order immediately after their parent's slice, so the record does not need an
+eight-element index array. \code{meta.y} stores the first stored child index
+(\code{childBase}); \code{hsv1.w} stores an 8-bit presence mask with bit $s$
+set when slot $s$ has a stored surface child. Slot $s$ resolves to
+\begin{equation}
+  \mathrm{child}(s) =
+  \begin{cases}
+    \mathrm{childBase} + \operatorname{popcount}\!\left(
+      \mathrm{mask} \mathbin{\&} ((1\ll s)-1)\right), & \mathrm{bit}_s=1,\\
+    -1, & \mathrm{bit}_s=0.
+  \end{cases}
+\end{equation}
+This keeps every node exactly six \code{vec4}s (96 B) and makes child lookup
+two scalar operations in the shader.
+
+For an absent slot, \code{meta.w} carries the information needed to skip it
+safely or fall back:
+
+\begin{itemize}
+\item bit 0 (\code{RM_FLAG_LEAF}) marks a node with no children block;
+\item bit 1 (\code{RM_FLAG_PAYLOAD}) marks a record whose derived material
+and inverse Lipschitz bound are valid;
+\item bits 8 through 15 hold one pruned-surface-child bit per slot; a set bit
+means the child was a surface cell omitted by the node cap, so the shader
+samples the parent's trilinear field over that child's interval instead of
+skipping it;
+\item bits 16 through 31 hold two-bit \code{SpaceType} values for non-surface
+leaf children (Empty 0, Surface 1, Solid 2; stored surface children use the
+presence mask instead). Absent slots with no explicit type read as Empty (0),
+which is the safe skip interpretation.
+\end{itemize}
+
+The builder walks each layer breadth-first. For each slot it either stores a
+surface child, records the type of a non-surface child (and warns if that
+leaf's own corner samples actually cross zero, which indicates a classification
+bug), records a pruned bit when the layer budget is exhausted, or ignores an
+absent leaf slot (warning when the parent's interpolated corners would cross
+zero in that slot, which would be a missing surface child). Breadth-first
+storage truncates the deepest level uniformly, and the parent trilinear field
+keeps pruned regions continuous.
+
+\input{figures/tikz/octree-cell}
+
+\subsection{Budgets, parallel build and the cap retry}
+
+The renderer's hard CPU cap is \code{NODE_CAP = 7,340,032} nodes, 96 bytes per
+record per frame slot (about 672 MiB per slot at the cap). The device storage
+buffer descriptor range may reduce the effective cap
+(\code{maxNodes() = min(NODE_CAP, maxStorageBufferRange/96)}). The root
+publish gate is \code{SHADER_MAX_ROOTS = 32}, mirroring the shader
+\code{RM_MAX_ROOTS = 32}; the root buffer allocation is sized by the inactive
+\code{ROOT_CAP = 256} ceiling (12 KiB of 48-byte entries), retained as a
+future paged-root capacity and static-asserted against the active gate. A
+table that exceeds 32 roots, \code{NODE_CAP}, or \code{maxNodes()} is refused
+by upload; there is no silent truncation.
+
+The full table pass builds one independent \code{LayerSliceUnit} per eligible
+layer on the scene's thread pool. Each unit owns its node vector and diagnostics
+and reads its layer octree under that tree's shared lock. Units are built with
+base index 0, then merged in canonical layer order; the merge adds the base to
+every child base of nodes with a non-empty child mask, because absolute indices
+in the final table depend on the slice's position. The default worker count is
+the smaller of layer count and hardware concurrency, overridable through
+\code{VULKAN_TABLE_BUILD_UNITS}; setting it to 1 reproduces the serial walk
+byte-for-byte. Buffered per-layer geometry logs are emitted in canonical layer
+order so parallel output is byte-identical to the serial build.
+
+The first pass uses a global node budget. If any layer prunes a surface child
+because the cap was reached, the whole pass is discarded and retried once with
+an equal per-layer budget
+$\max(1,\lfloor\mathrm{maxNodes}/\mathrm{eligibleLayers}\rfloor)$ so every
+layer degrades uniformly rather than later layers disappearing wholesale. If
+the uniform pass still overflows, an error is logged; tail layers may be
+omitted. The retry marks the result as not incrementally safe because its
+slices depend on the global cap. The builder logs diagnostic counters:
+surface children seen, pruned, solid, empty, stored nodes with infinite
+corners, maximum depth, type/SDF mismatches and missing surface children.
+While walking stored nodes it also collects each layer's referenced procedural
+brush base indices and raw signed brush indices, and rebuilds the sorted active
+unions after a full or incremental build so the CPU procedural variant gate
+never rescans the whole table.
+
+\subsection{Incremental dirty-layer splice}
+
+Brush edits and streaming forest units trigger an incremental table update
+instead of a full walk. The app copies the published table into a ping-pong
+target and calls \code{LocalScene::buildRaymarchTableIncremental} with a
+\code{RaymarchDirtyRegion} identifying a dirty layer and either a world AABB or
+\code{wholeLayer}. The incremental path checks strict preconditions before
+touching the table:
+
+\begin{enumerate}
+\item the previous table must be \code{incrementalSafe}, meaning the last full
+build used the plain global-budget pass with no pruned surface child anywhere;
+\item the current ordered layer list must hash to the stored
+\code{layerSignature} (stable layer ids, renderer kinds, octree pointers,
+enabled and impostor gates);
+\item the stored root entries must match the ordered surface-root subset and
+have strictly monotonic, in-range slice boundaries;
+\item the dirty layer must exist in the table; otherwise the builder falls back
+to a full rebuild.
+\end{enumerate}
+
+The builder then assembles the dirty layer's new contiguous slice in a scratch
+vector away from the live table, with the absolute \code{layerStart} base and
+the remaining global node budget as its layer budget. A missing surface root,
+any pruning inside the dirty slice, exceeding the budget, or a spliced total
+over the cap falls back to a full rebuild because the table would no longer be
+uniformly safe. Otherwise it erases the old slice and inserts the new one.
+When the node count changed, every later stored node's absolute \code{childBase}
+is shifted by the delta if its child mask is non-zero (a mask-zero node keeps
+\code{meta.y = 0} by contract and must not be shifted), and every later root's
+\code{nodeIndex} is shifted by the same delta. The dirty root entry and per-layer
+brush lists are replaced, active brush unions are rebuilt, and the result is
+published. When \code{VULKAN_RAYMARCH_VERIFY} is set, the builder also
+rebuilds the full table, compares node and root bytes with \code{memcmp}, and
+publishes the full rebuild on any difference, logging the first differing node.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[every node/.style={font=\scriptsize},
+  node distance=5mm and 7mm]
+  \node[box,fill=blue!7,text width=3.0cm] (shape) at (0,2.6)
+    {CPU stamping\\\code{Octree::apply}\\\code{shape} + \code{Simplifier}};
+  \node[box,fill=blue!5,text width=3.2cm] (tree) at (4.2,2.6)
+    {Sparse octree\\8 corner SDFs per node\\brush, HSV, LOD, children};
+  \node[box,fill=orange!8,text width=3.3cm] (slice) at (8.7,2.6)
+    {\code{LocalScene} table build\\per-layer BFS slices\\96 B nodes, 48 B roots};
+  \node[box,fill=orange!12,text width=3.0cm] (rev) at (12.9,2.6)
+    {Immutable table revision\\3 frame slots\\adopt / partial / full};
+  \node[box,fill=purple!8,text width=3.0cm] (derive) at (16.7,2.6)
+    {\code{OctreeDerive.comp}\\material + $1/L$\\sets payload flag};
+  \node[box,fill=green!7,text width=3.0cm] (march) at (16.7,0.0)
+    {Raymarch trace/shade\\or telemetry pass};
+  \node[box,fill=green!7,text width=3.2cm] (mesh) at (8.7,0.0)
+    {\code{OctreeTriangles.comp}\\adaptive Surface Nets\\packed 64 B vertices};
+  \node[box,fill=black!5,text width=3.2cm] (export) at (4.2,0.0)
+    {CPU walker + exporter\\\code{OctreeTriangleTessellator}\\glTF + Blender};
+  \node[box,fill=black!5,text width=3.0cm] (pools) at (12.9,0.0)
+    {Chunk geometry pools\\device-local vertices\\and indices};
+
+  \draw[flow] (shape) -- (tree);
+  \draw[flow] (tree) -- (slice);
+  \draw[flow] (slice) -- (rev);
+  \draw[flow] (rev) -- (derive);
+  \draw[flow] (derive) -- (march);
+  \draw[flow] (tree) -- (9.5,1.2) -- (8.7,0.55);
+  \draw[flow] (tree.south) -- (4.2,0.55);
+  \draw[flow] (mesh) -- (pools);
+  \draw[flow] (export.west) -- ++(-1.0,0);
+  \node[note,anchor=west,text width=17cm] at (-1.2,-0.85)
+    {CPU owns semantic SDF samples and tree edits; the raymarch table uploads
+     immutable 96 B surface-node records and 48 B root entries, then a
+     once-per-revision compute pass fills material and Lipschitz cache bytes;
+     the GPU mesher and offline CPU exporter are separate downstream consumers
+     of the same stored tree.};
+  \node[labelbox] at (11.1,3.45) {CPU build};
+  \node[labelbox] at (15.0,-0.85) {GPU runtime};
+\end{tikzpicture}%
+}
+\caption{Octree data flow. Stamping builds the sparse CPU tree; the raymarch
+path flattens surface nodes into per-layer slices, uploads a revision into the
+three frame slots, and derives cached material/Lipschitz bytes before
+marching. The GPU Surface-Nets mesher writes chunk geometry pools, and the CPU
+walker feeds the offline exporter; both are separate consumers of the same
+stored tree.}
+\label{fig:octree-build-flow}
+\end{figure}
+
+\section{Revision upload and the derive pass}
+
+\subsection{Three frame slots and immutable revisions}
+
+\code{OctreeRaymarchRenderer} keeps a pool of reference-counted
+\code{SharedRevision} objects, one per published table version. Each revision
+owns immutable device-local node and root buffers shared by every frame slot
+that displays that version; \code{RAYMARCH_FRAMES} matches the renderer's
+three frames in flight. A revision's user count reaches zero only after the
+last slot's fence completes, at which point its buffers are destroyed. The
+renderer also keeps one persistent host-visible coherent staging arena sized
+to the largest table it publishes (\code{NODE_CAP} times 96 bytes at the cap)
+to act as both upload source and host mirror. The arena is
+released when a cleared table ends a revision lineage and during cleanup.
+
+\code{upload(frameIndex, table)} is cheap when the slot already holds the
+requested revision. For a new revision it first logs and enforces the budget:
+if root count exceeds 32, node count exceeds \code{NODE_CAP}, or node count
+exceeds the device's \code{maxNodes()}, it logs one \code{REFUSED revision=}
+line and keeps the slot's previous revision. A warning is logged once when a
+published revision reaches 80\% of either metric. A table whose bytes match
+the base revision exactly (same node bytes and same root entries) is
+\emph{adopted}: the existing revision is re-keyed to the new table version with
+no transfer, and the derive pass is skipped because the bytes are identical.
+
+\subsection{64 KiB page diff, partial copy and barriers}
+
+For a changed table with a usable base revision, the uploader compares the new
+node array against the persistent host mirror page by page, where a page is
+64 KiB (about 683 node records). Changed pages are merged into contiguous byte
+ranges. The partial path is abandoned in favour of a full staging gather when
+the changed set needs more than 256 ranges or covers more than 75\% of the node
+bytes; both thresholds are compile-time constants in the renderer. A partial
+publish:
+
+\begin{enumerate}
+\item verifies the base revision is still owned by a live slot and that its
+one-time derive dispatch has been confirmed complete by a fence-waited upload
+for the slot that recorded it;
+\item gathers only the changed node ranges plus the tiny root array into the
+host staging arena;
+\item allocates fresh immutable node/root buffers, copies unchanged node ranges
+from the base revision's device buffer and changed ranges from the staging
+arena, and copies the roots from staging, all in one transfer submission;
+\item records a host-write to transfer-read availability barrier, a
+base-transfer/fragment/compute-write to transfer-read barrier when copying
+from the base revision, and a transfer-write to shader-read/storage-read
+barrier publishing both new buffers to the fragment march and the derive
+compute pass.
+\end{enumerate}
+
+The partial copy must re-derive the new revision: even though copied records
+carry old derived bytes, the derive pass rewrites material, $1/L$ and the
+payload flag for every record in the new revision. The uploader marks the slot
+to record this derive pass, and tracks the upload serial so a future partial
+copy cannot read a base revision whose derive has not yet completed on the GPU.
+\code{VULKAN_OCTREE_PARTIAL_UPLOAD=0} forces the full gather as an A/B
+reference; \code{VULKAN_OCTREE_PUBLISH_HASH=1} appends a deterministic FNV-1a
+hash of the uploaded bytes to publish and adopt logs for verification. Level
+failures log once and keep the previous revision rather than retrying forever.
+
+\begin{invariantbox}[Immutable revision publication]
+A published node/root buffer is never written by the fragment or compute passes.
+A new revision allocates fresh buffers and derives into those buffers once,
+before the first march that uses the revision. The derive pass must run outside
+any dynamic-rendering scope and its compute-write to fragment-read barrier must
+be recorded before drawing. Copied partial ranges are still re-derived. If any
+allocation, transfer or derive setup fails, the previous revision remains
+visible for that slot; no partially written table is ever published.
+\end{invariantbox}
+
+\subsection{The once-per-revision derive pass}
+
+\code{OctreeDerive.comp} runs once per revision with a workgroup of 64 threads,
+one invocation per node record and no atomics or cross-invocation dependencies.
+It is dispatched by \code{recordDerive()} before the frame's dynamic rendering
+scopes, binds set 2 binding 0 (the node buffer) and pushes an 8-byte block
+(\code{nodeCount}, reserved \code{flags}). For each node it:
+
+\begin{enumerate}
+\item loads the eight stored corner samples, cell minimum and edge length;
+\item samples the cell centre and computes the analytic trilinear gradient
+normal via the shared bit-exact \code{sdfCellNormal};
+\item resolves the material with \code{rmResolveMaterialAtCorners} using the
+raw brush index, centre and normal; sentinel LAND/NORMAL brushes are classified
+and the procedural MSB is preserved;
+\item computes the trilinear Lipschitz bound with \code{rmLipBound} and stores
+$1/\max(L,10^{-3})$ so the step multiplier is capped at 1000 for a degenerate
+bound;
+\item writes the resolved material index into \code{meta.x}, writes the inverse
+bound into \code{hsv1.z}, and sets \code{RM_FLAG_PAYLOAD} in \code{meta.w}.
+\end{enumerate}
+
+There is no QEF vertex solve and no per-node vertex cache. The raymarch's hit
+position is the direct ray sample and its normal is the field gradient. The
+96-byte record size is unchanged; the derive pass simply occupies dead bytes
+in existing fields. Nodes that predate the pass or whose compute pipeline
+failed keep the fragment-side centre classifier and the fixed $1/L = 0.5$
+fallback ($L=2$). The fragment-side material resolver and derive pass share
+\code{RaymarchMaterial.glsl} so cached and fallback results cannot drift.
+
+\section{GPU Surface-Nets meshing}
+
+\subsection{Current status and packed output}
+
+\code{OctreeTriangles.comp} is the GPU port of the adaptive Surface-Nets
+topology walker and remains active through \code{services/OctreeTopologyCompute}:
+it writes chunk geometry directly into the renderer's packed vertex and index
+pools. It is \emph{not} the terrain/water rendering path (the raymarcher is),
+but it still owns the chunk geometry pools used by the engine's geometry
+pipeline. The pass takes one invocation per compacted scan cell and writes the
+final chunk-local index stream plus lazily elected per-node vertex payloads.
+There is no intermediate vertex-key stream, no second dispatch and no CPU
+fallback. \code{OctreeVirtualRefine.comp} is retained only as a legacy no-op:
+it writes a \code{vec4(0)} invalid marker for every node so the topology pass
+falls through to the Surface-Nets mass point; the old refinement idea is
+retired.
+
+Input is a flattened chunk neighborhood with scalar block layout: node corner
+samples \code{sdf0}/\code{sdf1}, \code{cubeMinSize}, \code{meta} (stored LOD,
+type, brush, flags with leaf bit and host-assigned vertex slot packed as
+\code{(slot+1)<<1}), two HSV vectors per node, eight child indices split into
+\code{child03} and \code{child47} (\code{-1} absent) and a compacted
+\code{cellIds} scan list. Outputs are a ten-uint counter block, per-node
+\code{nodeWritten} flags, the packed vertex pool and the index pool. Each
+vertex payload is the renderer's 64-byte \code{Vertex}:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{1.4cm}L{4.8cm}Y@{}}
+\toprule
+Vec4 & Contents & Notes \\
+\midrule
+0 & \code{position.xyz}, \code{color.x} & world position and white colour \\
+1 & \code{color.yz}, \code{texCoord.xy} & per-vertex UV scale/mapping data \\
+2 & \code{normal.xyz}, brush index bits & normal from trilinear gradient;
+brush stored as integer float bits \\
+3 & \code{textureType} bits, \code{hsv.xyz} & technique bits stored as
+integer bits, plus HSV tint \\
+\bottomrule
+\end{tabularx}
+\caption{Packed 64-byte vertex payload written by the GPU mesher.}
+\label{tab:gpu-mesh-vertex}
+\end{table}
+
+The host pre-compacts the scan-cell list from cross-edge capacity bounds so
+the shader can size the chunk span before dispatch. The topology service has
+up to eight parallel lanes, each with its own input buffers, descriptor set
+and submission slot; layer worker threads bind to a lane on first use. On an
+index or vertex span overflow, the shader still counts every attempted
+triangle and reports the exact required counts without out-of-bounds writes;
+the service releases the span, asks the renderer's target provider for a grown
+capacity, and retries only that chunk. A fixed-array overflow, invalid slot
+or provider refusal drops the chunk; there is no CPU meshing fallback.
+
+\subsection{Scan, edge breaks and polygon emission}
+
+Each invocation scans one cell. A raw never-painted cell with the discard brush
+is rejected before any topology work. Painted LAND and NORMAL sentinel cells
+remain in the topology: their materials are resolved from the surface point and
+normal only during payload emission, never used to drop geometry. Resolving
+LAND early caused sawtooth holes on steep terrain where coarse ladder cells
+inherit a sentinel but have no actual surface crossing; the current rule keeps
+those cells in the ring and only discards raw unpainted cells or a NormalBrush
+cell whose normal fails the $+Y$ orientation test.
+
+For each of the 12 cube edges with opposite corner signs, the shader builds an
+\code{EdgeSpan} with its axis, fixed coordinates, start/end interval, epsilon
+and a sample offset. It recursively collects break points at cell boundaries
+of the four quadrant cells whose cubes overlap the edge. The CPU walker is
+recursive; the shader flattens that recursion into an explicit LIFO task stack
+so it reproduces the identical depth-first, left-to-right break order. Break
+lists are capped (32 local, 64 global, task stack 256) and overflow increments a
+per-invocation counter so the host rejects the chunk instead of drawing
+truncated geometry. At each midpoint the four quadrant cells are resolved by a
+root descent that mirrors the CPU \code{findCellAt}: a host-provided anchor
+node lets the descent start at the first node on the chunk path whose stored
+LOD is at or below the target LOD, falling back to the root for points in the
+one-cell margin outside the anchor; the same point can reuse a resolved cell
+when it remains inside the first quadrant's cube. Each quadrant contributes its
+cell min/max along the edge axis as candidate breaks. The sorted unique breaks
+split the edge into sub-spans.
+
+For each sub-span the shader again samples the four quadrants and selects an
+owner deterministically by cube size, cube minimum and node id
+(\code{ownerLess}, mirroring the CPU's pointer-order tie-break). Only cells
+that are typed \code{Surface}, whose own corner samples actually cross zero and
+that pass the topology brush gate can contribute ring vertices. The owner's
+trilinear field signs at the sub-span endpoints determine orientation, falling
+back to the producing edge's signs when interpolation lands exactly on a
+zero corner/face. Distinct surface quadrants are deduplicated by node id or
+position, including a coarse ancestor appearing in opposite quadrants of the
+ring; the polygon is rotated so the shared owner leads, then tessellated as a
+fan (three or four corners) with winding derived from the solid sign at the
+span start. Winding matches the engine's Vulkan front-face convention; the
+offline exporter swaps the last two indices for glTF/Blender Counter-Clockwise
+consumption.
+
+\code{emitTriangle} rejects triangles with coincident positions, re-checks the
+topology gate on all three corners, and atomically advances the index counter
+by three before checking capacity. This ``count even when dropped'' rule lets
+the service read the exact retry size on overflow. Indices are written only
+when both index and vertex spans fit; otherwise overflow and dropped counters
+increment. Vertex payloads are written through \code{writeVertexOnce}, which
+elects one writer per referenced node with an atomic exchange in
+\code{nodeWritten} (cleared by the host before dispatch). The payload is
+rebuilt from the node id: position from the bit-exact Surface-Nets mass point in
+\code{SdfCell.glsl}, normal from \code{sdfCellNormal}, terrain material
+resolved from LAND/NORMAL sentinels at that point/normal, UV scale from node
+data, brush/index bits on the normal, and texture technique plus HSV on the
+last vector. A mass-point position memo per invocation avoids recomputing the
+same node vertex several times while remaining value-identical.
+
+\subsection{LOD stitching and bit-exact cell math}
+
+The break collection is what makes the adaptive mesh crack-free across LOD
+boundaries and chunk borders. When an edge's four quadrant cells live at
+different LOD levels or in neighbouring chunks, each cell's cube contributes
+its own boundary along the edge; both sides resolve the same quadrant cells
+through the same anchor/root descent and emit sub-spans at the same breaks.
+Using the same owner and deterministic tie-break on both sides makes duplicated
+boundary polygons identical in vertex order, avoiding z-fighting and cracks.
+\code{isSurfaceCell} deliberately accepts any LOD level rather than only
+\code{targetLod}; filtering by exact LOD made the two sides of a shared edge
+emit different rings and opened seams along every LOD band.
+
+All cell math is delegated to \fpath{shaders/includes/octree/SdfCell.glsl},
+which mirrors \code{SDF::eval}, \code{SDF::getPosition} and
+\code{SDF::getNormalFromPosition} with \code{precise} accumulation and spelled
+out builtins so results are bit-identical to the CPU reference rather than
+merely close. \code{OctreeVirtualRefine.comp} is a no-op in the current tree;
+if refinement is ever removed from the service dispatch, its output buffer and
+shader can be deleted together, and the mass point remains the sole vertex
+position rule.
+
+\begin{pitfallbox}[Mesher overflow and sentinel traps]
+Three failure modes are explicitly handled and must stay handled. First, a
+NaN in an axis-plane sample occurs if the side selector uses one-ulp nudges
+near zero on flush-to-zero hardware; the mesher uses a normal-scale offset
+when the nudge would be subnormal, and the sample offset is at least
+$10^{-6}$. Second, fixed break/task arrays overflow before the CPU's unbounded
+vectors would; the shader records overflow and the host retries or drops the
+chunk instead of committing truncated geometry. Third, a coarse cell can appear
+in opposite quadrants of the same ring; only full deduplication, not merely
+adjacent-duplicate removal, keeps the polygon valid. Changes to any of these
+paths must keep the CPU walker and shader byte-compatible or the exporter and
+GPU meshes will diverge.
+\end{pitfallbox}
+
+\section{Offline Blender and glTF export}
+
+The offline exporter is the only host path allowed to solve SDF cells into
+Cartesian surface points. The engine runtime never reads mesh vertices back to
+the host and the server is SDF-only; the exporter has no GPU, so it walks the
+CPU octree with \code{OctreeTriangleTessellator} and \code{Tesselator} and uses
+\code{SDF::getPosition} and \code{SDF::getNormalFromPosition}. It tessellates
+every chunk cell (\code{isChunkNode} with \code{chunkLod == 1}) whose frontier
+rung is present, including the finest-surface-LOD fallback. The walker emits
+shared-edge polygons from both adjacent cells for watertightness; the exporter
+removes exact duplicate triangles per chunk, so the exported triangle count
+matches the engine's unique triangle count. It swaps the last two indices to
+convert the engine's Vulkan front-face order to glTF/Blender CCW.
+
+The export workflow is invoked from the app (File menu or Octree Explorer
+button) or headlessly:
+
+\begin{lstlisting}[language=bash,numbers=none]
+cd bin
+./server --export-glb /tmp/octree_export/octree.glb
+\end{lstlisting}
+
+The headless server path generates the procedural map, exports terrain, water
+and grass (no Vulkan-side SDF effects) and exits. The app export runs on a
+background thread, holding each layer's shared lock while it walks (so brush
+edits wait), with a progress window and cancellation. It writes:
+
+\begin{itemize}
+\item a \code{.glb} containing the tessellated octree mesh with embedded
+attributes and textures (intermediate when headless Blender is available),
+\item a \code{.octree.json} sidecar with material table, mixer definitions,
+camera/light/water/grass/SDF metadata and statistics,
+\item a \code{_blender.py} Blender 4.x importer and material builder,
+\item a ready-to-render \code{.blend} produced by running Blender headlessly
+(the script supplies the scene, blended materials, engine camera, sun, packed
+textures), plus the Blender log, a short README and temporary UDIM tiles that
+the script creates during setup.
+\end{itemize}
+
+If Blender is not on \code{PATH}, the blend step is skipped with a warning and
+the \code{.glb}, sidecar and script remain for manual import;
+\code{BLENDER_EXECUTABLE} selects a specific binary. The script can also be
+run directly with
+\code{blender --background --python script.py -- scene.json [--save-blend scene.blend] [--render out.png]}
+or opened in
+Blender's Scripting workspace. Engine coordinates are Y-up right-handed and are
+written to glTF as-is; the Blender importer bakes the Y-up to Z-up conversion
+into the mesh vertices, while the material graph converts engine world
+positions and normals via $P_e=(x,z,-y)$ for triplanar math and converts the
+result back to Blender space.
+
+Vertex attributes include world-space \code{POSITION}, \code{NORMAL},
+\code{TEXCOORD_0} (per-vertex UV scale or authored UV), and custom packed
+float vectors \code{_OCTREE_MAT} for terrain
+$( \text{texture index}, hsv_x,hsv_y,hsv_z)$ and \code{_VEG} for grass points
+$( \text{variant}, \text{rotation fraction}, \text{height scale}, 0)$.
+Blender 4.0's glTF importer aborts on integer custom attributes and on mixing
+different component counts, so the exporter packs small integers and HSV tint
+into one float \code{vec4} per mesh; the script unpacks them. Because glTF has
+no per-corner attributes, the script rebuilds the material blending model on
+the imported mesh: per face it compresses three corner texture indices into up
+to three unique slots in first-seen order, bakes one-hot per-corner weights,
+flat face normals and per-face material parameters as face-corner attributes
+so Blender's barycentric interpolation reproduces the shader's corner-weight
+blend, and ports triplanar UV/albedo/normal/roughness/AO blending, normal
+conventions, HSV tint and roughness-to-GGX conversion into a Principled BSDF
+node graph. Textures are marked sRGB for albedo and Non-Color for normal,
+roughness and AO; texture tiles use UDIM numbering
+\code{1001 + i mod 10 + 10*(i/10)}. The thirty-three mixer slots without source files are approximated
+by the legacy CPU pair blend for export while runtime resolves them as
+Terrain Group Mixers.
+
+Water is exported as the transparent layer's tessellated surface with a static,
+slightly transmissive material; GPU wave/droplet effects are not reproduced.
+Grass uses the deterministic placement shared with the runtime in
+\fpath{utils/GrassPlacement.cpp} (PRNG, hashes, biome noise, weighted slot
+expansion, dominant-vertex brush test), emitted as a point cloud capped by
+default at 120,000 tufts with a deterministic spatially uniform hash subset
+(the cap is overridable with \code{BLENDER_EXPORT_MAX_GRASS}); the Blender
+script rebuilds the twelve-blade tuft geometry, rotation/lean/footprint/tilt
+and baked procedural blade colours from the vertex-shader math. Only
+grass-bearing materials and generated biome-seam mixers carry blades; wind,
+impostor hand-off and distance thinning are runtime effects and remain static
+in the export. Lava/smoke/text SDF effects are passed from the app's CPU
+\code{SdfScene} to the script, which creates one proxy mesh per definition and
+one object per instance with engine transform and material; flames use a
+tapered cone and smoke uses a sphere. These proxies approximate ray-marched
+shapes and density, not exact geometry.
+
+The export is deliberately an \emph{undisplaced} tessellated surface:
+tessellation displacement is not applied, and optical differences remain
+because Blender uses a sun and flat world instead of the engine's current sky,
+weather, atmosphere, water and lighting model. Material blending is preserved
+closely, including triplanar blending, HSV tint and normalized roughness
+mapping, but absolute shading is not pixel-identical. Brush/material
+secondary-SDF settings and some landscape edits are not serialized by the
+existing scene format; the exporter documents these limitations rather than
+pretending the result is the runtime image.
+
+\begin{retiredbox}[Stale export documentation]
+Older notes and reports occasionally mention cascaded shadow maps, RT
+reflections or a raster terrain renderer when describing the export and the
+engine. Those mechanisms are not current in this tree: terrain/water are
+rendered by the octree SDF raymarcher, shadows are SDF shadow marches, and the
+export simply uses a Blender sun plus flat world colour. Do not reintroduce
+those stale claims as current engine features; describe the export limitation
+as the absence of the current runtime sky/weather/atmosphere model and
+displacement.
+\end{retiredbox}
+
+\section{Consistency invariants}
+
+The octree is shared by four consumers, so several invariants tie them
+together:
+
+\begin{invariantbox}[Shared octree contracts]
+\begin{itemize}
+\item A stored corner crossing always implies a \code{Surface} node; non-surface
+children are crossing-free by construction and can be skipped by both mesh and
+raymarch traversals.
+\item Stored \code{lod} and \code{chunkLod} values are $+1$ shifted; 0 is
+unset. Chunk nodes at or above \code{chunkSize} are never simplified.
+\item A pruned surface child in the raymarch table is represented by a bit in
+the parent and sampled through the parent's trilinear field, never treated as
+empty.
+\item The raymarch node record is exactly 96 bytes (six \code{vec4}s); the root
+record is 48 bytes. The child presence mask plus absolute child base must
+always resolve the same children the builder emitted.
+\item The GPU mesher's cell position, normal, type evaluation and edge table are
+bit-exact with the CPU reference in \fpath{space/} and
+\fpath{sdf/core/SDF.cpp}; the offline exporter and GPU mesh must therefore
+produce the same unique triangle set.
+\item Published raymarch revisions are immutable after publication; new
+revisions allocate new buffers, derive once, and are adopted by slots only
+after synchronization. The offline exporter never runs on the GPU and the
+runtime never reads meshes back to the host.
+\end{itemize}
+\end{invariantbox}

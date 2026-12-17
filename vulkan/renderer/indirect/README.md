@@ -24,4 +24,4 @@ Slotted, GPU-culled command store used for the vegetation/debug streams that pig
 - Chunk geometry reaches the pools directly from the GPU topology compute pass (`reserveGpuMeshSpan`/`publishGpuMeshSpan`); the host never uploads vertex/index data through this renderer.
 - The cull output layout is triple-buffered (`MAX_CULL_FRAMES = 3`); `setCullFrame()` picks the slot and the debug renderers read the same one.
 - The main-view vegetation cull reads the flat per-chunk table from descriptor binding 24 (`setMainVegChunkInfo`), not the per-solid-draw table at binding 9; the terrain is raymarched and has no solid draw entries. `VegetationRenderer::prepareCull()` rebinds it every time its chunk-info buffer changes.
-- Octree topology details and the packed-pool contract are described in `../../../docs/gpu_octree_meshing.tex`.
+- Octree topology details and the packed-pool contract are described in `../../../docs/handbook/chapters/geometry/09-octree-and-meshing.tex`.

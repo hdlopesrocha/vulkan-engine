@@ -19,7 +19,7 @@ namespace {
 constexpr std::uint64_t kKiB = 1024ull;
 constexpr std::uint64_t kMiB = 1024ull * kKiB;
 // The measured shared-card forest peak grows by about 0.53 MiB per tree
-// (9.32 GiB for 18,000 trees; docs/forest_density_limits.tex). 768 KiB keeps
+// (9.32 GiB for 18,000 trees; docs/handbook/chapters/world/21-vegetation-trees-foliage.tex). 768 KiB keeps
 // the guard conservative: octree, staging, cards and the raymarch table are
 // all accounted for, with headroom for the transient upload copy.
 constexpr std::uint64_t kBytesPerTree = 768ull * kKiB;

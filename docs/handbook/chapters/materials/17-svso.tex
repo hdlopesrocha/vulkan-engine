@@ -1,0 +1,686 @@
+\chapter{The experimental Shared Virtual SDF Octree}
+\label{chap:svso}
+
+The Shared Virtual SDF Octree (SVSO) is an \statusExperimental{} research path
+for accelerating procedural SDF materials in the octree raymarcher. It builds
+a temporary, bounded spatial hierarchy of conservative SDF intervals over the
+\emph{current real octree node} so a camera ray can skip whole virtual cells
+that are proven outside or (only while already inside) proven inside, and can
+reuse expensive procedural evaluations across rays. It never modifies the real
+octree node table, never uploads geometry, never replaces the exact march and
+is disabled by default. Its measured result on the reference sand workload is
+honest and important: pruning is active and conservative, exact field
+evaluations drop substantially, but virtual sampling and cache-collision work
+make total SDF evaluations and traversal time worse, so SVSO remains opt-in
+and default off with no speedup claim.
+
+\begin{keyidea}[Virtual, conservative, fallback-first]
+A virtual cell is only a temporary sub-cube of a real node, identified by its
+node index, subdivision depth and octant path. Its interval bound is valid
+only for the live procedural displacement/CSG field (water, snow, legacy
+height displacement and secondary patterns are excluded). Proven-outside
+cells are skipped; proven-inside cells are skipped only after the ray is
+already proven inside; inconclusive or material-boundary cells subdivide
+near-to-far until depth/cell limits; unresolved leaves are remembered for the
+current ray and returned to the exact marcher, which remains the sole
+authority for accepted hits.
+\end{keyidea}
+
+\begin{modulebox}[SVSO module map]
+\begin{tabularx}{\linewidth}{@{}L{5.3cm}Y@{}}
+\toprule
+Module & Responsibility \\
+\midrule
+\fpath{shaders/includes/octree/VirtualSdfOctree.glsl} & Virtual cell bounds
+from node/path, regional interval sampling, material-cell containment proof,
+local stack traversal, shared cache protocol, per-ray counters and debug
+colour construction. \\
+\fpath{shaders/includes/octree/VirtualSdfDebugModes.glsl} & Diagnostic view
+ids 138--147, kept separate so normal trace/telemetry SPIR-V is unchanged. \\
+\fpath{shaders/renderer/octree/OctreeRaymarchVirtualTrace.frag} & Separate
+experimental trace pipeline; compiles the normal traversal with
+\code{OCTREE_VIRTUAL_SDF_OCTREE} and writes the identical three-attachment hit
+record (or a full-screen debug colour with \code{meta.z = 2}). \\
+\fpath{shaders/renderer/octree/OctreeRaymarchVirtualDebug.frag} & Tiny
+full-screen passthrough that displays the debug colour written by the virtual
+trace without touching normal solid/water shading modules. \\
+\fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.*} & Runtime controls,
+asynchronous pipeline request/fallback, private set-3 layout and descriptor
+sets (bindings 0--6), 104-byte push layout, per-frame-slot cache clear,
+lifetime and optional statistics readback. \\
+\fpath{vulkan/ssbo/VirtualSdfCacheGpu.hpp} & CPU mirror of the 40-byte cache
+entry, state/flag bits, stats count and push flags, \code{static_assert}ed. \\
+\fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp} & Exact shadow
+carry-forward reuse (independent Phase-2 fix) and the virtual trace request
+logic, \code{setVirtualSdfConfig()}, cache allocation and \code{[SVSO] stats}
+logging. \\
+\fpath{widgets/RaymarchWidget.cpp} & Terrain Octree Path $\rightarrow$
+Virtual SDF Octree controls, environment tooltips and diagnostics pointer. \\
+\bottomrule
+\end{tabularx}
+\end{modulebox}
+
+\section{Scope and integration}
+
+The normal flat/procedural trace and telemetry modules do not include the SVSO
+module; their SPIR-V stays unchanged. SVSO is compiled lazily into a separate
+\code{OctreeRaymarchVirtualTrace.frag} pipeline only when requested:
+\code{VULKAN_PROCEDURAL_VIRTUAL_OCTREE=1} with active procedural SDF, or when
+one of the virtual debug views 138--147 is selected. While requested or ready
+the virtual trace supersedes the normal procedural trace compile (same
+hit-record contract plus SVSO), so a cold SVSO start does not compile two
+large trace modules. If the virtual compile fails, the next frame requests the
+normal procedural trace fallback; \code{proceduralPipelinesPending()} waits
+for the virtual trace while it supersedes the procedural trace instead of
+waiting forever for a procedural trace job that was intentionally not queued.
+Normal pipeline cache identity is preserved because the SVSO pipeline has its
+own set-3 layout and 104-byte push-constant range, while normal layouts keep
+their 72-byte range and original set-3 layout.
+
+Virtual pruning applies only inside \code{rmMarchRoot} when all of the
+following hold: local SVSO is enabled, the ray is not a water root, the
+per-ray node budget is not exhausted, and \code{rmVsoMaterialProcedural(material)}
+is true. That predicate requires a valid brush, no active snow shell
+(\code{snowActive()} false) and a live procedural displacement/CSG field
+(\code{RmDisplacement::enabled} and \code{procedural} both true). Legacy
+height-map displacement,
+secondary non-procedural patterns, water roots and snow shells therefore
+continue through the existing exact march and transparency/ray-visibility
+paths. The procedural CSG, SurfaceShift and Lab compositions all enter through
+the same \code{rmFieldExLip()} field and are guarded by the same conservative
+bounds and material-cell proof. Snow is excluded because its Lipschitz term
+uses a point-local normal-derivative bound rather than a regional bound;
+legacy height displacement has a similar point-local term. A future regional
+snow bound could make virtual pruning safe there.
+
+\section{Virtual cell representation and interval proof}
+
+A virtual cell is encoded by the real node index (23 bits; the 7.34M-node cap
+fits in 23 bits), visual subdivision depth (4 bits, hard maximum depth 6) and
+octant path (18 bits = at most 6 octants of 3 bits each). The spatial AABB is
+derived on demand from \code{rmNodeMin(node)} / \code{rmNodeSize(node)} and
+the path digits, oldest first: starting from the real node cube, each path
+level halves the edge length and adds that half to the coordinates whose
+octant bit (bit 2 = $x$, bit 1 = $y$, bit 0 = $z$) is set. No AABB, geometry,
+triangles or CPU uploads are stored. Local traversal uses a fixed
+\code{VSO_STACK_CAP = 32} stack of compact entries (cell code, inherited lower,
+inherited upper) and a per-ray node visit budget; no dynamic allocation is
+performed. The cache key splits the same identity across two key words because
+the node/depth/strategy and path/material fields are each packed to 32 bits
+(see \cref{tab:svso-cache-key}).
+
+For a Lipschitz-continuous field $F$ with a proven regional bound $L$ over a
+virtual cell $B$ and a sample $F(s)$ at $s\in B$,
+\begin{equation}
+F(s)-L\,r \;\le\; F(x) \;\le\; F(s)+L\,r,\qquad
+r = \max_{x\in B}\|x-s\|,
+\label{eq:svso-interval}
+\end{equation}
+with $r=\frac{\sqrt3}{2}s_\text{cell}$ for a centre sample and
+$r=\sqrt3\,s_\text{cell}$ for a corner sample, where $s_\text{cell}$ is the
+virtual cell edge. The implementation intersects the intervals from multiple
+samples:
+\begin{equation}
+\text{lower}=\max_i\bigl(F(s_i)-L_i r_i\bigr),\qquad
+\text{upper}=\min_i\bigl(F(s_i)+L_i r_i\bigr).
+\end{equation}
+\code{rmFieldExLip()} returns a regional bound only for the procedural
+shift/CSG branches: the base trilinear bound is constant over the node and the
+procedural Lipschitz metadata is material-global. When \code{rmFieldExLip()}
+returns the outside-band base surrogate (the base is farther than the material
+plus extra band from zero), only the sign is proven; the early surrogate
+interval is one-sided:
+\begin{equation}
+F(s)>0 \Rightarrow [\text{clearance}-Lr,\,+\infty),\qquad
+F(s)<0 \Rightarrow (-\infty,\,-\text{clearance}+Lr].
+\end{equation}
+The shader's \code{rmVsoEvalAt()} takes the signed field and guaranteed
+clearance returned by \code{rmFieldExLip()} and constructs exactly this
+one-sided clearance interval for every sign-definite sample (positive samples
+contribute \code{[clearance - spread, +inf)}, negative samples
+\code{(-inf, -clearance + spread]}, and zero contributes the symmetric
+\code{[-spread, +spread]}). This is conservative both outside and inside the
+band, though looser inside the band than a two-sided $F(s)\pm Lr$ interval
+using the exact sample value; the implementation stores the clearance-based
+form. Non-finite values, non-positive or non-finite bounds, invalid interval
+intersections or unsupported fields disable pruning and increment the
+\code{bounds_unavailable}/\code{fallback} counters.
+
+A small per-cell inflation protects against float round-off and boundary
+ties: \code{Lsafe = lip * 1.0005 + 1e-6} and
+\code{rsafe = radius * 1.0005 + 1e-6}, so
+$\text{spread}=L_\text{safe}r_\text{safe}$. The pruning margin is
+\begin{equation}
+\text{margin}=\max(s_\text{cell}\cdot10^{-5},\,10^{-6}).
+\end{equation}
+A sample is never pruned on a boundary tie.
+
+\input{figures/tikz/svso-interval}
+
+\subsection{Sampling strategies}
+
+\code{pc.virtualStrategy} selects the sampling mode and an optional parent
+interval reuse bit:
+\begin{itemize}
+\item \textbf{0 -- centre:} one sample at the cell centre with
+$r=\sqrt3/2\,s_\text{cell}$.
+\item \textbf{1 -- centre + 8 corners:} the centre and all eight corners with
+$r=\sqrt3\,s_\text{cell}$; the intervals are intersected.
+\item \textbf{2 -- adaptive corners:} the centre first, then corners only
+while the interval remains inconclusive; it stops as soon as a valid interval
+is resolved (up to nine samples). Mode bits value 3 is treated like adaptive
+in the shader; the UI does not expose it separately.
+\item \textbf{+4 -- parent interval reuse:} bit 2 of the strategy (strategy
+values 4 and 6 for centre/adaptive combinations) lets a child inherit and
+intersect the parent cell's already-proven interval before sampling.
+\end{itemize}
+The strategy bits are part of the cache key, so different strategies never
+mix cached bounds in a benchmark. \code{VULKAN_PROCEDURAL_VIRTUAL_STRATEGY}
+accepts names \code{centre}/\code{center}, \code{corners}, \code{adaptive},
+\code{centre-reuse}/\code{center-reuse}, \code{adaptive-reuse},
+\code{adaptive_parent} or a numeric 0..7; the UI combo maps four entries to
+0, 1, 2 and 6.
+
+\subsection{Pruning, near-to-far subdivision and fallback}
+
+\begin{enumerate}
+\item Intersect the root cell with the ray interval using
+\code{rmRayBoxInv} and clamp it to \code{[tBegin, tLimit]} (the current real
+cell exit). The root attempt only starts when the root box entrance is at the
+current march position within tolerance; otherwise the exact march handles the
+entry.
+\item For each popped stack cell, derive its AABB and test the ray-box
+interval clamped by \code{tBegin}, \code{skippedTo} and \code{tLimit}. Cells
+not intersecting the remaining ray are skipped. A gap check
+(\code{gapTol = max(cellSize*1e-4, 1e-6*max(1,|skippedTo|))}) prevents the
+traversal from jumping over an uncovered gap: if the next cell starts beyond
+\code{skippedTo + gapTol}, the attempt falls back immediately.
+\item Count the node visit against the per-ray budget. If
+\code{vsoRayNodeVisits >= virtualMaxNodes}, increment \code{fallback}, set
+\code{vsoBudgetExhausted} for the whole ray and stop issuing virtual work;
+the exact march continues.
+\item Classify the cell. Leaf status is reached at depth
+\code{virtualMaxDepth} (clamped 1..6, hard limit 6) or when cell edge
+$\le \code{virtualMinCellSize}$ (default 0.1~m). First run
+\code{rmVsoMaterialCellSafe()}; if the cell is not proven safe inside one
+material lattice cell, no continuous interval is used (see below). If safe,
+classify through the shared cache or local interval intersection and inherit
+the parent interval when enabled.
+\item Apply the pruning rules with the positive margin:
+\begin{itemize}
+\item \code{lower > margin}: the cell is entirely outside. Advance
+\code{skippedTo} to the cell exit, clear the inside state, mark the outside
+state and continue.
+\item \code{upper < -margin}: the cell is entirely inside. Skip it only when
+\code{insideState} is true (the ray was already proven inside by the last
+exact sample or an earlier inside skip). Entering an inside cell from
+outside/unknown breaks to the exact march at the cell entry so the front
+crossing can never be skipped.
+\item Otherwise the cell is inconclusive.
+\end{itemize}
+\item An inconclusive leaf increments \code{bounds_unavailable} when the
+problem was invalid/unavailable bounds (or when \code{materialSafe} was false),
+increments \code{fallback}, remembers the unresolved leaf with
+\code{rmVsoSetHold(node, cellMin, cellSize)} and breaks. While the exact march
+remains inside that held leaf, \code{rmVsoHoldContains} prevents the hierarchy
+from re-traversing it for every exact step.
+\item An inconclusive non-leaf increments \code{virtual_subdivisions}, halves
+the cell edge and generates children. Only children intersecting the ray are
+kept; at most eight child codes are inserted into a small sorted array by
+increasing entry $t$, then pushed in reverse order onto the fixed 32-entry
+stack so the nearest child is popped first. Children inherit the parent
+interval only when the reuse bit is set; otherwise they start with infinite
+bounds. Stack overflow marks a fallback and sets the hold on the current cell.
+\end{enumerate}
+
+When \code{rmVsoAdvance} returns a positive advance, \code{rmMarchRoot}
+advances $t$ to \code{tOut}, invalidates the exact carry-forward cached
+sample, updates \code{prevOutside} and \code{vsoPrevInside} (inside state is
+tracked only when the inside cell belongs to the same node) and continues.
+Otherwise the exact march evaluates \code{rmFieldExLip()} at the current
+sample exactly as before. Geometry-inside classification is independent of
+material opacity and accumulated transmittance.
+
+\subsection{Material-cell lattice containment proof}
+
+Procedural recipes with integer cell lattices (masonry, tiles, pebbles,
+planks, etc.) have discontinuities at lattice faces, so a continuous Lipschitz
+interval crossing such a face would be invalid. \code{rmVsoMaterialCellSafe}
+proves that the whole virtual cell lies inside one integer \code{proc3Cell}
+lattice cell for each active profile or Lab entry:
+
+\begin{enumerate}
+\item Decode the profile lattice with \code{proc3CellLattice(p, counts, bond,
+offset, useWarp)}. A continuous recipe (no lattice) returns true immediately.
+\item Compute the warp amount and Jacobian
+$J_w=\code{procLipWarpJacobian}(\text{amount})$ with
+$\text{amount}=\operatorname{clamp}(\code{shapeB.y},0,2)\cdot0.02$ when warp
+is present. Evaluate the base coordinate (warped if active), then the cell
+coordinate $c=(base+\text{offset})\cdot\text{counts}$ and the fractional
+margin
+\begin{equation}
+\Delta = \text{counts}\cdot J_w\cdot r_Q + 10^{-5}\cdot\mathbf{1},
+\end{equation}
+where $r_Q$ is the half-diagonal radius of the virtual cell in $q$ space
+(\code{halfDiag = sqrt(3)/2 * cellSize} for the material-space centre).
+\item Prove the $Y$ coordinate is inside one row first (both fractional margins
+strictly greater than $\Delta_y$), because bond staggering depends on the row.
+Then apply the same bond-row rules as \code{proc3Cell}: bond 1 shifts $X$ and
+$Z$ by $0.5$ on alternating rows, bond 2 shifts $X$ by row mod 3 over 3, bond
+3 shifts $X$ by $0.5$ on odd rows. Finally prove the $X$ and $Z$ fractional
+margins exceed $\Delta_x$/$\Delta_z$.
+\item Ordinary materials evaluate this in their world tile scale; Lab
+compositions loop every active entry in the Lab mapping-space base coordinate
+with each entry's own mapping scale and entry scale. If any entry fails, the
+cell is not material-safe.
+\end{enumerate}
+
+A cell crossing a lattice face is therefore never classified by a continuous
+interval: it subdivides until it lies inside one lattice cell or reaches a
+leaf and falls back to the exact march. For lattice-based recipes (masonry,
+tiles, some rock/soil patterns) the integer cell can be much smaller than a
+coarse virtual cell, so \code{materialSafe} fails on coarse cells and they
+consume the per-ray budget without pruning anything. Continuous recipes such
+as the measured \code{Sand_007} (family 3 subtype 0) can be proven and
+pruned immediately.
+
+\section{Shared GPU cache protocol}
+
+Reuse approaches considered were a per-ray local hierarchy (reference,
+correctness baseline, zero synchronization), subgroup-cooperative reuse
+(rejected for the first implementation: neighbouring lanes frequently have
+different real nodes/octants, exact key matching needs ballots/shuffles plus
+divergent reps, and the engine's procedural evaluation cost is high enough
+that synchronization/register pressure was not justified without evidence),
+and a demand-driven shared GPU hash cache (selected). A compute preprocessing
+pass would have to guess which nodes/regions rays will enter across millions of
+node-table entries and would evaluate nodes no visible ray touches, adding a
+dispatch and upload/barrier cost. The demand-driven cache instead fills only
+cells actually visited by primary rays and shares them across every camera ray
+in the same frame dispatch.
+
+\input{figures/tikz/svso-cache-protocol}
+
+Set~3 binding~5 in the SVSO pipeline is a per-frame-slot direct-mapped table
+of 40-byte entries: six 32-bit key words (192 bits total), a state word, lower
+and upper bounds and flags (bit 0 = valid finite bounds). The default capacity
+is 16,384 entries per frame slot (three slots, one buffer per slot), overridable
+with \code{VULKAN_PROCEDURAL_VIRTUAL_CACHE_ENTRIES} clamped 1024--262144. The
+caller's exact 192-bit key requires a full comparison of all six words; a tag
+mismatch is a miss and never a hit.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l L{3.4cm}Y@{}}
+\toprule
+Key word & Bits & Inputs \\
+\midrule
+\code{key0} & 32 & Real node index (23 bits), virtual depth (4 bits),
+sampling strategy (3 bits). \\
+\code{key1} & 32 & Octant path (18 bits), material code (10 bits: 8-bit base
+index plus procedural and Lab flags). \\
+\code{key2}, \code{key3} & 64 & Low and high 32 bits of the real octree table
+revision (\code{OctreeRaymarchTable::version}). \\
+\code{key4}, \code{key5} & 64 & Low and high 32 bits of the host-maintained
+SVSO material/Lab/transform revision, bumped whenever the packed 288-byte
+procedural profile table changes (\code{ProceduralMaterialGenerator::sceneParamsRevision()})
+or the Lab GPU table revision changes
+(\code{ProceduralTextureLabGpu::lastUploadedRevision()}, covering composition
+edits and object mapping/rotation changes). \\
+\bottomrule
+\end{tabularx}
+\caption{SVSO 192-bit cache key. The real node index plus table revision
+identifies the node record, UV scale and resolved material payload;
+\texttt{OctreeNode::version} is never used as a cache generation id. Temporal
+reuse across frames is deliberately disabled: every slot buffer is cleared at
+the start of each use.}
+\label{tab:svso-cache-key}
+\end{table}
+
+Publication is non-blocking per frame slot:
+\begin{itemize}
+\item Before the traversal draw, \code{vkCmdFillBuffer} clears the slot's
+cache buffer to zero, then a Synchronization2 memory barrier orders
+\code{TRANSFER_WRITE} at \code{TRANSFER_BIT} to
+\code{SHADER_STORAGE_READ/WRITE} at \code{FRAGMENT_SHADER_BIT}. The per-slot
+fence wait in \code{VulkanApp::drawFrame()} guarantees the previous frame
+using this slot has completed.
+\item A lookup reads \code{state} with an atomic operation. Only state 2
+(ready) is readable; the reader executes \code{memoryBarrierBuffer()}, checks
+the complete key and the flags word, reads \code{lower}/\code{upper} after the
+barrier and validates both finite. A hit returns the cached sample bounds
+(without parent intersection; the caller intersects its own inherited
+interval).
+\item On a miss, a writer claims state 0 with
+\code{atomicCompSwap(state, 0, 1)}. State 1 is the writing state; a second
+writer or a reader observing state 1 treats the slot as a collision and
+computes locally without waiting and without overwriting. If the slot is
+already ready with another key, it is also a collision/miss. The claimant
+computes the interval, writes the six key words, bounds and flags, calls
+\code{memoryBarrierBuffer()} and publishes state 2 with an atomic exchange.
+If its computation fails validation, it resets the slot to 0. A successful
+publication increments \code{cache_writes}; ready entries are immutable for
+the rest of that frame, so no reader can observe a partial entry or a previous
+frame's bounds.
+\end{itemize}
+
+\section{Runtime controls, push constants and debug views}
+
+Widget \textbf{RaymarchWidget} $\rightarrow$ Terrain Octree Path
+$\rightarrow$ Virtual SDF Octree and environment overrides control the
+experimental path; all default off/disabled.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{5.2cm}L{3.9cm}Y@{}}
+\toprule
+Setting & Env override & Range / default \\
+\midrule
+\code{proceduralVirtualOctreeEnabled} & \code{VULKAN_PROCEDURAL_VIRTUAL_OCTREE=1}
+& Default false. Disabling clears shared cache in the UI. \\
+\code{proceduralVirtualSharedCache} &
+\code{VULKAN_PROCEDURAL_VIRTUAL_SHARED_CACHE=1} & Default false; requires
+local hierarchy and an allocated cache buffer (shared = enableShared \&\&
+local \&\& cache bytes > 0). \\
+\code{proceduralVirtualMaxDepth} &
+\code{VULKAN_PROCEDURAL_VIRTUAL_DEPTH} & 1..6, hard limit 6, default 3. \\
+\code{proceduralVirtualMaxNodes} &
+\code{VULKAN_PROCEDURAL_VIRTUAL_MAX_NODES} & 1..1024, default 64
+(per-ray visits across all real nodes; UI slider 8..512 writes 1..1024). \\
+\code{proceduralVirtualMinCellSize} &
+\code{VULKAN_PROCEDURAL_VIRTUAL_MIN_CELL} & 0..100000~m, default 0.1~m (UI
+drag 0..100~m). \\
+\code{proceduralVirtualStrategy} &
+\code{VULKAN_PROCEDURAL_VIRTUAL_STRATEGY} & 0 centre, 1 corners, 2 adaptive,
+4/6 centre/adaptive with parent reuse; UI maps 0/1/2/6; mask 0..7; default 0. \\
+\code{proceduralVirtualStats} & \code{VULKAN_PROCEDURAL_VIRTUAL_STATS=1} &
+Default false; opt-in 32-word atomic statistics buffer, one \code{[SVSO]
+stats:} line at shutdown/readback. \\
+Cache entries & \code{VULKAN_PROCEDURAL_VIRTUAL_CACHE_ENTRIES} &
+1024..262144, default 16,384 per frame slot. \\
+\bottomrule
+\end{tabularx}
+\caption{SVSO runtime controls. The renderer clamps values in
+\texttt{setVirtualSdfConfig()}; the material revision is bumped only when the
+packed procedural profile table revision or Lab GPU table revision actually
+changes.}
+\label{tab:svso-controls}
+\end{table}
+
+The SVSO trace pipeline has a private set-3 layout with bindings 0--2 hit
+record samplers, 3--4 visibility buffer/statistics and bindings 5--6
+\code{VsoCacheBuffer} (40-byte entries) and \code{VsoStatsBuffer} (32
+\code{uint} counters). Its push-constant block is append-only: the base 72
+bytes stay identical, and offsets 72..100 add \code{virtualFlags} (bit 0
+local, bit 1 shared cache, bit 2 detailed stats), \code{virtualMaxDepth},
+\code{virtualMaxNodes}, \code{virtualMinCellSize}, \code{virtualStrategy},
+\code{virtualTableRevHi}, \code{virtualMaterialRevLo} and
+\code{virtualMaterialRevHi}; the block is 104 bytes and
+\code{static_assert}s pin each offset. The renderer also passes the low 32
+bits of the octree table revision via the existing \code{pc.tableVersion}
+field.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}r L{5.0cm}Y@{}}
+\toprule
+ID & Debug view & Meaning \\
+\midrule
+138 & Virtual SDF Depth & Maximum virtual depth visited as a heat colour
+(dark when no visits). \\
+139 & Virtual SDF Cell Boundaries & Virtual lattice edges at the deepest
+visited depth plus depth contour bands. \\
+140 & Virtual SDF Outside Cells & Cells pruned as entirely outside (green
+heat by count). \\
+141 & Virtual SDF Inside Cells & Cells pruned as entirely inside (blue
+heat). \\
+142 & Virtual SDF Subdivided Cells & Inconclusive/material-boundary
+subdivisions. \\
+143 & Virtual SDF Cache Hits & Shared-cache hits. \\
+144 & Virtual SDF Cache Misses & Shared-cache misses. \\
+145 & Virtual SDF Cache Collisions & Collisions/rejected publications. \\
+146 & Virtual SDF Fallback Regions & Unresolved leaves, budget exhaustion or
+exact fallback. \\
+147 & Virtual SDF Bounds Unavailable & Invalid/unsupported bounds or
+material-boundary leaves. \\
+\bottomrule
+\end{tabularx}
+\caption{SVSO debug views 138--147. They use the separate virtual trace plus
+tiny passthrough display pipeline and are full-screen (including miss pixels),
+so coverage over the whole ray can be inspected; the virtual debug path does
+not request the heavy procedural shading pipeline.}
+\label{tab:svso-debug-views}
+\end{table}
+
+The virtual trace writes the diagnostic colour into the position attachment
+and \code{meta.z = 2} (with \code{gl_FragDepth = 0} so hits and misses both
+display) when the debug mode is in 138--147. \code{OctreeRaymarchVirtualDebug.frag}
+checks \code{meta.z >= 1.5}, discards otherwise and copies the colour to the
+solid colour target. An explicit unmatched \code{VULKAN_DEBUG_MODE} override
+is preserved by \code{ProceduralTextureLabWidget::applyPreviewDebugMode()}, so
+Lab scene activation cannot replace a requested SVSO diagnostic view.
+
+\section{Instrumentation}
+
+With detailed statistics enabled, the virtual trace accumulates per-ray
+counters in registers and flushes them once per camera ray (hit or miss) with
+atomics into set-3 binding~6; without the flag no atomics are issued. The
+renderer reads the buffer at shutdown/cleanup and prints one line beginning
+\code{[SVSO] stats:}. The fields are:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{4.7cm}Y@{}}
+\toprule
+Stats field & Derivation and meaning \\
+\midrule
+\code{total_sdf_evals} & \code{exact_sdf_evals + virtual_sample_evals}. Exact
+march field evaluations are the \code{rmMarchRoot} initial and \code{dNext}
+samples (refinement/helper calls are not counted); virtual samples count
+every \code{rmVsoEvalAt} call. \\
+\code{exact_sdf_evals} & Exact march field evaluations in the virtual trace. \\
+\code{virtual_sample_evals} & Virtual cell sample evaluations (all virtual
+samples are procedural eligible). \\
+\code{proc_geom_evals} & \code{exact_proc_evals + virtual_sample_evals}
+(procedural exact evaluations plus virtual samples). \\
+\code{virtual_node_visits} & Popped virtual cells that intersect the ray. \\
+\code{virtual_subdivisions} & Inconclusive non-leaf cells subdivided. \\
+\code{pruned_outside}, \code{pruned_inside} & Cells skipped as proven outside
+or (already-inside) proven inside. \\
+\code{cache_hits}, \code{cache_misses}, \code{cache_collisions}, \code{cache_writes} &
+Shared cache events; collisions are tag mismatches, writing-state or rejected
+publications. \\
+\code{fallback}, \code{bounds_unavailable} & Fallback events and invalid or
+unavailable bounds/material-boundary leaves. \\
+\code{avg_subdiv_depth}, \code{max_subdiv_depth} & Mean visited depth
+(depth sum / node visits) and maximum visited depth. \\
+\code{field_evals_saved} & Conservative reuse estimate: one per cache hit
+plus one per pruned cell (each pruned cell avoids at least one exact sample;
+true saving is typically several sphere-trace steps). It does not account for
+virtual sample cost, so compare with virtual sample evals and total evals for
+net work. \\
+\code{rays_with_visits} & Camera rays that performed at least one virtual node
+visit. \\
+\code{cache_entries} & Configured per-slot entry count. \\
+\bottomrule
+\end{tabularx}
+\caption{Fields printed by the SVSO statistics line and their per-ray
+derivation.}
+\label{tab:svso-stats}
+\end{table}
+
+GPU pass timing is measured by the existing engine GPU profiler and reported
+with \code{VULKAN_BENCH_REPORT=1} as \code{gpu=}, \code{traversal=},
+\code{solid=}, \code{gpu_median=} and \code{gpu_p95=}; SVSO diagnostics
+deliberately rely on those probes instead of adding production timing queries.
+Without the opt-in stats flag, the normal frame pays no atomic flush but still
+pays the interval sampling and cache traffic required by the enabled
+hierarchy.
+
+\section{Validation and measured evidence}
+
+\code{scripts/test_virtual_sdf_octree.sh} is the correctness/validation
+acceptance script: it checks shader presence and flat/procedural SPIR-V size
+guards (flat trace 340,000~B, procedural trace 600,000~B, flat < procedural,
+reported virtual trace size), builds and runs
+\code{tests/virtual_sdf_octree_test.cpp}, then runs the real app for the
+Procedural Texture Lab, SDF Materials and Visibility Test scenes comparing
+baseline, local hierarchy and local+shared hierarchy, checks validation
+cleanliness, required \code{[SVSO] stats} fields, bounded image differences
+(default \code{MAX_DIFF_MEAN=0.35}) and representative diagnostic views
+138--147 through the separate virtual trace pipeline. The harness defaults to
+a 320$\times$180 headless viewport and 256~px texture arrays on the
+reference integrated GPU because procedural shading and sandboxed Lab scenes
+are expensive at 1280$\times$720. \code{scripts/bench_virtual_sdf_octree.sh}
+runs the timing matrix (cases \code{lab1}, \code{lab2}, \code{lab4},
+\code{lab8}, \code{sand8}, \code{testshape}, \code{sdf_brick}, \code{visibility};
+modes baseline, local centre/corners/adaptive/adaptive+reuse, shared
+centre/adaptive+reuse) with a persistent warm cache. The existing
+\code{scripts/test_procedural_texture_lab.sh}, \code{scripts/test_universal_sdf.sh},
+\code{scripts/test_ray_visibility.sh} and benchmark scripts remain applicable
+unchanged.
+
+\begin{metricbox}[Measured smoke run: Sand 007, debug view 138]
+Reference RADV Radeon 680M debug build, 320$\times$180, 2--4 frames (3 ready
+frames in the measured capture), shared cache enabled, strategy 6
+(adaptive + parent reuse), max depth 6, 64 nodes per ray, \code{Sand_007}
+base 8 (continuous procedural material), \code{VULKAN_DISPLACEMENT=1}:
+\begin{center}\small
+\begin{tabular}{@{}l r r@{}}
+\toprule
+Metric (debug 138 full-screen capture) & Baseline (SVSO off) & SVSO on \\
+\midrule
+Exact SDF field evaluations & 1{,}348{,}140 & 162{,}665 \\
+Virtual sample evaluations & 0 & 9{,}956{,}012 \\
+Total SDF evaluations & 1{,}348{,}140 & 10{,}118{,}677 \\
+Pruned outside / inside & 0 / 0 & 1{,}159{,}330 / 0 \\
+Cache hits / misses / collisions & 0 / 0 / 0 &
+1{,}166{,}214 / 1{,}784{,}516 / 1{,}703{,}303 \\
+Cache writes & 0 & 81{,}213 \\
+Fallback / bounds unavailable & 0 / 0 & 91{,}705 / 0 \\
+GPU traversal mean (median) & $\approx$104.6~ms ($\approx$127~ms) &
+$\approx$105.4~ms ($\approx$128~ms) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Exact evaluations drop by $1{,}348{,}140/162{,}665\approx8.3\times$, but the
+virtual samples raise total SDF evaluations by
+$10{,}118{,}677/1{,}348{,}140\approx7.5\times$. The pruning proof is active and
+conservative, yet frame time did not improve in this configuration; it is
+slightly slower. The measurement is a smoke capture, not a speedup claim.
+\end{metricbox}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{svso-work.png}
+\caption{Measured SVSO work accounting and GPU traversal time for the
+\texttt{Sand\_007} 320$\times$180, 3-frame debug-view 138 smoke capture:
+baseline exact and virtual sample evaluations on a log scale (left) and mean
+GPU traversal in milliseconds (right). The chart is generated by the handbook
+chart generator from the values recorded in the SVSO design note; it shows why
+pruning alone is not a net win.}
+\label{fig:svso-work-chart}
+\end{figure}
+
+On the \code{Rock + Moss} Lab ladder (two active entries, 320$\times$180,
+debug 138, depth 3, 16 nodes per ray), the material-cell lattice proof
+rejected coarse cells: \code{pruned_outside}/\code{pruned_inside} stayed zero
+and GPU traversal time was about 1.94~s versus about 1.66~s for the same
+virtual trace with SVSO disabled. This is the expected lattice-material
+behaviour, not a counter bug: the coarse virtual cells cross \code{proc3Cell}
+faces, so they subdivide or fall back and never get a safe continuous
+interval. The 13 march-telemetry views continue to use the telemetry-only
+pipeline; all ten virtual views 138--147 were exercised with validation layers
+enabled and no validation/sync errors were reported for the validated smoke
+run. The Lab local/shared comparison from the validation sweep reported mean
+image differences of 0.048 and 0.062; that sweep preceded the SDF baseline run
+that hit device-lost, so the completed timing evidence is the sand smoke run
+above and a clean rerun on the target GPU is still required before drawing
+broader performance conclusions.
+
+\section{Limitations, future work and decision}
+
+\begin{decisionbox}[Default off; no acceleration claim]
+SVSO remains disabled by default and optional. The feature's proof machinery
+is conservative and its counters are useful diagnostics, but no configuration
+measured on the reference workload has shown a net frame-time win. Any future
+promotion must demonstrate a net win with validation-clean full-frame captures
+and clear per-workload evidence, not only reduced exact evaluation counts.
+\end{decisionbox}
+
+\begin{invariantbox}[SVSO safety contracts]
+\begin{itemize}
+\item The real octree, terrain geometry, branch-and-bound traversal,
+conservative stepping and transparency system are unchanged; SVSO only skips
+or defers work for procedural eligible fields and never changes the accepted
+hit.
+\item Only proven-outside cells skip freely. Proven-inside cells skip only
+when the ray is already proven inside; entering an inside cell from
+outside/unknown falls back at cell entry so front crossings are preserved.
+\item Every non-finite/invalid bound, unsupported field, material-lattice
+crossing at a leaf, budget exhaustion or stack overflow falls back to the exact
+\code{rmMarchRoot} march; unresolved leaves are held to avoid retraversal.
+\item Cache entries require the complete 192-bit key and finite bounds;
+entries are immutable once state 2; collisions never wait and never overwrite
+a ready entry. Each frame slot is cleared by a GPU fill plus
+\code{TRANSFER_WRITE} $\rightarrow$ \code{FRAGMENT_SHADER}
+\code{SHADER_STORAGE_READ/WRITE} barrier; the per-slot fence wait guarantees
+the previous frame is complete.
+\item The cache revision covers the full octree table revision and all
+material/Lab/transform table changes; temporal reuse across frames is
+disabled.
+\end{itemize}
+\end{invariantbox}
+
+\begin{pitfallbox}[Evidence and workload pitfalls]
+\begin{itemize}
+\item Do not claim that SVSO speeds up procedural materials, or that exact
+evaluation reduction equals net speedup: on the measured sand capture total
+evaluations rose $\approx7.5\times$ and traversal time slightly worsened.
+\item Do not expect coarse virtual pruning to work on masonry/tile/lattice
+rock recipes without an aligned virtual root or face splitting: material-cell
+safety rejects coarse cells and returns zero prune counts on the Lab
+\code{Rock + Moss} test.
+\item The Lab local/shared diff means 0.048/0.062 come from a validation sweep
+that preceded the SDF baseline run hitting device-lost; do not present the
+sweep as a complete end-to-end validation of every case. The validated smoke
+run covered all ten virtual views without validation/sync errors.
+\item The shared cache is direct-mapped and per-frame cleared; a tag collision
+or in-progress writer is a local recomputation, not a correctness issue but
+a real cost source. Do not assume cache writes equal hits or that collisions
+are rare on high-occupancy frames.
+\item The shader's interval construction is the conservative clearance-based
+one-sided form; do not describe the implementation as storing tight two-sided
+$F(s)\pm Lr$ intervals inside the band.
+\item Water roots, snow, legacy height displacement and secondary
+non-procedural patterns are not accelerated by SVSO; do not list them as
+supported virtual fields.
+\end{itemize}
+\end{pitfallbox}
+
+\begin{retiredbox}[Rejected first-implementation approaches and future work]
+Subgroup-cooperative sampling/reuse and compute-prebuilt shared preprocessing
+were evaluated and rejected for the first implementation because of
+lane-divergence/key-matching overhead and speculative work on nodes no
+visible ray touches; they remain possible research directions if a
+higher-reuse scene profile emerges. Deferred future work includes a regional
+snow Lipschitz bound (to make snow eligible), material-cell-aligned virtual
+roots or exact lattice-face splitting (to help high-frequency masonry/tile
+recipes), temporal or set-associative cache designs with invalidation proofs,
+warp-cooperative publication or cheaper sampling/proof schedules that reduce
+the virtual sample and collision cost, and carrying a compact hit-ring
+ancestor chain across the split pass (currently the ring keeps its safe
+containing-node/root descent).
+\end{retiredbox}
+
+\begin{keyidea}[What SVSO teaches]
+The experiment separates two questions that are easy to conflate: can a
+conservative virtual hierarchy prune procedural SDF cells, and does the end
+system get faster? The first answer is yes, with real counters proving
+outside-cell pruning and an active shared cache while preserving the exact
+march as fallback. The second answer on the tested reference workload is no:
+virtual sampling multiplies field work and direct-mapped cache contention
+dominates at coarse call volume. Keeping the implementation opt-in,
+instrumented and honestly documented makes the negative result reusable
+rather than hiding overhead behind a default-on feature.
+\end{keyidea}

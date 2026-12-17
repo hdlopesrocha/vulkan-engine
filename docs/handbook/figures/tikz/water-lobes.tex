@@ -1,0 +1,34 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \fill[cyan!7] (0.2,0.35) rectangle (5.2,1.55);
+  \draw[accent!60,line width=1.1pt] (0.2,1.55) .. controls (1.6,1.72) .. (2.7,1.55)
+    .. controls (3.8,1.38) .. (5.2,1.55);
+  \fill[red!10] (0.2,0.35) rectangle (5.2,1.15);
+  \draw[accent2,line width=0.9pt] (0.2,1.15) .. controls (1.8,1.25) .. (3.0,1.05)
+    .. controls (4.0,0.9) .. (5.2,1.12);
+  \node[text=red!65!black] at (4.5,0.73) {lake bed SDF};
+  \fill[accent2] (2.6,1.55) circle (2.2pt);
+  \node[labelbox,above right=0pt and 0pt] at (2.6,1.55) {water hit $p$};
+  \draw[ray] (0.7,3.15) -- (2.6,1.55);
+  \node[labelbox,above left=0pt and -4pt] at (0.75,3.05) {camera};
+  \draw[ray] (2.6,1.55) -- (1.5,0.95);
+  \node[labelbox,above] at (1.6,1.15) {refraction to bed};
+  \draw[ray] (2.6,1.55) -- (4.55,2.75);
+  \node[labelbox,above] at (4.1,2.65) {reflection lobe};
+  \draw[flowd] (2.6,1.55) -- (2.6,3.0);
+  \node[labelbox,above] at (2.6,3.05) {surface normal: wind swell + ripples};
+  \node[note,anchor=west,text width=6.0cm] at (5.65,2.85)
+    {\textbf{Water surface composition}\\Fresnel mix of sky/reflection lobe and\\refracted bed/volume; puddle/wet response\\from procedural materials; foam/contact/shore\\params in \code{WaterParams}};
+  \node[note,anchor=west,text width=6.0cm] at (5.65,1.35)
+    {water layers are transparent root layers in the octree table;\\secondary solid hits use the compact shade path;\\depth/normal/refraction write through the hit record};
+  \node[note,anchor=west,text width=11.8cm] at (0,-0.05)
+    {the water lobe query tests the visibility map before marching; the optional reflection step budget scales with camera distance};
+\end{tikzpicture}
+\caption{Water rendering in the split octree path. The water surface is a
+transparent root layer in the same SDF table; a hit produces a reflection lobe
+that marches the scene for reflected solid/water hits and a refraction lobe that
+traces the bed through the water volume. Both use the same conservative
+marching helpers and visibility rejection as the primary ray.}
+\label{fig:water-lobes}
+\end{figure}

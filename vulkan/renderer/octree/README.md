@@ -10,10 +10,10 @@ point lights use the finite-length `solidShadowTraceRange()` and their
 position/distance attenuation, so a light moved near or into geometry behaves
 correctly. There is no global sun fallback.
 
-Normal frames always use the split trace/shade pair. The five displacement
+Normal frames always use the split trace/shade pair. The 13 march-telemetry
 debug views selected by `needsMarchTelemetry()` use a specialized,
 telemetry-only `OctreeRaymarchTelemetry.frag` pipeline built lazily on first
-use; it runs the primary march and emits only those five views (no full solid
+use; it runs the primary march and emits only those views (no full solid
 or water shading). There is no monolithic full-shading single-pass fallback:
 `OctreeRaymarch.frag` is dormant, excluded from `make shaders`, and never
 loaded. If the split pair is unavailable, normal frames log once and skip
@@ -90,11 +90,58 @@ traversal flags. Loading `Lisbon`/`Madeira` for benchmark matrices can skip the
 CPU-only OSM inland-water stamping with `VULKAN_NO_INLAND_WATER=1` (default
 scene unchanged).
 
+## Experimental Shared Virtual SDF Octree controls
+
+`OctreeRaymarchRenderer` owns the opt-in SVSO configuration and resources
+(`setVirtualSdfConfig()` called each frame by `MyApp::preRenderPass()`):
+local hierarchy enable, shared-cache enable (requires local), max depth 1..6,
+per-ray node budget 1..1024, minimum cell size, sampling strategy bits
+(0 centre, 1 centre+corners, 2 adaptive; bit 2 parent interval reuse), detailed
+statistics, and the 64-bit material/Lab/transform revision maintained by
+`MyApp` from `ProceduralMaterialGenerator::sceneParamsRevision()` and
+`ProceduralTextureLabGpu::lastUploadedRevision()`. The separately compiled
+`OctreeRaymarchVirtualTrace.frag` pipeline is queued asynchronously on request
+(High priority) and selected only when ready and applicable; it supersedes the
+normal procedural trace compile while requested/ready (same hit-record
+contract, avoiding a duplicate large cold compile), and falls back to
+requesting the normal procedural trace if the SVSO compile fails. Virtual debug
+views 138..147 wait for it instead of falling back to the normal trace.
+`proceduralPipelinesPending()` waits for the pending virtual trace when it
+supersedes the normal procedural trace (and falls back to the normal trace
+pending gate only if the virtual compile fails), so headless benchmarks wait
+for the requested variant instead of a job that was intentionally skipped.
+
+The SVSO pipeline has an isolated set-3 layout/descriptor sets (normal set 3
+keeps bindings 0–4 and its original layout) adding binding 5 (per-frame-slot
+device-local direct-mapped cache, default 16,384 entries × 40 B × 3 slots =
+1,920 KiB, configurable with `VULKAN_PROCEDURAL_VIRTUAL_CACHE_ENTRIES` clamp
+1024..262144) and binding 6 (host-visible 32-word statistics buffer). Before
+each SVSO traversal draw the renderer records `vkCmdFillBuffer(cache, 0)`
+followed by a `TRANSFER_WRITE -> FRAGMENT_SHADER` barrier
+(`SHADER_STORAGE_READ|WRITE`); the frame-slot fence wait guarantees the previous
+use finished. The shader publishes entries with CAS/state 0→1→2 plus
+`memoryBarrierBuffer()`, never overwrites a ready entry, and treats collisions
+as local misses. Its `virtualPipelineLayout_` pushes the appended 104 B
+`PushConstants` fields; normal layouts continue to push the original 72 B, so
+normal octree pipeline cache entries stay valid. Diagnostic views 138–147 use
+a tiny `OctreeRaymarchVirtualDebug.frag` passthrough pipeline over the same
+normal hit-record descriptors instead of modifying the normal solid/water shade
+modules. With `VULKAN_PROCEDURAL_VIRTUAL_STATS=1` (widget "Detailed performance
+statistics") `cleanup()` prints `[SVSO] stats: ...` covering total/exact/virtual
+SDF evaluations, procedural geometry evaluations, node visits/subdivisions,
+pruned outside/inside cells, cache hits/misses/collisions/writes, fallback and
+bounds-unavailable counts, average/max depth, estimated field evaluations saved
+and rays with visits. Defaults stay off; see
+[`../../../docs/virtual_sdf_octree.md`](../../../docs/virtual_sdf_octree.md)
+for math, cache invalidation, synchronization, benchmark matrix and measured
+results. The exact shadow-march `(node,t)` carry-forward sample reuse is
+unconditional (not gated on SVSO) and bit-identical.
+
 ## Contents
 
 | File | Purpose |
 |---|---|
-| `OctreeRaymarchRenderer.hpp`, `.cpp` | Table upload and revision tracking, set-2 layout/descriptors, traversal/shading split, telemetry-only debug pass, derive compute dispatch and the raymarch draws. |
+| `OctreeRaymarchRenderer.hpp`, `.cpp` | Table upload and revision tracking, set-2 layout/descriptors, traversal/shading split, telemetry-only debug pass, derive compute dispatch, the raymarch draws and experimental SVSO controls/cache/statistics resources. |
 
 ## Notes
 
@@ -110,12 +157,12 @@ scene unchanged).
   185.9 ms vs 175.6 ms; the removed payload is 79.5 MiB for that revision. No
   validation errors.
 - The primary camera-march budget is a push constant (`PushConstants::primarySteps`), read once from `VULKAN_PRIMARY_STEPS` in `init()` and clamped to `[kPrimaryStepsMin, kPrimaryStepsMax]` = `[64, 1024]`. The default `kPrimaryStepsDefault = 1024` equals the shader's `RM_MAX_STEPS`, so an unset run is byte-identical to the historical march; the displaced band keeps its 512 cap and the shadow budget is separate. This is the T1 step-budget A/B knob: it needs no shader edit, so the RADV pipeline cache stays warm.
-- The record's `meta.w` carries the accepted primary march iteration count. Debug view 64 (`DebugMode::PrimaryMarchIterations`) is the only march-telemetry view that runs this split pair; the five displacement counters use the telemetry-only pipeline through `needsMarchTelemetry()`.
+- The record's `meta.w` carries the accepted primary march iteration count. Debug view 64 (`DebugMode::PrimaryMarchIterations`) runs this split pair; the 13 march-local displacement/normal/shadow/LOD views (`OriginalSdfSurface`, `DisplacementMagnitude`, `DisplacementBounds`, `DisplacedNormals`, `DisplacementIterations`, `DisplacementStep`, `DisplacementResidual`, `DisplacementShadow`, `PrimaryLod`, `ShadowLod`, `ShadowVisibility`, `ShadowDistance`, `ShadowLodMissing`) use the telemetry-only pipeline through `needsMarchTelemetry()`.
 - The two passes use separate dynamic-rendering scopes because the hit-record layout transition needs a pipeline barrier, which is illegal inside a rendering instance.
-- `init()` logs each raymarch pipeline compile *before* the `vkCreateGraphicsPipelines` call and the elapsed time afterwards, tagged `(flat)` or `(procedural)`. The flat trace/shade/water pipelines are created in `init()`. The procedural trace and solid shading pipelines are **queued asynchronously at High priority through `PipelineManager::asyncCompiler()` on first request** instead of compiling on the frame/recording thread: each job publishes its finished handle into a shared mailbox and `resolveShaderVariants()` adopts it on a later frame. Frames keep binding the flat variant until then. The water pass always has a valid flat water pipeline; the full procedural water-only pipeline duplicates the procedural evaluator into the water path and its cold RADV compile ballooned past the host memory budget (see below), so it is **opt-in via `VULKAN_PROCEDURAL_WATER=1`** (a separate High-priority async job whose handle is adopted when ready); by default the water pass stays on the flat module, which still samples the baked procedural texture arrays while solid shading uses the live procedural variant. This keeps a cold RADV procedural compile (minutes on the reference 680M for the ~1 MiB shaders) from blocking the UI or `asyncSolidFuture.get()`; the renderer is never a dangling pointer for a job that finishes after `cleanup()` (cancelled mailbox handles are released). The small telemetry pipeline uses the same low-priority asynchronous path on first use of one of the five debug views, with the pass skipped until ready.
+- `init()` logs each raymarch pipeline compile *before* the `vkCreateGraphicsPipelines` call and the elapsed time afterwards, tagged `(flat)` or `(procedural)`. The flat trace/shade/water pipelines are created in `init()`. The procedural trace and solid shading pipelines are **queued asynchronously at High priority through `PipelineManager::asyncCompiler()` on first request** instead of compiling on the frame/recording thread: each job publishes its finished handle into a shared mailbox and `resolveShaderVariants()` adopts it on a later frame. Frames keep binding the flat variant until then. The water pass always has a valid flat water pipeline; the full procedural water-only pipeline duplicates the procedural evaluator into the water path and its cold RADV compile ballooned past the host memory budget (see below), so it is **opt-in via `VULKAN_PROCEDURAL_WATER=1`** (a separate High-priority async job whose handle is adopted when ready); by default the water pass stays on the flat module, which still samples the baked procedural texture arrays while solid shading uses the live procedural variant. This keeps a cold RADV procedural compile (minutes on the reference 680M for the ~1 MiB shaders) from blocking the UI or `asyncSolidFuture.get()`; the renderer is never a dangling pointer for a job that finishes after `cleanup()` (cancelled mailbox handles are released). The small telemetry pipeline uses the same low-priority asynchronous path on first use of one of the march-telemetry views, with the pass skipped until ready.
 - **Shader variant selection** — `MyApp::preRenderPass()` passes the published raymarch table's raw referenced brush indices (`OctreeRaymarchTable::activeBrushIndices`, collected while building the table from stored nodes) to the generator, which expands procedural brushes and explicit Texture Mixer entries with per-entry MSB into the active procedural material set. It then asks `OctreeRaymarchRenderer::setProceduralShaderRequired()` for the trace (procedural CSG geometry when displacement is enabled + active relief) and shade (live procedural 3D shading when an active procedural brush/profile is enabled) variants. The renderer logs `shader variant trace=<flat|procedural> shade=<flat|procedural> selected` once per change. Loaded-only scenes stay `trace=flat shade=flat` and never request a procedural module; a procedural request logs `procedural ... pipeline queued (asynchronous compile, High priority)` (trace and solid shading independently; water shading only when `VULKAN_PROCEDURAL_WATER=1`) and selects the procedural variant once the corresponding job's handle is published; procedural Minimal flat uses `trace=flat shade=procedural`. `proceduralPipelinesPending()` reports unresolved requested variants so headless `VULKAN_BENCH_EXIT_AFTER` captures and benchmark sampling wait for the requested variant (including opt-in water shading) instead of exiting on flat fallback frames.
-- **Flat/procedural module split and trace-size guard** — flat modules (`OctreeRaymarch*Flat.frag.spv`) compile with `OCTREE_NO_PROCEDURAL_SDF` and exclude the procedural evaluator entirely; the procedural trace/telemetry base modules compile with the trace source's `OCTREE_PROCEDURAL_GEOMETRY_ONLY` (geometry-only SDF, no shading fBm). `scripts/bench_procedural_testshape.sh` and the GPU path of `scripts/test_procedural_materials.sh` fail if `OctreeRaymarchTraceFlat.frag.spv` exceeds 340,000 B or `OctreeRaymarchTrace.frag.spv` exceeds 600,000 B (or if flat is not smaller than procedural). Current sizes after the universal-SDF follow-up pass (angular height bound + per-sample shading LOD) are 339,908 B flat trace, 581,932 B procedural trace, 873,236 B flat/1,258,848 B procedural solid shade and 782,928 B flat/1,145,024 B procedural water shade; the older pre-transport sizes were 323,212/470,832 B trace, 840,436/1,117,676 B shade and 751,136/1,006,768 B water shade. Cold RADV debug-build flat modules measured 59.2 s traversal (first unified build), 82.0 s solid / 107.2 s water in that build, and 101.3 s solid / 130.1 s water in the final rebuilt modules (warm cache 1–34 ms).
-- Shipped path is two passes: `OctreeRaymarchTrace.frag` marches and writes `gl_FragDepth` plus a per-pixel hit record; `OctreeRaymarchShade.frag` (solid) and `OctreeRaymarchWaterShade.frag` (water) read that record and run the shared shading body. Both are built as flat (`OCTREE_NO_PROCEDURAL_SDF`) and procedural compile-time modules; loaded-only frames bind the flat trace/shade/water pair, procedural Minimal flat binds flat trace + procedural shading, and active procedural CSG binds procedural geometry trace + procedural shading. While a procedural job is still compiling, the pass uses the flat module(s). The water pipeline defaults to the flat water module with the baked procedural texture fallback; `VULKAN_PROCEDURAL_WATER=1` additionally queues the full procedural water-only module (`OctreeRaymarchWaterShade.frag`, ~955 KiB SPIR-V) whose RADV cold compile ran for over 8 minutes and drove the 27 GiB reference machine into host-memory exhaustion/OOM, so it is never compiled unless requested. The five displacement telemetry views instead use the small `OctreeRaymarchTelemetry.frag` shader, which marches the primary ray and emits only those debug views; the dormant `OctreeRaymarch.frag` monolithic fallback is not compiled or loaded.
+- **Flat/procedural module split and trace-size guard** — flat modules (`OctreeRaymarch*Flat.frag.spv`) compile with `OCTREE_NO_PROCEDURAL_SDF` and exclude the procedural evaluator entirely; the procedural trace/telemetry base modules compile with the trace source's `OCTREE_PROCEDURAL_GEOMETRY_ONLY` (geometry-only SDF, no shading fBm). `scripts/bench_procedural_testshape.sh` and the GPU path of `scripts/test_procedural_materials.sh` fail if `OctreeRaymarchTraceFlat.frag.spv` exceeds 340,000 B or `OctreeRaymarchTrace.frag.spv` exceeds 600,000 B (or if flat is not smaller than procedural). Current sizes after the compile-memory refactor are 336,752 B flat trace, 579,676 B procedural trace, 861,524 B flat/1,261,800 B procedural solid shade, 786,508 B flat/1,161,004 B procedural water shade, 424,152 B flat/667,044 B procedural telemetry, 640,668 B virtual trace and 1,628 B virtual debug (older pre-refactor sizes were 339,908/581,932 B trace, 873,236/1,258,848 B shade and 782,928/1,145,024 B water). Warm cache pipeline creation is 0–34 ms; cold RADV compiles remain expensive and are lazy/asynchronous.
+- Shipped path is two passes: `OctreeRaymarchTrace.frag` marches and writes `gl_FragDepth` plus a per-pixel hit record; `OctreeRaymarchShade.frag` (solid) and `OctreeRaymarchWaterShade.frag` (water) read that record and run the shared shading body. Both are built as flat (`OCTREE_NO_PROCEDURAL_SDF`) and procedural compile-time modules; loaded-only frames bind the flat trace/shade/water pair, procedural Minimal flat binds flat trace + procedural shading, and active procedural CSG binds procedural geometry trace + procedural shading. While a procedural job is still compiling, the pass uses the flat module(s). The water pipeline defaults to the flat water module with the baked procedural texture fallback; `VULKAN_PROCEDURAL_WATER=1` additionally queues the full procedural water-only module (`OctreeRaymarchWaterShade.frag`, ~1.16 MB SPIR-V) whose RADV cold compile ran for over 8 minutes and drove the 27 GiB reference machine into host-memory exhaustion/OOM, so it is never compiled unless requested. The 13 march-telemetry views instead use the small `OctreeRaymarchTelemetry.frag` shader, which marches the primary ray and emits only those debug views; the dormant `OctreeRaymarch.frag` monolithic fallback is not compiled or loaded.
 - **T10 shader iteration.** `init()` reports every OctreeRaymarch pipeline separately at default verbosity:
   `compiling split traversal pipeline...` → `traversal pipeline=<h> (compiled in <ms> ms)`,
   `compiling split shading pipeline...` → `shading pipeline=<h> (compiled in <ms> ms)`,
@@ -228,7 +275,7 @@ scene unchanged).
   publish peak is unchanged; between publishes it is one extra host allocation.
   Every `OctreeRaymarchRenderer` instance (one per scene-view pane) owns its own
   arena, so tiled panes each hold one mirror.
-- Shaders: `../../../shaders/renderer/octree/`, with the march/shading body in `../../../shaders/includes/octree/`. Design notes: `../../../docs/raymarch-octree.tex` and `../../../docs/gpu_octree_meshing.tex`.
+- Shaders: `../../../shaders/renderer/octree/`, with the march/shading body in `../../../shaders/includes/octree/`. Design notes: `../../../docs/handbook/chapters/geometry/10-octree-raymarcher.tex` and `../../../docs/handbook/chapters/geometry/09-octree-and-meshing.tex`.
 
 ## SDF raymarched shadows
 

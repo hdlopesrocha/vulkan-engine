@@ -1,0 +1,677 @@
+\chapter{True displacement and the combined field contract}
+\label{chap:displacement}
+
+The octree stores a low-resolution trilinear base field. Material detail,
+procedural surface geometry and weather snow are folded into the field that the
+ray marcher actually intersects:
+\begin{equation}
+  F(p) = d_{\mathrm{base}}(p) - h(p),
+  \label{eq:displaced-field}
+\end{equation}
+where $d_{\mathrm{base}}$ is the trilinear reconstruction of the eight stored
+corner samples of the containing cell and $h(p)$ is a signed world-space offset
+in metres. Positive $h$ moves the surface along the base outward normal and
+negative $h$ recesses it. The visible surface is the zero level set of $F$.
+This is true geometric displacement: the hit point, depth, silhouettes, shadows,
+ambient occlusion, diffuse GI, water reflections and refractions all evaluate
+the same expression. It is not normal mapping, bump mapping or occlusion
+mapping, and it does not allocate new octree nodes or tessellated triangles.
+Detail finer than the octree cell is resolved analytically by the conservative
+march inside the stored cell.
+
+\input{figures/tikz/displacement-csg}
+
+\begin{decisionbox}[One field, all rays]
+Every secondary ray that must agree with the visible surface evaluates the same
+combined field through \code{rmFieldExLip}. The camera march, primary
+continuation, shadow marches, SDF AO probes, GI compact trace (approximate base
+field), water secondary lobes and debug telemetry must not invent a second
+displacement truth. When a feature changes the field, it must change the
+material/snow source, the conservative Lipschitz bound and the normal routine
+together, and its effect must be visible in both the camera and shadow results.
+\end{decisionbox}
+
+The graphics presets control the two geometry masters.
+\emph{Minimal} sets \code{Settings::displacementEnabled = false} and
+\code{tessellationEnabled = false}, so its primary march is the flat trilinear
+base; shading still evaluates procedural material colour. \emph{Maximum} enables
+both, restoring true displacement, secondary-SDF pattern CSG and live 3D
+procedural SDF geometry. The Raymarch widget's True Displacement master and
+\code{VULKAN_DISPLACEMENT=1/0} override the preset in either direction. The
+focused pattern and blend test scenes force the master on unless explicitly
+overridden. Compile-time shader variants mirror this split: the flat variant
+excludes \code{ProceduralMaterialScene.glsl} and every procedural displacement
+branch; the procedural trace/telemetry variants define
+\code{OCTREE_PROCEDURAL_GEOMETRY_ONLY} so they compile the solid/gap and
+shift geometry but not shading fBm, albedo or full material evaluation.
+
+\section{Displacement sources}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[every node/.style={font=\scriptsize},
+  node distance=4mm and 6mm]
+  \node[box,fill=blue!7,text width=3.2cm] (base) at (0,2.4)
+    {Trilinear base\\$d_{\mathrm{base}}(p)$\\8 stored corners};
+  \node[box,fill=green!7,text width=3.5cm] (height) at (5.1,3.6)
+    {Height texture / legacy Angular\\$h=(h_{\mathrm{tex}}-0.5+\mathrm{off})
+     A\,s$\\pole fade + branch cut};
+  \node[box,fill=orange!8,text width=3.5cm] (pattern) at (5.1,2.4)
+    {GPU secondary SDF pattern\\Displace offset, Union, Intersection,\\
+     Subtraction; solid shape blend};
+  \node[box,fill=purple!8,text width=3.5cm] (proc3) at (5.1,1.2)
+    {Procedural 3D CSG / SurfaceShift\\shell $|d_{\mathrm{base}}|\le R$\\
+     solid/gap composition};
+  \node[box,fill=cyan!7,text width=3.5cm] (snow) at (5.1,0.0)
+    {Dynamic weather snow\\shell $\max(-d,d-h)$\\albedo/shading separate};
+  \node[box,fill=accent2!12,draw=accent2!70,text width=3.2cm] (tuple) at (9.9,1.8)
+    {\textbf{Combined field}\\$F(p)$+\code{rmFieldExLip}\\field, base,
+     maxDisp,\\csg, lip, clearance};
+  \node[box,fill=green!6,text width=3.2cm] (use) at (14.2,2.6)
+    {Conservative march\\$\Delta t=\eta\,c/L$\\cell + material clamp};
+  \node[box,fill=green!6,text width=3.2cm] (norm) at (14.2,1.1)
+    {Hit validity\\backface/CSG/water\\tetra normal + snow};
+  \node[box,fill=green!6,text width=3.2cm] (sec) at (14.2,-0.4)
+    {Shadows / AO / GI\\water lobes\\same field, biases};
+
+  \draw[flow] (base) -- (height.west);
+  \draw[flow] (base) -- (pattern.west);
+  \draw[flow] (base) -- (proc3.west);
+  \draw[flow] (base) -- (snow.west);
+  \draw[flow] (height.east) -- (tuple);
+  \draw[flow] (pattern.east) -- (tuple);
+  \draw[flow] (proc3.east) -- (tuple);
+  \draw[flow] (snow.east) -- (tuple);
+  \draw[flow] (tuple) -- (use);
+  \draw[flow] (tuple) -- (norm);
+  \draw[flow] (tuple) -- (sec);
+  \node[note,anchor=west,text width=17.2cm] at (-1.6,-1.45)
+    {The material/snow source selected at a hit contributes one signed offset or
+     CSG field. Outside the displacement band the evaluator returns the base as
+     a sign-exact surrogate with clearance reduced by the band; inside the band
+     it evaluates the real field and returns a conservative Lipschitz bound.
+     The same tuple drives primary rays, shadows, AO, GI and secondary water
+     rays.};
+\end{tikzpicture}%
+}
+\caption{Field composition and consumers. The trilinear base is modified by one
+active material or snow source (or a combined procedural/material shell) into
+the single combined field tuple, which then feeds conservative stepping, hit
+acceptance/normals and all secondary evaluations.}
+\label{fig:field-composition}
+\end{figure}
+
+\subsection{Height-texture and legacy angular displacement}
+
+The classic material path samples a height texture in $[0,1]$ through the same
+mapping mode and UV scale as surface shading. Triplanar projects world-space
+XY/XZ/YZ coordinates, blends the three height samples by the geometric normal
+weights before forming the offset so projection transitions stay continuous,
+and respects the material's invert-height/invert-width flags. Single projection,
+Angular and Custom modes use the dominant mapped UV. A special texture index of
+$-2$ selects a procedural world-space 2D Perlin field in the same projection
+frame, requiring no height texture. The signed offset is
+\begin{equation}
+  h(p) = \operatorname{clamp}\!\left(
+    (h_{\mathrm{tex}} - 0.5 + \mathrm{offset})
+    \cdot \mathrm{amplitude}\cdot\mathrm{strength},
+    -B, B\right),
+\end{equation}
+where the clamp bound $B$ is the configured \code{displacementBounds} or
+$|\mathrm{amplitude}|\cdot\mathrm{strength}$ when unset. Texture samples use
+explicit \code{textureLod} fetches so the divergent raymarch loop and shadow
+caster never take implicit derivatives. The material's own height layer is
+used when \code{displacementTexture} is negative; another brush layer can be
+selected through the brush map. \code{displacementFrequency} multiplies the UV
+scale and participates in the height-field Lipschitz bound.
+
+The legacy mode is bit-compatible with the previous tessellation bump: when the
+new path is not configured and mapping plus global tessellation are enabled,
+$h=(h_{\mathrm{tex}}-0.5)\cdot\mathrm{tessHeightScale}$ with bound
+$0.5|\mathrm{tessHeightScale}|$. The legacy Angular mode applies a pole fade:
+given the displacement vector $a=p-\mathrm{mappingOrigin}$ and radius $r=|a|$,
+the offset is multiplied by
+\begin{equation}
+  w_{\mathrm{pole}} =
+  \operatorname{smoothstep}\!\left(
+    S_0,S_1,\frac{\sqrt{a_x^2+a_z^2}}{r}\right),
+\end{equation}
+with the ratio treated as zero on the axis. Inside the pole cap the
+displacement is exactly zero and it fades smoothly to full value away from the
+pole, keeping azimuthal coordinates finite. The height Lipschitz helper bounds
+both the spherical-coordinate derivative times $w_{\mathrm{pole}}$ and the
+fade's own derivative, and the angular branch cut is clamped by
+\code{rmClampToMaterialCell} so a conservative step cannot cross the cut with a
+stale bound.
+
+\subsection{GPU-only secondary SDF patterns}
+
+A material may instead select a procedural secondary SDF pattern. It is
+evaluated entirely on the GPU, never stored in the octree and never represented
+by CPU geometry. The pattern catalogue contains fifteen ids:
+\code{Texture} (0), triangular scales, hexagonal scales, Perlin noise,
+Voronoi, the five Platonic solids (tetrahedron, cube, octahedron, dodecahedron,
+icosahedron), sphere, cone, cylinder, stellated icosahedron and ridged noise.
+The patterns fall into three frame families:
+
+\begin{itemize}
+\item \textbf{Scale and cellular masks.} Triangle and hexagon scales and the
+2D Voronoi mask evaluate in a stable world cylindrical frame around the brush
+segment velocity (axis $u$, angle$\cdot$radius $v$) rather than a per-sample
+surface tangent frame. That keeps the scalar field continuous across octree
+cell boundaries when the base normal jumps. The frame advects with the drag
+velocity, age and intensity, and a periodic pulse keeps the scale height
+animating. For CSG modes, pattern 4 becomes a true animated 3D jittered
+Voronoi lattice: 27 neighbouring cells are searched, each seed stays inside its
+own cell while orbiting, and the returned field is
+$\mathrm{gap} - \tfrac12(F_2-F_1)\,\mathrm{repeat}$, negative inside cell
+interiors and positive in the border gap so intersection keeps cells and carves
+the walls. \code{Displace} mode keeps the 2D cellular mask in the cylindrical
+frame.
+\item \textbf{Noise fields.} Perlin uses an animated two-octave 3D fBm
+advected by the full velocity vector; ridged noise uses an animated
+three-octave $(1-|\mathrm{Perlin}|)^2$ fold advected by the same vector. Both
+use a world-space domain $q=p/\mathrm{repeat}+\mathrm{velocity}\cdot
+\mathrm{age}/\mathrm{repeat}$ with the same age drift so the noise travels
+along the stroke and remains continuous across cells.
+\item \textbf{Solid shapes.} Platonic solids and the shared sphere/cone/cylinder
+primitives share one world-space cell lattice and orientation frame. Local
+$+Y$ follows the selected axis (stroke velocity, fixed world axis or converted
+Aim surface normal), the lattice advects with velocity/time, each cell has a
+stable hash phase and optional variation jitters position/scale within the cell
+margin. Primitive radius and height are world units clamped to fit one repeat
+cell ($0.49$ and $0.98$ of repeat respectively; sphere has only radius);
+oblique axes apply an additional uniform fit so the rotated support stays
+inside the cell, avoiding neighbour searches. Platonic patterns are represented
+by their normalized face planes scaled to a requested world circumradius; the
+stellated icosahedron reuses the CPU star definition (20 base faces, 60 lateral
+pyramid planes with spike height $0.8$, normalized to unit circumradius) plus
+20 pyramid bounding-sphere lower bounds; samples beyond a $1.10$ circumsphere
+return the conservative lower bound $r-1$, while the thin outer shell is still
+evaluated.
+\end{itemize}
+
+The secondary field combines with the primary field through
+\code{displacementPatternOperation}: \code{Displace} is the scalar offset path
+$F=d_{\mathrm{base}}-h(\mathrm{pattern})$; \code{Union} is
+$\min(d_{\mathrm{base}},d_{\mathrm{secondary}})$; \code{Intersection} is
+$\max(d_{\mathrm{base}},d_{\mathrm{secondary}})$; \code{Subtraction} is
+$\max(d_{\mathrm{base}},-d_{\mathrm{secondary}})$. Primitive and Platonic CSG
+fields are conservative world-space fields (primitive local SDF multiplied by
+repeat; Platonic/star plane fields scaled with the cell), while noise and scale
+masks enter CSG as a signed relief scaled by pattern displacement, strength and
+intensity. The CSG masks carry a precomputed conservative step scale for the
+ridged-noise crest gradient (three-octave bound $10.2857/\mathrm{repeat}$
+times the smoothstep remap slope 3) and for spatial blend ramps.
+
+\paragraph{Smooth shape blending.}
+The solid patterns can transform between two shapes. \code{displacementPattern}
+selects the source, \code{displacementPatternTarget} selects destination 0
+(disabled) or a solid pattern id 5 through 13, and \code{displacementPatternBlend}
+selects the mix amount. Both shapes are evaluated as conservative world-space
+fields in the same cell frame and mixed linearly:
+\begin{equation}
+  d(p) = \operatorname{mix}\!\left(d_{\mathrm{source}}(p),
+    d_{\mathrm{target}}(p), t(p)\right),
+\end{equation}
+with explicit endpoint branches at $t\le0$ and $t\ge1$ so source and target
+geometry are reproduced exactly without evaluating or mixing the other shape.
+A convex combination of two 1-Lipschitz fields is again 1-Lipschitz, so the
+zero set moves continuously and the conservative march remains safe. The blend
+can be eased between linear and smoothstep and can ramp along the pattern axis:
+$u=\mathrm{clamp}(((p\cdot\mathrm{axis})-\mathrm{rampOffset})/
+\mathrm{rampLength},0,1)$,
+$t_{\mathrm{raw}}=\mathrm{clamp}(\mathrm{blend}+\mathrm{ramp}\cdot u,0,1)$,
+$t=\operatorname{mix}(t_{\mathrm{raw}},
+\mathrm{smoothstep}(0,1,t_{\mathrm{raw}}),\mathrm{easing})$.
+Ramp length is clamped to at least one repeat in the shader. The CPU precomputes
+the conservative secondary CSG and pattern-displacement Lipschitz factors
+(including the ramp derivative) and packs them into the material record, so the
+hot shader step uses the same clearance/lip rule with no branch to derive bounds
+per sample. A spatial ramp adds a gradient proportional to
+$|d_{\mathrm{target}}-d_{\mathrm{source}}|\cdot|\nabla t|$; the conservative
+step scale accounts for it, and very short ramps are treated as filtered
+detail. Source and target dimensions are separate; primitive dimensions are
+world units, Platonic/star destination radii are world circumradii, and the
+source Platonic size remains the legacy cell-relative size. Brush/material
+secondary-SDF fields are not serialized by the existing scene format.
+
+\begin{pitfallbox}[Secondary SDF pitfalls]
+Secondary patterns are world-global, so camera and shadow rays must evaluate the
+same cell frame and the same advection age. A pattern evaluated in a local
+tangent frame or with a per-ray phase will drift between camera and shadow and
+produce shadow acne or missing silhouettes. CSG fields can carve or extend far
+inside a solid child: do not apply the bounded scalar-displacement skip to
+secondary CSG except for the confined intersection/subtraction all-outside case.
+A flat destination face or capped cylinder can coincide with an octree cell
+boundary; the cross-node front-crossing acceptance and same-material gate in
+the march exist specifically to keep that face from being skipped. Finally,
+the star field is a max-plane union with sphere bounds; its near-zero
+circumsphere between spikes requires the smaller hit tolerance cap in the march,
+and its true spike surface still needs bracket refinement.
+\end{pitfallbox}
+
+\subsection{Procedural 3D SDF CSG and SurfaceShift}
+
+Every procedural brush whose profile has \code{componentB.w = 1} resolves to a
+real 3D SDF volume when the global displacement mast is on. The profile comes
+from the scene-wide 113-record procedural profile table at set 0 binding 45, the
+shell/feature depth is $R=\code{proc3ReliefMeters(profile)}$ in metres, and the
+evaluator works at a world-anchored tile coordinate
+$q=p\cdot\code{proc3WorldScale(uvScale,1)}$ so the geometry is independent of UV
+charts and rotation of the Lab mapping transform is part of the revision key.
+Let $P(p)$ be the world-metre signed distance of the material's solid components
+(negative inside bricks, pebbles, leaves or accent blobs; positive in mortar,
+joints and voids). The combined field is
+\begin{align}
+  \mathrm{shell} &= |d_{\mathrm{base}}| - R, \nonumber\\
+  \mathrm{add} &= \min\!\left(d_{\mathrm{base}},
+    \max(P,\mathrm{shell})\right), \nonumber\\
+  F_{\mathrm{CSG}} &= \max\!\left(\mathrm{add},
+    \min(P,\,-\mathrm{shell})\right)
+  = \max\!\left(\mathrm{add}, \min(P,\,R-|d_{\mathrm{base}}|)\right).
+  \label{eq:procedural-shell}
+\end{align}
+Inside the shell $|d_{\mathrm{base}}|\le R$ around the base surface, the first
+line unions protruding solid components with the base clipped to the shell and
+the second subtracts gap/void components from the same shell. The result has
+real component silhouettes, overhangs, separate masonry seams and carved
+joints; outside the shell the field has the base sign and magnitude
+$|d_{\mathrm{base}}|-R$ available as an early conservative surrogate. The
+shader sets \code{csgField=true} inside the shell, uses \code{rmCsgNormal} as
+the true hit normal, and skips inverse-displacement mapping. Shading evaluates
+the same 3D material at the CSG hit point for albedo/roughness/AO and component
+mixes, reusing the component fields; the baked texture-array maps remain the
+fallback/preview when the live 3D path or global master is disabled.
+\code{MyApp} passes the active scene brush indices to the generator, folds the
+active \code{maxSdfReliefMeters()} into \code{ubo.displacementMaxBound} and
+selects the flat/procedural shader variant from that same active state.
+
+The other procedural composition technique is \code{SurfaceShift}
+(\code{componentB.z == 2}). It is a bounded scalar offset
+$F = d_{\mathrm{base}} - \mathrm{shiftWorld}(p)$ with
+$|\mathrm{shiftWorld}|\le R$, where the geometry-only variant evaluates the same
+shift field through \code{procMaterial3DShiftWorld} and the full variant uses
+it for hit normals. \code{rmProceduralCsgActive} is false for SurfaceShift, so
+the normal uses the displacement tetrahedral gradient rather than the combined
+CSG normal. The procedural CSG step uses a precomputed profile Lipschitz bound
+$L_q$ (derived on the CPU in \code{ProceduralSdfBounds} from warp Jacobian,
+wave partials, cell lattices, primitive bounds and smooth-CSG
+max-preservation, with AABB shell preservation); the shader divides the
+raw material SDF by $L_q$ and scales by the world tile, then uses the same
+conservative step rule. The shell/void step must not use a base-only distance
+outside a union shell because a component can protrude; the initial code path
+keeps the material bound inside the shell and only takes the base shortcut when
+the outside-band test proves the whole shell lies beyond the sample.
+
+\subsection{Dynamic snow shell}
+
+Dynamic ground snow is procedural and never stored in the octree. The weather
+model in \fpath{shaders/includes/weather/Snow.glsl} computes snow presence and
+height from altitude-lapsed temperature, a temperature jitter driven by one
+smooth low-frequency noise field, upslope coverage gate, drift depth,
+sastrugi ridges and compaction. Snow is active only when enabled with positive
+amount and maximum height. The combined geometry is an explicit bounded shell on
+the positive side of the base field:
+\begin{equation}
+  h = \mathrm{snowHeight}(p,n_{\mathrm{base}}),\qquad
+  \mathrm{shell} = \max(-d,\; d-h),\qquad
+  F_{\mathrm{snow}} = \min(d,\mathrm{shell}).
+\end{equation}
+The zero set is the outer snow surface $d=h$, and the shell gives shading and
+secondary rays a real volumetric layer with independent thickness/provenance
+instead of a flat decal. The base solid below the snow remains solid; steep
+faces stay bare through the slope gate, and depth varies with flatness,
+compaction and sastrugi. Snow geometry is bounded by \code{snowHeightBound()}
+and a conservative Lipschitz bound
+\code{snowHeightLipschitzWorld(normalLip)} that includes the base-normal
+derivative; dynamic snow therefore widens the solid root rejection box by its
+height bound and adds its Lipschitz term to the combined field. Snow melt
+wetness (\code{snowWetness}) is a shading response only; it changes albedo,
+roughness and Fresnel but not the snow geometry or its conservative bound.
+
+The shadow field pass skips snow (\code{rmShadowFieldPass}). A thin positive
+snow shell traced from a snow-surface origin would otherwise produce
+cell-shaped false self-shadowing at coarse inherited LODs, because the shell is
+thin relative to the trilinear cell error. Shadows from the snow surface are
+instead traced against the base terrain field, while large-scale terrain
+shadows still come from the same base field. The camera, water secondary rays
+and AO see the combined snow surface. GI's compact trace is base-field-only and
+intentionally approximate. Snow albedo coverage is deferred to
+\code{shadeSolidSurface} using the smooth screen-space geometric normal rather
+than a per-cell snow normal, avoiding a visible snow grid at octree seams.
+
+\section{The combined field tuple and conservative bounds}
+
+\code{rmFieldExLip} is the single geometric query for the march. Its contract
+is a tuple:
+
+\begin{longtable}{@{}L{2.3cm}L{11.7cm}@{}}
+\caption{Outputs of the combined field evaluator.}
+\label{tab:field-tuple}\\
+\toprule
+Output & Contract \\
+\midrule
+\endfirsthead
+\toprule
+Output & Contract \\
+\midrule
+\endhead
+\code{field} & Value of the combined field $F$ at the sample (or the signed
+outside-band base surrogate; sign is the ideal field's sign). \\
+\code{base} & Trilinear base value $d_{\mathrm{base}}$ at the sample. \\
+\code{maxDisp} & Conservative bound on the total offset magnitude from the
+active material displacement/CSG plus snow at this sample. \\
+\code{csgField} & True when a secondary or procedural CSG field is active and
+the normal must use the combined-field gradient; false for scalar offsets. \\
+\code{lip} & World-space Lipschitz upper bound on the ideal combined field
+$F$ at this sample, including base, displacement, CSG and snow terms. \\
+\code{clearance} & Guaranteed lower bound on $|F_{\mathrm{ideal}}(p)|$ at this
+sample. If the returned value is the outside-band base surrogate, its magnitude
+exceeds the clearance by the band width and its sign is exact. \\
+\bottomrule
+\end{longtable}
+
+The base bound $L_B$ comes from the node's derived inverse Lipschitz value:
+$L_B=1/\max(\mathrm{derived},10^{-6})$; nodes without a payload use the
+historical $L_B=2$. The evaluator is layered:
+
+\begin{enumerate}
+\item Evaluate the base trilinear value and initialise $L=L_B$,
+$\mathrm{clearance}=|d_{\mathrm{base}}|$, $\mathrm{maxDisp}=0$,
+\code{csgField=false}. Water roots, invalid materials, non-finite base values
+and the Original SDF debug view return the base immediately with no
+displacement or snow.
+\item For a procedural material, compute the material band
+$R=\max(\mathrm{maxAbs},10^{-4})$. Outside the material shell plus any extra
+snow band and a cell tolerance $\max(\mathrm{cellSize}\cdot2\cdot10^{-3},
+10^{-4})$, return the base value as an early surrogate:
+\code{early=true}, $\mathrm{lip}=L_{\mathrm{mat}}+\mathrm{extraLip}$,
+$\mathrm{clearance}=|d_{\mathrm{base}}|-(\mathrm{matBand}+\mathrm{extraBand})$.
+The bound guarantees no hidden component or snow offset can change the sign in
+that cell. Inside the band, evaluate the procedural shell field (or
+$d_{\mathrm{base}}-\mathrm{shift}$ for SurfaceShift), set $L$ from the
+precomputed material/shift bound, and return the actual field with
+$\mathrm{clearance}=|F|$.
+\item For secondary CSG patterns (Union, Intersection, Subtraction), evaluate
+the world-space secondary field and combine it with the base; if the secondary
+value is non-finite fall back to the base bound. The result is flagged
+\code{csgField=true}, with $L=\max(L_B,L_{\mathrm{sec}})$ and
+$\mathrm{clearance}=|F|$. Displacement mode falls through to the scalar-offset
+branch below.
+\item For scalar offsets (height texture, legacy angular, secondary Displace,
+SurfaceShift handled with the procedural branch), compute the displacement
+Lipschitz bound $L_{\mathrm{disp}}$. Outside the outer band
+$\mathrm{maxAbs}+\mathrm{extraBand}$ plus tolerance, return the base surrogate
+with clearance $|d_{\mathrm{base}}|-(\mathrm{maxDisp}+\mathrm{extraBand})$.
+Inside the band evaluate $h$ and return $F=d_{\mathrm{base}}-h$, with
+$L=L_B+L_{\mathrm{disp}}$ and clearance $|F|$.
+\item If snow is active on a solid root outside the shadow field pass and not in
+Original SDF view, add the snow bound to the outer band and the snow Lipschitz
+to $L$. If the material field is outside the snow band (positive side
+$F>\mathrm{snowBound}+\mathrm{tolerance}$, or negative side $F<0$ where the
+base solid is unchanged), return with clearance
+$F>0? \max(F-\mathrm{snowBound},0):|F|$. Otherwise evaluate
+\code{snowCombinedField} and return its value with clearance $|F_{\mathrm{snow}}|$.
+\end{enumerate}
+
+\subsection{Height and pattern Lipschitz terms}
+
+The scalar height-map bound in \code{rmDisplacementHeightLipschitz} contains
+the factors that can change the field's gradient. For a texture height layer it
+bounds the image resolution derivative: with texture resolution $N$ and
+effective UV scale $\max(|uvScale\cdot frequency|)$, the direct sample
+derivative is at most $\sqrt{2}\,N\,\mathrm{maxScale}$, and an additional
+triplanar weight term adds the projection weight derivative times the
+conservative bound on $\|Dn\|$ of the normalized trilinear normal
+(\code{rmNodeNormalDerivativeBound} bounds it from the cell Hessian's Frobenius
+norm divided by gradient length, returning a huge value for degenerate
+gradients). The angular branch uses the spherical-coordinate derivative bound
+and the pole-fade derivative. The procedural 2D Perlin source uses a fixed
+conservative $8.92\cdot\mathrm{maxScale}$ direct bound. For pattern
+displacement, the CPU-precomputed \code{patternDisplacementLip} bound is copied
+into \code{RmDisplacement}; for secondary CSG the precomputed
+\code{secondaryCsgLip} is used; for procedural materials the profile bound
+$L_q$ is used and the surface-shift shift bound is added to $L_B$. Snow adds
+\code{snowHeightLipschitzWorld(normalLip)}. The declared feature wavelength
+(\code{rmDisplacementWavelength}) is still computed from tile size, cell
+count, profile relief, repeat and ramp length for debug/feature reporting and
+for shaping the precomputed pattern bounds; the in-band march step itself is the
+conservative clearance/lip rule, not a hard-coded wavelength floor.
+
+\subsection{Outside-band early surrogate and step safety}
+
+The early surrogate is what keeps empty-space marching fast around displaced
+solid material. If $|d_{\mathrm{base}}| > \mathrm{maxAbs} + \mathrm{snowBound}
++ \mathrm{tolerance}$, every possible offset has magnitude below the distance
+to the base zero set, so the combined field has the base sign and magnitude at
+least $|d_{\mathrm{base}}| - \mathrm{band}$. Returning the base value with
+clearance reduced by the band gives a valid conservative Lipschitz step
+$\eta\cdot(\mathrm{clearance})/L$. Inside the band the evaluator returns the
+actual field and its clearance; the march advances by
+$\eta\,\mathrm{clearance}/\max(\mathrm{lip},10^{-6})$ with
+$\eta=0.98$, clamped to the cell exit and material-cell boundary. If the
+step is interrupted by a backface, discard or tick rejection, the march uses
+\code{rmRejectStepConservative} with the same clearance/lip bound rather than
+crawling by one hit epsilon. For a confined secondary CSG field with
+$d_{\mathrm{base}}>0$, the march may use the larger base step
+$\eta\,d_{\mathrm{base}}/L_B$ because an intersection/subtraction cannot pull
+the zero set outside the positive base region.
+
+\subsection{Material-cell discontinuity clamping}
+
+A continuous Lipschitz bound is invalid across an integer material-cell face.
+Procedural 3D materials use \code{proc3CellBoundaryDistance} (or the Lab brush
+variant \code{proc3BrushCellBoundaryDistance}) to return the ray distance to the
+next cell face in the warped coordinate, using the conservative warp speed
+bound. Secondary pattern solids and blends use
+\code{rmSecondaryCellBoundaryDistance}: for the shared cell frame it works in
+$q=p/\mathrm{repeat}+\mathrm{velocity}\cdot(\mathrm{age}\cdot
+(0.25+0.75\cdot\mathrm{intensity})/\mathrm{repeat})+\mathrm{age}\cdot(0.025)$
+and returns the distance along the ray to the nearest integer $q$ face; for
+the cylindrical triangle/hexagon/2D-Voronoi masks it returns the distance to
+the bitangent half-plane branch cut where the angle jumps. Legacy Angular
+mapping additionally clamps to its spherical branch cut via
+\code{textureMappingAngularBranchCutDistance}. \code{rmClampToMaterialCell}
+takes the minimum of these distances with the conservative step; if the cell
+boundary is closer than the step it clamps to the boundary, and if the ray is
+already on the face it advances a tiny numerical nudge so the next sample
+evaluates the far side of the discontinuity. The next sign comparison then sees
+the material jump correctly instead of tunneling through the cell in one
+unbounded step.
+
+\begin{invariantbox}[Field discontinuities and sign sampling]
+A step may never cross an integer material-cell face, the iterated-warp cell
+face, the secondary pattern cell frame face, or the angular/cylindrical branch
+cut under the pre-face Lipschitz bound. On a face the cell distance is zero, so
+the march advances a numerical nudge and samples the other side before
+continuing. The conservative inside-cell bound applies only while the sample
+remains in the same cell; clamping the step to the face is what preserves that
+precondition. The same rule protects displaced child skipping and shadow
+marches, which use the same combined field evaluator.
+\end{invariantbox}
+
+\subsection{Displaced child skipping}
+
+The raymarcher normally skips absent Empty and Solid child cells. If a material
+offset, snow or procedural shell is active, the unbumped child classification
+is no longer sufficient by itself. \code{rmCanSkipDisplacedChild} evaluates the
+parent's trilinear field at the eight corners of the child cell; because the
+base field is multilinear on the sub-cube, its range over the child is bounded
+by the minimum and maximum of those eight corner values. Let
+$\mathrm{bound}=\max(\mathrm{dispBound},0)+10^{-5}$, where
+$\mathrm{dispBound}$ is the global displacement maximum plus snow height when
+snow is active. An Empty child is skippable only when
+$\min_{\mathrm{corners}} d > \mathrm{bound}$; a Solid child is skippable only
+when $\max_{\mathrm{corners}} d < -\mathrm{bound}$; a Surface child is never
+skippable. This restores empty-space skipping away from the surface while
+remaining conservative for every displacement within the global bound. A
+confined secondary CSG empty child (intersection or subtraction) is also
+skippable exactly because the combined field cannot cross outside a positive
+base; secondary CSG is otherwise excluded from the scalar displaced-skip branch
+because it may add or carve far inside a solid child. Water roots never carry
+material displacement or snow and therefore keep exact non-surface skips. The
+same skip test is used by the primary march, the shadow march and the interval
+merging path (transport flag D); in the shadow field pass snow is skipped from
+the field evaluation, while the root rejection box still expands by the snow
+bound to bound camera-visible geometry that secondary rays may traverse.
+
+\section{Normals, AO and shadow bias}
+
+\subsection{Displaced, CSG and snow normals}
+
+For scalar displacement the shading normal is the gradient of the combined
+field:
+\begin{equation}
+  N = \operatorname{normalize}\!\left(
+    \nabla d_{\mathrm{base}} - \nabla h\right).
+\end{equation}
+\code{rmDisplacedNormal} estimates $\nabla h$ with a regular-tetrahedron
+finite difference of the displacement field:
+\begin{equation}
+  \nabla h(p) \approx \frac{3}{4h_s}\sum_{i=1}^{4}
+    \left(h(p+h_s e_i)-h(p)\right)e_i,
+\end{equation}
+where the four unit tetrahedron directions satisfy
+$\sum e_i e_i^{T}=\tfrac43 I$ and the four samples plus the centre avoid an
+axis-aligned bias. The sample offset $h_s$ is about half a pixel at the hit
+distance (caller supplies a pixel-scaled normal epsilon), clamped to half the
+distance to the owning cell's nearest face and at least $10^{-6}$, so the
+stencil never straddles a cell boundary and mixes two trilinear gradients. At
+each sample the base normal is recomputed for triplanar weights instead of
+freezing the hit basis. The gradient is $n_{\mathrm{base}}-\nabla h$; a
+degenerate gradient falls back to the base normal. The base normal is still
+used to recover the undisplaced shading point / inverse mapping, not as the
+surface normal.
+
+For secondary or procedural CSG, the base normal is wrong because min/max has
+selected the secondary field. \code{rmCsgNormal} takes a regular-tetrahedron
+five-sample finite difference of \code{rmBaseFieldEx}, again clamped to half
+the nearest cell-face distance, and normalizes the gradient; if the gradient is
+degenerate or non-finite it falls back to the trilinear base normal. A
+front-crossing CSG hit is accepted even when the finite-difference normal flips
+at a sharp seam; shading orientates the normal toward the ray later. Dynamic
+snow adjusts the combined normal with \code{snowAdjustNormal}, which adds the
+tetrahedral gradient of the snow height field using a stable $0.35$ m stencil,
+and the snow shell is included in the displaced field's normal. Water roots
+never apply terrain displacement or snow: water uses the analytic trilinear
+interface normal, or the ring-blended cell normals for curved water, plus wind
+waves during shading.
+
+The hit-shading resolver \code{rmResolveHitShading} chooses the base normal or
+the accepted gradient normal depending on whether the hit is undisplaced or
+displaced/CSG. The undisplaced solid path uses the ring-blended base normal to
+smooth cell-boundary gradient jumps; displaced and CSG paths use the accepted
+field-gradient normal and skip the inverse-displacement mapping. The displaced
+normal is also used for visibility, shadow bias, SDF AO, and secondary rays;
+all of them therefore see the displaced zero set.
+
+\subsection{AO probes and shadow origin bias}
+
+Displacement creates overhangs and cavities that the base SDF AO cannot see.
+\code{rmSdfAO} probes the combined field on four tilted directions at the AO
+radius and computes occupancy relative to $0.35$ of the radius, as described in
+\cref{chap:raymarcher}. It is active only when AO, displacement AO, an active
+displaced/CSG/snow field and a positive radius are present. The probe uses the
+combined field, so snow drifts and CSG gaps contribute to the occlusion.
+
+The primary hit can be accepted up to the hit epsilon outside the trilinear zero
+set and marginally inside after refinement. Shadow rays therefore lift their
+origin by
+\begin{equation}
+  \mathrm{bias} = \max\!\left(4\varepsilon,\;
+  0.05\,\mathrm{displacementBound},\;
+  \mathrm{fragShadowBias},\;
+  0.05\,\mathrm{lodCell}\right),
+\end{equation}
+with $\varepsilon=\max(\mathrm{lodCell}\cdot2\cdot10^{-3},10^{-4})$, and
+advance the origin by an additional $0.05\cdot\mathrm{bias}$ toward the light.
+\code{fragDisplacementBound} is the conservative \code{maxDisp} of the shaded
+hit; \code{fragShadowBias} is an additional world-space lift for a secondary-CSG
+hit whose hit-epsilon shell is wider than a node-scaled bias. The $0.05\cdot
+\mathrm{lodCell}$ floor prevents cell-shaped self-shadow blocks at coarse
+inherited LOD. Because the shadow field pass skips snow, a snow-surface hit
+starts above the base surface by the local snow depth and is already on the
+outside of the base field; it is not inverse-mapped back below the base
+surface. GI rays use the same $4\varepsilon$ and $5\%$ displacement-bound bias
+plus half that along the sample direction. These biases are derived from the
+actual representation, not an arbitrary constant, so a change to the
+displacement bound or the inherited LOD size must flow into them.
+
+\section{Telemetry and field debug views}
+
+The thirteen march-local debug views are the primary inspection tools for the
+combined field. They are rendered by the telemetry-only shader through the
+lazy march-telemetry pipeline (\cref{chap:raymarcher}):
+
+\begin{longtable}{@{}L{4.5cm}L{9.5cm}@{}}
+\caption{The thirteen march-local displacement, normal, shadow and LOD views.}
+\label{tab:field-debug-views}\\
+\toprule
+View & What it isolates \\
+\midrule
+\endfirsthead
+\toprule
+View & What it isolates \\
+\midrule
+\endhead
+\code{OriginalSdfSurface} & Base trilinear isosurface with displacement, CSG
+and snow bypassed; useful for comparing the stored octree surface. \\
+\code{DisplacementMagnitude} & Combined field offset relative to the base hit,
+showing displacement/CSG/snow magnitude. \\
+\code{DisplacementBounds} & Conservative \code{maxDisp} / displacement-bound
+diagnostics at the hit; checks that the bound covers the actual offset. \\
+\code{DisplacedNormals} & Combined-field normal versus base normal, exposing
+tetrahedral stencil or CSG-normal discontinuities. \\
+\code{DisplacementIterations} & Iteration count spent in displacement/CSG
+regions, highlighting grazing or overly conservative rays. \\
+\code{DisplacementStep} & Step length diagnostic at the accepted hit, useful
+for inspecting near-zero clearance or excessive clamping. \\
+\code{DisplacementResidual} & Field residual after bracket refinement,
+exposing tolerance-band acceptance or poorly conditioned fields. \\
+\code{DisplacementShadow} & Shadow-march field behavior for a displaced/CSG
+pixel, isolating shadow-origin and snow-field differences. \\
+\code{PrimaryLod} & Primary hit cell level/size, showing the screen-space LOD
+gate and water LOD scale. \\
+\code{ShadowLod} & Shadow ray inherited cell level/size; should match the
+primary hit LOD. \\
+\code{ShadowVisibility} & Shadow trace visibility/occlusion diagnostic. \\
+\code{ShadowDistance} & Distance to the shadow occluder or distance-bound
+termination. \\
+\code{ShadowLodMissing} & Flags fallback when the hierarchy cannot represent
+the inherited shadow LOD (pruned/leaf/cross-layer mismatch). \\
+\bottomrule
+\end{longtable}
+
+Older reports mention ``five displacement telemetry views''; that count is
+stale. The current renderer routes thirteen march-local views through
+\code{needsMarchTelemetry}. The primary-march iteration heat view and the
+visibility/transport debug views are separate and run on the split or
+post-composite paths as described in their chapters.
+
+\begin{retiredbox}[Retired QEF payload caching]
+Earlier revisions of the raymarcher carried a per-node 32-byte QEF payload
+stream at set 2 binding 2 and solved a cell vertex for the hit point and normal.
+That stream and the per-frame payload cache are gone. The raymarcher's hit
+position is the direct ray point $p=o+t\,r$ and its normal is the field
+gradient (trilinear base gradient, displaced gradient or combined CSG gradient).
+\code{OctreeDerive.comp} now caches only the resolved material and $1/L$ and
+sets the payload flag in the existing 96-byte record; the node record size did
+not change. QEF/mass-point solvers remain only in the CPU offline export path
+and the GPU Surface-Nets mesher. \code{OctreeVirtualRefine.comp} is a legacy
+no-op marker pass, not an active refinement or QEF step. Do not describe QEF
+vertex solving or the old payload buffer as part of the live raymarcher.
+\end{retiredbox}
+
+\begin{keyidea}[Displacement design summary]
+True displacement is a field contract, not a mesh operation. The base octree
+provides a continuous trilinear approximation; material height, secondary-SDF
+patterns, procedural 3D CSG/shift and dynamic snow all modify the scalar zero
+set through one evaluator. The evaluator returns a conservative Lipschitz
+bound and clearance, the march clamps every step to cell exits and material
+discontinuities, displacement-aware child skipping keeps empty space fast, and
+the same field produces camera hits, shadows, AO, water secondary rays and
+debug telemetry. This is why a one-pixel silhouette change can be correct
+without any new octree node: all rays agree on the same displaced surface.
+\end{keyidea}

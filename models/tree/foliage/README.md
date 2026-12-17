@@ -111,8 +111,8 @@ Decision: **keep every default at its current value** - the shader tiers stay
   generated ranks, not a cheaper draw.
 
 Before anyone flips a default, run the T13 gate: rebuild the maximal overdraw
-CSV (`docs/renderdoc/tools/overdraw_heatmap.py --maximal`, committed as
-`overdraw_cork.csv`), capture the cork and a close crown view, and compare
+overdraw dump (the T13 measurement workflow is documented in the handbook's
+performance chapter), capture the cork and a close crown view, and compare
 `[Bench]` solid/card intervals. Acceptance: p99 <= 20, <= 81k cards, and an
 identical first-ring capture. Until that comparison exists, the opt-in default
 is unchanged on purpose.

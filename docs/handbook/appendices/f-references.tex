@@ -1,0 +1,90 @@
+\chapter{References and further reading}
+\label{app:references}
+
+The handbook is a description of this codebase; the following external works
+and specifications are the background for the algorithms and data sources it
+uses.
+
+\begin{thebibliography}{99}
+
+\bibitem{hart1996}
+J.~C. Hart.
+\newblock Sphere tracing: a geometric method for the antialiased ray tracing of
+  implicit surfaces.
+\newblock \emph{The Visual Computer}, 12(9):527--545, 1996.
+
+\bibitem{gibson1998}
+S.~F.~F. Gibson.
+\newblock Constrained elastic surface nets: generating smooth surfaces from
+  binary segmented data.
+\newblock \emph{Medical Image Analysis}, 2(4):339--351, 1998.
+
+\bibitem{ju2002}
+T.~Ju, F.~Losasso, S.~Schaefer, and J.~Warren.
+\newblock Dual contouring of Hermite data.
+\newblock \emph{ACM Transactions on Graphics (SIGGRAPH)}, 21(3):339--346, 2002.
+\newblock (QEF dual contouring background; the runtime raymarcher no longer
+  stores a QEF side payload---see \cref{chap:decisions}.)
+
+\bibitem{quilez-sdf}
+I.~Quilez.
+\newblock Distance functions and smooth-minimum primitives (web articles and
+  shader references), 2008--2024.
+\newblock \url{https://iquilezles.org/articles/}
+
+\bibitem{quilez-softshadow}
+I.~Quilez.
+\newblock Improved soft shadows and penumbra estimates for SDF ray marching
+  (web article).
+\newblock \url{https://iquilezles.org/articles/rmshadows/}
+
+\bibitem{henyey1941}
+L.~G. Henyey and J.~L. Greenstein.
+\newblock Diffuse radiation in the galaxy.
+\newblock \emph{The Astrophysical Journal}, 93:70--83, 1941.
+
+\bibitem{kasten1989}
+F.~Kasten and A.~T. Young.
+\newblock Revised optical air mass tables and approximation formula.
+\newblock \emph{Applied Optics}, 28(22):4735--4738, 1989.
+
+\bibitem{madan2025}
+S.~Madan and D.~I.~W. Levin.
+\newblock Smoothed geodesic splines (2025), as adopted by the engine's
+  per-material radial-chart surface mapping path; see
+  \fpath{mapping/detail/SurfaceMappingChartBuilder.cpp} and
+  \fpath{docs/surface_texture_mapping.md}.
+
+\bibitem{vulkanspec}
+The Khronos Group.
+\newblock \emph{Vulkan 1.4 Specification} and Vulkan 1.3 core specification.
+\newblock \url{https://registry.khronos.org/vulkan/}
+
+\bibitem{freetype}
+The FreeType Project.
+\newblock FreeType font rendering library documentation.
+\newblock \url{https://freetype.org/}
+
+\bibitem{harfbuzz}
+The HarfBuzz Project.
+\newblock HarfBuzz text shaping documentation.
+\newblock \url{https://harfbuzz.github.io/}
+
+\bibitem{osm}
+OpenStreetMap contributors.
+\newblock OpenStreetMap geodata (ODbL), extracted for the Lisbon and Madeira
+  woodland/water masks.
+\newblock \url{https://www.openstreetmap.org/}
+
+\bibitem{copernicus}
+Copernicus DEM / EU-DEM and GLO-30 data.
+\newblock Elevation rasters staged under \fpath{assets/osm/heightmaps/} and
+  documented in \fpath{docs/lisbon.md} and \fpath{docs/madeira.md}.
+
+\bibitem{project-docs}
+Vulkan Engine project notes.
+\newblock Folder \file{README.md}/\file{API.md} pairs, \fpath{docs/README.md}
+  and this handbook's figures/provenance appendix
+  (\cref{app:provenance}) for measurement sources and maintenance rules.
+
+\end{thebibliography}

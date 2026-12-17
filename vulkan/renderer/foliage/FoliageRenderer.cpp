@@ -558,7 +558,7 @@ bool FoliageRenderer::setForest(VulkanApp* app,
 
     // Debug-only world-space expansion for the offline overdraw heatmap. The
     // runtime renderer never expands the shared cards; this preserves the old
-    // dump format for tools/overdraw_heatmap.py when the variable is set.
+    // legacy overdraw diagnostic dump format when the variable is set.
     if (const char* dumpPath = std::getenv("VULKAN_DUMP_FOLIAGE")) {
         const std::string file = std::string(dumpPath) + ".bin";
         if (FILE* f = std::fopen(file.c_str(), "wb")) {
@@ -714,7 +714,7 @@ void FoliageRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
     }
 
     if (visibleInstanceCount_ == 0) return;
-    // Per-frame capture parameters for tools/overdraw_heatmap.py. Overwritten
+    // Per-frame foliage overdraw diagnostic capture parameters. Overwritten
     // every frame; the last write before exit matches the exit screenshot.
     if (const char* dumpPath = std::getenv("VULKAN_DUMP_FOLIAGE")) {
         const std::string file = std::string(dumpPath) + ".txt";

@@ -18,7 +18,7 @@ representative 3D slice into the existing five texture arrays as preview and
 legacy/raster fallback; it never creates texture data on the CPU and the normal
 path never reads texture data back to the CPU.
 
-Long-form reports: [`procedural_material_generator.tex`](procedural_material_generator.tex) and the universal SDF material architecture/implementation specification [`universal_sdf_material_system.tex`](universal_sdf_material_system.tex).
+Definitive handbook chapter: [`13-procedural-materials.tex`](handbook/chapters/materials/13-procedural-materials.tex).
 Widget: `widgets/ProceduralMaterialsWidget.*` (exact title
 **Procedural Materials**). Scene type: `dynamic-materials` (display name
 **Dynamic Materials**).
@@ -199,8 +199,9 @@ telemetry define `OCTREE_PROCEDURAL_GEOMETRY_ONLY`: `proc3FamilyFields` uses a r
 values; shading-only bump/role/motif/strata/water fields and shading fBm are
 compiled out. `proc3Fbm`/`Proc3Sample`/`proc3ReliefField`/
 `proc3ComponentWeights`/`procMaterial3DField`/`procMaterial3DHeight`/
-`procEvaluateMaterial3D` and the scalar `proc3DisplacementMeters`/
-`proc3NormalizedHeight` scene helpers are excluded; `procMaterial3DShiftWorld`
+`procEvaluateMaterial3D` and the shading geometry/height helpers
+(`proc3EvaluateBrushSampleAndHeightLod`, `proc3DisplacementMeters`) are excluded; the shared
+geometry bridge (`procProceduralBrushGeometry`/`procEntryGeometrySd`) and `procMaterial3DShiftWorld`
 and `procMaterial3DSolidWorld` share the same structural evaluator so
 Union/Intersection CSG and SurfaceShift displacement agree across variants. The full procedural shading modules (`OctreeRaymarchShade`,
 `OctreeRaymarchWaterShade`) keep the complete evaluator and evaluate
@@ -596,6 +597,11 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
   block and keeps its brushIndex (with/without MSB), resolving to the
   regenerated procedural counterpart. Older V1–V5 bundles stay readable with
   safe defaults for appended fields.
+* An opt-in experimental Shared Virtual SDF Octree (`docs/virtual_sdf_octree.md`)
+  can cache conservative procedural SDF intervals in a temporary spatial
+  hierarchy and a per-frame-slot GPU hash cache; it defaults off, keeps the
+  exact march as the leaf fallback and does not change the procedural material
+  evaluator or the 113 profile contracts.
 * The live procedural path is a true 3D SDF CSG volume evaluated per march
   sample and per shaded contribution; the five texture arrays remain a baked
   z=0.5 slice generated from the same 3D evaluator for preview and fallback

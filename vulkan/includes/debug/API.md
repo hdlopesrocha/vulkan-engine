@@ -10,8 +10,8 @@ This folder declares no classes.
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
-| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 138` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
-| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..137`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
+| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 148` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
+| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..147`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
 
 `DebugMode` enumerators:
 
@@ -154,16 +154,27 @@ This folder declares no classes.
 | 135 | `TransportContribution` | Octree shading: early terminations (R), visibility-opacity (G), rejected secondary rays / 8 (B). |
 | 136 | `TransportMedium` | Post composite: adaptive medium used segments / budget (R), 1 - transmittance (G), transport flags / 15 (B); dark red when C/atmosphere inactive. |
 | 137 | `TransportTraversal` | Octree shading: primary march iteration heat in R/G, active transport flags in B. |
-| 138 | `Count` | Number of values; also the `kDebugModeNames` array length. |
+| 138 | `VirtualSdfDepth` | Octree virtual trace: maximum virtual subdivision depth visited (heat). |
+| 139 | `VirtualSdfBoundaries` | Octree virtual trace: virtual-cell lattice edges at the deepest visited depth. |
+| 140 | `VirtualSdfOutside` | Octree virtual trace: cells conservatively classified entirely outside. |
+| 141 | `VirtualSdfInside` | Octree virtual trace: cells conservatively classified entirely inside. |
+| 142 | `VirtualSdfSubdivide` | Octree virtual trace: inconclusive/material-boundary cells subdivided. |
+| 143 | `VirtualSdfCacheHits` | Octree virtual trace: shared-cache hits. |
+| 144 | `VirtualSdfCacheMisses` | Octree virtual trace: shared-cache misses. |
+| 145 | `VirtualSdfCacheCollisions` | Octree virtual trace: cache collisions or rejected publications. |
+| 146 | `VirtualSdfFallback` | Octree virtual trace: unresolved leaves/budget/exact-march fallback. |
+| 147 | `VirtualSdfBoundsUnavailable` | Octree virtual trace: invalid/unsupported conservative bounds or material-boundary leaves. |
+| 148 | `Count` | Number of values; also the `kDebugModeNames` array length. |
 
 ## Free functions
 
 - `constexpr DebugMode debugModeFromInt(int value)` — returns `static_cast<DebugMode>(value)` when `0 < value < Count`, otherwise `DebugMode::None`.
+- `constexpr bool isVirtualSdfDebugMode(int value)` — true for SVSO diagnostic IDs 138..147 (used by `MyApp`/the octree renderer to route the separate virtual trace pipeline).
 
 ## Contracts
 
 - `DebugMode::None` is `0` and means normal shading. Views that have no meaning on a surface fall through to that surface's normal shading, so every pipeline can receive the same enum safely.
 - `DebugMode::OctreeSdfRaymarch` is special: selecting it forces the octree SDF raymarch path.
-- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly; `kDebugModeNames` must stay one string per view value (`0..133`).
+- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly (SVSO IDs 138..147 live in `shaders/includes/octree/VirtualSdfDebugModes.glsl`); `kDebugModeNames` must stay one string per view value (`0..147`).
 - New values are appended after every existing value so previously saved mode numbers keep their meaning. `PrimaryMarchIterations` (64) is not listed in `OctreeRaymarchRenderer::needsMarchTelemetry()`: the split trace persists the counter in the hit record instead of needing march-local telemetry in the shading pass. The five true-displacement march counters (52, 53, 55–57) use the small telemetry-only octree shader; the monolithic full-shading fallback no longer exists. The mixing/vegetation views (65–75) are produced by the solid shading path and documented in `docs/material_mixing.md`. The two visibility views (78–79) read set 3 binding 3 directly in both split shading pipelines.
 - Related APIs: [`../API.md`](../API.md), [`../shader/API.md`](../shader/API.md), [`../../core/API.md`](../../core/API.md), [`../../../shaders/includes/README.md`](../../../shaders/includes/README.md).

@@ -1,0 +1,642 @@
+\chapter{Weather, sky, atmosphere and scene lighting}
+\label{chap:sky-weather}
+
+\input{figures/tikz/weather-pipeline}
+
+Weather in this engine is an authored data model that writes plain settings
+blocks; it is not a second rendering path. A scene owns its own
+\code{SceneEnvironment} and \code{LightCollection}, so a season, time-of-day
+or weather change simply edits the first directional light, the sky/cloud/
+atmosphere blocks, per-layer water multipliers, wind, foliage tint and the
+live snow/dust blocks that the renderers already consume. The visible result
+therefore stays validation-identical to a hand-authored look, and every tab
+keeps an independent climate. The same scene-owned weather state is
+serialized in \file{.scene} V5/V6 bundles and mirrored across tab switches.
+
+Around that model sit four rendering layers: the fullscreen sky pass (gradient,
+real Milky Way photograph, physically lit Moon, selectable aurora and
+three-tier volumetric clouds), the post-process atmosphere composite (height
+fog, Rayleigh/Mie scattering, aerial perspective and cloud-shadow
+transmittance), the procedural ground-snow shell folded into the terrain
+field, and the procedural flying-dust volume composited before the atmosphere.
+Scene lighting is a per-scene \code{LightCollection} of up to four directional
+and thirty-two point lights plus one CPU-derived directional Moonlight entry;
+every directional and point light is shaded with the same LOD-locked SDF
+shadow march, with no shadow maps or hardware ray tracing.
+
+\section{The season, time-of-day and weather model}
+
+A look is the product of three independent selections. \code{Season}
+(Spring, Summer, Autumn, Winter) owns the colour identity and base palette:
+sun tint and intensity, day and night sky gradients, star/Milky Way radiance,
+Moon brightness and distance, aurora enable/type (Winter only), cloud tint
+and coverage, fog colour/density, water tint/caustics, wind strength and base
+snow temperature/amount plus foliage tint. \code{TimeOfDay} (Dawn, Morning,
+Noon, Afternoon, Sunset, Night) positions the sun and tints it, adds sky
+warmth and returns an air-temperature offset for the snow model. The night
+sky and stars are faded by the live sun elevation in the shader rather than
+by a discrete switch, so lowering the sun anywhere reveals them. \code{Preset}
+(Clear, Partly Cloudy, Overcast, Rain, Storm, Fog, Snow) modulates cloud
+coverage/density/exposure/tint, sunlight dimming, sky desaturation and
+darkening, fog scale, wind scale, star/aurora visibility, water/caustic
+dimming, snow accumulation and dust. Storm and Fog force dust on; Rain warms
+the air and melts snow; Snow forces the snow layer on with a lower
+temperature.
+
+The default selection is \textbf{Summer / Partly Cloudy / Afternoon}. Its
+values reproduce the engine's original pre-weather defaults, so enabling the
+weather system on a fresh scene does not change the look until another
+selection is made. The Weather tab additionally exposes a continuous
+\emph{Season Slide} from 0 to 4: integer positions are the four authored
+season peaks and intermediate positions blend adjacent season palettes
+immediately; the season buttons snap back to an exact peak. The scroll value
+also has a headless override.
+
+\begin{keyidea}[: One authored look, one write path]
+\code{weather::State} is a flat, GPU-independent snapshot of every field a
+look drives. \code{WeatherSystem::capture()} samples the live target blocks
+(the active scene's first directional light, sky, fog/scattering fields of
+the atmosphere, layer 0 water and the shared wind block) into a \code{State};
+\code{computeTarget()} produces the target \code{State}; \code{lerpState()}
+blends them; \code{write()} pushes the result back into those same blocks.
+The renderers have no notion of a season or a weather preset.
+\end{keyidea}
+
+Changing season, preset or time of day captures the current live values,
+computes the new state and blends every field with a smoothstep over
+\code{transitionSeconds} (default 1.5 s, clamped to 0..30; 0 is instant).
+Once a transition finishes the system stops writing, so manual edits in the
+Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Water, Wind,
+Snow and Dust tabs persist until the next selection. Some controls are
+deliberately live and excluded from the weather write:
+
+\begin{itemize}
+  \item Water fields in \code{State} are multipliers over each layer's
+  authored base look (\code{waterTint}, \code{causticTint},
+  \code{waterReflectionScale}), captured at configure/rebind time so special
+  water layers keep their identity; a callback re-uploads each layer's GPU
+  parameters after a write.
+  \item The Moon's live \code{orbitPhaseDeg} advances continuously and is
+  preserved across writes. The user-owned Moon Illusion, refraction,
+  compression, halo and Moonlight style fields are saved and restored around
+  the block copy, while the palette-driven position, distance, brightness and
+  tint fields remain weather-authored.
+  \item \code{AtmosphereSettings::atmosphericSdf} is never read or written by
+  weather capture/write and stays live across transitions, although it is
+  saved as part of the scene environment document.
+  \item The shared wind block's shape, per-blade sway and tornado slots stay
+  user-owned; weather only writes the fBm amplitude (peak metres per second)
+  and evolution speed.
+  \item Snow amount/density and dust density fade continuously so the layers
+  grow and shrink instead of popping; boolean-like fields switch at the
+  halfway point of a blend.
+\end{itemize}
+
+\code{WeatherSystem::configure()} copies the built-in palettes into four
+editable per-season \code{State} records and binds targets without writing to
+the scene. The season palette is editable live; Aurora edits are mirrored into
+the active season state with \code{notifySeasonEdited()} so type, enable state
+and tuning survive later transitions. \code{rebindTargets()} switches live
+target pointers on scene activation without resetting palettes or selection
+and cancels an in-flight transition. The first directional light is resolved
+under the collection lock on every capture/write, so creating or deleting a
+light cannot leave a dangling target.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.7cm}Y@{}}
+\toprule
+Target & Fields driven by \code{WeatherSystem::write()} \\
+\midrule
+First directional light & Direction from azimuth/elevation, colour and intensity. The application uploads colour times intensity as the scene's sun colour, so the sky disc and every lit surface share one authored value. \\
+Sky block & Day horizon/zenith colours, warmth, exponent and sun flare; night horizon/zenith/intensity; procedural star intensity and Milky Way photograph intensity/tilt/yaw; Moon position/distance/orbit/brightness/earthshine/tint plus sanitized illusion/refraction/halo/Moonlight fields; aurora enable/type/intensity/speed/coverage/height/twist/iterations/glow/colours. \\
+Cloud block & Tint, exposure, density scale, three-tier coverage/density, shadow strength, silver lining, ambient boost, forward-scattering \code{g}, time/step and wind parameters where authored. \\
+Atmosphere block & Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering, ambient tinting. Quality, volumetric budget, \code{raysEnabled} and the nested atmospheric SDF stay user-owned. \\
+Water layers & Multiplicative tint, caustic tint and reflection scale over every layer's captured base look, followed by the per-layer GPU re-upload callback. \\
+Snow and dust & Complete live \code{SnowSettings} and \code{DustSettings} blocks (shape, temperature, melt/freeze, slope, noise, height, colour, roughness; dust density, coverage, slab height, noise, warp, wind response, steps, reach, brightness, colour) with range sanitization while preserving \code{enabled}. \\
+Wind and foliage & Wind fBm amplitude and speed; foliage tint and tint strength uploaded in the scene UBO and applied by grass blades/impostors, solid Foliage materials and tree impostor leaf masks without changing bark or rocks. \\
+\bottomrule
+\end{tabularx}
+\caption{What the weather model writes each transition target.}
+\label{tab:weather-writes}
+\end{table}
+
+The Weather widget is one window with tabs for Weather, Season, Snow, Dust,
+Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Atmospheric SDF,
+Water, Wind and Wind Trails. The former standalone Lights/Sky/Clouds/
+Atmosphere/Water/Wind windows are no longer registered; their controls are
+reused inside this window, and the Lights tab edits the active scene's whole
+\code{LightCollection}. The Weather summary shows the active season, preset,
+time of day, transition progress and selected aurora type, with a
+\emph{Re-apply} action; Moon presets and calculated readouts live in the Moon
+tab.
+
+\paragraph{Persistence and scene switching.}
+Each scene owns its \code{SceneEnvironment}; the complete authored document is
+written in \file{.scene} V5/V6 bundles. The environment format is version 9:
+versions 2--8 appended aurora, the nested atmospheric SDF block and its
+positioning/motion/surface/mask fields, and the aurora type; version 9 adds the
+Moon Illusion, refraction/compression, halo and Moonlight controls. The
+nested weather-system state is version 5 with its own history (aurora, dust,
+aurora type, extended Moon block). Every block is written with its byte size
+and rejected on size/version mismatch or truncation without modifying the
+current document. On a tab switch the live blocks are mirrored into the
+outgoing scene and restored from the incoming one; the incoming scene's
+weather system is then rebound to the live blocks and light collection.
+Borrowed renderer targets are never serialized.
+
+\begin{invariantbox}[: Scene climate isolation]
+No weather system, light collection, sky block or live Moon runtime is shared
+between tabs. A save of one tab cannot overwrite another tab's lights or
+weather; headless season/weather/time/sky overrides are re-asserted after
+scene switches so capture runs remain deterministic. Manual widget edits are
+preserved once a transition ends because the system stops writing.
+\end{invariantbox}
+
+\section{Sky, stars, Moon and aurora}
+
+Sky rendering uses a shared \code{SkyUniform} block bound at set 0 binding 6
+and filled by \code{SkySphere::fillSkyUniform()} from the active settings. A
+3-vertex fullscreen triangle reconstructs the view ray; there is no sky
+sphere mesh. The on-screen sky is recorded into the solid colour/depth scope,
+while an equirectangular probe is rendered on the sky queue into a
+2048 by 1024 colour target per frame in flight. The probe is used as the
+composite background and as the environment fallback for water and solid
+reflection misses, so reflections and the visible sky share one model.
+
+The probe is cached by a sky input signature (192 floats covering Sun,
+appearance/illusion/refraction/halo/Moonlight, atmosphere, clouds, stars and
+aurora fields). A signature change refreshes every ring slot over the
+following frames rather than leaving stale slots in flight. With clouds
+enabled the probe is re-rendered every frame because the cloud field depends
+on camera and time; while any aurora type is enabled the equirect cache is
+also bypassed and the sky is re-rendered each frame.
+
+\subsection{Analytic gradient, photograph and stars}
+
+The day sky is an analytic gradient between authored horizon and zenith
+colours with a configurable exponent. When the sun is low, a warmth term
+blends a warm horizon tint into the gradient and a weaker warm tint into the
+zenith; a sun disc and flare term scale with sun elevation and the authored
+flare strength. The night gradient is a separate horizon/zenith colour pair
+scaled by \code{night.intensity}; the shader blends it with the day gradient
+using a smoothstep of the live sun elevation. There is no tone-mapping pass:
+authored colours and in-scatter stay in the sky's own magnitude so the
+swapchain output does not clip or desaturate, and cloud radiance is scaled by
+\code{CloudSettings::exposure} and the global cloud tint.
+
+The Milky Way and faint stars come from a real all-sky equirectangular
+photograph (ESO/S. Brunier Milky Way panorama, 6000 by 3000, bound at set 0
+binding 29 with an 8-bit sRGB linearising sampling path and a full mip chain).
+The shader maps the physical view direction back to equirectangular
+coordinates, applies the authored galactic tilt and yaw, and therefore keeps
+stars anchored to the celestial sphere; camera rotation translates the pattern
+with no screen-space shimmer. If the file is missing a 1 by 1 black fallback
+stays bound and the shader falls back to a direction-space procedural star
+lattice. Stars fade below the horizon and are extinguished near it by the
+same airmass model as the Moon. Only the physical view direction is used for
+the photograph, stars, constellations and Milky Way: Moon Illusion never
+magnifies or distorts them.
+
+\input{figures/tikz/sky-moon}
+
+\subsection{Physical Moon, apparent Moon and Moonlight}
+
+The Moon is a sphere at the authored azimuth/elevation, with physical angular
+radius $\alpha_{\text{phys}}=\arcsin(R_{\text{Moon}}/d)$ where
+$R_{\text{Moon}}=1737.4$ km and the mean distance is 384,400 km, giving the real
+0.52-degree diameter. Eccentricity moves the distance between roughly the
+perigee/apogee range (about 0.49 to 0.56 degrees diameter). Auto orbit
+advances the live orbital phase at the real sidereal month rate scaled by
+\code{moon.orbitSpeed}; the phase is added to the base azimuth and the
+5.145-degree inclination wobbles elevation. The physical direction is the
+authoritative direction for phase, Moonlight and Moon shadows.
+
+The real lunar surface uses LROC/LOLA-derived albedo, normal and packed
+surface maps at bindings 30, 31 and 32, with a procedural fallback when a map
+is missing. Per-pixel lighting combines Lambert and Lommel--Seeliger terms
+from the live sun direction, so moving the sun walks through New, Crescent,
+Quarter, Gibbous and Full phases without a separate texture. Earthshine is a
+faint blue display-only dark-side term and never contributes to ground
+illumination. Extinction uses the Kasten--Young relative airmass with the
+scene's Rayleigh/Mie coefficients and scale height plus the homogeneous haze
+field, dimming and reddening the Moon near the horizon.
+
+The artistic \textbf{Moon Illusion} is deliberately separate from the physical
+size and from lighting. It defines a smooth elevation curve
+\begin{equation}
+  t=\clip(e/S(h_i),0,1),\qquad
+  H=1-\operatorname{smoothstep}(0,1,t),
+  \qquad M_{\text{art}}=1+(M_{\max}-1)H^{\gamma},
+\end{equation}
+with $S(h_i)=\operatorname{mix}(12^\circ,70^\circ,h_i)$, $M_{\max}$ in
+$[1,1.6]$ (default 1.35), horizon influence $h_i\in[0,1]$ (default 0.5) and
+curve exponent $\gamma$ (default 2.2). The final apparent diameter is
+$D_{\text{phys}}M_{\text{art}}$; the physical radius and distance are
+unchanged and the factor applies only to the Moon disc and its halo. When
+atmospheric refraction is enabled, a smooth Bennett-style horizon lift
+(strongest near the horizon, faded below it, scaled by the live atmosphere)
+moves only the apparent sky direction, and differential refraction compresses
+the disc vertically by a factor in $[0.75,1]$. An analytic forward-scattering
+halo around the apparent Moon adds brightness-, elevation-, haze- and
+transmittance-dependent glow (default intensity 0.25, radius 4 degrees)
+before the cloud march. The halo and apparent disc use no extra pass, texture
+or descriptor.
+
+Moonlight is derived once per frame on the CPU by \code{computeMoonRuntime()}
+into a \code{MoonRuntime} record from the active scene's \code{MoonSettings},
+live sun direction and atmosphere. Its scalar radiance is
+\begin{equation}
+  L_{\text{Moon}} \propto b_{\text{Moon}}\,u_{\text{light}}\,P(\alpha)\,
+  \left(\frac{384400}{d}\right)^2 T_{\text{atm}}\,\vect{c}_{\text{Moon}}\,
+  f_{\text{horizon}},
+\end{equation}
+calibrated by the documented artistic constant so a Full Moon visibly lights
+terrain, water and vegetation without flattening night contrast. \code{P} is
+the Lambert-sphere phase function $(\sin\alpha+(\pi-\alpha)\cos\alpha)/\pi$
+(1 at Full, $1/\pi$ at Quarter, 0 at New) or the linear illuminated fraction
+when \code{moonlightPhaseIntensity} is disabled. Earthshine is excluded.
+\code{MyApp} appends a \code{DirectionalLightUniform moonLight} entry after
+the four scene directional slots in \code{UniformObject}; its direction is
+the physical direction, its colour is the derived linear lunar radiance and
+its parameters carry the shadow flag and softness. The solid and compact
+water-secondary shading loops, grass, leaf cards, tree impostors, water
+specular/volume/foam, clouds, atmospheric SDF, dust and the atmosphere lunar
+single-scatter term all consume it. Moon shadows reuse the existing
+LOD-locked SDF shadow march with a per-light softness override and are gated
+to night/twilight so a high Sun does not add a second shadow march. The Moon
+tab provides Realistic, Cinematic and Exaggerated presets that change only
+Illusion/atmosphere/halo/Moonlight controls and leave physical orbit and
+other scene settings untouched.
+
+\subsection{Selectable aurora}
+
+\code{SkySettings::aurora} is a selectable night-sky aurora with five
+patterns in \code{AuroraType}: \textbf{IFS Fractal} (default), \textbf{Ridged
+Noise}, \textbf{Plasma Curtain}, \textbf{Plasma Vortex} and \textbf{Vertical
+Volumetric}. All types share enable, intensity, speed, coverage density
+threshold, elevation top fade (\code{height}), nonlinear twist, glow and low/
+high colours, and all are night-gated by horizon/top fades and the live sun
+elevation. \code{enabled} defaults to off, so a fresh scene matches the
+pre-aurora baseline; only the Winter palette enables it. Weather presets dim
+intensity by the same star-visibility factor and never toggle enable or type.
+Aurora quality is scale-free with respect to the sky pass: the procedural
+types 1--4 are pure sky-fragment functions of direction and the shared clock
+and need no binding or compute dispatch.
+
+Only \code{AuroraType::Ifs} uses the GPU-accumulated texture path. Each frame
+while it is enabled and non-zero intensity, two compute passes fill a
+3-layer 256 by 256 \code{RGBA32F} texture array (one layer per frame in
+flight, selected by frame index modulo 3):
+
+\begin{enumerate}
+  \item \textbf{Accumulate} (\fpath{shaders/computation/weather/AuroraAccumulate.comp}):
+  the dispatch launches 256 by 256 bins times \code{AURORA_CHAINS = 4}
+  coincident sample chains per bin, i.e.\ 262,144 threads in 4,096 groups of
+  64. Four affine contractions are the seed maps scaled by 0.7, so
+  $\sum|\det A|\approx 0.50<1$; each is chosen with probability proportional
+  to its determinant using thresholds 0.255277, 0.524694 and 0.784001. Each
+  thread runs one deterministic chaos-game chain for \code{iterations}
+  (8..48), applies the nonlinear twist rotation
+  $\text{angle}=\text{twist}(1.8 p_x+0.65\sin(\text{time}\cdot 0.7+i\cdot
+  0.9))$, carries a base-4 address and skips
+  $\text{burnIn}=\max(1,\text{iterations}/4)$ steps. Post-burn-in points
+  atomically accumulate density and quantized address into a 512 KiB bins
+  storage buffer (256 by 256 by 8 bytes).
+  \item \textbf{Resolve} (\fpath{shaders/computation/weather/AuroraResolve.comp}):
+  16 by 16 thread groups (256 groups at 256 by 256) normalize raw density by
+  $\text{samples}\times\text{AURORA\_CHAINS}$ where
+  $\text{samples}=\max(\text{iterations}-\text{burnIn},1)$, apply a separable
+  3 by 3 Gaussian $[1,2,1]/4$ density smoothing (mix 0.4 raw center with 0.6
+  smoothed), shape coverage with a square root and
+  $(1-\text{coverage})\cdot 2.5$, blend a separable 5 by 5 Gaussian glow
+  $[0.0625,0.25,0.375,0.25,0.0625]$ weighted by glow, and write R as display
+  brightness and G as mean address into the frame's layer.
+\end{enumerate}
+
+The texture array stays in \code{VK_IMAGE_LAYOUT_GENERAL} for its entire
+lifetime: the resolve compute writes it as a storage image while the sky
+shaders sample it at set 0 binding 33, so no per-frame layout transition is
+needed. Synchronization is explicit: bins are zero-filled and published with
+a transfer-to-compute barrier, accumulate runs, a compute-to-compute storage
+barrier publishes the bins into resolve, and a compute-to-fragment barrier
+publishes the resolved image for sampling. The compute chain is submitted on
+the sky queue and signals a persistent timeline semaphore waited by the sky
+probe and solid sky draw; both pipelines share one 48-byte scalar push
+constant block and one compute descriptor set. Types 1--4 skip the compute
+passes entirely and do not read binding 33. The texture patch clips at its
+azimuth/elevation boundary and its per-bin address is 8-bit quantized; the
+three-layer array is a frame-in-flight ring, not temporal accumulation, so
+only the twist/time clock animates between frames. Disabled mode skips both
+dispatches and all aurora work.
+
+\section{Clouds, atmosphere, snow and dust}
+
+\subsection{Three-tier volumetric clouds and shared transmittance}
+
+Clouds live entirely inside the sky shaders: there is no separate cloud pass
+or target. \code{CloudSettings} describes three altitude tiers: low water
+clouds around 2 km (400 m thick), mid altocumulus/altostratus around 4.5 km
+(800 m thick) and high cirrus around 9 km (1000 m thick), each with enable,
+base height, thickness, coverage, density, horizontal scale and wind-speed
+multiplier. The shader evaluates an SDF puff shape from base/detail/fine noise,
+remaps coverage, erodes edges with detail, applies a vertical profile and
+marches the slab with the configured raymarch step budget (default 8) and
+light-march steps toward the sun (default 3). Wind shear/drift follows the
+shared wind field; the host integrates the bulk wind drift and the shader adds
+gust/tornado shear. Radiance combines sun scattering with a Henyey--Greenstein
+forward lobe (default $g=0.55$), silver lining, ambient boost, a separate
+directional Moonlight term and the final authored cloud tint and exposure. A
+cheap projection supplies the cloud shadow field.
+
+One function, \code{cloudSunTransmittance()}, is the single source of truth
+for cloud shadowing. It projects a receiver onto each enabled cloud slab at
+height $h_c$ along the sun direction,
+$\vect{q}=\vect{p}_{xz}+(\vect{s}_{xz}/s_y)(h_c-p_y)$, accumulates a
+density-weighted shadow $k$ with tier weights 0.55/0.40/0.18, and returns
+$T_{\text{cloud}}=\exp(-1.6\,k\,\sigma_{\text{shadow}})$. Penumbra widens
+the coverage remap band symmetrically in noise space, preserving mean
+coverage while softening the edge. The same transmittance modulates terrain
+direct diffuse/specular, vegetation direct light, the atmospheric
+single-scatter sun term and the fog in-scatter quadrature; ambient terms are
+deliberately excluded so a passing cloud dims the sun without collapsing the
+environment to black. The volumetric fog quadrature averages $T_{\text{cloud}}$
+along the view segment with 1, 2 or 4 taps selected by atmosphere quality and
+a deterministic per-pixel jitter; the variation along a ray is what produces
+light shafts. Moonlight cloud illumination uses the shared transmittance along
+the physical Moon direction, and clouds receive a dedicated lunar term.
+
+\subsection{Atmospheric fog, scattering and aerial perspective}
+
+The atmosphere is an analytic exponential-height medium plus a homogeneous
+distance term. With reference altitude $y_0$, base density $\rho_0$,
+falloff $b$ and distance density $\rho_d$,
+\begin{equation}
+  \rho(y)=\rho_0 e^{-b(y-y_0)}+\rho_d,\qquad
+  \int_0^L \rho(\vect{o}+\vect{d}t)\dd t
+  =\rho_0 e^{-b(o_y-y_0)}L\,\frac{1-e^{-x}}{x}+\rho_d L,
+\end{equation}
+where $x=b\,d_y L$ and the shape factor is evaluated by a Taylor series for
+small $|x|$ to avoid cancellation. Transmittance is
+$T=\exp(-[\tau_{\text{fog}}+\tau_{\text{dist}}+
+(\beta_R+\beta_M)\mathcal{I}_{\text{atm}}])$ clamped to optical depth 40;
+the same closed-form height integral gives sun-path transmittance for the
+chromatic Rayleigh/Mie scattering. Rayleigh coefficients are
+$(5.8,13.5,33.1)\times10^{-6}$ per metre, Mie is $4\times10^{-6}$ per metre
+with a Henyey--Greenstein lobe (default $g=0.76$) and an 8 km scattering
+scale height. The single-scatter chromaticity mixes Rayleigh and Mie phase
+functions weighted by their coefficients and multiplies by sun transmittance.
+
+Aerial perspective is composited exactly once per pixel in the final
+post-process pass as step 8, after solid, water, vegetation, video, SDF
+volumes, the tree-emitter halo (step 7.6) and ground dust (step 7.7) are
+resolved:
+\begin{equation}
+  L_{\text{out}}=L_{\text{surface}}\,T+L_{\text{in}}\,(1-T).
+\end{equation}
+The in-scatter is derived from the sampled equirectangular sky radiance in
+the same direction, so distant geometry fades into the sky it is silhouetted
+against with no horizon seam; sky pixels skip the composite because the sky
+probe already contains its own scattering and clouds. The cloud-shadowed sun
+term multiplies the in-scatter by the $N$-tap transmittance average. No
+surface shader duplicates fog, so water-over-solid and multi-layer pixels
+cannot be fogged twice, and the atmosphere adds no scene ray march. The
+\code{raysEnabled} master (off in Minimal, on in Maximum) makes the sky
+uniform writer zero the volumetric step count so the shader skips the
+quadrature while keeping analytic fog. An optional adaptive-medium path
+(\code{VULKAN_RAY_TRANSPORT=C|F}) replaces the single analytic step with a
+bounded cumulative-optical-depth segmentation that reuses the same fields and
+adds no binding; the default reference path remains the analytic step.
+
+\subsection{Dynamic ground snow}
+
+Snow is a procedural shell over the solid field, never stored in the octree.
+The marched field adds a signed snow height offset,
+\begin{equation}
+  F_{\text{snow}}(\vect{p})=F_{\text{terrain}}(\vect{p})
+  -\text{snowHeight}(\vect{p},\vect{n}),
+\end{equation}
+so the zero set, silhouette, SDF shadows and ambient occlusion all sit on the
+actual snow surface. Air temperature is sea-level temperature minus a lapse
+rate (about 6.5~$^{\circ}$C/km) times altitude, plus a low-frequency 3D noise
+jitter for an organic snow line. Coverage fades from 0 at the melt
+temperature to 1 at the freeze temperature, is gated by the surface normal's
+upward component between slope thresholds (default cosine 0.35 to 0.60, so
+steep cliffs stay bare) and multiplies
+$\text{maxHeight}\times\text{amount}\times\text{coverage}\times
+\text{noise}\times\text{flatness}$. A conservative analytic Lipschitz bound
+covers the snow height and combined shell for safe stepping. Water roots never
+carry snow, and the snow shell never participates in shadow rays: the shadow
+march traces the base terrain and skips the first coarse cells to avoid
+false blocky self-shadowing.
+
+Visible snow uses the authored \code{Snow_001} material (scene texture array
+layer 9) with a fixed world-space triplanar scale independent of per-node
+terrain mapping, so octree-cell seams do not tile the texture; the sky snow
+colour remains the user tint. Coverage is evaluated from the analytic shading
+normal rather than screen-space derivatives to avoid derivative jitter on the
+marched shell. Near the melt boundary, \code{snowWetness()} derives a
+wet-crust response from the same temperature/slope/noise model
+(\code{freezeTempC} to \code{meltTempC}, gated by snow presence): wet snow
+darkens and cools the albedo, lowers roughness toward a glossy melt crust and
+boosts reflection, with the compact secondary-hit shading path sharing the
+same helper. Debug views \code{SnowWetness} (R wetness, G coverage) and
+\code{SurfaceWetness} (R snow melt wetness, G procedural wet film, B standing
+puddle) expose the fields.
+
+\subsection{Procedural ground flying dust}
+
+Dust is a pure procedural volumetric layer, not a particle system. The
+\code{DustSettings} block (live, weather-driven, disabled by default) defines
+a ground-hugging slab from \code{baseHeight} to
+\code{baseHeight}+\code{height} (default 45 m), a 3D noise field at
+\code{noiseScale} (default 0.018 per metre) with 1--6 fBm/turbulence octaves
+(default 3, turbulence 0.55), animated domain warping (amplitude 0.65,
+speed 1.0) and an optional coverage threshold (0.5) and density (0.35)
+extinction multiplier. Each ray intersects the slab, samples the shared wind
+field once at a probe inside the layer, stretches the noise along the local
+flow and uses the host-integrated shared-wind drift plus wind response
+(default 1.0) to advect the pattern. A default 20-step (range 8--64), 350 m
+reach front-to-back march integrates
+$\sigma=\text{shape}\cdot\text{heightProfile}\cdot\text{windGain}\cdot
+\text{density}\cdot0.6$ with early transmittance termination, and returns
+premultiplied radiance plus opacity. Ambient sky mixing has a small night
+floor so dust stays readable at night; a sun forward-scattering lobe scales
+with day. Storm and Fog presets enable dust and lift a zero density; it is
+composited as post-process step 7.7, immediately before the atmosphere step,
+so fog and aerial perspective apply to it as well. The six appended
+\code{SkyUniform} dust fields and a host-integrated drift vector are packed
+alongside the atmosphere and atmospheric-SDF fields; disabling dust costs one
+uniform compare.
+
+\begin{decisionbox}[: One atmosphere composite and one cloud transmittance]
+Fog, Rayleigh/Mie scattering, aerial perspective and cloud shadowing are
+computed once in the final composite from a depth-reconstructed view ray and
+the already-rendered sky radiance. Water is already composited over solid
+before that point, so there is no double fog; cloud transmittance is a shared
+function consumed by terrain, vegetation, water shadowing, the atmosphere and
+the volumetric fog quadrature rather than a per-material darkening term. The
+atmospheric SDF weather layer renders before the composite, so fog applies to
+it too.
+\end{decisionbox}
+
+\section{Scene lighting, shadows and shading paths}
+
+Every scene owns a \code{lighting::LightCollection}. Lights have stable ids,
+names, enable flags and a per-light shadow opt-in. \code{DirectionalLight}
+stores a unit direction from the light toward the scene (so a sun above the
+horizon has negative Y) with spherical helpers that accept elevation above
+the horizon and negate at the boundary; \code{PointLight} stores position,
+colour, intensity, polynomial attenuation $(k_c,k_l,k_q)$ and an optional
+range. \code{fillLightingUniform()} packs only enabled lights into
+\code{UniformObject}: up to 4 directional and 32 point entries, plus the
+appended derived Moonlight directional entry. Disabled lights cost no shader
+work. The first enabled scene directional is mirrored into the legacy
+single-sun fields used by the sky, water, diffuse GI and raster paths; with
+no enabled directional the packed sun colour is zero and the direction is a
+night-safe vertical vector.
+
+Point-light attenuation is
+\begin{equation}
+  A(d)=\frac{1}{\max(k_c+k_l d+k_q d^2,\,10^{-4})},
+\end{equation}
+and a positive range cuts both illumination and shadow traversal at that
+distance. The solid and compact water-secondary shading loops evaluate every
+uploaded directional and point light with the shared material diffuse/
+specular/ambient response. Directional shadows are SDF rays
+(\code{solidShadowTraceRange()} to \code{rmShadowMarchRoot()}), inheriting the
+primary hit's effective LOD; point shadows use the same march with a finite
+range limit to the light. Softness uses the existing contact-hardening
+penumbra estimate and a per-light softness value (the Moon entry carries its
+own). There are no shadow maps, cascade partitions or hardware RT paths.
+Every shadow-casting light adds one SDF shadow march; the shared light loop
+keeps one shadow call site so the shading module does not clone its march
+graph.
+
+Raster and fullscreen paths (grass, foliage cards, tree impostors, video,
+SDF effect/debug proxies, droplets and brush preview) read the active scene's
+first directional light and the appended derived Moonlight from the same
+scene UBO and do not evaluate every point light; they do not add a second
+SDF shadow march for those lights and use unshadowed direct terms (plus the
+shared cloud-shadow transmittance where the material model consumes it). The
+ray-marched solid shading is the path that consumes the full directional and
+point collection with per-light SDF shadows. Foliage and
+grass cards receive additional back-light transmission, and foliage and tree
+impostors apply the weather foliage tint only to their captured leaf mask so
+bark and rocks keep their authored colour.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{3.2cm}Y@{}}
+\toprule
+Scene / preset group & Authored light configuration \\
+\midrule
+Empty and Main & Sun, azimuth 225 degrees, elevation 35 degrees, colour $(1,1,0.9)$, intensity 1.0. \\
+Open World and Dynamic Materials & Sun, azimuth 210 degrees, elevation 40 degrees, colour $(1,0.98,0.92)$, intensity 1.05. \\
+Lisbon & Warm late-afternoon sun, azimuth 240 degrees, elevation 42 degrees, colour $(1,0.94,0.82)$, intensity 1.15. \\
+Madeira & High subtropical sun, azimuth 200 degrees, elevation 50 degrees, colour $(1,0.97,0.88)$, intensity 1.1. \\
+Desert & Warm high sun, azimuth 230 degrees, elevation 52 degrees, colour $(1,0.95,0.82)$, intensity 1.22. \\
+Test & Studio Key, azimuth 45 degrees, elevation 35 degrees, white, 1.0, plus one Warm Fill point light at $(130,90,80)$ with range 500. \\
+Music & Stage Key, azimuth 300 degrees, elevation 25 degrees, $(1,0.72,0.95)$, 0.85, plus an overhead magenta point light at $(0,360,0)$ with range 1400. \\
+Lighting Test & Key Sun, azimuth 215 degrees, elevation 38 degrees, plus Red Key, Green Rim, Blue Top, Warm Low and Cyan Side point lights with different positions, colours, intensities and attenuation models. \\
+Realism and SDF Materials & Neutral daylight/studio key with a low warm or cool fill point light for inspecting shoreline, snow, masonry and material detail. \\
+Surface Mapping & Even studio key at azimuth 60 degrees, elevation 42 degrees with a warm fill point light. \\
+\bottomrule
+\end{tabularx}
+\caption{Authored scene light presets. The remaining test scenes use one neutral key.}
+\label{tab:light-presets}
+\end{table}
+
+The Lighting Test scene is the reference stress case for point lighting and
+shadows: a 1200 by 40 by 1200 ground slab plus sphere, boxes, capsule,
+cylinder and torus at varied heights, lit by its preset key and five coloured
+point lights. Every runtime change uses the normal Lights tab; there is no
+test-only lighting path. Headless profiles select the initial collection
+(\code{VULKAN_LIGHT_PROFILE=directional|point|points|mixed}) and can
+replace the point set with a deterministic ring of \code{VULKAN_LIGHT_COUNT}
+lights up to 32. The scene tests verify isolation across tabs, duplicate and
+delete, range-limited finite shadows, attenuation changes, moving lights and
+the 1.10/1.30 near/far style persistence rules in the window layer.
+
+\begin{metricbox}[: Measured lighting cost on the 680M]
+On the AMD Radeon 680M debug build at 1280 by 720 with SDF shadows enabled,
+the Lighting Test scene measured 237.8 ms GPU for directional only, 232.6 ms
+for one point light, 314.5 ms for five points and 350.7 ms for the mixed
+preset. Scaling the deterministic point ring from 1 to 4, 8, 16 and 32 lights
+raised GPU time from 232.6 to 299.8, 404.7, 746.3 and 1238.6 ms; the solid
+shade term scales roughly linearly with shadow-casting lights while camera
+traversal stays almost constant and CPU uniform packing remains around
+0.05 ms. Cold split-shading compilation after a shader edit took 259.9 s on
+this APU, reduced to a few milliseconds by the persistent pipeline cache.
+\end{metricbox}
+
+\section{Debug views, overrides and validation}
+
+The debug-mode list contains dedicated views for clouds (SDF sign, base
+density, coverage, domain warp, erosion, final density, sun transmittance,
+shadow projection, step count and empty-space skip), snow and surface
+wetness (\code{SdfLayerThickness}, \code{SnowWetness}, \code{SurfaceWetness}),
+water foam/contact (used by the water chapter) and the Moon pipeline
+(physical diameter, apparent diameter, magnification, elevation, refraction
+lift, vertical compression, transmittance, illuminated fraction, Moonlight
+intensity, physical Moon direction, Moon shadow contribution, halo
+contribution and a physical-versus-apparent boundary ring). These are
+appended numbered modes in both \fpath{vulkan/includes/debug/DebugMode.hpp}
+and \fpath{shaders/includes/DebugModes.glsl}; their order is part of the
+headless capture contract. Cloud debug modes are dispatched only by the sky
+pass, Moon debug values by the post composite and solid shader, and snow/
+wetness views by the solid shading path.
+
+Headless weather and look overrides cover the whole selection and live blocks:
+\code{VULKAN_SEASON}, \code{VULKAN_SEASON_SCROLL}, \code{VULKAN_WEATHER},
+\code{VULKAN_TIME}, \code{VULKAN_SNOW*}, \code{VULKAN_AURORA*},
+\code{VULKAN_DUST*}, \code{VULKAN_ATM_SDF*}, \code{VULKAN_SUN},
+\code{VULKAN_CLOUDS*}, \code{VULKAN_ATMOSPHERE*}, \code{VULKAN_FOG*},
+\code{VULKAN_SKY_MAP*}, \code{VULKAN_MOON*}, \code{VULKAN_MOONLIGHT*}
+and \code{VULKAN_GRAPHICS_QUALITY}. The selection overrides are re-applied
+after every scene switch and load; the sky/look overrides run after the
+weather preset so captures stay deterministic. \code{VULKAN_CLOUD_TIME}
+freezes the shared environment clock for clouds, water waves, dust and
+foliage sway, which is essential for A/B image comparisons. The weather
+selection block is applied by \code{WeatherSystem::applyEnvOverrides()};
+atmosphere and atmospheric-SDF overrides are applied by the application's
+own pass because those fields are intentionally not weather-owned.
+
+Validation is split between CPU mirrors and headless GPU captures. The CPU
+suite \fpath{scripts/test_scene_lights.sh} runs 419 checks covering light
+ownership, isolation, duplication, attenuation, tree emitter/extra light,
+per-scene weather state, aurora/dust blends and sanitization, GPU packing,
+scene light presets, bundle serialization and malformed-input safety, plus
+the Moon physics, phase, Lambert curve, distance, refraction, compression,
+presets, sanitization and lerp tests. The atmosphere math test
+(\fpath{tests/atmosphere_math_test.cpp}, 297 assertions) checks the closed
+form, phase normalization and transmittance monotonicity; GPU sweeps
+\fpath{scripts/test_atmosphere.sh} and
+\fpath{scripts/test_cloud_shadow_consistency.sh} check fog, height fog,
+aerial perspective, scattering and cloud-shadow drift consistency. Night sky
+and Moon regressions use \fpath{scripts/test_sky_celestial.sh},
+\fpath{scripts/test_sky_stars.sh}, \fpath{scripts/test_sky_aurora.sh} and
+\fpath{scripts/test_moon_system.sh}/\fpath{scripts/bench_moon.sh}; the
+lighting scene sweep is \fpath{scripts/test_lighting_scene.sh}. Every run
+must be validation-clean and exit without device loss.
+
+\begin{pitfallbox}[: Do not conflate sky appearance with lighting direction]
+Moon Illusion magnification, refraction lift and vertical compression move
+only the apparent disc and halo in the sky shaders. Using the apparent
+direction for Moonlight or shadows would make the light source drift away
+from the physical Moon, weaken the phase curve and break the atmospheric
+single-scatter/cloud coupling. Keep the physical direction as the only input
+to phase, shadow, water specular and atmosphere terms, and test with the
+physical-versus-apparent boundary debug view.
+\end{pitfallbox}
+
+\begin{retiredbox}[: Retired illumination and sky shortcuts]
+The old single-pass octree shader, fixed per-frame light constants and
+shadow-map/cascade experiments are not part of the current renderer; all
+shadows are LOD-locked SDF marches and all lights are scene-owned records
+uploaded into one uniform block. The old haze-dependent magnification of the
+entire star map and Milky Way is removed; the real photograph uses only the
+physical view direction, and only the Moon disc and halo receive the artistic
+illusion curve. The former standalone sky/atmosphere/water/cloud widgets are
+also retired, their controls now live inside the weather tabs.
+\end{retiredbox}

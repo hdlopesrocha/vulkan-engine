@@ -1,0 +1,52 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % Mode bits
+  \node[font=\small\bfseries] at (6.3,3.45) {Unified ray transport policy flags (\code{pc.transportFlags})};
+  \foreach \i/\bit/\name/\col in {
+    0/1/{B: unified traversal}/{blue!8},
+    1/2/{C: adaptive medium}/{cyan!8},
+    2/4/{D: interval merging}/{green!8},
+    3/8/{E: contribution-aware}/{orange!9}} {
+    \filldraw[fill=\col,draw=ink!35,rounded corners=1pt] (\i*3.15,2.45) rectangle ++(2.95,0.58);
+    \node[align=center] at (\i*3.15+1.475,2.74) {\textbf{\name}\\bit \bit};
+  }
+  % root interval schedule
+  \begin{scope}[shift={(0,0.35)}]
+    \node[anchor=west,font=\small\bfseries] at (0,1.55) {(a) Sorted root schedule + incremental descent};
+    \draw[->,draw=ink!45] (0.2,0.9) -- (5.45,0.9) node[right] {$t$};
+    \foreach \x/\w/\lab/\col in {0.35/1.1/{root 2}/{blue!18},1.35/1.5/{root 0}/{orange!22},2.5/1.45/{root 5}/{green!16},3.65/1.45/{root 1}/{purple!13}} {
+      \filldraw[fill=\col,draw=ink!40,rounded corners=1pt] (\x,0.68) rectangle ++(\w,0.35);
+      \node[tiny] at (\x+\w/2,0.855) {\lab};
+    }
+    \draw[flow] (1.55,1.12) -- (3.35,1.12) node[midway,above] {first accepted hit};
+    \draw[decorate,decoration={brace,amplitude=3pt}] (3.7,1.28) -- (5.15,1.28) node[midway,above=3pt] {early exit};
+    \node[note,anchor=west,text width=4.8cm] at (0.1,-0.05) {descend from the previous hit node while still inside it; first crossing wins};
+  \end{scope}
+  % layered continuation
+  \begin{scope}[shift={(6.0,0.35)}]
+    \node[anchor=west,font=\small\bfseries] at (0,1.55) {(b) Layer continuation + interval merging};
+    \draw[->,draw=ink!45] (0.2,0.9) -- (5.4,0.9) node[right] {$t$};
+    \draw[ink!20] (0.35,0.55) rectangle (1.45,1.02);
+    \draw[ink!20] (1.45,0.55) rectangle (2.3,1.02);
+    \draw[ink!20] (2.3,0.55) rectangle (3.0,1.02);
+    \draw[ink!20] (3.0,0.55) rectangle (4.3,1.02);
+    \fill[orange!25] (1.45,0.55) rectangle (2.3,1.02);
+    \fill[green!22] (3.0,0.55) rectangle (4.3,1.02);
+    \node[tiny] at (1.88,0.78) {skip};
+    \node[tiny] at (3.65,0.78) {skip merged};
+    \draw[accent2,line width=1.1pt,decorate,
+      decoration={markings,mark=at position 0.16 with {\node[above,text=accent2] {front};},
+      mark=at position 0.72 with {\node[above,text=accent2] {transparent};}}
+      ] (0.45,1.28) -- (4.8,1.28);
+    \node[note,anchor=west,text width=4.8cm] at (0.1,-0.05)
+      {transmittance weight gates secondary rays and layer termination;\\skipped siblings coalesce into one interval};
+  \end{scope}
+\end{tikzpicture}
+\caption{Unified ray transport is a runtime policy over one traversal
+implementation: B sorts root intervals and reuses incremental descent, C bounds
+the adaptive atmosphere medium, D coalesces provably empty/solid sibling
+intervals, and E rejects/terminates by remaining transmittance. Mode 0 is the
+exact reference A path and mode 15 activates all four features.}
+\label{fig:ray-transport}
+\end{figure}

@@ -1,0 +1,60 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % Four components diagram
+  \begin{scope}[shift={(0,0)}]
+    \node[font=\small\bfseries] at (2.2,4.02) {(a) Four-component material field};
+    \draw[ink!35,fill=panel,rounded corners=2pt] (0.3,0.75) rectangle (4.1,3.45);
+    \fill[blue!18] (1.15,1.65) circle (0.70);
+    \draw[accent,line width=1.0pt] (1.15,1.65) circle (0.70);
+    \node at (1.15,1.65) {primary};
+    \fill[orange!25] (2.65,2.45) circle (0.37);
+    \draw[accent2,line width=0.9pt] (2.65,2.45) circle (0.37);
+    \node at (2.65,2.45) {secondary};
+    \fill[red!20] (2.25,1.35) .. controls (2.7,1.2) .. (3.15,1.55)
+      .. controls (2.75,1.8) .. (2.25,1.35);
+    \draw[red!65!black,line width=0.9pt] (2.25,1.35) .. controls (2.7,1.2) .. (3.15,1.55)
+      .. controls (2.75,1.8) .. (2.25,1.35);
+    \node[text=red!65!black] at (2.68,1.53) {joint};
+    \fill[green!22] (3.55,1.15) circle (0.31);
+    \draw[good!65!black,line width=0.9pt] (3.55,1.15) circle (0.31);
+    \node[tiny] at (3.55,1.15) {accent};
+    \node[note,align=center] at (2.2,0.42)
+      {percentages + geometric role masks\\organic blend + accent transition};
+  \end{scope}
+  % Technique selection
+  \begin{scope}[shift={(4.7,0)}]
+    \node[font=\small\bfseries] at (1.95,4.02) {(b) Technique selection};
+    \node[box,fill=green!6,draw=good!60,text width=3.25cm] at (1.95,3.20)
+      {\textbf{Union}: protruding 3D solids\\and carved accent pockets};
+    \draw[flow] (1.95,2.77) -- (1.95,2.36);
+    \node[box,fill=red!5,draw=red!60,text width=3.25cm] at (1.95,1.92)
+      {\textbf{Intersection}: slab/cutter\\cuts joints and bands};
+    \draw[flow] (1.95,1.49) -- (1.95,1.08);
+    \node[box,fill=orange!7,draw=accent2!70,text width=3.25cm] at (1.95,0.63)
+      {\textbf{SurfaceShift}: bounded relief\\on the base field};
+    \node[note,align=center] at (1.95,0.02) {per profile \code{componentB.z}};
+  \end{scope}
+  % profile payload and execution
+  \begin{scope}[shift={(9.05,0)}]
+    \node[font=\small\bfseries] at (2.25,4.02) {(c) From profile to pixels};
+    \node[box,fill=blue!6,text width=3.55cm] at (2.25,3.23)
+      {\textbf{288-byte profile}\\quality · Lipschitz · cell lattice};
+    \draw[flow] (2.25,2.84) -- (2.25,2.44);
+    \node[box,fill=orange!7,text width=3.55cm] at (2.25,2.04)
+      {\textbf{\code{proc3FamilyFields}}\\primary / secondary /\\joint / accent};
+    \draw[flow] (2.25,1.65) -- (2.25,1.25);
+    \node[box,fill=green!6,text width=3.55cm] at (2.25,0.85)
+      {geometry-only trace vs full shading\\same structural field, LOD-filtered detail};
+    \node[note,align=center] at (2.25,0.12)
+      {bound checked by GPU Lipschitz validation\\for all 113 profiles};
+  \end{scope}
+\end{tikzpicture}
+\caption{The universal volumetric procedural material. Every one of the 113
+profiles is evaluated as a four-component field with per-profile Union,
+Intersection or SurfaceShift composition. The geometry-only trace variant keeps
+the structural SDFs (and conservative Lipschitz metadata), while the full
+shading variants add component weights, colour/roughness/AO, wetness and the
+per-sample distance LOD.}
+\label{fig:procedural-composition}
+\end{figure}

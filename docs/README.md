@@ -1,64 +1,81 @@
 # `docs/`
 
-Design notes, technical reports and supporting evidence for the engine. Topic documents are Markdown; the long-form investigations are LaTeX sources with locally built PDFs. Nothing here is used at runtime.
+Documentation for the Vulkan Engine. It has two complementary layers:
 
-## Contents
+1. **The definitive handbook** in [`handbook/`](handbook/README.md) — a
+   structured, figure-rich, multi-file LaTeX book covering every subsystem,
+   technique, module, component, algorithm and design decision. Build it with
+   `make docs`; the PDF and LaTeX intermediates are written to
+   `logs/handbook/`.
+2. **Topic notes and local references** — Markdown design notes in this folder
+   plus the per-folder `README.md`/`API.md` files throughout the source tree.
 
-| File / folder | Purpose |
+Historical standalone LaTeX reports (dead-code snapshots, QEF caching analyses,
+pre-unification pipeline audits, old performance/ RenderDoc investigations and
+obsolete proposals) were removed when the handbook became the definitive
+documentation system. Retired or rejected mechanisms are recorded only as
+decision records in the handbook; links and folder READMEs no longer point to
+deleted reports.
+
+## Handbook
+
+| Entry | Purpose |
+|---|---|
+| [`handbook/README.md`](handbook/README.md) | Handbook file map, build instructions, figure/data provenance and maintenance rules. |
+| [`handbook/main.tex`](handbook/main.tex) | Book entry point: parts, chapters, front matter and appendices. |
+| [`handbook/styles/preamble.tex`](handbook/styles/preamble.tex) | Shared macros, callout boxes, listings and TikZ styles. |
+| [`handbook/figures/README.md`](handbook/figures/README.md) | TikZ, generated chart and AI concept-art inventory. |
+| [`handbook/tools/generate_charts.py`](handbook/tools/generate_charts.py) | Deterministic chart and Graphviz diagram generator. |
+| `handbook/chapters/foundations/` | Overview, architecture, build conventions, mathematical foundations. |
+| `handbook/chapters/runtime/` | Vulkan runtime, pipeline management, renderer/frame passes. |
+| `handbook/chapters/geometry/` | SDF library/text, octree/meshing, raymarcher, displacement, ray visibility/transport. |
+| `handbook/chapters/materials/` | Procedural 3D materials, SDF graph/Lab, surface mapping, mixing/shading, SVSO. |
+| `handbook/chapters/world/` | Scenes/worlds, weather/sky/atmosphere/Moon/lighting, water/droplets, vegetation/trees/foliage, services/media. |
+| `handbook/chapters/quality/` | Agent server/input/UI, validation/testing, performance method/measurements, decision register. |
+| `handbook/appendices/` | Module map, runtime controls, debug catalogue, glossary, figure provenance, references. |
+
+## Topic notes
+
+| File | Purpose |
 |---|---|
 | `agent-api.md` | HTTP endpoints and WebSocket JSON commands for the agent control API, including frame capture, scene edits, camera, layers and brush. |
-| `lisbon.md` | Real-world Lisbon satellite scene: multi-tile EU-DEM/GDAL pipeline, wide UTM crop, OSM woodland forest placement, five landmark layers (Cristo Rei, Ponte 25 de Abril, Castelo de São Jorge, Aqueduto das Águas Livres, Padrão dos Descobrimentos), water and impostors. |
-| `madeira.md` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles, runtime GDAL VRT/warp to UTM 28N, OSM woodland density-driven forest placement, terrain and Atlantic water. |
-| `blender_export.md` | Octree export to `.glb`/`.blend` and the Blender material setup that mirrors the solid renderer. |
+| `blender_export.md` | Octree export to `.glb`/`.blend` and the Blender material setup that mirrors the solid renderer (static, undisplaced export limitations). |
 | `celestial-sky.md` | Real Milky Way photograph, physically lit Moon, Moon Illusion/refraction/halo, Moonlight, equirect probe and headless Moon overrides. |
-| `coding-rules.md` | Project-wide C++ organisation rules: one public type per header, matching `.cpp` for behaviour, include discipline, explicit dependencies, documentation and the incremental migration note (`weather/` is the reference folder). |
-| `weather.md` | Weather/season/time-of-day model: which settings a look drives, dynamic ground snow, moon distance/orbit, transition behaviour, sun/cloud colour and the Weather widget tabs. |
-| `scene-lighting.md` | Scene-owned lighting/weather architecture: per-scene light collections and WeatherSystems, directional/point shading and finite shadows, the Lighting Test scene, reproducible configurations, serialization and validation. |
-| `ui-theme.md` | Futuristic/classic editor themes, palette, default selection and the runtime switch. |
-| `procedural_tree.md` | Space-colonization tree archetypes stamped into the scene octree as SDF geometry. |
-| `plants.md` | Desert plant system: Fibonacci-patterned cactus/agave/yucca/sunflower models, the Desert biome loader, scene-local plant layers (ids 17..24), shared `PlantCache` models, instances, leaf cards and baked impostors. |
-| `foliage_variations.md` | Foliage parameters, presets and distance functions layered on the procedural trees. |
-| `foliage.md` | Instanced leaf-card foliage: the CC0 spray atlas, deterministic cluster scatter, `FoliageRenderer`, wind, layer attachment and editor. |
-| `surface_texture_mapping.md` | Per-material surface texture mapping selection (organic/natural SDF Surface-Following defaults, man-made Triplanar defaults) and algorithms: Triplanar reference/fallback, SDF Surface-Following (Implicit UVs log maps, parallel transport, seed graph alignment/Voronoi blending), Smoothed Geodesic Splines (curvature-sensitive radial tracing, holonomy smoothing, periodic/natural cubic splines, GPU inverse/overlap), coherent per-contribution material channels, combined dual-mode tables, incremental caches/async revision safety, dedicated A–E test scene, debug views 80–94, CPU tests and benchmarks. |
-| `material_mixing.md` | Hierarchical material mixing (Material Groups, Terrain Group Mixers, mix references, precomputed noise) and its vegetation coupling: data model, octree impact, shader flow, debug views 65–77, measured A/B, extension guide and known limits. |
-| `procedural_materials.md` | GPU procedural 3D SDF materials for all 113 source materials: four-component composite evaluator (primary/secondary/joint/accent percentages + geometric role masks + organic blending) with per-material Union/Intersection/SurfaceShift techniques, wetness-driven water film/puddle shading, true 3D CSG or scalar surface-shift ray marching, baked preview/fallback slices, 288-byte profiles and scene table binding 45, brushIndex MSB encoding, 13 families/subtypes, cache layers, Material Group propagation, widget, Test scene pickers, Dynamic Materials scene, validation and limitations. |
-| `procedural_sdf_studio.md` | Procedural SDF Texture Studio: audit data, all 113 individual graph definitions, 57 reusable GPU node ops (domain/instancing, primitives, periodic noise, material-aware CSG, multi-scale displacement, 15 realism operators), per-node materials, 215632-byte binding-46 table layout, graph authoring/reuse UI, preset v2 serialization, validation and limitations. |
-| `procedural_texture_lab.md` | Procedural Texture Lab built-in scene: independent lab document, 8-entry fixed GPU composition table at set 0 binding 46, weighted multi-entry 3D SDF relief geometry + full property blending shader evaluator, distribution/noise styles, studio lighting, complete parameter/library/preview UI, versioned presets, measured active-material cap/profiling, headless overrides and validation. |
-| `visual_realism_analysis.tex` | Advanced visual-realism audit and implementation report: existing architecture audit, identified limitations (missing SDF-water foam/volumetric consumption, snow melt/wetness response, masonry/tile block regularity, vegetation clumping/translucency, rough-reflection energy, test-scene coverage), ranked opportunities, selected physics/rendering improvements, validation, measured AMD Radeon 680M results and limitations. |
-| `moon_illusion_and_moonlight_rendering.tex` | Complete Moon rendering, Moon Illusion, atmospheric refraction/extinction/halo and radiometric Moonlight implementation report: audit, physical/artistic separation, lighting/shadow integration, settings/presets/serialization, UI, debug views, tests, AMD Radeon 680M measurements and limitations. |
-| `universal_sdf_material_system.tex` | Universal volumetric SDF material system technical specification and implementation report: audit, shared SDF/noise/repetition architecture, per-material Union/Intersection/SurfaceShift techniques, all families, bounded repeated pebble SDF, volumetric snow/layer shells, water film/puddles, Lipschitz bounds and conservative marching, 288-byte profile (quality, conservative Lipschitz and cell-lattice payloads), geometry-only variants, quality presets, debug/wireframe/seam views, SDF Materials test scene, persistence, validation and limitations. |
-| `procedural_texture_analysis.md` | Measured analysis of all 113 loaded five-map source packs (albedo palettes, height, normal, occlusion, roughness, derived wetness/water targets, suggested Union/Intersection/SurfaceShift technique and per-pack composition notes), generated by `scripts/analyze_textures.py`; design input for the procedural defaults/evaluator. |
-| `procedural_material_generator.tex` | Full LaTeX implementation report for the all-texture GPU procedural generator, brushIndex MSB and Material Group integration, Test scene pickers, Dynamic Materials scene, validation and measurements. |
-| `pipeline_audit.tex` | Phase 1 pipeline architecture audit: existing graphics/compute/shader-module/layout/cache/compile-lock/resource-lifetime architecture, complete 47-pipeline inventory with creation/state/reuse columns, duplicate and near-duplicate analysis, existing caching mechanisms, bottlenecks and proposed unified architecture. |
-| `pipeline_management.tex` | Unified pipeline management technical report: canonical descriptions and hashing, central graphics/compute registry, content-addressed shader modules, descriptor/pipeline layout registries, optional graphics pipeline libraries, async priority compilation and scene prewarming, device-specific persistent cache, optional pipeline binaries, dynamic-state/variant reduction review, lifetime/synchronisation/error handling, measured CPU tests and RADV cold/warm benchmark results, limitations and future work. |
-| `forest_density_limits.tex` | Forest density limits: the historical 7,200-instance per-segment baseline plus the December 2026 32 m/39,300-instance update. Covers generation/placement, the shared-card renderer, the 7.34M-node raymarch cap, Lisbon/Madeira measurements and the options that raise the ceiling. |
-| `raymarch-displacement.md` | True raymarched displacement mapping folded into the octree SDF. |
-| `scene-windows.md` | Tiled multi-scene workspace and the scene tab bar controls. |
-| `secondary_sdf_primitives.md`, `secondary_sdf_blending.md` | GPU-only secondary SDF relief primitives and smooth source-to-target blending. |
+| `coding-rules.md` | Project-wide C++ organisation rules: one public type per header, matching `.cpp`, include discipline, explicit dependencies, documentation and incremental migration (`weather/` is the reference folder). |
 | `composite_brush.md` | Recursive composite SDF brushes: CPU composition model, CPU→GPU compilation, flattened instruction execution, caching and serialization. |
-| `videos.md` | Video texture array, on-demand decode, video materials and playback. |
-| `text-sdf.md` | Font-to-SDF 3D text: FreeType outlines, HarfBuzz shaping, per-glyph R16 SDFs, extrusion, bounding volumes, caching and GPU atlas/binding integration. |
-| `video_performance_analysis.tex` | Independent performance analysis of the current displaced-SDF video pipeline: decode/upload, SDF march/LOD, derived maps, mipmaps with prioritized recommendations. |
-| `virtual_refinement.md` | Legacy no-op vertex-refinement dispatch; the mesher uses the Surface-Nets mass point. |
+| `foliage.md` | Instanced leaf-card foliage: shared templates/cards, runtime tiers, wind, impostor hand-off, atlas and editor. |
+| `foliage_variations.md` | Foliage parameters, presets and distance functions layered on procedural trees. |
+| `lisbon.md` | Real-world Lisbon satellite scene: EU-DEM/GDAL pipeline, OSM woodland/lakes/rivers, five landmark SDF layers, scene-local forest. |
+| `madeira.md` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles, runtime GDAL VRT/warp, OSM woodland scatter, Atlantic water. |
+| `material_mixing.md` | Hierarchical two-level Material Groups/Terrain Group Mixers and their vegetation coupling; data model, shader flow, debug views, measurements and limits. |
+| `plants.md` | Desert plant system: Fibonacci cactus/agave/yucca/sunflower models, Desert biome loader, plant layers, shared models, cards and impostors. |
+| `procedural_materials.md` | GPU procedural 3D SDF materials for all 113 profiles: four-component field, Union/Intersection/SurfaceShift, wetness, profile packing, brush MSB, generator, cache, UI and limitations. |
+| `procedural_sdf_studio.md` | Procedural SDF Texture Studio: audit data, 113 graph definitions, 57 node ops, per-node materials, graph tables, authoring/reuse UI, presets, validation. |
+| `procedural_texture_analysis.md` | Measured analysis of the 113 loaded five-map texture packs (palettes, height/normal/occlusion/roughness metrics, technique suggestions, wetness targets). |
+| `procedural_texture_lab.md` | Procedural Texture Lab scene: independent document, GPU composition table, weighted multi-entry relief/shading evaluator, distribution/noise styles, studio UI, presets, profiling and validation. |
+| `procedural_tree.md` | Space-colonization tree archetypes stamped into the scene octree as branch SDF geometry. |
+| `raymarch-displacement.md` | True raymarched displacement folded into the octree field, secondary patterns, CSG/shell composition, normals and conservative bounds. |
+| `scene-lighting.md` | Scene-owned light collections and weather architecture: directional/point shading, finite SDF shadows, Lighting Test scene, serialization and validation. |
+| `scene-windows.md` | Tiled multi-scene workspace and the scene tab bar controls. |
+| `secondary_sdf_blending.md`, `secondary_sdf_primitives.md` | GPU-only secondary SDF relief primitives and smooth source-to-target blending. |
+| `surface_texture_mapping.md` | Per-material mapping selector and algorithms: Triplanar, SDF Surface-Following (implicit log maps, parallel transport, geodesic seed graph), Smoothed Geodesic Splines (radial charts, holonomy, cubic splines), caches, debug views and tests. |
+| `text-sdf.md` | Font-to-SDF 3D text: FreeType outlines, HarfBuzz shaping, per-glyph R16 SDFs, extrusion, bounds, cache/atlas and GPU/CPU integration. |
+| `ui-theme.md` | Futuristic/classic editor themes, palette, default selection and runtime switch. |
+| `videos.md` | Video texture array, three-layer upload ring, on-demand decode, derived roughness/bump path, video materials, pass gating and playback. |
+| `virtual_sdf_octree.md` | Experimental Shared Virtual SDF Octree (SVSO): conservative intervals, local traversal, shared GPU cache, private pipeline layout, controls, debug views, instrumentation, measurements and no-net-win limitations. |
 | `water_droplets.md` | GPU water-droplet particle simulation and ray-marched rendering. |
-| `octree.tex`, `gpu_octree_meshing.tex`, `tessellation_pipeline.tex` | Octree/SDF data structure, GPU-resident Surface Nets meshing and the tessellation/LoD/stitching pipeline. |
-| `qef_gpu.tex`, `raymarch-octree.tex` | Historical QEF payload caching analysis and reuse of octree traversal information in the SDF raymarcher. The current march no longer uses QEF: hit position/normal come from the direct ray and field gradient. |
-| `sdf-analytic-normals.tex` | Feasibility of replacing delta-derived SDF normals with a true analytic derivative on `SignedDistanceFunction`: the four current normal paths, contract and return-type design, closed-form gradients for every primitive and operation, cost/quality evidence, and a phased migration plan. |
-| `raymarch_pipeline.tex` | How the SDF ray marcher renders solid and water: CPU dispatch, per-pixel ray generation and ray counts, octree traversal, step budgets, LOD and the important shading/weather/debug algorithms. |
-| `unified_ray_transport.tex` | Unified incremental ray traversal and adaptive light-transport investigation: baseline audit, event/policy split (`B` unified traversal, `C` adaptive bounded-medium integration, `D` interval merging, `E` contribution-aware termination), runtime controls/debug views, real A–F benchmark matrix across the eight reference scenarios, image differences, RADV shader sizes/compile impact, limitations and future work. |
-| `atmosphere.tex` | Fog, aerial perspective, Rayleigh/Mie scattering and cloud-shadow transmittance report. |
-| `parallel_setup.tex` | Startup parallelism and the sequential bring-up path. |
-| `dead_code_01.tex`, `dead_code_02.tex` | Linker-level dead-code audits at two commits. |
-| `performance.tex` | Consolidated CPU/GPU performance audit: the eight-case steady matrix, load and first-interactive budgets, callgrind/RenderDoc evidence, T1–T13 repair prompts with expected gains and the final classification. |
-| `performance.md` | Iteration-3 audit archive, reusable report template and evidence rules; the current consolidated report is `performance.tex`. |
-| `performance_report.tex` | Rendering performance report: complete techniques/effects inventory, measured pre-split Minimal and Maximum preset budgets plus ground-dust and atmospheric-SDF costs, the current split trace/solid-shade/water-shade + telemetry architecture with the ray-visibility/opacity map and its measured overhead, ray counts, confirmed culling defects, and an exact same-detail optimization plan for the octree raymarcher (root interval reuse, dead fast paths, split-shade stack restore, shadow carry-forward, depth/stencil miss rejection, root/tile masks, coarse-LOD child skipping, hit-record traffic, shade-class masking) plus visibility follow-ups and broader effect culling. |
-| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `performance_report`, `hydraulic-erosion`, `forest_density_limits`, `raymarch_pipeline`, `sdf-analytic-normals`, `procedural_material_generator`, `renderdoc/scene_forest_performance`, `renderdoc/performance_iteration4`); ignored build artifacts. |
-| `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
-| `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
-| `folder_dependency_graph.svg` | Directed graph of dependencies between source folders and their subfolders, derived from resolved `#include` paths across the codebase; arrow weights are include counts. |
-| `parts/` | Chapter sources included by `gpu_octree_meshing.tex` (see `parts/README.md`). |
-| `renderdoc/` | RenderDoc capture analysis, the Main scene loader/rendering audit, the scene-forest performance audit, the current RenderDoc + callgrind iteration (`performance_iteration4.tex` + `iteration4_plan.md`), and the procedural TestShape slowdown investigation (`procedural_testshape_slowdown.tex` + source `.md`), with measured data and figures (see `renderdoc/README.md`). |
+| `weather.md` | Weather/season/time-of-day model: season palettes, weather presets, dynamic ground snow, dust, aurora, sky/cloud/atmosphere/water/wind coupling and Weather widget tabs. |
 
 ## Notes
 
-Build reports with `pdflatex` from the report's own directory (for example `docs/renderdoc` for the RenderDoc reports); PDFs and LaTeX intermediates are git-ignored, while the sources are committed. The `hydraulic-erosion.pdf` bundle has no matching `.tex` file in this folder. The RenderDoc dataset under `renderdoc/data/` is committed report input, not generated agent output. The root `README.md` is the short project landing page and documentation map; every source folder README indexes its own files, every code folder links a signature-level `API.md`, and `AGENTS.md` covers contribution and documentation-maintenance rules.
+- The handbook is the only active LaTeX documentation system. Its sources are
+  committed; PDFs and LaTeX intermediates are build outputs under
+  `logs/handbook/` (ignored). Curated handbook figures under
+  `docs/handbook/figures/{charts,generated}/` are committed report inputs, like
+  the theme data assets; runtime captures/logs belong under `logs/<task>/`.
+- Every code folder's `README.md` is the file map and folder overview; every
+  code folder's `API.md` carries signature-level contracts. Update them with
+  changes, together with the matching handbook chapter and figure references.
+- `make docs` regenerates deterministic charts and builds
+  `logs/handbook/main.pdf`. `make docs-figures` regenerates only the charts and
+  Graphviz diagrams. `make docs-clean` removes the build output directory.

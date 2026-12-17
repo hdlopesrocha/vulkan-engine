@@ -1,0 +1,33 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % Scene ownership
+  \node[box,fill=blue!7,text width=3.7cm,minimum height=1.05cm] (env) at (2.0,3.22)
+    {\textbf{SceneEnvironment}\\per-scene weather document\\sky / cloud / atmosphere\\water / wind};
+  \node[box,fill=orange!8,text width=3.7cm,minimum height=1.05cm] (sys) at (7.0,3.22)
+    {\textbf{WeatherSystem}\\season $\times$ time of day\\$\times$ weather preset};
+  \node[box,fill=green!7,text width=3.7cm,minimum height=1.05cm] (live) at (12.0,3.22)
+    {\textbf{Live renderer blocks}\\active tab controls and\\scene-switch mirroring};
+  \draw[flow] (env) -- (sys);
+  \draw[flow] (sys) -- (live);
+  \draw[flowd] (live.south) to[bend right=14] node[below,pos=0.5] {save on deactivate / restore on activate} (env.south);
+  % outputs
+  \node[phase,text width=2.15cm] (light) at (1.0,1.55) {sun/moon light\\colour + intensity};
+  \node[phase,text width=2.15cm] (sky) at (3.55,1.55) {sky/clouds\\atmosphere};
+  \node[phase,text width=2.15cm] (snow) at (6.2,1.55) {ground snow\\height + albedo};
+  \node[phase,text width=2.15cm] (water) at (8.8,1.55) {water look\\wind/waves};
+  \node[phase,text width=2.15cm] (fol) at (11.4,1.55) {foliage/tree tint\\seasonal blending};
+  \foreach \n in {light,sky,snow,water,fol} {
+    \draw[flow] (sys.south) -- (\n.north);
+  }
+  \node[note,anchor=west,text width=14.3cm] at (0,0.55)
+    {one Weather panel with tabs: Lights · Sky · Night · Stars · Moon · Aurora · Clouds · Atmosphere · Atmospheric SDF · Water · Wind · Wind Trails · Snow};
+  \node[note,anchor=west,text width=14.3cm] at (0,0.05)
+    {weather transitions interpolate settings; \code{SceneEnvironment} is serialized per scene so tabs keep independent looks and light collections};
+\end{tikzpicture}
+\caption{Weather and lighting data flow. A scene owns its environment and
+light collection; the weather model blends season, time-of-day profile and
+weather preset into the live renderer blocks, which drive lighting, sky,
+clouds, snow, water, wind and foliage in one coherent look.}
+\label{fig:weather-pipeline}
+\end{figure}

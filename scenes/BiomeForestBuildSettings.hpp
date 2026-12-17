@@ -52,7 +52,7 @@ struct BuildSettings {
 BuildSettings makeBuildSettings(const foliage::FoliageSettings& foliage);
 
 // Host-memory guard for an authored default tree budget. A 39,300-tree forest
-// needs roughly 20 GiB of CPU RSS (docs/forest_density_limits.tex), so a fixed
+// needs roughly 20 GiB of CPU RSS (docs/handbook/chapters/world/21-vegetation-trees-foliage.tex), so a fixed
 // high default can exhaust a workstation before the scene appears. This caps
 // `requested` to a conservative fraction of the host's total/available RAM and
 // to the largest fully rendered density measured by the forest scaling run

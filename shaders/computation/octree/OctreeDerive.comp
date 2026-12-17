@@ -1,6 +1,6 @@
 #version 460
 
-// Once-per-revision node payload cache (docs/raymarch-octree.tex section 6.3).
+// Once-per-revision node payload cache; see handbook chapter 9.
 //
 // The fragment march resolves a node's material with a branchy Perlin
 // classifier and advances by a fixed 0.5|f|. Both are pure functions of the

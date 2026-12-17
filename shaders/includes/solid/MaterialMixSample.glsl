@@ -128,6 +128,23 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
     const MaterialMixResult mixResult = mixEvaluateBrush(brush, pos, geomN, pos.y);
     result.contributionCount = mixResult.count;
 
+    // Evaluate each procedural contribution once: the shading sample and the
+    // bump-dominance height both come from the same underlying 3D field.
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+    Proc3Sample procSamples[4];
+    float procHeights[4];
+    const float procPixelWorld = rmPixelWorldSize(length(pos - ubo.viewPosition));
+    for (int i = 0; i < mixResult.count; ++i) {
+        const MixContribution pc = mixResult.contributions[i];
+        float gh = 0.5;
+        if (proc3BrushEnabled(pc.material)) {
+            procSamples[i] = proc3EvaluateBrushSampleAndHeightLod(
+                pc.material, pos, uvScale, pc.scale, procPixelWorld, gh);
+        }
+        procHeights[i] = gh;
+    }
+#endif
+
     // Non-triplanar normals use the screen-space TBN established by the
     // existing shading path; triplanar normals use the shared projection basis.
     vec3 T = vec3(0.0);
@@ -169,7 +186,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             // flat shader variant evaluates the baked height layer for all.
 #ifndef OCTREE_NO_PROCEDURAL_SDF
             const float h = proc3BrushEnabled(bc.material)
-                ? proc3NormalizedHeight(bc.material, pos, uvScale, bc.scale)
+                ? procHeights[i]
                 : texture(heightArray, vec3(buv, float(brushLayer(bc.material)))).r;
 #else
             const float h = texture(heightArray,
@@ -256,12 +273,8 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
 #ifndef OCTREE_NO_PROCEDURAL_SDF
         const bool p3 = proc3BrushEnabled(m);
         if (p3) {
-            // Per-sample distance LOD: the world size of one pixel filters
-            // shading noise octaves through the profile's own feature size.
-            const float pixelWorld =
-                rmPixelWorldSize(length(pos - ubo.viewPosition));
-            Proc3Sample ps = proc3EvaluateBrushSampleLod(m, pos, uvScale, s,
-                                                         pixelWorld);
+            // Per-sample distance LOD was evaluated once with the contribution.
+            Proc3Sample ps = procSamples[i];
             albedoAlpha = vec4(ps.albedo, 1.0);
             procRough = ps.roughness;
             procAo = ps.ao;

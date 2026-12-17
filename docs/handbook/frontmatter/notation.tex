@@ -1,0 +1,55 @@
+\chapter*{Notation and conventions}
+\addcontentsline{toc}{chapter}{Notation and conventions}
+\markboth{Notation and conventions}{Notation and conventions}
+
+\begin{longtable}{@{}p{3.3cm}p{11.8cm}@{}}
+\toprule
+Symbol / term & Meaning \\
+\midrule
+\endhead
+$\sdf(x)$ & Signed distance field. Negative values are inside the solid,
+positive values are outside, and the zero set is the surface. The engine's
+materials and terrain use the same sign convention. \\
+$F(p)$ & Combined field sampled by a march, including base terrain,
+displacement, procedural CSG/shell and dynamic snow where active. \\
+$d$, $d_0$, $d_1$ & Base or combined field values at samples along a ray. \\
+$p(t)=o+t\,r$ & Ray parameterisation: origin $o$ (or \code{ro}), unit
+direction $r$ (or \code{rd}), parameter $t$ in world units. \\
+$L$ or $\mathrm{lip}$ & A conservative world-space Lipschitz upper bound:
+$\abs{F(x)-F(y)} \le L\norm{x-y}$. \\
+$\mathrm{clearance}$ & Guaranteed lower bound on $\abs{F}$ at the current
+sample. The sphere-trace step uses
+$\Delta t = \eta\,\mathrm{clearance}/L$ with safety factor $\eta=0.98$
+(\code{RM_STEP_ETA}). \\
+$h(p)$ & Displacement offset folded into the base field:
+$F(p)=\sdf_{\text{base}}(p)-h(p)$ for scalar height or surface-shift
+materials. \\
+$\operatorname{CSG}$ & Constructive solid geometry: union
+$\min(a,b)$, intersection $\max(a,b)$, subtraction $\max(a,-b)$ and
+smooth variants. \\
+$\mathrm{smoothstep}(a,b,x)$ & GLSL cubic Hermite ramp, zero at or below $a$
+and one at or above $b$. \\
+\code{brush} & Signed material/mapping reference stored on octree nodes.
+The MSB marks the procedural counterpart; \code{brushBaseIndex()} masks it. \\
+\code{brushIndex MSB} & Most significant bit of the brush index selecting the
+live procedural material instead of the baked texture-array layer. \\
+$N_{\text{frames}}$ & Number of frames in flight; the runtime uses three
+frame slots with timeline/fence synchronisation. \\
+\code{hit record} & Three RGBA32F attachments written by the trace pass:
+position/t, normal/node, root/material/flags/iterations; 48 bytes per pixel. \\
+\code{frame slot} & One of three per-in-flight-frame copies of slot resources
+(command buffers, descriptor sets, visibility map, hit-record targets, SVSO
+cache). \\
+$q$ & Material tile/warp coordinate used by procedural evaluators;
+$p$ is world space, $q$ is profile space. \\
+$L_q$ & Conservative Lipschitz bound in normalised material tile space; the
+normalised world field divides by $L_q$ and multiplies by tile world size. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Source references.}
+The handbook references implementation paths relative to the repository root.
+Shader-interface records (UBO/SSBO/push constants) are mirrored on CPU and GPU
+and pinned by \code{static_assert} or byte-size comments. Byte layouts shown
+here are the current debug-build layouts; if a layout changes, update the
+matching folder \file{API.md} and the relevant chapter table together.

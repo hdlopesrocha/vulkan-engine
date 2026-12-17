@@ -1,0 +1,704 @@
+\chapter{Per-material surface texture mapping}
+\label{chap:surface-mapping}
+
+Triplanar projection is cheap, robust and completely local, but it has no
+memory of surface connectivity: a pattern can slide, rotate or switch
+projection axes across a curved or sloped surface. The engine therefore
+offers three coordinate-generation algorithms selected \emph{per material} for
+per-vertex \code{TextureType::Triplanar} corners:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l c L{3.0cm}Y@{}}
+\toprule
+Mode & Id & Enum & Coordinate source \\
+\midrule
+Triplanar & 0 & \code{Triplanar} & Original weighted world-space X/Y/Z
+projections; unchanged reference and fallback path. \\
+SDF Surface-Following (Implicit UVs) & 1 & \code{SdfSurfaceFollowing} &
+Pointwise logarithmic maps over a CPU-built geodesic seed graph, parallel
+transport and geodesic Voronoi blending. \\
+Smoothed Geodesic Splines (Madan \& Levin 2025) & 2 &
+\code{SmoothedGeodesicSplines} & CPU-traced radial geodesic charts with
+curvature-sensitive substepping, holonomy smoothing, periodic/natural cubic
+splines and a bounded GPU inverse query. \\
+\bottomrule
+\end{tabularx}
+\caption{Per-material surface mapping algorithms. There is no global default
+mode selector; each material chooses its own algorithm.}
+\label{tab:surface-mapping-modes}
+\end{table}
+
+\input{figures/tikz/surface-mapping}
+
+The selector is \code{MaterialProperties::surfaceMappingMode}; the GPU reads
+it from \code{Material::normalParams.w} (0..2). The Textures \textbf{Materials}
+tab exposes it as \textbf{Surface Mapping}, and changing it updates the next
+frame without rebuilding the scene. Organic and natural source families
+(Ground, Grass, Rock, Sand, Mud, Gravel, Wood, Bark and Organic/Crystal) and
+terrain-mix layers built from them default to SDF Surface-Following;
+man-made families (Masonry, Tile/Roof/Ceramic, Metal/Tech and Coating/Floor),
+app-only slots and video materials default to Triplanar. The
+\code{Settings} struct keeps the old global selector slot as a reserved
+32-bit field so serialized bundle offsets remain unchanged; its
+\textbf{Surface Texture Mapping} section edits the shared SDF/spline
+preprocessing parameters and shows diagnostics and statistics.
+
+\begin{keyidea}[Per-vertex mode is still authoritative]
+The per-material algorithm applies only when the vertex's per-vertex
+\code{TextureType} is \code{Triplanar}. Explicit \code{ProjectionX/Y/Z},
+\code{Angular} and \code{Custom} vertices keep their existing mapping
+semantics regardless of the material selector. Live procedural 3D brushes
+also keep their world-anchored isotropic 3D coordinate
+$q=\text{worldPos}\cdot\text{worldUVScale}$: the volumetric field is
+inherently coherent across octree cells and charts, so surface mapping is not
+applied to that 3D geometry. Loaded textures, dynamic snow, raster/TES
+displacement helpers, fallback procedural slices and the mapping debug views
+use the selector; the cache still resolves a procedural brush's mode from its
+base index (MSB cleared).
+\end{keyidea}
+
+\section{Data path, bindings and the per-hit cache}
+
+\code{SurfaceMappingManager} owns the active-mode state machine, background
+preprocessing futures, revision/generation acceptance, persistent host-mapped
+GPU buffers and optional GPU statistics readback. It keeps independent seed
+(SDF) and chart (spline) caches and can publish both simultaneously for
+different materials.
+
+\begin{modulebox}[Surface mapping data flow]
+\begin{enumerate}
+\item \code{MyApp::refreshRaymarchTable()} publishes a new octree raymarch
+revision and calls \code{SurfaceMappingManager::notifySceneRevision()} with
+the enabled Solid octrees, full/incremental flag, optional scoped dirty world
+AABB and revision number. The manager snapshots the SDF trees.
+\item \code{MyApp} computes the per-material non-triplanar mode bitmask from
+the material table and calls \code{SurfaceMappingManager::setRequestedModes()}.
+\code{update()} clamps settings, polls the background future and discards
+results whose generation, revision or mode is no longer requested.
+\item One background worker builds SDF seeds and/or spline charts for the
+requested modes (seeds first when both are requested). Full builds place
+candidates nearest the camera first; incremental builds rebuild only records
+affected by the dirty box while keeping unaffected fixed records so their
+coordinates do not jump.
+\item Finished caches pack into compact std430 tables and combine into one
+publication: binding~42 stores \code{vec4} words (11 words per seed, then
+chart headers at \code{mappingChartMeta.x} and 16 words per chart spline
+cell); binding~43 stores spatial-grid linked-list heads (seed grid at offset
+0, chart grid at \code{mappingChartGridDim.x}); binding~44 is the optional
+atomic statistics buffer. The appended UBO mapping block carries counts, grid
+origins/cell sizes/dimensions/offsets and walk/inverse parameters.
+\item \code{shaders/includes/SurfaceMapping.glsl} resolves each material's
+mode from \code{Material::normalParams.w} and prepares one per-hit cache from
+the canonical undisplaced hit position and geometric normal and the union of
+mode bits reachable by the hit's material mixes.
+\item Until a requested non-triplanar mode is ready, that mode publishes zero
+counts so the shader takes the unchanged Triplanar fallback for materials
+selecting it. Materials selecting Triplanar or another ready mode are
+unaffected.
+\end{enumerate}
+\end{modulebox}
+
+The per-hit preparation lives at the top of \code{shadeSolidSurface}:
+\code{surfaceMappingModeMaskForBrush()} scans the direct/group/terrain-mix/
+explicit-texture-mix tables without evaluating noise to collect every mode
+bit a corner brush can reach; the three corner brushes' masks plus the snow
+material's mode (when dynamic snow is enabled) are ORed, and
+\code{surfaceMappingPrepare(fragPosWorldNotDisplaced, geomN, mask)} evaluates
+each requested mode once through one raw-evaluator call site. The hit cache
+stores one \code{SurfaceMappingResult} for SDF and one for spline; each
+contribution calls \code{surfaceMappingGetForMode()} or
+\code{surfaceMappingGetForMaterial()} and receives:
+
+\begin{itemize}
+\item \code{uv}: a world-metre coordinate;
+\item \code{tangent}, \code{bitangent}, \code{normal}: one right-handed
+orthonormal surface frame with $N$ the canonical geometric normal and
+$B=\operatorname{cross}(N,T)$;
+\item validity/fallback/invalid flags, seed or chart id, step count,
+curvature, chart boundary, overlap weight, distortion and diagnostic positions.
+\end{itemize}
+
+One hit with mixed corner materials therefore keeps per-contribution modes and
+scales: an organic SDF-mapped rock contribution and a man-made Triplanar or
+spline contribution on the same hit each sample with their own coordinate
+generator, while each contribution still sees one coherent UV and frame across
+all of its channels. The raw per-vertex \code{computeMaterialUVs()} result
+remains the Triplanar/projection fallback and the coordinate for debug and
+displacement consumers. Contributions override the Triplanar-mode coordinate
+with the cached mapped UV scaled by the per-vertex UV scale
+(\code{fragUVScale0/1/2}) and the contribution's mix scale.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l L{3.5cm}Y@{}}
+\toprule
+Channel & Path & Coordinate/frame use \\
+\midrule
+Albedo + opacity & \code{computeSurfaceMappedAlbedoAlpha} & Same mapped UV;
+albedo alpha blends with mix weights. \\
+Normal & \code{computeSurfaceMappedNormal} & Normal-map texel decoded,
+\code{applyNormalConvention} (\code{flipNormalY}/\code{swapNormalXZ}), then
+transformed with $(T,B,N)$: $+x$ follows $\mathrm{d}S/\mathrm{d}u$ and $+y$
+follows $\mathrm{d}S/\mathrm{d}v$. \\
+Roughness / AO & \code{computeSurfaceMappedRoughness}/\code{AO} & Dominant
+contribution samples the same mapped UV. \\
+Height / bump & \code{sampleSurfaceMappedHeight} & Same mapped UV passed
+through \code{mappingHeightUV()}, which applies \code{invertHeight} (flip
+$v$) and \code{invertWidth} (flip $u$). \\
+Displacement & raster/TES helper & Each material routes through its selected
+mapped coordinate; the raymarch traversal field retains Triplanar height
+projection under \code{OCTREE_NO_MAPPING_FIELD} to keep trace compile size
+bounded. \\
+Dynamic snow & \code{Snow_001} mode & \code{surfaceMappingGetForMode(snowMode)}
+times \code{snowScale} and its mapped tangent frame drive snow albedo, normal,
+roughness and AO in full and compact secondary solid shading; missing patches
+fall back to Triplanar. \\
+\bottomrule
+\end{tabularx}
+\caption{All material channels consume the same contribution coordinate and
+right-handed frame.}
+\label{tab:surface-mapping-channels}
+\end{table}
+
+Trace and telemetry entry points define \code{SURFACE_MAPPING_DISABLED} so
+\code{SurfaceMapping.glsl} compiles to tiny stubs there; the hot traversal
+module does not duplicate the shading mapping call graph. The solid and water
+shading modules compile the full evaluator. Screen-space derivatives of the
+generated UV feed the UV-density and distortion diagnostics. The shading
+geometric normal always comes from the canonical undisplaced hit, so normal
+perturbation never changes the parameterization.
+
+\section{Triplanar: exact weights, projections and invert flags}
+
+Triplanar is the reference and fallback path. With the canonical geometric
+normal $n$ normalized, the blend weights are computed from the absolute
+components with the configurable dead-zone threshold $t$ and exponent
+$e=\max(1,\text{triplanarExponent})$:
+\begin{equation}
+\tilde w_i = \max\!\left(|n_i|-t,\,0\right)^e,\qquad
+w_i = \frac{\tilde w_i}{\tilde w_x+\tilde w_y+\tilde w_z+10^{-6}}.
+\label{eq:triplanar-weights}
+\end{equation}
+Defaults are \code{triplanarThreshold = 0.12} and
+\code{triplanarExponent = 1.0}. Each projection uses the geometric-normal sign
+so both sides of a surface read right-side up, and multiplies by the
+per-vertex UV scale $s$:
+\begin{align}
+\text{axis X:}\quad & uv_X =
+ \begin{cases}(-z,-y)& n_x\ge0\\(z,-y)& n_x<0\end{cases}\; s,\\
+\text{axis Y:}\quad & uv_Y =
+ \begin{cases}(x,z)& n_y\ge0\\(x,-z)& n_y<0\end{cases}\; s,\\
+\text{axis Z:}\quad & uv_Z =
+ \begin{cases}(x,-y)& n_z\ge0\\(-x,-y)& n_z<0\end{cases}\; s.
+\end{align}
+Albedo and alpha blend one fetch per projection with the $w_i$ weights; the
+normal path decodes and convention-corrects the normal texel at each active
+projection, blends the tangent-space samples by the renormalized weights and
+performs one basis transform around the surface normal. Roughness and AO are
+low-frequency and fetch only the dominant projection, selected branchlessly
+with ties preferring X then Y. Height-style sampling applies the material's
+\code{invertHeight}/\code{invertWidth} flags through \code{mappingHeightUV()}
+in the shared height path. The per-vertex scale is kept per corner and
+projection occurs before barycentric blending; blending scale values before
+projection would introduce a cross-term that stretches patterns and makes
+texture swim across cell seams.
+
+\section{SDF Surface-Following (Implicit UVs)}
+
+\subsection{CPU seed graph}
+
+\begin{enumerate}
+\item \textbf{SDF sampler.} \code{SurfaceMappingSdf} snapshots the enabled
+Solid octrees and samples their union field with the same trilinear
+finite-corner reconstruction as the GPU march (\code{Octree::getSdfAt} and
+\code{getSdfAndGradient}). Each evaluation increments a per-worker counter
+reported in diagnostics.
+\item \textbf{Seed placement.} A deterministic world-space lattice with
+spacing \code{sdfMappingSeedSpacing} (default 30~m, clamped 2--256~m) is
+projected onto the SDF zero set with bounded Newton iterations (8 iterations,
+tolerance $\max(10^{-3},10^{-4}\cdot\text{spacing})$). Lattice points whose
+starting field exceeds $0.85\cdot\text{spacing}$ or whose projection moves
+farther than $1.5\cdot\text{spacing}$ are rejected. Up to
+\code{kMaxSeeds = 1024} seeds are kept nearest the camera, with a
+deterministic cell-key tie break.
+\item \textbf{Directed log-map graph.} Adjacent seeds within
+\code{sdfMappingMaxPatchRadius} (default 36~m, clamped at least to the
+spacing) are connected. Each direction gets a bounded geodesic logarithmic
+map; edges store geodesic distance, signed frame angle between seed reference
+frames and log-map coordinates in each seed's frame. The adjacency degree is
+limited to \code{sdfMappingMaxConnections} (default 6, clamped 1--8; the GPU
+loop constant cap is 8), keeping the graph sparse and the GPU candidate loop
+bounded.
+\item \textbf{Frame and offset alignment.} Each seed's frame angle and UV
+offset are solved by BFS initialization followed by weighted Gauss-Seidel
+relaxation over the seed adjacency graph (up to 200 iterations, $\pi$-wrapped
+angles, residual tolerance $10^{-5}$). Connected components touching an
+incremental fixed seed keep those seeds fixed; otherwise the smallest cell key
+anchors the component, removing global gauge freedom. Incremental dirty-box
+updates rebuild only seeds intersecting the dirty region and keep unaffected
+seeds fixed so their coordinates do not jump.
+\item \textbf{GPU packing.} Each seed occupies 11 \code{vec4} words: word 0
+position and max walk radius; word 1 reference tangent $e_1$ and validity;
+word 2 UV offset and spatial-grid linked-list next index; words 3--10 hold up
+to eight adjacency records (neighbour index and distance). A spatial hash
+grid of linked-list heads indexes seeds by world cell.
+\end{enumerate}
+
+\subsection{GPU logarithmic-map query}
+
+\code{smSdfValueGradient} descends the octree raymarch table to the stored
+cell containing the query point and reconstructs the union SDF and its
+unnormalized trilinear gradient. When a point lies just across a cell
+boundary in an omitted Empty/Solid child, the sampler snaps to the nearest
+stored Surface sibling, evaluates that sibling's local field at the snapped
+boundary point and extrapolates the signed value back to the original point
+with the gradient. This avoids the coarse parent-field gradient on surfaces
+aligned with cell boundaries. \code{smProjectOntoSurface} is a bounded
+Newton projection onto the zero set.
+
+The logarithmic-map walk \code{smComputeLogMap} integrates from the query
+point toward a seed inside a bounded step budget
+(\code{sdfMappingIntegrationSteps} default 16, clamped 4--64 in settings,
+1--64 in the shader):
+
+\begin{enumerate}
+\item Read the query SDF gradient and normalize it to the surface normal
+$n$; reject non-finite or degenerate starts.
+\item For each step, project the vector toward the seed onto the tangent
+plane, normalize it to direction $v$, and compute the step length. In
+curvature-aware mode (default true) a secant estimate gives a directional
+curvature $\kappa$, $\alpha=-\kappa/|\nabla F|$, and an ellipsoidal step
+\begin{equation}
+s = \frac{\|seed-cur\|}{\text{steps remaining}},\qquad
+\tau = s\sqrt{\frac{2}{\sqrt{1+s^2\alpha^2}+1}},
+\end{equation}
+with second-order midpoint normal displacement
+$\tfrac12\tau^2\alpha n$. The non-curvature path uses the plain chordal
+substep.
+\item Evaluate the SDF at the stepped point, form $n_\text{next}$, project
+back onto the zero set with one Newton correction and reject non-finite
+results. A sharp-normal guard rejects steps whose normal changes by more
+than the configured tolerance: \code{SM_SHARP_TOL = 0.35} is applied as
+$\operatorname{dot}(n_\text{next},n) < 1-0.35 = 0.65$ (note the threshold is
+the cosine 0.65, not 0.35; the CPU mirror uses the same $1-\text{tolerance}$
+form).
+\item Accumulate geodesic arc length (Simpson quadrature of the speed in
+curvature-aware mode, chord length otherwise), update parallel transport with
+the minimal rotation \code{smMinimalRotation(nNext, n)} (Rodrigues with an
+antipodal 180-degree fallback), and enforce the maximum walk radius. Walking
+is complete when the remaining distance to the seed is below
+\code{SM_MIN_WALK = 0.05}.
+\item Return the accumulated length expressed in the seed's transported
+reference frame, the distance, step count, curvature, remaining distance and
+parallel-transport matrix. The walk ends with the minimal rotation from the
+final normal to the seed normal.
+\end{enumerate}
+
+The query uses two passes over the spatial grid. Pass 0 first computes the
+nearest Euclidean seed in range and evaluates log maps only for seeds within
+$\text{nearest}+2\sigma$ ($\sigma=\code{sdfMappingBlendWidth}$, default 4~m).
+If no seed converges, pass 1 evaluates the remaining seeds within their own
+maximum walk radius; the geodesic Voronoi result is preserved while distant
+candidates avoid a full walk. Up to two frontier graph neighbours within the
+blending range are evaluated. \code{smGetWeight} implements the Implicit-UVs
+blend with $dV_{ij}=(d_{Xp_i}^2-d_{Xp_j}^2)/(2d_{P_iP_j})$, smoothstep kernel
+$W(t)=3t^2-2t^3$ and transition width $\sigma$; the own coordinate is blended
+with up to two neighbour coordinates using the normalized pair weights. The
+transported seed tangent frames are averaged, projected onto the canonical
+geometric normal, normalized and paired with $B=\operatorname{cross}(N,T)$ to
+make the right-handed frame. A failed or missing patch returns the explicit
+invalid/fallback result.
+
+GPU counters and failure buckets cover SDF evaluations, walk steps, seed
+candidates, chart evaluations, inverse iterations/valid inverses,
+valid/invalid/fallback hits, overlap candidates, chart rejects, texture
+fetches, and walk failures split into started, init SDF, step SDF, non-finite,
+sharp normal, max-walk and convergence failures.
+
+\section{Smoothed Geodesic Splines (Madan and Levin 2025)}
+
+\subsection{CPU chart construction}
+
+\begin{enumerate}
+\item \textbf{Chart placement.} Chart origins come from a deterministic world
+lattice whose placement spacing equals \code{splineMappingMaxRadius} (default
+32~m, clamped 1--512~m; chart radius and placement spacing are linked).
+Origins are Newton-projected onto the SDF zero set and the nearest camera
+candidates are kept up to \code{kMaxCharts = 1024}; failed projections and
+failed chart builds are counted as rejected candidates. Duplicate origins
+within 30\% of the spacing are rejected.
+\item \textbf{Radial curve fan.} For each origin the builder traces an even
+bundle of \code{splineMappingRadialCurves} radial curves (default 12, clamped
+to even values 4--32) for up to
+\code{splineMappingMaxRadialSteps} steps (default 8, range 1--16) of
+\code{splineMappingRadialStep} metres (default 4~m, so default chart
+reach is 32~m). A curve advances toward its target chord length with
+curvature-sensitive substepping: it tests the candidate end normal and
+requires
+$\operatorname{dot}(n_\text{end},n)\ge\code{splineMappingNormalAlignment}$
+(default $\cos(\pi/4)\approx0.70710678$). If violated, a 12-step bisection
+finds the largest feasible substep along the chord (at most 96 substeps per
+step), the end point is Newton-projected back to the surface (10 iterations)
+and the tangent is parallel-transported by the minimal rotation then
+projected into the new tangent plane.
+\item \textbf{Ring holonomy smoothing.} After all curves complete a step,
+the ring of transported tangents is smoothed for holonomy with the Madan \&
+Levin cyclic tridiagonal regularizer
+\begin{equation}
+(\mat{L}_\text{cyclic}+\kappa \mat{I})\,\theta = a_i-a_{i+1},\qquad
+\kappa=\code{splineMappingHolonomyStrength},
+\label{eq:holonomy-solve}
+\end{equation}
+where $a_i$ is the signed residual angle between curve $i+1$'s tangent and
+the parallel transport of curve $i$'s tangent into the next tangent plane and
+$\mat{L}_\text{cyclic}$ has diagonal 2 and off-diagonal/corner $-1$. The
+default $\kappa=0.05$ (settings clamp 0.001--1, solver clamp $10^{-5}$--4).
+The cyclic system is solved in double precision via Sherman--Morrison plus
+the Thomas tridiagonal algorithm; each curve tangent is rotated about its
+normal by the solved $\theta_i$ and re-projected.
+\item \textbf{Cubic splines.} For each angular sector $k$, a natural uniform
+$C^2$ cubic radial spline is fit through the control points of the opposite
+sector, the origin and the forward sector points, with spacing
+$\Delta r=\code{radialStep}$. The forward half of its coefficients
+$(C_0,C_1,C_2,C_3)$ per radial segment $q$ and sector $k$ is retained; then
+periodic $C^2$ cubic angular splines are fit over $\theta$ for each of the
+four radial coefficient functions (dense cyclic quadratic solve with
+diagonal 4 and off-diagonal/corner 1). The chart surface is
+\begin{equation}
+S(r,\theta) = \sum_{i=0}^{3} c_i(\theta)\,r^i,
+\end{equation}
+where within each angular sector $c_i(\theta)$ is itself a cubic polynomial
+evaluated in local sector angle. Each cell stores four radial coefficient
+functions times four angular cubic coefficients (base/B/C/D) as
+$4\times4$ \code{vec3} embedded in 16 \code{vec4} words; the chart header is
+five \code{vec4} words (origin/validity, normal/radial step, e1/data offset,
+alignment cosine/sine/UV offset, radial curves/segments/max radius/linked
+list).
+\item \textbf{Overlap alignment.} Overlapping charts are found by spatial
+hash (cell size $\max(\text{maxRadius},1)$) with a $\pm2$ cell search. For
+each overlapping pair, samples on two rings at $0.55$ and $0.85$ of the
+smaller validity radius are evaluated in chart A with sampling density
+\code{splineMappingSampleDensity} (default 1.0, range 0.25--4), inverted in
+chart B and compared. The signed angle between their world tangent frames
+gives an alignment rotation edge weighted by $1/\max(1,d)$; BFS initializes
+angles and up to 200 Gauss-Seidel iterations align chart rotation angles and
+UV offsets over the overlap graph, keeping incremental fixed charts fixed and
+anchoring each component deterministically otherwise.
+\end{enumerate}
+
+\subsection{GPU inverse query and overlap blend}
+
+A spatial hash finds chart origins within their validity radius. The shader
+evaluates each candidate chart with \code{smInvertChart}:
+\begin{enumerate}
+\item Start from the chart origin's tangent-plane projection: project the
+world offset onto $(e_1,e_2)$ to initialize $r$ and $\theta$, rejecting
+points beyond $1.5\times$ the maximum radius.
+\item Iterate a bounded Gauss-Newton solve on the spline surface using the
+analytic spline value and the analytic derivatives $\partial S/\partial r$
+and $\partial S/\partial\theta$. The two-by-two normal system is solved for
+$(\Delta r,\Delta\theta)$, with the radial step clamped to
+$\pm0.75\,\Delta r$ and angular step to $\pm1$ radian; residual and
+parameter bounds gate acceptance. The default maximum iteration count is 6
+and tolerance is $\max(0.01,\code{radialStep}\cdot0.02)$. Failed inverses
+increment chart rejects.
+\item Every valid overlapping chart contributes its rotated aligned UV
+$\mat{R}(\text{uvCos},\text{uvSin})(r\cos\theta,r\sin\theta)+\text{uvOffset}$
+and world tangent $(T,B)$ from the spline derivatives. Weight is a smooth
+overlap band near the validity radius,
+$w=1-\operatorname{smoothstep}(\text{validity}-\text{blend},\text{validity},r)$
+with \code{splineMappingOverlapBlend} default 6~m (clamped 0.1--64), floored
+at $10^{-4}$. UV and tangent are weighted-summed, the tangent is projected
+onto the canonical normal and normalized, and
+$B=\operatorname{cross}(N,T)$ completes the right-handed frame.
+\item Zero valid charts return the explicit invalid/fallback result.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}, node distance=3mm and 4mm]
+  % Panel (a): SDF surface-following pipeline
+  \begin{scope}[shift={(0,0)}]
+    \node[font=\small\bfseries] at (2.15,7.9) {(a) SDF Surface-Following};
+    \node[cpu,text width=3.7cm] (a1) at (2.15,7.05)
+      {\textbf{CPU: seed lattice} 30~m default\\project via bounded Newton};
+    \node[cpu,text width=3.7cm,below=3mm of a1] (a2)
+      {adjacent seeds $\le36$~m, degree 6\\directed log-map edges};
+    \node[cpu,text width=3.7cm,below=3mm of a2] (a3)
+      {BFS init + weighted Gauss--Seidel\\anchor gauge; dirty-box update};
+    \node[cpu,text width=3.7cm,below=3mm of a3] (a4)
+      {pack 11 vec4/seed + spatial grid\\ $\le1024$ seeds on bindings 42/43};
+    \node[gpu,text width=3.7cm,below=3mm of a4] (a5)
+      {\textbf{GPU:} two-pass grid query\\curvature-aware walk, 16 steps};
+    \node[gpu,text width=3.7cm,below=3mm of a5] (a6)
+      {Newton reprojection, sharp guard\\parallel transport, frontier blend};
+    \node[io,text width=3.7cm,below=3mm of a6] (a7)
+      {UV + right-handed frame\\fallback to Triplanar on no patch};
+    \draw[flow] (a1) -- (a2);
+    \draw[flow] (a2) -- (a3);
+    \draw[flow] (a3) -- (a4);
+    \draw[flow] (a4) -- (a5);
+    \draw[flow] (a5) -- (a6);
+    \draw[flow] (a6) -- (a7);
+  \end{scope}
+  % Panel (b): spline pipeline
+  \begin{scope}[shift={(5.05,0)}]
+    \node[font=\small\bfseries] at (2.15,7.9) {(b) Smoothed Geodesic Splines};
+    \node[cpu,text width=3.7cm] (b1) at (2.15,7.05)
+      {\textbf{CPU: chart origins} 32~m\\project; keep $\le1024$ nearest};
+    \node[cpu,text width=3.7cm,below=3mm of b1] (b2)
+      {12 radial curves $\times$ 8 steps $\times$ 4~m\\cos gate 0.7071 + bisection};
+    \node[cpu,text width=3.7cm,below=3mm of b2] (b3)
+      {cyclic tridiagonal holonomy\\ $(\mat{L}_\text{cyclic}+\kappa I)\theta=a_i-a_{i+1}$};
+    \node[cpu,text width=3.7cm,below=3mm of b3] (b4)
+      {natural radial + periodic angular cubics\\16 vec4/cell, $S(r,\theta)$};
+    \node[cpu,text width=3.7cm,below=3mm of b4] (b5)
+      {spatial-hash overlap inversion\\weighted Gauss--Seidel rotation/offset};
+    \node[gpu,text width=3.7cm,below=3mm of b5] (b6)
+      {\textbf{GPU:} Gauss--Newton inverse\\analytic spline derivatives};
+    \node[gpu,text width=3.7cm,below=3mm of b6] (b7)
+      {overlap blend 6~m smoothstep\\valid/chart invalid counters};
+    \node[io,text width=3.7cm,below=3mm of b7] (b8)
+      {aligned UV + right-handed frame\\fallback to Triplanar on no chart};
+    \draw[flow] (b1) -- (b2);
+    \draw[flow] (b2) -- (b3);
+    \draw[flow] (b3) -- (b4);
+    \draw[flow] (b4) -- (b5);
+    \draw[flow] (b5) -- (b6);
+    \draw[flow] (b6) -- (b7);
+    \draw[flow] (b7) -- (b8);
+  \end{scope}
+  % Panel (c): shared per-hit dispatch
+  \begin{scope}[shift={(10.1,0)}]
+    \node[font=\small\bfseries] at (2.0,7.9) {(c) Shared per-hit path};
+    \node[box,text width=3.5cm] (c1) at (2.0,7.05)
+      {hit: canonical undisplaced position\\+ geometric normal};
+    \node[box,text width=3.5cm,below=3mm of c1] (c2)
+      {union mode bits of the three corners\\+ dynamic snow material};
+    \node[box,text width=3.5cm,below=3mm of c2] (c3)
+      {\code{surfaceMappingPrepare}: evaluate each requested mode once};
+    \node[box,text width=3.5cm,below=3mm of c3] (c4)
+      {per-contribution mode + scale selects\\cached UV and $(T,B,N)$};
+    \node[box,text width=3.5cm,below=3mm of c4] (c5)
+      {albedo/opacity, normal, roughness, AO, height/bump, snow};
+    \node[box,fill=red!5,draw=bad!65,text width=3.5cm,below=3mm of c5] (c6)
+      {mode count zero / stale / missing patch\\ $\Rightarrow$ unchanged Triplanar fallback};
+    \node[box,fill=ink!4,draw=muted!65,dashed,text width=3.5cm,below=3mm of c6] (c7)
+      {explicit Projection/Angular/Custom vertices\\and live 3D procedural brushes bypass};
+    \draw[flow] (c1) -- (c2);
+    \draw[flow] (c2) -- (c3);
+    \draw[flow] (c3) -- (c4);
+    \draw[flow] (c4) -- (c5);
+    \draw[flow] (c5) -- (c6);
+    \draw[flowd] (c6) -- (c7);
+  \end{scope}
+\end{tikzpicture}
+\caption{Surface mapping end-to-end. Panels (a) and (b) show the CPU
+preprocessing and bounded GPU query for the two non-triplanar algorithms;
+panel (c) shows the shared per-hit mode mask, one-evaluation-per-mode cache and
+fallback rules that give every material contribution one coherent UV and
+right-handed frame across all channels.}
+\label{fig:surface-mapping-flow}
+\end{figure}
+
+\section{Incremental caching, publication and async safety}
+
+\code{SurfaceMappingManager} snapshots the SDF trees when a raymarch revision
+is published. A revision with a scoped dirty world AABB requests incremental
+rebuilds per mode when that mode's cache revision matches the previous
+revision; a full rebuild clears the cache. Camera position and LoD changes
+alone do not publish a mapping revision and never invalidate chart or seed
+coordinates; only the candidate pruning preference is camera-relative at
+build time. Each background job carries generation, requested revision, mode
+and a settings copy. Results whose generation, revision or mode is no longer
+requested are discarded (\code{Stats::discards}); stale futures can never
+overwrite newer revisions. One worker runs at a time; when both modes are
+requested the manager builds SDF seeds before the more expensive spline
+charts.
+
+Changing the material table's effective modes calls
+\code{setRequestedModes()}: cached tables whose revision matches are
+republished immediately (seed and chart data are combined into one data
+buffer and one grid buffer with \code{mappingChartMeta.x} and
+\code{mappingChartGridDim.x} offsets), otherwise zero counts fall back to
+Triplanar for the missing mode until its worker finishes. Changing the
+advanced SDF/spline parameters changes the build-settings hash and schedules a
+full rebuild for that mode. The GPU buffers are persistent host-mapped
+storage buffers with \code{SHADER_DEVICE_ADDRESS_BIT} so classic descriptor
+writes and the descriptor-buffer path can both rewrite them after a resize.
+The mapping UBO block is appended after the lighting block; all pre-existing
+offsets stay unchanged.
+
+\section{Dedicated scene, diagnostics, tests and benchmarks}
+
+The built-in \code{surface-mapping} scene (headless
+\code{VULKAN_SURFACE_MAPPING_SCENE=1} or
+\code{VULKAN_GENERATE_SCENE=surface-mapping}) builds five objects in one
+$\pm512$~m root cube: \textbf{A} sphere (closed surface, local orientation
+and chart coverage), \textbf{B} torus (curved topology, transport and angular
+continuity), \textbf{C} complex rock/Perlin terrain box (high curvature),
+\textbf{D} recursive composite SDF CSG (smooth union/subtraction/intersection,
+thin capsule and cave overhang) and \textbf{E} wide wavy terrain slab (16~m
+tiles across chunk/LoD boundaries). All five share one \code{Triplanar}
+per-vertex mode and default material 7 (\code{Rough_rock_021}), which is
+organic/natural and therefore uses per-material SDF Surface-Following unless
+overridden. \code{VULKAN_TEST_MATERIAL_BASE=6} selects the
+checkerboard-like \code{Linoleum_Floor_001} source for continuity checks.
+Headless overrides are:
+\begin{itemize}
+\item \code{VULKAN_SURFACE_MAPPING_MODE=triplanar|sdf|spline} assigns one
+algorithm to every material in the table for global comparison.
+\item \code{VULKAN_SURFACE_MAPPING_MATERIAL_MODE="<material>:<mode>[,<...>]"}
+overrides individual selector entries (0 Triplanar, 1 SDF, 2 Spline), useful
+for a mixed hit with one SDF and one spline material.
+\item \code{VULKAN_SURFACE_MAPPING_STATS=1} enables optional atomic GPU
+counters (which materially slow the mapping shaders and are run separately
+from timing captures).
+\end{itemize}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}r L{5.2cm}Y@{}}
+\toprule
+ID & Debug view & Shows \\
+\midrule
+80 & Mapping Checkerboard (UV) & 1~m world-metre checker of the generated
+UV; magenta in invalid selected-mode regions. \\
+81 & Mapping UV Density & Screen-space derivative density heatmap. \\
+82--84 & Mapping Tangent / Bitangent / Normal & World-space mapping frame
+encoded as RGB. \\
+85 & Mapping Seeds & Hash colour per nearest seed plus seed position marker. \\
+86 & Mapping Chart Origins & Hash colour per winning chart plus origin
+marker. \\
+87 & Mapping Chart Boundaries & Normalized $r/\text{validityRadius}$ contour
+near chart edges. \\
+88 & Mapping Chart Overlap & Number of valid blended chart candidates. \\
+89 & Mapping Chart IDs & Stable hash colour per winning chart id. \\
+90 & Mapping Invalid Regions & Green valid, red invalid/no patch. \\
+91 & Mapping Fallback Regions & Dark valid, yellow Triplanar fallback. \\
+92 & Mapping Step Count & Geodesic walk / inverse iteration heat. \\
+93 & Mapping Curvature & SDF directional curvature estimate heat. \\
+94 & Mapping UV Distortion & UV Jacobian anisotropy and distortion heat. \\
+\bottomrule
+\end{tabularx}
+\caption{Mapping debug views 80--94. They describe the dominant corner's
+material mode. The Settings widget reports requested modes, seed/chart counts,
+build timings, memory and optional GPU counters.}
+\label{tab:surface-mapping-debug}
+\end{table}
+
+The Settings widget \textbf{Surface Texture Mapping} section shows the
+requested SDF/Spline modes, active/valid/invalid seed and chart counts,
+accepted/rejected candidates, full/incremental build counts, CPU SDF
+evaluations, preprocessing milliseconds, GPU buffer memory and optional GPU
+counters. Shared tuning defaults are: SDF seed spacing 30~m, max patch radius
+36~m, blend width 4~m, integration steps 16, max connections 6,
+curvature-aware integration true; splines radial curves 12, radial step 4~m,
+max radius 32~m (also placement spacing), max radial steps 8, normal
+alignment 0.70710678, holonomy strength 0.05, overlap sample density 1.0 and
+overlap blend 6~m. These settings are clamped on snapshot and the build
+settings hash covers them, but explicitly excludes camera position and LoD.
+
+The CPU test \code{tests/surface_mapping_test.cpp} (run by
+\code{scripts/test_surface_mapping.sh} with no Vulkan device) validates
+minimal-rotation parallel transport (orthogonality, handedness and antipodal
+safety), the cyclic/periodic tridiagonal solver against dense matrix
+products, planar chart spline evaluation/derivatives and bounded inverse
+recovery, out-of-domain rejection and overlapping chart UV alignment.
+\code{scripts/bench_surface_mapping.sh} runs the A--E scene across modes and
+resolutions with optional statistics runs.
+
+\begin{metricbox}[Measured A--E scene results (RADV Radeon 680M, debug)]
+Documented timings with the debug build on an AMD Ryzen 9 6900HX / Radeon
+680M (RADV, Linux), 12 ready frames per timing row, optional counters off:
+\begin{center}\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{}l l r r l Y@{}}
+\toprule
+Resolution & Mode & GPU mean ms & Build ms & Seeds/charts & Valid/invalid/fallback \\
+\midrule
+1280$\times$720 & Triplanar & 98.75 & 0 & 0/0 & n/a \\
+1280$\times$720 & SDF Surface-Following & 147.70 & 971 & 995/0 &
+617{,}512 / 2{,}014 / 2{,}014 (0.33\%) \\
+1280$\times$720 & Geodesic Splines & 120.41 & 4{,}596--5{,}016 & 0/868 &
+586{,}228 / 33{,}298 / 33{,}298 (5.37\%) \\
+1920$\times$1080 & Triplanar & 217.86 & 0 & 0/0 & n/a \\
+1920$\times$1080 & SDF Surface-Following & 320.27 & 980 & 995/0 & not re-counted \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The 1080p spline timing was not captured because the high-resolution
+swapchain path intermittently stalled during setup; no value is estimated
+for it. Counter runs at 720p report 1,654,488 SDF walks with 113,508
+failures (56,878 sharp-normal, 28,204 max-walk, 28,426 convergence), 19.2M
+seed candidates, 27.6M GPU SDF evaluations and 25.9M walk steps. Spline
+counters report 1,751,936 valid inverses from 1,208,530 inverse iterations,
+2,315,804 overlap candidates, 563,868 chart rejects, 868 valid cached charts
+and 11.6M chart evaluations. Mapping data/grid memory measured 175,120~B +
+6,552~B for SDF and 20,510,528~B + 9,660~B for 868 spline charts plus a
+small stats buffer. All logged runs were checked for validation errors and
+reported none for Triplanar, SDF, spline, material-picker and dynamic-snow
+configurations.
+\end{metricbox}
+
+\begin{decisionbox}[Per-material selector with Triplanar fallback]
+Each material owns its mapping algorithm because the right parameterization
+depends on the material family: natural/organic surfaces benefit from geodesic
+continuity, while man-made patterns and video textures expect predictable
+world-axis projection. Rather than making one algorithm global, the engine
+resolves the mode per material and per contribution, caches each requested
+mode once per hit, and keeps the unchanged Triplanar projection as the
+zero-count, missing-patch and stale-cache fallback. This bounds the risk of
+preprocessing failures and keeps trace/telemetry shader compiles small.
+\end{decisionbox}
+
+\begin{invariantbox}[Mapping contracts]
+\begin{itemize}
+\item One UV and one right-handed frame per material contribution per hit
+feeds albedo/opacity, normal, roughness, AO, height/bump, displacement
+helpers and snow; the geometric normal comes from the canonical undisplaced
+hit.
+\item Missing, stale or zero-count non-triplanar cache data never yields
+garbage or NaN: the selected mode returns invalid and the unchanged Triplanar
+path takes over; diagnostics count invalid and fallback hits.
+\item Per-hit working modes are the union of all reachable corner-brush modes
+(plus snow), prepared once; each requested mode is evaluated through one raw
+call site.
+\item The trace/telemetry traversal modules compile the mapping evaluator out
+(\code{SURFACE_MAPPING_DISABLED}) and keep the Triplanar displacement field
+via \code{OCTREE_NO_MAPPING_FIELD}; shading modules own the full mapping.
+\item Revision/generation/mode checks discard stale background results.
+Camera-only motion never changes published seed or chart coordinates.
+\end{itemize}
+\end{invariantbox}
+
+\begin{pitfallbox}[Numerical and design pitfalls]
+\begin{itemize}
+\item The SDF walk sharp-feature tolerance constant is 0.35 but the guard is
+$\operatorname{dot}(n_\text{next},n)\ge1-0.35=0.65$. Treating 0.35 as the
+minimum cosine would accept far larger normal jumps than the code permits.
+\item The spline chart placement spacing is tied to the maximum chart radius
+(default 32~m); changing one without the other is not exposed as an
+independent control.
+\item SDF and spline inverse/fallback rates are geometry-dependent: the A--E
+scene concentrates spline invalid/fallback hits on the complex CSG/rock and
+sharp chart boundaries while SDF is around 0.3\%; do not quote one number as
+universal.
+\item Mapped surface coordinates are applied only to \code{Triplanar}
+per-vertex corners and not to true 3D procedural fields. Height inversion is
+applied through \code{mappingHeightUV()} only on the height/bump path so
+albedo and normal stay aligned with the authored texture orientation.
+\item Counter runs with \code{VULKAN_SURFACE_MAPPING_STATS=1} materially slow
+the mapping shaders; never mix counter-enabled timing with the timing table.
+\end{itemize}
+\end{pitfallbox}
+
+\begin{retiredbox}[Removed global selector and 2D substitutes]
+The former global surface-mapping selector was removed; the selector is now
+per material and the raw \code{Settings} slot is reserved only for serialized
+layout stability. A screen-space/projected fallback that ignored connectivity
+or a per-chart global gauge is not a supported mode: Triplanar remains the
+explicit local reference/fallback, and both geodesic algorithms solve their
+frame/offset gauges over their seed/chart graphs.
+\end{retiredbox}

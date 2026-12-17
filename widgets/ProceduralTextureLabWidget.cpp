@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 
@@ -92,6 +93,10 @@ void ProceduralTextureLabWidget::setSceneActive(bool active) {
 
 void ProceduralTextureLabWidget::applyPreviewDebugMode() {
     if (!state_ || !settings_) return;
+    // An explicit headless debug-view override (VULKAN_DEBUG_MODE) must
+    // survive Lab scene activation and preset loads so diagnostics such as
+    // the SVSO virtual views are not replaced by the Lab preview mode.
+    if (std::getenv("VULKAN_DEBUG_MODE") != nullptr) return;
     settings_->debugMode = previewDebugId(state_->previewMode);
 }
 

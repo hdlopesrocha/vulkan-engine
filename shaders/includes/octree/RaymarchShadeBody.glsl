@@ -213,14 +213,40 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     mapFlag += matB.mappingEnabled ? w.y : 0.0;
     mapFlag += matC.mappingEnabled ? w.z : 0.0;
     const bool sampleNormals = (mapFlag > 0.5) || (ubo.normalMappingEnabled != 0u);
-    CornerMix c0 = evaluateCornerMix(idx.x, uvX0, uvY0, uvZ0, mw0, mappingUsesTriplanar(ttypes.x), h.basePos, geomN, N, sampleNormals, h.blend.uvScales[0]);
-    const bool same1 = (idx.y == idx.x && ttypes.y == ttypes.x);
-    const bool same20 = (idx.z == idx.x && ttypes.z == ttypes.x);
-    const bool same21 = (idx.z == idx.y && ttypes.z == ttypes.y);
-    CornerMix c1 = (w.y <= 0.0 || same1) ? c0
-        : evaluateCornerMix(idx.y, uvX1, uvY1, uvZ1, mw1, mappingUsesTriplanar(ttypes.y), h.basePos, geomN, N, sampleNormals, h.blend.uvScales[1]);
-    CornerMix c2 = (w.z <= 0.0 || same20) ? c0 : (same21 ? c1
-        : evaluateCornerMix(idx.z, uvX2, uvY2, uvZ2, mw2, mappingUsesTriplanar(ttypes.z), h.basePos, geomN, N, sampleNormals, h.blend.uvScales[2]));
+    const int cornerBrush[3] = int[3](idx.x, idx.y, idx.z);
+    const int cornerType[3] = int[3](ttypes.x, ttypes.y, ttypes.z);
+    const vec2 cornerUvX[3] = vec2[3](uvX0, uvX1, uvX2);
+    const vec2 cornerUvY[3] = vec2[3](uvY0, uvY1, uvY2);
+    const vec2 cornerUvZ[3] = vec2[3](uvZ0, uvZ1, uvZ2);
+    const vec3 cornerMw[3] = vec3[3](mw0, mw1, mw2);
+    const float cornerW[3] = float[3](w.x, w.y, w.z);
+    const vec2 cornerScale[3] = vec2[3](h.blend.uvScales[0], h.blend.uvScales[1], h.blend.uvScales[2]);
+    CornerMix cornerMix[3];
+    for (int ci = 0; ci < 3; ++ci) {
+        int src = -1;
+        if (ci > 0 && cornerW[ci] <= 0.0) {
+            src = 0;
+        } else if (ci > 0) {
+            for (int j = 0; j < ci; ++j) {
+                if (cornerBrush[j] == cornerBrush[ci] &&
+                    cornerType[j] == cornerType[ci]) {
+                    src = j;
+                    break;
+                }
+            }
+        }
+        if (src >= 0) {
+            cornerMix[ci] = cornerMix[src];
+        } else {
+            cornerMix[ci] = evaluateCornerMix(
+                cornerBrush[ci], cornerUvX[ci], cornerUvY[ci], cornerUvZ[ci],
+                cornerMw[ci], mappingUsesTriplanar(cornerType[ci]),
+                h.basePos, geomN, N, sampleNormals, cornerScale[ci]);
+        }
+    }
+    CornerMix c0 = cornerMix[0];
+    CornerMix c1 = cornerMix[1];
+    CornerMix c2 = cornerMix[2];
     vec3 albedoColor = c0.albedo * w.x + c1.albedo * w.y + c2.albedo * w.z;
     float albedoOpacity = clamp(c0.opacity * w.x + c1.opacity * w.y +
                                 c2.opacity * w.z, 0.0, 1.0);
@@ -822,8 +848,7 @@ vec3 rmShadeCompactWaterHit(vec3 rd, vec3 acceptedNormal) {
 // composited response (alpha = 1), so it terminates the layer chain like the
 // full primary water path's coverage.
 vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
-                         uint firstRoot, int firstBrush, vec3 firstNormal,
-                         RmHitShading firstShading) {
+                         uint firstRoot, int firstBrush, vec3 firstNormal) {
     const uint pixel = rvmPixelIndex();
     const bool vis = rvmEnabled();
     const bool transportContribution = rmTransportContribution();
@@ -852,13 +877,9 @@ vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
             alpha = 1.0;
         } else {
             rmInheritedLodSize = rmNodeSize(node);
-            RmHitShading h;
-            if (layer == 0) {
-                h = firstShading;
-            } else {
-                h = rmResolveHitShading(rmRoots[root].node, node,
-                                        brushIsValid(brush) ? brush : 0, curPos, rd, normal);
-            }
+            RmHitShading h = rmResolveHitShading(
+                rmRoots[root].node, node,
+                brushIsValid(brush) ? brush : 0, curPos, rd, normal);
             rmWriteFragGlobals(curPos, h);
             rmLayerRemainingT = transmittance;
             outColor = vec4(0.0);
@@ -1053,7 +1074,6 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
     // normal. Keeping the water normal clean is what makes the
     // reflection/refraction directions stable pixel-to-pixel.
     vec3 normal = vec3(0.0);
-    RmHitShading solidHit;
 #ifndef OCTREE_SOLID_ONLY_SHADE
     if (isWater) {
         // Reuse the normal rmHitAllowed already solved at this exact hit.
@@ -1086,135 +1106,6 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
         }
     }
 #endif // OCTREE_SOLID_ONLY_SHADE
-#ifndef OCTREE_WATER_ONLY_SHADE
-    if (!isWater) {
-        // Material / mapping payload of the hit cell. rmResolveHitShading()
-        // reconstructs the same up-to-three-material barycentric blend the
-        // raster TCS produces for the triangle under the hit, at the
-        // undisplaced base point the raster TES samples.
-        int material = brushIsValid(nearestBrush) ? nearestBrush : 0;
-        uint rootNode = rmRoots[nearestRoot].node;
-        solidHit = rmResolveHitShading(rootNode, nearestNode, material,
-                                       hitPos, rd, nearestNormal);
-        normal = solidHit.normal;
-        rmWriteFragGlobals(hitPos, solidHit);
-    }
-#endif // OCTREE_WATER_ONLY_SHADE
-
-#ifndef OCTREE_WATER_ONLY_SHADE
-    // ── True-displacement diagnostics ─────────────────────────────────────
-    // These views are produced by the same march that shaded the hit, so they
-    // show the actual traversal values (not a parallel approximation).
-    if (!isWater && ubo.debugMode >= DEBUG_MODE_ORIGINAL_SDF_SURFACE &&
-        ubo.debugMode <= DEBUG_MODE_SHADOW_LOD_MISSING) {
-        float bound = max(solidHit.dispBound, 1.0e-6);
-        int mode = ubo.debugMode;
-        if (mode == DEBUG_MODE_ORIGINAL_SDF_SURFACE) {
-            vec3 baseN = rmNodeNormal(nearestNode, hitPos);
-            outColor = vec4(normalize(baseN) * 0.5 + 0.5, 1.0);
-            return;
-        }
-        if (mode == DEBUG_MODE_DISPLACEMENT_MAGNITUDE) {
-            float s = clamp(rmDebugDisplacement / bound, -1.0, 1.0);
-            vec3 c = (s >= 0.0) ? mix(vec3(0.5), vec3(0.0, 1.0, 0.0), s)
-                                : mix(vec3(0.5), vec3(1.0, 0.0, 0.0), -s);
-            outColor = vec4(c, 1.0);
-            return;
-        }
-        if (mode == DEBUG_MODE_DISPLACEMENT_BOUNDS) {
-            // Green: the hit sits inside the conservative |disp| band.
-            // Red: outside (the base distance property governs the step).
-            float inside = step(abs(rmDebugDisplacement), bound + 1.0e-4);
-            outColor = vec4(1.0 - inside, inside, 0.0, 1.0);
-            return;
-        }
-        if (mode == DEBUG_MODE_DISPLACED_NORMALS) {
-            outColor = vec4(normalize(normal) * 0.5 + 0.5, 1.0);
-            return;
-        }
-        if (mode == DEBUG_MODE_DISPLACEMENT_ITERATIONS) {
-            float t = clamp(float(rmDebugIterations) / 128.0, 0.0, 1.0);
-            vec3 heat = mix(vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), clamp(t * 2.0, 0.0, 1.0));
-            heat = mix(heat, vec3(1.0, 0.0, 0.0), clamp(t * 2.0 - 1.0, 0.0, 1.0));
-            outColor = vec4(heat, 1.0);
-            return;
-        }
-        if (mode == DEBUG_MODE_DISPLACEMENT_STEP) {
-            float px = rmDebugStep / max(rmPixelWorldSize(nearestT), 1.0e-6);
-            float t = clamp(px / 16.0, 0.0, 1.0);
-            vec3 heat = mix(vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), clamp(t * 2.0, 0.0, 1.0));
-            heat = mix(heat, vec3(1.0, 0.0, 0.0), clamp(t * 2.0 - 1.0, 0.0, 1.0));
-            outColor = vec4(heat, 1.0);
-            return;
-        }
-        if (mode == DEBUG_MODE_DISPLACEMENT_RESIDUAL) {
-            float eps = rmHitEpsilon(rmNodeSize(nearestNode), nearestT);
-            float t = clamp(rmDebugResidual / max(eps, 1.0e-6), 0.0, 1.0);
-            vec3 heat = mix(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), t);
-            outColor = vec4(heat, 1.0);
-            return;
-        }
-        // Both SDF-shadow debug views trace the same ray from the hit (the
-        // only difference is which value is displayed). ONE call site keeps
-        // the inlined shadow march to a single copy — each extra site is a
-        // full clone in the compiled fragment.
-        const bool wantsShadowDebug =
-            (mode == DEBUG_MODE_DISPLACEMENT_SHADOW) ||
-            (mode >= DEBUG_MODE_PRIMARY_LOD && mode <= DEBUG_MODE_SHADOW_LOD_MISSING);
-        float debugShadow = 0.0;
-        if (wantsShadowDebug) {
-            int shadowHint;
-            debugShadow = solidShadowTrace(hitPos, normalize(normal),
-                                           normalize(-ubo.lightDirection),
-                                           RV_CLASS_SHADOW, 1.0, shadowHint);
-        }
-        if (mode == DEBUG_MODE_DISPLACEMENT_SHADOW) {
-            float steps = clamp(float(rmDebugShadowSteps) / 128.0, 0.0, 1.0);
-            outColor = vec4(steps, debugShadow, 0.0, 1.0);
-            return;
-        }
-        if (mode >= DEBUG_MODE_PRIMARY_LOD && mode <= DEBUG_MODE_SHADOW_LOD_MISSING) {
-            // The shadow trace fills the inherited-LOD / missing-LOD telemetry.
-            float shadow = debugShadow;
-            float visibility = clamp(1.0 - shadow, 0.0, 1.0);
-            float rootSize = max(rmNodeSize(rmRoots[nearestRoot].node), 1.0e-6);
-            float primaryLevel = clamp(log2(rootSize /
-                                            max(rmShadowDebugPrimaryLod, 1.0e-6)) / 12.0,
-                                       0.0, 1.0);
-            if (mode == DEBUG_MODE_PRIMARY_LOD) {
-                outColor = vec4(rmLodHeat(primaryLevel), 1.0);
-                return;
-            }
-            if (mode == DEBUG_MODE_SHADOW_LOD) {
-                // Green = every sampled shadow cell equals the primary hit's
-                // effective cell size; red = a different representation was
-                // sampled (the explicit missing-LOD fallback).
-                float ok = (rmShadowDebugLodMismatch == 0) ? 1.0 : 0.0;
-                outColor = vec4(1.0 - ok, ok, 0.0, 1.0);
-                return;
-            }
-            if (mode == DEBUG_MODE_SHADOW_VISIBILITY) {
-                outColor = vec4(1.0 - visibility, visibility, 0.0, 1.0);
-                return;
-            }
-            if (mode == DEBUG_MODE_SHADOW_DISTANCE) {
-                float maxT = (ubo.shadowMaxDistance > 0.0)
-                    ? ubo.shadowMaxDistance : max(ubo.farPlane, 1.0);
-                float t = clamp(rmDebugShadowT / max(maxT, 1.0e-4), 0.0, 1.0);
-                vec3 heat = mix(vec3(0.0, 1.0, 0.2), vec3(1.0, 0.0, 0.0), t);
-                outColor = vec4(heat, 1.0);
-                return;
-            }
-            // DEBUG_MODE_SHADOW_LOD_MISSING: red marks a sample/region where the
-            // inherited cell size was not representable and the explicit
-            // coarser fallback ran.
-            float missing = (rmShadowDebugMissingLod != 0) ? 1.0 : 0.0;
-            outColor = vec4(missing, 1.0 - missing, 0.0, 1.0);
-            return;
-        }
-    }
-
-#endif // OCTREE_WATER_ONLY_SHADE
 
     // Per-layer SDF inspection: tint the raymarched isosurface with the owning
     // layer's hue and overlay the leaf cell that produced the hit. This view
@@ -1386,7 +1277,7 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
     // uses firstShading; opaque textures (alpha = 1) terminate after one layer
     // with the historical output.
     outColor = rmShadeLayeredSolid(ro, rd, nearestT, nearestNode, nearestRoot,
-                                   nearestBrush, nearestNormal, solidHit);
+                                   nearestBrush, nearestNormal);
     if (ubo.debugMode == DEBUG_MODE_VISIBILITY_STATE ||
         ubo.debugMode == DEBUG_MODE_VISIBILITY_OPACITY ||
         rmTransportDebugActive()) {

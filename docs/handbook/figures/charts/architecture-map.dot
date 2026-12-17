@@ -1,0 +1,66 @@
+
+digraph G {
+  graph [rankdir=TB, bgcolor="white", pad=0.25, nodesep=0.28, ranksep=0.46,
+         fontname="DejaVu Sans", fontsize=11, label="Vulkan Engine — application and subsystem map", labelloc=t, fontcolor="#18202e"];
+  node  [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9.5,
+         color="#165ca8", fillcolor="#eef2f7", penwidth=1.1, margin="0.12,0.06"];
+  edge  [color="#4a5568", penwidth=1.0, arrowsize=0.65, fontname="DejaVu Sans", fontsize=8];
+
+  subgraph cluster_entry { label="Entry & orchestration"; style="rounded,dashed"; color="#8a97aa";
+    main [label="main.cpp / CommandLine"];
+    app  [label="MyApp\nframe orchestration & state"];
+    ctrl [label="app/ controllers\nagent · bench · droplets · profiler\nexport · brush · scene overrides", fillcolor="#e7f0fa"];
+  }
+  subgraph cluster_runtime { label="Vulkan runtime"; style="rounded,dashed"; color="#8a97aa";
+    vkapp [label="VulkanApp\ninstance · device · 3 frames\ncommand buffers · async queue", fillcolor="#fff1e8", color="#c4561e"];
+    mem   [label="VulkanResourceManager + VMA\nbuffers · images · staging ring", fillcolor="#fff1e8", color="#c4561e"];
+    pipes [label="PipelineManager\ncanonical registry · async compile\nshader/layout reuse · persistent cache", fillcolor="#fff1e8", color="#c4561e"];
+    renderers [label="SceneRenderer\nsceneview · post · sky · octree\nsolid · water · vegetation · video\nsdf · indirect · debug · wind", fillcolor="#fff1e8", color="#c4561e"];
+  }
+  subgraph cluster_world { label="Scene, content & world state"; style="rounded,dashed"; color="#8a97aa";
+    scenes [label="scenes/\nScene · LocalScene · RemoteScene\nMain · OpenWorld · Lisbon · Madeira\nTest · Lab · SurfaceMapping · Lighting · Music", fillcolor="#eaf6ef", color="#1c784a"];
+    weather [label="weather/ + lighting/\nWeatherSystem · Sky · Clouds\nAtmosphere · Water · Wind · Lights", fillcolor="#eaf6ef", color="#1c784a"];
+    models [label="models/ + terrain/vegetation/\ntrees · plants · OSM masks\nmaterial rules · biome forest", fillcolor="#eaf6ef", color="#1c784a"];
+  }
+  subgraph cluster_algorithms { label="Geometry & materials"; style="rounded,dashed"; color="#8a97aa";
+    octree [label="space/\nOctree · Surface Nets\nLOD · simplification · serialization"];
+    sdf [label="sdf/\nprimitives · CSG/blends\neffects · composite brushes\ntext SDF"];
+    raymarch [label="Octree raymarch\ntrace → solid/water shade\nLipschitz march · SVSO experimental"];
+    proc [label="Procedural materials\n113 profiles · SDF graph studio\nLab composition · generator"];
+    mapping [label="Surface mapping\nTriplanar · SDF Surface-Following\nSmoothed Geodesic Splines"];
+    text [label="text/\nFreeType + HarfBuzz\nglyph SDF atlas"];
+  }
+  subgraph cluster_services { label="Services, tools & contracts"; style="rounded,dashed"; color="#8a97aa";
+    services [label="services/\nvideo · impostor · audio\nprocedural generator · droplets\ntopology compute"];
+    server [label="server/ + app/Agent*\nHTTP/WebSocket agent API\nchunk streaming", fillcolor="#f3eefb", color="#6b4fa3"];
+    widgets [label="widgets/\nImGui panels & weather tabs", fillcolor="#f3eefb", color="#6b4fa3"];
+    tests [label="tests/ + scripts/\nCPU mirrors · headless validation\nbenchmarks & captures", fillcolor="#f3eefb", color="#6b4fa3"];
+  }
+
+  main -> app -> vkapp;
+  app -> ctrl;
+  vkapp -> mem;
+  vkapp -> pipes;
+  vkapp -> renderers;
+  app -> scenes;
+  app -> weather;
+  app -> models;
+  scenes -> octree;
+  scenes -> weather;
+  octree -> sdf;
+  renderers -> raymarch;
+  raymarch -> octree;
+  raymarch -> proc;
+  raymarch -> mapping;
+  renderers -> weather;
+  renderers -> models;
+  renderers -> proc;
+  proc -> services;
+  renderers -> services;
+  app -> server;
+  app -> widgets;
+  sdf -> text;
+  services -> vkapp;
+  tests -> app [style=dashed, label="validates"];
+  server -> scenes [style=dashed];
+}

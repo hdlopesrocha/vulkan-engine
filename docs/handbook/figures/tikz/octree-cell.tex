@@ -1,0 +1,60 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.88,every node/.style={font=\scriptsize}]
+  % Panel A: node cell with 8 corner SDF samples
+  \begin{scope}[shift={(0,0)}]
+    \node[font=\small\bfseries] at (1.55,3.05) {(a) Node corner lattice};
+    \draw[ink!35,fill=panel] (0.25,0.35) rectangle (2.85,2.55);
+    \draw[ink!25,dashed] (0.75,0.8) rectangle (2.35,2.1);
+    \foreach \x/\y/\v in {0.25/0.35/-2.1,2.85/0.35/1.8,0.25/2.55/1.2,2.85/2.55/2.4,
+                           0.75/0.8/-0.2,2.35/0.8/0.6,0.75/2.1/0.4,2.35/2.1/1.1} {
+      \filldraw[fill=\ifdim\v pt<0pt red!70\else blue!65\fi,draw=white,line width=0.4pt]
+        (\x,\y) circle (2.7pt);
+      \node[text=ink!80,fill=white,inner sep=0.7pt,rounded corners=0.5pt] at (\x,\y+0.24) {\v};
+    }
+    \draw[accent2,line width=1.15pt,domain=0.3:2.8,smooth,variable=\x]
+      plot ({\x},{1.15+0.28*sin(deg(2.3*\x))});
+    \node[note,align=center] at (1.55,-0.18) {eight corner samples $d_i$\\negative = solid (red), positive = air (blue)};
+  \end{scope}
+  % Panel B: adaptive classification
+  \begin{scope}[shift={(4.2,0)}]
+    \node[font=\small\bfseries] at (1.55,3.05) {(b) Adaptive child classes};
+    \draw[ink!50,fill=white] (0.25,0.35) rectangle (2.85,2.55);
+    \foreach \x/\y/\w/\h/\col/\lab in {
+      0.25/1.45/1.3/1.1/black!9/{EMPTY},
+      1.55/1.45/1.3/1.1/black!35/{SOLID},
+      0.25/0.35/1.3/1.1/orange!18/{SURFACE},
+      1.55/0.35/1.3/1.1/orange!28/{SURFACE}} {
+      \fill[\col] (\x,\y) rectangle ++(\w,\h);
+      \draw[ink!30] (\x,\y) rectangle ++(\w,\h);
+      \node[tiny] at ($(\x,\y)+0.5*(\w,\h)$) {\lab};
+    }
+    \draw[accent2,line width=1.1pt] (0.5,1.2) .. controls (1.2,1.7) .. (1.6,1.4)
+      .. controls (2.0,1.05) .. (2.62,0.85);
+    \node[note,align=center] at (1.55,-0.18) {Empty/Solid children skip; only Surface\\(or node-cap-pruned) children descend};
+  \end{scope}
+  % Panel C: node record / table layout
+  \begin{scope}[shift={(8.6,0)}]
+    \node[font=\small\bfseries] at (1.8,3.05) {(c) 96-byte node record};
+    \foreach \y/\name/\desc/\col in {
+      2.55/{child header}/{presence mask, first child, type}/{blue!10},
+      1.98/{SDF corners}/{8 x float: corner samples}/{orange!13},
+      1.41/{meta}/{brush, root/parent, flags, LOD}/{green!11},
+      0.84/{payload}/{material, Lipschitz bound, AABB}/{purple!10},
+      0.27/{children}/{8 x 32-bit child node ids}/{blue!6}} {
+      \filldraw[fill=\col,draw=ink!35,rounded corners=1pt]
+        (0.05,\y) rectangle (3.55,\y+0.48);
+      \node[anchor=west] at (0.15,\y+0.30) {\textbf{\name}};
+      \node[anchor=east,text=ink!65] at (3.45,\y+0.17) {\desc};
+    }
+    \node[note,align=center] at (1.8,-0.18) {set 2 binding 0 storage buffer;\\root table binding 1};
+  \end{scope}
+\end{tikzpicture}
+\caption{Octree data and adaptive traversal primitives. A node stores its eight
+corner SDF samples and brush/Lipschitz/LOD metadata; the build classifies each
+child as Empty, Surface or Solid. The ray marcher descends only where a surface
+can exist (or where a node-cap-pruned Surface child falls back to the parent
+field). Layout mirrors \fpath{shaders/includes/octree/RaymarchNodeRecord.glsl} and
+\fpath{utils/OctreeRaymarchTable.hpp}.}
+\label{fig:octree-cell}
+\end{figure}

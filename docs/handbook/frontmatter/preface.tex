@@ -1,0 +1,58 @@
+\chapter*{Preface}
+\addcontentsline{toc}{chapter}{Preface}
+\markboth{Preface}{Preface}
+
+This handbook is the single, current, visual explanation of the Vulkan Engine
+project. It consolidates the architecture, algorithms, data layouts, runtime
+controls, design decisions and validation strategy that were previously spread
+across independent reports, investigation notes and historical audits. The
+source tree remains the executable specification; the handbook is maintained
+against it as a first-class deliverable.
+
+The engine is a real-time 3D world renderer built around one central idea:
+\emph{procedural geometry and materials are signed distance fields evaluated
+where a ray needs them, while rasterization renders the things it is better
+at}. The shipped terrain and water path is a fullscreen octree SDF ray marcher.
+Procedural displacement and CSG are folded into the marched field, so the
+camera, shadow, reflection and refraction rays intersect the real displaced
+surface without a mesh. The raster pipeline renders vegetation, SDF effects,
+debug overlays and the final composite. Around that core sit a modern Vulkan
+runtime with explicit synchronization, a unified pipeline registry and cache,
+scene-owned weather and lighting, a GPU procedural material studio, several
+surface-mapping algorithms, a vegetation and forest system, a font-to-SDF text
+system and an agent control server.
+
+\paragraph{What is definitive here.}
+Every mechanism described in this handbook is either implemented in the
+current source tree or explicitly marked as retired, rejected or experimental.
+Historical performance investigations, dead-code snapshots, QEF-caching
+proposals and other design documents for mechanisms that no longer exist have
+been removed from the LaTeX documentation set. Where a historical decision
+still constrains the architecture, it is captured as a decision record in
+\cref{chap:decisions} rather than as documentation of a live feature.
+
+\paragraph{How the handbook stays true.}
+Each folder in the repository keeps its own \file{README.md} file map and
+signature-level \file{API.md}. The handbook is the cross-folder narrative and
+visual layer: it explains the invariants, algorithms and decisions that span
+files. Quantitative charts are regenerated from documented measurements by
+\file{docs/handbook/tools/generate_charts.py}; technical diagrams are drawn in
+TikZ or Graphviz and kept beside their chapters; AI-generated concept art is
+used only as illustration and is clearly captioned as conceptual art. The
+documentation-maintenance rules in \file{AGENTS.md} require a code change to
+update the affected folder README/API files and the corresponding handbook
+chapter in the same change.
+
+\paragraph{A note on scope.}
+The reference measurements in this handbook were gathered on the development
+workstation (AMD Ryzen 9 6900HX with integrated RADV Radeon 680M graphics,
+Mesa RADV 25.2.8, Vulkan 1.4, debug validation build) unless a figure states
+another host. They are evidence for architectural claims, not universal
+performance promises. The default graphics preset remains Minimal (flat base
+octree march); Maximum enables the full displaced and live 3D procedural
+material path.
+
+\begin{flushright}
+\textit{The Vulkan Engine documentation set}\\
+\handbookedition
+\end{flushright}

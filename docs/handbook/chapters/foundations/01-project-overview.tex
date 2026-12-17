@@ -1,0 +1,184 @@
+\chapter{Project overview, capabilities and design pillars}
+\label{chap:overview}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{architecture-map.pdf}
+\caption{The engine at a glance. The application layer composes
+controllers over a Vulkan runtime, a renderer stack, scene/world state and
+shared algorithm libraries. Arrows show the main ownership and data direction;
+they are not a complete call graph (source-level include dependencies are shown
+in \cref{fig:folder-dependencies}).}
+\label{fig:architecture-map}
+\end{figure}
+
+\section{What the engine is}
+
+Vulkan Engine is a real-time 3D world engine written in C++23 on modern Vulkan.
+Its central rendering idea is deliberately split:
+
+\begin{keyidea}
+Procedural geometry and material detail are evaluated as signed distance fields
+where a ray needs them; rasterization draws the geometry it is better at
+(vegetation cards, impostors, SDF effect proxies, debug overlays, video and the
+final composite). The shipped terrain and water renderer is a fullscreen octree
+SDF ray marcher.
+\end{keyidea}
+
+Terrain and water layers are flattened into a GPU-resident octree node table.
+The trace pass marches all roots, finds the nearest solid or water crossing and
+writes a compact hit record; the solid and water shading passes consume that
+record. True displacement is folded into the marched field, so shadows,
+reflections and refractions see the real displaced zero set without
+subdividing a mesh. The default \emph{Minimal} graphics preset leaves
+displacement off and marches the flat base octree; \emph{Maximum} enables true
+displacement and live 3D procedural SDF CSG.
+
+The engine also contains a complete procedural material studio, a modern
+pipeline manager, scene-owned weather/lighting/sky/water, vegetation and
+procedural forests, a font-to-SDF text system, video textures, a GPU droplet
+simulation and an HTTP/WebSocket agent interface. \Cref{tab:feature-status}
+maps these capabilities to their status and primary implementation folders.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{3.0cm}L{2.5cm}Y@{}}
+\toprule
+Capability & Status & Primary implementation \\
+\midrule
+Vulkan runtime, frame loop, sync, uploads & \statusCurrent & \fpath{vulkan/core/}, \fpath{vulkan/resources/}, \fpath{vulkan/streaming/}, \fpath{vulkan/sync/} \\
+Unified pipeline registry/cache/async compile & \statusCurrent & \fpath{vulkan/pipeline/}, \fpath{vulkan/renderer/} \\
+Octree SDF terrain/water ray marcher & \statusCurrent & \fpath{shaders/renderer/octree/}, \fpath{shaders/includes/octree/}, \fpath{vulkan/renderer/octree/} \\
+True displacement and procedural CSG & \statusCurrent & \fpath{shaders/includes/octree/DisplacementField.glsl}, \fpath{shaders/includes/procedural/} \\
+Ray visibility, opacity accumulation, unified transport & \statusCurrent & \fpath{shaders/includes/RayVisibility.glsl}, \fpath{shaders/includes/octree/RayTransport.glsl} \\
+Shared Virtual SDF Octree (SVSO) & \statusExperimental & \fpath{shaders/includes/octree/VirtualSdfOctree.glsl}, \fpath{vulkan/renderer/octree/}, \fpath{vulkan/ssbo/VirtualSdfCacheGpu.hpp} \\
+Procedural 3D materials (113 profiles) & \statusCurrent & \fpath{shaders/includes/procedural/}, \fpath{services/ProceduralMaterialGenerator.*}, \fpath{services/ProceduralSdfBounds.*} \\
+Procedural SDF graph studio and Texture Lab & \statusCurrent & \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl}, \fpath{app/ProceduralTextureLabGpu.*}, \fpath{widgets/} \\
+Surface texture mapping (3 algorithms) & \statusCurrent & \fpath{mapping/}, \fpath{shaders/includes/SurfaceMapping.glsl} \\
+Hierarchical terrain material mixing & \statusCurrent & \fpath{materials/}, \fpath{vulkan/resources/MaterialMixManager.*}, \fpath{shaders/includes/solid/MaterialMix*.glsl} \\
+SDF primitive/composite library and text-to-SDF & \statusCurrent & \fpath{sdf/}, \fpath{text/} \\
+Octree build, LOD and offline Surface Nets export & \statusCurrent & \fpath{space/}, \fpath{utils/BlenderExport.*}, \fpath{models/BlenderExport.*} \\
+Weather, seasons, sky, atmosphere, Moon, clouds & \statusCurrent & \fpath{weather/}, \fpath{lighting/}, \fpath{vulkan/renderer/sky/}, \fpath{shaders/includes/weather/} \\
+Water rendering and droplets & \statusCurrent & \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{shaders/renderer/water/}, \fpath{services/ParticlePhysicsSim.*} \\
+Vegetation, procedural trees, foliage, impostors & \statusCurrent & \fpath{vegetation/}, \fpath{models/tree/}, \fpath{models/plants/}, \fpath{vulkan/renderer/foliage/}, \fpath{vulkan/renderer/vegetation/} \\
+Scenes and real-world worlds & \statusCurrent & \fpath{scenes/}, \fpath{scenes/LisbonLoader.*}, \fpath{scenes/MadeiraLoader.*}, \fpath{scenes/MainSceneLoader.*} \\
+Agent server, streaming and editor widgets & \statusCurrent & \fpath{server/}, \fpath{app/AgentController.*}, \fpath{widgets/} \\
+Validation, CPU mirrors and benchmark harnesses & \statusCurrent & \fpath{tests/}, \fpath{scripts/}, \fpath{logs/} \\
+\bottomrule
+\end{tabularx}
+\caption{Current implementation capabilities and owning folders.}
+\label{tab:feature-status}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{world-weather.jpg}
+\caption{Concept illustration of the engine's target look: procedural
+terrain, water, foliage, weather and atmospheric depth. This image was generated
+with AI as visual orientation for the handbook; it is not a rendered frame or
+algorithmic evidence.}
+\label{fig:world-weather-art}
+\end{figure}
+
+\section{Design pillars}
+
+The architecture is the result of a small set of recurring decisions. They
+explain most of the module boundaries in the rest of this handbook.
+
+\begin{decisionbox}[Ray-marched terrain core]
+The authoritative terrain/water geometry is an SDF octree march, not a raster
+triangle mesh. Secondary effects that need exact consistency (shadows, water
+bounce, SDF ambient occlusion, diffuse bounce) evaluate the same field through
+the same conservative helpers. Raster passes remain for things where
+rasterization is the natural fit, and the composite combines both.
+\end{decisionbox}
+
+\begin{decisionbox}[Modern Vulkan, explicit by default]
+Synchronization2, dynamic rendering, timeline semaphores, descriptor indexing,
+buffer device address and runtime feature detection are used wherever
+available. Every barrier states why it exists; every Vulkan failure is checked;
+resources are destroyed in reverse creation order and deferred until their last
+fence. The runtime targets Vulkan 1.4 when present and 1.3 otherwise.
+\end{decisionbox}
+
+\begin{decisionbox}[Data-oriented sharing and immutable publications]
+Large GPU structures are shared buffers with offsets, not one allocation per
+object. Read-mostly objects (octree node table, procedural profile table,
+hit-record images, pipeline descriptions) are published in immutable revisions;
+the renderer adopts a new revision at a safe boundary. CPU and GPU layouts are
+mirrored by explicit headers and \code{static_assert} where possible.
+\end{decisionbox}
+
+\begin{decisionbox}[One owner per concern]
+Scenes own layers, light collections and environment; the world owns the
+octree and chunk state; the renderer owns GPU resources; the application
+orchestrates frames through small controllers in \fpath{app/}; the Vulkan layer
+owns device setup and submission; the pipeline manager owns compilation and
+caching. A folder README/API pair documents every boundary.
+\end{decisionbox}
+
+\begin{decisionbox}[Measure, keep the fallback]
+Every optimization has an A/B switch or benchmark path where practical, and a
+default chosen from measurement. The experimental SVSO path is the clearest
+example: its conservative pruning works, but virtual sampling and cache
+collisions made it slower on the reference workload, so it remains opt-in and
+default-off with exact-march fallback. Rejected or removed designs are recorded
+as decisions, not kept as stale documentation.
+\end{decisionbox}
+
+\section{Scene catalogue}
+
+Scenes are registered data records rather than a class hierarchy. Each
+\code{SceneType} provides a stable id, display name, loader factory, default
+camera pose and policy flags (editable, music reactive, global or scene-local
+forest). \Cref{tab:scenes} lists the built-in scene types.
+
+{\footnotesize
+\begin{longtable}{@{}L{3.9cm}L{2.1cm}L{9.6cm}@{}}
+\caption{Built-in scene types in \fpath{scenes/SceneTypeRegistry.cpp}.}
+\label{tab:scenes}\\
+\toprule
+Scene id & Short name & Purpose \\
+\midrule
+\endfirsthead
+\toprule
+Scene id & Short name & Purpose \\
+\midrule
+\endhead
+\code{empty} & Empty & Blank document for scripted construction and tests. \\
+\code{main} & Main & Heightfield/Open World terrain with the global procedural forest, grass, water and effects; supports the default app experience. \\
+\code{open-world} & Open World & Procedural open-world terrain variant with the same global forest/grass system. \\
+\code{dynamic-materials} & Dynamic Materials & Open World terrain whose Land Brush materials are edited live through procedural profiles. \\
+\code{lisbon} & Lisbon & Real EU-DEM multi-tile terrain at 125 m, OSM forest/lake/river data, scene-local forest and five landmark SDF layers. \\
+\code{madeira} & Madeira & Three Copernicus GLO-30 DSM tiles, OSM forest mask, island terrain and Atlantic water with scene-local forest. \\
+\code{test} & Test Shape & Compact test object/cube scene with selectable material base and procedural pickers. \\
+\code{music} & Music & Secondary-SDF/audio-reactive test composition. \\
+\code{pattern-test} & Pattern Test & Secondary SDF pattern and blend tests. \\
+\code{blend-test} & Blend Test & Material/secondary blend validation scene. \\
+\code{displacement-test} & Displacement Test & True-displacement and octree-path validation scene. \\
+\code{visibility-test} & Visibility Test & Transparency and opacity accumulation test scene. \\
+\code{lighting-test} & Lighting Test & Directional and point lights, attenuation and SDF point-light shadows. \\
+\code{desert} & Desert & Dunes, canyon outcrops and Fibonacci-patterned desert plants with impostors and leaf cards. \\
+\code{surface-mapping} & Surface Mapping & Dedicated A--E shapes/materials comparing Triplanar, SDF Surface-Following and Geodesic Splines. \\
+\code{sdf-materials} & SDF Materials & Material pad test scene for procedural 3D materials, brick/snow/realism checks. \\
+\code{realism} & Realism & Visual-realism validation scene (shoreline, foam, snow, masonry, foliage). \\
+\code{procedural-texture-lab} & Texture Lab & Independent lab document with GPU composition graph studio, previews and lighting. \\
+\bottomrule
+\end{longtable}
+}
+
+\section{Status and retired mechanisms}
+
+The handbook uses explicit status terms (see \emph{How to read this handbook}).
+Two points deserve emphasis up front:
+
+\begin{itemize}
+\item \textbf{Experimental.} SVSO is compiled into a separate optional trace
+pipeline. It is disabled by default and is documented honestly with measured
+non-win on the reference sand workload.
+\item \textbf{Retired.} The monolithic octree shader fallback, the per-frame QEF
+payload cache in the raymarcher and several early pipeline/performance proposals
+are not implemented in the current engine. They are not described as live
+features; only the architectural decisions that remain relevant are recorded in
+\cref{chap:decisions}.
+\end{itemize}

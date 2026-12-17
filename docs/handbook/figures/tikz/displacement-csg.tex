@@ -1,0 +1,52 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % Panel A: scalar displacement
+  \begin{scope}[shift={(0,0)}]
+    \node[font=\small\bfseries] at (2.0,3.35) {(a) Height / surface shift};
+    \draw[ink!35,fill=panel] (0.15,0.45) rectangle (3.85,2.55);
+    \draw[accent,line width=0.9pt,domain=0.2:3.8,smooth]
+      plot ({\x},{1.45+0.23*sin(deg(2.2*\x))});
+    \node[text=accent] at (2.5,1.95) {$d_{\text{base}}=0$};
+    \draw[accent2,line width=1.1pt,domain=0.2:3.8,smooth]
+      plot ({\x},{1.15+0.30*sin(deg(2.2*\x))+0.12*cos(deg(5*\x))});
+    \node[text=accent2!85!black] at (2.8,0.86) {$F=d_{\text{base}}-h(p)=0$};
+    \foreach \x/\y in {0.6/1.45,1.1/1.55,1.6/1.40,2.1/1.55,2.6/1.48,3.1/1.52} {
+      \draw[ink!40,-{Latex[length=1.1mm]}] (\x,\y) -- (\x,\y-0.32);
+    }
+    \node[note,align=center] at (2.0,0.05) {texture height, secondary SDF,\\or procedural SurfaceShift};
+  \end{scope}
+  % Panel B: Union/Intersection CSG
+  \begin{scope}[shift={(4.6,0)}]
+    \node[font=\small\bfseries] at (2.0,3.35) {(b) Procedural CSG shell};
+    \draw[ink!35,fill=panel] (0.15,0.45) rectangle (3.85,2.55);
+    \draw[accent,line width=1.2pt,fill=blue!5] (1.15,1.1) circle (0.55);
+    \node[text=accent] at (1.15,0.82) {$d_{\text{base}}$};
+    \draw[accent2,line width=1.2pt,fill=orange!10] (2.35,1.65) circle (0.52);
+    \node[text=accent2!85!black] at (2.65,1.95) {$m(p)$};
+    \draw[decorate,decoration={brace,amplitude=4pt},accent2!80!black]
+      (1.62,2.18) -- (2.88,2.18) node[midway,above=4pt] {shell $\abs{d_{\text{base}}}\le R$};
+    \node[note] at (2.0,2.72) {outside shell: $F=d_{\text{base}}$};
+    \node[note] at (2.0,0.18) {union: $\min(d_{\text{base}},\max(m,\abs{d_{\text{base}}}-R))$};
+  \end{scope}
+  % Panel C: Surface shift / intersection
+  \begin{scope}[shift={(9.2,0)}]
+    \node[font=\small\bfseries] at (2.0,3.35) {(c) Technique selection};
+    \node[box,fill=green!6,draw=green!55!black,text width=3.25cm] at (2.0,2.55)
+      {\textbf{Union}: add protruding material solid};
+    \draw[flow] (2.0,2.14) -- (2.0,1.73);
+    \node[box,fill=red!5,draw=red!55!black,text width=3.25cm] at (2.0,1.38)
+      {\textbf{Intersection}: carve joints / hollows};
+    \draw[flow] (2.0,0.96) -- (2.0,0.56);
+    \node[box,fill=orange!7,draw=accent2!70,text width=3.25cm] at (2.0,0.20)
+      {\textbf{SurfaceShift}: bounded offset $d_{\text{base}}-h$};
+  \end{scope}
+\end{tikzpicture}
+\caption{How procedural materials change the marched field. Height and
+SurfaceShift materials offset the base field (the hit point is the zero set of the
+displaced field), while Union/Intersection materials compose the material SDF
+inside a conservative shell around the base surface. The normal is taken from
+the combined field gradient; subdivision shadows, AO and secondary rays use the
+same field.}
+\label{fig:displacement-csg}
+\end{figure}

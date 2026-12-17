@@ -1,0 +1,65 @@
+\pdfminorversion=7
+\documentclass[11pt,a4paper,openany]{book}
+\input{styles/preamble}
+
+\begin{document}
+
+\input{frontmatter/cover}
+
+\frontmatter
+\input{frontmatter/preface}
+\input{frontmatter/how-to-read}
+\tableofcontents
+\input{frontmatter/notation}
+
+\mainmatter
+
+\part{Foundations}\label{part:foundations}
+\input{chapters/foundations/01-project-overview}
+\input{chapters/foundations/02-architecture}
+\input{chapters/foundations/03-build-and-conventions}
+\input{chapters/foundations/04-mathematical-foundations}
+
+\part{Vulkan Runtime and Pipeline System}\label{part:runtime}
+\input{chapters/runtime/05-vulkan-runtime}
+\input{chapters/runtime/06-pipeline-management}
+\input{chapters/runtime/07-renderer-and-frame-passes}
+
+\part{SDF Geometry, Octree and Ray Marching}\label{part:geometry}
+\input{chapters/geometry/08-sdf-library-and-text}
+\input{chapters/geometry/09-octree-and-meshing}
+\input{chapters/geometry/10-octree-raymarcher}
+\input{chapters/geometry/11-displacement-and-field}
+\input{chapters/geometry/12-ray-visibility-and-transport}
+
+\part{Materials, Mapping and Shading}\label{part:materials}
+\input{chapters/materials/13-procedural-materials}
+\input{chapters/materials/14-sdf-graph-and-lab}
+\input{chapters/materials/15-surface-mapping}
+\input{chapters/materials/16-material-mixing-and-shading}
+\input{chapters/materials/17-svso}
+
+\part{Worlds, Environment and Effects}\label{part:world}
+\input{chapters/world/18-scenes-and-worlds}
+\input{chapters/world/19-weather-sky-atmosphere-lighting}
+\input{chapters/world/20-water-and-droplets}
+\input{chapters/world/21-vegetation-trees-foliage}
+\input{chapters/world/22-services-and-media}
+
+\part{Tools, Verification and Decisions}\label{part:quality}
+\input{chapters/quality/23-agent-server-input-and-ui}
+\input{chapters/quality/24-validation-and-testing}
+\input{chapters/quality/25-performance-method-and-measurements}
+\input{chapters/quality/26-decision-register}
+
+\backmatter
+\appendix
+\part{Reference Appendices}\label{part:appendices}
+\input{appendices/a-module-map}
+\input{appendices/b-runtime-controls}
+\input{appendices/c-debug-catalogue}
+\input{appendices/d-glossary-and-symbols}
+\input{appendices/e-figures-and-provenance}
+\input{appendices/f-references}
+
+\end{document}

@@ -4,7 +4,7 @@
 VULKAN_BENCH_EXIT_AFTER=N asks the app for N post-load frames; the run prints
 `[Bench] capture frame reached (N ready frames)` when it requests the exit and
 `[Bench] frames=M ...` at shutdown. The current engine reports M = N + 1
-(issue T9 in docs/renderdoc/iteration4_plan.md; the plan records which frame is
+(issue T9 in the handbook performance chapter; the plan records which frame is
 counted twice).
 
 This tool:
@@ -283,7 +283,7 @@ def main(argv):
     total = len(args.logs)
     print()
     if failed:
-        print(f"{failed}/{total} log(s) flagged (see T9 in docs/renderdoc/iteration4_plan.md)")
+        print(f"{failed}/{total} log(s) flagged (see T9 in the handbook performance chapter)")
         return 1
     if skipped:
         print(

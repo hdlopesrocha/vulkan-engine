@@ -26,6 +26,7 @@ This folder declares no classes.
 | `CompositeOpcode` | `CompositeOpcode.hpp` | enum | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
 | `CompositeInstruction` | `CompositeInstruction.hpp` | 20 B | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
 | `CompositePrimitiveGpu` | `CompositePrimitiveGpu.hpp` | 160 B | set 1, binding 3 | `../../shaders/ssbo/CompositePrimitiveGpu.glsl` |
+| `VirtualSdfCacheEntryGpu` | `VirtualSdfCacheGpu.hpp` | 40 B | set 3, binding 5 (experimental SVSO cache) | `../../shaders/includes/octree/VirtualSdfOctree.glsl` |
 
 ### Composite brush records
 
@@ -52,6 +53,19 @@ holds capsule B / r2.
 
 Smooth-operation parameters are a separate array of `glm::vec4` bound at set 1,
 binding 2 (`.x` = smoothing radius). See `docs/composite_brush.md`.
+
+### `VirtualSdfCacheEntryGpu` (40 B)
+
+Experimental Shared Virtual SDF Octree cache record: `uint32_t key0..key5`
+(full 192-bit field/spatial revision key), `uint32_t state` (0 empty, 1 writing,
+2 ready), `float lower`, `float upper` (conservative interval bounds),
+`uint32_t flags` (bit 0 valid finite bounds). Constants:
+`kVirtualSdfCacheEntryBytes = 40`, `kVirtualSdfStatsCount = 32`,
+`kVirtualSdfFlagLocal = 1`, `kVirtualSdfFlagShared = 2`,
+`kVirtualSdfFlagStats = 4`, `kVirtualSdfMaxDepthLimit = 6`,
+`kVirtualSdfStackCap = 32`. Corners/virtual AABBs are not stored; a cell is
+keyed by real node, depth/octant path and material/revision in the shader.
+See `docs/virtual_sdf_octree.md`.
 
 ### `Material` (320 B)
 

@@ -1,0 +1,680 @@
+\chapter{Performance method and measured results}
+\label{chap:performance}
+
+This chapter separates performance \emph{method} from measured evidence. The
+engine is dominated by fullscreen GPU passes and background content builds, so
+single numbers without a camera, frame window, cache state and host are not
+meaningful. Every measurement below identifies its source report, build
+configuration and scope. Several reports are historical snapshots or partial
+matrices; they are included only where the caveat is stated explicitly. Where a
+report publishes no numeric measurement (for example the Lab active-entry
+harness), this chapter describes the instrument and does not invent a result.
+
+\begin{keyidea}[Measure with a fixed question]
+A benchmark run fixes one variable against a reproducible baseline: the same
+camera path, resolution, scene, weather/cloud clock, ready-frame window, build
+type and warm/cold cache state. Counts and ratios from a debug build are
+portable; absolute millisecond values from one host are host-specific. Always
+read medians/p95 and raw logs alongside means.
+\end{keyidea}
+
+\section{Deterministic camera paths and frame windows}
+
+\code{app::BenchCameraController} turns a start pose into a deterministic
+benchmark path selected by \code{VULKAN_CAMERA_PATH}. The start pose comes
+from \code{VULKAN_CAMERA} (when set) or the scene loader's camera pose. Paths
+advance once per update at the nominal 60\,fps cadence, not by wall-clock time,
+so the same frame count produces the same cameras regardless of frame rate.
+While content is still loading the controller holds the start pose and does not
+advance its frame counter; a new scene load rebases the path. An unknown path
+logs an error and leaves camera control inactive.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.0cm}Y@{}}
+\toprule
+Path value & Motion per update frame \\
+\midrule
+\code{static} & Fixed start pose; the baseline for A/B captures and steady-state reports. \\
+\code{pan5} & Yaw of 5 degrees per second (nominal 60\,fps cadence), applied around world Y relative to the start orientation. \\
+\code{pan60} & Yaw of 60 degrees per second at the same cadence. \\
+\code{dolly} & Move 1\,m per frame along the start forward direction. \\
+\code{strafe} & Move 0.5\,m per frame along the start right direction. \\
+\bottomrule
+\end{tabularx}
+\caption{Deterministic benchmark camera paths in \code{BenchCameraController}.}
+\label{tab:perf-camera-paths}
+\end{table}
+
+\paragraph{Readiness and the frame window.}
+\code{VULKAN_BENCH_EXIT_AFTER=N} does not simply render N frames from
+process start. The app counts only ready frames once all of the following hold:
+scene content is ready and no longer loading; the first raymarch table revision
+exists and no raymarch table build future is active; the surface-mapping
+manager reports capture readiness; and requested asynchronous procedural
+octree pipelines are no longer pending (the flat variants are already bound
+while a procedural job compiles). When N ready frames have been rendered the
+app requests clean shutdown and saves the exit screenshot
+\fpath{bin/screenshot.png}. With \code{VULKAN_BENCH_REPORT=1}, the
+\code{[Bench]} summary samples exactly the same ready-frame population, so the
+reported frame count matches the requested window. Without
+\code{VULKAN_BENCH_EXIT_AFTER}, the report window stays open for the whole
+interactive run.
+
+\paragraph{GPU timestamp profiler and report fields.}
+\code{app::GpuProfiler} owns one timestamp query pool per frame in flight (32
+timestamps, 3 slots). On devices with core synchronization2 it writes interval
+boundaries with \code{vkCmdWriteTimestamp2} using
+\code{ALL_COMMANDS} for interval starts (so a start mark does not absorb the
+previous frame's queue tail) and an optional narrower end stage; older devices
+fall back to the legacy top/bottom-of-pipe calls. Readback uses
+\code{vkGetQueryPoolResults} with availability bits and never blocks the frame.
+A zero \code{timestampPeriod} leaves profiling disabled.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{4.1cm}Y@{}}
+\toprule
+\textbf{\code{[Bench]} field} & Meaning \\
+\midrule
+\code{frames} & Ready-frame sample count in the window (tied to the update-side ready counter). \\
+\code{gpu}, \code{post}, \code{sky}, \code{cpu_update}, \code{cpu_record} & Means over the window for GPU total, post-process, sky, CPU update and CPU command recording. \\
+\code{cull}, \code{brush}, \code{video}, \code{cards}, \code{impostors}, \code{traversal}, \code{solid}, \code{veg} & Per-pass attribution means. \code{cards} and \code{impostors} are subsets of \code{solid}; \code{traversal} is outside \code{solid}. \code{gpuTotal()} sums traversal, sky, solid, vegetation, SDF, post, ImGui, cull, brush and video; it does not add shading, cards or impostors twice. \\
+\code{gpu_median}, \code{gpu_p95}, \code{cpu_update_median}, \code{cpu_update_p95}, \code{cpu_record_median}, \code{cpu_record_p95} & Linear-interpolation percentiles over the same ready-frame samples. \\
+\code{cpu_record_cull}, \code{cpu_record_ubo}, \code{cpu_record_desc}, \code{cpu_record_barrier} & Means of four attribution buckets inside \code{cpu_record}: cull task join, UBO build/upload, descriptor refresh, and async pass record/submit/join plus recorded transitions/barriers. Small gaps between buckets belong to neither bucket nor these sums. \\
+\bottomrule
+\end{tabularx}
+\caption{Fields printed on the shutdown \texttt{[Bench]} line when
+\texttt{VULKAN\_BENCH\_REPORT=1} is set.}
+\label{tab:perf-bench-fields}
+\end{table}
+
+The profiler's 32 slots are allocated as follows: live slots 0/1 octree
+traversal, 2/3 octree shading, 8/9 sky, 10/11 solid, 12/13 vegetation, 16/17
+post-process, 18/19 ImGui, 20/21 video, 22/23 SDF, 24/25 cull, 26/27 brush
+preview, 28/29 leaf cards and 30/31 tree impostors. Slots 4/5, 6/7 (depth
+prepass) and 14/15 (water raster interval) are retired, never written and
+never read; the legacy \code{depthPrepass} and \code{water} fields remain only
+for the stats overlay and stay zero. The throttled \code{[gpu]} console line
+is a slow-frame signal (frames above 40\,ms): it prints every 32nd readback
+with \code{VULKAN_BENCH_REPORT=1} and at most once per second otherwise.
+\code{[frame]} reports frames above 100\,ms under the same conditions, with
+separate acquire-timeout logging.
+
+\section{Pipeline management: startup and warm-cache measurements}
+
+The pipeline benchmark in \fpath{docs/handbook/chapters/runtime/06-pipeline-management.tex} compares
+conventional and unified creation on the reference AMD Radeon 680M (RADV
+REMBRANDT) debug build with validation enabled, isolated per-CWD Mesa shader
+caches and \code{VULKAN_BENCH_EXIT_AFTER=2}. ``Cold'' means an empty engine
+device cache and fresh isolated working directory; ``warm'' means the validated
+device cache from the preceding cold run is loaded. Because the isolated Mesa
+shader cache is also populated by the cold run, the warm comparison measures
+the combined persistence of the driver shader cache and the engine
+\code{VkPipelineCache}; isolating \code{VkPipelineCache} alone would require
+disabling the Mesa cache on a warm run.
+
+\begin{table}[htbp]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{}L{4.1cm}*{6}{>{\raggedleft\arraybackslash}X}@{}}
+\toprule
+Scenario & Scene-ready (s) & First frame (s) & Requests / unique / dedup & Compile ops & Compile total (ms) & Validation errors \\
+\midrule
+Cold, isolated & 349.77 & 354.94 & 47 / 38 / 9 & 38 & 352{,}842 & 0 \\
+Warm cache, isolated & 21.63 & 21.76 & 47 / 38 / 9 & 38 & 11.92 & 0 \\
+Cold, registry off & 350.65 & 355.78 & 47 / 47 / 0 & 47 & 353{,}731 & 0 \\
+Warm cache, registry off & 21.26 & 21.36 & 47 / 47 / 0 & 47 & 23.97 & 0 \\
+Warm cache, 2 workers/2 slots & 17.74 & 17.83 & 47 / 38 / 9 & 38 & 10.24 & 0 \\
+Warm cache, binaries opt-in & 19.23 & 19.32 & 47 / 38 / 9 & 38 & 10.47 & 0 \\
+Corrupted device cache & 18.49 & 18.58 & 47 / 38 / 9 & 38 & 35.28 & 0 \\
+Warm cache, GPL opt-in & 30.50 & 30.59 & 47 / 38 / 9 & 38 & 12{,}761 & 0 \\
+\bottomrule
+\end{tabularx}
+\caption{Measured pipeline startup matrix from \texttt{docs/handbook/chapters/runtime/06-pipeline-management.tex}
+(debug build, RADV REMBRANDT, two rendered frames, isolated per-CWD Mesa
+shader cache). Compile total is the sum of driver creation-call times.}
+\label{tab:perf-pipelines}
+\end{table}
+
+\paragraph{What the measurements show.}
+\begin{itemize}
+  \item \textbf{Persistent cache:} cold pipeline creation consumed 352.8\,s
+  (maximum single pipeline 102.3\,s) and scene pipelines became ready at
+  349.8\,s; with the validated 8.43\,MB device cache loaded (43.0\,ms load),
+  the same 38 creation calls took 11.9\,ms and scene-ready dropped to 21.6\,s.
+  The remaining roughly 17--22\,s in warm runs is content build rather than
+  pipeline compilation. Cache saves took 25.1\,ms (cold) and 61.97\,ms (warm).
+  \item \textbf{Canonical deduplication:} 47 pipeline requests collapse to 38
+  unique pipelines (9 eliminated: 5 graphics, 4 compute); 43 pipeline-layout
+  requests collapse to 28 (15 reused, 35\% fewer); 36 descriptor-set-layout
+  requests collapse to 27 (9 reused, 25\% fewer); 72 shader-module requests
+  collapse to 51 (21 reused, 29\% fewer). The eliminated duplicates were not
+  the largest raymarch pipelines, so cold total driver time changed only about
+  0.9\,s; the benefit is fewer driver calls and shared layouts/modules.
+  \item \textbf{Concurrent workers:} two async workers with two compile slots
+  gave the best warm run (17.7\,s scene-ready, 10.24\,ms compile total) while
+  the registry still preserves duplicate suppression. The default compile
+  credit remains one for RADV stability; the CPU suite covers concurrent
+  duplicate requests and priority ordering.
+  \item \textbf{Opt-in extensions:} graphics pipeline libraries on RADV
+  passed validation but were slower: warm GPL created 45 components (23
+  reused) and linked 17 pipelines, taking 12.76\,s compile total (max 9.59\,s)
+  versus 11.92\,ms conventional, with scene-ready 30.50\,s versus 21.63\,s.
+  An earlier cold GPL run measured 15.49\,s versus 0.46\,s conventional under
+  warm Mesa conditions. GPL therefore stays opt-in, default off, with automatic
+  fallback. On this driver the pipeline-binary extension is advertised but
+  device entry points are unavailable; the opt-in binaries run is
+  validation-clean and stores nothing.
+  \item \textbf{Corruption recovery:} writing garbage into the device cache
+  file is logged as an invalid cache (bad magic), discarded, and the run
+  completes validation-clean in 18.49\,s with zero errors; startup is not
+  blocked.
+  \item \textbf{CPU tests and microbenchmark:} \code{scripts/test_pipelines.sh}
+  passes 157 checks with zero failures. The 20{,}000 identical graphics-request
+  microbenchmark produced one creator call in 17.434\,ms (871.7\,ns/request)
+  with dedup enabled versus 20{,}000 creator calls in 18.093\,ms
+  (904.6\,ns/request) with dedup disabled; the real benefit is eliminated
+  driver compilations, not the trivial-creator microbenchmark cost.
+\end{itemize}
+
+\section{Unified ray transport A--F: method and partial baseline}
+
+The unified ray transport work is a runtime policy over one traversal
+implementation. Mode bits are pushed in \code{OctreeRaymarchPush}
+(\code{transportFlags} plus medium step budget and contribution epsilon) and
+mirrored into the scene UBO for the post composite. No extra pipeline variant
+is compiled. Table~\ref{tab:perf-transport-modes} summarises the modes; the
+settings default is 12 (\code{D|E}), while mode A (0) remains the exact
+reference path for parity and A/B work.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{@{}c l p{10.2cm}@{}}
+\toprule
+Mode & Flags & Behaviour \\
+\midrule
+A & 0 & Reference: historical traversal and transport paths. \\
+B & 1 & Unified traversal: sorted root-interval schedule and incremental descent in compact secondary/continuation traces; normal-water visibility-map resolution closed. \\
+C & 2 & Adaptive bounded-medium integration in the post composite: atmosphere plus cloud-shadow transmittance segments; homogeneous medium analytic fast path. \\
+D & 4 & Interval merging of provably skipped empty/solid sibling cells in primary and conservative non-displaced/displaced shadow skips. \\
+E & 8 & Contribution-aware secondary rejection and transmittance-bounded termination with epsilon default 0.01. \\
+F & 15 & Combined B+C+D+E. Any bit combination is valid (0--15). \\
+\bottomrule
+\end{tabular}
+\caption{Runtime-selectable unified ray transport bits. Default settings mode is
+12 (D$\mid$E); mode 0 is the exact reference.}
+\label{tab:perf-transport-modes}
+\end{table}
+
+\paragraph{Method.} \code{scripts/bench_unified_ray_transport.sh} runs
+headless runs with \code{--local}, \code{VULKAN_HIDE_UI=1},
+\code{VULKAN_REMOTE=off}, \code{VULKAN_CAMERA_PATH=static},
+\code{VULKAN_CLOUD_TIME=0} (frozen cloud/wind/water clock),
+\code{VULKAN_BENCH_REPORT=1}, \code{VULKAN_BENCH_EXIT_AFTER=16} and the
+default 1280$\times$720 target. The eight reference scenarios are Main, Test
+(clean Test scene, no trees), Lisbon, Madeira, Main cork view
+(\code{VULKAN_CAMERA=-1102,300,850,0,-15,0}, no trees), Transparency
+(\code{VULKAN_VISIBILITY_TEST=1}), Water (Realism view 1 with
+shadows/reflections/refractions/clouds/atmosphere, no trees/droplets/snow/displacement)
+and Volumetric (Realism view 0 plus atmospheric rays). Lisbon and Madeira use
+\code{VULKAN_NO_INLAND_WATER=1} in every mode to skip the several-minute
+CPU OSM inland-water stamping; the shipped default still stamps them.
+
+\begin{pitfallbox}[The published A--F matrix is partial and host-noisy]
+The initial controlled run completed the full A row and only the B Main/Test
+cells before the shared host was interrupted; C--F and the remaining B cells
+were not completed and are not reported as measurements. The host was shared
+with unrelated CPU-heavy processes, each cell was one 16-frame run, and a
+follow-up optimization pass changed the C/B/D/E kernels and moved the default
+to D$\mid$E. The table below is therefore a historical partial baseline, not
+current performance evidence for the optimized kernels. A clean matrix with
+\code{REPEATS=3} interleaved repetitions must be rerun on an idle host before
+publishing new timings.
+\end{pitfallbox}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Case & Mode & GPU mean (ms) & GPU med. (ms) & Traversal (ms) & Solid (ms) & Post (ms) \\
+\midrule
+Main & A & 106.97 & 106.77 & 88.91 & 17.02 & 0.67 \\
+Test & A & 58.59 & 58.45 & 25.55 & 31.66 & 0.73 \\
+Lisbon & A & 411.53 & 410.88 & 366.20 & 44.17 & 0.83 \\
+Madeira & A & 242.57 & 240.80 & 227.58 & 13.77 & 0.85 \\
+Main cork & A & 540.36 & 535.57 & 372.75 & 166.32 & 0.91 \\
+Transparency & A & 179.18 & 179.02 & 60.03 & 117.82 & 0.76 \\
+Water & A & 539.84 & 543.39 & 242.59 & 283.12 & 2.23 \\
+Volumetric & A & 329.80 & 332.05 & 152.68 & 166.61 & 1.44 \\
+Main & B & 108.08 & 107.68 & 90.10 & 16.86 & 0.77 \\
+Test & B & 60.98 & 59.58 & 26.48 & 33.01 & 0.84 \\
+\bottomrule
+\end{tabular}
+\caption{Historical partial unified-transport matrix from
+\texttt{docs/handbook/chapters/geometry/12-ray-visibility-and-transport.tex}: available A rows and B Main/Test
+cells (1280$\times$720, 16 frames, one run per cell under host contention).
+The follow-up optimization pass is not represented by these timings.}
+\label{tab:perf-transport}
+\end{table}
+
+A saved pre-change snapshot (not contemporaneous with the initial A column)
+records Main 126.38\,ms, Test 70.04\,ms and Lisbon 327.62\,ms, showing the
+host-load variation; do not combine those values with the table above. The
+follow-up pass made adaptive medium integration $O(N)$ per pixel with an
+$O(1)$ homogeneous fast path, capped the compact secondary root schedule at
+eight roots, added a leaf fast path to incremental descent, extended interval
+merging to displaced/snow/CSG siblings passing the conservative skip test, and
+hoisted E flags out of hot loops. Those changes were validated by SPIR-V size
+guards and the CPU/GPU test suites but need the clean benchmark rerun. Current
+limitations remain explicit: C integrates atmosphere and cloud-shadow
+projection only (clouds still march in the sky pass; dust, Atmospheric SDF,
+smoke and water-column in-scatter keep their existing paths); D merges only
+the exact skip branches it can prove; E's 0.01 cutoff can change pixels with
+remaining transmittance below 1\%; and the compact water-secondary shading
+path still omits full GI/some debug dispatch.
+
+\paragraph{Compile impact.} The flat and procedural octree modules remained
+within their SPIR-V guards after the transport and studio-graph additions.
+Cold RADV debug-build compile times for the flat modules were measured at
+59.2\,s traversal, 82.0\,s solid and 107.2\,s water on the first transport
+build; after the normal-smoothing fix the trace module was byte-identical and
+hit the cache (1\,ms) while solid took 101.3\,s and water 130.1\,s. Warm-cache
+loads compiled in 1--34\,ms. Procedural variants were SPIR-V validated and
+size-checked, not cold-compiled on RADV in that session; the opt-in procedural
+water module is not cold-compiled routinely because of its extreme compile
+cost and memory use (see \cref{sec:perf-shader-sizes}).
+
+\section{Procedural materials and Lab active-entry profiling}
+
+The Procedural SDF Texture Studio/Lab evaluates a fixed-size GPU composition
+table at set 0 binding 46 (215{,}632 bytes: 112-byte header, eight 320-byte
+entry records, 113 definition graphs at 1{,}760 bytes each and eight live
+entry graphs at 1{,}760 bytes each). Material and graph edits are packed on
+the CPU and diff-copied through the host-coherent persistent mapping; only
+changed header/entry/entry-graph regions are uploaded, and no descriptor set
+or pipeline is rebuilt.
+
+The active-entry loop is bounded by \code{kLabMaxCompositionEntries = 8}. The
+configurable cap \code{LabDistributionSettings::maxActiveMaterials} defaults
+to \textbf{4} (range 1--8), chosen so representative two- and three-material
+compositions fit while limiting the expensive per-sample 3D evaluator loop;
+entries above the cap are deterministically excluded by coverage amount. The
+Lab bottom bar reports actual engine profiler times (GPU frame total, solid
+pass, octree traversal and shading), CPU pack/upload times, upload bytes,
+changed entry count and the last revision.
+
+\code{scripts/bench_procedural_texture_lab.sh} profiles active caps
+1, 2, 4 and 8 on an eight-entry composition
+(\code{VULKAN_LAB_FILL_ENTRIES=8}, \code{VULKAN_LAB_MAX_ACTIVE=N}) in a
+warm persistent cache, using \code{VULKAN_BENCH_REPORT=1} and
+\code{VULKAN_LAB_STATS=1}, and writes per-cap logs and JSON under
+\fpath{logs/procedural_texture_lab/}. The design note records the harness and
+the cap rationale but does not publish measured timings; no numeric active-cap
+results are claimed here. Related instruments are
+\code{scripts/bench_procedural_testshape.sh} (TestShape Cube loaded versus
+procedural, default versus fullscreen, flat versus displacement, plus SPIR-V
+size guards and harness timing thresholds), \code{scripts/bench_sdf_materials.sh}
+(representative SDF material pads at Balanced and all four quality presets,
+writing \fpath{logs/sdf_materials_bench/results.csv}) and
+\code{VULKAN_PROCEDURAL_STATS=1} for the generator's cache/generation state.
+\code{VULKAN_PROCEDURAL_TEST_EDIT} exercises the live-edit path headlessly.
+The generator caches 41 texture-array layers (33 reused mixer slots plus 8
+reserve layers) and bakes 64$\times$64 lit thumbnails for all 113 bases; it
+performs no CPU texture generation or readback in the normal path.
+
+\section{Visual realism: measured feature costs}
+
+The visual-realism report's final section measures the dedicated \code{realism}
+scene on AMD Radeon 680M (RADV REMBRANDT, Vulkan 1.4, debug build, Minimal
+preset, hidden UI, no trees/droplets, explicit shadows/clouds/atmosphere/
+reflections/refractions, loaded-material brushes, warm flat pipeline cache).
+Each case ran 12 ready frames with \code{VULKAN_BENCH_REPORT=1}; all eight
+cases were validation-clean. Values are milliseconds from the built-in
+profiler.
+
+\begin{table}[htbp]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{}L{4.6cm}*{7}{>{\raggedleft\arraybackslash}X}@{}}
+\toprule
+Case (toggle) & View & GPU mean & GPU med. & GPU p95 & Traversal & Solid & CPU upd. \\
+\midrule
+Overview default (snow $-6^\circ$C) & 0 & 481.50 & 571.16 & 585.08 & 341.76 & 132.81 & 0.73 \\
+Overview wet snow ($0.8^\circ$C) & 0 & 475.92 & 567.38 & 578.20 & 338.28 & 130.67 & 0.97 \\
+Overview no snow (\code{VULKAN_SNOW=0}) & 0 & 217.18 & 257.46 & 261.01 & 115.07 & 95.20 & 0.69 \\
+Overview grass (\code{VULKAN_GRASS=1}) & 0 & 217.92 & 258.73 & 261.97 & 115.32 & 95.29 & 0.66 \\
+Shore default & 1 & 322.68 & 384.14 & 388.68 & 165.75 & 148.85 & 0.60 \\
+Shore no foam (\code{VULKAN_WATER_FOAM=0}) & 1 & 323.28 & 384.08 & 389.74 & 165.13 & 150.05 & 0.61 \\
+Shore no reflections (\code{VULKAN_REFLECTIONS=0}) & 1 & 300.76 & 357.39 & 361.93 & 164.96 & 127.74 & 0.65 \\
+Shore no refractions (\code{VULKAN_REFRACTIONS=0}) & 1 & 286.33 & 339.59 & 344.73 & 166.26 & 111.93 & 0.75 \\
+\bottomrule
+\end{tabularx}
+\caption{Measured steady-state 12-frame feature-cost matrix on the Realism
+scene (AMD Radeon 680M, RADV, debug build, warm flat cache).}
+\label{tab:perf-realism}
+\end{table}
+
+\textbf{Honest interpretation.}
+\begin{itemize}
+  \item Water foam is negligible in this path: default and
+  \code{VULKAN_WATER_FOAM=0} differ by 0.60\,ms in the mean and 0.06\,ms in
+  the median, inside run-to-run noise. The foam formulas reuse the already
+  evaluated Gerstner sample and refracted depth and add no secondary ray.
+  \item Reflection and refraction lobes dominate shoreline cost: disabling
+  reflections removes roughly 26.8\,ms median (about 7.0\%) and disabling
+  refractions removes about 44.6\,ms median (about 11.6\%; the bed lobe also
+  removes contact-foam depth and volumetric in-scatter). These isolate existing
+  secondary-march costs, not new foam costs.
+  \item Dynamic snow geometry is the largest cost: at $-6^\circ$C the
+  volumetric snow shell raises traversal from 115.1 to 341.8\,ms mean and GPU
+  median from 257.5 to 571.2\,ms. Wet snow at $0.8^\circ$C measures within
+  noise of dry snow (567.4 versus 571.2\,ms median), so the added melt-crust
+  wetness shading is not measurable against the snow-shell march.
+  \item Bladed grass adds 0.73\,ms mean and 1.26\,ms median in the overview;
+  the default Minimal preset leaves bladed grass off and the grass case enables
+  it on the snow-disabled scene. CPU update stays below 1\,ms in all cases.
+  \item These are feature-cost measurements only. The foam, melt-crust,
+  masonry-chip and clump behaviours were previously absent or inert, so there
+  is no old-implementation speedup claim. The benchmark intentionally uses the
+  loaded-material flat path; procedural masonry/tile captures require a cold
+  RADV procedural compile and are not in this fast set.
+\end{itemize}
+
+\section{Experimental SVSO smoke measurements}
+
+The SVSO smoke run in \fpath{docs/virtual_sdf_octree.md} is a 320$\times$180,
+three-ready-frame debug-view capture on RADV Radeon 680M (\code{Shader variant
+trace=virtual-svso}, debug mode 138, shared cache enabled, strategy 6
+adaptive+parent reuse, \code{Sand_007} base 8, \code{VULKAN_DISPLACEMENT=1}).
+It is a smoke characterization, not a promotion benchmark.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.5cm}rrrX@{}}
+\toprule
+Mode & Exact SDF evals & Virtual sample evals & Pruned outside & GPU traversal mean / median (ms) \\
+\midrule
+Baseline (SVSO off) & 1{,}348{,}140 & 0 & 0 & $\approx 104$ / $\approx 127$ \\
+SVSO on (depth 6, 64 nodes/ray) & 162{,}665 & 9{,}956{,}012 & 1{,}159{,}330 & $\approx 105$ / $\approx 128$ \\
+\bottomrule
+\end{tabularx}
+\caption{SVSO smoke run counters and GPU traversal from
+\texttt{docs/virtual\_sdf\_octree.md}. The handbook chart generator records the
+two means as 104.595 and 105.434\,ms.}
+\label{tab:perf-svso}
+\end{table}
+
+The pruning proof works: outside cells were skipped conservatively and exact
+field evaluations dropped roughly 7.5$\times$. However, virtual sampling
+multiplied total SDF evaluations to roughly 7.5$\times$ baseline, and the
+direct-mapped shared cache had 1{,}166{,}214 hits, 1{,}784{,}516 misses and
+1{,}703{,}303 collisions against only 81{,}213 writes; frame time was
+slightly worse, not better. On the \code{Rock + Moss} Lab composition (two
+active entries, depth 3, 16 nodes per ray), the material-cell lattice proof
+rejected coarse cells, so \code{pruned_outside}/\code{pruned_inside} stayed
+zero and traversal took about 1.94\,s versus 1.66\,s with SVSO disabled. The
+feature therefore remains experimental and default off; no acceleration is
+claimed until a configuration shows a net win.
+
+\section{Procedural forest density and memory scaling}
+
+The forest measurements come from \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex}:
+Madeira with the scene-local forest, synchronous forest wait
+(\code{VULKAN_TREE_SYNC_FOREST=1}) so the complete build precedes the
+benchmark frames, deterministic static camera, 1280$\times$720, 60 ready frames
+after the forest, and one process per level. They use the historical 64\,m OSM
+woodland scatter for the scaling ladder; the later 32\,m update and shared-card
+renderer are reported separately below and supersede the card-bytes baseline.
+
+\paragraph{Generation and placement.}
+Placement itself takes only 1.2--1.3\,s at every level; stamping does the work.
+The per-tree SDF union is about 98\% of stamp time (98.3\% at 7{,}200 trees,
+98.4\% at 15{,}000), while leaf-card construction is about 2\%. Requests above
+the placement pool are clamped to exactly \textbf{18{,}839} generated trees
+(the 64\,m pool/cover weighting limit, not the requested 39{,}300). Measured
+generation and stamp wall times:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+Requested total & Generated & Cards & Placement (s) & Stamp (s) & Forest total (s) \\
+\midrule
+7{,}200 & 7{,}200 & 10{,}777{,}600 & 1.16 & 407.9 & 419.4 \\
+15{,}000 & 15{,}000 & 22{,}453{,}296 & 1.21 & 930.2 & 941.4 \\
+22{,}500 & 18{,}839 & 28{,}200{,}176 & 1.20 & 1{,}270.8 & 1{,}282.7$^\ast$ \\
+30{,}000 & 18{,}839 & 28{,}200{,}176 & 1.30 & 1{,}267.2 & 1{,}279.8$^\ast$ \\
+39{,}300 & 18{,}839 & 28{,}200{,}176 & 1.20 & 1{,}274.1 & 1{,}285.9$^\ast$ \\
+18{,}000 (extra) & 18{,}000 & 26{,}944{,}000 & 1.20 & 1{,}195.6 & 1{,}209.0$^\ast$ \\
+\bottomrule
+\end{tabular}
+\caption{Measured Madeira forest generation and stamping (64\,m scatter).
+$^\ast$Levels at or above 18{,}839 were killed after generation before the
+raymarch table was built; the extra 18{,}000 run uploaded cards but was killed
+before/at the table rebuild. They are incomplete runs.}
+\label{tab:perf-forest-gen}
+\end{table}
+
+\paragraph{Raymarch table and SDF detail caps.}
+The raymarch table cap is \code{NODE_CAP} $= 7{,}340{,}032$ nodes at 96 bytes per
+node across three frame-in-flight slots (roughly 2\,GiB of node buffers). It is
+a memory cap, not a shader limit. Terrain alone already uses 5{,}358{,}286
+nodes (73.0\%), leaving only 1{,}981{,}746 nodes for all nine forest layers.
+Both completed levels hit 100.0\% of the cap and pruned the surplus; more trees
+after 7{,}200 add no represented detail, only more pruning. The 18{,}839 rows
+never reached table construction.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+Generated & Table nodes & Forest stored & Forest linear & Pruned & Completeness \\
+\midrule
+0 & 5{,}358{,}286 & 0 & 0 & 0 & -- \\
+7{,}200 & 7{,}340{,}025 & 1{,}981{,}739 & 10{,}118{,}991 & 8{,}137{,}261 & 19.6\% \\
+15{,}000 & 7{,}340{,}025 & 1{,}981{,}739 & 15{,}943{,}854 & 13{,}962{,}124 & 12.4\% \\
+18{,}839 & not reached & -- & -- & -- & not reached \\
+\bottomrule
+\end{tabular}
+\caption{Measured raymarch table after forest attach. Pruned surface children
+fall back to the parent trilinear field, so the surface remains continuous at
+reduced detail.}
+\label{tab:perf-forest-nodes}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{}rrrrrrY@{}}
+\toprule
+Generated & Cards & CPU RSS (GiB) & GPU VRAM (MB) & Avg FPS & Frame (ms) & Result \\
+\midrule
+0 & 0 & 2.36 & 6{,}008 & 3.23 & 309.3 & no forest \\
+7{,}200 & 10.78M & 7.25 & 7{,}086 & 3.22 & 316.8 & complete \\
+15{,}000 & 22.45M & 12.10 & 7{,}977 & 3.00 & 320.1 & complete \\
+18{,}000 & 26.94M & 12.71 & 8{,}319 & -- & -- & killed at table (pre-shared) \\
+\bottomrule
+\end{tabularx}
+\caption{Pre-shared-card forest memory and rendering on the 8{,}621\,MB
+device-local host. The 18{,}000 row is an incomplete run at 96.5\% of VRAM.}
+\label{tab:perf-forest-mem}
+\end{table}
+
+\paragraph{Shared cards, 32\,m lattice and memory guard.}
+The leaf-card renderer now uploads one shared local-space card set per tree
+model (nine sets, 13{,}472 cards, about 1.03\,MiB) and one 48-byte transform
+per instance instead of an 80-byte world-space card stream. Card bytes
+therefore grow with the number of models, not with forest density. Measured
+post-sharing runs (64\,m scatter for comparability):
+\begin{itemize}
+  \item 15{,}000 trees: 9 shared sets, 13{,}472 shared cards, 22{,}453{,}296
+  rendered cards, 6{,}264\,MB VRAM, 10.50\,GiB CPU RSS, 3.06 average FPS,
+  complete.
+  \item 18{,}000 trees: 26{,}944{,}000 rendered cards, 6{,}264\,MB VRAM,
+  11.68\,GiB CPU RSS, 2.83 average FPS, complete.
+\end{itemize}
+The mapped OSM lattice is now 32\,m and both Lisbon and Madeira request
+13{,}100 trees per family (39{,}300 instances); a placement probe reports
+39{,}300 generated instances. Rendering that count is still bounded by
+per-tree SDF/CPU memory rather than card bytes: on a 27\,GiB workstation the
+measured 20\,GiB CPU peak plus material arrays leaves the host unable to fit
+the build. \code{memorySafeTreesPerFamily()} therefore reduces authored
+defaults using a budget of the smaller of one quarter of physical RAM and half
+of available memory, at a conservative 768\,KiB per tree, and clamps the total
+to the measured 15{,}000-tree complete-render ceiling; Main/Open World use an
+authored 5{,}000/family shared cap also passed through the guard. An explicit
+\code{VULKAN_TREES_PER_FAMILY} bypasses the guard for controlled scaling
+runs; \code{VULKAN_TREE_MEMORY_BUDGET_MB} overrides the byte budget and
+\code{VULKAN_TREE_MEMORY_GUARD=0} disables it. Lisbon at the 15{,}000
+default completed with 16 roots, 5{,}465{,}947 table nodes (74.5\% of the cap),
+10{,}990{,}775 pruned children, 11.63\,GiB CPU RSS, 7{,}977\,MB VRAM and
+2.14 average FPS (486.2\,ms). Neither 7{,}200 nor 15{,}000 has full native SDF
+detail; the limits are placement (18{,}839 on the 64\,m pool), representation
+(7.34M-node cap), and host/device memory.
+
+\section{Shader module sizes and cold compile costs}
+\label{sec:perf-shader-sizes}
+
+Shader variants are deliberately separated by compile-time macros rather than
+one uber-shader: flat variants exclude all procedural material code, while
+procedural trace/telemetry variants keep only conservative geometry and bounds
+and full procedural solid/water shading modules include the complete evaluator.
+Size guards enforce flat trace $\leq 340{,}000$\,B and procedural trace
+$\leq 600{,}000$\,B; the runtime selects and compiles procedural variants
+asynchronously while the flat variant stays bound.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+  xbar,
+  width=0.88\linewidth,
+  height=7.2cm,
+  bar width=6.5pt,
+  xlabel={SPIR-V module size (kB, 1 kB = 1000 bytes)},
+  xmin=0, xmax=1580,
+  symbolic y coords={VD,VT,MP,MF,WP,WF,SP,SF,TP,TF},
+  ytick=data,
+  yticklabels={Virtual debug, Virtual trace, Telemetry proc., Telemetry flat, Water proc., Water flat, Solid proc., Solid flat, Trace proc., Trace flat},
+  yticklabel style={font=\scriptsize},
+  x tick label style={font=\scriptsize},
+  xlabel style={font=\small},
+  nodes near coords,
+  every node near coord/.append style={font=\tiny,/pgf/number format/fixed,/pgf/number format/precision=1},
+  title={Current debug octree SPIR-V module sizes (guard: trace flat $\leq$ 340, trace proc. $\leq$ 600)},
+  title style={font=\small\bfseries},
+  enlarge y limits=0.08,
+]
+\addplot[fill=accent!65,draw=accent!85!black] coordinates {
+  (336.752,TF) (579.676,TP) (861.524,SF) (1261.800,SP)
+  (786.508,WF) (1161.004,WP) (424.152,MF) (667.044,MP)
+  (640.668,VT) (1.628,VD)
+};
+\end{axis}
+\end{tikzpicture}%
+}
+\caption{Current debug-build SPIR-V sizes for the octree trace, shade, water
+shade, telemetry and experimental virtual-SVSO modules in kilobytes (1000
+bytes). Exact bytes are 336{,}752 flat trace; 579{,}676 procedural trace;
+861{,}524 flat and 1{,}261{,}800 procedural solid shade; 786{,}508 flat and
+1{,}161{,}004 procedural water shade; 424{,}152 flat and 667{,}044 procedural
+telemetry; 640{,}668 virtual trace; and 1{,}628 virtual debug passthrough.
+Data from the current source documentation and shader size guards.}
+\label{fig:shader-module-sizes}
+\end{figure}
+
+Cold compilation of large modules on RADV is expensive and memory-hungry:
+minutes for full procedural modules, with the opt-in full procedural water
+module measured at over 8 minutes and driving the 27\,GiB reference host into
+OOM before it was killed. That is why the procedural water pipeline is gated
+behind \code{VULKAN_PROCEDURAL_WATER=1} and why procedural trace/solid
+pipelines are lazily compiled on first use with the flat variant remaining
+bound until publication. The warm pipeline cache removes driver compilation on
+subsequent runs (11.9\,ms for 38 calls after an 8.43\,MB cache load), but it
+does not make a first cold compile fast or interruptible; closing the app
+while a driver compile is in flight waits for that single call to finish.
+
+\section{Measurement pitfalls and reproducibility checklist}
+
+\begin{pitfallbox}[Frequently misread measurements]
+\begin{itemize}
+  \item \textbf{Host contention:} the initial unified-transport and
+  performance-audit runs were taken on a shared host; single 16-frame runs
+  under external CPU load are noisy. Prefer interleaved repeats and report
+  medians and raw spreads.
+  \item \textbf{Debug versus release:} the verification build is debug
+  (\code{-O0 -g -DDEBUG}) with validation enabled. Absolute milliseconds
+  overstate a release build; use counts, ratios and same-build A/B deltas when
+  arguing architecture. Debug-build cold shader compilation is especially
+  slow and memory-hungry.
+  \item \textbf{Warm Mesa cache versus engine pipeline cache:} cold/warm runs
+  populate both the per-CWD Mesa shader cache and the engine device cache. The
+  measured 94\% startup reduction is combined persistence; isolate one layer
+  with a fresh \code{MESA_SHADER_CACHE_DIR} or a modified cache file when
+  attributing the gain.
+  \item \textbf{Stale tables:} the transport A--F table predates the follow-up
+  optimization pass and is partial; the forest pre-sharing numbers predate
+  shared leaf cards and the 32\,m lattice; the visual-realism table measures
+  final feature costs, not an earlier implementation baseline. Do not mix rows
+  from different reports or present historical snapshots as current defaults.
+  \item \textbf{Frame-window gating:} an early snapshot frame or a frame still
+  rendering the flat fallback can halve the reported GPU average. Use the
+  ready-frame window (content, raymarch table, surface mapping, pending
+  procedural pipelines) and verify \code{[Bench] frames} matches the request.
+  \item \textbf{Resolution and texture-array tier:} 320$\times$180 captures
+  with 256\,px texture arrays are smoke tests, not comparable to 1280$\times$720
+  with the default 1024\,px arrays. Record window size, fullscreen mode,
+  texture-array size and UI visibility with every result.
+  \item \textbf{Fallback and availability:} GPL, pipeline binaries, explicit
+  async workers, SVSO cache/shared modes and procedural water are opt-in.
+  Verify from logs that the requested path actually became active; a clean run
+  that silently fell back is not evidence for the requested mode.
+  \item \textbf{Device loss and timeouts:} an intermittent RADV device-lost in
+  an SVSO sweep is an unresolved failure, not a pass. Never average a partial
+  matrix with missing cells or treat a timed-out run as completed.
+\end{itemize}
+\end{pitfallbox}
+
+Before comparing two runs, confirm: same executable/build flags, isolated
+working directory and cache state, camera path and start pose, scene type and
+loaded content, weather/cloud time freeze, resolution and texture-array size,
+hidden UI/editor state, frame window and ready-frame count, validation state,
+raw repeats preserved, and logs checked for errors. The harness scripts in
+\fpath{scripts/} implement these conventions; see \fpath{logs/README.md} for
+artifact placement.
+
+\section{Profiler, benchmark harness and log inventory}
+
+\begin{longtable}{@{}L{4.0cm}L{10.4cm}@{}}
+\caption{Benchmark instruments and helper scripts in \fpath{scripts/}.
+Scripts write per-case logs/screenshots and summary tables under
+\fpath{logs/<task>/}.}
+\label{tab:perf-harness}\\
+\toprule
+Instrument & Purpose and output \\
+\midrule
+\endfirsthead
+\toprule
+Instrument & Purpose and output \\
+\endhead
+\code{app::GpuProfiler} + \code{[Bench]} & Timestamp intervals, CPU update/record and record sub-timers; \code{VULKAN_BENCH_REPORT=1} prints means and median/p95 at shutdown. See \cref{tab:perf-bench-fields}. \\
+\code{GpuProfiler} slow-frame lines & \code{[gpu]} above 40\,ms and \code{[frame]} above 100\,ms; every 32nd readback under benchmark report, rate-limited otherwise. \\
+\code{bench_pipelines.sh} & Cold/warm cache, registry on/off, 2 workers/slots, GPL, binaries, corrupted cache; parses \code{[PipelineTiming]}/\code{[PipelineStats]} into \fpath{logs/pipeline_bench/summary.csv}; \code{--cpu} runs the 157-check test and registry microbenchmark. \\
+\code{bench_unified_ray_transport.sh} & A--F runtime matrix across eight cases; frozen clock, fixed static camera, repeats support (\code{REPEATS}, interleaved, raw repeats preserved), validation scan, exit screenshots and logs under \fpath{logs/unified-ray-transport/bench/}. \\
+\code{bench_ray_visibility.sh}, \code{bench_ray_visibility_rejection.sh} & Visibility on/off and rejection epsilon sweeps; parses \code{[Bench]}, visibility counters and rejection reasons; writes results/classes CSV under \fpath{logs/ray_visibility*/}. \\
+\code{bench_surface_mapping.sh} & Dedicated mapping scene per resolution/mode; parses \code{[Bench]} and \code{[SurfaceMapping] stats} into \fpath{logs/surface_mapping_bench/summary.csv}. \\
+\code{bench_visual_realism.sh} & 12-frame steady-state Realism matrix with toggle isolation; \fpath{logs/visual_realism_bench/results.csv}. \\
+\code{bench_procedural_testshape.sh} & TestShape Cube loaded/procedural, default/fullscreen, flat/displacement matrix; SPIR-V size guard and per-case timing thresholds; logs under \fpath{logs/procedural_testshape/}. \\
+\code{bench_procedural_texture_lab.sh} & Active-entry caps 1/2/4/8 on an eight-entry Lab composition; warm cache; JSON/log summaries under \fpath{logs/procedural_texture_lab/}. \\
+\code{bench_sdf_materials.sh} & Representative SDF Material pads and all four quality presets; \fpath{logs/sdf_materials_bench/results.csv}. \\
+\code{bench_virtual_sdf_octree.sh} & Deterministic SVSO A/B matrix across baseline/local/shared modes and selected scenes; 320$\times$180 default, 256\,px texture arrays; results under \fpath{logs/virtual-sdf-octree/bench/}. \\
+\code{bench_forest_scaling.sh} & Madeira scene-local forest at explicit per-family levels with synchronous forest attach; one log per level under \fpath{logs/forest_scaling/}. \\
+\code{bench_moon.sh}, \code{bench_raymarch_displacement.sh} & Moon on/off/phase/Moonlight/shadow/illusion/attenuation matrix and displacement A/B timing; results under their task folders. \\
+\code{compare_raymarch_eps.sh}, \code{compare_raymarch_param.sh} & Image/timing A/B for screen-space hit epsilon and parametric child exit; logs/screenshots per case. \\
+\code{check_bench_log.py}, \code{scripts/png_diff.py} & Read-only verification of \code{[Bench] frames=N} vs requested exit window plus min/median/p95 extraction; dependency-free PNG difference statistics (mean absolute channel difference, differing-pixel percentage, max difference). \\
+\code{pipeline_cache_snapshot.sh} & Snapshot/restore/list of the engine device cache and legacy raw cache mirror under \fpath{logs/pipeline_cache/}, with cache and shader-tree hashes and shader-variant fingerprinting for the six raymarch modules. \\
+\code{atmosphere_reference.sh}, \code{atmosphere_ref_table.py} & Atmosphere reference scene/configuration matrix rendered to CSV and LaTeX table rows. \\
+\bottomrule
+\end{longtable}

@@ -188,7 +188,9 @@ guard for density measurements; `VULKAN_TREE_MEMORY_BUDGET_MB` and
 `VULKAN_TREE_MEMORY_GUARD=0` tune/disable the guard. `VULKAN_NO_TREES=1` skips
 the forest entirely. The cache build and stamp phase
 use the bounded `VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots.
-[`forest_density_limits.tex`](forest_density_limits.tex) covers why the stamp,
+The handbook vegetation/forest chapter
+[`21-vegetation-trees-foliage.tex`](handbook/chapters/world/21-vegetation-trees-foliage.tex)
+covers why the stamp,
 the raymarch node cap and the leaf-card set -- not the placement -- decide how
 far this budget can go.
 

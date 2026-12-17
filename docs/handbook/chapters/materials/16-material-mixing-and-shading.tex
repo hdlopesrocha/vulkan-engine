@@ -1,0 +1,809 @@
+\chapter{Hierarchical material mixing and solid surface shading}
+\label{chap:shading}
+
+Terrain material response is split into two cooperating halves: a two-level
+hierarchical material mixer that turns one per-vertex brush index into at most
+four normalized material contributions, and a solid shading body that samples
+those contributions, applies surface mapping, snow, wetness and material
+parameters, and lights the surface from the scene-owned light collection.
+Mixing is evaluated at shade time from authored layers; no combined texture is
+ever baked, and no material is chosen randomly.
+
+\begin{keyidea}[Exactly two mixing levels]
+Level~1 is a \textbf{Material Group} mixer: an explicitly authored list of up
+to four texture variations blended by one noise-driven partition, with the
+variation assigned by the Land Brush pinned as authoritative. Level~2 is a
+\textbf{Terrain Group Mixer}: two to four Material Groups combined by a second,
+independent noise field; it never bypasses a group's level-1 mixer. There is
+no third level and no pre-combined layer. Explicit \textbf{Texture Mixers}
+(mode~3) are constant authored weights over existing materials and reuse the
+same four-contribution result path; they are not a third noise hierarchy.
+Noise is precomputed once into one sealed R8 array; the octree still stores
+exactly one 32-bit \code{int} per vertex.
+\end{keyidea}
+
+\begin{modulebox}[Mixing and shading module map]
+\begin{tabularx}{\linewidth}{@{}L{5.2cm}Y@{}}
+\toprule
+Module & Responsibility \\
+\midrule
+\fpath{materials/} & Vulkan-free authoring library: group/variation/mixer
+records, terrain mixer, mix definitions, explicit texture mixers, per-brush
+reference table, revision tracking, validation and CPU evaluator
+\code{MaterialMixEvaluator}. \\
+\fpath{vulkan/resources/MaterialMixManager.*} and
+\fpath{vulkan/ssbo/*Gpu.hpp} & GPU record mirrors, three mix SSBOs plus the
+explicit texture-mixer SSBO, capacity management and revision-gated upload;
+owns \code{NoiseTextureLibrary}. \\
+\fpath{services/NoiseTextureLibrary.*}, \fpath{math/TileablePerlinNoise.*},
+\texttt{math/NoiseFieldCpu.*} & Precomputed seamless R8
+\code{sampler2DArray} (set~0 binding~14) and bit-mirrored CPU sampling. \\
+\fpath{shaders/includes/noise/MixNoise.glsl} & Binding~14 projection, shaped
+fBm and analytic Voronoi mask functions shared by both levels. \\
+\fpath{shaders/includes/solid/MaterialMixCore.glsl} & GPU record structs,
+bindings 14--18, \code{mixEvaluateBrush()}, group/terrain evaluation,
+vegetation density and debug helpers. \\
+\fpath{shaders/includes/solid/MaterialMixSample.glsl} &
+\code{evaluateCornerMix()}: resolves a corner brush, evaluates procedural
+samples once, applies bump-driven dominance and blends albedo/opacity,
+normal, roughness, AO, metallic, parameters and water/wet response. \\
+\fpath{shaders/includes/solid/SolidSurface.glsl} & Per-corner sampling,
+barycentric blend, dynamic snow, scene light loop, shadows, environment
+reflection, GI publication, debug/preview dispatch and final colour/opacity. \\
+\fpath{shaders/includes/solid/Triplanar.glsl}, \fpath{shaders/includes/TextureMapping.glsl} and
+\fpath{shaders/includes/lighting/SceneLighting.glsl} & Projection/sampling
+helpers, normal convention helpers and point-light attenuation. \\
+\fpath{lighting/} & Scene-owned \code{LightCollection} (directional/point
+lights) and serialization. \\
+\fpath{vulkan/ubo/LightingUpload.*} & Packs enabled scene lights into the
+scene UBO (up to 4 directional and 32 point lights) plus the derived Moon
+light. \\
+\bottomrule
+\end{tabularx}
+\end{modulebox}
+
+\section{Hierarchical material mixing data model}
+
+\subsection{Material Groups, variations and Level 1}
+
+A \code{MaterialGroup} is a family of related materials (built-in groups
+include Grass, Rock, Soil, Sand, Mud, Forest Floor, Moss, Gravel, Wet Gravel,
+Wet Rock, Leaves, Snow, Paving, Canyon Rock and Ground Grass). Only
+\code{kMaxVariations = 4} variations are uploaded to the GPU; the CPU
+validator reports any authored excess instead of truncating silently. A
+variation is an existing material index (16-byte GPU record) with a relative
+\code{weight}, a signed \code{bias} applied as $2^{2\,\text{bias}}$, and a
+reserved \code{flags} field for future slope/biome gating. The group stores
+one \code{GroupMixerSettings} (level-1 noise), \code{variationInfluence},
+\code{textureScale}, aggregate vegetation density vector and vegetation tint
+plus canopy coverage.
+
+A Material Group never picks a texture by itself. The Land Brush assigns one
+member material, the \emph{pin}. The group mixer only adds natural variation
+around that assignment: the pinned variation's normalized weight is raised to
+at least 0.5 before the other variations are scaled by
+\code{variationInfluence} and the set renormalized. Therefore the assigned
+material is always present, and \code{variationInfluence = 0} reproduces the
+legacy one-material look exactly. Variations are authored data and are never
+sampled randomly.
+
+\subsection{Terrain Group Mixers and Level 2}
+
+A \code{TerrainGroupMixer} combines \code{kMaxGroups = 4} participating
+\code{TerrainGroupEntry} records (16 bytes each: group id, pinned primary
+material, group weight, reserved flags) with its own independent
+\code{GroupMixerSettings}. It never bypasses a group's level-1 mixer: it
+distributes level-2 group weights, calls each participating group's level-1
+evaluation and then normalizes the accumulated contributions. Built-in level~2
+settings use a wider scale (0.008) and softer width (0.55) than level 1 so
+family transitions read as terrain shape while level-1 breakup stays
+fine-grained.
+
+\subsection{Mix references and explicit texture mixers}
+
+The per-brush reference table has one 16-byte \code{MaterialMixRefGpu} record
+per addressable brush index (the table is $O(\text{palette})$, not per vertex
+or per chunk):
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}c l L{3.2cm} Y@{}}
+\toprule
+Mode & Enum & Resolution & Evaluation \\
+\midrule
+0 & \code{Direct} & material index & One contribution: the brush itself,
+weight 1, scale 1. Legacy path. \\
+1 & \code{Group} & group id + pinned primary & Level-1 mixer only; normalize
+and fall back to primary if empty. \\
+2 & \code{TerrainMix} & terrain mixer id + fallback material & Level-2
+partition over groups, each running its level-1 mixer; normalize. \\
+3 & \code{TextureMix} & shared explicit mixer id & Authored constant weights
+over up to four materials; position-independent and continuous across nodes
+and LODs. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+A \code{MaterialMixDefinition} is a compact reusable brush binding carrying a
+terrain mixer id and a \code{fallbackMaterial} for consumers that cannot
+evaluate the hierarchy (such as Blender export). Explicit
+\code{TextureMaterialMixer} definitions store up to
+\code{kMaxContributions = 4} entries (existing material id, normalized weight,
+owning group, vegetation density and tint/canopy) and no texture data; up to
+128 definitions are accepted and content-deduplicated. Brush indices are
+allocated from a bounded shared range so the octree still serializes one
+integer. An explicit entry's material word may carry the procedural MSB
+independently, so one mixer can blend a loaded entry and a procedural entry;
+when the brush itself is procedural the flag also propagates to entries
+without an MSB.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l r Y@{}}
+\toprule
+GPU record & Size & Fields \\
+\midrule
+\code{GroupMixerGpu} & 96~B & Six \code{vec4}/uvec4 blocks: \code{noise}
+(layer, scale, offset xy), \code{blend} (intensity, contrast, width, octaves),
+\code{height} (influence, min, max, persistence), \code{flags} (enabled,
+noiseType, blendMode), \code{voronoi} (cellScale, jitter, border, metric),
+\code{region} (bump centre, width, influence). \\
+\code{MaterialVariationGpu} & 16~B & materialIndex, weight, bias, flags. \\
+\code{MaterialGroupGpu} & 224~B & \code{GroupMixerGpu} (96), four variations
+(64), \code{counts} (16), \code{params} (16: variationInfluence, textureScale),
+\code{vegetation} (16), \code{vegetationTint} (16). \\
+\code{TerrainGroupEntryGpu} & 16~B & group, primaryMaterial, weight, flags. \\
+\code{TerrainMixerGpu} & 176~B & \code{GroupMixerGpu} (96), four group
+entries (64), \code{counts} (16). \\
+\code{MaterialMixRefGpu} & 16~B & mode, index, primary, flags. \\
+\code{TextureMixerEntryGpu} & 48~B & material, weight, group, flags,
+vegetation, tintCanopy. \\
+\code{TextureMixerGpu} & 208~B & four entries (192) + counts (16). \\
+\bottomrule
+\end{tabularx}
+\caption{Verified std430 mixing record sizes, pinned by C++ and GLSL mirrors
+and tests. The six core mix records (top six rows) are 96, 16, 224, 16, 176
+and 16 bytes. Some prose in the materials folder README and older notes still
+quote the pre-expansion 64/192/144-byte sizes; those are stale.}
+\label{tab:mixing-records}
+\end{table}
+
+\subsection{Bindings and the precomputed seamless noise array}
+
+Set~0 exposes the mixing and material state through fixed bindings:
+\begin{itemize}
+\item binding 14: \code{sampler2DArray mixNoiseArray}, the precomputed
+seamless R8 array (default $256\times256$, 8 slices, seed 1) generated once
+on the CPU at bring-up by \code{NoiseTextureLibrary} and uploaded once;
+nothing regenerates it per frame, per chunk or per edit.
+\item binding 15: \code{MaterialGroupGpu materialGroups[]}.
+\item binding 16: \code{TerrainMixerGpu terrainMixers[]}.
+\item binding 17: \code{MaterialMixRefGpu materialMixRefs[]}.
+\item binding 18: \code{TextureMixerGpu textureMixers[]}.
+\end{itemize}
+The mixer tables are always bound even before the manager is ready:
+\code{SceneRenderer} binds valid fallback buffers at init, and
+\code{MaterialMixManager::uploadIfDirty()} rebuilds and uploads the three core
+tables only when \code{MaterialMixLibrary::revision()} changes. The steady
+state performs zero writes, and palette/mixer edits never change a brush
+index or touch the octree.
+
+\code{mixNoiseShaped()} is the single mask-shaping function for both levels.
+It projects the world position onto the plane matching the surface
+orientation (\code{XZ} for floors, \code{ZY}/{} \code{XY} for walls) so a
+cliff does not stretch the mask and the mask is world-space/chunk-independent;
+it applies the mixer's world-space scale and offset, clamps the slice index
+against the texture-array depth, accumulates 1--4 fBm octaves from the same
+slice using the persistence as amplitude falloff and 2.03 frequency ratio,
+normalizes, applies contrast around 0.5, converts with a smoothstep
+transition band whose half-width is half the blend width, and multiplies by
+blend intensity. Intensity 0 collapses the mask to the first entry, making
+both levels fall back to the assigned material without a shader branch.
+
+A 3- or 4-way partition needs a second shaped coordinate; instead of adding
+another image, the shader offsets the sample position for
+\code{coordIndex = 1} by the fixed irrational-looking pair $(37.17,-19.31)$
+from the same slice. \code{GroupMixerSettings::noiseType} selects either
+these precomputed Perlin fBm slices (default) or an analytic tileable Voronoi
+F1 mask with per-mixer cell scale, seed jitter, border width and Euclidean or
+Manhattan distance metric. \code{blendMode} can instead select \textbf{Bump
+height}: the shader compares each contribution's height at its own scaled UVs
+against the mixer's region centre, width and bump influence to decide which
+texture is visibly higher; this is a shading-only dominance override and
+does not change vegetation weights. The CPU \code{NoiseFieldCpu} mirrors the
+array generation and \code{MaterialMixEvaluator::shapedNoise()} runs the same
+projection, shaping, Voronoi hash/value and smoothstep curves.
+
+\section{CPU authoring, evaluation and GPU upload}
+
+\code{MaterialMixLibrary} owns groups, terrain mixers, mix definitions,
+explicit texture mixers and the grow-only brush reference table. Structural
+mutators and \code{touch()} increment \code{revision()}; \code{validate()}
+returns human-readable problems (out-of-range materials/groups/mixer ids/pins,
+weights, noise layers, variation/group budget excess) before upload.
+\code{resolve(brush)} returns \code{MaterialMixMode::Direct(brush)} for an
+unregistered or out-of-range brush.
+
+\code{MaterialMixEvaluator} holds const references to the library and
+\code{NoiseFieldCpu} and is the CPU twin of the shader core:
+
+\begin{itemize}
+\item \code{evaluate(brush, position, normal)} returns 1--4 positive
+contributions normalized to 1. Direct returns one full-weight contribution
+with group $-1$; Group, TerrainMix and TextureMix follow the same fallback
+order as the GPU (inactive mixer or empty result returns the assigned/primary
+material with weight 1). A documented custom-library edge difference remains:
+when a TerrainMix produces an empty list, the CPU uses the mix definition's
+fallback material while the GPU uses the first group's primary material before
+the brush index; the built-in library keeps them equal.
+\item \code{terrainGroupWeights()} returns the level-2 partition normalized
+across participating groups (zero for non-terrain brushes);
+\code{groupVariationWeights()} returns the primary group's level-1 weights;
+\code{vegetationDensity()} returns the contribution-weighted sum of group
+vegetation density vectors and feeds CPU vegetation/forest placement.
+\end{itemize}
+
+\subsection{Partition, pinning and strongest-four accumulation}
+
+The level partition is built from one or two shaped coordinates $a,b$:
+\begin{align}
+\text{2-way: } & (1-a,\;a),\\
+\text{3-way: } & (1-a,\;a(1-b),\;ab),\\
+\text{4-way: } & ((1-a)(1-b),\;a(1-b),\;(1-a)b,\;ab).
+\end{align}
+Every partition sums to 1 by construction, preserving blend energy. Each
+variation receives gain $\max(w_i,0)\cdot2^{2\,\text{bias}_i}$; the pinned
+variation is then raised to at least 0.5 and other variations are scaled by
+\code{variationInfluence}, then the set is normalized. A height gate
+(\code{heightInfluence}, \code{heightMin}, \code{heightMax}) fades the group
+out below \code{heightMin} and in above \code{heightMax} with a smoothstep,
+mixed by influence; influence 0 disables the gate (fast path). At level 2,
+group weights are multiplied by entry group weight and the gate, normalized,
+and each participating group is evaluated at its resulting terrain weight.
+
+\code{mixAccumulate()} keeps only the four strongest contributions; ties keep
+the earlier contribution deterministically, so identical inputs shade
+identically across vendors. \code{mixNormalize()} renormalizes and produces
+one fallback contribution if the result is empty or weightless. A pathological
+seam with more than four weighted variations drops the weakest
+deterministically and renormalizes the rest.
+
+\code{MaterialMixManager} owns the device buffers and noise array. It keeps
+capacity for the current library counts (groups, terrain mixers, references
+and explicit texture mixers), builds the std430 arrays on upload, and never
+invalidates a brush index when a palette entry changes. Because the cache
+layout is fixed and records are small, editing a mixer rewrites a few
+host-visible table entries via the manager rather than touching geometry,
+chunks or a generated combined texture.
+
+\section{Per-corner GPU sampling and blending}
+
+\code{evaluateCornerMix()} in \code{MaterialMixSample.glsl} is called at most
+once per distinct patch corner by \code{SolidSurface.glsl}, using the
+undisplaced world position and geometric normal. The shader loop keeps one
+static \code{evaluateCornerMix()} call site: uniform patches pay one
+evaluation, corners with zero barycentric weight reuse corner 0, and corners
+with the same (brush, mapping mode) pair reuse the earlier corner result. A
+real three-material seam therefore costs at most three corner evaluations,
+each resolving at most four contributions.
+
+\subsection{Contribution resolution and per-material sampling}
+
+\code{mixEvaluateBrush(brush, worldPos, geomN, worldY)} masks the brush base
+index for table lookups and propagates the procedural MSB through direct,
+group and terrain mixes; explicit Texture Mixer entries may carry per-entry
+MSB themselves. Its four modes mirror the CPU resolver. Level~1 and level~2
+each compute one or two shaped mask values, apply the partition, and
+accumulate normalized contributions with group scaling.
+
+For each resolved contribution in \code{evaluateCornerMix}:
+\begin{enumerate}
+\item \textbf{UVs and mapping.} The corner's raw UVs are scaled by the
+contribution's mix \code{scale} (= group texture scale internally, or the
+explicit scale). For \code{Triplanar} corners, the contribution resolves its
+own surface-mapping mode; if that mode is ready and valid,
+\code{surfaceMappingGetForMode()} supplies one coherent mapped UV and
+right-handed frame scaled by the per-vertex UV scale and contribution scale
+(see \cref{chap:surface-mapping}). Missing/stale patches fall back to the raw
+Triplanar projection.
+\item \textbf{Procedural samples.} Before the loop, every procedural
+contribution is evaluated once with
+\code{proc3EvaluateBrushSampleAndHeightLod()} using the world pixel footprint
+from \code{rmPixelWorldSize(distance(pos,camera))}; this yields both the
+\code{Proc3Sample} shading fields (albedo, roughness, metallic, AO, water,
+wet, relief, height, component weights) and the normalized geometry height
+used by bump-driven mixers. The procedural contribution keeps the marched SDF
+hit normal because the 3D field already displaced the geometry; puddles
+partially flatten that normal toward the geometric normal.
+\item \textbf{Albedo and opacity.} Albedo blends every contribution (loaded
+texture fetch or procedural albedo) by its effective weight; alpha/opacity
+comes from the RGBA8 albedo array for loaded sources and is 1 for procedural
+sources. Opacity is blended with the same weights.
+\item \textbf{Normals.} Normal maps are sampled only for contributions whose
+weight is at least the cutoff
+$\max(0.35\cdot\text{dominantWeight},\,0.02)$; the sampled normals are
+renormalized. This bounds the mixed path to roughly two normal fetches while
+albedo still blends up to four variations. Non-triplanar corners use the
+established screen-space TBN; mapping-mapped and Triplanar corners use their
+own right-handed frame.
+\item \textbf{Roughness and AO.} These low-frequency channels fetch or
+evaluate only the dominant contribution (largest effective weight), the same
+optimization as the legacy single-material path.
+\item \textbf{Materials and parameters.} \code{materialFlags},
+\code{roughnessAOParams}, \code{specularParams}, \code{mappingParams.x},
+\code{reflectionStrength}, \code{foliageWeight}, \code{metallic},
+\code{water}, \code{wet}, planted vegetation and canopy values accumulate
+per corner; \code{SolidSurface.glsl} barycentrically blends the corner
+parameters before lighting so rock-to-grass seams keep both materials'
+ambient/roughness/specular response instead of inheriting one material's
+constants.
+\item \textbf{Wetness and puddles.} Procedural water/wet samples contribute
+\code{reflectionStrength} $=\max(\text{material},
+\clip(0.92\,\text{water}+0.28\,\text{wet},0,1))$. Standing puddles flatten the shading
+normal toward the geometric normal by $0.5\,water$, roughness is driven near
+0.035 by the source sample, AO is lifted in puddles, and the existing Fresnel
+sky reflection/direct specular path renders the wet mirror response.
+\code{CornerMix.water}/\code{wet} also feed the \code{SurfaceWetness} debug
+view (R snow melt wetness, G procedural film, B standing puddle).
+\end{enumerate}
+
+\subsection{Bump-driven dominance}
+
+When a mixer selects \textbf{Bump height}, \code{evaluateCornerMix} does not
+discard the authored mix weights (vegetation still consumes them). Instead it
+computes a visibility weight list from each contribution's height:
+\begin{itemize}
+\item procedural contributions use the height value returned by the same
+\code{proc3EvaluateBrushSampleAndHeightLod()} evaluation;
+\item loaded contributions sample \code{heightArray} at their contribution
+scaled mapped/Triplanar UV;
+\item height is multiplied by the material's \code{bumpMixScale}, offset by
+\code{bumpMixBias}, normalized to [0,1] across the live contributions, mapped
+through the mixer's \code{regionCenter}/\code{regionWidth} smoothstep, then
+shaped by the material's own \code{bumpMixTransition}; the reshaped weight is
+mixed with the original by \code{bumpInfluence}, and the four slots are
+renormalized to preserve the original total.
+\end{itemize}
+Bump dominance is therefore a shading-only override; it never modifies the
+noise-driven contribution weights used for CPU/GPU vegetation placement or
+debug group weights.
+
+\section{Solid surface shading and lighting}
+
+\code{shadeSolidSurface(geomNormalOverride)} in
+\fpath{shaders/includes/solid/SolidSurface.glsl} is the shared solid surface
+shading body. It takes the three corner brush indices, per-vertex types, UVs,
+scales, barycentric weights, the canonical hit position/normal (or derives a
+geometric normal from screen-space derivatives when no override is given)
+and writes \code{outColor} (RGB plus sampled opacity alpha). At the start it
+prepares the per-hit surface mapping cache from the canonical undisplaced
+position, geometric normal and the union of reachable corner modes plus snow.
+It evaluates the corner mixes, blends albedo/opacity, normal, roughness, AO,
+metallic and parameters, then layers dynamic snow.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[every node/.style={font=\scriptsize}, node distance=4mm and 5mm]
+  % Material lifting and hierarchical mix
+  \node[box,fill=blue!6,text width=3.2cm] (brush) at (0,0)
+    {\textbf{vertex brush int}\\MSB = procedural flag\\low 31 bits = base};
+  \node[box,fill=green!6,text width=3.5cm,right=5mm of brush] (resolve)
+    {\textbf{mix resolution} bindings 14--18\\Direct / Group / TerrainMix / TextureMix};
+  \node[box,fill=purple!6,text width=3.7cm,right=5mm of resolve] (level)
+    {\textbf{two levels only}\\level 2 group partition $\rightarrow$\\level 1 variation mixer per group};
+  \node[box,fill=orange!7,text width=3.4cm,right=5mm of level] (contrib)
+    {\textbf{$\le4$ normalized contributions}\\each material rescales\\own texture / 3D SDF};
+  \node[box,fill=cyan!6,text width=3.6cm,right=5mm of contrib] (sample)
+    {\textbf{per-corner sample}\\albedo+alpha, normal, roughness,\\AO, metallic, water/wet, params};
+  \draw[flow] (brush) -- (resolve);
+  \draw[flow] (resolve) -- (level);
+  \draw[flow] (level) -- (contrib);
+  \draw[flow] (contrib) -- (sample);
+
+  % Shared noise and procedural branch
+  \node[mem,text width=4.3cm,below=9mm of resolve] (noise)
+    {precomputed seamless R8 noise array\\binding 14: Perlin fBm or analytic Voronoi\\world-space projection + shaped smoothstep};
+  \node[box,fill=orange!7,text width=4.5cm,below=9mm of contrib] (proc)
+    {procedural branch: one 3D SDF evaluation per entry\\\code{proc3EvaluateBrushSampleAndHeightLod}\\shading sample + geometry height for bump gate};
+  \node[box,fill=blue!6,text width=4.3cm,below=9mm of sample] (loaded)
+    {loaded branch: Triplanar / mapped UV\\normal cutoff 35\% of dominant\\dominant-only roughness + AO};
+  \draw[flow] (noise) -- (level);
+  \draw[flow] (proc) -- (contrib);
+  \draw[flow] (loaded) -- (sample);
+
+  % Barycentric blend and shading
+  \node[box,fill=green!6,text width=3.7cm,below=11mm of noise] (blend)
+    {\textbf{corner cache + 3-corner blend}\\identical corners reuse; zero weight reuses\\parameters blended barycentrically};
+  \node[box,fill=blue!6,text width=3.6cm,right=5mm of blend] (snow)
+    {\textbf{surface mapping + snow}\\one UV/frame per contribution\\derivative-AA coverage; melt crust};
+  \node[box,fill=orange!7,text width=4.0cm,right=5mm of snow] (lights)
+    {\textbf{light loop}\\ $\le4$ directional + 32 point + Moonlight\\per-light SDF shadow; sun/Moon cloud};
+  \node[box,fill=purple!6,text width=4.0cm,right=5mm of lights] (shade)
+    {\textbf{solid shading body}\\Lambert diffuse + power specular\\rough sky reflection, SDF AO, GI};
+  \node[io,text width=2.8cm,right=5mm of shade] (out)
+    {\textbf{final colour + alpha}\\energy blend lit vs env\\opacity for visibility};
+  \draw[flow] (blend) -- (snow);
+  \draw[flow] (snow) -- (lights);
+  \draw[flow] (lights) -- (shade);
+  \draw[flow] (shade) -- (out);
+  \draw[flow] (level) -- (blend);
+  \draw[flowd] (proc) -- (loaded);
+\end{tikzpicture}%
+}
+\caption{The solid shading pipeline. A brush index resolves through at most
+two mixing levels into at most four normalized contributions per corner;
+contributions sample loaded or procedural fields under their own surface
+mapping, blend barycentrically across three corners with dynamic snow, and
+are lit by the scene directional/point lights plus the derived Moonlight
+before the energy-conserving environment-reflection blend.}
+\label{fig:mixing-shading-flow}
+\end{figure}
+
+\subsection{Ambient, SDF AO and diffuse GI}
+
+The material AO channel blends across corners and is multiplied by the
+raymarch SDF AO \code{fragSdfAO} (1 on non-raymarch callers). The effective
+material AO gate comes from \code{roughnessAOParams.z} (use AO flag) and
+\code{roughnessAOParams.y} (strength): \code{aoBlend} is mixed from 1 toward
+\code{ambientOcclusion} by the strength when AO is enabled, and ambient is
+\begin{equation}
+\text{ambient} = \text{albedo}\cdot\text{materialAmbientFlag}\cdot\text{aoBlend}.
+\end{equation}
+The optional one-bounce diffuse GI mode publishes the corner albedo, shading
+normal and \code{aoBlend} through globals and is added by the raymarch entry
+point via \code{solidIndirectDiffuse()}: four rotated hemisphere samples by
+default over 128~m with 48-step indirect rays, golden-angle azimuth and a
+per-pixel rotation. It is off by default (\code{ubo.diffuseGIEnabled = 0}),
+respects the layer's remaining transmittance and opacity weight, and is
+skipped for resolved GI rays.
+
+\subsection{Scene lights, shadows and attenuation}
+
+\fpath{vulkan/ubo/LightingUpload.cpp} uploads only enabled lights from the
+active scene's \code{LightCollection}: at most
+\code{kMaxDirectionalLights = 4} directional lights and
+\code{kMaxPointLights = 32} point lights, with counts in
+\code{ubo.lightCounts.xy}. The first enabled directional light also fills the
+legacy single-sun UBO fields used by sky, environment reflection, water and
+diffuse GI, so every path agrees on the scene's primary sun. The UBO stores
+every light's direction or position/range, colour/intensity, shadow opt-in
+and attenuation $(k_c,k_l,k_q)$. Disabled lights cost nothing.
+
+\code{shadeSolidSurface()} loops over all enabled scene directional and point
+lights and appends one derived Moonlight directional entry at the end of the
+same loop. The loop bound is \code{directionalCount + pointCount +
+(moonLightOn ? 1 : 0)}; the code intentionally does not wrap counts in an
+extra compile-time clamp, because that would let the driver unroll the loop
+and duplicate the large SDF shadow march per light. The live loop contains
+one shared \code{solidShadowTraceRange()} call site per build.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.2cm}L{4.2cm}Y@{}}
+\toprule
+Light kind & Direction / attenuation & Shadow and cloud rules \\
+\midrule
+Scene directional & $L=-\text{normalize}(\text{direction})$, radiance =
+colour $\times$ intensity. & Shadow length
+$\min(\text{shadowMaxDistance},\max(\text{farPlane},1))$ when
+\code{shadowMaxDistance} $>0$, else far plane. Index 0 (primary sun) receives
+the volumetric cloud shadow product $1-(1-S)(1-C)$; other directionals do
+not. Per-light \code{castShadows} flag and global
+\code{ubo.shadowsEnabled} gate the SDF march. \\
+Scene point & $L=\text{normalize}(position-p)$; skips coincident lights; range
+cutoff rejects $d>\text{range}$ when range $>0$; radiance is colour $\times$
+intensity $\times$ attenuation. & Shadow maximum distance
+$d-10^{-3}$ (finite-length); optional SDF shadow with the scene softness.
+Point lights receive no cloud shadow. \\
+Appended Moonlight & Derived \code{DirectionalLightUniform moonLight}
+appended to the scene light list; same directional direction/radiance
+convention. & Optional SDF shadow with per-light softness
+\code{moonLight.params.y}; shadow active at night/twilight (host suppresses a
+second shadow march while the Sun is high). Cloud transmittance along the
+physical Moon direction is combined when enabled. \\
+\bottomrule
+\end{tabularx}
+\caption{Solid lighting inputs and per-light shadow/cloud rules.}
+\label{tab:solid-light-loop}
+\end{table}
+
+Point-light physical attenuation is evaluated by \code{sceneLightAttenuation}
+as
+\begin{equation}
+A(d) = \frac{1}{\max(k_c + k_l d + k_q d^2,\,10^{-4})},
+\label{eq:point-attenuation}
+\end{equation}
+with the coincident-distance case skipped before the square root and the
+range cutoff applied before attenuation. The UI's \code{PointLight::attenuationAt()}
+mirrors the same formula.
+
+For every light with $\text{ndl}=\max(N\cdot L,0)>0$ and shadows enabled, the
+shader publishes the visible weight
+$\text{rmShadeOpacity}\cdot\text{rmLayerRemainingT}\cdot\text{ndl}\cdot
+\max(\text{radiance})$ and calls \code{solidShadowTraceRange()} with the
+light's maximum distance, shadow ray class, per-light softness and a shadow
+hint output. The SDF shadow march returns visibility in the engine's
+convention (1 when blocked, 0 when lit), so the lit factor is
+$\text{lit}=1-\text{visibility}$. The primary sun's visibility is combined
+with the cloud shadow; Moonlight combines with its lunar cloud shadow. The
+debug view \code{MoonShadowContribution} exposes the Moon lit factor. Shadow
+origin bias comes from the hit epsilon and displacement bound, and shadow
+marching inherits the hit cell's LOD so near and far surfaces agree.
+
+\subsection{Moonlight derivation}
+
+\code{MyApp} derives one \code{weather::MoonRuntime} per frame from the
+active scene's \code{MoonSettings}, live sun direction and atmosphere
+settings (see \code{docs/weather.md}). The physical Moon direction drives
+Moonlight and shadows; the refraction-lifted apparent direction and Moon
+Illusion magnification drive only the sky disc and halo. Moonlight radiance
+is
+\begin{equation}
+L_\text{moon} = 0.55\cdot b_\text{moon}\cdot i_\text{moon}\cdot
+P(\alpha)\cdot\left(\frac{384400}{d}\right)^2\cdot
+T_\text{atm}\cdot c_\text{moon}\cdot g_\text{horizon},
+\end{equation}
+where $P(\alpha)=(\sin\alpha+(\pi-\alpha)\cos\alpha)/\pi$ is the
+Lambert-sphere phase function (full 1, quarter $\approx0.318$, new 0) when
+phase-based intensity is enabled, otherwise the linear illuminated fraction;
+Earthshine is excluded. The resulting \code{DirectionalLightUniform moonLight}
+is appended after the scene lights in \code{UniformObject}; it is not a
+second scene light collection. Cloud illumination uses the existing shared
+cloud transmittance along the physical Moon direction, while ambient terms
+remain unshadowed. The Moonlight controls (enable, multiplier, colour, phase
+mode, atmospheric attenuation, shadow enable/softness) live in the Moon tab
+of the weather editor and persist in the scene environment.
+
+\subsection{Diffuse, specular, environment reflection and metallic response}
+
+Direct light accumulation uses Lambert diffuse plus a reflection-vector
+Phong/Blinn-type specular lobe:
+\begin{align}
+\text{directDiffuse} &= \sum_L \text{albedo}\cdot
+  \text{radiance}\cdot \text{ndl}\cdot \text{lit},\\
+\text{spec} &= \left[\max\!\left(\hat V\cdot
+  \operatorname{reflect}(-L,N),0\right)\right]^{p},\\
+p &= \max\!\left(\operatorname{mix}(\text{shininess},1,
+  \text{roughness}\cdot\text{roughnessFactor}),1\right),\\
+\text{directSpecular} &= \sum_L \text{radiance}\cdot\text{spec}\cdot
+  \text{lit}\cdot\text{specularStrength} \nonumber\\
+&\qquad\cdot \operatorname{mix}(1,\text{aoBlend},0.55).
+\end{align}
+The implementation uses the reflection-vector form rather than a half-vector
+Blinn-Phong form; the specular power is driven by the material's shininess
+and modulated by roughness and the material roughness factor. Direct specular
+is attenuated by cavity AO (55\% of the AO blend), while diffuse keeps its
+own albedo/AO energy.
+
+Metallic content is carried through \code{CornerMix} as an explicit channel
+(including procedural metalness and Lab blending). At composite time, metallic
+surfaces shift energy from diffuse to tinted specular:
+\begin{equation}
+\text{directDiffuse} \leftarrow \text{directDiffuse}\,(1-0.60\,m),\qquad
+\text{directSpecular} \leftarrow
+\text{directSpecular}\,\operatorname{mix}(1,1.8,m).
+\end{equation}
+
+Environment reflection is an analytic sky approximation, not an extra octree
+march. For non-captured scenes with reflections enabled, the shader evaluates
+\code{proceduralSkyGradient()} along the mirror direction, blends toward an
+average rough-lobe sky colour
+$\operatorname{mix}(\text{horizon},\text{zenith},0.5)\cdot
+(0.70+0.30\,\text{aoBlend})$ by $0.72\cdot\text{roughness}$, scales by
+\code{aoBlend}, optionally adds the cloud reflection approximation, and
+applies a Fresnel factor
+\begin{equation}
+\begin{aligned}
+F &= 0.04 + 0.96\,(1-\max(N\cdot V,0))^5,\\
+\text{envFresnel} &= \operatorname{mix}(F,1,\text{reflectionStrength})\\
+&\qquad\cdot \operatorname{mix}(1,0.28,\text{roughness}).
+\end{aligned}
+\end{equation}
+The rough attenuation retains a broad reflection lobe at roughness 1 instead
+of killing reflection energy to zero; the residual floor keeps rough
+dielectrics plausible. Wet snow and procedural puddle/film responses boost
+\code{reflectionStrength}. The final colour is the energy-conserving mix
+\begin{equation}
+\text{final} = \operatorname{mix}(\text{ambient}+\text{directDiffuse}+
+\text{directSpecular},\;\text{envReflection},\;\text{envFresnel}),
+\end{equation}
+followed by the optional paint/remove HSV tint and output with the blended
+albedo opacity alpha. The compact secondary solid shading used behind water
+reproduces the same material mix, snow/wet response, direct lights/shadows,
+specular and procedural-sky reflection without the full debug dispatch, so
+refraction/reflection hits stay in parity with the primary solid path.
+
+\subsection{Dynamic snow, melt crust and surface wetness}
+
+When dynamic snow coverage is enabled, \code{SolidSurface.glsl} evaluates
+snow presence from the analytic shading normal (stable across octree cells)
+and \code{snowPresence()}/\code{snowWetness()} from the weather snow model.
+Coverage visibility uses a derivative-anti-aliased opacity ramp across the
+whole coverage range; the authored \code{Snow_001} material supplies snow
+albedo detail (with the scene's snow colour as base and texel luminance as
+breakup), normal, roughness and AO, sampled through Snow's selected surface
+mapping mode or the fixed world-space Triplanar fallback. Snow opacity is
+blended toward opaque. The melt-crust response \code{snowWetness()} derives
+from the same altitude temperature, jitter noise, freeze/melt span and slope
+gate as snow accumulation: it is zero below freezing, rises while coverage
+exists and fades at full melt. Wet snow darkens and cools the tint
+(multiplying toward $(0.60,0.66,0.74)$), lowers roughness toward 0.24, raises
+AO toward open (snow bridges fine crevices), and boosts reflection strength
+toward a Fresnel sheen. The same expression is used in the compact
+water-secondary solid shade. Procedural water/wet film and puddle shading is
+described in \cref{chap:procedural-materials} and blended in
+\code{evaluateCornerMix}; dynamic snow and procedural wetness are distinct
+contributions shown together in the \code{SurfaceWetness} debug view.
+
+\subsection{Shared profile with raster/TES and non-marched helpers}
+
+The terrain renderer is the SDF octree raymarcher; the old dedicated terrain
+raster vertex/TCS/TES stage bodies were retired with the unused solid raster
+shaders, so there is no live terrain rasterizer that bypasses the SDF field.
+Any remaining raster/TES geometry helper uses the same material-record decode,
+per-material surface mapping selection, texture-coordinate conventions and
+normal conventions as the shared shading path; the shared
+\code{SolidSurface.glsl} body and \code{TextureMapping}/\code{Triplanar}
+helpers therefore remain the single material-profile contract for brush
+preview, raster-style displacement helper functions, fallback slice previews
+and debug views. Loaded height materials map to
+$(h-0.5)\cdot\text{tessHeightScale}$ in the shared displacement helper while
+the octree path folds true Union/Intersection procedural materials into the
+marched CSG field and SurfaceShift materials into a bounded scalar offset.
+The TES helper keeps a bounded scalar fallback through
+\code{proc3DisplacementMeters()} (ultimately \code{procMaterial3DShiftWorld})
+and \code{materialDisplacementLod()} as its explicit-LOD twin. Stale notes
+that describe a live terrain raster pipeline should not be repeated.
+
+\section{Debug views, performance rules and pitfalls}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}r L{4.4cm}Y@{}}
+\toprule
+ID & Debug view & Contents \\
+\midrule
+65--69 & MaterialGroup, GroupMixerMask, TerrainMixerMask, FinalBlendWeights,
+MaterialVariation & Hierarchical mixing diagnostics (level-1 weights,
+level-2 partition, final normalized contributions and dominant material). \\
+70--75 & VegetationGrass/\allowbreak Bush/\allowbreak Ground/\allowbreak TreeDensity, VegetationCanopy,
+VegetationType & Material-driven vegetation signals. \\
+76--77 & ForestCoverage, HitLod & Forest-floor coverage on both solid paths
+and accepted hit cell LOD band. \\
+95--112 & SDF Combined 95, Layers 96, Components 97, Repetition Cells 98,
+Cell IDs 99, Distance 100, Composite Normal 101, Material Weights 102, Layer
+Thickness 103, Geometric Relief 104, Lipschitz Bound 105, March Iterations
+106, Evaluation Count 107, Empty-Skip Basis 108, Detail/LOD 109, Shadow
+Consistency 110, Wireframe 111, Seam 112 & Procedural material diagnostics.
+109 reports per-sample shading LOD (red), geometry detail (green) and octave
+count (blue); 111/112 are analytical wireframe and repetition-face seam checks
+with no mesh. \\
+113--114 & SnowWetness, SurfaceWetness & R snow melt wetness/coverage, and R
+snow melt wetness / G procedural film / B puddle. \\
+129--133 & LabMetallic 129, LabMaterialDistribution 130, LabSdfGeometry 131,
+LabNoiseVisualization 132, LabHeightRelief 133 & Procedural Texture Lab
+preview views served by the same shading body. \\
+\bottomrule
+\end{tabularx}
+\caption{Mixing, procedural and Lab diagnostic views carried by the solid
+shading body.}
+\label{tab:shading-debug-views}
+\end{table}
+
+The performance and correctness rules that bound this path are:
+\begin{itemize}
+\item \textbf{Per-corner cap.} At most three distinct corners and four
+contributions per corner are evaluated; uniform patches evaluate once.
+\item \textbf{Normal cutoff and dominant low-frequency fetches.} Albedo
+blends all contributions; normals only sample contributions above
+$\max(0.35\cdot\text{dominantWeight},0.02)$; roughness/AO use the dominant
+material only.
+\item \textbf{Single procedural evaluation.} Procedural samples and
+geometry-height gates share \code{proc3EvaluateBrushSampleAndHeightLod()}; do
+not add a second evaluator call for bump dominance.
+\item \textbf{World-space, undisplaced mask inputs.} \code{mixEvaluateBrush}
+must receive the undisplaced world position and geometric normal so chunk
+borders and the triplanar basis agree.
+\item \textbf{Per-corner UV scales.} Each corner projects with its own UV
+scale before barycentric blending; blending scales before projection creates
+a compression cross-term and texture swim at seams. The averaged
+\code{fragUV} remains for debug/displacement consumers only.
+\item \textbf{One static call site.} Corner evaluation and the light/shadow
+loop keep one static body to avoid cloning the large material/shadow call
+graph across branches.
+\item \textbf{No pre-combined textures and no per-pixel material search.}
+The brush int selects the hierarchy; a fragment cannot pick a family its
+brush does not reference. Editing groups/mixers changes small host-visible
+SSBO records, never geometry or textures.
+\item \textbf{Readable debug evidence.} Views 65--69 diagnose mixing, 70--75
+diagnose placement signal; if 65--69 disagree with CPU placement the problem
+is mixing, and if 70--75 are right while visible tufts disagree the problem
+is placement/tint.
+\end{itemize}
+
+\begin{decisionbox}[Why the GPU evaluates mixing instead of baking layers]
+The former approach generated a combined texture per seam with a compute
+\code{TextureMixer}, which consumed memory, froze the blend into texels and
+could not couple vegetation density to the blend. GPU evaluation at shade
+time removes the bake, keeps palette edits live and lets both shading and CPU
+vegetation consume the same normalized contribution list. The cost is bounded
+by the corner aliasing, normal cutoff, dominant roughness/AO and four
+contribution cap. The legacy mixer layers are not wasted: the procedural
+material generator reuses 33 of them as its cache pool.
+\end{decisionbox}
+
+\begin{invariantbox}[Mixing and lighting contracts]
+\begin{itemize}
+\item Every resolved contribution list is normalized and references an
+in-range material; direct brushes resolve to exactly one contribution; a
+disabled mixer returns the assigned/primary material; variationInfluence 0
+returns the pinned material only.
+\item The vertex brush remains one 32-bit field; the MSB selects the
+procedural counterpart and is masked for table lookups but preserved for
+procedural selection and propagated through groups/terrain/explicit mixers.
+\item All four mix tables and the noise array remain bound even before the
+manager initializes; the manager re-uploads only on library revision change.
+\item Light iteration is bounded by the UBO counts (at most 4 directional and
+32 point scene lights plus appended Moonlight); disabled lights cost nothing;
+every enabled light evaluates the same material parameters and per-light
+shadow rules.
+\item The final colour uses energy-conserving blend between lit colour and
+environment reflection; opacity is the blended albedo alpha and drives
+front-to-back visibility weighting.
+\end{itemize}
+\end{invariantbox}
+
+\begin{pitfallbox}[Failure modes to avoid]
+\begin{itemize}
+\item Do not change the GPU record size comments without checking the
+\code{static_assert}s: \code{GroupMixerGpu} is 96 bytes,
+\code{MaterialGroupGpu} 224 bytes and \code{TerrainMixerGpu} 176 bytes, not
+the stale 64/192/144 values still present in older notes.
+\item Do not call \code{mixEvaluateBrush} with a displaced position or a
+non-canonical normal; masks and mapping projections would vary across chunks
+and seams.
+\item Do not pre-blend per-corner UV scales before projection, and do not
+sample normals for every contribution on fully mixed seams; both cause
+visible artifacts or unnecessary cost.
+\item Do not treat bump-driven dominance as changing the mix weights used for
+vegetation or debug group weights; only the visible shading weights are
+reshaped.
+\item Do not describe the lighting lobe as a pure Blinn-Phong microfacet
+model: it is a reflection-vector power lobe with material shininess/roughness
+and AO attenuation, plus a procedural sky reflection approximation and
+optional metallic energy shift, not GGX/PBR environment probes.
+\item Do not imply there is a live terrain raster TES path: terrain is
+ray-marched; the retired stage shaders are gone. Shared profile/mapping
+helpers remain for the brush preview, displacement helpers and fallbacks.
+\item The point light loop ignores the cloud shadow; only the primary
+directional sun and Moonlight use cloud transmittance. Do not claim cloud
+shadows attenuate local point lights.
+\end{itemize}
+\end{pitfallbox}
+
+\begin{metricbox}[Measured mixing A/B (grass test camera, 90 frames)]
+With the built-in \code{VULKAN_MATERIAL_MIX=0} baseline (both levels
+collapsed to the assigned material, same data path), the documented
+measurement on the reference machine reports a solid pass of 8.8~ms legacy
+versus 17.0~ms with mixing (+8.2~ms, +93\%) and a whole frame of 104.4~ms
+versus 112.3~ms (+7.9~ms, +7.6\%). The solid pass dominates the delta
+because only its per-fragment shading changed; the first measurement before
+the normal cutoff was 23.0~ms (+117\%), so skipping low-weight normal samples
+recovered about 6~ms. Trivial patches resolving to one contribution still
+cost one fetch per map. Memory cost is $O(\text{palette})$: 15 groups,
+37 terrain mixers (33 legacy slots plus 4 extras), a bounded brush table and
+one $256^2\times8$ R8 noise array; there is no per-vertex or per-chunk
+growth.
+\end{metricbox}
+
+\begin{retiredbox}[Removed baked mixing and two-SDF widgets]
+The baked \code{TextureMixer} per-seam texture generator and its legacy
+\code{TextureMixerWidget}, plus the two-SDF \code{BrushInterpolationWidget},
+were removed. The reusable mixer UI with Perlin/Voronoi/Bump controls, group
+previews and live mask previews replaced them; generated combined layers are
+not part of the current shading path. The GPU placement compute shader
+\code{VegetationPlacement.comp} remains as a retained reference but is not
+the live terrain placement path (terrain has no GPU chunk mesh; CPU
+placement drives vegetation).
+\end{retiredbox}

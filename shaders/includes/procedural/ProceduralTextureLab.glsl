@@ -178,36 +178,12 @@ ProcLabWeights procLabComputeWeights(vec3 worldPos) {
     return r;
 }
 
-// World-space signed displacement (metres) of the composed 3D SDF relief:
-// weighted sum of each active entry's actual procMaterial3DShiftWorld field
-// evaluated at its own tile coordinate and mapping scale. Weights are the
-// same normalized spatial weights used by shading, including the explicit
-// background share (which contributes no relief).
+// World-space signed displacement (metres) of the composed 3D SDF relief.
+// Defined in ProceduralMaterialScene.glsl after procProceduralBrushGeometry()
+// so the Lab preview path shares the single graph/legacy geometry call site
+// instead of inlining a second graph interpreter.
 float procLabGeometryDisplacementMeters(vec3 worldPos, vec2 uvScale,
-                                        float contributionScale) {
-    const int count = procLabActiveCount();
-    if (count <= 0) return 0.0;
-    ProcLabWeights lw = procLabComputeWeights(worldPos);
-    const float globalScale = max(proceduralLab.backgroundResponse.w, 1.0e-4);
-    float total = 0.0;
-    for (int i = 0; i < count; ++i) {
-        const float w = lw.w[i];
-        if (w <= 1.0e-6) continue;
-        ProceduralLabEntryGpu e = proceduralLab.entries[i];
-        const float relief = procLabEntryReliefMeters(e.params);
-        if (relief <= 1.0e-6) continue;
-        const float ws = procLabEntryWorldScale(
-            uvScale, contributionScale * globalScale * e.coverage.y);
-        const vec3 q = lw.coord * ws;
-        const float tileWorld = 1.0 / max(ws, 1.0e-6);
-        const ProceduralSdfGraphGpu gg = proceduralLab.entryGraphs[i];
-        if (gg.header.x > 0u)
-            total += w * procGraphShiftWorld(gg, e.params, q, relief);
-        else
-            total += w * procMaterial3DShiftWorld(e.params, q, tileWorld, relief);
-    }
-    return total;
-}
+                                        float contributionScale);
 
 // Composed conservative Lipschitz bound for the weighted relief field:
 // coverage * max per-entry shift bound plus the spatial weight-derivative
@@ -298,11 +274,8 @@ Proc3Sample procEvaluateLabSampleLod(int brush, vec3 worldPos, vec2 uvScale,
         const float mappingScale = proceduralLab.mapping.x > 0.5
             ? max(abs(proceduralLab.mapping.y), 1.0e-6) : 1.0;
         const float qPixel = max(pixelWorld, 0.0) * mappingScale * ws;
-        const ProceduralSdfGraphGpu gg = proceduralLab.entryGraphs[i];
-        Proc3Sample ps = (gg.header.x > 0u)
-                             ? procGraphSampleToProc3Lod(gg, e.params, q,
-                                                         qPixel)
-                             : procEvaluateMaterial3DLod(e.params, q, qPixel);
+        Proc3Sample ps = procEntrySampleLod(true, true, i, e.params, q,
+                                            qPixel);
         res.albedo += ps.albedo * w;
         res.roughness += ps.roughness * w;
         res.metallic += ps.metallic * w;

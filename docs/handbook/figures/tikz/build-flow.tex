@@ -1,0 +1,32 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[box,fill=blue!7,text width=2.5cm] (src) at (1.25,2.8) {C++23 sources\\\fpath{app/ vulkan/ ...}\\headers/API};
+  \node[box,fill=orange!8,text width=2.5cm] (glsl) at (4.2,2.8) {GLSL sources\\renderer + computation\\shared includes};
+  \node[box,fill=green!7,text width=2.35cm] (gen) at (7.1,2.8) {make shaders\\glslc $\to$ SPIR-V\\per-variant defines};
+  \node[box,fill=purple!7,text width=2.35cm] (bin) at (10.0,2.8) {\fpath{bin/}\\app · server · shaders\\assets staged};
+  \node[box,fill=panel,text width=2.5cm] (run) at (12.75,2.8) {run from \fpath{bin/}\\resources relative\\to CWD};
+  \draw[flow] (src) -- (bin);
+  \draw[flow] (glsl) -- (gen);
+  \draw[flow] (gen) -- (bin);
+  \draw[flow] (bin) -- (run);
+  % target tree
+  \node[font=\small\bfseries] at (5.8,1.85) {Build and verification targets};
+  \node[phase,text width=2.75cm] (debug) at (1.35,1.05) {\code{make -j8 debug}\\validation build\\agent verification};
+  \node[phase,text width=2.75cm] (release) at (4.65,1.05) {\code{make -j8 all}\\release + ImGui\\user runs};
+  \node[phase,text width=2.75cm] (serve) at (7.95,1.05) {\code{make serve[-debug]}\\Vulkan agent server\\port 8090};
+  \node[phase,text width=2.75cm] (docs) at (11.25,1.05) {\code{make docs}\\preamble + figures\\handbook PDF};
+  \draw[flow] (bin.south) -- (debug.north);
+  \draw[flow] (bin.south) -- (release.north);
+  \draw[flow] (bin.south) -- (serve.north);
+  \draw[flow] (src.south) .. controls (6.0,0.8) .. (docs.north);
+  \node[note,anchor=west,text width=13.0cm] at (0.0,-0.15)
+    {resource contracts: shaders and assets are loaded relative to the executable CWD; build output goes to \fpath{bin/}; validation/logs go under \fpath{logs/}};
+\end{tikzpicture}
+\caption{Build pipeline and output contract. Shader variants are compiled
+offline into SPIR-V; the runtime loads resources relative to the working
+directory. Agent verification uses the debug build; release builds and RUN
+sessions belong to the user. Documentation is a first-class target built from
+modular LaTeX sources and deterministic figure generators.}
+\label{fig:build-flow}
+\end{figure}

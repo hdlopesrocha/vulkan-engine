@@ -1,0 +1,286 @@
+\chapter{Debug view catalogue}
+\label{app:debug-modes}
+
+The canonical debug view table is \fpath{vulkan/includes/debug/DebugMode.hpp}:
+the \code{DebugMode} enum and \code{kDebugModeNames[]} array must stay in
+exact order and value with \fpath{shaders/includes/DebugModes.glsl}. A
+\code{static_assert} enforces that the name array length equals
+\code{DebugMode::Count}; the current count is 148, IDs 0--147.
+\code{debugModeFromInt(value)} returns \code{None} for out-of-range values,
+and \code{isVirtualSdfDebugMode(value)} tests the SVSO range 138--147. New
+views are appended at the end so saved numeric selections remain stable.
+
+\section{Pipeline routing summary}
+
+\begin{longtable}{@{}L{2.1cm}L{2.45cm}L{9.35cm}@{}}
+\caption{Debug view groups and the shader/pipeline that produces them.}
+\label{tab:debug-routing}\\
+\toprule
+IDs & Range & Producer and routing \\
+\midrule
+\endfirsthead
+\toprule
+IDs & Range & Producer and routing \\
+\endhead
+0--17 & basic, material, lighting, reflection & Normal solid/water shading dispatch; views without meaning on a surface fall through to that surface's normal shading (for example roughness affects terrain only; water keeps rendering water). \\
+18--39 & diagnostics, water, waves, vegetation LOD & Shared solid/water shading body and vegetation/sky-specific producers; water-only views tint water while terrain keeps normal shading. \\
+40--49 & cloud SDF volume & Sky pass only; other surfaces ignore these IDs and render normally. View 45 is the full evaluated density (the default cloud appearance is ID 0). \\
+50--64 & octree raymarch diagnostics & ID 50 is the per-layer octree SDF view (solid raymarch path). IDs 51--63 use the separate telemetry-only \code{OctreeRaymarchTelemetry.frag} pipeline (13 views; colour + depth; misses/water/other modes discard). ID 64 runs the normal split trace/shade pair and restores the march-iteration count from hit-record \code{meta.w}. \\
+65--79 & material mix, vegetation, forest, visibility & Solid shading path, except visibility views 78--79 read the set-3 visibility map directly in both split shading pipelines. \\
+80--94 & surface mapping & Solid shading path (\code{SurfaceMapping.glsl}); invalid/fallback regions are explicit diagnostic colours. \\
+95--112 & universal SDF materials & Solid shading path (\code{ProceduralMaterial3D}/\code{ProceduralMaterialScene}); Settings Procedural SDF shortcuts expose these plus wireframe/seam/distance/normal/Lipschitz. \\
+113--115 & visual realism & Solid/water shading diagnostics for snow melt crust, combined surface wetness and the world-space grass clump field. \\
+116--128 & Moon / Moonlight & Sky disc/halo and solid/lighting diagnostics derived from \code{MoonRuntime}: physical versus apparent size/position, refraction/compression, transmittance, illumination, Moonlight intensity/direction, Moonlight shadow contribution, halo and boundary ring. \\
+129--133 & Procedural Texture Lab previews & Lab shading evaluator debug views mapped by the Lab preview toolbar (see the preview map below). \\
+134--137 & unified ray transport & Optional transport instrumentation: 134, 135 and 137 are produced by the split octree shading body (and omitted from trace/telemetry via \code{OCTREE_NO_TRANSPORT_DEBUG}); 136 is produced by the post-process composite. Instrumentation counters update only while the view is active. \\
+138--147 & experimental SVSO & Separate virtual trace pipeline (\code{OctreeRaymarchVirtualTrace.frag}, 104-byte push constants, private set-3 cache/stats bindings) plus the tiny \code{OctreeRaymarchVirtualDebug.frag} passthrough; full-screen including misses; normal solid/water shading is bypassed. \\
+\bottomrule
+\end{longtable}
+
+\begin{keyidea}[IDs are wire/UI contracts]
+Debug IDs are shared by \code{DebugMode.hpp}, \code{DebugModes.glsl}, the
+Settings debug list, the agent \code{debug.set} command, the Procedural SDF
+shortcuts and the Lab preview mapping. Reordering or renumbering a view breaks
+saved selections and external scripts. Historical labels containing ``CSM''
+or ``RT'' are kept because they are stable display strings; the live renderer
+uses SDF shadow/visibility paths, not hardware ray tracing or shadow maps.
+\end{keyidea}
+
+\section{Complete table, IDs 0--147}
+
+\begin{longtable}{@{}L{0.75cm}L{4.15cm}L{9.15cm}@{}}
+\caption{All 148 debug views in canonical order. Names are the exact
+\code{kDebugModeNames} strings; the right column states what the view shows
+and its pipeline route when it differs from the default shading dispatch.}
+\label{tab:debug-catalogue}\\
+\toprule
+ID & Exact name & Meaning and routing notes \\
+\midrule
+\endfirsthead
+\toprule
+ID & Exact name & Meaning and routing notes \\
+\midrule
+\endhead
+\multicolumn{3}{@{}l}{\textbf{Basic and normals (0--3)}} \\
+0 & \code{Default Render} & Normal render; \code{debugModeFromInt} fallback. \\
+1 & \code{Shading Normal} & Solid: material-perturbed world normal; water: displaced wave normal. \\
+2 & \code{Geometric Normal} & Solid: interpolated base normal; water: undisplaced base normal. \\
+3 & \code{Face Normal} & Derivative face normal on either surface (rasterizer-visible facets). \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Solid material and mapping inputs (4--11)}} \\
+4 & \code{Albedo} & Solid only: blended albedo actually shaded. \\
+5 & \code{Normal Map (raw)} & Solid only: raw normal-map sample. \\
+6 & \code{Height/Bump Map} & Solid only: final height/bump sample (triplanar or UV). \\
+7 & \code{Roughness} & Solid only: roughness value times material factor. \\
+8 & \code{Ambient Occlusion} & Solid only: material/scene occlusion term. \\
+9 & \code{Triplanar Weights} & Solid only: RGB projection blend weights. \\
+10 & \code{Material/Brush Index} & Solid: brush/texture index palette; water: water layer id. \\
+11 & \code{UV Coordinates} & Solid only: texture UVs. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Lighting, shadow, reflection and diagnostics (12--18)}} \\
+12 & N$\cdot$L (sun diffuse) & Both surfaces: $\max(\dot{N},L,0)$ as named in the source table. \\
+13 & \code{Light Vector} & Both: direction to the sun packed to RGB. \\
+14 & \code{Shadow (CSM/RT/combined)} & Solid: SDF shadow term; water: always 0 by design. Legacy display name (no CSM/RT implementation). \\
+15 & \code{Reflection Color} & Solid: environment reflection times Fresnel; water: RT/SSR/sky reflection used. \\
+16 & \code{Reflection Vector} & Both: view reflection direction packed to RGB. \\
+17 & \code{Fresnel} & Solid: reflection mix factor; water: Schlick Fresnel term. \\
+18 & \code{Tessellation Level Heat} & Solid only: tessellation-level heatmap diagnostic. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Water surface and reflection/refraction diagnostics (19--31)}} \\
+19 & \code{Sky Reflection} & Water only: raw equirectangular sky sample. \\
+20 & \code{RT Refraction Color} & Water only: refracted scene colour before aerial fade (display name retains legacy RT wording). \\
+21 & \code{Water Noise} & Water only: refraction noise. \\
+22 & \code{Water Displacement} & Water only: wave displacement. \\
+23 & \code{Water Thickness} & Water only: normalised water thickness. \\
+24 & \code{Absorption (Beer-Lambert)} & Water only: Beer-Lambert transmittance. \\
+25 & \code{Caustics} & Water only: final caustic mask. \\
+26 & \code{Water Depth Source} & Water only: which branch produced thickness. \\
+27 & \code{Water Compose} & Water only: tint/mirror/thickness channels. \\
+28 & \code{Water Color} & Water only: single water tint region. \\
+29 & \code{Water Depth Sources} & Water only: R solid-scene depth drop, G water back-face drop, B final depth. \\
+30 & \code{Scene Depth} & Both: scene depth (solid own fragment; water solid depth behind), linear/far grayscale. \\
+31 & \code{Reflection Source} & Water only: branch that resolved the reflection (solid/water/guard/SSR/sky/equirect). \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Water wave-system components (32--38)}} \\
+32 & \code{Water Slope (swell)} & Water only: along-shore swell slope, R signed, G absolute. \\
+33 & \code{Water Contact Foam} & Water only: swell profile R plus shoreline contact foam G. \\
+34 & \code{Water Swell} & Water only: sine swell profile R and along-shore slope G. \\
+35 & \code{Water Foam / Contact} & Water only: whitecap R and shoreline contact G coverage. \\
+36 & \code{Water Specular/Glitter Noise} & Water only: highlight perturbation R, glitter G, sun-lobe gate B. \\
+37 & \code{Water Shore Direction} & Water only: direction of decreasing depth packed RGB plus measured/fallback flag. \\
+38 & \code{Water Gerstner} & Water only: per-pixel Gerstner evaluation (height, analytic slope magnitude, crest pinch). \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Vegetation LOD and cloud SDF volume inspection (39--49)}} \\
+39 & \code{Vegetation LOD (red=billboard, blue=impostor)} & Vegetation only: raw billboard/impostor surfaces to show the LOD hand-off boundary. \\
+40 & \code{Cloud SDF (blue=in, white=edge, red=out)} & Sky pass only: SDF sign/inside-domain mask. \\
+41 & \code{Cloud Base Density} & Sky pass only: base shape-noise band grayscale. \\
+42 & \code{Cloud Coverage} & Sky pass only: coverage-remapped field. \\
+43 & \code{Cloud Domain Warp} & Sky pass only: domain-warp magnitude grayscale. \\
+44 & \code{Cloud Erosion} & Sky pass only: edge-erosion factor. \\
+45 & \code{Cloud Final Density} & Sky pass only: full evaluated cloud density. \\
+46 & \code{Cloud Lighting Transmittance} & Sky pass only: sun transmittance at probe. \\
+47 & \code{Cloud Shadows} & Sky pass only: cloud-shadow term at probe. \\
+48 & \code{Cloud Ray Steps} & Sky pass only: density-evaluation heat (red). \\
+49 & \code{Cloud Empty-Space Skip} & Sky pass only: fraction marched by empty-space jumps (green). \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Octree SDF march, displacement, shadow/LOD diagnostics (50--64)}} \\
+50 & \code{Octree SDF Raymarch (per layer)} & Solid raymarch path only: stable hue per layer, leaf-cell grid/LOD and fallback flags. \\
+51 & \code{Original SDF Surface (no displacement)} & Telemetry-only: base isosurface with displacement bypassed (\code{OctreeRaymarchTelemetry.frag}). \\
+52 & \code{Displacement Magnitude} & Telemetry-only: signed offset / material bound (blue in, red out). \\
+53 & \code{Displacement Bounds} & Telemetry-only: green inside conservative displacement band, red outside. \\
+54 & \code{Displaced Normals} & Telemetry-only: normal of the combined displaced-gradient field. \\
+55 & \code{Displacement March Iterations} & Telemetry-only: displacement march iteration heat. \\
+56 & \code{Displacement Conservative Step} & Telemetry-only: accepted conservative step length heat. \\
+57 & \code{Displacement Intersection Residual} & Telemetry-only: field residual at refined hit versus hit epsilon. \\
+58 & \code{Displacement Shadow Ray} & Telemetry-only: SDF shadow term plus shadow-ray step heat. \\
+59 & \code{Primary Ray Effective LOD} & Telemetry-only: effective primary-hit cell size normalised per root. \\
+60 & \code{Shadow Ray Inherited LOD} & Telemetry-only: inherited shadow cell size (must equal primary LOD). \\
+61 & \code{SDF Shadow Visibility} & Telemetry-only: $1-$ shadow term (green lit, red blocked). \\
+62 & \code{SDF Shadow Ray Distance} & Telemetry-only: shadow-ray occluder distance heat. \\
+63 & \code{Shadow Missing-LOD Regions} & Telemetry-only: red where no exact inherited-LOD cell exists. \\
+64 & \code{Primary March Iterations (split)} & Split trace/shade pair (deliberately not telemetry): heat of the accepted primary march iteration count stored in hit-record \code{meta.w}; blue$\to$green$\to$red over \code{rmDebugIterations/1024}; misses discard. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Hierarchical material mixing, vegetation and forest (65--77)}} \\
+65 & \code{Material Group (dominant)} & Solid: dominant Material Group id as a stable hue. \\
+66 & \code{Group Mixer Mask (variations)} & Solid: level-1 variation weights of the primary group in RGB. \\
+67 & \code{Terrain Group Mixer Mask} & Solid: level-2 group partition in RGB. \\
+68 & \code{Final Blend Weights} & Solid: final normalised material contributions in RGB. \\
+69 & \code{Material Variation (dominant)} & Solid: dominant texture-variation id shown as a palette colour. \\
+70 & \code{Vegetation Grass Density} & Solid: grass tuft density derived from the terrain mix. \\
+71 & \code{Vegetation Bush Density} & Solid: bush/understory density from the terrain mix. \\
+72 & \code{Vegetation Ground Density} & Solid: ground-cover density from the terrain mix. \\
+73 & \code{Vegetation Tree Density} & Solid: tree density from the terrain mix. \\
+74 & \code{Vegetation Canopy Coverage} & Solid: canopy coverage with understory attenuation. \\
+75 & \code{Vegetation Type} & Solid: dominant vegetation kind (grass/bush/ground/tree). \\
+76 & \code{Forest Coverage (green = Forest Floor group)} & Solid: green where the hit material is the Forest Floor group (OSM woodland mask); part of the same vegetation/forest diagnostic block. \\
+77 & \code{Raymarch Hit LOD (hue per cell level)} & Solid: accepted raymarch hit cell level, one hue per level. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Ray visibility and opacity accumulation (78--79)}} \\
+78 & \code{Visibility State (gray/yellow/green/red)} & Visibility-map state: unresolved/opaque/transparent/terminated; split shading reads set-3 binding 3 directly. \\
+79 & \code{Visibility Opacity (Q16)} & Accumulated front-to-back opacity in Q16 grayscale; same map binding. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Surface texture mapping diagnostics (80--94)}} \\
+80 & \code{Mapping Checkerboard (UV)} & World-metre checkerboard of generated mapping UV (solid path). \\
+81 & \code{Mapping UV Density} & UV derivative density heat (du/dv per pixel). \\
+82 & \code{Mapping Tangent (world)} & World-space parallel-transported/spline tangent. \\
+83 & \code{Mapping Bitangent (world)} & World-space bitangent, right-handed with the normal. \\
+84 & \code{Mapping Normal (world)} & Geometric normal basis of the mapping frame. \\
+85 & \code{Mapping Seeds} & Nearest seed id and seed positions for Implicit UVs. \\
+86 & \code{Mapping Chart Origins} & Chart origin positions for Smoothed Geodesic Splines. \\
+87 & \code{Mapping Chart Boundaries} & Chart radius/validity contour. \\
+88 & \code{Mapping Chart Overlap} & Number of overlapping valid charts. \\
+89 & \code{Mapping Chart IDs} & Stable hash colour of the winning chart id. \\
+90 & \code{Mapping Invalid Regions} & Red where the selected mapping has no valid patch. \\
+91 & \code{Mapping Fallback Regions} & Yellow where Triplanar fallback is active. \\
+92 & \code{Mapping Step Count} & Geodesic walk/inverse iteration count heat. \\
+93 & \code{Mapping Curvature} & SDF directional curvature heat. \\
+94 & \code{Mapping UV Distortion} & UV Jacobian anisotropy heat. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Universal procedural SDF material diagnostics (95--112)}} \\
+95 & \code{SDF Combined Geometry} & Final combined SDF geometry/material field. \\
+96 & \code{SDF Layers (solid/joint/accent/water)} & Provenance of solid, joint, accent and water layers. \\
+97 & \code{SDF Components (primary/secondary/joint/accent)} & Component weights for primary, secondary, joint and accent. \\
+98 & \code{SDF Repetition Cells} & Repetition-cell grid overlay on the SDF surface. \\
+99 & \code{SDF Cell IDs} & Per-cell hash colour plus grid lines. \\
+100 & \code{SDF Distance} & Signed SDF distance (blue inside, red outside). \\
+101 & \code{SDF Composite Normal} & Final composite SDF shading normal. \\
+102 & \code{SDF Material Weights} & Material transition and layer weights. \\
+103 & \code{SDF Layer Thickness (snow/water)} & Snow/water layer thickness heat. \\
+104 & \code{SDF Geometric Relief} & Normalised geometric relief heat. \\
+105 & \code{SDF Lipschitz Bound} & Conservative Lipschitz bound heat. \\
+106 & \code{SDF March Iterations} & March iteration/evaluation heat on the solid path. \\
+107 & \code{SDF Field Evaluation Count} & Field evaluation/cell hash heat. \\
+108 & \code{SDF Empty-Space Skip} & Empty-space skip and cell occupancy indicator. \\
+109 & \code{SDF Detail / LOD Filter} & Active quality/detail filter indicator. \\
+110 & \code{SDF Shadow Consistency} & Secondary-ray/SDF consistency check. \\
+111 & \code{SDF Wireframe Overlay} & SDF repetition wireframe plus contour overlay. \\
+112 & \code{SDF Seam Diagnostic} & Seam and discontinuity diagnostic. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Visual realism diagnostics (113--115)}} \\
+113 & \code{Snow Wetness (melt crust)} & R = melt-crust wetness, G = snow coverage, B/D = 0. \\
+114 & \code{Surface Wetness (snow + procedural)} & R = snow wetness, G = procedural wet film, B = standing puddle. \\
+115 & \code{Vegetation Clump Field} & World-space grass clump density field (0.45--1). \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Moon, Moon Illusion and Moonlight diagnostics (116--128)}} \\
+116 & \code{Moon Physical Diameter} & Physical angular diameter in degrees (heat). \\
+117 & \code{Moon Apparent Diameter} & Artistic apparent angular diameter in degrees (heat). \\
+118 & \code{Moon Illusion Magnification} & Artistic Moon Illusion magnification factor (heat). \\
+119 & \code{Moon Elevation} & Physical Moon elevation (heat). \\
+120 & \code{Moon Atmospheric Refraction} & Atmospheric refraction lift in arcmin (heat). \\
+121 & \code{Moon Vertical Compression} & Vertical atmospheric compression amount (heat). \\
+122 & \code{Moon Atmospheric Transmittance} & Atmospheric transmittance colour along the lunar path. \\
+123 & \code{Moon Illumination Fraction} & Illuminated fraction (heat). \\
+124 & \code{Moonlight Intensity} & Derived Moonlight radiance/intensity (heat). \\
+125 & \code{Moonlight Direction} & Physical unit direction toward the Moon (RGB). \\
+126 & \code{Moonlight Shadow Contribution} & Solid: Moonlight shadow visibility (1 lit, 0 blocked). \\
+127 & \code{Moon Halo Contribution} & Analytic atmospheric halo radiance. \\
+128 & \code{Moon Physical vs Apparent Boundary} & Red physical ring versus green apparent Moon boundary. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Procedural Texture Lab preview modes (129--133)}} \\
+129 & \code{Lab Metallic} & Blended metallic response of the active Lab composition. \\
+130 & \code{Lab Material Distribution} & Composition weights palette plus background coverage. \\
+131 & \code{Lab SDF Geometry} & Composed 3D SDF relief contours and cell provenance. \\
+132 & \code{Lab Noise Visualization} & Distribution noise field used for transitions. \\
+133 & \code{Lab Height / Relief} & Composed signed height/relief heatmap. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Unified ray transport diagnostics (134--137)}} \\
+134 & \code{Transport Layers / Transmittance} & Split shading: front-to-back layer count and remaining transmittance. \\
+135 & \code{Transport Contribution / Rejection} & Split shading: secondary rejection and early-termination indicator. \\
+136 & \code{Transport Medium Integration} & Post-process composite only: adaptive bounded-medium segment usage, accumulated extinction and active transport flags; red indicates the C flag/atmosphere inactive. \\
+137 & \code{Transport Traversal} & Split shading: traversal events/flags and layer count heat. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Experimental Shared Virtual SDF Octree diagnostics (138--147)}} \\
+138 & \code{Virtual SDF Depth} & Virtual trace: maximum virtual subdivision depth visited (heat). \\
+139 & \code{Virtual SDF Cell Boundaries} & Virtual trace: virtual-cell lattice edges at the deepest visited depth. \\
+140 & \code{Virtual SDF Outside Cells} & Virtual trace: cells conservatively classified entirely outside and pruned. \\
+141 & \code{Virtual SDF Inside Cells} & Virtual trace: cells conservatively classified entirely inside and pruned. \\
+142 & \code{Virtual SDF Subdivided Cells} & Virtual trace: inconclusive/material-boundary cells subdivided. \\
+143 & \code{Virtual SDF Cache Hits} & Virtual trace: shared direct-mapped cache hits. \\
+144 & \code{Virtual SDF Cache Misses} & Virtual trace: shared cache misses. \\
+145 & \code{Virtual SDF Cache Collisions} & Virtual trace: cache collisions or rejected publications. \\
+146 & \code{Virtual SDF Fallback Regions} & Virtual trace: unresolved leaves or budget exhaustion using exact-march fallback. \\
+147 & \code{Virtual SDF Bounds Unavailable} & Virtual trace: invalid/unsupported conservative bounds or material-boundary leaves. \\
+\bottomrule
+\end{longtable}
+
+\section{Lab preview mapping and compatibility notes}
+
+The Procedural SDF Texture Lab preview toolbar maps its named previews onto
+this table rather than inventing separate IDs:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{@{}l l@{}}
+\toprule
+Lab preview & Debug mode used \\
+\midrule
+Final & 0 (\code{Default Render}) \\
+Albedo & 4 (\code{Albedo}) \\
+Normal & 1 (\code{Shading Normal}) \\
+Height / Relief & 133 (\code{Lab Height / Relief}) \\
+Roughness & 7 (\code{Roughness}) \\
+Metallic & 129 (\code{Lab Metallic}) \\
+Ambient Occlusion & 8 (\code{Ambient Occlusion}) \\
+Material Distribution & 130 (\code{Lab Material Distribution}) \\
+SDF Geometry & 131 (\code{Lab SDF Geometry}) \\
+Noise Visualization & 132 (\code{Lab Noise Visualization}) \\
+\bottomrule
+\end{tabular}
+\caption{Lab preview names mapped to canonical debug IDs.}
+\label{tab:debug-lab-preview-map}
+\end{table}
+
+Additional routing details are worth keeping in mind when adding a view:
+
+\begin{itemize}
+  \item \textbf{Telemetry-only set:} IDs 51--63 are the 13 march-local views
+  selected by \code{OctreeRaymarchRenderer::needsMarchTelemetry()}. They run
+  through \code{OctreeRaymarchTelemetry.frag} (compiled as flat and procedural
+  geometry-only variants) and emit only those views; other modes are discarded.
+  ID 64 is intentionally outside this set so the split trace/shade record path
+  is what gets tested.
+  \item \textbf{SVSO set:} IDs 138--147 are selected by the separate virtual
+  trace pipeline and displayed by the tiny virtual debug passthrough; while
+  the virtual pipeline is not ready those views skip terrain until the async
+  compile publishes. An explicit \code{VULKAN_DEBUG_MODE} is preserved by
+  the Lab widget so activating the Lab cannot silently replace a requested
+  SVSO diagnosis.
+  \item \textbf{Transport set:} IDs 134, 135 and 137 are produced in the split
+  octree shading modules and 136 in the post-process composite. Their debug
+  counters are compiled out of trace/telemetry via
+  \code{OCTREE_NO_TRANSPORT_DEBUG}, so adding instrumentation does not grow
+  those heavy modules.
+  \item \textbf{Visibility and maps:} IDs 78--79 read the visibility map
+  directly in both split shading pipelines. The 8-byte-per-pixel map carries
+  depth/opacity/state plus per-class resolved bits from the trace pass.
+  \item \textbf{History and naming:} IDs and exact names are append-only.
+  Several display names retain historical wording (for example CSM, RT, ray
+  tracing) because scripts and saved settings select by index/string; those
+  labels do not imply hardware ray tracing or shadow maps exist in the current
+  renderer.
+\end{itemize}

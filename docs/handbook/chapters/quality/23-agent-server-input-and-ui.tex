@@ -1,0 +1,598 @@
+\chapter{Agent server, automation, input and editor UI}
+\label{chap:agent-ui}
+
+\input{figures/tikz/agent-ui}
+
+This chapter describes the parts of the engine that let a person or an external
+program drive a running application: the headless HTTP/WebSocket server and its
+binary chunk stream, the agent JSON API, the application controllers that keep
+long-lived work off the frame path, the event and input layer, and the ImGui
+editor shipped in release builds. These layers are deliberately thin. They do
+not own scene documents, renderers or algorithm state; they marshal requests
+onto the render thread and edit live objects through borrowed references.
+\Cref{fig:agent-ui} summarises the flow from network client and input device
+to render-thread state.
+
+\section{Control boundaries and ownership}
+
+Three boundaries meet in this chapter and none of them crosses into scene
+loading or GPU ownership:
+
+\begin{itemize}
+  \item \textbf{Transport:} \fpath{server/} provides POSIX-socket HTTP/1.1 and
+  WebSocket transport, the CHK1 chunk wire protocol, chunk snapshot/id helpers
+  and dependency-free JSON/base64 utilities. It owns no Vulkan resources.
+  \item \textbf{Application marshalling:} \fpath{app/} provides controllers
+  that wrap long-lived jobs or borrowed application state. The agent
+  controller parks transport requests in queues that the render thread drains
+  at fixed phases; the benchmark camera, profiler, droplet, export, brush,
+  sampling and lab-gpu controllers expose narrow \code{update}/\code{dispatch}/
+  \code{draw} or one-shot interfaces.
+  \item \textbf{Editor:} \fpath{widgets/} contains ImGui panels compiled only
+  with \code{USE_IMGUI}. Every panel borrows renderer, material, scene or
+  \code{Settings} handles from \code{MyApp}; no widget owns a scene loader or
+  a scene document.
+\end{itemize}
+
+\begin{keyidea}[Transport threads never touch scene state directly]
+The POSIX server reads and writes sockets on client threads, but JSON commands
+are queued to the main/render thread and answered only after the mutation has
+been applied (or after a deferred brush stroke finishes after present). A
+render request parks a one-shot capture request that is fulfilled after the
+next presented frame. This keeps the single-owner renderer and octree model
+intact while still giving scripts a synchronous request/response protocol.
+\end{keyidea}
+
+\section{HTTP and WebSocket transport}
+
+\code{WebServer} is a reference-counted POSIX socket server (\fpath{server/WebServer.hpp}).
+It spawns accept and broadcast-flusher threads and one detached thread per
+client, so a scene reload may replace a \code{SceneServer} while a detached
+client still finishes its request. It binds all interfaces
+(\code{INADDR_ANY}) on the configured port, and the agent API has no
+authentication. Use it only on a trusted network or behind a tunnel/firewall;
+any client that can reach the port can edit the scene and call
+\code{scene.save}.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.8cm}L{3.1cm}Y@{}}
+\toprule
+Endpoint & Handler & Behaviour \\
+\midrule
+\code{GET /}, \code{/index.html} & \code{loadIndexHtml} & Serves the built Vue viewer and static assets from the web root; the index is re-read when its mtime changes. Missing files and path escapes are rejected. \\
+\code{GET /health} & \code{WebServer} & JSON liveness response with status, active clients, stream upsert/delete/mesh counters and whether the agent/render handlers are installed. \\
+\code{GET /state} & text handler & When the app installs \code{AgentController}, returns a JSON snapshot of the scene, camera, open tabs, layers and selected brush. \\
+\code{GET /render} & render handler & Captures one presented Vulkan frame as PNG (default) or JPEG. Query fields are described below. A CPU-only \code{bin/server} has no handler and returns HTTP 503. \\
+\code{GET /textures}, \code{GET /textures/<rel>} & texture root & Lists regular texture files as JSON (bounded to 5000 entries) or serves a file with a containment check under the texture root. \\
+\code{GET /ws} & WebSocket & Binary frames carry the gzipped CHK1 chunk stream; text frames carry one JSON agent command each and receive one JSON reply. \\
+\bottomrule
+\end{tabularx}
+\caption{HTTP and WebSocket routes exposed by \code{WebServer}. The same
+transport backs the standalone server and the application's \code{--serve}
+mode.}
+\label{tab:agent-endpoints}
+\end{table}
+
+\subsection{Frame capture over HTTP}
+
+\code{GET /render} accepts \code{format=png|jpg|jpeg}, \code{pos=x,y,z},
+\code{quat=x,y,z,w}, \code{target=x,y,z}, \code{up=x,y,z},
+\code{fov=<degrees>} (clamped to 10--150 during projection), \code{ui=0|1}
+(default off, producing a clean scene image), and \code{width}/\code{height}
+hints. Captures use the native swapchain extent; the response reports the
+actual width and height in \code{X-Render-Width}/\code{X-Render-Height}
+headers. \code{target} overrides \code{quat} while the camera stays at
+\code{pos}; \code{up} is only an up hint. Invalid vectors or formats produce a
+400/500 error JSON response instead of a malformed image.
+
+The capture path lives in \code{VulkanApp::captureFrameImage}. One capture is
+serialised at a time by \code{frameCaptureRequestMutex_}; a generation counter
+and pending flag are set under a mutex and the render thread picks the request
+up at the next presented frame. After submission, the GPU readback and PNG/JPEG
+encode run, and the waiting transport thread is woken. The render thread is
+blocked only for that readback and encode step, never for the full HTTP
+request lifetime. The application supplies the capture callback through
+\code{app::AgentContext}; the controller itself never touches Vulkan or ImGui.
+
+\begin{pitfallbox}[Capture waits and dimensions]
+\code{/render} waits for a presented frame; if the app is loading, shutting
+down or the render thread is stalled the request times out (the capture
+callback uses a 20\,s wait). \code{width}/\code{height} are hints only: a
+capture cannot change the swapchain extent. Use \code{VULKAN_WINDOW_WIDTH}/
+\code{VULKAN_WINDOW_HEIGHT} at startup when a different native size is
+required.
+\end{pitfallbox}
+
+\subsection{WebSocket JSON commands}
+
+Connect to \code{ws://HOST:PORT/ws}, send one JSON object per WebSocket text
+frame, and read one JSON object reply. \code{id} is echoed when present so a
+client can pipeline requests. Every reply contains \code{ok}; errors carry
+\code{error}. \code{capabilities} (also accepted as \code{help}) returns the
+command list, HTTP summary and current state. \code{render} is special: the
+transport thread first queues a render-thread preparation command (which
+applies an optional camera override in order with earlier commands), then
+performs the capture from the transport thread and returns
+\code{width}, \code{height}, \code{mime} and \code{image_base64}. For large
+frames, HTTP \code{/render} is cheaper because it avoids base64 expansion.
+\Cref{tab:agent-commands} lists the command families.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{3.1cm}Y@{}}
+\toprule
+Command family & Commands and purpose \\
+\midrule
+Service & \code{state}, \code{scene.info} (full snapshot), \code{ping}, \code{capabilities}/\code{help}. \code{contentReady}/\code{contentLoading} report build progress. \\
+Camera & \code{camera.get}, \code{camera.set} (position/pos, orientation/quat or yaw/pitch/roll, optional fov), \code{camera.lookAt} (target, optional position/up/fov), \code{camera.translate}, \code{camera.rotate}, \code{camera.fov}. Positions are world metres; quaternions are \code{x,y,z,w} with local \code{-Z} forward; \code{fov} is clamped to 10--150 degrees. \\
+Scenes and tabs & \code{scene.list}, \code{scene.types}, \code{scene.switch} (deferred tab switch), \code{scene.close} (never closes the last tab), \code{scene.load} (loads a \code{.scene} bundle, building asynchronously), \code{scene.generate} (regenerates the active tab; optional \code{shape}, \code{keepCamera}, single-glyph \code{text}), \code{scene.new} (opens a tab), \code{scene.save}. \\
+Layers & \code{layers.list} (alias \code{layer.list}), \code{layer.add}, \code{layer.remove}, \code{layer.setEnabled}, \code{layer.setImpostorEnabled}, \code{layer.rename}, \code{layer.setRenderer}. Ids are stable for a scene; shared global tree layers reject removal or renderer changes. \\
+Brushes and mixers & \code{brush.list}, \code{brush.add}, \code{brush.select}, \code{brush.set}, \code{brush.apply}, \code{brush.stroke}, \code{brush.undo}, \code{brush.clearHistory}, \code{mixer.list}, \code{mixer.set}. Brush fields include SDF type (0--12, prism controls), mode (\code{add}/\code{remove}/\code{paint}), layer, material, explicit \code{textureMixer} and blend, transform/orientation, sweep, effects and secondary-SDF fields. \\
+Debug, text and render & \code{debug.list}, \code{debug.set} (same index/name table as \code{DebugMode}), \code{text.state}, \code{text.set}, \code{text.clear} (FreeType/HarfBuzz glyph string, layout, material and colour), and \code{render}. \\
+\bottomrule
+\end{tabularx}
+\caption{Agent JSON command families accepted on \code{/ws} text frames (and
+\code{/state} through the text handler). The complete field schema is in
+\fpath{docs/agent-api.md}.}
+\label{tab:agent-commands}
+\end{table}
+
+A command response means the mutation has been applied. Brush \code{apply}/
+\code{stroke} responses are sent only after the deferred octree edit has
+completed in \code{postSubmit()}, so a following \code{/render} sees the edit
+in the next frame. A tab switch or close changes the active \code{LocalScene}
+object and restarts the scene server; the client must reconnect \code{/ws} and
+wait for \code{contentReady}. An in-place \code{scene.load} or
+\code{scene.generate} resets only the chunk-id stream and keeps the WebSocket
+connection alive. The server toggle and port belong to the running process,
+not to the scene document, so loading a scene file cannot move the API off the
+port on which it was started.
+
+\begin{invariantbox}[Active-scene and session identity]
+Every live scene tab owns its own \code{LocalScene}. The server always binds
+the active scene; a tab switch changes that object. In-place content rebuilds
+keep the transport and reset the id mapping; cross-tab changes require a fresh
+WebSocket connection and a \code{contentReady} poll.
+\end{invariantbox}
+
+\section{Scene streaming: SceneServer, CHK1 and RemoteScene}
+
+\code{SceneServer} binds one \code{LocalScene} to a \code{WebServer}. It
+installs thread-safe providers for the complete chunk snapshot, per-layer LoD
+metadata and optional on-demand meshes, forwards live octree change handlers to
+\code{pushUpsert()} and \code{pushDelete()}, and guards provider lifetimes with
+a \code{ProviderState} so a provider starting after \code{stop()} returns
+without touching the scene. \code{resetStream()} waits for in-flight providers,
+resets the id registry, drops queued upserts/deletes and keeps the transport
+and agent handlers connected. The standalone \code{bin/server} and the
+application's serve mode share exactly the same wiring.
+
+\subsection{Wire protocol and record layout}
+
+Every WebSocket binary frame payload is a gzip blob. Client requests are
+\code{0x01} (all chunks), \code{0x02} followed by a little-endian
+\code{uint64} chunk id (one mesh), or \code{0x03} (all live meshes). Server
+frames begin with the four-byte magic \code{CHK1} and a message type:
+\code{0x10} \code{SNAPSHOT_START} (total chunk count), \code{0x11}
+\code{CHUNK_BATCH} (count plus 76-byte records), \code{0x12}
+\code{DELETE_BATCH}, \code{0x13} \code{SNAPSHOT_END}, \code{0x14}
+\code{MESH_DATA}, \code{0x15} \code{SCENE_META} and \code{0x16}
+\code{MESH_BATCH}. All integers and IEEE floats are little-endian.
+
+\code{ChunkRecord} is exactly 76 bytes, asserted by the protocol constants:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{1.9cm}L{2.0cm}Y@{}}
+\toprule
+Offset & Field & Meaning \\
+\midrule
+0 & \code{id} (\code{uint64}) & Opaque, monotonic, session-scoped chunk id; 0 is invalid/unknown. \\
+8 & \code{min} (\code{float} $\times 3$) & Minimum corner of the chunk cube in world space. \\
+20 & \code{size} (\code{float}) & Cube edge length. \\
+24 & \code{level} (\code{uint32}) & Octree level. \\
+28, 29 & \code{lod}, \code{chunkLod} (\code{uint8}) & Stored ladder levels, shifted by $+1$ (0 = unset). \\
+30, 31 & \code{isLeaf}, \code{spaceType} & Leaf flag; space type 0 Empty, 1 Surface, 2 Solid. \\
+32, 33 & \code{layer}, padding & 0 opaque, 1 transparent/water; three pad bytes. \\
+36 & \code{version} (\code{uint32}) & Node/revision version used for deduplication. \\
+40 & \code{brushIndex} (\code{int32}) & Material/brush reference at the node. \\
+44 & \code{sdf} (\code{float} $\times 8$) & Eight corner samples in \code{CUBE_CORNERS} order. \\
+\bottomrule
+\end{tabularx}
+\caption{The 76-byte \code{ChunkRecord} wire layout; fields are packed with
+no implicit padding by the encoder/decoder.}
+\label{tab:agent-chunk-record}
+\end{table}
+
+\code{SCENE_META} follows \code{SNAPSHOT_START} and carries for every layer
+the root minimum, root length, chunk size, stored root LoD plus an extension
+section with the layer id, renderer (0 Solid, 1 Water) and a UTF-8 name. The
+renderer uses this to reproduce the LoD rung gate and layer directory on a
+remote client. The SDF-only server answers \code{REQUEST_MESH} and
+\code{REQUEST_ALL_MESHES} with empty vertices/indices; a mesh entry has the
+same record geometry as \code{0x14} and may omit the trailing per-vertex brush
+array for old senders. Receivers omit empty meshes and reconstruct vertices
+from the chunk cubes and corner samples on the GPU. The bundled viewer is a
+Vue 3 + Vite single-page application under \fpath{server/web/}: \code{proto.js}
+implements the CHK1 gzip codec, \code{store.js} holds the chunk map and
+WebSocket state, \code{gl.js} builds/frustum-culls wireframe cubes and meshes,
+and \code{camera.js} mirrors the Vulkan camera controls. The built \code{dist/}
+bundle is served from \code{/}; development uses Vite with a proxy to
+\code{localhost:8080}.
+
+\begin{keyidea}[Chunk ids are never node pointers]
+\code{ChunkIdRegistry} maps live octree nodes to monotonically increasing ids
+(1, 2, 3, \ldots) and erases the mapping on deletion. Deleting a chunk retires
+its id; if the allocator recycles the same node memory, the next registration
+mints a fresh id. Clients never see process addresses and cannot confuse a new
+chunk with a deleted one. \code{reset()} clears mappings but keeps the counter
+monotonic across in-place rebuilds.
+\end{keyidea}
+
+\code{RemoteScene} implements the \code{Scene} interface over this protocol.
+\code{connect()} performs the TCP/WebSocket handshake with a short timeout;
+on success the scene downloads the snapshot, replays records through
+locally-owned stub octree nodes and starts a receiver thread for live batches.
+Records become ordinary layer update/delete events, so tessellation and
+renderer handlers work unchanged. On failure the application falls back to the
+local scene without constructing partial GPU state. Stub nodes are not freed
+until disconnect, so their addresses remain stable \code{NodeID}s for deferred
+frame-slot bookkeeping. Chunk cubes and bounding boxes are synthesised locally
+for debug overlays; no local octree is built in remote mode.
+
+\begin{pitfallbox}[Remote mode, production server and single-instance lock]
+\code{bin/server} is CPU-only and returns 503 for \code{/render};
+\code{bin/server --vulkan} hands over via \code{execv} to the sibling
+\code{bin/app --serve=<port> --headless --local}. The Vulkan app still needs a
+working display server because GLFW creates a hidden window and swapchain.
+Only one application process may run at a time: \code{SingleInstanceLock}
+holds an exclusive per-user \code{flock} on
+\code{/tmp/vulkan-engine-app-<uid>.lock} for the process lifetime; a second
+launch prints the owner PID and waits. The kernel releases the lock on any
+exit, but a waiting process holds the old inode, so the lock file is never
+deleted.
+\end{pitfallbox}
+
+\section{Agent controller, JSON values and command phases}
+
+\code{app::AgentController} owns the command queues and JSON dispatch
+(\fpath{app/AgentController.hpp/.cpp}). It receives live state through
+\code{app::AgentContext}, a borrowed aggregate containing references to the
+camera, world pointer, \code{SceneManager}, renderer, brush manager, undo
+history, material mix library, settings, scene registry, selected test shape,
+text configuration and raymarch dirty flags, plus callbacks for layer sync,
+dirty propagation, events, undo, layer repopulation, brush application, frame
+capture and render-info queries. It never names \code{MyApp} and never links
+Vulkan or ImGui directly.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{3.2cm}L{3.6cm}Y@{}}
+\toprule
+Phase & Thread and trigger & What happens \\
+\midrule
+\code{text()} / \code{render()} & Transport client thread & Parses one JSON object; \code{render} first enqueues a camera preparation task and then captures; other commands enqueue an \code{AgentTask} and block on its condition variable (30\,s default timeout; 15\,s render preparation). \\
+\code{drainTasks()} & Main/render thread, from \code{update()} and \code{updateBoot()} & Pops queued tasks in FIFO order and executes them; non-deferred commands reply immediately. A brush apply/stroke parks an \code{AgentBrushTask} instead of replying. \\
+\code{processBrushTasks()} & Main thread, from \code{postSubmit()} after present & Applies deferred brush strokes to the target octree, records undo history, marks the raymarch table dirty and notifies the waiting transport thread. \\
+\code{captureFrame} callback & Transport thread calls back into \code{VulkanApp} & Serialised frame capture at the next presented frame; returns bytes, content type and dimensions. \\
+\bottomrule
+\end{tabularx}
+\caption{Agent request phases. Deferred brush tasks are the only commands
+whose reply waits past the frame in which they were drained.}
+\label{tab:agent-phases}
+\end{table}
+
+The dependency-free JSON layer consists of \code{server/Value} (Null, Bool,
+Number, String, Array and Object tree with typed getters), \code{server/AgentApi}
+(a recursive-descent parser, deterministic compact writer and RFC 4648 base64
+encoder with no line breaks) and \code{app/AgentJsonHelpers} (stateless vector/
+quaternion readers, look-at conversion and result builders). The writer sorts
+object keys and emits non-finite numbers as \code{null}, so a serialised
+response is always valid JSON. \code{AgentRenderRequest} carries the capture
+format, UI flag, position/quaternion/target/up overrides and FOV; 
+\code{AgentRenderResult} carries the encoded bytes, MIME type and dimensions.
+
+\section{Application controllers}
+
+Controllers in \fpath{app/} each own one long-lived concern behind a narrow
+interface. \code{MyApp} wires them at setup and calls them at frame phases; none
+implements a widget or loads a scene.
+
+{\small
+\begin{longtable}{@{}L{3.1cm}L{12.1cm}@{}}
+\caption{Application controllers composed by \code{MyApp}; see \fpath{app/README.md}
+and \fpath{app/API.md} for signatures.}
+\label{tab:agent-controllers}\\
+\toprule
+Controller / file & Responsibility and invariant \\
+\midrule
+\endfirsthead
+\toprule
+Controller / file & Responsibility and invariant \\
+\midrule
+\endhead
+\code{CommandLine} (\fpath{app/CommandLine.*}) & Parses \code{--remote[=]}, \code{--local}, \code{--serve[=PORT]}, \code{--scene PATH} and \code{--headless}, seeds defaults from \code{VULKAN_REMOTE}, then writes the resolved values back as \code{VULKAN_HIDE_WINDOW}, \code{VULKAN_HIDE_UI}, \code{VULKAN_SERVE}, \code{VULKAN_SERVE_PORT} and \code{VULKAN_SCENE} so the rest of the application has one environment contract. Raises \code{RLIMIT_RTPRIO} when permitted. \\
+\code{SingleInstanceLock} (\fpath{app/SingleInstanceLock.*}) & Process-wide \code{flock} on the fixed per-user \code{/tmp/vulkan-engine-app-<uid>.lock}. Acquired in \code{main()} before \code{MyApp}; descriptor is \code{O_CLOEXEC}; kernel releases on crash. Second instance logs owner PID and waits. \\
+\code{BenchCameraController} (\fpath{app/BenchCameraController.*}) & Deterministic benchmark paths from \code{VULKAN_CAMERA_PATH}: \code{static}, \code{pan5}, \code{pan60}, \code{dolly} or \code{strafe}. Holds the anchor frame while content is still building (\code{update(..., frozen)}), rebases on a new scene load and steps once per update at a nominal 60\,fps cadence. Unknown values warn and disable the path. \\
+\code{BlenderExportController} (\fpath{app/BlenderExportController.*}) & Owns the background Blender/glTF export worker and cooperative cancel flag; copy-disabled and joins in its destructor; polls progress/phase and hands the completed \code{blender_export::Stats} to the UI exactly once. \\
+\code{DropletController} (\fpath{app/DropletController.*}) & Owns the GPU droplet simulation, \code{DropletRenderer} and the per-scene SDF collision region. \code{ensure()} builds once per active world, \code{destroy()} drops only the simulation on a scene/tab change, \code{shutdown()} also releases the renderer, \code{dispatch()} records physics into the solid command buffer, \code{draw()} draws ray-marched droplets in the solid scope, and \code{updateStats()} performs throttled readback. \\
+\code{GpuProfiler} (\fpath{app/GpuProfiler.*}) & Per-frame GPU timestamp query pools: 32 timestamps and 3 frame slots. Uses \code{vkCmdWriteTimestamp2} with \code{ALL_COMMANDS} when core synchronization2 is available and falls back to top/bottom-of-pipe otherwise. Live intervals cover octree traversal/shading, sky, solid, vegetation, post, ImGui, video, SDF, cull, brush preview, leaf cards and tree impostors; retired depth/water slots are never written. Handles a zero \code{timestampPeriod} by leaving profiling disabled. See \cref{chap:performance} for the interval table and report fields. \\
+\code{ImGuiTheme} (\fpath{app/ImGuiTheme.*}) & Loads the stock ImGui family and the Rajdhani family with Font Awesome merged into both while the atlas is editable, and applies the default futuristic navy/cyan theme or restores the captured stock dark style. \code{headingFont()} returns the SemiBold heading face under Futuristic and the body face under Classic. \\
+\code{ProceduralTextureLabGpu} (\fpath{app/ProceduralTextureLabGpu.*}) & Owns the fixed-size host-coherent composition/graph table at set 0 binding 46 (215{,}632 bytes). Revision-gated packing; uploads only changed header/entry blocks, the definition-graph block on first publish and changed 1760-byte entry graphs; records last hash/byte/upload counters for the Lab profile bar. No descriptor set or pipeline is rebuilt for material edits. \\
+\code{ProceduralTextureSettings} / Lab state & \fpath{lab/} owns the document model: composition entries, distribution/noise/style settings, mapping space, viewer settings, studio light, preview modes and preset v2 serialization (\code{PTLABP01}). Editing a material or graph never rebuilds the octree; shape/object transform edits use the normal in-place rebuild path. \\
+Sampling results (\fpath{app/RaymarchBuildResult.hpp}, \fpath{RaymarchSamplesResult.hpp}, \fpath{PendingRaymarchSamples.hpp}) & Header-only result/POD records for the two-stage table build and grass-sampling pipeline. Stage 1 publishes an immutable table revision; stage 2 samples against that revision without blocking terrain availability and merges/replaces buckets atomically. \\
+\code{VegetationSampler} (\fpath{app/VegetationSampler.*}) & Pure CPU grass sampler over the published raymarch table: produces immutable bucket payloads, evaluates the world-space deterministic clump field and skips tree/plant roots so vegetation never seeds itself from its own capsules. It owns no Vulkan state and can be used by headless validation. \\
+Brush controllers & \code{BrushUndoHistory} stores a compressed base snapshot per layer plus ordered brush events; undo restores the base and replays remaining events for exact non-invertible edits. \code{BrushMaterialSync} pushes brush secondary-SDF authoring state into the material table and re-uploads only the changed material. \code{BrushPreviewController} streams the selected brush (including a revision-cached compiled composite) into preview buffers. \code{BrushSdfFactory} centralises SDF primitive dispatch, SVG caching, effect application and conservative bounds. \\
+\code{SceneMaterialOverrides} (\fpath{app/SceneMaterialOverrides.*}) & Applies headless A/B overrides for pattern materials (\code{VULKAN_PATTERN_*}, \code{VULKAN_SECONDARY_SDF_OP}) and the blend test (\code{VULKAN_BLEND_TEST*}) directly to the material table, updating only affected material records. \\
+\bottomrule
+\end{longtable}
+}
+
+\begin{pitfallbox}[Controller lifetimes]
+\code{BlenderExportController} and \code{DropletController} must be torn down in
+the order owned by \code{MyApp}: exported work joins before the scene is
+destroyed, and droplet teardown happens before the renderer releases shared
+buffers. \code{AgentController} borrows references through \code{AgentContext};
+the referenced objects must outlive it. Sampled bucket payloads are shared via
+\code{const std::shared_ptr}; workers must not mutate a published bucket.
+\end{pitfallbox}
+
+\section{Input, events and the radial menu}
+
+The event layer in \fpath{events/} is shared by the application and all
+controllers. \code{EventManager} stores subscribed non-owning handlers:
+\code{publish()} delivers an event immediately on the caller's thread (in
+practice the main thread; its dispatch scratch is not safe for concurrent
+publishers), while \code{queue()} appends to a FIFO and \code{processQueued()}
+delivers queued events later. \code{IEventHandler} has one virtual
+\code{onEvent()}.
+
+\code{ControllerManager} owns four independent page trees (keyboard, mouse,
+gamepad and Wiimote/Nunchuk) plus shared \code{ControllerParameters} (camera
+move speed 8, angular speed 90 degrees/s, Wiimote rotate speed 90,
+per-controller brush apply modes defaulting to Drag). Each \code{ControllerContext}
+is a two-level tree: a category page (Camera, Brush or Light) and a control
+subpage (Translate, Rotate, Scale, Texture, Attribute, Aim, Colour, Control, UI,
+Azimuth, Elevation). \code{switchAllContexts()} and \code{switchAllToBrush()}
+reconfigure all four controllers together. A subpage with \code{propagate =
+false} (the UI page) stops application events so raw input reaches ImGui
+untouched.
+
+Publishers own no scene state. They map raw device input into a
+controller-agnostic \code{ControllerAction} and let \code{applyControllerAction()}
+route it to the camera or selected brush according to the active page:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.8cm}Y@{}}
+\toprule
+Publisher & Input mapping and notes \\
+\midrule
+\code{KeyboardPublisher} & Polls GLFW keys each frame and publishes camera/brush actions, fullscreen toggle, close and brush-apply events. \\
+\code{MousePublisher} & Chains the GLFW scroll callback; maps drag/scroll to camera actions per mouse page and suppresses camera events while ImGui captures the mouse. \\
+\code{GamepadPublisher} & Polls the first GLFW joystick with a deadzone, caches buttons and applies stick/button actions through \code{ControllerManager}. \\
+\code{NunchukPublisher} & Wiimote/Nunchuk support through vendored \code{wiiuse}: background auto-connect/reconnect, MotionPlus aim/colour control, full sensor snapshot and edge-detected Home/C/Z buttons. \\
+\code{RadialMenuHandler} & Controller-agnostic radial menu driver: detects toggles (Home key, middle mouse, Nunchuk Home, gamepad Start), routes input vectors, builds pages and manages texture/label/HSV rings. Pairs with \code{widgets/RadialMenu}. \\
+\bottomrule
+\end{tabularx}
+\caption{Input publishers and the radial-menu handler.}
+\label{tab:agent-input}
+\end{table}
+
+\code{ControllerAction} carries world-space translate, Euler rotation and scale
+deltas, texture and attribute increments, and brush segment metadata (delta
+time, time, intensity). \code{BrushApplyMode} selects \code{Click} (apply once
+on key press) or \code{Drag} (apply continuously while held, the default).
+Concrete event headers include camera translate/rotate/moved events, brush
+apply/control/drag/paint/SDF type/texture/HSV edits, page and light changes,
+graphics-quality requests, window close and fullscreen toggle. Event payloads
+are plain values; \code{CameraMovedEvent} is published after any translation or
+camera-moving path, while pure rotations do not publish it.
+
+\section{ImGui editor widgets}
+
+ImGui is compiled only when \code{USE_IMGUI} is defined (release builds).
+Debug builds exclude the editor entirely; the standalone server's build also
+filters out \code{widgets/*.o}. \code{WidgetManager} registers widgets,
+renders all visible panels and populates the Windows menu, with
+\code{renderAllExcept()} allowing the host to skip panels while a background
+build owns the octree. A widget is a title/icon/visibility wrapper around
+\code{render()}; panels edit live state by reference or pointer and hold only
+their own UI state. \code{VULKAN_HIDE_UI=1} disables the whole editor and the
+GLFW backend input poll; \code{VULKAN_HIDE_WIDGETS=1} keeps the menu/tab bar
+and scene panes while hiding floating panels and overlays.
+
+\subsection{Global settings, quality and weather editors}
+
+\code{SettingsWidget} edits the global \code{Settings} block plus pointers to
+the atmosphere, cloud and sky blocks and the optional
+\code{SurfaceMappingManager} diagnostics. It includes:
+
+\begin{itemize}
+  \item \textbf{Surface Texture Mapping:} per-material requested SDF/spline
+  indicators, mapping diagnostic shortcuts (debug views 80--94), collapsible
+  shared SDF/spline parameter editors shown only when requested by the
+  material table, and live seed/chart/build/memory/GPU-stat readouts. Mapping
+  algorithm selection itself is per material in the Textures panel.
+  \item \textbf{Procedural SDF Materials:} quality preset selector
+  (Performance, Balanced, High Quality, Ultra Quality), geometry and shading
+  detail, maximum fBm octaves, pebble candidate radius, LOD filter, evaluation
+  budget and SDF inspection shortcuts (Wireframe, Seam, Distance, Composite
+  Normal, Lipschitz), plus the full list of SDF diagnostic views 95--112.
+  \item \textbf{Editor appearance:} the classic versus futuristic UI theme and
+  \code{resetToDefaults()}.
+\end{itemize}
+
+\code{GraphicsQualityWidget} is a compact right-aligned overlay with two
+preset buttons, \emph{Maximum} and \emph{Minimal}, that queue a
+\code{SetGraphicsQualityEvent}. It does not edit settings directly. \code{MyApp}
+applies the preset command and also sets the renderer-owned atmospheric-ray
+and wind masters; explicit headless gate overrides win over the preset.
+Minimal is the startup default and keeps only the primary octree Solid/Water
+march on the flat base SDF, while Maximum enables true displacement, live 3D
+procedural SDF CSG, every secondary technique, bladed grass and wind features.
+
+\code{WeatherWidget} is the single environment editor. Its window owns the
+tab bar (\code{WeatherTabs}) and the twelve shared component panels under
+\fpath{widgets/weather/components/}; the components expose
+\code{renderContent()} for the tabs and are not separately registered in the
+\code{WidgetManager}. Tabs are Weather, Season, Snow and Dust, followed by the
+component panels Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere,
+Atmospheric SDF, Water, Wind and Wind Trails. The Weather tab exposes season,
+time-of-day, weather selection, the continuous Season Slide and transition
+progress; Season edits the active palette; Snow edits temperature/lapse,
+melt/freeze, slope, SDF height and noise; Dust edits the procedural post
+volume; Lights manages the active scene's \code{LightCollection}; Moon exposes
+physical Moon controls, Moon Illusion, atmospheric refraction/compression/halo,
+Moonlight and presets; Atmospheric SDF edits the independent repetition/mask
+block; Water edits per-layer \code{WaterSettings}; Wind edits the shared wind
+field; Wind Trails edits the presentation-only particle block. Each scene tab
+has its own environment and light collection; switching tabs rebuilds the
+active scene's bindings rather than sharing widget state.
+
+\subsection{Panels and reusable components}
+
+\begin{table}[htbp]
+\centering\scriptsize
+\begin{tabularx}{\linewidth}{@{}L{3.5cm}Y@{}}
+\toprule
+Widget / folder & Content and edited state \\
+\midrule
+\code{CameraWidget}, \code{ControllerParametersWidget}, \code{GamepadWidget} & Camera speed/position/Euler readout and reset; controller page/subpage navigation, shared speed tunables and per-controller brush apply mode; live gamepad/joystick and Wiimote/Nunchuk state. \\
+\code{PhysicsWidget}, \code{GrassWidget}, \code{FoliageWidget}, \code{ImpostorWidget} & Droplet simulation settings and one-shot reset; grass scale/colour/impostor hand-off; tree leaf-card parameters and CPU atlas preview; impostor capture and read-only tree impostor atlas browser. \\
+\code{LayersWidget} & Active scene layer list with independent Render/Impostor gates, renderer kind, add/remove and rebuild notifications; read-only structure section for app-global shared layers. \\
+\code{Brush3dWidget}, \code{CompositeBrushWidget}, \code{mixer/MixerWidget} & Brush entry editor (SDF type, material/brush map, SVG/extrusion, secondary-SDF controls); recursive composite brush tree editor; texture-mixer family navigator with source/target columns, authored fields and CPU mask preview. \\
+\code{textures/TextureViewerWidget} & Textures/Video/Water/Foliage/Groups tabs; shared material editor and per-material \emph{Surface Mapping} combo; group preview grid and group editor. \\
+\code{ProceduralMaterialsWidget}, \code{ProceduralSettingsEditor} & Per-texture procedural material editor over all 113 profiles: source combo, cache/status, Use as Procedural/Loaded, subtype/seed/colour, 3D component fractions, structure/imperfection/surface controls, preview tabs (Combined GPU/Albedo/Normal/Height/Roughness/AO/Loaded Albedo), resolution and profiling. The reusable collapsible editor exposes every \code{ProceduralTextureSettings} field for the Lab. \\
+\code{ProceduralTextureLabWidget} & Full-window Procedural SDF Texture Studio: searchable library with GPU thumbnails, centre viewer with orbit/zoom/object rotation, composition/distribution/noise/mapping panels, GPU SDF Graph Studio (definition/metrics/reference maps, node list and editor, six material slots, graph reuse, validation), studio lighting and presets v2. \\
+\code{VideoTextureWidget}, \code{MusicWidget}, \code{TextWidget} & Video clip load/transport/preview and Albedo-derived bump/carving controls; music loading/FFT display and audio features; font-to-SDF text editor and glyph/atlas diagnostics. \\
+\code{TreeWidget}, \code{TestSceneWidget} & Generated-tree parameters with skeleton preview and deferred rebuild (including optional light emission); Test tab shape dropdown, per-role paginated loaded/procedural material pickers and Text glyph inputs. \\
+\code{RaymarchWidget} & SDF effect controls plus terrain-octree section: screen-space hit epsilon, distance-adaptive LOD, unified ray transport checkboxes/sliders, and experimental SVSO controls (enable, shared cache, depth, nodes, cell size, strategy, stats). \\
+\code{OctreeExplorerWidget}, \code{RenderTargetsWidget}, \code{QueueTimelineWidget}, \code{VulkanResourcesManagerWidget} & Octree/layer browser; sky/solid/water/depth/brush target thumbnails; per-queue timeline; Vulkan object views and pipeline-manager diagnostics (requests, dedup, compile timings, reuse, cache/GPL/binary counters). \\
+\code{RadialMenu} family, \code{StatsOverlay} & Radial HUD rings driven by \code{RadialMenuHandler}; top-left performance/memory overlay fed by \code{StatsOverlayData} and \code{StatsMemoryBudget}. \\
+\code{components/} & Shared building blocks: \code{ColumnLayout}/\code{ColumnSection}, \code{FilePicker}, \code{PaginatedTexturePicker}, \code{MaterialEditor}, \code{SecondarySdfControls}, \code{WindowGuard}, \code{ImGuiHelpers} and \code{QueueNames}. They own no state. \\
+\bottomrule
+\end{tabularx}
+\caption{Editor panels and shared ImGui components. The authoritative file
+list and contracts are in \fpath{widgets/README.md}, \fpath{widgets/API.md}
+and the per-subfolder README/API files.}
+\label{tab:agent-widgets}
+\end{table}
+
+\begin{pitfallbox}[Removed editor paths are not widgets]
+The standalone baked-texture \code{TextureMixerWidget} editor was removed;
+texture mixing now lives in \code{MaterialMixLibrary} and
+\code{TextureMaterialMixer} edited through \code{widgets/mixer/}. The
+two-shape interpolation window was replaced by the recursive
+\code{CompositeBrushWidget}. Do not reintroduce those old headers or describe
+the old standalone weather panels as separately registered windows: the
+weather components are tabs inside \code{WeatherWidget}.
+\end{pitfallbox}
+
+\section{Multi-scene tabs, scene windows and editor appearance}
+
+\code{SceneManager} owns the open scene tabs, per-tab world and camera, the
+deferred switch/close/new/load/generate requests, the background content build
+thread and the content-ready/loading state. Each \code{SceneTab} owns its
+\code{World}, camera, type id, shape/tree/text inputs, material picks and the
+loader object kept alive for persistent listeners. \code{MyApp} mirrors the
+active tab's camera/world into the live references used by the renderer and
+rebinds the active scene's light collection, weather system, Light widget and
+radial menu on every switch. A scene tab keeps its own light and weather
+configuration across switches; \code{LocalScene} saves/loads V6 bundles with
+the light collection and complete environment document appended before the raw
+Settings blob, so older bundles remain readable.
+
+The scene-window workspace turns the tab bar into a tiled multi-scene
+switcher. \code{SceneWindowLayout} is a pure binary split tree with stable
+split-handle ids, pane rectangles, focus/maximize/minimize/close and balanced
+tiling. Each open pane owns an independent \code{SceneViewRenderer}:
+
+\begin{itemize}
+  \item a private \code{OctreeRaymarchRenderer} with its own table revisions
+  and SDF terrain/water pass;
+  \item a per-view main uniform buffer and a copy of the scene set-0
+  descriptor with the camera/view bindings redirected;
+  \item three frame-in-flight colour/depth/final targets and a small fullscreen
+  composite that fills misses with the shared sky equirectangular probe.
+\end{itemize}
+
+All visible panes are recorded into one async command buffer with a timeline
+semaphore; the main command buffer waits on it before ImGui samples the final
+images. The shared sky probe, material textures, wind field and raymarch
+shader modules are reused. The tiled window path renders the SDF terrain
+(solid + water), material shading, displacement/CSG and SDF sun shadows; the
+normal single-scene path owns raster extras such as vegetation, video layers,
+fire/SDF effects, brush overlays and the full post chain, and resumes when the
+last pane is closed or minimized. Pane resizes are debounced (0.18\,s), wait on
+the device, remove ImGui descriptors first and seed new images into
+\code{SHADER_READ_ONLY_OPTIMAL}. Closing a pane waits for the device and
+destroys its private renderer, images and ImGui descriptors. Headless
+validation exposes \code{VULKAN_SCENE_WINDOW},
+\code{VULKAN_SCENE_WINDOW_TEST} and
+\code{VULKAN_SCENE_WINDOW_ACTION=maximize|minimize|close|restore|closeall}.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{3.2cm}Y@{}}
+\toprule
+Owner & Data and lifetime \\
+\midrule
+\code{Scene} / \code{SceneTab} & Layers, lights (\code{LightCollection}) and weather/environment (\code{SceneEnvironment}). Each tab keeps its own configuration; switching mirrors live blocks into the outgoing document and restores the incoming one. \\
+\code{SceneManager} & Tabs, per-tab world/camera, content build thread, deferred requests and content state. Application-only; excluded from the headless server. \\
+\code{SceneViewRenderer} & Private renderer stack and GPU targets for one tiled pane; CPU table is built on demand and shared table revisions are reused. \\
+\code{GlobalTrees} & App-owned shared tree layers (ids 3--11) for Main/Open World; adopted by reference by terrain tabs and never serialized as per-scene layers. Lisbon and Madeira use scene-local forests instead. \\
+\bottomrule
+\end{tabularx}
+\caption{Scene document, tab, window and shared-layer ownership.}
+\label{tab:agent-scene-ownership}
+\end{table}
+
+\subsection{Theme and fonts}
+
+The editor defaults to the \emph{Futuristic} theme: a minimal dark navy
+interface with cyan/teal accents, thin one-pixel borders, sharp
+one-to-two-pixel corners and compact spacing, set in Rajdhani Medium (16\,px)
+with Rajdhani SemiBold (19\,px) for headings. Font Awesome is merged into both
+families so icons remain available. \emph{Classic} restores the stock ImGui
+dark style and stock font captured when ImGui is initialised; the switch is
+lossless. The style is applied at boot in the \code{Env} stage and
+\code{SettingsWidget} re-applies it on change from \code{Windows > Settings >
+Editor Appearance} or the \code{View > Editor Theme} menu.
+\code{Settings::uiTheme = UiTheme::Futuristic} is the serialized default, and
+\code{Settings::resetToDefaults()} restores it. Font files and their OFL
+licence live under \fpath{assets/fonts/} and are staged to \fpath{bin/assets/}.
+
+\section{Typical automation and validation loop}
+
+A headless agent or test run usually follows this sequence:
+
+\begin{enumerate}
+  \item Build with \code{make -j8 debug} (validation enabled, no ImGui) or
+  run the release application for the editor. Only one process may run at a
+  time; stop any existing window first.
+  \item Start the Vulkan server with \code{make serve-debug} (or
+  \code{VULKAN_SERVE_PORT=8091 make serve-debug}). Equivalently launch
+  \fpath{bin/app} from \fpath{bin/} with \code{--serve --headless --local}
+  and an optional \code{--scene PATH} or \code{VULKAN_GENERATE_SCENE=...}.
+  \item Poll \code{GET /health} or JSON \code{state}/\code{scene.info} until
+  \code{contentReady} is true. If a tab was switched, reconnect \code{/ws}
+  and wait again.
+  \item Send JSON commands on \code{/ws}; use \code{GET /render?format=jpg}
+  or the WebSocket \code{render} command to capture a frame with optional
+  camera overrides. Save every capture and per-case log under
+  \fpath{logs/<task>/} with one stable file per case.
+  \item On shutdown, check that no validation/VUID error or device-loss line
+  appeared, and preserve the log. The bundled \code{scripts/agent_client.py}
+  is a dependency-free example client.
+\end{enumerate}
+
+\begin{pitfallbox}[Security and port ownership]
+The server binds \code{0.0.0.0} with no authentication. \code{scene.save}
+writes files relative to the application working directory, so the API must
+not be exposed to an untrusted network. The server toggle/port are process
+settings rather than scene-document fields; a loaded scene cannot change the
+port. A failed bind is reported with a clear error and the app disables the
+server toggle instead of silently continuing on another port.
+\end{pitfallbox}

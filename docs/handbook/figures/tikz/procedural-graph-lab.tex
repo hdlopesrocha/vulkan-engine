@@ -1,0 +1,52 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % (a) graph interpreter
+  \begin{scope}[shift={(0,0)}]
+    \node[font=\small\bfseries] at (2.2,4.12) {(a) SDF graph interpreter};
+    \node[phase,text width=1.75cm] (dom) at (0.85,3.25) {domain\\reset / transform\\repeat};
+    \node[phase,text width=1.75cm] (prim) at (3.15,3.25) {primitives\\noise · displacement\\CSG};
+    \node[phase,text width=1.75cm] (real) at (0.85,2.05) {realism\\weathering · cracks\\moss · rust · lava};
+    \node[phase,text width=1.75cm,font=\tiny] (out) at (3.15,2.05) {output\\graph sample\\height + PBR};
+    \draw[flow] (dom) -- (prim);
+    \draw[flow] (prim) -- (real);
+    \draw[flow] (real) -- (out);
+    \node[note,align=center] at (2.0,1.30)
+      {bounded 24-node sequential program\\57 node operations, 15 realism ops\\one consolidated noise call site};
+  \end{scope}
+  % (b) generator and tables
+  \begin{scope}[shift={(4.7,0)}]
+    \node[font=\small\bfseries] at (2.3,4.12) {(b) GPU generator + shared tables};
+    \node[box,fill=blue!6,text width=3.9cm] at (2.3,3.28)
+      {\textbf{Procedural}\\\textbf{Material Generator}\\113 profiles · GPU surface/normal/preview};
+    \draw[flow] (2.3,2.88) -- (2.3,2.48);
+    \node[box,fill=green!6,text width=3.9cm] at (2.3,2.08)
+      {5 texture arrays (albedo/normal/height/roughness/AO)\\41 pooled cache layers + thumbnails};
+    \draw[flow] (2.3,1.68) -- (2.3,1.28);
+    \node[box,fill=orange!7,text width=3.9cm] at (2.3,0.88)
+      {binding 45: live 113-profile scene table\\binding 46: studio graphs / Lab table};
+    \node[note,align=center] at (2.3,0.12)
+      {profile edit $\rightarrow$ revision bump $\rightarrow$ async regenerate};
+  \end{scope}
+  % (c) Lab composition
+  \begin{scope}[shift={(9.25,0)}]
+    \node[font=\small\bfseries] at (2.35,4.12) {(c) Procedural Texture Lab};
+    \node[box,fill=purple!6,text width=3.7cm] at (2.35,3.28)
+      {up to 8 active entries\\each with graph/legacy 3D SDF};
+    \draw[flow] (2.35,2.88) -- (2.35,2.48);
+    \node[box,fill=orange!7,text width=3.7cm] at (2.35,2.08)
+      {\code{procLabComputeWeights}\\smooth / organic / sharp / noise\\spatial weights};
+    \draw[flow] (2.35,1.68) -- (2.35,1.28);
+    \node[box,fill=green!6,text width=3.7cm] at (2.35,0.88)
+      {weighted relief geometry\\+ full albedo/PBR/water blend};
+    \node[note,align=center] at (2.35,0.12)
+      {object-space mapping is part of the cache revision};
+  \end{scope}
+\end{tikzpicture}
+\caption{The procedural authoring stack has three cooperating layers: the
+per-profile SDF graph interpreter, the GPU generator that bakes preview/fallback
+texture arrays and publishes live profile tables, and the lab composition table
+that combines multiple active entries into one volumetric material and scene
+brush.}
+\label{fig:procedural-graph-lab}
+\end{figure}

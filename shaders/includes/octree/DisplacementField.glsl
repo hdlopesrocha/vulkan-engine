@@ -1205,13 +1205,15 @@ float rmPatternShape(RmDisplacement d, vec3 p) {
 
 float rmPatternDisplacement(RmDisplacement d, vec3 p) {
     if (rmBlendActive(d)) return rmBlendPatternDisplacement(d, p);
-    if (rmIsPrimitivePattern(d.pattern)) {
-        return rmPrimitivePatternShape(d, p) * d.patternDisplacement *
-               d.strength * d.patternIntensity;
-    }
+    const float scale = d.patternDisplacement * d.strength * d.patternIntensity;
+    if (rmIsPrimitivePattern(d.pattern))
+        return rmPrimitivePatternShape(d, p) * scale;
     if (rmIsSolidPattern(d.pattern)) return rmSolidPatternDisplacement(d, p);
-    return rmPatternShape(d, p) * d.patternDisplacement * d.strength *
-           d.patternIntensity;
+    // Remaining categories are noise/scale; call them directly instead of
+    // rmPatternShape() so the inliner does not duplicate the blend/primitive/
+    // solid branches a second time inside the final arm.
+    if (d.pattern >= RM_PATTERN_PERLIN) return rmNoisePatternShape(d, p) * scale;
+    return rmScalePatternShape(d, p) * scale;
 }
 
 // ── Animated 3D Voronoi cells (pattern 4, CSG modes) ─────────────────────
@@ -1280,27 +1282,30 @@ float rmSecondarySdf(RmDisplacement d, vec3 p) {
     if (d.voronoiCells) return rmGeometricVoronoiSdf(d, p);
     float scale = max(abs(d.patternDisplacement), 1.0e-4) *
                   max(d.strength, 0.0) * max(d.patternIntensity, 0.0);
-    if (rmBlendActive(d)) {
+    if (rmBlendActive(d) || rmIsPrimitivePattern(d.pattern) ||
+        rmIsSolidPattern(d.pattern)) {
         RmPatternFrame f = rmPatternFrame(d, p);
-        RmShape source = rmSourceShape(d);
-        RmShape target = rmTargetShape(d);
-        float t = rmBlendAmount(d, p, f);
-        if (t <= 0.0) return rmShapeWorldSdf(source, f, d.patternVariation);
-        if (t >= 1.0) return rmShapeWorldSdf(target, f, d.patternVariation);
-        return mix(rmShapeWorldSdf(source, f, d.patternVariation),
-                   rmShapeWorldSdf(target, f, d.patternVariation), t);
-    }
-    if (rmIsPrimitivePattern(d.pattern)) {
-        // Radius/height are world units, so the local field is already a
-        // distance once multiplied by the repeat. CSG always uses the closed
-        // solid; the open-shell variant is a displacement relief only.
-        RmPatternFrame f = rmPatternFrame(d, p);
-        return rmPrimitiveLocalSdf(d.pattern, f, d.patternRadius,
-                                   d.patternHeight, d.patternTopRadius,
-                                   d.patternVariation, false) * f.repeat;
-    }
-    if (rmIsSolidPattern(d.pattern)) {
-        RmPatternFrame f = rmPatternFrame(d, p);
+        if (rmBlendActive(d)) {
+            RmShape source = rmSourceShape(d);
+            RmShape target = rmTargetShape(d);
+            float t = rmBlendAmount(d, p, f);
+            float sourceSd = 0.0;
+            float targetSd = 0.0;
+            if (t < 1.0) sourceSd = rmShapeWorldSdf(source, f, d.patternVariation);
+            if (t > 0.0) targetSd = rmShapeWorldSdf(target, f, d.patternVariation);
+            if (t <= 0.0) return sourceSd;
+            if (t >= 1.0) return targetSd;
+            return mix(sourceSd, targetSd, t);
+        }
+        if (rmIsPrimitivePattern(d.pattern)) {
+            // Radius/height are world units, so the local field is already a
+            // distance once multiplied by the repeat. CSG always uses the
+            // closed solid; the open-shell variant is a displacement relief
+            // only.
+            return rmPrimitiveLocalSdf(d.pattern, f, d.patternRadius,
+                                       d.patternHeight, d.patternTopRadius,
+                                       d.patternVariation, false) * f.repeat;
+        }
         float sd = rmSolidLocalSdf(d.pattern, f.local);
         // Preserve the existing Platonic CSG magnitude (the zero set is
         // unchanged either way). The new stellated pattern has no legacy
@@ -1315,40 +1320,13 @@ float rmSecondarySdf(RmDisplacement d, vec3 p) {
 
 // Signed world-space displacement at `p`. `n` is the base SDF normal used to
 // select the triplanar projection (the same normal the old bump used).
-float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
-                          int texType, vec2 uvScale, vec3 p, vec3 n, float lod) {
-    if (!d.enabled) return 0.0;
-    // CSG modes drive the field directly; they are not a surface offset.
-    if (!d.legacy && d.pattern > 0 && d.operation != RM_SECONDARY_DISPLACE)
-        return 0.0;
-
-#ifndef OCTREE_NO_PROCEDURAL_SDF
-    if (d.procedural) {
-#ifdef OCTREE_PROCEDURAL_GEOMETRY_ONLY
-        // Geometry-only procedural variants (trace / march telemetry) still
-        // need the scalar surface-shift displacement for hit normals; the CSG
-        // path uses procMaterial3DSolidWorld() in rmBaseFieldEx().
-        if (proc3IsLabBrush(material)) {
-            float relief = procLabGeometryDisplacementMeters(p, uvScale, 1.0);
-            return clamp(relief, -d.amplitude, d.amplitude);
-        }
-        ProceduralTextureParamsGpu pp = proc3BrushParams(material);
-        float ws = proc3WorldScale(uvScale, 1.0);
-        vec3 q = p * ws;
-        float tileWorld = 1.0 / max(ws, 1.0e-6);
-        float relief = procMaterial3DShiftWorld(pp, q, tileWorld,
-                                                abs(d.amplitude));
-        return clamp(relief, -d.amplitude, d.amplitude);
-#else
-        // True 3D SDF procedural field: q = worldPos * worldUVScale. The
-        // evaluator returns signed relief in [-1,1]; multiply by the physical
-        // metre amplitude and clamp to the conservative material bound.
-        float relief = proc3DisplacementMeters(material, p, uvScale, 1.0);
-        return clamp(relief, -d.amplitude, d.amplitude);
-#endif
-    }
-#endif
-
+// Non-procedural surface-offset/pattern displacement. Kept separate from the
+// procedural branch so the base-field evaluator's legacy path does not inline
+// the procedural evaluators (the NIR inliner duplicates every static call
+// site).
+float rmDisplacementValueLegacy(RmDisplacement d, MaterialNamed m, int material,
+                                int texType, vec2 uvScale, vec3 p, vec3 n,
+                                float lod) {
     if (!d.legacy && d.pattern > 0) {
         float disp = rmPatternDisplacement(d, p);
         return clamp(disp, -d.bounds, d.bounds);
@@ -1400,6 +1378,39 @@ float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
     }
     float bound = d.bounds > 0.0 ? d.bounds : abs(d.amplitude) * d.strength;
     return clamp(disp, -bound, bound);
+}
+
+float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
+                          int texType, vec2 uvScale, vec3 p, vec3 n, float lod) {
+    if (!d.enabled) return 0.0;
+    // CSG modes drive the field directly; they are not a surface offset.
+    if (!d.legacy && d.pattern > 0 && d.operation != RM_SECONDARY_DISPLACE)
+        return 0.0;
+
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+    if (d.procedural) {
+#ifdef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        // Geometry-only procedural variants (trace / march telemetry) still
+        // need the scalar surface-shift displacement for hit normals; the CSG
+        // path uses procMaterial3DSolidWorld() in rmBaseFieldEx().
+        ProceduralTextureParamsGpu pp = proc3BrushParams(material);
+        float shiftWorld;
+        float rawSd;
+        procProceduralBrushGeometry(material, pp, p, uvScale, 1.0,
+                                    abs(d.amplitude), true, false, shiftWorld,
+                                    rawSd);
+        return clamp(shiftWorld, -d.amplitude, d.amplitude);
+#else
+        // True 3D SDF procedural field: q = worldPos * worldUVScale. The
+        // evaluator returns signed relief in [-1,1]; multiply by the physical
+        // metre amplitude and clamp to the conservative material bound.
+        float relief = proc3DisplacementMeters(material, p, uvScale, 1.0);
+        return clamp(relief, -d.amplitude, d.amplitude);
+#endif
+    }
+#endif
+    return rmDisplacementValueLegacy(d, m, material, texType, uvScale, p, n,
+                                      lod);
 }
 
 float rmShapeWavelength(RmShape s, RmDisplacement d, vec3 axis,

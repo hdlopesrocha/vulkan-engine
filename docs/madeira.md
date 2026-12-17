@@ -143,8 +143,10 @@ visibility pass trims the shader root count at the default camera. At the
 73 % of the 7.34M cap before the forest SDF attaches; the forest stamp takes
 about 16 minutes and the final capped table is 7.34M nodes (100 %, 13.96M
 pruned surface children). See
-[`forest_density_limits.tex`](forest_density_limits.tex) for the measured
-scaling, the node/memory/card walls and the options to raise the ceiling.
+the handbook vegetation/forest chapter
+[`21-vegetation-trees-foliage.tex`](handbook/chapters/world/21-vegetation-trees-foliage.tex)
+for the measured scaling, the node/memory/card walls and the options to raise
+the ceiling.
 
 ## Camera
 

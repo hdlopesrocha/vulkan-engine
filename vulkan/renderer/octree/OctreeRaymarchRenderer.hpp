@@ -2,6 +2,7 @@
 
 #include "../Renderer.hpp"
 #include "../../core/VulkanApp.hpp"
+#include "../../ssbo/VirtualSdfCacheGpu.hpp"
 #include "../../../utils/OctreeRaymarchTable.hpp"
 
 #include <algorithm>
@@ -34,8 +35,8 @@
 // The two passes are separate dynamic-rendering scopes because a pipeline
 // barrier (needed for the record layout transition) is illegal inside a
 // dynamic-rendering instance (VUID-vkCmdPipelineBarrier2-None-09554). The
-// five debug views that read march-local telemetry deliberately not part of
-// the record (needsMarchTelemetry()) use the small telemetry-only
+// march-telemetry debug views that read march-local telemetry which is
+// deliberately not part of the record (needsMarchTelemetry()) use the small telemetry-only
 // OctreeRaymarchTelemetry.frag pipeline; there is no monolithic full-shading
 // fallback.
 //
@@ -69,6 +70,10 @@ public:
     // bindings in OctreeRaymarchShade.frag.
     static constexpr uint32_t HIT_RECORD_ATTACHMENTS = 3;
     static constexpr VkFormat HIT_RECORD_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
+    // Base OctreeRaymarchPush bytes (72 B) used by every normal/telemetry/
+    // shading pipeline layout; the experimental SVSO trace layout separately
+    // ranges over the full 104 B PushConstants (append-only fields).
+    static constexpr VkDeviceSize kBasePushSize = 72;
 
     // Hard CPU-side cap: NODE_CAP nodes * 96 B ≈ 672 MiB per frame slot. The
     // wide Lisbon map (40 x 50 km at 125 m), its water
@@ -180,6 +185,16 @@ public:
         uint32_t transportMediumSteps = kTransportMediumStepsDefault;
         float transportContributionEpsilon = kTransportContributionEpsilonDefault;
         uint32_t transportReserved = 0;
+        // Shared Virtual SDF Octree (SVSO) runtime controls + cache revision.
+        // 104 B total, still inside the 128 B minimum push-constant budget.
+        uint32_t virtualFlags = 0;
+        uint32_t virtualMaxDepth = 3;
+        uint32_t virtualMaxNodes = 64;
+        float virtualMinCellSize = 0.1f;
+        uint32_t virtualStrategy = 0;
+        uint32_t virtualTableRevHi = 0;
+        uint32_t virtualMaterialRevLo = 0;
+        uint32_t virtualMaterialRevHi = 0;
     };
     static_assert(offsetof(PushConstants, hiddenRootMask) == 32,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
@@ -200,6 +215,24 @@ public:
     static_assert(offsetof(PushConstants, transportContributionEpsilon) == 64,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
     static_assert(offsetof(PushConstants, transportReserved) == 68,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, virtualFlags) == kBasePushSize,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, virtualMaxDepth) == 76,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, virtualMaxNodes) == 80,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, virtualMinCellSize) == 84,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, virtualStrategy) == 88,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, virtualTableRevHi) == 92,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, virtualMaterialRevLo) == 96,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, virtualMaterialRevHi) == 100,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(sizeof(PushConstants) == 104,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
 
     OctreeRaymarchRenderer() = default;
@@ -235,10 +268,25 @@ public:
             proceduralTraceRequested_.load(std::memory_order_acquire);
         const bool shadeRequested =
             proceduralShadeRequested_.load(std::memory_order_acquire);
-        if (traceRequested &&
-            !proceduralTraceReady_.load(std::memory_order_acquire) &&
-            !proceduralTraceFailed_.load(std::memory_order_acquire))
-            return true;
+        if (traceRequested) {
+            // While an SVSO virtual trace is requested it supersedes the
+            // normal procedural trace compile (resolveShaderVariants skips
+            // that job). Wait for the virtual pipeline instead; if the
+            // virtual compile fails the normal procedural trace fallback is
+            // requested and gated normally.
+            const bool virtualRequested =
+                virtualTraceRequested_.load(std::memory_order_acquire);
+            const bool virtualFailed =
+                virtualTraceFailed_.load(std::memory_order_acquire);
+            if (virtualRequested && !virtualFailed) {
+                if (!virtualTraceReady_.load(std::memory_order_acquire))
+                    return true;
+            } else if (
+                !proceduralTraceReady_.load(std::memory_order_acquire) &&
+                !proceduralTraceFailed_.load(std::memory_order_acquire)) {
+                return true;
+            }
+        }
         if (shadeRequested) {
             if (!proceduralShadeReady_.load(std::memory_order_acquire) &&
                 !proceduralShadeFailed_.load(std::memory_order_acquire))
@@ -248,6 +296,10 @@ public:
                 !proceduralWaterShadeFailed_.load(std::memory_order_acquire))
                 return true;
         }
+        if (virtualTraceRequested_.load(std::memory_order_acquire) &&
+            !virtualTraceReady_.load(std::memory_order_acquire) &&
+            !virtualTraceFailed_.load(std::memory_order_acquire))
+            return true;
         return false;
     }
 
@@ -301,6 +353,25 @@ public:
     float rayTransportContributionEpsilon() const {
         return transportContributionEpsilon_;
     }
+
+    // Experimental Shared Virtual SDF Octree runtime controls (SVSO). The
+    // feature is disabled by default; `proceduralActive`/`debugViewActive`
+    // decide whether the separate OctreeRaymarchVirtualTrace pipeline is
+    // requested (compiled asynchronously on the pipeline compiler). All fields
+    // are sanitized here; the shader only ever sees clamped values.
+    void setVirtualSdfConfig(bool enableLocal, bool enableShared,
+                             uint32_t maxDepth, uint32_t maxNodes,
+                             float minCellSize, uint32_t strategy,
+                             bool detailedStats, uint64_t materialRevision,
+                             bool proceduralActive, bool debugViewActive);
+    bool virtualSdfLocalEnabled() const { return virtualLocalEnabled_; }
+    bool virtualSdfSharedEnabled() const { return virtualSharedEnabled_; }
+    uint32_t virtualSdfFlags() const { return virtualFlags_; }
+    uint32_t virtualSdfMaxDepth() const { return virtualMaxDepth_; }
+    uint32_t virtualSdfMaxNodes() const { return virtualMaxNodes_; }
+    float virtualSdfMinCellSize() const { return virtualMinCellSize_; }
+    uint32_t virtualSdfStrategy() const { return virtualStrategy_; }
+    uint64_t virtualSdfMaterialRevision() const { return virtualMaterialRevision_; }
     // Number of leading root entries the shader must visit. Root visibility
     // trims trailing hidden roots (the scene forest is ordered last) so the
     // root loops do not pay for them at all. UINT32_MAX = use the full table.
@@ -497,12 +568,14 @@ private:
         std::array<bool, kShaderVariantCount> traceFailed{};
         std::array<bool, kShaderVariantCount> shadingFailed{};
         std::array<bool, kShaderVariantCount> waterShadingFailed{};
+        VkPipeline virtualTraceReady = VK_NULL_HANDLE;
+        bool virtualTraceFailed = false;
     };
     // Variant compilation helpers. `compileLog` prints the per-pipeline
     // compile time lines used by the T10 diagnostics.
     bool buildTracePipeline(VulkanApp* app, uint32_t variant, bool compileLog);
     bool buildShadePipelines(VulkanApp* app, uint32_t variant, bool compileLog);
-    void resolveShaderVariants(VulkanApp* app);
+    void resolveShaderVariants(VulkanApp* app, int debugMode);
     void logSelectedVariantOnce();
     // Queue the procedural variants on the unified async pipeline compiler.
     // These never call vkCreateGraphicsPipelines on the caller's thread.
@@ -516,6 +589,8 @@ private:
     bool enqueueProceduralTracePipeline(VulkanApp* app);
     bool enqueueProceduralShadePipeline(VulkanApp* app);
     bool enqueueProceduralWaterShadePipeline(VulkanApp* app);
+    bool enqueueVirtualTracePipeline(VulkanApp* app);
+    void readVirtualStats(VulkanApp* app);
     // Move completed async handles into tracePipeline_/shadingPipeline_/
     // waterShadingPipeline_ on the render thread. Called by
     // resolveShaderVariants() before selecting the active variant.
@@ -533,7 +608,8 @@ private:
     void recordFullscreenDraw(VkCommandBuffer cmd, uint32_t width, uint32_t height,
                               VkPipeline pipeline, VkPipelineLayout layout,
                               uint32_t setCount, const VkDescriptorSet* sets,
-                              const PushConstants& pc);
+                              const PushConstants& pc, VkDeviceSize pushSize);
+    bool ensureVirtualDebugPipeline(VulkanApp* app);
 
     VulkanApp* app_ = nullptr;
     VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
@@ -645,6 +721,42 @@ private:
     std::array<VkPipeline, kShaderVariantCount> tracePipeline_{};
     std::array<VkPipeline, kShaderVariantCount> shadingPipeline_{};
     std::array<VkPipeline, kShaderVariantCount> waterShadingPipeline_{};
+    // Experimental SVSO trace pipeline (procedural + VirtualSdfOctree.glsl).
+    // Compiled lazily/asynchronously only when requested; normal trace paths
+    // are untouched and act as the fallback while it compiles or if missing.
+    VkPipeline virtualTracePipeline_ = VK_NULL_HANDLE;
+    bool virtualTraceAttempted_ = false;
+    std::atomic<bool> virtualTraceRequested_{false};
+    std::atomic<bool> virtualTraceReady_{false};
+    std::atomic<bool> virtualTraceFailed_{false};
+    // Isolated SVSO layout (set 3 bindings 0..6, 104 B push) so the normal
+    // octree pipeline layouts and pipeline cache entries remain unchanged.
+    VkDescriptorSetLayout virtualHitRecordSetLayout_ = VK_NULL_HANDLE;
+    std::array<VkDescriptorSet, RAYMARCH_FRAMES> virtualRecordSets_{};
+    VkPipelineLayout virtualPipelineLayout_ = VK_NULL_HANDLE;
+    VkPipeline virtualDebugPipeline_ = VK_NULL_HANDLE;
+    bool virtualDebugPipelineAttempted_ = false;
+    int currentDebugMode_ = -1;
+
+    // ── Shared Virtual SDF Octree configuration / GPU resources ────────────
+    // Defaults off. The cache is a per-frame-slot direct-mapped table cleared
+    // by a GPU fill at the start of each SVSO traversal pass.
+    bool virtualLocalEnabled_ = false;
+    bool virtualSharedEnabled_ = false;
+    bool virtualStatsEnabled_ = false;
+    uint32_t virtualFlags_ = 0;
+    uint32_t virtualMaxDepth_ = 3;
+    uint32_t virtualMaxNodes_ = 64;
+    float virtualMinCellSize_ = 0.1f;
+    uint32_t virtualStrategy_ = 0;
+    uint64_t virtualMaterialRevision_ = 0;
+    uint64_t virtualConfigLogKey_ = ~0ull;
+    uint32_t virtualCacheEntries_ = 16384;
+    VkDeviceSize virtualCacheBytes_ = 0;
+    std::array<Buffer, RAYMARCH_FRAMES> virtualCacheBuffers_{};
+    Buffer virtualStatsBuffer_{};
+    bool loggedVirtualDebugUnavailable_ = false;
+    bool loggedVirtualTraceActive_ = false;
     // Set 3: the hit record samplers. Separate from sets 0/1/2 so the existing
     // main/brush/octree layouts are untouched.
     VkDescriptorSetLayout hitRecordSetLayout_ = VK_NULL_HANDLE;

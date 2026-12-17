@@ -267,6 +267,7 @@ void ProceduralMaterialGenerator::syncSceneParam(uint32_t base) {
     std::memcpy(static_cast<std::uint8_t*>(sceneParamsBuffer_.mappedData) +
                     static_cast<size_t>(base) * sizeof(ProceduralTextureParamsGpu),
                 &packed, sizeof(packed));
+    ++sceneParamsRevision_;
 }
 
 void ProceduralMaterialGenerator::syncAllSceneParams() {

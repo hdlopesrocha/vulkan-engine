@@ -1,6 +1,6 @@
 # `shaders/computation/octree/`
 
-Compute passes that build and cache the GPU octree data. `OctreeTriangles` and `OctreeVirtualRefine` run during chunk consolidation to produce vertices and indices for the solid mesh, while `OctreeDerive` runs once per raymarch table revision to cache per-node material and Lipschitz values. The passes mirror CPU algorithms in [`space/`](../../../space/) and [`sdf/`](../../../sdf/) and are documented in [`docs/octree.tex`](../../../docs/octree.tex).
+Compute passes that build and cache the GPU octree data. `OctreeTriangles` and `OctreeVirtualRefine` run during chunk consolidation to produce vertices and indices for the solid mesh, while `OctreeDerive` runs once per raymarch table revision to cache per-node material and Lipschitz values. The passes mirror CPU algorithms in [`space/`](../../../space/) and [`sdf/`](../../../sdf/) and are documented in [`docs/handbook/chapters/geometry/09-octree-and-meshing.tex`](../../../docs/handbook/chapters/geometry/09-octree-and-meshing.tex).
 
 **API reference:** [API.md](API.md)
 
@@ -18,4 +18,4 @@ Compute passes that build and cache the GPU octree data. `OctreeTriangles` and `
 - The node record consumed by `OctreeDerive` is declared once in [`../../includes/octree/RaymarchNodeRecord.glsl`](../../includes/octree/RaymarchNodeRecord.glsl).
 - Nodes that predate the derive pass, or whose pipeline failed to build, keep the fragment-side centre classifier and the fixed `0.5 * |f|` step.
 - The octree still stores one `int` brush index per node; the MSB marks a procedural texture lookup. `LandBrush.resolveLandBrush()`, `RaymarchMaterial.rmResolveMaterialAtCorners()` and `OctreeDerive.comp` inspect `brushBaseIndex()` for the LAND/NORMAL sentinels and re-apply the MSB to the classified material, while `OctreeTriangles.nodeResolvedBrush()` and `nodeTopologyAllowed()` preserve/validate the full (possibly negative procedural) brush index.
-- See [`docs/gpu_octree_meshing.tex`](../../../docs/gpu_octree_meshing.tex), [`docs/virtual_refinement.md`](../../../docs/virtual_refinement.md) and [`docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex).
+- See [`docs/handbook/chapters/geometry/09-octree-and-meshing.tex`](../../../docs/handbook/chapters/geometry/09-octree-and-meshing.tex) and [`docs/handbook/chapters/geometry/10-octree-raymarcher.tex`](../../../docs/handbook/chapters/geometry/10-octree-raymarcher.tex).

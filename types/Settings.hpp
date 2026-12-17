@@ -308,4 +308,18 @@ public:
     // early termination, clamped to [0, 0.05]. Default 0.01 bounds the dropped
     // radiance of rejected secondary rays/terminated layers at 1%.
     float rayTransportContributionEpsilon = 0.01f;
+
+    // ── Shared Virtual SDF Octree (SVSO, experimental) ────────────────────
+    // Disabled by default until correctness and measured gains are shown. A
+    // temporary per-ray spatial hierarchy reuses conservative procedural SDF
+    // intervals; the existing exact ray marcher stays the leaf fallback.
+    bool proceduralVirtualOctreeEnabled = false;
+    bool proceduralVirtualSharedCache = false;
+    int proceduralVirtualMaxDepth = 3;       // 1..6 subdivision levels
+    int proceduralVirtualMaxNodes = 64;      // per-ray virtual node budget
+    float proceduralVirtualMinCellSize = 0.1f; // world metres (0 = no floor)
+    // Strategy bits: low2 sampling mode (0 centre, 1 centre+corners,
+    // 2 adaptive corners), bit 2 parent interval reuse.
+    int proceduralVirtualStrategy = 0;
+    bool proceduralVirtualStats = false;     // opt-in atomic counters
 };

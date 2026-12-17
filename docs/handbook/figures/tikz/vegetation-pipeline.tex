@@ -1,0 +1,44 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % material mix rules to vegetation
+  \node[box,fill=green!7,text width=3.2cm] (mix) at (1.9,3.15)
+    {\textbf{Material Group / Terrain Mixer}\\\code{materials/}};
+  \node[box,fill=blue!6,text width=3.2cm] (rules) at (5.9,3.15)
+    {\textbf{Vegetation rules}\\\code{vegetation/}};
+  \node[box,fill=orange!7,text width=3.2cm] (sample) at (9.9,3.15)
+    {\textbf{Raymarch samples}\\app/\code{VegetationSampler}};
+  \draw[flow] (mix) -- (rules);
+  \draw[flow] (rules) -- (sample);
+  \node[note,anchor=west,text width=11.8cm] at (0,2.42)
+    {density, spacing, clustering, tint, slope/height gates become data keyed by material group id};
+  % placement branches
+  \node[box,fill=green!6,text width=3.4cm] (grass) at (2.1,1.35)
+    {\textbf{Bladed grass}\\placement buckets + wind};
+  \node[box,fill=blue!6,text width=3.4cm] (tree) at (6.2,1.35)
+    {\textbf{Procedural trees}\\attractor field $\rightarrow$ skeleton $\rightarrow$ SDF stamp};
+  \node[box,fill=orange!7,text width=3.4cm] (plant) at (10.3,1.35)
+    {\textbf{Desert plants}\\Fibonacci cactus/agave/yucca/sunflower};
+  \draw[flow] (rules) -- (grass);
+  \draw[flow] (rules) -- (tree);
+  \draw[flow] (rules) -- (plant);
+  % representation row
+  \node[box,fill=panel,text width=3.4cm] (cards) at (2.1,0.15)
+    {80 B instanced leaf cards +\\foliage renderer};
+  \node[box,fill=panel,text width=3.4cm] (imp) at (6.2,0.15)
+    {12$\times$4-view baked\\impostor atlases};
+  \node[box,fill=panel,text width=3.4cm] (oct) at (10.3,0.15)
+    {tree/plant SDFs stamped\\into scene octree layers};
+  \draw[flow] (tree) -- (oct);
+  \draw[flow] (tree) -- (imp);
+  \draw[flow] (tree) -- (cards);
+  \draw[flow] (plant) -- (imp);
+  \draw[flow] (grass) -- (cards);
+\end{tikzpicture}
+\caption{Vegetation is driven by the same hierarchical material mix as the
+terrain surface. Material rules choose densities and species; bladed grass is
+sampled from the raymarch table into placement buckets, trees and desert plants
+stamp procedural SDF geometry into octree layers, and far/mid/far detail is
+rendered through instanced leaf cards and baked 12-by-4-view impostor atlases.}
+\label{fig:vegetation-pipeline}
+\end{figure}

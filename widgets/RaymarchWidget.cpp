@@ -59,7 +59,7 @@ void RaymarchWidget::render() {
     // octree SDF raymarch. Both paths share the same cell materials/mapping,
     // analytic normals, SDF shadow/RT shading and tessellation displacement (the
     // raymarcher folds the height offset into the marched SDF).
-    addSection(190.0f, [this]() {
+    addSection(360.0f, [this]() {
         ImGui::Text("Terrain Octree Path");
         ImGuiComponents::ColSeparator();
         if (!settings) {
@@ -240,6 +240,90 @@ void RaymarchWidget::render() {
                 "terminates layers by remaining transmittance. All four = F, "
                 "none = reference A; the settings default is D+E (12). Flags "
                 "0..15, steps 2..16, epsilon 0..0.05.");
+        }
+        {
+            ImGui::TextUnformatted("Virtual SDF Octree (experimental)");
+            ImGuiComponents::ColSeparator();
+            bool local = settings->proceduralVirtualOctreeEnabled;
+            ImGui::PushID("VirtualSdf##octree");
+            if (ImGui::Checkbox("Enable Virtual SDF Octree", &local)) {
+                settings->proceduralVirtualOctreeEnabled = local;
+                if (!local) settings->proceduralVirtualSharedCache = false;
+            }
+            ImGui::PopID();
+            ImGuiComponents::TooltipOnHover(
+                "Experimental temporary spatial hierarchy for procedural SDF "
+                "regions. Conservative Lipschitz cell intervals skip/prune "
+                "outside cells and subdivide inconclusive cells; unresolved "
+                "leaves and unsupported bounds always fall back to the exact "
+                "ray marcher. Default off. Env: VULKAN_PROCEDURAL_VIRTUAL_OCTREE=1.");
+            bool shared = settings->proceduralVirtualSharedCache;
+            ImGui::BeginDisabled(!local);
+            ImGui::PushID("VirtualSdf##shared");
+            if (ImGui::Checkbox("Enable shared cache", &shared))
+                settings->proceduralVirtualSharedCache = shared;
+            ImGui::PopID();
+            ImGui::EndDisabled();
+            ImGuiComponents::TooltipOnHover(
+                "Per-frame-slot GPU hash cache of virtual-cell conservative "
+                "intervals shared by all camera rays in the frame; cleared by "
+                "a GPU fill + barrier each use and keyed by the full field "
+                "revision. Env: VULKAN_PROCEDURAL_VIRTUAL_SHARED_CACHE=1.");
+            int depth = std::clamp(settings->proceduralVirtualMaxDepth, 1, 6);
+            ImGui::TextUnformatted("Max virtual depth");
+            ImGui::SetNextItemWidth(kRaymarchColWidth);
+            ImGui::PushID("VirtualSdfDepth##octree");
+            if (ImGui::SliderInt("##v", &depth, 1, 6))
+                settings->proceduralVirtualMaxDepth = depth;
+            ImGui::PopID();
+            int maxNodes = std::clamp(settings->proceduralVirtualMaxNodes, 1, 1024);
+            ImGui::TextUnformatted("Max virtual nodes / ray");
+            ImGui::SetNextItemWidth(kRaymarchColWidth);
+            ImGui::PushID("VirtualSdfNodes##octree");
+            if (ImGui::SliderInt("##v", &maxNodes, 8, 512))
+                settings->proceduralVirtualMaxNodes = maxNodes;
+            ImGui::PopID();
+            float minCell = std::clamp(settings->proceduralVirtualMinCellSize,
+                                      0.0f, 100000.0f);
+            ImGui::TextUnformatted("Min virtual cell size (m)");
+            ImGui::SetNextItemWidth(kRaymarchColWidth);
+            ImGui::PushID("VirtualSdfMinCell##octree");
+            if (ImGui::DragFloat("##v", &minCell, 0.01f, 0.0f, 100.0f,
+                                 "%.3f m"))
+                settings->proceduralVirtualMinCellSize = minCell;
+            ImGui::PopID();
+            int strategy = std::clamp(settings->proceduralVirtualStrategy, 0, 7);
+            int strategyIndex = (strategy & 3) == 1 ? 1
+                              : ((strategy & 3) == 2 || (strategy & 3) == 3 ? 2 : 0);
+            if ((strategy & 4) != 0 && strategyIndex == 2) strategyIndex = 3;
+            const char* strategyItems[] = {
+                "Centre sample",
+                "Centre + 8 corners",
+                "Adaptive corners",
+                "Adaptive + parent reuse"
+            };
+            ImGui::TextUnformatted("Sampling strategy");
+            ImGui::SetNextItemWidth(kRaymarchColWidth);
+            ImGui::PushID("VirtualSdfStrategy##octree");
+            if (ImGui::Combo("##v", &strategyIndex, strategyItems, 4)) {
+                const int map[4] = {0, 1, 2, 6};
+                settings->proceduralVirtualStrategy = map[strategyIndex];
+            }
+            ImGui::PopID();
+            bool stats = settings->proceduralVirtualStats;
+            ImGui::PushID("VirtualSdfStats##octree");
+            if (ImGui::Checkbox("Detailed performance statistics", &stats))
+                settings->proceduralVirtualStats = stats;
+            ImGui::PopID();
+            ImGuiComponents::TooltipOnHover(
+                "Opt-in atomic counters logged as [SVSO] stats at shutdown: "
+                "SDF evaluations, virtual node visits/subdivisions, pruned "
+                "outside/inside cells, cache hits/misses/collisions, fallback "
+                "and bounds-unavailable counts, average/max depth and estimated "
+                "field evaluations saved. Env: VULKAN_PROCEDURAL_VIRTUAL_STATS=1.");
+            ImGui::TextWrapped(
+                "Debug views 138-147 (Virtual SDF ...) are in the Debug Mode "
+                "list and work in the Procedural Texture Lab.");
         }
     });
 

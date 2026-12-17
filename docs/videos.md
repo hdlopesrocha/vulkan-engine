@@ -5,9 +5,9 @@ the engine's dedicated **video texture array**; materials of kind `Video` sample
 that array through their `textureIndex` (the logical video slot), so several
 materials can reference the same clip and clips can be loaded/unloaded at
 runtime without touching the material texture arrays. Each logical slot owns
-three physical array layers (the **upload ring**, R8 in
-`video_performance_analysis.tex`): a frame samples the layer published by the
-most recently completed upload while the next upload converts into a different
+three physical array layers (the **upload ring**, see handbook chapter 22):
+a frame samples the layer published by the most recently completed upload
+while the next upload converts into a different
 layer, so an upload never overwrites the layer a frame is reading.
 
 The source file stays compressed; frames are decoded on demand for the timestamp
@@ -360,9 +360,8 @@ The post-process composite (`PostProcessRenderer.frag`) decodes the mode,
 occludes the video fragment against the solid/vegetation depth, and applies the
 blend mode. Water is intentionally composited before the video layer.
 
-The pass is gated on `VideoRenderer::hasActiveShape()` (R2 in
-`video_performance_analysis.tex`): while no video shape is selected the pass is
-not recorded at all — no full-resolution clear, no layout transitions, no draw —
+The pass is gated on `VideoRenderer::hasActiveShape()` (handbook chapter 22):
+while no video shape is selected the pass is not recorded at all — no full-resolution clear, no layout transitions, no draw —
 and `MyApp` binds the renderer's 1x1 alpha-0 dummy (laid out
 `SHADER_READ_ONLY_OPTIMAL`) for both composite video inputs. Alpha 0 decodes as
 "no video", so a target left over from a scene that had an active shape cannot

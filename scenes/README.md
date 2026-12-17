@@ -32,7 +32,7 @@ the saved `.scene` bundle directory: bundles are read and written through
 | `LandmarkLayer.hpp` | Header-only `{ Layer::Id id; const char* name; }` record for the five Lisbon landmark layers appended before the scene forest roots. |
 | `LisbonLoader.hpp` | Real-world Lisbon scene: a 40 x 50 km UTM 29N crop built at runtime by opening the zipped EU-DEM tiles one by one through GDAL and warping the mosaic in memory, the Tagus/Atlantic water volume, OSM inland-water stamped into the transparent layer, a terrain paint and a scene-local nine-layer biome forest both driven by the OSM woodland mask (terrain: `LisbonBrush`, 32 m OSM cell scatter) and the five per-scene landmark layers (`Cristo Rei`, `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`, `Padrão dos Descobrimentos`); forest and landmark layers use near-SDF/far-impostor hand-off. |
 | `LisbonGeoreference.hpp` | UTM crop bounds, landmark coordinates/yaw and bridge bearing shared by the loader and `models/`. |
-| `MadeiraLoader.hpp` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles under `assets/osm/heightmaps/madeira/`, opened one by one through GDAL and warped to UTM 28N at 200 m; terrain painted by `MadeiraBrush` from the OSM woodland mask, OSM inland water stamped into the transparent layer, Atlantic water and a scene-local nine-layer biome forest scattered one tree per 32 m cell of the same mapped woods, `docs/forest_density_limits.tex` covering why the stamp/node/card budgets cap that count. |
+| `MadeiraLoader.hpp` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles under `assets/osm/heightmaps/madeira/`, opened one by one through GDAL and warped to UTM 28N at 200 m; terrain painted by `MadeiraBrush` from the OSM woodland mask, OSM inland water stamped into the transparent layer, Atlantic water and a scene-local nine-layer biome forest scattered one tree per 32 m cell of the same mapped woods, `docs/handbook/chapters/world/21-vegetation-trees-foliage.tex` covering why the stamp/node/card budgets cap that count. |
 | `MadeiraGeoreference.hpp` | UTM 28N centre, 112 x 88 km crop, 200 m grid, elevation range and `utmToWorld`. |
 | `DesertLoader.hpp/.cpp` | Procedural desert biome scene: 1.6 km dune heightfield painted with `Sand_007`, nine Fibonacci-disc canyon-rock outcrops (`SimpleBrush(15)`), and eight scene-local plant layers (ids 17..24) for the four Fibonacci-patterned plant families × two generations. Places 10 instances per layer (two showcase rings in front of the camera plus a Fibonacci-disc scatter filtered by slope/rock exclusion/min spacing), stamps one whole-plant capsule union per instance, builds one shared leaf-card template per layer and attaches one baked `LayerImpostor` per layer through `layerImpostors()`/`layerFoliage()`. `VULKAN_NO_PLANTS` and `VULKAN_PLANTS_PER_LAYER` control the population. |
 | `TestSceneLoader.hpp`, `TestScene.hpp` | Test-object loader and its document: single-shape mode stamps the selected `TestShape` (the enum itself stays in `utils/TestShape.hpp`) at the origin, with per-shape camera framing. The default/first shape is `Cube` (128 m box, triplanar mapping, default brush 7) framed from a three-quarter pose showing all three faces for loaded/procedural comparison. The `Text` entry carries `types/TestTextConfig.hpp` through the loader and uses the font dimensions for framing; `setMaterialBrushes()` forwards the per-role loaded/procedural overrides to the catalogue. |
@@ -162,7 +162,7 @@ the saved `.scene` bundle directory: bundles are read and written through
   total, clamped by `memorySafeTreesPerFamily()` to a host-memory-safe budget
   before the build starts). The forest's SDF
   stamp and node budget, not the placement, bound that budget; see
-  `docs/forest_density_limits.tex`.
+  `docs/handbook/chapters/world/21-vegetation-trees-foliage.tex`.
   The forest layers are appended after the Lisbon landmarks, so their roots
   form the trailing raymarch tail: `MyApp::updateTreeRealLayer` hides a root
   outside its hand-off, trims the trailing hidden root count and removes
@@ -238,7 +238,7 @@ the saved `.scene` bundle directory: bundles are read and written through
   render thread before the first drawable frame. These lines are the attribution
   source for the loader budget
   in
-  [docs/renderdoc/mainscene_loader_rendering.tex](../docs/renderdoc/mainscene_loader_rendering.tex).
+  [docs/handbook/chapters/quality/25-performance-method-and-measurements.tex](../docs/handbook/chapters/quality/25-performance-method-and-measurements.tex).
 - `SceneManager::stopPools()` is terminal because thread pools cannot restart;
   it is only for shutdown or the device-lost path.
 - `SceneManager`, `SceneTab`, `SceneTypeRegistry`, `SceneMaterialController` and

@@ -186,6 +186,17 @@ enum class DebugMode : int {
     TransportContribution, // secondary rejection + early-termination indicator
     TransportMedium,       // adaptive bounded-medium integration steps/tau
     TransportTraversal,    // traversal events/flags heat
+    // Shared Virtual SDF Octree diagnostics (experimental SVSO trace variant).
+    VirtualSdfDepth,       // maximum virtual subdivision depth visited
+    VirtualSdfBoundaries,  // virtual-cell lattice edges at the deepest depth
+    VirtualSdfOutside,     // cells conservatively classified entirely outside
+    VirtualSdfInside,      // cells conservatively classified entirely inside
+    VirtualSdfSubdivide,   // inconclusive/material-boundary cells subdivided
+    VirtualSdfCacheHits,   // shared virtual-cell cache hits
+    VirtualSdfCacheMisses, // shared virtual-cell cache misses
+    VirtualSdfCacheCollisions, // cache collisions or rejected publications
+    VirtualSdfFallback,    // unresolved cells using the exact march fallback
+    VirtualSdfBoundsUnavailable, // invalid/unsupported conservative bounds
     Count
 };
 
@@ -328,6 +339,16 @@ inline constexpr const char* kDebugModeNames[] = {
     "Transport Contribution / Rejection",
     "Transport Medium Integration",
     "Transport Traversal",
+    "Virtual SDF Depth",
+    "Virtual SDF Cell Boundaries",
+    "Virtual SDF Outside Cells",
+    "Virtual SDF Inside Cells",
+    "Virtual SDF Subdivided Cells",
+    "Virtual SDF Cache Hits",
+    "Virtual SDF Cache Misses",
+    "Virtual SDF Cache Collisions",
+    "Virtual SDF Fallback Regions",
+    "Virtual SDF Bounds Unavailable",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])
@@ -337,5 +358,10 @@ constexpr DebugMode debugModeFromInt(int value) {
     return (value > 0 && value < static_cast<int>(DebugMode::Count))
         ? static_cast<DebugMode>(value)
         : DebugMode::None;
+}
+
+constexpr bool isVirtualSdfDebugMode(int value) {
+    return value >= static_cast<int>(DebugMode::VirtualSdfDepth) &&
+           value <= static_cast<int>(DebugMode::VirtualSdfBoundsUnavailable);
 }
 

@@ -1,0 +1,284 @@
+\chapter{Figures, documentation build and provenance}
+\label{app:provenance}
+
+This appendix documents how the definitive handbook is structured, built and
+illustrated, where each figure comes from, and how new figures must be added.
+The handbook supersedes historical standalone reports, dead-code snapshots and
+obsolete performance/pipeline audit PDFs; those are not copied into this book.
+Retired or rejected mechanisms appear only as short records in
+\cref{chap:decisions}. Local folder \code{README.md} and \code{API.md} files
+remain the per-folder truth for files, signatures and byte layouts, while the
+handbook is the cross-cutting explanation and visual synthesis.
+
+\section{Handbook source structure}
+
+\begin{longtable}{@{}L{3.6cm}L{10.8cm}@{}}
+\caption{The \fpath{docs/handbook/} tree.}
+\label{tab:prov-structure}\\
+\toprule
+Path & Contents \\
+\midrule
+\endfirsthead
+\toprule
+Path & Contents \\
+\endhead
+\fpath{main.tex} & Book entry: \code{book} class with openany, \code{pdfminorversion=7}, includes \code{styles/preamble}, front matter, parts/chapters in order and appendices. \\
+\fpath{styles/preamble.tex} & Shared packages and style: geometry, fonts/microtype, amsmath/amsthm/mathtools, xcolor, graphicx, booktabs/longtable/array/tabularx/multirow, enumitem, float/placeins, caption/subcaption, algorithm/algpseudocode, listings, tcolorbox with breakable/skins, fancyhdr, titlesec, hyperref, cleveref, tikz (with arrow/positioning/fit/calc/decorations/matrix/chains/3d/quotes/shadow libraries), pgfplots (compat 1.18) and makeidx; shared colors, typography, header/footer, section numbering, macros, callout boxes, listing styles and TikZ styles. \\
+\fpath{frontmatter/} & Cover (AI concept art background), preface, reading guide and notation/symbols table. \\
+\fpath{chapters/foundations/} & Chapters 1--4: overview/capabilities, architecture, build/conventions, mathematical foundations. \\
+\fpath{chapters/runtime/} & Vulkan runtime/memory/uploads, unified pipeline management, renderer/frame passes. \\
+\fpath{chapters/geometry/} & SDF library/text, octree/meshing, octree raymarcher, true displacement/field, ray visibility/transport. \\
+\fpath{chapters/materials/} & Universal procedural 3D materials, SDF graph studio/Texture Lab, surface mapping, material mixing/shading, SVSO. \\
+\fpath{chapters/world/} & Scenes/worlds, weather/sky/atmosphere/Moon/lighting, water/droplets, vegetation/trees/foliage, services/media. \\
+\fpath{chapters/quality/} & Agent server/input/UI, validation/testing, performance method/measurements, decision register. \\
+\fpath{appendices/} & Module map, runtime controls, debug catalogue, glossary/symbols, figures/provenance, and references index. \\
+\fpath{figures/tikz/} & Hand-authored TikZ figure files; each file is a complete \code{figure} environment with caption and unique \code{fig:} label, included by exactly one chapter with \texttt{\textbackslash input\{figures/tikz/<name>\}}. \\
+\fpath{figures/generated/} & Committed AI-generated conceptual JPEG illustrations (orientation only; never algorithmic evidence). \\
+\fpath{figures/charts/} & Committed deterministic charts/diagrams (matplotlib PNG or Graphviz PDF/PNG) and generated/seeded \code{.dot} sources kept with them. \\
+\fpath{tools/generate_charts.py} & Deterministic chart/diagram generator (matplotlib + Graphviz \code{dot}); holds documented measurement inputs inline with source references and writes only into \fpath{figures/charts/}. \\
+\fpath{tools/build.sh} & Two-pass \code{pdflatex} wrapper writing outputs into \fpath{logs/handbook/}. \\
+\fpath{tools/README.md} & Generator/build requirements and commands. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Macros and styles}
+
+The preamble defines the shared vocabulary used by every chapter: \code{code}
+for literal identifiers/values, \code{file} and \code{fpath} for file paths,
+\code{term} for emphasis, and math macros \code{sdf}, \code{clip}, \code{interp},
+\code{argmin}, \code{argmax}, \code{R}, \code{N}, \code{Z}, \code{Oh}, \code{dd},
+\code{vect}, \code{mat}, \code{norm}, \code{abs} and \code{inner}. Status
+markers \code{statusCurrent}, \code{statusExperimental} and \code{statusRetired}
+are the only sanctioned way to label maturity. Seven colored callout boxes
+isolate points for maintenance: \code{keyidea}, \code{decisionbox},
+\code{invariantbox}, \code{pitfallbox}, \code{retiredbox}, \code{modulebox} and
+\code{metricbox}. Shared TikZ styles include \code{box}, \code{cpu}, \code{gpu},
+\code{io}, \code{mem}, \code{legacy}, \code{hot}, \code{cold}, \code{phase},
+\code{ray}, \code{flow}, \code{flowd}, \code{sync}, \code{note}, \code{tiny},
+\code{grid}, \code{highlight} and \code{labelbox}. Chapters must use these
+styles rather than defining a private preamble or shadow macro set.
+
+\begin{keyidea}[Documentation is versioned with the code]
+A mechanism, signature, binding, runtime control, debug view, test or measured
+decision change is not complete until the owning folder \code{README.md}/\code{API.md},
+the relevant handbook chapter/figure/decision record and any parent index are
+updated in the same change. Historical reports are superseded rather than
+maintained beside current documentation; stale claims are deleted, not kept as
+alternate truth.
+\end{keyidea}
+
+\section{Figure types and provenance rules}
+
+\begin{enumerate}
+  \item \textbf{TikZ diagrams.} Editable source lives in
+  \fpath{docs/handbook/figures/tikz/}; each file contains one complete figure
+  environment and is included once by its owning chapter. Hand-authored inline
+  TikZ/pgfplots figures inside chapters follow the same rules: shared styles
+  only, a unique \code{fig:} label, a caption stating the mechanism, and no
+  duplicate label with a figure file.
+  \item \textbf{Graphviz diagrams.} Generated from deterministic DOT strings
+  by \fpath{docs/handbook/tools/generate_charts.py}; outputs are PDF and PNG
+  under \fpath{docs/handbook/figures/charts/}, with the DOT source written
+  next to them (the committed outputs include \code{architecture-map.dot} and
+  \code{folder-dependencies.dot}; the same tool writes DOT sources for the
+  other Graphviz diagrams it regenerates).
+  \item \textbf{Quantitative charts.} Matplotlib PNG charts generated from
+  documented measurement values/source data by
+  \fpath{docs/handbook/tools/generate_charts.py}. The values live inline in
+  the script with the source report/table reference; charts do not scrape
+  transient logs, and stale tables are not promoted as current defaults.
+  \item \textbf{AI-generated concept illustrations.} Files in
+  \fpath{docs/handbook/figures/generated/} were created with an AI image model
+  for this handbook and converted to JPEG. They are orientation/aesthetic
+  art only; captions must say so. They are never rendered engine frames,
+  algorithmic evidence or performance measurements.
+  \item \textbf{Runtime captures and logs.} Diagnostic screenshots, captures
+  and CSV tables produced by tests/agents belong under \fpath{logs/<task>/}
+  and are not copied into \fpath{docs/}. Curated handbook figures/charts are
+  committed report inputs under \fpath{docs/handbook/figures/}.
+\end{enumerate}
+
+\section{Build commands and reproducibility}
+
+Requirements: \code{python3} with \code{matplotlib} and \code{numpy}, Graphviz
+\code{dot}, and TeX Live with the packages loaded by the preamble (standard
+\code{texlive-latex-extra}/pgf set). No network access or shell escape is
+required; ordinary \code{pdflatex} is used. From the repository root:
+
+\begin{verbatim}
+python3 docs/handbook/tools/generate_charts.py
+make docs-figures
+make docs
+bash docs/handbook/tools/build.sh
+make docs-clean
+\end{verbatim}
+
+Manual build from \fpath{docs/handbook/}:
+
+\begin{verbatim}
+pdflatex -interaction=nonstopmode -halt-on-error \
+  -output-directory=../../logs/handbook main.tex
+pdflatex -interaction=nonstopmode -halt-on-error \
+  -output-directory=../../logs/handbook main.tex
+\end{verbatim}
+
+All build outputs (\code{main.pdf}, \code{.aux}, \code{.log}, \code{.out},
+\code{.toc}) are written under \fpath{logs/handbook/} and are ignored build
+artifacts, never committed beside sources. Generated charts are byte-deterministic
+for a fixed checkout and input values (modulo library/version rendering
+differences); \code{source-inventory.png} reflects the current working tree's
+source line counts. After changing a chapter or figure, run \code{make docs} and
+check for missing references, undefined labels or overfull warnings that hide
+content.
+
+\section{Figure label map}
+
+\begin{longtable}{@{}L{4.0cm}L{4.7cm}L{5.7cm}@{}}
+\caption{Mapping of current figure labels to file/mechanism and data source.
+Inline diagrams live in the chapter that defines the label; file figures live
+under \fpath{figures/}.}
+\label{tab:prov-figures}\\
+\toprule
+Label & File / location & Mechanism or data source \\
+\midrule
+\endfirsthead
+\toprule
+Label & File / location & Mechanism or data source \\
+\endhead
+\multicolumn{3}{@{}l}{\textbf{Foundations, architecture and runtime}} \\
+\code{fig:architecture-map} & \fpath{figures/charts/architecture-map.pdf/.png} & Graphviz component map authored in \fpath{generate_charts.py}; chapter 1. \\
+\code{fig:folder-dependencies} & \fpath{figures/charts/folder-dependencies.pdf/.png} & Graphviz dependency graph parsed from top-level include counts in the working tree (edges $\ge2$); chapter 2. \\
+\code{fig:frame-passes} & \fpath{figures/charts/frame-passes.pdf/.png} & Compact producer-group frame/pass overview authored in \fpath{generate_charts.py}; chapter 2. \\
+\code{fig:source-inventory} & \fpath{figures/charts/source-inventory.png} & Matplotlib non-empty C++/GLSL/script line count by top-level module, measured from the current checkout by the generator; chapter 2. \\
+\code{fig:world-weather-art} & \fpath{figures/generated/world-weather.jpg} & AI-generated conceptual illustration of terrain/water/weather; orientation only; chapter 1. \\
+\code{fig:build-flow} & \fpath{figures/tikz/build-flow.tex} & TikZ build targets, shader compilation and runtime artifact staging; chapter 3. \\
+\code{fig:field-normalisation} & inline in chapter 4 & TikZ world/tile field normalisation, Lipschitz bound and material-cell clamp; derived from the mathematical contract. \\
+\code{fig:frame-timeline} & \fpath{figures/tikz/frame-timeline.tex} & TikZ three-frames-in-flight CPU/GPU/present timeline and slot fences; chapter 5. \\
+\code{fig:staging-ring} & \fpath{figures/tikz/staging-ring.tex} & TikZ staging ring, upload recording, barriers and device-local publication; chapter 5. \\
+\code{fig:upload-barrier-flow} & inline in chapter 5 & Authored upload/barrier flow diagram of the runtime synchronization path. \\
+\code{fig:pipeline-lifecycle} & \fpath{figures/tikz/pipeline-lifecycle.tex} & TikZ canonical pipeline description $\to$ registry $\to$ async compile $\to$ adoption; chapter 6. \\
+\code{fig:pipeline-system-art} & \fpath{figures/generated/pipeline-system.jpg} & AI-generated conceptual illustration of pipeline/cache assembly; orientation only; chapter 6. \\
+\code{fig:pipeline-startup-chart} & \fpath{figures/charts/pipeline-startup.png} & Matplotlib cold/warm startup and compile totals from \fpath{docs/handbook/chapters/runtime/06-pipeline-management.tex} table \code{tab:bench}; generated by \fpath{generate_charts.py}; chapter 6. \\
+\code{fig:frame-swimlane} & inline in chapter 7 & Authored frame-pass swimlane/dependency overview for the renderer stack. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Geometry, materials and acceleration}} \\
+\code{fig:sdf-geometry} & \fpath{figures/tikz/sdf-geometry.tex} & TikZ sign convention, clearance ball and trilinear cell field; chapter 4. \\
+\code{fig:octree-cell} & \fpath{figures/tikz/octree-cell.tex} & TikZ corner samples, adaptive child classes and 96-byte node record; chapter 9. \\
+\code{fig:octree-build-flow} & inline in chapter 9 & Authored octree build/meshing/export flow diagram. \\
+\code{fig:raymarch-step} & \fpath{figures/tikz/raymarch-step.tex} & TikZ root interval descent, Lipschitz step, hit acceptance/refinement; chapter 10. \\
+\code{fig:hit-record-flow} & inline in chapter 10 & Authored split trace/shade hit-record flow diagram. \\
+\code{fig:octree-raymarch-art} & \fpath{figures/generated/octree-raymarch.jpg} & AI-generated conceptual illustration of octree ray marching; orientation only; chapter 10. \\
+\code{fig:displacement-csg} & \fpath{figures/tikz/displacement-csg.tex} & TikZ height/SurfaceShift offset and procedural CSG shell composition; chapter 11. \\
+\code{fig:field-composition} & inline in chapter 11 & Authored combined field/displacement composition diagram. \\
+\code{fig:visibility-accumulation} & \fpath{figures/tikz/visibility-accumulation.tex} & TikZ layered opacity accumulation and 8-byte visibility map; chapter 12. \\
+\code{fig:ray-transport} & \fpath{figures/tikz/ray-transport.tex} & TikZ unified transport B/C/D/E policies, sorted intervals and interval merging; chapter 12. \\
+\code{fig:procedural-composition} & \fpath{figures/tikz/procedural-composition.tex} & TikZ four-component material field, technique selection and profile-to-pixel flow; chapter 13. \\
+\code{fig:sdf-materials-concept} & \fpath{figures/generated/sdf-materials.jpg} & AI-generated conceptual cutaway illustration of volumetric material composition; orientation only; chapter 13. \\
+\code{fig:procedural-graph-lab} & \fpath{figures/tikz/procedural-graph-lab.tex} & TikZ SDF graph interpreter, generator/tables and Lab composition; chapter 14. \\
+\code{fig:surface-mapping} & \fpath{figures/tikz/surface-mapping.tex} & TikZ Triplanar, SDF Surface-Following and Smoothed Geodesic Splines; chapter 15. \\
+\code{fig:surface-mapping-flow} & inline in chapter 15 & Authored mapping preprocessing/GPU evaluation flow diagram. \\
+\code{fig:mixing-shading-flow} & inline in chapter 16 & Authored two-level material-mixing and shading flow diagram. \\
+\code{fig:svso-interval} & \fpath{figures/tikz/svso-interval.tex} & TikZ conservative virtual-cell intervals, adaptive traversal and fallback; chapter 17. \\
+\code{fig:svso-cache-protocol} & \fpath{figures/tikz/svso-cache-protocol.tex} & TikZ 192-bit cache key, state machine and per-frame fill/barrier protocol; chapter 17. \\
+\code{fig:svso-work-chart} & \fpath{figures/charts/svso-work.png} & Matplotlib work/timing smoke comparison from \fpath{docs/virtual_sdf_octree.md} (\code{Sand_007}, 320$\times$180, 3 ready frames); generated by \fpath{generate_charts.py}; chapter 17. \\
+\code{fig:text-sdf} & \fpath{figures/tikz/text-sdf.tex} & TikZ FreeType/HarfBuzz glyph SDF pipeline and exact outline distance; chapter 8. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{World, effects and quality appendices}} \\
+\code{fig:scene-system} & \fpath{figures/tikz/scene-system.tex} & TikZ scene documents, local/remote scenes, loaders and world data sources; chapter 18. \\
+\code{fig:weather-pipeline} & \fpath{figures/tikz/weather-pipeline.tex} & TikZ scene-environment weather inputs and output blocks; chapter 19. \\
+\code{fig:sky-moon} & \fpath{figures/tikz/sky-moon.tex} & TikZ sky/atmosphere/Moon/cloud pipeline and physical-vs-artistic Moon model; chapter 19. \\
+\code{fig:water-lobes} & \fpath{figures/tikz/water-lobes.tex} & TikZ water surface, reflection/refraction lobes, bed and composition; chapter 20. \\
+\code{fig:droplet-pipeline} & inline in chapter 20 & Authored droplet simulation/rendering pipeline diagram. \\
+\code{fig:vegetation-pipeline} & \fpath{figures/tikz/vegetation-pipeline.tex} & TikZ material rules $\to$ grass/trees/plants $\to$ cards/impostors/octree SDF; chapter 21. \\
+\code{fig:forest-scaling} & \fpath{figures/charts/forest-scaling.png} & Matplotlib forest memory/card scaling from \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex} tables \code{tab:scaling-memory} and \code{tab:scaling-nodes} (Madeira, pre-sharing baseline for card comparison); generated by \fpath{generate_charts.py}; chapter 21. \\
+\code{fig:video-ring-pipeline} & inline in chapter 22 & Authored video upload-ring/decode pipeline diagram. \\
+\code{fig:agent-ui} & \fpath{figures/tikz/agent-ui.tex} & TikZ HTTP/WS agent/render flow, chunk streaming, widgets and input publishers; chapter 23. \\
+\code{fig:validation-matrix} & \fpath{figures/tikz/validation-matrix.tex} & TikZ layered CPU/GPU/validation/evidence verification stack; chapter 24. \\
+\code{fig:shader-module-sizes} & inline in chapter 25 & pgfplots bar chart of current debug octree SPIR-V module sizes in kB (1000 bytes) from documented module sizes in \fpath{shaders/renderer/octree/README.md} and \fpath{docs/procedural_sdf_studio.md}. \\
+\code{fig:decision-dependencies} & inline in chapter 26 & TikZ decision dependency diagram linking runtime, field, materials, transport, scenes and evidence; derived from the decision register. \\
+\bottomrule
+\end{longtable}
+
+\section{Generated figures and data-source table}
+
+\begin{longtable}{@{}L{3.4cm}L{3.2cm}L{6.5cm}L{1.4cm}@{}}
+\caption{Every committed generated figure/chart and its mechanism/data source.}
+\label{tab:prov-generated}\\
+\toprule
+File & Mechanism & Data source / inputs & Chapter \\
+\midrule
+\endfirsthead
+\toprule
+File & Mechanism & Data source / inputs & Chapter \\
+\endhead
+\code{architecture-map.pdf/.png/.dot} & Graphviz \code{dot} via \fpath{generate_charts.py} & Hand-authored component/dependency map reflecting the current module layout. & 1, 2 \\
+\code{folder-dependencies.pdf/.png/.dot} & Graphviz \code{dot} via generator & Resolved top-level include counts parsed from the working tree; threshold $\ge2$. & 2 \\
+\code{frame-passes.pdf/.png} & Graphviz \code{dot} via generator & Hand-authored compact producer-group pass order/overview. & 2 \\
+\code{source-inventory.png} & Matplotlib via generator & Non-empty source lines per top-level module measured from the current checkout. & 2 \\
+\code{pipeline-startup.png} & Matplotlib via generator & \fpath{docs/handbook/chapters/runtime/06-pipeline-management.tex} table \code{tab:bench}: cold/warm startup and compile-call totals on RADV 680M debug build. & 6 \\
+\code{svso-work.png} & Matplotlib via generator & \fpath{docs/virtual_sdf_octree.md} smoke measurements: exact/virtual evaluations and GPU traversal for baseline versus SVSO (104.595 / 105.434\,ms means). & 17 \\
+\code{forest-scaling.png} & Matplotlib via generator & \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex} Madeira scaling tables (memory, nodes, cards at 7{,}200/15{,}000 instances; 0 control). & 21 \\
+\bottomrule
+\end{longtable}
+
+\begin{longtable}{@{}L{3.2cm}L{6.4cm}L{4.8cm}@{}}
+\caption{Committed AI-generated illustrations and their labels/caveats.}
+\label{tab:prov-art}\\
+\toprule
+File & Subject & Label / chapter / caveat \\
+\midrule
+\endfirsthead
+\toprule
+File & Subject & Label / chapter / caveat \\
+\endhead
+\code{cover-hero.jpg} & Book cover landscape with procedural terrain/water/sky and octree/ray overlay & Cover; AI concept art, orientation only. \\
+\code{world-weather.jpg} & Concept landscape with lake, mountains, clouds, twilight Moon and terrain contours & \code{fig:world-weather-art}, chapter 1; not a rendered frame. \\
+\code{octree-raymarch.jpg} & Adaptive wireframe terrain block with traversal ray and cell/clearance callouts & \code{fig:octree-raymarch-art}, chapter 10; not a rendered frame or algorithm evidence. \\
+\code{sdf-materials.jpg} & Cutaway volumetric material cube with pebbles, carved joints and accent pockets & \code{fig:sdf-materials-concept}, chapter 13; illustrative only. \\
+\code{pipeline-system.jpg} & Conceptual pipeline/shader/cache assembly illustration & \code{fig:pipeline-system-art}, chapter 6; illustrative only. \\
+\bottomrule
+\end{longtable}
+
+\section{Rules for adding or updating figures}
+
+\begin{enumerate}
+  \item Choose the mechanism that fits the content: editable TikZ for
+  schematics, Graphviz for dependency/component graphs, matplotlib for
+  quantitative charts, and AI-generated art only for orientation (never as
+  evidence).
+  \item Put a TikZ figure in its own complete \code{figure} environment under
+  \fpath{docs/handbook/figures/tikz/}; give it a unique \code{fig:} label;
+  include it with \texttt{\textbackslash input\{figures/tikz/<name>\}} from
+  exactly one chapter. Do not define a second figure with the same label or
+  duplicate the same figure in several chapters.
+  \item Use only packages, colors and TikZ styles already loaded by
+  \fpath{styles/preamble.tex}. Do not add a chapter-local preamble. Keep
+  text widths within the type block; use shared \code{box}/\code{flow} styles
+  and readable font sizes.
+  \item Quantitative charts must come from documented, reproducible data.
+  Update the generator's inline documented inputs/source comment together with
+  the measured report; regenerate the chart with
+  \code{python3 docs/handbook/tools/generate_charts.py}; cite the source in the
+  caption. Never fabricate or silently update an unpublished number.
+  \item Captions must state the mechanism and source/provenance. Mark AI
+  generated art explicitly as conceptual. Avoid raw underscores or hash
+  characters in captions and section titles (use plain words or escaped
+  texttt), and use \code{/}\code{fpath} only with care in moving arguments to
+  avoid hyperref warnings.
+  \item Update \fpath{docs/handbook/figures/README.md} and this appendix's
+  figure/provenance table when adding, renaming or removing a figure. Keep the
+  chapter assignment current.
+  \item Runtime captures/logs belong under \fpath{logs/<task>/} with one
+  stable file per case; do not copy them into \fpath{docs/} or commit them.
+  Curated handbook charts/figures are committed inputs and are regenerated or
+  updated explicitly.
+  \item Rebuild with \code{make docs}; resolve undefined references, duplicate
+  labels, missing files and overfull layout warnings before finishing.
+\end{enumerate}
+
+\begin{retiredbox}[Historical reports are not parallel truth]
+Older independent reports, dead-code audits, pre-unification pipeline audits
+and obsolete performance tables under \fpath{docs/} are historical inputs or
+were retired. When a fact is needed in the handbook, take it from the current
+source/tests and place it in the owning chapter or decision record with its
+scope stated; do not copy stale reports wholesale or imply retired mechanisms
+remain supported.
+\end{retiredbox}

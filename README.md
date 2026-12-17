@@ -27,9 +27,10 @@ subtraction; see
 - **Octree SDF terrain and water** — one raymarch over all terrain layers,
   LOD-locked SDF sun shadows, no shadow maps, and a split trace/shade path.
 - **Procedural SDF Texture Studio (Procedural Texture Lab scene)** — a GPU-only graph studio for all 113 texture packs: individual SDF graphs built from 57 reusable nodes (domain/instancing, primitives, periodic noise, material-aware CSG, multi-scale displacement, weathering/cracks/moss/puddles/rust/corrosion/inclusions/manufacturing defects/lava/mineral realism), per-node material slots, reference-map/metric/quality/validation metadata, node/material editing with live validation, graph reuse, composition of up to 8 independent instances, GPU previews, studio lighting, versioned v2 presets with graph persistence and live table uploads without octree rebuilds; see [docs/procedural_sdf_studio.md](docs/procedural_sdf_studio.md) and [docs/procedural_texture_lab.md](docs/procedural_texture_lab.md).
-- **Procedural and real-world worlds** — Main, Open World, Lisbon, Madeira,
-  Desert, Test Shape, Music and Lighting Test scenes with heightfield terrain,
-  monument/bridge SDFs, GPU droplets, trees, desert plants and grass; Lisbon
+- **Procedural and real-world worlds** — Main, Open World, Dynamic Materials,
+  Lisbon, Madeira, Desert, Test Shape, Music, Lighting, Realism, Surface
+  Mapping, SDF Materials and Procedural Texture Lab scenes with heightfield
+  terrain, monument/bridge SDFs, GPU droplets, trees, desert plants and grass; Lisbon
   samples a wide
   multi-tile EU-DEM satellite DEM at 125 m, places a scene-local biome forest
   inside the mapped OSM woodland and includes Cristo Rei, the Ponte 25 de
@@ -57,8 +58,9 @@ subtraction; see
   maps, artistic Moon Illusion (disc/halo only), atmospheric refraction/
   compression/extinction/halo and radiometric scene-owned Moonlight with
   optional SDF shadows; see
-  [docs/celestial-sky.md](docs/celestial-sky.md) and
-  [docs/moon_illusion_and_moonlight_rendering.tex](docs/moon_illusion_and_moonlight_rendering.tex).
+  [docs/celestial-sky.md](docs/celestial-sky.md) and the handbook chapter on
+  weather, sky, atmosphere and lighting
+  ([docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex)).
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
   lighting, clear/overcast/rain/storm/fog/snow presets, dynamic altitude-
   temperature ground snow, selectable aurora patterns (GPU chaos-game IFS fractal plus procedural ridged-noise, plasma-curtain, plasma-vortex and vertical-volumetric curtains), an atmospheric SDF
@@ -120,9 +122,9 @@ subtraction; see
   priority asynchronous compilation and scene prewarming, device-specific
   validated persistent pipeline cache, optional graphics-pipeline-library and
   pipeline-binary paths with automatic fallback, and pipeline diagnostics; see
-  [vulkan/pipeline/README.md](vulkan/pipeline/README.md),
-  [docs/pipeline_audit.tex](docs/pipeline_audit.tex) and
-  [docs/pipeline_management.tex](docs/pipeline_management.tex).
+  [vulkan/pipeline/README.md](vulkan/pipeline/README.md) and the handbook
+  chapter on pipeline management
+  ([docs/handbook/chapters/runtime/06-pipeline-management.tex](docs/handbook/chapters/runtime/06-pipeline-management.tex)).
 - **Editor and tools** — ImGui panels (release builds), Blender export,
   video textures with a configurable Albedo-derived bump/carving pipeline and a
   multi-scene workspace.
@@ -142,6 +144,8 @@ packages; vendored headers under `third_party/` cover hosts without them).
 | `make -j8 debug` | Debug build (validation enabled, no ImGui); agent verification command |
 | `make` / `make -j8 all` | Release build (`-O3 -march=native`, ImGui enabled) |
 | `make run` / `make run-debug` | Build and run `bin/app` (CWD is `bin/`) |
+| `make docs` | Regenerate handbook charts and build the definitive LaTeX handbook (`logs/handbook/main.pdf`) |
+| `make docs-figures` | Regenerate deterministic handbook charts/Graphviz diagrams only |
 | `make server` | Headless CPU-only server (chunk streaming, Blender export) |
 | `make serve` / `make serve-debug` | Build and run the Vulkan agent server on `:8090` |
 | `make shaders` | Compile GLSL to `bin/shaders/**/*.spv` |
@@ -190,24 +194,34 @@ the transport and web viewer live in [server/README.md](server/README.md) and
 
 ## Documentation
 
-Every source folder has a `README.md` that indexes its files and explains how
-the folder participates in the engine. Code folders also have an `API.md` with
+The definitive LaTeX documentation system is the **Vulkan Engine Handbook** in
+[`docs/handbook/`](docs/handbook/README.md): a structured, figure-rich,
+multi-file book covering every technique, module, component, algorithm and
+design decision, built with `make docs` into `logs/handbook/main.pdf`. It
+includes TikZ architecture/algorithm diagrams, generated charts, AI concept
+art and code/data-layout references; retired or unimplemented reports have been
+removed and only current implementations are documented as live.
+
+Every source folder also has a `README.md` that indexes its files and explains
+how the folder participates in the engine. Code folders have an `API.md` with
 the exact public class, struct, function and shader-interface signatures; the
 folder README links it at the top. Start with the README for the overview, then
 open `API.md` for the interface contract. The executable entry points and a
-top-level API index are in [API.md](API.md).
+top-level API index are in [API.md](API.md); topic design notes live under
+[`docs/`](docs/README.md).
 
 | Area | Start here |
 |------|-----------|
+| **Definitive handbook (LaTeX, visual, all modules)** | [docs/handbook/README.md](docs/handbook/README.md) · [docs/handbook/main.tex](docs/handbook/main.tex) |
+| Documentation index and topic notes | [docs/README.md](docs/README.md) |
 | Scene-owned lighting and weather | [docs/scene-lighting.md](docs/scene-lighting.md) |
-| Moon rendering, Moon Illusion and Moonlight | [docs/celestial-sky.md](docs/celestial-sky.md), [docs/moon_illusion_and_moonlight_rendering.tex](docs/moon_illusion_and_moonlight_rendering.tex) |
-| Surface texture mapping algorithms and diagnostics | [docs/surface_texture_mapping.md](docs/surface_texture_mapping.md) |
-| Documentation index, reports and design notes | [docs/README.md](docs/README.md) |
-| Octree meshing book (LaTeX chapters) | [docs/parts/README.md](docs/parts/README.md) |
-| RenderDoc capture analysis | [docs/renderdoc/README.md](docs/renderdoc/README.md) |
-| Vulkan setup, frame loop, synchronization | [vulkan/README.md](vulkan/README.md) |
-| Unified pipeline management, cache and diagnostics | [vulkan/pipeline/README.md](vulkan/pipeline/README.md), [docs/pipeline_audit.tex](docs/pipeline_audit.tex), [docs/pipeline_management.tex](docs/pipeline_management.tex) |
-| Unified incremental ray traversal and adaptive light transport | [docs/unified_ray_transport.tex](docs/unified_ray_transport.tex), [shaders/includes/octree/README.md](shaders/includes/octree/README.md) |
+| Moon rendering, Moon Illusion and Moonlight | [docs/celestial-sky.md](docs/celestial-sky.md), [handbook ch. 19](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) |
+| Surface texture mapping algorithms and diagnostics | [docs/surface_texture_mapping.md](docs/surface_texture_mapping.md), [handbook ch. 15](docs/handbook/chapters/materials/15-surface-mapping.tex) |
+| Vulkan setup, frame loop, synchronization | [vulkan/README.md](vulkan/README.md), [handbook ch. 5](docs/handbook/chapters/runtime/05-vulkan-runtime.tex) |
+| Unified pipeline management, cache and diagnostics | [vulkan/pipeline/README.md](vulkan/pipeline/README.md), [handbook ch. 6](docs/handbook/chapters/runtime/06-pipeline-management.tex) |
+| Unified incremental ray traversal and adaptive light transport | [docs/handbook/chapters/geometry/12-ray-visibility-and-transport.tex](docs/handbook/chapters/geometry/12-ray-visibility-and-transport.tex), [shaders/includes/octree/README.md](shaders/includes/octree/README.md) |
+| Octree raymarch, displacement and SVSO | [docs/handbook/chapters/geometry/10-octree-raymarcher.tex](docs/handbook/chapters/geometry/10-octree-raymarcher.tex), [docs/handbook/chapters/materials/17-svso.tex](docs/handbook/chapters/materials/17-svso.tex) |
+| Procedural 3D materials, SDF graph studio and Lab | [docs/procedural_materials.md](docs/procedural_materials.md), [docs/procedural_sdf_studio.md](docs/procedural_sdf_studio.md), [handbook ch. 13–14](docs/handbook/chapters/materials/13-procedural-materials.tex) |
 | Renderer inventory, pass order, culling | [vulkan/renderer/README.md](vulkan/renderer/README.md) |
 | Terrain/water raymarch and SDF shadows | [vulkan/renderer/octree/README.md](vulkan/renderer/octree/README.md) |
 | Sky, atmosphere, clouds, celestial sphere | [vulkan/renderer/sky/README.md](vulkan/renderer/sky/README.md) |
@@ -223,7 +237,7 @@ top-level API index are in [API.md](API.md).
 | Desert plant system and biome | [docs/plants.md](docs/plants.md), [models/plants/README.md](models/plants/README.md) |
 | Hierarchical material mixing and vegetation rules | [materials/README.md](materials/README.md), [vegetation/README.md](vegetation/README.md), [docs/material_mixing.md](docs/material_mixing.md) |
 | Procedural Texture Lab, composition and presets | [docs/procedural_texture_lab.md](docs/procedural_texture_lab.md), [lab/README.md](lab/README.md), [widgets/README.md](widgets/README.md) |
-| GPU procedural materials and Dynamic Materials scene | [docs/procedural_materials.md](docs/procedural_materials.md), [docs/procedural_material_generator.tex](docs/procedural_material_generator.tex), [services/README.md](services/README.md), [widgets/README.md](widgets/README.md) |
+| GPU procedural materials and Dynamic Materials scene | [docs/procedural_materials.md](docs/procedural_materials.md), [services/README.md](services/README.md), [widgets/README.md](widgets/README.md), [handbook ch. 13](docs/handbook/chapters/materials/13-procedural-materials.tex) |
 | Input, events, controllers | [events/README.md](events/README.md) |
 | Camera, height fields, geometry | [math/README.md](math/README.md) |
 | Shared plain-data types and settings | [types/README.md](types/README.md) |
@@ -252,10 +266,15 @@ Documentation is part of the change, not an afterthought:
   point: update the folder's `API.md` in the same change, then the README if the
   overview changed. Keep `API.md` signature-level and the README descriptive;
   do not let one duplicate the other.
-- Prefer the folder README for detail and keep this page short. If a section
-  here grows beyond a summary, move it to the owning folder and leave a link.
+- Update the relevant handbook chapter in `docs/handbook/chapters/` when a
+  mechanism, algorithm, layout, runtime control, debug view, measurement or
+  design decision changes; keep figures reproducible and remove stale sections.
+  Build and verify the book with `make docs` (output `logs/handbook/main.pdf`).
+- Prefer the folder README for local detail and keep this page short. If a
+  section here grows beyond a summary, move it to the owning folder and leave a
+  link.
 - AI agents must treat this as part of the definition of done, together with a
-  clean `make -j8 debug`; the rule is repeated in
+  clean `make -j8 debug` and a successful `make docs`; the rule is repeated in
   [AGENTS.md](AGENTS.md) ("Documentation" and "Before Finishing Any Task").
 
 ## License

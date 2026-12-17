@@ -22,6 +22,7 @@ CPU mirrors of `std430` storage-buffer element structs. Each file mirrors one GL
 | `CompositeOpcode.hpp` | Opcodes of the flattened recursive-brush program (`Primitive` + union/intersection/subtraction, smooth variants and linear Blend). |
 | `CompositeInstruction.hpp` | 20-byte std430 instruction: opcode, operand start/count, destination stack slot, parameter index. |
 | `CompositePrimitiveGpu.hpp` | 160-byte std430 primitive record (10 × vec4) used by the composite GPU evaluator. |
+| `VirtualSdfCacheGpu.hpp` | 40-byte experimental SVSO shared-cache entry mirror (`uint key0..key5, state; float lower, upper; uint flags`) plus local/shared/stats flags and stack/depth constants; `static_assert`ed against the GLSL layout in `shaders/includes/octree/VirtualSdfOctree.glsl`. |
 
 ## Notes
 

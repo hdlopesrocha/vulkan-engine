@@ -1,0 +1,25 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[font=\small\bfseries] at (6.6,4.15) {Layered verification: each layer answers a different question};
+  \foreach \y/\ttl/\who/\desc/\col in {
+    3.30/{Static contracts}/{tests/ + API.md}/{byte layouts, enums, parser, CPU/SDF mirrors, compile guards}/{blue!7},
+    2.35/{GPU math validation}/{ProceduralSdfValidation.comp + SnowValidation.comp}/{actual finite-difference gradients vs declared Lipschitz bounds for all 113 profiles}/{orange!8},
+    1.40/{Validation-clean frames}/{debug build + scripts/*.sh}/{Khronos validation + sync validation + GPU-assisted option; headless captures}/{green!7},
+    0.45/{Evidence \& regression}/{bench scripts + logs/task/}/{deterministic camera, frame windows, warm cache, PNG diffs, profiler timestamps}/{purple!7}} {
+    \filldraw[fill=\col,draw=ink!30,rounded corners=2pt] (0.1,\y-0.33) rectangle (13.0,\y+0.34);
+    \node[anchor=west,font=\bfseries] at (0.25,\y+0.12) {\ttl};
+    \node[anchor=west] at (3.05,\y+0.12) {\desc};
+    \node[anchor=east,text=ink!65] at (12.85,\y-0.12) {\who};
+  }
+  \draw[flow] (0.6,3.30) -- (0.6,0.45);
+  \node[note,anchor=west,text width=12.8cm,align=left] at (0.0,-0.25)
+    {never claim an untouched path is verified: changes run the relevant CPU suite, validation-clean headless capture and regression script};
+\end{tikzpicture}
+\caption{The project's verification stack. CPU tests mirror serializable and
+Vulkan-free logic; GPU compute validation checks the conservative Lipschitz
+bounds numerically; headless debug captures require zero Khronos validation and
+synchronization errors; scripts preserve logs, PNG deltas and timing evidence.
+Any agent-generated log or capture lives under \file{logs/<task>/}.}
+\label{fig:validation-matrix}
+\end{figure}

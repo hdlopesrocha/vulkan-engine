@@ -1,0 +1,618 @@
+\chapter{Ray visibility, opacity accumulation and unified ray transport}
+\label{chap:visibility-transport}
+
+The octree raymarcher no longer treats a pixel as one opaque nearest hit. It
+maintains a compact per-pixel visibility record, accumulates transparent solid
+layers front-to-back into a straight colour plus coverage alpha, continues the
+primary ray behind transparent surfaces, and lets every secondary ray class
+test the record before marching a single step. Layered opacity handling is part
+of the shipped path by default; disabling it with \code{VULKAN_VISIBILITY=0}
+(or \code{VULKAN_VISIBILITY_MAP=0}) restores the old nearest-hit single-layer
+output as an A/B reference. On top of the visibility system, a runtime-selected
+unified transport policy adds four independent optimizations behind feature
+bits: B unified traversal, C adaptive bounded medium, D interval merging and E
+contribution-aware rejection/termination. The settings default is mode 12
+(D$|$E), while mode 0 is the exact reference A.
+
+\input{figures/tikz/visibility-accumulation}
+
+\section{The per-pixel visibility record}
+
+Each frame slot owns one visibility storage buffer of 8 bytes per pixel (an
+array of \code{uvec2}). At 1280$\times$720 that is 7.0 MiB per frame and about
+21 MiB across three slots; at 1080p it is 15.8 MiB per frame. Set 3 binding 3
+is the per-frame visibility buffer and binding 4 is an optional host-visible
+statistics buffer of 80 \code{uint} words. Both the split trace pass and the
+telemetry-only march bind them; the trace-to-shade barrier publishes the
+visibility writes alongside the hit-record transition, without an extra pass.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{3.5cm}L{2.0cm}Y@{}}
+\toprule
+Storage & Bits & Meaning \\
+\midrule
+\code{uvec2.x} / \code{depthBits} & 32 & IEEE-754 float bits of the nearest
+resolved primary hit ray parameter $t$; initialized to $+\infty$ bits
+\code{0x7F800000}. Updated with \code{atomicMin} on non-negative float bits,
+which is monotone in numeric order. Never compared against secondary ray
+origins or directions. \\
+\code{uvec2.y} opacity & 0--15 & Accumulated primary opacity $A$ in Q16
+fixed-point: value $v\in[0,65535]$ maps to $v/65535$. \\
+\code{uvec2.y} state & 16--17 & 0 \code{UNRESOLVED}, 1 \code{OPAQUE},
+2 \code{TRANSPARENT}, 3 \code{TERMINATED}. \\
+\code{uvec2.y} class mask & 18--25 & Eight independent resolved bits, one per
+ray class: 0 primary, 1 reflection, 2 refraction, 3 shadow, 4 GI, 5 water
+shadow, 6 secondary, 7 reserved. \\
+\code{uvec2.y} reserved & 26--29 & Reserved flag nibble packed by
+\code{rvmPackWord} (currently zero); bits 30--31 are unused. \\
+\bottomrule
+\end{tabularx}
+\caption{Authoritative 8-byte visibility record packing from
+\fpath{shaders/includes/RayVisibility.glsl}.}
+\label{tab:visibility-record}
+\end{table}
+
+The packing is two 32-bit words rather than a combined 64-bit word: word 0 is
+the primary depth, word 1 packs Q16 opacity, two-bit state, eight-bit class
+mask and the reserved nibble. Note that Figure~\ref{fig:visibility-accumulation}
+is a conceptual block summary; the bit ranges in
+Table~\ref{tab:visibility-record} are the source-exact contract.
+
+\paragraph{Atomic updates and state machine.}
+\code{rvmInitPixel} exchanges word 0 with $+\infty$ bits and word 1 with a
+cleared unresolved record. \code{rvmSetPrimaryDepth} atomically minimizes the
+depth word. Class resolution sets a single bit with \code{atomicOr}
+(\code{rvmMarkClassResolved}); that bit is owned and checked only by the class
+that sets it. Opacity accumulation uses a compare-and-swap loop on word 1
+(\code{rvmAccumulatePrimaryOpacity}): read old opacity $A_{\mathrm{old}}$ and
+state, compute $A_{\mathrm{new}}=\mathrm{clamp}(A_{\mathrm{old}}+
+(1-A_{\mathrm{old}})\alpha,0,1)$, quantize to Q16, then update state:
+
+\begin{itemize}
+\item from \code{UNRESOLVED} or \code{TRANSPARENT}, if the current sample alpha
+is at least $0.9999$, state becomes \code{OPAQUE} and the primary class bit is
+set;
+\item otherwise if $A_{\mathrm{new}}$ reaches \code{pc.opacityThreshold}
+(default 0.995), state becomes \code{TERMINATED} and the primary class bit is
+set;
+\item otherwise state becomes \code{TRANSPARENT}.
+\end{itemize}
+
+\code{rvmMarkPrimaryMiss} and \code{rvmMarkTerminated} perform their own CAS
+loop setting the primary class bit and \code{TERMINATED} state while preserving
+opacity and reserved bits. A separate race-free update records any class bit
+via atomic OR; primary depth CAS ordering guarantees a reader never sees a
+partially packed state word because the entire word is replaced atomically.
+
+\paragraph{Statistics layout.}
+The 80-word statistics buffer is enabled only when the renderer advertises both
+fragment stores and atomics and the user opts in with
+\code{VULKAN_VISIBILITY_STATS=1}. Words 0 through 63 hold eight counters per
+class (generated, rejected, entered, terminated, steps, plus unused stride
+slots); words 64 to 67 hold global tests, opacity accumulations, weight
+rejections and state/class rejections. Words 68 to 70 hold active unified
+transport counters: accumulated layers, contribution-terminated layers/lobes
+and contribution weight rejections. Words 71 and 72 are reserved and printed as
+zero; the shader currently exposes events and medium steps through debug views
+137 and 136 instead of writing those slots. Every counter is atomic and gated
+by \code{rvmStatsEnabled()}.
+
+\section{Pre-march visibility testing}
+
+Every octree ray-generation path calls
+\code{rvmTestRay(pixel, class, weight, primarySpace, tStart)} before entering
+its march loop. A rejected ray returns
+true and executes \emph{zero} marching steps. The predicate is evaluated in the
+owning fragment invocation; there is no CPU ray processing. Its rejection
+conditions are deliberately narrow and conservative:
+
+\begin{enumerate}
+\item \textbf{Class already resolved.} If the ray's own class bit is set in the
+class mask, this class has no further contribution for the pixel. A class bit is
+set only by the code path owning that class.
+\item \textbf{Contribution weight at or below epsilon.} The call-site weight
+carries the remaining primary transmittance, the surface opacity and the
+lobe/light weight. The predicate uses \code{rmTransportRejectWeight(weight)}:
+in reference mode the epsilon is \code{pc.visibilityWeightEpsilon}, default
+$1/4096$. With transport flag E active, the epsilon is lifted to
+$\max(\text{visibilityWeightEpsilon},\text{transportContributionEpsilon})$,
+with contribution epsilon clamped to $[0,0.05]$ (default $0.01$). A NaN weight
+fails safe and does not reject. A zero weight is always rejected; a sub-epsilon
+weight changes the pixel by at most the configured contribution budget.
+\item \textbf{Primary-space state/depth.} For primary-space tests only, an
+\code{OPAQUE} or \code{TERMINATED} state rejects; an unresolved state does not
+reject because a stored depth without an accepted opaque/terminated state is
+not proof of occlusion. A continuation with \code{tStart > 0} is allowed to
+proceed behind a transparent layer; stored depth is the nearest surface, not an
+opaque plane, so it is not used to reject a transparent continuation.
+Secondary classes never consult the camera depth field. Camera depth can only
+reject primary/continuation rays, and a secondary ray cannot be rejected from
+another class's depth or resolved bit.
+\end{enumerate}
+
+The call sites cover primary camera rays and continuation
+(\code{RV_CLASS_PRIMARY}), water reflection (\code{RV_CLASS_REFLECTION}),
+water refraction (\code{RV_CLASS_REFRACTION}), directional/point solid
+shadows (\code{RV_CLASS_SHADOW}), diffuse GI (\code{RV_CLASS_GI}), water
+surface shadow (\code{RV_CLASS_WATER_SHADOW}) and the general
+\code{RV_CLASS_SECONDARY} slot plus reserved class 7. A rejected shadow
+returns the unshadowed convention (0.0 in the engine's shadow occlusion
+convention), a rejected water lobe takes its procedural-sky/deep-water
+background fallback, and a rejected GI bounce contributes nothing. Rejection
+does not just save the march: the trace and shading code must also preserve the
+correct fallback response, so the visual result is bounded by the rejected
+weight.
+
+\begin{invariantbox}[Visibility counter and class invariants]
+For every class and for totals, \code{generated = rejected + entered};
+\code{steps} are counted only after the visibility test passes. Each class's
+resolved bit is set only by its own code path and checked only by that class's
+test. The visibility map update is atomic; primary depth is monotone via
+\code{atomicMin}; opacity and state are updated in one CAS-protected packed word.
+An enabled map must be initialized for every pixel every frame, including misses,
+before shading reads it. Disabling the map must reproduce the old nearest-hit
+single-layer renderer without changing shader variants.
+\end{invariantbox}
+
+\section{Primary layered opacity accumulation}
+
+\code{rmShadeLayeredSolid} in \code{RaymarchShadeBody.glsl} implements the
+primary solid layer chain. The trace pass writes the first accepted hit; the
+solid shading pass samples that hit's material colour and opacity, then loops
+front-to-back. When visibility is disabled, the loop is bounded to one layer
+and returns the old opaque response. When enabled, the loop count is
+\code{clamp(pc.opacityLayers, 1, 16)}; the default is 8, overridable by
+\code{VULKAN_VISIBILITY_LAYERS}.
+
+For each layer, let $\alpha$ be the sampled material opacity (sampled from the
+RGBA8 albedo alpha through the same hierarchical material mix and snow coverage
+path used for colour, and clamped to $[0,1]$) and $C$ the straight shaded
+colour. With accumulated straight colour $C_{\mathrm{acc}}$ and coverage
+$A_{\mathrm{acc}}$ initialised to zero, the shared transport helper applies
+\begin{align}
+  T &= 1 - A_{\mathrm{acc}}, \nonumber\\
+  w &= T\,\alpha, \nonumber\\
+  C_{\mathrm{acc}} &\mathrel{+}= w\,C, \qquad
+  A_{\mathrm{acc}} \mathrel{+}= w, \qquad
+  T \leftarrow 1-A_{\mathrm{acc}}.
+\end{align}
+The same update is mirrored into the visibility map through the CAS opacity
+accumulator (the map stores primary Q16 opacity and state). Every layer
+increments the layer debug counter and the optional transport layer stat. The
+loop terminates when:
+
+\begin{itemize}
+\item the current sample is opaque ($\alpha \ge 0.9999$), or
+\item accumulated opacity reaches \code{pc.opacityThreshold} (default 0.995,
+overridable by \code{VULKAN_OPACITY_THRESHOLD}, clamped to $(0,1]$), or
+\item with transport flag E, remaining transmittance $T$ falls at or below the
+contribution epsilon, in which case the map is marked terminated even below the
+strict opacity threshold when the layer is still transparent, or
+\item the configured layer limit is reached, in which case the map is marked
+terminated.
+\end{itemize}
+
+If the chain stops before the layer limit, the primary continuation ray starts
+just behind the accepted hit at $t_{\mathrm{start}}=t+\varepsilon$ with
+$\varepsilon=\max(2\cdot\code{rmHitEpsilon}(\text{nodeSize},t),10^{-4})$. The
+continuation uses the compact all-root trace
+\code{rmMarchIndirectRay(..., includeWaterRoots=true)} with
+\code{rayClass = RV_CLASS_PRIMARY}, \code{tStart}, and
+\code{acceptStartHits=false}. The compact trace descends the solid/water root
+intervals, marches the trilinear base field with conservative steps and an
+absolute-field interior traversal so it can pass through a solid volume behind a
+transparent hit and accept the next front crossing. It never clones the full
+\code{rmMarchRoot} or displacement evaluator; it uses the mandatory visibility
+test in primary space, preserves \code{hitRoot} kind and normal, applies the
+same water side-face rejection, and under transport flag B uses the shared
+sorted root schedule and incremental previous-node descent. The continuation
+step budget is clamped to the primary minimum and the displaced-band cap; under
+flag E the continuation weight is the actual remaining transmittance rather
+than 1.0.
+
+If a continuation returns a water root behind a transparent solid layer, the
+water hit is shaded with the compact \code{rmShadeCompactWaterHit} response and
+accumulated with alpha 1, terminating the chain rather than dropping the water
+layer. The compact response uses the flat analytic water normal, the shared
+deep-water/procedural-sky/cloud background, the authored Fresnel/strength mix
+and the sun/Moon specular highlights; it does not trace reflection/refraction
+lobes or the surface SDF shadow, as discussed in \cref{chap:raymarcher}. The
+full primary water path remains unchanged when water is the first accepted
+surface.
+
+At the end, \code{rmTransportFinalizeSolid} returns
+\begin{equation}
+  \mathrm{outColor} =
+  \begin{cases}
+    (0,0,0,0), & A_{\mathrm{acc}}\le 10^{-6},\\
+    \left(C_{\mathrm{acc}}/\max(A_{\mathrm{acc}},10^{-5}),\;A_{\mathrm{acc}}\right),
+      & \text{otherwise}.
+  \end{cases}
+\end{equation}
+This is straight colour plus coverage alpha. The existing post-process and
+scene-view composites blend the sky/background with $1-A_{\mathrm{acc}}$ and
+the accumulated colour with $A_{\mathrm{acc}}$, so for $A=1$ the result is
+exactly the old opaque path and for $A<1$ the background shows through without
+changing the swapchain format. Layers with partial alpha continue until opaque,
+the threshold, the layer limit or a miss. The Visibility Test scene (version
+with optional water slab) exercises stacked alpha plates over an opaque
+backdrop and the transparent-solid to water continuation.
+
+\subsection{Water lobes and compact water continuation}
+
+Water reflection and refraction lobes use the same front-to-back recurrence.
+\code{shadeRaymarchWaterSDF} marches solid roots for each enabled lobe with the
+reflection and refraction classes; each hit can shade transparent solid layers
+along that secondary ray, up to the same \code{opacityLayers} bound. The lobe
+weight is $T_{\mathrm{pixel}}\cdot(\text{mirror weight for reflection})$ and
+the per-layer weight scales by the lobe's remaining transmittance. With E
+active, a lobe or later layer whose weight is below the contribution epsilon
+takes the existing background fallback or termination without launching another
+march. When the lobe chain ends with remaining transmittance, the shared
+background is added with that remaining weight. Water primary hits are
+composited as coverage alpha 1 (water resolves its own refraction/reflection);
+under transport flag B the normal-frame water path writes that final opacity
+into the visibility map, closing the previous gap where normal water pixels
+stayed unresolved. The water surface rain/foam/in-scatter features use the
+existing water fields and debug views 33, 35 and 37; they do not alter the
+visibility accumulation rules.
+
+\begin{pitfallbox}[Opacity and class mistakes]
+Two mistakes cause subtle but serious errors. First, treating geometric hit
+acceptance as opacity: a solid hit can have sampled alpha below 1, and the
+accumulation must use the actual sampled material opacity, not assume alpha 1
+from geometric solidity. Second, reusing camera depth for secondary rays: a
+shadow, reflection or GI ray has a different origin and direction, so camera
+depth must never reject it. Secondary rejection may use only its own class bit
+or the call-site remaining contribution weight. Also remember that a rejected
+water lobe must produce the procedural sky/deep-water fallback, not black or
+NaN, and that a miss in the trace pass still initializes/terminates the
+visibility pixel; leaving stale state from a previous frame would corrupt
+rejection decisions.
+\end{pitfallbox}
+
+\section{Unified ray transport policy and flags}
+
+\input{figures/tikz/ray-transport}
+
+\fpath{shaders/includes/octree/RayTransport.glsl} is a pure policy and
+accumulation helper module. It deliberately calls no march, shadow, GI or
+shading function so the driver cannot clone a heavy ray body through a helper.
+The policy is selected at runtime by four bits in \code{pc.transportFlags}
+(push-constant offset 56); no extra shader variant is compiled. The flags are:
+
+\begin{longtable}{@{}L{1.0cm}L{2.4cm}L{10.8cm}@{}}
+\caption{Runtime unified ray transport flags and combinations.}
+\label{tab:transport-flags}\\
+\toprule
+Bit & Name & Effect \\
+\midrule
+\endfirsthead
+\toprule
+Bit & Name & Effect \\
+\midrule
+\endhead
+1 (bit 0) & B: unified traversal & Shared sorted front-to-back root interval
+schedule and incremental hierarchy descent for secondary/continuation traces;
+compact 8-root secondary schedule with single/zero-root bypass; closes the
+normal-water visibility resolution gap. \\
+2 (bit 1) & C: adaptive medium & Post-composite adaptive bounded-medium
+integration with $O(N)$ cumulative optical-depth segments and an $O(1)$
+homogeneous fast path, replacing the analytic atmosphere step when set. \\
+4 (bit 2) & D: interval merging & Coalesces adjacent provably-skipped
+empty/solid sibling child cells in primary and shadow marches, including
+displaced siblings that pass the conservative displaced-skip test; bounded
+rolled loop. \\
+8 (bit 3) & E: contribution-aware & Lifts the weight rejection epsilon in
+\code{rvmTestRay}; passes remaining transmittance as continuation weight; uses
+visible weights for compact/water shadows and GI; terminates layers/lobes when
+remaining transmittance is at or below the contribution epsilon. \\
+0 & A: reference & Exact historical path, all optimizations off. Mode 0 is
+the parity reference for A/B tests. \\
+1, 2, 4, 8 & B, C, D, E & Single-feature configurations for A--F benchmarking. \\
+15 & F: combined & All four bits set; the combined experimental configuration,
+not the settings default. \\
+12 & D$|$E & Settings default performance preset: interval merging plus
+bounded contribution-aware termination/rejection. \\
+\bottomrule
+\end{longtable}
+
+The companion push constants are \code{transportMediumSteps} (offset 60,
+clamped 2..16, default 8) and \code{transportContributionEpsilon} (offset 64,
+clamped 0..0.05, default 0.01); offset 68 is reserved. The settings and
+post-process scene UBO carry the same values in \code{UniformObject::rayTransport}
+(flags, medium steps, reserved) and \code{rayTransportParams} (contribution
+epsilon), and the post composite reads them for the adaptive medium. Runtime
+selection is through \code{Settings::rayTransportMode} in the Raymarch widget or
+\code{VULKAN_RAY_TRANSPORT} (plus
+\code{VULKAN_RAY_TRANSPORT_MEDIUM_STEPS} and \code{VULKAN_RAY_TRANSPORT_EPSILON}); the renderer logs the effective clamped values on init and
+change.
+
+\subsection{B: unified traversal and incremental descent}
+
+Flag B extends the shared front-to-back root scheduling and incremental
+hierarchy state to the compact secondary and continuation traces. Primary and
+shadow marches already sort roots by interval entry; under B,
+\code{rmMarchSolidRoots} (water reflection/refraction bed/reflection) and
+\code{rmMarchIndirectRay} (GI and primary continuation) build the same stable
+sorted interval array locally and stop as soon as the next interval entry is
+past the best accepted hit. The array is capped at
+\code{RM_SECONDARY_MAX_ROOTS = 8}; if zero or one eligible root is visible,
+sorting is skipped because it cannot help, and if more than eight roots are
+visible the trace falls back to historical table order so the shading modules
+do not reserve a 32-entry local array. A single-root bypass avoids sorting
+overhead. While marching a secondary/continuation ray, the previous sample's
+node is reused as the descent root (via \code{rmDescendFrom}) as long as the
+ray remains inside it; this incremental descent is exact because child choices
+depend only on the sample position. Hidden roots remain gated by
+\code{rmRootVisible}, water side-face acceptance, ray-class visibility tests,
+primary-space depth semantics and per-call step budgets are preserved, and the
+normal water primary path publishes final Q16 opacity so normal water frames no
+longer leave pixels unresolved. The historical reference path under flag 0
+keeps unsorted secondary root order and unit continuation weight.
+
+\subsection{C: adaptive bounded medium}
+
+Flag C is implemented in the post composite, not in the surface raymarch
+shaders, because the scene already owns the weather representation and
+descriptors there. \fpath{shaders/includes/weather/MediumIntegration.glsl}
+replaces the single analytic \code{applyAtmosphere()} step with a bounded
+front-to-back atmosphere integrator:
+
+\begin{itemize}
+\item the view segment is clamped to the fog maximum distance; the segment count
+is derived from the analytic total optical depth and the existing volumetric
+cloud-shadow step setting, then bounded by the runtime budget
+\code{rayTransport.y} clamped to 2..16, producing bounded
+equal-optical-depth segments along the view ray;
+\item the cumulative analytic optical depth has a closed form
+(\code{rmMediumCumulativeTau}) shared by boundary placement and segment
+weighting. Segment boundaries use a height-fog closed-form inverse plus one
+Newton correction instead of five bisection steps per boundary; each segment
+stores cumulative endpoints, reducing the per-pixel work from $O(N^2)$
+optical-depth evaluations to $O(N)$;
+\item scattering chromaticity, sun transmittance, ambient and lunar terms are
+evaluated once per pixel instead of once per segment;
+\item a homogeneous medium (no fog noise and no cloud-shadow quadrature) takes
+an $O(1)$ analytic fast path algebraically identical to
+\code{applyAtmosphere()} and is effectively free in clear/dry scenes. A
+heterogeneous medium samples the existing world-space fog patchiness noise and
+one \code{cloudSunTransmittanceLite()} sample at each segment midpoint,
+composites front-to-back with
+$\mathrm{accum} += T(1-\exp(-\tau))\cdot\mathrm{inScatter}$,
+$T\leftarrow T\exp(-\tau)$, and stops early when remaining transmittance falls
+below the contribution epsilon (or $10^{-4}$ when E is off).
+\end{itemize}
+
+No new medium model or binding is introduced; atmosphere extinction, phase and
+chromaticity, in-scatter and cloud-shadow projection reuse the existing weather
+functions. The adaptive path currently covers the atmosphere plus its
+cloud-shadow projection only. Clouds remain marched in the sky pass, dust and
+Atmospheric SDF and SDF smoke/fire remain separate bounded volumes, and the
+water column uses its analytic single-scatter term. A single global medium
+scheduler across all of those would require separating sky cloud
+radiance/transmittance from the sky probe or moving those volumes into the post
+interval stream, which is deferred. The reference path keeps the original
+analytic medium and fixed cloud-shadow quadrature unchanged.
+
+\subsection{D: interval merging}
+
+Flag D coalesces adjacent provably-skipped empty/solid child cells of the
+current parent in both primary and shadow marches. Non-displaced children use
+the exact occupancy rule; displaced, snow or CSG children are merged only when
+every sibling passes the same conservative
+\code{rmCanSkipDisplacedChild()} test as the single-child path, so
+displacement safety is preserved. Consecutive siblings are selected with the
+same forward nudge, child-slot arithmetic and far-plane exit as the single-cell
+skip (sharing \code{rmChildExitFast} when the cheap child-exit flag is on). The
+merge loop is bounded by a rolled uniform bound
+$\min(\text{pc.transportMediumSteps},8)$ to prevent unrolling and shader size
+growth. Interval merging changes traversal event granularity only: it does not
+alter field evaluation, hit refinement, root scheduling or material state. It
+does not merge pruned surface children or root intervals, and shadow marches
+merge only empty children (a solid child already means the ray has crossed the
+visible surface and occludes). The settings default includes D.
+
+\subsection{E: contribution-aware rejection and termination}
+
+Flag E makes secondary work proportional to remaining visible contribution:
+
+\begin{itemize}
+\item \code{rvmTestRay} uses the shared weight predicate; E lifts the cutoff
+from the fixed visibility epsilon to
+$\max(\text{visibilityWeightEpsilon},\text{contributionEpsilon})$, with NaN
+failing safe.
+\item Primary continuation passes actual remaining transmittance as its
+visibility weight instead of 1.0. Solid and water layer loops share the same
+layer helper and terminate when opaque, at \code{opacityThreshold}, or when
+remaining transmittance is at or below the contribution epsilon. If
+contribution termination fires below the strict opacity threshold, the
+visibility map is marked \code{TERMINATED}; otherwise the map state reflects
+the existing opacity/state rules.
+\item Water lobes skip a lobe or later layer whose weight is below epsilon and
+use the existing background fallback. Compact water-secondary solid shadows
+compute the same visible weight (remaining transmittance times opacity times
+normal-light factor times radiance) as the full solid path; GI skips its sample
+loop when the aggregate remaining transmittance times opacity is below epsilon
+and each bounce ray performs the mandatory class test.
+\item The water surface shadow deliberately keeps its remaining transmittance
+weight because the occlusion term modulates the whole composed water colour,
+not only one direct-light term; it is not culled by the tighter lobe weight.
+\end{itemize}
+
+E is part of the default D$|$E preset. It changes pixels only by contributions
+bounded by the contribution epsilon (default 0.01, 5\% maximum); the reference
+mode 0 remains the exact parity path. Flag checks and epsilon values are hoisted
+out of per-layer and per-light hot loops so runtime policy reads do not repeat
+inside the hot loops. Per-pixel debug counters for transport are updated only
+when a transport debug view is active and are compiled out of trace/telemetry
+by \code{OCTREE_NO_TRANSPORT_DEBUG}.
+
+\section{Debug views, counters and measured results}
+
+\subsection{Transport debug views}
+
+Four appended debug modes expose the unified transport policy:
+
+\begin{itemize}
+\item view 134 (\code{TransportLayers}) — red is layer count divided by the
+configured opacity-layer limit, green is remaining transmittance, blue is
+$1-$remaining transmittance;
+\item view 135 (\code{TransportContribution}) — red is a termination
+indicator/count, green is current Q16 opacity, blue is rejection intensity;
+\item view 136 (\code{TransportMedium}) — rendered by the post composite:
+red is used adaptive segments over budget, green is accumulated extinction,
+blue encodes the transport flags/active adaptive state; a dark result means
+adaptive medium is off or atmosphere disabled;
+\item view 137 (\code{TransportTraversal}) — red/green heat from primary
+iteration count and layer count, blue encodes the active transport flags.
+\end{itemize}
+
+Views 134, 135 and 137 run in the split solid/water shading paths; view 136 is
+the post-composite path. The per-pixel transport counters update only while one
+of those views is active; normal production frames pay no instrumentation
+writes. Visibility state/opacity debug views 78 and 79 are also available:
+78 colours opaque pixels green, transparent yellow, terminated red, with
+class-mask bits tinting blue; 79 displays accumulated Q16 opacity in
+grayscale. The old visibility report's phrase ``five displacement telemetry
+views'' refers to an earlier shader split and is stale; the current march-local
+debug set has thirteen views (\cref{chap:displacement}), separate from these
+transport views.
+
+\subsection{Visibility/opacity measurements}
+
+The published visibility report (debug build, 1280$\times$720, AMD Radeon
+Graphics RADV, single-run pairs) measured the delivered visibility system
+against \code{VULKAN_VISIBILITY=0}:
+
+\begin{longtable}{@{}L{4.4cm}R{1.5cm}R{1.5cm}R{1.5cm}L{4.2cm}@{}}
+\caption{Measured visibility on/off comparison from the validation report
+(debug, 720p, single-run; illustrative, not a guarantee).}
+\label{tab:visibility-bench}\\
+\toprule
+Scene (frames) & ON ms & OFF ms & Delta & Notes \\
+\midrule
+\endfirsthead
+\toprule
+Scene (frames) & ON ms & OFF ms & Delta & Notes \\
+\midrule
+\endhead
+Displacement opaque (16) & 50.73 & 48.89 & +1.84 & +3.8\%; opacity map
+predicate/atomics overhead \\
+Lighting Test shadows (8) & 97.07 & 95.83 & +1.24 & +1.3\%; opaque case \\
+Visibility Test transparent (16) & 80.89 & 58.27 & +22.62 & +38.8\%; ON renders
+multiple transparent layers, OFF is single opaque layer \\
+Main maximum mixed (8) & 135.34 & 119.11 & +16.23 & noisy sky/animation
+timing; not an optimization claim \\
+\bottomrule
+\end{longtable}
+
+Validation checks reported no validation errors and confirmed the invariants:
+opaque ON versus OFF mean pixel difference was 0.0026 (0.0112\% differing);
+transparent ON versus OFF difference was 14.2005 (24.4870\% differing, max
+channel difference 496), showing the extra layers are actually rendered;
+default threshold 0.995 versus threshold 1.0 diff was 0.0472; a rejection stress
+run with epsilon 0.4 produced shadow generated $2{,}460{,}525 = 335{,}123$
+rejected $+ 2{,}125{,}402$ entered and confirmed rejected rays contribute zero
+steps; the optional water continuation test rendered the water slab behind
+alpha plates (mean difference 10.53 against visibility off); and the post
+optimization rerun remained validation-clean. These numbers are debug-build
+single-run measurements; they should not be read as production performance
+guarantees. The transparent scene cost is the price of correctness (it renders
+layers the old path did not), not a regression against equivalent output.
+
+\subsection{Unified transport A/B status}
+
+The unified transport report documents an initial benchmark matrix that
+completed only the A row and the B Main/Test cells on a shared, CPU-contended
+host; C through F were not completed. A follow-up optimization pass then
+changed the adaptive-medium kernel to linear time, removed the secondary
+B overhead with the 8-root schedule/single-root bypass, extended D to
+conservative displaced siblings, and changed the default settings mode to 12
+(D$|$E). Consequently those early A/B timings are stale and must not be
+presented as current performance evidence. The report's own conclusion is that
+the canonical A--F matrix must be regenerated on an idle host using
+\fpath{scripts/bench_unified_ray_transport.sh} with \code{REPEATS=3}
+(interleaved repetitions) and the median repeat selected; the harness preserves
+all raw logs and writes median plus PNG-difference tables. Mode A (flags 0)
+remains the exact reference, F (15) is the combined configuration, and default
+12 is a runtime-selectable performance preset. Until that clean rerun is
+published, this handbook makes no numeric speedup claim for the unified
+transport modes; the verified properties are the runtime-selectable behavior,
+the structural cost bounds (linear medium integration, bounded 8-root secondary
+schedule, bounded 8-iteration interval merge, epsilon-bounded rejection) and
+validation-clean parity of mode A.
+
+Runtime A/B is available directly through the Raymarch widget checkboxes for
+B/C/D/E and sliders for medium steps and contribution epsilon, or through
+\code{VULKAN_RAY_TRANSPORT} (0--15 or A--F),
+\code{VULKAN_RAY_TRANSPORT_MEDIUM_STEPS} and \code{VULKAN_RAY_TRANSPORT_EPSILON}. All modes share one shader variant, so switching does not
+trigger a pipeline rebuild; only the push-constant and post UBO values change.
+\code{VULKAN_NO_INLAND_WATER=1} is used only as a load-time test gate for
+large scene matrices and leaves normal scene content unchanged.
+
+\begin{decisionbox}[Default D$|$E and the exact reference A]
+The shipped default is mode 12: interval merging (D) plus bounded
+contribution-aware rejection/termination (E). This keeps the exact traversal
+and texture semantics while removing provably repeated empty/solid sibling
+events and skipping secondary contributions below the configured budget. Mode
+0 remains the reference A path for A/B measurements, image-parity checks and
+debug diagnosis; it is not the default performance preset. Modes B, C and F
+remain selected by measurement or debugging need; B's traversal schedule and
+C's adaptive medium are not part of the default 12. Keeping all policies behind
+runtime bits avoids multiplying shader variants while allowing a single scene
+and shader build to be compared across A--F.
+\end{decisionbox}
+
+\section{Invariants and maintenance summary}
+
+The visibility and transport system adds cross-shader contracts that must be
+updated together:
+
+\begin{itemize}
+\item The 8-byte visibility packing, ray class ids, state ids, stats word
+offsets and debug mode ids are defined in
+\fpath{shaders/includes/RayVisibility.glsl},
+\fpath{shaders/includes/octree/RayTransport.glsl},
+\fpath{shaders/includes/octree/RaymarchPrelude.glsl},
+\fpath{shaders/includes/octree/RaymarchShadeBody.glsl},
+\fpath{shaders/renderer/post/PostProcessRenderer.frag} and the renderer's
+\code{PushConstants} block. Changing ray class count or bit positions requires
+updating all of them plus the renderer's visibility stats printout.
+\item The trace pass must initialize the visibility pixel for every fragment and
+publish its storage writes to shading in the same barrier block that transitions
+the hit-record images. The hit-record and visibility targets live in the frame
+slot and are recreated with hit-record targets on resize.
+\item The primary continuation, shadows, GI and water secondary lobes must all
+call their visibility test before their march loops. A rejected ray must
+execute zero steps and return the call-site fallback (unshadowed shadow, sky
+background lobe, no GI bounce). Steps may only be counted after the test.
+\item Contribution-aware termination can resolve a pixel below the strict
+opacity threshold; that is intentional and bounded by the contribution epsilon.
+The pixel state must then be marked terminated so later classes apply their
+class/weight rules consistently, while secondary classes never read camera
+depth as an occlusion proof.
+\item Debug views 134--137 and the optional stats buffer are instrumentation;
+\code{OCTREE_NO_TRANSPORT_DEBUG} must compile their per-pixel counters out of
+the trace and telemetry modules so production shaders keep their byte-size
+budget. The last verified SPIR-V sizes after the transport pass kept the flat
+trace below its 340{,}000\,B guard and the procedural trace below its
+600{,}000\,B guard.
+\item All visibility/transport changes are expected to pass validation with
+and without the map enabled, with mode 0 parity as the reference, and with the
+A--F benchmark harness regenerated rather than quoting stale report numbers.
+\end{itemize}
+
+\begin{retiredbox}[Pre-visibility and stale-report claims]
+The pre-visibility renderer stopped at the nearest accepted hit and wrote
+alpha 1 for every solid surface; it had no per-pixel visibility map,
+no transparent solid layer continuation and no secondary-ray rejection. That
+mode survives only as the opt-in \code{VULKAN_VISIBILITY=0} A/B reference,
+not as the default implementation. Older reports also refer to five
+displacement telemetry views and to an unmeasured/partial unified-transport
+benchmark matrix; the current march-local debug set has thirteen views, and
+the early A--F timings predate the follow-up kernel and default changes. Use
+the current source, README/API and a fresh runtime A/B run rather than repeating
+those stale claims.
+\end{retiredbox}

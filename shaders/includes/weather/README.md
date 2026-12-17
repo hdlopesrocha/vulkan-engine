@@ -54,7 +54,7 @@ probe place a star at the same direction; do not hash screen-space positions for
 celestial features. All sky parameters arrive in the shared `SkyUniform` block;
 the type is declared in [`../../ubo/SkyUniform.glsl`](../../ubo/SkyUniform.glsl)
 and mirrored by `vulkan/ubo/SkyUniform.hpp`. Model and parameter details:
-[`docs/atmosphere.tex`](../../../docs/atmosphere.tex) and
+[`docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex`](../../../docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) and
 [`docs/celestial-sky.md`](../../../docs/celestial-sky.md).
 
 ## Atmospheric SDF weather mode
@@ -426,7 +426,7 @@ inherited LODs.
 
 - [../../../weather/README.md](../../../weather/README.md) — season/weather authors, the live sky block and the wind field data.
 - [../../../docs/weather.md](../../../docs/weather.md) — design notes.
-- [../../../docs/atmosphere.tex](../../../docs/atmosphere.tex) and [../../../docs/celestial-sky.md](../../../docs/celestial-sky.md) — sky model details.
+- [../../../docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex](../../../docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) and [../../../docs/celestial-sky.md](../../../docs/celestial-sky.md) — sky model details.
 - [../octree/README.md](../octree/README.md) — the raymarch field snow offsets and the water surface composition.
 - [../solid/README.md](../solid/README.md) — the shared surface shading.
 - [../vegetation/README.md](../vegetation/README.md) — blade/grass helpers that consume the wind field and cloud shadows.

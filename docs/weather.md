@@ -605,8 +605,9 @@ O(1) analytic fast path when fog noise and cloud-shadow quadrature are inactive)
 (segment budget `VULKAN_RAY_TRANSPORT_MEDIUM_STEPS`, 2..16, default 8; optional
 contribution cutoff `VULKAN_RAY_TRANSPORT_EPSILON` when E is also enabled). It
 reuses the same Atmosphere/Clouds fields and adds no new weather binding; the
-default reference path keeps the analytic `applyAtmosphere()` pass. See
-`docs/unified_ray_transport.tex`.
+default reference path keeps the analytic `applyAtmosphere()` pass. See the
+handbook chapter
+[`12-ray-visibility-and-transport.tex`](handbook/chapters/geometry/12-ray-visibility-and-transport.tex).
 
 The weather selection itself has headless controls:
 

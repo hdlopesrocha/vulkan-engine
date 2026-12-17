@@ -41,7 +41,7 @@ void SdfRenderer::init(VulkanApp* app) {
     params_.earlyTerm = 0.99f;
     // Group C distance-tiered LOD defaults (C3 noise LOD + H7 normal tier):
     // full detail inside 120 m, far LOD beyond 360 m. Tunable; A/B against
-    // 0/0 (= LOD off); see docs/performance.tex for the ray-march audit.
+    // 0/0 (= LOD off); see docs/handbook/chapters/quality/25-performance-method-and-measurements.tex for the ray-march audit.
     params_.sdfLodNear = 120.0f;
     params_.sdfLodFar = 360.0f;
     repackDebugMode();

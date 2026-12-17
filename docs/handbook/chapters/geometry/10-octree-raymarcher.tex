@@ -1,0 +1,649 @@
+\chapter{The octree SDF raymarcher}
+\label{chap:raymarcher}
+
+The shipped terrain and water renderer is a fullscreen octree SDF ray marcher.
+For every output pixel it reconstructs one camera ray and marches all visible
+layer roots of one flattened node table, keeping the nearest accepted solid or
+water hit. The hit position is the direct ray sample $p=o+t\,r$ and the base
+normal is the analytic gradient of the hit cell's trilinear field. There is no
+cell-vertex solve and no QEF payload on the hit path: the once-per-revision
+derive pass only caches material classification and an inverse Lipschitz bound
+in otherwise unused record bytes. The raymarcher is split into a traversal
+pass, a solid shading pass, a water shading pass and a telemetry-only debug
+pass; the old monolithic \code{OctreeRaymarch.frag} is dormant and excluded
+from the build. Shadows, ambient occlusion, diffuse GI, water reflection and
+refraction all evaluate the same conservative field, including displacement and
+dynamic snow (\cref{chap:displacement}), and share the visibility/opacity
+machinery of \cref{chap:visibility-transport}.
+
+\input{figures/tikz/raymarch-step}
+
+\begin{modulebox}[Raymarcher module map]
+\begin{tabularx}{\linewidth}{@{}L{3.8cm}Y@{}}
+\toprule
+Location & Responsibility \\
+\midrule
+\fpath{shaders/renderer/octree/} & \code{OctreeRaymarchTrace.frag},
+\code{OctreeRaymarchShade.frag},
+\code{OctreeRaymarchWaterShade.frag},
+\code{OctreeRaymarchTelemetry.frag}; dormant monolithic source and
+experimental SVSO trace/debug pipelines. \\
+\fpath{shaders/includes/octree/} & \code{RaymarchPrelude.glsl} (traversal,
+field wrappers, shadow march, compact secondary trace),
+\code{RaymarchShadeBody.glsl} (post-hit shading),
+\code{RaymarchTable.glsl} and \code{RaymarchNodeRecord.glsl} (table and record
+layouts), \code{SdfCell.glsl}, \code{LandBrush.glsl},
+\code{DisplacementField.glsl}, \code{RayTransport.glsl} and
+\code{VirtualSdfOctree.glsl}. \\
+\fpath{vulkan/renderer/octree/} & \code{OctreeRaymarchRenderer}: table upload
+and revision pool, set-2 descriptors, push constants, derive dispatch, split
+shading and telemetry pipeline management, visibility/stats buffers, debug
+paths and experimental SVSO resources. \\
+\fpath{utils/OctreeRaymarchTable.*} & Host mirror of the node/root records and
+provenance metadata. \\
+\fpath{scenes/LocalScene.cpp} & Per-layer BFS table build, cap retry and
+incremental splice (\cref{chap:octree-meshing}). \\
+\bottomrule
+\end{tabularx}
+\end{modulebox}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{octree-raymarch.jpg}
+\caption{AI-generated concept illustration of an octree SDF terrain world,
+included for visual orientation only. It is not an engine render,
+a measurement or algorithmic evidence; the actual passes and data semantics are
+defined by the shader sources and tables in this chapter.}
+\label{fig:octree-raymarch-art}
+\end{figure}
+
+\section{Tables, roots and child resolution}
+
+The raymarcher consumes one immutable revision of the flattened table built by
+\code{LocalScene}: a node table of 96-byte records and a root array of 48-byte
+entries. The table stores surface nodes only; empty and solid subtrees are not
+stored. Root entries hold the root node index, stable layer id, renderer kind
+(0 solid, 1 water), padding and the conservative surface AABB (the union of
+stored surface cell cubes, plus pruned surface child cubes, or the root cube
+for a root-only surface layer). Solid and water are root-level kinds, not node
+bits; the node record's type bits describe absent children.
+
+The 96-byte node record holds eight corner samples, cube minimum and size,
+metadata and mapping state. Child storage is compact: stored surface children
+are contiguous starting at \code{meta.y} and \code{hsv1.w} is an 8-bit presence
+mask, so slot $s$ resolves through the popcount formula
+$\mathrm{childBase}+\operatorname{popcount}(\mathrm{mask}\ \&\ ((1\ll s)-1))$.
+\code{meta.w} packs the
+leaf bit, derived-payload bit, pruned-surface-child bits in bits 8 to 15, and
+two-bit child \code{SpaceType} values in bits 16 to 31. Pruned surface children
+are sampled through the parent's trilinear field; absent Empty and Solid slots
+are skipped when the field cannot cross there. \code{RM_MAX_ROOTS} and the
+renderer gate \code{SHADER_MAX_ROOTS} are both 32. Roots are visibility-gated
+by a 32-bit \code{hiddenRootMask}; the renderer also accepts a reduced visible
+root count so a hidden trailing forest tail is not tested at all.
+
+Trilinear evaluation in the shader deliberately differs from CPU
+\code{SDF::interpolate} in one subtle way. CPU interpolation propagates an
+infinite sentinel to the whole cell, which is right for a rejection test but
+fatal for sphere tracing: a surface cell with one unknown corner would evaluate
+to infinity over a large part of the cell and miss the real isosurface. The
+shader \code{rmTrilinearSdf} instead sums only the finite corners and
+renormalizes their trilinear weights; a fully known cell is unchanged, and a
+cell with no usable finite weight returns infinity so descent can continue in a
+sibling or the parent. The same kernel is used for the field, its analytic
+normal and the blend-ring reconstruction.
+
+\section{Frame structure, hit record and synchronization}
+
+The renderer records the split path as two fullscreen dynamic-rendering scopes,
+a derive compute pass before them, and an optional telemetry-only pass.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[every node/.style={font=\scriptsize},
+  node distance=4mm and 6mm]
+  \node[box,fill=orange!8,text width=3.2cm] (trace) at (0,2.5)
+    {\textbf{Pass 1: trace}\\\code{OctreeRaymarchTrace.frag}\\primary march +
+     visibility test};
+  \node[mem,text width=3.5cm] (record) at (5.0,2.5)
+    {3 $\times$ RGBA32F hit record\\48 B/px: pos/t, normal/node,\\
+     root/material/flags/iters\\+ \code{gl_FragDepth}};
+  \node[mem,text width=3.1cm] (vis) at (5.0,0.55)
+    {visibility map\\8 B/px + stats\\per-frame slot};
+  \node[box,fill=blue!8,text width=3.1cm] (barrier) at (9.4,2.5)
+    {scope transition\\record layout transition\\+ visibility memory barrier\\
+     + depth handoff};
+  \node[box,fill=green!8,text width=3.2cm] (solid) at (13.7,2.9)
+    {\textbf{Pass 2a: solid shade}\\\code{OctreeRaymarchShade.frag}\\depth test/
+     write disabled};
+  \node[box,fill=cyan!8,text width=3.2cm] (water) at (13.7,1.2)
+    {\textbf{Pass 2b: water shade}\\\code{OctreeRaymarchWaterShade.frag}\\disjoint
+     water pixels};
+  \node[box,fill=black!4,text width=3.2cm] (out) at (17.9,2.05)
+    {solid colour target\\straight colour + coverage alpha\\\code{gl_FragDepth}
+     already written};
+  \node[box,fill=purple!7,text width=3.4cm] (tele) at (5.0,-1.15)
+    {13 march-local debug views\\\code{OctreeRaymarchTelemetry.frag}\\lazy async
+     pipeline, no full shading};
+
+  \draw[flow] (trace) -- (record);
+  \draw[flow] (trace.south) -- ++(0,-0.5) -| (vis.north);
+  \draw[flow] (record) -- (barrier);
+  \draw[flow] (vis.east) -| (barrier.south);
+  \draw[flow] (barrier) -- (solid);
+  \draw[flow] (barrier) |- (water.west);
+  \draw[flow] (solid) -- (out);
+  \draw[flow] (water) -- (out);
+  \draw[flowd] (trace) -- (tele);
+  \node[note,anchor=west,text width=17.6cm] at (-1.4,-2.25)
+    {Barriers are recorded outside rendering scopes: the trace writes colour
+     attachments and depth; the following barrier transitions the three record
+     images to shader-read, publishes the visibility storage writes, and hands
+     depth to the shading scope without another layout change. Shading never
+     writes depth. A miss is discarded in both passes; the record load clear
+     leaves flags bit 0 unset.};
+  \node[labelbox] at (2.1,3.55) {one hit per pixel};
+  \node[labelbox] at (11.4,-1.3) {telemetry branch};
+\end{tikzpicture}%
+}
+\caption{Hit-record, visibility and barrier data flow in the split raymarcher.
+The trace pass owns the primary ray, depth write and per-pixel visibility
+initialization; the record images are transitioned and published outside the
+rendering scope; the solid and water shading passes read the record with depth
+test and write disabled and write disjoint pixels into the solid colour target.
+The telemetry branch is a separate march-only module for thirteen debug views.}
+\label{fig:hit-record-flow}
+\end{figure}
+
+\subsection{Pass 1: trace}
+
+\code{OctreeRaymarchTrace.frag} generates the camera ray from the pixel
+coordinate:
+\begin{equation}
+  \mathrm{ndc} = \frac{2\,\text{gl\_FragCoord}_{xy}}{\mathrm{viewport}_{xy}}-1,
+  \qquad
+  f = \Pi^{-1}(\mathrm{ndc},1,1),
+  \qquad
+  o = \mathrm{viewPosition},
+  \qquad
+  r = \frac{f_{xyz}/f_w - o}{\norm{\cdot}}.
+\end{equation}
+It runs the primary visibility test and \code{rmTraversePrimary}, then writes
+three full-float RGBA32F colour attachments:
+
+\begin{longtable}{@{}L{1.1cm}L{4.3cm}L{8.6cm}@{}}
+\caption{Hit record layout written by the traversal pass.}
+\label{tab:hit-record}\\
+\toprule
+Slot & Channels & Meaning \\
+\midrule
+\endfirsthead
+\toprule
+Slot & Channels & Meaning \\
+\midrule
+\endhead
+0 & \code{hitPos.xyz}, \code{t} & World-space accepted hit position and the
+camera-ray parameter $t$. \\
+1 & \code{normal.xyz}, node index & Accepted geometric normal from
+\code{rmHitAllowed} and the hit node index stored as a float. Node indices are
+well below $2^{24}$, so the conversion is exact. \\
+2 & root, material, flags, iterations & Root index, signed material/brush index,
+flags (bit 0 = hit) and the accepted primary march iteration count stored as a
+float. The record is cleared to zero by load-op clear, so a miss reads flags
+0. \\
+\bottomrule
+\end{longtable}
+
+The pass also writes \code{gl_FragDepth} from the actual hit position:
+\code{clip = viewProjection * vec4(hitPos,1)},
+\code{gl_FragDepth = clamp(clip.z/clip.w, 0, 1)}. Misses \code{discard}, so
+they write neither colour nor depth; the visibility pixel is still initialized
+and terminated as a primary miss. The trace pass defines
+\code{OCTREE_NO_DIFFUSE_GI} and the geometry-only procedural variant, so it
+never compiles shading noise or bounce rays. It is the sole depth writer.
+
+\subsection{Pass 2: shading scopes}
+
+The hit-record layout transition requires a pipeline barrier, which is illegal
+inside a rendering scope without dynamic-rendering local read. The split
+therefore uses two dynamic-rendering scopes. Before shading, three record
+images are transitioned from colour-attachment to shader-read, a fragment
+storage write-to-read/write barrier publishes the visibility map, and a depth
+memory barrier hands the trace pass's depth writes to the shading scope. The
+depth attachment remains in depth-stencil layout, so no layout change is
+needed. The record-to-shading barrier is followed by a solid+water colour scope
+with depth test and depth write disabled.
+
+Two shading pipelines share the layout and write disjoint pixels via early
+discards. \code{OctreeRaymarchShade.frag} compiles the solid-only body: it
+handles non-water pixels, reconstructs the camera ray from the same formula,
+restores the record's iteration count, handles the primary-iteration heat
+debug view and calls the shared post-hit resolver. It compiles material/ring
+reconstruction, displacement diagnostics, the LOD-locked shadow march, GI and
+the compact transparent continuation, but never inlines the heavy full
+\code{rmMarchRoot}. \code{OctreeRaymarchWaterShade.frag} handles water pixels
+only and compiles the water composition, wind swell, reflection/refraction
+lobes via the compact solid-root trace and a compact secondary-hit solid shader.
+This split bounds RADV cold-compile memory: the former monolithic shading module
+grew past 10 GiB of host RSS while compiling, whereas the split modules peak
+around 3.5--6 GiB and the water module was measured at 77.8--104.4 s cold on the
+reference integrated device. Warmer pipeline-cache runs load in milliseconds.
+
+The shading pass does not touch depth. If the split pair is unavailable at a
+given extent, the renderer logs once and skips terrain rather than compiling or
+binding a monolithic fallback. The flat/procedural variants are selected at
+runtime from the active scene's procedural brush state; procedural trace and
+solid shading pipelines compile asynchronously on High-priority jobs while the
+flat variant continues to draw, and the optional procedural water pipeline is
+opt-in via \code{VULKAN_PROCEDURAL_WATER=1} because its cold compile duplicates
+the procedural evaluator.
+
+\subsection{Telemetry-only pass}
+
+Thirteen march-local debug views are routed to a separate, lazily compiled
+\code{OctreeRaymarchTelemetry.frag} pipeline. It includes
+\code{RaymarchPrelude.glsl} only, runs the primary march and emits only those
+views; it does not include the shading body, full solid/water shading or
+diffuse GI, and discards misses, water hits and any other debug mode. The
+thirteen views are: Original SDF Surface, Displacement Magnitude, Displacement
+Bounds, Displaced Normals, Displacement Iterations, Displacement Step,
+Displacement Residual, Displacement Shadow, Primary LOD, Shadow LOD, Shadow
+Visibility, Shadow Distance and Shadow LOD Missing. The primary-march step heat
+view is deliberately not on this list: the trace writes its iteration count
+into the hit record and the split solid shading pass renders it. Older reports
+that mention ``five telemetry views'' predate the current list and are stale.
+Experimental SVSO diagnostic views 138--147 use their own virtual trace and
+display pipelines; they do not change the normal split layout.
+
+\begin{invariantbox}[Hit-record and barrier contract]
+The traversal pass is the only writer of \code{gl_FragDepth}; shading passes
+read the record with depth test and depth write disabled. The hit-record
+attachments are cleared to zero so a missing hit has flags bit 0 clear and is
+discarded by both shading passes. The record layout transition and visibility
+write publication are recorded outside any dynamic-rendering scope. Every
+record field fits exactly in full float precision (node indices below $2^{24}$,
+root/material/flags small integers, step count at most 1023). The record and
+\code{rmDebugIterations} are written on the same acceptance path, so the
+iteration count always describes the stored hit.
+\end{invariantbox}
+
+\section{Primary traversal and conservative stepping}
+
+\code{rmTraversePrimary} is a thin wrapper around
+\code{rmTraversePrimaryFrom(ro,rd,0,...)}; the same traversal is reused for
+primary continuation behind a transparent layer. For a new camera ray it
+initializes the visibility pixel, runs the primary class visibility test, and
+applies the sky/horizon early-out. The root array is tested against each root's
+conservative rejection box (surface AABB for water; surface AABB expanded by
+the global displacement bound plus snow bound for solid roots) and the
+intersecting intervals are inserted into a stable ascending-entry array of
+\code{RM_MAX_ROOTS} entries. Roots beyond the sort budget keep their table
+order in an unsorted fallback loop; the two lists share a single
+\code{rmMarchRoot} call site so the driver's inliner cannot clone the heavy
+march body. Each root's march is clamped to \code{tMax = nearestT}, so a root
+beginning behind an accepted hit costs only its box test. The nearest accepted
+hit wins across solid and water roots, so both compete correctly in one pass.
+A hidden root (\code{rmRootVisible}) contributes nothing.
+
+\subsection{Sky, horizon and empty-interval early-outs}
+
+\code{rmPrimaryRayEscapesUpward} proves that a ray leaves every root before
+entering one: it requires \code{rd.y > 0}, \code{rootCount <= RM_MAX_ROOTS}
+(so no unsorted fallback root is missed), and the origin's $y$ strictly above
+every visible root rejection box's top. Only then does every root's $y$-slab
+exit behind the origin, so the cleared record is returned without slab tests,
+sorting or traversal. If no interval or fallback root remains
+(\code{marchCount == 0}), the same cleared record is returned. In both cases
+the pixel is marked as a primary miss, exactly like a march that exhausted all
+roots.
+
+\subsection{Adaptive descent and cell skips}
+
+Inside \code{rmMarchRoot}, the traversal keeps a fixed 24-entry stack of node
+and cell-exit intervals. A hit cell is the stored Surface node whose field
+produced the accepted crossing; the array is copied into an invocation-local
+hit stack for later ring reconstruction. At each iteration the ray is confined
+to the current node's cell exit so a conservative step can never jump over a
+stored child cell. The descent gate is a screen-space distance LOD:
+\code{rmLodCellSize(t)} is the world size of one pixel at distance $t$ times
+the runtime \code{raymarchLodPixels} value (default 8 pixels, floored at
+$10^{-4}$ m); water roots multiply the target by \code{RM_WATER_LOD_SCALE}
+(0.25) so thin river prisms are not sampled over. The ray descends only when
+the node is not a leaf and its edge length exceeds that target. When descent
+stops, the node's trilinear field is sampled over the rest of the node; the
+children remain available to the hit-time ring reconstruction.
+
+When descending, the shader nudges the sample a tiny amount forward
+($\max(\mathrm{nodeSize}\cdot10^{-5},10^{-4})$), computes the child slot from
+the local octant using floor arithmetic, and obtains the child exit either by
+a slab test or, with the cheap-exit flag, by \code{rmChildExitFast} which only
+tests the far plane containing the already-inside sample. If the child exists
+it pushes the parent and moves into the child without advancing $t$. If no
+stored child exists:
+
+\begin{itemize}
+\item a pruned surface child (pruned bit set) is not skipped; the march samples
+the parent's trilinear field up to the end of that child interval, preserving
+continuity when the node cap truncated detail;
+\item an Empty or Solid child is skipped to its cell exit when the field cannot
+cross there. Without displacement this is exact by construction. With an active
+material offset, snow or procedural displacement, the shader allows the skip
+only when the conservative \code{rmCanSkipDisplacedChild} test proves that the
+parent's multilinear range over the child's eight corners stays beyond the
+global displacement bound; a confined intersection/subtraction CSG field also
+permits skipping an all-outside child because adding or subtracting a secondary
+field cannot make a positive base cross zero;
+\item when interval merging is enabled (transport flag D), consecutive
+provably-skipped sibling cells of the parent are coalesced in a bounded rolled
+loop of at most eight iterations (bounded by \code{transportMediumSteps}).
+Non-displaced children use the exact occupancy rule; displaced/snow/CSG
+siblings must each pass the same conservative skip test. This changes event
+granularity only; field evaluation and refinement are unchanged.
+\end{itemize}
+
+\subsection{Field evaluation and the lipschitz step}
+
+At each sample the march calls
+\code{rmFieldExLip(node, p, material, waterRoot, base, maxDisp, csgField, lip, clearance)}.
+That function evaluates
+the base trilinear field, material displacement/CSG and dynamic snow in one
+shared wrapper and returns a conservative Lipschitz bound and guaranteed
+clearance for the exact combined field (\cref{chap:displacement} details the
+sources and the outside-band surrogate). Every step uses
+\begin{equation}
+  \Delta t = \eta\,\frac{\mathrm{clearance}}{\max(\mathrm{lip},10^{-6})},
+  \qquad \eta=\code{RM_STEP_ETA}=0.98,
+\end{equation}
+then clamps to the current child cell exit and to the next material-cell
+discontinuity plane or branch cut (\code{rmClampToMaterialCell} for procedural
+cell lattices and secondary cell frames, plus the legacy angular branch cut).
+The step never leaves the cell or crosses a known discontinuity in one bound.
+For confined secondary CSG (\code{max(base, secondary)} or
+\code{max(base, -secondary)} with \code{base > 0}), the march may take the
+better of the field step and $\eta\,\mathrm{base}/L_{\mathrm{base}}$, because
+the combined field is at least the positive base. A zero or non-advancing step
+is prevented by advancing a tiny numerical nudge or leaving the cell; the
+bounded loop must never spin on one sample. NaN field samples are replaced by a
+defensive positive value so a bad evaluation cannot freeze the march. Exact
+carry-forward reuse of the last sample when neither node nor parameter changed
+avoids re-evaluating the field at the same point on consecutive iterations.
+
+\subsection{The hit acceptance funnel}
+
+Candidate hits reach \code{rmHitAllowed} through a single three-attempt funnel
+so the field evaluator is not duplicated across three call sites:
+
+\begin{enumerate}
+\item \textbf{Cross-node front crossing.} If the previous sample was outside in
+a different node (or a skipped outside child) and the current sample is inside
+($d\le 0$), the entry sample is accepted as a front crossing. For a CSG field
+the same-material gate avoids treating a material seam as a crossing. This
+catches surfaces that straddle an octree cell boundary or LOD switch and
+prevents a flat target face from being skipped and its back face rendered.
+\item \textbf{Tolerance band.} If $|d| \le \varepsilon$, where
+$\varepsilon = \max(\text{nodeSize}\cdot 2\cdot10^{-3}, 10^{-4})$ and may be
+widened by the runtime screen-space epsilon (a distance-scaled world pixel size
+when \code{raymarchScreenEps} is non-zero), the sample is a candidate. A
+screen-space acceptance is refined by a secant of the last two same-node
+samples clamped to the tolerance band. A star-icosahedron CSG field is capped
+to a smaller sub-cell tolerance so its near-zero circumsphere between spikes
+cannot be mistaken for a surface.
+\item \textbf{Within-cell sign change.} If the step lands at $t_{\mathrm{next}}$
+with $d>0$ and $d_{\mathrm{next}}\le 0$, the bracket is refined by
+\code{rmRefineField} mode 1: the first two iterations bisect to guarantee
+bracket reduction, later iterations try a secant step clamped to the bracket
+and fall back to bisection outside it, and the loop stops on residual or width
+$\max(\varepsilon\cdot 0.05,10^{-6})$ with a hard 16-iteration safety cap. The
+returned position is the refined bracket midpoint/crossing, not a cell vertex.
+\end{enumerate}
+
+A candidate is evaluated with the normal stencil offset
+$\max(\min(\text{pixelWorldSize}(t)\cdot 0.5,
+\text{nodeSize}\cdot 2\cdot10^{-4}), \text{nodeSize}\cdot 0.05)$ and passed to
+\code{rmHitAllowed}. If rejected, the march advances conservatively by
+$\eta\,\mathrm{clearance}/\mathrm{lip}$ (subtracting any refinement move from
+the clearance) or leaves the cell; it never treats a back face or discarded
+material seam as a surface.
+
+\code{rmHitAllowed} enforces the raster-parity visibility rules:
+
+\begin{itemize}
+\item \textbf{Water roots:} both top and bottom horizontal water faces are
+accepted when $|n_y| > 10^{-3}$ after normalization; near-vertical volume sides
+(the NormalBrush discard walls) are rejected. Water shading uses the analytic
+interface normal; curved water blends the local cell-ring normals to remove
+cell-boundary faceting, while flat water keeps the cheap analytic gradient.
+\item \textbf{Solid roots:} the raw discard material index is rejected. If a
+secondary or procedural CSG field is active, the true normal is the
+finite-difference gradient of the combined field (\code{rmCsgNormal}), and a
+front crossing is accepted even if that gradient flips at a sharp seam; shading
+later orients the normal toward the ray. Otherwise the normal is
+\code{rmDisplacedNormal}, which includes material displacement; dynamic snow
+then adjusts the normal and adds its height to the displacement diagnostics.
+A back-facing sample ($\langle n,r\rangle \ge 0$) is rejected.
+\item In the Original SDF Surface debug view, visibility is tested against the
+base normal because the field bypasses displacement, CSG and snow.
+\end{itemize}
+
+The accepted hit records its node, ray parameter, material, normal, iteration
+count, debug telemetry and ancestor stack, and sets \code{rmInheritedLodSize}
+to the hit node's edge length.
+
+\section{Levels of detail and step budgets}
+
+The primary traversal has a runtime push-constant budget
+\code{pc.primarySteps}, clamped to $[64,1024]$ by the renderer and set from
+\code{VULKAN_PRIMARY_STEPS}; the default 1024 equals \code{RM_MAX_STEPS}
+and preserves the historical march. Within each root interval, distance LOD
+reduces only the iteration ceiling:
+\code{rmPrimaryStepBudget(budget,t0)} uses the full budget when the root is
+entered at or before 300 m, ramps linearly (rounded up) to
+$\max(\mathrm{budget}/2,512)$ at or beyond 3000 m, and never raises the pushed
+budget. The near tier stays bit-for-bit identical; lowering the budget below
+512 changes that floor. Displaced solid roots additionally take
+$\min(\code{RM_DISPLACEMENT_STEPS}=512, \mathrm{primaryBudget})$, because
+inside the displacement band the field is not a distance field and a grazing
+ray could otherwise spend the full budget per pixel. An unresolved ray discards
+rather than risking a watchdog trip.
+
+The LOD gate is a screen-space stopping rule, not an octree rebuild: the table
+stores the full surface hierarchy down to the finest leaf, and the march
+descends only until cells cover the selected pixel target. Masking the
+remaining detail below that target is intentional; the hit ring can also skip
+its finer descent when the hit cell is already smaller than half the pixel
+target (\code{RM_RING_LOD_FACTOR = 0.5}). Shadows use a completely different
+contract: every shadow ray inherits the exact effective cell size of its
+primary hit (\code{rmInheritedLodSize}), descends only while a cell is larger
+than that inherited size, never refines below it and flags missing LOD when the
+hierarchy cannot represent it. The primary and shadow LOD must match for every
+shaded pixel, and the debug views expose mismatches rather than silently using
+another representation.
+
+Secondary budgets are fixed per trace: solid-root water lobes use
+\code{RM_SECONDARY_STEPS}=512 clamped to at least one; shadow marches use at
+most \code{RM_SHADOW_STEPS}=256 and a distance-scaled budget
+$\lceil \mathrm{rayLimit}/\mathrm{lodCell}\rceil + 2\cdot24$, floored at 16
+and capped by \code{ubo.shadowMaxSteps}; the water reflection lobe uses
+\code{rmWaterReflectionBudget(cameraToHit)} — full 512 up to 400 m, ramping down
+(rounded up) to 256 at and beyond 2000 m — while refraction keeps 512 and the
+surface shadow keeps its own inherited-LOD budget. Optional water distance caps
+(\code{pc.flags} bit 2) are default off; when enabled, reflection beyond 900 m
+takes the sky fallback, and the water surface shadow fades out between 1000 and
+1400 m. The reflection step LOD is always active and has no visual removal of
+the lobe: it only scales the iteration ceiling.
+
+\begin{pitfallbox}[LOD, budget and skip interactions]
+Three interactions are easy to break. First, the displacement-band cap must be
+applied after the distance-LOD reduction and must never exceed the primary
+knob; otherwise lowering the A/B budget can still run 512 steps on displaced
+roots. Second, water roots need the finer LOD target scale; at solid resolution
+an 8 m river prism is sampled over by a coarse cell and breaks into distance
+dots. Third, the shadow LOD is locked to the hit cell, not recomputed from ray
+distance; mismatching primary and shadow cells produces cell-shaped
+self-shadowing. The conservative displaced-child skip requires the global
+placement bound, while secondary CSG keeps the suspended-skip path because its
+carved/added field can cross far inside a primary solid.
+\end{pitfallbox}
+
+\section{Shadows, ambient occlusion and diffuse GI}
+
+\subsection{LOD-locked shadow march}
+
+Directional and point light shadows are ray marches over the same octree table,
+not shadow maps. \code{solidShadowTraceRange} first rejects pixels with
+$n\cdot l \le 0.01$ (returns 1.0 blocked, the convention used by direct-light
+shading), runs the mandatory shadow-class visibility test, and builds the
+shadow origin:
+\begin{align}
+  \mathrm{bias} &= \max\!\left(4\varepsilon,\;
+  0.05\,\mathrm{displacementBound},\; \mathrm{fragShadowBias},\;
+  0.05\,\mathrm{lodCell}\right),\\
+  o_s &= p + n\,\mathrm{bias} + l\,(0.05\,\mathrm{bias}),
+\end{align}
+where $\varepsilon=\max(\mathrm{lodCell}\cdot 2\cdot10^{-3},10^{-4})$. The
+origin lift clears the camera acceptance band and the combined field's
+displacement shell; the inherited-cell floor prevents broad blocky contact
+self-shadowing at coarse LOD. Only solid roots are marched; water is
+transparent and casts no opaque shadow. Visible roots are sorted front-to-back
+into intervals up to the distance bound
+$\min(\text{shadowMaxDistance},\text{far plane},\text{last solid root exit})$.
+Water surface shadows use a separate visibility class (water shadow) and the
+remaining transmittance weight, because the occlusion term modulates the whole
+composed water colour rather than only one direct-light term.
+
+\code{rmShadowMarchRoot} samples the inherited cell size with no distance term,
+uses the same displacement/CSG/snow-prone field wrapper but sets
+\code{rmShadowFieldPass} so the shadow ray evaluates the base terrain field
+without the dynamic snow offset. That avoids a thin snow shell producing
+cell-shaped false self-shadowing; large-scale terrain shadows still come from
+the base field. Inside a cell, an inside sample ($d\le0$) occludes unless it is
+within $1.5\cdot\mathrm{bias}$ of the origin, where the ray skips the owning
+cell to clear residual trilinear negative pockets. Positive steps reuse the
+exact previous sample when the node and parameter are unchanged (the shadow
+carry-forward cache), which removes a redundant field evaluation per step while
+remaining bit-identical. Optional softness accumulates a penumbra factor
+$\mathrm{visibility}=\min(\mathrm{visibility},
+\mathrm{softness}\cdot d/t)$; the first occluder terminates the trace. Point
+light and Moonlight paths call the finite-length variant with their range and
+per-light softness, and a rejected ray returns the unshadowed 0.0 convention
+with zero steps. Directional lights share the shadow class but do not set a
+pixel-wide written bit after one light, so one rejected ray cannot suppress
+another light's shadow.
+
+\subsection{SDF ambient occlusion}
+
+\code{rmSdfAO} is an optional screen-space-free, field-based AO probe used when
+ambient occlusion, displacement AO and an active displaced/CSG/snow field are
+all enabled and a positive radius is supplied. It builds a tangent frame around
+the hit normal, takes four directions tilted approximately
+$0.8n + 0.6(\cos\theta\,t+\sin\theta\,b)$ at golden-ish quarter angles and
+probes the combined field at $p+\mathrm{dir}\cdot\mathrm{radius}$ through the
+hit's ancestor stack. Each probe contributes
+$\mathrm{occ} = \mathrm{clamp}((\mathrm{thresh}-f)/\mathrm{thresh},0,1)^2$ with
+$\mathrm{thresh}=0.35\,\mathrm{radius}$; the result is
+$\mathrm{AO}=\mathrm{clamp}(1-0.5\sum\mathrm{occ},0,1)$. This is deliberately
+cheap and only active with displacement, where heightfield overhangs and snow
+really need occlusion; undisplaced terrain leaves AO to the material path.
+
+\subsection{One-bounce diffuse GI}
+
+\code{solidIndirectDiffuse} adds one diffuse bounce when enabled. It does not
+reuse the heavy full march: GI needs only a short approximate ray, so it calls
+\code{rmMarchIndirectRay}, a compact trilinear solid-root trace with one node
+descent per sample, conservative step
+$\eta|d|/L_{\mathrm{node}}$, water side-face rejection, optional all-root
+primary continuation and mandatory visibility test. The compact trace uses no
+displacement/CSG/reflection refinement; its result is a cheap bounce-light
+estimate, not an exact second ray of the primary surface. The estimator uses
+up to 16 cosine-weighted hemisphere directions, each stratified in radius with
+golden-angle azimuth plus a per-pixel rotation, steps clamped to 8..128 and
+bounded by the configured GI distance. The ray origin is lifted by
+$\max(4\varepsilon,0.05\,\mathrm{displacementBound})$ plus half that along the
+sample direction. A bounce hit is shaded with its mapped albedo, direct sun
+diffuse term without a nested shadow ray, ambient factor and optional Moonlight
+term; misses contribute nothing because the sky ambient is already part of
+primary shading. The aggregate weight
+$\mathrm{remainingTransmittance}\cdot\mathrm{opacity}$ is checked against the
+GI class if enabled, and with transport mode E is skipped below the
+contribution epsilon. The final bounce light is multiplied by albedo, intensity
+and AO and clamped to 4.0.
+
+\section{Water, reflections and refractions}
+
+The primary march treats a water root as a surface hit and the water shading
+pipeline composes the water response. \code{rmWaterSurface} samples the shared
+wind field and Gerstner wave model, producing an interface normal, vertical
+shade offset, normalized crest profile and crest slope; ripples are added with
+the same fBm detail as the raster water path and fade with distance. Flat water
+keeps its analytic SDF normal; curved water (for example the transparent
+spheres) blends the local cell-ring normals before the wind perturbation.
+
+\code{shadeRaymarchWaterSDF} computes Fresnel from the view angle and the
+authored reflection strength/uniform-reflection mix. The refracted ray is
+built with Snell's law (falling back to reflection on total internal
+reflection) and mixed with the straight-through direction by the refraction
+strength; the reflection ray is mirrored about the wave normal and clamped
+above the horizon so a microfacet does not point into the lake bed. Refraction
+and reflection share one lobe loop so the heavy solid-root march and secondary
+solid shading are compiled once; the loop bound is runtime so the driver does
+not unroll two copies. Both lobes march solid roots only
+(\code{rmMarchSolidRoots}) with the reflection and refraction visibility
+classes and front-to-back layered solid accumulation (the layering and
+visibility rules are in \cref{chap:visibility-transport}). A missed or gated
+lobe takes the shared \code{rmWaterLobeBackground}: deep water/procedural sky
+for refraction, procedural sky plus optional cloud reflection for reflection.
+The surface sun shadow is an SDF shadow trace from the water hit using the
+water-shadow class. Foam uses the already-sampled crest profile/slope for
+whitecaps and the refracted bed distance projected on the interface normal for
+shoreline contact foam and single-scattering in-scatter, gated by the existing
+\texttt{enableFoam}/\texttt{enableVolumetric} fields. Water debug views 33
+(WaterContact), 35 (WaterFoamMask) and 37 (ShoreDirection) are dispatched in
+this path.
+
+A second water path exists for compact secondary shading. When a transparent
+solid layer is followed by a water root during primary continuation, or in the
+water-only pipeline's compact secondary shading, \code{rmShadeCompactWaterHit}
+returns an opaque water response using the Fresnel/strength mirror mix over
+\code{rmWaterLobeBackground}, sun and Moon specular highlights and the flat
+analytic normal. It deliberately does not launch reflection/refraction lobe
+marches, wind swell/ripples, refracted-bed tracing or a surface SDF shadow; that
+bounded subset keeps the water pipeline's compile memory under control while
+the full primary water path remains unchanged.
+
+\section{Debug views and telemetry}
+
+The raymarch path exposes a large debug catalogue. The thirteen march-local
+views listed earlier run through the telemetry-only shader when selected and
+are skipped until its lazy pipeline finishes compilation; they cover original
+base surface versus combined field, displacement magnitude and conservative
+bound, displaced normals, displacement step/iterations/residual, shadow
+displacement evaluation, primary and shadow LOD, shadow visibility/distance and
+missing-LOD fallback. The primary-march iteration heat view runs on the split
+pair via the record's stored iteration count. Per-layer hit tint/lattice views
+and hit-LOD band views run in the solid shading pass. Visibility state and Q16
+opacity views (78 and 79) and unified-transport views 134--137 are documented
+with the visibility/transport chapter; SVSO's experimental 138--147 views run
+only on its separate optional pipeline.
+
+The telemetry/debug views are part of the correctness surface, not decoration.
+They let a reviewer distinguish a field-shape change from a ray traversal
+change: for example a primary/shadow LOD mismatch shows up in shadow debug
+views and produces cell-shaped self-shadowing, a missing bounded skip shows up
+as extra iterations or a darkened displaced region, and a tolerance-band hit
+shows up as non-zero residual/step diagnostics. Validation-clean runs are
+expected for every scene and debug mode; a validation error in a debug branch is
+still a code defect because the branch is compiled into a shipped pipeline.
+
+\begin{keyidea}[What the hit actually is]
+The raymarcher does not reconstruct a triangle. It accepts the zero crossing of
+a conservative scalar field along the pixel ray, refines the crossing with a
+bracket solver, verifies front-face/material visibility with the field-derived
+normal and stores the direct ray point $p=o+t\,r$ and full-precision normal in
+the hit record. The hit-time blend ring around the nearest cell edge exists only
+to reconstruct the raster-equivalent material/normal payload across cell
+boundaries for undisplaced solids and curved water; it does not move the hit
+point or replace the gradient normal of a displaced/CSG field. Keeping this
+distinction clear prevents reintroducing a retired QEF payload or a second
+geometry truth.
+\end{keyidea}

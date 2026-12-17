@@ -1,0 +1,138 @@
+\chapter{Build, runtime layout and engineering conventions}
+\label{chap:build}
+
+\input{figures/tikz/build-flow}
+
+\section{Toolchain and runtime contract}
+
+The project is built with \code{g++} in C++23 mode
+(\code{-std=c++23 -pthread}). It targets Vulkan 1.4 when available and falls
+back to Vulkan 1.3 through runtime feature detection; the shaders compile with
+\code{--target-env=vulkan1.3} into SPIR-V 1.6. Dependencies are discovered via
+\code{pkg-config}: GLFW, Vulkan, stb, libjpeg, GDAL, zlib, BlueZ and
+FreeType/HarfBuzz (with vendored headers under \fpath{third_party/} when system
+packages are missing). Optional video decoding uses Vulkan Video, VAAPI or a
+software fallback; optional Wiimote/Nunchuk support builds vendored
+\code{wiiuse} when available.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{4.3cm}Y@{}}
+\toprule
+Command & Contract \\
+\midrule
+\code{make -j8 debug} & Agent verification build: \code{-O0 -g -DDEBUG}, no ImGui, validation layers; output tees to \fpath{logs/build.log}. \\
+\code{make -j8 all} & Release build: \code{-O3 -march=native}, ImGui enabled; belongs to the user's runs. \\
+\code{make shaders} & Compile every GLSL entry point to \fpath{bin/shaders/**/*.spv} with \code{glslc} (fallback \code{glslangValidator}). \\
+\code{make run[ -debug]} & Build and run \fpath{bin/app} from \fpath{bin/}; output tees to \fpath{logs/run.log}. \\
+\code{make serve[-debug]} & Headless Vulkan agent server on \code{:8090} (\code{VULKAN_SERVE_PORT} overrides). \\
+\code{make server} & Headless CPU-only chunk server without Vulkan/UI linkage. \\
+\code{make docs} & Regenerate deterministic handbook charts and build \fpath{docs/handbook/main.pdf} through LaTeX. \\
+\code{make clean} & Remove \fpath{bin/} and generated SPIR-V. \\
+\code{make install} & Install system dependencies and fetch ImGui/miniaudio into \fpath{third_party/}. \\
+\code{make cloc} & Count lines of code (excludes \fpath{bin/}, \fpath{third_party/}, docs). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Working directory and single instance.}
+Resources (shaders, textures, fonts, assets) resolve relative to the executable
+working directory, so \fpath{bin/app} is launched from \fpath{bin/}. The
+application takes an exclusive per-user \code{flock} (\fpath{/tmp/vulkan-engine-app-<uid>.lock})
+before creating a window; a second launch prints the owner PID and waits rather
+than opening a second instance. The kernel releases the lock on any exit.
+
+\section{Shader variants and compile strategy}
+
+The octree shader tree is compiled into explicit variants rather than one
+giant uber-shader:
+
+\begin{itemize}
+\item \textbf{Flat} (\code{OCTREE_NO_PROCEDURAL_SDF}): excludes all procedural
+material includes/branches; used by loaded-only frames and the flat fallback.
+\item \textbf{Procedural geometry-only}
+(\code{OCTREE_PROCEDURAL_GEOMETRY_ONLY}): trace and telemetry keep structural
+procedural SDFs and conservative bounds, compiling out shading fBm and styling.
+\item \textbf{Full procedural}: solid and water shading modules include the
+complete procedural evaluator. The procedural water module is opt-in
+(\code{VULKAN_PROCEDURAL_WATER=1}) because of its cold compile cost.
+\item \textbf{Virtual SVSO}
+(\code{OCTREE_VIRTUAL_SDF_OCTREE}): separate trace/debug modules compiled
+lazily only when the experimental SVSO path is requested; normal trace modules
+do not include the SVSO code.
+\end{itemize}
+
+Compile-size guards are enforced by scripts: flat trace $\le 340{,}000$ B and
+procedural trace $\le 600{,}000$ B. Current debug build module sizes are:
+flat trace 336,752 B; procedural trace 579,676 B; flat/procedural solid shade
+861,524 / 1,261,800 B; flat/procedural water shade 786,508 / 1,161,004 B;
+flat/procedural telemetry 424,152 / 667,044 B; virtual trace 640,668 B; virtual
+debug 1,628 B. Cold RADV compilations are expensive (minutes for the large
+procedural shaders), so the flat pipelines are built eagerly and procedural
+variants compile asynchronously on a worker; the renderer keeps the fallback
+active until adoption.
+
+\section{Canonical resource and memory conventions}
+
+\begin{itemize}
+\item \textbf{Modern Vulkan.} Prefer Synchronization2, dynamic rendering,
+timeline semaphores, descriptor indexing, buffer device address, scalar block
+layout and dynamic state. Avoid legacy render passes unless compatibility
+requires them. Every extended feature is queried before use and has a fallback.
+\item \textbf{Descriptor and memory reuse.} Shared buffers with offsets; large
+suballocated heaps via VMA; persistent mapped staging ring; device-local
+resources for GPU reads; immutable textures/sampler objects where possible.
+Minimize \code{vkAllocateMemory} calls and descriptor-set churn.
+\item \textbf{Synchronization documentation.} Every barrier carries a short
+comment describing the dependency it enforces. The split octree pass uses two
+dynamic-rendering scopes because the hit-record layout transition barrier is
+illegal inside a rendering instance. Deferred destruction waits on the fence of
+the resource's last use.
+\item \textbf{Error handling.} Check every Vulkan result; log descriptive
+errors; unexpected failures are not ignored. Validation layers and
+synchronization validation are always active in debug builds; GPU-assisted
+validation is enabled with \code{VULKAN_GPU_ASSISTED=1}.
+\end{itemize}
+
+\section{Code organisation rules}
+
+The project follows a strict one-public-type-per-header discipline (see
+\fpath{docs/coding-rules.md}); \fpath{weather/} is the reference folder. New
+code places one public \code{struct}/\code{class}/\code{enum class} per
+\file{.hpp} file named after it, behaviour in a matching \file{.cpp}, and
+implementation details in the anonymous namespace of that \file{.cpp}. Includes
+are explicit; umbrella re-export headers are not added. Public dependencies are
+passed through constructors or a \code{Targets} aggregate; mutable globals are
+avoided. Large existing folders migrate incrementally whenever a changed type
+is touched.
+
+\section{Documentation system and maintenance}
+
+Documentation is part of the definition of done:
+
+\begin{enumerate}
+\item The affected folder \fpath{README.md} indexes files and explains local
+invariants; its \fpath{API.md} records signature-level contracts.
+\item This handbook's corresponding chapter is updated with mechanism,
+algorithm, figure, control or decision changes. Figures and their generators
+live beside the handbook; measured charts cite their data source.
+\item The root \fpath{README.md}, \fpath{docs/README.md} and any parent/sibling
+index that points to a changed folder are updated. Stale documents or sections
+for removed features are deleted rather than left to rot.
+\item Agent-generated logs and captures go under \fpath{logs/<task>/};
+build logs stay in the tees maintained by make targets. Commits use
+\code{MSG="scope: subject" make commit} so the subject is announced and the
+full message is archived.
+\end{enumerate}
+
+\section{What is intentionally not in the runtime}
+
+\begin{retiredbox}[Retired legacy paths]
+The monolithic single-pass octree shader (\fpath{OctreeRaymarch.frag}) is kept
+only as historical source and is excluded from the shader build. The QEF
+side-payload cache in the raymarcher was removed; the runtime hit position and
+normal come from the direct ray and field gradient. QEF/mass-point solvers
+remain only in the CPU/export Surface Nets path. Old pipeline audits, dead-code
+snapshots and pre-unification performance reports are not part of the current
+documentation system.
+\end{retiredbox}

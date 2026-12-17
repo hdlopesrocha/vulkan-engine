@@ -4,7 +4,7 @@
 
 This project uses **modern Vulkan** and targets **Vulkan 1.4** when available, while maintaining compatibility with Vulkan 1.3 whenever practical through runtime feature detection. Do not assume that every GPU supports Vulkan 1.4 features. Always query feature support before using any optional functionality. :contentReference[oaicite:0]{index=0}
 
-The codebase is written in modern C++ (C++20 or newer) and prioritizes:
+The codebase is written in modern C++23 (`-std=c++23`) and prioritizes:
 
 - Cross-vendor compatibility
 - Explicit synchronization
@@ -50,9 +50,18 @@ into `logs/<task>/` if you need to preserve a specific run. See
 | `make valgrind` | Debug build + valgrind with `valgrind.supp` |
 | `VULKAN_GPU_ASSISTED=1 make run-debug` | Debug build + run with GPU-assisted validation (see Validation section; run output is logged to `logs/run.log` automatically) |
 | `make install` | Install system deps + fetch ImGui + miniaudio into `third_party/` |
+| `make docs` / `make docs-figures` / `make docs-clean` | Regenerate deterministic handbook charts and build the definitive LaTeX handbook into `logs/handbook/main.pdf` (two `pdflatex` passes; intermediates stay under `logs/handbook/`). `docs-figures` only regenerates `docs/handbook/figures/charts/`; `docs-clean` removes `logs/handbook/` |
 | `make cloc` | Count lines of code (excludes `bin/`, `third_party/`) |
 | `make callgrind` | Profiling with valgrind callgrind + kcachegrind |
 | `MAKE_JOBS=16 make` | Override parallel jobs (default 8) |
+
+**If the user terminates the running application, treat it as a bug report.**
+The program is always closed by the user, and a termination usually means it
+was using too much memory or freezing the computer. Likewise, if the PC had to
+be restarted, assume the app caused a crash (driver/GPU hang, kernel OOM or
+hard freeze). Do not dismiss it or simply re-run: investigate the likely cause
+(memory growth/OOM, runaway allocations, hangs, GPU/CPU stalls) and check
+`logs/run.log` and system logs (e.g. `journalctl -b -1`) before continuing.
 
 Only one application instance runs at a time. `bin/app` takes a per-user
 `flock` (`/tmp/vulkan-engine-app-<uid>.lock`, fixed across copies/folders) before
@@ -414,13 +423,23 @@ Avoid vkDeviceWaitIdle except:
 
 ## Documentation
 
-Documentation lives next to the code. Every source directory has a
-`README.md` that indexes its files, explains the folder's role, and links
-related folders and design documents. Every code directory also has an
-`API.md` with the exact public class, struct, method, free-function and shader
-interface signatures; the folder README links it at the top. The root
-`README.md` is deliberately short: it is the project landing page and the map
-into the folder READMEs.
+Documentation lives next to the code and in one definitive LaTeX handbook.
+Every source directory has a `README.md` that indexes its files, explains the
+folder's role, and links related folders and design documents. Every code
+directory also has an `API.md` with the exact public class, struct, method,
+free-function and shader interface signatures; the folder README links it at
+the top. The root `README.md` is deliberately short: it is the project landing
+page and the map into the folder READMEs.
+
+The **definitive LaTeX documentation system** lives in [`docs/handbook/`](docs/handbook/README.md):
+`main.tex` plus modular chapter files under `chapters/{foundations,runtime,geometry,materials,world,quality}/`,
+front matter, reference appendices, a shared `styles/preamble.tex`, TikZ
+figures, AI concept art and deterministic generated charts/tools. It covers
+every subsystem technique, algorithm, module, component and design decision in
+one structured, illustrated book. Historical standalone reports and obsolete
+sections are removed rather than left stale; retired/rejected mechanisms appear
+only as short decision records in the decision register. Read
+`docs/handbook/README.md` before editing documentation.
 
 A code change is not complete until the documentation is updated in the same
 change:
@@ -431,13 +450,25 @@ change:
 - Update the folder's `API.md` whenever a public class, method, struct, enum,
   free function, shader function, binding or entry point changes. `API.md` is
   signature-level; the README carries the overview, so keep them distinct.
+- Update the corresponding `docs/handbook/chapters/...` chapter (and its
+  figures/tables/algorithms/decisions) when a mechanism, algorithm, layout,
+  runtime control, debug view, test or measured decision changes.
 - Update parent/sibling indexes that point at the changed folder, and any
-  design note in `docs/` whose description is now wrong.
+  topic note in `docs/` whose description is now wrong. Delete stale documents
+  or sections for removed features; do not leave links to files that no longer
+  exist.
+- Keep figures reproducible: TikZ diagrams live in `docs/handbook/figures/tikz/`
+  and are included by one chapter; generated charts/Graphviz diagrams come from
+  `docs/handbook/tools/generate_charts.py`; curated handbook figures are
+  committed report inputs while runtime captures/logs remain under
+  `logs/<task>/`. AI-generated images are conceptual illustration only and
+  must be captioned as such.
+- Verify the handbook with `make docs` (builds `logs/handbook/main.pdf`; do not
+  write LaTeX intermediates beside the sources).
 - Move detail down, not up: keep the root `README.md` to feature highlights,
   build/run, the documentation map and this policy. If a root section grows
   beyond a summary, move it to the owning folder and leave a link.
-- Documentation-only changes follow the same build/commit rules as code; do not
-  leave a README describing a file that no longer exists.
+- Documentation-only changes follow the same build/commit rules as code.
 
 ---
 
@@ -458,7 +489,7 @@ When modifying Vulkan code:
 11. Build and verify with `make -j8 debug` only (never release `make`/`make all` for agent checks) and do not redirect output into `logs/` yourself: `make -j8 debug` tees to `logs/build.log` and `make run` / `make run-debug` tee to `logs/run.log`. After a failed build or run, read those files before changing code.
 12. Save all other agent-generated logs and captures under `logs/<task>/` with one folder per task; never write logs into the repository root, `bin/`, `/tmp`, or beside sources. See [logs/README.md](logs/README.md).
 13. Commit through `MSG="scope: subject" make commit` (never bare `git commit`) so the commit subject is announced through the configured alert backend and the message is archived in `logs/<commit_hash>.log`; stage files with `git add` first. Prefix MSG as an environment variable — make expands `$` in `make MSG=...` arguments and would silently alter the message.
-14. Update documentation with the code: edit the affected folder `README.md` (the one whose files or behaviour changed), its `API.md` for any public signature/class/struct/enum/shader-interface change, any parent/sibling index that points to it, and the relevant `docs/` page. The root `README.md` only changes when the high-level feature list, build/run flow or documentation map changes. See "Documentation" above; documentation is part of the definition of done.
+14. Update documentation with the code: edit the affected folder `README.md` (the one whose files or behaviour changed), its `API.md` for any public signature/class/struct/enum/shader-interface change, any parent/sibling index that points to it, the relevant `docs/handbook/chapters/...` chapter/figures/decision record, and any `docs/` topic note. Verify with `make docs`. The root `README.md` only changes when the high-level feature list, build/run flow or documentation map changes. See "Documentation" above; documentation is part of the definition of done.
 15. Fan out to multiple subagents by default. Any task with two or more independent parts (codebase exploration, per-subsystem research, separate file edits, doc sweeps, review/verification passes) should be split across several subagents launched concurrently in the same message, not handled serially by one agent. Work serially only when the steps genuinely depend on each other or the task is one trivial edit. Give each child full context, keep file ownership disjoint so they cannot conflict, and review/integrate their results yourself before finishing.
 16. Follow the one-type-per-header rule in [`docs/coding-rules.md`](docs/coding-rules.md): one public struct/class/enum per `.hpp`, matching `.cpp` for non-trivial behaviour, include the owning header instead of an umbrella, explicit dependencies and no mutable globals. When you touch an un-split header, migrate the type you are changing in the same change; new code follows the rule immediately. `weather/` is the reference folder.
 
@@ -483,6 +514,6 @@ Verify that:
 - Feature detection is preserved.
 - No unnecessary allocations are added.
 - The solution follows modern Vulkan best practices.
-- The affected `README.md` files, `API.md` files and any `docs/` page are updated to match the code (new/removed files, changed behaviour, signatures, links).
+- The affected `README.md` files, `API.md` files, `docs/` topic notes and `docs/handbook/` chapters/figures are updated to match the code (new/removed files, changed behaviour, signatures, links), and `make docs` builds the handbook successfully.
 
 If multiple implementations are possible, prefer the simplest one that remains performant, maintainable, and compatible across vendors.

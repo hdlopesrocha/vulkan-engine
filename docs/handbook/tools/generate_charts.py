@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""Regenerate the quantitative charts used by the Vulkan Engine handbook.
+
+All measured values below are taken from committed engine measurements and
+reports in this repository.  The script is deterministic and writes only into
+docs/handbook/figures/charts/.  Run from anywhere:
+
+    python3 docs/handbook/tools/generate_charts.py
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[3]
+OUT = ROOT / "docs" / "handbook" / "figures" / "charts"
+OUT.mkdir(parents=True, exist_ok=True)
+
+NAVY = "#18202e"
+BLUE = "#165ca8"
+ORANGE = "#c4561e"
+GREEN = "#1c784a"
+RED = "#b03030"
+CYAN = "#17879c"
+GREY = "#667080"
+
+plt.rcParams.update({
+    "font.family": "DejaVu Sans",
+    "font.size": 9,
+    "axes.titlesize": 10,
+    "axes.titleweight": "bold",
+    "axes.edgecolor": "#4a5568",
+    "axes.labelcolor": NAVY,
+    "text.color": NAVY,
+    "xtick.color": "#3a4454",
+    "ytick.color": "#3a4454",
+    "axes.grid": True,
+    "grid.color": "#dfe5ee",
+    "grid.linewidth": 0.6,
+    "figure.facecolor": "white",
+    "savefig.facecolor": "white",
+    "savefig.bbox": "tight",
+})
+
+
+def save(fig, name: str) -> None:
+    fig.savefig(OUT / name, dpi=180)
+    plt.close(fig)
+
+
+def chart_pipeline_startup() -> None:
+    """Archived pipeline-management benchmark table (AMD 680M debug build)."""
+    labels = ["Cold\n(empty cache)", "Cold\n(registry off)", "Warm\n(cache)", "Warm\n(2 workers)", "Warm\n(registry off)"]
+    scene_ready_s = [349.77, 350.65, 21.63, 17.74, 21.26]
+    compile_ms = [352842.0, 353731.0, 11.92, 10.24, 23.97]
+    x = np.arange(len(labels))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.2, 3.6))
+    colors = [RED, RED, GREEN, GREEN, GREEN]
+    ax1.bar(x, scene_ready_s, color=colors, width=0.65)
+    ax1.set_xticks(x, labels, fontsize=7.3)
+    ax1.set_ylabel("Time to scene-ready (s)")
+    ax1.set_title("End-to-end startup")
+    ax1.set_yscale("log")
+    for xi, v in zip(x, scene_ready_s):
+        ax1.text(xi, v * 1.08, f"{v:.1f}", ha="center", fontsize=7)
+    ax1.set_ylim(8, 900)
+    ax2.bar(x, compile_ms, color=colors, width=0.65)
+    ax2.set_xticks(x, labels, fontsize=7.3)
+    ax2.set_ylabel("Driver compile-call total (ms)")
+    ax2.set_title("Pipeline compilation (log scale)")
+    ax2.set_yscale("log")
+    for xi, v in zip(x, compile_ms):
+        txt = f"{v:.1f} ms" if v < 1000 else f"{v/1000:.0f} s"
+        ax2.text(xi, v * 1.35, txt, ha="center", fontsize=7)
+    ax2.set_ylim(1, 1.5e6)
+    fig.suptitle("Unified pipeline management: persistent cache and registry impact", y=1.03, fontweight="bold")
+    save(fig, "pipeline-startup.png")
+
+
+def chart_forest_scaling() -> None:
+    """Archived forest-density scaling tables (Madeira measurement runs)."""
+    trees = np.array([0, 7200, 15000])
+    cpu_gib = np.array([2.36, 7.25, 12.10])
+    gpu_mb = np.array([6008, 7086, 7977])
+    cards_m = np.array([0, 10.7776, 22.453296])
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.6))
+    ax1.plot(trees, cpu_gib, "-o", color=ORANGE, lw=2, label="CPU RSS (GiB)")
+    ax1.plot(trees, gpu_mb / 1024.0, "-s", color=BLUE, lw=2, label="GPU VRAM (GiB)")
+    ax1.set_xlabel("Generated tree instances")
+    ax1.set_ylabel("Memory (GiB)")
+    ax1.set_title("Forest memory scaling")
+    ax1.legend(frameon=False, fontsize=8)
+    ax1.set_xticks(trees)
+    for x, a, b in zip(trees, cpu_gib, gpu_mb / 1024.0):
+        ax1.annotate(f"{a:.2f}", (x, a), textcoords="offset points", xytext=(0, 6), ha="center", fontsize=7)
+        ax1.annotate(f"{b:.2f}", (x, b), textcoords="offset points", xytext=(0, -12), ha="center", fontsize=7)
+    ax2.bar([str(t) for t in trees], cards_m, color=[GREY, CYAN, GREEN], width=0.6)
+    ax2.set_xlabel("Generated tree instances")
+    ax2.set_ylabel("Leaf-card instances (millions)")
+    ax2.set_title("Instanced foliage stream")
+    for i, v in enumerate(cards_m):
+        ax2.text(i, v + 0.4, f"{v:.2f}M", ha="center", fontsize=8)
+    ax2.set_ylim(0, 26)
+    fig.suptitle("Procedural forest density: measured memory and card scaling (Madeira)", y=1.03, fontweight="bold")
+    save(fig, "forest-scaling.png")
+
+
+def chart_svso_work() -> None:
+    """docs/virtual_sdf_octree.md measured Sand_007 debug-view capture (320x180, 3 frames)."""
+    modes = ["Baseline\n(SVSO off)", "SVSO on\n(shared, depth 6)"]
+    exact = np.array([1348140, 162665])
+    virt = np.array([0, 9956012])
+    total = exact + virt
+    gpu = np.array([104.595, 105.434])
+    x = np.arange(2)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.6))
+    ax1.bar(x, exact, color=BLUE, width=0.55, label="exact field evals")
+    ax1.bar(x, virt, bottom=exact, color=ORANGE, width=0.55, label="virtual sample evals")
+    ax1.set_xticks(x, modes)
+    ax1.set_ylabel("SDF field evaluations (log scale)")
+    ax1.set_yscale("log")
+    ax1.set_title("Work accounting")
+    ax1.set_ylim(1e5, 3e7)
+    for xi, a, b in zip(x, exact, virt):
+        ax1.text(xi, a + b + 1.5e6, f"total {a+b:,}", ha="center", fontsize=7.5)
+    ax1.legend(frameon=False, fontsize=7.2, loc="upper left")
+    ax2.bar(x, gpu, color=[GREY, CYAN], width=0.55)
+    ax2.set_xticks(x, modes)
+    ax2.set_ylabel("Mean GPU traversal (ms)")
+    ax2.set_title("GPU traversal time")
+    ax2.set_ylim(0, 140)
+    for xi, v in zip(x, gpu):
+        ax2.text(xi, v + 3, f"{v:.1f} ms", ha="center", fontsize=8)
+    fig.suptitle("Experimental Shared Virtual SDF Octree: pruning does not yet pay for virtual samples", y=1.03, fontweight="bold")
+    save(fig, "svso-work.png")
+
+
+def chart_source_inventory() -> None:
+    """Count non-empty C/C++/GLSL lines per top-level source folder in this checkout."""
+    skip = {"bin", "logs", "third_party", ".git", "docs", "assets", "sounds", "changelogs"}
+    exts = {".cpp", ".hpp", ".h", ".c", ".vert", ".frag", ".comp", ".geom", ".tesc", ".tese", ".glsl", ".py", ".sh"}
+    counts: dict[str, int] = {}
+    files: dict[str, int] = {}
+    for entry in sorted(ROOT.iterdir()):
+        if not entry.is_dir() or entry.name in skip:
+            continue
+        total = 0
+        nfiles = 0
+        for p in entry.rglob("*"):
+            if not p.is_file() or p.suffix not in exts:
+                continue
+            try:
+                with p.open("r", encoding="utf-8", errors="ignore") as f:
+                    n = sum(1 for line in f if line.strip())
+            except OSError:
+                continue
+            total += n
+            nfiles += 1
+        if total > 0:
+            counts[entry.name] = total
+            files[entry.name] = nfiles
+    items = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
+    labels = [k for k, _ in items]
+    vals = np.array([v for _, v in items]) / 1000.0
+    fig, ax = plt.subplots(figsize=(8.8, 4.2))
+    bars = ax.bar(labels, vals, color=[BLUE if v > 12 else CYAN for v in vals], width=0.68)
+    ax.set_ylabel("Non-empty source lines (thousands)")
+    ax.set_title("Source footprint by top-level module (current working tree)")
+    ax.tick_params(axis="x", rotation=32)
+    for b, (k, v) in zip(bars, items):
+        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 1.5,
+                f"{v:,}", ha="center", fontsize=6.5)
+    ax.set_ylim(0, max(vals) * 1.16)
+    ax.grid(axis="x", visible=False)
+    save(fig, "source-inventory.png")
+
+
+def dot_graph(name: str, dot_source: str) -> None:
+    dot_file = OUT / f"{name}.dot"
+    dot_file.write_text(dot_source, encoding="utf-8")
+    subprocess.run(["dot", "-Tpdf", str(dot_file), "-o", str(OUT / f"{name}.pdf")], check=True)
+    subprocess.run(["dot", "-Tpng", "-Gdpi=150", str(dot_file), "-o", str(OUT / f"{name}.png")], check=True)
+
+
+def architecture_graph() -> None:
+    dot_graph("architecture-map", r'''
+digraph G {
+  graph [rankdir=TB, bgcolor="white", pad=0.25, nodesep=0.28, ranksep=0.46,
+         fontname="DejaVu Sans", fontsize=11, label="Vulkan Engine — application and subsystem map", labelloc=t, fontcolor="#18202e"];
+  node  [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9.5,
+         color="#165ca8", fillcolor="#eef2f7", penwidth=1.1, margin="0.12,0.06"];
+  edge  [color="#4a5568", penwidth=1.0, arrowsize=0.65, fontname="DejaVu Sans", fontsize=8];
+
+  subgraph cluster_entry { label="Entry & orchestration"; style="rounded,dashed"; color="#8a97aa";
+    main [label="main.cpp / CommandLine"];
+    app  [label="MyApp\nframe orchestration & state"];
+    ctrl [label="app/ controllers\nagent · bench · droplets · profiler\nexport · brush · scene overrides", fillcolor="#e7f0fa"];
+  }
+  subgraph cluster_runtime { label="Vulkan runtime"; style="rounded,dashed"; color="#8a97aa";
+    vkapp [label="VulkanApp\ninstance · device · 3 frames\ncommand buffers · async queue", fillcolor="#fff1e8", color="#c4561e"];
+    mem   [label="VulkanResourceManager + VMA\nbuffers · images · staging ring", fillcolor="#fff1e8", color="#c4561e"];
+    pipes [label="PipelineManager\ncanonical registry · async compile\nshader/layout reuse · persistent cache", fillcolor="#fff1e8", color="#c4561e"];
+    renderers [label="SceneRenderer\nsceneview · post · sky · octree\nsolid · water · vegetation · video\nsdf · indirect · debug · wind", fillcolor="#fff1e8", color="#c4561e"];
+  }
+  subgraph cluster_world { label="Scene, content & world state"; style="rounded,dashed"; color="#8a97aa";
+    scenes [label="scenes/\nScene · LocalScene · RemoteScene\nMain · OpenWorld · Lisbon · Madeira\nTest · Lab · SurfaceMapping · Lighting · Music", fillcolor="#eaf6ef", color="#1c784a"];
+    weather [label="weather/ + lighting/\nWeatherSystem · Sky · Clouds\nAtmosphere · Water · Wind · Lights", fillcolor="#eaf6ef", color="#1c784a"];
+    models [label="models/ + terrain/vegetation/\ntrees · plants · OSM masks\nmaterial rules · biome forest", fillcolor="#eaf6ef", color="#1c784a"];
+  }
+  subgraph cluster_algorithms { label="Geometry & materials"; style="rounded,dashed"; color="#8a97aa";
+    octree [label="space/\nOctree · Surface Nets\nLOD · simplification · serialization"];
+    sdf [label="sdf/\nprimitives · CSG/blends\neffects · composite brushes\ntext SDF"];
+    raymarch [label="Octree raymarch\ntrace → solid/water shade\nLipschitz march · SVSO experimental"];
+    proc [label="Procedural materials\n113 profiles · SDF graph studio\nLab composition · generator"];
+    mapping [label="Surface mapping\nTriplanar · SDF Surface-Following\nSmoothed Geodesic Splines"];
+    text [label="text/\nFreeType + HarfBuzz\nglyph SDF atlas"];
+  }
+  subgraph cluster_services { label="Services, tools & contracts"; style="rounded,dashed"; color="#8a97aa";
+    services [label="services/\nvideo · impostor · audio\nprocedural generator · droplets\ntopology compute"];
+    server [label="server/ + app/Agent*\nHTTP/WebSocket agent API\nchunk streaming", fillcolor="#f3eefb", color="#6b4fa3"];
+    widgets [label="widgets/\nImGui panels & weather tabs", fillcolor="#f3eefb", color="#6b4fa3"];
+    tests [label="tests/ + scripts/\nCPU mirrors · headless validation\nbenchmarks & captures", fillcolor="#f3eefb", color="#6b4fa3"];
+  }
+
+  main -> app -> vkapp;
+  app -> ctrl;
+  vkapp -> mem;
+  vkapp -> pipes;
+  vkapp -> renderers;
+  app -> scenes;
+  app -> weather;
+  app -> models;
+  scenes -> octree;
+  scenes -> weather;
+  octree -> sdf;
+  renderers -> raymarch;
+  raymarch -> octree;
+  raymarch -> proc;
+  raymarch -> mapping;
+  renderers -> weather;
+  renderers -> models;
+  renderers -> proc;
+  proc -> services;
+  renderers -> services;
+  app -> server;
+  app -> widgets;
+  sdf -> text;
+  services -> vkapp;
+  tests -> app [style=dashed, label="validates"];
+  server -> scenes [style=dashed];
+}
+''')
+
+
+def chart_frame_passes() -> None:
+    """Compact two-lane overview of the current frame pipeline."""
+    from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+
+    fig, ax = plt.subplots(figsize=(10.6, 4.2))
+    ax.set_xlim(0, 106)
+    ax.set_ylim(0, 42)
+    ax.axis("off")
+
+    lanes = [
+        (27.0, "CPU update / recording", "#eef4fb", "#165ca8"),
+        (9.5, "GPU queues and passes", "#fff4ec", "#c4561e"),
+    ]
+    for y, title, fc, ec in lanes:
+        ax.add_patch(FancyBboxPatch((1.0, y), 104.0, 12.8, boxstyle="round,pad=0.2,rounding_size=0.8",
+                                    fc=fc, ec=ec, lw=0.9, alpha=0.55))
+        ax.text(2.2, y + 11.9, title, fontsize=8.2, fontweight="bold", color=NAVY,
+                va="top", ha="left")
+
+    def box(x, y, w, h, title, sub="", fc="#ffffff", ec=BLUE):
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.15,rounding_size=0.7",
+                                    fc=fc, ec=ec, lw=1.0))
+        if sub:
+            ax.text(x + w / 2, y + h * 0.62, title, ha="center", va="center",
+                    fontsize=7.6, fontweight="bold", color=NAVY)
+            ax.text(x + w / 2, y + h * 0.30, sub, ha="center", va="center",
+                    fontsize=6.2, color="#3a4454")
+        else:
+            ax.text(x + w / 2, y + h / 2, title, ha="center", va="center",
+                    fontsize=7.6, fontweight="bold", color=NAVY)
+
+    def arrow(x1, y1, x2, y2, style="-|>", color="#4a5568", rad=0.0):
+        ax.add_patch(FancyArrowPatch((x1, y1), (x2, y2), arrowstyle=style,
+                                     mutation_scale=10, lw=1.0, color=color,
+                                     connectionstyle=f"arc3,rad={rad}"))
+
+    cpu_y = 28.5
+    box(3.0, cpu_y, 22.0, 9.2, "update", "input · controllers\nweather · content workers")
+    box(28.0, cpu_y, 23.0, 9.2, "preRenderPass", "settings → UBO · variants\nSVSO config · scene sync")
+    box(54.0, cpu_y, 25.0, 9.2, "record", "pass order · barriers\npush constants · draws")
+    box(82.0, cpu_y, 20.0, 9.2, "submit + present", "timeline waits\nswapchain fence")
+    for x1, x2 in [(25.0, 28.0), (51.0, 54.0), (79.0, 82.0)]:
+        arrow(x1, cpu_y + 4.6, x2, cpu_y + 4.6)
+
+    gpu_y = 10.5
+    box(3.0, gpu_y, 17.5, 9.2, "compute pre-passes", "octree derive · cull\nparticles · procedural gen\nsurface mapping", fc="#ffffff", ec=ORANGE)
+    box(22.0, gpu_y, 21.0, 9.2, "octree trace", "flat / procedural /\nvirtual SVSO / telemetry\nhit record 48 B/px", fc="#ffffff", ec=ORANGE)
+    box(44.5, gpu_y, 16.5, 9.2, "split shading", "solid shade\nwater shade", fc="#ffffff", ec=ORANGE)
+    box(62.5, gpu_y, 19.5, 9.2, "raster scene", "indirect solid · SDF effects\nvegetation · foliage · video\nsky · impostors", fc="#eaf6ef", ec=GREEN)
+    box(83.5, gpu_y, 19.0, 9.2, "post-process", "composite · atmosphere\nclouds/fog · debug overlays", fc="#eaf6ef", ec=GREEN)
+    for x1, x2 in [(20.5, 22.0), (43.0, 44.5), (61.0, 62.5), (82.0, 83.5)]:
+        arrow(x1, gpu_y + 4.6, x2, gpu_y + 4.6)
+
+    arrow(66.5, cpu_y, 15.0, gpu_y + 9.2, rad=0.08, color=BLUE, style="-|>")
+    ax.text(42.0, 22.6, "command buffers · per-producer timeline semaphores · frame slots 0..2",
+            ha="center", fontsize=7.2, color="#3a4454")
+    ax.text(42.0, 1.2, "SDF shadows run in-shader; sky/equirect probe and post composite share the same producer timelines (detailed swimlane in chapter 7).",
+            ha="left", fontsize=6.7, color="#4a5568", style="italic")
+    ax.set_title("Typical scene frame: producer groups, split octree trace/shade and composite", fontweight="bold", fontsize=10.5)
+    save(fig, "frame-passes.png")
+    fig.savefig(OUT / "frame-passes.pdf")
+    plt.close(fig)
+
+
+def dependency_graph() -> None:
+    """Top-level include dependency graph derived from project #include lines."""
+    import re
+    dirs = [d.name for d in sorted(ROOT.iterdir()) if d.is_dir() and d.name not in {"bin", "logs", "third_party", ".git", "assets", "sounds", "changelogs", "docs"}]
+    dirset = set(dirs)
+    inc_re = re.compile(r'^\s*#\s*include\s*[<"]')
+    edges: dict[tuple[str, str], int] = {}
+    for d in dirs:
+        for p in (ROOT / d).rglob("*"):
+            if not p.is_file() or p.suffix not in {".cpp", ".hpp", ".h", ".c"}:
+                continue
+            try:
+                lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+            except OSError:
+                continue
+            cur = p.relative_to(ROOT).parts[0]
+            for ln in lines:
+                if not inc_re.match(ln):
+                    continue
+                m = re.search(r'["<]([^">]+)[">]', ln)
+                if not m:
+                    continue
+                target = m.group(1)
+                parts = target.split("/")
+                if parts[0] == "..":
+                    continue
+                if parts[0] in dirset and parts[0] != cur:
+                    edges[(cur, parts[0])] = edges.get((cur, parts[0]), 0) + 1
+    lines = [
+        'digraph G {',
+        '  graph [rankdir=LR, bgcolor="white", pad=0.2, nodesep=0.20, ranksep=0.55,',
+        '         fontname="DejaVu Sans", fontsize=10, label="Top-level source dependency graph (#include counts)", labelloc=t, fontcolor="#18202e"];',
+        '  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=8.5, color="#165ca8", fillcolor="#eef2f7"];',
+        '  edge [color="#8391a5", arrowsize=0.55, fontname="DejaVu Sans", fontsize=6.2];',
+    ]
+    for d in dirs:
+        lines.append(f'  "{d}";')
+    for (a, b), w in sorted(edges.items()):
+        if w >= 2:
+            lines.append(f'  "{a}" -> "{b}" [penwidth="{min(1.0 + 0.22 * np.log1p(w), 2.4):.2f}", label="{w}"];')
+    lines.append('}')
+    dot_graph("folder-dependencies", "\n".join(lines))
+
+
+def main() -> None:
+    chart_pipeline_startup()
+    chart_forest_scaling()
+    chart_svso_work()
+    chart_source_inventory()
+    architecture_graph()
+    chart_frame_passes()
+    dependency_graph()
+    print("Wrote handbook charts to", OUT)
+
+
+if __name__ == "__main__":
+    main()

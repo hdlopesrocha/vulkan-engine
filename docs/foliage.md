@@ -176,8 +176,9 @@ The forest builder reads two diagnostic overrides:
 The T13 decision is to keep the build-time cap opt-in: the runtime 16/8/4
 projected-size LOD is already the default, and the p99 overdraw tail is the
 near crowns that deliberately keep all 16 ranks. The measured evidence and the
-visual gate are in [`performance.tex`](performance.tex) T13 and
-[`../models/tree/foliage/README.md`](../models/tree/foliage/README.md).
+visual gate are in the handbook performance chapter
+([`quality/25-performance-method-and-measurements.tex`](handbook/chapters/quality/25-performance-method-and-measurements.tex))
+and [`../models/tree/foliage/README.md`](../models/tree/foliage/README.md).
 
 Because one card set serves every instance of a model, the build-time distance
 tier cannot differ between those instances; the runtime per-card projected-size
@@ -214,11 +215,11 @@ near ring. Expect the 512 m-culled rendered count (13,080) to drop by roughly
 the near-ring share, not by the global rank fraction. That near-ring reduction
 is where the p99 win comes from; the maximal CSV stays the gate.
 
-The gate is unchanged: dump with `VULKAN_DUMP_FOLIAGE`, replay
-`docs/renderdoc/tools/overdraw_heatmap.py --maximal` and compare the
-`overdraw_cork.csv` percentiles, card count and cork screenshot against the
-uncapped run. `cullDistance` and the impostor hand-off are untouched; the cap
-only changes how many cards exist to draw.
+The gate is unchanged: dump the foliage overdraw data with
+`VULKAN_DUMP_FOLIAGE` and compare the cork/crown card-count, percentile and
+screenshot statistics against the uncapped run (workflow recorded in the
+handbook performance chapter). `cullDistance` and the impostor hand-off are
+untouched; the cap only changes how many cards exist to draw.
 
 The fragment shader samples the sRGB colour layer, the tangent-space normal
 layer and the packed params layer, applies the shared weather foliage tint and

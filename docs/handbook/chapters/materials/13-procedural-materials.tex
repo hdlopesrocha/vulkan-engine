@@ -1,0 +1,778 @@
+\chapter{Universal volumetric procedural materials}
+\label{chap:procedural-materials}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{sdf-materials.jpg}
+\caption{Concept illustration of volumetric procedural materials: masonry,
+rock, gravel, soil and organic surfaces built from layered 3D signed-distance
+components rather than 2D painted layers. This image is AI-generated
+conceptual art for visual orientation only; it is not an implementation render
+and is never used as algorithmic evidence.}
+\label{fig:sdf-materials-concept}
+\end{figure}
+
+Vulkan Engine gives every one of the 113 source materials in the built-in
+material table a procedural counterpart. The counterpart is not a CPU-baked
+texture or a 2D pattern generator: it is a true volumetric three-dimensional
+signed-distance composition evaluated on the GPU at world-space points. The
+same definition drives live ray-marched CSG geometry, world-space solid
+shading and a representative GPU-baked slice used for preview and fallback.
+The octree still stores one 32-bit \code{int} per vertex; the most significant
+bit selects the procedural lookup and the low 31 bits keep the catalogue
+index, so Material Groups, Terrain Group Mixers, texture mixers, the brush
+pipeline and saved scenes continue to work with a single integer.
+
+\begin{keyidea}[One field, two jobs]
+A procedural material is one volumetric signed field $P(p)$ composed from four
+roles (primary, secondary, joint/crevice and accent) on periodic 3D lattices.
+The raymarcher evaluates $P$ as geometry inside a shell around the base
+surface, while shading evaluates the same field at the accepted hit for
+albedo, roughness, AO, metalness and wetness. The five texture arrays are a
+baked slice of that evaluator, never a second source of truth. The
+geometry-only trace variant and the full shading variant share the same
+structural field; only shading-only detail is compiled out of the trace.
+\end{keyidea}
+
+\begin{modulebox}[Procedural material map]
+\begin{tabularx}{\linewidth}{@{}L{5.2cm}Y@{}}
+\toprule
+Module & Responsibility \\
+\midrule
+\fpath{services/ProceduralTextureFamily.*} & 13 family ids and subtype name
+tables. \\
+\fpath{services/ProceduralTextureCatalog.*} & 113-entry catalogue in
+\code{SceneMaterialTable} order, base index 0--112. \\
+\fpath{services/ProceduralTextureSettings.*} & Editable CPU profile, authored
+defaults, reset/equality and packing into the 288-byte GPU record. \\
+\fpath{services/ProceduralSdfBounds.*} & Analytic conservative Lipschitz
+$L_q$ and geometry \code{proc3Cell} lattice metadata, mirrored in float32. \\
+\fpath{services/ProceduralCompositionTechnique.*} & Union, Intersection and
+SurfaceShift enumeration and names. \\
+\fpath{services/ProceduralMaterialGenerator.*} & GPU-only compute generator,
+41-slot cache, scene table at binding 45, thumbnails, active-brush gating and
+revision counter. \\
+\fpath{vulkan/ssbo/ProceduralTextureParamsGpu.hpp} & 288-byte std430 mirror,
+also mirrored in \fpath{shaders/types/ProceduralTextureParamsGpu.glsl}. \\
+\fpath{shaders/includes/procedural/} & \file{ProceduralSdf.glsl},
+\file{ProceduralMaterial3D.glsl}, \file{ProceduralMaterialScene.glsl},
+\file{ProceduralSdfGraph.glsl}, \file{ProceduralTextureLab.glsl},
+\file{ProceduralTextureFields.glsl} and \file{ProceduralPreview.glsl}. \\
+\fpath{types/BrushIndex.hpp} & Bit-31 procedural flag, base masking, lab
+sentinel and cache map offset. \\
+\fpath{widgets/ProceduralMaterialsWidget.*} & Per-profile editor, seven GPU
+preview tabs, cache/resolution/profiling controls. \\
+\bottomrule
+\end{tabularx}
+\end{modulebox}
+
+\section{Thirteen families and 113 profiles}
+
+The catalogue follows the exact source order of the scene material table, so
+base index $b$ has one procedural profile and one loaded texture triple. The
+family counts below come from the audited source-pack table in
+\fpath{docs/procedural_texture_analysis.md}; they sum to 113. Each family has
+its own structural SDF recipe built from rounded boxes, ellipsoids, capsules,
+tapered capsules, tori, prisms, curved blades, fractured solids, organic
+shells, periodic noise and analytic waves.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l r Y@{}}
+\toprule
+Family & Count & Characteristic 3D structural recipe \\
+\midrule
+Ground & 10 & Continuous soil wave body, embedded clods/pebbles, leaf cards,
+carved fissures and snow drifts. \\
+Grass & 5 & Soil body plus two tapered curved 3D blade SDFs per cell,
+smooth-unioned at the root. \\
+Rock & 7 & Strata-modulated body, fracture-cell cracks, embedded mineral
+chunks, boulders and moss accent. \\
+Sand & 2 & Periodic 3D ripple and grain waves with coarse or pebbled
+ellipsoid inclusions. \\
+Mud & 2 & Rounded-box plates with real gaps, wave body, embedded stones and
+puddle-biased cracks. \\
+Gravel & 3 & Bounded $3\times3\times3$ repeated pebble lattice unioned with a
+denser filler pebble lattice. \\
+Masonry & 16 & Running/herringbone/basket-weave blocks, rubble/cobble, hex
+pavers, mosaic tesserae, recessed mortar and sphere-cut corner chips. \\
+Tile & 25 & Rounded tiles, barrel slab$\cap$cylinder roof tiles, hex prisms,
+octagon tiles, geometric motif relief and staggered shingles. \\
+Wood & 8 & Elongated planks, anisotropic fibre fields, knot bosses, hex wood
+prisms and continuous raw grain. \\
+Bark & 9 & Vertical capsule ridges, furrows, pine plates, peeling layers,
+cork cracks and moss accents. \\
+Metal & 10 & Brushed streaks, plate panels, rivets, lozenges, rust pits,
+through-hole mesh and greeble bars. \\
+Coating & 6 & Plaster/stucco/concrete waves, peel patches, cracks, pores,
+asphalt aggregate, terrazzo chips and pavement blocks. \\
+Organic & 10 & Gyroid/maze ribbons, cellular pits, lava crust and fissures,
+crystal prism$\cap$facet intersections, veins, plaid weave and rings. \\
+\bottomrule
+\end{tabularx}
+\caption{The 13 procedural material families and their source-pack counts
+(10 + 5 + 7 + 2 + 2 + 3 + 16 + 25 + 8 + 9 + 10 + 6 + 10 = 113).}
+\label{tab:procedural-families}
+\end{table}
+
+Every profile exposes the same editable control set. The colour roles are
+primary, secondary, joint/crevice and accent (moss, lichen, rust, glaze or
+pattern colour). Pattern controls cover subtype, seed, pattern scale/aspect,
+joint width/depth, detail scale, warp, erosion and bump amplitude.
+Imperfection controls cover grain, porosity, cracks, moss/lichen, strata,
+bevel, edge wear and relief. Surface controls cover roughness, shininess,
+metallic response, wetness, AO strength, micro detail, roughness variation and
+glaze. Large-scale controls cover macro scale, fibre scale, cell jitter and hue
+jitter. The final block controls the 3D composition itself:
+\code{primaryFraction}, \code{secondaryFraction}, \code{jointFraction},
+\code{accentFraction} (percentages normalized by the evaluator),
+\code{organicBlend}, \code{sdfRelief} (metres, multiplied by \code{relief} and
+\code{bumpAmplitude}), the composition \code{technique} and the live 3D
+\code{sdfEnabled} master switch.
+
+\section{The 288-byte profile record}
+
+\code{ProceduralTextureParamsGpu} is a 288-byte std430 record pinned by
+\code{static_assert} on both sides of the CPU/GPU boundary: eighteen
+16-byte vectors, with explicit offsets up to \code{cellOffset} at byte 272.
+The same layout is used by the host-coherent 113-record scene table at set~0
+binding~45 and by the generator's single-profile parameter SSBO at compute
+binding~0.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}r L{3.4cm}Y@{}}
+\toprule
+Offset & Field & Contents \\
+\midrule
+0 & \code{header} & $x$ base material index, $y$ family, $z$ subtype, $w$
+seed. \\
+16 & \code{colorA} & RGB primary colour, $w$ \code{colorVariation}. \\
+32 & \code{colorB} & RGB secondary colour, $w$ \code{secondaryMix}. \\
+48 & \code{colorC} & RGB joint/crevice colour, $w$ \code{jointTint}. \\
+64 & \code{colorD} & RGB accent colour, $w$ \code{accentAmount}. \\
+80 & \code{shapeA} & $x$ patternScale, $y$ patternAspect, $z$ jointWidth,
+$w$ jointDepth. \\
+96 & \code{shapeB} & $x$ detailScale, $y$ warp, $z$ erosion, $w$
+bumpAmplitude. \\
+112 & \code{shapeC} & $x$ grainScale, $y$ porosity, $z$ crackAmount, $w$
+mossAmount. \\
+128 & \code{shapeD} & $x$ strataScale, $y$ bevel, $z$ edgeWear, $w$
+relief. \\
+144 & \code{surfaceA} & $x$ roughness, $y$ shininess, $z$ metallic, $w$
+wetness. \\
+160 & \code{surfaceB} & $x$ aoStrength, $y$ microDetail, $z$
+roughnessVariation, $w$ glaze. \\
+176 & \code{extraA} & $x$ macroScale, $y$ fibreScale, $z$ cellJitter, $w$
+hueJitter. \\
+192 & \code{componentA} & $xyz w$ primary/secondary/joint/accent percentages
+(0--100). \\
+208 & \code{componentB} & $x$ organicBlend [0,1], $y$ 3D relief depth (m),
+$z$ technique (0 union, 1 intersection, 2 surface shift), $w$ live 3D enabled
+flag. \\
+224 & \code{qualityParams} & $x$ geometry detail multiplier, $y$ shading
+detail multiplier, $z$ fBm octave count, $w$ pebble candidate radius (0/1). \\
+240 & \code{lipParams} & $x$ $L_q$ bound on $\lVert\nabla_q \sdf\rVert$, $y$
+$1/L_q$, $z/w$ reserved zero. \\
+256 & \code{cellParams} & $xyz$ geometry cell counts; $w$ flags: bits 0--1
+bond, bit 2 use warp, bit 3 valid discontinuous lattice. \\
+272 & \code{cellOffset} & $xyz$ constant pre-scale cell offset (gravel
+secondary lattice), $w$ zero. \\
+\bottomrule
+\end{tabularx}
+\caption{Exact layout of the 288-byte \texttt{ProceduralTextureParamsGpu}
+record. Offsets are pinned in the C++ and GLSL mirror headers.}
+\label{tab:proc3-payload-layout}
+\end{table}
+
+\begin{invariantbox}[Layout and packing contract]
+The record is 288 bytes, not the stale 256-byte figure that still appears in
+one comment in \fpath{services/ProceduralTextureSettings.hpp}. The last four
+\code{vec4} blocks are appended after the original fields and must never
+shift earlier offsets. \code{ProceduralSdfBounds} fills \code{lipParams},
+\code{cellParams} and \code{cellOffset} from the same recipe parameters the
+shader evaluates; CPU and shader cell counts use float32 arithmetic and
+\code{floor(freq + 0.5f)} rounding so borderline lattices cannot disagree.
+\end{invariantbox}
+
+\section{Four-component volumetric field}
+
+\code{Proc3Fields} is the family evaluator's output record. In the full
+shading build it carries the structural solid and accent fields
+(\code{sdSolid}, \code{sdAccent}), the water SDF and masks
+(\code{sdWater}, \code{waterMask}, \code{wetMask}), geometric role masks
+(\code{secondaryMix}, \code{jointMask}, \code{strata}, \code{motif},
+\code{gapEstimate}, \code{accentMask}), optional bump feature relief
+(\code{bump}) and macro/cell values. The geometry-only build keeps only
+\code{sdSolid}, \code{sdAccent}, \code{macro} and \code{accentBias}, which is
+enough for marching and shadow consistency.
+
+The four components are not four unrelated noise masks. Families construct
+explicit SDFs for each role: soil plus clods or stones, soil plus curved
+blades, rock body plus fractures and chunks, dual pebble lattices, brick
+blocks plus mortar gaps plus chips, planks plus knots, plates plus rivets,
+plaster with cracks, organic cells or crystal facets. \code{proc3FamilyFields}
+then builds the accent blob field through \code{proc3BuildAccent} (a
+percentage-calibrated periodic wave biased into crevices by a wide
+\code{smoothstep} of \code{sdSolid}) and, in full shading, the water response
+through \code{proc3BuildWater}. The accent transition uses a weak-edge
+smoothstep slope bounded by the conservative Lipschitz derivation.
+
+The shading-only \code{proc3ComponentWeights} resolves
+$(w_\text{primary}, w_\text{secondary}, w_\text{joint}, w_\text{accent})$ from
+the normalized percentages and the geometric masks. Let
+$p=(p_1,p_2,p_3,p_4)$ be the normalized \code{componentA} percentages,
+$r=p_2/\max(p_1+p_2,10^{-4})$, and let \code{fieldSel} combine the cell hash,
+macro value, gap estimate and the geometric \code{secondaryMix} mask. The
+processor blends the noise/mask selection toward \code{secondaryMix} and
+thresholds it with a smoothstep whose half-width
+$\Delta = \operatorname{mix}(0.015,0.28,\text{organicBlend})$ widens
+as organic mixing increases:
+\begin{equation}
+w_\text{sec} = \operatorname{smoothstep}\!\left(1-r-\Delta,\;1-r+\Delta,\;
+\text{fieldSel}\right).
+\end{equation}
+The joint weight is gated by the geometric \code{jointMask} and the joint
+percentage, the accent weight comes from \code{accentMask}, and the residual
+solid share splits between primary and secondary. The final vector is
+renormalized; if the sum underflows, the evaluator falls back to the authored
+percentages. Each percentage therefore has a geometric consequence rather than
+acting as a dead paint slider.
+
+Spatial repetition uses \code{proc3Cell}: an integer-periodic 3D lattice with
+local coordinates in $[-0.5,0.5]^3$, wrapped cell hashes and bond modes
+(regular, 3D interleaved running bond in $X$ and $Z$ alternating with $Y$,
+third-row stagger and honeycomb-style stagger). Structural geometry uses
+cheap analytic periodic 3D waves (\code{proc3Wave}, integer frequencies and
+cross-coupled sine terms with phases reduced modulo $2\pi$ for float32
+precision) and closed-form 3D SDF primitives; the richer periodic 3D fBm is
+reserved for shading detail. This split is deliberate: every march sample
+stays cheap, while the shading sample still breaks up colour, roughness and
+AO. Masonry and tile cells additionally use \code{proc3ImperfectBlock} for
+per-cell half-extent shrink, mortar-limited centre offsets, varied bevels and
+true sphere-cut corner chips; both the rounded box and sphere cuts stay
+within the existing $2C$ cell bound, verified by GPU gradient checks.
+
+\section{Composition techniques and the geometry/shading split}
+
+\code{componentB.z} selects one of three composition techniques, mirrored by
+\code{ProceduralCompositionTechnique}:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l c Y@{}}
+\toprule
+Technique & Value & Ray-march composition and consequences \\
+\midrule
+Union & 0 & Distinct SDF solids and accent pockets are unioned, then combined
+with the base terrain as real CSG inside a shell of depth $R$. Bricks,
+pebbles, leaves, blades, rivets and plates protrude; joints and gaps carve. \\
+Intersection & 1 & A slab or body is clipped by cutter/motif fields
+(barrel roof tile slab$\cap$cylinder, square$\cap$diamond octagon, crystal
+prism$\cap$facet planes, motif relief). Same CSG shell path as Union. \\
+SurfaceShift & 2 & One continuous surface is offset by the signed family
+field; the raymarcher uses a scalar displacement and the tetrahedral
+displacement gradient for normals. Plaster, sand ripples, linoleum, raw
+grain, smooth bark, brushed metal and wavy mazes use this path. \\
+\bottomrule
+\end{tabularx}
+\caption{Per-profile composition techniques selected by \texttt{componentB.z}.}
+\label{tab:proc3-techniques}
+\end{table}
+
+\input{figures/tikz/procedural-composition}
+
+With the relief radius
+\begin{align}
+R = \code{proc3ReliefMeters}(p)
+ &= \min(\max(\code{componentB.y},0),8) \nonumber\\
+ &\quad\cdot \min(\max(\code{shapeD.w},0),2)
+  \min(\max(\code{shapeB.w},0),2)
+\end{align}
+in metres and the world-space normalized material solid field $P(p)$ in
+metres, the raymarcher folds the material into the base field $d_\text{base}(p)$
+through a bounded shell:
+\begin{align}
+\text{shell}(p) &= |d_\text{base}(p)| - R,\\
+d_\text{add}(p) &= \min\!\left(d_\text{base}(p),\,
+  \max(P(p),\text{shell}(p))\right),\\
+F(p) &= \max\!\left(d_\text{add}(p),\,
+  \min\!\left(P(p), R - |d_\text{base}(p)|\right)\right).
+\end{align}
+The first union adds component solids only where they lie within $R$ of the
+base surface. The second term carves gap/joint voids to the same depth. The
+hit is flagged as a CSG hit, so \code{rmHitAllowed}, hit resolution, shadows,
+SDF AO, reflections/refractions and child skipping evaluate the same combined
+field; the normal uses the four-tap combined-field gradient
+(\code{rmCsgNormal}) instead of the scalar displacement inverse mapping.
+SurfaceShift returns $d_\text{base} - h(p)$ with
+\begin{equation}
+h(p) = \operatorname{clamp}\!\left(-s(q)\cdot 1.65,\,-1,\,1\right)\cdot R,
+\qquad q=p/T,
+\end{equation}
+where $s(q)$ is the structural family field and $T$ is the world tile size
+(metres per unit $q$). Its gradient bound is
+$1.65\,|R|\,L_q/T$. The tetrahedral displacement gradient supplies the hit
+normal and \code{rmProceduralCsgActive()} is false.
+
+The normalized solid field used by Union/Intersection is
+\begin{equation}
+P(p) = s(q)\,\frac{T}{L_q},
+\qquad q = p/T,
+\end{equation}
+with the CPU-derived conservative bound $L_q$ packed in
+\code{lipParams.x}. Since $\lVert\nabla_q s\rVert \le L_q$,
+$\lVert\nabla_p P\rVert \le (L_q/T)(T/L_q)=1$: $|P|$ is always a safe
+sphere-trace distance and the world field is provably 1-Lipschitz.
+\code{proc3FamilySd(p,q)} is the shared structural entry point returning
+$\min(\text{sdSolid},\text{sdAccent})$, used by both
+\code{procMaterial3DSolidWorld} and the scene geometry bridge so legacy and
+graph paths share one call site.
+
+The three public world/scalar helpers make the contract explicit:
+\code{procMaterial3DSolidWorld(p,q,tileWorld)} returns the 1-Lipschitz
+world-metre solid/gap field $P(p)$ used by the CSG shell composition;
+\code{procMaterial3DShiftWorld(p,q,tileWorld,reliefM)} returns the bounded
+scalar displacement $h(p)$ used by SurfaceShift materials with its gradient
+bound $1.65\,|R|\,L_q/T$; and \code{procMaterial3DField(p,q)} returns the
+normalized signed relief in $[-1,1]$ (positive outward) used only by slice,
+preview, debug and legacy scalar fallback helpers. The full shading path
+also exposes \code{proc3ReliefField}/\code{proc3ReliefOfFields} built from
+the same fields plus optional bump relief; \code{procMaterial3DField} is
+compiled out of \code{OCTREE_PROCEDURAL_GEOMETRY_ONLY} modules.
+
+\begin{decisionbox}[Geometry-only trace versus full shading]
+The procedural evaluator is split at compile time, not by a runtime branch:
+flat octree modules define \code{OCTREE_NO_PROCEDURAL_SDF} and contain no
+procedural include at all; procedural trace modules define
+\code{OCTREE_PROCEDURAL_GEOMETRY_ONLY} and compile only structural solid,
+accent, macro and cell helpers; full solid shading contains the complete
+evaluator. \code{proc3FamilyFields} is evaluated once per
+\code{procEvaluateMaterial3D} call and reused for component weights, relief,
+albedo, roughness and AO. The procedural field does not add a second geometry
+truth: camera, shadow, water-lobe and secondary marches all call
+\code{rmFieldExLip} on the same CSG or shift branch.
+\end{decisionbox}
+
+\section{Shading evaluation, single evaluation and distance LOD}
+
+The full shading output is \code{Proc3Sample}:
+\code{height}, signed \code{relief} in $[-1,1]$, linear \code{albedo},
+\code{roughness}, \code{metallic}, \code{ao}, the four resolved component
+weights, and the \code{water}/\code{wet} response. The shared shading body
+\code{proc3EvaluateFieldsLod(p, f, q, qPixel)} takes an already-evaluated
+\code{Proc3Fields}. \code{procEvaluateMaterial3D} is a thin wrapper calling
+\code{proc3EvaluateFieldsLod(p, proc3FamilyFields(p,q), q, 0)}; the scene
+bridge's \code{procEntrySampleAndGeoRelief} evaluates either the studio graph
+or the legacy family field once and returns both the shading sample and the
+raw normalized geometry relief. \code{proc3EvaluateBrushSampleAndHeightLod}
+fuses the full shading sample with the normalized geometry height used by
+bump-driven material mixers, so the mixer does not run the 3D evaluator twice
+for the same contribution.
+
+Inside the shading body the analytic wave supplies the grain channel
+(\code{proc3Wave1}, one octave) while a single periodic 3D fBm supplies medium
+detail. Both follow the per-sample distance LOD, which budgets octaves from
+the world pixel footprint converted to $q$ units:
+\begin{equation}
+B_\text{oct} = \max\!\left(\log_2\!\frac{1}{f\,q_\text{pixel}} + 0.5,\,0\right),
+\qquad w_i = \clip(B_\text{oct} - i,\,0,\,1),
+\label{eq:proc3-octave-budget}
+\end{equation}
+with $q_\text{pixel}\le 10^{-7}$ selecting full detail for generator, preview,
+validation and all geometry-only trace paths. Frequencies, seeds, lattice
+counts and repetition positions never move, so shading detail fades smoothly
+without swimming and the marched zero set stays unchanged with camera
+distance. The geometric cell-boundary clamp
+\code{proc3CellBoundaryDistance} evaluates the actual warped cell coordinate
+$c=(w(q)+\text{offset})\cdot\text{counts}$ and returns the conservative
+distance to the next integer face divided by the speed bound; the march
+clamps every step to that face and nudges across it so the sign change is
+sampled on the far side.
+
+Wet profiles produce a shading film/puddle response rather than a separate
+ray-marched water volume: standing water and wet film darken the substrate,
+drive roughness toward $\approx 0.035$, lift AO in puddles and evolve into
+\code{Proc3Sample.water}/\code{wet}. \code{MaterialMixSample} boosts
+reflection strength with $\max(\text{material},0.92\,\text{water}+0.28\,\text{wet})$
+and flattens the shading normal in puddles so the existing Fresnel sky
+reflection and direct specular path render the wet sheen. Dynamic snow is
+still a separate volumetric shell integrated in the ray-march field; the
+procedural wet response is not a snow replacement.
+
+\section{Conservative Lipschitz bounds and cell metadata}
+
+No composed field is assumed to remain 1-Lipschitz because its primitives
+are. \code{services/ProceduralSdfBounds} derives a conservative bound $L_q$ on
+$\lVert\nabla_q s\rVert$ analytically from the exact recipe terms and packs it
+into \code{lipParams}. The derivation mirrors the shader formulas:
+
+\begin{itemize}
+\item \textbf{Semilinear and CSG operators.} Min, max, union, intersection,
+subtraction, \code{abs} and clamp preserve or combine bounds by taking the
+maximum; polynomial smooth union/intersection/subtraction weights are convex
+($h$ and $1-h$), so their constant is also the maximum of the input bounds.
+Scalar scaling multiplies the bound; addition adds bounds.
+\item \textbf{Domain warp.} The periodic warp
+$w(q)=q+\tfrac12 a\,n(q)$ with $n_i(q)=\sin(4\pi(q_j+q_k)+\phi_i)$ has a
+zero-diagonal Jacobian whose off-diagonal entries are bounded by $2\pi a$,
+giving $\lVert Dw\rVert_2 \le 1+4\pi a$. Fields evaluated at $w(q)$ multiply
+their bound by this Jacobian factor.
+\item \textbf{Periodic analytic waves and noise.} \code{proc3Wave} partials
+are bounded by $(0.8/3)\,2\pi f_i\,(4,3,4)_i$ before per-axis scaling;
+\code{procTilePerlin3} has gradient bound 17.0, the non-tiling
+\code{perlinNoise3D} 21.25, Worley distance 1, Voronoi edge 2 and ridged or
+turbulent transforms their input bounds by at most 4 or 1. Periodic fBm sums
+octaves with weighted coordinate scale, and distance-LOD octave weights are
+non-expansive so the same bound remains valid.
+\item \textbf{Primitives and repetition.} Rounded boxes, spheres, capsules,
+cylinders, tori, hex prisms, regular-polygon prisms, tapered capsules,
+rounded pebbles, crystals, fractured solids, curved blades and organic shells
+use exact or derived bounds; the ellipsoid is the conservative
+$\lVert p/r\rVert-1$ times $\min r$, never the discontinuous eccentric IQ
+form. A cell coordinate has derivative
+$\operatorname{diag}(\text{counts})\,Dw$ with bound
+$\max(\text{counts})\,(1+4\pi a)$; wrapped hashes are piecewise constant.
+Accent transition adds the wide crevice smoothstep slope bound.
+\item \textbf{Recipes and cell faces.} High-frequency recipe terms and
+smoothstep gates contribute their slopes; the masonry/tile chipped-corner
+helper stays within the existing $2C$ bound. \code{cellLattice()} returns the
+per-profile \code{counts}, \code{bond}, constant \code{offset} and
+\code{useWarp} flag; false means a continuous recipe with no cell-face
+discontinuity.
+\end{itemize}
+
+A 0.1\% rounding margin (conservative factor 1.001) converts the analytic
+double-precision derivation to the packed float record. On the GPU, finite
+differences over all 113 profiles validate the contract: documented maximum
+actual/bound ratios are combined 0.9992, primary solid 0.9992, accent 0.7026
+and SurfaceShift 0.9992 against a 1.03 validation limit, with the snow layer
+validated separately. The runtime bound is consumed by
+\code{rmFieldExLip}, which returns the field, guaranteed clearance, region
+Lipschitz $L$ and CSG flag; every primary, shadow, water-lobe and secondary
+step uses $\Delta t=\eta\,\text{clearance}/\max(L,\epsilon)$ with
+$\eta=\code{RM_STEP_ETA}=0.98$ and clamps to the next cell face.
+
+\section{Brush index encoding and the 41-layer cache}
+
+The octree's per-vertex \code{int} carries the procedural selector in bit~31:
+\code{kProceduralBrushBit = 0x80000000}. The low 31 bits are the base
+material index via \code{brushBaseIndex()}; \code{makeProceduralBrush(base)}
+sets the bit; \code{isProceduralBrush} excludes the \code{-1} discard
+sentinel; \code{isValidBrush} accepts negative procedural indices as valid
+painted brushes. All material, mix, group, terrain-mixer and texture-mixer
+lookups use the base index. The reserved lab brush is
+\code{makeLabBrush()} = MSB $|$ base 253; bases 254 and 255 remain the
+Normal and Land Brush sentinels.
+
+\code{BrushMap} reserves a high range beginning at
+\code{kProceduralBrushMapOffset = 4096}. \code{BrushMap[4096 + base]} stores
+the cache layer and image for a procedural base; the generator rewrites this
+entry when the base is assigned to a cache slot and restores the loaded source
+layer when the base is evicted. Shader \code{brushLayer(brush)} checks the
+MSB and resolves through this map, so a procedural brush can fall back
+transparently to its loaded layer. Material Group resolution propagates the
+procedural bit to every variation; explicit Texture Mixer entries may also
+carry per-entry MSB, allowing one mixer to blend loaded and procedural
+materials.
+
+The cache has 41 slots over the five existing material texture arrays. It
+reuses the 33 legacy mixer layers $[113,146)$ (no longer sampled directly
+because mixing is evaluated on the GPU) and appends 8 reserve layers
+$[148,156)$, leaving two layers as a paint margin: 156 array layers in total
+at the default $1024^2$ resolution. All 32 distinct variations of the built-in
+Material Groups fit simultaneously. Slots are assigned by base material,
+pinned while referenced by active brushes, and evicted least-recently-used
+only when all 41 slots are full; an evicted base falls back to its loaded
+source layer until regenerated. The generator owns one host-visible 288-byte
+parameter buffer, one host-coherent scene table of 113 records
+($113\times 288=32{,}544$ bytes), 41 compute descriptor sets (one per slot),
+a persistent $1024^2$ RGBA32F surface intermediate (16 MiB), one shared
+$1024^2$ RGBA8 preview (4 MiB) and a $64\times64\times113$ RGBA8 lit
+thumbnail array ($\approx 1.8$ MiB).
+
+\section{GPU-only generator pipeline}
+
+\begin{enumerate}
+\item \textbf{Profile edit or request.} A widget or headless edit updates a
+\code{ProceduralTextureSettings} record and calls \code{notifyEdited(base)}.
+Edits are coalesced with an 80~ms minimum interval and a 30~ms settle
+timer; one pending base is dispatched per frame. Selecting an
+already-generated base only schedules the combined preview.
+\item \textbf{Pack and publish.} \code{packProceduralTextureParameters()}
+packs the edited profile into its 288-byte record, including the quality
+payload and the CPU-derived Lipschitz/cell metadata. The host-coherent scene
+table (113 records, set~0 binding~45) is updated immediately so live ray
+marching and shading see the edit without a scene or octree rebuild.
+\code{sceneParamsRevision()} increments whenever the packed table changes;
+SVSO includes this revision in its cache key.
+\item \textbf{Surface stage.} \code{ProceduralTextureSurface.comp} binds the
+288-byte parameter SSBO and evaluates \code{procEvaluateTexture(procTex,
+uv)}, a binding-free adapter calling \code{procEvaluateMaterial3D} at the
+canonical slice $q=(\text{uv},0.5)$. It writes linear RGBA8 albedo and an
+RGBA32F surface intermediate holding height, roughness and SDF cavity AO.
+\item \textbf{Normal stage.} \code{ProceduralTextureNormal.comp} takes the
+wrapped height gradient using the shared slope constant
+\code{kProceduralPreviewNormalScale = 0.016}, builds the encoded normal and
+combines a two-radius height cavity with the stored SDF cavity AO. It writes
+the normal, height, roughness and AO layers of the five existing arrays.
+\item \textbf{Preview and thumbnail.} When a combined preview is needed,
+\code{ProceduralTexturePreview.comp} lights the actual generated layers with
+the shared fixed studio light \code{procPreviewLighting()}. The material
+picker's \code{ProceduralTextureThumbnail.comp} runs one dispatch with
+$z=113$ layers: for every catalogue base it evaluates the centre and four
+wrapped height neighbours, derives a normal/cavity and applies the same
+preview lighting into one $64\times64$ RGBA8 layer.
+\item \textbf{Synchronization and transaction.} All stages run in one
+Synchronization2 command buffer through \code{runSingleTimeCommands()}:
+host-write to compute barrier, surface dispatch, storage barrier, normal
+dispatch, optional preview dispatch, output layer transitions from
+\code{GENERAL} to \code{TRANSFER_DST_OPTIMAL}, mip generation and final
+\code{SHADER_READ_ONLY_OPTIMAL}. No CPU texture generation or readback occurs
+in the normal path.
+\item \textbf{Throttled updates and profiling.} At most one pending base is
+generated per \code{update(dt)} call; steady state does no work. Optional
+GPU timestamp queries report surface/normal/preview timings, while stats
+track generations, dispatches, evictions, cache occupancy, intermediate and
+preview bytes and update latency.
+\end{enumerate}
+
+The generator registers sampled-image ImGui descriptors lazily for the shared
+preview and thumbnail array, rebuilds intermediates/descriptors in
+\code{onTextureArraysRecreated()} after a resolution change and regenerates
+assigned slots via \code{regenerateAssignedNow()}. Profiles and the quality
+preset persist in the app-level file \code{procedural_materials.bin} (magic
+\code{PROCPRO1}, version 2); scene bundles V6 append the quality block while
+older V1--V5 bundles load with safe defaults.
+
+\section{Active tracking and shader variant selection}
+
+Evaluating all 113 profiles for every ray sample would waste work, so
+\code{MyApp::preRenderPass()} supplies the published raymarch table's raw
+referenced brush indices to
+\code{ProceduralMaterialGenerator::setActiveSceneBrushes()}. The generator
+expands procedural brushes and explicit Texture Mixer entries with per-entry
+MSB through \code{MaterialMixLibrary}; an unconfigured generator or an
+unresolved active procedural brush keeps a conservative all-profile fallback.
+The resulting queries drive rendering decisions:
+
+\begin{itemize}
+\item \code{hasActiveProceduralMaterials()} selects the full procedural
+shading modules whenever an active procedural profile has live 3D shading
+enabled (\code{componentB.w > 0.5}).
+\item \code{hasActiveSdfMaterials()} and \code{maxSdfReliefMeters()} gate
+the displacement master, root rejection-box expansion and bias columns, and
+the procedural trace/CSG variant. \code{setActiveLabComposition(active,
+maxRelief)} adds the reserved Lab composition's live relief without touching
+the 113 base profiles or cache slots.
+\item Active procedural geometry is evaluated only when
+\code{Settings::displacementEnabled} is on. The default Minimal graphics
+preset leaves it off, so the primary march samples the flat base surface
+while active procedural profiles still use the full procedural solid shading
+pass for albedo, roughness, AO and wetness. Maximum enables true 3D CSG
+marching; \code{VULKAN_DISPLACEMENT=1/0} overrides the preset. Loaded-only
+scenes stay entirely on the flat trace and flat shade variants.
+\end{itemize}
+
+There are four octree compile variants:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l L{4.1cm}Y@{}}
+\toprule
+Variant & Macro & Behaviour and selection \\
+\midrule
+Flat trace & \code{OCTREE_NO_PROCEDURAL_SDF} & Excludes all procedural
+includes and branches; used for loaded-only frames and until a procedural
+trace job publishes. Guard 340,000~B. \\
+Procedural geometry-only trace & \code{OCTREE_PROCEDURAL_GEOMETRY_ONLY} &
+Keeps structural union/intersection/shift SDFs and conservative bounds;
+compiles out shading fBm, water masks, accent styling and full
+\code{Proc3Sample}. Guard 600,000~B. \\
+Full procedural solid shade & complete evaluator & Evaluates the single
+\code{Proc3Fields} for weights, colour, roughness, AO, wetness and Lab
+previews. \\
+Flat water shade / opt-in procedural water shade & default flat; full only
+with \code{VULKAN_PROCEDURAL_WATER=1} & The flat water module samples the
+baked procedural arrays for secondary solid hits by default; the full
+procedural water-only eval is opt-in because its cold RADV compile cost is
+very high and previously drove the reference machine into memory exhaustion.
+\end{tabularx}
+\caption{Octree procedural shader variants and selection policy. Current
+module sizes are checked by the test scripts against the flat 340,000~B and
+procedural 600,000~B guards.}
+\label{tab:proc3-variants}
+\end{table}
+
+On the first request, the renderer queues procedural trace and solid-shade
+pipelines as High-priority jobs on \code{PipelineManager::asyncCompiler()} and
+keeps the flat variant bound until the job publishes a handle; code logs the
+selected variant \code{trace=<flat|procedural> shade=<flat|procedural>} once per
+change. A cold RADV compile therefore never blocks the frame thread. The
+procedural trace job is skipped when the experimental SVSO virtual trace
+supersedes it (see \cref{chap:svso}).
+
+\section{Shared call sites and single-evaluation helpers}
+
+RADV's inliner and cold-compile memory use are sensitive to duplicate calls
+of the large procedural evaluator. The system deliberately funnels graph and
+legacy evaluation through a small number of static call sites:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{5.3cm}Y@{}}
+\toprule
+Helper & Role and invariant \\
+\midrule
+\code{proc3FamilySd} & One structural call site returning
+$\min(\text{sdSolid},\text{sdAccent})$, shared by
+\code{procMaterial3DSolidWorld}, shift fields and the geometry bridge. \\
+\code{proc3EvaluateFieldsLod} & One shading body taking a pre-evaluated
+\code{Proc3Fields}; wrapper \code{procEvaluateMaterial3DLod} builds the
+fields once. \\
+\code{proc3EvaluateBrushSampleAndHeightLod} & Fused shading sample plus
+normalized 0--1 geometry height from one per-entry evaluation; used by
+\code{evaluateCornerMix} for bump-driven mixers. \\
+\code{procEntryGeometrySd} & One tile-space structural field call site:
+graph \code{procGraphEvaluateGeometrySdf} when allowed and present, otherwise
+legacy \code{proc3FamilySd}. \\
+\code{procProceduralBrushGeometry} & Unified per-entry geometry loop for Lab
+relief, non-Lab shift/CSG and debug; computes shift metres and raw SD through
+the shared geometry call site. \\
+\code{procEntrySampleLod} & One-entry shading sample: graph studio sample
+when present/valid, legacy \code{procEvaluateMaterial3DLod} otherwise; same
+function used by ordinary brushes and Lab entries. \\
+\code{procEntryRaw} & Graph or legacy raw \code{sd}/\code{height} query with
+one graph and one legacy call site. \\
+\code{procGraphSampleToProc3} & Converts a valid \code{ProcGraphSample} to
+\code{Proc3Sample}; falls back to \code{procEvaluateMaterial3DLod} only when
+graph validity is zero. \\
+\bottomrule
+\end{tabularx}
+\caption{Shared single-call-site helpers in the procedural include folder.}
+\label{tab:proc3-helpers}
+\end{table}
+
+\section{Quality presets}
+
+\code{ProceduralSdfSettings} defines four presets packed into
+\code{qualityParams} (and stored with the profile persistence). Quality
+presets filter micro-detail and candidate work; they never disable true SDF
+geometry, movement of repetition lattices, seed positions or the displacement
+master.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l r r r Y r r@{}}
+\toprule
+Preset & Geometry & Shading & Octaves & Pebble radius & LOD filter &
+Eval budget \\
+\midrule
+Performance & 0.55 & 0.30 & 1 & 0 (1 cell, promoted when needed) & 1.00 & 1 \\
+Balanced & 0.85 & 0.70 & 2 & 1 ($3\times3\times3$) & 0.35 & 1 \\
+High Quality & 1.00 & 0.90 & 3 & 1 ($3\times3\times3$) & 0.15 & 1 \\
+Ultra Quality & 1.25 & 1.00 & 4 & 1 ($3\times3\times3$) & 0.00 & 2 \\
+\bottomrule
+\end{tabularx}
+\caption{Quality presets. Geometry detail scales micro-frequency and bump
+work, shading detail scales micro/roughness breakup and octave count, and the
+pebble radius chooses the bounded neighbour search; positions and seeds stay
+fixed.}
+\label{tab:proc3-quality}
+\end{table}
+
+\code{setQuality()} repacks the live scene table immediately and queues
+assigned baked slices and thumbnails for throttled regeneration.
+\code{VULKAN_SDF_QUALITY=performance|balanced|high|ultra} selects a preset for
+headless runs and \code{scripts/bench_sdf_materials.sh}. \code{BALANCED} is
+the default. Performance can still promote the pebble search to $3\times3\times3$
+whenever jitter plus radius could cross a cell face, keeping the field
+conservative.
+
+\section{Authoring, scenes and validation evidence}
+
+The \textbf{Procedural Materials} widget edits one of the 113 profiles, shows
+base and procedural brush indices, cache slot/layer/generation state and
+Material Group membership, offers loaded/procedural brush switches, exposes
+every colour/structure/imperfection/surface/3D-component control and seven
+GPU preview tabs (combined lit preview, albedo, normal, height, roughness, AO
+and loaded albedo source), plus resolution, cache occupancy and generator
+timings. The \textbf{Dynamic Materials} scene stamps the procedural Land Brush
+(MSB $|$ 255) over Open World terrain and warms all 32 group variations before
+frame 0, so widget edits regenerate slices without an octree rebuild. The
+\textbf{SDF Materials} scene builds nine test pads through the normal octree
+path: brick wall/floor, pebble ground, rock slab/boulder, grass/soil, snow,
+wet mud and wet pebbles, mixed quadrants, repetition stress and chunk/LOD
+continuity. The Test scene's material pickers use the generator's 64$\times$64
+GPU thumbnails to compare loaded and procedural entries side by side.
+
+Validation is layered: \code{tests/procedural_material_test.cpp} checks the
+288-byte layout, offsets, technique/water defaults, quality payload, MSB
+encoding, catalogue coverage and Minimal/Maximum displacement gates (2,481
+checks documented); \code{tests/universal_sdf_test.cpp} checks periodic
+waves, repetition/wrapped hashes, negative-coordinate safety, bounded pebble
+equivalence, shells, quality monotonicity and catalogue coverage;
+\code{tests/sdf_lipschitz_gpu_test.cpp} dispatches
+\code{ProceduralSdfValidation.comp} over all 113 profiles and the snow
+validator on the GPU. \code{scripts/test_procedural_materials.sh},
+\code{scripts/test_universal_sdf.sh} and \code{scripts/bench_procedural_testshape.sh}
+run CPU tests, shader-size guards, headless Test/SDF/Dynamic Materials scenes,
+live edits, all-family/all-base generation and the loaded/procedural
+Minimal/true-displacement matrix, scanning logs for validation errors.
+Representative measurements recorded in the documentation on the RADV 680M
+debug build include about 1--7~ms GPU for a 113-family texture's surface and
+normal stages at $1024^2$, with all 113 bases generating cleanly and exercising
+LRU eviction.
+
+\begin{pitfallbox}[Stale claims to avoid]
+\begin{itemize}
+\item Procedural wetness/puddles are a shading film and puddle mask, not a
+separate ray-marched water volume. Real water bodies remain the water layer
+roots; snow remains its own volumetric shell.
+\item The five texture arrays keep the original channel set: there is no
+separate metallic or specular map. Metallic response is expressed through
+roughness/gloss and shading energy shifts, and the baked arrays are
+preview/fallback only, not the 3D source of truth.
+\item The catalogue has 113 profiles but only 41 cache layers; painting more
+than 41 distinct procedural materials simultaneously evicts LRU slots and
+falls back to loaded layers until regenerated. It is not a 113-slot GPU
+cache.
+\item The default Minimal preset disables the true-displacement/CSG march,
+not the live procedural shading evaluation. Do not describe Minimal as
+``loaded textures only'' when the scene has active procedural brushes; do not
+describe Maximum as required for procedural shading.
+\item \code{ProceduralMaterialGenerator} does not generate textures on the
+CPU and never reads texture data back to the CPU in the normal path. The
+\fpath{services/ProceduralTextureSettings.hpp} header comment calling the
+record 256 bytes is stale; the pinned record is 288 bytes.
+\item Procedural 3D coordinates are world-anchored isotropic tile coordinates
+and are not routed through surface-mapping charts; the per-material surface
+mapping selector applies to loaded textures, dynamic snow, raster helpers and
+debug views. The baked arrays also resolve through \code{BrushMap} only as
+fallback/preview.
+\item Do not claim per-brick/per-pebble Vulkan objects, triangle meshing or a
+QEF cache on the procedural geometry path. The geometry is evaluated per
+sample as SDFs on periodic lattices with conservative bounds.
+\end{itemize}
+\end{pitfallbox}
+
+\begin{retiredbox}[Rejected procedural shortcuts]
+The earlier design used painted 2D patterns and a single four-component shell
+without a per-material technique, heuristic Lipschitz scaling
+($1+0.65e+0.20b$ and $1/(4\,\text{cells})$), feature-wavelength step floors and
+an inverse-height parallax mapping substitute for true geometry. Those
+approximations were replaced by explicit per-family SDF recipes, the CPU
+analytically derived Lipschitz/cell metadata, true bounded CSG or SurfaceShift
+composition, and the geometry-only/full compile split. The old heuristics are
+not live fallbacks; they survive only as history notes.
+\end{retiredbox}
+
+\begin{metricbox}[Conservative bound validation]
+GPU finite-difference validation over all 113 profiles
+($113\times512$ samples) reports maximum actual-gradient/declared-bound
+ratios of 0.9992 for the combined field, 0.9992 for the primary solid, 0.7026
+for the accent field and 0.9992 for SurfaceShift, with a 1.03 acceptance
+limit. The snow validator reports 0.0145 for snow height and 0.1478 for the
+combined snow shell. These ratios validate the analytic CPU derivation against
+the real shader recipes; they are not an FPS claim.
+\end{metricbox}

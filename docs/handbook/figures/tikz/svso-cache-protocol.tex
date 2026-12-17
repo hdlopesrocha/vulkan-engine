@@ -1,0 +1,41 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % key layout
+  \node[font=\small\bfseries] at (4.9,3.35) {(a) 192-bit cache key and per-slot lifecycle};
+  \foreach \i/\lab/\col in {
+    0/{key0: node/\allowbreak depth/\allowbreak strategy}/{blue!8},
+    1/{key1: path + material}/{blue!8},
+    2/{key2: table rev L}/{green!8},
+    3/{key3: table rev H}/{green!8},
+    4/{key4: material rev L}/{orange!10},
+    5/{key5: material rev H}/{orange!10}} {
+    \filldraw[fill=\col,draw=ink!35] (\i*1.62,2.45) rectangle ++(1.55,0.54);
+    \node[align=center,text width=1.42cm,font=\tiny] at (\i*1.62+0.775,2.72) {\lab};
+  }
+  \node[note,anchor=west] at (0.0,2.12)
+    {40 B entry: six key words, state (empty/writing/ready), lower, upper, flags};
+  % state machine
+  \node[box,fill=white,draw=ink!50] (empty) at (0.95,0.95) {0 empty};
+  \node[box,fill=orange!8,draw=accent2!70] (writing) at (3.9,0.95) {1 writing};
+  \node[box,fill=green!8,draw=good!65] (ready) at (6.95,0.95) {2 ready};
+  \draw[flow] (empty) -- node[above] {CAS 0$\to$1} (writing);
+  \draw[flow] (writing) -- node[above,align=center] {write key + bounds\\then barrier + exchange} (ready);
+  \draw[flow] (writing.south) .. controls (2.8,-0.15) .. (empty.south)
+    node[below,pos=0.45] {invalid bounds: reset};
+  \node[note,align=center,text width=2.0cm] at (7.1,-0.05) {reader checks full key\\+ finite bounds};
+  % frame clear
+  \node[phase,text width=4.4cm] at (2.0,-0.15) {\code{vkCmdFillBuffer} clear\\$\rightarrow$ TRANSFER$\to$FRAGMENT barrier};
+  \node[phase,text width=2.45cm] at (5.35,-0.15) {fragment shader\\reads/writes slot};
+  \draw[flow] (4.25,-0.15) -- (2.75,-0.15);
+  \node[note] at (4.9,3.72) {per-frame-slot direct-mapped table: default 16{,}384 entries $\times$ 3 slots};
+\end{tikzpicture}
+\caption{The SVSO shared cache. The key includes the real node index, subdivision
+depth/strategy, octant path, material code, full 64-bit octree table revision
+and 64-bit material/Lab/transform revision. An entry is claimed by an atomic
+compare-swap and becomes immutable once published (state 2); collisions are
+treated as local misses without waiting. Each frame slot is cleared by a GPU
+transfer fill before use, and the per-slot fence wait guarantees the previous
+frame is complete.}
+\label{fig:svso-cache-protocol}
+\end{figure}

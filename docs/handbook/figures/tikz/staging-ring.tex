@@ -1,0 +1,26 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[box,fill=blue!7,text width=2.7cm] (cpu) at (1.45,2.95) {CPU writer\\scene/brush data};
+  \node[box,fill=green!7,text width=3.0cm] (ring) at (5.05,2.95) {staging ring\\host-visible persistent map};
+  \node[box,fill=orange!8,text width=2.9cm] (upload) at (8.65,2.95) {\code{UploadManager}\\queue copy/semaphore};
+  \node[box,fill=purple!7,text width=2.7cm] (dev) at (12.05,2.95) {device-local\\buffer/image};
+  \draw[flow] (cpu) -- (ring);
+  \draw[flow] (ring) -- (upload);
+  \draw[flow] (upload) -- node[above] {barrier + submit} (dev);
+  % timeline slots
+  \foreach \i/\col in {0/blue!7,1/orange!7,2/green!6} {
+    \filldraw[fill=\col,draw=ink!35,rounded corners=1pt] (\i*3.55+0.2,0.65) rectangle ++(3.0,1.15);
+    \node[align=center] at (\i*3.55+1.7,1.22) {frame slot \i\ staging slice\\recorded copy + barrier};
+  }
+  \node[note,anchor=west,text width=13.4cm] at (0,0.05)
+    {ring memory is recycled only after its submission fence/timeline point completes;\\device-local uploads use \code{TRANSFER_WRITE -> SHADER_READ} layout/access barriers;\\deferred destruction waits for the fence associated with the resource's last use};
+\end{tikzpicture}
+\caption{Host-to-device upload architecture. CPU producers write into a
+persistent mapped staging ring; uploads are recorded with the frame's command
+buffer and synchronised into device-local resources with explicit barriers and
+timeline/fence tracking. Read-only tables (octree nodes/roots, procedural
+profile tables, hit records) stay immutable once published so passes can share
+them without cross-frame races.}
+\label{fig:staging-ring}
+\end{figure}

@@ -137,11 +137,11 @@ once at renderer init; the table never reallocates.
 
 `shaders/includes/procedural/ProceduralMaterialScene.glsl` routes the reserved
 lab brush to the new lab evaluator (shading uses `procEvaluateLabSampleLod`
-  with the per-sample pixel footprint from `proc3EvaluateBrushSampleLod`, while
+  with the per-sample pixel footprint from `proc3EvaluateBrushSampleAndHeightLod` (via `procEntrySampleLod`), while
   geometry keeps full octave detail):
 
 - **Geometry:** `procLabComputeWeights()` supplies the same spatial blend
-  weights to geometry and shading. `procLabGeometryDisplacementMeters()` sums
+  weights to geometry and shading. The raymarch field path routes through `procProceduralBrushGeometry()` (shared with non-Lab procedural geometry), while `procLabGeometryDisplacementMeters()` remains the debug/preview helper that sums
   each active entry's true 3D SDF relief field (`procMaterial3DShiftWorld`) at
   its own mapping coordinate, scale and entry weight; the raymarcher uses that
   composed scalar displacement in `rmBaseFieldExLip`, a composed conservative
@@ -323,6 +323,10 @@ and explicit background coverage.
   graph SDF / legacy scalar relief field on the viewer object's base octree
   SDF; separate per-material solids are not re-stamped into the octree.
   Material/graph edits stay GPU-only and never require an octree rebuild.
+- The experimental Shared Virtual SDF Octree controls (`docs/virtual_sdf_octree.md`)
+  are off by default; when enabled, their diagnostic views 138–147 (`Virtual
+  SDF ...`) are available from the Debug Mode list while viewing the lab and
+  work across active lab compositions.
 - The lab is intended for a single viewer object and bounded entry/graph count
   (8 stored compositions, 24 graph nodes and six material slots per graph);
   the 113 global catalogue profiles remain owned by

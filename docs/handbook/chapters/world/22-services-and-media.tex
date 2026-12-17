@@ -1,0 +1,584 @@
+\chapter{Services, video textures and audio analysis}
+\label{chap:services-media}
+
+\fpath{services/} collects the heavier CPU/GPU subsystems that do not belong to
+a scene document or a single renderer: procedural material generation and
+validation, the precomputed mixing-noise library, on-demand video decoding
+and texture ring management, impostor capture, real-time audio analysis,
+GPU octree topology, particle physics for water droplets and the procedural
+SDF texture studio catalogue. Services own their device resources and
+lifecycle explicitly; scenes, loaders and widgets never reach into Vulkan
+state directly. This chapter documents the service contracts and the video,
+audio, noise, impostor, topology and validation services. The font-to-SDF
+\fpath{text/} subsystem is covered in the geometry/text chapter (chapter 8 in
+the current ordering; see \fpath{docs/text-sdf.md}) and is noted here only as
+a separate shared subsystem; particle physics and
+droplet rendering are covered with water, and procedural material generation
+with materials.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.7cm}L{3.1cm}Y@{}}
+\toprule
+Module & Owner / lifecycle & Responsibility and bindings \\
+\midrule
+\code{Service.hpp} & Base interface & Minimal \code{init(VulkanApp*)} and \code{cleanup()} contract for services that use that interface; destructor is virtual. Several services expose equivalent explicit lifecycle methods with their own setup arguments. \\
+\code{NoiseTextureLibrary} & App/material setup & Generates a seamless 256 by 256 R8 \code{sampler2DArray} of 8 Perlin slices once on the CPU (seed 1 default), uploads once and binds at set 0 binding 14. Both material-mixing levels sample it; no mixing Perlin is evaluated in shaders. \\
+\code{VideoTextureService} & App setup, worker threads and main thread & On-demand FFmpeg decode (Vulkan Video, VAAPI or software), RGBA conversion and derived R8 roughness into a three-layer upload ring per logical slot; capped 8-level mip chain regenerated on upload; timestamp playback, upload coalescing, loop-frame cache, visibility gate, persistent upload timeline and stable-id deferred staging release. See section on video below. \\
+\code{AudioAnalyzer} & Widget-owned, pure CPU & Self-contained radix-2 FFT (512--4096 samples), selectable window, one-pole smoothing, bass/mid/high energy, beat detection, waveform ring and idle decay; zero steady-state allocation. Feeds music-reactive materials and water. \\
+\code{ImpostorService} & App-owned, \code{Service} interface & Wraps \code{ImpostorCapture}: captures 20 Fibonacci views for 3 grass billboard types into 60-layer 256 px albedo/normal/depth atlases with 9 mips, waits on the capture fence, rewires the vegetation renderer descriptors and exposes view selection and ImGui previews. \\
+\code{OctreeTopologyCompute} & Renderer/service, up to 8 worker lanes & Optional virtual-refinement compute followed by \code{OctreeTriangles.comp} writing packed vertex/index pools; per-lane input buffers, descriptor sets and submission slots; overflow releases and retries a larger target span; no CPU fallback. \\
+\code{ParticlePhysicsSim} & App-owned droplet controller & Device-local sphere particles with spatial hash, SDF terrain contact against the flattened \code{OctreeGpuNode} region, water-plane contact and Jacobi contact solve. See the water chapter. \\
+\code{ProceduralMaterialGenerator} & App-owned GPU service & Generates the 113 procedural material slices, previews and 64 by 64 thumbnails through shared procedural evaluators; detailed in the procedural materials chapter. \\
+\code{ProceduralSdfGraphValidation} & CPU, called by studio UI/tests & Static validation of an authored procedural SDF graph: bounded node count, earlier-input references, finite parameters, material/scale ranges, output validity, quality score, errors and warnings. \\
+\code{ProceduralSdfValidation.comp} & Test-only compute shader & Numerical check over all 113 profiles that actual central-difference gradients stay within the packed conservative Lipschitz bounds. \\
+\code{SnowValidation.comp} & Test-only compute shader & Numerical check of the snow height gradient and combined snow-shell gradient against the snow Lipschitz bound on a 64 by 64 grid. \\
+\bottomrule
+\end{tabularx}
+\caption{Service module responsibilities, ownership and interfaces.}
+\label{tab:service-modules}
+\end{table}
+
+\begin{keyidea}[: Services are explicit resource owners]
+A service is constructed and initialized on the render thread before the
+first frame that uses it, owns its buffers, images, samplers, pipelines and
+descriptor pools, and releases them while the device is still valid in
+reverse creation order. No service relies on a global mutable singleton;
+worker threads own their own input buffers or staging slots. The one
+documented exception is the per-lane registry used by the topology compute
+service, which is protected and binds a worker to an unused lane on first
+use.
+\end{keyidea}
+
+\section{Video texture subsystem}
+
+Video clips are animated materials. Each loaded clip owns one \emph{logical}
+slot in a dedicated video texture array; a material of kind \code{Video}
+references that logical slot through its \code{textureIndex}, so several
+materials can share one clip and clips can be loaded or unloaded at runtime
+without touching the ordinary material texture arrays. The source file stays
+compressed and is never fully decoded: a worker decodes only the frame its
+playback timestamp asks for, converts it to packed YUV and uploads the newest
+published frame into one physical layer of the clip's upload ring. The video
+shape shaders are analytic displaced SDFs, not octree geometry.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[io,text width=2.15cm] (raw) at (1.25,4.15) {\textbf{Raw masters}\\\code{assets/videos/raw/}\\\code{base} or \code{extra}};
+  \node[box,text width=2.35cm] (conv) at (3.95,4.15) {\textbf{convert\_}\allowbreak\textbf{videos.sh}\\square 1024, H.264,\\short GOP, faststart};
+  \node[io,text width=2.45cm] (clips) at (6.95,4.15) {\textbf{Converted clips}\\\code{assets/videos/}\\\code{base} or \code{extra}\\staged to \code{bin/}};
+  \node[cpu,text width=2.55cm] (worker) at (1.6,2.35) {\textbf{Worker per clip}\\FFmpeg demux/decode\\Vulkan Video, VAAPI\\or software};
+  \node[mem,text width=2.35cm] (yuv) at (4.35,2.35) {\textbf{Packed YUV R8}\\1.5 B/px; luma\\plus interleaved chroma};
+  \node[mem,text width=2.35cm] (stage) at (7.25,2.35) {\textbf{Host-visible staging}\\4 slots per clip\\plus loop cache};
+  \node[gpu,text width=2.75cm] (gpu) at (4.25,0.65) {\textbf{GPU conversion}\\RGBA8 + derived R8\\roughness map; explicit\\sRGB-to-linear step};
+  \node[gpu,text width=2.75cm] (ring) at (7.55,0.65) {\textbf{Video array ring}\\slot times 3 layers;\\8 mip levels; albedo\\and R8 roughness arrays};
+  \node[gpu,text width=2.7cm] (present) at (11.35,0.65) {\textbf{Shape pass + composite}\\sample published layer;\\displaced SDF and bump;\\blend after solid/water};
+  \draw[flow] (raw) -- (conv);
+  \draw[flow] (conv) -- (clips);
+  \draw[flow] (clips) |- (worker);
+  \draw[flow] (worker) -- (yuv);
+  \draw[flow] (yuv) -- (stage);
+  \draw[flow] (stage) -- (gpu);
+  \draw[flow] (gpu) -- (ring);
+  \draw[flow] (ring) -- (present);
+  \draw[sync] (stage.south east) to[bend left=18] node[below,pos=0.45] {persistent upload timeline + frame wait} (ring.north);
+  \node[note,anchor=west,text width=12.8cm] at (0.0,-0.45)
+    {visibility gate: when no video shape is active, requests, decodes and uploads stop while clocks advance; becoming visible issues one fresh request per clip;};
+  \node[note,anchor=west,text width=12.8cm] at (0.0,-0.92)
+    {publication: new uploads rotate through ring layers; the main thread publishes the newest completed layer and registers its timeline wait for the sampling frame.};
+\end{tikzpicture}
+\caption{Video decode, conversion, upload ring and presentation pipeline.}
+\label{fig:video-ring-pipeline}
+\end{figure}
+
+\subsection{Assets, conversion and staging}
+
+Raw masters live in \code{assets/videos/raw/base/} and
+\code{assets/videos/raw/extra/} and are never read by the engine or scanned at
+runtime. \fpath{scripts/convert_videos.sh} is the only conversion and staging
+path; it crops to the center square, encodes H.264 with default
+\code{VIDEO_CRF=26} and \code{VIDEO_PRESET=veryfast}, converts to 8-bit
+\code{yuv420p}, drops audio, sets a short GOP (\code{-g 30 -keyint_min 15
+-sc_threshold 0}, about 0.5 s seek latency at 30 fps), writes the
+\code{engine-video-texture} comment tag and uses \code{+faststart} for quick
+playback. Default size is 1024 by 1024 to match the default material texture
+array size. Converted clips live under \code{assets/videos/base/} (three
+committed default clips) and \code{assets/videos/extra/} (optional local
+library); \code{make videos} and \code{make videos-extra} are thin wrappers.
+Every normal build stages the converted clips by copying them into
+\code{bin/assets/videos/} (no ffmpeg needed for staging). At runtime
+\code{VideoTextureService::listAvailableVideos()} scans
+\code{assets/videos/base} and \code{extra} relative to the working directory
+first (the staged copies when running from \code{bin/}) and then
+\code{../assets/videos/base} and \code{extra}, deduplicating by basename.
+\code{assets/videos/raw/} is never scanned. FFmpeg development libraries are
+an optional build dependency: without them the service compiles to a stub,
+\code{backendCompiledIn()} is false, the default video cube is disabled and
+video test shapes are skipped with an explicit log error rather than painted
+with a stand-in. The Video Textures widget can load and unload clips, play,
+pause, loop, change rate, seek, share a clock across clips, display backend,
+resolution, clock and instrumentation, and expose the Bump \& Carving
+controls; \code{VULKAN_NO_VIDEO=1} disables the service, and
+\code{VULKAN_VIDEO_SLOTS} sets slot capacity (default 8, maximum 32;
+each slot allocates three physical array layers).
+
+\subsection{On-demand decoding and playback scheduling}
+
+The decode backend is probed per clip, best first: Vulkan Video (libavcodec's
+\code{vulkan} hwaccel, requiring \code{VK_KHR_video_decode_queue} and the
+codec extension), VAAPI (first render node) and software. Device creation is
+not proof that a codec can decode with a backend because libavcodec can
+silently fall back to software, so the negotiated pixel format confirms the
+backend per clip; a failed candidate is dropped for the session and the next
+one tried, and the result is reported in \code{VideoState::backend}. A clip is
+never fully decoded: only the codec's reference frames and the packed YUV
+image of the last published frame exist on the host. The playback clock
+advances by frame delta times the playback rate. While the decoder is behind,
+requests are capped at 30 Hz so a 60 fps clip cannot supersede every worker
+attempt before a decode completes; when caught up, the request interval
+drops to the clip's native frame interval. A target one frame behind the last
+decoded position is covered by decoding the next frame; only a backwards jump
+(loop wrap or explicit seek) or a jump beyond the forward budget triggers a
+seek, which maps to the closest preceding keyframe
+(\code{AVSEEK_FLAG_BACKWARD} plus flush) and decodes forward. VFR streams use
+\code{best_effort_timestamp}. Only the newest published frame is uploaded;
+older queued frames are dropped and their staging slots returned
+(\code{uploadsCoalesced}). Requests for an already materialized timestamp are
+answered from the published frame; while a new frame is not ready the
+material keeps sampling the previous one, so the render loop never waits.
+
+A looping clip keeps one packed frame near its start in a small loop-frame
+cache (about 1.5 MiB at 1024 squared). On a loop wrap the worker publishes
+the cached frame straight from host memory through one non-blocking staging
+slot and then seeks/decodes in the background, so the loop point does not
+wait for a keyframe seek. The cache never grows with clip length and is only
+filled while looping is enabled. Pausing is independent of visibility: a
+paused clip starts no new decode work but still uploads the frame it already
+requested so the pause point is exact. Visibility is driven by the renderer,
+not the widget: \code{MyApp::preRenderPass()} calls
+\code{VideoTextureService::setVisible()} with whether a video shape is active.
+While invisible, every clip keeps advancing its clock but requests, decodes
+and uploads nothing; queued frames are dropped and their staging slots
+released (\code{uploadsSkippedInvisible}). Becoming visible issues one fresh
+request per clip for its current clock, resuming at the right timestamp with
+one seek instead of decoding the whole elapsed clock.
+
+\subsection{Upload ring, mip chain and derived maps}
+
+Each logical slot owns \code{kLayerRing = 3} physical array layers in the
+dedicated video array: physical layer \code{slot * 3 + ring}. At most two
+uploads are in flight; an upload picks a ring layer that is neither currently
+published nor marked \code{ringBusy}, and a frame samples the layer
+published by the most recently completed upload. The material ABI does not
+change: a material's \code{textureIndex} and \code{VideoState::slot} stay
+logical, and \code{sampleLayer(slot)} maps them to the physical layer.
+Three layers cover three frames in flight: one layer is sampled while at most
+two uploads occupy the others, so an upload can never overwrite the layer a
+frame is reading.
+
+Each physical albedo layer is \code{VK_FORMAT_R8G8B8A8_UNORM} with a
+mip chain capped at eight levels (\code{kMaxMips = 8}: 1024 squared stops at
+8 by 8, about 5.3 MiB per layer with the chain). The chain is regenerated on
+the same upload command buffer immediately after the base level is written,
+so minified sky/terrain sampling and the ray-marched bump height sample
+filtered levels instead of aliasing single texels. Storage images cannot use
+an sRGB format qualifier in GLSL and RADV does not advertise
+\code{VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT} for
+\code{VK_FORMAT_R8G8B8A8_SRGB}, so the conversion compute shader keeps an
+explicit sRGB-to-linear step; the array is linear RGBA8. Alongside the
+albedo array, the service owns a derived \code{R8_UNORM} roughness array of
+the same logical slots and physical layers, one mip level, no mips. The
+conversion compute shader derives it from the frame's luma/detail once per
+uploaded frame (high-contrast detail becomes glossier); the sampled array
+view remaps \code{(R,R,R,R)} so shaders that read \code{.a} see roughness.
+There is no derived normal, height or second roughness pass. Memory for the
+shared arrays at the default 8 slots and 1024 squared is about 127 MiB for
+the albedo ring plus its mips and about 24 MiB for the R8 roughness array;
+per clip the packed YUV image is about 1.5 bytes per pixel, four host-visible
+staging buffers hold the same size, and the optional loop cache holds one
+more packed frame.
+
+\subsection{Synchronization and lifetime rules}
+
+Upload command buffers are recorded on the main thread inside the per-frame
+update after present and submitted asynchronously on the graphics queue. The
+ordering contract has two halves. First, \emph{read before write}: the submit
+waits on the newest frame-timeline value recorded by the update, so the
+conversion cannot overlap any frame submitted so far and cannot overwrite a
+layer an in-flight frame samples. Queued behind the current frame, this wait
+is already satisfied by queue order on a single queue. An older history entry
+is not safe: publication lag can keep a ring layer current for more than
+three frames, so ring age does not bound which frames sampled it. Second,
+\emph{write before read}: an upload signals a persistent service
+\code{uploadTimeline} at a fresh value instead of creating a binary semaphore
+and fence per upload. The deferred fence callback records completion with a
+stable clip id and clears \code{ringBusy}; the main thread's update then
+registers the exact timeline wait for the next frame submission through
+\code{addCompositeTimelineWait()} and publishes the new layer as current.
+Publication is delayed to the main thread so no frame can observe the new
+layer between upload completion and its timeline dependency being queued.
+The first frame that samples the new layer waits on the upload timeline; the
+frames in between keep sampling the previous layer without waiting.
+
+Within the upload command buffer, the packed YUV image transitions
+\code{SHADER_READ_ONLY} to \code{TRANSFER_DST} and back,
+\code{VideoYuvToRgba.comp} writes the albedo ring layer (transitioned
+\code{SHADER_READ_ONLY} $\to$ \code{GENERAL} $\to$ \code{TRANSFER_DST})
+and the derived R8 layer in its tracked layout, the mip chain is generated
+from the new base level, and the layer finishes in
+\code{SHADER_READ_ONLY_OPTIMAL}. Every physical layer has its own albedo
+and derived storage views, tracked layouts and conversion descriptor set. The
+staging slot is released from a \code{deferDestroyUntilFence()} callback that
+resolves the clip by a stable \code{Video::id} rather than by its index in a
+loaded vector, so a load/unload between submit and fence retirement releases
+the correct clip's slot exactly once and an older callback cannot touch a
+layer reused by a newer clip. Unloading joins the clip worker first; if one
+of its uploads is still in flight, the black clear of all three ring layers is
+deferred until that upload retires and skipped if a newer clip has already
+claimed the slot (a newly loaded clip primes its whole ring on load). The
+clear executes synchronously on the graphics queue after the clip's last
+submitted upload, and the clip's GPU objects stay registered until the
+service is destroyed so no deferred callback can observe a dangling slot. A
+single-graphics-queue host still queues uploads between two frames; the ring
+and persistent timeline remove the per-upload fence/semaphore churn and frame
+bubble but do not create hardware overlap with a render pass on that queue.
+
+\begin{invariantbox}[: Published layer and ring safety]
+A frame only ever samples the physical layer returned by
+\code{sampleLayer(slot)}, and the frame submission registers a timeline wait
+for the exact upload value that wrote that layer before it is published. A
+new upload never targets the published layer or a layer marked busy. The
+deferred staging release is keyed by stable clip identity and layout
+ownership, never by loaded-vector index. The visibility gate may stop all
+decode/upload work, but clocks keep advancing so a reappearing clip resumes at
+the correct timestamp with one request.
+\end{invariantbox}
+
+\subsection{Video materials, displaced shapes and bump}
+
+\code{MaterialProperties} gained a material \code{kind} (\code{Texture},
+\code{Video} or \code{Water}), a logical \code{textureIndex}, angular mapping
+origin, 19 Photoshop-style blend modes and a \code{VideoBumpSettings} block.
+Texture-coordinate technique remains per-vertex; triplanar derives UVs from
+world position on the GPU, and only \code{Custom} consumes the painted UV.
+All video test shapes use one triplanar repeat per 40 m radius/half extent so
+the visible pattern and raymarched relief share a metric Spatial Scale.
+
+The original demo \code{VideoCube} (half extent 64 m, origin) and the six
+test entries (\code{VideoSphere1..3}, radius 40, and \code{VideoCube1..3},
+half extent 40) stamp no octree geometry. They are rendered by the video
+layer pass as analytic implicit surfaces displaced by the Albedo-derived
+height field: sphere \code{F(p) = length(p - center) - radius - H(dir(p))}
+or cube \code{F(p) = sdBox(p - center, halfExtent) - H(dir(p))}, with the
+march bounded by the exact height interval for the sphere (outer radius plus
+maximum height, inner radius plus minimum height when positive) and by the
+outer box for the cube, with an inner cutoff only for a raised shell. The
+march projects each sample onto the undisplaced base surface so the video
+pattern stays locked to the shape, uses four-sample batches (32 samples plus
+4 bisections when bump is active; 256 plus 8 when bump is off), and writes
+the lit colour plus a packed blend-mode byte in alpha and the displaced depth.
+The original cube uses \code{Screen} blending on slot 0; the six test shapes
+use reserved \code{Normal}-blended slots 0..2 (three logical clip slots).
+Blend modes require the finished scene colour because a forward draw cannot
+read its destination, so the video layer renders into its own colour/depth
+target after solid and water and the post composite composites it as
+\code{Solid} $\to$ \code{Water} $\to$ \code{Video}, occluding video fragments
+against solid/vegetation depth and applying the mapped blend mode from
+\code{BlendModes.glsl}.
+
+\code{VideoBump.glsl} derives relief from Albedo alone. It extracts one scalar
+with a selectable mode (Rec. 709 luminance, red, green, blue, maximum RGB,
+minimum RGB or HSV saturation), transforms it (linear, power, smoothstep,
+threshold, levels or contrast pass-through), applies an independent contrast
+multiplier around 0.5, adds the height offset (default $-0.5$), multiplies
+strength and the signed world height scale (default $+10$ m, range
+$-100$ to $+100$ m, 0.1 m steps). Spatial Scale is the metres per Albedo
+repeat (default 10 m; 40 m for the test shapes), clamped to 0.1..1000 m, and
+the geometry march uses a stable LOD of \code{log2(0.10 * textureSize)} so
+texel static cannot fold into the silhouette. The shading normal is
+reconstructed from central differences of the same final height field over
+a two-texel span clamped to 2--10\% of the Spatial Scale, so the normal uses
+the same displayed texels as the colour and the pattern stays metric.
+Positive height raises and negative height carves the silhouette; zero scale
+or the disabled toggle preserves the base geometry and normal. Ambient
+occlusion remains independent and unchanged. The full control ranges and
+blend-mode list are documented in \fpath{docs/videos.md}.
+
+\paragraph{Inactive pass and diagnostics.}
+\code{VideoRenderer::hasActiveShape()} gates the pass: when no video shape is
+selected, the pass is not recorded at all (no full-resolution clear, no
+layout transitions, no draw) and the application binds the renderer's 1 by 1
+alpha-zero dummy image, laid out shader-read-only, to both composite video
+inputs. Alpha zero decodes as ``no video'', so a target left from a previous
+scene cannot bleed through after switching to a scene without a video shape,
+and the benchmark reports \code{video=0}. Video diagnostics include
+\code{VULKAN_VIDEO_DEBUG=1} (periodic per-clip slot, physical layer,
+backend, clock, visibility, decoded/submitted/completed frames, uploads per
+second, seeks, cache and loop-cache hits, coalesced frames, skipped work,
+superseded requests, stage CPU timings and bytes) and
+\code{VULKAN_VIDEO_BENCH=1} (sequential decode throughput, random seek and
+decode latency, backend/codec, resident bytes versus a fully decoded copy).
+Upload counters split at submit and fence retirement: \code{framesSubmitted}
+increments when the upload command buffer is queued and \code{framesUploaded}
+when its fence retires. The convert, mip, submit and latency timings are CPU
+record times plus fence-callback latency, not GPU timestamps; GPU timestamps
+for conversion, mips and upload copy remain future work, and the profiler's
+\code{video} interval covers only the video render pass.
+
+\begin{metricbox}[: Video performance report results]
+The video performance report found two separate cost centres: the displaced
+SDF shape pass and the decode/upload path. Current R2/R3/R4/R6/R7/R8/R9/R10
+changes gate the pass and clears, make the SDF march LOD-coherent, replace
+the RGBA derived array with R8 roughness, cap the albedo mip chain at eight
+levels, coalesce uploads, skip invisible work, add the loop-frame cache and
+adaptive request cadence, use a three-layer upload ring with a persistent
+upload timeline and publish deferred staging release by stable id. In current
+160-frame runs the displaced-SDF shape pass measured 0.40--1.27 ms for the
+VideoSphere1, VideoCube1 and original cube, down from 10--16 ms before R3,
+and a non-video scene reports \code{video=0.000}. Historical baseline
+measurements in the report include 173 fps sequential decode
+(5.8 ms/frame) and 112 ms random seek on a 60 s 30 fps clip, 183 fps/92 ms on
+a 10 s 24 fps clip, 4.5 MiB resident video bytes versus 7200 MiB and 960 MiB
+for naive all-frames RGBA storage (0.06\% and 0.47\%), and a shape pass that
+previously cost 8.7--16.9 ms across test shapes and 51.2 ms for a
+screen-filling original cube. Cold shape shader compilation after edits can
+still dominate the first frame on an iGPU, which is what the persistent
+pipeline cache mitigates.
+\end{metricbox}
+
+\begin{retiredbox}[: Rejected video shortcuts and the old upload path]
+R5 proposed storing video frames in an sRGB hardware format to remove the
+per-pixel linearization; RADV does not expose
+\code{VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT} for an RGBA8 sRGB storage
+image, so the explicit linearization step remains and R5 is not implemented.
+The old 11-level mip chain and RGBA derived roughness array were replaced by
+the 8-level capped chain and single-channel R8 derived map. The per-upload
+binary semaphore, per-upload fence object and old index-keyed staging release
+are gone in favour of the persistent upload timeline, three-layer ring and
+stable-id deferred callback. The video pass had also been recorded even with
+no active shape; it is now fully skipped. These retired paths must not be
+reintroduced as shortcuts around the ring publication or visibility gate.
+\end{retiredbox}
+
+\begin{pitfallbox}[: Video ring publication and visibility traps]
+Do not publish a new layer from the deferred fence callback: a frame could
+sample it before the main thread registers its timeline wait. Do not key
+staging release or unload by the loaded-vector index, because a load or
+unload can shift indices while an upload is in flight; stable ids are
+mandatory. Do not wait on an older frame timeline value instead of the newest
+value when starting an upload: publication lag can keep a ring layer current
+for more than three frames. On unload, join the worker first and defer the
+ring clear behind an in-flight upload, skipping it if a new clip already
+claimed the slot. Finally, never let the visibility gate discard a paused
+clip's already requested frame: pausing must upload that frame for an exact
+pause point.
+\end{pitfallbox}
+
+\section{Audio analysis and music-reactive materials}
+
+\code{AudioAnalyzer} is a self-contained pure-CPU class with no audio-library
+or UI dependency. It uses an iterative radix-2 Cooley--Tukey FFT with bit
+reversal, selectable FFT size snapped to \{512, 1024, 2048, 4096\} (default
+2048), and a selectable pre-FFT window (Hann, Hamming, Blackman or
+rectangular). \code{analyzeWindow()} takes exactly one mono window of
+\code{fftSize()} samples at a sample rate, computes the time-domain peak,
+applies the window, performs the in-place FFT and forms normalized linear
+magnitudes (a full-scale sine reads about 0.5 with a Hann window). The
+analyser keeps a smoothed spectrum using a one-pole update with a
+selectable smoothing coefficient, computes spectral power shares in three
+self-normalizing bands (bass 20--250 Hz, mid 250--4000 Hz, high
+4000--20000 Hz, clamped to Nyquist), smooths the overall amplitude and runs
+a beat detector comparing the current peak with a slow energy follower.
+The beat threshold defaults to 1.4 and is clamped to 1.05..3.0;
+\code{beatIntensity} rises to $0.35+0.65s$ where $s$ is the normalized peak
+excess and decays by 0.90 between updates (or exponentially with time
+constant 4 per second during idle). A circular waveform history stores up to
+4,096 raw samples. All buffers are allocated only when the FFT size or window
+type changes or history is reset; per-window analysis and idle updates are
+allocation-free.
+
+\code{updateIdle(dt)} decays the smoothed spectrum, band energies and beat
+toward silence when a track is paused, stopped or starved. Once every decayed
+quantity is below $10^{-4}$ the residual tails are snapped exactly to zero
+and the analyser becomes inactive; later idle calls return after one branch
+until \code{analyzeWindow()} receives a new window. This makes it cheap for
+the widget to tick every frame with no audio playing. \code{resetHistory()}
+clears spectra, followers and waveform while preserving settings.
+\code{displayBars()} provides display-ready spectrum bars with optional log
+mapping and gentle compression.
+
+The \code{MusicWidget} owns an \code{AudioAnalyzer}, decodes the selected
+audio file to mono PCM on a background worker thread (never on the UI path),
+handles transport (play, pause, stop, seek, repeat), and feeds one window per
+hop of half an FFT size, roughly 43 analyses per second at 48 kHz with the
+default 2048-point FFT. It visualises the waveform, FFT spectrum and band
+meters and exposes compact \code{AudioFeatures}: instantaneous and smoothed
+amplitude, bass/mid/high energy, beat intensity, sample rate and validity.
+\code{MyApp} assembles a compact \code{MusicAudioFrame} for the active scene
+and calls \code{SceneMaterialController::updateMusic()}: the controller
+rotates bass/mid/high across nine secondary-SDF pattern material slots by
+slot index modulo three, scales by loudness and beat, and updates each
+material's pattern displacement between 2 and 10 m and segment intensity
+between 0.2 and 1.0 when values change. The Music scene places seven
+horizontal capsules on those nine secondary-SDF pattern slots and sets the
+\code{musicReactive} scene-type flag, which configures the pattern materials
+for the scene instead of the authored catalogue defaults. The same compact
+audio frame can drive the music-reactive water path:
+\code{WaterRenderer::updateMusicAudio()} writes the clamped features into
+every layer of the water parameter buffer for materials using the
+music-reactive water mode; the shader only reads the uploaded parameters, no
+FFT or decoding runs outside the widget and analyser. Audio analysis has no
+dedicated GPU acceptance script: it is pure CPU and its output is exercised
+through the Music scene's secondary-SDF materials and the music-reactive
+water parameter path.
+
+\begin{decisionbox}[: Analysis is client-side and allocation-free in steady state]
+The audio analyser is a dependency-free CPU component owned by the music
+widget, not a rendering service. Its FFT size and window are fixed per user
+action; steady-state analysis reuses preallocated vectors and the idle path
+settles to an $O(1)$ no-op. Music-reactive materials are ordinary material
+parameters updated on change, so there is no separate music rendering path
+and the feature remains testable without audio hardware in headless scenes.
+\end{decisionbox}
+
+\section{Precomputed noise library}
+
+\code{NoiseTextureLibrary} owns the single shared noise texture array sampled
+by both levels of the hierarchical material mixing system. It generates
+eight seamless 256 by 256 \code{R8_UNORM} Perlin slices once on the CPU
+through \code{TileablePerlinNoise::generateSlices()} (default seed 1; the
+resolution and slice count are clamped to at least 2 and 1), uploads all
+slices through one staging buffer and submit, and transitions the image to
+\code{SHADER_READ_ONLY_OPTIMAL}. The array is bound at set 0 binding 14
+and sampled by \code{shaders/includes/noise/MixNoise.glsl}; Material Groups
+and Terrain Group Mixers reference a slice by integer index, validated
+against the available slice count by the material-mix library. No shading
+shader evaluates procedural Perlin for material mixing, and slices are never
+regenerated per frame, per chunk or per material edit. \code{init()} can be
+called again to replace the image after a resolution change; it unregisters
+and destroys the old sampler, view and image first and throws a descriptive
+error if the application is null or image-view creation fails.
+\code{sliceSettings()} records each slice's generation parameters for the
+debug UI, and \code{math/NoiseFieldCpu} mirrors the same generation settings
+for CPU evaluation so the two sides agree.
+
+\section{Impostor capture service and procedural validation}
+
+\code{ImpostorService} is the thin application service around
+\code{ImpostorCapture} and the vegetation renderer. It implements the
+\code{Service} lifecycle, accepts a source view set for compatibility (the
+procedural grass capture ignores external source images) and binds the
+vegetation renderer before initialization so the capture pipeline can reuse
+its shared wind-parameter layout. \code{captureAll(scale)} records all 60
+views (20 Fibonacci directions for each of the 3 billboard types) in one
+asynchronous submit into 60-layer 256-pixel albedo, normal and depth arrays
+with nine mip levels, waits on the returned fence through the application's
+deferred-fence queue, and then calls \code{rewire()} to hand the captured
+albedo, normal and depth arrays, their sampler and the per-layer inverse
+view-projection buffer to \code{VegetationRenderer::setImpostorData()}.
+Before that fence, the renderer must not sample the arrays. The service also
+exposes view directions, \code{closestView()} for runtime view selection,
+ImGui descriptor sets for the colour/normal/depth previews, and descriptor
+invalidation/recreation hooks for texture-array reallocations. The capture
+geometry, mip chain and view selection are documented in the vegetation
+chapter; the service's contract is that descriptor rewiring happens only
+after the capture fence and that a capture of all types is one fence, not a
+fence per view.
+
+\paragraph{Procedural SDF validation.}
+Static graph validation lives in \code{ProceduralSdfGraphValidation}, a
+Vulkan-free CPU validator for the authored 24-node, six-material procedural
+SDF graph document. It checks bounds, acyclic earlier-input references,
+finite parameters, material and scale ranges, output validity and
+completeness, and reports errors, warnings and a quality score; the studio
+catalogue build calls it for all 113 individual definitions. The numerical
+bound check is a test-only GPU compute service:
+\code{ProceduralSdfValidation.comp} launches a 16 by 16 local-size dispatch
+over all 113 profiles and 512 scattered tile-space points, reading 288-byte
+profile records from binding 0 and writing \code{vec4} result ratios to
+binding 1. For each profile and sample it compares central-difference
+gradients of the combined field, primary solid, accent and SurfaceShift
+offset against the packed conservative Lipschitz bounds; the test fails if
+the maximum ratio exceeds 1.03. \code{SnowValidation.comp} reads a std140
+\code{SkyUniform} block at binding 0 with snow enabled, evaluates the snow
+height and combined snow-shell field on a 64 by 64 grid, and writes the snow
+height bound ratio, combined ratio and gradient magnitude against
+\code{snowHeightLipschitzWorld()} to binding 1. Both shaders are driven by
+\fpath{tests/sdf_lipschitz_gpu_test.cpp} and
+\fpath{scripts/test_universal_sdf.sh}; they are validation instruments, not
+runtime passes, and keep the analytic bounds in \code{ProceduralSdfBounds}
+honest against actual GPU arithmetic.
+
+\paragraph{Particle physics service.}
+\code{ParticlePhysicsSim} is initialized after the device exists and destroyed
+before the droplet controller loses its region. The service stores the
+uploaded \code{OctreeGpuNode} region table, a persistent device-local particle
+state buffer (up to 8,192 particles), an 8,192-bucket spatial hash with 64
+slots per bucket and diagnostics counters. \code{uploadRegion()} defines the
+collision region once per scene, \code{setParticleShape()} updates the radius
+and mass pattern once per shape change, \code{requestReset()} schedules the
+deterministic re-seed, and \code{dispatch()} records all substep passes into
+the caller's command buffer before any draw consumes the state. The service
+also provides a terrain-height probe through the uploaded table and blocking
+diagnostic stats/probe readbacks that are never used in the normal frame path.
+The pass details, rendering and limitations are in the water chapter.
+
+\section{Topology compute and service lifecycle}
+
+\code{OctreeTopologyCompute} is the GPU chunk-meshing service used by the
+Surface Nets/topology path. It exposes a static lane registry of up to eight
+lanes; a worker thread binds to an unused lane on first use and keeps a
+private input buffer set, descriptor set and submission slot so concurrent
+workers do not share mutable command state. \code{computeResident()} is
+synchronous and worker-thread safe. It runs an optional virtual-refinement
+pass first (\code{OctreeVirtualRefine.comp}, enabled by default and
+controlled by \code{VULKAN_VIRTUAL_REFINE=0} to restore the pre-refinement
+positions; refinement depth, budget, minimum priority, feature slope and
+tolerance have bounded environment knobs) whose refined positions are read by
+\code{OctreeTriangles.comp} in the same submission. The triangle pass writes
+the final packed vertex/index payloads directly into the renderer's
+device-local pools through a \code{OctreeTopologyTargetProvider}. The CPU
+sizes demand hints from conservative cross-edge bounds
+(\code{segmentBound(levelSpan)} is $2^{\text{levelSpan}}$ capped at 64;
+\code{indexCapacityFromSegments} reserves two triangles times three indices
+per segment) and reserves one span per chunk. If a dispatch overflows its
+reserved span, \code{computeResident()} releases the span through the
+release callback, re-reserves a larger span from the provider, and retries;
+if the provider still cannot fit the chunk, the chunk is dropped and the
+result is marked not okay. There is no CPU meshing fallback. The virtual
+refinement toggles and metrics are described in
+\fpath{docs/handbook/chapters/geometry/09-octree-and-meshing.tex}.
+
+The top-level lifecycle contract for services is simple but strict. Anything
+that owns Vulkan objects is initialized after the device and resource manager
+exist and before the first frame that uses it; initialization returns or
+throws a descriptive error, never silently continues with invalid handles.
+\code{cleanup()} or the service-specific \code{shutdown()}/\code{destroy()}
+runs while the device is still valid and releases resources in reverse
+creation order; the resource manager also tracks objects for deferred
+destruction where frames may still be in flight. Worker-thread services join
+their workers before releasing buffers; upload rings release staging memory
+from fence callbacks; renderers drain frame slots before replacing persistent
+buffers. Application-owned services are destroyed at shutdown after the
+scene tabs and pools, and texture-array reallocations call the registered
+\code{onArraysRecreated()} / \code{invalidatePreviews()} hooks so cached
+descriptor sets and views cannot go stale. The debug UI and test scripts rely
+on these contracts: the video widget and service diagnostics are validated
+in headless runs, the audio analyser is pure CPU and unit-testable, the
+noise library is checked through material-mixing tests, the impostor service
+through the forest and grass tests, the topology service through the octree
+meshing and virtual-refinement suites, and the validation compute shaders
+through the uniform SDF acceptance script. Every GPU run must remain
+validation-clean and free of device loss.
+
+\begin{pitfallbox}[: Service teardown order]
+Destroying a service before its in-flight consumers is finished leaves
+descriptor sets, staging buffers or pipeline handles referenced by queued
+frames. Video uploads must finish their deferred callbacks before the service
+cleans up; the topology lanes must be idle before their input buffers are
+released; the impostor renderer must wait on the capture fence before
+sampling; and scene renderers must drain frame slots before replacing
+persistent buffers. Textures, samplers and views registered with the resource
+manager are not destroyed a second time by hand.
+\end{pitfallbox}

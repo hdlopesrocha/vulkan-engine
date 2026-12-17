@@ -1,0 +1,33 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % atmospheric path
+  \node[box,fill=blue!7,text width=2.55cm] (sun) at (1.35,2.75) {Sun / Moon\\directional light};
+  \node[box,fill=cyan!7,text width=2.7cm] (atm) at (4.65,2.75) {atmosphere integrals\\Rayleigh/Mie + height fog};
+  \node[box,fill=orange!7,text width=2.7cm] (cloud) at (8.1,2.75) {volumetric clouds\\3-tier + sun transmittance};
+  \node[box,fill=green!7,text width=2.8cm] (post) at (11.6,2.75) {post-process composite\\aerial perspective};
+  \draw[flow] (sun) -- (atm);
+  \draw[flow] (atm) -- (cloud);
+  \draw[flow] (cloud) -- (post);
+  \node[note,anchor=west] at (0.0,1.95)
+    {terrain, grass, water and cloud march reuse the same cloud transmittance; no separate cloud pass};
+  % moon model
+  \draw[ink!35,fill=panel,rounded corners=2pt] (0.2,0.25) rectangle (12.85,1.65);
+  \node[font=\small\bfseries] at (6.5,1.42) {Moon pipeline: physical model vs artistic Moon Illusion};
+  \node[box,fill=blue!5,text width=3.15cm,minimum height=0.55cm] (phys) at (2.0,0.78)
+    {physical radius 1737.4 km\\distance + orbit phase};
+  \node[box,fill=orange!6,text width=3.15cm,minimum height=0.55cm] (art) at (5.85,0.78)
+    {illusion disc/halo\\horizon curve (artistic)};
+  \node[box,fill=green!6,text width=3.15cm,minimum height=0.55cm] (shade) at (9.8,0.78)
+    {Lommel--Seeliger + maps\\earthshine + airmass extinction};
+  \draw[flow] (phys) -- (art);
+  \draw[flow] (art) -- (shade);
+  \node[note] at (6.5,0.22) {Moonlight direction/intensity/colour is a scene light; SDF shadows are optional};
+\end{tikzpicture}
+\caption{Sky, atmosphere and Moon integration. One atmosphere model drives
+distance fog and aerial perspective in the post composite; cloud transmittance
+is shared by terrain, water, grass and fog. The physical lunar disc and the
+artistic Moon Illusion parameters are separate so the sky and reflection probe
+agree and Moonlight remains a scene-owned light.}
+\label{fig:sky-moon}
+\end{figure}

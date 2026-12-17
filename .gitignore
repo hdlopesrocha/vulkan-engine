@@ -8,6 +8,8 @@
 *.lo
 *.la
 *.pdf
+# Curated vector chart inputs for the definitive handbook are committed.
+!docs/handbook/figures/charts/*.pdf
 *.aux
 *.toc
 

@@ -1,0 +1,619 @@
+\chapter{Pipeline management: canonical identity, caching and async compilation}
+\label{chap:pipeline-management}
+
+Every graphics and compute pipeline in the engine is requested through the
+unified layer in \fpath{vulkan/pipeline/}. Renderers no longer call
+\code{vkCreateGraphicsPipelines} or \code{vkCreateComputePipelines} directly
+and no longer construct layouts or shader modules ad hoc. The layer provides
+address-independent canonical descriptions, content-addressed shader-module
+reuse, reference-counted descriptor-set and pipeline-layout registries, a
+deduplicating pipeline registry, a priority asynchronous compiler with scene
+prewarming, a validated device-specific persistent cache, optional
+graphics-pipeline-library and pipeline-binary paths with fallback, and
+diagnostics. It preserves the existing renderer-facing
+\code{VulkanApp::createGraphicsPipeline*}, \code{createComputePipeline} and
+\code{RendererUtils::buildFullscreenPipeline} entry points while redirecting
+them through \code{PipelineManager}.
+
+\input{figures/tikz/pipeline-lifecycle}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{pipeline-system.jpg}
+\caption{Conceptual illustration of unified pipeline management: canonical
+descriptions feed registries, an asynchronous compiler and persistent caches.
+This image is an AI-generated visual orientation aid; it is conceptual and is
+not implementation evidence.}
+\label{fig:pipeline-system-art}
+\end{figure}
+
+\section{The request path and canonical identity}
+\label{sec:pipeline-identity}
+
+A request reaches \code{PipelineManager} through one of the engine factories or
+through a direct
+\code{getOrCreateGraphics}/\code{getOrCreateCompute} call. The manager fills in
+the pipeline-layout content key, builds a canonical description, and asks
+\code{PipelineRegistry} to resolve it. The registry key is a one-byte
+graphics/compute kind prefix followed by the exact little-endian serialized
+description. Keys are never hashes of raw Vulkan structures: Vulkan structures
+contain pointers, padding, ignored values and driver-populated fields that
+would make identity unstable across runs and processes. Instead,
+\code{PipelineHash} provides deterministic 64-bit FNV-1a hashing and explicit
+append helpers for integers, floats, enums, strings and byte blobs. Equality is
+exact byte equality of the serialized description; the FNV-1a hash is used for
+fast lookup and diagnostics, not as a substitute for equality.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{3.3cm}Y@{}}
+\toprule
+Description & Canonical fields and normalisation \\
+\midrule
+\code{ShaderStageKey} &
+Stage bit, entry-point name, SPIR-V content hash and byte size, and a sorted
+specialisation map (constant ID, size, value bytes; map offsets excluded).
+Specialisation constants are supported even though current shaders do not use
+them. \\
+\code{GraphicsPipelineDesc} &
+Create flags and library flags; layout content key; stages sorted by stage bit
+then entry point; vertex bindings sorted by binding; attributes sorted by
+location then binding; topology, patch points, viewport/scissor counts with
+ignored static values omitted under dynamic state; sorted/unique dynamic
+states; rasterisation, multisample, depth/stencil, logic-op, blend constants
+and per-attachment blend state (disabled-blend factors normalised); dynamic
+rendering colour, depth and stencil formats, view mask and layer count. \\
+\code{ComputePipelineDesc} &
+Create flags, stage key, layout content key and base-pipeline index. \\
+\code{DescriptorSetLayoutDesc} &
+Layout flags and bindings sorted by binding number, with type, count, stage
+flags, binding flags and immutable samplers. \\
+\code{PipelineLayoutDesc} &
+Create flags, descriptor-set sequence identified by canonical descriptor
+content keys (a marked handle-identity fallback is used only when a layout was
+not created through the registry), and push-constant ranges sorted by stage,
+offset and size. \\
+\bottomrule
+\end{tabularx}
+\caption{Canonical description contents. Ordering canonicalisation and omission
+of state that Vulkan ignores collapse logically identical configurations to
+one key.}
+\label{tab:pipeline-canonical-fields}
+\end{table}
+
+Two normalisations are worth highlighting because they remove spurious keys
+without changing rendering. Under dynamic viewport and scissor state, static
+viewport/scissor values are ignored by Vulkan and therefore omitted from the
+description. When blending is disabled, the source and destination blend
+factors are ignored and normalised. Broader dynamic-state conversion (cull,
+depth test/write, compare, stencil, blend enable and constants) was evaluated
+in the audit but not enabled unconditionally, because every pass would have to
+issue the corresponding \code{vkCmdSet*} calls and the measurement did not
+justify the state-tracking risk. The description format already stores
+dynamic-state lists so selective conversion remains a measured future option.
+
+\begin{invariantbox}[Deterministic identity]
+Two pipeline requests produce the same key if and only if their serialized
+canonical descriptions are byte-identical. No pointer, handle address, padding
+byte, ignored static state or declaration-order artifact may leak into a key.
+Descriptor-set layout and pipeline-layout content keys are themselves canonical
+serialisations, so two different handles with equal binding content collapse to
+the same pipeline-layout key.
+\end{invariantbox}
+
+\section{Shader modules and layout registries}
+\label{sec:pipeline-registries}
+
+\subsection{Content-addressed shader modules}
+
+\code{ShaderModuleCache} keys \code{VkShaderModule} objects by SPIR-V content
+identity: a 64-bit FNV-1a content hash plus the exact byte size. A secondary
+path cache means repeated requests for the same path avoid reopening and
+re-reading the file. The cache also keeps a handle-to-identity reverse map so a
+\code{VkPipelineShaderStageCreateInfo} can be converted into a canonical
+\code{ShaderStageKey} without re-reading the shader.
+
+The lock discipline is short: file reading happens outside the cache lock;
+after reading, the path and content maps are checked again under the lock and
+the module is created there if still absent. Two threads loading the same path,
+or different paths with identical bytes, therefore create exactly one module;
+the loser receives the existing handle. Counters track created, reused and
+destroyed modules, and \code{destroyAll()} destroys every live module once
+through the injected callback. In \code{VulkanApp} that callback removes the
+handle from \code{VulkanResourceManager} before calling
+\code{vkDestroyShaderModule}, so the resource manager cannot double-destroy
+it.
+
+\subsection{Descriptor-set and pipeline-layout reuse}
+
+\code{DescriptorSetLayoutRegistry} and \code{PipelineLayoutRegistry} map
+canonical serialized descriptions to a shared entry containing a handle and a
+reference count. Acquisition returns the shared handle and increments the
+count; release destroys through the injected callback only when the count
+reaches zero. \code{getKey()} returns the canonical bytes of a descriptor-set
+layout so \code{PipelineLayoutDesc} can use content identity rather than a
+handle value. \code{PipelineLayoutRegistry} also serialises its descriptor-set
+sequence through those content keys, so two independently created but
+content-identical descriptor set layouts produce one pipeline-layout key.
+
+All creation sites in the engine---including \code{DescriptorAllocator},
+renderers that previously created layouts manually and
+\code{RendererUtils::buildFullscreenPipeline()}---route layout requests
+through the manager. Renderers that explicitly destroy pipelines, pipeline
+layouts or descriptor-set layouts on cleanup call
+\code{releasePipeline()}, \code{releasePipelineLayout()} or
+\code{releaseDescriptorSetLayout()} rather than \code{vkDestroy*}. Shared
+handles remain alive while another renderer references them. The manager
+shutdown is the final fallback and destroys layouts and modules in dependency
+order.
+
+\section{The deduplicating pipeline registry}
+\label{sec:pipeline-registry}
+
+\code{PipelineRegistry} is the central graphics and compute cache. Each key
+maps to a slot with its own mutex, condition variable and
+\code{PipelineState}:
+
+\begin{description}[leftmargin=1.4em,style=nextline]
+  \item[\code{NotRequested}] No request is active for this key.
+  \item[\code{Queued}] An asynchronous compiler job has been enqueued but has
+  not started.
+  \item[\code{Compiling}] One caller or worker is executing the driver
+  creation callback.
+  \item[\code{Ready}] A handle has been published successfully; the slot
+  carries a reference count for every acquisition.
+  \item[\code{Failed}] Creation failed with a stored error message; no handle
+  was published. A later request may retry the key explicitly.
+\end{description}
+
+The lookup path holds the global map mutex only long enough to find or insert
+the slot. It never holds that mutex, or the slot mutex, while invoking the
+driver creation callback. The first caller transitions the slot to
+\code{Compiling}, releases the slot lock and compiles. Concurrent callers for
+the same key see \code{Compiling}, wait on the slot condition variable, and
+receive the published handle without compiling again. Callers for different
+keys proceed independently, subject only to the compile-credit limit.
+\code{PipelineRegistry} implements that compile-credit semaphore as a
+mutex-protected counter with a condition variable: \code{maxConcurrentCompiles}
+is configurable and defaults to one to preserve RADV stability on the
+reference 680M. A failed creation
+(including an exception thrown by the callback) stores \code{Failed} with a
+message, increments failure diagnostics, publishes no partial handle and wakes
+waiters with failure. A later request resets a previously failed slot and
+retries.
+
+On success the handle, state and reference count are published under the map
+and slot locks in the order that guarantees \code{release()} can never miss a
+published handle. The handle-to-slot map is populated before waiters are
+notified. Successful handles are registered with \code{VulkanResourceManager}
+by the creating translation unit; the registry's release callback removes the
+handle from the resource manager and destroys it only when the last reference
+is released. With \code{VULKAN_PIPELINE_REGISTRY=0} the registry bypasses
+deduplication for benchmark baselines, while shader modules and layouts still
+reuse content; every request still acquires a compile credit and records
+timing.
+
+\begin{algorithm}[htbp]
+\centering
+\caption{Registry resolution for one canonical key}
+\label{alg:pipeline-registry}
+\begin{algorithmic}[1]
+\State Find or insert the per-key slot under the map lock; release the map lock.
+\State Acquire the slot lock and inspect the state:
+\If{\code{Ready}} increment references and return the handle
+\ElsIf{\code{Compiling}} wait on the slot condition variable and re-inspect
+\ElsIf{\code{Failed} after waiting} return the stored error
+\Else transition to \code{Compiling}, release the slot lock and continue
+\EndIf
+\State Acquire a compile credit; time the caller's driver creation callback outside all registry locks.
+\State Release the compile credit.
+\If{creation succeeded} publish the handle, state, references and handle map under the map and slot locks; notify waiters
+\Else store the error, set \code{Failed}, increment failure counters and notify waiters
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\begin{invariantbox}[Publication and compile locking]
+A pipeline handle becomes visible to any waiter only after
+\code{vkCreate*Pipelines} succeeded and the handle-to-slot map has been
+populated. Driver compilation never runs under the registry map lock or the
+slot lock. The compile-credit limit bounds simultaneous driver calls but does
+not block shader-module or layout registry lookups. A failed request leaves no
+registered pipeline behind.
+\end{invariantbox}
+
+\section{Asynchronous compilation and scene prewarming}
+\label{sec:pipeline-async}
+
+\subsection{Priority compiler}
+
+\code{AsyncPipelineCompiler} owns a configurable number of worker threads
+(default one, \code{VULKAN_PIPELINE_WORKERS} accepts 1--16) and three
+priority queues (\code{High}, \code{Medium}, \code{Low}). A job is a
+\code{std::function<bool()>} that typically calls the same registry
+\code{getOrCreate*} path as a synchronous request. The compiler:
+
+\begin{itemize}
+  \item suppresses duplicate keys in \code{Queued}, \code{Compiling} or
+        \code{Ready} state; a \code{Failed} or \code{NotRequested} key may be
+        retried;
+  \item supports a configurable maximum queue size, \code{cancel(key)} for
+        queued jobs only (which sets the task to \code{NotRequested}; the
+        worker skips stale deque entries), and \code{waitFor(key)} which
+        returns true only when the task is \code{Ready};
+  \item measures job wall time (total, maximum, average) and counts queued,
+        started, completed, failed and cancelled tasks, with queue size,
+        active workers and configured workers exposed for diagnostics;
+  \item on \code{shutdown()} marks stopping, drops queued jobs, wakes workers
+        and joins every thread; a job already inside the driver call finishes
+        first.
+\end{itemize}
+
+The registry and compiler dedupe independently, so a synchronous request and
+an asynchronous request for the same canonical key cannot compile twice. A
+renderer that needs a pipeline lazily uses a mailbox rather than exposing a
+partially created handle to the render thread. The octree raymarch renderer is
+the representative case: the flat trace, solid-shade and water-shade pipelines
+are created eagerly in \code{init()}; first use of a procedural material
+queues the procedural trace and solid-shading variants as High-priority jobs
+and keeps binding the flat variants until a worker publishes a finished handle
+into the shared mailbox. The render thread adopts published handles on a later
+frame. Cleanup cancels the mailbox and releases any published-but-unadopted
+handles; the job checks the cancellation flag before and after the driver call
+and never dereferences the renderer after teardown. March-telemetry debug
+views use the same mailbox pattern at Low priority and are skipped until the
+telemetry pipeline is ready. The full procedural water-shading module is
+opt-in with \code{VULKAN_PROCEDURAL_WATER=1} because its cold RADV compile
+exceeded the host memory and time budget.
+
+The experimental Shared Virtual SDF Octree path follows the same rule. Its
+separate trace module is queued asynchronously at High priority when SVSO
+local mode and procedural trace are requested, or when a virtual diagnostic
+view is active; it uses an isolated pipeline layout and set-3 layout with the
+shared cache and statistics bindings. While the virtual trace compile is
+pending or succeeds, it supersedes the normal procedural trace request to avoid
+a duplicate large compile; if it fails, the renderer falls back to requesting
+the normal procedural trace. A tiny virtual-debug display pipeline is created
+through the shared fullscreen pipeline builder over the normal shading layout
+when diagnostic views 138--147 are first used.
+
+\begin{pitfallbox}[Never bind an unfinished pipeline]
+An asynchronous job must publish only a fully created handle and must not let
+the render thread adopt a handle while the job is still using it or after the
+renderer has been destroyed. The mailbox mutex plus cancellation flag is the
+contract: the worker builds into a local handle, checks cancellation under the
+mailbox lock, either publishes or releases the handle, and the renderer
+releases unadopted handles during cleanup. A job already inside
+\code{vkCreate*Pipelines} cannot be interrupted; shutdown waits for that single
+driver call to finish.
+\end{pitfallbox}
+
+\subsection{Scene prewarming}
+
+\code{PipelinePrewarmer} lets a scene or renderer declare a named set of
+requirements. Each \code{Requirement} carries a key, a priority, an
+\code{essential} flag and a creation job. \code{declareScene()} replaces the
+requirement list for a scene, \code{clearScene()} removes it, and
+\code{activateScene(name, waitForEssential)} performs the scene switch:
+
+\begin{enumerate}
+  \item count already-ready requirements as reused; handles stay in the
+        registry and switching scenes does not destroy useful pipelines;
+  \item enqueue missing requirements at their declared priority; duplicate keys
+        are suppressed by the compiler and registry;
+  \item cancel queued optional requirements from the previously active scene
+        that are not part of the new scene (ready pipelines are retained);
+  \item if requested, wait only for the new scene's essential keys and return
+        false if one failed; optional work continues in the background.
+\end{enumerate}
+
+The API and its tests cover essential wait, priority queueing, scene switch,
+cancellation, reuse and clear-scene behaviour. The integration is deliberately
+partial today: renderer initialisation requests its base pipelines once and
+reuses registry handles across scene switches, while the exhaustive per-scene
+requirement tables---particularly for optional procedural variants---are not
+yet authored. Current procedural variants are requested on first use rather
+than prewarmed at scene load; adding a per-scene requirement list for future
+lazy effects is the intended extension point of \code{declareScene()} and
+\code{activateScene()}.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{4.1cm}L{1.6cm}Y@{}}
+\toprule
+Environment variable & Default & Effect \\
+\midrule
+\code{VULKAN_PIPELINE_WORKERS} & \code{1} & Async compiler worker count,
+clamped to 1--16. \\
+\code{VULKAN_PIPELINE_COMPILE_CONCURRENCY} & \code{1} & Maximum simultaneous
+driver pipeline-creation calls, clamped to 1--16. Default one preserves RADV
+stability. \\
+\code{VULKAN_PIPELINE_REGISTRY} & \code{1} & \code{0} disables pipeline
+deduplication as a benchmark baseline; layouts and modules still reuse. \\
+\code{VULKAN_PIPELINE_LIBRARIES} & unset & \code{1} enables
+\code{VK_EXT_graphics_pipeline_library} partial-component creation and
+linking when detected and supported; failures fall back to conventional
+creation. \\
+\code{VULKAN_PIPELINE_BINARIES} & unset & \code{1} enables optional
+\code{VK_KHR_pipeline_binary} extraction, storage and restore when all
+entry points resolve; unsupported drivers report unavailable. \\
+\bottomrule
+\end{tabularx}
+\caption{Pipeline runtime toggles used by diagnostics and benchmarks.}
+\label{tab:pipeline-env}
+\end{table}
+
+\section{Persistent pipeline cache and optional extension paths}
+\label{sec:pipeline-cache}
+
+\subsection{Device-specific cache identity and storage}
+
+\code{PipelineCacheStore} replaces the old raw \fpath{pipeline_cache.bin}
+read/write with a validated, device-specific file under
+\fpath{cache/pipelines/}. The identity is derived from the actual physical
+device and stored in the filename, never hard-coded.
+\code{PipelineCacheIdentity} records vendor ID, device ID, driver version,
+Vulkan API version, format version (currently 1), the driver
+\code{pipelineCacheUUID}, the device UUID and the driver UUID, plus has-flags
+for zero UUIDs. It queries \code{VkPhysicalDeviceProperties} and
+\code{VkPhysicalDeviceIDProperties} through
+\code{vkGetPhysicalDeviceProperties2}. The filename is the printable identity
+string with path separators replaced defensively.
+
+The device-specific file layout is a small self-describing container:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.7cm}L{2.1cm}Y@{}}
+\toprule
+Field & Size & Contents and validation \\
+\midrule
+Magic & 8 bytes & Literal \texttt{VKPLCACH}. A mismatch reports ``bad pipeline
+cache magic''. \\
+Version & \code{uint32} & Format version 1; any other value is rejected as an
+unsupported version. \\
+Identity length & \code{uint32} & Byte length of the serialized identity. \\
+Identity bytes & variable & Exact serialized \code{PipelineCacheIdentity}.
+Loading compares exact bytes, so a device, driver, API version, format version
+or UUID change is rejected even if the payload hash would otherwise match. \\
+Payload size & \code{uint64} & Exact byte length of the driver payload; must
+match the remaining file length (no truncation, no trailing bytes). \\
+Payload checksum & \code{uint64} & FNV-1a 64 over the payload bytes. \\
+Payload & variable & Opaque \code{VkPipelineCache} data supplied by the driver. \\
+\bottomrule
+\end{tabularx}
+\caption{Persistent pipeline cache container written by the engine. The
+identity is checked by exact comparison in addition to the payload checksum.}
+\label{tab:pipeline-cache-layout}
+\end{table}
+
+Loading is fail-safe. A missing device file may fall back to the legacy raw
+\fpath{pipeline_cache.bin} as a warm start; an invalid device file is reported
+and discarded, producing a cold start rather than falling back to a possibly
+mismatched legacy file. Loading never prevents startup: if
+\code{vkCreatePipelineCache} rejects the supplied initial data, the app
+retries with an empty cache. Saving rejects empty payloads, serializes writers
+with a store mutex, writes a uniquely named temporary file in the target
+directory, flushes it, and renames it atomically over the target. Failures
+remove the temporary file and leave the previous cache intact. The store also
+maintains a legacy raw mirror for \fpath{scripts/pipeline_cache_snapshot.sh};
+failure to write that mirror does not invalidate the primary device file. The
+snapshot script snapshots and restores both the device-specific files and the
+raw mirror, and its per-variant mode fingerprints the raymarch module set and
+refuses to restore a snapshot whose variant does not match the current
+\fpath{bin/shaders/} files.
+
+\subsection{Pipeline binaries}
+
+\code{PipelineBinaryCache} is distinct from the driver \code{VkPipelineCache}.
+It uses \code{VK_KHR_pipeline_binary} to extract per-pipeline binary data
+and keys, store them under
+\fpath{cache/pipeline_binaries/<identity>/<pipeline-key>.bin}, and restore
+them into \code{VkPipelineBinaryInfoKHR} for a later creation. Its file format
+has magic \texttt{VKPIPEBN}, version 1, serialized identity, the binary key,
+data size and an FNV-1a checksum, with atomic replacement and validation on
+load. The three pipeline-binary device entry points (create binaries, destroy
+binary and get binary data) are resolved with \code{vkGetDeviceProcAddr}; if any
+is missing or the feature is unsupported, \code{available()} is false and
+normal creation proceeds. A restored blob that
+fails creation is released and creation is retried conventionally. On the
+reference RADV REMBRANDT device the extension and feature are advertised but
+the required device entry points do not resolve, so the cache reports entry
+points unavailable and stores and restores nothing; startup and rendering are
+unaffected.
+
+\subsection{Graphics pipeline libraries}
+
+\code{GraphicsPipelineLibrary} implements the four \code{VK_EXT_graphics_pipeline_library}
+components: vertex input interface, pre-rasterisation shaders, fragment shader
+and fragment output interface. Each component has a canonical subset key
+derived from only the fields that affect that library; components are cached
+and reused across final pipelines. The path is enabled only when
+\code{VULKAN_PIPELINE_LIBRARIES=1} and the extension, \code{VK_KHR_pipeline_library}
+and feature query all succeed. When enabled, the app creates partial pipelines
+with the component flags and links them with \code{VkPipelineLibraryCreateInfoKHR}.
+Any component or link failure calls the conventional creation path and
+increments the fallback counter. On RADV the path is validation-clean but
+measured substantially slower than conventional creation; it therefore stays
+opt-in and default-off. Partial-pipeline handles are destroyed through the
+manager's destroy hook during shutdown.
+
+\section{Diagnostics, tests and measured results}
+\label{sec:pipeline-diagnostics}
+
+\code{PipelineManager::stats()} returns a \code{PipelineStats} snapshot
+covering total graphics and compute requests, unique and deduplicated counts,
+compile counts and total/average/maximum times, creation failures, shader
+module and layout created/reused counts, cache load/save bytes and times,
+graphics-library component and link counters, binary restore/store/miss
+counters, queue/worker state and prewarm counters. \code{PipelineStats::format()}
+prints the shutdown summary in stable \code{[PipelineStats]} lines. Startup
+milestones are emitted as \code{[PipelineTiming]} lines:
+\code{init_vulkan_done}, \code{first_frame_start},
+\code{scene_pipelines_ready} and \code{first_scene_frame_start}. The
+resource-manager widget also renders a live Pipeline Manager tree backed by
+the same snapshot. Every shutdown prints the compact summary, not a per-frame
+log, so benchmark runs are self-describing.
+
+The CPU-only test suite (\fpath{scripts/test_pipelines.sh} running
+\fpath{tests/pipeline_test.cpp}) passes 157 checks with 0 failures. It covers
+canonical hashing and equality, concurrent deduplication, shader-module and
+layout reuse, async priorities/cancellation/failure/shutdown, scene prewarming,
+GPL component caching and fallback, persistent-cache validation and device
+separation, corruption recovery and binary-cache persistence. The benchmark
+harness \fpath{scripts/bench_pipelines.sh} runs the built app headlessly in
+isolated working directories and reports the cold/warm, registry-on/off,
+two-worker, GPL, pipeline-binary and corrupt-cache scenarios in
+\fpath{logs/pipeline_bench/summary.csv}. In a synthetic CPU microbenchmark,
+20{,}000 identical registry requests with deduplication enabled produced one
+creator call; the real application benefit is the eliminated driver
+compilations rather than the microbenchmark's trivial creator.
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{}L{2.1cm}L{1.2cm}L{1.2cm}L{1.2cm}L{1.45cm}Y L{1.7cm}L{1.75cm}@{}}
+\toprule
+Scenario & Init ms & Scene-ready s & First frame s & Requests / unique / dedup & Compile ms (avg / max) & Validation errors & Notes \\
+\midrule
+Cold, isolated & 98.1 & 349.77 & 354.94 & 47/38/9 & 352\,842 (9\,285/102\,331) & 0 & empty cache \\
+Warm cache & 179.1 & 21.63 & 21.76 & 47/38/9 & 11.92 (0.31/1.77) & 0 & cache hit \\
+Cold, registry off & 91.5 & 350.65 & 355.78 & 47/47/0 & 353\,731 (7\,526/104\,428) & 0 & baseline \\
+Warm, registry off & 132.1 & 21.26 & 21.36 & 47/47/0 & 23.97 (0.51/12.35) & 0 & baseline \\
+Warm, 2 workers & 141.2 & 17.74 & 17.83 & 47/38/9 & 10.24 (0.27/1.51) & 0 & 2 slots \\
+Warm, binaries & 127.7 & 19.23 & 19.32 & 47/38/9 & 10.47 (0.28/1.64) & 0 & unavailable \\
+Corrupt cache & 82.3 & 18.49 & 18.58 & 47/38/9 & 35.28 (0.93/14.84) & 0 & recovered cold \\
+Warm, GPL & 171.8 & 30.50 & 30.59 & 47/38/9 & 12\,761 (335.8/9\,594) & 0 & 45 components, 17 links \\
+\bottomrule
+\end{tabularx}
+\caption{Measured headless benchmark results from the pipeline management
+report: debug build, AMD Radeon 680M (RADV REMBRANDT, Vulkan 1.4.318), two
+rendered frames, isolated per-CWD Mesa shader cache. Values are reported as
+measured; GPL and pipeline binaries are opt-in experiments.}
+\label{tab:pipeline-benchmarks}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{pipeline-startup.png}
+\caption{Measured pipeline startup chart generated from the values recorded
+in \texttt{docs/handbook/chapters/runtime/06-pipeline-management.tex}. The left panel is time to
+scene-ready (log scale); the right panel is total driver compile-call time
+(log scale). Cold cache is compared with warm cache, registry-off baselines
+and two-worker compilation.}
+\label{fig:pipeline-startup-chart}
+\end{figure}
+
+The measurements support four concrete conclusions:
+
+\begin{itemize}
+  \item \textbf{Persistent caching dominates cold startup.} In isolated cold
+        runs, driver pipeline creation consumed 352.8\,s in total across 38
+        unique pipelines, with a maximum single pipeline of 102.3\,s, and scene
+        pipelines became ready at 349.8\,s. With the validated device cache
+        loaded (8.43\,MB, 43.0\,ms load), the same 38 creation calls took
+        11.9\,ms total and scene pipelines were ready at 21.6\,s (17.7\,s with
+        two workers); the remaining 17--22\,s is scene content setup, not
+        pipeline compilation. That is a 328.1\,s reduction in
+        time-to-scene-ready (about 94\%) and a 352.8\,s to 11.9\,ms reduction
+        in compile-call time. The warm run still calls
+        \code{vkCreate*Pipelines} as cheap cache hits; compilation operations
+        are counted as calls, not driver recompilations. Save time at shutdown
+        was 25.1\,ms for the cold cache and 62.0\,ms for the 8.43\,MB warm
+        cache. The warm run also benefits from the isolated per-CWD Mesa shader
+        cache populated during the cold run, so cold/warm measures combined
+        driver shader-cache and persistent-cache persistence; disabling the
+        Mesa cache on warm would isolate the engine cache further.
+  \item \textbf{Deduplication removes duplicate API calls.} With the registry
+        disabled, 47 pipelines are created instead of 38 (9 duplicate requests
+        eliminated: 5 graphics and 4 compute). Common layout requests (43)
+        collapse to 28 unique pipeline layouts (15 reused, 35\% fewer),
+        descriptor-set layout requests (36) to 27 unique (9 reused, 25\%
+        fewer), and shader-module requests (72) to 51 unique (21 reused, 29\%
+        fewer). The eliminated pipelines were not the largest raymarch
+        shaders, so cold total compile time changed only from 353.7\,s to
+        352.8\,s (about 0.25\%), while warm creation overhead roughly halved
+        from 23.97\,ms to 11.92\,ms.
+  \item \textbf{GPL is slower on RADV and remains opt-in.} Enabling
+        \code{VULKAN_PIPELINE_LIBRARIES=1} on RADV passed validation and
+        created 45 components (23 reused) and linked 17 pipelines, but warm
+        compile-call time was 12.76\,s (maximum 9.59\,s) versus 11.92\,ms
+        conventionally; an earlier cold GPL run measured 15.49\,s versus
+        0.46\,s conventional under warm-Mesa conditions. It is kept opt-in and
+        default-off with automatic fallback.
+  \item \textbf{Pipeline binaries are unavailable on the reference device.}
+        RADV advertises the extension and feature but the device entry points
+        do not resolve, so restore/store counts stay zero and the binary path
+        degrades to unavailable with no startup failure. A corrupted device
+        cache is rejected with a descriptive log line and the run completes
+        validation-clean with 38 unique pipelines.
+\end{itemize}
+
+\section{Shutdown order and failure handling}
+\label{sec:pipeline-shutdown}
+
+Pipeline shutdown is ordered so every shared object outlives its consumers:
+stop async compiler workers (running jobs finish; queued jobs are dropped),
+destroy linked graphics-pipeline-library components, destroy pipelines, destroy
+pipeline layouts, destroy descriptor-set layouts, destroy shader modules, then
+let \code{VulkanResourceManager} sweep remaining resources. The persistent
+cache is saved before \code{vkDestroyPipelineCache}, after all renderer handles
+have been released but before the manager and device are torn down.
+\code{VulkanApp::cleanup()} calls \code{pipelineManager_->stopWorkers()} early
+and \code{pipelineManager_->shutdown()} late; both paths are idempotent, and
+device-lost teardown releases the manager without issuing Vulkan destroys after
+the CPU-side worker stop.
+
+Failures are contained at each layer:
+
+\begin{itemize}
+  \item registry creators return \code{VkResult}; exceptions are caught as
+        failures, stored on the slot and reported once; callers receive a null
+        handle and existing graphics APIs throw where they historically did.
+  \item invalid cache files are logged and discarded; an invalid device file
+        never blocks startup and a driver rejection retries with an empty
+        cache. Failed saves leave the previous file intact.
+  \item optional GPL component/link failures count a fallback and create
+        conventionally; unavailable pipeline-binary entry points leave the
+        cache unavailable; restored binaries that fail creation are released
+        and creation is retried without them.
+  \item renderer-side async mailbox cleanup cancels pending adoption and
+        releases handles published after teardown began.
+\end{itemize}
+
+\section{Limitations and historical context}
+\label{sec:pipeline-limitations}
+
+\begin{pitfallbox}[Optional SVSO is outside the normal module fingerprint]
+The octree renderer's T10 pipeline fingerprint and the per-variant snapshot
+tool hash six base SPIR-V modules: the fullscreen vertex shader, telemetry,
+trace, solid shade, water shade and derive compute. The optional SVSO
+\code{OctreeRaymarchVirtualTrace} and \code{OctreeRaymarchVirtualDebug}
+modules are requested and registered through the same pipeline manager when
+SVSO is requested, so they are deduplicated and cached correctly, but their
+byte changes do not alter that six-module fingerprint. Snapshot restoration
+and compile-time attribution therefore cover the normal raymarch variant, not
+the experimental SVSO variant. This is a known limitation of the fingerprint
+tooling, not of pipeline creation.
+\end{pitfallbox}
+
+\begin{retiredbox}[Pre-unification state and stale proposals]
+the archived pre-unification pipeline audit (historical; removed) is historical context for the pre-unification
+tree (commit \code{f99f66e0}): direct \code{vkCreate*} calls, a path-keyed
+module cache, manually duplicated layouts, a raw non-atomic cache file, a
+single global compile mutex and unimplemented extension hooks. Those
+mechanisms are no longer the architecture. The legacy process-wide
+\code{PipelineCompileLock} remains only as an API compatibility shim; the
+in-tree creation path uses the registry's compile-credit limit. The audit's
+inventory of 47 pipelines is useful for understanding the measured
+47-to-38 deduplication, not as a current file map. Old proposals for
+worker-local caches and \code{vkMergePipelineCaches} were not adopted because
+all workers share the single \code{VkPipelineCache} under the compile-credit
+limit; there are no worker caches to merge.
+\end{retiredbox}
+
+Other open items are explicit in the measurements: default compile concurrency
+is still one for RADV stability; specialisation constants are supported in
+keys but unused by current shaders; broader dynamic-state conversion awaits a
+measured command-recording comparison; per-scene prewarm requirement tables
+are not exhaustive; and GPL remains a vendor-dependent opt-in experiment.

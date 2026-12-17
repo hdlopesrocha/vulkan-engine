@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -101,6 +102,10 @@ constexpr std::array<const char*, 2> kTraceModulePaths = {
     "shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv",
     "shaders/renderer/octree/OctreeRaymarchTrace.frag.spv",
 };
+// Experimental SVSO trace variant (procedural geometry-only source plus the
+// VirtualSdfOctree.glsl module). Compiled lazily only when requested.
+constexpr const char* kVirtualTraceModulePath =
+    "shaders/renderer/octree/OctreeRaymarchVirtualTrace.frag.spv";
 constexpr std::array<const char*, 2> kShadeModulePaths = {
     "shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv",
     "shaders/renderer/octree/OctreeRaymarchShade.frag.spv",
@@ -199,13 +204,14 @@ std::string proceduralTaskKey(uint64_t instanceId, const char* suffix) {
 // The flat init wrapper and the async workers call these with captured layout
 // handles, so a renderer destroyed while a compile is running is never
 // dereferenced.
-VkPipeline createTracePipeline(VulkanApp* app, VkPipelineLayout layout,
-                               uint32_t variant, bool compileLog) {
-    if (!app || static_cast<size_t>(variant) >= kTraceModulePaths.size() ||
-        layout == VK_NULL_HANDLE)
+VkPipeline createTracePipelineFromModule(VulkanApp* app,
+                                         VkPipelineLayout layout,
+                                         const char* path,
+                                         const char* label,
+                                         bool compileLog) {
+    if (!app || path == nullptr || layout == VK_NULL_HANDLE)
         return VK_NULL_HANDLE;
     const char* vertPath = "shaders/renderer/Fullscreen.vert.spv";
-    const char* path = kTraceModulePaths[variant];
     ShaderStage vertStage(app->getOrCreateShaderModule(vertPath),
                           VK_SHADER_STAGE_VERTEX_BIT);
     ShaderStage traceStage(app->getOrCreateShaderModule(path),
@@ -214,8 +220,8 @@ VkPipeline createTracePipeline(VulkanApp* app, VkPipelineLayout layout,
         traceStage.info.module == VK_NULL_HANDLE) {
         std::cerr << "[OctreeRaymarchRenderer] missing "
                   << (vertStage.info.module == VK_NULL_HANDLE ? vertPath : path)
-                  << "; " << shaderVariantName(variant)
-                  << " traversal pipeline unavailable." << std::endl;
+                  << "; " << label << " traversal pipeline unavailable."
+                  << std::endl;
         return VK_NULL_HANDLE;
     }
     // Announce the compile first: on a cold cache (or after a shader edit
@@ -223,7 +229,7 @@ VkPipeline createTracePipeline(VulkanApp* app, VkPipelineLayout layout,
     // and without this line the run log simply stops at the previous line.
     if (compileLog) {
         std::cout << "[OctreeRaymarchRenderer] compiling split traversal pipeline ("
-                  << shaderVariantName(variant) << ")..." << std::endl;
+                  << label << ")..." << std::endl;
     }
     const auto compileStart = std::chrono::steady_clock::now();
     RendererUtils::FullscreenPipelineOpts traceOpts{};
@@ -243,11 +249,24 @@ VkPipeline createTracePipeline(VulkanApp* app, VkPipelineLayout layout,
     traceStage.info.module = VK_NULL_HANDLE;
     if (compileLog) {
         std::cout << "[OctreeRaymarchRenderer] traversal pipeline="
-                  << pipeline << " (" << shaderVariantName(variant)
-                  << ", compiled in " << elapsedMs(compileStart) << " ms)"
-                  << std::endl;
+                  << pipeline << " (" << label << ", compiled in "
+                  << elapsedMs(compileStart) << " ms)" << std::endl;
     }
     return pipeline;
+}
+
+VkPipeline createTracePipeline(VulkanApp* app, VkPipelineLayout layout,
+                               uint32_t variant, bool compileLog) {
+    if (static_cast<size_t>(variant) >= kTraceModulePaths.size())
+        return VK_NULL_HANDLE;
+    return createTracePipelineFromModule(app, layout, kTraceModulePaths[variant],
+                                         shaderVariantName(variant), compileLog);
+}
+
+VkPipeline createVirtualTracePipeline(VulkanApp* app, VkPipelineLayout layout,
+                                      bool compileLog) {
+    return createTracePipelineFromModule(app, layout, kVirtualTraceModulePath,
+                                         "virtual-svso", compileLog);
 }
 
 // Build one shading pipeline of one variant. Output stays null on a missing
@@ -386,6 +405,66 @@ void OctreeRaymarchRenderer::logRayTransportOnce() {
               << " mediumSteps=" << transportMediumSteps_
               << " contributionEpsilon=" << transportContributionEpsilon_
               << std::endl;
+}
+
+void OctreeRaymarchRenderer::setVirtualSdfConfig(
+    bool enableLocal, bool enableShared, uint32_t maxDepth, uint32_t maxNodes,
+    float minCellSize, uint32_t strategy, bool detailedStats,
+    uint64_t materialRevision, bool proceduralActive, bool debugViewActive) {
+    const bool local = enableLocal;
+    // Shared caching only has a consumer through the local hierarchy.
+    const bool shared = enableShared && local && virtualCacheBytes_ > 0;
+    const uint32_t depth = std::clamp(
+        maxDepth, 1u, kVirtualSdfMaxDepthLimit);
+    const uint32_t nodes = std::clamp(maxNodes, 1u, 1024u);
+    const float minCell = std::isfinite(minCellSize)
+        ? std::clamp(minCellSize, 0.0f, 100000.0f) : 0.1f;
+    const uint32_t strat = strategy & 7u;
+    virtualLocalEnabled_ = local;
+    virtualSharedEnabled_ = shared;
+    virtualStatsEnabled_ = detailedStats;
+    virtualMaxDepth_ = depth;
+    virtualMaxNodes_ = nodes;
+    virtualMinCellSize_ = minCell;
+    virtualStrategy_ = strat;
+    virtualMaterialRevision_ = materialRevision;
+    virtualFlags_ = (local ? kVirtualSdfFlagLocal : 0u) |
+                    (shared ? kVirtualSdfFlagShared : 0u) |
+                    (detailedStats ? kVirtualSdfFlagStats : 0u);
+
+    const bool requestVirtual =
+        (local && proceduralActive) || debugViewActive;
+    const bool wasRequested =
+        virtualTraceRequested_.load(std::memory_order_acquire);
+    if (requestVirtual != wasRequested)
+        virtualTraceRequested_.store(requestVirtual, std::memory_order_release);
+
+    // Stable hash of the config for once-per-change logging.
+    uint64_t key = 1469598103934665603ull;
+    auto mix = [&key](uint64_t v) {
+        key = (key ^ v) * 1099511628211ull;
+    };
+    mix(local ? 1u : 0u); mix(shared ? 1u : 0u);
+    mix(depth); mix(nodes);
+    mix(static_cast<uint64_t>(minCell * 1000.0f));
+    mix(strat); mix(detailedStats ? 1u : 0u);
+    mix(materialRevision); mix(proceduralActive ? 1u : 0u);
+    mix(debugViewActive ? 1u : 0u);
+    if (key != virtualConfigLogKey_) {
+        virtualConfigLogKey_ = key;
+        std::cout << "[OctreeRaymarchRenderer] SVSO local=" << (local ? 1 : 0)
+                  << " sharedCache=" << (shared ? 1 : 0)
+                  << " maxDepth=" << depth
+                  << " maxNodes=" << nodes
+                  << " minCell=" << minCell
+                  << " strategy=" << strat
+                  << " detailedStats=" << (detailedStats ? 1 : 0)
+                  << " materialRevision=" << materialRevision
+                  << " proceduralActive=" << (proceduralActive ? 1 : 0)
+                  << " debugView=" << (debugViewActive ? 1 : 0)
+                  << " traceRequested=" << (requestVirtual ? 1 : 0)
+                  << std::endl;
+    }
 }
 
 void OctreeRaymarchRenderer::init(VulkanApp* app) {
@@ -639,10 +718,14 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
               << " stats=" << (visibilityStats_ ? 1 : 0) << std::endl;
     logRayTransportOnce();
 
-    // Set 3 holds the hit-record samplers, the per-frame visibility map
-    // (binding 3) and the shared opt-in statistics buffer (binding 4). It is
-    // created before the pipelines so every layout sees the same set 3 and the
-    // traversal/telemetry passes can bind the visibility storage buffer.
+    // Set 3 (normal path) holds the hit-record samplers (0..2), the per-frame
+    // visibility map (3) and the shared opt-in visibility statistics buffer (4).
+    // Its layout and the 72 B pipeline push range are intentionally unchanged
+    // so existing normal octree pipeline cache entries stay valid.
+    //
+    // The experimental SVSO trace gets separate set-3 sets/layout with extra
+    // bindings 5 (per-slot shared cache) and 6 (SVSO stats) plus its own 104 B
+    // push pipeline layout. Normal shaders never see those bindings.
     {
         DescriptorAllocator hitAlloc{app->getDevice(), app};
         constexpr uint32_t kSet3Bindings = HIT_RECORD_ATTACHMENTS + 2u;
@@ -675,6 +758,39 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                               hitRecordSets_.data(),
                               "OctreeRaymarchRenderer: hit record + visibility set");
 
+        // Experimental SVSO set-3 layout: 0..2 hit-record samplers + 3..6
+        // visibility/cache/statistics storage buffers.
+        constexpr uint32_t kVirtualSet3Bindings = HIT_RECORD_ATTACHMENTS + 4u;
+        VkDescriptorSetLayoutBinding virtualBindings[kVirtualSet3Bindings]{};
+        for (uint32_t b = 0; b < HIT_RECORD_ATTACHMENTS; ++b) {
+            virtualBindings[b].binding = b;
+            virtualBindings[b].descriptorCount = 1;
+            virtualBindings[b].descriptorType =
+                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            virtualBindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        }
+        for (uint32_t b = HIT_RECORD_ATTACHMENTS; b < kVirtualSet3Bindings; ++b) {
+            virtualBindings[b].binding = b;
+            virtualBindings[b].descriptorCount = 1;
+            virtualBindings[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            virtualBindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        }
+        virtualHitRecordSetLayout_ = hitAlloc.createLayout(
+            virtualBindings, kVirtualSet3Bindings, 0, nullptr,
+            "OctreeRaymarchRenderer: SVSO hit record + cache set layout");
+        VkDescriptorPoolSize virtualPoolSizes[2]{};
+        virtualPoolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        virtualPoolSizes[0].descriptorCount =
+            HIT_RECORD_ATTACHMENTS * RAYMARCH_FRAMES;
+        virtualPoolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        virtualPoolSizes[1].descriptorCount = 4u * RAYMARCH_FRAMES;
+        VkDescriptorPool virtualPool = hitAlloc.createPool(
+            virtualPoolSizes, 2, RAYMARCH_FRAMES, 0,
+            "OctreeRaymarchRenderer: SVSO hit record + cache pool");
+        hitAlloc.allocateSets(virtualPool, virtualHitRecordSetLayout_,
+                              RAYMARCH_FRAMES, virtualRecordSets_.data(),
+                              "OctreeRaymarchRenderer: SVSO hit record + cache set");
+
         hitRecordSampler_ = app->createSamplerLinearClamp(
             "OctreeRaymarchRenderer: hit record sampler");
 
@@ -682,6 +798,70 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
             80u * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
             true);
+
+        // Experimental SVSO shared cache capacity (direct-mapped entries of
+        // 40 B aligned with VirtualSdfCacheEntryGpu). One buffer per frame slot
+        // avoids cross-frame races; each frame is cleared by a GPU fill before
+        // use. Bound the size to a small, predictable VRAM budget.
+        virtualCacheEntries_ = 16384u;
+        if (const char* cacheEnv = std::getenv("VULKAN_PROCEDURAL_VIRTUAL_CACHE_ENTRIES")) {
+            char* end = nullptr;
+            const long v = std::strtol(cacheEnv, &end, 10);
+            if (end != cacheEnv && *end == '\0' && v > 0) {
+                virtualCacheEntries_ = static_cast<uint32_t>(
+                    std::clamp<long>(v, 1024, 262144));
+            }
+        }
+        virtualCacheBytes_ = static_cast<VkDeviceSize>(virtualCacheEntries_) *
+                             kVirtualSdfCacheEntryBytes;
+        virtualStatsBuffer_ = app->createBuffer(
+            static_cast<VkDeviceSize>(kVirtualSdfStatsCount) * sizeof(uint32_t),
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            true);
+        bool virtualBuffersOk = virtualStatsBuffer_.buffer != VK_NULL_HANDLE;
+        for (uint32_t fi = 0; fi < RAYMARCH_FRAMES && virtualBuffersOk; ++fi) {
+            virtualCacheBuffers_[fi] = app->createBuffer(
+                virtualCacheBytes_, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, true);
+            if (virtualCacheBuffers_[fi].buffer == VK_NULL_HANDLE)
+                virtualBuffersOk = false;
+        }
+        if (virtualBuffersOk) {
+            for (uint32_t fi = 0; fi < RAYMARCH_FRAMES; ++fi) {
+                DescriptorWriter writer(app->getDevice());
+                writer.writeBuffer(virtualRecordSets_[fi], 5,
+                                   VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                   virtualCacheBuffers_[fi].buffer, 0,
+                                   app->getClampedWholeSizeRange(
+                                       virtualCacheBuffers_[fi].buffer));
+                writer.writeBuffer(virtualRecordSets_[fi], 6,
+                                   VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                   virtualStatsBuffer_.buffer, 0,
+                                   app->getClampedWholeSizeRange(
+                                       virtualStatsBuffer_.buffer));
+                writer.flush();
+            }
+            std::cout << "[OctreeRaymarchRenderer] SVSO shared cache "
+                      << virtualCacheEntries_ << " entries x "
+                      << kVirtualSdfCacheEntryBytes << " B x "
+                      << RAYMARCH_FRAMES << " slots = "
+                      << (virtualCacheBytes_ * RAYMARCH_FRAMES) / 1024
+                      << " KiB (cleared per frame use)"
+                      << std::endl;
+        } else {
+            std::cerr << "[OctreeRaymarchRenderer] SVSO shared cache buffers "
+                         "unavailable; shared virtual cache disabled."
+                      << std::endl;
+            for (Buffer& buffer : virtualCacheBuffers_) {
+                if (buffer.buffer != VK_NULL_HANDLE) app->destroyBuffer(buffer);
+                buffer = {};
+            }
+            if (virtualStatsBuffer_.buffer != VK_NULL_HANDLE)
+                app->destroyBuffer(virtualStatsBuffer_);
+            virtualStatsBuffer_ = {};
+            virtualCacheBytes_ = 0;
+        }
     }
 
     try {
@@ -695,7 +875,7 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         VkPushConstantRange pushRange{};
         pushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         pushRange.offset = 0;
-        pushRange.size = sizeof(PushConstants);
+        pushRange.size = kBasePushSize;
 
         // One pipeline layout shared by the telemetry debug pass and the R1
         // traversal pass (same sets 0/1/2/3 and the same push-constant block).
@@ -720,13 +900,40 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
             }
         }
 
+        // Experimental SVSO trace layout: same sets 0/1/2, isolated set 3
+        // (bindings 0..6) and the append-only 104 B push range. Keeping this
+        // separate preserves the normal pipeline layout/cache identity.
+        if (virtualHitRecordSetLayout_ != VK_NULL_HANDLE &&
+            setLayout_ != VK_NULL_HANDLE) {
+            std::vector<VkDescriptorSetLayout> virtualSetLayouts = {
+                app->getDescriptorSetLayout(),
+                app->getBrushParamsDescriptorSetLayout(),
+                setLayout_,
+                virtualHitRecordSetLayout_
+            };
+            VkPushConstantRange virtualPushRange{};
+            virtualPushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+            virtualPushRange.offset = 0;
+            virtualPushRange.size = sizeof(PushConstants);
+            virtualPipelineLayout_ = app->createPipelineLayout(
+                virtualSetLayouts.data(),
+                static_cast<uint32_t>(virtualSetLayouts.size()),
+                &virtualPushRange, 1, 0,
+                "OctreeRaymarchRenderer: SVSO virtual pipelineLayout");
+            if (virtualPipelineLayout_ == VK_NULL_HANDLE) {
+                std::cerr << "[OctreeRaymarchRenderer] failed to create the "
+                             "SVSO virtual pipeline layout; shared/virtual "
+                             "trace unavailable." << std::endl;
+            }
+        }
+
         // The small march-telemetry debug module is queued asynchronously on
-        // the first of the five displacement debug views; normal frames only
+        // the first of the march-telemetry debug views; normal frames only
         // compile the split trace/shade pair below. The flat octree variants
         // are built eagerly; the procedural geometry/shading variants are
         // queued asynchronously on their first request.
         std::cout << "[OctreeRaymarchRenderer] march-telemetry pipeline deferred "
-                     "(compiled only for the five displacement debug views)"
+                     "(compiled only for the march-telemetry debug views)"
                   << std::endl;
 
         // Build the flat split trace/shade pair eagerly. The procedural variant
@@ -1041,6 +1248,66 @@ bool OctreeRaymarchRenderer::enqueueProceduralWaterShadePipeline(
     return queued;
 }
 
+bool OctreeRaymarchRenderer::enqueueVirtualTracePipeline(VulkanApp* app) {
+    if (!app || !proceduralAsyncState_ || virtualPipelineLayout_ == VK_NULL_HANDLE)
+        return false;
+    auto state = proceduralAsyncState_;
+    const VkPipelineLayout layout = virtualPipelineLayout_;
+    const std::string key =
+        proceduralTaskKey(asyncInstanceId_, "virtual-svso-trace");
+    std::cout << "[OctreeRaymarchRenderer] SVSO virtual trace pipeline queued "
+                 "(asynchronous compile, High priority); normal traversal "
+                 "stays active until ready"
+              << std::endl;
+    const bool queued = app->pipelineManager().asyncCompiler().enqueue(
+        key, PipelinePriority::High,
+        [app, state, layout]() -> bool {
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                if (state->cancelled) return false;
+            }
+            VkPipeline built = VK_NULL_HANDLE;
+            try {
+                built = createVirtualTracePipeline(app, layout, true);
+            } catch (const std::exception& e) {
+                std::cerr << "[OctreeRaymarchRenderer] SVSO virtual trace "
+                             "pipeline asynchronous compile failed ("
+                          << e.what() << "); using normal traversal."
+                          << std::endl;
+                built = VK_NULL_HANDLE;
+            }
+            VkPipeline discard = VK_NULL_HANDLE;
+            bool failed = false;
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                if (state->cancelled) {
+                    discard = built;
+                    built = VK_NULL_HANDLE;
+                } else if (built != VK_NULL_HANDLE) {
+                    state->virtualTraceReady = built;
+                } else {
+                    state->virtualTraceFailed = true;
+                    failed = true;
+                }
+            }
+            if (discard != VK_NULL_HANDLE) app->releasePipeline(discard);
+            if (failed) {
+                std::cerr << "[OctreeRaymarchRenderer] SVSO virtual trace "
+                             "pipeline unavailable; using normal traversal."
+                          << std::endl;
+                return false;
+            }
+            return built != VK_NULL_HANDLE;
+        });
+    if (!queued) {
+        virtualTraceFailed_.store(true, std::memory_order_release);
+        std::cerr << "[OctreeRaymarchRenderer] failed to queue asynchronous "
+                     "SVSO virtual trace pipeline; using normal traversal."
+                  << std::endl;
+    }
+    return queued;
+}
+
 void OctreeRaymarchRenderer::adoptProceduralPipelines() {
     if (!proceduralAsyncState_) return;
     std::array<VkPipeline, kShaderVariantCount> trace{};
@@ -1049,8 +1316,14 @@ void OctreeRaymarchRenderer::adoptProceduralPipelines() {
     std::array<bool, kShaderVariantCount> traceFailed{};
     std::array<bool, kShaderVariantCount> shadingFailed{};
     std::array<bool, kShaderVariantCount> waterShadingFailed{};
+    VkPipeline virtualTrace = VK_NULL_HANDLE;
+    bool virtualTraceFailed = false;
     {
         std::lock_guard<std::mutex> lock(proceduralAsyncState_->mutex);
+        virtualTrace = proceduralAsyncState_->virtualTraceReady;
+        proceduralAsyncState_->virtualTraceReady = VK_NULL_HANDLE;
+        virtualTraceFailed = proceduralAsyncState_->virtualTraceFailed;
+        proceduralAsyncState_->virtualTraceFailed = false;
         for (uint32_t v = 0; v < kShaderVariantCount; ++v) {
             trace[v] = proceduralAsyncState_->traceReady[v];
             proceduralAsyncState_->traceReady[v] = VK_NULL_HANDLE;
@@ -1066,6 +1339,13 @@ void OctreeRaymarchRenderer::adoptProceduralPipelines() {
                 proceduralAsyncState_->waterShadingFailed[v];
             proceduralAsyncState_->waterShadingFailed[v] = false;
         }
+    }
+    if (virtualTrace != VK_NULL_HANDLE) {
+        virtualTracePipeline_ = virtualTrace;
+        virtualTraceReady_.store(true, std::memory_order_release);
+    }
+    if (virtualTraceFailed) {
+        virtualTraceFailed_.store(true, std::memory_order_release);
     }
     for (uint32_t v = 0; v < kShaderVariantCount; ++v) {
         if (trace[v] != VK_NULL_HANDLE) {
@@ -1100,9 +1380,12 @@ void OctreeRaymarchRenderer::releaseProceduralMailbox(VulkanApp* app) {
     std::array<VkPipeline, kShaderVariantCount> trace{};
     std::array<VkPipeline, kShaderVariantCount> shading{};
     std::array<VkPipeline, kShaderVariantCount> waterShading{};
+    VkPipeline virtualTrace = VK_NULL_HANDLE;
     {
         std::lock_guard<std::mutex> lock(proceduralAsyncState_->mutex);
         proceduralAsyncState_->cancelled = true;
+        virtualTrace = proceduralAsyncState_->virtualTraceReady;
+        proceduralAsyncState_->virtualTraceReady = VK_NULL_HANDLE;
         for (uint32_t v = 0; v < kShaderVariantCount; ++v) {
             trace[v] = proceduralAsyncState_->traceReady[v];
             proceduralAsyncState_->traceReady[v] = VK_NULL_HANDLE;
@@ -1113,6 +1396,8 @@ void OctreeRaymarchRenderer::releaseProceduralMailbox(VulkanApp* app) {
         }
     }
     if (!app) return;
+    if (virtualTrace != VK_NULL_HANDLE)
+        app->releasePipeline(virtualTrace);
     for (uint32_t v = 0; v < kShaderVariantCount; ++v) {
         if (trace[v] != VK_NULL_HANDLE) app->releasePipeline(trace[v]);
         if (shading[v] != VK_NULL_HANDLE) app->releasePipeline(shading[v]);
@@ -1121,16 +1406,37 @@ void OctreeRaymarchRenderer::releaseProceduralMailbox(VulkanApp* app) {
     }
 }
 
-void OctreeRaymarchRenderer::resolveShaderVariants(VulkanApp* app) {
+void OctreeRaymarchRenderer::resolveShaderVariants(VulkanApp* app,
+                                                   int debugMode) {
     if (!app) return;
     adoptProceduralPipelines();
     const bool traceRequested =
         proceduralTraceRequested_.load(std::memory_order_acquire);
     const bool shadeRequested =
         proceduralShadeRequested_.load(std::memory_order_acquire);
+    const bool debugVirtual = isVirtualSdfDebugMode(debugMode);
+    const bool virtualNeeded =
+        (virtualLocalEnabled_ && traceRequested) || debugVirtual;
+    if (virtualNeeded &&
+        !virtualTraceRequested_.load(std::memory_order_acquire))
+        virtualTraceRequested_.store(true, std::memory_order_release);
+    // Queue the SVSO virtual trace first. When it is requested it supersedes
+    // the procedural trace (same hit-record contract, plus the virtual
+    // hierarchy), so the redundant procedural trace module is not compiled
+    // alongside it. If the SVSO compile fails, the next frame requests the
+    // normal procedural trace as the fallback.
+    if (virtualNeeded &&
+        virtualTracePipeline_ == VK_NULL_HANDLE &&
+        !virtualTraceAttempted_) {
+        virtualTraceAttempted_ = true;
+        enqueueVirtualTracePipeline(app);
+    }
+    const bool virtualTraceCouldServe =
+        virtualNeeded && !virtualTraceFailed_.load(std::memory_order_acquire) &&
+        (virtualTracePipeline_ != VK_NULL_HANDLE || virtualTraceAttempted_);
     if (traceRequested &&
         tracePipeline_[kShaderVariantProcedural] == VK_NULL_HANDLE &&
-        !proceduralTraceAttempted_) {
+        !proceduralTraceAttempted_ && !virtualTraceCouldServe) {
         proceduralTraceAttempted_ = true;
         enqueueProceduralTracePipeline(app);
     }
@@ -1193,11 +1499,20 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
         // manager): release them in reverse order of creation, after the
         // revisions and before the device goes away.
         readVisibilityStats(app);
+        readVirtualStats(app);
         destroyHitRecordTargets(app);
         if (visibilityStatsBuffer_.buffer != VK_NULL_HANDLE) {
             app->destroyBuffer(visibilityStatsBuffer_);
         }
         visibilityStatsBuffer_ = {};
+        for (Buffer& buffer : virtualCacheBuffers_) {
+            if (buffer.buffer != VK_NULL_HANDLE) app->destroyBuffer(buffer);
+            buffer = {};
+        }
+        virtualCacheBytes_ = 0;
+        if (virtualStatsBuffer_.buffer != VK_NULL_HANDLE)
+            app->destroyBuffer(virtualStatsBuffer_);
+        virtualStatsBuffer_ = {};
         // Stop any pending procedural mailbox publication and release handles
         // that completed but were never adopted by a frame.
         releaseProceduralMailbox(app);
@@ -1237,10 +1552,31 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     proceduralShadeFailed_.store(false, std::memory_order_release);
     proceduralWaterReady_.store(false, std::memory_order_release);
     proceduralWaterShadeFailed_.store(false, std::memory_order_release);
+    virtualTraceRequested_.store(false, std::memory_order_release);
+    virtualTraceReady_.store(false, std::memory_order_release);
+    virtualTraceFailed_.store(false, std::memory_order_release);
     proceduralTraceAttempted_ = false;
     proceduralShadeAttempted_ = false;
     proceduralWaterShadeAttempted_ = false;
     proceduralWaterShadingEnabled_ = false;
+    virtualTraceAttempted_ = false;
+    virtualTracePipeline_ = VK_NULL_HANDLE;
+    virtualHitRecordSetLayout_ = VK_NULL_HANDLE;
+    virtualRecordSets_.fill(VK_NULL_HANDLE);
+    virtualPipelineLayout_ = VK_NULL_HANDLE;
+    virtualDebugPipeline_ = VK_NULL_HANDLE;
+    virtualDebugPipelineAttempted_ = false;
+    currentDebugMode_ = -1;
+    virtualLocalEnabled_ = false;
+    virtualSharedEnabled_ = false;
+    virtualStatsEnabled_ = false;
+    virtualFlags_ = 0;
+    virtualConfigLogKey_ = ~0ull;
+    virtualCacheEntries_ = 16384;
+    virtualCacheBuffers_.fill(Buffer{});
+    virtualStatsBuffer_ = {};
+    loggedVirtualDebugUnavailable_ = false;
+    loggedVirtualTraceActive_ = false;
     activeTraceVariant_ = kShaderVariantFlat;
     activeShadeVariant_ = kShaderVariantFlat;
     loggedVariant_ = -1;
@@ -2114,7 +2450,7 @@ void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,
         }
         return;
     }
-    resolveShaderVariants(app);
+    resolveShaderVariants(app, debugMode);
     const uint32_t telemetryVariant = activeTraceVariant_;
     if (!ensureTelemetryPipeline(app, telemetryVariant)) return;
 
@@ -2143,13 +2479,14 @@ void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,
     pc.transportContributionEpsilon = transportContributionEpsilon_;
 
     recordFullscreenDraw(cmd, width, height, telemetryPipeline_[telemetryVariant],
-                         pipelineLayout_, 4, bindSets, pc);
+                         pipelineLayout_, 4, bindSets, pc, kBasePushSize);
 }
 
 void OctreeRaymarchRenderer::recordFullscreenDraw(
         VkCommandBuffer cmd, uint32_t width, uint32_t height,
         VkPipeline pipeline, VkPipelineLayout layout, uint32_t setCount,
-        const VkDescriptorSet* sets, const PushConstants& pc) {
+        const VkDescriptorSet* sets, const PushConstants& pc,
+        VkDeviceSize pushSize) {
     if (cmd == VK_NULL_HANDLE || pipeline == VK_NULL_HANDLE ||
         layout == VK_NULL_HANDLE || setCount == 0 || sets == nullptr)
         return;
@@ -2181,23 +2518,31 @@ void OctreeRaymarchRenderer::recordFullscreenDraw(
     }
 
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                       sizeof(pc), &pc);
+                       static_cast<uint32_t>(pushSize), &pc);
     vkCmdDraw(cmd, 3, 1, 0, 0);
 }
 
 // ── R1: split traversal from shading ────────────────────────────────────────
 
 bool OctreeRaymarchRenderer::needsMarchTelemetry(int debugMode) {
-    // These five views print march-local counters that are deliberately not in
-    // the hit record (they are per-invocation debug telemetry, not shading
-    // inputs). They use the telemetry-only debug pipeline; every other octree
-    // view runs the split pair.
+    // These views print march-local counters/state that are deliberately not
+    // in the hit record (per-invocation debug telemetry, not shading inputs).
+    // They use the telemetry-only debug pipeline; every other octree view runs
+    // the split pair.
     switch (static_cast<DebugMode>(debugMode)) {
+        case DebugMode::OriginalSdfSurface:
         case DebugMode::DisplacementMagnitude:
         case DebugMode::DisplacementBounds:
+        case DebugMode::DisplacedNormals:
         case DebugMode::DisplacementIterations:
         case DebugMode::DisplacementStep:
         case DebugMode::DisplacementResidual:
+        case DebugMode::DisplacementShadow:
+        case DebugMode::PrimaryLod:
+        case DebugMode::ShadowLod:
+        case DebugMode::ShadowVisibility:
+        case DebugMode::ShadowDistance:
+        case DebugMode::ShadowLodMissing:
             return true;
         default:
             return false;
@@ -2234,6 +2579,18 @@ bool OctreeRaymarchRenderer::createVisibilityTargets(VulkanApp* app,
                                visibilityStatsBuffer_.buffer, 0,
                                app->getClampedWholeSizeRange(
                                    visibilityStatsBuffer_.buffer));
+            if (virtualRecordSets_[fi] != VK_NULL_HANDLE) {
+                writer.writeBuffer(virtualRecordSets_[fi], 3,
+                                   VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                   visibilityBuffers_[fi].buffer, 0,
+                                   app->getClampedWholeSizeRange(
+                                       visibilityBuffers_[fi].buffer));
+                writer.writeBuffer(virtualRecordSets_[fi], 4,
+                                   VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                   visibilityStatsBuffer_.buffer, 0,
+                                   app->getClampedWholeSizeRange(
+                                       visibilityStatsBuffer_.buffer));
+            }
             writer.flush();
         }
     } catch (const std::exception& e) {
@@ -2314,6 +2671,44 @@ void OctreeRaymarchRenderer::readVisibilityStats(VulkanApp* app) {
               << std::endl;
 }
 
+void OctreeRaymarchRenderer::readVirtualStats(VulkanApp* app) {
+    if (!app || virtualStatsBuffer_.mappedData == nullptr) return;
+    const uint32_t* s = static_cast<const uint32_t*>(
+        virtualStatsBuffer_.mappedData);
+    const uint64_t nodeVisits = s[0];
+    const uint64_t exactEvals = s[12];
+    const uint64_t exactProcEvals = s[13];
+    const uint64_t virtualEvals = s[14];
+    const uint64_t totalEvals = exactEvals + virtualEvals;
+    const uint64_t procGeomEvals = exactProcEvals + virtualEvals;
+    const double avgDepth = nodeVisits
+        ? static_cast<double>(s[11]) / static_cast<double>(nodeVisits) : 0.0;
+    const bool any = nodeVisits != 0 || exactEvals != 0 ||
+                     virtualEvals != 0 || s[8] != 0 || s[9] != 0 ||
+                     s[4] != 0 || s[5] != 0;
+    if (!any && !virtualStatsEnabled_) return;
+    std::cout << "[SVSO] stats: total_sdf_evals=" << totalEvals
+              << " exact_sdf_evals=" << exactEvals
+              << " virtual_sample_evals=" << virtualEvals
+              << " proc_geom_evals=" << procGeomEvals
+              << " virtual_node_visits=" << nodeVisits
+              << " virtual_subdivisions=" << s[1]
+              << " pruned_outside=" << s[2]
+              << " pruned_inside=" << s[3]
+              << " cache_hits=" << s[4]
+              << " cache_misses=" << s[5]
+              << " cache_collisions=" << s[6]
+              << " cache_writes=" << s[7]
+              << " fallback=" << s[8]
+              << " bounds_unavailable=" << s[9]
+              << " avg_subdiv_depth=" << avgDepth
+              << " max_subdiv_depth=" << s[10]
+              << " field_evals_saved=" << s[15]
+              << " rays_with_visits=" << s[16]
+              << " cache_entries=" << virtualCacheEntries_
+              << std::endl;
+}
+
 bool OctreeRaymarchRenderer::createHitRecordTargets(VulkanApp* app, uint32_t width,
                                                     uint32_t height) {
     if (!app || width == 0 || height == 0) return false;
@@ -2389,6 +2784,13 @@ bool OctreeRaymarchRenderer::createHitRecordTargets(VulkanApp* app, uint32_t wid
                               VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                               hitRecordSampler_, hitRecordTargets_[fi][a].view,
                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            if (virtualRecordSets_[fi] != VK_NULL_HANDLE) {
+                writer.writeImage(virtualRecordSets_[fi], a,
+                                  VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                  hitRecordSampler_,
+                                  hitRecordTargets_[fi][a].view,
+                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
         }
         writer.flush();
     }
@@ -2485,8 +2887,9 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
         return false;
 
     const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
+    currentDebugMode_ = debugMode;
     if (needsMarchTelemetry(debugMode)) return false;
-    resolveShaderVariants(app);
+    resolveShaderVariants(app, debugMode);
     if (!splitPathReady(fi, width, height, debugMode)) {
         // A stale record size means the swapchain resize hook did not run for
         // this size. Never recreate here: in-flight frames may still reference
@@ -2520,6 +2923,61 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
     }
 
     const SharedRevision& rev = revisions_[slotRevision_[fi]];
+
+    const bool debugVirtual = isVirtualSdfDebugMode(debugMode);
+    const bool useVirtualTrace = virtualTracePipeline_ != VK_NULL_HANDLE &&
+        virtualPipelineLayout_ != VK_NULL_HANDLE &&
+        virtualRecordSets_[fi] != VK_NULL_HANDLE &&
+        (debugVirtual ||
+         (virtualLocalEnabled_ && proceduralTraceRequested_.load(
+                                      std::memory_order_acquire)));
+    if (debugVirtual && virtualTracePipeline_ == VK_NULL_HANDLE) {
+        if (!loggedVirtualDebugUnavailable_) {
+            loggedVirtualDebugUnavailable_ = true;
+            std::cerr << "[OctreeRaymarchRenderer] SVSO virtual trace pipeline "
+                         "not ready; skipping terrain for the virtual debug "
+                         "view until the asynchronous compile finishes."
+                      << std::endl;
+        }
+        return false;
+    }
+    if (useVirtualTrace && !loggedVirtualTraceActive_) {
+        loggedVirtualTraceActive_ = true;
+        std::cout << "[OctreeRaymarchRenderer] SVSO virtual trace active "
+                     "(procedural geometry + virtual hierarchy; local="
+                  << (virtualLocalEnabled_ ? 1 : 0)
+                  << " shared=" << (virtualSharedEnabled_ ? 1 : 0)
+                  << " debug=" << (debugVirtual ? 1 : 0) << ")"
+                  << std::endl;
+    }
+    const VkPipeline tracePipeline = useVirtualTrace
+        ? virtualTracePipeline_
+        : tracePipeline_[activeTraceVariant_];
+
+    // Shared virtual-cell cache invalidation for this frame slot: a GPU
+    // transfer fill clears state to EMPTY, then a TRANSFER_WRITE ->
+    // FRAGMENT_SHADER (SHADER_READ/WRITE) barrier publishes the cleared state
+    // before any ray reads or claims an entry. The per-slot fence wait in
+    // drawFrame() guarantees the previous use of this slot has completed.
+    if (useVirtualTrace &&
+        (virtualFlags_ & kVirtualSdfFlagShared) != 0u &&
+        virtualCacheBuffers_[fi].buffer != VK_NULL_HANDLE &&
+        virtualCacheBytes_ > 0) {
+        vkCmdFillBuffer(cmd, virtualCacheBuffers_[fi].buffer, 0,
+                        virtualCacheBytes_, 0u);
+        VkMemoryBarrier2 cacheClearBarrier{};
+        cacheClearBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        cacheClearBarrier.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+        cacheClearBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        cacheClearBarrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        cacheClearBarrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                                          VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+        VkDependencyInfo cacheClearDep{};
+        cacheClearDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        cacheClearDep.memoryBarrierCount = 1;
+        cacheClearDep.pMemoryBarriers = &cacheClearBarrier;
+        vkCmdPipelineBarrier2(cmd, &cacheClearDep);
+    }
 
     // ── 1. Hit-record images into attachment layout ──
     // Old layout is SHADER_READ_ONLY (left there by the previous use of this
@@ -2572,8 +3030,9 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
         vkCmdBeginRendering(cmd, &renderingInfo);
     }
 
-    VkDescriptorSet bindSets[4] = { mainSet, brushSet, sets_[fi],
-                                    hitRecordSets_[fi] };
+    VkDescriptorSet bindSets[4] = {
+        mainSet, brushSet, sets_[fi],
+        useVirtualTrace ? virtualRecordSets_[fi] : hitRecordSets_[fi] };
     PushConstants pc{};
     pc.viewport = glm::vec4(static_cast<float>(width),
                             static_cast<float>(height), 0.0f, 0.0f);
@@ -2591,9 +3050,21 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
     pc.transportFlags = transportFlags_;
     pc.transportMediumSteps = transportMediumSteps_;
     pc.transportContributionEpsilon = transportContributionEpsilon_;
-    recordFullscreenDraw(cmd, width, height,
-                         tracePipeline_[activeTraceVariant_], pipelineLayout_,
-                         4, bindSets, pc);
+    pc.virtualFlags = useVirtualTrace ? virtualFlags_ : 0u;
+    pc.virtualMaxDepth = virtualMaxDepth_;
+    pc.virtualMaxNodes = virtualMaxNodes_;
+    pc.virtualMinCellSize = virtualMinCellSize_;
+    pc.virtualStrategy = virtualStrategy_;
+    pc.virtualTableRevHi = static_cast<uint32_t>(rev.version >> 32u);
+    pc.virtualMaterialRevLo =
+        static_cast<uint32_t>(virtualMaterialRevision_ & 0xFFFFFFFFull);
+    pc.virtualMaterialRevHi =
+        static_cast<uint32_t>(virtualMaterialRevision_ >> 32u);
+    recordFullscreenDraw(cmd, width, height, tracePipeline,
+                         useVirtualTrace ? virtualPipelineLayout_
+                                         : pipelineLayout_,
+                         4, bindSets, pc,
+                         useVirtualTrace ? sizeof(PushConstants) : kBasePushSize);
 
     vkCmdEndRendering(cmd);
 
@@ -2656,6 +3127,48 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
     return true;
 }
 
+bool OctreeRaymarchRenderer::ensureVirtualDebugPipeline(VulkanApp* app) {
+    if (virtualDebugPipeline_ != VK_NULL_HANDLE) return true;
+    if (virtualDebugPipelineAttempted_ || !app || shadingLayout_ == VK_NULL_HANDLE)
+        return false;
+    virtualDebugPipelineAttempted_ = true;
+    const char* vertPath = "shaders/renderer/Fullscreen.vert.spv";
+    const char* fragPath =
+        "shaders/renderer/octree/OctreeRaymarchVirtualDebug.frag.spv";
+    ShaderStage vertStage(app->getOrCreateShaderModule(vertPath),
+                          VK_SHADER_STAGE_VERTEX_BIT);
+    ShaderStage fragStage(app->getOrCreateShaderModule(fragPath),
+                          VK_SHADER_STAGE_FRAGMENT_BIT);
+    if (vertStage.info.module == VK_NULL_HANDLE ||
+        fragStage.info.module == VK_NULL_HANDLE) {
+        std::cerr << "[OctreeRaymarchRenderer] missing "
+                  << (vertStage.info.module == VK_NULL_HANDLE ? vertPath : fragPath)
+                  << "; SVSO debug views unavailable." << std::endl;
+        return false;
+    }
+    const VkFormat colorFormat = app->getSwapchainImageFormat();
+    const RendererUtils::FullscreenPipelineOpts opts = shadePipelineOpts(colorFormat);
+    const auto start = std::chrono::steady_clock::now();
+    try {
+        virtualDebugPipeline_ = RendererUtils::buildFullscreenPipeline(
+            app->getDevice(), app, colorFormat, VK_FORMAT_D32_SFLOAT,
+            shadingLayout_, { vertStage.info, fragStage.info }, opts,
+            "OctreeRaymarchRenderer: SVSO debug display");
+    } catch (const std::exception& e) {
+        std::cerr << "[OctreeRaymarchRenderer] SVSO debug display pipeline "
+                     "failed (" << e.what() << ")" << std::endl;
+        virtualDebugPipeline_ = VK_NULL_HANDLE;
+    }
+    vertStage.info.module = VK_NULL_HANDLE;
+    fragStage.info.module = VK_NULL_HANDLE;
+    if (virtualDebugPipeline_ != VK_NULL_HANDLE) {
+        std::cout << "[OctreeRaymarchRenderer] SVSO debug display pipeline="
+                  << virtualDebugPipeline_ << " (compiled in "
+                  << elapsedMs(start) << " ms)" << std::endl;
+    }
+    return virtualDebugPipeline_ != VK_NULL_HANDLE;
+}
+
 void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
                                         uint32_t frameIndex, uint32_t width,
                                         uint32_t height, VkDescriptorSet mainSet,
@@ -2664,6 +3177,26 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
     if (!app || cmd == VK_NULL_HANDLE || width == 0 || height == 0 ||
         mainSet == VK_NULL_HANDLE || brushSet == VK_NULL_HANDLE)
         return;
+    // Experimental SVSO diagnostic views are displayed by a tiny dedicated
+    // passthrough pipeline over the same hit-record attachments, leaving the
+    // normal solid/water shading modules (and their pipeline cache entries)
+    // completely independent of the experiment.
+    if (isVirtualSdfDebugMode(currentDebugMode_)) {
+        if (shadingLayout_ == VK_NULL_HANDLE ||
+            hitRecordSets_[fi] == VK_NULL_HANDLE ||
+            sets_[fi] == VK_NULL_HANDLE || slotRevision_[fi] < 0 ||
+            static_cast<size_t>(slotRevision_[fi]) >= revisions_.size())
+            return;
+        if (!ensureVirtualDebugPipeline(app)) return;
+        VkDescriptorSet bindSets[4] = { mainSet, brushSet, sets_[fi],
+                                        hitRecordSets_[fi] };
+        PushConstants pc{};
+        pc.viewport = glm::vec4(static_cast<float>(width),
+                                static_cast<float>(height), 0.0f, 0.0f);
+        recordFullscreenDraw(cmd, width, height, virtualDebugPipeline_,
+                             shadingLayout_, 4, bindSets, pc, kBasePushSize);
+        return;
+    }
     // The caller records drawShading() only when recordTraversalPass() returned
     // true for this frame; re-check the renderer state defensively so a stale
     // call can never sample an unbound record.
@@ -2701,9 +3234,19 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
     pc.transportFlags = transportFlags_;
     pc.transportMediumSteps = transportMediumSteps_;
     pc.transportContributionEpsilon = transportContributionEpsilon_;
+    pc.virtualFlags = 0u;
+    pc.virtualMaxDepth = virtualMaxDepth_;
+    pc.virtualMaxNodes = virtualMaxNodes_;
+    pc.virtualMinCellSize = virtualMinCellSize_;
+    pc.virtualStrategy = virtualStrategy_;
+    pc.virtualTableRevHi = static_cast<uint32_t>(rev.version >> 32u);
+    pc.virtualMaterialRevLo =
+        static_cast<uint32_t>(virtualMaterialRevision_ & 0xFFFFFFFFull);
+    pc.virtualMaterialRevHi =
+        static_cast<uint32_t>(virtualMaterialRevision_ >> 32u);
     // Pass 2a: primary solid shading (solid pixels only; water pixels discard).
     recordFullscreenDraw(cmd, width, height, shadingPipeline_[shadeVariant],
-                         shadingLayout_, 4, bindSets, pc);
+                         shadingLayout_, 4, bindSets, pc, kBasePushSize);
     // Pass 2b: water shading (water pixels only; solid pixels discard). Both
     // draws share the depth-disabled pipeline state, the hit record and the
     // visibility map, and write disjoint pixels of the solid colour target.
@@ -2712,5 +3255,5 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
     // VULKAN_PROCEDURAL_WATER pipeline is published, which keeps the live
     // procedural solid shading usable as soon as its own job finishes.
     recordFullscreenDraw(cmd, width, height, waterPipeline,
-                         shadingLayout_, 4, bindSets, pc);
+                         shadingLayout_, 4, bindSets, pc, kBasePushSize);
 }

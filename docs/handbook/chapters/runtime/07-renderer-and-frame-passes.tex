@@ -1,0 +1,723 @@
+\chapter{Renderer and frame passes: the split raymarch scene}
+\label{chap:render-passes}
+
+\code{SceneRenderer} owns the shared scene render state and the subsystem
+renderers; \code{MyApp} records the frame in two hooks, \code{preRenderPass()}
+and \code{draw()}. Three frames are in flight. Per-frame targets, descriptor
+sets, uniform buffers, hit-record attachments and visibility maps are indexed
+by the CPU frame slot, while the scene's independent GPU passes are submitted
+on the graphics and parallel scene queues and ordered by per-producer timeline
+semaphores. This chapter describes the actual pass order, the producer
+timelines, the split octree terrain/water path, the composite and its overlay
+stages, and the place of each subsystem renderer. It also identifies claims in
+older raymarch reports that no longer match the current code.
+
+\begin{table}[htbp]
+\centering\scriptsize
+\begin{tabularx}{\linewidth}{@{}L{2.0cm}L{2.9cm}Y L{1.8cm}@{}}
+\toprule
+Subsystem & Owner / files & Responsibility & Queue / path \\
+\midrule
+Scene & \code{SceneRenderer}, \code{SceneLayerState}, \code{SceneDescriptorLayout} & Layer chunk maps, deferred deletes, publish queues, per-frame UBOs, set 0 descriptors, sub-renderer ownership. & main; async init \\
+Octree / terrain & \code{octree/OctreeRaymarchRenderer} & Node/root table revisions, set 2 descriptors, trace + solid/water shade split, telemetry draw, derive compute, hit records and visibility maps. & solid; derive on solid command buffer \\
+Solid & \code{solid/SolidRenderer} & Per-frame solid colour and D32 depth targets; embeds the shared \code{IndirectRenderer}; exposes target views. & solid \\
+Water & \code{water/WaterRenderer}, \code{DropletRenderer} & Per-layer water parameters and water UBO; 1x1 dummy view for the composite; droplet simulation and billboard draw. & water params; droplets in solid command buffer \\
+Sky & \code{sky/SkyRenderer} & Procedural sky, clouds, atmosphere, stars, Moon, selectable aurora, 2048x1024 equirect probe, IFS aurora compute chain. & sky probe/aurora on sky queue; on-screen sky in solid scope \\
+Post & \code{post/PostProcessRenderer} & Single fullscreen composite, video blend decoding, depth-tested overlays, atmospheric SDF, emitter halo, ground dust, atmosphere. & main command buffer \\
+Scene views & \code{sceneview/SceneViewRenderer} & Per-pane private octree renderer, shared immutable table, per-view UBO/descriptors, private targets and sky composite. & graphics queue; waits sky \\
+Vegetation & \code{vegetation/VegetationRenderer}, \code{ImpostorCapture} & Bladed grass instances, impostor capture, wind field owner, offscreen colour/depth targets. & vegetation queue \\
+Foliage & \code{foliage/FoliageRenderer} & Shared leaf-card templates and instanced card draw inside the solid scope. & solid command buffer \\
+Tree & \code{tree/TreeImpostorRenderer} & Instanced atlas billboards with hand-off distance and wind. & solid command buffer \\
+Video & \code{video/VideoRenderer} & Analytic displaced video shapes into private colour/depth targets; skipped when no shape is active. & main command buffer \\
+SDF & \code{sdf/SdfRenderer} & Generic GPU-driven SDF surface/volume/emissive/transparent renderer; fire, smoke and text consumers. & sdf queue \\
+Brush & \code{brush/BrushSdfRenderer} & SDF brush preview into offscreen colour/front-depth targets; parameters shared with solid shader. & brush queue \\
+Debug & \code{debug/DebugCubeRenderer}, \code{DebugSDFRenderer} & Wireframe bounding boxes, SDF sign cubes and octree-explorer overlay. & bbox queue / SDF queue / solid overlay \\
+Wind & \code{wind/WindRenderer}, \code{WindRaymarchRenderer} & GPU particle trails and depth-clipped wind-speed isosurface overlay. & simulation / prep in preRenderPass; draw after composite \\
+Indirect & \code{indirect/IndirectRenderer} & Slotted packed vertex/index pools, indirect commands and bounds, fused compute culling and compaction; triple-buffered cull outputs. & cull command buffer on graphics queue \\
+Chunk pool / culling & \code{ChunkManager}, \code{SlotAllocator}, \code{PackedSpaceAllocator}, \code{SceneLayerState} & Per-chunk rebuild state machine, stable non-compacting draw slots, best-fit packed-pool spans, deferred old-span release. & worker generation + main publish + cull dispatch \\
+\bottomrule
+\end{tabularx}
+\caption{Renderer module inventory and the frame path each subsystem uses.}
+\label{tab:renderer-inventory}
+\end{table}
+
+\section{Producer timelines and pass order}
+\label{sec:frame-timelines}
+
+\code{MyApp::preRenderPass()} runs on the main thread inside the main command
+buffer before any dynamic-rendering scope is opened there. It builds the
+per-frame uniform block, converts the active procedural material and SVSO
+state into renderer requests, records compute or host-visibility work that is
+illegal inside a rendering scope, and launches the asynchronous pass tasks.
+Each frame takes a monotonically increasing value
+\code{v = ++tlFrameValue}; every producer timeline is waited at that exact
+value. A timeline semaphore may have many waiters on the same value, unlike a
+binary semaphore, which is why one semaphore per producer replaces a mesh of
+binary per-consumer semaphores. Skipped optional passes do not signal their
+timeline and do not register a composite wait.
+
+\begin{table}[htbp]
+\centering\scriptsize
+\begin{tabularx}{\linewidth}{@{}L{2.45cm}L{1.5cm}L{4.3cm}Y@{}}
+\toprule
+Producer & Queue & Waits before recording & Signals and composite registration \\
+\midrule
+\code{tlAurora} & sky & none & IFS aurora compute is launched only when a
+256x256 RGBA32F 3-layer aurora texture array exists, aurora is enabled,
+intensity is positive and type is \code{Ifs}. Signals \code{tlAurora@v} as a
+persistent composite wait.
+Joined on the main thread before the cull/sky tasks are enqueued. \\
+\code{tlCull} & graphics & none & Cull task records the fused indirect cull
+(plus debug registration and vegetation prepare) and signals \code{tlCull@v}
+with signal registration disabled. Consumers wait it explicitly; composite
+sees it transitively through registered producers. \\
+\code{tlSky} & sky & \code{tlAurora@v} when active & Equirect probe (rendered or
+cached empty command buffer) signals \code{tlSky@v} as a persistent composite
+wait. Also waited by tiled views. \\
+\code{tlSolid} & solid & \code{tlCull@v}; optional \code{tlAurora@v};
+previous-frame \code{tlSolid@(v-1)} when \code{v > 0} & Full solid task
+(transitions, droplets dispatch, derive, trace/shade or telemetry, sky, tree
+impostors, leaf cards, droplets draw, debug overlay) or an empty windows-mode
+signal. Signals \code{tlSolid@v}. \\
+\code{tlBrush} & brush & \code{tlCull@v} & Brush preview pass signals
+\code{tlBrush@v} as a persistent composite wait. \\
+\code{tlVeg} & vegetation & \code{tlCull@v} & Submitted only on frames where
+\code{beginVegPass()} says there is draw work or a content transition. Signals
+\code{tlVeg@v} as a persistent composite wait. \\
+\code{tlSdf} & SDF & \code{tlCull@v}, \code{tlSolid@v} & Debug SDF cubes and
+generic SDF volumes share one command buffer. Content-gated after three warmup
+frames. Signals \code{tlSdf@v} as a persistent composite wait. \\
+\code{tlBbox} & bbox & \code{tlCull@v} & Bounding-box overlay; steady-state
+elided after three warmup frames when disabled and not transitioning. Signals
+\code{tlBbox@v} as a persistent composite wait. \\
+\code{tlViews} & graphics & \code{tlSky@v} & One command buffer records every
+visible tiled pane's terrain march and sky composite. Signals \code{tlViews@v}
+as a persistent composite wait. \\
+\bottomrule
+\end{tabularx}
+\caption{Per-frame producer timelines, waits and composite registration. A
+producer is present only on frames where it submits; registered waits exist
+only for those frames.}
+\label{tab:frame-producer-timelines}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=1cm,every node/.style={font=\tiny}]
+  % lane labels
+  \node[anchor=east,font=\scriptsize] at (-0.15,7.7) {main / graphics};
+  \node[anchor=east,font=\scriptsize] at (-0.15,6.7) {cull task};
+  \node[anchor=east,font=\scriptsize] at (-0.15,5.7) {sky queue};
+  \node[anchor=east,font=\scriptsize] at (-0.15,4.7) {solid queue};
+  \node[anchor=east,font=\scriptsize] at (-0.15,3.7) {vegetation};
+  \node[anchor=east,font=\scriptsize] at (-0.15,2.7) {sdf / bbox};
+  \node[anchor=east,font=\scriptsize] at (-0.15,1.7) {brush};
+  \node[anchor=east,font=\scriptsize] at (-0.15,0.7) {tiled views};
+
+  % main lane
+  \node[phase,text width=2.9cm] (pre) at (1.75,7.7)
+    {\code{preRenderPass}\\UBO, descriptors, settings, variants};
+  \node[phase,text width=2.7cm] (launch) at (5.05,7.7)
+    {submit async producers\\join task recording};
+  \node[phase,text width=2.6cm] (video) at (8.25,7.7)
+    {video pass on main CB\\if shape active};
+  \node[phase,text width=4.3cm] (comp) at (12.15,7.7)
+    {composite + wind overlays + ImGui\\waits registered producer timelines};
+  \draw[flow] (pre) -- (launch);
+  \draw[flow] (launch) -- (video);
+  \draw[flow] (video) -- (comp);
+
+  % cull lane
+  \node[gpu,text width=4.1cm] (cull) at (2.5,6.7)
+    {\code{IndirectRenderer.comp} culling/compaction\\signals \code{tlCull@v}};
+
+  % sky lane
+  \node[gpu,text width=2.7cm] (aurora) at (1.6,5.7)
+    {IFS aurora compute\\signals \code{tlAurora@v}};
+  \node[gpu,text width=3.5cm] (sky) at (4.9,5.7)
+    {2048x1024 equirect probe\\or cached empty signal\\signals \code{tlSky@v}};
+  \draw[sync] (aurora) -- node[above,font=\tiny] {wait} (sky);
+
+  % solid lane
+  \node[gpu,text width=6.4cm] (solid) at (3.55,4.7)
+    {solid task: waits \code{tlCull@v}, optional \code{tlAurora@v}, previous \code{tlSolid@(v-1)}\\derive; trace + shade; sky; tree impostors; leaf cards; droplets; debug cubes\\signals \code{tlSolid@v}};
+
+  % vegetation lane
+  \node[gpu,text width=4.5cm] (veg) at (2.55,3.7)
+    {vegetation pass: waits \code{tlCull@v}\\blades + impostors or clear\\signals \code{tlVeg@v}};
+
+  % sdf/bbox lane
+  \node[gpu,text width=4.4cm] (sdf) at (2.7,2.7)
+    {SDF task: waits \code{tlCull@v}, \code{tlSolid@v}\\debug cubes + generic SDF; signals \code{tlSdf@v}};
+  \node[gpu,text width=3.8cm] (bbox) at (7.45,2.7)
+    {bbox task: waits \code{tlCull@v}\\bounding boxes; signals \code{tlBbox@v}};
+
+  % brush lane
+  \node[gpu,text width=4.4cm] (brush) at (2.5,1.7)
+    {brush preview: waits \code{tlCull@v}\\colour + front depth; signals \code{tlBrush@v}};
+
+  % views lane
+  \node[gpu,text width=4.8cm] (views) at (2.7,0.7)
+    {tiled views: wait \code{tlSky@v}\\per-pane terrain + sky; signals \code{tlViews@v}};
+
+  % dependency arrows
+  \draw[flowd] (aurora.south) -- ++(0,-0.28) -| (solid.north west);
+
+  % registered waits into composite
+  \draw[sync] (sky.east) -- (9.7,5.7);
+  \draw[sync] (brush.east) -- (9.7,1.7);
+  \draw[sync] (views.east) -- (9.7,0.7);
+  \draw[sync] (veg.east) -- (9.7,3.7);
+  \draw[sync] (sdf.east) -- (9.7,2.7);
+  \draw[sync] (bbox.east) -- (9.7,2.7);
+  \draw[sync] (9.7,0.7) -- (9.7,5.7) -- (9.7,7.7) -- (comp.west);
+  \node[note,anchor=south,rotate=90] at (9.57,3.9) {registered composite waits};
+  \node[note,anchor=west,text width=14.5cm] at (0.0,-0.3)
+    {At frame value \code{v}: optional passes that are skipped signal nothing and register no wait. \code{tlCull@v} is waited by solid, vegetation, SDF, bbox and brush. \\The solid task's previous-frame wait protects the solid targets bound as SSR sources for the current frame.};
+\end{tikzpicture}%
+}
+\caption{Frame swimlane of producer timelines and pass order. Each producer
+runs on its queue; consumers are gated by monotonic timeline values at the
+current frame, and the main command buffer's composite waits on the producers
+that registered persistent composite waits.}
+\label{fig:frame-swimlane}
+\end{figure}
+
+\begin{invariantbox}[Timeline signal and wait pairing]
+A producer that signals \code{tlX@v} must do so unconditionally on every frame
+in which a consumer is told to wait \code{tlX@v}. Conversely, an optional task
+that decides not to submit must not register a composite wait for that frame.
+The scene's skip elisions therefore determine the wait set before the task is
+enqueued: vegetation decides with \code{beginVegPass()}, SDF and bbox use
+content/transition checks and a three-frame warmup, and cached sky frames submit
+an empty command buffer whose only job is the \code{tlSky@v} signal.
+\end{invariantbox}
+
+\begin{pitfallbox}[Registration flags on the solid timeline]
+The current solid task submits with signal registration disabled and relies on
+explicit downstream waits (the SDF task waits \code{tlSolid@v}) or same-queue
+ordering rather than adding itself to the composite's registered wait list.
+If the SDF submit is elided or queue roles are remapped so the composite's
+main command buffer is on another queue, this dependency must be revisited.
+The general rule is that any producer whose output is sampled by the main
+command buffer must either register a persistent composite wait or be ordered
+by an explicit wait chain that reaches a registered producer.
+\end{pitfallbox}
+
+\section{Culling, sky, brush, vegetation, SDF, boxes and video}
+\label{sec:frame-aux-passes}
+
+\paragraph{Indirect culling and packed pools.}
+\code{IndirectRenderer}, owned by \code{SolidRenderer}, holds one large vertex
+pool and one index pool, indirect command and bounds buffers, and a fused
+compute dispatch (\fpath{shaders/computation/indirect/IndirectRenderer.comp}).
+Chunks receive stable draw-entry slots from \code{SlotAllocator} and reserve
+only their packed span in the shared pools; \code{PackedSpaceAllocator} finds
+free space best-fit, slots and spans are never compacted, and replaced spans
+are retired through deferred release. In the GPU-resident chunk path the octree
+topology compute pass writes vertex and index data directly into the packed
+pools through \code{reserveGpuMeshSpan()}/\code{publishGpuMeshSpan()}; the host
+never uploads a vertex mirror for that path. The compute cull rejects out-of-
+frustum and out-of-LoD work and writes compacted indirect commands, visible
+counts and visible LODs into triple-buffered output slots
+(\code{MAX_CULL_FRAMES = 3}). \code{setCullFrame(frameIdx)} is called before
+\code{prepareCull()} so recording and drawing read the same slot. The dispatch
+also folds the vegetation stream, SDF-debug cube stream and bounding-box
+stream into its command stream; terrain itself is raymarched and has no solid
+draw entry. \code{acquireBuffers()} runs at the start of the cull task and
+prepares the buffers for the new slot; the task then signals \code{tlCull@v}.
+
+\paragraph{Sky probe and aurora.}
+\code{SkyRenderer} renders an equirectangular probe into a per-frame target at
+2048x1024. The probe is view-independent only while clouds are disabled (the
+equirect shader reads the shared sky uniform and light direction, not the
+camera), so cloudless frames with aurora off are cached. A 192-float signature
+covers sky, cloud, atmosphere, moon, star, light and aurora inputs plus the
+quantized cloud clock; when it changes, the cache warms all three frame-ring
+slots over the next frame-in-flight frames so no frame samples a stale probe.
+Clouds enabled or any active aurora forces a probe render every frame because
+they are camera- and time-dependent. A cache hit still submits an empty command
+buffer to signal \code{tlSky@v} (a host-side signal would violate timeline
+value ordering with an in-flight previous frame). When the aurora type is
+\code{Ifs}, enabled with positive intensity and a 256x256 RGBA32F 3-layer
+texture array is present, an IFS compute chain runs on the sky queue before the
+probe: \code{AuroraAccumulate.comp} fills the bins SSBO and
+\code{AuroraResolve.comp} writes layer \code{frameIndex} modulo 3 in place while the
+image stays in \code{GENERAL} layout. It signals \code{tlAurora@v}; both the
+sky probe and the on-screen sky draw in the solid pass wait on it. Procedural
+aurora types run inside the sky shader and skip the compute dispatch. The
+on-screen sky is a fullscreen draw inside the solid colour scope; the probe is
+sampled by the composite as background and by solid/water shading as the
+environment fallback. Swapchain resize, cache warmup and signature changes
+invalidate the probe slots, and a failed task begin leaves the signature
+invalid so the next frame retries.
+
+\paragraph{Brush preview.}
+\code{BrushSdfRenderer} raymarches the selected brush field into offscreen
+colour and front-depth targets for each frame slot, using the same
+\code{BrushSdfUBO}/composite-program description as the solid shader's
+PAINT/REMOVE intersection test. The pass runs on the brush queue, waits on
+\code{tlCull@v}, and signals \code{tlBrush@v} for the composite overlay. It is
+independent of the solid pass; zero-radius brushes disable both the preview
+and the solid intersection test. The brush application is consumed immediately
+after the preview captures its transform so a pending stroke is present in the
+same frame's raymarch table rebuild.
+
+\paragraph{Vegetation.}
+\code{VegetationRenderer} draws bladed grass tufts into its own colour and
+depth targets at the optional vegetation render scale, decoupled from the
+solid pass; occlusion against solid geometry is resolved by the composite's
+depth test. \code{beginVegPass(wantDraw, hasContent)} is the single decision
+point on the main thread. When it runs with blades, a depth prepass writes
+vegetation depth and a colour+depth pass loads that depth and draws blades
+and/or captured impostors; impostor-only frames use one colour+depth clear
+pass because the impostor shader writes \code{gl_FragDepth} itself; otherwise the
+targets are cleared. Both layouts transition back to
+\code{SHADER_READ_ONLY_OPTIMAL} before the task signals \code{tlVeg@v}.
+Frames where no task runs leave the targets in their cleared read-only state
+and register no \code{tlVeg} wait. A consolidation copy for instance-buffer
+reuse is ordered against the last signal through \code{lastVegSignal}. The
+impostor distance selects the hand-off between blade tufts and the 20-view
+Fibonacci impostor capture.
+
+\paragraph{SDF and bounding boxes.}
+The SDF task shares one command buffer for the debug SDF-cube pass
+(\code{DebugSDFRenderer}) and the generic GPU-driven \code{SdfRenderer}
+(surface/volume/emissive/transparent modes, fire, smoke and font-to-SDF text).
+Both render into private offscreen colour/depth targets and transition them
+back for the composite. The task waits on \code{tlCull@v} for the debug-cube
+cull outputs and on \code{tlSolid@v} for the solid depth it preloads as its
+depth attachment; it signals \code{tlSdf@v}. When debug cubes are off, no
+generic containers exist and ray marching is disabled, the task is skipped
+after a three-frame warmup and no timeline is signalled. The bounding-box task
+uses the analogous three-frame steady-state elision, waits \code{tlCull@v},
+renders \code{DebugCubeRenderer::renderToOffscreen} into its own targets and
+signals \code{tlBbox@v}. Both passes sample the same cull slot that the cull
+task produced.
+
+\paragraph{Video layer.}
+Video materials are analytic displaced SDF shapes, not raster meshes: there is
+no video mesh, no indirect cull and no base-depth fallback. \code{VideoRenderer}
+draws the active \code{TestShape} (sphere or cube) into its own colour/depth
+targets with \code{VideoTestShape.frag} or \code{VideoTestCube.frag}. The
+shader intersects
+$F(p) = \text{length}(p-c)-r-H(\mathrm{dir}(p))$ or
+$F(p) = \operatorname{sdBox}(p-c,e)-H(\mathrm{dir}(p))$, anchoring the
+displacement $H$ to the undisplaced base surface; colour stores material albedo
+and the alpha channel stores the blend mode as $(\text{mode}+1)/32$ so the
+composite can decode it. The pass is recorded on the main command buffer after
+the async tasks are joined. \code{hasActiveShape()} gates the entire pass: with
+no active shape nothing is cleared, transitioned or drawn, the profiler slot
+is reset without timestamps, and the composite binds a 1x1 alpha-0 dummy for
+both video inputs so a stale target from a previous scene can never be
+sampled. The physical video upload-ring layer is selected through
+\code{VideoTextureService::sampleLayer()} and passed as a push-constant layer
+while the material keeps its logical index.
+
+\section{The solid task and the split octree raymarch}
+\label{sec:frame-solid}
+
+\subsection{Solid task order}
+
+Inside the solid command buffer the order is fixed:
+
+\begin{enumerate}
+  \item transition the per-frame solid depth image to
+        \code{DEPTH_STENCIL_ATTACHMENT_OPTIMAL} and the solid colour image
+        to \code{COLOR_ATTACHMENT_OPTIMAL};
+  \item record the GPU droplet simulation dispatches before the colour scope
+        (compute cannot be recorded inside dynamic rendering);
+  \item call \code{OctreeRaymarchRenderer::recordDerive()} for the frame slot;
+        it runs \code{OctreeDerive.comp} only when the slot adopted a new
+        table revision and caches per-node material and $1/L$ in the node
+        record's dead bytes;
+  \item if the debug mode is not one of the 13 march-telemetry views and the
+        split path is available, record the traversal pass in its own
+        dynamic-rendering scope (three cleared hit-record attachments plus a
+        cleared depth attachment). The pass writes \code{gl_FragDepth} and the
+        hit record; misses discard;
+  \item record the layout/visibility/depth barriers outside rendering: the
+        three hit-record images transition from
+        \code{COLOR_ATTACHMENT_OPTIMAL} to
+        \code{SHADER_READ_ONLY_OPTIMAL}, the visibility map's fragment storage
+        writes are published to fragment storage reads, and a depth-handoff
+        memory barrier orders the trace's late-fragment depth writes before
+        the shading scope's early-fragment depth tests (the depth stays in its
+        attachment layout, so no layout transition is needed); pipeline
+        barriers cannot live inside the rendering instance;
+  \item open the colour+depth scope with \code{LOAD} for depth and clear for
+        colour. Draw the on-screen sky, then draw the solid shading pipeline
+        and the water shading pipeline (two fullscreen draws writing disjoint
+        pixels, depth test and depth write disabled), then tree impostors,
+        leaf-card foliage, droplets (depth-tested against the solid depth, no
+        depth write), and finally the optional octree-explorer debug-cube
+        overlay;
+  \item close the scope and transition solid colour and depth to
+        \code{SHADER_READ_ONLY_OPTIMAL} with explicit Synchronization2
+        barriers;
+  \item submit to the solid queue with waits on \code{tlCull@v}, optional
+        \code{tlAurora@v}, and \code{tlSolid@(v-1)} when \code{v > 0}, and
+        signal \code{tlSolid@v}.
+\end{enumerate}
+
+The previous-frame \code{tlSolid@(v-1)} wait exists because the scene set
+binds the previous frame's solid colour and depth at set 0 bindings 19/20 as
+SSR sources. A frame's solid target is written into slot \code{frameIdx}; the
+slot's descriptor set points at the other frame's colour/depth, so the wait
+guarantees the source images are complete before the current frame samples
+them without ever sampling the attachment being written.
+
+For one of the 13 march-telemetry debug modes, the traversal pass is skipped,
+the solid colour+depth scope clears both attachments, the sky is still drawn,
+and the small telemetry pipeline runs the primary march and emits only that
+telemetry view. Tree impostors, leaf cards, droplets and the debug overlay
+still follow in the same scope. If the split pipelines or targets are not
+available, the renderer logs once and skips terrain; it does not compile or bind
+a monolithic fallback and does not draw telemetry output as normal shading.
+
+\subsection{Hit record and visibility map}
+
+The traversal pass writes three RGBA32F colour attachments per pixel, 48 bytes
+per pixel. For a 1280x720 target that is about 44.24 MB per complete record
+set, written once by the trace pass and read once by shading. All attachments
+are cleared to zero by the traversal scope's load op, which makes
+\code{flags == 0} the miss sentinel.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{1.95cm}L{3.5cm}Y@{}}
+\toprule
+Attachment & Contents & Meaning \\
+\midrule
+0 & \code{vec4(hitPos.xyz, t)} & World-space hit position and accepted ray
+parameter $t$. \\
+1 & \code{vec4(normal.xyz, nodeIndex)} & Accepted geometric normal (displaced
+or CSG normal for solids, trilinear interface normal for water) and node index;
+node values below $2^{24}$ are exactly representable in a float channel. \\
+2 & \code{vec4(rootIndex, material, flags, marchIterations)} &
+Root-table index, brush/material index, flags and accepted primary-march
+iteration count. Flags bit 0 is \code{HIT}; a cleared record has flag zero. \\
+\bottomrule
+\end{tabularx}
+\caption{Hit-record attachments written by traversal and read by the shading
+passes through set 3 bindings 0--2.}
+\label{tab:hit-record-fields}
+\end{table}
+
+All fields are stored as floats in 32-bit float attachments so the three
+images share one format and avoid NaN-payload integer round trips. The record
+has no spare channel; adding a field requires a new attachment or a different
+packing. \code{meta.w} carries the march iteration count because debug view 64
+(Primary March Iterations) runs the normal split pair and restores the count
+from the record; the 13 march-local telemetry views read per-invocation state
+that is deliberately not in the record and therefore use the telemetry shader.
+
+Set 3 binding 3 holds a per-pixel ray visibility map (8 bytes per pixel), and
+binding 4 holds an optional 80-word statistics buffer. The map is shared by the
+trace, solid-shade and water-shade passes and by every secondary ray path
+(water reflection/refraction, directional and point shadows, water surface
+shadow, diffuse GI and secondary-hit shadows).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{2.6cm}L{1.9cm}Y@{}}
+\toprule
+Field & Bits & Meaning \\
+\midrule
+\code{depthBits} & 32 & Float bits of the nearest resolved primary hit $t$,
+updated with atomic minimum; starts at $+\infty$ ($0x7F800000$). \\
+\code{opacityQ16} & 16 & Accumulated front-to-back opacity in $[0,1]$, stored
+as a Q16 value. \\
+\code{state} & 2 & 0 unresolved, 1 opaque, 2 transparent, 3 terminated. All
+state updates use an atomic compare-and-swap loop. \\
+\code{classMask} & 8 & One resolved bit per ray class: primary, reflection,
+refraction, shadow, GI, water shadow, secondary (class 7 reserved). Camera
+depth is never reused for a secondary ray axis. \\
+\code{flags} & 6 & Reserved low-level flags within the packed state word. \\
+\bottomrule
+\end{tabularx}
+\caption{Per-pixel visibility record layout; 8 bytes per pixel per frame slot.}
+\label{tab:visibility-map-fields}
+\end{table}
+
+The traversal pass initialises the visibility pixel and executes the mandatory
+primary visibility test. The solid shade pass accumulates transparent solid
+layers front-to-back and continues the primary ray with
+\code{rmTraversePrimaryFrom()} until the opacity threshold (default 0.995), an
+opaque layer, or a miss. Water reflection and refraction lobes apply the same
+layered accumulation to their compact solid hits. Every ray-generation path
+calls \code{rvmTestRay()} with its class bit and contribution weight before
+stepping; a rejected ray executes zero march steps. The trace-to-shade
+pipeline barrier publishes both the hit-record layout transition and the
+visibility storage writes; no extra pass or global stall is inserted. Runtime
+overrides are read once in \code{init()}: \code{VULKAN_VISIBILITY=0} (or
+\code{VULKAN_VISIBILITY_MAP=0}) restores the nearest-hit single-layer path,
+and the opacity threshold, layer bound and weight epsilon are configurable
+through their environment variables. Opt-in statistics counters print at cleanup when
+\code{VULKAN_VISIBILITY_STATS=1} is set.
+
+\subsection{Trace, shade, water and telemetry selection}
+
+The shipped normal path is the two-pass split. Shading is further split into a
+solid-only module and a water-only module that share the same layout and push
+constants and write disjoint pixels by discarding the other kind. Each module
+is built in a flat variant (procedural branches compiled out) and a procedural
+variant; the flat trace, solid shade and water shade pipelines are
+created eagerly, while the procedural trace and solid shading pipelines compile
+asynchronously on first request and the renderer keeps binding flat until a
+mailbox handle is published. The water module defaults to the flat pipeline
+(baked procedural texture fallback); the full procedural water module is
+opt-in with \code{VULKAN_PROCEDURAL_WATER=1}.
+
+\begin{table}[htbp]
+\centering\scriptsize
+\begin{tabularx}{\linewidth}{@{}L{3.0cm}L{3.4cm}Y@{}}
+\toprule
+Frame condition & Shaders bound & Notes \\
+\midrule
+Normal frame, any debug view except telemetry and SVSO debug views &
+\code{OctreeRaymarchTrace}, \code{OctreeRaymarchShade} and
+\code{OctreeRaymarchWaterShade} (flat or procedural variants) &
+Two rendering scopes: trace writes depth + 3xRGBA32F record; shade reads the
+record with depth test/write off. Procedural variants are selected per active
+material state and adopted asynchronously. \\
+13 march-telemetry views & \code{OctreeRaymarchTelemetry} (flat or procedural
+geometry-only) & One pass emits only the selected march-local displacement,
+normal, shadow or LOD diagnostic; misses, water hits and other modes discard.
+The solid scope still draws sky, impostors, cards, droplets and debug cubes. \\
+SVSO diagnostic views 138--147 & \code{OctreeRaymarchVirtualTrace} over the
+isolated SVSO layout, displayed by \code{OctreeRaymarchVirtualDebug} &
+Virtual trace writes a full-screen debug colour in record location 0 with
+\code{meta.z = 2} and root 0 for those views; the passthrough pipeline copies
+it to the solid target. While the asynchronous virtual trace compile is
+pending, virtual debug views skip terrain rather than fall back to normal
+shading. \\
+Primary-march step heat (view 64) & Split pair & The trace writes its iteration
+count into \code{meta.w}; solid shade renders the heat ramp before normal
+shading, so this view is intentionally not in the telemetry set. \\
+Split path unavailable & None (terrain skipped, log once) & No monolithic or
+telemetry substitute is used for a normal frame. \\
+Dormant historical source & \code{OctreeRaymarch.frag} excluded from build and
+never loaded & Kept only as historical source; no runtime toggle selects it. \\
+\bottomrule
+\end{tabularx}
+\caption{Octree pass selection and the shader set used for each frame
+condition. The 13 telemetry-only views are OriginalSdfSurface,
+DisplacementMagnitude, DisplacementBounds, DisplacedNormals,
+DisplacementIterations, DisplacementStep, DisplacementResidual,
+DisplacementShadow, PrimaryLod, ShadowLod, ShadowVisibility, ShadowDistance
+and ShadowLodMissing.}
+\label{tab:octree-pass-selection}
+\end{table}
+
+\begin{decisionbox}[Split trace/shade and solid/water modules]
+The trace pass does geometry traversal, hit acceptance and depth. Shading
+reconstructs the ray from the hit record and never re-traces the primary ray
+for shading. The solid shading body is compiled separately from the water
+lobes because one monolithic fragment module inlined the full root traversal,
+solid shading body and water lobes together; on the reference RADV compiler
+that unbounded memory during a cold compile (the old module grew past 10 GiB,
+while the split water module measured a peak host RSS of about 4.9 GiB). The
+split also matches the execution split: solid and water fragments occupy
+disjoint pixels and can early-discard into their own pipeline.
+\end{decisionbox}
+
+\begin{retiredbox}[Monolithic fallback and QEF hit payload]
+\code{OctreeRaymarch.frag} is dormant, excluded from \code{make shaders} and
+never loaded. There is no runtime single-pass fallback
+(\code{VULKAN_OCTREE_SINGLE_PASS}) and no full-shading monolithic fallback
+when the split pair fails. The old per-node 32-byte QEF payload buffer was
+removed from the raymarch hit path: the shaded position is the direct ray hit
+$p = o + t r$ and the normal comes from the field gradient or accepted
+geometric normal. \code{OctreeDerive.comp} now only writes resolved material
+and $1/L$ into the 96-byte node record's unused fields. QEF solvers remain
+only in the CPU/offline Surface Nets mesher and export path; the GPU chunk
+topology pass (\code{OctreeTriangles.comp}) uses the Surface-Nets mass point,
+and the live raymarch hit path uses neither a QEF payload nor a QEF vertex
+solve.
+\end{retiredbox}
+
+\begin{pitfallbox}[Record size, resize and attachment rules]
+The hit-record target is fixed at three RGBA32F attachments. Changing the
+record format without changing the output locations, sampler bindings,
+pipeline colour formats and renderer constants silently mismatches the trace
+and shade contracts. After a resize, a stale record size causes the renderer
+to skip terrain and log once rather than recreating images while older frames
+may still reference them; the swapchain resize hook must recreate the record
+and visibility targets before the next frame. The traversal scope clears the
+record to zero so a miss is identified by the flags field, not by uninitialised
+attachment content.
+\end{pitfallbox}
+
+\section{Composite, overlays and presentation}
+\label{sec:frame-composite}
+
+After the async tasks have been recorded and their futures joined, the main
+command buffer records the optional video pass and then, inside the swapchain
+dynamic-rendering scope opened by \code{drawFrame()}, calls
+\code{PostProcessRenderer::render()}. The composite is one fullscreen pass. It
+reads the solid colour/depth, vegetation colour/depth (including the 2x2
+closest-depth taps when vegetation is downscaled), brush colour/front depth,
+generic SDF colour/depth, debug SDF/bbox colour/depth, video colour/depth and
+the sky probe. Water inputs are dummy views because water is already shaded
+into the solid target by the octree pass; the legacy water blur path is
+disabled. The pass does not add tonemapping or bloom: it resolves and blends
+the layers directly into the sRGB swapchain image.
+
+The fragment shader's composite order is:
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{1.3cm}L{3.5cm}Y@{}}
+\toprule
+Step & Layer & Behaviour \\
+\midrule
+1 & Sky background & Equirect probe sampled along the view ray. \\
+2 & Solid & Straight colour with coverage alpha over sky; sky pixels remain
+visible where alpha is zero. \\
+2.5 & Vegetation & Depth-tested against solid depth; closest 2x2 depth tap when
+the vegetation target is downscaled. \\
+3 & Brush & Depth-tested overlay using the brush front-depth target; it
+participates in the water and SDF occlusion depth tests. \\
+4 & Water & Water is already in the solid target; legacy inputs are dummy
+views. The depth-guided water blur is disabled. \\
+4b & Video & Decodes the blend mode from the video colour alpha and composites
+against the scene colour with occlusion by solid/vegetation/water depth. \\
+5 & Generic SDF volume & Fire/smoke/text output composited by depth; occluded
+by water and brush depth. \\
+6 & Debug overlays & SDF sign cubes and mesh bounding boxes, depth-tested
+against solid, vegetation, water and brush depth. \\
+7 & Wind debug overlay & Wind-field debug raymarch drawn into the composite
+when enabled, clipped by scene depth. \\
+7.5 & Atmospheric SDF & Optional brush-SDF repetitions raymarched between the
+wind overlay and atmosphere; foreground scene depth clips the ray; supports
+solid or water material response and optional wind-driven motion. \\
+7.6 & Tree-emitter halo & Additive soft glow around the generated-tree point
+emitter, occluded softly by foreground depth and fogged by the following
+atmosphere step. \\
+7.7 & Ground flying dust & Optional procedural 3D noise/fibre/turbulence volume
+composited before atmosphere so fog applies to it. \\
+8 & Atmosphere & Aerial perspective, height fog and cloud-shadowed volumetric
+in-scatter applied to finite-depth pixels; skippable per preset. With unified
+ray-transport bit 1 the analytic pass is replaced by the bounded adaptive
+segment integrator (budget 2--16, optional contribution cutoff), otherwise the
+analytic path and optional cloud transmittance quadrature run. \\
+\bottomrule
+\end{tabularx}
+\caption{Ordered composite stages in the post-process fragment shader.}
+\label{tab:composite-order}
+\end{table}
+
+The composite also renders moon scalar debug views and adaptive-medium debug
+view 136, which override the final colour when selected, and writes the final
+swapchain colour. Its set 0 contains the layer
+views, the frame \code{WaterUBO}, the sky probe view, a second binding of the
+shared sky/atmosphere uniform block at binding 21, the shared wind field at
+binding 27, and its own copies of the atmospheric-SDF surface resources at
+bindings 34--41 (scene UBO, materials/brush/water tables and material texture
+arrays). Those copies are necessary because a pipeline layout cannot mix a
+descriptor-buffer set layout and a classic set layout (VUID-08008); the post
+pass supports both paths. On the descriptor-buffer path it uses a per-slot
+write cache, and \code{setRenderSize()} invalidates that cache on resize even
+if a recreated image-view handle reuses an old value.
+
+After the composite, \code{MyApp::draw()} records the wind overlays and ImGui
+inside the same swapchain rendering scope:
+
+\begin{itemize}
+  \item \code{WindRaymarchRenderer::prepare()} ran in \code{preRenderPass()}
+        outside rendering to upload parameters and record the host-to-fragment
+        visibility barrier; its \code{render()} draws the depth-clipped
+        $|wind|$ isosurface overlay after the composite.
+  \item \code{WindRenderer::dispatch()} ran in \code{preRenderPass()} (compute
+        and its compute-to-vertex/fragment barrier are illegal inside dynamic
+        rendering); its \code{render()} draws fading particle trails after the
+        isosurface so the particle overlay stays on top. Both read the shared
+        wind field owned and streamed by \code{VegetationRenderer} at binding
+        27.
+  \item ImGui records its draw data last. Agent captures omit the UI list when
+        the capture request asks for scene-only output, and
+        \code{VULKAN_HIDE_UI=1} builds an empty UI while preserving the ImGui
+        frame contract.
+\end{itemize}
+
+\begin{decisionbox}[Final composite is alpha resolve, not a post chain]
+There is no tonemap, bloom, exposure or temporal post pass in the composite:
+the layer targets are already in their final display encoding and the pass
+blends them directly into the sRGB swapchain image. The only full-screen
+procedural effects in this pass are depth-guided overlays (atmospheric SDF,
+emitter halo, ground dust, atmosphere), all of which run before the final
+swapchain write.
+\end{decisionbox}
+
+\section{Tiled scene windows and edge cases}
+\label{sec:frame-edge-cases}
+
+Tiled scene windows do not use the single-scene composite chain. Each visible
+pane owns a \code{SceneViewRenderer}: a private \code{OctreeRaymarchRenderer},
+its own per-view uniform buffers and descriptor-set copies of the static scene
+bindings, a shared immutable CPU raymarch table revision, its own GPU revision
+and its own per-frame colour/depth/final targets. The scene-view task records
+all panes into one command buffer, waits on \code{tlSky@v} so the sky probe is
+current, and signals \code{tlViews@v}; the main frame's composite wait then
+covers the pane images that ImGui samples. In multi-window mode
+\code{MyApp::draw()} bypasses the single-scene composite and draws only the
+ImGui workspace; the registered \code{tlViews@v} wait still gates the main
+submission. The scene-view path is independent of the swapchain size; a pane
+resize recreates its targets, forwards the pane extent to its private
+\code{OctreeRaymarchRenderer::onSwapchainResized()} so hit-record and
+visibility buffers match the pane, waits for the device because it destroys
+per-view images, and requires the caller to republish the ImGui texture ids.
+The main swapchain resize hook only forces a pane target-size refresh and
+invalidates the sky cache.
+
+Several pass-elision and fallback rules are part of the frame contract:
+
+\begin{itemize}
+  \item \textbf{Cached sky still signals.} A cached probe submits an empty
+        command buffer that signals \code{tlSky@v}; it does not skip the
+        timeline or use a host signal.
+  \item \textbf{Skip means no signal.} Vegetation, SDF and bounding-box frames
+        that are elided after the warmup window register no composite wait.
+        Their targets keep the stable read-only layout left by the last
+        recorded clear/frame.
+  \item \textbf{Video skip binds a dummy.} No active video shape skips the
+        pass entirely and binds the alpha-zero dummy view for both composite
+        inputs.
+  \item \textbf{Windows mode still signals solid.} The solid task in
+        multi-scene window mode submits an empty command buffer that still
+        waits on the previous solid timeline and signals the current
+        \code{tlSolid@v}, keeping the frame graph and the previous-frame wait
+        valid for a later return to single-scene mode.
+  \item \textbf{Sky and solid waits are intentional.} The sky probe and
+        on-screen sky wait on \code{tlAurora@v} only when the IFS aurora
+        compute was submitted; the solid task also waits on the previous
+        frame's \code{tlSolid@(v-1)} for SSR sources.
+\end{itemize}
+
+\begin{retiredbox}[Historical raymarch report drift]
+\fpath{docs/handbook/chapters/geometry/10-octree-raymarcher.tex} remains useful for the QEF-free hit path,
+conservative traversal, LOD rules, water lobes and table layout, but parts of
+it predate the current shader interface and must not be copied as current
+specification. It documents a 40-byte push constant; current
+\code{OctreeRaymarchPush} is 72 bytes with visibility/opacity and unified
+transport fields, and the experimental SVSO trace module appends fields to 104
+bytes. Its references to a small number of march-telemetry views are outdated:
+the current telemetry-only module serves 13 march-local debug views, while
+view 64 deliberately runs the split trace/shade path. The monolithic
+\code{OctreeRaymarch.frag} source remains dormant and is not a fallback. The
+current headers, shader API files and renderer README are authoritative.
+\end{retiredbox}
+
+\begin{metricbox}[Frame graph observations from the source]
+The normal single-scene frame can submit up to nine producer timelines in one
+frame value: aurora, cull, sky, solid, vegetation, SDF, bounding boxes, brush
+and tiled views. On frames where optional content is absent, the registered
+wait set shrinks accordingly because skipped producers register nothing. The
+rendered frame is still presented after the main command buffer waits on the
+acquire semaphore, registered producer timelines, one-shot upload semaphores
+and the swapchain image's previous timeline value; the frame timeline value
+then advances for CPU pacing and deferred destruction. No \code{vkDeviceWaitIdle}
+or \code{vkQueueWaitIdle} occurs on this path.
+\end{metricbox}

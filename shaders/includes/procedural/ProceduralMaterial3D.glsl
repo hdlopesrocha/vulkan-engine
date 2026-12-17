@@ -1702,10 +1702,14 @@ float proc3LipschitzBound(const ProceduralTextureParamsGpu p) {
 // 1-Lipschitz field: F_world(p) = sd(q) * tileWorld / L_q, q = p * (1/tileWorld).
 // |grad_world F| <= (L_q / tileWorld) * (1 / L_q) = 1, so |F_world| is a valid
 // safe sphere-trace distance to the material zero set.
+float proc3FamilySd(const ProceduralTextureParamsGpu p, vec3 q) {
+    Proc3Fields f = proc3FamilyFields(p, q);
+    return min(f.sdSolid, f.sdAccent);
+}
+
 float procMaterial3DSolidWorld(const ProceduralTextureParamsGpu p, vec3 q,
                                float tileWorld) {
-    Proc3Fields f = proc3FamilyFields(p, q);
-    float sd = min(f.sdSolid, f.sdAccent);
+    float sd = proc3FamilySd(p, q);
     float invL = p.lipParams.y > 0.0 ? p.lipParams.y
                                      : 1.0 / proc3LipschitzBound(p);
     return sd * max(tileWorld, 1.0e-6) * invL;
@@ -1726,8 +1730,7 @@ float procMaterial3DSolidLipschitzWorld(const ProceduralTextureParamsGpu p,
 // available in geometry-only trace variants.
 float procMaterial3DShiftWorld(const ProceduralTextureParamsGpu p, vec3 q,
                                float tileWorld, float reliefM) {
-    Proc3Fields f = proc3FamilyFields(p, q);
-    float sd = min(f.sdSolid, f.sdAccent);
+    float sd = proc3FamilySd(p, q);
     float r = clamp(-sd * 1.65, -1.0, 1.0);
     return r * reliefM;
 }
@@ -1765,9 +1768,9 @@ float procMaterial3DHeight(const ProceduralTextureParamsGpu p, const vec3 q) {
 // profile percentages produce albedo/roughness/AO/water plus the signed relief.
 // The family/geometry composition is evaluated exactly once here and reused
 // for component weights, relief and every colour/roughness term.
-Proc3Sample procEvaluateMaterial3DLod(const ProceduralTextureParamsGpu p,
-                                      const vec3 q, float qPixel) {
-    Proc3Fields f = proc3FamilyFields(p, q);
+Proc3Sample proc3EvaluateFieldsLod(const ProceduralTextureParamsGpu p,
+                                   const Proc3Fields f, const vec3 q,
+                                   float qPixel) {
     vec4 w = proc3ComponentWeights(p, f);
     float relief = proc3ReliefField(p, f);
 
@@ -1884,6 +1887,11 @@ Proc3Sample procEvaluateMaterial3DLod(const ProceduralTextureParamsGpu p,
     s.water = clamp(water, 0.0, 1.0);
     s.wet = wet;
     return s;
+}
+
+Proc3Sample procEvaluateMaterial3DLod(const ProceduralTextureParamsGpu p,
+                                      const vec3 q, float qPixel) {
+    return proc3EvaluateFieldsLod(p, proc3FamilyFields(p, q), q, qPixel);
 }
 
 Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p,

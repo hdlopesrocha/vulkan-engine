@@ -1,0 +1,49 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  % signed distance field
+  \begin{scope}[shift={(0,0)}]
+    \node[font=\small\bfseries] at (1.8,2.75) {(a) Signed distance field};
+    \fill[red!10] (0.65,0.55) .. controls (1.1,0.25) .. (1.85,0.65)
+      .. controls (2.65,1.05) .. (2.95,0.55) -- (2.95,0.18) -- (0.65,0.18) -- cycle;
+    \draw[accent2,line width=1.1pt] (0.65,0.55) .. controls (1.1,0.25) .. (1.85,0.65)
+      .. controls (2.65,1.05) .. (2.95,0.55);
+    \node[text=red!65!black] at (1.8,0.38) {$F<0$ inside};
+    \fill[accent] (2.25,1.35) circle (2.0pt);
+    \node[labelbox,right=1pt] at (2.25,1.35) {$p$};
+    \draw[flow] (2.25,1.35) -- (2.25,0.98);
+    \node[labelbox,left=1pt,text=accent] at (2.25,0.92) {$F>0$};
+    \draw[flow] (2.35,1.45) -- (2.8,1.9);
+    \node[labelbox,above right=-1pt and 0pt] at (2.8,1.9) {$\nabla F$ (normal)};
+    \node[note,align=center] at (1.8,-0.15) {$\norm{\nabla F}=1$ a.e. for a true SDF;\\the engine works with conservative bounds $L\ge\norm{\nabla F}$};
+  \end{scope}
+  % sphere trace bound
+  \begin{scope}[shift={(4.4,0)}]
+    \node[font=\small\bfseries] at (1.8,2.75) {(b) Why the ball is safe};
+    \draw[ink!35,fill=panel] (0.15,0.25) rectangle (3.45,2.35);
+    \draw[accent2,line width=1.1pt,domain=0.2:3.4,smooth]
+      plot ({\x},{0.85+0.18*sin(deg(2.4*\x))});
+    \fill[accent] (1.15,1.65) circle (2.0pt);
+    \draw[accent2,dashed] (1.15,1.65) circle (0.62);
+    \node[note,align=center] at (1.8,-0.15) {$F(p)-\!Lr>0 \Rightarrow$ no zero in the ball;\\next sample cannot skip the surface};
+  \end{scope}
+  % trilinear cell field
+  \begin{scope}[shift={(8.5,0)}]
+    \node[font=\small\bfseries] at (1.7,2.75) {(c) Trilinear cell field};
+    \draw[ink!35,fill=panel] (0.25,0.45) rectangle (3.15,2.25);
+    \foreach \x/\y/\v in {0.25/0.45/1.4,3.15/0.45/-1.1,0.25/2.25/-0.4,3.15/2.25/1.8} {
+      \filldraw[fill=\ifdim\v pt<0pt red!65\else blue!65\fi,draw=white] (\x,\y) circle (2.2pt);
+      \node[tiny] at (\x,\y+0.20) {\v};
+    }
+    \draw[accent2,line width=1pt] (0.75,0.3) .. controls (1.5,0.85) .. (1.55,1.3)
+      .. controls (1.6,1.75) .. (2.65,2.15);
+    \node[note,align=center] at (1.7,-0.15) {8 corner samples define the cell field;\\the trilinear gradient supplies the base normal};
+  \end{scope}
+\end{tikzpicture}
+\caption{Mathematical objects used throughout the engine: signed distances
+with negative-inside convention, conservative Lipschitz sphere tracing, and
+trilinear reconstruction inside an octree cell. The actual runtime uses the
+conservative \code{lip} and \code{clearance} returned by \code{rmFieldExLip}
+rather than assuming a unit gradient.}
+\label{fig:sdf-geometry}
+\end{figure}

@@ -624,6 +624,24 @@ clean:
 	rm -f pipeline_cache.bin
 	@$(call PLAY_SOUND,clean)
 
+.PHONY: docs docs-figures docs-clean
+# Definitive LaTeX handbook: regenerate deterministic charts and build the
+# multi-file book with two pdflatex passes. Intermediates and the final PDF live
+# under logs/handbook/ (never beside the sources).
+docs-figures:
+	python3 docs/handbook/tools/generate_charts.py
+
+docs: docs-figures
+	@mkdir -p logs/handbook
+	@cd docs/handbook && \
+		pdflatex -interaction=nonstopmode -halt-on-error -output-directory="$(CURDIR)/logs/handbook" main.tex >/dev/null && \
+		pdflatex -interaction=nonstopmode -halt-on-error -output-directory="$(CURDIR)/logs/handbook" main.tex >/dev/null || \
+		{ tail -60 "$(CURDIR)/logs/handbook/main.log" >&2; exit 1; }
+	@echo "Handbook built: logs/handbook/main.pdf"
+
+docs-clean:
+	rm -rf logs/handbook
+
 debug: BUILD = debug
 debug: all
 	
