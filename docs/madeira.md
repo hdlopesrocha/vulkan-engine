@@ -173,6 +173,10 @@ archipelago is visible and the ocean reaches the horizon.
 | `scripts/fetch_osm_forest.py --site madeira` | Reproducible Overpass download, crop and multipolygon assembly for the woodland extract. |
 | `scripts/fetch_osm_water.py --site madeira` | Reproducible Overpass download, crop and conversion for the inland-water extract. |
 
+Headless benchmark matrices may set `VULKAN_NO_INLAND_WATER=1` to skip the
+CPU-heavy OSM inland-water body stamping (735 bodies on Madeira) while keeping
+the identical default scene when unset; the skip is recorded in the load log.
+
 See also [assets/osm/heightmaps/README.md](../assets/osm/heightmaps/README.md),
 [assets/osm/forest/README.md](../assets/osm/forest/README.md),
 [math/README.md](../math/README.md),

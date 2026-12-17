@@ -319,7 +319,17 @@ public:
                              std::chrono::steady_clock::now() - waterStart).count()
                       << " s" << std::endl;
 
-            if (!waterAreas->empty()) {
+            // Headless benchmark load-time escape hatch: stamping ~900 OSM
+            // inland water bodies takes several minutes on Lisbon/Madeira and
+            // is CPU-only load time, so deterministic A/B runs can skip it
+            // while keeping the identical default scene for normal use.
+            const bool skipInlandWater =
+                std::getenv("VULKAN_NO_INLAND_WATER") != nullptr &&
+                std::getenv("VULKAN_NO_INLAND_WATER")[0] != '0';
+            if (!waterAreas->empty() && skipInlandWater) {
+                std::cout << "\tLisbon.loadScene: inland water stamp skipped "
+                             "(VULKAN_NO_INLAND_WATER)\n";
+            } else if (!waterAreas->empty()) {
                 const auto inlandStart = std::chrono::steady_clock::now();
                 const float radiusBoost = osmWaterRadiusBoost();
                 const size_t stamped = stampInlandWater(

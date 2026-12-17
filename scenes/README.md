@@ -65,6 +65,11 @@ the saved `.scene` bundle directory: bundles are read and written through
 
 ## Notes
 
+- `VULKAN_NO_INLAND_WATER=1` is a headless load-time escape hatch accepted by
+  `LisbonLoader`/`MadeiraLoader`: it skips only the CPU-heavy OSM inland-water
+  body stamping (several minutes on the reference host) while preserving the
+  default scene for normal runs; controlled A/B benchmark matrices apply it
+  identically to every configuration.
 - `SceneLoaderCallback` is the loader contract: `SceneManager` looks a type up
   in its `SceneTypeRegistry`, the type's factory creates a loader, and the
   loader populates the tab's layer octrees and supplies optional impostor

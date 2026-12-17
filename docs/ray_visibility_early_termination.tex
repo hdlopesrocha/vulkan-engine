@@ -1382,6 +1382,12 @@ rejection/termination infrastructure and a bounded-memory implementation.
         The per-pixel visibility debug views are now implemented
         (\code{DEBUG_MODE_VISIBILITY_STATE=78} and
         \code{DEBUG_MODE_VISIBILITY_OPACITY=79}).
+  \item \textbf{Related follow-up.} The runtime-selectable unified ray transport
+        extension is documented in \fpath{docs/unified_ray_transport.tex}: it
+        builds on this visibility map with shared front-to-back transport
+        helpers, contribution-aware rejection/termination, unified secondary
+        root scheduling, traversal interval merging and adaptive bounded-medium
+        integration (modes A--F, debug views 134--137).
 \end{itemize}
 
 \end{document}

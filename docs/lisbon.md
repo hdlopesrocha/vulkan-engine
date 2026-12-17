@@ -239,6 +239,10 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `scripts/fetch_osm_forest.py` | Reproducible Overpass download, crop and multipolygon assembly for the woodland extracts. |
 | `scripts/fetch_osm_water.py` | Reproducible Overpass download, crop and conversion for the inland-water extracts. |
 
+Headless benchmark matrices may set `VULKAN_NO_INLAND_WATER=1` to skip the
+CPU-heavy OSM inland-water body stamping (877 bodies on Lisbon) while keeping
+the identical default scene when unset; the skip is recorded in the load log.
+
 See also [models/README.md](../models/README.md),
 [utils/README.md](../utils/README.md),
 [sdf/primitives/README.md](../sdf/primitives/README.md),

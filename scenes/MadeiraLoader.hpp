@@ -259,7 +259,15 @@ public:
                              .count()
                       << " s" << std::endl;
 
-            if (!waterAreas->empty()) {
+            // Headless benchmark load-time escape hatch (same contract as
+            // Lisbon): skip only the CPU-heavy OSM inland water stamping.
+            const bool skipInlandWater =
+                std::getenv("VULKAN_NO_INLAND_WATER") != nullptr &&
+                std::getenv("VULKAN_NO_INLAND_WATER")[0] != '0';
+            if (!waterAreas->empty() && skipInlandWater) {
+                std::cout << "\tMadeira.loadScene: inland water stamp skipped "
+                             "(VULKAN_NO_INLAND_WATER)\n";
+            } else if (!waterAreas->empty()) {
                 const auto inlandStart = std::chrono::steady_clock::now();
                 const float radiusBoost = osmWaterRadiusBoost();
                 const size_t stamped = stampInlandWater(

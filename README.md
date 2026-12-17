@@ -207,6 +207,7 @@ top-level API index are in [API.md](API.md).
 | RenderDoc capture analysis | [docs/renderdoc/README.md](docs/renderdoc/README.md) |
 | Vulkan setup, frame loop, synchronization | [vulkan/README.md](vulkan/README.md) |
 | Unified pipeline management, cache and diagnostics | [vulkan/pipeline/README.md](vulkan/pipeline/README.md), [docs/pipeline_audit.tex](docs/pipeline_audit.tex), [docs/pipeline_management.tex](docs/pipeline_management.tex) |
+| Unified incremental ray traversal and adaptive light transport | [docs/unified_ray_transport.tex](docs/unified_ray_transport.tex), [shaders/includes/octree/README.md](shaders/includes/octree/README.md) |
 | Renderer inventory, pass order, culling | [vulkan/renderer/README.md](vulkan/renderer/README.md) |
 | Terrain/water raymarch and SDF shadows | [vulkan/renderer/octree/README.md](vulkan/renderer/octree/README.md) |
 | Sky, atmosphere, clouds, celestial sphere | [vulkan/renderer/sky/README.md](vulkan/renderer/sky/README.md) |
