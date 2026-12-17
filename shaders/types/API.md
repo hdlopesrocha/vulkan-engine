@@ -81,4 +81,13 @@ Canonical layout headers require no other include:
 ## Procedural Texture Lab structs (`ProceduralLabGpu.glsl`)
 
 - `struct ProceduralLabEntryGpu { ProceduralTextureParamsGpu params; vec4 coverage; vec4 identity; };` — 320 B: `coverage = (normalized relative weight, mapping scale, blend intensity, blend softness)`, `identity = (instance id, base material, random variation, enabled)`.
-- `struct ProceduralLabGpuTable { uvec4 header; vec4 background; vec4 backgroundResponse; vec4 noiseA; vec4 noiseB; vec4 mapping; vec4 objectInvRotation; ProceduralLabEntryGpu entries[8]; };` — 2672 B; `header = (activeCount, style, noiseAlgorithm, distributionSeed)`, `background = (rgb, backgroundCoverage)`, `backgroundResponse = (roughness, metallic, materialCoverage, mappingScale)`, `noiseA = (noiseScale, frequency, octaves, persistence)`, `noiseB = (domainWarp, cellJitter, contrast, transitionSoftness)`, `mapping = (space, inverseObjectScale, maxBoundLq, maxLiveRelief)`. CPU twins in `vulkan/ssbo/ProceduralLabEntryGpu.hpp` / `ProceduralLabGpuTable.hpp`.
+- `struct ProceduralLabGpuTable { uvec4 header; vec4 background; vec4 backgroundResponse; vec4 noiseA; vec4 noiseB; vec4 mapping; vec4 objectInvRotation; ProceduralLabEntryGpu entries[8]; ProceduralSdfGraphGpu definitionGraphs[113]; ProceduralSdfGraphGpu entryGraphs[8]; };` — 215632 B (2672 B base + graph pools); `header = (activeCount, style, noiseAlgorithm, distributionSeed)`, `background = (rgb, backgroundCoverage)`, `backgroundResponse = (roughness, metallic, materialCoverage, mappingScale)`, `noiseA = (noiseScale, frequency, octaves, persistence)`, `noiseB = (domainWarp, cellJitter, contrast, transitionSoftness)`, `mapping = (space, inverseObjectScale, maxBoundLq, maxLiveRelief)`. CPU twins in `vulkan/ssbo/ProceduralLabEntryGpu.hpp` / `ProceduralLabGpuTable.hpp`.
+
+
+## Procedural SDF graph and studio table (`ProceduralSdfGraphGpu.glsl`, `ProceduralLabGpu.glsl`)
+
+- `ProceduralSdfGraphNodeGpu` (64 B): `uvec4 code` (op, flags bit0 enabled, inputA, inputB), `vec4 paramsA`, `vec4 paramsB`, `uvec4 meta` (material slot, scale level 0/1/2, seed, reserved).
+- `ProceduralSdfGraphMaterialGpu` (32 B): `vec4 albedo` (rgb + roughness), `vec4 response` (metallic, wetness, relief scale, AO strength).
+- `ProceduralSdfGraphGpu` (1760 B): `uvec4 header` (node count, base id, version, output node), `vec4 params` (macro/medium/micro scale, flags), `ProceduralSdfGraphMaterialGpu materials[6]`, `ProceduralSdfGraphNodeGpu nodes[24]`.
+- `ProceduralLabEntryGpu` (320 B): 288 B `ProceduralTextureParamsGpu params`, `coverage` (normalized weight, mapping scale, intensity, softness), `identity` (instance id, base, variation, enabled).
+- `ProceduralLabGpuTable` (215632 B): 112 B header block, `entries[8]`, `definitionGraphs[113]`, `entryGraphs[8]` (offsets 0/112/2672/201552).

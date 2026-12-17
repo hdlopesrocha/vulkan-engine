@@ -26,8 +26,15 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     lab/LabShape.cpp \
     lab/ProceduralTextureLabState.cpp \
     services/ProceduralCompositionTechnique.cpp \
+    services/ProceduralSdfNodeOp.cpp \
+    services/ProceduralSdfGraph.cpp \
+    services/ProceduralSdfGraphValidation.cpp \
+    services/ProceduralSdfGraphGpuPack.cpp \
     services/ProceduralTextureCatalog.cpp \
     services/ProceduralTextureFamily.cpp \
+    services/ProceduralTextureSourceMetrics.cpp \
+    services/ProceduralTextureStudioCatalog.cpp \
+    services/ProceduralTextureQualityTier.cpp \
     services/ProceduralSdfBounds.cpp \
     services/ProceduralTextureSettings.cpp \
     -o "$CPU_BIN"

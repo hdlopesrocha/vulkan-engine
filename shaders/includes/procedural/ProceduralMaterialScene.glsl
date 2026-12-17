@@ -9,6 +9,56 @@
 // `proceduralMaterialParams[]`, `proceduralLab`).
 
 #include "ProceduralMaterial3D.glsl"
+#include "ProceduralSdfGraph.glsl"
+
+// Structural graph field helpers shared by base procedural brushes and the
+// studio composition. The graph SDF is scaled to the same conservative
+// normalized relief range as procMaterial3DShiftWorld(); legacy evaluators
+// remain the fallback when a graph record is empty/disabled.
+float procGraphShiftWorld(const ProceduralSdfGraphGpu g,
+                          const ProceduralTextureParamsGpu p, vec3 q,
+                          float reliefMeters) {
+    if (g.header.x == 0u)
+        return procMaterial3DShiftWorld(p, q, 1.0, reliefMeters);
+    const float sd = procGraphEvaluateSdf(g, p, q);
+    return clamp(-sd * 1.65, -1.0, 1.0) * reliefMeters;
+}
+
+float procGraphShiftLipschitzWorld(const ProceduralSdfGraphGpu g,
+                                   const ProceduralTextureParamsGpu p,
+                                   float tileWorld, float reliefMeters) {
+    const float legacy =
+        procMaterial3DShiftLipschitzWorld(p, tileWorld, reliefMeters);
+    if (g.header.x == 0u) return legacy;
+    // Conservative allowance for graph domain repetition + multi-scale noise
+    // derivatives; the graph field is normalized by the same clamp as legacy.
+    return max(legacy * 2.0f, 1.0e-4f);
+}
+
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+Proc3Sample procGraphSampleToProc3(const ProceduralSdfGraphGpu g,
+                                   const ProceduralTextureParamsGpu p,
+                                   vec3 q) {
+    const ProcGraphSample s = procGraphEvaluateStudio(g, p, q);
+    if (s.validity <= 0.5f)
+        return procEvaluateMaterial3D(p, q);
+    Proc3Sample r;
+    r.height = clamp(s.height, 0.0f, 1.0f);
+    r.relief = clamp(-s.sd * 1.65f, -1.0f, 1.0f);
+    r.albedo = clamp(s.albedo, 0.0f, 1.0f);
+    r.roughness = clamp(s.roughness, 0.02f, 1.0f);
+    r.metallic = clamp(s.metallic, 0.0f, 1.0f);
+    r.ao = clamp(s.ao, 0.0f, 1.0f);
+    r.primaryWeight = s.primaryWeight;
+    r.secondaryWeight = s.secondaryWeight;
+    r.jointWeight = s.jointWeight;
+    r.accentWeight = s.accentWeight;
+    r.water = clamp(s.water, 0.0f, 1.0f);
+    r.wet = clamp(s.wet, 0.0f, 1.0f);
+    return r;
+}
+#endif
+
 #include "ProceduralTextureLab.glsl"
 
 bool proc3IsLabBrush(int brush) {
@@ -69,12 +119,15 @@ float proc3BrushShiftLipschitzWorld(int brush, vec2 uvScale,
     ProceduralTextureParamsGpu p = proc3BrushParams(brush);
     float ws = proc3WorldScale(uvScale, contributionScale);
     float tileWorld = 1.0 / max(ws, 1.0e-6);
-    return procMaterial3DShiftLipschitzWorld(p, tileWorld,
-                                             proc3ReliefMeters(p));
+    const int base = clamp(brushBaseIndex(brush), 0, 112);
+    const ProceduralSdfGraphGpu g = proceduralLab.definitionGraphs[base];
+    return procGraphShiftLipschitzWorld(g, p, tileWorld, proc3ReliefMeters(p));
 }
 
 bool proc3BrushIsSurfaceShift(int brush) {
     if (proc3IsLabBrush(brush)) return true;
+    const int base = clamp(brushBaseIndex(brush), 0, 112);
+    if (proceduralLab.definitionGraphs[base].header.x > 0u) return true;
     return proc3SurfaceShift(proc3BrushParams(brush));
 }
 
@@ -101,6 +154,9 @@ float proc3DisplacementMeters(int brush, vec3 worldPos, vec2 uvScale,
     if (!(reliefM > 1.0e-6)) return 0.0;
     float ws = proc3WorldScale(uvScale, contributionScale);
     vec3 q = worldPos * ws;
+    const int base = clamp(brushBaseIndex(brush), 0, 112);
+    const ProceduralSdfGraphGpu g = proceduralLab.definitionGraphs[base];
+    if (g.header.x > 0u) return procGraphShiftWorld(g, p, q, reliefM);
     float tileWorld = 1.0 / max(ws, 1.0e-6);
     return procMaterial3DShiftWorld(p, q, tileWorld, reliefM);
 }
@@ -117,6 +173,10 @@ float proc3NormalizedHeight(int brush, vec3 worldPos, vec2 uvScale,
     }
     ProceduralTextureParamsGpu p = proc3BrushParams(brush);
     vec3 q = proc3TileCoord(worldPos, uvScale, contributionScale);
+    const int base = clamp(brushBaseIndex(brush), 0, 112);
+    const ProceduralSdfGraphGpu g = proceduralLab.definitionGraphs[base];
+    if (g.header.x > 0u)
+        return procGraphSampleToProc3(g, p, q).height;
     return procMaterial3DHeight(p, q);
 }
 
@@ -132,6 +192,10 @@ Proc3Sample proc3EvaluateBrushSample(int brush, vec3 worldPos, vec2 uvScale,
     }
     ProceduralTextureParamsGpu p = proc3BrushParams(brush);
     vec3 q = proc3TileCoord(worldPos, uvScale, contributionScale);
+    const int base = clamp(brushBaseIndex(brush), 0, 112);
+    const ProceduralSdfGraphGpu g = proceduralLab.definitionGraphs[base];
+    if (g.header.x > 0u)
+        return procGraphSampleToProc3(g, p, q);
     return procEvaluateMaterial3D(p, q);
 }
 #endif

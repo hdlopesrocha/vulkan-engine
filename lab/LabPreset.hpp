@@ -14,7 +14,9 @@ struct LabPreset {
     bool builtIn = false;
 };
 
-inline constexpr uint32_t kLabPresetVersion = 1u;
+// v2 appends the per-entry SDF graph document (nodes, materials, output and
+// graph enable/edit flags) to every entry so graph authoring round-trips.
+inline constexpr uint32_t kLabPresetVersion = 2u;
 
 const std::vector<LabPreset>& builtInLabPresets();
 const LabPreset* findBuiltInLabPreset(const std::string& name);

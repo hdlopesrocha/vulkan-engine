@@ -26,19 +26,14 @@ bool ProceduralTextureLabGpu::initialize(VulkanApp* app) {
     }
     table_ = ProceduralLabGpuTable{};
     uploaded_ = ProceduralLabGpuTable{};
+    // Keep hasUploaded_ false so the first upload publishes the header,
+    // entry records, definitionGraphs[113] and entryGraphs[8] as one coherent
+    // table; the buffer is zero-initialised immediately to stay valid meanwhile.
     hasUploaded_ = false;
     uploadCount_ = 0;
     uploadedBytes_ = 0;
     lastRevision_ = 0;
-    // Publish a valid zero/background table immediately so binding 46 never
-    // contains uninitialized bytes even before the first lab edit.
     std::memcpy(buffer_.mappedData, &table_, sizeof(table_));
-    uploaded_ = table_;
-    hasUploaded_ = true;
-    lastUploadBytes_ = sizeof(table_);
-    uploadedBytes_ += sizeof(table_);
-    uploadCount_ = 1;
-    lastRevision_ = 0;
     return true;
 }
 
@@ -75,7 +70,7 @@ bool ProceduralTextureLabGpu::uploadIfChanged(
     if (!hasUploaded_ ||
         std::memcmp(&uploaded_, &next, headerBytes) != 0) {
         std::memcpy(dst, &next, headerBytes);
-        std::memcpy(&uploaded_, &next, headerBytes);
+        std::memcpy(static_cast<void*>(&uploaded_), &next, headerBytes);
         bytes += headerBytes;
     }
     size_t changed = 0;
@@ -92,6 +87,36 @@ bool ProceduralTextureLabGpu::uploadIfChanged(
             bytes += sizeof(ProceduralLabEntryGpu);
             ++changed;
             ++changedEntries;
+        }
+    }
+    // Definition graphs are static catalogue data; copy the block when the
+    // buffer is first populated. Entry graphs are diffed per entry so a live
+    // node edit uploads only its 1760-byte graph record.
+    const size_t definitionOffset =
+        offsetof(ProceduralLabGpuTable, definitionGraphs);
+    const size_t definitionBytes =
+        sizeof(ProceduralLabGpuTable::definitionGraphs);
+    if (!hasUploaded_ ||
+        std::memcmp(&uploaded_.definitionGraphs, &next.definitionGraphs,
+                    definitionBytes) != 0) {
+        std::memcpy(dst + definitionOffset, &next.definitionGraphs,
+                    definitionBytes);
+        std::memcpy(&uploaded_.definitionGraphs, &next.definitionGraphs,
+                    definitionBytes);
+        bytes += definitionBytes;
+    }
+    for (size_t i = 0; i < next.entryGraphs.size(); ++i) {
+        if (!hasUploaded_ ||
+            std::memcmp(&uploaded_.entryGraphs[i], &next.entryGraphs[i],
+                        sizeof(ProceduralSdfGraphGpu)) != 0) {
+            const size_t offset = offsetof(ProceduralLabGpuTable, entryGraphs) +
+                                  i * sizeof(ProceduralSdfGraphGpu);
+            std::memcpy(dst + offset, &next.entryGraphs[i],
+                        sizeof(ProceduralSdfGraphGpu));
+            std::memcpy(&uploaded_.entryGraphs[i], &next.entryGraphs[i],
+                        sizeof(ProceduralSdfGraphGpu));
+            bytes += sizeof(ProceduralSdfGraphGpu);
+            ++changed;
         }
     }
     const double copyMs = std::chrono::duration<double, std::milli>(

@@ -12,8 +12,11 @@
 #include "../lab/LabCompositionMath.hpp"
 #include "../lab/LabPreset.hpp"
 #include "../services/ProceduralMaterialGenerator.hpp"
+#include "../services/ProceduralSdfGraphValidation.hpp"
 #include "../services/ProceduralTextureCatalog.hpp"
 #include "../services/ProceduralTextureFamily.hpp"
+#include "../services/ProceduralTextureSourceMetrics.hpp"
+#include "../services/ProceduralTextureStudioCatalog.hpp"
 #include "../types/Settings.hpp"
 #include "../vulkan/includes/debug/DebugMode.hpp"
 #include "../vulkan/resources/TextureArrayManager.hpp"
@@ -70,7 +73,7 @@ ProceduralTextureLabWidget::ProceduralTextureLabWidget(
     TextureArrayManager* textures, Settings* settings,
     EditedCallback onEdited, OrbitCallback onOrbit, ZoomCallback onZoom,
     ResetCameraCallback onResetCamera)
-    : Widget("Procedural Texture Lab", u8"\uf1b2"),
+    : Widget("Procedural SDF Texture Studio", u8"\uf1b2"),
       state_(state), generator_(generator), textures_(textures),
       settings_(settings), onEdited_(std::move(onEdited)),
       onOrbit_(std::move(onOrbit)), onZoom_(std::move(onZoom)),
@@ -669,6 +672,311 @@ void ProceduralTextureLabWidget::drawStudio() {
     ImGui::Spacing();
 }
 
+void ProceduralTextureLabWidget::drawSdfGraphStudio() {
+    LabCompositionEntry* e = state_->selected();
+    if (!e) return;
+    ImGui::PushID(static_cast<int>(e->instanceId) * 31 + 7);
+    ImGui::Separator();
+    ImGuiHelpers::SectionTitle("GPU SDF Graph Studio");
+    const ProceduralTextureStudioDefinition* def =
+        proceduralTextureStudioDefinition(e->baseMaterial);
+    bool changed = false;
+    bool resetToDefinition = false;
+
+    ImGui::Checkbox("Enable SDF Graph", &e->graphEnabled);
+    ImGui::SameLine();
+    if (ImGui::Button("Reset Graph to Definition")) {
+        if (def) {
+            e->graph = def->graph;
+            e->graphEdited = false;
+            e->graphEnabled = true;
+            selectedGraphNode_ = 0;
+            selectedGraphMaterial_ = 0;
+            changed = true;
+            resetToDefinition = true;
+            statusMessage_ = "Restored SDF graph: " + def->name;
+        }
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", e->graphEdited ? "custom graph" : "catalogue graph");
+
+    if (def) {
+        ImGui::Text("Studio Definition: %s [%u]", def->name.c_str(), def->id);
+        ImGui::TextDisabled("%s / %s  |  %s tier  |  score %.2f",
+                            def->category.c_str(), def->subtype.c_str(),
+                            proceduralTextureQualityTierName(def->quality.tier),
+                            def->quality.authoringScore);
+        ImGui::TextDisabled(
+            "nodes %u  geo %u  csg %u  noise %u  realism %u  materials %u  |  maps %u (anomalies %u)",
+            def->quality.graphNodeCount, def->quality.geometryNodes,
+            def->quality.csgNodes, def->quality.noiseNodes,
+            def->quality.realismNodes, def->quality.materialSlotsUsed,
+            def->quality.mapCount, def->quality.mapAnomalyCount);
+        if (ImGui::CollapsingHeader("Texture Definition / Reference Maps")) {
+            ImGui::TextWrapped("%s", def->description.c_str());
+            ImGui::TextDisabled("Source: %s | technique %s | wet target %.2f",
+                                def->source.wetnessCategory ? def->source.wetnessCategory : "",
+                                proceduralCompositionTechniqueName(def->source.recommendedTechnique),
+                                def->source.wetnessTarget);
+            ImGui::TextDisabled(
+                "Measured: Y %.3f±%.3f | height σ %.3f G %.1f | tilt %.1f° | rough %.2f | occ %.2f | cavity %.2f",
+                def->source.luminanceMean, def->source.luminanceStd,
+                def->source.heightStd, def->source.gradientRms,
+                def->source.normalTiltMeanDeg, def->source.roughnessMean,
+                def->source.occlusionMean, def->source.cavityStrength);
+            ImGui::TextDisabled("Rationale: %s",
+                                def->source.techniqueRationale ? def->source.techniqueRationale : "");
+            ImGui::TextDisabled("Notes: %s",
+                                def->source.compositionNotes ? def->source.compositionNotes : "");
+            for (const ProceduralTextureReferenceMap& r : def->referenceMaps) {
+                ImGui::TextDisabled("  %s  %ux%u  %s%s%s",
+                                    r.mapName.c_str(), r.width, r.height,
+                                    r.role.c_str(),
+                                    r.derivedFromSpec ? " [SPEC-derived]" : "",
+                                    r.generatedFallback ? " [generated]" : "");
+            }
+            ImGui::TextDisabled("Validation: %s", def->validationSummary.c_str());
+        }
+    }
+
+    // Multi-scale factors consumed by the GPU graph domain/noise evaluation.
+    ImGui::TextUnformatted("Multi-scale Geometry Layers");
+    if (ImGui::SliderFloat("Macro Scale", &e->graph.macroScale, 0.25f, 8.0f, "%.2f"))
+        changed = true;
+    if (ImGui::SliderFloat("Medium Scale", &e->graph.mediumScale, 1.0f, 24.0f, "%.2f"))
+        changed = true;
+    if (ImGui::SliderFloat("Micro Scale", &e->graph.microScale, 2.0f, 64.0f, "%.2f"))
+        changed = true;
+
+    // Reusable node library add/remove/reorder controls.
+    const char* scaleNames[3] = {"Macro", "Medium", "Micro"};
+    if (e->graph.nodes.empty()) e->graph.nodes.push_back(
+        makeProceduralSdfGraphNode(ProceduralSdfNodeOp::RoundBox));
+    selectedGraphNode_ = std::clamp(selectedGraphNode_, 0,
+                                    static_cast<int>(e->graph.nodes.size()) - 1);
+    ImGui::Separator();
+    ImGui::TextDisabled("Reusable Node Graph (%zu / %u nodes)",
+                        e->graph.nodes.size(), kProceduralSdfGraphMaxNodes);
+    static std::vector<const char*> opNames;
+    if (static_cast<uint32_t>(opNames.size()) != kProceduralSdfNodeOpCount) {
+        opNames.clear();
+        for (uint32_t i = 0; i < kProceduralSdfNodeOpCount; ++i)
+            opNames.push_back(proceduralSdfNodeOpName(
+                static_cast<ProceduralSdfNodeOp>(i)));
+    }
+    addGraphNodeOp_ = std::clamp(addGraphNodeOp_, 0,
+                                 static_cast<int>(kProceduralSdfNodeOpCount) - 1);
+    ImGui::SetNextItemWidth(190.0f);
+    ImGui::Combo("##graph_add_op", &addGraphNodeOp_, opNames.data(),
+                 static_cast<int>(opNames.size()));
+    ImGui::SameLine();
+    if (ImGui::Button("Add Node")) {
+        const ProceduralSdfNodeOp op =
+            static_cast<ProceduralSdfNodeOp>(addGraphNodeOp_);
+        const uint32_t inputA =
+            proceduralSdfNodeOpRequiredInputs(op) > 0
+                ? (e->graph.outputNode != kProceduralSdfNoInput
+                       ? e->graph.outputNode
+                       : kProceduralSdfNoInput)
+                : kProceduralSdfNoInput;
+        const uint32_t idx = addProceduralSdfGraphNode(
+            e->graph, op, 1u, inputA, kProceduralSdfNoInput);
+        if (idx != kProceduralSdfNoInput) {
+            e->graph.outputNode = idx;
+            selectedGraphNode_ = static_cast<int>(idx);
+            changed = true;
+            statusMessage_ = std::string("Added graph node: ") +
+                             proceduralSdfNodeOpName(op);
+        } else {
+            statusMessage_ = "Graph node limit reached (24).";
+        }
+    }
+
+    if (ImGui::BeginChild("##graph_node_list", ImVec2(0.0f, 132.0f), true)) {
+        for (uint32_t i = 0; i < e->graph.nodes.size(); ++i) {
+            ProceduralSdfGraphNode& n = e->graph.nodes[i];
+            ImGui::PushID(static_cast<int>(i));
+            bool enabled = n.enabled;
+            if (ImGui::Checkbox("##en", &enabled)) {
+                n.enabled = enabled;
+                changed = true;
+            }
+            ImGui::SameLine();
+            char label[160];
+            std::snprintf(label, sizeof(label), "%2u  %-20s %-6s M%u",
+                          i, proceduralSdfNodeOpName(n.op),
+                          scaleNames[std::clamp(n.scaleLevel, 0u, 2u)],
+                          n.material);
+            if (ImGui::Selectable(label, selectedGraphNode_ == static_cast<int>(i)))
+                selectedGraphNode_ = static_cast<int>(i);
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+
+    if (selectedGraphNode_ >= 0 &&
+        selectedGraphNode_ < static_cast<int>(e->graph.nodes.size())) {
+        ProceduralSdfGraphNode& n =
+            e->graph.nodes[static_cast<size_t>(selectedGraphNode_)];
+        ImGui::TextDisabled("Node %d — %s", selectedGraphNode_,
+                            proceduralSdfNodeOpDescription(n.op));
+        int op = static_cast<int>(n.op);
+        if (ImGui::Combo("Op", &op, opNames.data(),
+                         static_cast<int>(opNames.size()))) {
+            n.op = static_cast<ProceduralSdfNodeOp>(
+                std::clamp(op, 0, static_cast<int>(kProceduralSdfNodeOpCount) - 1));
+            changed = true;
+        }
+        int level = static_cast<int>(n.scaleLevel);
+        if (ImGui::Combo("Scale Layer", &level, scaleNames, 3)) {
+            n.scaleLevel = static_cast<uint32_t>(std::clamp(level, 0, 2));
+            changed = true;
+        }
+        const char* materialRoles[6] = {
+            "Primary", "Secondary", "Joint / Crevice", "Accent / Moss",
+            "Wet / Water", "Special / Rust / Crystal"};
+        int mat = static_cast<int>(n.material);
+        if (ImGui::Combo("Node Material", &mat, materialRoles, 6)) {
+            n.material = static_cast<uint32_t>(std::clamp(mat, 0, 5));
+            changed = true;
+        }
+        int seed = static_cast<int>(n.seed);
+        if (ImGui::DragInt("Node Seed", &seed, 1, 0, 100000)) {
+            n.seed = static_cast<uint32_t>(std::max(seed, 0));
+            changed = true;
+        }
+        int maxInput = static_cast<int>(e->graph.nodes.size()) - 1;
+        int inA = n.inputA == kProceduralSdfNoInput ? -1 : static_cast<int>(n.inputA);
+        int inB = n.inputB == kProceduralSdfNoInput ? -1 : static_cast<int>(n.inputB);
+        if (ImGui::SliderInt("Input A", &inA, -1, maxInput, inA < 0 ? "none" : "%d")) {
+            n.inputA = inA < 0 ? kProceduralSdfNoInput : static_cast<uint32_t>(inA);
+            changed = true;
+        }
+        if (ImGui::SliderInt("Input B", &inB, -1, maxInput, inB < 0 ? "none" : "%d")) {
+            n.inputB = inB < 0 ? kProceduralSdfNoInput : static_cast<uint32_t>(inB);
+            changed = true;
+        }
+        if (ImGui::DragFloat4("Params A", n.paramsA, 0.01f, -8.0f, 64.0f, "%.3f"))
+            changed = true;
+        if (ImGui::DragFloat4("Params B", n.paramsB, 0.01f, -8.0f, 64.0f, "%.3f"))
+            changed = true;
+        ImGui::TextDisabled("%s / %s / %s / %s",
+                            proceduralSdfNodeParamName(n.op, 0, 0),
+                            proceduralSdfNodeParamName(n.op, 0, 1),
+                            proceduralSdfNodeParamName(n.op, 0, 2),
+                            proceduralSdfNodeParamName(n.op, 0, 3));
+        if (ImGui::Button("Duplicate Node")) {
+            const uint32_t idx = addProceduralSdfGraphNode(
+                e->graph, n.op, n.material, n.inputA, n.inputB);
+            if (idx != kProceduralSdfNoInput) {
+                ProceduralSdfGraphNode& copy = e->graph.nodes.back();
+                copy = n;
+                copy.seed = n.seed + 17u;
+                e->graph.outputNode = idx;
+                selectedGraphNode_ = static_cast<int>(idx);
+                changed = true;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Move Up")) {
+            if (moveProceduralSdfGraphNode(e->graph,
+                    static_cast<uint32_t>(selectedGraphNode_), -1)) {
+                --selectedGraphNode_;
+                changed = true;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Move Down")) {
+            if (moveProceduralSdfGraphNode(e->graph,
+                    static_cast<uint32_t>(selectedGraphNode_), 1)) {
+                ++selectedGraphNode_;
+                changed = true;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Delete Node")) {
+            if (removeProceduralSdfGraphNode(
+                    e->graph, static_cast<uint32_t>(selectedGraphNode_))) {
+                selectedGraphNode_ = std::clamp(
+                    selectedGraphNode_, 0,
+                    static_cast<int>(e->graph.nodes.size()) - 1);
+                changed = true;
+            }
+        }
+        int output = e->graph.outputNode == kProceduralSdfNoInput
+                         ? -1
+                         : static_cast<int>(e->graph.outputNode);
+        if (ImGui::SliderInt("Graph Output", &output, 0,
+                             static_cast<int>(e->graph.nodes.size()) - 1,
+                             output < 0 ? "none" : "node %d")) {
+            e->graph.outputNode = output < 0
+                                      ? kProceduralSdfNoInput
+                                      : static_cast<uint32_t>(output);
+            changed = true;
+        }
+    }
+
+    ImGui::Separator();
+    ImGui::TextDisabled("Per-Node Materials");
+    selectedGraphMaterial_ = std::clamp(selectedGraphMaterial_, 0, 5);
+    for (int m = 0; m < 6; ++m) {
+        ProceduralSdfGraphMaterial& mat =
+            e->graph.materials[static_cast<size_t>(m)];
+        ImGui::PushID(m);
+        ImGui::Text("Slot %d", m);
+        if (ImGui::ColorEdit3("Albedo", &mat.albedo.x)) changed = true;
+        if (ImGui::SliderFloat("Rough", &mat.roughness, 0.02f, 1.0f, "%.2f"))
+            changed = true;
+        if (ImGui::SliderFloat("Metal", &mat.metallic, 0.0f, 1.0f, "%.2f"))
+            changed = true;
+        if (ImGui::SliderFloat("Wet", &mat.wetness, 0.0f, 1.0f, "%.2f"))
+            changed = true;
+        ImGui::PopID();
+    }
+
+    ImGui::Separator();
+    ImGui::SliderInt("Reuse Graph Source Pack", &graphLibraryBase_, 0,
+                     static_cast<int>(kProceduralTextureBaseCount) - 1);
+    if (ImGui::Button("Load Graph from Pack")) {
+        if (copyProceduralTextureStudioGraph(
+                static_cast<uint32_t>(graphLibraryBase_), e->graph)) {
+            e->graphEdited = static_cast<uint32_t>(graphLibraryBase_) != e->baseMaterial;
+            selectedGraphNode_ = 0;
+            changed = true;
+            resetToDefinition = true;
+            const ProceduralTextureInfo* src =
+                proceduralTextureInfo(static_cast<uint32_t>(graphLibraryBase_));
+            statusMessage_ = std::string("Reused graph from ") +
+                             (src ? src->name : "pack");
+        }
+    }
+
+    ProceduralSdfGraphValidation validation;
+    validateProceduralSdfGraph(e->graph, &validation);
+    if (validation.valid) {
+        ImGui::TextColored(ImVec4(0.45f, 0.90f, 0.52f, 1.0f),
+                           "Graph valid (%s, score %.2f)",
+                           validation.complete ? "complete" : "incomplete",
+                           validation.qualityScore);
+    } else {
+        ImGui::TextColored(ImVec4(1.0f, 0.42f, 0.38f, 1.0f),
+                           "Graph invalid (%zu error(s))",
+                           validation.errors.size());
+    }
+    for (size_t i = 0; i < validation.errors.size() && i < 3; ++i)
+        ImGui::TextWrapped("Error: %s", validation.errors[i].c_str());
+    for (size_t i = 0; i < validation.warnings.size() && i < 3; ++i)
+        ImGui::TextWrapped("Warning: %s", validation.warnings[i].c_str());
+
+    ImGui::PopID();
+    if (changed) {
+        if (!resetToDefinition) e->graphEdited = true;
+        state_->touch();
+        notifyEdited(false);
+    }
+    ImGui::Spacing();
+}
+
 void ProceduralTextureLabWidget::drawSelectedMaterial() {
     LabCompositionEntry* e = state_->selected();
     if (!e) return;
@@ -692,6 +1000,7 @@ void ProceduralTextureLabWidget::drawRightPanel() {
     drawCompositionList();
     drawDistribution();
     drawMapping();
+    drawSdfGraphStudio();
     drawStudio();
     drawSelectedMaterial();
     ImGui::EndChild();

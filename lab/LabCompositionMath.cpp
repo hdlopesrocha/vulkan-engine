@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "LabDistributionSettings.hpp"
+#include "../services/ProceduralTextureStudioCatalog.hpp"
 
 std::vector<uint32_t> labActiveEntryIndices(const ProceduralTextureLabState& state) {
     struct Candidate {
@@ -109,6 +110,50 @@ void sanitizeLabState(ProceduralTextureLabState& state) {
         e.blendSoftness = std::clamp(std::isfinite(e.blendSoftness) ? e.blendSoftness : 0.35f, 0.0f, 1.0f);
         e.randomVariation = std::clamp(std::isfinite(e.randomVariation) ? e.randomVariation : 0.25f, 0.0f, 1.0f);
         if (e.instanceId == 0u) e.instanceId = state.nextInstanceId++;
+        // Sanitize/repair the editable graph: empty graphs are filled from the
+        // catalog definition, out-of-range fields are clamped without losing
+        // unrelated user edits.
+        if (e.graph.nodes.empty()) {
+            copyProceduralTextureStudioGraph(e.baseMaterial, e.graph);
+            e.graphEdited = false;
+        }
+        if (e.graph.nodes.size() > kProceduralSdfGraphMaxNodes)
+            e.graph.nodes.resize(kProceduralSdfGraphMaxNodes);
+        if (e.graph.version == 0u) e.graph.version = kProceduralSdfGraphVersion;
+        if (e.graph.outputNode == kProceduralSdfNoInput && !e.graph.nodes.empty())
+            e.graph.outputNode = static_cast<uint32_t>(e.graph.nodes.size() - 1u);
+        if (e.graph.outputNode >= e.graph.nodes.size() && !e.graph.nodes.empty())
+            e.graph.outputNode = static_cast<uint32_t>(e.graph.nodes.size() - 1u);
+        for (ProceduralSdfGraphNode& n : e.graph.nodes) {
+            if (static_cast<uint32_t>(n.op) >= kProceduralSdfNodeOpCount)
+                n.op = ProceduralSdfNodeOp::RoundBox;
+            n.material = std::min(n.material, kProceduralSdfGraphMaxMaterials - 1u);
+            n.scaleLevel = std::min(n.scaleLevel, 2u);
+            if (n.inputA >= e.graph.nodes.size() && n.inputA != kProceduralSdfNoInput)
+                n.inputA = kProceduralSdfNoInput;
+            if (n.inputB >= e.graph.nodes.size() && n.inputB != kProceduralSdfNoInput)
+                n.inputB = kProceduralSdfNoInput;
+            for (int k = 0; k < 4; ++k) {
+                if (!std::isfinite(n.paramsA[k])) n.paramsA[k] = 0.0f;
+                if (!std::isfinite(n.paramsB[k])) n.paramsB[k] = 0.0f;
+            }
+        }
+        for (ProceduralSdfGraphMaterial& mat : e.graph.materials) {
+            auto clean = [](float v, float lo, float hi) {
+                return std::isfinite(v) ? std::clamp(v, lo, hi) : lo;
+            };
+            mat.albedo.r = clean(mat.albedo.r, 0.0f, 1.0f);
+            mat.albedo.g = clean(mat.albedo.g, 0.0f, 1.0f);
+            mat.albedo.b = clean(mat.albedo.b, 0.0f, 1.0f);
+            mat.roughness = clean(mat.roughness, 0.0f, 1.0f);
+            mat.metallic = clean(mat.metallic, 0.0f, 1.0f);
+            mat.wetness = clean(mat.wetness, 0.0f, 1.0f);
+            mat.reliefScale = clean(mat.reliefScale, 0.0f, 4.0f);
+            mat.aoStrength = clean(mat.aoStrength, 0.0f, 1.0f);
+        }
+        if (!std::isfinite(e.graph.macroScale)) e.graph.macroScale = 1.0f;
+        if (!std::isfinite(e.graph.mediumScale)) e.graph.mediumScale = 4.0f;
+        if (!std::isfinite(e.graph.microScale)) e.graph.microScale = 16.0f;
     }
     state.viewer.objectScale = std::clamp(
         std::isfinite(state.viewer.objectScale) ? state.viewer.objectScale : 1.0f,

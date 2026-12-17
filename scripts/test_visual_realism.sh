@@ -44,7 +44,7 @@ for shader in "$TRACE_FLAT" "$TRACE_PROC" "$SHADE_FLAT" "$WATER_FLAT" \
 done
 flat=$(stat -c %s "$TRACE_FLAT")
 proc=$(stat -c %s "$TRACE_PROC")
-if [ "$flat" -gt 330000 ] || [ "$proc" -gt 560000 ] || [ "$flat" -ge "$proc" ]; then
+if [ "$flat" -gt 340000 ] || [ "$proc" -gt 600000 ] || [ "$flat" -ge "$proc" ]; then
     echo "FAIL: octree trace SPIR-V guard flat=${flat} proc=${proc}" >&2
     exit 1
 fi

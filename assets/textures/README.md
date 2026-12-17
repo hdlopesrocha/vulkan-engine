@@ -36,8 +36,11 @@ assets/textures/
 - Material maps are stored as JPEG; the standard pack resolution is
   1024×1024. `grid/COLOR.png` is 512×512 RGBA; `sky/milkyway.jpg` is 6000×3000
   equirectangular. A few imported packs keep their source resolution
-  (`Plaster_002` 256², `Plaster_001` 1025², `Azulejos_001` 2048²) and are
-  resized at upload.
+  (`Plaster_002` 256², `Plaster_001` 1025², `Azulejos_001` 2048²,
+  `Forest_Floor_004` 2048²) and are resized at upload. `Grass_003/OCC.jpg` is a
+  generated neutral white 512² fallback while the other four maps are 1024²;
+  nine data maps are single-channel `L` JPEGs (see the studio reference-map
+  records in `services/ProceduralTextureSourceMetrics.cpp`).
 - `VisibilityTest/COLOR.png` is a 1024×1024 RGBA8 test texture with vertical
   alpha bands (0, 0.35, 0.65, 1.0) used only when `VULKAN_VISIBILITY_TEST=1`
   appends it as the last source triple for the ray visibility/opacity

@@ -200,7 +200,11 @@ float procLabGeometryDisplacementMeters(vec3 worldPos, vec2 uvScale,
             uvScale, contributionScale * globalScale * e.coverage.y);
         const vec3 q = lw.coord * ws;
         const float tileWorld = 1.0 / max(ws, 1.0e-6);
-        total += w * procMaterial3DShiftWorld(e.params, q, tileWorld, relief);
+        const ProceduralSdfGraphGpu gg = proceduralLab.entryGraphs[i];
+        if (gg.header.x > 0u)
+            total += w * procGraphShiftWorld(gg, e.params, q, relief);
+        else
+            total += w * procMaterial3DShiftWorld(e.params, q, tileWorld, relief);
     }
     return total;
 }
@@ -223,8 +227,9 @@ float procLabGeometryLipschitzWorld(vec2 uvScale, float contributionScale) {
         const float ws = procLabEntryWorldScale(
             uvScale, contributionScale * globalScale * e.coverage.y);
         const float tileWorld = 1.0 / max(ws, 1.0e-6);
-        maxL = max(maxL, procMaterial3DShiftLipschitzWorld(
-                             e.params, tileWorld, relief));
+        const ProceduralSdfGraphGpu gg = proceduralLab.entryGraphs[i];
+        maxL = max(maxL, procGraphShiftLipschitzWorld(
+                             gg, e.params, tileWorld, relief));
         maxRelief = max(maxRelief, relief);
     }
     const float freq = max(2.0, floor(max(proceduralLab.noiseA.y, 1.0) + 0.5));
@@ -289,7 +294,10 @@ Proc3Sample procEvaluateLabSample(int brush, vec3 worldPos, vec2 uvScale,
         float ws = procLabEntryWorldScale(
             uvScale, contributionScale * globalScale * e.coverage.y);
         vec3 q = lw.coord * ws;
-        Proc3Sample ps = procEvaluateMaterial3D(e.params, q);
+        const ProceduralSdfGraphGpu gg = proceduralLab.entryGraphs[i];
+        Proc3Sample ps = (gg.header.x > 0u)
+                             ? procGraphSampleToProc3(gg, e.params, q)
+                             : procEvaluateMaterial3D(e.params, q);
         res.albedo += ps.albedo * w;
         res.roughness += ps.roughness * w;
         res.metallic += ps.metallic * w;

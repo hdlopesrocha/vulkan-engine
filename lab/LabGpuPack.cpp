@@ -6,7 +6,11 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include "../services/ProceduralSdfGraphGpuPack.hpp"
+#include "../services/ProceduralSdfGraphValidation.hpp"
 #include "../services/ProceduralTextureSettings.hpp"
+#include "../services/ProceduralTextureSourceMetrics.hpp"
+#include "../services/ProceduralTextureStudioCatalog.hpp"
 #include "LabCompositionMath.hpp"
 
 ProceduralLabGpuTable packProceduralLabGpuTable(
@@ -20,6 +24,16 @@ ProceduralLabGpuTable packProceduralLabGpuTable(
     const float background = labNormalizedBackgroundCoverage(clean, hasActive);
     const float materialCoverage = labMaterialCoverage(clean, hasActive);
     const std::vector<float> weights = labNormalizedEntryWeights(clean, active);
+
+    // Pack the 113 authored individual GPU graph definitions (static content;
+    // uploaded once or when the table is recreated) and the live entry graphs.
+    for (uint32_t base = 0; base < kProceduralTextureBaseCount; ++base) {
+        const ProceduralTextureStudioDefinition* def =
+            proceduralTextureStudioDefinition(base);
+        if (def)
+            packProceduralSdfGraphGpu(def->graph, base,
+                                      out.definitionGraphs[base]);
+    }
 
     const LabDistributionSettings& d = clean.distribution;
     out.header = glm::uvec4(
@@ -67,6 +81,48 @@ ProceduralLabGpuTable packProceduralLabGpuTable(
                                  static_cast<float>(e.baseMaterial),
                                  e.randomVariation,
                                  1.0f);
+        const ProceduralSdfGraph* graph = &e.graph;
+        ProceduralSdfGraph fallback;
+        if (!e.graphEnabled || e.graph.nodes.empty() ||
+            !validateProceduralSdfGraph(e.graph, nullptr)) {
+            if (copyProceduralTextureStudioGraph(e.baseMaterial, fallback))
+                graph = &fallback;
+        }
+        if (e.graphEnabled && graph)
+            packProceduralSdfGraphGpu(*graph, e.baseMaterial,
+                                      out.entryGraphs[i]);
+        else
+            out.entryGraphs[i] = ProceduralSdfGraphGpu{};
+        // For untouched catalogue graphs keep the existing flat settings
+        // editor live by mapping its colour/PBR roles onto material slots
+        // 0..4. Editing the graph explicitly (graphEdited) hands full material
+        // authority to the node/material editor instead.
+        if (e.graphEnabled && !e.graphEdited) {
+            ProceduralSdfGraphGpu& gg = out.entryGraphs[i];
+            const glm::vec3 cols[4] = {
+                e.settings.primaryColor, e.settings.secondaryColor,
+                e.settings.jointColor, e.settings.accentColor};
+            for (uint32_t k = 0; k < 4; ++k) {
+                gg.materials[k].albedo = glm::vec4(
+                    std::clamp(cols[k].x, 0.0f, 1.0f),
+                    std::clamp(cols[k].y, 0.0f, 1.0f),
+                    std::clamp(cols[k].z, 0.0f, 1.0f),
+                    k == 0 ? std::clamp(e.settings.roughness, 0.02f, 1.0f)
+                           : gg.materials[k].albedo.w);
+                if (k == 0) {
+                    gg.materials[k].response.x =
+                        std::clamp(e.settings.metallic, 0.0f, 1.0f);
+                    gg.materials[k].response.y =
+                        std::clamp(e.settings.wetness, 0.0f, 1.0f);
+                    gg.materials[k].response.w =
+                        std::clamp(e.settings.aoStrength, 0.0f, 1.0f);
+                }
+            }
+            gg.materials[4].response.y = std::clamp(
+                std::max(e.settings.wetness, proceduralTextureSourceMetrics(
+                                                e.baseMaterial).wetnessTarget),
+                0.0f, 1.0f);
+        }
         const float relief = std::clamp(e.settings.sdfRelief, 0.0f, 8.0f) *
                              std::clamp(e.settings.relief, 0.0f, 2.0f) *
                              std::clamp(e.settings.bumpAmplitude, 0.0f, 2.0f);

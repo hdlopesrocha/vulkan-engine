@@ -5,6 +5,7 @@
 
 #include "../services/ProceduralTextureCatalog.hpp"
 #include "../services/ProceduralTextureSettings.hpp"
+#include "../services/ProceduralTextureStudioCatalog.hpp"
 
 namespace {
 
@@ -13,6 +14,9 @@ LabCompositionEntry makeEntry(uint32_t base, float amount) {
     e.baseMaterial = std::min(base, kProceduralTextureBaseCount - 1u);
     e.amount = amount;
     resetProceduralTextureSettings(e.baseMaterial, e.settings);
+    copyProceduralTextureStudioGraph(e.baseMaterial, e.graph);
+    e.graphEdited = false;
+    e.graphEnabled = true;
     return e;
 }
 

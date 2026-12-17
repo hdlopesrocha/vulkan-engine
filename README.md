@@ -26,7 +26,7 @@ subtraction; see
 
 - **Octree SDF terrain and water** — one raymarch over all terrain layers,
   LOD-locked SDF sun shadows, no shadow maps, and a split trace/shade path.
-- **Procedural Texture Lab** — a studio viewer for composing up to 8 independent procedural material instances with amount/coverage, scale, blend intensity/softness, noise-driven organic transitions, background coverage, full per-material parameter editing, GPU thumbnails/preview modes, studio lighting, versioned presets and live GPU-only updates (no octree rebuild for material edits); see [docs/procedural_texture_lab.md](docs/procedural_texture_lab.md).
+- **Procedural SDF Texture Studio (Procedural Texture Lab scene)** — a GPU-only graph studio for all 113 texture packs: individual SDF graphs built from 57 reusable nodes (domain/instancing, primitives, periodic noise, material-aware CSG, multi-scale displacement, weathering/cracks/moss/puddles/rust/corrosion/inclusions/manufacturing defects/lava/mineral realism), per-node material slots, reference-map/metric/quality/validation metadata, node/material editing with live validation, graph reuse, composition of up to 8 independent instances, GPU previews, studio lighting, versioned v2 presets with graph persistence and live table uploads without octree rebuilds; see [docs/procedural_sdf_studio.md](docs/procedural_sdf_studio.md) and [docs/procedural_texture_lab.md](docs/procedural_texture_lab.md).
 - **Procedural and real-world worlds** — Main, Open World, Lisbon, Madeira,
   Desert, Test Shape, Music and Lighting Test scenes with heightfield terrain,
   monument/bridge SDFs, GPU droplets, trees, desert plants and grass; Lisbon

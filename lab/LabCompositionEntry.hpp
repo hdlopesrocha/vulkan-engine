@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "../services/ProceduralSdfGraph.hpp"
 #include "../services/ProceduralTextureSettings.hpp"
 
 // One material instance inside a lab composition. The coverage amount is
@@ -20,4 +21,10 @@ struct LabCompositionEntry {
     // Complete editable procedural material parameters; seed is the
     // independent material seed for this instance.
     ProceduralTextureSettings settings;
+    // Live editable GPU SDF graph for this instance. Initialized from the
+    // catalogue definition for `baseMaterial`; node/parameter edits set
+    // `graphEdited` and are packed to the entry graph slot of binding 46.
+    ProceduralSdfGraph graph;
+    bool graphEdited = false;
+    bool graphEnabled = true;
 };

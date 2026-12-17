@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -16,11 +18,16 @@
 #include "../lab/LabGpuPack.hpp"
 #include "../lab/LabPreset.hpp"
 #include "../lab/ProceduralTextureLabState.hpp"
+#include "../services/ProceduralSdfGraphGpuPack.hpp"
+#include "../services/ProceduralSdfGraphValidation.hpp"
 #include "../services/ProceduralTextureCatalog.hpp"
 #include "../services/ProceduralTextureFamily.hpp"
 #include "../services/ProceduralTextureSettings.hpp"
+#include "../services/ProceduralTextureSourceMetrics.hpp"
+#include "../services/ProceduralTextureStudioCatalog.hpp"
 #include "../types/BrushIndex.hpp"
 #include "../vulkan/ssbo/ProceduralLabGpuTable.hpp"
+#include "../vulkan/ssbo/ProceduralSdfGraphGpu.hpp"
 
 namespace {
 
@@ -109,7 +116,12 @@ int main() {
     check(offsetof(ProceduralLabEntryGpu, params) == 0, "lab entry params offset");
     check(offsetof(ProceduralLabEntryGpu, coverage) == 288, "lab entry coverage offset");
     check(offsetof(ProceduralLabEntryGpu, identity) == 304, "lab entry identity offset");
-    check(sizeof(ProceduralLabGpuTable) == 2672, "lab table size 2672");
+    check(sizeof(ProceduralSdfGraphNodeGpu) == 64, "graph node GPU size 64");
+    check(sizeof(ProceduralSdfGraphMaterialGpu) == 32, "graph material GPU size 32");
+    check(sizeof(ProceduralSdfGraphGpu) == 1760, "graph GPU size 1760");
+    check(offsetof(ProceduralSdfGraphGpu, materials) == 32, "graph materials offset");
+    check(offsetof(ProceduralSdfGraphGpu, nodes) == 224, "graph nodes offset");
+    check(sizeof(ProceduralLabGpuTable) == 215632, "lab table size 215632");
     check(offsetof(ProceduralLabGpuTable, header) == 0, "lab table header offset");
     check(offsetof(ProceduralLabGpuTable, background) == 16, "lab table background offset");
     check(offsetof(ProceduralLabGpuTable, backgroundResponse) == 32,
@@ -120,6 +132,10 @@ int main() {
     check(offsetof(ProceduralLabGpuTable, objectInvRotation) == 96,
           "lab table objectInvRotation offset");
     check(offsetof(ProceduralLabGpuTable, entries) == 112, "lab table entries offset");
+    check(offsetof(ProceduralLabGpuTable, definitionGraphs) == 2672,
+          "lab table definitionGraphs offset");
+    check(offsetof(ProceduralLabGpuTable, entryGraphs) == 201552,
+          "lab table entryGraphs offset");
     check(kLabMaxCompositionEntries == 8u, "max stored entries is 8");
     check(isLabBrush(makeLabBrush()), "lab brush recognised");
     check(isProceduralBrush(makeLabBrush()), "lab brush carries procedural MSB");
@@ -643,6 +659,229 @@ int main() {
     auto rp2 = packProceduralLabGpuTable(randomAgain.state);
     check(std::memcmp(&rp1, &rp2, sizeof(rp1)) == 0,
           "randomize is deterministic for the same seed");
+
+    // ── Per-texture GPU SDF graph catalogue (all 113 packs) ─────────────
+    {
+        const auto& defs = proceduralTextureStudioDefinitions();
+        check(defs.size() == kProceduralTextureBaseCount,
+              "studio catalogue covers all 113 packs");
+        std::set<uint64_t> hashes;
+        std::set<std::string> topologies;
+        uint32_t wetDefinitions = 0u, lavaDefinitions = 0u;
+        uint32_t flagCounts[16] = {};
+        for (uint32_t i = 0; i < defs.size(); ++i) {
+            const ProceduralTextureStudioDefinition& d = defs[i];
+            const ProceduralTextureInfo* info = proceduralTextureInfo(i);
+            check(d.id == i && info && d.name == info->name,
+                  "studio definition keeps canonical id/name order");
+            check(!d.category.empty() && !d.subtype.empty() &&
+                      !d.description.empty(),
+                  "studio definition metadata present: " + d.name);
+            check(d.source.name && std::string(d.source.name) == d.name,
+                  "source metrics joined to definition: " + d.name);
+            for (uint32_t bit = 0; bit < 16u; ++bit) {
+                if (hasSourceFlag(d.source.flags,
+                                  static_cast<ProceduralTextureSourceFlag>(1u << bit)))
+                    ++flagCounts[bit];
+            }
+            check(std::filesystem::exists(
+                      std::string("assets/textures/") + d.name + "/COLOR.jpg"),
+                  "source pack assets exist on disk: " + d.name);
+            check(d.graph.nodes.size() >= 8u &&
+                      d.graph.nodes.size() <= kProceduralSdfGraphMaxNodes,
+                  "individual graph node count bounded: " + d.name);
+            ProceduralSdfGraphValidation v;
+            check(validateProceduralSdfGraph(d.graph, &v) && v.valid,
+                  "studio graph structurally valid: " + d.name + " " +
+                      d.validationSummary);
+            check(v.complete && v.geometryNodes >= 2u && v.csgNodes >= 1u &&
+                      v.noiseNodes >= 3u && v.realismNodes >= 1u &&
+                      v.materialNodes >= 1u && v.scaleLevels == 7u &&
+                      v.uniqueMaterials >= 2u,
+                  "studio graph complete multi-scale material-aware definition: " +
+                      d.name);
+            hashes.insert(d.graphHash);
+            std::string topo;
+            for (const ProceduralSdfGraphNode& n : d.graph.nodes) {
+                topo += std::to_string(static_cast<uint32_t>(n.op));
+                topo += ",";
+            }
+            topologies.insert(topo);
+            check(d.graphHash == proceduralSdfGraphHash(d.graph),
+                  "graph hash deterministic: " + d.name);
+            check(d.quality.structurallyValid && d.quality.complete &&
+                      d.quality.graphNodeCount == d.graph.nodes.size() &&
+                      d.quality.authoringScore > 0.5f,
+                  "studio definition quality summary: " + d.name);
+            check(d.quality.mapCount == 5u &&
+                      d.referenceMaps.size() == 5u,
+                  "five reference maps recorded: " + d.name);
+            for (const ProceduralTextureReferenceMap& r : d.referenceMaps) {
+                check(r.present && !r.mapName.empty() &&
+                          r.relativePath.find("assets/textures/") == 0 &&
+                          r.width > 0u && r.height > 0u,
+                      "reference map provenance present: " + d.name + "/" + r.mapName);
+                check(std::filesystem::exists(r.relativePath),
+                      "reference map file exists: " + r.relativePath);
+            }
+            check(!d.parameters.empty(),
+                  "per-texture editable parameter metadata present: " + d.name);
+            for (const ProceduralTextureStudioParameter& p : d.parameters) {
+                if (p.nodeIndex >= d.graph.nodes.size() || p.bank > 1u ||
+                    p.component > 3u || p.label == nullptr) {
+                    check(false, "parameter metadata references graph node: " + d.name);
+                    break;
+                }
+            }
+            if (hasSourceFlag(d.source.flags,
+                              ProceduralTextureSourceFlag::WetTarget)) {
+                ++wetDefinitions;
+                bool wetNode = false, puddleNode = false;
+                for (const ProceduralSdfGraphNode& n : d.graph.nodes) {
+                    if (n.op == ProceduralSdfNodeOp::RealismWetFilm) wetNode = true;
+                    if (n.op == ProceduralSdfNodeOp::RealismPuddles) puddleNode = true;
+                }
+                check(wetNode, "wet target graph carries wet-film operator: " + d.name);
+                if (hasSourceFlag(d.source.flags,
+                                  ProceduralTextureSourceFlag::PuddleTarget))
+                    check(puddleNode,
+                          "standing-water target carries puddle operator: " + d.name);
+            }
+            if (hasSourceFlag(d.source.flags,
+                              ProceduralTextureSourceFlag::NonWaterFluid)) {
+                ++lavaDefinitions;
+                bool lavaNode = false;
+                for (const ProceduralSdfGraphNode& n : d.graph.nodes)
+                    if (n.op == ProceduralSdfNodeOp::RealismLava) lavaNode = true;
+                check(lavaNode, "lava graph carries lava realism operator");
+            }
+        }
+        check(hashes.size() == defs.size(), "all 113 graph hashes are unique");
+        check(topologies.size() >= 60u,
+              "individual per-pack graph topologies, not one generic per category");
+        check(wetDefinitions == 6u, "six audited wetness-target definitions");
+        check(lavaDefinitions == 1u, "one non-water lava definition");
+        check(flagCounts[0] == 10u && flagCounts[1] == 13u &&
+                  flagCounts[2] == 12u && flagCounts[3] == 9u &&
+                  flagCounts[4] == 13u && flagCounts[5] == 3u &&
+                  flagCounts[6] == 10u && flagCounts[7] == 11u &&
+                  flagCounts[8] == 10u && flagCounts[9] == 28u &&
+                  flagCounts[10] == 6u && flagCounts[11] == 2u &&
+                  flagCounts[12] == 2u && flagCounts[13] == 1u &&
+                  flagCounts[14] == 1u && flagCounts[15] == 1u,
+              "audited anomaly/wetness flag counts preserved for all 113 packs");
+        // Reference-map exception audit.
+        const auto* grass = proceduralTextureStudioDefinition(63u);
+        check(grass && grass->referenceMaps[3].width == 512u &&
+                  grass->referenceMaps[3].generatedFallback,
+              "Grass_003 neutral 512 OCC anomaly recorded");
+        const auto* forest = proceduralTextureStudioDefinition(67u);
+        check(forest && forest->referenceMaps[0].width == 2048u,
+              "Forest_Floor_004 2048 resolution recorded");
+        const auto* plaster = proceduralTextureStudioDefinition(92u);
+        check(plaster && plaster->referenceMaps[0].width == 256u,
+              "Plaster_002 256 resolution recorded");
+        const auto* azulejo = proceduralTextureStudioDefinition(111u);
+        check(azulejo && azulejo->referenceMaps[0].width == 2048u,
+              "Azulejos_001 2048 resolution recorded");
+        const auto* tiles = proceduralTextureStudioDefinition(44u);
+        check(tiles && tiles->referenceMaps[4].derivedFromSpec &&
+                  hasSourceFlag(tiles->source.flags,
+                                ProceduralTextureSourceFlag::SpecDerivedRoughness),
+              "SPEC-derived roughness recorded for Tiles_002");
+        const auto* snow = proceduralTextureStudioDefinition(9u);
+        check(snow && hasSourceFlag(snow->source.flags,
+                                    ProceduralTextureSourceFlag::FrozenSnow),
+              "Snow_001 frozen flag recorded without wet conflict");
+    }
+
+    // ── Graph authoring helpers, packing and GPU table graphs ───────────
+    {
+        ProceduralSdfGraph graph;
+        resetProceduralSdfGraph(graph);
+        check(graph.nodes.empty() && graph.outputNode == kProceduralSdfNoInput,
+              "reset graph clears nodes/output");
+        const uint32_t prim = addProceduralSdfGraphNode(
+            graph, ProceduralSdfNodeOp::RoundBox, 0u);
+        const uint32_t noise = addProceduralSdfGraphNode(
+            graph, ProceduralSdfNodeOp::NoiseFbm, 0u, prim);
+        const uint32_t second = addProceduralSdfGraphNode(
+            graph, ProceduralSdfNodeOp::Pebble, 1u);
+        const uint32_t csg = addProceduralSdfGraphNode(
+            graph, ProceduralSdfNodeOp::CsgMaterialUnion, 0u, prim, second);
+        check(prim == 0u && noise == 1u && second == 2u && csg == 3u,
+              "graph node append order and indices");
+        ProceduralSdfGraphValidation v;
+        validateProceduralSdfGraph(graph, &v);
+        check(v.valid && v.geometryNodes == 2u && v.csgNodes == 1u &&
+                  v.noiseNodes == 1u && v.uniqueMaterials == 2u,
+              "authored graph validation counts");
+        check(!v.complete, "minimal graph not marked multi-scale/realism complete");
+        const uint64_t h0 = proceduralSdfGraphHash(graph);
+        graph.nodes[0].paramsA[0] = 0.41f;
+        check(proceduralSdfGraphHash(graph) != h0, "graph hash changes on edit");
+        check(moveProceduralSdfGraphNode(graph, 1u, 1u),
+              "valid node move keeps acyclic earlier inputs");
+        check(moveProceduralSdfGraphNode(graph, 1u, 1u) &&
+                  graph.nodes[3].op == ProceduralSdfNodeOp::CsgMaterialUnion &&
+                  graph.nodes[3].inputA == 0u && graph.nodes[3].inputB == 2u,
+              "node move remaps input references");
+        graph.nodes[3].inputA = 9u;
+        check(!validateProceduralSdfGraph(graph, &v) && !v.errors.empty(),
+              "forward/out-of-range graph input rejected");
+        graph.nodes[3].inputA = 0u;
+        graph.nodes[2].material = 99u;
+        check(!validateProceduralSdfGraph(graph, &v),
+              "out-of-range node material rejected");
+        graph.nodes[2].material = 1u;
+        graph.outputNode = 1u;  // noise node output still valid structurally
+        check(validateProceduralSdfGraph(graph, &v), "valid graph after repairs");
+        // Reusable GPU graph packing.
+        ProceduralSdfGraphGpu gp;
+        packProceduralSdfGraphGpu(graph, 7u, gp);
+        check(gp.header.x == graph.nodes.size() && gp.header.y == 7u &&
+                  gp.header.w == graph.outputNode &&
+                  gp.nodes[0].code.x == static_cast<uint32_t>(ProceduralSdfNodeOp::RoundBox) &&
+                  gp.nodes[3].code.z == 0u && gp.nodes[3].code.w == 2u,
+              "graph GPU pack mirrors nodes, inputs and output");
+        // Preset round-trips edited graph + material + flags.
+        ProceduralTextureLabState gs;
+        gs.entries[0].graph.nodes[0].paramsA[0] = 0.37f;
+        gs.entries[0].graph.materials[0].roughness = 0.41f;
+        gs.entries[0].graphEdited = true;
+        gs.entries[0].graphEnabled = false;
+        auto packedGraph = packProceduralLabGpuTable(gs);
+        check(packedGraph.entryGraphs[0].header.x == 0u,
+              "disabled entry graph packs empty graph record");
+        check(packedGraph.definitionGraphs[0].header.x > 0u &&
+                  packedGraph.definitionGraphs[112].header.x > 0u,
+              "all 113 definition graphs packed into lab table");
+        LabPreset gpPreset;
+        gpPreset.name = "Graph Roundtrip";
+        gpPreset.state = gs;
+        std::vector<uint8_t> bytes;
+        std::string error;
+        check(serializeLabPreset(gpPreset, bytes, &error),
+              "graph preset serializes: " + error);
+        LabPreset restored;
+        check(deserializeLabPreset(bytes.data(), bytes.size(), restored, &error),
+              "graph preset deserializes: " + error);
+        check(restored.state.entries[0].graphEdited &&
+                  !restored.state.entries[0].graphEnabled &&
+                  close(restored.state.entries[0].graph.nodes[0].paramsA[0], 0.37f) &&
+                  close(restored.state.entries[0].graph.materials[0].roughness, 0.41f),
+              "edited graph fields round-trip through preset v2");
+        gs.entries[0].graphEnabled = true;
+        const auto packedOn = packProceduralLabGpuTable(gs);
+        const auto packedAgain = packProceduralLabGpuTable(gs);
+        check(std::memcmp(&packedOn, &packedAgain, sizeof(packedOn)) == 0,
+              "graph table packing deterministic");
+        // Invalid custom graph falls back to catalogue definition on GPU pack.
+        gs.entries[0].graph.nodes[0].material = 200u;
+        const auto packedFallback = packProceduralLabGpuTable(gs);
+        check(packedFallback.entryGraphs[0].header.x > 0u,
+              "invalid custom graph safely falls back to definition graph");
+    }
 
     // Shapes/mapping/preview enums expose names.
     for (uint32_t i = 0; i < kLabShapeCount; ++i)

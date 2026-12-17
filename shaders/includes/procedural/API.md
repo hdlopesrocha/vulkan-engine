@@ -52,6 +52,17 @@ binding-free and takes `ProceduralTextureParamsGpu` from
 - `float procMaterial3DHeight(const ProceduralTextureParamsGpu p, const vec3 q)` — normalized `0.5 + 0.5 * relief` height (full/shading variants only).
 - `Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p, const vec3 q)` — full world-space material sample: geometry relief, height, linear albedo (including motif/strata/water shading), roughness, metallic (from `surfaceA.z`, attenuated by water/wetness), AO, water/wet response and resolved component weights; evaluates `proc3FamilyFields` once and uses `proc3Wave1` for grain with `proc3Fbm` for detail. Compiled out under `OCTREE_PROCEDURAL_GEOMETRY_ONLY`.
 
+## GPU SDF graph (`ProceduralSdfGraph.glsl`)
+
+- Constants: `PROC_GRAPH_MAX_NODES = 24`, `PROC_GRAPH_NO_INPUT = 0xFFFFFFFFu`, op ids `PROC_GRAPH_OP_*` 0..56 matching `services/ProceduralSdfNodeOp.hpp`.
+- `struct ProcGraphDomain { vec3 offset; vec3 rotation; vec3 repeat; float scale; float warp; float jitter; float mode; float phase; float seed; }`; `ProcGraphDomain procGraphResetDomain()`, `vec3 procGraphRotateEuler(vec3 p, vec3 r)`, `vec3 procGraphLocalPoint(const ProcGraphDomain d, vec3 q, out float cellHash)` — periodic cell wrapping, staggered/hex/radial modes, per-cell hash/jitter, warp, Euler rotation and scale.
+- `float procGraphPrimitive(uint op, vec3 p, vec4 a, vec4 b, float seed)` — SDF dispatch for Sphere/RoundBox/Box/Ellipsoid/Capsule/Cylinder/Cone/Torus/HexPrism/Pebble/Crystal/Brick/Plank/Blade/Leaf/FracturedSolid.
+- `float procGraphTileNoise(uint op, vec3 q, vec3 freq, float octaves, float jitter, float seed)` — periodic Perlin/fBm/Ridged/Turbulence/Worley/Voronoi/Directional/Anisotropic/Wave noise in [-1,1].
+- Geometry-only build (`OCTREE_PROCEDURAL_GEOMETRY_ONLY`): `struct ProcGraphValue { float sd; float mask; }`; full build: `ProcGraphValue` adds `height`, `albedo`, `roughness`, `metallic`, `wetness`, `ao`, `water`, `wet`, `weights` and `ProcGraphSample` carries the public sample fields (`sd`, `validity`, albedo/PBR, water/wet, height, primary/secondary/joint/accent weights).
+- `ProcGraphValue procGraphEvaluateValue(const ProceduralSdfGraphGpu g, const ProceduralTextureParamsGpu p, vec3 q)` — sequential 24-node interpreter: domain state, primitive material values, noise/displacement, CSG union/smooth/intersection/subtraction/material-aware blending, realism operators (weathering/moss/cracks/puddles/wet film/rust/corrosion/inclusions/sediment/directional/edge wear/manufacturing defects/cavity dirt/lava/mineral) and MaterialTint; returns output node value (empty graph returns neutral outside).
+- `float procGraphEvaluateSdf(const ProceduralSdfGraphGpu g, const ProceduralTextureParamsGpu p, vec3 q)` — structural signed distance (tile units, negative inside) used by geometry displacement/normals in both variants.
+- `ProcGraphSample procGraphEvaluateStudio(const ProceduralSdfGraphGpu g, const ProceduralTextureParamsGpu p, vec3 q)` — full shading sample; invalid/empty graph returns `validity = 0` fallback metadata (full variant only).
+
 ## Scene bridge (`ProceduralMaterialScene.glsl`)
 
 Requires `SceneBindings.glsl` (`proceduralMaterialParams[]` at set 0 binding 45, `ubo`, `BrushIndex.glsl`).
@@ -87,7 +98,7 @@ Requires `SceneBindings.glsl` (`proceduralMaterialParams[]` at set 0 binding 45,
 
 ## Procedural Texture Lab (`ProceduralTextureLab.glsl` + updated `ProceduralMaterialScene.glsl`)
 
-`ProceduralMaterialScene.glsl` requires `SceneBindings.glsl` which now declares `proceduralLab` at set 0 binding 46 (`ProceduralLabTable.glsl`). Lab routing is keyed by `brushIsLab(brush)` (procedural MSB + base `BRUSH_LAB_BASE = 253`).
+`ProceduralMaterialScene.glsl` includes `ProceduralSdfGraph.glsl` and requires `SceneBindings.glsl` (binding 45 profile table, binding 46 `proceduralLab` studio table with `definitionGraphs[113]` and `entryGraphs[8]`). Lab routing is keyed by `brushIsLab(brush)`; ordinary procedural brushes route through `definitionGraphs[base]` when present, falling back to the legacy profile evaluator on empty/invalid graphs. Graph helpers: `float procGraphShiftWorld(g,p,q,reliefMeters)`, `float procGraphShiftLipschitzWorld(g,p,tileWorld,reliefMeters)` (conservative 2× legacy bound), `Proc3Sample procGraphSampleToProc3(g,p,q)` (full shading only).
 
 - `bool proc3IsLabBrush(int brush)` — true for the reserved lab brush.
 - `bool proc3BrushEnabled(int brush)` — lab: true when `procLabActiveCount() > 0`; ordinary procedural: profile `componentB.w > 0.5`.

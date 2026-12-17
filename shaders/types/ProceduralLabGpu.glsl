@@ -4,6 +4,7 @@
 // Pure std430 Procedural Texture Lab composition records. Mirrors
 // vulkan/ssbo/ProceduralLabEntryGpu.hpp and ProceduralLabGpuTable.hpp.
 #include "ProceduralTextureParamsGpu.glsl"
+#include "ProceduralSdfGraphGpu.glsl"
 
 struct ProceduralLabEntryGpu {
     ProceduralTextureParamsGpu params; // 288 B full independent profile
@@ -20,6 +21,8 @@ struct ProceduralLabGpuTable {
     vec4 mapping;            // x space (0 world,1 object), y inv object scale, z max relief*Lq bound, w max relief
     vec4 objectInvRotation;  // inverse object quaternion xyzw
     ProceduralLabEntryGpu entries[8];
+    ProceduralSdfGraphGpu definitionGraphs[113];
+    ProceduralSdfGraphGpu entryGraphs[8];
 };
 
 #endif // PROCEDURAL_LAB_GPU_GLSL

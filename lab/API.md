@@ -31,7 +31,7 @@ All lab types live in the global namespace and are Vulkan-free.
 Fields: `LabNoiseAlgorithm noiseAlgorithm`, `LabDistributionStyle style`, `float noiseScale`, `float frequency`, `int octaves`, `float persistence`, `float domainWarp`, `float cellJitter`, `float contrast`, `float transitionSoftness`, `uint32_t seed`, `float backgroundCoverage`, `glm::vec3 backgroundColor`, `float backgroundRoughness`, `float backgroundMetallic`, `uint32_t maxActiveMaterials`. `inline constexpr uint32_t kLabMaxCompositionEntries = 8`.
 
 ### `LabCompositionEntry` (`LabCompositionEntry.hpp`)
-Fields: `uint32_t instanceId`, `uint32_t baseMaterial`, `bool enabled`, `float amount`, `float scale`, `float blendIntensity`, `float blendSoftness`, `float randomVariation`, `ProceduralTextureSettings settings`.
+Fields: `uint32_t instanceId`, `uint32_t baseMaterial`, `bool enabled`, `float amount`, `float scale`, `float blendIntensity`, `float blendSoftness`, `float randomVariation`, `ProceduralTextureSettings settings`, `ProceduralSdfGraph graph`, `bool graphEdited`, `bool graphEnabled`.
 
 ### `LabViewerSettings` (`LabViewerSettings.hpp`)
 Fields: `LabShape shape`, `float objectScale`, `glm::vec3 objectRotationDeg` (x = yaw, y = pitch, z = roll), `float mappingScale`, `LabMappingSpace mappingSpace`.
@@ -56,11 +56,11 @@ Fields: `LabStudioLight key`, `fill`, `rim`, `float rigRotationDeg`, `glm::vec3 
 - `void sanitizeLabState(ProceduralTextureLabState&)`
 
 ### GPU packing (`LabGpuPack.hpp`)
-- `ProceduralLabGpuTable packProceduralLabGpuTable(const ProceduralTextureLabState&, const ProceduralSdfSettings* quality = nullptr)`
+- `ProceduralLabGpuTable packProceduralLabGpuTable(const ProceduralTextureLabState&, const ProceduralSdfSettings* quality = nullptr)` — packs the 215632-byte table: base composition header/entries plus `definitionGraphs[113]` and active `entryGraphs[8]`; disabled/invalid entry graphs fall back to empty/catalogue graphs.
 
 ### Presets (`LabPreset.hpp`)
 - `struct LabPreset { std::string name; ProceduralTextureLabState state; bool builtIn = false; }`
-- `inline constexpr uint32_t kLabPresetVersion = 1`
+- `inline constexpr uint32_t kLabPresetVersion = 2` (v2 appends per-entry graph serialization)
 - `const std::vector<LabPreset>& builtInLabPresets()`
 - `const LabPreset* findBuiltInLabPreset(const std::string& name)`
 - `bool serializeLabPreset(const LabPreset&, std::vector<uint8_t>& out, std::string* error = nullptr)`

@@ -15,7 +15,7 @@ None of these files is a stage entry point; they are included by entry-point sha
 | `SceneBindings.glsl` | set 0 binding 10 | `layout(std140) uniform WaterRenderBlock { WaterRenderUBO waterRenderUBO; }` |
 | `BrushMap.glsl` (via `SceneBindings.glsl`) | set 0 binding 28 | `layout(std430) readonly buffer BrushMapBuffer { uvec2 brushMap[]; }` (low range = image/mixer/video sources; `brushMap[4096 + base]` = procedural cache layer) |
 | `ProceduralMaterialTable.glsl` (via `SceneBindings.glsl`) | set 0 binding 45 | `layout(std430) readonly buffer ProceduralMaterialParamsTable { ProceduralTextureParamsGpu proceduralMaterialParams[]; }` (113 profiles for live 3D SDF procedural materials) |
-| `ProceduralLabTable.glsl` (via `SceneBindings.glsl`) | set 0 binding 46 | `layout(std430) readonly buffer ProceduralLabTable { ProceduralLabGpuTable proceduralLab; }` (fixed 2672 B Procedural Texture Lab composition table) |
+| `ProceduralLabTable.glsl` (via `SceneBindings.glsl`) | set 0 binding 46 | `layout(std430) readonly buffer ProceduralLabTable { ProceduralLabGpuTable proceduralLab; }` (fixed 215632 B Procedural SDF Texture Studio table: 2672 B composition base + 113 definition graphs + 8 live entry graphs; includes `ProceduralSdfGraphGpu.glsl`) |
 | `Textures.glsl` | set 0 bindings 1, 2, 3, 12, 13 | `sampler2DArray albedoArray`, `normalArray`, `heightArray`, `roughnessArray`, `aoArray` |
 | `noise/MixNoise.glsl` | set 0 binding 14 | `layout(set = 0, binding = 14) uniform sampler2DArray mixNoiseArray;` (R8, precomputed, seamless) |
 | `solid/MaterialMixCore.glsl` | set 0 binding 15 | `layout(std430) readonly buffer MaterialGroups { MaterialGroupGpu materialGroups[]; }` |

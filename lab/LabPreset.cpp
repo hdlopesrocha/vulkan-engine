@@ -147,6 +147,88 @@ bool readSettings(const uint8_t* data, size_t size, size_t& offset,
     return true;
 }
 
+void writeGraph(std::vector<uint8_t>& out, const ProceduralSdfGraph& g) {
+    writePod(out, g.version);
+    writePod(out, g.flags);
+    writePod(out, g.outputNode);
+    writePod(out, g.macroScale);
+    writePod(out, g.mediumScale);
+    writePod(out, g.microScale);
+    for (const ProceduralSdfGraphMaterial& m : g.materials) {
+        writeVec3(out, m.albedo);
+        writePod(out, m.roughness);
+        writePod(out, m.metallic);
+        writePod(out, m.wetness);
+        writePod(out, m.reliefScale);
+        writePod(out, m.aoStrength);
+        writePod(out, m.role);
+    }
+    const uint32_t count = static_cast<uint32_t>(
+        std::min<size_t>(g.nodes.size(), kProceduralSdfGraphMaxNodes));
+    writePod(out, count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const ProceduralSdfGraphNode& n = g.nodes[i];
+        writePod(out, static_cast<uint32_t>(n.op));
+        writePod(out, n.inputA);
+        writePod(out, n.inputB);
+        writePod(out, n.material);
+        writePod(out, n.scaleLevel);
+        writePod(out, n.seed);
+        writePod(out, static_cast<uint8_t>(n.enabled ? 1u : 0u));
+        for (int k = 0; k < 4; ++k) writePod(out, n.paramsA[k]);
+        for (int k = 0; k < 4; ++k) writePod(out, n.paramsB[k]);
+    }
+}
+
+bool readGraph(const uint8_t* data, size_t size, size_t& offset,
+               ProceduralSdfGraph& g) {
+    uint32_t count = 0u;
+    if (!readPod(data, size, offset, g.version) ||
+        !readPod(data, size, offset, g.flags) ||
+        !readPod(data, size, offset, g.outputNode) ||
+        !readPod(data, size, offset, g.macroScale) ||
+        !readPod(data, size, offset, g.mediumScale) ||
+        !readPod(data, size, offset, g.microScale))
+        return false;
+    for (ProceduralSdfGraphMaterial& m : g.materials) {
+        if (!readVec3(data, size, offset, m.albedo) ||
+            !readPod(data, size, offset, m.roughness) ||
+            !readPod(data, size, offset, m.metallic) ||
+            !readPod(data, size, offset, m.wetness) ||
+            !readPod(data, size, offset, m.reliefScale) ||
+            !readPod(data, size, offset, m.aoStrength) ||
+            !readPod(data, size, offset, m.role))
+            return false;
+    }
+    if (!readPod(data, size, offset, count) ||
+        count > kProceduralSdfGraphMaxNodes)
+        return false;
+    g.nodes.clear();
+    g.nodes.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        ProceduralSdfGraphNode n;
+        uint32_t op = 0u;
+        uint8_t enabled = 0u;
+        if (!readPod(data, size, offset, op) ||
+            !readPod(data, size, offset, n.inputA) ||
+            !readPod(data, size, offset, n.inputB) ||
+            !readPod(data, size, offset, n.material) ||
+            !readPod(data, size, offset, n.scaleLevel) ||
+            !readPod(data, size, offset, n.seed) ||
+            !readPod(data, size, offset, enabled))
+            return false;
+        if (op >= kProceduralSdfNodeOpCount) return false;
+        n.op = static_cast<ProceduralSdfNodeOp>(op);
+        n.enabled = enabled != 0u;
+        for (int k = 0; k < 4; ++k)
+            if (!readPod(data, size, offset, n.paramsA[k])) return false;
+        for (int k = 0; k < 4; ++k)
+            if (!readPod(data, size, offset, n.paramsB[k])) return false;
+        g.nodes.push_back(n);
+    }
+    return true;
+}
+
 void writeLight(std::vector<uint8_t>& out, const LabStudioLight& l) {
     writePod(out, static_cast<uint8_t>(l.enabled ? 1u : 0u));
     writePod(out, static_cast<uint8_t>(l.point ? 1u : 0u));
@@ -309,6 +391,9 @@ bool serializeLabPreset(const LabPreset& preset, std::vector<uint8_t>& out,
         writePod(out, e.blendSoftness);
         writePod(out, e.randomVariation);
         writeSettings(out, e.settings);
+        writeGraph(out, e.graph);
+        writePod(out, static_cast<uint8_t>(e.graphEdited ? 1u : 0u));
+        writePod(out, static_cast<uint8_t>(e.graphEnabled ? 1u : 0u));
     }
     writePod(out, s.selectedEntry);
     writePod(out, s.nextInstanceId);
@@ -400,6 +485,7 @@ bool deserializeLabPreset(const uint8_t* data, size_t size, LabPreset& out,
     for (uint32_t i = 0; i < entryCount; ++i) {
         LabCompositionEntry e;
         uint8_t enabled = 0;
+        uint8_t graphEdited = 0, graphEnabled = 1;
         if (!readPod(data, size, offset, e.instanceId) ||
             !readPod(data, size, offset, e.baseMaterial) ||
             !readPod(data, size, offset, enabled) ||
@@ -408,11 +494,16 @@ bool deserializeLabPreset(const uint8_t* data, size_t size, LabPreset& out,
             !readPod(data, size, offset, e.blendIntensity) ||
             !readPod(data, size, offset, e.blendSoftness) ||
             !readPod(data, size, offset, e.randomVariation) ||
-            !readSettings(data, size, offset, e.settings))
+            !readSettings(data, size, offset, e.settings) ||
+            !readGraph(data, size, offset, e.graph) ||
+            !readPod(data, size, offset, graphEdited) ||
+            !readPod(data, size, offset, graphEnabled))
             return fail("truncated entry block");
         if (e.baseMaterial >= kProceduralTextureBaseCount)
             return fail("invalid base material");
         e.enabled = enabled != 0u;
+        e.graphEdited = graphEdited != 0u;
+        e.graphEnabled = graphEnabled != 0u;
         loaded.state.entries.push_back(e);
     }
     if (!readPod(data, size, offset, loaded.state.selectedEntry) ||

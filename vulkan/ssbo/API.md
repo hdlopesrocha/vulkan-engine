@@ -155,8 +155,12 @@ This folder declares no free functions.
 - Related APIs: [`../ubo/API.md`](../ubo/API.md), [`../resources/API.md`](../resources/API.md), [`../../shaders/ssbo/README.md`](../../shaders/ssbo/README.md).
 
 
-### Procedural Texture Lab table (`ProceduralLabGpuTable.hpp` / `ProceduralLabEntryGpu.hpp`)
+### Procedural SDF graph record (`ProceduralSdfGraphGpu.hpp`)
+
+`ProceduralSdfGraphNodeGpu` (64 B; `code` 0: op/flags/inputA/inputB, `paramsA` 16, `paramsB` 32, `meta` 48: material/scaleLevel/seed/reserved), `ProceduralSdfGraphMaterialGpu` (32 B; `albedo` rgba = rgb+roughness at 0, `response` 16 = metallic/wetness/reliefScale/aoStrength) and `ProceduralSdfGraphGpu` (1760 B; `header` 0: nodeCount/base/version/outputNode, `params` 16: macro/medium/micro scales/flags, `materials[6]` 32, `nodes[24]` 224). Bound inside `ProceduralLabGpuTable.definitionGraphs[113]`/`entryGraphs[8]` at set 0 binding 46 and mirrored by `shaders/types/ProceduralSdfGraphGpu.glsl`.
+
+### Procedural Texture Lab / Studio table (`ProceduralLabGpuTable.hpp` / `ProceduralLabEntryGpu.hpp`)
 
 `ProceduralLabEntryGpu` (320 B; offsets: `params` 0, `coverage` 288, `identity` 304) embeds a 288 B `ProceduralTextureParamsGpu` profile plus `coverage = (normalized relative weight, mapping scale, blend intensity, blend softness)` and `identity = (instance id, base material, random variation, enabled)`.
 
-`ProceduralLabGpuTable` (2672 B; offsets: `header` 0, `background` 16, `backgroundResponse` 32, `noiseA` 48, `noiseB` 64, `mapping` 80, `objectInvRotation` 96, `entries[8]` 112) is the fixed-size Procedural Texture Lab composition table owned by `app::ProceduralTextureLabGpu` and bound at set 0 binding 46 (`shaders/ssbo/ProceduralLabTable.glsl`). Both structs are `static_assert`-pinned and checked by `tests/procedural_texture_lab_test.cpp`.
+`ProceduralLabGpuTable` (215632 B; offsets: `header` 0, `background` 16, `backgroundResponse` 32, `noiseA` 48, `noiseB` 64, `mapping` 80, `objectInvRotation` 96, `entries[8]` 112, `definitionGraphs[113]` 2672, `entryGraphs[8]` 201552) is the fixed-size Procedural SDF Texture Studio table owned by `app::ProceduralTextureLabGpu` and bound at set 0 binding 46 (`shaders/ssbo/ProceduralLabTable.glsl`). All structs are `static_assert`-pinned and checked by `tests/procedural_texture_lab_test.cpp`.

@@ -1,11 +1,17 @@
-# Procedural Texture Lab
+# Procedural Texture Lab / Procedural SDF Texture Studio
 
-The **Procedural Texture Lab** is a built-in isolated scene
-(`procedural-texture-lab`, display name **Procedural Texture Lab**) for
-real-time composition and analysis of the engine's 113 procedural materials in
-a neutral studio. It reuses the existing procedural catalogue, settings model,
-GPU evaluator, octree/raymarch geometry path, generator thumbnails and scene
-light collection. It introduces no second material catalogue or generator.
+The **Procedural Texture Lab** built-in isolated scene
+(`procedural-texture-lab`) is the scene host for the **Procedural SDF Texture
+Studio** (the studio workspace title): real-time composition, per-pack graph
+authoring and analysis of the engine's 113 procedural materials in a neutral
+studio. The GPU graph system, all 113 individual definitions, node/material
+editing, realism operators and validation are documented in
+[procedural_sdf_studio.md](procedural_sdf_studio.md); this document describes
+the scene, viewer, composition, GPU table and integration that both share.
+
+The scene reuses the existing procedural catalogue, settings model, GPU
+evaluator, octree/raymarch geometry path, generator thumbnails and scene light
+collection. It introduces no second material catalogue or generator.
 
 ## Quick start
 
@@ -95,8 +101,8 @@ independent random seeds.
 ## GPU composition table (set 0 binding 46)
 
 `ProceduralLabGpuTable` (`vulkan/ssbo/ProceduralLabGpuTable.hpp` and the GLSL
-mirror `shaders/types/ProceduralLabGpu.glsl`) is a fixed 2672-byte std430
-record:
+mirror `shaders/types/ProceduralLabGpu.glsl`) is a fixed 215632-byte std430
+record (2672-byte base + graph pool):
 
 | Offset | Field | Meaning |
 |-------:|-------|---------|
@@ -108,16 +114,19 @@ record:
 | 80 | `mapping` | mapping space (0 world, 1 object), inverse object scale, max radial `relief*Lq` bound, max live SDF relief |
 | 96 | `objectInvRotation` | inverse object rotation quaternion |
 | 112 | `entries[8]` | 320 B each: 288 B packed `ProceduralTextureParamsGpu` profile + coverage control + identity/random variation |
+| 2672 | `definitionGraphs[113]` | 1760 B each: authored per-pack `ProceduralSdfGraphGpu` |
+| 201552 | `entryGraphs[8]` | 1760 B each: live (possibly edited) graph for each packed active entry |
 
 `lab/LabGpuPack.cpp` packs the table deterministically from the CPU document
-using the existing `packProceduralTextureParameters()` (same quality preset,
-Lipschitz bound and cell lattice data). `app/ProceduralTextureLabGpu` owns the
-host-visible/host-coherent buffer. Uploads are revision-gated; when a change
-occurs only the changed regions — the 112-byte header block and any modified
-320-byte entry records are copied into the persistent mapping
+using the existing `packProceduralTextureParameters()` and the graph packer
+(same quality preset, Lipschitz bound and cell lattice data). `app/ProceduralTextureLabGpu`
+owns the host-visible/host-coherent buffer. Uploads are revision-gated; when a
+change occurs only the changed regions — the header block, modified 320-byte
+entry records, the definition-graph block when first published and modified
+1760-byte entry-graph records — are copied into the persistent mapping
 (`lastChangedEntries`/`lastUploadBytes` are exposed in the bottom profile
-bar). No descriptor set, buffer or pipeline
-is rebuilt for material edits.
+bar). No descriptor set, buffer or pipeline is rebuilt for material/graph
+edits.
 
 The table is included in `shaders/includes/SceneBindings.glsl`; the descriptor
 layout, classic writes, descriptor-buffer mirrors, per-frame copies and tiled
@@ -213,10 +222,13 @@ lab scene:
 - **Right panel (scrollable):** composition entry list with enable/duplicate/
   delete, selected entry sliders (coverage/amount, scale, blend
   intensity/softness, random variation, independent seed), collapsible
-  Distribution/Noise/Coverage controls, Mapping/Viewer, Studio Lighting, and
-  the complete collapsible selected-material parameter editor
-  (`widgets/ProceduralSettingsEditor`) exposing every
-  `ProceduralTextureSettings` field.
+  Distribution/Noise/Coverage controls, Mapping/Viewer, **GPU SDF Graph
+  Studio** (definition inspector, multi-scale sliders, reusable node list and
+  add/duplicate/delete/reorder, selected-node op/inputs/params/material/seed
+  editor, six per-node material slots, graph reuse from a library pack and
+  live validation), Studio Lighting, and the complete collapsible
+  selected-material parameter editor (`widgets/ProceduralSettingsEditor`)
+  exposing every `ProceduralTextureSettings` field.
 - **Bottom panel:** built-in/user preset controls (load, save, save overrides,
   duplicate, delete, rename, restore defaults, randomize), preview mode,
   active/max entry count, background coverage, `[Bench]`-sourced GPU frame and
@@ -226,13 +238,15 @@ lab scene:
 ## Presets
 
 `LabPreset` uses the versioned binary format `PTLABP01`, version
-`kLabPresetVersion = 1`, implemented in `lab/LabPreset.cpp`. It stores viewer
-shape/object transform/mapping/space, preview mode, every distribution/noise/
-background field, every entry identity/coverage/blend setting and the complete
-`ProceduralTextureSettings` field-by-field, plus the complete studio lighting
-block. Bad magic, unsupported older/future versions, truncation, invalid enums
-or trailing bytes are rejected with a diagnostic; loading sanitizes numeric
-ranges and bumps the revision. User presets are stored as
+`kLabPresetVersion = 2` (v2 appends each entry's graph document, graph material
+slots and graph edit/enable flags), implemented in `lab/LabPreset.cpp`. It
+stores viewer shape/object transform/mapping/space, preview mode, every
+distribution/noise/background field, every entry identity/coverage/blend
+setting and the complete `ProceduralTextureSettings` field-by-field, the
+per-entry SDF graph, plus the complete studio lighting block. Bad magic,
+unsupported older/future versions, truncation, invalid enums/node ops or
+trailing bytes are rejected with a diagnostic; loading sanitizes numeric
+ranges, repairs graph bounds and bumps the revision. User presets are stored as
 `lab_presets/<name>.ptlab` relative to the application working directory.
 
 Eight built-in representative presets are always available: **Rock + Moss**,
@@ -265,7 +279,9 @@ and explicit background coverage.
   configurable max active selection, duplicates, independent seeds, full
   parameter packing, CPU/GPU layout parity, update propagation (only modified
   entry bytes change), deterministic packing/randomization, built-in presets
-  and versioned serialization/error handling.
+  and versioned serialization/error handling, plus all 113 studio definitions,
+  graph validation/hash/topology uniqueness, graph GPU packing/fallback, the
+  extended table layout and preset v2 graph round-trips (2653 checks).
 - GPU/headless: `scripts/test_procedural_texture_lab.sh` runs the CPU test,
   then the real app for all eight built-in compositions (validation-clean,
   screenshots saved under `logs/procedural_texture_lab/`), the loaded-fallback
@@ -297,11 +313,11 @@ and explicit background coverage.
 ## Limitations and notes
 
 - Geometry composition evaluates the weighted sum of each active entry's
-  scalar 3D SDF relief field (`procMaterial3DShiftWorld`) on the viewer
-  object's base octree SDF; separate per-material CSG solids are not re-stamped
-  into the octree. Material-only edits stay GPU-only and never require an
-  octree rebuild; per-entry techniques still govern each entry's shading
-  evaluator field and relief.
-- The lab is intended for a single viewer object and bounded entry count; the
-  113 global catalogue profiles remain owned by `ProceduralMaterialGenerator`
-  and are edited through the existing Procedural Materials widget.
+  graph SDF / legacy scalar relief field on the viewer object's base octree
+  SDF; separate per-material solids are not re-stamped into the octree.
+  Material/graph edits stay GPU-only and never require an octree rebuild.
+- The lab is intended for a single viewer object and bounded entry/graph count
+  (8 stored compositions, 24 graph nodes and six material slots per graph);
+  the 113 global catalogue profiles remain owned by
+  `ProceduralMaterialGenerator`, while the studio definitions and live edited
+  entry graphs are described in [procedural_sdf_studio.md](procedural_sdf_studio.md).

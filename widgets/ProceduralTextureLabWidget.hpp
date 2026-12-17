@@ -73,6 +73,7 @@ private:
     void drawDistribution();
     void drawMapping();
     void drawStudio();
+    void drawSdfGraphStudio();
     void drawSelectedMaterial();
     void drawPresets();
     void drawProfiling();
@@ -116,6 +117,11 @@ private:
     bool geometryEditPending_ = false;
     bool objectDragging_ = false;
     uint32_t randomizeCounter_ = 1;
+    int selectedGraphNode_ = 0;
+    int selectedGraphMaterial_ = 0;
+    int addGraphNodeOp_ = 5;  // RoundBox default
+    int graphLibraryBase_ = 0;
+    bool graphStudioOpen_ = true;
 
     Profile profile_{};
     std::string status_;

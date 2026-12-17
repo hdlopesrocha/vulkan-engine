@@ -140,7 +140,7 @@ Exclusive cross-process application lock built on `flock(2)`; `main()` acquires 
 
 ### `ProceduralTextureLabGpu` (`ProceduralTextureLabGpu.hpp`)
 
-- `bool initialize(VulkanApp* app)` — allocates the fixed 2672-byte host-visible/host-coherent composition table buffer and publishes a zero table; `void shutdown(VulkanApp* app)` destroys it.
+- `bool initialize(VulkanApp* app)` — allocates the fixed 215632-byte host-visible/host-coherent composition + graph table buffer and publishes a zero table; `void shutdown(VulkanApp* app)` destroys it. The first `uploadIfChanged()` publishes the header, entries, `definitionGraphs[113]` and `entryGraphs[8]` together.
 - `bool ready() const`, `const Buffer& buffer() const`, `VkDeviceSize size() const`, `const ProceduralLabGpuTable& table() const`.
-- `bool uploadIfChanged(VulkanApp* app, const ProceduralTextureLabState& state, const ProceduralSdfSettings* quality, float* cpuPackMs = nullptr, float* uploadMs = nullptr)` — revision-gated pack + diffed persistent-mapping copy of only changed header/entry records; returns true when bytes changed.
+- `bool uploadIfChanged(VulkanApp* app, const ProceduralTextureLabState& state, const ProceduralSdfSettings* quality, float* cpuPackMs = nullptr, float* uploadMs = nullptr)` — revision-gated pack + diffed persistent-mapping copy of changed header/entry records, definition-graph block and per-entry graph records; returns true when bytes changed.
 - `uint32_t activeEntryCount() const`, `float maxReliefMeters() const`, `float maxBoundLq() const`, `uint64_t uploadCount() const`, `uint64_t uploadedBytes() const`, `uint64_t lastUploadedRevision() const`, `uint64_t lastUploadBytes() const`, `uint64_t lastChangedEntries() const`, `double lastPackMs() const`, `double lastUploadMs() const`.
