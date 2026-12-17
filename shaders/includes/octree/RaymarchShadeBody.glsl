@@ -303,6 +303,7 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     uint directionalCount = ubo.lightCounts.x;
     uint pointCount = ubo.lightCounts.y;
     uint lightCount = directionalCount + pointCount + (moonLightOn ? 1u : 0u);
+    const bool transportContribution = rmTransportContribution();
     for (uint i = 0u; i < lightCount; ++i) {
         vec3 L;
         vec3 radiance;
@@ -353,7 +354,7 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
             // bind the shadow test to the hit's actual visible weight. The
             // reference path keeps the historical unit weight.
             float shadowWeight = 1.0;
-            if (rmTransportContribution()) {
+            if (transportContribution) {
                 shadowWeight = rmLayerRemainingT * rmShadeOpacity * ndl *
                     max(max(radiance.r, radiance.g), radiance.b);
             }
@@ -467,6 +468,10 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
                            out float foamCrestOut, out float foamContactOut,
                            out float waterDepthOut) {
     const uint pixel = rvmPixelIndex();
+    const bool transportContribution = rmTransportContribution();
+    const float transportContributionEps = transportContribution
+        ? rmTransportContributionEpsilon() : 0.0;
+    const bool transportDebug = rmTransportDebugActive();
     vec3 toSun = normalize(-ubo.lightDirection);
     const bool moonLightOn = ubo.moonLight.directionEnabled.w > 0.5;
     const vec3 toMoon = moonLightOn
@@ -611,8 +616,8 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         // Contribution-aware transport (E): a lobe whose entire contribution
         // weight is below the configured epsilon takes the existing background
         // fallback without launching its secondary march.
-        const bool contributionSkip = rmTransportContribution() &&
-            lobeWeight <= rmTransportContributionEpsilon();
+        const bool contributionSkip = transportContribution &&
+            lobeWeight <= transportContributionEps;
         const bool lobeGate = (isReflection ? traceReflection : refractionAllowed) &&
             !contributionSkip;
         vec3 lobeCol;
@@ -631,10 +636,10 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
             for (int layer = 0; layer < maxLobeLayers; ++layer) {
                 // Contribution-aware early termination: the next layer's
                 // weight is already below epsilon, so stop before its march.
-                if (rmTransportContribution() &&
-                    lobeWeight * layerT <= rmTransportContributionEpsilon()) {
+                if (transportContribution &&
+                    lobeWeight * layerT <= transportContributionEps) {
                     rvmStatAdd(RV_STAT_TRANSPORT_TERMINATED, 1u);
-                    if (rmTransportDebugActive()) ++rmTransportTerminations;
+                    if (transportDebug) ++rmTransportTerminations;
                     break;
                 }
                 float trialWeight = lobeWeight * layerT;
@@ -680,14 +685,14 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
                     break;
                 }
                 rvmStatAdd(RV_STAT_TRANSPORT_LAYERS, 1u);
-                if (rmTransportDebugActive()) {
+                if (transportDebug) {
                     ++rmTransportLayerCount;
                     rmTransportRemainingT = nextLayerT;
                 }
                 if (rmTransportTerminated(accumA, alpha)) {
                     rvmStatTerminated(lobeClass);
                     rvmStatAdd(RV_STAT_TRANSPORT_TERMINATED, 1u);
-                    if (rmTransportDebugActive()) ++rmTransportTerminations;
+                    if (transportDebug) ++rmTransportTerminations;
                     break;
                 }
                 layerT = nextLayerT;
@@ -821,6 +826,10 @@ vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
                          RmHitShading firstShading) {
     const uint pixel = rvmPixelIndex();
     const bool vis = rvmEnabled();
+    const bool transportContribution = rmTransportContribution();
+    const float transportContributionEps = transportContribution
+        ? rmTransportContributionEpsilon() : 0.0;
+    const bool transportDebug = rmTransportDebugActive();
     const int maxLayers = vis ? clamp(int(pc.opacityLayers), 1, 16) : 1;
     vec3 accumColor = vec3(0.0);
     float accumOpacity = 0.0;
@@ -882,20 +891,20 @@ vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
                             weight, remainingT);
         rvmAccumulatePrimaryOpacity(pixel, alpha);
         transmittance = remainingT;
-        if (rmTransportDebugActive()) {
+        if (transportDebug) {
             ++rmTransportLayerCount;
             rmTransportRemainingT = transmittance;
         }
         rvmStatAdd(RV_STAT_TRANSPORT_LAYERS, 1u);
 
         if (rmTransportTerminated(accumOpacity, alpha)) {
-            if (rmTransportDebugActive()) ++rmTransportTerminations;
+            if (transportDebug) ++rmTransportTerminations;
             rvmStatAdd(RV_STAT_TRANSPORT_TERMINATED, 1u);
             // With contribution-aware termination the pixel can stop below
             // the strict opacityThreshold; record the resolution in the map.
-            if (rmTransportContribution() &&
+            if (transportContribution &&
                 rmTransportTransmittance(accumOpacity) <=
-                    rmTransportContributionEpsilon() &&
+                    transportContributionEps &&
                 alpha < 0.9999 && accumOpacity < pc.opacityThreshold) {
                 rvmMarkTerminated(pixel);
             }
@@ -916,7 +925,7 @@ vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
         // is the continuation's actual contribution weight; the reference
         // path keeps the historical unit weight.
         const float continuationWeight =
-            rmTransportContribution() ? transmittance : 1.0;
+            transportContribution ? transmittance : 1.0;
         float eps = max(rmHitEpsilon(rmNodeSize(node), t) * 2.0, 1.0e-4);
         int steps = clamp(int(pc.primarySteps), RM_PRIMARY_MIN_STEPS,
                           RM_DISPLACEMENT_STEPS);
@@ -938,7 +947,7 @@ vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
         normal = nextNormal;
     }
 
-    if (rmTransportDebugActive()) rmTransportRemainingT = transmittance;
+    if (transportDebug) rmTransportRemainingT = transmittance;
     return rmTransportFinalizeSolid(accumColor, accumOpacity);
 }
 

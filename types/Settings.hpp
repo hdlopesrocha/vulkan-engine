@@ -297,8 +297,10 @@ public:
     // Bit flags: 1 unified traversal (B), 2 adaptive bounded-medium
     // integration (C), 4 traversal interval merging (D), 8 contribution-aware
     // rejection/termination (E). 15 is the combined configuration (F); 0 is
-    // the reference renderer (A). Clamped to [0,15] when uploaded.
-    int rayTransportMode = 0;
+    // the reference renderer (A). The default 12 (D|E) is the exact-traversal
+    // performance preset; set 0 or VULKAN_RAY_TRANSPORT=A for reference parity.
+    // Clamped to [0,15] when uploaded.
+    int rayTransportMode = 12;
     // Bounded medium segment budget for the adaptive atmosphere integrator,
     // clamped to [2, 16]. Defaults to 8 (matches the cloud shadow tap cap).
     int rayTransportMediumSteps = 8;

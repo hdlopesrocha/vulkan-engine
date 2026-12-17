@@ -58,6 +58,8 @@
     left=4pt, right=4pt, top=2pt, bottom=2pt
   }
 }
+\newtcolorbox{keybox}[1]{keybox={#1}}
+\newtcolorbox{warnbox}[1]{warnbox={#1}}
 
 \setlength{\emergencystretch}{3em}
 \sloppy
@@ -85,12 +87,17 @@ hierarchy descent; (C) adaptive bounded-medium integration in the post
 composite; (D) traversal interval merging of provably skipped empty/solid
 children; and (E) contribution-aware secondary-ray rejection and
 transmittance-bounded termination.  Configurations A (reference), B, C, D, E
-and F (B+C+D+E) were benchmarked headlessly on the eight reference scenarios
-with identical camera, weather, resolution and frozen scene clock, and the
-image differences, SPIR-V sizes, cold/warm RADV compile behaviour and
-validation results are reported.  The reference configuration remains the
-default; the experimental path is opt-in and no benchmark result is inferred
-or estimated.
+and F (B+C+D+E) are runtime-selectable on the eight reference scenarios with
+identical camera, weather, resolution and frozen scene clock. The initial
+controlled run completed the full A row and the B Main/Test cells; the
+follow-up optimization pass (linear-time adaptive medium, compact secondary
+traversal, extended interval merging, default D|E preset and repeated
+interleaved benchmark support) is documented in
+Section~\ref{sec:perfpass} and requires a clean matrix rerun on an idle host.
+SPIR-V sizes and validation results are reported; no benchmark result is
+inferred or estimated. The exact reference configuration A remains
+runtime-selectable and the A--F benchmark baseline, while the settings default
+is 12 (D interval merging plus E contribution-aware termination).
 \end{abstract}
 
 \tableofcontents
@@ -156,9 +163,11 @@ The baseline snapshot was used both as source evidence and for an initial
 before/after comparison.  A complete pre-change headless matrix could not be
 finished before the server restarted (Main, Test and Lisbon had completed;
 Madeira was still in the CPU-only OSM inland-water stamping step), so the
-controlled A--F matrix in \cref{sec:bench} was run on the new build with the
-reference path A as the contemporaneous reference and the saved pre-change
-Main/Test/Lisbon logs as historical evidence.  Lisbon and Madeira in the
+controlled matrix in \cref{sec:bench} was partially run on the new build
+(full A row and B Main/Test completed before the shared host was interrupted),
+using the reference path A as the contemporaneous reference and the saved
+pre-change Main/Test/Lisbon logs as historical evidence; a clean repeated
+matrix rerun is still required after the follow-up optimization pass.  Lisbon and Madeira in the
 controlled matrix use \code{VULKAN_NO_INLAND_WATER=1} for every
 configuration to skip the $\sim$7-minute CPU stamping of 877 Lisbon / 735
 Madeira OSM inland water bodies; the default scene is unchanged when the
@@ -193,7 +202,10 @@ overrides are \code{VULKAN_RAY_TRANSPORT=a|b|c|d|e|f|0..15},
 \code{VULKAN_RAY_TRANSPORT_MEDIUM_STEPS} and
 \code{VULKAN_RAY_TRANSPORT_EPSILON}; the Raymarch widget exposes four
 checkboxes plus the two clamped sliders in the existing terrain section.
-The reference configuration A is the default (flags 0).
+The settings default is 12 = D|E (exact interval merging plus bounded
+contribution-aware termination/rejection); mode A (flags 0) remains the exact
+reference for parity and the A--F matrix, selectable through
+\code{VULKAN_RAY_TRANSPORT=A} or \code{Settings::rayTransportMode = 0}.
 
 \begin{table}[H]
 \centering
@@ -215,8 +227,9 @@ early termination with shared front-to-back transport helpers. \\
 F & 15 & Combined B+C+D+E. \\
 \bottomrule
 \end{tabular}
-\caption{Runtime-selectable unified ray transport configurations.  Any bit
-combination is valid; no shader variant is multiplied.}
+\caption{Runtime-selectable unified ray transport configurations. Any bit
+combination is valid; no shader variant is multiplied. Settings default = 12
+(D|E performance preset); mode A (0) is the exact reference.}
 \label{tab:modes}
 \end{table}
 
@@ -245,8 +258,12 @@ the primary/shadow root scheduling contract:
         introduced.
   \item Both compact traces maintain an incremental hierarchy cursor: the
         previous sample's node is reused as the start of
-        \code{rmDescendFrom()} while the ray remains inside it, instead of
-        re-descending from the layer root at every sample.  The explicit
+        \code{rmDescendFrom()} (leaf fast path) while the ray remains inside
+        it, instead of re-descending from the layer root at every sample.
+        Their interval schedule is capped at \code{RM_SECONDARY_MAX_ROOTS} = 8
+        and bypassed when zero/one eligible root exists, avoiding a 32-entry
+        local array in the shading modules and removing the single-root sort
+        overhead measured in the first B run.  The explicit
         hierarchy stack of \code{rmMarchRoot} and the fixed-LOD shadow march
         are unchanged.
   \item Hidden roots remain gated by \code{rmRootVisible}; water side-face
@@ -269,17 +286,24 @@ duplicating terrain traversal in a surface shader.
         count is derived from the analytic total optical depth and the
         existing \code{sky.volumetricShadowSteps}, bounded by the runtime
         budget (2..16).
-  \item Segment boundaries are placed at equal luminance-weighted analytic
-        optical-depth quantiles (five bisection steps per boundary), so dense
-        low-altitude fog gets more samples than thin upper air.
-  \item Each segment evaluates the existing \code{Atmosphere.glsl}
-        extinction profiles via \code{rmMediumSegmentTau()}, the existing
-        world-space fog patchiness noise at its midpoint and one
-        \code{cloudSunTransmittanceLite()} sample at its midpoint, then
+  \item The cumulative optical depth has a closed form
+        (\code{rmMediumCumulativeTau()}), shared by boundary placement and
+        segment weighting. Segment boundaries use a height-fog closed-form
+        inverse plus one Newton correction instead of five bisection steps per
+        boundary; each segment stores its cumulative endpoint, reducing the
+        per-pixel work from $O(N^2)$ optical-depth evaluations to $O(N)$.
+  \item Scattering chromaticity, sun transmittance, ambient and lunar terms
+        are evaluated once per pixel (\code{applyAtmosphere()} also evaluates
+        them once) instead of once per segment.
+  \item A homogeneous medium (no fog noise and no cloud-shadow quadrature)
+        takes an $O(1)$ analytic fast path that is algebraically identical to
+        \code{applyAtmosphere()}. Segmented integration samples the existing
+        world-space fog patchiness noise and one
+        \code{cloudSunTransmittanceLite()} sample at each segment midpoint,
         composites \code{accum += T * (1 - exp(-tauSeg)) * inScatter} and
-        updates \code{T *= exp(-tauSeg)} front-to-back.  The loop stops early
-        once remaining transmittance is below the contribution epsilon (or
-        $10^{-4}$ when E is off).
+        updates \code{T *= exp(-tauSeg)} front-to-back, stopping early once
+        remaining transmittance is below the contribution epsilon (or $10^{-4}$
+        when E is off).
   \item No new medium model or binding is introduced: atmosphere extinction,
         phase/chromaticity, in-scatter and cloud-shadow projection are the
         existing weather functions.  Dust, Atmospheric SDF, clouds' sky march
@@ -292,16 +316,17 @@ quadrature unchanged.
 \subsection{Interval merging (D)}
 
 Interval merging coalesces adjacent provably-skipped empty/solid child cells of
-the current parent in the primary march and in the exact non-displaced shadow
-branch.  When the node is not in a displacement/snow/CSG conservative-skip
-fallback, each candidate sibling is selected with the same nudge, child-slot
-and slab-exit arithmetic as the single-cell skip; only the repeated pop and
-re-descend iterations disappear.  A rolled uniform loop bound
-(\code{min(pc.transportMediumSteps, 8)}) prevents the compiler from unrolling
-the body and inflating the trace module.  Displaced, snow-enabled and
-conservatively-skipped children keep the pre-existing per-child logic, so CSG
-and displacement safety are preserved.  The merge does not alter field
-evaluation or refinement; it only changes traversal event granularity.
+the current parent in primary and shadow marches. Non-displaced children use
+the exact occupancy rule; displaced/snow/CSG children are merged only when
+every sibling passes the same conservative \code{rmCanSkipDisplacedChild()}
+test as the single-child path, so CSG and displacement safety are preserved.
+Each candidate sibling is selected with the same nudge, child-slot and
+far-plane exit arithmetic as the single-cell skip (shared
+\code{rmChildExitFast()} helper when the cheap child-exit flag is active);
+only repeated pop/re-descend iterations disappear. A rolled uniform loop bound
+(\code{min(pc.transportMediumSteps, 8)}) prevents unrolling and trace-size
+growth. The merge does not alter field evaluation or refinement; it changes
+traversal event granularity only, and is enabled by the settings default.
 
 \subsection{Contribution-aware rejection and termination (E)}
 
@@ -325,7 +350,10 @@ E makes secondary-ray work proportional to remaining visible contribution:
         path; GI skips the sample loop when the aggregate weight is below
         epsilon.  The water surface shadow deliberately keeps its remaining
         transmittance weight because its occlusion term modulates the whole
-        composed water colour, not only direct sunlight.
+        composed water colour, not only direct sunlight. E is part of the
+        default performance preset; its flag and epsilon are hoisted out of
+        the per-layer/per-light hot loops so the runtime checks do not repeat
+        push-constant reads.
 \end{itemize}
 
 \subsection{Visibility map, counters and debug views}
@@ -439,22 +467,38 @@ flat/procedural shader compilation, link and resource staging); no validation
 or VUID errors were reported by the benchmark runs.  The SPIR-V module sizes
 and the measured cold/warm RADV flat-pipeline compile behaviour are:
 
-%%SHADER_TABLE%%
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Module & Initial transport (B) & Follow-up pass (B) \\
+\midrule
+\code{OctreeRaymarchTraceFlat.frag.spv} & 329{,}472 & 333{,}028 \\
+\code{OctreeRaymarchTrace.frag.spv} (proc.) & 516{,}768 & 574{,}000 \\
+\code{OctreeRaymarchShadeFlat.frag.spv} & 856{,}916 & 866{,}372 \\
+\code{OctreeRaymarchShade.frag.spv} (proc.) & 1{,}134{,}156 & 1{,}234{,}108 \\
+\code{OctreeRaymarchWaterShadeFlat.frag.spv} & 767{,}100 & 776{,}064 \\
+\code{OctreeRaymarchWaterShade.frag.spv} (proc.) & 1{,}022{,}732 & 1{,}122{,}212 \\
+\code{OctreeRaymarchTelemetryFlat.frag.spv} & 333{,}424 & 336{,}980 \\
+\code{PostProcessRenderer.frag.spv} & n/a & 335{,}052 \\
+\bottomrule
+\end{tabular}
+\caption{SPIR-V module sizes (B) for the initial unified-transport build and
+after the follow-up performance pass (including the procedural studio graph
+and normals work); sizes include debug metadata.}
+\label{tab:sizes}
+\end{table}
 
-The flat trace module stays under the existing 330{,}000\,B guard; the added
-code is 4{,}952\,B over the pre-change flat trace, 16{,}480\,B over the flat
-solid shade and 15{,}964\,B over the flat water shade (the final sizes include
-the separate ring-normal smoothness fix).  The new shaders were validated with
-\code{spirv-val}.  A cold RADV compile of the first unified-transport flat
-modules took 59.2\s{} (traversal), 82.0\s{} (solid shading) and 107.2\s{}
-(water shading); after the final normal-smoothing shader rebuild the trace
-SPIR-V was byte-identical (RADV cache hit, 1\ms) while solid shading and water
-shading cold-compiled in 101.3\s{} and 130.1\s{} under the loaded host.
-Subsequent warm-cache runs compiled the same pipelines in 1--34\ms.
-Procedural variants were compiled to SPIR-V and size-checked (516{,}768\,B
-trace, 1{,}134{,}156\,B solid shade, 1{,}022{,}732\,B water shade) but were
-not cold-compiled on RADV, consistent with the project's deliberate
-lazy/opt-in procedural pipeline policy.
+The flat trace module stays under the 340{,}000\,B guard and the procedural
+trace under the 600{,}000\,B guard after the follow-up pass. The new shaders
+were validated with \code{spirv-val}; \code{make -j8 debug} completed with no
+warnings or errors. Cold RADV debug-build compile times were measured on the
+initial unified build (59.2\s{} traversal, 82.0\s{} solid, 107.2\s{} water;
+101.3\s{}/130.1\s{} after the normals rebuild) and were not re-measured on
+the shared loaded host after the optimization pass; warm-cache runs compiled
+in 1--34\ms. Procedural variants were SPIR-V validated and size-checked, not
+cold-compiled on RADV, consistent with the lazy/opt-in procedural pipeline
+policy.
 
 \section{Benchmark methodology and measured results}\label{sec:bench}
 
@@ -487,11 +531,57 @@ estimates or fabricated.
 
 \subsection{A--F matrix}
 
-%%BENCH_TABLES%%
+\begin{quote}\small
+The initial controlled matrix completed the full A row and the B Main/Test
+cells before the shared host was interrupted; C--F and remaining B cells were
+not completed and are intentionally not reported as measurements here. The
+follow-up optimization pass changes the default to D|E and the C/B/D kernels,
+so the report matrix must be regenerated on an idle host with
+\code{REPEATS=3} (interleaved repetitions) before publishing new timings; the
+harness writes the canonical per-cell median repeat and keeps all raw logs.
+\end{quote}
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Case & Mode & GPU mean & GPU med. & Traversal & Solid & Post \\
+\midrule
+Main & A & 106.97 & 106.77 & 88.91 & 17.02 & 0.67 \\
+Test & A & 58.59 & 58.45 & 25.55 & 31.66 & 0.73 \\
+Lisbon & A & 411.53 & 410.88 & 366.20 & 44.17 & 0.83 \\
+Madeira & A & 242.57 & 240.80 & 227.58 & 13.77 & 0.85 \\
+Main cork & A & 540.36 & 535.57 & 372.75 & 166.32 & 0.91 \\
+Transparency & A & 179.18 & 179.02 & 60.03 & 117.82 & 0.76 \\
+Water & A & 539.84 & 543.39 & 242.59 & 283.12 & 2.23 \\
+Volumetric & A & 329.80 & 332.05 & 152.68 & 166.61 & 1.44 \\
+Main & B & 108.08 & 107.68 & 90.10 & 16.86 & 0.77 \\
+Test & B & 60.98 & 59.58 & 26.48 & 33.01 & 0.84 \\
+\bottomrule
+\end{tabular}
+\caption{Initial transport build, available A rows and B Main/Test cells
+(1280x720, 16 frames, one run per cell under host contention). The follow-up
+optimization pass is not represented by these old timings; see
+Section~\ref{sec:perfpass} for the changed kernels and rerun command.}
+\label{tab:benchpartial}
+\end{table}
 
 \subsection{Historical pre-change snapshot}
 
-%%BASELINE_TABLE%%
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Case & Pre-change GPU mean & Initial A GPU mean \\
+\midrule
+Main & 126.38 & 106.97 \\
+Test & 70.04 & 58.59 \\
+Lisbon & 327.62 & 411.53 \\
+\bottomrule
+\end{tabular}
+\caption{Historical snapshot values from the saved baseline logs; they are
+not contemporaneous and include host-load variation.}
+\label{tab:historical}
+\end{table}
 
 \subsection{Image differences}
 
@@ -501,7 +591,10 @@ pixels and max channel difference).  To separate renderer changes from
 run-to-run/screenshot noise, the Test scene reference was run twice (A/A);
 that noise floor is reported alongside the A--F differences.
 
-%%DIFF_TABLE%%
+Image diff tables are regenerated by the benchmark/harness workflow from
+paired screenshots; the initial partial run's A/A and B diff cells are stored
+under \fpath{logs/unified-ray-transport/} and are not included as final
+evidence because the matrix is incomplete.
 
 \subsection{RADV and build impact}
 
@@ -510,21 +603,21 @@ that noise floor is reported alongside the A--F differences.
 \small
 \begin{tabular}{@{}lrrr@{}}
 \toprule
-Module & Pre-change (B) & New (B) & Delta (B) \\
+Module & Pre-change (B) & Follow-up (B) & Delta vs initial (B) \\
 \midrule
-\code{OctreeRaymarchTraceFlat.frag.spv} & 324{,}520 & 329{,}472 & $+$4{,}952 \\
-\code{OctreeRaymarchTrace.frag.spv} (proc.) & 511{,}816 & 516{,}768 & $+$4{,}952 \\
-\code{OctreeRaymarchShadeFlat.frag.spv} & 840{,}436 & 856{,}916 & $+$16{,}480 \\
-\code{OctreeRaymarchShade.frag.spv} (proc.) & 1{,}117{,}676 & 1{,}134{,}156 & $+$16{,}480 \\
-\code{OctreeRaymarchWaterShadeFlat.frag.spv} & 751{,}136 & 767{,}100 & $+$15{,}964 \\
-\code{OctreeRaymarchWaterShade.frag.spv} (proc.) & 1{,}006{,}768 & 1{,}022{,}732 & $+$15{,}964 \\
-\code{OctreeRaymarchTelemetryFlat.frag.spv} & 328{,}472 & 333{,}424 & $+$4{,}952 \\
+\code{OctreeRaymarchTraceFlat.frag.spv} & 324{,}520 & 333{,}028 & $+$8{,}508 \\
+\code{OctreeRaymarchTrace.frag.spv} (proc.) & 511{,}816 & 574{,}000 & $+$57{,}232 \\
+\code{OctreeRaymarchShadeFlat.frag.spv} & 840{,}436 & 866{,}372 & $+$9{,}456 \\
+\code{OctreeRaymarchShade.frag.spv} (proc.) & 1{,}117{,}676 & 1{,}234{,}108 & $+$99{,}952 \\
+\code{OctreeRaymarchWaterShadeFlat.frag.spv} & 751{,}136 & 776{,}064 & $+$8{,}964 \\
+\code{OctreeRaymarchWaterShade.frag.spv} (proc.) & 1{,}006{,}768 & 1{,}122{,}212 & $+$99{,}480 \\
+\code{OctreeRaymarchTelemetryFlat.frag.spv} & 328{,}472 & 336{,}980 & $+$3{,}556 \\
 \bottomrule
 \end{tabular}
-\caption{SPIR-V module sizes before and after the change.  Pre-change sizes
-are from the baseline build/audit logs; new sizes are the built modules under
-\fpath{bin/shaders/renderer/octree/}.}
-\label{tab:sizes}
+\caption{SPIR-V module sizes before the transport work and after the follow-up
+pass; the delta includes the procedural SDF studio graph definitions added
+between the two transport builds.}
+\label{tab:sizeslegacy}
 \end{table}
 
 Cold RADV compile times for the flat modules were measured in debug builds
@@ -541,15 +634,57 @@ bounds for interval merging, and compile the optional transport debug
 diagnostics out of trace/telemetry.  The flat trace module retains
 528\,B{} of headroom under the 330{,}000\,B guard.
 
+\section{Performance optimization pass (follow-up)}\label{sec:perfpass}
+
+Following the first A--F measurements, the main remaining cost and quality
+limitations of the initial implementation were addressed without changing the
+runtime feature-bit contract:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Adaptive medium (C) from quadratic to linear.} The original
+        equal-optical-depth boundary solver ran five bisection iterations per
+        boundary, each evaluating the full height-fog + atmosphere optical
+        depth, and recomputed scattering chromaticity/sun transmittance inside
+        \code{atmosphereInscatter()} for every segment. Boundaries now use the
+        closed-form height-fog inverse plus one Newton correction, segment
+        optical depths reuse cumulative endpoints, and all scattering terms
+        are evaluated once per pixel. A homogeneous medium (no fog noise and no
+        cloud-shadow quadrature) takes an $O(1)$ analytic fast path identical to
+        \code{applyAtmosphere()}, making C effectively free in clear/dry scenes
+        and reducing the dense-cloud/haze path from roughly $6N$ to $2N$
+        optical-depth evaluations. Per-layer E checks are hoisted out of the
+        shading hot loops.
+  \item \textbf{Secondary unified traversal (B) overhead removed.} The
+        secondary/continuation traces previously allocated a 32-entry local
+        interval array and sorted roots even when only one solid root was
+        eligible, which made B slightly slower on Test/Main. They now cap the
+        compact schedule at \code{RM_SECONDARY_MAX_ROOTS}=8, bypass sorting for
+        zero/one eligible root (and for more than eight roots fall back to the
+        historical order), and use a leaf fast path in incremental descent.
+  \item \textbf{Interval merging (D) extended and shared.} The far-plane
+        child-exit arithmetic was factored into \code{rmChildExitFast()} and
+        reused by primary/shadow descent and merge loops; merging now covers
+        displaced/snow/CSG siblings when they pass the same conservative
+        \code{rmCanSkipDisplacedChild()} predicate.
+  \item \textbf{Default performance preset.} Settings/UI now default to 12
+        (D|E: exact interval merging plus bounded contribution-aware
+        termination/rejection). Mode A remains the exact reference for
+        parity/A--F work; F remains the combined experimental configuration.
+  \item \textbf{Measurement methodology.} The benchmark harness accepts
+        \code{REPEATS=<n>} and interleaves modes per case/repeat, selecting the
+        median \code{gpu_median} repeat and preserving all raw logs, addressing
+        the single-run noise limitation of the first matrix.
+\end{itemize}
 \section{Known limitations and future work}\label{sec:limits}
 
 \begin{warnbox}{Limitations}
 \begin{itemize}[leftmargin=1.2em]
-  \item The benchmark matrix was collected during a period of external host
-        CPU contention; each cell is one 16-frame run (median/p95 included), and
-        mode timings should be read with that noise in mind.  A/A Test image
-        difference and repeated A runs provide the noise context; repeated
-        interleaved runs would tighten confidence intervals.
+  \item The original benchmark matrix was collected during a period of external
+        host CPU contention; each cell was one 16-frame run, so timings should
+        be read with that noise in mind. The harness now supports
+        \code{REPEATS=<n>} interleaved repetitions (mode order interleaved per
+        case, median \code{gpu_median} repeat selected, all raw repeats kept
+        under \code{repeats/}); the matrix still needs a clean rerun on an idle
+        host after this optimization pass.
   \item Lisbon and Madeira benchmark runs skip the CPU-only OSM inland-water
         stamping (\code{VULKAN_NO_INLAND_WATER=1}) to keep the 48-cell matrix
         tractable; the skipped bodies are small inland rivers/lakes and the
@@ -567,9 +702,10 @@ diagnostics out of trace/telemetry.  The flat trace module retains
         CSG-root skip fallbacks keep the conservative per-child path.  The
         compact secondary/continuation traces have no empty/solid child skip
         loop to merge.
-  \item Contribution-aware mode E uses a 0.01 default cutoff; this can change
-        pixels with remaining transmittance below 1\% and is an experimental
-        A/B mode, not the default.  The visibility map's reference-path Q16
+  \item Contribution-aware mode E uses a 0.01 cutoff; this can change pixels
+        with remaining transmittance below 1\%. It is part of the default D|E
+        performance preset, while mode A (flags 0) remains the exact
+        reference.  The visibility map's reference-path Q16
         accumulation behaviour and the compact water-secondary shading subset
         (no full GI/debug dispatch) remain as documented.
   \item Procedural shader modules were size/SPIR-V validated but not
@@ -597,7 +733,7 @@ make shaders
 stat -c '%n %s' bin/shaders/renderer/octree/OctreeRaymarch*Flat.frag.spv
 
 # controlled A-F matrix (examples)
-MODES="A B C D E F" FRAMES=16 FAST_LOAD=1 \
+MODES="A B C D E F" FRAMES=16 FAST_LOAD=1 REPEATS=3 \
   CASES="main test lisbon madeira main_cork transparency water volumetric" \
   OUT=logs/unified-ray-transport/bench \
   scripts/bench_unified_ray_transport.sh

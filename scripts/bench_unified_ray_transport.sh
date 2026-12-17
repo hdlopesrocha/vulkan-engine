@@ -21,6 +21,10 @@
 #                    CPU-only OSM inland-water stamping does not dominate the
 #                    run time (same setting is applied to every configuration).
 #   WARMUP=1         run one Test frame first to warm the pipeline cache.
+#   REPEATS=<n>      run each cell n times interleaved across modes and keep
+#                    the median-gpu_median repeat as the canonical
+#                    <mode>/<case>.{log,bench,png}; all repeat bench lines are
+#                    preserved under <mode>/repeats/. Default 1.
 set -u
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -30,6 +34,10 @@ MODES="${MODES:-A B C D E F}"
 CASES="${CASES:-main test lisbon madeira main_cork transparency water volumetric}"
 FAST_LOAD="${FAST_LOAD:-0}"
 WARMUP="${WARMUP:-0}"
+REPEATS="${REPEATS:-1}"
+if ! [[ "$REPEATS" =~ ^[0-9]+$ ]] || [ "$REPEATS" -lt 1 ]; then
+  REPEATS=1
+fi
 APP="${APP:-$ROOT/bin/app}"
 
 mkdir -p "$OUT"
@@ -89,11 +97,21 @@ case_args() {
 }
 
 run_one() {
-  local mode="$1" name="$2" extra="${3:-}"
+  local mode="$1" name="$2" extra="${3:-}" rep="${4:-1}"
   local dir="$OUT/$mode"
   mkdir -p "$dir"
   local log="$dir/$name.log"
+  local shot="$dir/$name.png"
+  if [ "$extra" != "warmup" ] && [ "$REPEATS" -gt 1 ]; then
+    dir="$OUT/$mode/repeats"
+    mkdir -p "$dir"
+    log="$dir/$name.$rep.log"
+    shot="$dir/$name.$rep.png"
+  fi
   local label="mode=$mode case=$name"
+  if [ "$REPEATS" -gt 1 ] && [ "$extra" != "warmup" ]; then
+    label="$label rep=$rep"
+  fi
   local mode_value="$mode"
   if [ "$extra" = "warmup" ]; then
     dir="$OUT/_warmup"
@@ -119,13 +137,13 @@ run_one() {
       "$APP" --local > "$log" 2>&1)
   local rc=$?
   if [ -s "$RUN/screenshot.png" ] && [ "$extra" != "warmup" ]; then
-    cp "$RUN/screenshot.png" "$dir/$name.png"
+    cp "$RUN/screenshot.png" "$shot"
   fi
   local line
   line=$(grep '^\[Bench\] frames=' "$log" | tail -1 || true)
   if [ -n "$line" ]; then
     if [ "$extra" != "warmup" ]; then
-      printf '%s\n' "$line" > "$dir/$name.bench"
+      printf '%s\n' "$line" > "${shot%.png}.bench"
     fi
     echo "$line"
   else
@@ -138,14 +156,64 @@ run_one() {
   return "$rc"
 }
 
+# Collapse REPEATS interleaved runs to one canonical per-cell result chosen by
+# the median gpu_median (the report's primary metric), preserving every raw
+# repeat log and bench line. With REPEATS=1 this is a no-op.
+collapse_repeats() {
+  local mode name dir rep best_rep line
+  for mode in $MODES; do
+    for name in $CASES; do
+      dir="$OUT/$mode"
+      [ -f "$dir/repeats/$name.1.log" ] || continue
+      best_rep=""
+      local -a pairs=()
+      for rep in $(seq 1 "$REPEATS"); do
+        local rlog="$dir/repeats/$name.$rep.log"
+        [ -f "$rlog" ] || continue
+        line=$(grep '^\[Bench\] frames=' "$rlog" | tail -1 || true)
+        [ -n "$line" ] || continue
+        local med
+        med=$(printf '%s\n' "$line" | sed -n 's/.* gpu_median=\([0-9.]*\).*/\1/p')
+        [ -n "$med" ] || med=999999999
+        pairs+=("$med|$rep")
+        printf '%s\n' "$line" >> "$dir/repeats/$name.bench"
+      done
+      [ "${#pairs[@]}" -gt 0 ] || continue
+      best_rep=$(printf '%s\n' "${pairs[@]}" | sort -t'|' -k1,1n | \
+        awk -v n="${#pairs[@]}" 'NR==int((n+1)/2){print $2; exit}')
+      [ -n "$best_rep" ] || best_rep=1
+      cp -f "$dir/repeats/$name.$best_rep.log" "$dir/$name.log"
+      if [ -f "$dir/repeats/$name.$best_rep.png" ]; then
+        cp -f "$dir/repeats/$name.$best_rep.png" "$dir/$name.png"
+      fi
+      line=$(grep '^\[Bench\] frames=' "$dir/$name.log" | tail -1 || true)
+      if [ -n "$line" ]; then
+        printf '%s\n' "$line" > "$dir/$name.bench"
+      fi
+      echo "collapsed mode=$mode case=$name repeats=${#pairs[@]} selected=$best_rep"
+    done
+  done
+}
+
 if [ "$WARMUP" = "1" ]; then
   run_one A test warmup || exit 1
 fi
 
-for mode in $MODES; do
-  for name in $CASES; do
-    run_one "$mode" "$name" || true
+if [ "$REPEATS" -gt 1 ]; then
+  for rep in $(seq 1 "$REPEATS"); do
+    for name in $CASES; do
+      for mode in $MODES; do
+        run_one "$mode" "$name" "" "$rep" || true
+      done
+    done
   done
-done
+  collapse_repeats
+else
+  for mode in $MODES; do
+    for name in $CASES; do
+      run_one "$mode" "$name" || true
+    done
+  done
+fi
 
 echo "BENCH DONE ($OUT)"

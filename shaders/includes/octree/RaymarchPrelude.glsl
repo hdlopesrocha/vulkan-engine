@@ -1163,6 +1163,36 @@ uint rmDescendFrom(uint idx, vec3 pos, out bool nonSurfaceStop) {
     return idx;
 }
 
+// Far-plane exit of the child cell already containing `pn` (the ray origin
+// nudged inside the cell). This is the cheap child-exit test used by the
+// optional pc.flags bit 1 path and by interval merging; it has the same
+// arithmetic as the far-plane half of rmRayBoxInv() when pn is inside the box.
+bool rmChildExitFast(vec3 pn, vec3 childMin, float childSize, vec3 rd,
+                     vec3 invRd, out float c1) {
+    c1 = 1.0e30;
+    bool valid = true;
+    bool haveAxis = false;
+    if (abs(rd.x) > 1.0e-9) {
+        float plane = rd.x > 0.0 ? childMin.x + childSize : childMin.x;
+        float d = (plane - pn.x) * invRd.x;
+        if (!(d > 0.0)) valid = false;
+        else { c1 = min(c1, d); haveAxis = true; }
+    }
+    if (abs(rd.y) > 1.0e-9) {
+        float plane = rd.y > 0.0 ? childMin.y + childSize : childMin.y;
+        float d = (plane - pn.y) * invRd.y;
+        if (!(d > 0.0)) valid = false;
+        else { c1 = min(c1, d); haveAxis = true; }
+    }
+    if (abs(rd.z) > 1.0e-9) {
+        float plane = rd.z > 0.0 ? childMin.z + childSize : childMin.z;
+        float d = (plane - pn.z) * invRd.z;
+        if (!(d > 0.0)) valid = false;
+        else { c1 = min(c1, d); haveAxis = true; }
+    }
+    return valid && haveAxis;
+}
+
 bool rmNodeContains(uint id, vec3 pos) {
     vec3 mn = rmNodeMin(id);
     return all(greaterThanEqual(pos, mn)) &&
@@ -1845,28 +1875,8 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 // plane by ray direction instead of running the full slab
                 // entry test. childMin and the plane arithmetic match the
                 // slab's a/b values, so the exit is bit-identical.
-                float c1 = 1.0e30;
-                bool valid = true;
-                bool haveAxis = false;
-                if (abs(rd.x) > 1.0e-9) {
-                    float plane = rd.x > 0.0 ? childMin.x + childSize : childMin.x;
-                    float d = (plane - pn.x) * invRd.x;
-                    if (!(d > 0.0)) valid = false;
-                    else { c1 = min(c1, d); haveAxis = true; }
-                }
-                if (abs(rd.y) > 1.0e-9) {
-                    float plane = rd.y > 0.0 ? childMin.y + childSize : childMin.y;
-                    float d = (plane - pn.y) * invRd.y;
-                    if (!(d > 0.0)) valid = false;
-                    else { c1 = min(c1, d); haveAxis = true; }
-                }
-                if (abs(rd.z) > 1.0e-9) {
-                    float plane = rd.z > 0.0 ? childMin.z + childSize : childMin.z;
-                    float d = (plane - pn.z) * invRd.z;
-                    if (!(d > 0.0)) valid = false;
-                    else { c1 = min(c1, d); haveAxis = true; }
-                }
-                if (!valid || !haveAxis) {
+                float c1;
+                if (!rmChildExitFast(pn, childMin, childSize, rd, invRd, c1)) {
                     // Degenerate ray/plane result: advance a hair and retry.
                     t = min(t + nudge, nodeExit);
                     continue;
@@ -1933,28 +1943,28 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 // base field stays beyond the global displacement bound over
                 // the whole child (conservative centre/Lipschitz test).
                 bool displacedSkip = false;
+                float childDispBound = 0.0;
                 // CSG secondary fields can carve or add inside deep solid
                 // children far from the primary surface, so they keep the
                 // original suspended-skip path; offset/snow/procedural
                 // displacements are bounded by the global band and may skip.
                 if (bumpActive && !emptySkip && brushIsValid(bumpBrush) &&
                     !rmSecondaryCsgActive(bumpBrush)) {
-                    float dispBound = max(ubo.displacementMaxBound, 0.0) +
-                                      (snowActive() ? snowHeightBound() : 0.0);
+                    childDispBound = max(ubo.displacementMaxBound, 0.0) +
+                                     (snowActive() ? snowHeightBound() : 0.0);
                     displacedSkip = rmCanSkipDisplacedChild(
-                        node, childType, childMin, childSize, dispBound);
+                        node, childType, childMin, childSize, childDispBound);
                 }
                 if (!bumpActive || emptySkip || displacedSkip) {
                     prevOutside = childType == RM_TYPE_EMPTY;
                     t = max(cellExit, t + nudge); // nudge guards a zero-length skip
-                    if (rmTransportIntervalMerge() && !bumpActive) {
+                    if (rmTransportIntervalMerge()) {
                         // Interval merging (transport flag D): coalesce adjacent
                         // provably-skipped Empty/Solid child cells of this parent
-                        // into one traversal event. Restricted to the exact
-                        // non-displaced branch (!bumpActive), where every absent
-                        // non-Surface child is safely skipped by construction; a
-                        // displaced/snow/CSG root keeps the conservative per-child
-                        // branch above unchanged. Bounded, rolled uniform loop.
+                        // into one traversal event. Non-displaced children use
+                        // the exact occupancy rule; displaced/snow/CSG roots
+                        // only merge siblings that pass the same conservative
+                        // rmCanSkipDisplacedChild test as the single-child path.
                         const int mergeBudget = int(min(pc.transportMediumSteps, 8u));
                         for (int merge = 0; merge < mergeBudget; ++merge) {
                             if (t >= nodeExit || t >= tMax) break;
@@ -1970,10 +1980,30 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                             int childTypeM = rmNodeChildType(node, slotM);
                             if (childTypeM == RM_TYPE_SURFACE) break;
                             vec3 childMinM = mn + vec3(cellM) * childSize;
+                            if (bumpActive) {
+                                bool emptySkipM = !waterRoot &&
+                                    brushIsValid(bumpBrush) &&
+                                    rmCsgConfinedToBase(bumpBrush) &&
+                                    childTypeM == RM_TYPE_EMPTY;
+                                bool displacedSkipM = false;
+                                if (!emptySkipM && brushIsValid(bumpBrush) &&
+                                    !rmSecondaryCsgActive(bumpBrush)) {
+                                    displacedSkipM = rmCanSkipDisplacedChild(
+                                        node, childTypeM, childMinM, childSize,
+                                        childDispBound);
+                                }
+                                if (!emptySkipM && !displacedSkipM) break;
+                            }
                             float c0m;
                             float c1m;
-                            if (!rmRayBoxInv(childMinM, childSize, pm, invRd,
-                                             c0m, c1m) || !(c1m > 0.0)) break;
+                            if ((pc.flags & 2u) != 0u) {
+                                if (!rmChildExitFast(pm, childMinM, childSize,
+                                                     rd, invRd, c1m)) break;
+                            } else if (!rmRayBoxInv(childMinM, childSize, pm,
+                                                    invRd, c0m, c1m) ||
+                                       !(c1m > 0.0)) {
+                                break;
+                            }
                             prevOutside = childTypeM == RM_TYPE_EMPTY;
                             t = max(min(nodeExit, tm + c1m), tm);
                         }
@@ -2456,6 +2486,26 @@ void rmInsertRootInterval(inout RmRootInterval iv[RM_MAX_ROOTS],
     ++count;
 }
 
+// Secondary/continuation traces see at most a handful of layer roots. Keep
+// their interval schedule compact (8 entries instead of the primary's 32) and
+// fall back to the historical unsorted loop when a scene exposes more; this
+// avoids reserving a 32-entry invocation-local array in the shading modules.
+const int RM_SECONDARY_MAX_ROOTS = 8;
+
+void rmInsertSecondaryRootInterval(
+    inout RmRootInterval iv[RM_SECONDARY_MAX_ROOTS],
+    inout int count, uint root, float t0, float t1) {
+    int j = count;
+    while (j > 0 && iv[j - 1].t0 > t0) {
+        iv[j] = iv[j - 1];
+        --j;
+    }
+    iv[j].root = root;
+    iv[j].t0 = t0;
+    iv[j].t1 = t1;
+    ++count;
+}
+
 // Root rejection box. The stored-cell surface AABB bounds the unbumped
 // isosurface exactly, but solid tessellation displacement folds an offset into
 // the field and can move the surface outside those cells. While displacement is
@@ -2521,14 +2571,22 @@ bool rmMarchSolidRoots(vec3 ro, vec3 rd, int stepBudget,
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
     float bestT = 1.0e30;
     bool found = false;
-    const bool unified = rmTransportUnified();
     const uint sortedRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
     // Unified traversal (B): build the same front-to-back root interval
     // schedule the primary and shadow traversals use, instead of marching
-    // roots in table order. The interval array lives only in this invocation;
-    // no global interval buffer is involved. Without B the roots keep their
-    // historical unsorted table order, so the reference path is unchanged.
-    RmRootInterval iv[RM_MAX_ROOTS];
+    // roots in table order. Skip the schedule when only zero/one solid root is
+    // eligible (sorting cannot help) or when more than the compact secondary
+    // cap is visible (fall back to the reference order).
+    bool unified = rmTransportUnified();
+    if (unified) {
+        int candidates = 0;
+        for (uint r = 0u; r < sortedRoots; ++r) {
+            if (rmRoots[r].kind == 0u && rmRootVisible(r)) ++candidates;
+        }
+        if (candidates <= 1 || candidates > RM_SECONDARY_MAX_ROOTS)
+            unified = false;
+    }
+    RmRootInterval iv[RM_SECONDARY_MAX_ROOTS];
     int ivCount = 0;
     if (unified) {
         for (uint r = 0u; r < sortedRoots; ++r) {
@@ -2538,7 +2596,7 @@ bool rmMarchSolidRoots(vec3 ro, vec3 rd, int stepBudget,
             float t0, t1;
             if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
             if (t1 <= tStart) continue;
-            rmInsertRootInterval(iv, ivCount, r, t0, t1);
+            rmInsertSecondaryRootInterval(iv, ivCount, r, t0, t1);
         }
     }
     const int marchCount = unified ? ivCount : int(sortedRoots);
@@ -2573,7 +2631,9 @@ bool rmMarchSolidRoots(vec3 ro, vec3 rd, int stepBudget,
             uint node;
             if (unified && lastNode != RM_INVALID_NODE &&
                 rmNodeContains(lastNode, p)) {
-                node = rmDescendFrom(lastNode, p, nonSurface);
+                node = rmNodeIsLeaf(lastNode)
+                           ? lastNode
+                           : rmDescendFrom(lastNode, p, nonSurface);
             } else {
                 node = rmFindNodeAtImpl(rmRoots[r].node, p, nonSurface);
             }
@@ -2686,11 +2746,22 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
     float bestT = maxDistance;
     bool found = false;
-    const bool unified = rmTransportUnified();
     const uint rootCount = min(pc.rootCount, uint(RM_MAX_ROOTS));
     // Unified traversal (B): sorted root-interval schedule for the compact
-    // continuation / GI trace. Kept invocation-local like the primary schedule.
-    RmRootInterval iv[RM_MAX_ROOTS];
+    // continuation / GI trace. Kept invocation-local and compact; one eligible
+    // root or more than the compact cap keeps the historical order.
+    bool unified = rmTransportUnified();
+    if (unified) {
+        int candidates = 0;
+        for (uint r = 0u; r < rootCount; ++r) {
+            const bool waterRoot = rmRoots[r].kind == 1u;
+            if (waterRoot ? !includeWaterRoots : (rmRoots[r].kind != 0u)) continue;
+            if (rmRootVisible(r)) ++candidates;
+        }
+        if (candidates <= 1 || candidates > RM_SECONDARY_MAX_ROOTS)
+            unified = false;
+    }
+    RmRootInterval iv[RM_SECONDARY_MAX_ROOTS];
     int ivCount = 0;
     if (unified) {
         for (uint r = 0u; r < rootCount; ++r) {
@@ -2702,7 +2773,7 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
             float t0, t1;
             if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
             if (t1 <= tStart) continue;
-            rmInsertRootInterval(iv, ivCount, r, t0, t1);
+            rmInsertSecondaryRootInterval(iv, ivCount, r, t0, t1);
         }
     }
     const int marchCount = unified ? ivCount : int(rootCount);
@@ -2738,7 +2809,9 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
             uint node;
             if (unified && lastNode != RM_INVALID_NODE &&
                 rmNodeContains(lastNode, p)) {
-                node = rmDescendFrom(lastNode, p, nonSurface);
+                node = rmNodeIsLeaf(lastNode)
+                           ? lastNode
+                           : rmDescendFrom(lastNode, p, nonSurface);
             } else {
                 node = rmFindNodeAtImpl(rmRoots[r].node, p, nonSurface);
             }
@@ -2859,8 +2932,11 @@ vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao) {
     // the per-ray counters; each bounce ray performs the mandatory test inside
     // rmMarchIndirectRay.
     float giWeight = rmLayerRemainingT * rmShadeOpacity;
-    if (rmTransportContribution() && !isnan(giWeight) &&
-        giWeight <= rmTransportContributionEpsilon()) {
+    const bool transportContribution = rmTransportContribution();
+    const float transportContributionEps = transportContribution
+        ? rmTransportContributionEpsilon() : 0.0;
+    if (transportContribution && !isnan(giWeight) &&
+        giWeight <= transportContributionEps) {
 #ifndef OCTREE_NO_TRANSPORT_DEBUG
         if (rmTransportDebugActive()) ++rmTransportRejections;
 #endif
@@ -3021,7 +3097,14 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
             vec3 childMin = mn + vec3(cell) * childSize;
 
             float c0, c1;
-            if (rmRayBoxInv(childMin, childSize, pn, invRd, c0, c1) && c1 > 0.0) {
+            bool exitOk;
+            if ((pc.flags & 2u) != 0u) {
+                exitOk = rmChildExitFast(pn, childMin, childSize, rd, invRd, c1);
+            } else {
+                exitOk = rmRayBoxInv(childMin, childSize, pn, invRd, c0, c1) &&
+                         c1 > 0.0;
+            }
+            if (exitOk) {
                 cellExit = min(nodeExit, tn + c1);
             } else {
                 t = min(t + nudge, nodeExit);
@@ -3073,12 +3156,14 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                         bool emptySkip = childType == RM_TYPE_EMPTY &&
                             brushIsValid(brush) && rmCsgConfinedToBase(brush);
                         bool displacedSkip = false;
+                        float shadowDispBound = 0.0;
                         if (displaced && !emptySkip && brushIsValid(brush) &&
                             !rmSecondaryCsgActive(brush)) {
-                            float dispBound = max(ubo.displacementMaxBound, 0.0) +
+                            shadowDispBound = max(ubo.displacementMaxBound, 0.0) +
                                               (snowActive() ? snowHeightBound() : 0.0);
                             displacedSkip = rmCanSkipDisplacedChild(
-                                node, childType, childMin, childSize, dispBound);
+                                node, childType, childMin, childSize,
+                                shadowDispBound);
                         }
                         if (!displaced || emptySkip || displacedSkip) {
                             if (childType == RM_TYPE_SOLID) {
@@ -3091,10 +3176,11 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                             }
                             // Empty: no isosurface can cross. Skip exactly.
                             t = max(cellExit, t + nudge);
-                            if (rmTransportIntervalMerge() && !displaced) {
-                                // Same bounded sibling skip coalescing as the
-                                // primary march (transport flag D), restricted
-                                // to the exact non-displaced shadow branch.
+                            if (rmTransportIntervalMerge()) {
+                                // Bounded sibling skip coalescing as in the
+                                // primary march. Non-displaced empty cells are
+                                // always exact; displaced empty cells must also
+                                // pass the same conservative skip test.
                                 const int mergeBudget =
                                     int(min(pc.transportMediumSteps, 8u));
                                 for (int merge = 0; merge < mergeBudget; ++merge) {
@@ -3108,12 +3194,31 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                                     int slotM = cellM.x * 4 + cellM.y * 2 + cellM.z;
                                     int childM = rmNodeChild(node, slotM);
                                     if (childM >= 0 || rmNodeChildPruned(node, slotM)) break;
-                                    if (rmNodeChildType(node, slotM) != RM_TYPE_EMPTY) break;
+                                    int childTypeM = rmNodeChildType(node, slotM);
+                                    if (childTypeM != RM_TYPE_EMPTY) break;
                                     vec3 childMinM = mn + vec3(cellM) * childSize;
+                                    if (displaced) {
+                                        bool emptySkipM = brushIsValid(brush) &&
+                                            rmCsgConfinedToBase(brush);
+                                        bool displacedSkipM = false;
+                                        if (!emptySkipM && brushIsValid(brush) &&
+                                            !rmSecondaryCsgActive(brush)) {
+                                            displacedSkipM = rmCanSkipDisplacedChild(
+                                                node, childTypeM, childMinM,
+                                                childSize, shadowDispBound);
+                                        }
+                                        if (!emptySkipM && !displacedSkipM) break;
+                                    }
                                     float c0m;
                                     float c1m;
-                                    if (!rmRayBoxInv(childMinM, childSize, pm, invRd,
-                                                     c0m, c1m) || !(c1m > 0.0)) break;
+                                    if ((pc.flags & 2u) != 0u) {
+                                        if (!rmChildExitFast(pm, childMinM, childSize,
+                                                             rd, invRd, c1m)) break;
+                                    } else if (!rmRayBoxInv(childMinM, childSize, pm,
+                                                            invRd, c0m, c1m) ||
+                                               !(c1m > 0.0)) {
+                                        break;
+                                    }
                                     t = max(min(nodeExit, tm + c1m), tm);
                                 }
                             }

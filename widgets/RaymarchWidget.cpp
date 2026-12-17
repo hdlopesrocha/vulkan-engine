@@ -238,7 +238,8 @@ void RaymarchWidget::render() {
                 "atmosphere in bounded adaptive segments; D coalesces contiguous "
                 "empty/solid traversal skips; E weights secondary rejection and "
                 "terminates layers by remaining transmittance. All four = F, "
-                "none = reference A. Flags 0..15, steps 2..16, epsilon 0..0.05.");
+                "none = reference A; the settings default is D+E (12). Flags "
+                "0..15, steps 2..16, epsilon 0..0.05.");
         }
     });
 

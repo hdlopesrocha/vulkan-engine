@@ -239,8 +239,8 @@ material colors.
   shaders. `spirv-val` validates the compiled modules.
 - SPIR-V size guards were raised for the graph interpreter:
   flat trace <= 340,000 B, procedural trace <= 600,000 B (current debug sizes:
-  flat trace 330,300 B, procedural trace 571,272 B, procedural solid shade
-  1,225,480 B, procedural water shade 1,114,076 B). Flat trace remains far
+  flat trace 333,028 B, procedural trace 574,000 B, procedural solid shade
+  1,234,108 B, procedural water shade 1,122,212 B). Flat trace remains far
   below procedural trace and loaded-only frames still bind flat variants.
 
 ## Limitations and notes
