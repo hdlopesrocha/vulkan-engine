@@ -26,6 +26,7 @@ subtraction; see
 
 - **Octree SDF terrain and water** — one raymarch over all terrain layers,
   LOD-locked SDF sun shadows, no shadow maps, and a split trace/shade path.
+- **Procedural Texture Lab** — a studio viewer for composing up to 8 independent procedural material instances with amount/coverage, scale, blend intensity/softness, noise-driven organic transitions, background coverage, full per-material parameter editing, GPU thumbnails/preview modes, studio lighting, versioned presets and live GPU-only updates (no octree rebuild for material edits); see [docs/procedural_texture_lab.md](docs/procedural_texture_lab.md).
 - **Procedural and real-world worlds** — Main, Open World, Lisbon, Madeira,
   Desert, Test Shape, Music and Lighting Test scenes with heightfield terrain,
   monument/bridge SDFs, GPU droplets, trees, desert plants and grass; Lisbon
@@ -220,6 +221,7 @@ top-level API index are in [API.md](API.md).
 | Scene tabs, loaders and document model | [scenes/README.md](scenes/README.md), [utils/README.md](utils/README.md) |
 | Desert plant system and biome | [docs/plants.md](docs/plants.md), [models/plants/README.md](models/plants/README.md) |
 | Hierarchical material mixing and vegetation rules | [materials/README.md](materials/README.md), [vegetation/README.md](vegetation/README.md), [docs/material_mixing.md](docs/material_mixing.md) |
+| Procedural Texture Lab, composition and presets | [docs/procedural_texture_lab.md](docs/procedural_texture_lab.md), [lab/README.md](lab/README.md), [widgets/README.md](widgets/README.md) |
 | GPU procedural materials and Dynamic Materials scene | [docs/procedural_materials.md](docs/procedural_materials.md), [docs/procedural_material_generator.tex](docs/procedural_material_generator.tex), [services/README.md](services/README.md), [widgets/README.md](widgets/README.md) |
 | Input, events, controllers | [events/README.md](events/README.md) |
 | Camera, height fields, geometry | [math/README.md](math/README.md) |

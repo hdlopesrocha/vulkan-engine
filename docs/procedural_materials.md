@@ -638,3 +638,8 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
 * The 128-bit baked grass-blade mask is indexed by base material, so procedural
   grass brushes (MSB set) now seed blades using their base index; group
   vegetation rules remain keyed to the existing groups.
+
+
+## Procedural Texture Lab composition integration
+
+The Procedural Texture Lab (`docs/procedural_texture_lab.md`) builds arbitrary multi-material compositions from the same catalogue/settings/evaluator without adding a second procedural architecture. The reserved lab brush (`makeLabBrush()`, MSB | base 253; 254/255 remain Normal/Land brush sentinels) routes through `ProceduralMaterialScene.glsl` to `ProceduralTextureLab.glsl`, which evaluates up to `maxActiveMaterials` active entries packed into the fixed 2672-byte GPU composition table at set 0 binding 46 (`vulkan/ssbo/ProceduralLabGpuTable.hpp`). Geometry sums every active entry's weighted real 3D SDF relief field in the raymarcher; shading evaluates every active entry with `procEvaluateMaterial3D()` and blends albedo/roughness/metallic/AO/water/wet/relief/component weights plus an explicit background record. `Proc3Sample`/`CornerMix` now carry an explicit metallic channel, and debug ids 129–133 were appended for the Lab preview views. `ProceduralMaterialGenerator::setActiveLabComposition()` includes the lab brush in active procedural/SDF gates and relief bounds without touching the 113 base profiles or cache slots. The existing flat/procedural wall is preserved; the procedural trace SPIR-V size guard is documented in `scripts/test_procedural_materials.sh` and reflects the lab distribution/geometry helpers while the flat variant stays well below its 330000-byte guard.

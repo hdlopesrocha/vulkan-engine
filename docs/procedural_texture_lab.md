@@ -1,0 +1,307 @@
+# Procedural Texture Lab
+
+The **Procedural Texture Lab** is a built-in isolated scene
+(`procedural-texture-lab`, display name **Procedural Texture Lab**) for
+real-time composition and analysis of the engine's 113 procedural materials in
+a neutral studio. It reuses the existing procedural catalogue, settings model,
+GPU evaluator, octree/raymarch geometry path, generator thumbnails and scene
+light collection. It introduces no second material catalogue or generator.
+
+## Quick start
+
+- UI: **File → Generate Scene → Procedural Texture Lab**, or the `+`
+  new-tab popup → **Procedural Texture Lab**.
+- Headless:
+
+```bash
+(cd bin && VULKAN_PROCEDURAL_TEXTURE_LAB=1 VULKAN_LAB_PRESET="Rock + Moss" \
+  VULKAN_BENCH_EXIT_AFTER=4 ./app)
+```
+
+The scene uses its own `ProceduralTextureLabState` document and a fixed-size
+GPU composition table bound at set 0 binding 46. Leaving the tab restores the
+pre-lab debug mode, raycast quality, displacement/weather/effect gates,
+weather enabled state and saved live sky/cloud/atmosphere/water/wind blocks,
+and clears the generator's active lab flag. Material
+edits never rebuild the octree; only shape/object scale/rotation changes request
+an in-place scene rebuild.
+
+## Scene and viewer
+
+`scenes/ProceduralTextureLabLoader.hpp` rebases layer 0 to a 512 m half-extent
+root cube and stamps one viewer object at the origin with the reserved lab
+brush (`makeLabBrush()` = procedural MSB | base 253). Bases 254/255 are the
+existing Normal/Land brush sentinels, so 253 is reserved for the lab and
+`MyApp::setupTextures()` pads the material table to include material slot 253
+as a valid fallback record (mapped to source layer 7). No other scene stamps
+the lab brush.
+
+Shapes (`LabShape`):
+
+- Existing compatible TestShape geometry reused through `TestObjectCatalog`
+  (which now supports an optional catalog object scale/Euler rotation):
+  Cube, Torus, Cone, Cylinder, Pyramid, Rock, Tetrahedron, Octahedron,
+  Dodecahedron, Icosahedron, Star Icosahedron.
+- Lab-specific CPU SDF shapes: `RoundedCube`, `Plane`, `Extend` (elongated
+  rounded box, using `RoundedBoxDistanceFunction`) and `Sphere`.
+
+The viewer toolbar exposes shape, object scale, Euler object rotation
+(X/Y/Z), object reset, mapping scale/space, preview mode and camera reset.
+The centre viewport accepts drag-to-orbit (left), wheel zoom and right-drag
+object rotation. Orbit/zoom update the existing `Camera` directly; object
+transform edits request a scene rebuild with `keepCamera=true`.
+
+Lighting is an independent studio rig (`LabStudioSettings`): key/fill/rim
+directional or point lights with colour/intensity/position/range or
+azimuth/elevation, rig rotation, ambient colour/intensity, background and
+zenith environment colours, and an optional shadow-casting gate. The rig is
+applied to the active scene's existing `lighting::LightCollection`; clouds,
+atmosphere and weather transitions are disabled while the lab is active and
+the sky renders a neutral gradient. No Open World, vegetation, terrain or
+atmosphere systems are loaded (`globalForest=false`).
+
+## Composition model
+
+A composition stores up to `kLabMaxCompositionEntries = 8` entries. Each
+`LabCompositionEntry` has:
+
+- `instanceId`, `baseMaterial` (0..112), `enabled`;
+- relative **coverage amount** (weight), per-entry mapping `scale`,
+  `blendIntensity`, `blendSoftness`, `randomVariation`;
+- a complete independent `ProceduralTextureSettings` record, including
+  `seed`, `sdfEnabled`, `technique`, all pattern/imperfection/PBR fields and all
+  internal component fractions (`primaryFraction`, `secondaryFraction`,
+  `jointFraction`, `accentFraction`, `organicBlend`, `sdfRelief`).
+
+The coverage model is deliberately separate from the internal component
+fractions of each material. `lab/LabCompositionMath.cpp` implements the
+deterministic CPU rules:
+
+1. Active entries are enabled, have `amount > 1e-6` and `sdfEnabled == true`.
+   They are sorted deterministically by descending amount (earlier index wins
+   ties) and truncated to `distribution.maxActiveMaterials` (clamped 1..8).
+2. Entry weights normalize their relative amounts among the selected entries
+   to sum to 1. Internal fractions (`componentA`) never affect these weights.
+3. `backgroundCoverage` in [0..1] is the explicit unassigned/background share.
+   With no active entries background coverage is forced to 1. Otherwise
+   material coverage is `1 - backgroundCoverage`. Background is a real surface
+   record (albedo, roughness, metallic) participating in shading and previews.
+
+Duplicate entries copy the complete settings record and get a new instance
+id; editing a duplicate or its seed never mutates the original. Duplicates of
+the same base material coexist as independent GPU profile records and
+independent random seeds.
+
+## GPU composition table (set 0 binding 46)
+
+`ProceduralLabGpuTable` (`vulkan/ssbo/ProceduralLabGpuTable.hpp` and the GLSL
+mirror `shaders/types/ProceduralLabGpu.glsl`) is a fixed 2672-byte std430
+record:
+
+| Offset | Field | Meaning |
+|-------:|-------|---------|
+| 0 | `header` (`uvec4`) | active count, distribution style, noise algorithm, distribution seed |
+| 16 | `background` | background albedo RGB, background coverage |
+| 32 | `backgroundResponse` | background roughness, metallic, material coverage, global mapping scale |
+| 48 | `noiseA` | noise scale, frequency, octaves, persistence |
+| 64 | `noiseB` | domain warp, cell jitter, contrast, transition softness |
+| 80 | `mapping` | mapping space (0 world, 1 object), inverse object scale, max radial `relief*Lq` bound, max live SDF relief |
+| 96 | `objectInvRotation` | inverse object rotation quaternion |
+| 112 | `entries[8]` | 320 B each: 288 B packed `ProceduralTextureParamsGpu` profile + coverage control + identity/random variation |
+
+`lab/LabGpuPack.cpp` packs the table deterministically from the CPU document
+using the existing `packProceduralTextureParameters()` (same quality preset,
+Lipschitz bound and cell lattice data). `app/ProceduralTextureLabGpu` owns the
+host-visible/host-coherent buffer. Uploads are revision-gated; when a change
+occurs only the changed regions — the 112-byte header block and any modified
+320-byte entry records are copied into the persistent mapping
+(`lastChangedEntries`/`lastUploadBytes` are exposed in the bottom profile
+bar). No descriptor set, buffer or pipeline
+is rebuilt for material edits.
+
+The table is included in `shaders/includes/SceneBindings.glsl`; the descriptor
+layout, classic writes, descriptor-buffer mirrors, per-frame copies and tiled
+`SceneViewRenderer` copies all include binding 46. The fixed buffer is created
+once at renderer init; the table never reallocates.
+
+## Shader evaluation (`ProceduralTextureLab.glsl`)
+
+`shaders/includes/procedural/ProceduralMaterialScene.glsl` routes the reserved
+lab brush to the new lab evaluator:
+
+- **Geometry:** `procLabComputeWeights()` supplies the same spatial blend
+  weights to geometry and shading. `procLabGeometryDisplacementMeters()` sums
+  each active entry's true 3D SDF relief field (`procMaterial3DShiftWorld`) at
+  its own mapping coordinate, scale and entry weight; the raymarcher uses that
+  composed scalar displacement in `rmBaseFieldExLip`, a composed conservative
+  Lipschitz bound and the minimum cell-boundary distance across active entries.
+  Normals come from finite-difference gradients of the combined field.
+- **Shading:** `procEvaluateLabSample()` evaluates every active entry through
+  `procEvaluateMaterial3D()` at its own tile coordinate and blends the actual
+  physical outputs — albedo, roughness, metallic, AO, water/wet response,
+  relief/height and internal component weights — plus the explicit background
+  record. Normals stay the composed ray-marched SDF normal (with the puddle
+  flattening rule). `Proc3Sample` now carries an explicit `metallic` channel,
+  blended through `CornerMix` and consumed by final shading and the metallic
+  preview.
+- **Distribution:** spatial weights use the existing procedural SDF noise
+  library (`procTileFbm3` for Perlin fBm, `procTileVoronoi3` for Voronoi
+  cells, `proc3Wave` for periodic waves) with domain warp, contrast,
+  per-entry blend intensity/softness, random variation and independent seeds.
+  Styles are Smooth, Organic, Sharp and Noise-Driven. Weights are recomputed
+  from the same CPU-normalized entry weights on every sample, so geometry and
+  shading always agree.
+- **Mapping:** world-space mapping uses world positions; object-space mapping
+  inverse-rotates/scales positions with the object transform so texture and
+  distribution noise follow the object. Mapping scale applies globally and per
+  entry.
+- **Fallback:** when every entry has `sdfEnabled=false` (or no entries are
+  active), the lab brush evaluates as disabled and the existing loaded-texture
+  flat path renders the fallback lab material layer, providing a loaded-vs-
+  procedural comparison path.
+
+### Preview modes
+
+Lab previews map to real shader debug views evaluated on the same rendered
+surface:
+
+| Lab preview | Debug mode |
+|-------------|-----------|
+| Final | 0 (`Default Render`) |
+| Albedo | `Albedo` (4) |
+| Normal | `Shading Normal` (1) |
+| Height / Relief | `Lab Height / Relief` (133) |
+| Roughness | `Roughness` (7) |
+| Metallic | `Lab Metallic` (129) |
+| Ambient Occlusion | `Ambient Occlusion` (8) |
+| Material Distribution | `Lab Material Distribution` (130) |
+| SDF Geometry | `Lab SDF Geometry` (131) |
+| Noise Visualization | `Lab Noise Visualization` (132) |
+
+New debug ids 129–133 were appended to both `DebugModes.glsl` and
+`DebugMode.hpp`.
+
+## Generator / active-brush integration
+
+`ProceduralMaterialGenerator::setActiveLabComposition(bool, float)` lets the
+app include the lab brush's live relief in
+`hasActiveProceduralMaterials()`, `hasActiveSdfMaterials()` and
+`maxSdfReliefMeters()` without touching the 113 base profiles or the cache
+slots. `refreshActiveProceduralBases()` recognizes `isLabBrush()` and does not
+treat it as an unresolved catalogue base. The lab scene forces the true
+displacement path and finer raycast resolution (`raycastPixelSize=2`;
+engine default is 4) while active, and restores saved settings/environment
+on deactivation.
+
+The generator's existing GPU thumbnails (`thumbnailDescriptorSet(base)`) and
+`TextureArrayManager` loaded textures power the library's loaded-vs-procedural
+comparison. The existing Procedural Materials widget remains available for
+editing global per-base profiles; lab entries carry independent copies of the
+same `ProceduralTextureSettings` struct and never modify those global profiles.
+
+## UI layout
+
+`ProceduralTextureLabWidget` is a full-window workspace active only for the
+lab scene:
+
+- **Left panel:** search (name/family/subtype), family filter, all 113
+  materials with GPU thumbnails, selected loaded vs procedural comparison,
+  Add to Composition (respects max 8 stored entries).
+- **Centre:** large transparent 3D viewport with mouse orbit/zoom/right-drag
+  object rotation; top toolbar with shape/object scale/rotation/reset, camera
+  reset, mapping scale/space and preview mode.
+- **Right panel (scrollable):** composition entry list with enable/duplicate/
+  delete, selected entry sliders (coverage/amount, scale, blend
+  intensity/softness, random variation, independent seed), collapsible
+  Distribution/Noise/Coverage controls, Mapping/Viewer, Studio Lighting, and
+  the complete collapsible selected-material parameter editor
+  (`widgets/ProceduralSettingsEditor`) exposing every
+  `ProceduralTextureSettings` field.
+- **Bottom panel:** built-in/user preset controls (load, save, save overrides,
+  duplicate, delete, rename, restore defaults, randomize), preview mode,
+  active/max entry count, background coverage, `[Bench]`-sourced GPU frame and
+  solid/traversal/shading times, CPU update/pack/upload times, bytes/entries
+  updated and status/debug info.
+
+## Presets
+
+`LabPreset` uses the versioned binary format `PTLABP01`, version
+`kLabPresetVersion = 1`, implemented in `lab/LabPreset.cpp`. It stores viewer
+shape/object transform/mapping/space, preview mode, every distribution/noise/
+background field, every entry identity/coverage/blend setting and the complete
+`ProceduralTextureSettings` field-by-field, plus the complete studio lighting
+block. Bad magic, unsupported older/future versions, truncation, invalid enums
+or trailing bytes are rejected with a diagnostic; loading sanitizes numeric
+ranges and bumps the revision. User presets are stored as
+`lab_presets/<name>.ptlab` relative to the application working directory.
+
+Eight built-in representative presets are always available: **Rock + Moss**,
+**Sand + Gravel**, **Soil + Grass**, **Rock + Sand + Soil**, **Wood + Moss**,
+**Metal + Rust**, **Brick + Mortar**, **Snow + Rock**. They span all four
+transition styles, all three noise algorithms, 2–3 entries, object mapping,
+and explicit background coverage.
+
+## Profiling and active material cap
+
+- The bottom bar reports actual engine GPU profiler times (frame GPU total,
+  solid pass, octree traversal, shading), CPU update/pack/upload times,
+  upload counts/bytes and the number of entries changed by the last upload.
+- `scripts/bench_procedural_texture_lab.sh` measures real headless frame
+  times for active-entry caps 1, 2, 4 and 8 using the existing `[Bench]` GPU
+  timestamp report and writes JSON/log summaries under
+  `logs/procedural_texture_lab/`.
+- The fixed GPU loop is bounded by `kLabMaxCompositionEntries = 8`; the
+  default configurable cap `maxActiveMaterials` is **4**, selected because
+  representative 2–3 material compositions fit within it while limiting the
+  expensive per-sample 3D evaluator loop. The cap is user-configurable 1..8
+  from Distribution settings; entries above it are deterministically excluded
+  by coverage amount. Run the benchmark on the host to record measured costs
+  (no unverified performance numbers are hard-coded).
+
+## Validation
+
+- CPU: `tests/procedural_texture_lab_test.cpp` covers coverage weight
+  normalization, explicit background, zero/disabled/SDF-off exclusions,
+  configurable max active selection, duplicates, independent seeds, full
+  parameter packing, CPU/GPU layout parity, update propagation (only modified
+  entry bytes change), deterministic packing/randomization, built-in presets
+  and versioned serialization/error handling.
+- GPU/headless: `scripts/test_procedural_texture_lab.sh` runs the CPU test,
+  then the real app for all eight built-in compositions (validation-clean,
+  screenshots saved under `logs/procedural_texture_lab/`), the loaded-fallback
+  comparison, all ten shader preview modes, a live material edit confirming
+  the table re-uploads without an octree rebuild, and rounded cube/plane/
+  extend shape/transform rebuilds.
+- `PROCEDURAL_LAB_SKIP_GPU=1` runs the CPU check only.
+
+### Environment overrides (headless/test)
+
+| Variable | Effect |
+|----------|--------|
+| `VULKAN_PROCEDURAL_TEXTURE_LAB=1` / `VULKAN_LAB_SCENE=1` | Start the lab scene |
+| `VULKAN_LAB_PRESET=<name>` | Load a built-in preset name or a user preset file `lab_presets/<name>.ptlab` |
+| `VULKAN_LAB_MAX_ACTIVE=<1..8>` | Override active-entry cap |
+| `VULKAN_LAB_FILL_ENTRIES=<1..8>` | Add catalogue entries until stored count reaches N |
+| `VULKAN_LAB_SHAPE=<LabShape index>` | Select viewer shape |
+| `VULKAN_LAB_OBJECT_SCALE=<f>` | Viewer object scale |
+| `VULKAN_LAB_ROTATION="yaw,pitch,roll"` | Viewer object rotation degrees |
+| `VULKAN_LAB_MAPPING_SCALE=<f>` | Global mapping scale |
+| `VULKAN_LAB_OBJECT_SPACE=1` | Object-space mapping |
+| `VULKAN_LAB_BACKGROUND=<0..1>` | Explicit background coverage |
+| `VULKAN_LAB_LOADED=1` | Disable SDF on all entries (loaded fallback path) |
+| `VULKAN_LAB_PREVIEW=<0..9>` | Preview/debug view index |
+| `VULKAN_LAB_PREVIEW_SWEEP=1` | Cycle all ten shader preview modes one per ready frame (headless validation) |
+| `VULKAN_LAB_STATS=1` | Log GPU table uploads (bytes/entries/timing) |
+| `VULKAN_LAB_LIVE_EDIT=1` | Apply one headless live material edit and table upload |
+
+## Limitations and notes
+
+- Geometry composition evaluates the weighted sum of each active entry's
+  scalar 3D SDF relief field (`procMaterial3DShiftWorld`) on the viewer
+  object's base octree SDF; separate per-material CSG solids are not re-stamped
+  into the octree. Material-only edits stay GPU-only and never require an
+  octree rebuild; per-entry techniques still govern each entry's shading
+  evaluator field and relief.
+- The lab is intended for a single viewer object and bounded entry count; the
+  113 global catalogue profiles remain owned by `ProceduralMaterialGenerator`
+  and are edited through the existing Procedural Materials widget.
