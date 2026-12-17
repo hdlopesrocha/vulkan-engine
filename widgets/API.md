@@ -335,3 +335,10 @@ None; every public entry point is a class or struct member listed above.
 - **No stored app pointer:** `QueueTimelineWidget` and `VulkanResourcesManagerWidget` refresh through `updateWithApp` each frame rather than retaining `VulkanApp*`.
 - **Naming:** `Brush3dWidget::sdfTypeNames` is indexed by `BrushEntry::sdfType` and covers `kSdfTypeCount` entries.
 - See [README.md](README.md) for the folder map and [components/API.md](components/API.md) for the shared editor building blocks.
+
+
+### Procedural Texture Lab widgets
+
+- `ProceduralTextureLabWidget(ProceduralTextureLabState*, ProceduralMaterialGenerator*, TextureArrayManager*, Settings*, EditedCallback onEdited, OrbitCallback onOrbit, ZoomCallback onZoom, ResetCameraCallback onResetCamera)` (`ProceduralTextureLabWidget.hpp`) — `EditedCallback = std::function<void(bool geometryRebuild)>`; `OrbitCallback = std::function<void(float yawDeltaDeg, float pitchDeltaDeg)>`; `ZoomCallback = std::function<void(float factor)>`.
+- `void setSceneActive(bool)`, `bool sceneActive() const`, `struct Profile { float gpuFrameMs, solidPassMs, traversalMs, shadingMs, cpuUpdateMs, uploadMs, packMs; uint32_t activeEntries, maxActive; uint64_t uploadBytes, lastUploadBytes, uploads, lastChangedEntries; }`, `void setProfile(const Profile&)`, `void setStatus(const std::string&)`, `void applyPreviewDebugMode()`, `void render() override`.
+- `bool drawProceduralSettingsEditor(ProceduralTextureSettings& settings, ProceduralTextureFamily family, bool& changed)` (`ProceduralSettingsEditor.hpp`) — edits every field in collapsible groups and returns whether any field changed.
