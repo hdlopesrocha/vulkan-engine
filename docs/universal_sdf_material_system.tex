@@ -64,9 +64,12 @@ curved grass blades, genuine tile/azulejo relief, tri-slot through-hole mesh,
 volumetric snow shell accumulation, water film/puddle shading, quality presets,
 eighteen SDF diagnostic views including an analytical wireframe and seam
 diagnostic, a dedicated nine-test SDF Materials scene, versioned persistence
-and CPU validation. The existing geometry-only trace/full-shading shader split,
-active-material scoping, conservative ray marching and LOD-locked shadow
-geometry contracts are preserved.
+and CPU validation. A follow-up limitation pass adds pole-regularized Angular
+height displacement with a finite Lipschitz/branch-cut contract and
+per-sample distance LOD filtering of shading noise octaves across the legacy,
+GPU graph and Lab evaluators. The existing geometry-only trace/full-shading
+shader split, active-material scoping, conservative ray marching and LOD-locked
+shadow geometry contracts are preserved.
 \end{abstract}
 
 \tableofcontents
@@ -401,7 +404,10 @@ computed once per profile by \code{services/ProceduralSdfBounds::lipschitzBoundQ
         gradients in $[-1,1]$: corner values $\le3$, face differences $\le6$,
         per-axis derivative $\le12.25$, gradient norm $\le21.25$.
         \code{procTileFbm3} adds octaves with weighted coordinate scale
-        $\sum_i a_i\,\mathrm{lac}^i/\sum_i a_i$; ridged
+        $\sum_i a_i\,\mathrm{lac}^i/\sum_i a_i$; the distance-LOD twins
+        (\code{procTileFbm3Lod}, ridged/turbulence) multiply each octave by a
+        non-expansive weight $w_i\in[0,1]$ so the same bounds remain valid;
+        ridged
         $(1-|n|)^2$ has $|d/dn|\le 2|1-|n||\le4$ for $|n|\le3$, turbulence
         $|d|n||=1$. Voronoi $f_1$ is 1-Lipschitz in its input, edge
         $f_2-f_1$ is 2-Lipschitz; directional noise is bounded by the triangle
@@ -586,11 +592,12 @@ The Settings widget adds a \emph{Procedural SDF Materials} section with the four
 presets, per-field sliders and direct inspection switches. Geometry-only
 trace modules continue to compile out shading fBm, water masks, accent/motif
 styling, and use a reduced \code{Proc3Fields} record. Current SPIR-V sizes
-measured on the debug build after the conservative-bound work are: flat trace
-323,212 B (guard 330,000 B), procedural trace 470,832 B (guard 480,000 B),
-full solid shade 1,042,672 B and water shade 946,424 B. The procedural guard
-is 480,000 B with the added multi-SDF geometry and bound/clamp code; the flat
-guard remains 330,000 B.
+measured on the debug build after the follow-up limitation pass are:
+flat trace 339,908 B (guard 340,000 B), procedural trace 581,932 B (guard
+600,000 B), full solid shade 1,258,848 B (flat 873,236 B) and procedural
+water shade 1,145,024 B (flat 782,928 B). The procedural trace guard is
+600,000 B and the flat guard 340,000 B; \code{scripts/test\_universal\_sdf.sh}
+enforces both sizes before any GPU run.
 
 % ----------------------------------------------------------------------------
 \section{Settings widget, debug views and inspection}
@@ -685,11 +692,13 @@ defaults; unknown enum ids are clamped to valid union/balanced defaults.
         113 catalogue entries, technique/water defaults, quality payload and
         preset multipliers.
   \item \textbf{Universal SDF CPU test}: \code{tests/universal\_sdf\_test.cpp}
-        passes 144 checks covering periodic waves, repetition/wrapped hashes,
+        passes 158 checks covering periodic waves, repetition/wrapped hashes,
         negative-coordinate wrapping, chunk/LOD world-space stability,
         bounded-3x3x3 vs brute-force pebble equivalence and periodicity,
         volumetric shell sign/zero-set equivalence, smooth union, conservative
-        step bound, quality preset monotonicity/names and catalogue coverage.
+        step bound, per-sample octave-budget fade, legacy Angular pole-cap
+        weight/finite gradient bound, anomalous source-pack authored defaults,
+        quality preset monotonicity/names and catalogue coverage.
   \item \textbf{GPU numerical gradient validation}: \code{tests/sdf\_lipschitz\_gpu\_test.cpp}
         dispatches \code{ProceduralSdfValidation.comp} on the AMD Radeon 680M
         (RADV Rembrandt) over all 113 profiles $\times$ 512 scattered
@@ -719,8 +728,9 @@ defaults; unknown enum ids are clamped to valid union/balanced defaults.
 \end{itemize}
 The existing \code{scripts/test\_procedural\_materials.sh} and
 \code{scripts/bench\_procedural\_testshape.sh} use the 288-byte record and the
-480,000 B procedural trace guard; Vulkan validation cleanliness for all
-rendering paths remains gated by those scripts when run on the target GPU.
+600,000 B procedural trace guard (340,000 B flat); Vulkan validation
+cleanliness for all rendering paths remains gated by those scripts when run on
+the target GPU.
 
 \section{Performance methodology and expected impact}
 % ----------------------------------------------------------------------------
@@ -748,40 +758,92 @@ irrelevant profiles; \code{SurfaceShift} materials use the cheaper scalar
 displacement path; conservative child skipping bounds displaced cells;
 quality presets reduce micro-detail fBm octaves and shading work while
 preserving geometry; repeated pebble evaluation uses a bounded 3x3x3 loop
-(promoted only when needed) instead of object instances. The enlarged trace module (470.8 KB vs ~398 KB before) reflects the richer multi-SDF recipes; the
-flat loaded-only trace is 323,212 B and is selected for loaded-only frames.
+(promoted only when needed) instead of object instances. The procedural trace
+module is 581,932 B (guard 600,000 B) after the follow-up pass and the flat
+loaded-only trace is 339,908 B (guard 340,000 B); loaded-only frames bind the
+flat variant. Per-sample shading distance LOD additionally fades fBm octaves
+and grain/detail at distance without changing lattice positions or marched
+geometry.
+
+% ----------------------------------------------------------------------------
+\section{Follow-up limitation pass}\label{sec:followup}
+% ----------------------------------------------------------------------------
+The limitations section exposed three tractable gaps that were addressed in a
+follow-up pass without changing the 288-byte profile layout or the
+geometry-only trace contract:
+\begin{itemize}[noitemsep]
+  \item \textbf{Legacy Angular height displacement is no longer a singularity.}
+        Its height offset is multiplied by a smooth sine-latitude pole fade
+        (zero below $s_0=0.04$, one above $s_1=0.18$), matching in the
+        raymarch and the raster TES helper. The conservative height bound now
+        uses the finite spherical-coordinate gradient with the longitude
+        denominator floored at the cap start, plus the pole-fade derivative
+        term; below the cap the bound is exactly zero. The march also clamps
+        steps to the angular $\operatorname{atan}(d_z,d_x)$ branch cut
+        (\code{textureMappingAngularBranchCutDistance}) so no step can cross a
+        longitude wrap. Shading UVs keep the original spherical mapping.
+  \item \textbf{Shading quality LOD is per-sample and distance-driven.}
+        \code{procNoiseOctaveBudget} converts the world pixel footprint (from
+        \code{rmPixelWorldSize}) into a floating octave budget in $q$ units;
+        each fBm/ridged/turbulence octave fades linearly across its
+        half-octave Nyquist band while frequencies, lattice counts, seeds and
+        repetition positions stay fixed. The filter is wired through
+        \code{procEvaluateMaterial3DLod}, the graph
+        \code{procGraphEvaluateStudioLod}/\code{procGraphTileNoiseLod}
+        evaluator and the Lab \code{procEvaluateLabSampleLod} path via
+        \code{proc3EvaluateBrushSampleLod}; geometry-only trace, GPU
+        validation, generator/preview and indirect queries pass
+        \code{qPixel = 0} and retain full detail. Debug view 109 reports the
+        per-sample LOD in red alongside geometry detail and octave count.
+  \item \textbf{Anomalous source-pack defaults are regression-tested.}
+        The CPU test now verifies representative anomalous packs (near-zero
+        roughness plaster, constant-height stone path and planks,
+        uniform-roughness glossy tile, wet-source mud) use authored analysis
+        responses rather than copying broken source channels. The test count
+        rises from 144 to 158 checks including LOD octave-budget and angular
+        pole-cap checks.
+\end{itemize}
 
 % ----------------------------------------------------------------------------
 \section{Limitations and future improvements}
 % ----------------------------------------------------------------------------
 \begin{itemize}[noitemsep]
-  \item Procedural water is a shading layer (puddle/film mask, roughness,
-        AO, normal flattening, reflection-strength boost), not a separate
-        ray-marched water volume with refraction; true water bodies continue to
-        use the existing water layer roots.
-  \item Cross-material geometric blending at octree cell boundaries uses the
-        per-cell material field plus weighted shading and explicit smooth
-        layer helpers; a live blended multi-profile SDF at arbitrary material
-        group seams is not evaluated per march step to keep trace cost bounded.
-  \item The procedural and secondary-SDF bounds are conservative analytic
-        bounds, not exact local gradients; they include worst-case noise,
-        warp, smoothstep and recipe slopes, so stepping can be slower than an
-        exact distance field (especially near steep cracks/accent transitions).
-        Material cell faces are handled as clamped piecewise discontinuities
-        with a numerical nudge; legacy Angular UV height displacement has a
-        spherical pole singularity and is not covered by the resolution-based
-        planar/triplanar height bound.
-  \item Quality LOD filtering is driven by the profile quality payload and
-        existing octree/screen LOD gates rather than a per-sample distance
-        fade of every noise octave.
-  \item The trace-size growth (470.8 KB vs ~398 KB baseline) reflects the
-        richer SDF geometry and conservative bound/clamp paths; further
-        per-subtype geometry growth should be accompanied by trace SPIR-V size
-        measurement and performance benchmarking on integrated GPUs.
-  \item Several baseline source maps are anomalous (constant/broken
-        roughness or height, inverted specular maps); defaults follow the
-        measured analysis and physically plausible material response rather
-        than blindly copying broken channels.
+  \item Procedural water remains a shading layer (puddle/film mask,
+        roughness, AO, normal flattening, reflection-strength boost), not a
+        separate ray-marched water volume with refraction; true water bodies
+        continue to use the existing water layer roots. The puddle mask still
+        feeds the analytic Fresnel/sky reflection response only.
+  \item Cross-material geometric blending at arbitrary octree material-group
+        seams is still kept bounded to the per-cell material field plus
+        weighted shading/ring reconstruction and explicit smooth layer
+        helpers; a live blended multi-profile SDF is not evaluated per march
+        step. Explicit \emph{Procedural Texture Lab} compositions do evaluate
+        weighted multi-profile SDF relief geometry, so the limitation applies
+        to implicit material-group seams rather than explicit Lab blends.
+  \item The procedural and secondary-SDF bounds remain conservative analytic
+        bounds rather than exact local gradients: they include worst-case
+        noise, warp, smoothstep and recipe slopes, so stepping can be slower
+        than an exact distance field near steep cracks and accent transitions.
+        Material cell faces stay clamped piecewise discontinuities with a
+        numerical nudge. The former legacy Angular pole gap is resolved by the
+        pole cap, finite spherical gradient bound and branch-cut clamp
+        described in Section~\ref{sec:followup}.
+  \item Quality LOD now fades shading octaves per sample by distance in the
+        legacy, graph and Lab shading paths; geometry remains deliberately
+        camera-distance independent to avoid LOD swimming and preserve the
+        exact marched field and conservative bounds. The profile quality
+        payload still caps the maximum octave count and evaluation budget.
+  \item Procedural trace SPIR-V is 581,932 B after the pass (guard
+        600,000 B) and flat trace 339,908 B (guard 340,000 B); further
+        per-subtype geometry growth must be measured against these guards and
+        benchmarked on integrated GPUs before merging. The flat trace has only
+        a small remaining margin, so new always-on raymarch helpers should be
+        added sparingly or kept to the full shading variants.
+  \item Several baseline source maps remain anomalous in the staged assets
+        (constant/broken roughness or height, inverted specular maps);
+        procedural defaults avoid blindly copying them through authored
+        analysis overrides and CPU regression checks, but the raw source packs
+        themselves are unchanged.
 \end{itemize}
 
 \end{document}

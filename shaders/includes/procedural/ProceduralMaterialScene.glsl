@@ -36,12 +36,12 @@ float procGraphShiftLipschitzWorld(const ProceduralSdfGraphGpu g,
 }
 
 #ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
-Proc3Sample procGraphSampleToProc3(const ProceduralSdfGraphGpu g,
-                                   const ProceduralTextureParamsGpu p,
-                                   vec3 q) {
-    const ProcGraphSample s = procGraphEvaluateStudio(g, p, q);
+Proc3Sample procGraphSampleToProc3Lod(const ProceduralSdfGraphGpu g,
+                                      const ProceduralTextureParamsGpu p,
+                                      vec3 q, float qPixel) {
+    const ProcGraphSample s = procGraphEvaluateStudioLod(g, p, q, qPixel);
     if (s.validity <= 0.5f)
-        return procEvaluateMaterial3D(p, q);
+        return procEvaluateMaterial3DLod(p, q, qPixel);
     Proc3Sample r;
     r.height = clamp(s.height, 0.0f, 1.0f);
     r.relief = clamp(-s.sd * 1.65f, -1.0f, 1.0f);
@@ -56,6 +56,12 @@ Proc3Sample procGraphSampleToProc3(const ProceduralSdfGraphGpu g,
     r.water = clamp(s.water, 0.0f, 1.0f);
     r.wet = clamp(s.wet, 0.0f, 1.0f);
     return r;
+}
+
+Proc3Sample procGraphSampleToProc3(const ProceduralSdfGraphGpu g,
+                                   const ProceduralTextureParamsGpu p,
+                                   vec3 q) {
+    return procGraphSampleToProc3Lod(g, p, q, 0.0);
 }
 #endif
 
@@ -184,19 +190,28 @@ float proc3NormalizedHeight(int brush, vec3 worldPos, vec2 uvScale,
 // brushes keep the single-profile evaluator; the reserved lab brush evaluates
 // the active composition (all 3D material properties blended, never a flat
 // colour mix).
-Proc3Sample proc3EvaluateBrushSample(int brush, vec3 worldPos, vec2 uvScale,
-                                     float contributionScale) {
+Proc3Sample proc3EvaluateBrushSampleLod(int brush, vec3 worldPos,
+                                        vec2 uvScale, float contributionScale,
+                                        float pixelWorld) {
     if (proc3IsLabBrush(brush)) {
-        return procEvaluateLabSample(brush, worldPos, uvScale,
-                                     contributionScale);
+        return procEvaluateLabSampleLod(brush, worldPos, uvScale,
+                                        contributionScale, pixelWorld);
     }
     ProceduralTextureParamsGpu p = proc3BrushParams(brush);
-    vec3 q = proc3TileCoord(worldPos, uvScale, contributionScale);
+    float ws = proc3WorldScale(uvScale, contributionScale);
+    vec3 q = worldPos * ws;
+    float qPixel = max(pixelWorld, 0.0) * ws;
     const int base = clamp(brushBaseIndex(brush), 0, 112);
     const ProceduralSdfGraphGpu g = proceduralLab.definitionGraphs[base];
     if (g.header.x > 0u)
-        return procGraphSampleToProc3(g, p, q);
-    return procEvaluateMaterial3D(p, q);
+        return procGraphSampleToProc3Lod(g, p, q, qPixel);
+    return procEvaluateMaterial3DLod(p, q, qPixel);
+}
+
+Proc3Sample proc3EvaluateBrushSample(int brush, vec3 worldPos, vec2 uvScale,
+                                     float contributionScale) {
+    return proc3EvaluateBrushSampleLod(brush, worldPos, uvScale,
+                                       contributionScale, 0.0);
 }
 #endif
 

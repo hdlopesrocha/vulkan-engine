@@ -96,6 +96,23 @@ float procTilePerlin3(vec3 p, vec3 period, float seed) {
     return clamp(mix(nxy0, nxy1, u.z) * 1.1547005, -1.0, 1.0);
 }
 
+// Per-sample detail LOD budget. `frequency` is the base noise frequency in
+// tile units and `qPixel` is the world-size of one pixel measured in the same
+// q coordinates. The Nyquist wavelength for octave 0 is 1/frequency; the
+// returned floating budget is the number of octaves still resolved (with a
+// half-octave fade band so octave weights change continuously). qPixel <= 0
+// (generator/preview/geometry paths) returns "all octaves".
+float procNoiseOctaveBudget(float frequency, float qPixel) {
+    if (!(qPixel > 1.0e-7)) return 1.0e6;
+    float f = max(frequency, 1.0e-5);
+    float ratio = 1.0 / max(f * qPixel, 1.0e-7);
+    return max(log2(max(ratio, 1.0e-7)) + 0.5, 0.0);
+}
+
+float procOctaveWeight(int octave, float octaveBudget) {
+    return clamp(octaveBudget - float(octave), 0.0, 1.0);
+}
+
 // Seamlessly tileable 3D fBm. Each octave rounds its integer period, so the
 // field wraps exactly at the tile boundary even for fractional lacunarity.
 float procTileFbm3(vec3 p, vec3 period, int octaves, float persistence,
@@ -121,6 +138,39 @@ float procTileFbm3(vec3 p, vec3 period, int octaves, float persistence,
         coord *= lac;
     }
     return clamp(total / max(norm, 1.0e-5), -1.0, 1.0);
+}
+
+// Distance-filtered fBm: identical to procTileFbm3 at an integer budget >=
+// octaves, while each higher octave fades its amplitude linearly across the
+// half-octave band before its Nyquist frequency. All octave positions are
+// unchanged, so filtering never slides or restarts the pattern.
+float procTileFbm3Lod(vec3 p, vec3 period, int octaves, float persistence,
+                      float lacunarity, float seed, float octaveBudget) {
+    const int oct = clamp(octaves, 1, 6);
+    const float lac = max(lacunarity, 1.01);
+    float total = 0.0;
+    float norm = 0.0;
+    float amp = 1.0;
+    vec3 freq = max(period, vec3(1.0));
+    vec3 coord = p;
+    for (int i = 0; i < 6; ++i) {
+        if (i >= oct) break;
+        const vec3 f = max(floor(freq + 0.5), vec3(1.0));
+        const float w = procOctaveWeight(i, octaveBudget);
+        const vec3 offset = vec3(seed * 3.17 + float(i) * 11.3,
+                                 seed * 5.21 - float(i) * 7.7,
+                                 seed * 1.93 + float(i) * 5.1);
+        if (w > 0.0) {
+            total += amp * w * procTilePerlin3(coord + offset, f,
+                                               seed + float(i) * 17.0);
+            norm += amp * w;
+        }
+        amp *= clamp(persistence, 0.0, 1.0);
+        freq *= lac;
+        coord *= lac;
+    }
+    if (!(norm > 1.0e-5)) return 0.0;
+    return clamp(total / norm, -1.0, 1.0);
 }
 
 // Slice of a periodic 3D fBm at a fixed depth. `freq` is the integer pattern
@@ -801,6 +851,32 @@ float procTileRidged3(vec3 p, vec3 period, int octaves, float seed) {
     return clamp(total / max(norm, 1.0e-5), 0.0, 1.0);
 }
 
+float procTileRidged3Lod(vec3 p, vec3 period, int octaves, float seed,
+                         float octaveBudget) {
+    const int oct = clamp(octaves, 1, 5);
+    float total = 0.0;
+    float norm = 0.0;
+    float amp = 1.0;
+    vec3 freq = max(period, vec3(1.0));
+    vec3 coord = p;
+    for (int i = 0; i < 5; ++i) {
+        if (i >= oct) break;
+        const vec3 f = max(floor(freq + 0.5), vec3(1.0));
+        const float w = procOctaveWeight(i, octaveBudget);
+        if (w > 0.0) {
+            const float n = procTilePerlin3(coord, f, seed + float(i) * 19.0);
+            const float ridge = 1.0 - abs(n);
+            total += amp * w * ridge * ridge;
+            norm += amp * w;
+        }
+        amp *= 0.5;
+        freq *= 2.0;
+        coord *= 2.0;
+    }
+    if (!(norm > 1.0e-5)) return 0.0;
+    return clamp(total / norm, 0.0, 1.0);
+}
+
 float procTileTurbulence3(vec3 p, vec3 period, int octaves, float seed) {
     const int oct = clamp(octaves, 1, 5);
     float total = 0.0;
@@ -818,6 +894,31 @@ float procTileTurbulence3(vec3 p, vec3 period, int octaves, float seed) {
         coord *= 2.0;
     }
     return clamp(total / max(norm, 1.0e-5), 0.0, 1.0);
+}
+
+float procTileTurbulence3Lod(vec3 p, vec3 period, int octaves, float seed,
+                             float octaveBudget) {
+    const int oct = clamp(octaves, 1, 5);
+    float total = 0.0;
+    float norm = 0.0;
+    float amp = 1.0;
+    vec3 freq = max(period, vec3(1.0));
+    vec3 coord = p;
+    for (int i = 0; i < 5; ++i) {
+        if (i >= oct) break;
+        const vec3 f = max(floor(freq + 0.5), vec3(1.0));
+        const float w = procOctaveWeight(i, octaveBudget);
+        if (w > 0.0) {
+            total += amp * w * abs(procTilePerlin3(
+                coord, f, seed + float(i) * 23.0));
+            norm += amp * w;
+        }
+        amp *= 0.5;
+        freq *= 2.0;
+        coord *= 2.0;
+    }
+    if (!(norm > 1.0e-5)) return 0.0;
+    return clamp(total / norm, 0.0, 1.0);
 }
 
 float procTileWorley3(vec3 p, vec3 period, float jitter, float seed) {

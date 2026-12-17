@@ -616,11 +616,21 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
   quality presets and conservative 8-corner Empty/Solid child skipping.
   Conservative Lipschitz stepping can require more steps near steep cracks and
   micro-detail; `Settings::proceduralSdf` quality presets filter micro-detail
-  and shading fBm while keeping repetition positions and SDF geometry.
-* The legacy Angular UV mapping has a spherical pole singularity, so the
-  conservative height-displacement bound assumes planar/triplanar/custom
-  projections; the procedural SDF material paths and secondary SDF patterns
-  have no such singularity.
+  and shading fBm while keeping repetition positions and SDF geometry. Shading
+  additionally applies per-sample distance LOD: `procNoiseOctaveBudget` fades
+  octaves continuously across the Nyquist band for the legacy, GPU graph and
+  Lab shading paths (`procEvaluateMaterial3DLod`, `procGraphEvaluateStudioLod`,
+  `procEvaluateLabSampleLod`) without moving lattice positions, seeds or the
+  marched geometry. Debug view 109 shows the per-sample LOD (red), geometry
+  detail (green) and octave count (blue).
+* The legacy Angular UV mapping keeps its spherical coordinates for shading,
+  but height displacement is now regularized and bounded: it is faded to zero
+  inside a sine-latitude pole cap (`TEXTURE_ANGULAR_POLE_S0..S1`), the
+  conservative height-displacement bound includes the finite spherical UV
+  gradient and pole-fade derivative, and the march clamps to the angular
+  `atan(d.z,d.x)` branch cut (`textureMappingAngularBranchCutDistance`). The
+  raster TES uses the same pole weight; the procedural SDF material paths and
+  secondary SDF patterns have no such singularity.
 * The world-space 3D field uses the per-vertex UV scale as its tile frequency
   (isotropic in metres); changing that scale changes the physical feature size
   and relief wavelength consistently with the loaded texture path. Surface

@@ -819,7 +819,15 @@ float rmClampToMaterialCell(int material, uint node, vec3 p, vec3 rd,
 #endif
     {
         RmDisplacement md = rmDisplacementParams(material);
-        cellDist = rmSecondaryCellBoundaryDistance(md, p, rd);
+        const int cellType = int(rmNodes[node].hsv0.w + 0.5);
+        if (md.enabled && (md.legacy || md.pattern == 0) &&
+            mappingUsesAngular(cellType)) {
+            MaterialNamed mm = materialNamed(
+                materials[brushBaseIndex(material)]);
+            cellDist = min(cellDist, textureMappingAngularBranchCutDistance(
+                                           mm, p, rd));
+        }
+        cellDist = min(cellDist, rmSecondaryCellBoundaryDistance(md, p, rd));
     }
     if (cellDist < stepLen) {
         float nudge = max(1.0e-7 * max(1.0, abs(t)), 1.0e-9);

@@ -14,6 +14,7 @@
 
 #include "services/ProceduralTextureCatalog.hpp"
 #include "services/ProceduralCompositionTechnique.hpp"
+#include "services/ProceduralTextureSettings.hpp"
 #include "types/ProceduralSdfQuality.hpp"
 #include "types/ProceduralSdfSettings.hpp"
 
@@ -178,6 +179,48 @@ int main() {
     }
     check(std::fabs(waveStatic(0.37f, -0.21f, 0.66f, 3, 2, 4, 7.0f)) < 1.0f,
           "wave bounded");
+    // Distance-filtered noise octave budget (mirrors procNoiseOctaveBudget /
+    // procOctaveWeight in ProceduralSdf.glsl): zero pixel footprint keeps all
+    // octaves, a growing footprint fades higher octaves linearly to zero.
+    auto octaveBudget = [](float freq, float qPixel) {
+        if (!(qPixel > 1.0e-7f)) return 1.0e6f;
+        const float ratio = 1.0f / std::max(freq * qPixel, 1.0e-7f);
+        return std::max(std::log2(std::max(ratio, 1.0e-7f)) + 0.5f, 0.0f);
+    };
+    auto octaveWeight = [](int octave, float budget) {
+        return std::clamp(budget - static_cast<float>(octave), 0.0f, 1.0f);
+    };
+    const float fullBudget = octaveBudget(8.0f, 0.0f);
+    for (int i = 0; i < 4; ++i)
+        check(octaveWeight(i, fullBudget) == 1.0f,
+              "zero pixel footprint keeps full noise octaves");
+    const float nearBudget = octaveBudget(8.0f, 1.0f / (8.0f * 8.0f));
+    check(std::fabs(nearBudget - 3.5f) < 1.0e-4f &&
+              octaveWeight(0, nearBudget) == 1.0f &&
+              octaveWeight(2, nearBudget) == 1.0f &&
+              near(octaveWeight(3, nearBudget), 0.5f, 1.0e-4f) &&
+              octaveWeight(4, nearBudget) == 0.0f,
+          "noise octave budget fades individual octaves at Nyquist");
+    const float farBudget = octaveBudget(8.0f, 4.0f);
+    check(farBudget < 0.2f && octaveWeight(0, farBudget) < 0.2f &&
+              farBudget < nearBudget,
+          "distant footprint fades even the base octave");
+    // Legacy Angular UV pole cap: weight is zero at the pole and one away
+    // from it; the gradient bound stays finite at rho -> 0.
+    auto smoothstep = [](float e0, float e1, float x) {
+        const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    };
+    check(smoothstep(0.04f, 0.18f, 0.0f) == 0.0f &&
+              smoothstep(0.04f, 0.18f, 1.0f) == 1.0f,
+          "angular pole cap fades azimuth at the pole");
+    const float r = 2.0f;
+    const float rhoFloor = r * 0.04f;
+    const float gradU = 1.0f / (6.2831853f * std::max(0.0f, rhoFloor));
+    const float gradV = 1.0f / (3.14159265f * r);
+    check(std::isfinite(gradU) && std::isfinite(gradV) &&
+              gradU > 0.0f && gradV > 0.0f,
+          "angular gradient bound finite at the pole cap");
     const Repeat r0 = repeat3(0.37f, 0.62f, -0.19f, 8, 5, 4, 13.0f);
     const Repeat r1 = repeat3(0.37f + 2.0f, 0.62f - 3.0f, -0.19f + 1.0f,
                               8, 5, 4, 13.0f);
@@ -274,6 +317,35 @@ int main() {
     check(std::string(proceduralSdfQualityName(
               ProceduralSdfQuality::UltraQuality)) == "Ultra Quality",
           "ultra quality name");
+
+    // Authored analysis overrides for anomalous source packs: defaults must
+    // not blindly copy broken/constant source channels.
+    auto baseFor = [](const char* name) -> uint32_t {
+        for (uint32_t base = 0; base < kProceduralTextureBaseCount; ++base) {
+            const ProceduralTextureInfo* info = proceduralTextureInfo(base);
+            if (info && std::strcmp(info->name, name) == 0) return base;
+        }
+        return kProceduralTextureBaseCount;
+    };
+    {
+        ProceduralTextureSettings s;
+        const uint32_t plaster = baseFor("Plaster_Rough_001");
+        check(plaster < kProceduralTextureBaseCount, "anomaly pack present");
+        resetProceduralTextureSettings(plaster, s);
+        check(s.roughness > 0.75f && s.relief > 0.40f,
+              "anomalous near-zero roughness pack gets authored response");
+        resetProceduralTextureSettings(baseFor("Stone_Path_001"), s);
+        check(s.relief > 0.20f && s.jointDepth > 0.10f,
+              "constant-height slab pack gets authored relief/joints");
+        resetProceduralTextureSettings(baseFor("Wood_007"), s);
+        check(s.relief > 0.30f && s.detailScale > 4.0f,
+              "constant-height plank pack gets authored plank detail");
+        resetProceduralTextureSettings(baseFor("Tiles_028"), s);
+        check(s.roughness > 0.30f && s.glaze > 0.25f,
+              "uniform-roughness glossy tile pack gets authored response");
+        resetProceduralTextureSettings(baseFor("Mud_001"), s);
+        check(s.wetness > 0.40f, "wet source override enables water response");
+    }
 
     // Catalogue coverage: all 113 entries expose a valid technique and
     // deterministic seeds (the SDF evaluator covers every family/subtype).

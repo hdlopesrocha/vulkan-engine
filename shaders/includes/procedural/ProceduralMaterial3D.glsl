@@ -148,7 +148,31 @@ float proc3Fbm(vec3 q, float freq, int octaves, float seed) {
     float f = max(1.0, floor(freq + 0.5));
     return procTileFbm3(q * f, vec3(f), octaves, 0.55, 2.0, seed);
 }
+
+// Distance-filtered fBm twin used by the shading LOD path. `qPixel` is the
+// world-space pixel footprint converted to q units; qPixel <= 0 keeps every
+// octave at full amplitude.
+float proc3FbmLod(vec3 q, float freq, int octaves, float seed,
+                  float qPixel) {
+    float f = max(1.0, floor(freq + 0.5));
+    float budget = procNoiseOctaveBudget(f, qPixel);
+    return procTileFbm3Lod(q * f, vec3(f), octaves, 0.55, 2.0, seed, budget);
+}
 #endif
+
+// Normalized 0..1 debug/quality payload of the per-sample detail LOD: 1 when
+// the full octave payload is resolved, fading toward 0 as the pixel footprint
+// grows past the base fBm wavelength. Works in both geometry-only and full
+// variants (no noise evaluation required).
+float proc3DetailLod01(const ProceduralTextureParamsGpu p, float worldScale,
+                       float pixelWorld) {
+    const int qOct = clamp(int(p.qualityParams.z + 0.5), 1, 5);
+    const float qDetail = clamp(p.qualityParams.x, 0.25, 2.0);
+    const float baseFreq = max(2.0, floor(p.shapeB.x * qDetail + 0.5));
+    const float qPixel = max(pixelWorld, 0.0) * max(worldScale, 1.0e-6);
+    const float budget = procNoiseOctaveBudget(baseFreq, qPixel);
+    return clamp(budget / float(qOct), 0.0, 1.0);
+}
 
 // Periodic 3D domain warp (cheap analytic waves so geometry marching stays
 // fast; still fully 3D and tile-periodic).
@@ -1741,8 +1765,8 @@ float procMaterial3DHeight(const ProceduralTextureParamsGpu p, const vec3 q) {
 // profile percentages produce albedo/roughness/AO/water plus the signed relief.
 // The family/geometry composition is evaluated exactly once here and reused
 // for component weights, relief and every colour/roughness term.
-Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p,
-                                   const vec3 q) {
+Proc3Sample procEvaluateMaterial3DLod(const ProceduralTextureParamsGpu p,
+                                      const vec3 q, float qPixel) {
     Proc3Fields f = proc3FamilyFields(p, q);
     vec4 w = proc3ComponentWeights(p, f);
     float relief = proc3ReliefField(p, f);
@@ -1751,12 +1775,18 @@ Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p,
     const int qOct = clamp(int(p.qualityParams.z + 0.5), 1, 5);
     const float qDetail = clamp(p.qualityParams.x, 0.25, 2.0);
     const float qShade = clamp(p.qualityParams.y, 0.0, 1.5);
-    float detail = proc3Fbm(q, max(2.0, floor(p.shapeB.x * qDetail + 0.5)),
-                            qOct, seed + 7.0);
+    const float baseFreq = max(2.0, floor(p.shapeB.x * qDetail + 0.5));
+    const float octaveBudget = procNoiseOctaveBudget(baseFreq, qPixel);
+    float detail = proc3FbmLod(q, baseFreq, qOct, seed + 7.0, qPixel);
     // One periodic analytic wave supplies the grain channel instead of a
-    // second independent 2-octave 3D fBm.
-    float grain = proc3Wave1(q, max(2.0, floor(p.shapeC.x * 0.35 * qDetail + 0.5)),
-                             seed + 11.0);
+    // second independent 2-octave 3D fBm. Its single octave follows the same
+    // Nyquist fade as the fBm octaves.
+    const float grainFreq =
+        max(2.0, floor(p.shapeC.x * 0.35 * qDetail + 0.5));
+    const float grainFade = clamp(procNoiseOctaveBudget(grainFreq, qPixel),
+                                  0.0, 1.0);
+    float grain = proc3Wave1(q, grainFreq, seed + 11.0) * grainFade;
+    const float detailFade = clamp(octaveBudget / float(qOct), 0.0, 1.0);
 
     float jitter = (f.cellHash - 0.5) *
                    clamp(p.extraA.w, 0.0, 2.0) * 0.40;
@@ -1793,7 +1823,8 @@ Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p,
     albedo *= 1.0 + clamp(p.shapeD.z, 0.0, 1.0) * edgeNear * 0.12;
 
     float micro = clamp(p.surfaceB.y, 0.0, 1.0) *
-                  clamp(0.35 + 0.65 * qShade, 0.0, 1.5);
+                  clamp(0.35 + 0.65 * qShade, 0.0, 1.5) *
+                  mix(0.35, 1.0, detailFade);
     albedo *= 1.0 + detail * (0.10 + 0.12 * micro) +
               grain * (0.05 + 0.10 * micro);
     float pore = max(grain, 0.0);
@@ -1853,6 +1884,11 @@ Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p,
     s.water = clamp(water, 0.0, 1.0);
     s.wet = wet;
     return s;
+}
+
+Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p,
+                                   const vec3 q) {
+    return procEvaluateMaterial3DLod(p, q, 0.0);
 }
 #endif // OCTREE_PROCEDURAL_GEOMETRY_ONLY (shading-only evaluator)
 

@@ -267,6 +267,40 @@ float procGraphTileNoise(uint op, vec3 q, vec3 freq, float octaves,
     return procTilePerlin3(q * period, period, seed);
 }
 
+// Distance-filtered graph noise used by the full shading variant. qPixel is
+// the pixel footprint in graph q units; qPixel <= 0 keeps the historical full
+// detail. Octave-bearing fBm/ridged/turbulence fade per octave, while single
+// octave operators fade their amplitude continuously toward the Nyquist band.
+float procGraphTileNoiseLod(uint op, vec3 q, vec3 freq, float octaves,
+                            float jitter, float seed, float qPixel) {
+#ifdef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+    return procGraphTileNoise(op, q, freq, octaves, jitter, seed);
+#else
+    if (!(qPixel > 1.0e-7))
+        return procGraphTileNoise(op, q, freq, octaves, jitter, seed);
+    const vec3 period = max(floor(freq + 0.5), vec3(1.0));
+    const int oct = clamp(int(octaves + 0.5), 1, 4);
+    const float baseFreq = max(period.x, max(period.y, period.z));
+    const float budget = procNoiseOctaveBudget(baseFreq, qPixel);
+    const float singleWeight = clamp(budget, 0.0, 1.0);
+    if (op == PROC_GRAPH_OP_NOISE_FBM ||
+        op == PROC_GRAPH_OP_NOISE_ANISOTROPIC) {
+        return procTileFbm3Lod(q * period, period, oct, 0.55, 2.0, seed,
+                               budget);
+    }
+    if (op == PROC_GRAPH_OP_NOISE_RIDGED) {
+        return procTileRidged3Lod(q * period, period, oct, seed, budget) *
+                   2.0 - 1.0;
+    }
+    if (op == PROC_GRAPH_OP_NOISE_TURBULENCE) {
+        return procTileTurbulence3Lod(q * period, period, oct, seed, budget) *
+                   2.0 - 1.0;
+    }
+    return procGraphTileNoise(op, q, freq, octaves, jitter, seed) *
+           singleWeight;
+#endif
+}
+
 #ifdef OCTREE_PROCEDURAL_GEOMETRY_ONLY
 // Trace/march variants only need the structural signed distance.
 struct ProcGraphValue {
@@ -362,9 +396,9 @@ ProcGraphValue procGraphBlendValue(ProcGraphValue a, ProcGraphValue b,
 }
 #endif
 
-ProcGraphValue procGraphEvaluateValue(const ProceduralSdfGraphGpu g,
-                                      const ProceduralTextureParamsGpu p,
-                                      vec3 q) {
+ProcGraphValue procGraphEvaluateValueLod(const ProceduralSdfGraphGpu g,
+                                         const ProceduralTextureParamsGpu p,
+                                         vec3 q, float qPixel) {
 #ifdef OCTREE_PROCEDURAL_GEOMETRY_ONLY
     ProcGraphValue zero;
     zero.sd = 1.0;
@@ -445,9 +479,10 @@ ProcGraphValue procGraphEvaluateValue(const ProceduralSdfGraphGpu g,
 
         // Periodic 3D noise nodes (optional input displacement/field).
         if (op >= PROC_GRAPH_OP_NOISE_PERLIN && op <= PROC_GRAPH_OP_NOISE_WAVE) {
-            const float n = procGraphTileNoise(op, q, node.paramsA.xyz,
-                                               node.paramsB.x,
-                                               node.paramsB.y, nodeSeed);
+            const float n = procGraphTileNoiseLod(op, q, node.paramsA.xyz,
+                                                  node.paramsB.x,
+                                                  node.paramsB.y, nodeSeed,
+                                                  qPixel);
             ProcGraphValue base = (node.code.z != PROC_GRAPH_NO_INPUT && inA < uint(i))
                                       ? vals[inA]
                                       : zero;
@@ -535,15 +570,17 @@ ProcGraphValue procGraphEvaluateValue(const ProceduralSdfGraphGpu g,
                                  max(1.0, floor(freq * 0.7 + 0.5)));
             float delta = 0.0;
             if (op == PROC_GRAPH_OP_DISPLACE) {
-                delta = procGraphTileNoise(PROC_GRAPH_OP_NOISE_FBM, q, f3,
-                                           2.0, 0.55, nodeSeed) * strength * 0.05;
+                delta = procGraphTileNoiseLod(
+                            PROC_GRAPH_OP_NOISE_FBM, q, f3, 2.0, 0.55,
+                            nodeSeed, qPixel) * strength * 0.05;
             } else if (op == PROC_GRAPH_OP_STRATA) {
                 const float band = proc3WaveStatic(
                     q, vec3(1.0, max(1.0, floor(freq + 0.5)), 1.0), nodeSeed);
                 delta = band * strength * 0.065;
             } else if (op == PROC_GRAPH_OP_TERRACE) {
-                const float n = 0.5 + 0.5 * procGraphTileNoise(
-                    PROC_GRAPH_OP_NOISE_FBM, q, f3, 2.0, 0.55, nodeSeed);
+                const float n = 0.5 + 0.5 * procGraphTileNoiseLod(
+                    PROC_GRAPH_OP_NOISE_FBM, q, f3, 2.0, 0.55, nodeSeed,
+                    qPixel);
                 const float terr = floor(n * 4.0) / 4.0 + 0.125;
                 delta = (terr - n) * strength * 0.10;
             } else {
@@ -554,9 +591,9 @@ ProcGraphValue procGraphEvaluateValue(const ProceduralSdfGraphGpu g,
                 if (op == PROC_GRAPH_OP_FRACTURE) {
                     delta = crack * strength * 0.075;
                 } else {
-                    const float n = procGraphTileNoise(
+                    const float n = procGraphTileNoiseLod(
                         PROC_GRAPH_OP_NOISE_FBM, q, f3, 2.0, 0.55,
-                        nodeSeed + 11.0);
+                        nodeSeed + 11.0, qPixel);
                     delta = (0.5 - 0.5 * n) * strength * 0.05;
                 }
             }
@@ -589,11 +626,11 @@ ProcGraphValue procGraphEvaluateValue(const ProceduralSdfGraphGpu g,
             const vec3 f3 = vec3(max(1.0, floor(freq + 0.5)),
                                  max(1.0, floor(freq * 1.35 + 0.5)),
                                  max(1.0, floor(freq * 0.75 + 0.5)));
-            const float fbm = 0.5 + 0.5 * procGraphTileNoise(
-                PROC_GRAPH_OP_NOISE_FBM, q, f3, 2.0, 0.55, nodeSeed);
-            const float grain = 0.5 + 0.5 * procGraphTileNoise(
+            const float fbm = 0.5 + 0.5 * procGraphTileNoiseLod(
+                PROC_GRAPH_OP_NOISE_FBM, q, f3, 2.0, 0.55, nodeSeed, qPixel);
+            const float grain = 0.5 + 0.5 * procGraphTileNoiseLod(
                 PROC_GRAPH_OP_NOISE_PERLIN, q, f3 * 2.0, 1.0, 0.55,
-                nodeSeed + 7.0);
+                nodeSeed + 7.0, qPixel);
             if (op == PROC_GRAPH_OP_REALISM_WEATHERING) {
                 const float m = strength * fbm;
                 procGraphBlendMaterial(v, g, mat, m * 0.55);
@@ -658,9 +695,9 @@ ProcGraphValue procGraphEvaluateValue(const ProceduralSdfGraphGpu g,
                 procGraphBlendMaterial(v, g, mat, m * 0.75);
                 v.roughness = clamp(v.roughness + 0.10 * m, 0.02, 1.0);
             } else if (op == PROC_GRAPH_OP_REALISM_DIRECTIONAL_WEAR) {
-                const float dirN = procGraphTileNoise(
+                const float dirN = procGraphTileNoiseLod(
                     PROC_GRAPH_OP_NOISE_DIRECTIONAL, q, f3, 1.0, 0.55,
-                    nodeSeed);
+                    nodeSeed, qPixel);
                 const float m = (0.5 + 0.5 * dirN) * strength;
                 procGraphBlendMaterial(v, g, mat, m * 0.55);
                 v.albedo *= 0.90 + 0.18 * m;
@@ -713,8 +750,8 @@ ProcGraphValue procGraphEvaluateValue(const ProceduralSdfGraphGpu g,
         if (op == PROC_GRAPH_OP_MATERIAL_TINT) {
             ProcGraphValue v = (inA < uint(i)) ? vals[inA] : zero;
             const vec3 tf = vec3(max(1.0, floor(node.paramsA.y + 0.5)));
-            const float tn = 0.5 + 0.5 * procGraphTileNoise(
-                PROC_GRAPH_OP_NOISE_FBM, q, tf, 2.0, 0.55, nodeSeed);
+            const float tn = 0.5 + 0.5 * procGraphTileNoiseLod(
+                PROC_GRAPH_OP_NOISE_FBM, q, tf, 2.0, 0.55, nodeSeed, qPixel);
             const float m = clamp(node.paramsA.x, 0.0, 1.0) *
                             (0.65 + 0.35 * tn);
             procGraphBlendMaterial(v, g, mat, m);
@@ -730,16 +767,22 @@ ProcGraphValue procGraphEvaluateValue(const ProceduralSdfGraphGpu g,
     return vals[outIndex];
 }
 
+ProcGraphValue procGraphEvaluateValue(const ProceduralSdfGraphGpu g,
+                                      const ProceduralTextureParamsGpu p,
+                                      vec3 q) {
+    return procGraphEvaluateValueLod(g, p, q, 0.0);
+}
+
 float procGraphEvaluateSdf(const ProceduralSdfGraphGpu g,
                            const ProceduralTextureParamsGpu p, vec3 q) {
     if (g.header.x == 0u) return 1.0;
-    return procGraphEvaluateValue(g, p, q).sd;
+    return procGraphEvaluateValueLod(g, p, q, 0.0).sd;
 }
 
 #ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
-ProcGraphSample procGraphEvaluateStudio(const ProceduralSdfGraphGpu g,
-                                        const ProceduralTextureParamsGpu p,
-                                        vec3 q) {
+ProcGraphSample procGraphEvaluateStudioLod(const ProceduralSdfGraphGpu g,
+                                           const ProceduralTextureParamsGpu p,
+                                           vec3 q, float qPixel) {
     ProcGraphSample s;
     if (g.header.x == 0u || g.header.w == PROC_GRAPH_NO_INPUT) {
         s.sd = 1.0;
@@ -757,7 +800,7 @@ ProcGraphSample procGraphEvaluateStudio(const ProceduralSdfGraphGpu g,
         s.accentWeight = 0.0;
         return s;
     }
-    const ProcGraphValue v = procGraphEvaluateValue(g, p, q);
+    const ProcGraphValue v = procGraphEvaluateValueLod(g, p, q, qPixel);
     s.sd = v.sd;
     s.validity = 1.0;
     s.albedo = clamp(v.albedo, 0.0, 1.0);
@@ -772,6 +815,12 @@ ProcGraphSample procGraphEvaluateStudio(const ProceduralSdfGraphGpu g,
     s.jointWeight = v.weights.z;
     s.accentWeight = v.weights.w;
     return s;
+}
+
+ProcGraphSample procGraphEvaluateStudio(const ProceduralSdfGraphGpu g,
+                                        const ProceduralTextureParamsGpu p,
+                                        vec3 q) {
+    return procGraphEvaluateStudioLod(g, p, q, 0.0);
 }
 #endif
 

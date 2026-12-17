@@ -31,6 +31,58 @@ bool mappingUsesTriplanar(in int mode) {
     return mode == TEXTURE_MAPPING_TRIPLANAR;
 }
 
+// Legacy Angular UV mapping is spherical coordinates around mappingOrigin. Its
+// azimuth has a 1/r pole singularity at the +/-Y mapping poles; height-image
+// displacement is faded to zero inside this sine-latitude cap. The same cap
+// and derivative bound keep angular displacement safe to ray-march while the
+// shading UVs keep using the original spherical mapping.
+const float TEXTURE_ANGULAR_POLE_S0 = 0.04;
+const float TEXTURE_ANGULAR_POLE_S1 = 0.18;
+
+bool mappingUsesAngular(in int mode) {
+    return mode == TEXTURE_MAPPING_ANGULAR;
+}
+
+// Shared angular derivative metadata: pole weight, UV gradient bound and the
+// gradient bound of the pole weight itself. The longitude denominator is
+// floored at the cap start so every value stays finite at the pole.
+void textureMappingAngularDerivatives(in MaterialNamed m, in vec3 pos,
+                                      out float poleWeight, out float uvGrad,
+                                      out float poleW) {
+    const vec3 d = pos - m.mappingOrigin.xyz;
+    const float r = length(d);
+    const float rs = max(r, 1.0e-4);
+    const float rho = length(d.xz);
+    const float s = (r > 1.0e-5) ? rho / r : 0.0;
+    poleWeight = smoothstep(TEXTURE_ANGULAR_POLE_S0,
+                            TEXTURE_ANGULAR_POLE_S1, s);
+    const float tiling = (m.mappingOrigin.w > 0.0)
+        ? m.mappingOrigin.w * 0.01 : 1.0;
+    const float rhoFloor = max(rs * TEXTURE_ANGULAR_POLE_S0, 1.0e-4);
+    const float gu = tiling / (6.28318530718 * max(rho, rhoFloor));
+    const float gv = tiling / (3.14159265359 * rs);
+    uvGrad = length(vec2(gu, gv));
+    // Conservative pole-fade derivative bound; finite at the pole and kept
+    // positive everywhere for a branch-free upper bound.
+    poleW = (1.5 / (TEXTURE_ANGULAR_POLE_S1 - TEXTURE_ANGULAR_POLE_S0)) / rs;
+}
+
+// World-ray distance to the Angular UV atan(d.z, d.x) branch cut
+// (d.z = 0 with d.x <= 0). Returns 0 on the cut and 1e30 when the ray never
+// reaches the negative half-plane.
+float textureMappingAngularBranchCutDistance(in MaterialNamed m, in vec3 pos,
+                                              in vec3 dir) {
+    const vec3 d = pos - m.mappingOrigin.xyz;
+    if (abs(dir.z) > 1.0e-9) {
+        float tCut = -d.z / dir.z;
+        if (tCut >= 0.0 && pos.x + dir.x * tCut <= m.mappingOrigin.x)
+            return tCut;
+    } else if (abs(d.z) < 1.0e-5 && d.x <= 0.0) {
+        return 0.0;
+    }
+    return 1.0e30;
+}
+
 // World-space projection UV for one axis. Same conventions as the legacy
 // triplanar path (Triplanar.glsl): the geometric-normal sign selects the
 // mirrored side so both sides of a surface read the texture right-side up, and

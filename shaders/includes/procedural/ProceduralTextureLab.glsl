@@ -259,8 +259,9 @@ float procLabGeometryCellBoundaryDistance(vec3 worldPos, vec3 worldDir,
 }
 
 #ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
-Proc3Sample procEvaluateLabSample(int brush, vec3 worldPos, vec2 uvScale,
-                                  float contributionScale) {
+Proc3Sample procEvaluateLabSampleLod(int brush, vec3 worldPos, vec2 uvScale,
+                                     float contributionScale,
+                                     float pixelWorld) {
     ProcLabWeights lw = procLabComputeWeights(worldPos);
     Proc3Sample res;
     res.height = 0.0;
@@ -294,10 +295,14 @@ Proc3Sample procEvaluateLabSample(int brush, vec3 worldPos, vec2 uvScale,
         float ws = procLabEntryWorldScale(
             uvScale, contributionScale * globalScale * e.coverage.y);
         vec3 q = lw.coord * ws;
+        const float mappingScale = proceduralLab.mapping.x > 0.5
+            ? max(abs(proceduralLab.mapping.y), 1.0e-6) : 1.0;
+        const float qPixel = max(pixelWorld, 0.0) * mappingScale * ws;
         const ProceduralSdfGraphGpu gg = proceduralLab.entryGraphs[i];
         Proc3Sample ps = (gg.header.x > 0u)
-                             ? procGraphSampleToProc3(gg, e.params, q)
-                             : procEvaluateMaterial3D(e.params, q);
+                             ? procGraphSampleToProc3Lod(gg, e.params, q,
+                                                         qPixel)
+                             : procEvaluateMaterial3DLod(e.params, q, qPixel);
         res.albedo += ps.albedo * w;
         res.roughness += ps.roughness * w;
         res.metallic += ps.metallic * w;
@@ -320,6 +325,12 @@ Proc3Sample procEvaluateLabSample(int brush, vec3 worldPos, vec2 uvScale,
     res.relief = clamp(res.relief, -1.0, 1.0);
     res.height = clamp(res.height, 0.0, 1.0);
     return res;
+}
+
+Proc3Sample procEvaluateLabSample(int brush, vec3 worldPos, vec2 uvScale,
+                                  float contributionScale) {
+    return procEvaluateLabSampleLod(brush, worldPos, uvScale,
+                                    contributionScale, 0.0);
 }
 
 struct ProcLabDebug {

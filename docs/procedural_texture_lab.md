@@ -136,7 +136,9 @@ once at renderer init; the table never reallocates.
 ## Shader evaluation (`ProceduralTextureLab.glsl`)
 
 `shaders/includes/procedural/ProceduralMaterialScene.glsl` routes the reserved
-lab brush to the new lab evaluator:
+lab brush to the new lab evaluator (shading uses `procEvaluateLabSampleLod`
+  with the per-sample pixel footprint from `proc3EvaluateBrushSampleLod`, while
+  geometry keeps full octave detail):
 
 - **Geometry:** `procLabComputeWeights()` supplies the same spatial blend
   weights to geometry and shading. `procLabGeometryDisplacementMeters()` sums
@@ -145,8 +147,10 @@ lab brush to the new lab evaluator:
   composed scalar displacement in `rmBaseFieldExLip`, a composed conservative
   Lipschitz bound and the minimum cell-boundary distance across active entries.
   Normals come from finite-difference gradients of the combined field.
-- **Shading:** `procEvaluateLabSample()` evaluates every active entry through
-  `procEvaluateMaterial3D()` at its own tile coordinate and blends the actual
+- **Shading:** `procEvaluateLabSample()` / `procEvaluateLabSampleLod()`
+  evaluates every active entry through `procEvaluateMaterial3D()` /
+  `procEvaluateMaterial3DLod()` at its own tile coordinate (with per-sample
+  distance octave filtering in the Lod path) and blends the actual
   physical outputs — albedo, roughness, metallic, AO, water/wet response,
   relief/height and internal component weights — plus the explicit background
   record. Normals stay the composed ray-marched SDF normal (with the puddle
@@ -312,6 +316,9 @@ and explicit background coverage.
 
 ## Limitations and notes
 
+- Lab shading applies the same per-sample distance LOD as single-profile
+  procedural materials (noise octaves fade continuously with pixel footprint;
+  geometry, repetition positions and seeds are unchanged).
 - Geometry composition evaluates the weighted sum of each active entry's
   graph SDF / legacy scalar relief field on the viewer object's base octree
   SDF; separate per-material solids are not re-stamped into the octree.

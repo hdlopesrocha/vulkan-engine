@@ -1390,6 +1390,14 @@ float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
 
     float norm = h - 0.5 + d.offset;
     float disp = norm * d.amplitude * d.strength;
+    if (mappingUsesAngular(texType)) {
+        vec3 ad = p - m.mappingOrigin.xyz;
+        float ar = length(ad);
+        disp *= (ar > 1.0e-5)
+            ? smoothstep(TEXTURE_ANGULAR_POLE_S0, TEXTURE_ANGULAR_POLE_S1,
+                         length(ad.xz) / ar)
+            : 0.0;
+    }
     float bound = d.bounds > 0.0 ? d.bounds : abs(d.amplitude) * d.strength;
     return clamp(disp, -bound, bound);
 }
@@ -1544,6 +1552,19 @@ float rmDisplacementHeightLipschitz(RmDisplacement d, MaterialNamed m,
     const vec2 scale = uvScale * d.frequency;
     const float maxScale = max(abs(scale.x), abs(scale.y));
     const bool triplanar = mappingUsesTriplanar(texType);
+    const ivec3 ts = textureSize(heightArray, 0);
+    const float N = float(max(max(ts.x, 1), max(ts.y, 1)));
+    if (mappingUsesAngular(texType)) {
+        // Legacy Angular UV: spherical-coordinate derivative bound times the
+        // pole fade weight, plus the fade's own derivative where h-0.5+offset
+        // can be non-zero. Below the pole cap the displacement is exactly 0.
+        float poleW, uvGrad, wGrad;
+        textureMappingAngularDerivatives(m, p, poleW, uvGrad, wGrad);
+        if (poleW <= 0.0) return 0.0;
+        const float normBound = 0.5 + abs(d.offset);
+        const float direct = (d.textureIndex == -2) ? 4.46 : 1.41421356 * N;
+        return amp * (poleW * direct * uvGrad + normBound * wGrad);
+    }
     if (d.textureIndex == -2) {
         const float direct = 8.92 * maxScale;
         if (triplanar) {
@@ -1553,8 +1574,6 @@ float rmDisplacementHeightLipschitz(RmDisplacement d, MaterialNamed m,
         }
         return amp * 0.5 * direct;
     }
-    const ivec3 ts = textureSize(heightArray, 0);
-    const float N = float(max(max(ts.x, 1), max(ts.y, 1)));
     const float direct = 1.41421356 * N * maxScale;
     if (triplanar) {
         const float weightTerm = rmTriplanarWeightLipschitz() *

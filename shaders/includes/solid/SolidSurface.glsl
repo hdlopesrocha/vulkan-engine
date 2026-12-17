@@ -1242,8 +1242,12 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
             return;
         }
         if (debugMode == DEBUG_MODE_SDF_DETAIL_LOD) {
-            outColor = vec4(clamp(pp.qualityParams.x / 2.0, 0.0, 1.0),
-                            clamp(pp.qualityParams.y, 0.0, 1.0),
+            const float pixelWorld = rmPixelWorldSize(
+                length(fragPosWorldNotDisplaced - ubo.viewPosition));
+            const float sampleLod = proc3DetailLod01(
+                pp, proc3WorldScale(fragUVScale0, 1.0), pixelWorld);
+            outColor = vec4(sampleLod,
+                            clamp(pp.qualityParams.x / 2.0, 0.0, 1.0),
                             clamp(pp.qualityParams.z / 5.0, 0.0, 1.0), 1.0);
             return;
         }

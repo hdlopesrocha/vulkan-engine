@@ -256,7 +256,12 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
 #ifndef OCTREE_NO_PROCEDURAL_SDF
         const bool p3 = proc3BrushEnabled(m);
         if (p3) {
-            Proc3Sample ps = proc3EvaluateBrushSample(m, pos, uvScale, s);
+            // Per-sample distance LOD: the world size of one pixel filters
+            // shading noise octaves through the profile's own feature size.
+            const float pixelWorld =
+                rmPixelWorldSize(length(pos - ubo.viewPosition));
+            Proc3Sample ps = proc3EvaluateBrushSampleLod(m, pos, uvScale, s,
+                                                         pixelWorld);
             albedoAlpha = vec4(ps.albedo, 1.0);
             procRough = ps.roughness;
             procAo = ps.ao;

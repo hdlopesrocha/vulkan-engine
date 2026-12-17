@@ -40,7 +40,11 @@ with one SDF material and one spline material published together.
 
 Only vertices whose per-vertex `TextureType` is `Triplanar` use the selected
 algorithm. Explicit `ProjectionX/Y/Z`, `Angular` and `Custom` vertices keep
-their existing semantics. `SurfaceMappingManager` keeps independent seed (SDF)
+their existing semantics. For the legacy `Angular` mode, height-image
+displacement is faded to zero inside a sine-latitude pole cap and its
+conservative Lipschitz bound is finite at the pole; the raymarch also clamps
+steps to the angular `atan(d.z,d.x)` branch cut, while shading UVs keep the
+original spherical coordinates. `SurfaceMappingManager` keeps independent seed (SDF)
 and chart (spline) caches/tables and can publish both at once for different
 materials; while a requested non-triplanar cache is stale or missing, that
 mode publishes zero counts and the shader takes the unchanged Triplanar

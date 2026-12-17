@@ -126,7 +126,7 @@ To keep the raymarch trace module within its SPIR-V budget, the
 structural `sd`/`mask` pair and compiles out the material/realism shading
 branches; structural domain, primitive, CSG, noise and displacement nodes are
 identical in trace and shading, so geometry and shading stay coherent. The
-full procedural shading/water variants evaluate the complete graph
+full procedural shading/water variants evaluate the complete graph with per-sample distance LOD filtering (`procGraphEvaluateStudioLod`, `procGraphTileNoiseLod`, `procEvaluateMaterial3DLod`, `procEvaluateLabSampleLod`); geometry-only trace calls keep full detail
 (MaterialTint and all realism nodes included).
 
 Both ordinary procedural brushes and the lab composition route through the
@@ -237,10 +237,10 @@ material colors.
   modes, live table edits without octree rebuild and shape/transform rebuilds;
   new graph records execute in both trace (geometry-only) and full shading
   shaders. `spirv-val` validates the compiled modules.
-- SPIR-V size guards were raised for the graph interpreter:
+- SPIR-V size guards for the graph interpreter:
   flat trace <= 340,000 B, procedural trace <= 600,000 B (current debug sizes:
-  flat trace 333,028 B, procedural trace 574,000 B, procedural solid shade
-  1,234,108 B, procedural water shade 1,122,212 B). Flat trace remains far
+  flat trace 339,908 B, procedural trace 581,932 B, procedural solid shade
+  1,258,848 B, procedural water shade 1,145,024 B). Flat trace remains far
   below procedural trace and loaded-only frames still bind flat variants.
 
 ## Limitations and notes

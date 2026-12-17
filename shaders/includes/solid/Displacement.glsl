@@ -33,6 +33,22 @@ float displacementCornerHeight(int texIndex, int texType, vec3 worldPos,
                         texIndex);
 }
 
+// Legacy Angular height displacement is faded out near its spherical poles
+// using the same cap/weight as the raymarcher so raster/TES and SDF geometry
+// agree and the pole singularity cannot inject unbounded displacement.
+float displacementAngularHeight(int texIndex, int texType, vec3 worldPos,
+                                float h) {
+    if (!mappingUsesAngular(texType)) return h;
+    MaterialNamed m = materialNamed(materials[brushBaseIndex(texIndex)]);
+    vec3 d = worldPos - m.mappingOrigin.xyz;
+    float r = length(d);
+    float pw = (r > 1.0e-5)
+        ? smoothstep(TEXTURE_ANGULAR_POLE_S0, TEXTURE_ANGULAR_POLE_S1,
+                     length(d.xz) / r)
+        : 0.0;
+    return mix(0.5, h, pw);
+}
+
 // Tessellation displacement function
 vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worldNormal, vec2 uv, ivec3 texIndices, ivec3 texTypes, vec3 weights) {
     // Use the same canonical surface mapping cache as the shading pass; each
@@ -52,11 +68,20 @@ vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worl
     float h1 = 0.5;
     float h2 = 0.5;
     if (matX.mappingEnabled)
-        h0 = displacementCornerHeight(texIndices.x, texTypes.x, worldPos, worldNormal, uv);
+        h0 = displacementAngularHeight(
+            texIndices.x, texTypes.x, worldPos,
+            displacementCornerHeight(texIndices.x, texTypes.x, worldPos,
+                                     worldNormal, uv));
     if (matY.mappingEnabled)
-        h1 = displacementCornerHeight(texIndices.y, texTypes.y, worldPos, worldNormal, uv);
+        h1 = displacementAngularHeight(
+            texIndices.y, texTypes.y, worldPos,
+            displacementCornerHeight(texIndices.y, texTypes.y, worldPos,
+                                     worldNormal, uv));
     if (matZ.mappingEnabled)
-        h2 = displacementCornerHeight(texIndices.z, texTypes.z, worldPos, worldNormal, uv);
+        h2 = displacementAngularHeight(
+            texIndices.z, texTypes.z, worldPos,
+            displacementCornerHeight(texIndices.z, texTypes.z, worldPos,
+                                     worldNormal, uv));
 
     // Blend heights and per-material height scales. Procedural brushes use
     // the live 3D SDF field at the undisplaced world position instead of the
@@ -132,5 +157,6 @@ float materialDisplacementLod(int texIndex, int texType, vec2 uv,
         h = sampleHeightLod(dominantMappingUV(mappingWeights, uvX, uvY, uvZ),
                             texIndex, 0.0);
     }
+    h = displacementAngularHeight(texIndex, texType, worldPos, h);
     return (h - 0.5) * mat.tessHeightScale;
 }

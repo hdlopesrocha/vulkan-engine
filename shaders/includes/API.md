@@ -60,7 +60,7 @@ Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.
 
 See [`procedural/API.md`](procedural/API.md) and [`noise/API.md`](noise/API.md). Summary:
 
-- `float procMaterial3DField(const ProceduralTextureParamsGpu p, const vec3 q)` / `Proc3Sample procEvaluateMaterial3D(...)` — true 3D SDF structural field and full world-space material sample for all 13 families/subtypes (periodic analytic 3D waves + SDF primitives; 3D fBm for shading detail), resolved into primary/secondary/joint/accent components by `componentA` percentages and `componentB.x` organic blend.
+- `float procMaterial3DField(const ProceduralTextureParamsGpu p, const vec3 q)` / `Proc3Sample procEvaluateMaterial3D(...)` — true 3D SDF structural field and full world-space material sample for all 13 families/subtypes (periodic analytic 3D waves + SDF primitives; 3D fBm for shading detail), resolved into primary/secondary/joint/accent components by `componentA` percentages and `componentB.x` organic blend. The shading path uses `procEvaluateMaterial3DLod(..., qPixel)` (graph/Lab Lod twins) for per-sample distance octave fading; geometry paths keep full detail.
 - `ProceduralTextureParamsGpu proc3BrushParams(int brush)`, `proc3BrushEnabled()`, `proc3DisplacementMeters()`, `proc3NormalizedHeight()` — scene bridge over the binding-45 profile table.
 - `ProcTexSample procEvaluateTexture(const ProceduralTextureParamsGpu p, vec2 uv)` — generator adapter evaluating the same 3D evaluator at the canonical slice `q = vec3(uv, 0.5)`.
 - `ProcTexSample procGround` / `procGrass` / `procRock` / `procSand` / `procMud` / `procGravel` / `procMasonry` / `procTile` / `procWood` / `procBark` / `procMetal` / `procCoating` / `procOrganic` — per-family evaluators; shared `procEvaluateFace()` and `ProcGrid` layout helpers.
@@ -88,9 +88,13 @@ Requires `ubo` and the octree raymarch table declarations (`rmRoots`, `rmNode*`,
 ### Texture mapping (`TextureMapping.glsl`)
 
 - `bool mappingUsesTriplanar(in int mode)` — true for the triplanar mapping id.
+- `bool mappingUsesAngular(in int mode)` — true for the legacy Angular mapping id.
 - `vec2 textureMappingUV(in int axis, in vec3 pos, in vec3 geomN, in vec2 scale)` — world-space projection UV for X/Y/Z.
 - `vec2 textureMappingAngularUVTiled(in MaterialNamed m, in vec3 pos, in float tiling)` — spherical UV around `m.mappingOrigin` with an explicit wrap count (used by the world-unit video bump path).
 - `vec2 textureMappingAngularUV(in MaterialNamed m, in vec3 pos)` — spherical UV around `m.mappingOrigin` with the legacy material tiling.
+- `TEXTURE_ANGULAR_POLE_S0 = 0.04`, `TEXTURE_ANGULAR_POLE_S1 = 0.18` — sine-latitude pole-cap bounds for angular height displacement.
+- `void textureMappingAngularDerivatives(in MaterialNamed m, in vec3 pos, out float poleWeight, out float uvGrad, out float poleW)` — pole fade weight, finite world-space spherical UV gradient bound (longitude denominator floored at the cap start) and conservative pole-weight gradient bound; used by `rmDisplacementHeightLipschitz`.
+- `float textureMappingAngularBranchCutDistance(in MaterialNamed m, in vec3 pos, in vec3 dir)` — world-ray distance to the angular `atan(d.z,d.x)` branch-cut half-plane; `rmClampToMaterialCell` clamps angular-displaced legacy marches to it.
 - `vec3 computeMappingTriplanarWeights(in vec3 geomN, in float threshold, in float exponent)` — parameterized weights (no UBO dependency).
 - `vec2 dominantMappingUV(in vec3 weights, in vec2 uvX, in vec2 uvY, in vec2 uvZ)` — UV of the largest-weight projection.
 - `void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geomN, in vec2 fragUV, in float threshold, in float exponent, out vec2 uvX, out vec2 uvY, out vec2 uvZ, out vec3 weights)` — raw per-vertex texture-coordinate technique projection (Triplanar, X/Y/Z projection, Angular, Custom). Per-material surface mapping is applied by material-aware callers through the prepared `SurfaceMapping` cache.
