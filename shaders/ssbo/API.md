@@ -151,3 +151,9 @@ The generator's descriptor set additionally binds storage images at 1–7 (RGBA3
 - `MaterialKind` is 0 texture, 1 video, 2 water, 3 foliage; `MaterialBlendMode` indices are 0 normal and 1..19 for the shader blend modes in [`../includes/BlendModes.glsl`](../includes/BlendModes.glsl).
 - Procedural material layout fields are listed in `vulkan/ssbo/API.md` (`ProceduralTextureParamsGpu`). The generator compute shaders read the `procTex` binding from `ProceduralTextureParams.glsl`; scene shaders read the 113-record table at set 0 binding 45 from `ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
 - Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../includes/API.md`](../includes/API.md).
+
+
+### Procedural Texture Lab table (`ProceduralLabTable.glsl`)
+
+- `layout(std430, set = 0, binding = 46) readonly buffer ProceduralLabTable { ProceduralLabGpuTable proceduralLab; };`
+- `ProceduralLabGpuTable` (`shaders/types/ProceduralLabGpu.glsl`, CPU twin `vulkan/ssbo/ProceduralLabGpuTable.hpp`, 2672 B): `uvec4 header`, `vec4 background`, `vec4 backgroundResponse`, `vec4 noiseA`, `vec4 noiseB`, `vec4 mapping`, `vec4 objectInvRotation`, `ProceduralLabEntryGpu entries[8]` (each `ProceduralTextureParamsGpu params` + `vec4 coverage` + `vec4 identity`, 320 B). All fields are read-only in shaders; the host updates modified header/entry slices into the persistent mapping.

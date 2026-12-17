@@ -1,0 +1,81 @@
+#include "LabGpuPack.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#include <glm/gtc/quaternion.hpp>
+
+#include "../services/ProceduralTextureSettings.hpp"
+#include "LabCompositionMath.hpp"
+
+ProceduralLabGpuTable packProceduralLabGpuTable(
+    const ProceduralTextureLabState& state,
+    const ProceduralSdfSettings* quality) {
+    ProceduralTextureLabState clean = state;
+    sanitizeLabState(clean);
+    ProceduralLabGpuTable out{};
+    const std::vector<uint32_t> active = labActiveEntryIndices(clean);
+    const bool hasActive = !active.empty();
+    const float background = labNormalizedBackgroundCoverage(clean, hasActive);
+    const float materialCoverage = labMaterialCoverage(clean, hasActive);
+    const std::vector<float> weights = labNormalizedEntryWeights(clean, active);
+
+    const LabDistributionSettings& d = clean.distribution;
+    out.header = glm::uvec4(
+        static_cast<uint32_t>(active.size()),
+        static_cast<uint32_t>(d.style),
+        static_cast<uint32_t>(d.noiseAlgorithm),
+        d.seed);
+    out.background = glm::vec4(d.backgroundColor, background);
+    out.backgroundResponse = glm::vec4(d.backgroundRoughness,
+                                       d.backgroundMetallic,
+                                       materialCoverage,
+                                       clean.viewer.mappingScale);
+    out.noiseA = glm::vec4(d.noiseScale,
+                           std::max(d.frequency, 1.0f),
+                           static_cast<float>(d.octaves),
+                           d.persistence);
+    out.noiseB = glm::vec4(d.domainWarp, d.cellJitter,
+                           std::max(d.contrast, 0.01f),
+                           d.transitionSoftness);
+
+    const glm::quat q =
+        glm::angleAxis(glm::radians(clean.viewer.objectRotationDeg.x),
+                       glm::vec3(0.0f, 1.0f, 0.0f)) *
+        glm::angleAxis(glm::radians(clean.viewer.objectRotationDeg.y),
+                       glm::vec3(1.0f, 0.0f, 0.0f)) *
+        glm::angleAxis(glm::radians(clean.viewer.objectRotationDeg.z),
+                       glm::vec3(0.0f, 0.0f, 1.0f));
+    const glm::quat invQ = glm::conjugate(q);
+    out.objectInvRotation = glm::vec4(invQ.x, invQ.y, invQ.z, invQ.w);
+    const float invScale = 1.0f / std::max(clean.viewer.objectScale, 0.01f);
+
+    float maxRelief = 0.0f;
+    float maxBound = 0.0f;
+    for (size_t i = 0; i < active.size() && i < out.entries.size(); ++i) {
+        const uint32_t stateIndex = active[i];
+        const LabCompositionEntry& e = clean.entries[stateIndex];
+        ProceduralLabEntryGpu& dst = out.entries[i];
+        dst.params = packProceduralTextureParameters(
+            e.baseMaterial, e.settings, 1024u, quality);
+        dst.coverage = glm::vec4(weights[i],
+                                 std::max(e.scale, 0.01f),
+                                 e.blendIntensity,
+                                 e.blendSoftness);
+        dst.identity = glm::vec4(static_cast<float>(e.instanceId),
+                                 static_cast<float>(e.baseMaterial),
+                                 e.randomVariation,
+                                 1.0f);
+        const float relief = std::clamp(e.settings.sdfRelief, 0.0f, 8.0f) *
+                             std::clamp(e.settings.relief, 0.0f, 2.0f) *
+                             std::clamp(e.settings.bumpAmplitude, 0.0f, 2.0f);
+        maxRelief = std::max(maxRelief, relief);
+        const float lq = std::max(dst.params.lipParams.x, 1.0e-4f);
+        maxBound = std::max(maxBound, relief * lq);
+    }
+    out.mapping = glm::vec4(
+        static_cast<float>(static_cast<uint32_t>(clean.viewer.mappingSpace)),
+        invScale, maxBound, maxRelief);
+    return out;
+}

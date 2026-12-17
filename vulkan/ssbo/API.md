@@ -21,6 +21,8 @@ This folder declares no classes.
 | `TextureMixerEntryGpu` | `TextureMixerGpu.hpp` | 48 B | embedded in 18 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TextureMixerGpu` | `TextureMixerGpu.hpp` | 208 B | set 0, binding 18 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `ProceduralTextureParamsGpu` | `ProceduralTextureParamsGpu.hpp` | 288 B | compute set 0 binding 0 (single record) / scene set 0 binding 45 (113-record array) | `../../shaders/ssbo/ProceduralTextureParams.glsl`, `../../shaders/ssbo/ProceduralMaterialTable.glsl` |
+| `ProceduralLabEntryGpu` | `ProceduralLabEntryGpu.hpp` | 320 B | embedded in binding 46 entries | `../../shaders/types/ProceduralLabGpu.glsl` |
+| `ProceduralLabGpuTable` | `ProceduralLabGpuTable.hpp` | 2672 B | scene set 0 binding 46 | `../../shaders/ssbo/ProceduralLabTable.glsl` |
 | `CompositeOpcode` | `CompositeOpcode.hpp` | enum | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
 | `CompositeInstruction` | `CompositeInstruction.hpp` | 20 B | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
 | `CompositePrimitiveGpu` | `CompositePrimitiveGpu.hpp` | 160 B | set 1, binding 3 | `../../shaders/ssbo/CompositePrimitiveGpu.glsl` |
@@ -151,3 +153,10 @@ This folder declares no free functions.
 - The material-mixing records are bound at set 0 bindings 15 (`MaterialGroupGpu`), 16 (`TerrainMixerGpu`) and 17 (`MaterialMixRefGpu`); `GroupMixerGpu`, `MaterialVariationGpu` and `TerrainGroupEntryGpu` are embedded and have no binding of their own. Sizes are pinned by `static_assert` in every header and by `tests/material_mix_test.cpp`.
 - The procedural material record is `static_assert`-pinned in its header and checked by `tests/procedural_material_test.cpp`; the generator binds one record at its private compute binding 0 and the scene binds the 113-record array at set 0 binding 45 (`ProceduralMaterialTable.glsl`).
 - Related APIs: [`../ubo/API.md`](../ubo/API.md), [`../resources/API.md`](../resources/API.md), [`../../shaders/ssbo/README.md`](../../shaders/ssbo/README.md).
+
+
+### Procedural Texture Lab table (`ProceduralLabGpuTable.hpp` / `ProceduralLabEntryGpu.hpp`)
+
+`ProceduralLabEntryGpu` (320 B; offsets: `params` 0, `coverage` 288, `identity` 304) embeds a 288 B `ProceduralTextureParamsGpu` profile plus `coverage = (normalized relative weight, mapping scale, blend intensity, blend softness)` and `identity = (instance id, base material, random variation, enabled)`.
+
+`ProceduralLabGpuTable` (2672 B; offsets: `header` 0, `background` 16, `backgroundResponse` 32, `noiseA` 48, `noiseB` 64, `mapping` 80, `objectInvRotation` 96, `entries[8]` 112) is the fixed-size Procedural Texture Lab composition table owned by `app::ProceduralTextureLabGpu` and bound at set 0 binding 46 (`shaders/ssbo/ProceduralLabTable.glsl`). Both structs are `static_assert`-pinned and checked by `tests/procedural_texture_lab_test.cpp`.

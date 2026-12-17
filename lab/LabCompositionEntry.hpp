@@ -1,0 +1,23 @@
+#pragma once
+
+#include <cstdint>
+
+#include "../services/ProceduralTextureSettings.hpp"
+
+// One material instance inside a lab composition. The coverage amount is
+// independent from ProceduralTextureSettings::primaryFraction /
+// secondaryFraction / jointFraction / accentFraction (those describe the
+// internal composition of a single material).
+struct LabCompositionEntry {
+    uint32_t instanceId = 0;   // unique per composition entry
+    uint32_t baseMaterial = 0; // catalogue index 0..112
+    bool enabled = true;
+    float amount = 1.0f;       // relative coverage weight (>= 0)
+    float scale = 1.0f;        // per-entry mapping scale multiplier
+    float blendIntensity = 0.60f; // spatial blend strength [0..1]
+    float blendSoftness = 0.35f;  // transition softness [0..1]
+    float randomVariation = 0.25f; // per-entry distribution variation [0..1]
+    // Complete editable procedural material parameters; seed is the
+    // independent material seed for this instance.
+    ProceduralTextureSettings settings;
+};

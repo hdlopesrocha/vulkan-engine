@@ -76,3 +76,9 @@ Canonical layout headers require no other include:
 - `SdfModel` maps local SDF space to world (`translate * rotate * scale`); primitives never transform points themselves. Rotation is intrinsic XYZ (`sdfEulerMat`).
 - `SmokeFragBullet` owns the only declaration of the smoke state block (set 1 binding 8) when included by the SDF renderer.
 - Related API: [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`../includes/sdf/API.md`](../includes/sdf/API.md), [`../includes/weather/API.md`](../includes/weather/API.md). Design notes: [`../../docs/`](../../docs/).
+
+
+## Procedural Texture Lab structs (`ProceduralLabGpu.glsl`)
+
+- `struct ProceduralLabEntryGpu { ProceduralTextureParamsGpu params; vec4 coverage; vec4 identity; };` — 320 B: `coverage = (normalized relative weight, mapping scale, blend intensity, blend softness)`, `identity = (instance id, base material, random variation, enabled)`.
+- `struct ProceduralLabGpuTable { uvec4 header; vec4 background; vec4 backgroundResponse; vec4 noiseA; vec4 noiseB; vec4 mapping; vec4 objectInvRotation; ProceduralLabEntryGpu entries[8]; };` — 2672 B; `header = (activeCount, style, noiseAlgorithm, distributionSeed)`, `background = (rgb, backgroundCoverage)`, `backgroundResponse = (roughness, metallic, materialCoverage, mappingScale)`, `noiseA = (noiseScale, frequency, octaves, persistence)`, `noiseB = (domainWarp, cellJitter, contrast, transitionSoftness)`, `mapping = (space, inverseObjectScale, maxBoundLq, maxLiveRelief)`. CPU twins in `vulkan/ssbo/ProceduralLabEntryGpu.hpp` / `ProceduralLabGpuTable.hpp`.
