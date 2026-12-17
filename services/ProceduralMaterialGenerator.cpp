@@ -309,13 +309,25 @@ void ProceduralMaterialGenerator::setActiveProceduralBrushes(
     setActiveSceneBrushes(raw);
 }
 
+void ProceduralMaterialGenerator::setActiveLabComposition(bool active,
+                                                      float maxReliefMeters) {
+    activeLab_ = active;
+    activeLabMaxRelief_ = active
+        ? std::clamp(maxReliefMeters, 0.0f, 64.0f) : 0.0f;
+}
+
 void ProceduralMaterialGenerator::refreshActiveProceduralBases() {
     activeProceduralBases_.clear();
+    activeLabBrushInScene_ = false;
     activeProceduralMixRevision_ = mixLibrary_ ? mixLibrary_->revision() : 0u;
     activeUseFallbackAll_ = !activeProceduralConfigured_;
     if (!activeProceduralConfigured_ || activeRawBrushes_.empty()) return;
     bool unresolvedProcedural = false;
     for (int32_t raw : activeRawBrushes_) {
+        if (isLabBrush(raw)) {
+            activeLabBrushInScene_ = true;
+            continue;
+        }
         const int base = brushBaseIndex(raw);
         if (isProceduralBrush(raw)) {
             const size_t before = activeProceduralBases_.size();
@@ -352,7 +364,7 @@ void ProceduralMaterialGenerator::refreshActiveProceduralBases() {
 }
 
 float ProceduralMaterialGenerator::maxSdfReliefMeters() const {
-    float maximum = 0.0f;
+    float maximum = activeLab_ ? activeLabMaxRelief_ : 0.0f;
     if (activeUseFallbackAll_) {
         for (uint32_t base = 0; base < baseCount_ && base < settings_.size(); ++base) {
             const ProceduralTextureSettings& s = settings_[base];
@@ -377,6 +389,7 @@ float ProceduralMaterialGenerator::maxSdfReliefMeters() const {
 }
 
 bool ProceduralMaterialGenerator::hasActiveProceduralMaterials() const {
+    if (activeLab_) return true;
     if (activeUseFallbackAll_) {
         for (uint32_t base = 0; base < baseCount_ && base < settings_.size(); ++base)
             if (settings_[base].sdfEnabled) return true;
@@ -390,6 +403,7 @@ bool ProceduralMaterialGenerator::hasActiveProceduralMaterials() const {
 }
 
 bool ProceduralMaterialGenerator::hasActiveSdfMaterials() const {
+    if (activeLab_ && activeLabMaxRelief_ > 1.0e-6f) return true;
     if (activeUseFallbackAll_) {
         for (uint32_t base = 0; base < baseCount_ && base < settings_.size(); ++base) {
             const ProceduralTextureSettings& s = settings_[base];

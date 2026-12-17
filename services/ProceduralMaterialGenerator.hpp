@@ -168,6 +168,11 @@ public:
     // defaults; an unconfigured generator or an unresolvable active procedural
     // brush keeps the conservative all-profile fallback.
     void setActiveSceneBrushes(const std::vector<int32_t>& rawBrushes);
+    // Procedural Texture Lab active-composition gate. The reserved lab brush
+    // resolves through the lab GPU table rather than a base profile; these
+    // flags let the app include the lab's live relief in the shader-variant and
+    // root rejection-box decisions without touching generator cache slots.
+    void setActiveLabComposition(bool active, float maxReliefMeters);
     void setActiveProceduralBrushes(const std::vector<uint32_t>& bases);
     [[nodiscard]] bool activeProceduralBrushConfigured() const {
         return activeProceduralConfigured_;
@@ -304,6 +309,9 @@ private:
     uint64_t activeProceduralMixRevision_ = 0;
     bool activeProceduralConfigured_ = false;
     bool activeUseFallbackAll_ = true;
+    bool activeLab_ = false;
+    bool activeLabBrushInScene_ = false;
+    float activeLabMaxRelief_ = 0.0f;
     std::vector<int> baseToSlot_;
     std::vector<int> slotBase_;
     std::vector<uint64_t> slotLastUse_;
