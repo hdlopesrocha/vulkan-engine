@@ -4,7 +4,8 @@
 
 \section*{Organisation of the set}
 
-The documentation system has two layers, both versioned with the code:
+The documentation system has two maintained layers plus a historical report
+archive, all versioned with the code:
 
 \begin{description}[leftmargin=1.4em,style=nextline]
   \item[Folder README and API files]
@@ -17,6 +18,11 @@ The documentation system has two layers, both versioned with the code:
   the implementation and its verification. It is split into parts and chapter
   files under \file{docs/handbook/}, with shared preamble, figures and figure
   generators.
+  \item[Archived reports]
+  Dated performance, RenderDoc and dead-code reports under
+  \file{docs/reports/}. They preserve measurements, data, figures and report
+  specifications/templates, but are not updated as current truth; the handbook
+  and source/tests remain authoritative.
 \end{description}
 
 \section*{Reading paths}

@@ -1,0 +1,18 @@
+category,cost,pct
+Runtime / unwinder,80787336,39.36
+STL / templates,67902352,33.08
+Unknown,24962435,12.16
+Other,20922272,10.19
+Vulkan engine,5394443,2.63
+Math,1894816,0.92
+Services,1161142,0.57
+App,1077741,0.53
+Backtrace symbolization,503720,0.25
+Scene loaders,207434,0.10
+SDF primitives,164304,0.08
+Events,108696,0.05
+Octree / meshing,82040,0.04
+Utils,64064,0.03
+Models / trees,20328,0.01
+System / STL,12544,0.01
+Weather,4200,0.00

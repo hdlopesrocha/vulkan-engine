@@ -1,0 +1,9 @@
+case,scene,load_ms,forest_ms,table_build_ms,table_publish_ms,table_upload_ms,table_nodes,roots
+main_default,Main,15346.2,19193.2,674.6,98.5,98.5,683522,11
+main_cork,Main,15126.9,18414.8,656.8,226.0,226.0,683522,11
+main_notrees,Main,7051.2,0.0,542.2,10.8,10.8,464502,2
+test_default,Test,20.4,0.0,1.2,3.6,3.6,898,2
+lisbon_default,Lisbon,64593.7,21417.0,4078.4,100.6,100.6,2403722,16
+lisbon_notrees,Lisbon,41936.1,0.0,2760.2,95.7,95.7,2208718,7
+madeira_default,Madeira,40867.4,23442.7,2847.8,90.5,90.5,2195168,11
+madeira_notrees,Madeira,17388.6,0.0,3751.7,56.9,56.8,2006176,2

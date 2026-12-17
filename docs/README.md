@@ -1,6 +1,6 @@
 # `docs/`
 
-Documentation for the Vulkan Engine. It has two complementary layers:
+Documentation for the Vulkan Engine. It has three complementary areas:
 
 1. **The definitive handbook** in [`handbook/`](handbook/README.md) — a
    structured, figure-rich, multi-file LaTeX book covering every subsystem,
@@ -9,13 +9,12 @@ Documentation for the Vulkan Engine. It has two complementary layers:
    `logs/handbook/`.
 2. **Topic notes and local references** — Markdown design notes in this folder
    plus the per-folder `README.md`/`API.md` files throughout the source tree.
-
-Historical standalone LaTeX reports (dead-code snapshots, QEF caching analyses,
-pre-unification pipeline audits, old performance/ RenderDoc investigations and
-obsolete proposals) were removed when the handbook became the definitive
-documentation system. Retired or rejected mechanisms are recorded only as
-decision records in the handbook; links and folder READMEs no longer point to
-deleted reports.
+3. **Historical report archive** in [`reports/`](reports/README.md) — preserved
+   performance, RenderDoc and dead-code reports with their data, figures and
+   reusable report specifications/template. They are dated engineering
+   evidence, not current truth; the handbook and source/tests are authoritative
+   for live behaviour. Retired or rejected mechanisms are recorded as decision
+   records in the handbook.
 
 ## Handbook
 
@@ -33,6 +32,17 @@ deleted reports.
 | `handbook/chapters/world/` | Scenes/worlds, weather/sky/atmosphere/Moon/lighting, water/droplets, vegetation/trees/foliage, services/media. |
 | `handbook/chapters/quality/` | Agent server/input/UI, validation/testing, performance method/measurements, decision register. |
 | `handbook/appendices/` | Module map, runtime controls, debug catalogue, glossary, figure provenance, references. |
+
+## Reports archive
+
+| Entry | Purpose |
+|---|---|
+| [`reports/README.md`](reports/README.md) | Archive index, evidence-class specification and report-template/build rules. |
+| [`reports/performance.md`](reports/performance.md) | Iteration-3 performance audit archive, reusable performance report template, evidence rules and severity rubric. |
+| [`reports/performance.tex`](reports/performance.tex) | Consolidated CPU/GPU performance audit and T1–T13 remediation register. |
+| [`reports/performance_report.tex`](reports/performance_report.tex) | Rendering performance report: techniques inventory, measured budgets and ray-marcher culling/occlusion plan. |
+| [`reports/dead_code_01.tex`](reports/dead_code_01.tex), [`dead_code_02.tex`](reports/dead_code_02.tex), [`dead_code_03.tex`](reports/dead_code_03.tex) | Dead-code audits at three snapshots. |
+| [`reports/renderdoc/README.md`](reports/renderdoc/README.md) | RenderDoc investigations, capture/table inputs, figures and reproducible tools. |
 
 ## Topic notes
 
@@ -68,11 +78,16 @@ deleted reports.
 
 ## Notes
 
-- The handbook is the only active LaTeX documentation system. Its sources are
+- The handbook is the definitive active LaTeX documentation. Its sources are
   committed; PDFs and LaTeX intermediates are build outputs under
   `logs/handbook/` (ignored). Curated handbook figures under
   `docs/handbook/figures/{charts,generated}/` are committed report inputs, like
   the theme data assets; runtime captures/logs belong under `logs/<task>/`.
+- Historical report sources and their committed data/figures live under
+  `docs/reports/`; build their PDFs under `logs/reports/`. Follow the report
+  specification/template in `docs/reports/README.md` and
+  `docs/reports/performance.md`; do not treat historical snapshots as current
+  behaviour or copy their stale claims into the handbook.
 - Every code folder's `README.md` is the file map and folder overview; every
   code folder's `API.md` carries signature-level contracts. Update them with
   changes, together with the matching handbook chapter and figure references.

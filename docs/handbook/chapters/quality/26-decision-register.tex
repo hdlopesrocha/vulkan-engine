@@ -500,7 +500,7 @@ changes restart the scene server (clients reconnect). \textbf{Evidence:}
 \fpath{server/}, \fpath{app/AgentController.*}, \fpath{docs/agent-api.md},
 \fpath{docs/scene-windows.md}, \fpath{vulkan/renderer/sceneview/}.
 
-\paragraph{ADR-24 --- Documentation architecture: local truth plus definitive handbook (\statusCurrent).}
+\paragraph{ADR-24 --- Documentation architecture: local truth, definitive handbook and dated report archive (\statusCurrent).}
 \textbf{Context:} historical standalone reports, dead-code snapshots and
 obsolete audit PDFs drifted from the code and duplicated contradictory
 counts. \textbf{Decision:} every code folder keeps a \code{README.md} file map
@@ -508,11 +508,15 @@ and signature-level \code{API.md}; this handbook in \fpath{docs/handbook/} is
 the single cross-cutting LaTeX explanation, built by \code{make docs}.
 Figures are editable TikZ, Graphviz/matplotlib generated charts with recorded
 data sources, or explicitly labelled AI concept art that is never treated as
-evidence; generated runtime captures stay under \fpath{logs/<task>/}. Stale
-reports are retired rather than left beside current ones. \textbf{Consequences:}
-a code change must update the local README/API, the relevant handbook
-chapter/figures and any parent index; historical tables are cited only with
-their date/scope caveats. \textbf{Evidence:} \fpath{docs/handbook/README.md},
+evidence; generated runtime captures stay under \fpath{logs/<task>/}.
+Historical performance, RenderDoc and dead-code reports are preserved as dated
+snapshots under \fpath{docs/reports/} with their evidence-class specifications,
+reusable report template, committed data/figures and tools; they are not
+maintained as parallel current truth. \textbf{Consequences:} a code change must
+update the local README/API, the relevant handbook chapter/figures and any
+parent index; stale claims are removed from the handbook, and historical
+tables are cited only with their date/scope caveats. \textbf{Evidence:}
+\fpath{docs/handbook/README.md}, \fpath{docs/reports/README.md},
 \fpath{docs/handbook/tools/generate_charts.py}, \fpath{AGENTS.md},
 \fpath{logs/README.md}.
 

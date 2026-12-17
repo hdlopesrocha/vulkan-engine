@@ -1,0 +1,116 @@
+# `docs/reports/`
+
+Historical report archive and reusable report specifications for the Vulkan
+Engine. The definitive, current documentation remains the handbook in
+[`../handbook/`](../handbook/README.md) plus the folder `README.md`/`API.md`
+files; reports in this folder are preserved as dated engineering evidence and
+must not be read as current defaults or live-feature documentation.
+
+## Contents
+
+| Path | Report / contents |
+|---|---|
+| [`performance.md`](performance.md) | Iteration-3 performance audit archive, **reusable performance report template**, section contract, evidence rules and severity rubric. |
+| [`performance.tex`](performance.tex) | Consolidated CPU/GPU performance audit: steady matrix, load/first-interactive budgets, callgrind/RenderDoc evidence, T1–T13 repair register and final classification. |
+| [`performance_report.tex`](performance_report.tex) | Rendering performance report: techniques/effects inventory, measured Minimal/Maximum budgets, split trace/shade/water architecture, visibility overhead and exact culling/occlusion plan. |
+| [`dead_code_01.tex`](dead_code_01.tex) | Baseline dead-code audit (commit `6ba38f1`): uncalled methods, vestigial state, orphan files and duplicated blocks. |
+| [`dead_code_02.tex`](dead_code_02.tex) | Residual dead-code sweep after report 01: remaining methods, whole units, inline accessors and dead feature paths. |
+| [`dead_code_03.tex`](dead_code_03.tex) | Whole-unit deletions, dormant raster/culling paths, unused shader families and include-graph cleanup. |
+| [`renderdoc/README.md`](renderdoc/README.md) | RenderDoc-assisted performance investigations index; reports, committed capture/table inputs, figures and reproducible parsers. |
+
+### RenderDoc reports
+
+| Path | Report |
+|---|---|
+| [`renderdoc/renderdoc_analysis.tex`](renderdoc/renderdoc_analysis.tex) | Octree SDF raymarcher RenderDoc capture investigation and recommendations R1–R5. |
+| [`renderdoc/mainscene_loader_rendering.tex`](renderdoc/mainscene_loader_rendering.tex) | Main scene loader and rendering audit: loader phases, tree workers, table publish, shadow budget and frame budget. |
+| [`renderdoc/scene_forest_performance.tex`](renderdoc/scene_forest_performance.tex) | Scene forest performance and RenderDoc audit for Main, Lisbon, Madeira and Test. |
+| [`renderdoc/performance_iteration4.tex`](renderdoc/performance_iteration4.tex) | RenderDoc + callgrind iteration 4 with `iteration4_callgrind.tex`, actionable companion `iteration4_plan.md`, tables and figures. |
+| [`renderdoc/procedural_testshape_slowdown.md`](renderdoc/procedural_testshape_slowdown.md) / [`.tex`](renderdoc/procedural_testshape_slowdown.tex) | Procedural-material TestShape slowdown investigation: loaded vs procedural capture pair, SPIR-V growth, A/B evidence and resolution. |
+
+The RenderDoc folder also keeps its committed report inputs:
+`renderdoc/data/` (capture/table extracts), `renderdoc/figures/` (report
+figures and screenshots) and `renderdoc/tools/` (reproducible parsers, chart
+generators and capture helpers). Raw `.rdc` captures, XML exports and transient
+logs stay outside the repository under `logs/` or the tuning host.
+
+## Report specifications
+
+Reports use the same evidence and writing specifications defined for the
+performance investigations (the full template is in
+[`performance.md`](performance.md#template-for-a-performance-report)):
+
+### Evidence classes
+
+| Tag | Meaning |
+|---|---|
+| `[M]` | Measured: engine timestamp, phase timer, GPU query or benchmark log line. |
+| `[C]` | RenderDoc capture / XML export or decoded capture statistic. |
+| `[D]` | Decoded shipped debug view or diagnostic image. |
+| `[S]` | Static source, Git, shader bytecode/SPIR-V or build observation. |
+| `[E]` | Estimate with the arithmetic/assumptions stated; never presented as measured. |
+
+### Required report contract
+
+1. **Claim, then evidence.** State build flags, command, host/device, clean vs
+   loaded host state and exact capture/hash gate. Every headline number must
+   appear in a measured-budget table with its source (`file:line` or log line).
+2. **Measured vs inferred.** Mark estimates as estimates; report counts and
+   shares as portable and wall times as host-dependent. Keep clean and
+   variance runs distinct.
+3. **Counts before adjectives.** Put the count, denominator and source in a
+   table before using it in prose.
+4. **Issues have a full record.** Evidence, measured cost, mechanism, minimal
+   fix, expected effect and validation clause; use the issue IDs and severity
+   rubric in `performance.md` (Critical/High/Medium/Low).
+5. **Historical snapshots stay dated.** Do not rewrite a historical report to
+   pretend a retired mechanism is current; add a dated follow-up or note.
+   Reports reference retired files only as history — the handbook and current
+   source/tests are authoritative for live behaviour.
+6. **Reproducible build.** Keep LaTeX sources, Markdown companions, data and
+   figures committed; build PDFs and intermediates under `logs/reports/` (never
+   beside the sources). Verify compilation and references before committing.
+
+The performance template file skeleton, section contract, evidence rules and
+severity rubric live in
+[`performance.md`](performance.md#template-for-a-performance-report). The
+RenderDoc reports additionally follow `[M]/[C]/[D]/[S]/[E]` evidence labels and
+keep capture-derived tables/figure inputs under `renderdoc/`.
+
+### Building report PDFs
+
+Build from the report's directory so relative `\input`/`\includegraphics`
+paths resolve; send all outputs to `logs/reports/`:
+
+```sh
+# Top-level reports (performance, performance_report, dead_code_*), from repo root
+cd docs/reports
+mkdir -p ../../logs/reports/performance
+pdflatex -interaction=nonstopmode -halt-on-error \
+    -output-directory=../../logs/reports/performance performance.tex
+pdflatex -interaction=nonstopmode -halt-on-error \
+    -output-directory=../../logs/reports/performance performance.tex
+
+# RenderDoc reports, from repo root
+cd docs/reports/renderdoc
+mkdir -p ../../../logs/reports/renderdoc
+pdflatex -interaction=nonstopmode -halt-on-error \
+    -output-directory=../../../logs/reports/renderdoc performance_iteration4.tex
+```
+
+Run `pdflatex` twice for references/tables and check the log for undefined
+references or layout errors. `logs/` is git-ignored.
+
+## Maintenance rules
+
+- The handbook in [`../handbook/`](../handbook/README.md) is the definitive
+  current synthesis; update it and the owning folder `README.md`/`API.md` for
+  code changes. Reports in this folder are archival evidence, linked from the
+  handbook only with their date/scope caveat.
+- New performance/RenderDoc/dead-code reports follow the template and evidence
+  rules above and are indexed here. Keep report IDs/titles stable and date the
+  snapshot; do not leave contradictory current claims in the handbook.
+- Keep report inputs (data tables, figures, helper scripts) with the report
+  that owns them; large captures, raw logs and generated PDFs stay out of git.
+- Documentation build rules are in [`../../AGENTS.md`](../../AGENTS.md); build
+  the handbook with `make docs` (see [`../handbook/README.md`](../handbook/README.md)).

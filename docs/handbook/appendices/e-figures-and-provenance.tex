@@ -3,10 +3,11 @@
 
 This appendix documents how the definitive handbook is structured, built and
 illustrated, where each figure comes from, and how new figures must be added.
-The handbook supersedes historical standalone reports, dead-code snapshots and
-obsolete performance/pipeline audit PDFs; those are not copied into this book.
-Retired or rejected mechanisms appear only as short records in
-\cref{chap:decisions}. Local folder \code{README.md} and \code{API.md} files
+The handbook supersedes the historical standalone reports, dead-code snapshots
+and performance/pipeline audits for current behaviour; those sources (together
+with their committed data, figures and tools) are preserved as dated snapshots
+under \fpath{docs/reports/} rather than copied into this book. Retired or
+rejected mechanisms appear only as short records in \cref{chap:decisions}. Local folder \code{README.md} and \code{API.md} files
 remain the per-folder truth for files, signatures and byte layouts, while the
 handbook is the cross-cutting explanation and visual synthesis.
 
@@ -62,8 +63,9 @@ styles rather than defining a private preamble or shadow macro set.
 A mechanism, signature, binding, runtime control, debug view, test or measured
 decision change is not complete until the owning folder \code{README.md}/\code{API.md},
 the relevant handbook chapter/figure/decision record and any parent index are
-updated in the same change. Historical reports are superseded rather than
-maintained beside current documentation; stale claims are deleted, not kept as
+updated in the same change. Historical reports are archived under
+\fpath{docs/reports/} as dated snapshots rather than maintained beside current
+documentation; stale claims are removed from the handbook, not kept as
 alternate truth.
 \end{keyidea}
 
@@ -276,9 +278,10 @@ File & Subject & Label / chapter / caveat \\
 
 \begin{retiredbox}[Historical reports are not parallel truth]
 Older independent reports, dead-code audits, pre-unification pipeline audits
-and obsolete performance tables under \fpath{docs/} are historical inputs or
-were retired. When a fact is needed in the handbook, take it from the current
-source/tests and place it in the owning chapter or decision record with its
-scope stated; do not copy stale reports wholesale or imply retired mechanisms
-remain supported.
+and obsolete performance tables are archived as historical snapshots under
+\fpath{docs/reports/} (with their committed data, figures, tools and evidence
+specifications); they are not current truth. When a fact is needed in the
+handbook, take it from the current source/tests and place it in the owning
+chapter or decision record with its scope stated; do not copy stale reports
+wholesale or imply retired mechanisms remain supported.
 \end{retiredbox}

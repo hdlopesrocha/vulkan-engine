@@ -1,0 +1,3 @@
+mode,cards_total,cards_visible,cards_drawn,max_layers,coverage_pct,p50_layers,p90_layers,p99_layers
+rendered,161664,53952,13080,60,7.27,6,21,35
+maximal,161664,161664,161664,62,10.468,7,21,35

@@ -1,0 +1,8 @@
+case,base_case,variant,gpu_ms,traversal_ms,solid_ms,cpu_update_ms,cpu_record_ms,delta_gpu_ms,delta_traversal_ms,delta_solid_ms,delta_cpu_record_ms
+main_default_noval,main_default,validation_off,45.423,40.184,4.562,3.566,1.596,0.171,0.160,-0.021,-2.317
+main_noshadows,main_default,no_shadows,42.660,40.447,1.619,3.479,3.588,-2.592,0.423,-2.964,-0.325
+test_noshadows,test_default,no_shadows,62.610,60.428,1.416,0.403,4.037,-2.879,-0.255,-2.597,-0.144
+main_repeat,main_default,repeat,44.899,39.725,4.535,3.524,3.823,-0.353,-0.299,-0.048,-0.090
+lisbon_noshadows,lisbon_default,no_shadows,204.985,119.851,84.604,3.411,3.368,-41.308,-2.738,-38.575,0.312
+lisbon_norefl,lisbon_default,no_reflections,185.562,118.286,66.720,3.224,3.311,-60.731,-4.303,-56.459,0.255
+madeira_norefl,madeira_default,no_reflections,142.100,64.498,77.071,3.139,2.799,-53.309,-1.751,-51.509,-0.207

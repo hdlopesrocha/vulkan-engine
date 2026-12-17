@@ -1,0 +1,111 @@
+{
+ "eventId": 248,
+ "name": "vkCmdDrawIndexed()",
+ "numIndices": 4713,
+ "numInstances": 1,
+ "dispatch": [
+  0,
+  0,
+  0
+ ],
+ "dispatchThreads": [
+  0,
+  0,
+  0
+ ],
+ "outputs": [
+  "ResourceId::128"
+ ],
+ "depthOut": "ResourceId::434",
+ "topology": "Topology.TriangleList",
+ "viewport": [
+  0.0,
+  0.0,
+  1280.0,
+  720.0,
+  0.0,
+  1.0
+ ],
+ "scissor": [
+  1,
+  43,
+  1278,
+  660,
+  true
+ ],
+ "graphicsPipeline": "ResourceId::465",
+ "computePipeline": "ResourceId::4822",
+ "outputTargets": [
+  {
+   "resource": "ResourceId::128",
+   "format": "B8G8R8A8_SRGB",
+   "name": "Swapchain Image 128"
+  }
+ ],
+ "depthTarget": {
+  "resource": "ResourceId::434",
+  "format": "D32"
+ },
+ "shaders": [
+  {
+   "stage": "vertex",
+   "resourceId": "ResourceId::463",
+   "entryPoint": "main",
+   "name": "Shader Module 463",
+   "byteSize": 0,
+   "used": [
+    {
+     "kind": "cb",
+     "binding": 0,
+     "arrayElement": 0,
+     "byteOffset": 0,
+     "byteSize": 1,
+     "resource": "ResourceId::439",
+     "resourceName": "Command Buffer 439",
+     "resourceBytes": 0,
+     "format": "Undefined"
+    }
+   ]
+  },
+  {
+   "stage": "fragment",
+   "resourceId": "ResourceId::464",
+   "entryPoint": "main",
+   "name": "Shader Module 464",
+   "byteSize": 0,
+   "used": [
+    {
+     "kind": "ro",
+     "binding": 0,
+     "arrayElement": 0,
+     "byteOffset": 0,
+     "byteSize": 1,
+     "resource": "ResourceId::471",
+     "resourceName": "2D Image 471",
+     "resourceBytes": 0,
+     "format": "R8G8B8A8_UNORM"
+    }
+   ]
+  },
+  {
+   "stage": "compute",
+   "resourceId": "ResourceId::4779",
+   "entryPoint": "main",
+   "name": "Shader Module 4779",
+   "byteSize": 0,
+   "used": [
+    {
+     "kind": "cb",
+     "binding": 0,
+     "arrayElement": 0,
+     "byteOffset": 0,
+     "byteSize": 1,
+     "resource": "ResourceId::439",
+     "resourceName": "Command Buffer 439",
+     "resourceBytes": 0,
+     "format": "Undefined"
+    }
+   ]
+  }
+ ]
+}

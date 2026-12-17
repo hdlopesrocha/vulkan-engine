@@ -199,8 +199,11 @@ The definitive LaTeX documentation system is the **Vulkan Engine Handbook** in
 multi-file book covering every technique, module, component, algorithm and
 design decision, built with `make docs` into `logs/handbook/main.pdf`. It
 includes TikZ architecture/algorithm diagrams, generated charts, AI concept
-art and code/data-layout references; retired or unimplemented reports have been
-removed and only current implementations are documented as live.
+art and code/data-layout references; only current implementations are
+documented as live in the handbook. Historical performance, RenderDoc and
+dead-code reports are preserved separately in
+[`docs/reports/`](docs/reports/README.md) with their evidence rules and reusable
+report template; they are dated archive evidence, not current defaults.
 
 Every source folder also has a `README.md` that indexes its files and explains
 how the folder participates in the engine. Code folders have an `API.md` with
@@ -214,6 +217,7 @@ top-level API index are in [API.md](API.md); topic design notes live under
 |------|-----------|
 | **Definitive handbook (LaTeX, visual, all modules)** | [docs/handbook/README.md](docs/handbook/README.md) · [docs/handbook/main.tex](docs/handbook/main.tex) |
 | Documentation index and topic notes | [docs/README.md](docs/README.md) |
+| Historical performance, RenderDoc and dead-code reports | [docs/reports/README.md](docs/reports/README.md) · [report template](docs/reports/performance.md#template-for-a-performance-report) |
 | Scene-owned lighting and weather | [docs/scene-lighting.md](docs/scene-lighting.md) |
 | Moon rendering, Moon Illusion and Moonlight | [docs/celestial-sky.md](docs/celestial-sky.md), [handbook ch. 19](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) |
 | Surface texture mapping algorithms and diagnostics | [docs/surface_texture_mapping.md](docs/surface_texture_mapping.md), [handbook ch. 15](docs/handbook/chapters/materials/15-surface-mapping.tex) |
@@ -270,6 +274,11 @@ Documentation is part of the change, not an afterthought:
   mechanism, algorithm, layout, runtime control, debug view, measurement or
   design decision changes; keep figures reproducible and remove stale sections.
   Build and verify the book with `make docs` (output `logs/handbook/main.pdf`).
+- Keep archival performance/RenderDoc/dead-code reports under `docs/reports/`
+  (following their README evidence specification and `performance.md`
+  template); build report PDFs under `logs/reports/`, never beside sources.
+  Reports are historical snapshots and must not contradict current handbook
+  claims or be presented as live behaviour.
 - Prefer the folder README for local detail and keep this page short. If a
   section here grows beyond a summary, move it to the owning folder and leave a
   link.

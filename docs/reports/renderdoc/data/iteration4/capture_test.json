@@ -1,0 +1,32 @@
+{
+  "tag": "test",
+  "capture": "test_frame3558.rdc",
+  "capture_size_bytes": 1431489108,
+  "driver": "Vulkan",
+  "chunks": 1389,
+  "unique_chunk_names": 60,
+  "draws": 5,
+  "draw_calls": {
+    "vkCmdDraw": 5
+  },
+  "dispatches": 5,
+  "dispatch_calls": {
+    "vkCmdDispatch": 5
+  },
+  "pipeline_barriers": 67,
+  "pipeline_binds": 12,
+  "descriptor_binds": 11,
+  "descriptor_updates": 2,
+  "begin_rendering": 7,
+  "end_rendering": 7,
+  "command_buffers": 9,
+  "queue_submits": 17,
+  "images": 84,
+  "buffers": 40,
+  "image_views": 524,
+  "shader_modules": 13,
+  "graphics_pipelines": 7,
+  "compute_pipelines": 3,
+  "copy_commands": 5,
+  "clears": 0
+}

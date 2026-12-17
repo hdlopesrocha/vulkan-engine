@@ -1,0 +1,1137 @@
+{
+ "textures": [
+  {
+   "id": "ResourceId::128",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::129",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::130",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::131",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::434",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::471",
+   "name": "",
+   "width": 512,
+   "height": 128,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 262144
+  },
+  {
+   "id": "ResourceId::565",
+   "name": "",
+   "width": 256,
+   "height": 256,
+   "depth": 1,
+   "arraySize": 60,
+   "mips": 9,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 20971440
+  },
+  {
+   "id": "ResourceId::627",
+   "name": "",
+   "width": 256,
+   "height": 256,
+   "depth": 1,
+   "arraySize": 60,
+   "mips": 9,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 20971440
+  },
+  {
+   "id": "ResourceId::691",
+   "name": "",
+   "width": 256,
+   "height": 256,
+   "depth": 1,
+   "arraySize": 60,
+   "mips": 1,
+   "samples": 1,
+   "format": "R32_FLOAT",
+   "dimension": "2",
+   "byteSize": 15728640
+  },
+  {
+   "id": "ResourceId::753",
+   "name": "",
+   "width": 256,
+   "height": 256,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 262144
+  },
+  {
+   "id": "ResourceId::979",
+   "name": "",
+   "width": 1024,
+   "height": 1024,
+   "depth": 1,
+   "arraySize": 40,
+   "mips": 11,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 223696160
+  },
+  {
+   "id": "ResourceId::984",
+   "name": "",
+   "width": 1024,
+   "height": 1024,
+   "depth": 1,
+   "arraySize": 40,
+   "mips": 11,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 223696160
+  },
+  {
+   "id": "ResourceId::989",
+   "name": "",
+   "width": 1024,
+   "height": 1024,
+   "depth": 1,
+   "arraySize": 40,
+   "mips": 11,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 223696160
+  },
+  {
+   "id": "ResourceId::994",
+   "name": "",
+   "width": 1024,
+   "height": 1024,
+   "depth": 1,
+   "arraySize": 40,
+   "mips": 11,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 223696160
+  },
+  {
+   "id": "ResourceId::999",
+   "name": "",
+   "width": 1024,
+   "height": 1024,
+   "depth": 1,
+   "arraySize": 40,
+   "mips": 11,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 223696160
+  },
+  {
+   "id": "ResourceId::4346",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4347",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4355",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4363",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4371",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4372",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4378",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4386",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4387",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4390",
+   "name": "",
+   "width": 2048,
+   "height": 1024,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 8388608
+  },
+  {
+   "id": "ResourceId::4398",
+   "name": "",
+   "width": 2048,
+   "height": 1024,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 8388608
+  },
+  {
+   "id": "ResourceId::4400",
+   "name": "",
+   "width": 2048,
+   "height": 1024,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 8388608
+  },
+  {
+   "id": "ResourceId::4406",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4408",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4417",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4420",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4426",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4427",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4435",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4436",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4446",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4450",
+   "name": "",
+   "width": 1,
+   "height": 1,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 4
+  },
+  {
+   "id": "ResourceId::4455",
+   "name": "",
+   "width": 512,
+   "height": 512,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "R8G8B8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 1048576
+  },
+  {
+   "id": "ResourceId::4460",
+   "name": "",
+   "width": 1,
+   "height": 1,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 4
+  },
+  {
+   "id": "ResourceId::4504",
+   "name": "",
+   "width": 512,
+   "height": 512,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "R8G8B8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 1048576
+  },
+  {
+   "id": "ResourceId::4570",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4574",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4578",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4582",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4586",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4590",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4594",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4599",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4604",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4610",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4614",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4618",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4622",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4626",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4630",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4637",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4644",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4649",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4695",
+   "name": "",
+   "width": 1,
+   "height": 1,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 4
+  },
+  {
+   "id": "ResourceId::4705",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4707",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4709",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4711",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4713",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "B8G8R8A8_SRGB",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4715",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "D32",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4905",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 3686400
+  },
+  {
+   "id": "ResourceId::4907",
+   "name": "",
+   "width": 1280,
+   "height": 720,
+   "depth": 1,
+   "arraySize": 1,
+   "mips": 1,
+   "samples": 1,
+   "format": "R8G8B8A8_UNORM",
+   "dimension": "2",
+   "byteSize": 3686400
+  }
+ ],
+ "buffers": [
+  {
+   "id": "ResourceId::529",
+   "name": "",
+   "length": 320
+  },
+  {
+   "id": "ResourceId::538",
+   "name": "",
+   "length": 2304
+  },
+  {
+   "id": "ResourceId::542",
+   "name": "",
+   "length": 144
+  },
+  {
+   "id": "ResourceId::546",
+   "name": "",
+   "length": 256
+  },
+  {
+   "id": "ResourceId::550",
+   "name": "",
+   "length": 24
+  },
+  {
+   "id": "ResourceId::559",
+   "name": "",
+   "length": 1048576
+  },
+  {
+   "id": "ResourceId::562",
+   "name": "",
+   "length": 1048576
+  },
+  {
+   "id": "ResourceId::771",
+   "name": "",
+   "length": 3840
+  },
+  {
+   "id": "ResourceId::4209",
+   "name": "",
+   "length": 9328
+  },
+  {
+   "id": "ResourceId::4210",
+   "name": "",
+   "length": 512
+  },
+  {
+   "id": "ResourceId::4351",
+   "name": "",
+   "length": 80
+  },
+  {
+   "id": "ResourceId::4362",
+   "name": "",
+   "length": 320
+  },
+  {
+   "id": "ResourceId::4689",
+   "name": "",
+   "length": 288
+  },
+  {
+   "id": "ResourceId::4690",
+   "name": "",
+   "length": 288
+  },
+  {
+   "id": "ResourceId::4691",
+   "name": "",
+   "length": 288
+  },
+  {
+   "id": "ResourceId::4692",
+   "name": "",
+   "length": 240
+  },
+  {
+   "id": "ResourceId::4693",
+   "name": "",
+   "length": 2016
+  },
+  {
+   "id": "ResourceId::4694",
+   "name": "",
+   "length": 32
+  },
+  {
+   "id": "ResourceId::4700",
+   "name": "",
+   "length": 784
+  },
+  {
+   "id": "ResourceId::4703",
+   "name": "",
+   "length": 784
+  },
+  {
+   "id": "ResourceId::4704",
+   "name": "",
+   "length": 784
+  },
+  {
+   "id": "ResourceId::4721",
+   "name": "",
+   "length": 336
+  },
+  {
+   "id": "ResourceId::4738",
+   "name": "",
+   "length": 176
+  },
+  {
+   "id": "ResourceId::4743",
+   "name": "",
+   "length": 1856
+  },
+  {
+   "id": "ResourceId::4744",
+   "name": "",
+   "length": 1856
+  },
+  {
+   "id": "ResourceId::4745",
+   "name": "",
+   "length": 1856
+  },
+  {
+   "id": "ResourceId::4750",
+   "name": "",
+   "length": 20
+  },
+  {
+   "id": "ResourceId::4751",
+   "name": "",
+   "length": 64
+  },
+  {
+   "id": "ResourceId::4756",
+   "name": "",
+   "length": 20
+  },
+  {
+   "id": "ResourceId::4762",
+   "name": "",
+   "length": 8
+  },
+  {
+   "id": "ResourceId::4770",
+   "name": "",
+   "length": 4
+  },
+  {
+   "id": "ResourceId::4772",
+   "name": "",
+   "length": 4
+  },
+  {
+   "id": "ResourceId::4776",
+   "name": "",
+   "length": 16
+  },
+  {
+   "id": "ResourceId::4785",
+   "name": "",
+   "length": 16
+  },
+  {
+   "id": "ResourceId::4787",
+   "name": "",
+   "length": 256
+  },
+  {
+   "id": "ResourceId::4793",
+   "name": "",
+   "length": 2560
+  },
+  {
+   "id": "ResourceId::4794",
+   "name": "",
+   "length": 8192
+  },
+  {
+   "id": "ResourceId::4799",
+   "name": "",
+   "length": 2560
+  },
+  {
+   "id": "ResourceId::4805",
+   "name": "",
+   "length": 1024
+  },
+  {
+   "id": "ResourceId::4813",
+   "name": "",
+   "length": 4
+  },
+  {
+   "id": "ResourceId::4815",
+   "name": "",
+   "length": 4
+  },
+  {
+   "id": "ResourceId::4827",
+   "name": "",
+   "length": 16
+  },
+  {
+   "id": "ResourceId::4829",
+   "name": "",
+   "length": 256
+  },
+  {
+   "id": "ResourceId::4836",
+   "name": "",
+   "length": 268435456
+  },
+  {
+   "id": "ResourceId::4839",
+   "name": "",
+   "length": 33554432
+  },
+  {
+   "id": "ResourceId::4864",
+   "name": "",
+   "length": 81920
+  },
+  {
+   "id": "ResourceId::4866",
+   "name": "",
+   "length": 4
+  },
+  {
+   "id": "ResourceId::4868",
+   "name": "",
+   "length": 81920
+  },
+  {
+   "id": "ResourceId::4870",
+   "name": "",
+   "length": 4
+  },
+  {
+   "id": "ResourceId::15617",
+   "name": "",
+   "length": 39761664
+  },
+  {
+   "id": "ResourceId::15620",
+   "name": "",
+   "length": 96
+  },
+  {
+   "id": "ResourceId::15621",
+   "name": "",
+   "length": 13253888
+  }
+ ]
+}

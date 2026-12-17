@@ -1,0 +1,167 @@
+=== main_default (Main, default camera, global forest)
+[load] global trees placement 1170.51 ms
+[load] global trees bake 11844.1 ms
+[load] loader total 18770.5 ms
+LocalScene::loadScene Ok! 18.770518s
+[LocalScene] SDF raymarch table: 464502 nodes across 2 terrain layer(s); surfaceSeen=464500 pruned=0 solidChildren=198589 emptyChildren=242519 maxDepth=13 infCornerNodes=0
+[OctreeRaymarchRenderer] revision 1 shared: 464502 nodes, 2 roots, 1 pool entries, device-local upload 13.9536 ms
+[raymarch] published revision 1: 464502 nodes, build 525.138 ms (full), publish 14.0821 ms (upload 14.0577 ms), samples pending
+[gpu] total=195.393 sky=0.35656 solid=20.6513 veg=0.02076 post=0.93472 imgui=0.0002 octreeT=173.199 octreeS=20.6505 sdf=0.01248 cull=0.0154 brush=0.18212 video=0.02008 cards=0.00012 impostors=0.00028 fps=5.0977
+[load] global trees stamp 11742.9 ms
+[load] global trees total 24757.9 ms
+[load] global trees published 25013.5 ms
+[LocalScene] SDF raymarch table: 683522 nodes across 11 terrain layer(s); surfaceSeen=683511 pruned=0 solidChildren=206512 emptyChildren=442175 maxDepth=13 infCornerNodes=47
+[OctreeRaymarchRenderer] revision 2 shared: 683522 nodes, 11 roots, 2 pool entries, device-local upload 415.732 ms
+[raymarch] published revision 2: 683522 nodes, build 600.707 ms (full), publish 415.922 ms (upload 415.918 ms), samples pending
+[OctreeRaymarchRenderer] revision 1 released
+[gpu] total=203.849 sky=0.39404 solid=30.7602 veg=2.41824 post=0.92712 imgui=0.00016 octreeT=169.102 octreeS=30.3591 sdf=0.01232 cull=0.03776 brush=0.176 video=0.02044 cards=0.39816 impostors=0.00264 fps=4.85198
+[gpu] total=203.605 sky=0.38496 solid=30.4921 veg=2.41476 post=0.92552 imgui=0.0002 octreeT=169.158 octreeS=30.0966 sdf=0.02124 cull=0.03216 brush=0.15568 video=0.02016 cards=0.39464 impostors=0.00052 fps=4.88788
+[gpu] total=204.6 sky=0.38924 solid=29.2528 veg=2.40332 post=0.93112 imgui=0.00016 octreeT=171.386 octreeS=28.8528 sdf=0.01176 cull=0.03884 brush=0.16556 video=0.02136 cards=0.39444 impostors=0.00532 fps=4.84717
+[gpu] total=200.506 sky=0.39312 solid=27.4336 veg=2.40872 post=0.92876 imgui=0.00036 octreeT=169.098 octreeS=26.9932 sdf=0.012 cull=0.03084 brush=0.17068 video=0.03044 cards=0.40036 impostors=0.03968 fps=4.92773
+[gpu] total=204.699 sky=0.38644 solid=30.8593 veg=2.42604 post=0.92928 imgui=0.0002 octreeT=169.835 octreeS=30.4384 sdf=0.02144 cull=0.03816 brush=0.18184 video=0.02084 cards=0.39336 impostors=0.0272 fps=4.82937
+[gpu] total=205.102 sky=0.38684 solid=31.0072 veg=2.42736 post=0.91852 imgui=0.00016 octreeT=170.122 octreeS=30.6098 sdf=0.01196 cull=0.03044 brush=0.17768 video=0.02056 cards=0.39488 impostors=0.0022 fps=4.87673
+[gpu] total=204.02 sky=0.39408 solid=30.7938 veg=2.40384 post=0.92864 imgui=0.0002 octreeT=169.255 octreeS=30.3964 sdf=0.01208 cull=0.03204 brush=0.17992 video=0.02036 cards=0.39348 impostors=0.00356 fps=4.79915
+[Bench] capture frame reached (256 ready frames); requesting exit
+[Bench] frames=257 gpu=201.070 post=0.937 sky=0.398 cpu_update=4.601 cpu_record=9.254 cull=0.035 brush=0.179 video=0.023 cards=0.372 impostors=0.021 traversal=167.739 solid=29.492 veg=2.252
+[OctreeRaymarchRenderer] revision 2 released
+
+=== main_cork (Main, cork camera, global forest)
+[load] global trees placement 1197.7 ms
+[load] global trees bake 11784.4 ms
+[load] loader total 19178.5 ms
+LocalScene::loadScene Ok! 19.178485s
+[LocalScene] SDF raymarch table: 464502 nodes across 2 terrain layer(s); surfaceSeen=464500 pruned=0 solidChildren=198589 emptyChildren=242519 maxDepth=13 infCornerNodes=0
+[OctreeRaymarchRenderer] revision 1 shared: 464502 nodes, 2 roots, 1 pool entries, device-local upload 14.9789 ms
+[raymarch] published revision 1: 464502 nodes, build 530.054 ms (full), publish 15.1192 ms (upload 15.0837 ms), samples pending
+[load] global trees stamp 12813.8 ms
+[load] global trees total 25796.2 ms
+[load] global trees published 26102.5 ms
+[LocalScene] SDF raymarch table: 683522 nodes across 11 terrain layer(s); surfaceSeen=683511 pruned=0 solidChildren=206512 emptyChildren=442175 maxDepth=13 infCornerNodes=47
+[OctreeRaymarchRenderer] revision 2 shared: 683522 nodes, 11 roots, 2 pool entries, device-local upload 1051.2 ms
+[raymarch] published revision 2: 683522 nodes, build 588.636 ms (full), publish 1051.37 ms (upload 1051.37 ms), samples pending
+[OctreeRaymarchRenderer] revision 1 released
+[gpu] total=718.937 sky=0.3868 solid=266.28 veg=1.92652 post=1.04636 imgui=0.00016 octreeT=449.061 octreeS=264.185 sdf=0.01204 cull=0.03868 brush=0.1646 video=0.0206 cards=1.60876 impostors=0.48608 fps=1.38565
+[gpu] total=762.654 sky=0.40524 solid=300.832 veg=10.4861 post=1.07588 imgui=0.00016 octreeT=449.62 octreeS=298.749 sdf=0.0126 cull=0.0376 brush=0.1644 video=0.0202 cards=1.59592 impostors=0.48616 fps=1.30625
+[gpu] total=744.884 sky=0.39236 solid=283.549 veg=10.5443 post=1.0912 imgui=0.0002 octreeT=449.053 octreeS=281.432 sdf=0.0122 cull=0.0382 brush=0.182 video=0.021 cards=1.61628 impostors=0.50092 fps=1.33826
+[gpu] total=710.253 sky=0.38852 solid=250.048 veg=10.5521 post=1.07076 imgui=0.0002 octreeT=447.95 octreeS=247.925 sdf=0.01232 cull=0.0382 brush=0.17172 video=0.02072 cards=1.62688 impostors=0.49612 fps=1.46713
+[Bench] capture frame reached (128 ready frames); requesting exit
+[Bench] frames=129 gpu=709.723 post=1.099 sky=0.411 cpu_update=15.049 cpu_record=9.627 cull=0.035 brush=0.184 video=0.022 cards=1.487 impostors=0.462 traversal=428.199 solid=270.307 veg=9.453
+[OctreeRaymarchRenderer] revision 2 released
+
+=== main_notrees (Main, default camera, none forest)
+[load] global trees placement 0.011201 ms
+[load] global trees bake 0.003627 ms
+[load] global trees stamp 0.001103 ms
+[load] global trees total 0.210151 ms
+[load] global trees published 27.6938 ms
+[load] loader total 10345.5 ms
+LocalScene::loadScene Ok! 10.345585s
+[LocalScene] SDF raymarch table: 464502 nodes across 2 terrain layer(s); surfaceSeen=464500 pruned=0 solidChildren=198589 emptyChildren=242519 maxDepth=13 infCornerNodes=0
+[OctreeRaymarchRenderer] revision 1 shared: 464502 nodes, 2 roots, 1 pool entries, device-local upload 13.3139 ms
+[raymarch] published revision 1: 464502 nodes, build 443.571 ms (full), publish 13.4524 ms (upload 13.42 ms), samples pending
+[gpu] total=191.837 sky=0.35456 solid=20.1536 veg=0.03448 post=0.9212 imgui=0.00028 octreeT=170.167 octreeS=20.1529 sdf=0.01264 cull=0.01728 brush=0.15484 video=0.02084 cards=0.00012 impostors=0.0002 fps=5.15715
+[gpu] total=192.724 sky=0.35136 solid=20.0388 veg=2.42068 post=0.91508 imgui=0.00024 octreeT=168.763 octreeS=20.0378 sdf=0.01288 cull=0.02968 brush=0.1712 video=0.02164 cards=0.00012 impostors=0.00052 fps=5.14238
+[gpu] total=194.285 sky=0.35116 solid=20.1479 veg=2.46136 post=0.92536 imgui=0.00024 octreeT=170.145 octreeS=20.1471 sdf=0.01184 cull=0.03152 brush=0.18936 video=0.02116 cards=8e-05 impostors=0.00024 fps=5.07197
+[gpu] total=193.924 sky=0.35292 solid=20.0986 veg=2.55436 post=0.92212 imgui=0.00024 octreeT=169.733 octreeS=20.098 sdf=0.02132 cull=0.0384 brush=0.18192 video=0.02104 cards=8e-05 impostors=0.0002 fps=5.14916
+[gpu] total=193.284 sky=0.35136 solid=20.1182 veg=2.3942 post=0.93244 imgui=0.00024 octreeT=169.238 octreeS=20.1174 sdf=0.01188 cull=0.03804 brush=0.16876 video=0.0308 cards=0.00012 impostors=0.0002 fps=5.15072
+[gpu] total=192.808 sky=0.35032 solid=20.0924 veg=2.47852 post=0.9184 imgui=0.00024 octreeT=168.723 octreeS=20.0917 sdf=0.012 cull=0.0388 brush=0.17288 video=0.021 cards=0.00012 impostors=0.00016 fps=5.11182
+[gpu] total=193.015 sky=0.3508 solid=20.0437 veg=2.42168 post=0.9176 imgui=0.0002 octreeT=169.014 octreeS=20.0431 sdf=0.02132 cull=0.03804 brush=0.1866 video=0.02112 cards=8e-05 impostors=0.0002 fps=5.1643
+[gpu] total=193.624 sky=0.35288 solid=20.216 veg=2.4086 post=0.917 imgui=0.00024 octreeT=169.48 octreeS=20.2153 sdf=0.02128 cull=0.03184 brush=0.1756 video=0.02132 cards=8e-05 impostors=0.0002 fps=5.08148
+[Bench] capture frame reached (256 ready frames); requesting exit
+[Bench] frames=257 gpu=190.890 post=0.922 sky=0.353 cpu_update=2.005 cpu_record=9.064 cull=0.034 brush=0.177 video=0.022 cards=0.000 impostors=0.000 traversal=167.277 solid=19.862 veg=2.227
+[OctreeRaymarchRenderer] revision 1 released
+
+=== lisbon_default (Lisbon, default camera, scene forest)
+[load] Lisbon forest placement 5752.21 ms
+[load] Lisbon forest bake 9365.25 ms
+[load] Lisbon forest stamp 10267.4 ms
+[load] Lisbon forest total 25385.2 ms
+LocalScene::loadScene Ok! 91.588133s
+[LocalScene] SDF raymarch table: 2403722 nodes across 16 terrain layer(s); surfaceSeen=2403706 pruned=0 solidChildren=417221 emptyChildren=1872569 maxDepth=14 infCornerNodes=0
+[OctreeRaymarchRenderer] revision 1 shared: 2403722 nodes, 16 roots, 1 pool entries, device-local upload 147.853 ms
+[raymarch] published revision 1: 2403722 nodes, build 2521.83 ms (full), publish 148.14 ms (upload 148.125 ms), samples pending
+[gpu] total=1200.3 sky=0.38484 solid=687.699 veg=0.01564 post=1.00524 imgui=0.0002 octreeT=510.95 octreeS=687.343 sdf=0.01224 cull=0.03076 brush=0.1786 video=0.02028 cards=0.35484 impostors=0.00084 fps=0.816934
+[Bench] capture frame reached (64 ready frames); requesting exit
+[Bench] frames=65 gpu=1204.585 post=1.067 sky=0.457 cpu_update=54.372 cpu_record=9.334 cull=0.028 brush=0.211 video=0.023 cards=0.395 impostors=0.005 traversal=490.479 solid=712.292 veg=0.012
+[OctreeRaymarchRenderer] revision 1 released
+
+=== lisbon_close (Lisbon, close camera, scene forest)
+[load] Lisbon forest placement 5744.84 ms
+[load] Lisbon forest bake 9804.32 ms
+[load] Lisbon forest stamp 10465 ms
+[load] Lisbon forest total 26014.4 ms
+LocalScene::loadScene Ok! 93.384326s
+[LocalScene] SDF raymarch table: 2403722 nodes across 16 terrain layer(s); surfaceSeen=2403706 pruned=0 solidChildren=417221 emptyChildren=1872569 maxDepth=14 infCornerNodes=0
+[OctreeRaymarchRenderer] revision 1 shared: 2403722 nodes, 16 roots, 1 pool entries, device-local upload 115.892 ms
+[raymarch] published revision 1: 2403722 nodes, build 2464.22 ms (full), publish 116.275 ms (upload 116.229 ms), samples pending
+[gpu] total=584.453 sky=0.392 solid=234.121 veg=0.02796 post=1.00788 imgui=0.0002 octreeT=348.655 octreeS=233.663 sdf=0.012 cull=0.01116 brush=0.20584 video=0.01996 cards=0.39636 impostors=0.06172 fps=1.70579
+[gpu] total=637.444 sky=0.394 solid=289.113 veg=0.01212 post=1.00844 imgui=0.0002 octreeT=346.656 octreeS=288.656 sdf=0.01232 cull=0.01264 brush=0.214 video=0.021 cards=0.39808 impostors=0.05828 fps=1.54337
+[Bench] capture frame reached (64 ready frames); requesting exit
+[Bench] frames=65 gpu=580.778 post=1.010 sky=0.424 cpu_update=55.395 cpu_record=9.224 cull=0.024 brush=0.211 video=0.021 cards=0.403 impostors=0.055 traversal=331.946 solid=247.109 veg=0.020
+[OctreeRaymarchRenderer] revision 1 released
+
+=== lisbon_notrees (Lisbon, default camera, none forest)
+LocalScene::loadScene Ok! 67.554179s
+[LocalScene] SDF raymarch table: 2208718 nodes across 7 terrain layer(s); surfaceSeen=2208711 pruned=0 solidChildren=411124 emptyChildren=1685477 maxDepth=13 infCornerNodes=0
+[OctreeRaymarchRenderer] revision 1 shared: 2208718 nodes, 7 roots, 1 pool entries, device-local upload 109.029 ms
+[raymarch] published revision 1: 2208718 nodes, build 2391.37 ms (full), publish 109.351 ms (upload 109.302 ms), samples pending
+[gpu] total=1053.62 sky=0.35224 solid=542.517 veg=0.009 post=1.01556 imgui=0.00024 octreeT=509.505 octreeS=542.516 sdf=0.01256 cull=0.0158 brush=0.17336 video=0.02044 cards=8e-05 impostors=0.00048 fps=0.958562
+[gpu] total=1063.28 sky=0.3518 solid=546.678 veg=0.01584 post=1.01008 imgui=0.00024 octreeT=514.964 octreeS=546.678 sdf=0.01208 cull=0.03924 brush=0.18576 video=0.02012 cards=8e-05 impostors=0.00028 fps=0.937053
+[Bench] capture frame reached (64 ready frames); requesting exit
+[Bench] frames=65 gpu=1007.046 post=1.005 sky=0.355 cpu_update=56.641 cpu_record=9.252 cull=0.028 brush=0.174 video=0.021 cards=0.000 impostors=0.000 traversal=488.962 solid=516.475 veg=0.013
+[OctreeRaymarchRenderer] revision 1 released
+
+=== madeira_default (Madeira, default camera, scene forest)
+[load] Madeira forest placement 6220.78 ms
+[load] Madeira forest bake 10016 ms
+[load] Madeira forest stamp 10035 ms
+[load] Madeira forest total 26271.9 ms
+LocalScene::loadScene Ok! 49.111681s
+[LocalScene] SDF raymarch table: 2195168 nodes across 11 terrain layer(s); surfaceSeen=2195157 pruned=0 solidChildren=63428 emptyChildren=1855095 maxDepth=16 infCornerNodes=0
+[OctreeRaymarchRenderer] revision 1 shared: 2195168 nodes, 11 roots, 1 pool entries, device-local upload 98.4017 ms
+[raymarch] published revision 1: 2195168 nodes, build 2242.86 ms (full), publish 98.7382 ms (upload 98.7121 ms), samples pending
+[gpu] total=858.09 sky=0.38784 solid=574.491 veg=0.01256 post=1.10328 imgui=0.0002 octreeT=281.837 octreeS=574.153 sdf=0.01264 cull=0.012 brush=0.21276 video=0.0202 cards=0.33828 impostors=0.0002 fps=1.16073
+[gpu] total=982.097 sky=0.405 solid=633.352 veg=65.2853 post=1.01656 imgui=0.0002 octreeT=281.751 octreeS=633.011 sdf=0.01184 cull=0.0306 brush=0.22528 video=0.02028 cards=0.33992 impostors=0.0002 fps=1.03675
+[Bench] capture frame reached (64 ready frames); requesting exit
+[Bench] frames=65 gpu=876.097 post=1.045 sky=0.399 cpu_update=31.257 cpu_record=9.414 cull=0.027 brush=0.227 video=0.022 cards=0.349 impostors=0.002 traversal=269.287 solid=567.038 veg=38.038
+[OctreeRaymarchRenderer] revision 1 released
+
+=== madeira_close (Madeira, close camera, scene forest)
+[load] Madeira forest placement 6274.9 ms
+[load] Madeira forest bake 9888.19 ms
+[load] Madeira forest stamp 10899 ms
+[load] Madeira forest total 27062.4 ms
+LocalScene::loadScene Ok! 50.410118s
+[LocalScene] SDF raymarch table: 2195168 nodes across 11 terrain layer(s); surfaceSeen=2195157 pruned=0 solidChildren=63428 emptyChildren=1855095 maxDepth=16 infCornerNodes=0
+[OctreeRaymarchRenderer] revision 1 shared: 2195168 nodes, 11 roots, 1 pool entries, device-local upload 96.8389 ms
+[raymarch] published revision 1: 2195168 nodes, build 2312.19 ms (full), publish 97.1628 ms (upload 97.1321 ms), samples pending
+[gpu] total=524.184 sky=0.3936 solid=134.639 veg=0.02024 post=1.01636 imgui=0.00016 octreeT=387.815 octreeS=134.198 sdf=0.012 cull=0.01172 brush=0.25604 video=0.0202 cards=0.39756 impostors=0.0426 fps=1.88406
+[Bench] capture frame reached (64 ready frames); requesting exit
+[gpu] total=521.854 sky=0.37976 solid=122.93 veg=8.00168 post=1.0256 imgui=0.0002 octreeT=389.184 octreeS=122.483 sdf=0.02168 cull=0.03796 brush=0.25276 video=0.02028 cards=0.39768 impostors=0.04976 fps=1.90919
+[Bench] frames=65 gpu=495.836 post=1.019 sky=0.392 cpu_update=31.792 cpu_record=9.754 cull=0.025 brush=0.263 video=0.021 cards=0.403 impostors=0.051 traversal=371.098 solid=119.337 veg=3.665
+[OctreeRaymarchRenderer] revision 1 released
+
+=== madeira_notrees (Madeira, default camera, none forest)
+LocalScene::loadScene Ok! 23.304807s
+[LocalScene] SDF raymarch table: 2006176 nodes across 2 terrain layer(s); surfaceSeen=2006174 pruned=0 solidChildren=58234 emptyChildren=1670552 maxDepth=11 infCornerNodes=0
+[OctreeRaymarchRenderer] revision 1 shared: 2006176 nodes, 2 roots, 1 pool entries, device-local upload 99.1536 ms
+[raymarch] published revision 1: 2006176 nodes, build 2083.93 ms (full), publish 99.5249 ms (upload 99.4357 ms), samples pending
+[gpu] total=717.914 sky=0.3532 solid=435.171 veg=0.01092 post=1.0134 imgui=0.00016 octreeT=281.115 octreeS=435.171 sdf=0.01216 cull=0.01248 brush=0.2034 video=0.02156 cards=8e-05 impostors=0.0002 fps=1.3872
+[gpu] total=784.092 sky=0.35268 solid=436.112 veg=65.3414 post=1.01008 imgui=0.0002 octreeT=280.984 octreeS=436.111 sdf=0.01276 cull=0.03848 brush=0.21976 video=0.02064 cards=0.00012 impostors=0.00016 fps=1.21662
+[Bench] capture frame reached (64 ready frames); requesting exit
+[Bench] frames=65 gpu=716.943 post=1.036 sky=0.353 cpu_update=31.813 cpu_record=9.392 cull=0.028 brush=0.218 video=0.021 cards=0.000 impostors=0.000 traversal=267.823 solid=412.497 veg=34.952
+[OctreeRaymarchRenderer] revision 1 released
+
+=== test_default (Test, default camera, none forest)
+LocalScene::loadScene Ok! 0.033385s
+[LocalScene] SDF raymarch table: 898 nodes across 2 terrain layer(s); surfaceSeen=896 pruned=0 solidChildren=224 emptyChildren=616 maxDepth=7 infCornerNodes=1
+[OctreeRaymarchRenderer] revision 1 shared: 898 nodes, 2 roots, 1 pool entries, device-local upload 2.40711 ms
+[raymarch] published revision 1: 898 nodes, build 2.01521 ms (full), publish 2.56148 ms (upload 2.556 ms), samples pending
+[gpu] total=271.524 sky=0.35424 solid=17.8048 veg=0.00908 post=0.9422 imgui=0.00024 octreeT=250.768 octreeS=17.8042 sdf=0.01276 cull=0.01776 brush=1.59548 video=0.01944 cards=8e-05 impostors=0.00016 fps=3.65954
+[gpu] total=271.148 sky=0.35428 solid=18.0355 veg=0.01592 post=0.95564 imgui=0.00016 octreeT=250.159 octreeS=18.0348 sdf=0.01232 cull=0.01464 brush=1.58012 video=0.0208 cards=8e-05 impostors=0.00024 fps=3.65023
+[gpu] total=274.27 sky=0.35324 solid=17.8343 veg=0.00908 post=0.94936 imgui=0.00024 octreeT=253.457 octreeS=17.8336 sdf=0.02152 cull=0.0224 brush=1.60276 video=0.01984 cards=8e-05 impostors=0.00016 fps=3.60081
+[gpu] total=269.635 sky=0.35272 solid=17.8529 veg=0.00908 post=0.94824 imgui=0.0002 octreeT=248.832 octreeS=17.8523 sdf=0.01196 cull=0.01904 brush=1.58228 video=0.0266 cards=8e-05 impostors=0.0002 fps=3.66873
+[Bench] capture frame reached (128 ready frames); requesting exit
+[Bench] frames=129 gpu=265.318 post=0.958 sky=0.353 cpu_update=0.484 cpu_record=7.557 cull=0.017 brush=1.579 video=0.021 cards=0.000 impostors=0.000 traversal=244.957 solid=17.406 veg=0.011
+[OctreeRaymarchRenderer] revision 1 released
+

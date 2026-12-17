@@ -1,0 +1,16 @@
+metric,value
+SGPRs,112
+VGPRs,256
+Spilled SGPRs (B),360
+Spilled VGPRs (B),4896
+Scratch size (B),89088
+Code size (B),1750716
+Instructions,334269
+Branches,7000
+Copies,22246
+VMEM instructions,13926
+SMEM clauses,1492
+VALU instructions,274262
+Subgroups per SIMD,1
+Pre-sched VGPRs,539
+Pre-sched SGPRs,205

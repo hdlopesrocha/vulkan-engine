@@ -1,0 +1,11 @@
+case,scene,terrain_load_ms,forest_placement_ms,forest_bake_ms,forest_stamp_ms,forest_total_ms,global_forest_total_ms,global_forest_published_ms,table_build_ms,table_upload_ms
+main_default,Main,18770.5,0.0,0.0,0.0,0.0,24757.9,25013.5,600.7,415.9
+main_cork,Main,19178.5,0.0,0.0,0.0,0.0,25796.2,26102.5,588.6,1051.4
+main_notrees,Main,10345.5,0.0,0.0,0.0,0.0,0.0,0.0,443.6,13.4
+lisbon_default,Lisbon,66202.9,5752.2,9365.2,10267.4,25385.2,0.0,0.0,2521.8,148.1
+lisbon_close,Lisbon,67369.9,5744.8,9804.3,10465.0,26014.4,0.0,0.0,2464.2,116.2
+lisbon_notrees,Lisbon,67554.2,0.0,0.0,0.0,0.0,0.0,0.0,2391.4,109.3
+madeira_default,Madeira,22839.8,6220.8,10016.0,10035.0,26271.9,0.0,0.0,2242.9,98.7
+madeira_close,Madeira,23347.7,6274.9,9888.2,10899.0,27062.4,0.0,0.0,2312.2,97.1
+madeira_notrees,Madeira,23304.8,0.0,0.0,0.0,0.0,0.0,0.0,2083.9,99.4
+test_default,Test,33.4,0.0,0.0,0.0,0.0,0.0,0.0,2.0,2.6

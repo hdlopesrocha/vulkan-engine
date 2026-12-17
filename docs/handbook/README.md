@@ -7,9 +7,11 @@ maintained in the same change as the code; the folder `README.md`/`API.md`
 files remain the local file/signature references, while the handbook is the
 cross-folder narrative and diagram layer.
 
-The old standalone reports, dead-code snapshots, QEF-caching analyses and
-historical pipeline/performance audits have been retired and removed from the
-LaTeX set. Current detailed topic notes remain as Markdown under `docs/`; this
+Current detailed topic notes remain as Markdown under `docs/`. Historical
+performance, RenderDoc and dead-code reports (plus their committed data,
+figures and tools) are preserved for provenance in
+[`../reports/`](../reports/README.md) with their evidence specifications and
+reusable report template; they are dated snapshots, not current truth. This
 handbook is the definitive LaTeX system.
 
 ## Structure

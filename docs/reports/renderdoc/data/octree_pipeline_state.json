@@ -1,0 +1,13 @@
+{
+ "rasterError": "'renderdoc.PipeState' object has no attribute 'GetRasterState'",
+ "depthError": "'renderdoc.PipeState' object has no attribute 'GetDepthState'",
+ "blends": [
+  {
+   "enabled": false,
+   "colorBlend": "<Swig Object of type 'BlendEquation *' at 0x7ccefdb113b0>",
+   "alphaBlend": "<Swig Object of type 'BlendEquation *' at 0x7ccefdb113f0>",
+   "writeMask": 15
+  }
+ ],
+ "topology": "Topology.TriangleList"
+}

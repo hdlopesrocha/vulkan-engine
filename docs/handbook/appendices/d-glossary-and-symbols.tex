@@ -269,6 +269,6 @@ $k$, $C$ & Smooth-union blend radius and cell-size scale; material-cell bounds a
 $N_x, N_y, N_z$ / lattice counts & Integer lattice cell counts from material profile; mirrored float32 formulas in CPU bounds and shader. & \fpath{services/ProceduralSdfBounds.cpp} \\
 \code{ChunkRecord}, \code{SceneMetaLayer} & 76-byte chunk wire record and per-layer root/LoD metadata sent over CHK1 WebSocket frames. & \fpath{server/ChunkProtocol.hpp}, \cref{tab:agent-chunk-record} \\
 \code{brushIndex} & 32-bit brush/material reference stored on nodes/vertices; low bits are base index, bit 31 selects procedural counterpart. & \fpath{types/BrushIndex.hpp} \\
-\code{T}, \code{S}, \code{E} & Evidence tags in some historical reports: measured, static source, estimated. This handbook prefers explicit scope/source statements and only reports measured claims as measured. & Reports under \fpath{docs/} \\
+\code{M}, \code{C}, \code{D}, \code{S}, \code{E} & Evidence tags in archived reports under \fpath{docs/reports/}: measured, RenderDoc capture, decoded debug view, static source and estimate. This handbook prefers explicit scope/source statements and only reports measured claims as measured. & \fpath{docs/reports/README.md} \\
 \bottomrule
 \end{longtable}

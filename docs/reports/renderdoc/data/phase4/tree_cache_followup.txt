@@ -1,0 +1,34 @@
+Tree-model cache follow-up (2026-12-06)
+
+These lines were taken after the shared BiomeTreeCache landed, using the same
+Renoir host and debug build as the phase-4 matrix. The raw logs are under
+/tmp/opencode/cache_main2.log, cache_reuse3.log and
+cache_reuse_madeira.log (outside the repository).
+
+Main (fresh process, cache + global forest):
+[GlobalTrees] tree model cache build (4 units)
+[GlobalTrees] nine tree models cached in 11.8202 s
+[load] global trees placement 1215.63 ms
+[load] global trees instances 0.030571 ms
+[load] global trees stamp 10437.7 ms
+[load] global trees total 23473.7 ms
+SDF raymarch table: 683522 nodes across 11 terrain layer(s)
+
+Lisbon after Main (warm cache, no cache build):
+[load] Lisbon forest placement 5925.95 ms
+[load] Lisbon forest instances 0.017887 ms
+[load] Lisbon forest stamp 10229.4 ms
+[load] Lisbon forest total 16155.5 ms
+SDF raymarch table: 2403722 nodes across 16 terrain layer(s)
+
+Madeira after Main (warm cache, no cache build):
+[load] Madeira forest placement 6343.56 ms
+[load] Madeira forest instances 0.018704 ms
+[load] Madeira forest stamp 11113.9 ms
+[load] Madeira forest total 17457.5 ms
+SDF raymarch table: 2195168 nodes across 11 terrain layer(s)
+
+Fresh-scene estimate: the first forest still pays the one-time cache build.
+A fresh Lisbon run measured a 9.76194 s cache build plus 16.894 s
+placement+stamp (26.66 s total); the pre-cache phase-4 matrix measured 25.39 s.
+The gain is on the second and later scene forests.

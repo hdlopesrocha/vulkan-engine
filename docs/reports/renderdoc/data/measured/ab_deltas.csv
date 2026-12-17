@@ -1,0 +1,8 @@
+config,octree_ms,delta_ms,delta_pct
+dense_baseline,258.32,+0.00,+0.0
+dense_no_shadows,161.43,-96.89,-37.5
+dense_shadow_steps32,204.19,-54.14,-21.0
+dense_shadow_dist256,222.49,-35.83,-13.9
+dense_shadow_hard,238.24,-20.09,-7.8
+dense_no_displacement,241.59,-16.74,-6.5
+dense_bare,163.68,-94.64,-36.6

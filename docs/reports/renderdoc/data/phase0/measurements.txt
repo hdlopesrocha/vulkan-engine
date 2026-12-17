@@ -1,0 +1,208 @@
+# Phase 0 measurements
+
+Extracted evidence for `docs/reports/renderdoc/mainscene_loader_rendering.tex`. The raw
+runs are the debug builds at HEAD `3f39dd16` plus the Phase 0 instrumentation
+(loader phase lines, `GlobalTrees` phase lines and the 32-slot `GpuProfiler`).
+`make -j8 debug`, Ryzen 9 6900HX / Radeon 680M, 16 threads, 1280x720.
+
+The host ran an unrelated engine session during the contended runs. Wall times
+are debug-build numbers; frame times are GPU timestamp averages.
+
+## Loader
+
+Clean-ish run (first Phase 0 run, no timestamp pipe; extracted before the
+timestamped run overwrote `logs/phase0b_main.log`):
+
+```
+[load] global trees placement 1761.69 ms
+[load] global trees bake 11901.9 ms
+[load] global trees stamp 6065.79 ms
+[GlobalTrees] baked and stamped in 19.7295 s (bake 11.9019 s, stamp 6.06579 s)
+[load] global trees published 19732.9 ms
+[load] terrain 5703.33 ms
+[load] props 278.027 ms
+[load] objects 248.038 ms
+[load] water 1971.89 ms
+[load] fire+road 683.513 ms
+[load] triangle strips 418.301 ms
+[load] paint boxes 48.562 ms
+[load] loader total 9351.7 ms
+LocalScene::loadScene Ok! 9.351705s
+[load] impostor upload 66.0508 ms
+[raymarch] published revision 1: 683522 nodes, 404179 samples,
+  build 767.304 ms (full), samples 1901.44 ms (full), publish 39.7801 ms
+  (upload 13.4099 ms, vegetation 26.3482 ms)
+```
+
+Contended timestamped run (`logs/phase0b_main.log`, concurrent engine session):
+
+```
+0.217  [GlobalTrees] build started (36 trees/family)
+1.821  [load] global trees placement 1603.73 ms
+16.958 [load] global trees bake 15136.4 ms
+18.079 [frame] 315.758 ms
+25.255 [load] global trees stamp 8296.5 ms
+25.255 [GlobalTrees] baked and stamped in 25.0369 s
+       (bake 15.1364 s, stamp 8.2965 s)
+25.255 [load] global trees published 25037.9 ms
+27.891 [load] terrain 10765.8 ms
+28.452 [load] props 562.202 ms
+28.930 [load] objects 477.856 ms
+32.597 [load] water 3666.89 ms
+33.619 [load] fire+road 1021.75 ms
+34.500 [load] triangle strips 880.99 ms
+34.578 [load] paint boxes 77.9653 ms
+34.578 [load] loader total 17453.5 ms
+34.578 LocalScene::loadScene Ok! 17.453492s
+34.711 [load] impostor upload 130.893 ms
+37.933 [raymarch] published revision 1: 683522 nodes, 404179 samples,
+       build 937.938 ms (full), samples 2229.13 ms (full),
+       publish 45.6504 ms
+38.562 first steady [gpu] line
+```
+
+## Frames
+
+Default camera (`logs/phase0b_main.log`):
+
+```
+[Bench] frames=65 gpu=46.652 post=0.283 sky=0.117
+  cpu_update=5.124 cpu_record=3.954 cull=0.014 brush=0.063
+  video=0.009 cards=0.154 impostors=0.001 traversal=40.760
+  solid=4.911 veg=0.490
+```
+
+Cork camera, cards (`logs/phase0b_cork_cards_stage2.log`):
+
+```
+[Bench] frames=65 gpu=214.370 post=0.436 sky=0.116
+  cpu_update=4.770 cpu_record=6.042 cull=0.012 brush=0.060
+  video=0.009 cards=0.561 impostors=0.289 traversal=117.997
+  solid=91.716 veg=4.019
+```
+
+Cork camera, no cards (`logs/phase0b_cork_nocards.log`):
+
+```
+[Bench] frames=129 gpu=179.692 post=0.449 sky=0.106
+  cpu_update=7.553 cpu_record=5.753 cull=0.012 brush=0.054
+  video=0.009 cards=0.000 impostors=0.289 traversal=120.832
+  solid=53.846 veg=4.379
+```
+
+## GPU clocks
+
+`pp_dpm_sclk` samples during the cork A/B show the 200/400/2400 MHz DVFS
+states. The cold cards run spent its first ~25 s at 400 MHz while the following
+no-cards run was already at 2400 MHz; that alone can produce a 3-5x difference
+in ALU-heavy shading. Warm-clock lines still show the card A/B delta in the
+shading interval, not in the card interval:
+
+```
+cards:    octreeS ~74.6-81.4 ms, cards interval 0.51-0.57 ms
+no cards: octreeS ~55 ms,      cards interval 0.0
+```
+
+A fresh RenderDoc capture reached the cork frame but the 1.0 GB replay was
+truncated (`Unrecognised section type '9e'`); no new capture-decoded values are
+used. The trigger path (detached API thread, `IsFrameCapturing()` wait) is
+landed for the next attempt.
+
+## Phase 1: bounded tree workers
+
+Default limits: `VULKAN_TREE_BAKE_UNITS=4` (16 view threads) and
+`VULKAN_TREE_STAMP_UNITS=6`. Runs `phase1_main` and `phase1_main2`:
+
+```
+Run 1:
+[GlobalTrees] worker budget: bake 4 units, stamp 6 units
+[load] global trees placement 903.198 ms
+[load] global trees bake 9719.41 ms
+[load] global trees stamp 10218.5 ms
+[GlobalTrees] baked and stamped in 20.8414 s (bake 9.71941 s, stamp 10.2185 s)
+[load] loader total 11085.4 ms
+[raymarch] published revision 1: 683522 nodes, 404179 samples,
+  build 858.485 ms, samples 2161.38 ms, publish 38.9019 ms
+[Bench] frames=65 gpu=45.056 ... traversal=39.297 solid=4.870
+
+Run 2:
+[load] global trees bake 11538.3 ms
+[load] global trees stamp 9025.08 ms
+[GlobalTrees] baked and stamped in 21.4583 s (bake 11.5383 s, stamp 9.02508 s)
+[load] loader total 9666.88 ms
+[raymarch] published revision 1: 464502 nodes, 404179 samples,
+  build 629.572 ms, samples 2130.92 ms, publish 38.3524 ms
+[raymarch] published revision 2: 683522 nodes, 404179 samples,
+  build 699.628 ms, samples 2085.57 ms, publish 129.409 ms
+[Bench] frames=65 gpu=47.544 ... traversal=41.272 solid=5.368
+```
+
+`VULKAN_TREE_STAMP_UNITS=9` (one run, X server died before the loader
+completed): bake 12.12 s, stamp 4.68 s, tree total 18.49 s.
+
+## Phase 2: table first, grass second
+
+Two runs with the 3 s first-build grace and the stage-2 sample worker:
+
+```
+Run 1:
+[load] loader total 10599.9 ms
+[GlobalTrees] baked and stamped in 22.2053 s
+[raymarch] published revision 1: 683522 nodes, build 774.715 ms (full),
+  publish 15.2508 ms (upload 15.2135 ms), samples pending
+[raymarch] samples revision 1: 404179 samples, sample 1959.26 ms (full),
+  buckets 112
+
+Run 2:
+[load] loader total 11563.1 ms
+[GlobalTrees] baked and stamped in 24.5751 s
+[raymarch] published revision 1: 683522 nodes, build 740.895 ms (full),
+  publish 10.992 ms (upload 10.9675 ms), samples pending
+[raymarch] samples revision 1: 404179 samples, sample 1943.47 ms (full),
+  buckets 112
+```
+
+Relative to loader completion: table at 1.38-1.98 s, full content at
+3.40-3.96 s. The pre-Phase-2 combined path published the first table at
+2.8 s and full content at 5.7 s after the loader.
+
+## Phase 3: 64-step shadow default
+
+Cork camera, `VULKAN_MAIN_SCENE=1 VULKAN_NO_VEG=1 VULKAN_CLOUD_TIME=0`,
+`VULKAN_CAMERA=-1102,300,850,0,-15,0`, 128 ready frames:
+
+```
+64 steps:  [Bench] gpu=192.607 solid=68.347 traversal=119.810
+           stable [gpu] total=207.409 octreeS=78.664
+128 steps: [Bench] gpu=200.230 solid=80.417 traversal=115.201
+           stable [gpu] total=187.073 octreeS=62.616
+256 steps: [Bench] gpu=204.208 solid=84.567 traversal=115.056
+           stable [gpu] total=230.642 octreeS=106.941
+default 64 after the change:
+           [Bench] gpu=180.232 solid=60.386 traversal=115.271
+           stable [gpu] total=172.323 octreeS=48.113
+```
+
+The 64/128/256 screenshots are visually indistinguishable at the 2 km shadow
+distance. `Settings::shadowMaxSteps` is now 64; the widget and
+`VULKAN_SHADOW_STEPS` keep 128/256 available.
+
+Default camera with the new default:
+
+```
+[Bench] frames=65 gpu=45.931 post=0.339 sky=0.108 cpu_update=6.980
+  cpu_record=3.943 cull=0.008 brush=0.057 video=0.009 cards=0.145
+  impostors=0.001 traversal=40.563 solid=4.832 veg=0.010
+```
+
+Warmed card A/B with the 64-step default:
+
+```
+cards:    [Bench] gpu=180.232 solid=60.386 traversal=115.271
+          stable [gpu] total=172.323 octreeS=48.113 cards=0.585
+no cards: [Bench] gpu=159.037 solid=39.284 traversal=115.251
+          stable [gpu] total=161.978 octreeS=39.718 cards=0.000
+```
+
+The 21.2 ms frame delta is entirely in the solid pass; the card interval itself
+is still 0.59 ms, so the fragment tail is not attributable without a replay.

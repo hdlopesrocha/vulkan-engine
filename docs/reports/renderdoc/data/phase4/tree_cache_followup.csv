@@ -1,0 +1,4 @@
+case,before_ms,reused_ms,note
+Main,24757.9,23473.7,includes 11.8 s cache build
+Lisbon,25385.2,16155.5,warm cache after Main
+Madeira,26271.9,17457.5,warm cache after Main

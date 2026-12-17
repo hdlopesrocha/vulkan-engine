@@ -1,0 +1,146 @@
+{
+  "tag": "proc",
+  "capture_frame": 13395,
+  "capture_size_bytes": 2204471496,
+  "capture_size_note": "size of the .rdc before deletion; derived from logs/metadata",
+  "chunks": 1813,
+  "unique_chunk_names": 59,
+  "draws": 6,
+  "dispatches": 1,
+  "begin_rendering": 6,
+  "end_rendering": 6,
+  "pipeline_barriers": 36,
+  "timestamps": 22,
+  "queue_submits": 11,
+  "graphics_pipelines": 7,
+  "compute_pipelines": 1,
+  "shader_modules": 11,
+  "images": 86,
+  "image_views": 1045,
+  "buffers": 41,
+  "samplers": 28,
+  "descriptor_set_layouts": 8,
+  "pipeline_layouts": 7,
+  "descriptor_updates": 1,
+  "sampler_bindings": 7,
+  "pipeline_binds": 8,
+  "push_constants": 6,
+  "shader_module_sizes": [
+    {
+      "chunk": 50,
+      "module_id": 463,
+      "code_size": 1296
+    },
+    {
+      "chunk": 51,
+      "module_id": 464,
+      "code_size": 900
+    },
+    {
+      "chunk": 1162,
+      "module_id": 27270,
+      "code_size": 1168
+    },
+    {
+      "chunk": 1264,
+      "module_id": 29625,
+      "code_size": 17500
+    },
+    {
+      "chunk": 1265,
+      "module_id": 29628,
+      "code_size": 154428
+    },
+    {
+      "chunk": 1367,
+      "module_id": 29753,
+      "code_size": 151276
+    },
+    {
+      "chunk": 1381,
+      "module_id": 29769,
+      "code_size": 407464
+    },
+    {
+      "chunk": 1384,
+      "module_id": 29772,
+      "code_size": 898140
+    },
+    {
+      "chunk": 1386,
+      "module_id": 29774,
+      "code_size": 805056
+    },
+    {
+      "chunk": 1424,
+      "module_id": 29806,
+      "code_size": 299656
+    },
+    {
+      "chunk": 1446,
+      "module_id": 29844,
+      "code_size": 44992
+    }
+  ],
+  "chunk_counts": {
+    "vkCreateImageView": 1045,
+    "Internal::Initial Contents": 100,
+    "vkGetDescriptorEXT": 98,
+    "vkBindImageMemory": 86,
+    "vkCreateImage": 86,
+    "vkBindBufferMemory": 41,
+    "vkCreateBuffer": 41,
+    "vkCmdPipelineBarrier2": 36,
+    "vkCreateSampler": 28,
+    "vkCmdWriteTimestamp2": 22,
+    "vkAllocateMemory": 17,
+    "vkCreateFence": 12,
+    "vkCreateShaderModule": 11,
+    "vkQueueSubmit2": 11,
+    "vkCmdSetScissor": 10,
+    "vkCmdSetViewport": 10,
+    "vkCmdBindPipeline": 8,
+    "vkCmdResetQueryPool": 8,
+    "vkCreateDescriptorSetLayout": 8,
+    "vkCreateSemaphore": 8,
+    "Internal::Coherent Mapped Memory Write": 7,
+    "vkCmdBindDescriptorSets": 7,
+    "vkCreateGraphicsPipelines": 7,
+    "vkCreatePipelineLayout": 7,
+    "vkAllocateCommandBuffers": 6,
+    "vkAllocateDescriptorSets": 6,
+    "vkBeginCommandBuffer": 6,
+    "vkCmdBeginRendering": 6,
+    "vkCmdDraw": 6,
+    "vkCmdEndRendering": 6,
+    "vkCmdPushConstants": 6,
+    "vkCreateCommandPool": 6,
+    "vkEndCommandBuffer": 6,
+    "vkGetFenceStatus": 6,
+    "vkCreateDescriptorPool": 5,
+    "vkResetFences": 5,
+    "vkGetSwapchainImagesKHR": 4,
+    "vkCmdFillBuffer": 3,
+    "vkEnumeratePhysicalDevices": 2,
+    "Internal::Beginning of Capture": 1,
+    "Internal::Device Memory References": 1,
+    "Internal::End of Capture": 1,
+    "Internal::Frame Metadata": 1,
+    "Internal::List of Initial Contents Resources": 1,
+    "vkCmdBindDescriptorBuffersEXT": 1,
+    "vkCmdCopyBuffer": 1,
+    "vkCmdDispatch": 1,
+    "vkCmdSetDescriptorBufferOffsetsEXT": 1,
+    "vkCreateComputePipelines": 1,
+    "vkCreateDevice": 1,
+    "vkCreateInstance": 1,
+    "vkCreatePipelineCache": 1,
+    "vkCreateQueryPool": 1,
+    "vkCreateSwapchainKHR": 1,
+    "vkGetDeviceQueue": 1,
+    "vkGetSemaphoreCounterValue": 1,
+    "vkQueuePresentKHR": 1,
+    "vkUpdateDescriptorSets": 1,
+    "vkWaitSemaphores": 1
+  }
+}

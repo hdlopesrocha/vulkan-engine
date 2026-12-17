@@ -436,10 +436,15 @@ The **definitive LaTeX documentation system** lives in [`docs/handbook/`](docs/h
 front matter, reference appendices, a shared `styles/preamble.tex`, TikZ
 figures, AI concept art and deterministic generated charts/tools. It covers
 every subsystem technique, algorithm, module, component and design decision in
-one structured, illustrated book. Historical standalone reports and obsolete
-sections are removed rather than left stale; retired/rejected mechanisms appear
-only as short decision records in the decision register. Read
-`docs/handbook/README.md` before editing documentation.
+one structured, illustrated book. Current undocumented or obsolete sections are
+updated or removed rather than left stale; retired/rejected mechanisms appear
+only as short decision records in the decision register. Historical
+performance, RenderDoc and dead-code reports are archived separately under
+[`docs/reports/`](docs/reports/README.md) with their evidence-class
+specifications, reusable report template (`docs/reports/performance.md`),
+committed data/figures and tools. They are dated snapshots, never current
+truth or a second active documentation set. Read `docs/handbook/README.md` and
+`docs/reports/README.md` before editing documentation or adding a report.
 
 A code change is not complete until the documentation is updated in the same
 change:
@@ -465,6 +470,14 @@ change:
   must be captioned as such.
 - Verify the handbook with `make docs` (builds `logs/handbook/main.pdf`; do not
   write LaTeX intermediates beside the sources).
+- Keep archival performance, RenderDoc and dead-code reports under
+  `docs/reports/`; follow the same evidence tags (`[M]/[C]/[D]/[S]/[E]`),
+  section contract, severity rubric and report template in
+  `docs/reports/performance.md`. Build report PDFs/intermediates under
+  `logs/reports/`, never beside sources. Keep committed report inputs
+  (tables, figures, tools) with their owning report; label snapshots by
+  date/scope and do not copy historical claims into the handbook as current
+  behaviour.
 - Move detail down, not up: keep the root `README.md` to feature highlights,
   build/run, the documentation map and this policy. If a root section grows
   beyond a summary, move it to the owning folder and leave a link.

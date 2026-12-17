@@ -1,0 +1,103 @@
+# Iteration-4 headless benchmark measurements
+# Extracted verbatim from the raw run logs in logs/perf/iteration4/.
+# Runs: VULKAN_BENCH_REPORT=1 VULKAN_HIDE_UI=1 VULKAN_BENCH_EXIT_AFTER=<n> VULKAN_GENERATE_SCENE=<scene>
+# [Bench] = steady-state averages; [gpu] below = last snapshot printed by the run.
+# [frame] lines are sparse slow-frame samples; frame_stats wall_ms = 1000/fps from the last [gpu] line.
+
+=== main_default (Main, default camera, global forest)
+# frame wall samples: 5 of 129 benchmark frames
+[Bench] frames=129 gpu=45.252 post=0.260 sky=0.104 cpu_update=3.534 cpu_record=3.913 cull=0.009 brush=0.052 video=0.008 cards=0.000 impostors=0.000 traversal=40.024 solid=4.583 veg=0.207
+[gpu] total=46.8508 sky=0.1028 solid=4.71592 veg=0.4866 post=0.25204 imgui=4e-05 octreeT=41.2192 octreeS=4.71556 sdf=0.004 cull=0.01176 brush=0.05016 video=0.00828 cards=8e-05 impostors=8e-05 fps=20.762
+[TreeImpostor] bake quality: row1/3 full, row0/2 half, view workers=4
+[load] loader total 15346.2 ms
+LocalScene::loadScene Ok! 15.346281s
+[LocalScene] SDF raymarch table: 464502 nodes across 2 terrain layer(s); surfaceSeen=464500 pruned=0 solidChildren=198589 emptyChildren=242519 maxDepth=13 infCornerNodes=0
+[raymarch] published revision 1: 464502 nodes, build 553.973 ms (full), publish 10.6716 ms (upload 10.6552 ms), samples pending
+[GlobalTrees] placed and stamped in 19.1932 s (instances 1.9895e-05 s, stamp 7.82193 s)
+[load] global trees total 19193.2 ms
+[GlobalTrees] published 9 shared tree layers (19223.4 ms after build start)
+[load] global trees published 19223.4 ms
+[LocalScene] SDF raymarch table: 683522 nodes across 11 terrain layer(s); surfaceSeen=683511 pruned=0 solidChildren=206512 emptyChildren=442175 maxDepth=13 infCornerNodes=47
+[raymarch] published revision 2: 683522 nodes, build 674.625 ms (full), publish 98.4536 ms (upload 98.4517 ms), samples pending
+
+=== main_cork (Main, cork camera, global forest)
+# frame wall samples: 65 of 65 benchmark frames
+[Bench] frames=65 gpu=168.165 post=0.402 sky=0.107 cpu_update=8.630 cpu_record=4.665 cull=0.010 brush=0.050 video=0.008 cards=0.421 impostors=0.348 traversal=107.360 solid=57.699 veg=2.525
+[gpu] total=187.81 sky=0.10852 solid=66.2826 veg=4.56012 post=0.41376 imgui=4e-05 octreeT=116.373 octreeS=65.5238 sdf=0.00344 cull=0.01124 brush=0.04928 video=0.00808 cards=0.409 impostors=0.34964 fps=5.3054
+[TreeImpostor] bake quality: row1/3 full, row0/2 half, view workers=4
+[load] loader total 15126.9 ms
+LocalScene::loadScene Ok! 15.126906s
+[GlobalTrees] placed and stamped in 18.4148 s (instances 2.0117e-05 s, stamp 7.61007 s)
+[load] global trees total 18414.8 ms
+[GlobalTrees] published 9 shared tree layers (18415.8 ms after build start)
+[load] global trees published 18415.8 ms
+[LocalScene] SDF raymarch table: 464502 nodes across 2 terrain layer(s); surfaceSeen=464500 pruned=0 solidChildren=198589 emptyChildren=242519 maxDepth=13 infCornerNodes=0
+[raymarch] published revision 1: 464502 nodes, build 549.598 ms (full), publish 10.5761 ms (upload 10.5455 ms), samples pending
+[LocalScene] SDF raymarch table: 683522 nodes across 11 terrain layer(s); surfaceSeen=683511 pruned=0 solidChildren=206512 emptyChildren=442175 maxDepth=13 infCornerNodes=47
+[raymarch] published revision 2: 683522 nodes, build 656.824 ms (full), publish 226.008 ms (upload 226.006 ms), samples pending
+
+=== main_notrees (Main, default camera, none forest)
+# frame wall samples: 2 of 129 benchmark frames
+[Bench] frames=129 gpu=44.796 post=0.256 sky=0.103 cpu_update=2.688 cpu_record=4.264 cull=0.010 brush=0.052 video=0.008 cards=0.000 impostors=0.000 traversal=39.700 solid=4.355 veg=0.306
+[gpu] total=46.2353 sky=0.10336 solid=4.44632 veg=0.484 post=0.251 imgui=8e-05 octreeT=40.8778 octreeS=4.44592 sdf=0.00404 cull=0.01116 brush=0.04972 video=0.00776 cards=4e-05 impostors=4e-05 fps=21.1593
+[GlobalTrees] published 9 shared tree layers (LocalScene::loadScene() layers=12
+[load] global trees published 27.0123 ms
+[load] loader total 7051.22 ms
+LocalScene::loadScene Ok! 7.051254s
+[LocalScene] SDF raymarch table: 464502 nodes across 2 terrain layer(s); surfaceSeen=464500 pruned=0 solidChildren=198589 emptyChildren=242519 maxDepth=13 infCornerNodes=0
+[raymarch] published revision 1: 464502 nodes, build 542.17 ms (full), publish 10.8155 ms (upload 10.8004 ms), samples pending
+
+=== test_default (Test, default camera, none forest)
+# frame wall samples: 0 of 65 benchmark frames
+[Bench] frames=65 gpu=65.489 post=0.287 sky=0.108 cpu_update=0.414 cpu_record=4.181 cull=0.008 brush=0.375 video=0.008 cards=0.000 impostors=0.000 traversal=60.683 solid=4.013 veg=0.003
+[gpu] total=68.7834 sky=0.1032 solid=4.19152 veg=0.00288 post=0.27708 imgui=4e-05 octreeT=63.8592 octreeS=4.1912 sdf=0.00372 cull=0.00652 brush=0.33136 video=0.00788 cards=8e-05 impostors=8e-05 fps=14.4345
+LocalScene::loadScene Ok! 0.020431s
+[LocalScene] SDF raymarch table: 898 nodes across 2 terrain layer(s); surfaceSeen=896 pruned=0 solidChildren=224 emptyChildren=616 maxDepth=7 infCornerNodes=1
+[raymarch] published revision 1: 898 nodes, build 1.19875 ms (full), publish 3.5889 ms (upload 3.58645 ms), samples pending
+
+=== lisbon_default (Lisbon, default camera, scene forest)
+# frame wall samples: 31 of 33 benchmark frames
+[Bench] frames=33 gpu=246.293 post=0.335 sky=0.109 cpu_update=3.473 cpu_record=3.056 cull=0.008 brush=0.053 video=0.009 cards=0.000 impostors=0.000 traversal=122.589 solid=123.179 veg=0.006
+[gpu] total=271.099 sky=0.10332 solid=134.585 veg=0.00264 post=0.33076 imgui=8e-05 octreeT=136.008 octreeS=134.584 sdf=0.00424 cull=0.00696 brush=0.04968 video=0.00808 cards=4e-05 impostors=4e-05 fps=3.67233
+[TreeImpostor] bake quality: row1/3 full, row0/2 half, view workers=4
+[load] Lisbon forest placement 5803.42 ms
+[load] Lisbon forest instances 0.015569 ms
+[load] Lisbon forest stamp 7234.25 ms
+[load] Lisbon forest total 21417 ms
+LocalScene::loadScene Ok! 64.593664s
+[LocalScene] SDF raymarch table: 2403722 nodes across 16 terrain layer(s); surfaceSeen=2403706 pruned=0 solidChildren=417221 emptyChildren=1872569 maxDepth=14 infCornerNodes=0
+[raymarch] published revision 1: 2403722 nodes, build 4078.43 ms (full), publish 100.644 ms (upload 100.629 ms), samples pending
+
+=== lisbon_notrees (Lisbon, default camera, none forest)
+# frame wall samples: 30 of 33 benchmark frames
+[Bench] frames=33 gpu=246.070 post=0.352 sky=0.116 cpu_update=3.284 cpu_record=2.933 cull=0.007 brush=0.056 video=0.009 cards=0.000 impostors=0.000 traversal=122.115 solid=123.408 veg=0.003
+[gpu] total=267.198 sky=0.10372 solid=133.901 veg=0.00264 post=0.32836 imgui=4e-05 octreeT=132.793 octreeS=133.901 sdf=0.00364 cull=0.00664 brush=0.0502 video=0.00892 cards=8e-05 impostors=8e-05 fps=3.72396
+[TreeImpostor] bake quality: row1/3 full, row0/2 half, view workers=4
+LocalScene::loadScene Ok! 41.936147s
+[LocalScene] SDF raymarch table: 2208718 nodes across 7 terrain layer(s); surfaceSeen=2208711 pruned=0 solidChildren=411124 emptyChildren=1685477 maxDepth=13 infCornerNodes=0
+[raymarch] published revision 1: 2208718 nodes, build 2760.17 ms (full), publish 95.7205 ms (upload 95.7012 ms), samples pending
+
+=== madeira_default (Madeira, default camera, scene forest)
+# frame wall samples: 32 of 33 benchmark frames
+[Bench] frames=33 gpu=195.409 post=0.353 sky=0.120 cpu_update=3.081 cpu_record=3.006 cull=0.009 brush=0.079 video=0.009 cards=0.000 impostors=0.000 traversal=66.249 solid=128.580 veg=0.006
+[gpu] total=213.871 sky=0.10384 solid=141.264 veg=0.01152 post=0.33016 imgui=8e-05 octreeT=72.0815 octreeS=141.264 sdf=0.0038 cull=0.0066 brush=0.062 video=0.00788 cards=8e-05 impostors=4e-05 fps=4.64968
+[TreeImpostor] bake quality: row1/3 full, row0/2 half, view workers=4
+[load] Madeira forest placement 5941.55 ms
+[load] Madeira forest instances 0.020389 ms
+[load] Madeira forest stamp 7798.13 ms
+[load] Madeira forest total 23442.7 ms
+LocalScene::loadScene Ok! 40.867397s
+[LocalScene] SDF raymarch table: 2195168 nodes across 11 terrain layer(s); surfaceSeen=2195157 pruned=0 solidChildren=63428 emptyChildren=1855095 maxDepth=16 infCornerNodes=0
+[raymarch] published revision 1: 2195168 nodes, build 2847.75 ms (full), publish 90.5394 ms (upload 90.5172 ms), samples pending
+
+=== madeira_notrees (Madeira, default camera, none forest)
+# frame wall samples: 29 of 33 benchmark frames
+[Bench] frames=33 gpu=188.170 post=0.328 sky=0.105 cpu_update=2.047 cpu_record=2.870 cull=0.008 brush=0.071 video=0.009 cards=0.000 impostors=0.000 traversal=64.062 solid=123.579 veg=0.006
+[gpu] total=207.341 sky=0.1034 solid=136.449 veg=0.0026 post=0.32548 imgui=4e-05 octreeT=70.3604 octreeS=136.449 sdf=0.004 cull=0.00728 brush=0.0794 video=0.00924 cards=4e-05 impostors=4e-05 fps=4.78642
+LocalScene::loadScene Ok! 17.388593s
+[LocalScene] SDF raymarch table: 2006176 nodes across 2 terrain layer(s); surfaceSeen=2006174 pruned=0 solidChildren=58234 emptyChildren=1670552 maxDepth=11 infCornerNodes=0
+[raymarch] published revision 1: 2006176 nodes, build 3751.67 ms (full), publish 56.8631 ms (upload 56.8447 ms), samples pending
+
+# skipped A/B test_steps256: log missing: /home/hdlrocha/vulkan-engine/logs/perf/iteration4/test_steps256.log
+# skipped A/B main_steps256: log missing: /home/hdlrocha/vulkan-engine/logs/perf/iteration4/main_steps256.log
+# skipped A/B lisbon_steps256: log missing: /home/hdlrocha/vulkan-engine/logs/perf/iteration4/lisbon_steps256.log
