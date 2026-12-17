@@ -86,6 +86,7 @@ struct CornerMix {
     // coupling without changing the SSBO layout.
     float water;
     float wet;
+    float metallic;
     // Debug: dominant contribution and the participating material groups.
     int dominantMaterial;
     int dominantGroup;
@@ -114,6 +115,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
     result.reflectionStrength = 0.0;
     result.water = 0.0;
     result.wet = 0.0;
+    result.metallic = 0.0;
     result.dominantMaterial = brush;
     result.dominantGroup = -1;
     result.contributionCount = 0;
@@ -250,15 +252,15 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         float procAo = 1.0;
         float procWater = 0.0;
         float procWet = 0.0;
+        float procMetallic = 0.0;
 #ifndef OCTREE_NO_PROCEDURAL_SDF
         const bool p3 = proc3BrushEnabled(m);
         if (p3) {
-            ProceduralTextureParamsGpu pp = proc3BrushParams(m);
-            vec3 q3 = proc3TileCoord(pos, uvScale, s);
-            Proc3Sample ps = procEvaluateMaterial3D(pp, q3);
+            Proc3Sample ps = proc3EvaluateBrushSample(m, pos, uvScale, s);
             albedoAlpha = vec4(ps.albedo, 1.0);
             procRough = ps.roughness;
             procAo = ps.ao;
+            procMetallic = clamp(ps.metallic, 0.0, 1.0);
             procWater = clamp(ps.water, 0.0, 1.0);
             procWet = clamp(ps.wet, 0.0, 1.0);
         } else
@@ -317,6 +319,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         if (p3) {
             result.water += clamp(procWater, 0.0, 1.0) * cw;
             result.wet += clamp(procWet, 0.0, 1.0) * cw;
+            result.metallic += clamp(procMetallic, 0.0, 1.0) * cw;
         }
         if (materialNamed(mat).kind == 3) result.foliageWeight += cw;
 

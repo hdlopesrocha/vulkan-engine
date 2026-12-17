@@ -660,11 +660,33 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
 
 #ifndef OCTREE_NO_PROCEDURAL_SDF
     if (d.procedural) {
-        ProceduralTextureParamsGpu pp = proc3BrushParams(material);
         vec2 uvS = rmNodes[id].hsv1.xy;
+        float matBand = max(d.maxAbs, 1.0e-4);
+        if (proc3IsLabBrush(material)) {
+            // Lab composition: weighted combination of the active entries'
+            // true 3D SDF relief fields, evaluated in the lab mapping space.
+            float Lshift = proc3BrushShiftLipschitzWorld(material, uvS, 1.0);
+            float Lmat = LB + Lshift;
+            float outerBand = matBand + extraBand;
+            float tol = max(sz * 2.0e-3, 1.0e-4);
+            maxDisp = matBand;
+            if (abs(base) > outerBand + tol) {
+                early = true;
+                csgField = false;
+                lip = Lmat + extraLip;
+                clearance = max(abs(base) - outerBand, 0.0);
+                return base;
+            }
+            float h = procLabGeometryDisplacementMeters(p, uvS, 1.0);
+            float f = base - h;
+            lip = Lmat;
+            clearance = abs(f);
+            csgField = false;
+            return f;
+        }
+        ProceduralTextureParamsGpu pp = proc3BrushParams(material);
         float ws = proc3WorldScale(uvS, 1.0);
         float tileWorld = 1.0 / max(ws, 1.0e-6);
-        float matBand = max(d.maxAbs, 1.0e-4);
         bool shift = proc3SurfaceShift(pp);
         float Lshift = shift
             ? procMaterial3DShiftLipschitzWorld(pp, tileWorld, matBand)
@@ -674,8 +696,8 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
         float tol = max(sz * 2.0e-3, 1.0e-4);
         maxDisp = matBand;
         if (abs(base) > outerBand + tol) {
-            // Outside both the material shell and extra (snow) bound: the
-            // ideal combined field has the sign of base and
+            // Outside both the material shell and extra (snow) bound:
+            // the ideal combined field has the sign of base and
             // |F| >= |base| - outerBand.
             early = true;
             csgField = false;
@@ -774,9 +796,14 @@ float rmClampToMaterialCell(int material, uint node, vec3 p, vec3 rd,
     if (brushIsProcedural(material)) {
         RmDisplacement md = rmDisplacementParams(material);
         if (md.enabled && md.procedural) {
-            ProceduralTextureParamsGpu pp = proc3BrushParams(material);
-            float ws = proc3WorldScale(rmNodes[node].hsv1.xy, 1.0);
-            cellDist = proc3CellBoundaryDistance(pp, p * ws, rd * ws);
+            vec2 uvS = rmNodes[node].hsv1.xy;
+            if (proc3IsLabBrush(material)) {
+                cellDist = proc3BrushCellBoundaryDistance(material, p, rd, uvS);
+            } else {
+                ProceduralTextureParamsGpu pp = proc3BrushParams(material);
+                float ws = proc3WorldScale(uvS, 1.0);
+                cellDist = proc3CellBoundaryDistance(pp, p * ws, rd * ws);
+            }
         }
     } else
 #endif

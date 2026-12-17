@@ -10,8 +10,8 @@ This folder declares no classes.
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
-| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 129` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
-| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..128`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
+| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 134` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
+| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..133`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
 
 `DebugMode` enumerators:
 
@@ -145,7 +145,12 @@ This folder declares no classes.
 | 126 | `MoonShadowContribution` | Solid path: Moonlight shadow visibility (1 lit, 0 blocked). |
 | 127 | `MoonHaloContribution` | Analytic atmospheric halo radiance. |
 | 128 | `MoonBoundary` | Red physical ring vs green apparent Moon boundary. |
-| 129 | `Count` | Number of values; also the `kDebugModeNames` array length. |
+| 129 | `LabMetallic` | Blended metallic response of the active Procedural Texture Lab composition. |
+| 130 | `LabMaterialDistribution` | Composition weights palette + explicit background coverage. |
+| 131 | `LabSdfGeometry` | Composed 3D SDF relief contours + dominant entry cell provenance. |
+| 132 | `LabNoiseVisualization` | Distribution noise field used for spatial transitions. |
+| 133 | `LabHeightRelief` | Composed signed height/relief heatmap. |
+| 134 | `Count` | Number of values; also the `kDebugModeNames` array length. |
 
 ## Free functions
 
@@ -155,6 +160,6 @@ This folder declares no classes.
 
 - `DebugMode::None` is `0` and means normal shading. Views that have no meaning on a surface fall through to that surface's normal shading, so every pipeline can receive the same enum safely.
 - `DebugMode::OctreeSdfRaymarch` is special: selecting it forces the octree SDF raymarch path.
-- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly; `kDebugModeNames` must stay one string per view value (`0..128`).
+- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly; `kDebugModeNames` must stay one string per view value (`0..133`).
 - New values are appended after every existing value so previously saved mode numbers keep their meaning. `PrimaryMarchIterations` (64) is not listed in `OctreeRaymarchRenderer::needsMarchTelemetry()`: the split trace persists the counter in the hit record instead of needing march-local telemetry in the shading pass. The five true-displacement march counters (52, 53, 55–57) use the small telemetry-only octree shader; the monolithic full-shading fallback no longer exists. The mixing/vegetation views (65–75) are produced by the solid shading path and documented in `docs/material_mixing.md`. The two visibility views (78–79) read set 3 binding 3 directly in both split shading pipelines.
 - Related APIs: [`../API.md`](../API.md), [`../shader/API.md`](../shader/API.md), [`../../core/API.md`](../../core/API.md), [`../../../shaders/includes/README.md`](../../../shaders/includes/README.md).

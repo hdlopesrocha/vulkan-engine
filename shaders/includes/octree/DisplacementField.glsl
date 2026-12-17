@@ -168,6 +168,28 @@ RmDisplacement rmDisplacementParams(int material) {
     // height sample: the volumetric field is evaluated at the world-space
     // tile coordinate during every march step and at the hit normal stencil.
 #ifndef OCTREE_NO_PROCEDURAL_SDF
+    if (proc3IsLabBrush(material)) {
+        if (proc3BrushEnabled(material)) {
+            if (ubo.displacementEnabled != 0u) {
+                float reliefM = proc3BrushReliefMeters(material);
+                if (reliefM > 1.0e-6) {
+                    d.enabled = true;
+                    d.procedural = true;
+                    d.material = material;
+                    d.amplitude = reliefM;
+                    d.frequency = 1.0;
+                    d.offset = 0.0;
+                    d.strength = 1.0;
+                    d.bounds = reliefM;
+                    d.maxAbs = reliefM;
+                    d.textureIndex = -1;
+                    d.pattern = 0;
+                    d.operation = RM_SECONDARY_DISPLACE;
+                }
+            }
+        }
+        return d;
+    }
     if (brushIsProcedural(material)) {
         ProceduralTextureParamsGpu pp = proc3BrushParams(material);
         if (pp.componentB.w > 0.5) {
@@ -340,7 +362,7 @@ bool rmProceduralCsgActive(int material) {
 #else
     RmDisplacement d = rmDisplacementParams(material);
     return d.enabled && d.procedural &&
-           !proc3SurfaceShift(proc3BrushParams(material));
+           !proc3BrushIsSurfaceShift(material);
 #endif
 }
 
@@ -1306,6 +1328,10 @@ float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
         // Geometry-only procedural variants (trace / march telemetry) still
         // need the scalar surface-shift displacement for hit normals; the CSG
         // path uses procMaterial3DSolidWorld() in rmBaseFieldEx().
+        if (proc3IsLabBrush(material)) {
+            float relief = procLabGeometryDisplacementMeters(p, uvScale, 1.0);
+            return clamp(relief, -d.amplitude, d.amplitude);
+        }
         ProceduralTextureParamsGpu pp = proc3BrushParams(material);
         float ws = proc3WorldScale(uvScale, 1.0);
         vec3 q = p * ws;
@@ -1409,6 +1435,11 @@ float rmDisplacementWavelength(RmDisplacement d, vec2 uvScale,
         // This is the declared band limit for the conservative CSG step.
         float tile = 1.0 / max(max(abs(uvScale.x), abs(uvScale.y)), 1.0e-6);
         float cells = max(proc3BrushParams(d.material).shapeA.x, 2.0);
+        if (proc3IsLabBrush(d.material)) {
+            const int lc = procLabActiveCount();
+            for (int li = 0; li < lc; ++li)
+                cells = max(cells, proceduralLab.entries[li].params.shapeA.x);
+        }
         float cellFeature = min(tile / (cells * 2.0), tile / 16.0);
         float reliefFeature = max(abs(d.amplitude) * 2.0, 1.0e-4);
         return max(min(cellFeature, reliefFeature), 1.0e-4);

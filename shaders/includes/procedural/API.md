@@ -23,7 +23,7 @@ binding-free and takes `ProceduralTextureParamsGpu` from
 |---|---|
 | `Proc3Cell` | `vec3 local`, `vec3 cell`, `float hash`, `float hash2`, `float edge` |
 | `Proc3Fields` | `float sdSolid`, `float sdAccent`, `float sdWater`, `float accentMask`, `float gapEstimate`, `float bump`, `float cellHash`, `float macro`, `float accentBias`, `float secondaryMix`, `float jointMask`, `float strata`, `float motif`, `float waterMask`, `float wetMask` (geometry-only variants keep the reduced subset `sdSolid`/`sdAccent`/`macro`/`accentBias`) |
-| `Proc3Sample` | `float height`, `float relief`, `vec3 albedo`, `float roughness`, `float ao`, `float primaryWeight`, `float secondaryWeight`, `float jointWeight`, `float accentWeight`, `float water`, `float wet` |
+| `Proc3Sample` | `float height`, `float relief`, `vec3 albedo`, `float roughness`, `float metallic`, `float ao`, `float primaryWeight`, `float secondaryWeight`, `float jointWeight`, `float accentWeight`, `float water`, `float wet` |
 
 - `vec4 proc3NormalizedPct(const ProceduralTextureParamsGpu p)` — normalized `componentA` percentages with a safe fallback.
 - `const int PROC3_TECH_UNION / PROC3_TECH_INTERSECTION / PROC3_TECH_SURFACE_SHIFT` — composition technique ids packed in `componentB.z`: `0` union of distinct SDF solids/components, `1` intersection with cutter/motif fields, `2` scalar surface shift.
@@ -50,7 +50,7 @@ binding-free and takes `ProceduralTextureParamsGpu` from
 - `float procMaterial3DShiftField(const ProceduralTextureParamsGpu p, const vec3 q)` — normalized scalar relief helper available in both variants.
 - `float procMaterial3DField(const ProceduralTextureParamsGpu p, const vec3 q)` — scalar normalized relief field used only by slice/preview and raster fallback helpers; compiled out under `OCTREE_PROCEDURAL_GEOMETRY_ONLY`.
 - `float procMaterial3DHeight(const ProceduralTextureParamsGpu p, const vec3 q)` — normalized `0.5 + 0.5 * relief` height (full/shading variants only).
-- `Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p, const vec3 q)` — full world-space material sample: geometry relief, height, linear albedo (including motif/strata/water shading), roughness, AO, water/wet response and resolved component weights; evaluates `proc3FamilyFields` once and uses `proc3Wave1` for grain with `proc3Fbm` for detail. Compiled out under `OCTREE_PROCEDURAL_GEOMETRY_ONLY`.
+- `Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p, const vec3 q)` — full world-space material sample: geometry relief, height, linear albedo (including motif/strata/water shading), roughness, metallic (from `surfaceA.z`, attenuated by water/wetness), AO, water/wet response and resolved component weights; evaluates `proc3FamilyFields` once and uses `proc3Wave1` for grain with `proc3Fbm` for detail. Compiled out under `OCTREE_PROCEDURAL_GEOMETRY_ONLY`.
 
 ## Scene bridge (`ProceduralMaterialScene.glsl`)
 
@@ -83,3 +83,23 @@ Requires `SceneBindings.glsl` (`proceduralMaterialParams[]` at set 0 binding 45,
 - `ProceduralMaterial3D.glsl`, `ProceduralTextureFields.glsl` and `ProceduralPreview.glsl` must stay free of descriptor bindings; generator single-profile binding 0 lives in `shaders/ssbo/ProceduralTextureParams.glsl` (`ProceduralTextureThumbnail.comp` declares its own 113-record array binding), scene binding 45 in `shaders/ssbo/ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
 - Family ids/subtype counts mirror `services/ProceduralTextureFamily.hpp`; catalogue/defaults live in `services/ProceduralTextureCatalog.*` / `ProceduralTextureSettings.*`.
 - See [`../../../docs/procedural_materials.md`](../../../docs/procedural_materials.md).
+
+
+## Procedural Texture Lab (`ProceduralTextureLab.glsl` + updated `ProceduralMaterialScene.glsl`)
+
+`ProceduralMaterialScene.glsl` requires `SceneBindings.glsl` which now declares `proceduralLab` at set 0 binding 46 (`ProceduralLabTable.glsl`). Lab routing is keyed by `brushIsLab(brush)` (procedural MSB + base `BRUSH_LAB_BASE = 253`).
+
+- `bool proc3IsLabBrush(int brush)` — true for the reserved lab brush.
+- `bool proc3BrushEnabled(int brush)` — lab: true when `procLabActiveCount() > 0`; ordinary procedural: profile `componentB.w > 0.5`.
+- `float proc3BrushReliefMeters(int brush)` — lab: composed relief bound `procLabGeometryReliefMeters()` (material coverage times max active entry relief); ordinary: `proc3ReliefMeters(proc3BrushParams(brush))`.
+- `float proc3BrushShiftLipschitzWorld(int brush, vec2 uvScale, float contributionScale)` — lab: `procLabGeometryLipschitzWorld(uvScale, contributionScale)` composed bound over active entries; ordinary: per-profile shift Lipschitz bound.
+- `bool proc3BrushIsSurfaceShift(int brush)` — lab: true (the composed relief field uses the existing scalar displacement trace path).
+- `float proc3BrushCellBoundaryDistance(int brush, vec3 worldPos, vec3 worldDir, vec2 uvScale)` — lab: `procLabGeometryCellBoundaryDistance(worldPos, worldDir, uvScale, 1.0)` (minimum over active entries); ordinary: single-profile boundary distance.
+- `Proc3Sample proc3EvaluateBrushSample(int brush, vec3 worldPos, vec2 uvScale, float contributionScale)` — lab: `procEvaluateLabSample()`; ordinary: `procEvaluateMaterial3D(proc3BrushParams(brush), proc3TileCoord(...))` (full/shading variants only).
+- `float procLabGeometryDisplacementMeters(vec3 worldPos, vec2 uvScale, float contributionScale)` — weighted sum of `procMaterial3DShiftWorld(e.params, q, tileWorld, relief)` over active entries using `procLabComputeWeights()` weights and each entry's mapping coordinate/scale; zero when coverage/relief is zero.
+- `float procLabGeometryLipschitzWorld(vec2 uvScale, float contributionScale)` / `float procLabGeometryCellBoundaryDistance(vec3 worldPos, vec3 worldDir, vec2 uvScale, float contributionScale)` — composed conservative Lipschitz bound (per-entry bounds plus spatial weight derivative allowance) and minimum cell-boundary distance across active entries.
+- `float proc3BrushParams(int brush)` — returns `proceduralLab.entries[0].params` for scalar lab metadata (e.g. wavelength); ordinary brushes return their binding-45 base profile.
+- `ProcLabWeights procLabComputeWeights(vec3 worldPos)` — struct `{ float w[8]; float background; float materialCoverage; vec3 coord; }`; deterministic spatial weights for smooth/organic/sharp/noise-driven styles using Perlin fBm (`procTileFbm3`), Voronoi (`procTileVoronoi3`) or periodic wave (`proc3Wave`), per-entry intensity/softness/variation and an independent instance+material seed (not dependent on active-entry order), global mapping scale/contrast/warp/jitter, and the explicit background share.
+- `Proc3Sample procEvaluateLabSample(int brush, vec3 worldPos, vec2 uvScale, float contributionScale)` — full property blend including `Proc3Sample.metallic` (added to `Proc3Sample` and set by `procEvaluateMaterial3D` from `surfaceA.z`, attenuated by water/wetness); component weights weighted by coverage; background record contributes albedo/roughness/metallic/AO/height.
+- `struct ProcLabDebug { vec3 distributionColor; float noise; float relief; float contour; float dominantCellHash; }` and `ProcLabDebug procLabDebugSample(int brush, vec3 worldPos, vec2 uvScale, float contributionScale)` — feeds debug modes 130–133.
+- `Proc3Sample` now includes `float metallic`; `CornerMix` carries `metallic` blended across contributions, consumed by `SolidSurface` final lighting and debug mode `DEBUG_MODE_LAB_METALLIC = 129`. New debug ids: 129 Lab Metallic, 130 Lab Material Distribution, 131 Lab SDF Geometry, 132 Lab Noise Visualization, 133 Lab Height / Relief.

@@ -85,6 +85,7 @@ struct Proc3Sample {
     float relief;          // signed field in [-1,1], positive = outward
     vec3 albedo;           // linear RGB
     float roughness;       // [0.02, 1]
+    float metallic;        // [0,1] metallic response
     float ao;              // [0,1], 1 = open
     float primaryWeight;   // resolved component weights
     float secondaryWeight;
@@ -1842,6 +1843,8 @@ Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p,
     s.height = clamp(0.5 + 0.5 * relief, 0.0, 1.0);
     s.albedo = albedo;
     s.roughness = rough;
+    s.metallic = clamp(p.surfaceA.z, 0.0, 1.0) *
+                 (1.0 - clamp(water * 0.65 + wet * 0.20, 0.0, 0.9));
     s.ao = ao;
     s.primaryWeight = w.x;
     s.secondaryWeight = w.y;

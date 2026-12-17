@@ -175,6 +175,12 @@ enum class DebugMode : int {
     MoonShadowContribution,// solid: Moonlight shadow visibility (1 lit, 0 blocked)
     MoonHaloContribution,  // analytic atmospheric halo radiance
     MoonBoundary,          // red physical ring vs green apparent Moon boundary
+    // Procedural Texture Lab preview modes (shader-evaluated composition).
+    LabMetallic,           // blended metallic response of the active composition
+    LabMaterialDistribution, // composition weights palette + background coverage
+    LabSdfGeometry,        // composed 3D SDF relief contours and cell provenance
+    LabNoiseVisualization, // distribution noise field used for transitions
+    LabHeightRelief,       // composed signed height/relief heatmap
     Count
 };
 
@@ -308,6 +314,11 @@ inline constexpr const char* kDebugModeNames[] = {
     "Moonlight Shadow Contribution",
     "Moon Halo Contribution",
     "Moon Physical vs Apparent Boundary",
+    "Lab Metallic",
+    "Lab Material Distribution",
+    "Lab SDF Geometry",
+    "Lab Noise Visualization",
+    "Lab Height / Relief",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

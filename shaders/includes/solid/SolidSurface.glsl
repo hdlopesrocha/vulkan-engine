@@ -178,6 +178,8 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     if (!roughnessEnabled) roughnessValue = 0.0;
 
     float ambientOcclusion = clamp(c0.ao * w.x + c1.ao * w.y + c2.ao * w.z, 0.0, 1.0);
+    float metallicValue = clamp(c0.metallic * w.x + c1.metallic * w.y +
+                                c2.metallic * w.z, 0.0, 1.0);
     // Displacement-aware SDF occlusion supplied by the octree raymarch
     // (fragSdfAO is declared by OctreeRaymarch.frag; the raster path leaves it
     // at 1). It only affects the ambient term through the material AO gate
@@ -538,6 +540,65 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // noise/displacement/thickness/absorption/caustics/depth/compose) fall
     // through to normal shading here; 0 = normal render.
     int debugMode = ubo.debugMode;
+    // Procedural Texture Lab preview modes. All values come from the same
+    // shader-side composition evaluator used by the final render.
+    if (debugMode == DEBUG_MODE_LAB_METALLIC) {
+        outColor = vec4(vec3(metallicValue), 1.0);
+        return;
+    }
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+    if (debugMode == DEBUG_MODE_LAB_HEIGHT_RELIEF ||
+        debugMode == DEBUG_MODE_LAB_MATERIAL_DISTRIBUTION ||
+        debugMode == DEBUG_MODE_LAB_SDF_GEOMETRY ||
+        debugMode == DEBUG_MODE_LAB_NOISE_VISUALIZATION) {
+        if (proc3IsLabBrush(texIndices.x)) {
+            ProcLabDebug ld = procLabDebugSample(
+                texIndices.x, fragPosWorldNotDisplaced, fragUVScale0, 1.0);
+            if (debugMode == DEBUG_MODE_LAB_MATERIAL_DISTRIBUTION) {
+                outColor = vec4(clamp(ld.distributionColor, 0.0, 1.0), 1.0);
+            } else if (debugMode == DEBUG_MODE_LAB_NOISE_VISUALIZATION) {
+                float n = clamp(ld.noise, 0.0, 1.0);
+                outColor = vec4(vec3(n), 1.0);
+            } else {
+                float t = clamp(0.5 + 0.5 * ld.relief, 0.0, 1.0);
+                vec3 heat = mix(vec3(0.02, 0.10, 0.62), vec3(0.10, 0.82, 0.24),
+                                clamp(t * 2.0, 0.0, 1.0));
+                heat = mix(heat, vec3(0.95, 0.22, 0.04),
+                           clamp(t * 2.0 - 1.0, 0.0, 1.0));
+                if (debugMode == DEBUG_MODE_LAB_SDF_GEOMETRY) {
+                    heat = mix(heat,
+                               mix(vec3(0.10, 0.22, 0.26),
+                                   vec3(0.80, 0.55, 0.18),
+                                   ld.dominantCellHash),
+                               0.18);
+                    heat = mix(heat, vec3(1.0), ld.contour * 0.75);
+                }
+                outColor = vec4(heat, 1.0);
+            }
+            return;
+        }
+        if (debugMode == DEBUG_MODE_LAB_MATERIAL_DISTRIBUTION ||
+            debugMode == DEBUG_MODE_LAB_NOISE_VISUALIZATION) {
+            outColor = vec4(0.05, 0.05, 0.07, 1.0);
+        } else if (debugMode == DEBUG_MODE_LAB_HEIGHT_RELIEF) {
+            float h = clamp(roughnessValue, 0.0, 1.0);
+            outColor = vec4(vec3(h), 1.0);
+        } else {
+            outColor = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+        }
+        return;
+    }
+#else
+    if (debugMode == DEBUG_MODE_LAB_HEIGHT_RELIEF ||
+        debugMode == DEBUG_MODE_LAB_MATERIAL_DISTRIBUTION ||
+        debugMode == DEBUG_MODE_LAB_SDF_GEOMETRY ||
+        debugMode == DEBUG_MODE_LAB_NOISE_VISUALIZATION) {
+        outColor = debugMode == DEBUG_MODE_LAB_HEIGHT_RELIEF
+            ? vec4(vec3(clamp(roughnessValue, 0.0, 1.0)), 1.0)
+            : vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+        return;
+    }
+#endif
     if (debugMode == DEBUG_MODE_SCENE_DEPTH) {
         // Linear eye-space depth / far (white = far/clear). Shows whether the
         // opaque pass actually writes the terrain (e.g. the lake bed) behind
@@ -1084,6 +1145,29 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
             outColor = vec4(0.05, 0.05, 0.07, 1.0);
             return;
         }
+        if (proc3IsLabBrush(dbgBrush)) {
+            // Lab compositions have no single base profile: derive the SDF
+            // diagnostic views from the composed lab sample instead of reading
+            // an unrelated catalogue record.
+            ProcLabDebug ld = procLabDebugSample(
+                dbgBrush, fragPosWorldNotDisplaced, fragUVScale0, 1.0);
+            if (debugMode == DEBUG_MODE_SDF_NORMAL) {
+                outColor = vec4(normalize(worldNormal) * 0.5 + 0.5, 1.0);
+            } else if (debugMode == DEBUG_MODE_SDF_DISTANCE ||
+                       debugMode == DEBUG_MODE_SDF_GEOMETRIC_RELIEF) {
+                outColor = vec4(vec3(clamp(0.5 + 0.5 * ld.relief, 0.0, 1.0)),
+                                1.0);
+            } else if (debugMode == DEBUG_MODE_SDF_WIREFRAME ||
+                       debugMode == DEBUG_MODE_SDF_COMBINED) {
+                outColor = vec4(mix(vec3(0.08, 0.10, 0.14),
+                                    vec3(0.95, 0.80, 0.30),
+                                    ld.contour * 0.85),
+                                1.0);
+            } else {
+                outColor = vec4(clamp(ld.distributionColor, 0.0, 1.0), 1.0);
+            }
+            return;
+        }
         const ProceduralTextureParamsGpu pp = proc3BrushParams(dbgBrush);
         const float ws = proc3WorldScale(fragUVScale0, 1.0);
         const vec3 qd = fragPosWorldNotDisplaced * ws;
@@ -1222,6 +1306,11 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         }
     }
 #endif
+
+    // Metallic response is preserved through the composed material sample:
+    // metallic surfaces shift energy from diffuse to tinted specular.
+    directDiffuse *= (1.0 - 0.60 * metallicValue);
+    directSpecular *= mix(1.0, 1.8, metallicValue);
 
     // Energy-conserving blend between lit color and environment reflection.
     // reflectionStrength=0 → lit color only; =1 → physical Fresnel mirror
