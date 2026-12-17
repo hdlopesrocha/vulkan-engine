@@ -57,7 +57,7 @@ caller or shader loads them any more.
 
 Finally, the include graph was reorganized to reduce fan-out and compile cost:
 the average tracked dependency count per translation unit fell from
-\textbf{42.6} to \textbf{38.3}; the fan-out of \code{math/geometry/Vertex.hpp}
+\textbf{42.6} to \textbf{36.2}; the fan-out of \code{math/geometry/Vertex.hpp}
 fell from 212 to 120 translation units, \code{utils/FileReader.hpp} from 77 to
 13, \code{miniaudio.h} was removed from \code{MyApp.cpp} via a pimpl boundary
 around \code{MusicWidget}, GLFW is no longer pulled in by
@@ -369,7 +369,7 @@ runtime behavior.
 \textbf{Metric (394 debug translation units)} & \textbf{Before} & \textbf{After} \\
 \midrule
 \endhead
-Average tracked project/third-party dependencies per TU & 42.6 & 38.3 \\
+Average tracked project/third-party dependencies per TU & 42.6 & 36.2 \\
 TUs reaching \code{math/geometry/Vertex.hpp} & 212 & 120 \\
 TUs reaching \code{utils/FileReader.hpp} & 77 & 13 \\
 TUs reaching \code{miniaudio.h} & 3 (incl.\ MyApp.cpp) & 2 (MusicWidget.cpp + miniaudio\_impl.cpp) \\
@@ -378,10 +378,20 @@ Direct GLFW include reachability & every TU through \code{vulkan.hpp} & 16 expli
 \bottomrule
 \end{longtable}
 
-The remaining 81 TUs reaching \code{vk_mem_alloc.h} are intentionally
-unchanged; that header is still included by the resource bundles and is a
-separate, riskier follow-up (opaque forward declarations plus a single
-configuration TU), not part of this sweep.
+\textbf{Post-report follow-up (VMA and pipeline includes).} The remaining
+\code{vk_mem_alloc.h} fan-out was subsequently removed: \code{vulkan/core/VmaTypes.hpp}
+declares the opaque VMA handles for headers, \code{vulkan/core/VmaConfig.hpp}
+is the single VMA include/configuration for API users,
+\code{VmaContext::init/destroy} moved to \code{VmaContext.cpp},
+\code{RendererUtils::createImage2DWithVma} moved out of the header into
+\code{RendererUtils.cpp}, and the debug VRAM watchdog moved from
+\code{MyApp.hpp} to \code{VulkanApp::logVmaHeapBudget()}. The number of
+translation units reaching \code{vk_mem_alloc.h} fell from \textbf{81 to 10}.
+Likewise, \code{VulkanApp.hpp} now forward-declares \code{PipelineManager},
+\code{PipelineCacheStore} and \code{PipelineBinaryCache} and declares its
+default constructor out of line, so the 61 TUs including \code{VulkanApp.hpp}
+no longer parse the pipeline/cache headers directly (\code{PipelineManager.hpp}
+is reached by 18 TUs; each cache header by 2).
 
 \subsection{Structural changes}
 
@@ -449,10 +459,13 @@ configuration TU), not part of this sweep.
   \code{<cstddef>}/\code{<cstdint>}/\code{<functional>}/\code{<atomic>}
   explicitly, and forwards \code{class VulkanApp;}.
 \item \textbf{VulkanApp pipeline includes.}
-  \code{vulkan/core/VulkanApp.hpp} dropped unused
-  \code{ComputePipelineDesc.hpp} and \code{GraphicsPipelineDesc.hpp} includes
-  (the remaining pipeline/cache headers stay because the unique-pointer
-  destructors require complete types in derived translation units).
+  \code{vulkan/core/VulkanApp.hpp} dropped
+  \code{ComputePipelineDesc.hpp}, \code{GraphicsPipelineDesc.hpp},
+  \code{PipelineManager.hpp}, \code{PipelineCacheStore.hpp} and
+  \code{PipelineBinaryCache.hpp}; the three manager/cache classes are now
+  forward-declared and the default constructor/destructor are out of line so
+  derived translation units never instantiate their \code{unique_ptr}
+  destructors.
 \item \textbf{MyApp header/import cleanup.} Added the missing
   \code{#pragma once}; removed unused scene-loader, \code{<zlib.h>} and
   \code{<sys/resource.h>} includes from \code{MyApp.hpp} (the two used headers
@@ -487,7 +500,8 @@ configuration TU), not part of this sweep.
   that the dormant host cascade path no longer overwrites bindings 17--23 with
   real buffers, and the existing dummy binding path remains exercised for all
   renderers. Full GPU validation was not re-run for this CPU-side cleanup;
-  descriptor-set binding layout is unchanged (37 bindings).
+  descriptor-set binding layout is unchanged (37 bindings). The VMA/pipeline
+  follow-up was verified with a full \code{make -j8 debug} rebuild and link.
 \end{itemize}
 
 \section{Retained Dead-Looking Items and Rationale}

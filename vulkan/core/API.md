@@ -10,6 +10,7 @@ Application base: creates the window, instance, device and swapchain, then drive
 
 Key lifecycle and loop:
 
+- `VulkanApp()` — out-of-line default constructor (keeps pipeline/cache members opaque to derived translation units).
 - `~VulkanApp()` — destroys the owned Vulkan state; derived classes clean their own objects first.
 - `void initVulkan()` — instance/surface/device/VMA/swapchain/sync/pipeline-cache/ImGui bring-up.
 - `void run()` — boot loop (`setupStep()` per presented frame) followed by `mainLoop()`; calls `drawFrame()` and `cleanup()`.
@@ -71,6 +72,7 @@ Resource factories and queries:
 - `void releaseDescriptorSetLayout(VkDescriptorSetLayout)`; `void releasePipelineLayout(VkPipelineLayout)`; `void releasePipeline(VkPipeline)` — drop a caller reference; the shared object is destroyed on the last reference (pipeline release falls back to resource-manager removal/destroy if unknown).
 - `VkPipeline createComputePipeline(const VkPipelineShaderStageCreateInfo& stage, VkPipelineLayout layout, VkPipelineCreateFlags flags = 0, const char* name = nullptr, PipelinePriority priority = PipelinePriority::High)` — canonical compute description through the registry; null on failure.
 - `PipelineStats getPipelineStats() const`; `void printPipelineStats() const` — diagnostics snapshot/shutdown summary (`[PipelineStats]`, `[PipelineTiming]` milestones).
+- `void logVmaHeapBudget() const` — debug VRAM headroom log using VMA heap budgets for device-local heaps.
 - `void logStartupMilestone(const char* milestone) const`; `void noteScenePipelinesReady()` — `[PipelineTiming]` milestones for init/scene-ready/first-frame benchmarks; `drawFrame()` logs `first_frame_start` and `first_scene_frame_start` once.
 - `createGraphicsPipeline*` now builds a canonical `GraphicsPipelineDesc` (normalised blend factors, dynamic viewport/scissor values omitted, stage/attribute order canonicalised), shares layouts/shader modules and deduplicates identical pipelines through `PipelineRegistry`; optional `VK_EXT_graphics_pipeline_library` component/link path is used only when `VULKAN_PIPELINE_LIBRARIES=1` and supported, with conventional fallback. `createPipelineCache()`/`savePipelineCache()` use `PipelineCacheStore` (`cache/pipelines/<device-identity>.bin` + validated legacy raw mirror) instead of the raw single file only.
 - Environment toggles for pipeline creation: `VULKAN_PIPELINE_REGISTRY=0` (dedupe off baseline), `VULKAN_PIPELINE_WORKERS`, `VULKAN_PIPELINE_COMPILE_CONCURRENCY`, `VULKAN_PIPELINE_LIBRARIES=1`, `VULKAN_PIPELINE_BINARIES=1` (see `vulkan/pipeline/README.md`).
@@ -133,9 +135,9 @@ Handle registry that tracks created Vulkan objects and destroys them in dependen
 - `bool removeDeviceMemory(VkDeviceMemory)`; `removeImage(VkImage)`; `removeImageView(VkImageView)`; `removeSampler(VkSampler)`; `removeBuffer(VkBuffer)`; `removePipeline(VkPipeline)`; `removePipelineLayout(VkPipelineLayout)`; `removeDescriptorPool(VkDescriptorPool)`; `removeDescriptorSetLayout(VkDescriptorSetLayout)`; `removeSemaphore(VkSemaphore)`; `removeFence(VkFence)`; `removeCommandPool(VkCommandPool)` — return `true` when the handle was tracked and erased.
 - `void setAllocator(VmaAllocator alloc)`; `void addBufferVma(VkBuffer buf, VmaAllocation alloc, const char* desc = nullptr)`; `bool removeBufferVma(VkBuffer buf, VmaAllocation alloc = VK_NULL_HANDLE)`; `void addImageVma(VkImage img, VmaAllocation alloc, const char* desc = nullptr)`; `bool removeImageVma(VkImage img)` — erases the image and its VMA allocation record; the caller then calls `vmaDestroyImage` (mirrors `removeBufferVma`).
 
-### `VmaContext` (`VmaContext.hpp`)
+### `VmaContext` (`VmaContext.hpp` / `.cpp`)
 
-VMA allocator wrapper with dynamically loaded Vulkan entry points.
+VMA allocator wrapper with dynamically loaded Vulkan entry points. `VmaTypes.hpp` declares only the opaque `VmaAllocator` / `VmaAllocation` pointer handles and is safe to include from lightweight resource headers; translation units that call the VMA API include `VmaConfig.hpp`, which fixes `VMA_STATIC_VULKAN_FUNCTIONS=0` / `VMA_DYNAMIC_VULKAN_FUNCTIONS=1` before `vk_mem_alloc.h` (with the implementation in `VmaImpl.cpp`).
 
 - `VmaAllocator allocator = VK_NULL_HANDLE`.
 - `void init(VkInstance instance, VkPhysicalDevice physDev, VkDevice dev)` — creates the allocator with `VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT`.

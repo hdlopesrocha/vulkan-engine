@@ -13,6 +13,7 @@
 #include <iostream>
 #include <random>
 #include <set>
+#include "../../core/VmaConfig.hpp"
 
 // Shape ids shared with SdfSmokeConfig + the shaders: 0 cloud, 1 sphere,
 // 2 cube, 3 fire (one generic flame instance on the volumetric fire path).

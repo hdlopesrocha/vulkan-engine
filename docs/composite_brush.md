@@ -152,5 +152,4 @@ Current limitations:
   material pattern still apply to the single primitive path; linear shape
   blending is now available as the nested `Blend` composite operation, and the
   separate interpolation window and baked Texture Mixer editor were removed.
-* The compute evaluator is synchronous/tool-oriented; the per-frame preview
-  uses the same GLSL evaluator from fragment shaders.
+* The compiled program is evaluated by the CPU `CompositeBrushEvaluator` in tools/tests and by the shared GLSL `CompositeBrushSdf.glsl` evaluator in the fragment preview/solid shaders; there is no separate compute-shader pass.

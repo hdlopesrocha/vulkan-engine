@@ -39,12 +39,11 @@ struct ImGui_ImplVulkan_InitInfo;
 #include "../pipeline/PipelinePriority.hpp"
 #include "../pipeline/PipelineStats.hpp"
 
-#include "../pipeline/PipelineBinaryCache.hpp"
-#include "../pipeline/PipelineCacheStore.hpp"
-#include "../pipeline/PipelineManager.hpp"
-
 class SceneDescriptorLayout;
 class SceneQueues;
+class PipelineManager;
+class PipelineCacheStore;
+class PipelineBinaryCache;
 
 class VulkanApp {
     public:
@@ -399,6 +398,7 @@ public:
         // wait never adds GPU work in that case. Used by the video service to
         // publish an uploaded ring layer to the first frame that samples it.
         void addCompositeTimelineWait(VkSemaphore sem, uint64_t value);
+        VulkanApp();
         ~VulkanApp();
 
     void cleanupSwapchain();
@@ -507,6 +507,8 @@ public:
         PipelineManager& pipelineManager();
         const PipelineManager& pipelineManager() const;
         PipelineStats getPipelineStats() const;
+        // Debug VRAM headroom log helper (VMA heap budgets, device-local heaps).
+        void logVmaHeapBudget() const;
         void printPipelineStats() const;
         // Logs one startup timing milestone (`[PipelineTiming] name=...ms`).
         void logStartupMilestone(const char* milestone) const;

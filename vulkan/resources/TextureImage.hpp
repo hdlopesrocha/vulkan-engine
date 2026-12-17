@@ -2,7 +2,7 @@
 
 #include <vulkan/vulkan.h>
 #include <cstdint>
-#include "../../third_party/VulkanMemoryAllocator/include/vk_mem_alloc.h"
+#include "../core/VmaTypes.hpp"
 
 struct TextureImage {
     VkImage image = VK_NULL_HANDLE;

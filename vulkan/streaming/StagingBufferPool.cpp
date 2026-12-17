@@ -1,6 +1,7 @@
 #include "StagingBufferPool.hpp"
 #include <stdexcept>
 #include <iostream>
+#include "../core/VmaConfig.hpp"
 
 namespace streaming {
 

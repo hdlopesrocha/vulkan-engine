@@ -1,7 +1,7 @@
 #pragma once
 
 #include <vulkan/vulkan.h>
-#include "../../third_party/VulkanMemoryAllocator/include/vk_mem_alloc.h"
+#include "VmaTypes.hpp"
 #include <vector>
 #include <string>
 #include <mutex>

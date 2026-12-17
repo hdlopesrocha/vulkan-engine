@@ -1,7 +1,7 @@
 #pragma once
 
 #include <vulkan/vulkan.h>
-#include "../core/VmaContext.hpp"
+#include "../core/VmaTypes.hpp"
 #include <vector>
 #include <functional>
 #include <cstddef>

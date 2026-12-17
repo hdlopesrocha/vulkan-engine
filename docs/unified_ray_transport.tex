@@ -697,11 +697,12 @@ runtime feature-bit contract:
         medium-interval scheduler across all of those would require separating
         sky cloud radiance/transmittance from the sky probe or moving those
         volumes into the post interval stream, which is deferred.
-  \item Interval merging (D) is deliberately restricted to the exact
-        non-displaced primary and shadow-skip branches; displacement, snow and
-        CSG-root skip fallbacks keep the conservative per-child path.  The
-        compact secondary/continuation traces have no empty/solid child skip
-        loop to merge.
+  \item Interval merging (D) covers the exact primary and shadow-skip branches
+        and displaced/snow/CSG siblings that pass the conservative
+        \code{rmCanSkipDisplacedChild()} predicate; unresolvable root fallbacks
+        keep the conservative per-child path. The compact
+        secondary/continuation traces have no empty/solid child skip loop to
+        merge.
   \item Contribution-aware mode E uses a 0.01 cutoff; this can change pixels
         with remaining transmittance below 1\%. It is part of the default D|E
         performance preset, while mode A (flags 0) remains the exact

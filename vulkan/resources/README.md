@@ -21,6 +21,7 @@ Reusable GPU resource helpers built on `VulkanApp` and VMA. `Buffer` is the comm
 
 ## Notes
 
+- `Buffer.hpp`, `TextureImage.hpp` and `StagingRingBuffer.hpp` store VMA handles through `vulkan/core/VmaTypes.hpp`; only translation units that call the VMA API include `vulkan/core/VmaConfig.hpp`.
 - `TextureArrayManager::version` increments on allocate/destroy; `renderer/StaticTextureSignature.hpp` uses it to force descriptor refreshes when handles are recycled.
 - The five texture arrays and the material buffer are bound once per frame through `renderer/SceneDescriptorLayout`; renderers must not write those descriptors per frame.
 - `StagingRingBuffer` serves one-shot async uploads and falls back to a dedicated staging buffer when the ring cannot satisfy a request; mesh streaming uses the per-slot staging pool in `../streaming/`.

@@ -2,7 +2,7 @@
 
 #include <vulkan/vulkan.h>
 
-#include "../../third_party/VulkanMemoryAllocator/include/vk_mem_alloc.h"
+#include "../core/VmaTypes.hpp"
 
 // Small helper types used across the Vulkan module
 struct Buffer {

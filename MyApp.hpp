@@ -3629,19 +3629,7 @@ public:
         // run.log instead of surfacing only as a mysterious device lost.
         if (++vramWatchdogCounter_ >= 300) {
             vramWatchdogCounter_ = 0;
-            VkPhysicalDeviceMemoryProperties memProps{};
-            vkGetPhysicalDeviceMemoryProperties(getPhysicalDevice(), &memProps);
-            VmaBudget budgets[VK_MAX_MEMORY_HEAPS] = {};
-            vmaGetHeapBudgets(getVmaAllocator(), budgets);
-            uint64_t usedMB = 0, totalMB = 0;
-            for (uint32_t h = 0; h < memProps.memoryHeapCount; ++h) {
-                if (memProps.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
-                    usedMB += budgets[h].usage;
-                    totalMB += budgets[h].budget ? budgets[h].budget : memProps.memoryHeaps[h].size;
-                }
-            }
-            std::cout << "[VRAM] device-local " << (usedMB >> 20) << " / "
-                      << (totalMB >> 20) << " MB" << std::endl;
+            logVmaHeapBudget();
         }
 #endif
 

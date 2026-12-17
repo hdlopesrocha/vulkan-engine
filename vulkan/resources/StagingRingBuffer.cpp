@@ -3,6 +3,7 @@
 #include <stdexcept>
 #include <iostream>
 #include <algorithm>
+#include "../core/VmaConfig.hpp"
 
 void StagingRingBuffer::init(VmaAllocator vmaAllocator, VkDeviceSize size) {
     if (ringBuffer_ != VK_NULL_HANDLE) return;

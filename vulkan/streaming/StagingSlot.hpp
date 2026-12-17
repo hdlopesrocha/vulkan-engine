@@ -5,7 +5,7 @@
 
 #include <vulkan/vulkan.h>
 
-#include "../core/VmaContext.hpp"
+#include "../core/VmaTypes.hpp"
 
 namespace streaming {
 

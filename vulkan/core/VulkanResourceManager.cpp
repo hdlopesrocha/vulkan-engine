@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iostream>
+#include "VmaConfig.hpp"
 using namespace std;
 
 void VulkanResourceManager::setImageArrayLayers(VkImage img, uint32_t arrayLayers) {

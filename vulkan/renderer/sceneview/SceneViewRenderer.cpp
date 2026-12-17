@@ -11,6 +11,7 @@
 #include "../../renderer/RendererUtils.hpp"
 #include "../../renderer/SceneDescriptorLayout.hpp"
 #include "../../ubo/UniformObject.hpp"
+#include "../../core/VmaConfig.hpp"
 
 namespace {
 struct ViewCompositeUbo {

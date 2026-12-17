@@ -11,6 +11,7 @@
 #include <cassert>
 #include <cstring>
 #include <thread>
+#include "../core/VmaConfig.hpp"
 
 namespace {
 

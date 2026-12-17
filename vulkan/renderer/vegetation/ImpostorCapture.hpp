@@ -2,7 +2,7 @@
 #include "../Renderer.hpp"
 #include <vulkan/vulkan.h>
 #include <cstdint>
-#include "../../core/VmaContext.hpp"
+#include "../../core/VmaTypes.hpp"
 #include "../../core/TrackedHandle.hpp"
 #include "../../resources/Buffer.hpp"
 #include <glm/glm.hpp>

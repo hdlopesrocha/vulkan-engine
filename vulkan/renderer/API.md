@@ -246,7 +246,7 @@ all public methods are thread-safe.
 ## Free functions
 
 Namespace `RendererUtils` (`RendererUtils.hpp`), all inline except
-`BarrierStats::endFrameReport`:
+`BarrierStats::endFrameReport` and `createImage2DWithVma` (implemented in `RendererUtils.cpp`):
 
 - `inline constexpr uint32_t kBladeCount = 12` / `kBladeVertsPerTuft = 36` / `kBladeIndicesPerTuft = 36` — shared blade-tuft base mesh.
 - `void createImage2DWithVma(VkDevice device, VulkanApp* app, uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, const char* name, VkImage& outImage, VmaAllocation& outAllocation, VkDeviceMemory& outMemory, VkImageView& outView)` — VMA image, view and resource-manager registration; throws on failure.

@@ -3,6 +3,7 @@
 #include "../../app/ImGuiTheme.hpp"
 #include "../resources/Buffer.hpp"
 #include "VulkanApp.hpp"
+#include "VmaConfig.hpp"
 #include <GLFW/glfw3.h>
 #include "../renderer/RendererUtils.hpp"
 #include "../renderer/SceneDescriptorLayout.hpp"
@@ -12,6 +13,7 @@
 #include "../pipeline/PipelineCacheStore.hpp"
 #include "../pipeline/PipelineHash.hpp"
 #include "../pipeline/PipelineManager.hpp"
+#include "../pipeline/PipelineBinaryCache.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -4502,7 +4504,24 @@ Buffer VulkanApp::createDeviceLocalBuffer(const void* data, VkDeviceSize size, V
     return gpuBuffer;
 }
 
+VulkanApp::VulkanApp() = default;
 VulkanApp::~VulkanApp() = default;
+
+void VulkanApp::logVmaHeapBudget() const {
+    VkPhysicalDeviceMemoryProperties memProps{};
+    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProps);
+    VmaBudget budgets[VK_MAX_MEMORY_HEAPS] = {};
+    vmaGetHeapBudgets(vma.allocator, budgets);
+    uint64_t usedMB = 0, totalMB = 0;
+    for (uint32_t h = 0; h < memProps.memoryHeapCount; ++h) {
+        if (memProps.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+            usedMB += budgets[h].usage;
+            totalMB += budgets[h].budget ? budgets[h].budget : memProps.memoryHeaps[h].size;
+        }
+    }
+    std::cout << "[VRAM] device-local " << (usedMB >> 20) << " / "
+              << (totalMB >> 20) << " MB" << std::endl;
+}
 
 void VulkanApp::drawFrame() {
     if (!firstFrameMilestoneLogged_.exchange(true)) {
