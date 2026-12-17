@@ -108,9 +108,9 @@ struct alignas(16) UniformObject {
         directionalLights[kMaxDirectionalLights]{}; // offset 352
     alignas(16) PointLightUniform
         pointLights[kMaxPointLights]{}; // offset 544
-    // Per-material surface texture mapping tables + global default selector
-    // (appended after the lighting block; all earlier offsets are unchanged).
-    alignas(16) glm::uvec4 mappingFlags{0u};      // offset 2080 x=global default mode, y=stats, z=seedCount, w=chartCount
+    // Per-material surface texture mapping tables (appended after the
+    // lighting block; all earlier offsets are unchanged).
+    alignas(16) glm::uvec4 mappingFlags{0u};      // offset 2080 x=reserved, y=stats, z=seedCount, w=chartCount
     alignas(16) glm::vec4 mappingSeedGridMin{0.0f}; // offset 2096 xyz=min, w=cellSize
     alignas(16) glm::uvec4 mappingSeedGridDim{0u};  // offset 2112 x=gridWordOffset, yzw=dim
     alignas(16) glm::uvec4 mappingSeedMeta{0u};     // offset 2128 x=seedDataWordOffset, y=maxConnections, z=steps, w=curvatureAware

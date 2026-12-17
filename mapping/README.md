@@ -3,12 +3,11 @@
 CPU preprocessing, incremental caches, GPU table packing and runtime control
 for the per-material surface texture mapping algorithms. Per-vertex
 `TextureType::Triplanar` corners normally project with weighted triplanar
-sampling; each material can select its own mode: **Triplanar**, **SDF
+sampling; each material selects its own mode: **Triplanar**, **SDF
 Surface-Following** (Implicit UVs) or **Smoothed Geodesic Splines** (Madan &
-Levin 2025), or inherit the global `Settings::surfaceMappingMode` default.
-Organic/natural scene materials default to SDF Surface-Following. Explicit
-`ProjectionX/Y/Z`, `Angular` and `Custom` corners keep their own mapping
-semantics regardless of the mode.
+Levin 2025). Organic/natural scene materials default to SDF Surface-Following;
+other materials default to Triplanar. Explicit `ProjectionX/Y/Z`, `Angular`
+and `Custom` corners keep their own mapping semantics regardless of the mode.
 
 **API reference:** [API.md](API.md)  
 **Design and benchmark notes:** [`../docs/surface_texture_mapping.md`](../docs/surface_texture_mapping.md)
@@ -31,9 +30,9 @@ semantics regardless of the mode.
    calls `SurfaceMappingManager::notifySceneRevision()` with the enabled Solid
    octrees, whether the change is full or a scoped dirty world AABB, and the
    revision number.
-2. `MyApp` computes the requested non-triplanar mode bitmask from the current
-   material table (resolving each material's per-material/global selector),
-   passes it to `SurfaceMappingManager::setRequestedModes()`, and
+2. `MyApp` computes the requested non-triplanar mode bitmask from each
+   material's `surfaceMappingMode`, passes it to
+   `SurfaceMappingManager::setRequestedModes()`, and
    `SurfaceMappingManager::update()` clamps all exposed settings, polls the
    background future and discards stale results whose generation, revision or
    mode is no longer requested.
@@ -51,12 +50,12 @@ semantics regardless of the mode.
    `mappingChartGridDim.x`). Both tables can be live simultaneously. The
    manager uploads them into persistent storage buffers (binding 44 is the
    optional atomic GPU statistics buffer).
-5. The packed metadata fills the appended `UniformObject` fields (global
-   default mode, data counts, grid origins/cell sizes/dimensions/offsets,
-   walk/inverse parameters) and `shaders/includes/SurfaceMapping.glsl` resolves
-   each material's mode from `Material::normalParams.w` (0..2 explicit, 3 =
-   global default), evaluating the hit's requested modes once from a per-hit
-   mode mask and serving each contribution's coherent UV and tangent frame.
+5. The packed metadata fills the appended `UniformObject` fields (data
+   counts, grid origins/cell sizes/dimensions/offsets, walk/inverse
+   parameters) and `shaders/includes/SurfaceMapping.glsl` resolves each
+   material's mode from `Material::normalParams.w` (0..2), evaluating the
+   hit's requested modes once from a per-hit mode mask and serving each
+   contribution's coherent UV and tangent frame.
 6. Until a request is ready for a material's selected non-triplanar mode, that
    mode publishes zero counts so the shader takes the original untouched
    Triplanar path for it; materials selecting Triplanar or another ready mode

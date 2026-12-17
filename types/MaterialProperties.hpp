@@ -14,11 +14,9 @@
 // Material properties per texture (extracted from TextureManager.hpp)
 struct MaterialProperties {
     // Per-material surface texture mapping for per-vertex
-    // TextureType::Triplanar corners. A non-Triplanar value is an explicit
-    // override; Triplanar follows Settings::surfaceMappingMode when
-    // `surfaceMappingUseGlobal` is true, otherwise it stays Triplanar.
+    // TextureType::Triplanar corners. Organic/natural scene materials default
+    // to SdfSurfaceFollowing; other materials default to Triplanar.
     SurfaceMappingMode surfaceMappingMode = SurfaceMappingMode::Triplanar;
-    bool surfaceMappingUseGlobal = true;
 
     // Mapping enabled: false = disabled, true = enable tessellation + bump mapping
     bool mappingMode = false;

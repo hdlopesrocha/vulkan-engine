@@ -33,7 +33,7 @@ Every field is a `vec4`; offsets are `index * 16`.
 | `materialFlags` (0) | x = `skipEnvMap`, y = geometric Voronoi cells, z = `ambientFactor`, w = `SecondarySdfOperation` |
 | `mappingParams` (16) | x = `mappingEnabled`, y = `tessLevel`, z = `invertHeight`, w = `tessHeightScale` |
 | `specularParams` (32) | x = `specularStrength`, y = `shininess` |
-| `normalParams` (48) | x = `flipNormalY`, y = `swapNormalXZ`, z = `invertWidth`, w = surface mapping selector (0 Triplanar, 1 SDF Surface-Following, 2 Smoothed Geodesic Splines, 3 = inherit `ubo.mappingFlags.x`) |
+| `normalParams` (48) | x = `flipNormalY`, y = `swapNormalXZ`, z = `invertWidth`, w = per-material surface mapping selector (0 Triplanar, 1 SDF Surface-Following, 2 Smoothed Geodesic Splines) |
 | `tessLevelParams` (64) | x = `minLevel`, y = `maxLevel`, z = `reflectionStrength`, w = displacement bounds (0 = auto) |
 | `roughnessAOParams` (80) | x = `roughnessFactor`, y = `aoFactor`, z = `useAO` |
 | `layerParams` (96) | x = `MaterialKind`, y = `textureIndex` (-1 = own), z = displacement texture layer (-1 = own), w = `MaterialBlendMode` |

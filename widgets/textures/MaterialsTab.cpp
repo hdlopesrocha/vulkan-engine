@@ -198,34 +198,19 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
         ColSeparator();
         MaterialProperties& mat = (*materials)[currentIndex];
         {
-            // 0 = follow Settings::surfaceMappingMode; 1..3 = explicit mode.
-            static const char* kSurfaceMappingItems[] = {
-                "Use Global Setting",
-                "Triplanar",
-                "SDF Surface-Following",
-                "Smoothed Geodesic Splines",
-            };
-            int selection = 0;
-            if (!(mat.surfaceMappingMode == SurfaceMappingMode::Triplanar &&
-                  mat.surfaceMappingUseGlobal)) {
-                selection = 1 + static_cast<int>(mat.surfaceMappingMode);
-            }
+            int selection = std::clamp(
+                static_cast<int>(mat.surfaceMappingMode), 0,
+                static_cast<int>(kSurfaceMappingModeCount) - 1);
             FieldLabel("Surface Mapping",
                 "Coordinate generator for this material's Triplanar vertices.\n"
                 "Organic and natural materials default to SDF Surface-Following;\n"
-                "'Use Global Setting' follows Settings > Surface Texture Mapping.");
+                "other materials default to Triplanar.");
             ImGui::SetNextItemWidth(kColumnWidth);
             if (ImGui::Combo("##SurfaceMappingMode", &selection,
-                             kSurfaceMappingItems,
-                             static_cast<int>(std::size(kSurfaceMappingItems)))) {
-                if (selection == 0) {
-                    mat.surfaceMappingMode = SurfaceMappingMode::Triplanar;
-                    mat.surfaceMappingUseGlobal = true;
-                } else {
-                    mat.surfaceMappingMode =
-                        surfaceMappingModeFromInt(selection - 1);
-                    mat.surfaceMappingUseGlobal = false;
-                }
+                             kSurfaceMappingModeNames,
+                             static_cast<int>(kSurfaceMappingModeCount))) {
+                mat.surfaceMappingMode =
+                    surfaceMappingModeFromInt(selection);
                 materialDirty = true;
             }
         }

@@ -301,13 +301,11 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount,
         if (!info || !isOrganicOrNaturalFamily(info->family)) continue;
         materials[i].surfaceMappingMode =
             SurfaceMappingMode::SdfSurfaceFollowing;
-        materials[i].surfaceMappingUseGlobal = false;
     }
     for (const SceneMixerDesc& mixer : sceneMixerDescs()) {
         if (mixer.target >= materials.size()) continue;
         materials[mixer.target].surfaceMappingMode =
             SurfaceMappingMode::SdfSurfaceFollowing;
-        materials[mixer.target].surfaceMappingUseGlobal = false;
     }
 
     // Table-driven overrides: every entry shares the same mapping/invert

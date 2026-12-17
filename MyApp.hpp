@@ -906,18 +906,19 @@ public:
         ++materialCount;
         // Same per-layer overrides the Blender exporter publishes.
         materials = sceneMaterialProperties(materialCount, patternMaterialBase_);
-        // Headless A/B for the global surface-mapping selector: make every
-        // material follow Settings::surfaceMappingMode so the dedicated
-        // mapping scene and benchmark can switch the algorithm globally.
-        if (std::getenv("VULKAN_SURFACE_MAPPING_MODE") != nullptr) {
-            for (MaterialProperties& m : materials) {
-                m.surfaceMappingMode = SurfaceMappingMode::Triplanar;
-                m.surfaceMappingUseGlobal = true;
-            }
+        // Headless A/B for surface mapping: assign one algorithm to every
+        // material so the dedicated mapping scene and benchmark can switch the
+        // algorithm globally without editing the material table.
+        if (const char* modeEnv =
+                std::getenv("VULKAN_SURFACE_MAPPING_MODE")) {
+            const SurfaceMappingMode mode =
+                surfaceMappingModeFromName(modeEnv);
+            for (MaterialProperties& m : materials)
+                m.surfaceMappingMode = mode;
         }
         // Optional per-material headless override:
         // VULKAN_SURFACE_MAPPING_MATERIAL_MODE="<material>:<mode>[,<...>]"
-        // where mode -1 = inherit global, 0 = Triplanar, 1 = SDF, 2 = Spline.
+        // where mode 0 = Triplanar, 1 = SDF, 2 = Spline.
         if (const char* spec =
                 std::getenv("VULKAN_SURFACE_MAPPING_MATERIAL_MODE")) {
             const char* p = spec;
@@ -930,14 +931,8 @@ public:
                     static_cast<size_t>(index) < materials.size()) {
                     MaterialProperties& m =
                         materials[static_cast<size_t>(index)];
-                    if (mode < 0) {
-                        m.surfaceMappingMode = SurfaceMappingMode::Triplanar;
-                        m.surfaceMappingUseGlobal = true;
-                    } else {
-                        m.surfaceMappingMode = surfaceMappingModeFromInt(
-                            static_cast<int>(mode));
-                        m.surfaceMappingUseGlobal = false;
-                    }
+                    m.surfaceMappingMode =
+                        surfaceMappingModeFromInt(static_cast<int>(mode));
                 }
                 p = end;
                 if (*p == ',') ++p;
@@ -3585,12 +3580,9 @@ public:
         if (surfaceMappingManager_) {
             uint32_t mappingModes = 0u;
             for (const MaterialProperties& m : materials) {
-                const SurfaceMappingMode effective =
-                    effectiveSurfaceMappingMode(
-                        m.surfaceMappingMode, m.surfaceMappingUseGlobal,
-                        settings.surfaceMappingMode);
-                if (effective != SurfaceMappingMode::Triplanar)
-                    mappingModes |= surfaceMappingModeBit(effective);
+                if (m.surfaceMappingMode != SurfaceMappingMode::Triplanar)
+                    mappingModes |=
+                        surfaceMappingModeBit(m.surfaceMappingMode);
             }
             surfaceMappingManager_->setRequestedModes(mappingModes);
             surfaceMappingManager_->update(this, camera.getPosition());

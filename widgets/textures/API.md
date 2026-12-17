@@ -59,8 +59,7 @@ bool textures_ui::drawGroupsTab(Context& ctx);     // read-only return; group ed
   sets the selected material's `MaterialKind` from the active tab and
   dispatches edits through `Context::onMaterialChanged`. Its Mapping /
   Displacement section edits the per-material surface-mapping selection
-  (`surfaceMappingMode` + `surfaceMappingUseGlobal`): Use Global Setting,
-  explicit Triplanar, explicit SDF Surface-Following or explicit Smoothed
+  (`surfaceMappingMode`): Triplanar, SDF Surface-Following or Smoothed
   Geodesic Splines.
 - `GroupsTab` iterates `MaterialMixLibrary` by id (do not hardcode group order),
   creates a group seeded with the currently selected material, and edits the

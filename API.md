@@ -67,7 +67,8 @@ foliage ranges), [`scenes/API.md`](scenes/API.md) (`LandmarkLayer`) and
   `VULKAN_GRASS`/`VULKAN_NO_VEG`, `VULKAN_DROPLETS`/`VULKAN_NO_DROPLETS`,
   `VULKAN_WIND_RAYMARCH`; `VULKAN_ATMOSPHERE_RAYS` overrides the preset's
   atmospheric-ray gate. Surface texture mapping headless overrides:
-  `VULKAN_SURFACE_MAPPING_MODE=triplanar|sdf|spline`,
+  `VULKAN_SURFACE_MAPPING_MODE=triplanar|sdf|spline` (assigns that algorithm
+  to every material), `VULKAN_SURFACE_MAPPING_MATERIAL_MODE=<material>:<mode>`,
   `VULKAN_SURFACE_MAPPING_STATS=1`, `VULKAN_SURFACE_MAPPING_SCENE=1`
   (dedicated A–E test scene), `VULKAN_SURFACE_MAPPING_DEBUG_SEEDS=1`.
 

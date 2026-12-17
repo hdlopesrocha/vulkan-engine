@@ -7,6 +7,7 @@
 #include "components/ColumnSection.hpp"
 #include "vulkan/includes/debug/DebugMode.hpp"
 #include "../mapping/SurfaceMappingManager.hpp"
+#include "../types/SurfaceMappingMode.hpp"
 #include <algorithm>
 #include <vector>
 
@@ -353,32 +354,11 @@ void SettingsWidget::render() {
         ImGuiComponents::TooltipOnHover("? (>1 = steeper)");
     });
 
-    // 10b: Surface Texture Mapping (global algorithm selector + diagnostics + stats)
+    // 10b: Surface Texture Mapping (per-material diagnostics + stats)
     sections.emplace_back([this]() {
         ImGuiHelpers::SectionTitle("Surface Texture Mapping");
         ImGuiComponents::ColSeparator();
-        {
-            int mode = static_cast<int>(settings.surfaceMappingMode);
-            ImGuiComponents::FieldLabel("Algorithm",
-                "Default coordinate generator for materials set to 'Use Global Setting'");
-            ImGui::SetNextItemWidth(kSettingsColWidth);
-            if (ImGui::Combo("##SurfaceMappingMode", &mode,
-                             kSurfaceMappingModeNames,
-                             static_cast<int>(kSurfaceMappingModeCount))) {
-                settings.surfaceMappingMode =
-                    surfaceMappingModeFromInt(mode);
-            }
-            ImGuiComponents::TooltipOnHover(
-                "Triplanar: original weighted X/Y/Z world projections (reference/fallback).\n"
-                "SDF Surface-Following: Implicit UVs pointwise logarithmic maps, parallel\n"
-                "  transport and geodesic Voronoi blending over CPU-placed seeds.\n"
-                "Smoothed Geodesic Splines: radial geodesic charts with curvature-aware\n"
-                "  substepping, holonomy smoothing and periodic/natural cubic splines.\n"
-                "Organic and natural materials default to SDF Surface-Following and can\n"
-                "  be overridden per material in the Textures > Materials tab.\n"
-                "Explicit Projection X/Y/Z, Angular and Custom vertices keep their own\n"
-                "mapping modes. Applied immediately without a scene rebuild.");
-        }
+        ImGui::TextDisabled("Surface mapping is configured per material in Textures > Materials.");
         // Mapping diagnostic shortcuts (same canonical DebugMode IDs as the
         // general Debug Visualisation combo).
         {
@@ -427,13 +407,11 @@ void SettingsWidget::render() {
         const uint32_t requestedModes =
             surfaceMapping ? surfaceMapping->stats().requestedModes : 0u;
         const bool sdfMode =
-            settings.surfaceMappingMode == Settings::SurfaceMappingMode::SdfSurfaceFollowing ||
             (requestedModes & surfaceMappingModeBit(
-                Settings::SurfaceMappingMode::SdfSurfaceFollowing)) != 0u;
+                SurfaceMappingMode::SdfSurfaceFollowing)) != 0u;
         const bool splineMode =
-            settings.surfaceMappingMode == Settings::SurfaceMappingMode::SmoothedGeodesicSplines ||
             (requestedModes & surfaceMappingModeBit(
-                Settings::SurfaceMappingMode::SmoothedGeodesicSplines)) != 0u;
+                SurfaceMappingMode::SmoothedGeodesicSplines)) != 0u;
         if (sdfMode) {
             if (ImGui::CollapsingHeader("Advanced SDF Surface-Following")) {
                 ImGui::PushID("SdfMapping");
@@ -456,7 +434,8 @@ void SettingsWidget::render() {
                 ImGui::SliderInt("##SdfConnections", &settings.sdfMappingMaxConnections, 1, 8, "%d");
                 ImGui::PopID();
             }
-        } else if (splineMode) {
+        }
+        if (splineMode) {
             if (ImGui::CollapsingHeader("Advanced Smoothed Geodesic Splines")) {
                 ImGui::PushID("SplineMapping");
                 ImGuiComponents::FieldLabel("Radial Curves", "Even radial directions per chart");
@@ -493,12 +472,11 @@ void SettingsWidget::render() {
         // Runtime information (numbers come from the CPU/GPU mapping manager).
         if (surfaceMapping) {
             const SurfaceMappingManager::Stats& st = surfaceMapping->stats();
-            ImGui::TextDisabled("Global default: %s  |  per-material requested: SDF=%s Spline=%s",
-                surfaceMappingModeName(st.mode),
+            ImGui::TextDisabled("Per-material requested: SDF=%s Spline=%s",
                 (st.requestedModes & surfaceMappingModeBit(
-                    Settings::SurfaceMappingMode::SdfSurfaceFollowing)) ? "on" : "off",
+                    SurfaceMappingMode::SdfSurfaceFollowing)) ? "on" : "off",
                 (st.requestedModes & surfaceMappingModeBit(
-                    Settings::SurfaceMappingMode::SmoothedGeodesicSplines)) ? "on" : "off");
+                    SurfaceMappingMode::SmoothedGeodesicSplines)) ? "on" : "off");
             ImGui::TextDisabled("Cache: %s%s  generation: %.2f ms (avg %.2f ms)",
                 st.ready ? "ready" : (st.building ? "building" : "stale"),
                 st.cacheValid ? "" : " (triplanar fallback)",

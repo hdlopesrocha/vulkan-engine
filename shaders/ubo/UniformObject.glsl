@@ -91,8 +91,8 @@ struct UniformObject {
     uvec4 lightCounts;             // offset 336  x directional, y point
     DirectionalLightData directionalLights[LIGHT_MAX_DIRECTIONAL]; // offset 352
     PointLightData pointLights[LIGHT_MAX_POINT];                   // offset 544
-    // Per-material surface texture mapping tables + global default selector.
-    uvec4 mappingFlags;        // offset 2080 x=global default mode (materials with selector 3), y=statsEnabled, z=seedCount, w=chartCount
+    // Per-material surface texture mapping tables.
+    uvec4 mappingFlags;        // offset 2080 x=reserved, y=statsEnabled, z=seedCount, w=chartCount
     vec4 mappingSeedGridMin;   // offset 2096 xyz=min, w=cellSize
     uvec4 mappingSeedGridDim;  // offset 2112 x=gridWordOffset, yzw=dim
     uvec4 mappingSeedMeta;     // offset 2128 x=seedDataWordOffset, y=maxConnections, z=steps, w=curvatureAware

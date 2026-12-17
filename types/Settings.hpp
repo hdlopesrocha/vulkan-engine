@@ -2,7 +2,6 @@
 
 #include "../models/tree/foliage/FoliageSettings.hpp"
 #include "ProceduralSdfSettings.hpp"
-#include "SurfaceMappingMode.hpp"
 #include "WindParticlesSettings.hpp"
 #include "WindRaymarchSettings.hpp"
 
@@ -165,13 +164,12 @@ public:
     float triplanarExponent = 1.0f;
 
     // ── Surface texture mapping ────────────────────────────────────────────
-    // Global default algorithm for per-vertex TextureType::Triplanar surfaces
-    // whose material leaves its selector on "inherit global" (or has no
-    // explicit non-Triplanar mode). Organic/natural materials default to
-    // SdfSurfaceFollowing in MaterialProperties; explicit ProjectionX/Y/Z,
-    // Angular and Custom vertices retain their existing semantics.
-    using SurfaceMappingMode = ::SurfaceMappingMode;
-    SurfaceMappingMode surfaceMappingMode = SurfaceMappingMode::Triplanar;
+    // Surface mapping is selected per material (MaterialProperties::
+    // surfaceMappingMode); these settings tune the shared SDF/spline
+    // preprocessing caches. The raw Settings layout keeps the legacy 4-byte
+    // global mode slot reserved so saved bundles keep every following field's
+    // offset.
+    uint32_t reservedLegacySurfaceMappingMode = 0u;
 
     // SDF Surface-Following (Implicit UVs: pointwise logarithmic maps with
     // CPU seed placement / geodesic seed graph and frame+offset alignment).

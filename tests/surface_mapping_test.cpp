@@ -270,22 +270,21 @@ void testChartAlignment() {
 
 void testModeResolution() {
     using Mode = SurfaceMappingMode;
-    check(effectiveSurfaceMappingMode(Mode::Triplanar, true,
-                                      Mode::SmoothedGeodesicSplines) ==
+    check(surfaceMappingModeFromName("triplanar") == Mode::Triplanar,
+          "triplanar env name parses");
+    check(surfaceMappingModeFromName("sdf") == Mode::SdfSurfaceFollowing,
+          "sdf env name parses");
+    check(surfaceMappingModeFromName("SPLINE") ==
               Mode::SmoothedGeodesicSplines,
-          "global default applies to inheriting material");
-    check(effectiveSurfaceMappingMode(Mode::Triplanar, false,
-                                      Mode::SdfSurfaceFollowing) ==
-              Mode::Triplanar,
-          "explicit Triplanar override stays Triplanar");
-    check(effectiveSurfaceMappingMode(Mode::SdfSurfaceFollowing, true,
-                                      Mode::SmoothedGeodesicSplines) ==
-              Mode::SdfSurfaceFollowing,
-          "non-triplanar per-material mode overrides global default");
-    check(effectiveSurfaceMappingMode(Mode::SmoothedGeodesicSplines, false,
-                                      Mode::Triplanar) ==
-              Mode::SmoothedGeodesicSplines,
-          "explicit spline mode is preserved");
+          "spline env name parses case-insensitively");
+    check(surfaceMappingModeFromInt(0) == Mode::Triplanar &&
+              surfaceMappingModeFromInt(1) == Mode::SdfSurfaceFollowing &&
+              surfaceMappingModeFromInt(2) ==
+                  Mode::SmoothedGeodesicSplines,
+          "per-material mode int conversion round-trips");
+    check(surfaceMappingModeBit(Mode::SdfSurfaceFollowing) == 2u &&
+              surfaceMappingModeBit(Mode::SmoothedGeodesicSplines) == 4u,
+          "per-material mode bitmask values");
 }
 
 void testMaterialDefaults() {
@@ -299,16 +298,14 @@ void testMaterialDefaults() {
     for (uint32_t index : {1u, 2u, 3u, 4u, 7u, 8u, 9u, 10u, 11u, 15u,
                            16u, 17u, 24u, 25u, 32u, 47u, 48u, 63u, 64u,
                            69u, 70u, 82u, 83u, 86u, 87u}) {
-        check(mats[index].surfaceMappingMode == Mode::SdfSurfaceFollowing &&
-                  !mats[index].surfaceMappingUseGlobal,
+        check(mats[index].surfaceMappingMode == Mode::SdfSurfaceFollowing,
               "organic/natural material defaults to SDF Surface-Following");
     }
-    // Man-made families inherit the global selector (Triplanar default).
+    // Man-made families default to Triplanar.
     for (uint32_t index : {0u, 5u, 6u, 12u, 13u, 14u, 19u, 20u, 23u, 35u,
                            44u, 57u, 90u, 96u}) {
-        check(mats[index].surfaceMappingMode == Mode::Triplanar &&
-                  mats[index].surfaceMappingUseGlobal,
-              "man-made material keeps the global selector");
+        check(mats[index].surfaceMappingMode == Mode::Triplanar,
+              "man-made material defaults to Triplanar");
     }
     // Terrain-mix layers combine natural packs and use SDF as well.
     const size_t sourceCount = sceneTextureTriples().size();

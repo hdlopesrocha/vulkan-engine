@@ -16,24 +16,19 @@ inline constexpr const char* kSurfaceMappingModeNames[];
 inline constexpr uint32_t kSurfaceMappingModeCount = 3u;
 const char* surfaceMappingModeName(SurfaceMappingMode mode);
 SurfaceMappingMode surfaceMappingModeFromInt(int value);
-SurfaceMappingMode effectiveSurfaceMappingMode(
-    SurfaceMappingMode materialMode, bool useGlobal,
-    SurfaceMappingMode globalMode);
+SurfaceMappingMode surfaceMappingModeFromName(std::string_view value);
 inline constexpr uint32_t surfaceMappingModeBit(SurfaceMappingMode mode);
 ```
 
-`Settings::SurfaceMappingMode` is an alias of this enum; the default and
-`Settings::resetToDefaults()` value is `Triplanar`, the global default for
-materials whose selector inherits it. `MaterialProperties::surfaceMappingMode`
-is the per-material selector (`surfaceMappingUseGlobal` follows the global
-default while the material mode is Triplanar; a non-Triplanar value overrides
-it). Organic and natural scene materials default to `SdfSurfaceFollowing`.
+`MaterialProperties::surfaceMappingMode` is the only selector for per-vertex
+`TextureType::Triplanar` corners; there is no global default mode. Organic and
+natural scene materials default to `SdfSurfaceFollowing`, while man-made
+materials default to `Triplanar`.
 
 ## `SurfaceMappingManager` — `SurfaceMappingManager.hpp`
 
 ```cpp
 struct Stats {
-    SurfaceMappingMode mode;     // global default (Settings)
     uint32_t requestedModes;     // per-material non-triplanar bitmask (SDF = 1u<<1, Spline = 1u<<2)
     uint64_t revision;
     bool building, ready, cacheValid;
@@ -77,16 +72,15 @@ VkDeviceSize gridBufferSize() const;
 VkDeviceSize statsBufferSize() const;
 bool readyForCapture() const;
 const Stats& stats() const;
-SurfaceMappingMode mode() const;
 void logStats(const char* tag) const;
 ```
 
 - `initialize()` creates the persistent fallback data/grid and optional atomic
-  statistics buffers, resolves `VULKAN_SURFACE_MAPPING_MODE`
-  (`triplanar|sdf|spline`) and `VULKAN_SURFACE_MAPPING_STATS`. The mode env
-  sets the global default; `MyApp` also switches every material to inherit it
-  for the global benchmark override (while
-  `VULKAN_SURFACE_MAPPING_MATERIAL_MODE` can override individual materials).
+  statistics buffers and resolves `VULKAN_SURFACE_MAPPING_STATS`.
+  `MyApp` applies the headless mapping overrides to the material table:
+  `VULKAN_SURFACE_MAPPING_MODE` (`triplanar|sdf|spline`) assigns one mode to
+  every material, and `VULKAN_SURFACE_MAPPING_MATERIAL_MODE` overrides
+  individual materials.
 - `setRequestedModes()` sets the non-triplanar algorithm bitmask requested by
   the current material table (`surfaceMappingModeBit()`: bit 1/SDF = 2, bit
   2/Spline = 4; the Triplanar bit is ignored). Both tables can be published
@@ -100,9 +94,9 @@ void logStats(const char* tag) const;
   revision is the incremental base and a scoped dirty box exists), republishes
   the combined seed/chart table and reads optional GPU counters.
 - `applyToUniformObject()` writes the appended mapping UBO block. It reports
-  the global default mode plus published seed/chart counts so materials using
-  either algorithm resolve their own table; a stale/missing mode contributes
-  zero counts and falls back to Triplanar.
+  published seed/chart counts so materials using either algorithm resolve
+  their own table; a stale/missing mode contributes zero counts and falls back
+  to Triplanar. `mappingFlags.x` is reserved.
 - `readyForCapture()` is true when no non-triplanar mode is requested or once
   every requested cache is current and no build future is pending.
 

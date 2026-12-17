@@ -9,7 +9,6 @@
 #include <future>
 #include <iostream>
 #include <memory>
-#include <string>
 #include <utility>
 
 #include "../types/Settings.hpp"
@@ -115,21 +114,6 @@ BuildRegion workingRegion(const SurfaceMappingSdf& sdf,
     return region;
 }
 
-SurfaceMappingMode parseModeEnv() {
-    const char* env = std::getenv("VULKAN_SURFACE_MAPPING_MODE");
-    if (!env) return SurfaceMappingMode::Triplanar;
-    std::string v(env);
-    std::transform(v.begin(), v.end(), v.begin(),
-                   [](unsigned char c) { return char(std::tolower(c)); });
-    if (v == "1" || v == "sdf" || v == "implicit" || v == "implicit-uvs" ||
-        v == "sdf-surface-following")
-        return SurfaceMappingMode::SdfSurfaceFollowing;
-    if (v == "2" || v == "spline" || v == "splines" ||
-        v == "smoothed-geodesic-splines")
-        return SurfaceMappingMode::SmoothedGeodesicSplines;
-    return SurfaceMappingMode::Triplanar;
-}
-
 struct BuildRequest {
     uint64_t revision = 0;
     bool fullRebuild = true;
@@ -170,7 +154,6 @@ struct SurfaceMappingManager::Impl {
     bool buffersDirty = true;
     bool statsEnabled = false;
 
-    SurfaceMappingMode activeMode = SurfaceMappingMode::Triplanar;
     uint32_t requestedModeMask = 0u;
     bool publishPending = false;
     uint64_t currentRevision = 0;
@@ -215,7 +198,6 @@ struct SurfaceMappingManager::Impl {
     void markDescriptorDirty() { buffersDirty = true; }
 
     void updateStatsFromCaches() {
-        stats.mode = activeMode;
         stats.requestedModes = requestedModeMask;
         stats.revision = currentRevision;
         stats.building = future.valid();
@@ -495,10 +477,6 @@ bool SurfaceMappingManager::initialize(VulkanApp* app, Settings* settings) {
     if (const char* statsEnv = std::getenv("VULKAN_SURFACE_MAPPING_STATS")) {
         impl_->statsEnabled = statsEnv[0] != '0';
     }
-    const SurfaceMappingMode envMode = parseModeEnv();
-    if (std::getenv("VULKAN_SURFACE_MAPPING_MODE"))
-        settings->surfaceMappingMode = envMode;
-
     impl_->statsBuffer = app->createBuffer(
         32 * sizeof(uint32_t),
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
@@ -512,15 +490,12 @@ bool SurfaceMappingManager::initialize(VulkanApp* app, Settings* settings) {
 
     // Valid fallback buffers with zero counts so early descriptor binds are
     // always complete; the shader checks the counts before dereferencing.
-    impl_->activeMode = settings->surfaceMappingMode;
     GpuMappingTable empty;
     impl_->uploadMapping(empty);
-    impl_->stats.mode = impl_->activeMode;
     impl_->stats.building = false;
     impl_->stats.ready = true;
-    std::cout << "[SurfaceMapping] initialized mode="
-              << surfaceMappingModeName(impl_->activeMode)
-              << " gpuStats=" << (impl_->statsEnabled ? 1 : 0) << std::endl;
+    std::cout << "[SurfaceMapping] initialized gpuStats="
+              << (impl_->statsEnabled ? 1 : 0) << std::endl;
     return true;
 }
 
@@ -565,8 +540,6 @@ void SurfaceMappingManager::notifySceneRevision(
     impl_->currentRevision = revision;
     impl_->sdfSnapshot.clear();
     for (const auto& tree : solidOctrees) impl_->sdfSnapshot.addOctree(tree);
-    if (impl_->settings)
-        impl_->activeMode = impl_->settings->surfaceMappingMode;
 
     const auto updatePending = [&](uint64_t cacheRev,
                                    Impl::ModePending& pending) {
@@ -620,7 +593,6 @@ void SurfaceMappingManager::update(VulkanApp* app, const glm::vec3& cameraPos) {
     s.splineMappingOverlapBlend =
         std::clamp(s.splineMappingOverlapBlend, 0.1f, 64.0f);
 
-    impl_->activeMode = s.surfaceMappingMode;
     bool publishNeeded = impl_->publishPending;
     impl_->publishPending = false;
 
@@ -814,17 +786,11 @@ void SurfaceMappingManager::update(VulkanApp* app, const glm::vec3& cameraPos) {
             impl_->launch(req);
             return true;
         };
-        // Prefer the global default mode when requested, then SDF before the
-        // costlier spline chart build.
-        bool launched = false;
-        if (impl_->activeMode != SurfaceMappingMode::Triplanar)
-            launched = tryLaunch(impl_->activeMode);
-        if (!launched && impl_->activeMode !=
-                             SurfaceMappingMode::SdfSurfaceFollowing)
-            launched = tryLaunch(SurfaceMappingMode::SdfSurfaceFollowing);
-        if (!launched && impl_->activeMode !=
-                             SurfaceMappingMode::SmoothedGeodesicSplines)
-            launched = tryLaunch(SurfaceMappingMode::SmoothedGeodesicSplines);
+        // Build SDF seeds before the costlier spline chart pass when both
+        // modes are requested.
+        const bool launched =
+            tryLaunch(SurfaceMappingMode::SdfSurfaceFollowing) ||
+            tryLaunch(SurfaceMappingMode::SmoothedGeodesicSplines);
         (void)launched;
     }
 
@@ -834,11 +800,9 @@ void SurfaceMappingManager::update(VulkanApp* app, const glm::vec3& cameraPos) {
 
 void SurfaceMappingManager::applyToUniformObject(UniformObject& ubo) const {
     const Settings* s = impl_->settings;
-    const SurfaceMappingMode mode = s ? s->surfaceMappingMode
-                                      : SurfaceMappingMode::Triplanar;
     const uint32_t seeds = impl_->meta.seedCount;
     const uint32_t charts = impl_->meta.chartCount;
-    ubo.mappingFlags = glm::uvec4(static_cast<uint32_t>(mode),
+    ubo.mappingFlags = glm::uvec4(0u,
                                   impl_->statsEnabled ? 1u : 0u, seeds, charts);
     if (seeds > 0) {
         ubo.mappingSeedGridMin =
@@ -901,14 +865,10 @@ bool SurfaceMappingManager::readyForCapture() const {
 const SurfaceMappingManager::Stats& SurfaceMappingManager::stats() const {
     return impl_->stats;
 }
-SurfaceMappingMode SurfaceMappingManager::mode() const {
-    return impl_->activeMode;
-}
 void SurfaceMappingManager::logStats(const char* tag) const {
     impl_->readGpuStats();
     const Stats& s = impl_->stats;
     std::cout << "[SurfaceMapping] stats tag=" << (tag ? tag : "")
-              << " mode=" << surfaceMappingModeName(s.mode)
               << " requestedModes=" << s.requestedModes
               << " revision=" << s.revision
               << " ready=" << (s.ready ? 1 : 0)

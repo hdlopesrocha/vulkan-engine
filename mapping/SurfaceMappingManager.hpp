@@ -24,9 +24,7 @@ struct UniformObject;
 class SurfaceMappingManager {
 public:
     struct Stats {
-        // Global default mode from Settings::surfaceMappingMode; the actual
-        // per-material modes are summarized by requestedModes.
-        SurfaceMappingMode mode = SurfaceMappingMode::Triplanar;
+        // Per-material non-triplanar algorithm bitmask currently requested.
         uint32_t requestedModes = 0;
         uint64_t revision = 0;
         bool building = false;
@@ -86,7 +84,7 @@ public:
     SurfaceMappingManager& operator=(const SurfaceMappingManager&) = delete;
 
     // Creates the persistent dummy data/grid and stats buffers and resolves
-    // the optional headless environment (VULKAN_SURFACE_MAPPING_MODE/stats).
+    // the optional headless environment (VULKAN_SURFACE_MAPPING_STATS).
     bool initialize(VulkanApp* app, Settings* settings);
     void shutdown(VulkanApp* app);
 
@@ -114,8 +112,7 @@ public:
 
     // Fill the appended scene-UBO mapping fields. Safe when no mapping table
     // is published (counts are zero and the shader takes the untouched
-    // Triplanar fast path). mappingFlags.x carries the global default used by
-    // materials whose selector is "inherit global".
+    // Triplanar fast path).
     void applyToUniformObject(UniformObject& ubo) const;
 
     [[nodiscard]] bool buffersDirty() const;
@@ -129,7 +126,6 @@ public:
     [[nodiscard]] bool readyForCapture() const;
 
     [[nodiscard]] const Stats& stats() const;
-    [[nodiscard]] SurfaceMappingMode mode() const;
     void logStats(const char* tag) const;
 
 private:

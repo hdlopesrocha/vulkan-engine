@@ -9,7 +9,7 @@ struct Material {
     glm::vec4 materialFlags;   // .x = skipEnvMap, .y = geometric Voronoi cells, .z = ambientFactor, .w = SecondarySdfOperation
     glm::vec4 mappingParams;   // x = mappingEnabled (0/1), y = tessLevel, z = invertHeight (0/1), w = tessHeightScale
     glm::vec4 specularParams;  // x = specularStrength, y = shininess
-    glm::vec4 normalParams;   // x = flipNormalY (0/1), y = swapNormalXZ (0/1), z = invertWidth (0/1), w = surface mapping selector (0 Triplanar, 1 SDF, 2 Spline, 3 inherit global)
+    glm::vec4 normalParams;   // x = flipNormalY (0/1), y = swapNormalXZ (0/1), z = invertWidth (0/1), w = surface mapping selector (0 Triplanar, 1 SDF, 2 Spline)
     glm::vec4 tessLevelParams; // x = minLevel, y = maxLevel, z = reflectionStrength, w = reserved
     glm::vec4 roughnessAOParams; // x = roughnessFactor, y = aoFactor, z = useAO (1.0/0.0)
     // Material kind / texture selection / blend mode.

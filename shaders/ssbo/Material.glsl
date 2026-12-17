@@ -9,7 +9,7 @@ struct Material {
     vec4 materialFlags;    // .x = skipEnvMap (set during cubemap capture), .y = geometric Voronoi cells, .z = ambientFactor, .w = SecondarySdfOperation
     vec4 mappingParams;    // x = mappingEnabled (0/1), y = tessLevel, z = invertHeight (0/1), w = tessHeightScale
     vec4 specularParams;   // x = specularStrength, y = shininess
-    vec4 normalParams;     // x = flipNormalY (0/1), y = swapNormalXZ (0/1), z = invertWidth (0/1), w = surface mapping selector (0 Triplanar, 1 SDF, 2 Spline, 3 inherit global)
+    vec4 normalParams;     // x = flipNormalY (0/1), y = swapNormalXZ (0/1), z = invertWidth (0/1), w = surface mapping selector (0 Triplanar, 1 SDF, 2 Spline)
     vec4 tessLevelParams;  // x = minLevel, y = maxLevel, z = reflectionStrength, w = reserved
     vec4 roughnessAOParams; // x = roughnessFactor, y = aoFactor, z = useAO (1.0/0.0)
     vec4 layerParams;      // x = MaterialKind, y = textureIndex (-1 = own), z reserved, w = MaterialBlendMode

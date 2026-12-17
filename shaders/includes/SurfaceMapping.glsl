@@ -8,7 +8,6 @@
 //   0 = Triplanar (reference / fallback, untouched code path)
 //   1 = SDF Surface-Following (Implicit UVs: per-pixel log map, CPU seed graph)
 //   2 = Smoothed Geodesic Splines (Madan & Levin: CPU radial charts, GPU inverse)
-//   3 = inherit the global default from ubo.mappingFlags.x (Settings).
 // This include produces ONE coherent world-metre surface coordinate and tangent
 // frame per material contribution. Explicit per-vertex modes
 // (ProjectionX/Y/Z, Angular, Custom) never take this branch.
@@ -135,17 +134,15 @@ bool surfaceMappingModeSelected(uint mode) {
     return mode == 1u || mode == 2u;
 }
 
-// Resolve one material's effective algorithm:
+// Resolve one material's algorithm:
 //   0 = Triplanar, 1 = SDF Surface-Following, 2 = Smoothed Geodesic Splines.
-// Material::normalParams.w stores 0..2 explicitly or 3 for "inherit global"
-// (ubo.mappingFlags.x), matching MaterialManager::toGPU.
+// Material::normalParams.w stores 0..2 matching MaterialManager::toGPU.
 uint surfaceMappingModeForMaterial(int brush) {
     if (!brushIsValid(brush)) return 0u;
     // Only normalParams.w is needed; read it directly to avoid inlining the
     // full MaterialNamed decode at every mapping call site.
     const int selector =
         int(materials[brushBaseIndex(brush)].normalParams.w + 0.5);
-    if (selector == 3) return min(ubo.mappingFlags.x, 2u);
     return uint(clamp(selector, 0, 2));
 }
 
@@ -1032,7 +1029,7 @@ SurfaceMappingResult surfaceMappingChart(vec3 pos, vec3 geomN) {
 }
 
 // ── Raw evaluator + per-hit cache ───────────────────────────────────────
-// Mode is resolved per material contribution; both tables can be published at
+// Mode is resolved from the material record; both tables can be published at
 // once (seed data at mappingSeedMeta.x, chart headers at mappingChartMeta.x).
 SurfaceMappingResult surfaceMappingEvaluateRaw(vec3 pos, vec3 geomN, uint mode) {
     if (mode == 1u) return surfaceMappingSeed(pos, geomN);
@@ -1104,20 +1101,6 @@ bool surfaceMappingActiveForMaterial(int brush) {
     return surfaceMappingActiveForMode(surfaceMappingModeForMaterial(brush));
 }
 
-// Legacy global-mode accessors kept for callers that explicitly query the
-// global default rather than a material contribution.
-bool surfaceMappingSelected() {
-    return gSurfaceMapPrepared &&
-           surfaceMappingSelectedForMode(min(ubo.mappingFlags.x, 2u));
-}
-bool surfaceMappingActive() {
-    return gSurfaceMapPrepared &&
-           surfaceMappingActiveForMode(min(ubo.mappingFlags.x, 2u));
-}
-SurfaceMappingResult surfaceMappingGet() {
-    return surfaceMappingGetForMode(min(ubo.mappingFlags.x, 2u));
-}
-
 void surfaceMappingCountFetch(uint n) { gSurfaceMapTextureFetchCount += n; }
 vec3 surfaceMappingProjectTangent(vec3 v, vec3 n) { return smProjectTangent(v, n); }
 vec3 surfaceMappingHashColor(float id) {
@@ -1148,9 +1131,6 @@ bool surfaceMappingSelectedForMode(uint mode) { return false; }
 bool surfaceMappingSelectedForMaterial(int brush) { return false; }
 bool surfaceMappingActiveForMode(uint mode) { return false; }
 bool surfaceMappingActiveForMaterial(int brush) { return false; }
-bool surfaceMappingSelected() { return false; }
-bool surfaceMappingActive() { return false; }
-SurfaceMappingResult surfaceMappingGet() { return gSurfaceMap; }
 void surfaceMappingCountFetch(uint n) { gSurfaceMapTextureFetchCount += n; }
 vec3 surfaceMappingProjectTangent(vec3 v, vec3 n) { return smProjectTangent(v, n); }
 vec3 surfaceMappingHashColor(float id) { return vec3(0.5); }
@@ -1185,16 +1165,13 @@ float surfaceMappingCurvatureEstimate(vec3 pos, vec3 tangent) {
 // not shade materials.
 vec3 smProjectTangent(vec3 v, vec3 n) { return v - n * dot(v, n); }
 SurfaceMappingResult gSurfaceMap;
-SurfaceMappingResult surfaceMappingGet() { return gSurfaceMap; }
 SurfaceMappingResult surfaceMappingGetForMode(uint mode) { return smEmptyResult(mode); }
 SurfaceMappingResult surfaceMappingGetForMaterial(int brush) { return smEmptyResult(0u); }
 bool surfaceMappingActiveForMode(uint mode) { return false; }
 bool surfaceMappingActiveForMaterial(int brush) { return false; }
-bool surfaceMappingActive() { return false; }
 void surfaceMappingPrepare(vec3 pos, vec3 geomN, uint modeMask) { gSurfaceMap = smEmptyResult(0u); }
 bool surfaceMappingSelectedForMode(uint mode) { return false; }
 bool surfaceMappingSelectedForMaterial(int brush) { return false; }
-bool surfaceMappingSelected() { return false; }
 void surfaceMappingCountFetch(uint n) { }
 vec3 surfaceMappingProjectTangent(vec3 v, vec3 n) { return smProjectTangent(v, n); }
 vec3 surfaceMappingHashColor(float id) { return vec3(0.5); }

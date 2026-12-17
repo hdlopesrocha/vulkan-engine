@@ -954,8 +954,6 @@ Stats exportSceneToBlender(Scene& scene, const Options& options, const Extras& e
         json << ",\"mappingMode\":" << (m.mappingMode ? "true" : "false")
              << ",\"surfaceMappingMode\":"
              << static_cast<uint32_t>(m.surfaceMappingMode)
-             << ",\"surfaceMappingUseGlobal\":"
-             << (m.surfaceMappingUseGlobal ? "true" : "false")
              << ",\"normalFlipY\":" << (m.normalFlipY ? "true" : "false")
              << ",\"normalSwapXZ\":" << (m.normalSwapXZ ? "true" : "false")
              << ",\"invertWidth\":" << (m.invertWidth ? "true" : "false")

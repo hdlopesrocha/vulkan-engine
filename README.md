@@ -77,11 +77,11 @@ subtraction; see
   **SDF Surface-Following** (Implicit UVs logarithmic maps over CPU-placed
   seeds with parallel transport and geodesic Voronoi blending), and **Smoothed
   Geodesic Splines** (Madan & Levin 2025 radial charts with holonomy smoothing
-  and periodic/natural cubic splines), with a global default for inheriting
-  materials (organic/natural materials default to SDF Surface-Following;
-  man-made materials inherit the global Triplanar default; both non-triplanar
-  tables can be published together), one coherent coordinate across material
-  channels, dynamic snow, diagnostics and a dedicated A–E test scene. See
+  and periodic/natural cubic splines), selected per material (organic/natural
+  materials default to SDF Surface-Following; man-made materials default to
+  Triplanar; both non-triplanar tables can be published together), one
+  coherent coordinate across material channels, dynamic snow, diagnostics and
+  a dedicated A–E test scene. See
   [docs/surface_texture_mapping.md](docs/surface_texture_mapping.md).
 - **Hierarchical terrain materials** — Material Groups blend up to four
   authored variations per family (Grass, Rock, Soil, Sand, Mud, Forest Floor,

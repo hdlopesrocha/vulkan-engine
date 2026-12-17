@@ -11,38 +11,32 @@ algorithms for per-vertex `TextureType::Triplanar` corners:
 
 The algorithm is selected **per material** through
 `MaterialProperties::surfaceMappingMode` (type
-`SurfaceMappingMode` from [`types/SurfaceMappingMode.hpp`](../types/SurfaceMappingMode.hpp))
-plus `MaterialProperties::surfaceMappingUseGlobal`. A non-Triplanar material
-value is an explicit override; a Triplanar material follows the global default
-`Settings::surfaceMappingMode` when `surfaceMappingUseGlobal` is true and stays
-explicit Triplanar when it is false. The Textures **Materials** tab exposes
-this as **Surface Mapping** (`Use Global Setting` / `Triplanar` / `SDF
-Surface-Following` / `Smoothed Geodesic Splines`), and the per-material mode
-and inherit flag are uploaded in `Material::normalParams.w` (0..2 explicit, 3 =
-inherit global).
+`SurfaceMappingMode` from [`types/SurfaceMappingMode.hpp`](../types/SurfaceMappingMode.hpp)).
+There is no global default mode. The Textures **Materials** tab exposes this as
+**Surface Mapping** (`Triplanar` / `SDF Surface-Following` / `Smoothed Geodesic
+Splines`), and the per-material mode is uploaded in `Material::normalParams.w`
+(0..2).
 
 Organic and natural source families (**Ground**, **Grass**, **Rock**, **Sand**,
 **Mud**, **Gravel**, **Wood**, **Bark**, **Organic / Crystal**) and the
 terrain-mix layers built from them default to
-`SurfaceMappingMode::SdfSurfaceFollowing` with `surfaceMappingUseGlobal =
-false`. Man-made families (**Masonry**, **Tile / Roof / Ceramic**, **Metal /
-Tech**, **Coating / Floor**), app-only slots and video materials keep
-`Triplanar` + `surfaceMappingUseGlobal = true`, so they follow the global
-selector, which defaults to `Triplanar`. The global selector in the Settings
-widget **Surface Texture Mapping** section applies to materials that inherit
-it, is saved with the scene settings, and resets to `Triplanar` by **Reset to
-Defaults**; changing it or a per-material selector updates the next frame
-without rebuilding the scene or restarting.
+`SurfaceMappingMode::SdfSurfaceFollowing`. Man-made families (**Masonry**,
+**Tile / Roof / Ceramic**, **Metal / Tech**, **Coating / Floor**), app-only
+slots and video materials default to `Triplanar`. Changing a material selector
+updates the next frame without rebuilding the scene or restarting. The
+Settings widget **Surface Texture Mapping** section holds shared SDF/spline
+preprocessing parameters, diagnostics and statistics, not a global mode
+selector; `Settings` keeps the legacy mode slot reserved so saved bundle field
+offsets stay unchanged.
 
-Headless overrides: `VULKAN_SURFACE_MAPPING_MODE=triplanar|sdf|spline` sets the
-global selector **and** switches every material in the table to inherit it, so
-the dedicated benchmark scene can compare all three algorithms globally.
+Headless overrides: `VULKAN_SURFACE_MAPPING_MODE=triplanar|sdf|spline` assigns
+that algorithm to every material in the table so the dedicated benchmark scene
+can compare all three algorithms globally.
 `VULKAN_SURFACE_MAPPING_MATERIAL_MODE="<material>:<mode>[,<...>]"` overrides
-individual material selectors headlessly (`-1` = inherit global, `0` =
-Triplanar, `1` = SDF Surface-Following, `2` = Smoothed Geodesic Splines), e.g.
-to verify a mixed hit with one SDF material and one spline material published
-together. `VULKAN_SURFACE_MAPPING_STATS=1` enables the optional atomic GPU
-counters.
+individual material selectors headlessly (`0` = Triplanar, `1` = SDF
+Surface-Following, `2` = Smoothed Geodesic Splines), e.g. to verify a mixed hit
+with one SDF material and one spline material published together.
+`VULKAN_SURFACE_MAPPING_STATS=1` enables the optional atomic GPU counters.
 
 Only vertices whose per-vertex `TextureType` is `Triplanar` use the selected
 algorithm. Explicit `ProjectionX/Y/Z`, `Angular` and `Custom` vertices keep
@@ -203,8 +197,7 @@ sample with their own coordinate generator.
   settings copy. Results whose generation/revision/mode is no longer requested
   are discarded (`Stats::discards`); stale futures can never overwrite newer
   revisions. One worker runs at a time; when both modes are requested the
-  manager builds SDF seeds before the costlier spline charts (global default
-  first when applicable).
+  manager builds SDF seeds before the costlier spline charts.
 - Changing the material table's effective modes calls
   `setRequestedModes()`: cached tables whose revision matches are republished
   immediately (both seed and chart data are combined into one data buffer and
@@ -236,10 +229,10 @@ material 7 (`Rough_rock_021`) is organic/natural and therefore uses per-material
 SDF Surface-Following unless overridden. Set
 `VULKAN_TEST_MATERIAL_BASE=6` to use the checkerboard-like
 `Linoleum_Floor_001` source material for continuity checks. The benchmark
-harness sets `VULKAN_SURFACE_MAPPING_MODE=triplanar|sdf|spline`, which switches
-every material to inherit the global selector so all three modes can be
-compared on the same geometry/material. The scene camera looks at the objects
-from `(0, 175, 480)`.
+harness sets `VULKAN_SURFACE_MAPPING_MODE=triplanar|sdf|spline`, which assigns
+that algorithm to every material so all three modes can be compared on the
+same geometry/material. The scene camera looks at the objects from
+`(0, 175, 480)`.
 
 ## Diagnostics
 
@@ -262,9 +255,9 @@ New canonical debug IDs (appended after 0–79; mirror in
 | 93 | Mapping Curvature | SDF directional curvature estimate heat. |
 | 94 | Mapping UV Distortion | UV Jacobian anisotropy / distortion heat. |
 
-The mapping debug views describe the dominant corner's effective material
-mode. The Settings widget also reports the global default and per-material
-requested SDF/Spline flags, active/valid/invalid seed/chart counts,
+The mapping debug views describe the dominant corner's material mode. The
+Settings widget also reports which SDF/Spline modes are requested by the
+material table, active/valid/invalid seed/chart counts,
 accepted/rejected candidates, full/incremental build counts, CPU SDF
 evaluations, preprocessing ms (last/average), GPU buffer memory and optional
 GPU counters: SDF evaluations, walk steps, seed candidates, walk failures,
