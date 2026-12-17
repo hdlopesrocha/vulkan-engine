@@ -58,7 +58,9 @@ shaded hit}
 \begin{tcolorbox}[colback=blue!4,colframe=blue!45!black,
   title={Current structure at a glance}]
 The march is direct and QEF-free: the shaded position is the ray hit
-\(p=ro+rd\,t\) and the normal is the trilinear field gradient. The derive
+\(p=ro+rd\,t\).  The base normal is the trilinear field gradient of the hit
+cell, blended across the four-cell hit ring's fan for undisplaced solids and
+curved water so cell-boundary gradient jumps do not facet the shading. The derive
 pass caches only the resolved material and \(1/L\) in the node record; set 2
 now binds two storage buffers (nodes and roots), and the former 32\,B/node
 QEF payload stream is gone. The raster mesher
@@ -389,10 +391,14 @@ quadrant cells (owner rotation ensures the same blend on adjacent cells,
 material reconstruction, and it is skipped when
 $\texttt{nodeSize}\le \texttt{rmLodCellSize}\cdot0.5$ (\S\ref{sec:lod}).
 
-The base normal is the analytic trilinear gradient of the eight corner samples
-(\fpath{shaders/includes/sdf/SdfCell.glsl:69-98}); displaced surfaces use a
-four-tap tetrahedron stencil on $\nabla(\text{base}-\text{disp})$, and CSG hits
-a finite difference of the combined field (\fpath{RaymarchPrelude.glsl:666-803}).
+The raw base normal is the analytic trilinear gradient of the eight corner
+samples (\fpath{shaders/includes/sdf/SdfCell.glsl:69-98}).  Undisplaced solid
+hits consume the hit ring's barycentrically blended per-cell base normals
+(\code{rmBlendAtHit().normal}) to remove the gradient discontinuity across
+octree cell faces; when the ring is gated off or cannot form a fan, the direct
+cell gradient is the fallback.  Displaced surfaces use a four-tap tetrahedron
+stencil on $\nabla(\text{base}-\text{disp})$, and CSG hits a finite difference
+of the combined field (\fpath{RaymarchPrelude.glsl}).
 Snow offsets both the field and the normal. Shading then applies
 three-corner barycentric texturing, hierarchical Material Group mixing capped at
 four contributions, seasonal foliage tint and dynamic snow

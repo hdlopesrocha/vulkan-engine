@@ -434,10 +434,10 @@ grad(h) ~= (3 / 4h) * sum_i (h(p + h e_i) - h(p)) e_i
 with four unit tetra directions and a sample offset of about half a pixel at
 the hit distance (clamped to the cell scale). Four displacement samples give a
 stable gradient without an axis-aligned stencil or a six-tap central
-difference. The ring's per-vertex base normals are still used for the
-undisplaced path (raster parity); with displacement active the true displaced
-normal replaces them for lighting, visibility, shadow bias, AO and secondary
-rays.
+difference. The ring's blended per-cell base normals are still used for the
+undisplaced path (raster-parity normal smoothing across cell boundaries); with
+displacement active the true displaced normal replaces them for lighting,
+visibility, shadow bias, AO and secondary rays.
 
 The base normal is recomputed only for the inverse mapping used to recover the
 undisplaced shading point; it is not used as the surface normal.

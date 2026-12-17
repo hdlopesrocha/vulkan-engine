@@ -1518,9 +1518,9 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit) {
     outBlend.uvScales[1] = u1 != -1 ? (mats[1] == u1 ? uvs[1] : uvs[2]) : uvs[0];
     outBlend.uvScales[2] = u2 != -1 ? uvs[2] : uvs[0];
     outBlend.hsv = hsvs[0] * w.x + hsvs[1] * w.y + hsvs[2] * w.z;
-    // Smooth the per-cell analytic normals across the same fan. The solid
-    // path keeps the direct hit gradient; the water shader consumes this
-    // blend to avoid flat-shaded facets on curved water bodies.
+    // Smooth the per-cell analytic normals across the same fan. Both the
+    // undisplaced solid path (rmResolveHitShading) and the curved water path
+    // consume this blend to remove cell-boundary gradient jumps/facets.
     outBlend.normal = ringNormal[ci0] * w.x + ringNormal[ci1] * w.y + ringNormal[ci2] * w.z;
     return outBlend;
 }
@@ -2275,8 +2275,11 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     }
 
     // True displacement: use normal(grad(base - disp)) computed by
-    // rmDisplacedNormal at the accepted hit. The ring supplies only the
-    // material payload blend, so the fallback is the direct gradient.
+    // rmDisplacedNormal at the accepted hit; CSG uses the combined-field
+    // gradient. The undisplaced solid path must use the ring's interpolated
+    // base normal when the ring reconstructed one: the raw per-cell trilinear
+    // gradient jumps at every octree cell boundary and visibly facets smooth
+    // terrain (the same seams the water path avoids with this same blend).
     if (csg) {
         // rmHitAllowed already solved the combined-field gradient.
         h.normal = (dot(acceptedNormal, acceptedNormal) > 1e-12)
@@ -2289,12 +2292,16 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
         h.normal = (dot(acceptedNormal, acceptedNormal) > 1.0e-12)
             ? normalize(acceptedNormal) : baseNormal;
     } else {
-        // Direct ray-march normal: the trilinear field gradient at the hit.
+        // Undisplaced solid: use the ring-blended per-cell normals when the
+        // ring is active, exactly like raster vertex-normal interpolation.
+        // Fall back to the direct cell gradient when the ring was gated off or
+        // could not reconstruct a valid fan (degenerate/isolated cells).
         vec3 fallbackNormal = baseNormal;
         if (dot(fallbackNormal, fallbackNormal) <= 1e-12) {
             fallbackNormal = rmNodeNormal(node, hitPos);
         }
-        h.normal = fallbackNormal;
+        h.normal = (dot(h.blend.normal, h.blend.normal) > 1e-12)
+            ? normalize(h.blend.normal) : fallbackNormal;
     }
     if (dot(h.normal, rd) > 0.0) h.normal = -h.normal; // front surface only
     h.blendCell = blendCell;
