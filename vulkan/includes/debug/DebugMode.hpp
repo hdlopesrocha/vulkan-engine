@@ -181,6 +181,11 @@ enum class DebugMode : int {
     LabSdfGeometry,        // composed 3D SDF relief contours and cell provenance
     LabNoiseVisualization, // distribution noise field used for transitions
     LabHeightRelief,       // composed signed height/relief heatmap
+    // Unified ray transport diagnostics (appended; keep in sync with DebugModes.glsl).
+    TransportLayers,       // front-to-back layer count / remaining transmittance
+    TransportContribution, // secondary rejection + early-termination indicator
+    TransportMedium,       // adaptive bounded-medium integration steps/tau
+    TransportTraversal,    // traversal events/flags heat
     Count
 };
 
@@ -319,6 +324,10 @@ inline constexpr const char* kDebugModeNames[] = {
     "Lab SDF Geometry",
     "Lab Noise Visualization",
     "Lab Height / Relief",
+    "Transport Layers / Transmittance",
+    "Transport Contribution / Rejection",
+    "Transport Medium Integration",
+    "Transport Traversal",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

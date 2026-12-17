@@ -10,7 +10,7 @@ ids. They carry no Vulkan, renderer or widget dependency.
 
 | File / folder | Purpose |
 | --- | --- |
-| `Settings.hpp` | Global runtime settings: shadow/reflection/refraction/GI gates, clouds, vegetation, grass mode, ray-marching, SDF march cost, droplets, LoD/tessellation, debug flags, shared SDF/spline preprocessing parameters (the legacy global mapping-mode slot is reserved for bundle layout stability), camera planes, the UI theme and the wind sub-settings. Default values are the Minimal quality preset (only the primary octree Solid/Water march; grass off, trees on). |
+| `Settings.hpp` | Global runtime settings: shadow/reflection/refraction/GI gates, clouds, vegetation, grass mode, ray-marching, SDF march cost, droplets, LoD/tessellation, debug flags, shared SDF/spline preprocessing parameters (the legacy global mapping-mode slot is reserved for bundle layout stability), camera planes, the UI theme, the wind sub-settings and the appended unified ray transport A/B controls (`rayTransportMode`, `rayTransportMediumSteps`, `rayTransportContributionEpsilon`). Default values are the Minimal quality preset (only the primary octree Solid/Water march; grass off, trees on; transport mode 0 = reference A). |
 | `ProceduralSdfQuality.hpp`, `ProceduralSdfSettings.hpp` | Universal procedural SDF quality preset enum (`Performance`, `Balanced`, `HighQuality`, `UltraQuality`), display names, and the app-wide `ProceduralSdfSettings` detail/shading/octave/candidate/LOD/evaluation-budget block (appended to `Settings`). |
 | `SurfaceMappingMode.hpp` | `SurfaceMappingMode` enum (`Triplanar = 0`, `SdfSurfaceFollowing = 1`, `SmoothedGeodesicSplines = 2`), name table/count, `surfaceMappingModeName()`, `surfaceMappingModeFromInt()`, `surfaceMappingModeFromName()` (env/CLI names) and `surfaceMappingModeBit()`. Each `MaterialProperties` carries its own selector. |
 | `WaterSettings.hpp` | Per-layer water look: tint/absorption, refraction/IOR, depth fade, noise spectrum, reflection strength and SDF reflection/refraction gates. |
@@ -27,7 +27,7 @@ ids. They carry no Vulkan, renderer or widget dependency.
 ## Notes
 
 - These are value types copied into commands and snapshots; the scene loader deliberately takes copies (for example `LoadOptions`) instead of reading live UI state.
-- `Settings` is written as a raw struct into `.scene` bundles by `LocalScene::save`/`load`. Appended fields preserve the prefix: V6 appends `ProceduralSdfSettings`, and older V1–V5 bundles read their shorter tail safely with default-initialized appended fields.
+- `Settings` is written as a raw struct into `.scene` bundles by `LocalScene::save`/`load`. Appended fields preserve the prefix: V6 appends `ProceduralSdfSettings`, followed by the unified ray transport fields, and older bundles read their shorter tail safely with default-initialized appended fields.
 - `SecondarySdfPattern.hpp` ids and names must stay in sync with `shaders/includes/octree/DisplacementField.glsl`.
 - `BrushIndex.hpp` mirrors `shaders/includes/BrushIndex.glsl`; the octree still stores one `int` per vertex, with the MSB marking procedural texture lookups while `BrushMap` maps base materials to generator cache layers.
 - `VideoBumpExtractionMode` / `VideoBumpTransform` ids and names must stay in sync with the `BUMP_EXTRACT_*` / `BUMP_TRANSFORM_*` constants in `shaders/includes/VideoBump.glsl`; `VideoBumpSettings` defaults mirror the Video Widget sliders and the shader clamps.

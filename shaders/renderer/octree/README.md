@@ -4,6 +4,10 @@ Ray-marches the octree SDF terrain and water for the main scene view. The shippe
 
 **API reference:** [API.md](API.md)
 
+## Unified ray transport A/B
+
+`OctreeRaymarchPush` (72 B) extends the previous 56 B block with `transportFlags`, `transportMediumSteps` (2..16, default 8), `transportContributionEpsilon` (0..0.05, default 0.01) and one reserved word. `Settings::rayTransportMode` (Raymarch widget checkboxes, or `VULKAN_RAY_TRANSPORT=a|b|c|d|e|f|0..15`) selects the runtime mode without compiling extra shader variants: **A** reference (0), **B** unified traversal (1: sorted front-to-back root scheduler + incremental `rmDescendFrom` descent in `rmMarchSolidRoots`/`rmMarchIndirectRay`, and normal-water visibility-map resolution), **C** adaptive bounded medium (2: post adaptive segment integration), **D** interval merging (4: coalesced empty/solid sibling skips in primary and non-displaced shadow marches), **E** contribution-aware rejection/termination (8: lifted contribution cutoff, real remaining-transmittance weights for continuation/compact shadows/GI, transmittance layer termination) and **F** combined (15). `MyApp::preRenderPass()` keeps `Settings`, `UniformObject::rayTransport*` (post) and `OctreeRaymarchRenderer::setRayTransport()` (octree) in sync with the same clamped values. Optional debug views 134–137 show layer/transmittance, contribution/rejection, adaptive-medium usage and traversal flags; optional visibility stats print active transport counters at words 68–70 (71–72 reserved).
+
 ## Contents
 
 | File | Stage | Purpose |
@@ -31,3 +35,4 @@ Ray-marches the octree SDF terrain and water for the main scene view. The shippe
 - CPU owner: [`OctreeRaymarchRenderer`](../../../vulkan/renderer/octree/OctreeRaymarchRenderer.hpp); tiled scene windows reuse it through [`SceneViewRenderer`](../../../vulkan/renderer/sceneview/SceneViewRenderer.hpp).
 - Displacement details: [`docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md).
 - Dynamic ground snow is a weather field offset on top of the material displacement/CSG; it is documented in [`../../includes/weather/README.md`](../../includes/weather/README.md).
+- **Unified ray transport policy:** [`../../includes/octree/RayTransport.glsl`](../../includes/octree/RayTransport.glsl) holds the pure feature-bit, weight-rejection, front-to-back accumulation and contribution-termination helpers shared by the solid layer chain and water lobe chains; trace/telemetry define `OCTREE_NO_TRANSPORT_DEBUG` so optional transport counters and debug branches are compiled out of the traversal module (flat trace stays below the 340,000 B guard).

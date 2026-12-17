@@ -68,6 +68,13 @@ const uint RV_STAT_GLOBAL_TESTS     = 64u;
 const uint RV_STAT_GLOBAL_OPACITY   = 65u;
 const uint RV_STAT_GLOBAL_REJECT_W  = 66u;
 const uint RV_STAT_GLOBAL_REJECT_S  = 67u;
+// Unified ray transport optional counters (same opt-in stats gate as above;
+// all writes stay behind rvmStatsEnabled()).
+const uint RV_STAT_TRANSPORT_LAYERS     = 68u;
+const uint RV_STAT_TRANSPORT_TERMINATED = 69u;
+const uint RV_STAT_TRANSPORT_REJECT_W   = 70u;
+const uint RV_STAT_TRANSPORT_EVENTS     = 71u;
+const uint RV_STAT_TRANSPORT_MEDIUM     = 72u;
 const uint RV_STAT_BUFFER_UINTS     = 80u;
 
 // Current ray class for step/termination counters (invocation-local).
@@ -244,11 +251,14 @@ bool rvmTestRay(uint idx, uint cls, float weight, bool primarySpace,
     if (cls < RV_CLASS_COUNT && (mask & (1u << cls)) != 0u) {
         reject = true;
         rvmStatAdd(RV_STAT_GLOBAL_REJECT_S, 1u);
-    } else if (!isnan(weight) && weight <= pc.visibilityWeightEpsilon) {
+    } else if (rmTransportRejectWeight(weight)) {
         // Zero or sub-epsilon contribution: the denied colour change is
-        // bounded by the configured contribution epsilon.
+        // bounded by the configured contribution epsilon. The E transport
+        // flag lifts the epsilon through the same shared predicate.
         reject = true;
         rvmStatAdd(RV_STAT_GLOBAL_REJECT_W, 1u);
+        if (rmTransportContribution())
+            rvmStatAdd(RV_STAT_TRANSPORT_REJECT_W, 1u);
     } else if (primarySpace) {
         if (state == RV_STATE_OPAQUE || state == RV_STATE_TERMINATED) {
             reject = true;
@@ -266,6 +276,9 @@ bool rvmTestRay(uint idx, uint cls, float weight, bool primarySpace,
     }
     if (reject) {
         rvmStatRejected(cls);
+#ifndef OCTREE_NO_TRANSPORT_DEBUG
+        if (rmTransportDebugActive()) ++rmTransportRejections;
+#endif
         return true;
     }
     return false;

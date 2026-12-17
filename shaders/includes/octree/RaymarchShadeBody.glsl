@@ -275,6 +275,7 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
         snowRough = mix(snowRough, 0.24, snowWet);
         roughnessValue = mix(roughnessValue, snowRough, snowOpacity);
     }
+    rmShadeOpacity = albedoOpacity;
     vec4 blendedMatFlags = c0.materialFlags * w.x + c1.materialFlags * w.y + c2.materialFlags * w.z;
     vec4 blendedRA = c0.roughnessAOParams * w.x + c1.roughnessAOParams * w.y + c2.roughnessAOParams * w.z;
     vec4 blendedSpec = c0.specularParams * w.x + c1.specularParams * w.y + c2.specularParams * w.z;
@@ -348,8 +349,16 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
         float visibility = 0.0;
         if (ubo.shadowsEnabled != 0u && castShadows && shadowMaxT > 0.0) {
             int shadowHint = 0;
+            // Contribution-aware conservative secondary-ray rejection (E):
+            // bind the shadow test to the hit's actual visible weight. The
+            // reference path keeps the historical unit weight.
+            float shadowWeight = 1.0;
+            if (rmTransportContribution()) {
+                shadowWeight = rmLayerRemainingT * rmShadeOpacity * ndl *
+                    max(max(radiance.r, radiance.g), radiance.b);
+            }
             visibility = solidShadowTraceRange(pos, worldNormal, L, shadowMaxT,
-                                               RV_CLASS_SHADOW, 1.0,
+                                               RV_CLASS_SHADOW, shadowWeight,
                                                lightSoftness, shadowHint);
         }
         if (primaryDirectional)
@@ -521,6 +530,10 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     if (ubo.shadowsEnabled != 0u &&
         (!waterDistanceCaps || nearestT <= RM_WATER_SHADOW_MAX_DIST)) {
         int shadowHint;
+        // Water primary hits have coverage 1, so the remaining transmittance
+        // is the conservative contribution bound here; the surface-shadow
+        // term modulates the whole composed water colour rather than just a
+        // direct-light term, so no tighter weight would be image-conservative.
         surfaceShadow = solidShadowTrace(hitPos, Nw, toSun,
                                          RV_CLASS_WATER_SHADOW,
                                          remainingTransmittance, shadowHint);
@@ -593,9 +606,15 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
             ? rmWaterReflectionBudget(nearestT) : RM_SECONDARY_STEPS;
         const uint lobeClass = isReflection
             ? RV_CLASS_REFLECTION : RV_CLASS_REFRACTION;
-        const bool lobeGate = isReflection ? traceReflection : refractionAllowed;
         const float lobeWeight = remainingTransmittance *
             (isReflection ? clamp(reflMix, 0.0, 1.0) : 1.0);
+        // Contribution-aware transport (E): a lobe whose entire contribution
+        // weight is below the configured epsilon takes the existing background
+        // fallback without launching its secondary march.
+        const bool contributionSkip = rmTransportContribution() &&
+            lobeWeight <= rmTransportContributionEpsilon();
+        const bool lobeGate = (isReflection ? traceReflection : refractionAllowed) &&
+            !contributionSkip;
         vec3 lobeCol;
         if (lobeGate) {
             // Front-to-back accumulation across solid layers along this
@@ -610,12 +629,23 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
             float layerT = 1.0;
             float tStart = 0.0;
             for (int layer = 0; layer < maxLobeLayers; ++layer) {
+                // Contribution-aware early termination: the next layer's
+                // weight is already below epsilon, so stop before its march.
+                if (rmTransportContribution() &&
+                    lobeWeight * layerT <= rmTransportContributionEpsilon()) {
+                    rvmStatAdd(RV_STAT_TRANSPORT_TERMINATED, 1u);
+                    if (rmTransportDebugActive()) ++rmTransportTerminations;
+                    break;
+                }
                 float trialWeight = lobeWeight * layerT;
                 bool lobeHit = rmMarchSolidRoots(
                     lobeOrigin, lobeDir, lobeBudget, lobeClass, trialWeight,
                     tStart, hitRoot, hitNode, hitT, hitBrush, hitNormal);
                 if (!lobeHit) break;
                 vec3 lobePos = lobeOrigin + lobeDir * hitT;
+                // The compact secondary shading uses the same contribution
+                // inputs as the full solid body for its shadow-ray weight.
+                rmLayerRemainingT = trialWeight;
                 vec4 shaded = rmShadeSolidHit(hitRoot, hitNode, hitBrush,
                                               lobePos, lobeDir, hitNormal);
                 float alpha = rvmEnabled() ? clamp(shaded.a, 0.0, 1.0) : 1.0;
@@ -640,19 +670,27 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
                                             clamp(1.0 - wp.transparency, 0.0, 1.0));
                     layerCol = mix(layerCol * mediumTrans, wp.waterColor, tintBlend);
                 }
-                float wgt = layerT * alpha;
-                accumCol += wgt * layerCol;
-                accumA += wgt;
+                float wgt;
+                float nextLayerT;
+                rmTransportAddLayer(accumCol, accumA, layerCol, alpha,
+                                    wgt, nextLayerT);
                 if (!rvmEnabled()) {
                     accumCol = layerCol;
                     accumA = 1.0;
                     break;
                 }
-                if (alpha >= 0.9999 || accumA >= pc.opacityThreshold) {
+                rvmStatAdd(RV_STAT_TRANSPORT_LAYERS, 1u);
+                if (rmTransportDebugActive()) {
+                    ++rmTransportLayerCount;
+                    rmTransportRemainingT = nextLayerT;
+                }
+                if (rmTransportTerminated(accumA, alpha)) {
                     rvmStatTerminated(lobeClass);
+                    rvmStatAdd(RV_STAT_TRANSPORT_TERMINATED, 1u);
+                    if (rmTransportDebugActive()) ++rmTransportTerminations;
                     break;
                 }
-                layerT = max(1.0 - accumA, 0.0);
+                layerT = nextLayerT;
                 if (layer + 1 >= maxLobeLayers) break;
                 tStart = hitT + max(rmHitEpsilon(rmNodeSize(hitNode), hitT) * 2.0,
                                     1.0e-4);
@@ -835,16 +873,37 @@ vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
 
         if (!vis) return vec4(layerColor, 1.0);
 
-        float weight = transmittance * alpha;
-        accumColor += weight * layerColor;
-        accumOpacity += weight;
-        if (accumOpacity > 1.0) accumOpacity = 1.0;
+        // Shared front-to-back integration: C += T * alpha * layerColor,
+        // A += T * alpha, T = 1 - A. The same helper drives the water lobe
+        // layer chains so both transport paths share one recurrence.
+        float weight;
+        float remainingT;
+        rmTransportAddLayer(accumColor, accumOpacity, layerColor, alpha,
+                            weight, remainingT);
         rvmAccumulatePrimaryOpacity(pixel, alpha);
-        transmittance = 1.0 - accumOpacity;
+        transmittance = remainingT;
+        if (rmTransportDebugActive()) {
+            ++rmTransportLayerCount;
+            rmTransportRemainingT = transmittance;
+        }
+        rvmStatAdd(RV_STAT_TRANSPORT_LAYERS, 1u);
 
-        if (accumOpacity >= pc.opacityThreshold || alpha >= 0.9999) break;
+        if (rmTransportTerminated(accumOpacity, alpha)) {
+            if (rmTransportDebugActive()) ++rmTransportTerminations;
+            rvmStatAdd(RV_STAT_TRANSPORT_TERMINATED, 1u);
+            // With contribution-aware termination the pixel can stop below
+            // the strict opacityThreshold; record the resolution in the map.
+            if (rmTransportContribution() &&
+                rmTransportTransmittance(accumOpacity) <=
+                    rmTransportContributionEpsilon() &&
+                alpha < 0.9999 && accumOpacity < pc.opacityThreshold) {
+                rvmMarkTerminated(pixel);
+            }
+            break;
+        }
         if (layer + 1 >= maxLayers) {
             rvmMarkTerminated(pixel);
+            rvmStatAdd(RV_STAT_TRANSPORT_TERMINATED, 1u);
             break;
         }
 
@@ -853,6 +912,11 @@ vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
         // rmMarchRoot/displacement clone in the shading shader). The mandatory
         // visibility test runs inside rmMarchIndirectRay and rejects the
         // continuation with zero steps when the pixel has become resolved.
+        // Under contribution-aware transport (E) the remaining transmittance
+        // is the continuation's actual contribution weight; the reference
+        // path keeps the historical unit weight.
+        const float continuationWeight =
+            rmTransportContribution() ? transmittance : 1.0;
         float eps = max(rmHitEpsilon(rmNodeSize(node), t) * 2.0, 1.0e-4);
         int steps = clamp(int(pc.primarySteps), RM_PRIMARY_MIN_STEPS,
                           RM_DISPLACEMENT_STEPS);
@@ -860,7 +924,7 @@ vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
         uint nextNode;
         uint nextRoot;
         vec3 nextNormal;
-        if (!rmMarchIndirectRay(ro, rd, 1.0e30, steps, 1.0,
+        if (!rmMarchIndirectRay(ro, rd, 1.0e30, steps, continuationWeight,
                                 RV_CLASS_PRIMARY, t + eps, false, true,
                                 nextPos, nextNode, nextRoot, nextNormal)) {
             break;
@@ -874,10 +938,8 @@ vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
         normal = nextNormal;
     }
 
-    if (accumOpacity <= 1.0e-6) {
-        return vec4(0.0);
-    }
-    return vec4(accumColor / max(accumOpacity, 1.0e-5), accumOpacity);
+    if (rmTransportDebugActive()) rmTransportRemainingT = transmittance;
+    return rmTransportFinalizeSolid(accumColor, accumOpacity);
 }
 
 #endif // OCTREE_WATER_ONLY_SHADE
@@ -903,6 +965,35 @@ vec4 rmVisibilityDebugColor() {
     return vec4(vec3(0.05 + 0.95 * rvmWordOpacity(word)), 1.0);
 }
 
+// Optional unified-ray-transport diagnostics (modes 134/135/137). These read
+// the per-invocation transport counters above, which are only updated while a
+// transport debug view is active, so the production path stays free of the
+// instrumentation work.
+vec4 rmTransportDebugColor() {
+    if (ubo.debugMode == DEBUG_MODE_TRANSPORT_LAYERS) {
+        float maxLayers = float(max(clamp(int(pc.opacityLayers), 1, 16), 1));
+        float layers = clamp(float(rmTransportLayerCount) / maxLayers, 0.0, 1.0);
+        float t = clamp(rmTransportRemainingT, 0.0, 1.0);
+        return vec4(layers, t, 1.0 - t, 1.0);
+    }
+    if (ubo.debugMode == DEBUG_MODE_TRANSPORT_CONTRIBUTION) {
+        uint word = rvmEnabled() ? rvmLoadWord(rvmPixelIndex()) : 0u;
+        float term = clamp(float(rmTransportTerminations), 0.0, 1.0);
+        float opacity = rvmEnabled() ? rvmWordOpacity(word) : rmTransportRemainingT;
+        float rej = clamp(float(rmTransportRejections) / 8.0, 0.0, 1.0);
+        return vec4(term, opacity, rej, 1.0);
+    }
+    // DEBUG_MODE_TRANSPORT_TRAVERSAL: R/G/B heat from primary march
+    // iterations, layer count and active transport flags.
+    float t = clamp(float(rmDebugIterations) / 1024.0, 0.0, 1.0);
+    vec3 heat = mix(vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0),
+                    clamp(t * 2.0, 0.0, 1.0));
+    heat = mix(heat, vec3(1.0, 0.0, 0.0), clamp(t * 2.0 - 1.0, 0.0, 1.0));
+    float flags = float(pc.transportFlags & RM_TRANSPORT_ALL) /
+                  float(RM_TRANSPORT_ALL);
+    return vec4(heat.r, heat.g, 0.5 + 0.5 * flags, 1.0);
+}
+
 // Shade one accepted primary hit. ro/rd reconstruct the camera ray; hitPos,
 // t, node, root, brush and the accepted geometric normal come from the
 // traversal (pass 1) either as function arguments (single-pass) or from the
@@ -913,6 +1004,10 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
                         uint nearestNode, uint nearestRoot, int nearestBrush,
                         vec3 nearestNormal) {
     rmCount(RM_COUNTER_HITS);
+    rmTransportLayerCount = 0;
+    rmTransportTerminations = 0;
+    rmTransportRejections = 0;
+    rmTransportRemainingT = 1.0;
     if (ubo.debugMode == DEBUG_MODE_SDF_ITERATIONS) {
         const float t = clamp(float(rmDebugIterations) / 1024.0, 0.0, 1.0);
         vec3 heat = mix(vec3(0.0, 0.0, 0.8), vec3(0.1, 0.9, 0.2),
@@ -1231,15 +1326,28 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
                      max(wp.specularIntensity, 0.0);
         color += vec3(1.0, 0.97, 0.90) * spec;
         if (any(isnan(color)) || any(isinf(color))) color = wp.waterColor;
+        const bool transportDebug = rmTransportDebugActive();
         if (ubo.debugMode == DEBUG_MODE_VISIBILITY_STATE ||
-            ubo.debugMode == DEBUG_MODE_VISIBILITY_OPACITY) {
+            ubo.debugMode == DEBUG_MODE_VISIBILITY_OPACITY ||
+            transportDebug) {
             // A primary water hit is opaque in the composited surface; record
             // that final coverage before showing the debug state/opacity.
             if (rvmEnabled())
                 rvmAccumulatePrimaryOpacity(rvmPixelIndex(), 1.0);
-            outColor = rmVisibilityDebugColor();
+            if (transportDebug) {
+                rmTransportLayerCount = 1;
+                rmTransportRemainingT = 0.0;
+                outColor = rmTransportDebugColor();
+            } else {
+                outColor = rmVisibilityDebugColor();
+            }
             return;
         }
+        // Unified traversal closes the visibility-map gap where a normal
+        // water hit used to leave the pixel UNRESOLVED (previously only the
+        // visibility debug branch published the water opacity).
+        if (rmTransportUnified() && rvmEnabled())
+            rvmAccumulatePrimaryOpacity(rvmPixelIndex(), 1.0);
         if (ubo.debugMode == DEBUG_MODE_WATER_FOAM_MASK) {
             outColor = vec4(clamp(foamCrest, 0.0, 1.0),
                             clamp(foamContact, 0.0, 1.0), 0.0, 1.0);
@@ -1271,8 +1379,10 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
     outColor = rmShadeLayeredSolid(ro, rd, nearestT, nearestNode, nearestRoot,
                                    nearestBrush, nearestNormal, solidHit);
     if (ubo.debugMode == DEBUG_MODE_VISIBILITY_STATE ||
-        ubo.debugMode == DEBUG_MODE_VISIBILITY_OPACITY) {
-        outColor = rmVisibilityDebugColor();
+        ubo.debugMode == DEBUG_MODE_VISIBILITY_OPACITY ||
+        rmTransportDebugActive()) {
+        outColor = rmTransportDebugActive()
+            ? rmTransportDebugColor() : rmVisibilityDebugColor();
         return;
     }
 #endif // OCTREE_WATER_ONLY_SHADE

@@ -2233,6 +2233,46 @@ public:
             settings.octreeRaymarchLodFullDist = nearDist;
             settings.octreeRaymarchLodFarDist = std::max(farDist, nearDist + 1.0f);
         }
+        // Unified ray transport A/B: VULKAN_RAY_TRANSPORT=a|b|c|d|e|f or a
+        // numeric bitmask 0..15 (1 unified traversal, 2 adaptive medium,
+        // 4 interval merging, 8 contribution termination). Optional bounded
+        // medium step budget and contribution epsilon are clamped here.
+        if (const char* env = std::getenv("VULKAN_RAY_TRANSPORT")) {
+            std::string s(env);
+            for (char& c : s) c = static_cast<char>(std::tolower(
+                static_cast<unsigned char>(c)));
+            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())))
+                s.erase(s.begin());
+            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))
+                s.pop_back();
+            int mode = settings.rayTransportMode;
+            if (s == "a" || s == "reference" || s == "off")
+                mode = 0;
+            else if (s == "b" || s == "unified")
+                mode = 1;
+            else if (s == "c" || s == "adaptive")
+                mode = 2;
+            else if (s == "d" || s == "merge" || s == "merging")
+                mode = 4;
+            else if (s == "e" || s == "contribution")
+                mode = 8;
+            else if (s == "f" || s == "all" || s == "combined")
+                mode = 15;
+            else {
+                char* end = nullptr;
+                const long value = std::strtol(s.c_str(), &end, 0);
+                if (end != s.c_str() && *end == '\0') mode = static_cast<int>(value);
+            }
+            settings.rayTransportMode = std::clamp(mode, 0, 15);
+        }
+        if (const char* env = std::getenv("VULKAN_RAY_TRANSPORT_MEDIUM_STEPS")) {
+            settings.rayTransportMediumSteps =
+                std::clamp(std::atoi(env), 2, 16);
+        }
+        if (const char* env = std::getenv("VULKAN_RAY_TRANSPORT_EPSILON")) {
+            settings.rayTransportContributionEpsilon =
+                std::clamp(static_cast<float>(std::atof(env)), 0.0f, 0.05f);
+        }
         // VULKAN_BENCH_EXIT_AFTER=<frames>: request a clean exit (and the
         // normal exit screenshot) after N frames rendered once content is
         // ready. Used by scripts/compare_raymarch_eps.sh; 0 disables.
@@ -4041,6 +4081,21 @@ public:
         uboStatic.raymarchLodPixels = settings.octreeRaymarchLodPixels;
         uboStatic.raymarchLodFullDist = settings.octreeRaymarchLodFullDist;
         uboStatic.raymarchLodFarDist = settings.octreeRaymarchLodFarDist;
+        // Unified ray transport runtime controls (also pushed to the octree
+        // renderer below; the post composite reads the scene UBO copy).
+        const uint32_t rayTransportFlags = static_cast<uint32_t>(
+            std::clamp(settings.rayTransportMode, 0, 15));
+        const uint32_t rayTransportMediumSteps = static_cast<uint32_t>(
+            std::clamp(settings.rayTransportMediumSteps, 2, 16));
+        const float rayTransportEps = std::clamp(
+            settings.rayTransportContributionEpsilon, 0.0f, 0.05f);
+        uboStatic.rayTransport = glm::uvec4(rayTransportFlags,
+                                            rayTransportMediumSteps, 0u, 0u);
+        uboStatic.rayTransportParams = glm::vec4(rayTransportEps, 0.0f, 0.0f, 0.0f);
+        if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
+            sceneRenderer->octreeRaymarchRenderer->setRayTransport(
+                rayTransportFlags, rayTransportMediumSteps, rayTransportEps);
+        }
         // The new path is only globally active when at least one uploaded
         // material actually configures it. This keeps the default renderer
         // (no material displacement) bit-identical to the old path: the root

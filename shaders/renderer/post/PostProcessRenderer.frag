@@ -90,6 +90,9 @@ layout(std140, set = 0, binding = 21) uniform AtmosphereBlock {
 // cloudShadowAt() wrapper is compiled out (this pass has no UniformObject).
 #define CLOUDS_NO_SCENE_UBO
 #include "../../includes/weather/Clouds.glsl"
+// Adaptive bounded-medium integration (reuses Atmosphere.glsl + Clouds.glsl;
+// no terrain traversal or new descriptor/binding is involved).
+#include "../../includes/weather/MediumIntegration.glsl"
 #include "../../includes/weather/AtmosphericSdf.glsl"
 #include "../../includes/weather/Dust.glsl"
 
@@ -641,6 +644,17 @@ void main() {
     // contains its own Rayleigh/Mie gradient, sun disc and raymarched clouds,
     // and the in-scatter below is tied to that same sky radiance, so distant
     // geometry fades into it with no horizon seam.
+    //
+    // Unified ray transport (C): when the adaptive-medium bit is set, the
+    // analytic full-ray step is replaced by the bounded adaptive segment
+    // integrator from MediumIntegration.glsl. The segment budget, optical-depth
+    // quantiles and cloud-shadow taps are all bounded; the default reference
+    // path keeps applyAtmosphere()/atmosphereCloudTransmittance() untouched.
+    const uint transportFlags = sceneUbo.rayTransport.x;
+    const bool adaptiveMedium =
+        (transportFlags & RM_MEDIUM_ADAPTIVE_FLAG) != 0u;
+    float mediumUsedSteps = 0.0;
+    float mediumTransmittance = 1.0;
     if (sky.atmosphereEnabled != 0u) {
         float atmDepth = min(obstacleDepth, waterSurfaceDepth);
         if (brushPresent) atmDepth = min(atmDepth, brushDepth);
@@ -655,13 +669,25 @@ void main() {
             if (atmDist > 1.0e-3 && sunLen > 1.0e-4) {
                 vec3 sunDir = windPush.sunDirection / sunLen;
                 vec3 atmDir = atmDelta / atmDist;
-                float cloudT = atmosphereCloudTransmittance(atmOrigin, atmDir,
-                                                            atmDist, sunDir);
-                float noiseF = atmosphereNoiseFactor(
-                    atmOrigin + atmDir * min(atmDist * 0.5, sky.fogMaxDistance));
                 float dayF = clamp(windPush.dayFactor, 0.0, 1.0);
-                finalColor = applyAtmosphere(finalColor, atmOrigin, atmDir, atmDist,
-                                             skyColor, sunDir, cloudT, dayF, noiseF);
+                if (adaptiveMedium) {
+                    float mediumBudget = float(clamp(sceneUbo.rayTransport.y,
+                                                     2u, 16u));
+                    float mediumEps = ((transportFlags & 8u) != 0u)
+                        ? clamp(sceneUbo.rayTransportParams.x, 0.0, 0.05)
+                        : 1.0e-4;
+                    finalColor = rmIntegrateAtmosphereAdaptive(
+                        finalColor, atmOrigin, atmDir, atmDist, skyColor,
+                        sunDir, dayF, mediumBudget, mediumEps,
+                        mediumUsedSteps, mediumTransmittance);
+                } else {
+                    float cloudT = atmosphereCloudTransmittance(atmOrigin, atmDir,
+                                                                atmDist, sunDir);
+                    float noiseF = atmosphereNoiseFactor(
+                        atmOrigin + atmDir * min(atmDist * 0.5, sky.fogMaxDistance));
+                    finalColor = applyAtmosphere(finalColor, atmOrigin, atmDir, atmDist,
+                                                 skyColor, sunDir, cloudT, dayF, noiseF);
+                }
             }
         }
     }
@@ -670,6 +696,22 @@ void main() {
     // state already packed in SkyUniform; shadow contribution is emitted by
     // the solid shader and boundary overlay by the sky shader).
     int dbg = sceneUbo.debugMode;
+    // Optional adaptive-medium diagnostic view: R = used segments / budget,
+    // G = accumulated extinction, B = adaptive-path active indicator. A dark
+    // red frame means the debug view is selected while the C flag/atmosphere
+    // is inactive.
+    if (dbg == DEBUG_MODE_TRANSPORT_MEDIUM) {
+        if (!adaptiveMedium || sky.atmosphereEnabled == 0u) {
+            outColor = vec4(0.25, 0.0, 0.0, 1.0);
+            return;
+        }
+        float maxSteps = float(clamp(sceneUbo.rayTransport.y, 2u, 16u));
+        float stepFrac = clamp(mediumUsedSteps / maxSteps, 0.0, 1.0);
+        float extinct = clamp(1.0 - mediumTransmittance, 0.0, 1.0);
+        outColor = vec4(stepFrac, extinct,
+                        float(transportFlags & 15u) / 15.0, 1.0);
+        return;
+    }
     if (dbg >= DEBUG_MODE_MOON_PHYSICAL_DIAMETER &&
         dbg <= DEBUG_MODE_MOON_HALO_CONTRIBUTION &&
         dbg != DEBUG_MODE_MOON_SHADOW_CONTRIBUTION) {

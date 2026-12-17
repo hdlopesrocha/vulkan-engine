@@ -125,9 +125,16 @@ struct alignas(16) UniformObject {
     // lunar radiance, colorShadow.w = castShadows, params.x = intensity,
     // params.y = lunar shadow softness override, params.zw reserved.
     alignas(16) DirectionalLightUniform moonLight{}; // offset 2208
+    // Unified ray transport runtime A/B controls (appended; earlier offsets
+    // unchanged). rayTransport.x = bit flags (1 unified traversal, 2 adaptive
+    // medium, 4 interval merging, 8 contribution termination), .y = bounded
+    // medium segment budget [2,16], .zw reserved. rayTransportParams.x =
+    // contribution epsilon clamped [0,0.05].
+    alignas(16) glm::uvec4 rayTransport{0u, 8u, 0u, 0u}; // offset 2256
+    alignas(16) glm::vec4 rayTransportParams{0.0f};      // offset 2272
 };
-static_assert(sizeof(UniformObject) == 2256,
-              "UniformObject must be 2256 bytes (std140)");
+static_assert(sizeof(UniformObject) == 2288,
+              "UniformObject must be 2288 bytes (std140)");
 static_assert(offsetof(UniformObject, viewProjection) == 0, "viewProjection offset");
 static_assert(offsetof(UniformObject, invViewProjection) == 64, "invViewProjection offset");
 static_assert(offsetof(UniformObject, viewPosition) == 128, "viewPosition offset");
@@ -185,3 +192,5 @@ static_assert(offsetof(UniformObject, mappingChartGridDim) == 2160, "mappingChar
 static_assert(offsetof(UniformObject, mappingChartMeta) == 2176, "mappingChartMeta offset");
 static_assert(offsetof(UniformObject, mappingParams) == 2192, "mappingParams offset");
 static_assert(offsetof(UniformObject, moonLight) == 2208, "moonLight offset");
+static_assert(offsetof(UniformObject, rayTransport) == 2256, "rayTransport offset");
+static_assert(offsetof(UniformObject, rayTransportParams) == 2272, "rayTransportParams offset");

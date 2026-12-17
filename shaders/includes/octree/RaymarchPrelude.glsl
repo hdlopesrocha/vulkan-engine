@@ -93,6 +93,12 @@ layout(push_constant) uniform OctreeRaymarchPush {
     uint visibilityFlags;
     uint opacityLayers;
     float visibilityWeightEpsilon;
+    // Unified ray transport A/B flags + bounded-medium/contribution controls
+    // (RayTransport.glsl). 72 B total; scalar pushes, 4 B aligned.
+    uint transportFlags;
+    uint transportMediumSteps;
+    float transportContributionEpsilon;
+    uint transportReserved;
 } pc;
 
 #include "../../includes/Locations.glsl"
@@ -132,6 +138,10 @@ layout(push_constant) uniform OctreeRaymarchPush {
 layout(set = 0, binding = 19) uniform sampler2D ssrColorTex;
 layout(set = 0, binding = 20) uniform sampler2D ssrDepthTex;
 
+// Unified transport policy helpers (pure arithmetic; no march call sites).
+// Included before RayVisibility so rvmTestRay's contribution predicate uses
+// the same epsilon rule as the shading layer chains.
+#include "../../includes/octree/RayTransport.glsl"
 #include "../../includes/RayVisibility.glsl"
 
 // Per-frame root visibility gate for the impostor hand-off. A layer that owns
@@ -1937,6 +1947,37 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 if (!bumpActive || emptySkip || displacedSkip) {
                     prevOutside = childType == RM_TYPE_EMPTY;
                     t = max(cellExit, t + nudge); // nudge guards a zero-length skip
+                    if (rmTransportIntervalMerge() && !bumpActive) {
+                        // Interval merging (transport flag D): coalesce adjacent
+                        // provably-skipped Empty/Solid child cells of this parent
+                        // into one traversal event. Restricted to the exact
+                        // non-displaced branch (!bumpActive), where every absent
+                        // non-Surface child is safely skipped by construction; a
+                        // displaced/snow/CSG root keeps the conservative per-child
+                        // branch above unchanged. Bounded, rolled uniform loop.
+                        const int mergeBudget = int(min(pc.transportMediumSteps, 8u));
+                        for (int merge = 0; merge < mergeBudget; ++merge) {
+                            if (t >= nodeExit || t >= tMax) break;
+                            float tm = t + nudge;
+                            if (tm >= nodeExit) break;
+                            vec3 pm = ro + rd * tm;
+                            vec3 localM = (pm - mn) / max(nodeSize, 1.0e-8);
+                            ivec3 cellM = clamp(ivec3(floor(localM * 2.0)),
+                                                ivec3(0), ivec3(1));
+                            int slotM = cellM.x * 4 + cellM.y * 2 + cellM.z;
+                            int childM = rmNodeChild(node, slotM);
+                            if (childM >= 0 || rmNodeChildPruned(node, slotM)) break;
+                            int childTypeM = rmNodeChildType(node, slotM);
+                            if (childTypeM == RM_TYPE_SURFACE) break;
+                            vec3 childMinM = mn + vec3(cellM) * childSize;
+                            float c0m;
+                            float c1m;
+                            if (!rmRayBoxInv(childMinM, childSize, pm, invRd,
+                                             c0m, c1m) || !(c1m > 0.0)) break;
+                            prevOutside = childTypeM == RM_TYPE_EMPTY;
+                            t = max(min(nodeExit, tm + c1m), tm);
+                        }
+                    }
                     continue;
                 }
             }
@@ -2480,25 +2521,64 @@ bool rmMarchSolidRoots(vec3 ro, vec3 rd, int stepBudget,
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
     float bestT = 1.0e30;
     bool found = false;
+    const bool unified = rmTransportUnified();
     const uint sortedRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
-    for (uint r = 0u; r < sortedRoots; ++r) {
-        if (rmRoots[r].kind != 0u || !rmRootVisible(r)) continue;
-        vec3 mn, mx;
-        rmRootTestBox(r, mn, mx);
+    // Unified traversal (B): build the same front-to-back root interval
+    // schedule the primary and shadow traversals use, instead of marching
+    // roots in table order. The interval array lives only in this invocation;
+    // no global interval buffer is involved. Without B the roots keep their
+    // historical unsorted table order, so the reference path is unchanged.
+    RmRootInterval iv[RM_MAX_ROOTS];
+    int ivCount = 0;
+    if (unified) {
+        for (uint r = 0u; r < sortedRoots; ++r) {
+            if (rmRoots[r].kind != 0u || !rmRootVisible(r)) continue;
+            vec3 mn, mx;
+            rmRootTestBox(r, mn, mx);
+            float t0, t1;
+            if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
+            if (t1 <= tStart) continue;
+            rmInsertRootInterval(iv, ivCount, r, t0, t1);
+        }
+    }
+    const int marchCount = unified ? ivCount : int(sortedRoots);
+    for (int k = 0; k < marchCount; ++k) {
+        uint r;
         float t0, t1;
-        if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
-        t1 = min(t1, bestT);
+        if (unified) {
+            if (iv[k].t0 >= bestT) break;
+            r = iv[k].root;
+            t0 = iv[k].t0;
+            t1 = min(iv[k].t1, bestT);
+        } else {
+            r = uint(k);
+            if (rmRoots[r].kind != 0u || !rmRootVisible(r)) continue;
+            vec3 mn, mx;
+            rmRootTestBox(r, mn, mx);
+            if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
+            t1 = min(t1, bestT);
+        }
         float t = max(max(t0, tStart), 0.0);
         if (t >= t1) continue;
         float prevT = t;
         float prevD = 1.0;
         bool havePrev = false;
+        // Incremental hierarchy state for this root: the previous sample's
+        // node is reused as the descent root while the ray remains inside it.
+        uint lastNode = RM_INVALID_NODE;
         for (int iter = 0; iter < budget && t < t1; ++iter) {
             rvmStatStep();
             vec3 p = ro + rd * t;
             bool nonSurface;
-            uint node = rmFindNodeAtImpl(rmRoots[r].node, p, nonSurface);
+            uint node;
+            if (unified && lastNode != RM_INVALID_NODE &&
+                rmNodeContains(lastNode, p)) {
+                node = rmDescendFrom(lastNode, p, nonSurface);
+            } else {
+                node = rmFindNodeAtImpl(rmRoots[r].node, p, nonSurface);
+            }
             if (node == RM_INVALID_NODE) break;
+            lastNode = node;
             int material = rmCachedBrush(node);
             float nodeSize = rmNodeSize(node);
             float baseD, maxDisp;
@@ -2606,26 +2686,64 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
     float bestT = maxDistance;
     bool found = false;
+    const bool unified = rmTransportUnified();
     const uint rootCount = min(pc.rootCount, uint(RM_MAX_ROOTS));
-    for (uint r = 0u; r < rootCount; ++r) {
-        const bool waterRoot = rmRoots[r].kind == 1u;
-        // Solid roots always participate; water roots only for the all-root
-        // primary continuation. Unknown kinds are skipped like before.
-        if (waterRoot ? !includeWaterRoots : (rmRoots[r].kind != 0u)) continue;
-        if (!rmRootVisible(r)) continue;
-        vec3 mn, mx;
-        rmRootTestBox(r, mn, mx);
+    // Unified traversal (B): sorted root-interval schedule for the compact
+    // continuation / GI trace. Kept invocation-local like the primary schedule.
+    RmRootInterval iv[RM_MAX_ROOTS];
+    int ivCount = 0;
+    if (unified) {
+        for (uint r = 0u; r < rootCount; ++r) {
+            const bool waterRoot = rmRoots[r].kind == 1u;
+            if (waterRoot ? !includeWaterRoots : (rmRoots[r].kind != 0u)) continue;
+            if (!rmRootVisible(r)) continue;
+            vec3 mn, mx;
+            rmRootTestBox(r, mn, mx);
+            float t0, t1;
+            if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
+            if (t1 <= tStart) continue;
+            rmInsertRootInterval(iv, ivCount, r, t0, t1);
+        }
+    }
+    const int marchCount = unified ? ivCount : int(rootCount);
+    for (int k = 0; k < marchCount; ++k) {
+        uint r;
         float t0, t1;
-        if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
+        if (unified) {
+            if (iv[k].t0 >= bestT) break;
+            r = iv[k].root;
+            t0 = iv[k].t0;
+            t1 = iv[k].t1;
+        } else {
+            r = uint(k);
+            const bool isWaterRoot = rmRoots[r].kind == 1u;
+            // Solid roots always participate; water roots only for the all-root
+            // primary continuation. Unknown kinds are skipped like before.
+            if (isWaterRoot ? !includeWaterRoots : (rmRoots[r].kind != 0u)) continue;
+            if (!rmRootVisible(r)) continue;
+            vec3 mn, mx;
+            rmRootTestBox(r, mn, mx);
+            if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
+        }
+        const bool waterRoot = rmRoots[r].kind == 1u;
         float t = max(max(t0, tStart), 0.0);
         float tEnd = min(t1, bestT);
+        if (t >= tEnd) continue;
         bool outside = acceptStartHits;
+        uint lastNode = RM_INVALID_NODE;
         for (int i = 0; i < steps && t < tEnd; ++i) {
             rvmStatStep();
             vec3 p = ro + rd * t;
             bool nonSurface;
-            uint node = rmFindNodeAtImpl(rmRoots[r].node, p, nonSurface);
+            uint node;
+            if (unified && lastNode != RM_INVALID_NODE &&
+                rmNodeContains(lastNode, p)) {
+                node = rmDescendFrom(lastNode, p, nonSurface);
+            } else {
+                node = rmFindNodeAtImpl(rmRoots[r].node, p, nonSurface);
+            }
             if (node == RM_INVALID_NODE) break;
+            lastNode = node;
             float d = rmIndirectDistance(node, p);
             if (isnan(d)) d = 1.0;
             float cell = max(rmNodeSize(node), 1.0e-4);
@@ -2741,11 +2859,18 @@ vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao) {
     // the per-ray counters; each bounce ray performs the mandatory test inside
     // rmMarchIndirectRay.
     float giWeight = rmLayerRemainingT * rmShadeOpacity;
+    if (rmTransportContribution() && !isnan(giWeight) &&
+        giWeight <= rmTransportContributionEpsilon()) {
+#ifndef OCTREE_NO_TRANSPORT_DEBUG
+        if (rmTransportDebugActive()) ++rmTransportRejections;
+#endif
+        return vec3(0.0);
+    }
     if (rvmEnabled()) {
         uint giW = rvmLoadWord(rvmPixelIndex());
         uint giMask = rvmWordMask(giW);
         if ((giMask & (1u << RV_CLASS_GI)) != 0u) return vec3(0.0);
-        if (!isnan(giWeight) && giWeight <= pc.visibilityWeightEpsilon)
+        if (rmTransportRejectWeight(giWeight))
             return vec3(0.0);
     }
     // Both loop bounds are runtime values: the driver must not unroll the
@@ -2966,6 +3091,32 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                             }
                             // Empty: no isosurface can cross. Skip exactly.
                             t = max(cellExit, t + nudge);
+                            if (rmTransportIntervalMerge() && !displaced) {
+                                // Same bounded sibling skip coalescing as the
+                                // primary march (transport flag D), restricted
+                                // to the exact non-displaced shadow branch.
+                                const int mergeBudget =
+                                    int(min(pc.transportMediumSteps, 8u));
+                                for (int merge = 0; merge < mergeBudget; ++merge) {
+                                    if (t >= nodeExit || t >= tMax) break;
+                                    float tm = t + nudge;
+                                    if (tm >= nodeExit) break;
+                                    vec3 pm = ro + rd * tm;
+                                    vec3 localM = (pm - mn) / max(nodeSize, 1.0e-8);
+                                    ivec3 cellM = clamp(ivec3(floor(localM * 2.0)),
+                                                        ivec3(0), ivec3(1));
+                                    int slotM = cellM.x * 4 + cellM.y * 2 + cellM.z;
+                                    int childM = rmNodeChild(node, slotM);
+                                    if (childM >= 0 || rmNodeChildPruned(node, slotM)) break;
+                                    if (rmNodeChildType(node, slotM) != RM_TYPE_EMPTY) break;
+                                    vec3 childMinM = mn + vec3(cellM) * childSize;
+                                    float c0m;
+                                    float c1m;
+                                    if (!rmRayBoxInv(childMinM, childSize, pm, invRd,
+                                                     c0m, c1m) || !(c1m > 0.0)) break;
+                                    t = max(min(nodeExit, tm + c1m), tm);
+                                }
+                            }
                             continue;
                         }
                         // Displacement can move the surface across the border,

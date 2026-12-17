@@ -111,14 +111,14 @@ Requires `SceneBindings.glsl` and `TextureMapping.glsl`, and the caller must dec
 
 ### Ray visibility / opacity (`RayVisibility.glsl`)
 
-- Constants — `RV_EXEC_FLAG_VISIBILITY` (bit 3 of `pc.visibilityFlags`), `RV_EXEC_FLAG_STATS` (bit 4), states `RV_STATE_UNRESOLVED/OPAQUE/TRANSPARENT/TERMINATED`, ray classes `RV_CLASS_PRIMARY/REFLECTION/REFRACTION/SHADOW/GI/WATER_SHADOW/SECONDARY` (8 independent mask bits), statistics layout offsets (`RV_STAT_*`, 8 counters per class plus globals at 64–67).
+- Constants — `RV_EXEC_FLAG_VISIBILITY` (bit 3 of `pc.visibilityFlags`), `RV_EXEC_FLAG_STATS` (bit 4), states `RV_STATE_UNRESOLVED/OPAQUE/TRANSPARENT/TERMINATED`, ray classes `RV_CLASS_PRIMARY/REFLECTION/REFRACTION/SHADOW/GI/WATER_SHADOW/SECONDARY` (8 independent mask bits), statistics layout offsets (`RV_STAT_*`, 8 counters per class at 0..63, globals at 64–67, active unified-transport counters `RV_STAT_TRANSPORT_LAYERS/TERMINATED/REJECT_W` at 68–70; slots 71–72 are reserved zero).
 - `bool rvmEnabled()` / `bool rvmStatsEnabled()` — visibility feature and opt-in counter gates.
 - `uint rvmPixelIndex()` — packed pixel index from `gl_FragCoord` and `pc.viewport.xy`.
 - `void rvmInitPixel(uint idx)` — initialise a pixel to depth +inf, opacity 0, UNRESOLVED, empty class mask.
 - `void rvmSetPrimaryDepth(uint idx, float t)` — atomicMin of the nearest accepted primary hit distance.
 - `void rvmMarkClassResolved(uint idx, uint cls)` / `void rvmMarkTerminated(uint idx)` / `void rvmMarkPrimaryMiss(uint idx)` — resolve a ray class / pixel contribution atomically.
 - `float rvmAccumulatePrimaryOpacity(uint idx, float alpha)` — compare-and-swap fixed-point Q16 front-to-back `A += (1-A)*alpha`, resolving to OPAQUE for `alpha >= 0.9999` and TERMINATED at `pc.opacityThreshold`.
-- `bool rvmTestRay(uint idx, uint cls, float weight, bool primarySpace, float tStart)` — mandatory pre-march predicate: rejects (zero steps) when the class bit is resolved, when the contribution weight is at or below `pc.visibilityWeightEpsilon` (NaN fails safe), or for primary rays when the state is OPAQUE/TERMINATED. Secondary classes never compare against camera depth.
+- `bool rvmTestRay(uint idx, uint cls, float weight, bool primarySpace, float tStart)` — mandatory pre-march predicate: rejects (zero steps) when the class bit is resolved, when `rmTransportRejectWeight(weight)` holds (visibility epsilon or, with unified-transport bit 3, the lifted contribution epsilon; NaN fails safe), or for primary rays when the state is OPAQUE/TERMINATED. Secondary classes never compare against camera depth.
 - `void rvmStatStep()` / `rvmStatGenerated/Rejected/Entered/Terminated(uint cls)` / `rvmStatAdd(uint index, uint value)` — optional GPU atomics instrumentation (no-ops unless `RV_EXEC_FLAG_STATS` and visibility are enabled).
 
 ### Blend modes (`BlendModes.glsl`)
@@ -205,6 +205,7 @@ Full signatures are in [`weather/API.md`](weather/API.md). Pure helpers consumin
 - 20..29: `REFRACTION_COLOR`, `WATER_NOISE`, `DISPLACEMENT`, `THICKNESS`, `ABSORPTION`, `CAUSTICS`, `DEPTH_SOURCE`, `WATER_COMPOSE`, `WATER_COLOR`, `WATER_DEPTH_SOURCES`
 - 30..39: `SCENE_DEPTH`, `REFLECTION_SOURCE`, `WATER_SLOPE`, `WATER_CONTACT`, `WATER_SWELL`, `WATER_FOAM_MASK`, `WATER_SPECULAR_NOISE`, `SHORE_DIRECTION`, `WATER_GERSTNER`, `VEGETATION_LOD`
 - 40..49: `CLOUD_SDF`, `CLOUD_BASE_DENSITY`, `CLOUD_COVERAGE`, `CLOUD_WARP`, `CLOUD_EROSION`, `CLOUD_FINAL_DENSITY`, `CLOUD_LIGHTING`, `CLOUD_SHADOWS`, `CLOUD_STEPS`, `CLOUD_SKIP`
+- 134..137: `TRANSPORT_LAYERS`, `TRANSPORT_CONTRIBUTION`, `TRANSPORT_MEDIUM`, `TRANSPORT_TRAVERSAL` (unified ray transport diagnostics; 134/135/137 in the octree shade modules, 136 in the post composite)
 - 50..58: `OCTREE_SDF_RAYMARCH`, `ORIGINAL_SDF_SURFACE`, `DISPLACEMENT_MAGNITUDE`, `DISPLACEMENT_BOUNDS`, `DISPLACED_NORMALS`, `DISPLACEMENT_ITERATIONS`, `DISPLACEMENT_STEP`, `DISPLACEMENT_RESIDUAL`, `DISPLACEMENT_SHADOW`
 - 59..64: `PRIMARY_LOD`, `SHADOW_LOD`, `SHADOW_VISIBILITY`, `SHADOW_DISTANCE`, `SHADOW_LOD_MISSING`, `PRIMARY_MARCH_ITERATIONS` (split-record primary march-step heat, 0..1024)
 - 65..69: `MATERIAL_GROUP` (dominant group hue), `GROUP_MIXER_MASK` (level-1 variation weights in RGB), `TERRAIN_MIXER_MASK` (level-2 group partition in RGB), `FINAL_BLEND_WEIGHTS` (final contribution shares in RGB), `MATERIAL_VARIATION` (dominant texture variation hue)

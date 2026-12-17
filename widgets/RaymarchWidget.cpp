@@ -189,6 +189,57 @@ void RaymarchWidget::render() {
                 "far distance the budget drops to half (never below the "
                 "measured-safe floor), linear in between.");
         }
+        {
+            // Unified ray transport A/B controls. Bit flags let any
+            // combination be tested; F = all four bits, A = none.
+            ImGui::TextUnformatted("Unified ray transport");
+            int mode = std::clamp(settings->rayTransportMode, 0, 15);
+            bool unified = (mode & 1) != 0;
+            bool adaptive = (mode & 2) != 0;
+            bool merge = (mode & 4) != 0;
+            bool contribution = (mode & 8) != 0;
+            ImGui::PushID("Transport##unified");
+            if (ImGui::Checkbox("Unified traversal (B)", &unified))
+                mode = (mode & ~1) | (unified ? 1 : 0);
+            ImGui::PopID();
+            ImGui::PushID("Transport##adaptive");
+            if (ImGui::Checkbox("Adaptive bounded medium (C)", &adaptive))
+                mode = (mode & ~2) | (adaptive ? 2 : 0);
+            ImGui::PopID();
+            ImGui::PushID("Transport##merge");
+            if (ImGui::Checkbox("Interval merging (D)", &merge))
+                mode = (mode & ~4) | (merge ? 4 : 0);
+            ImGui::PopID();
+            ImGui::PushID("Transport##contribution");
+            if (ImGui::Checkbox("Contribution cut / rejection (E)", &contribution))
+                mode = (mode & ~8) | (contribution ? 8 : 0);
+            ImGui::PopID();
+            settings->rayTransportMode = std::clamp(mode, 0, 15);
+            int mediumSteps = std::clamp(settings->rayTransportMediumSteps, 2, 16);
+            ImGui::TextUnformatted("Medium segment budget");
+            ImGui::SetNextItemWidth(kRaymarchColWidth);
+            ImGui::PushID("TransportSteps##unified");
+            if (ImGui::SliderInt("##v", &mediumSteps, 2, 16))
+                settings->rayTransportMediumSteps = std::clamp(mediumSteps, 2, 16);
+            ImGui::PopID();
+            float eps = std::clamp(settings->rayTransportContributionEpsilon,
+                                   0.0f, 0.05f);
+            ImGui::TextUnformatted("Contribution epsilon");
+            ImGui::SetNextItemWidth(kRaymarchColWidth);
+            ImGui::PushID("TransportEps##unified");
+            if (ImGui::SliderFloat("##v", &eps, 0.0f, 0.05f, "%.4f"))
+                settings->rayTransportContributionEpsilon =
+                    std::clamp(eps, 0.0f, 0.05f);
+            ImGui::PopID();
+            ImGuiComponents::TooltipOnHover(
+                "Runtime-selectable unified ray transport experiments. "
+                "B shares the root-interval scheduler and incremental stack "
+                "descent across secondary/continuation rays; C integrates "
+                "atmosphere in bounded adaptive segments; D coalesces contiguous "
+                "empty/solid traversal skips; E weights secondary rejection and "
+                "terminates layers by remaining transmittance. All four = F, "
+                "none = reference A. Flags 0..15, steps 2..16, epsilon 0..0.05.");
+        }
     });
 
     // 0: Shape (generic SDF rig: cloud / sphere / cube + translation,

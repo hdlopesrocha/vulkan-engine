@@ -27,6 +27,7 @@
 #define OCTREE_NO_DIFFUSE_GI 1
 #define SURFACE_MAPPING_DISABLED 1
 #define OCTREE_PROCEDURAL_GEOMETRY_ONLY 1
+#define OCTREE_NO_TRANSPORT_DEBUG 1
 
 #include "../../includes/octree/RaymarchPrelude.glsl"
 

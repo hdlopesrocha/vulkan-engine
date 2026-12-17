@@ -596,6 +596,16 @@ clouds, water waves, dust and vegetation/foliage sway for reproducible captures.
 (default Minimal; re-applied after scene loads); explicit `Settings` gate
 overrides such as `VULKAN_CLOUDS` are applied after the preset.
 
+The optional unified ray transport adaptive-medium mode
+(`VULKAN_RAY_TRANSPORT=c` or `f`, or `Settings::rayTransportMode` bit 1)
+replaces the post composite's single analytic atmosphere step with the bounded
+adaptive segment integrator in `shaders/includes/weather/MediumIntegration.glsl`
+(segment budget `VULKAN_RAY_TRANSPORT_MEDIUM_STEPS`, 2..16, default 8; optional
+contribution cutoff `VULKAN_RAY_TRANSPORT_EPSILON` when E is also enabled). It
+reuses the same Atmosphere/Clouds fields and adds no new weather binding; the
+default reference path keeps the analytic `applyAtmosphere()` pass. See
+`docs/unified_ray_transport.tex`.
+
 The weather selection itself has headless controls:
 
 ```

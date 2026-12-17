@@ -10,8 +10,8 @@ This folder declares no classes.
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
-| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 134` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
-| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..133`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
+| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 138` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
+| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..137`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
 
 `DebugMode` enumerators:
 
@@ -150,7 +150,11 @@ This folder declares no classes.
 | 131 | `LabSdfGeometry` | Composed 3D SDF relief contours + dominant entry cell provenance. |
 | 132 | `LabNoiseVisualization` | Distribution noise field used for spatial transitions. |
 | 133 | `LabHeightRelief` | Composed signed height/relief heatmap. |
-| 134 | `Count` | Number of values; also the `kDebugModeNames` array length. |
+| 134 | `TransportLayers` | Octree shading: transport layer count (R), remaining transmittance (G), 1 - transmittance (B). |
+| 135 | `TransportContribution` | Octree shading: early terminations (R), visibility-opacity (G), rejected secondary rays / 8 (B). |
+| 136 | `TransportMedium` | Post composite: adaptive medium used segments / budget (R), 1 - transmittance (G), transport flags / 15 (B); dark red when C/atmosphere inactive. |
+| 137 | `TransportTraversal` | Octree shading: primary march iteration heat in R/G, active transport flags in B. |
+| 138 | `Count` | Number of values; also the `kDebugModeNames` array length. |
 
 ## Free functions
 

@@ -89,6 +89,15 @@ transmittance without marching.
 - `vec3 atmosphereTransmittance(vec3 origin, vec3 dir, float distance)` — per-channel transmittance in [0,1].
 - `float atmosphereDensityAt(vec3 p)` — density at a world position (height fog × optional noise).
 
+### `MediumIntegration.glsl`
+
+Requires `sky`, the canonical `Atmosphere.glsl` helpers and `cloudSunTransmittanceLite()` from `Clouds.glsl` (included after those files in the post composite).
+
+- `const uint RM_MEDIUM_ADAPTIVE_FLAG = 2u` — bit 1 of `UniformObject::rayTransport.x` selecting the adaptive medium path.
+- `vec3 rmMediumSegmentTau(vec3 origin, vec3 dir, float ta, float tb)` — per-channel optical depth of one sub-interval using the existing height-fog, homogeneous-distance and Rayleigh/Mie profiles (`atmosphereRayIntegral`), clamped to `ATMOSPHERE_MAX_OPTICAL_DEPTH`.
+- `float rmMediumCumulativeTauScalar(vec3 origin, vec3 dir, float t)` — luminance-weighted cumulative optical depth used for equal-optical-depth quantile boundaries (5-step bisection per boundary).
+- `vec3 rmIntegrateAtmosphereAdaptive(vec3 color, vec3 origin, vec3 dir, float distance, vec3 skyRadiance, vec3 sunDir, float dayFactor, float budget, float contributionEps, out float usedStepsOut, out float transScalarOut)` — front-to-back adaptive atmosphere composite over `[0, distance]`; segment count derives from optical depth and `sky.volumetricShadowSteps`, bounded by `budget` (clamped 2..16); each segment samples the existing world-space fog patchiness and `cloudSunTransmittanceLite(pMid, sunDir)` at its midpoint, composites `accum += T * (1 - exp(-tauSeg)) * atmosphereInscatter(...)`, updates `T *= exp(-tauSeg)`, and stops when max channel transmittance `<= contributionEps` (or at `distance`). Returns the surface colour faded to `color * T + accum`, finite-guarded; `usedStepsOut`/`transScalarOut` feed debug view 136.
+
 ### `AtmosphericSdf.glsl`
 
 - `atmosphericSdfShadeSolid()`/`atmosphericSdfShadeWater()` consume the derived `ubo.moonLight` in their scene lighting loops (including lunar water specular), in addition to the scene directional/point lights.

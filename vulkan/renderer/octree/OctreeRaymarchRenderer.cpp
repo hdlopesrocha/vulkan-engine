@@ -379,6 +379,16 @@ void createShadePipelines(VulkanApp* app, VkPipelineLayout layout,
 
 } // namespace
 
+void OctreeRaymarchRenderer::logRayTransportOnce() {
+    std::cout << "[OctreeRaymarchRenderer] unified ray transport flags="
+              << transportFlags_
+              << " (bits: 1 unified, 2 adaptive-medium, 4 interval-merge, "
+                 "8 contribution)"
+              << " mediumSteps=" << transportMediumSteps_
+              << " contributionEpsilon=" << transportContributionEpsilon_
+              << std::endl;
+}
+
 void OctreeRaymarchRenderer::init(VulkanApp* app) {
     if (!app) return;
 
@@ -628,6 +638,7 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
               << " opacityLayers=" << opacityLayers_
               << " weightEpsilon=" << visibilityWeightEpsilon_
               << " stats=" << (visibilityStats_ ? 1 : 0) << std::endl;
+    logRayTransportOnce();
 
     // Set 3 holds the hit-record samplers, the per-frame visibility map
     // (binding 3) and the shared opt-in statistics buffer (binding 4). It is
@@ -2128,6 +2139,9 @@ void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,
                          (visibilityStats_ ? kVisibilityFlagStats : 0u);
     pc.opacityLayers = opacityLayers_;
     pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
+    pc.transportFlags = transportFlags_;
+    pc.transportMediumSteps = transportMediumSteps_;
+    pc.transportContributionEpsilon = transportContributionEpsilon_;
 
     recordFullscreenDraw(cmd, width, height, telemetryPipeline_[telemetryVariant],
                          pipelineLayout_, 4, bindSets, pc);
@@ -2262,7 +2276,12 @@ void OctreeRaymarchRenderer::readVisibilityStats(VulkanApp* app) {
               << "tests=" << s[64]
               << " opacityUpdates=" << s[65]
               << " rejectWeight=" << s[66]
-              << " rejectState=" << s[67] << std::endl;
+              << " rejectState=" << s[67]
+              << " transportLayers=" << s[68]
+              << " transportTerminated=" << s[69]
+              << " transportRejectWeight=" << s[70]
+              << " transportEvents=" << s[71]
+              << " transportMediumSteps=" << s[72] << std::endl;
     for (uint32_t c = 0; c < 8; ++c) {
         const uint32_t base = c * 8u;
         const uint32_t generated = s[base + 0];
@@ -2570,6 +2589,9 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
                          (visibilityStats_ ? kVisibilityFlagStats : 0u);
     pc.opacityLayers = opacityLayers_;
     pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
+    pc.transportFlags = transportFlags_;
+    pc.transportMediumSteps = transportMediumSteps_;
+    pc.transportContributionEpsilon = transportContributionEpsilon_;
     recordFullscreenDraw(cmd, width, height,
                          tracePipeline_[activeTraceVariant_], pipelineLayout_,
                          4, bindSets, pc);
@@ -2677,6 +2699,9 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
                          (visibilityStats_ ? kVisibilityFlagStats : 0u);
     pc.opacityLayers = opacityLayers_;
     pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
+    pc.transportFlags = transportFlags_;
+    pc.transportMediumSteps = transportMediumSteps_;
+    pc.transportContributionEpsilon = transportContributionEpsilon_;
     // Pass 2a: primary solid shading (solid pixels only; water pixels discard).
     recordFullscreenDraw(cmd, width, height, shadingPipeline_[shadeVariant],
                          shadingLayout_, 4, bindSets, pc);

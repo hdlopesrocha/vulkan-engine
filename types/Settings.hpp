@@ -291,4 +291,19 @@ public:
     // Independent from the global displacement master; changing it never
     // disables SDF geometry or alters repetition/seed positions.
     ProceduralSdfSettings proceduralSdf;
+
+    // ── Unified ray transport A/B controls (appended; older scene bundles'
+    // raw Settings prefix remains compatible) ─────────────────────────────
+    // Bit flags: 1 unified traversal (B), 2 adaptive bounded-medium
+    // integration (C), 4 traversal interval merging (D), 8 contribution-aware
+    // rejection/termination (E). 15 is the combined configuration (F); 0 is
+    // the reference renderer (A). Clamped to [0,15] when uploaded.
+    int rayTransportMode = 0;
+    // Bounded medium segment budget for the adaptive atmosphere integrator,
+    // clamped to [2, 16]. Defaults to 8 (matches the cloud shadow tap cap).
+    int rayTransportMediumSteps = 8;
+    // Contribution epsilon used by the E transport mode and adaptive-medium
+    // early termination, clamped to [0, 0.05]. Default 0.01 bounds the dropped
+    // radiance of rejected secondary rays/terminated layers at 1%.
+    float rayTransportContributionEpsilon = 0.01f;
 };

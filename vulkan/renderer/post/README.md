@@ -17,6 +17,7 @@ Final scene composite. `PostProcessRenderer` records one fullscreen pass that re
 - Video color stores the material albedo in RGB and the encoded blend mode in A; the composite decodes it and applies `../../../shaders/includes/BlendModes.glsl`. When the video pass is inactive (`VideoRenderer::hasActiveShape()` false) the video inputs are the renderer's 1x1 alpha-0 dummy, so the decode takes the "no video" branch and a stale target from a previous scene is never sampled.
 - Shader: `../../../shaders/renderer/post/PostProcessRenderer.frag`; vertex stage is the shared `../../../shaders/renderer/Fullscreen.vert`.
 - `WaterUBO` (`../../ubo/WaterUBO.hpp`) carries screen size, brush mode/alpha, water-blur and vegetation-scale flags for the shader.
+- The scene UBO copy at binding 34 (`PostProcessSurfaceResources::sceneUbo`) also carries `UniformObject::rayTransport` / `rayTransportParams`; the fragment shader uses them for the runtime-selectable adaptive atmosphere medium (unified transport bit 1, segment budget 2..16, contribution epsilon) and debug view 136. No extra descriptor or push-constant field is required.
 
 ## Composite contract
 

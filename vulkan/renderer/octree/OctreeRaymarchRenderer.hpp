@@ -4,6 +4,7 @@
 #include "../../core/VulkanApp.hpp"
 #include "../../../utils/OctreeRaymarchTable.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -145,6 +146,14 @@ public:
     static constexpr uint32_t kOpacityLayersMax = 16u;
     static constexpr float kVisibilityEpsilonDefault = 1.0f / 4096.0f;
 
+    // Unified ray transport defaults / clamping (A/B flags + bounded medium).
+    static constexpr uint32_t kTransportFlagsMax = 15u;
+    static constexpr uint32_t kTransportMediumStepsMin = 2u;
+    static constexpr uint32_t kTransportMediumStepsMax = 16u;
+    static constexpr uint32_t kTransportMediumStepsDefault = 8u;
+    static constexpr float kTransportContributionEpsilonMax = 0.05f;
+    static constexpr float kTransportContributionEpsilonDefault = 0.01f;
+
     struct PushConstants {
         glm::vec4 viewport;         // xy = solid target extent, zw unused
         uint32_t rootCount = 0;     // roots uploaded for this frame slot
@@ -165,6 +174,12 @@ public:
         uint32_t visibilityFlags = 0;
         uint32_t opacityLayers = kOpacityLayersDefault;
         float visibilityWeightEpsilon = kVisibilityEpsilonDefault;
+        // Unified ray transport A/B controls (RayTransport.glsl): bit flags,
+        // bounded-medium segment budget, contribution epsilon, reserved.
+        uint32_t transportFlags = 0;
+        uint32_t transportMediumSteps = kTransportMediumStepsDefault;
+        float transportContributionEpsilon = kTransportContributionEpsilonDefault;
+        uint32_t transportReserved = 0;
     };
     static_assert(offsetof(PushConstants, hiddenRootMask) == 32,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
@@ -177,6 +192,14 @@ public:
     static_assert(offsetof(PushConstants, opacityLayers) == 48,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
     static_assert(offsetof(PushConstants, visibilityWeightEpsilon) == 52,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, transportFlags) == 56,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, transportMediumSteps) == 60,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, transportContributionEpsilon) == 64,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, transportReserved) == 68,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
 
     OctreeRaymarchRenderer() = default;
@@ -254,6 +277,30 @@ public:
     // indices are only stable within one revision.
     void setHiddenRootMask(uint32_t mask) { hiddenRootMask_ = mask; }
     uint32_t hiddenRootMask() const { return hiddenRootMask_; }
+    // Unified ray transport runtime controls (called from MyApp::preRenderPass
+    // after clamping; values are pushed with every raymarch draw). `flags`
+    // bits: 1 unified traversal, 2 adaptive medium, 4 interval merging,
+    // 8 contribution termination.
+    void setRayTransport(uint32_t flags, uint32_t mediumSteps,
+                         float contributionEpsilon) {
+        const uint32_t nextFlags = std::min(flags, kTransportFlagsMax);
+        const uint32_t nextSteps = std::clamp(
+            mediumSteps, kTransportMediumStepsMin, kTransportMediumStepsMax);
+        const float nextEps = std::clamp(
+            contributionEpsilon, 0.0f, kTransportContributionEpsilonMax);
+        const bool changed = nextFlags != transportFlags_ ||
+            nextSteps != transportMediumSteps_ ||
+            nextEps != transportContributionEpsilon_;
+        transportFlags_ = nextFlags;
+        transportMediumSteps_ = nextSteps;
+        transportContributionEpsilon_ = nextEps;
+        if (changed) logRayTransportOnce();
+    }
+    uint32_t rayTransportFlags() const { return transportFlags_; }
+    uint32_t rayTransportMediumSteps() const { return transportMediumSteps_; }
+    float rayTransportContributionEpsilon() const {
+        return transportContributionEpsilon_;
+    }
     // Number of leading root entries the shader must visit. Root visibility
     // trims trailing hidden roots (the scene forest is ordered last) so the
     // root loops do not pay for them at all. UINT32_MAX = use the full table.
@@ -577,6 +624,13 @@ private:
     float opacityThreshold_ = kOpacityThresholdDefault;
     uint32_t opacityLayers_ = kOpacityLayersDefault;
     float visibilityWeightEpsilon_ = kVisibilityEpsilonDefault;
+    // Unified ray transport A/B controls (see setRayTransport()). Initialized
+    // to the reference configuration (A); MyApp publishes the clamped Settings
+    // values before the first raymarch draw.
+    uint32_t transportFlags_ = 0u;
+    uint32_t transportMediumSteps_ = kTransportMediumStepsDefault;
+    float transportContributionEpsilon_ = kTransportContributionEpsilonDefault;
+    void logRayTransportOnce();
     std::array<Buffer, RAYMARCH_FRAMES> visibilityBuffers_{};
     Buffer visibilityStatsBuffer_{};
     uint32_t visibilityWidth_ = 0;

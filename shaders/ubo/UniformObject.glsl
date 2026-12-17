@@ -22,7 +22,8 @@
 //   directionalLights 352, pointLights 544, mappingFlags 2080,
 //   mappingSeedGridMin 2096, mappingSeedGridDim 2112, mappingSeedMeta 2128,
 //   mappingChartGridMin 2144, mappingChartGridDim 2160, mappingChartMeta 2176,
-//   mappingParams 2192, moonLight 2208.
+//   mappingParams 2192, moonLight 2208, rayTransport 2256,
+//   rayTransportParams 2272 (total 2288 B).
 // Flags are uint (compare with == 0u / != 0u); debugMode is int.
 const uint LIGHT_MAX_DIRECTIONAL = 4u;
 const uint LIGHT_MAX_POINT = 32u;
@@ -105,6 +106,11 @@ struct UniformObject {
     // linear lunar radiance, colorShadow.w = castShadows, params.x = intensity,
     // params.y = lunar shadow softness, params.zw reserved.
     DirectionalLightData moonLight; // offset 2208
+    // Unified ray transport runtime A/B controls (appended; earlier offsets
+    // unchanged). x = flags (1 unified traversal, 2 adaptive medium, 4 interval
+    // merging, 8 contribution termination), y = medium segment budget [2,16].
+    uvec4 rayTransport;             // offset 2256
+    vec4 rayTransportParams;        // offset 2272 x = contribution epsilon [0,0.05]
 };
 
 #endif // UNIFORM_OBJECT_GLSL

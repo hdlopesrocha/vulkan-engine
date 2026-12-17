@@ -12,7 +12,7 @@ Block overview:
 
 | Type | Header | Size | Binding | GLSL twin |
 |---|---|---|---|---|
-| `UniformObject` | `UniformObject.hpp` | 2256 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
+| `UniformObject` | `UniformObject.hpp` | 2288 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
 | `DirectionalLightUniform` | `DirectionalLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
 | `PointLightUniform` | `PointLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
 | `SkyUniform` | `SkyUniform.hpp` | 976 B (61 x `vec4`) | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
@@ -29,7 +29,7 @@ Block overview:
 | `TornadoSettings` | `TornadoSettings.hpp` | CPU-only | none | none (packed into `WindTornado`) |
 | `WindFieldSettings` | `WindFieldSettings.hpp` | CPU-only | none | none (packed into `WindField`) |
 
-### `UniformObject` (2256 B)
+### `UniformObject` (2288 B)
 
 | Group | Fields / offsets |
 |---|---|
@@ -47,9 +47,11 @@ Block overview:
 | Scene lights | `glm::uvec4 lightCounts` @336 (x directional count, y point count); `DirectionalLightUniform directionalLights[4]` @352; `PointLightUniform pointLights[32]` @544 |
 | Surface mapping | `glm::uvec4 mappingFlags` @2080 (x reserved, y optional GPU stats enable, z seed count, w chart count); `glm::vec4 mappingSeedGridMin` @2096 (xyz grid min, w cell size); `glm::uvec4 mappingSeedGridDim` @2112 (x grid word offset, yzw dims); `glm::uvec4 mappingSeedMeta` @2128 (x seed data word offset, y max connections, z walk steps, w curvature-aware); `glm::vec4 mappingChartGridMin` @2144; `glm::uvec4 mappingChartGridDim` @2160 (x grid word offset, yzw dims); `glm::uvec4 mappingChartMeta` @2176 (x chart header word offset in the combined data buffer); `glm::vec4 mappingParams` @2192 (x seed blend width, y chart overlap blend, z inverse iterations, w inverse tolerance) |
 | Moonlight | `DirectionalLightUniform moonLight` @2208 — derived physical moonlight direction (scene→Moon in `directionEnabled.xyz`), linear radiance (`colorShadow.rgb`), shadow enable (`colorShadow.w`), intensity (`params.x`), penumbra softness (`params.y`) |
+| Unified ray transport | `glm::uvec4 rayTransport` @2256 — x = flags (1 unified traversal/B, 2 adaptive medium/C, 4 interval merging/D, 8 contribution-aware/E; 15 = combined/F), y = bounded-medium segment budget clamped 2..16 (default 8), zw reserved; `glm::vec4 rayTransportParams` @2272 — x = contribution epsilon clamped 0..0.05 (default 0.01), yzw reserved. Packed from `Settings` in `MyApp::preRenderPass()` and read by the post composite adaptive-medium path (and debug view 136). |
 
-`static_assert` pins the size to 2256 bytes and every listed offset. All fields
-before @2080 keep their original offsets, and `moonLight` is appended at 2208. The mapping table data/grid/stats
+`static_assert` pins the size to 2288 bytes and every listed offset. All fields
+before @2080 keep their original offsets, `moonLight` is appended at 2208 and
+the unified-transport pair at 2256/2272. The mapping table data/grid/stats
 buffers are bound at set 0 bindings 42/43/44 (see `SceneDescriptorLayout`).
 
 ### `DirectionalLightUniform` (48 B)
