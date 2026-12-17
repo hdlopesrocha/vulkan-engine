@@ -489,7 +489,7 @@ with that name, verifies the recorded checksum, copies through a temporary file
 and renames it into place, and warns when the shader hash no longer matches the
 snapshot. `save` and `restore` refuse to run while `bin/app` holds the
 single-instance lock
-(`${XDG_RUNTIME_DIR:-/tmp}/vulkan-engine-app-<uid>.lock`); the check probes the
+(`/tmp/vulkan-engine-app-<uid>.lock`); the check probes the
 `flock` itself, so a stale PID left by a crash does not block a snapshot, and an
 unreadable lock aborts instead of guessing. Restoring overwrites the current
 `bin/pipeline_cache.bin`, so `save` a cache first if it may still be needed.

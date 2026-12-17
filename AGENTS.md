@@ -24,6 +24,15 @@ The codebase is written in modern C++ (C++20 or newer) and prioritizes:
 Release builds (`make` / `make -j8 all`) belong to the user's own runs, not to
 agent verification.
 
+**Agents: all logs must be saved under `logs/` with one folder per task**
+(`logs/<task>/`, e.g. `logs/ray-transport/validation.log`,
+`logs/ray-transport/frame.png`), using a short kebab-case task name. Never write
+agent-generated logs or captures to the repository root, `bin/`, `/tmp`, or
+beside sources. The make targets' automatic `logs/build.log` and `logs/run.log`
+are the only shared top-level logs and must not be redirected by hand; copy one
+into `logs/<task>/` if you need to preserve a specific run. See
+[logs/README.md](logs/README.md).
+
 | Command | Action |
 |---------|--------|
 | `make -j8 debug` | **Agent build/verification command.** Debug build (`-O0 -g -DDEBUG`, no ImGui); output is teed to `logs/build.log` automatically |
@@ -46,7 +55,7 @@ agent verification.
 | `MAKE_JOBS=16 make` | Override parallel jobs (default 8) |
 
 Only one application instance runs at a time. `bin/app` takes a per-user
-`flock` (`$XDG_RUNTIME_DIR/vulkan-engine-app-<uid>.lock`, else `/tmp`) before
+`flock` (`/tmp/vulkan-engine-app-<uid>.lock`, fixed across copies/folders) before
 creating the window; a second launch (including `make serve`, `make run` or
 `bin/server --vulkan`) prints the running instance's PID and blocks until it
 exits, then starts normally. The kernel releases the lock on exit, even after a
@@ -447,10 +456,11 @@ When modifying Vulkan code:
 9. Avoid hidden performance regressions.
 10. Keep changes localized.
 11. Build and verify with `make -j8 debug` only (never release `make`/`make all` for agent checks) and do not redirect output into `logs/` yourself: `make -j8 debug` tees to `logs/build.log` and `make run` / `make run-debug` tee to `logs/run.log`. After a failed build or run, read those files before changing code.
-12. Commit through `MSG="scope: subject" make commit` (never bare `git commit`) so the commit subject is announced through the configured alert backend and the message is archived in `logs/<commit_hash>.log`; stage files with `git add` first. Prefix MSG as an environment variable — make expands `$` in `make MSG=...` arguments and would silently alter the message.
-13. Update documentation with the code: edit the affected folder `README.md` (the one whose files or behaviour changed), its `API.md` for any public signature/class/struct/enum/shader-interface change, any parent/sibling index that points to it, and the relevant `docs/` page. The root `README.md` only changes when the high-level feature list, build/run flow or documentation map changes. See "Documentation" above; documentation is part of the definition of done.
-14. Fan out to multiple subagents by default. Any task with two or more independent parts (codebase exploration, per-subsystem research, separate file edits, doc sweeps, review/verification passes) should be split across several subagents launched concurrently in the same message, not handled serially by one agent. Work serially only when the steps genuinely depend on each other or the task is one trivial edit. Give each child full context, keep file ownership disjoint so they cannot conflict, and review/integrate their results yourself before finishing.
-15. Follow the one-type-per-header rule in [`docs/coding-rules.md`](docs/coding-rules.md): one public struct/class/enum per `.hpp`, matching `.cpp` for non-trivial behaviour, include the owning header instead of an umbrella, explicit dependencies and no mutable globals. When you touch an un-split header, migrate the type you are changing in the same change; new code follows the rule immediately. `weather/` is the reference folder.
+12. Save all other agent-generated logs and captures under `logs/<task>/` with one folder per task; never write logs into the repository root, `bin/`, `/tmp`, or beside sources. See [logs/README.md](logs/README.md).
+13. Commit through `MSG="scope: subject" make commit` (never bare `git commit`) so the commit subject is announced through the configured alert backend and the message is archived in `logs/<commit_hash>.log`; stage files with `git add` first. Prefix MSG as an environment variable — make expands `$` in `make MSG=...` arguments and would silently alter the message.
+14. Update documentation with the code: edit the affected folder `README.md` (the one whose files or behaviour changed), its `API.md` for any public signature/class/struct/enum/shader-interface change, any parent/sibling index that points to it, and the relevant `docs/` page. The root `README.md` only changes when the high-level feature list, build/run flow or documentation map changes. See "Documentation" above; documentation is part of the definition of done.
+15. Fan out to multiple subagents by default. Any task with two or more independent parts (codebase exploration, per-subsystem research, separate file edits, doc sweeps, review/verification passes) should be split across several subagents launched concurrently in the same message, not handled serially by one agent. Work serially only when the steps genuinely depend on each other or the task is one trivial edit. Give each child full context, keep file ownership disjoint so they cannot conflict, and review/integrate their results yourself before finishing.
+16. Follow the one-type-per-header rule in [`docs/coding-rules.md`](docs/coding-rules.md): one public struct/class/enum per `.hpp`, matching `.cpp` for non-trivial behaviour, include the owning header instead of an umbrella, explicit dependencies and no mutable globals. When you touch an un-split header, migrate the type you are changing in the same change; new code follows the rule immediately. `weather/` is the reference folder.
 
 ---
 

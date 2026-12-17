@@ -11,39 +11,42 @@ here can be deleted safely; the build/run targets recreate the directory.
 | `build.log` | `make`, `make debug`, `make -j8 debug`, `make shaders` | Complete stdout + stderr of the last build, including shader compilation and the linker. The build's exit code is preserved (the Makefile uses `PIPESTATUS`), so a failed build leaves the full diagnostic here. |
 | `run.log` | `make run`, `make run-debug` | Complete stdout + stderr of the last application run (CWD is `bin/`). Overwritten on every run. |
 | `<commit-hash>.log` | `MSG="scope: subject" make commit` | Full commit message of that commit, archived after the commit completes. Only the subject is spoken by the alert voice. |
-| `final-*.log`, `refactor-*.log` | manual/agent validation runs | Ad-hoc captures from scene/refactor validation. Safe to delete. |
-| `<area>/<case>.png` | test scripts, agent runs | Per-feature captures (see below). Ignored by `/logs/**/*.png`. |
-| `<area>/summary.csv` | test scripts, agent runs | Machine-readable result tables. Ignored by `/logs/**/*.csv`. |
+| `<task>/<case>.log` | agent/test runs | Per-task run logs; one folder per task. Safe to delete. |
+| `<task>/<case>.png` | test scripts, agent runs | Per-task captures (see below). Ignored by `/logs/**/*.png`. |
+| `<task>/summary.csv` | test scripts, agent runs | Machine-readable result tables. Ignored by `/logs/**/*.csv`. |
 
-## Per-feature captures
+## Per-task logs and captures
 
-Agents and the test scripts keep their visual evidence here, one folder per
-feature area (`logs/atmosphere/`, `logs/stars/`, `logs/atmosphere-reference/`,
-`logs/cloud-shadow-consistency/`, ...). These directories are ignored by git
+Agents and the test scripts keep every log, capture and result table here, one
+folder per task (`logs/<task>/`, e.g. `logs/atmosphere/`, `logs/stars/`,
+`logs/ray-transport/`, ...). These directories are ignored by git
 (`/logs/**/*.png`, `/logs/**/*.csv`), so captures and result tables are never
 committed: they are per-run artifacts.
 
 Rules, in short:
 
-- one folder per area, one file per case: `<case>.png` next to `<case>.log`, so a
+- **all agent-written logs must live under `logs/<task>/`**, one folder per
+  task; never write logs to the repository root, `bin/`, `/tmp`, or beside
+  sources;
+- one file per case: `<case>.log` next to any `<case>.png`/`summary.csv`, so a
   capture always has the run that produced it;
 - keep the names stable so a re-run overwrites instead of accumulating;
 - reference captures from documentation by relative path
   (`../logs/atmosphere/report_noon.png`) instead of copying them into `docs/`;
-- never write an image outside `logs/<area>/` and never redirect `make` output
+- never write an image outside `logs/<task>/` and never redirect `make` output
   yourself; see the capture workflow below.
 
 ## Capture workflow
 
 This is the convention every test script and agent run follows:
 
-- **One folder per feature area** (`logs/atmosphere/`, `logs/stars/`,
-  `logs/displacement/`, ...), one stable file per case: `<case>.png` next to
-  `<case>.log`, so a capture always has the run that produced it. A re-run
-  overwrites instead of accumulating.
-- **Captures stay one level deep.** The ignore rule is `/logs/**/*.png`, so
+- **One folder per task** (`logs/<task>/`, e.g. `logs/atmosphere/`,
+  `logs/stars/`, `logs/displacement/`), one stable file per case: `<case>.log`
+  next to `<case>.png`/`summary.csv`, so a capture always has the run that
+  produced it. A re-run overwrites instead of accumulating.
+- **Logs stay one level deep.** The ignore rule is `/logs/**/*.png`, so
   `logs/atmosphere/x.png` is ignored but `logs/atmosphere/deep/x.png` is not.
-  Machine-readable tables use `logs/<area>/summary.csv` and the same rule.
+  Machine-readable tables use `logs/<task>/summary.csv` and the same rule.
 - **Never write images in the repository root, `docs/`, or next to sources.**
   The committed `docs/renderdoc/data/` dataset is report *input*, not agent
   output; it predates this rule.
@@ -58,7 +61,7 @@ This is the convention every test script and agent run follows:
 A minimal loop:
 
 ```sh
-OUT=logs/my-feature
+OUT=logs/my-task
 mkdir -p "$OUT"
 for case in baseline variant; do
     ( cd bin && rm -f screenshot.png
@@ -74,7 +77,7 @@ Before finishing, verify the convention held:
 
 ```sh
 git status --porcelain | grep -E '\.(png|jpe?g)$'   # must print nothing
-git check-ignore -v logs/my-feature/baseline.png
+git check-ignore -v logs/my-task/baseline.png
 ```
 
 ## Typical checks
@@ -102,9 +105,8 @@ changing shaders or synchronization.
 - **Do not redirect make output yourself.** `make -j8 debug` already tees to
   `logs/build.log`, and `make run` / `make run-debug` already tee to
   `logs/run.log`. Extra `> logs/...` redirection duplicates or truncates them.
-- `run.log` is overwritten by the next run. Copy it to a different name (under
-  `logs/` or `/tmp`) before reproducing an intermittent failure if you need to
-  keep both captures.
+- `run.log` is overwritten by the next run. Copy it to `logs/<task>/` before
+  reproducing an intermittent failure if you need to keep both captures.
 - Commit-message archives are local only. They are not committed to git; copy
   one elsewhere if it must survive a fresh checkout.
 - Logs can contain machine-specific paths, GPU/driver names and captured scene

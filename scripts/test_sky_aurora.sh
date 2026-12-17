@@ -9,8 +9,9 @@
 #   * VULKAN_AURORA_TYPE reaches the live block and logs the selected type,
 #   * all captures are validation-clean.
 #
-# Isolated CWD + XDG_RUNTIME_DIR avoid racing another app instance's
-# screenshot.png/pipeline_cache.bin/single-instance lock.
+# Isolated CWD avoids racing another app instance's screenshot.png and
+# pipeline_cache.bin; the app's fixed /tmp single-instance lock still
+# serializes concurrent runs.
 #
 # Usage: scripts/test_sky_aurora.sh
 set -euo pipefail

@@ -28,7 +28,7 @@ STATS="${VULKAN_SURFACE_MAPPING_STATS:-0}"
 
 mkdir -p "$OUT_DIR"
 TMP_ROOT="${TMPDIR:-/tmp}/opencode"
-mkdir -p "$TMP_ROOT" "${XDG_RUNTIME_DIR:-$TMP_ROOT/sm_bench_lock}"
+mkdir -p "$TMP_ROOT" "${XDG_RUNTIME_DIR:-$TMP_ROOT/sm_bench_runtime}"
 
 SUMMARY="$OUT_DIR/summary.csv"
 if [[ ! -f "$SUMMARY" ]]; then
@@ -61,7 +61,7 @@ for resolution in $RESOLUTIONS; do
         fi
         (
             cd "$cwd"
-            env XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$TMP_ROOT/sm_bench_lock}" \
+            env XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$TMP_ROOT/sm_bench_runtime}" \
                 DISPLAY="${DISPLAY:-:0}" \
                 VULKAN_HIDE_UI=1 VULKAN_NO_VEG=1 VULKAN_NO_TREES=1 \
                 "${window_env[@]}" \

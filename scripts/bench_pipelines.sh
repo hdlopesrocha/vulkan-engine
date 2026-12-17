@@ -2,7 +2,8 @@
 # Pipeline management benchmark harness (Phase 10 scenarios).
 #
 # Runs the built app headlessly (same conventions as the other headless
-# scripts: isolated CWD, isolated XDG_RUNTIME_DIR, VULKAN_BENCH_EXIT_AFTER)
+# scripts: isolated CWD, isolated XDG_RUNTIME_DIR, VULKAN_BENCH_EXIT_AFTER;
+# the app's fixed /tmp single-instance lock still serializes runs)
 # across cold/warm cache and configuration variants, then writes one CSV row
 # per run from the [PipelineTiming] / [PipelineStats] log lines.
 #

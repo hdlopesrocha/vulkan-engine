@@ -1,7 +1,6 @@
 #include "SingleInstanceLock.hpp"
 
 #include <cerrno>
-#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -12,14 +11,12 @@
 
 namespace {
 
-// Per-user lock file in the runtime directory, so every build/checkout of the
-// app (bin/app, bin/app debug, ...) shares one lock. The UID suffix keeps the
-// /tmp fallback from colliding between users.
+// Per-user lock file in /tmp, so every build, checkout or copied folder of the
+// app shares one lock regardless of the working directory or XDG_RUNTIME_DIR
+// (which scripts and sandboxes may override per launch). The UID suffix keeps
+// different users' locks from colliding.
 std::string lockFilePath() {
-    const char* runtimeDir = std::getenv("XDG_RUNTIME_DIR");
-    const std::string dir =
-        (runtimeDir != nullptr && runtimeDir[0] == '/') ? runtimeDir : "/tmp";
-    return dir + "/vulkan-engine-app-" +
+    return "/tmp/vulkan-engine-app-" +
            std::to_string(static_cast<long long>(::getuid())) + ".lock";
 }
 

@@ -16,7 +16,7 @@ scene loading.
 | `DropletController.hpp/.cpp` | Owns the GPU droplet simulation, its `DropletRenderer` and the per-scene SDF collision region; dispatches physics, draws the ray-marched droplets and throttles stats readback. |
 | `GpuProfiler.hpp/.cpp` | GPU timestamp profiler with one query pool per frame in flight, interval markers and readback into `Times` (octree traversal/shading, sky, solid, vegetation, video, cull, brush preview, leaf cards, tree impostors, SDF, post, ImGui, CPU update/record with the cull/UBO/descriptor/barrier record sub-timers). The legacy `depthPrepass`/`water` fields stay for the stats overlay but are no longer measured. |
 | `ImGuiTheme.hpp/.cpp` | Project editor themes: the default futuristic navy/cyan style with Rajdhani body/heading fonts and the classic stock ImGui dark style/font, switchable at runtime. |
-| `SingleInstanceLock.hpp/.cpp` | Process-wide application lock: an exclusive `flock` on a per-user runtime file (`$XDG_RUNTIME_DIR`, else `/tmp`) so only one app instance runs at a time; a second launch logs the owner PID and blocks until the first exits. |
+| `SingleInstanceLock.hpp/.cpp` | Process-wide application lock: an exclusive `flock` on a fixed per-user lock file in `/tmp` (`/tmp/vulkan-engine-app-<uid>.lock`) so only one app instance runs at a time, including across copied folders, working directories and `XDG_RUNTIME_DIR` values; a second launch logs the owner PID and blocks until the first exits. |
 | `CommandLine.hpp/.cpp` | Argument and `VULKAN_*` environment parsing for `main()`; the entry point only applies the options and runs `MyApp`. |
 | `AgentController.hpp/.cpp`, `AgentContext.hpp` | Owns the agent command queues, JSON dispatch and one-shot replies; `AgentContext` borrows the app state and MyApp-owned callbacks. Drained from `update`/`updateBoot` and `postSubmit`. See [docs/agent-api.md](../docs/agent-api.md). |
 | `RaymarchBuildResult.hpp`, `RaymarchSamplesResult.hpp`, `PendingRaymarchSamples.hpp` | Header-only POD results of the two-stage raymarch-table / vegetation-sampling pipeline extracted from `MyApp`. |
@@ -79,6 +79,8 @@ scene loading.
   and is held until the process exits. `flock` is released by the kernel even
   on a crash, so the lock file is never deleted (a waiter may still hold the
   old inode; unlinking it would let a new process bypass the waiter). It is a
-  per-user lock, shared by every build/checkout, and the descriptor is
-  `O_CLOEXEC` so spawned helpers (Blender, sound scripts) cannot keep it alive.
+  per-user lock at a fixed `/tmp` path, shared by every build, checkout and
+  copied folder regardless of the working directory or `XDG_RUNTIME_DIR`, and
+  the descriptor is `O_CLOEXEC` so spawned helpers (Blender, sound scripts)
+  cannot keep it alive.
   If the lock file cannot be created the app logs a warning and starts anyway.

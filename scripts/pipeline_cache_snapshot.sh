@@ -32,7 +32,7 @@
 # git without a root .gitignore entry (bin/ is already ignored).
 #
 # Save and restore refuse to run while bin/app holds the single-instance lock
-# (${XDG_RUNTIME_DIR:-/tmp}/vulkan-engine-app-<uid>.lock): the app reads the
+# (/tmp/vulkan-engine-app-<uid>.lock): the app reads the
 # cache only at startup and rewrites it on exit, so a mid-run copy is lost or
 # stale.
 #
@@ -244,13 +244,9 @@ snapshot_variant() {
 }
 
 app_lock_path() {
-    local runtime_dir="${XDG_RUNTIME_DIR:-}"
-    # Mirror app/SingleInstanceLock.cpp: only an absolute XDG_RUNTIME_DIR is
-    # used, otherwise /tmp.
-    if [[ "$runtime_dir" != /* ]]; then
-        runtime_dir=/tmp
-    fi
-    printf '%s/vulkan-engine-app-%s.lock\n' "$runtime_dir" "$(id -u)"
+    # Mirror app/SingleInstanceLock.cpp: fixed per-user lock in /tmp,
+    # independent of XDG_RUNTIME_DIR and the working directory.
+    printf '/tmp/vulkan-engine-app-%s.lock\n' "$(id -u)"
 }
 
 # Prints the owner PID (may be empty) and returns 0 when the lock is held.

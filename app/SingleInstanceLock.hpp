@@ -6,8 +6,8 @@ namespace app {
 
 // Cross-process guard that allows only one application instance at a time.
 //
-// The lock is an exclusive flock(2) on a per-user lock file under
-// $XDG_RUNTIME_DIR (falling back to /tmp). flock is owned by the open file
+// The lock is an exclusive flock(2) on a per-user lock file in /tmp
+// (/tmp/vulkan-engine-app-<uid>.lock). flock is owned by the open file
 // description, so the kernel releases it when the process exits, including
 // crashes: a leftover file never blocks the next run and there is no stale-PID
 // protocol to clean up. A second instance that finds the lock taken logs the
