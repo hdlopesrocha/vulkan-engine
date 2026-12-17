@@ -486,7 +486,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - Layer ids are stable keys (wire protocol, GPU per-layer arrays, settings/undo), while layer positions are list order; use `Scene::findLayer()` for ids and `Scene::layerAt()` for positions.
 - `LocalScene` keeps removed layers alive in a retired list until the next controlled reset because worker tasks may still hold a `Layer*`; call `stopPools()` before destroying objects captured by enqueued tasks.
 - Chunk ids and revisions are deduplicated by `LocalScene`; `buildChunkTopology` returns `UpToDate` for a revision already resident on the GPU.
-- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kDynamicMaterialsType` (`"dynamic-materials"`), `kLisbonType` (`"lisbon"`), `kMadeiraType` (`"madeira"`), `kDesertType` (`"desert"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`), `kDisplacementTestType` (`"displacement-test"`), `kLightingTestType` (`"lighting-test"`), `kSdfMaterialTestType` (`"sdf-materials"`) and `kRealismTestType` (`"realism"`).
+- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kDynamicMaterialsType` (`"dynamic-materials"`), `kLisbonType` (`"lisbon"`), `kMadeiraType` (`"madeira"`), `kDesertType` (`"desert"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`), `kDisplacementTestType` (`"displacement-test"`), `kLightingTestType` (`"lighting-test"`), `kSdfMaterialTestType` (`"sdf-materials"`), `kRealismTestType` (`"realism"`) and `kProceduralTextureLabType` (`"procedural-texture-lab"`).
 - `SceneHost` is implemented by `MyApp`: it quiesces GPU state before a build, snapshots layer handlers and material slots, and finalizes or switches tabs on the main thread. `SceneManager` itself stays CPU-only and testable.
 - `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event listener (for example the Main scene's infinite terrain) outlives the content build.
 - `SceneManager::stopPools()` is terminal because thread pools cannot restart; it is only for shutdown or the device-lost path.
@@ -506,3 +506,12 @@ Dedicated surface mapping test scene loader (also available as scene type
 - `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — builds A sphere, B torus, C rock/perlin terrain, D recursive composite CSG and E wide wavy terrain slab (8 m tiles on objects, 16 m on the slab) inside one ±512 m root cube with `TextureType::Triplanar`.
 - `SceneCameraPose cameraPose() const override` — overview pose at `(0, 175, 480)` facing the scene.
 
+
+
+### `ProceduralTextureLabLoader` (`ProceduralTextureLabLoader.hpp`)
+
+- `explicit ProceduralTextureLabLoader(const LabViewerSettings& viewer = {})` — copies the lab viewer shape/object scale/rotation for background stamping.
+- `void loadScene(std::vector<Octree*>&, std::vector<Octree::OctreeNodeDataHandler>&, std::vector<Octree::OctreeNodeDataHandler>&) override` — rebases layer 0 to ±512 m, stamps one viewer object at the origin with `makeLabBrush()`; existing TestShape shapes delegate to `TestObjectCatalog::applySelectedShape()` (with `setCatalogObjectTransform`), lab RoundedCube/Plane/Extend/Sphere construct CPU SDF fields directly (`RoundedBoxDistanceFunction`/`SphereDistanceFunction`).
+- `SceneCameraPose cameraPose() const override` — three-quarter pose scaled by object scale, far plane 8000.
+- `const LabViewerSettings& viewer() const`.
+- `LoadOptions::labViewer` (`LabViewerSettings`) carries the viewer state; `SceneTab` name/type stays `procedural-texture-lab` / **Procedural Texture Lab** (`testShapePicker=false`).

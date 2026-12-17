@@ -148,6 +148,17 @@ public:
     inline static const glm::vec3 kObjectGridOrigin{0.0f, 256.0f, 0.0f};
     static constexpr int kTileSize = 8;
 
+    // Optional viewer transform for the Procedural Texture Lab (scale and
+    // Euler rotation in degrees). Defaults keep every existing catalogue
+    // layout bit-identical.
+    glm::vec3 catalogObjectScale{1.0f, 1.0f, 1.0f};
+    glm::vec3 catalogObjectRotationDeg{0.0f, 0.0f, 0.0f};
+    void setCatalogObjectTransform(const glm::vec3& scale,
+                                   const glm::vec3& rotationDeg) {
+        catalogObjectScale = glm::max(scale, glm::vec3(0.05f));
+        catalogObjectRotationDeg = rotationDeg;
+    }
+
     // Grid placement of the catalogue entries: 4 per row along X, rows along
     // Z, and a new Y layer every 16 entries. `size` is the full object extent;
     // `margin` is the gap between grid cells.
@@ -322,7 +333,7 @@ public:
         Octree::OctreeNodeDataHandler& videoDeleteHandler
     ) {
         const int tileSize = kTileSize;
-        const glm::vec3 objectSize = kObjectSize;
+        const glm::vec3 objectSize = kObjectSize * catalogObjectScale;
         const float noisePeriod = 10.0f*tileSize;
         const float noiseFreq = 1.0f/noisePeriod;
         const float noiseAmp = tileSize*2.0f;
@@ -341,7 +352,9 @@ public:
         const float rockCutInset = 0.22f;
         const int rockCutCount = 12;
 
-        Transformation model = Transformation(objectSize*0.5f, center, 0,0,0);
+        Transformation model = Transformation(objectSize*0.5f, center,
+            catalogObjectRotationDeg.x, catalogObjectRotationDeg.y,
+            catalogObjectRotationDeg.z);
 
         switch (shape) {
             case TestShape::Cube: {

@@ -90,6 +90,7 @@
 #include "services/VideoTextureService.hpp"
 #include "widgets/VideoTextureWidget.hpp"
 #include "widgets/ProceduralMaterialsWidget.hpp"
+#include "widgets/ProceduralTextureLabWidget.hpp"
 #include "widgets/CameraWidget.hpp"
 #include "events/ControllerManager.hpp"
 #include "widgets/ControllerParametersWidget.hpp"
@@ -131,6 +132,10 @@
 #include "app/BlenderExportController.hpp"
 #include "app/DropletController.hpp"
 #include "app/GpuProfiler.hpp"
+#include "app/ProceduralTextureLabGpu.hpp"
+#include "lab/ProceduralTextureLabState.hpp"
+#include "lab/LabCompositionMath.hpp"
+#include "lab/LabPreset.hpp"
 #include "app/ImGuiTheme.hpp"
 #include "app/SingleInstanceLock.hpp"
 #include "scenes/SceneDebugOverlayController.hpp"
@@ -404,6 +409,7 @@ public:
     std::shared_ptr<FoliageWidget> foliageWidget;
     std::shared_ptr<TextureViewerWidget> textureViewer;
     std::shared_ptr<ProceduralMaterialsWidget> proceduralMaterialsWidget;
+    std::shared_ptr<ProceduralTextureLabWidget> proceduralTextureLabWidget;
     std::shared_ptr<CameraWidget> cameraWidget;
     ControllerManager controllerManager;
     std::shared_ptr<ControllerParametersWidget> controllerParametersWidget;
@@ -454,6 +460,30 @@ public:
     // textures are selected by the brushIndex MSB and cached in the legacy
     // mixer layers plus a small appended reserve (BrushMap offset range).
     std::unique_ptr<ProceduralMaterialGenerator> proceduralMaterials_;
+    // Procedural Texture Lab document + compact GPU composition table
+    // (set 0 binding 46) and scene-activation bookkeeping.
+    ProceduralTextureLabState labState_;
+    std::unique_ptr<app::ProceduralTextureLabGpu> labGpu_;
+    bool labSceneActive_ = false;
+    bool labSavedSettingsValid_ = false;
+    int labSavedDebugMode_ = 0;
+    int labSavedRaycastPixelSize_ = 4;
+    bool labSavedDisplacement_ = false;
+    bool labSavedClouds_ = false;
+    bool labSavedDroplets_ = false;
+    bool labSavedWind_ = false;
+    bool labSavedVegetation_ = false;
+    bool labSavedWeatherEnabled_ = true;
+    // Complete live sky/cloud/atmosphere/water/wind look captured on lab
+    // activation and restored on deactivation so leaving the lab never leaks
+    // its neutral studio sky into the surrounding scene.
+    SceneEnvironment labSavedEnvironment_{};
+    bool labRebuildPending_ = false;
+    bool labLiveEditDone_ = false;
+    int labPreviewSweepIndex_ = 0;
+    uint64_t labStudioHash_ = 0;
+    float labLastUploadMs_ = 0.0f;
+    float labLastPackMs_ = 0.0f;
     // CPU twin of the mixing tables for vegetation distribution and tests.
     // The noise field is generated from the same seed/settings as the GPU
     // array, so placement masks agree with the rendered surface.
@@ -904,8 +934,27 @@ public:
         // VideoSphere materials (+1..+3) and the exported scene table.
         const size_t videoCubeMaterial = materialCount;
         ++materialCount;
+        // Reserve one valid fallback material slot for the Procedural Texture
+        // Lab's reserved procedural brush base (253; 254/255 are Normal/Land
+        // brush sentinels). All existing material indices stay unchanged.
+        const size_t labMaterialSlot = static_cast<size_t>(kLabBrushBase);
+        if (materialCount <= labMaterialSlot) materialCount = labMaterialSlot + 1;
         // Same per-layer overrides the Blender exporter publishes.
         materials = sceneMaterialProperties(materialCount, patternMaterialBase_);
+        if (labMaterialSlot < materials.size()) {
+            MaterialProperties& labMat = materials[labMaterialSlot];
+            labMat.kind = MaterialKind::Texture;
+            labMat.textureIndex = 7;
+            labMat.blendMode = MaterialBlendMode::Normal;
+            labMat.mappingMode = false;
+            labMat.ambientFactor = 0.45f;
+            labMat.specularStrength = 0.55f;
+            labMat.shininess = 36.0f;
+            labMat.roughnessFactor = 1.0f;
+            labMat.aoFactor = 1.0f;
+            labMat.useAO = true;
+            labMat.reflectionStrength = 0.20f;
+        }
         // Headless A/B for surface mapping: assign one algorithm to every
         // material so the dedicated mapping scene and benchmark can switch the
         // algorithm globally without editing the material table.
@@ -1698,6 +1747,11 @@ public:
         // geometry unless displacement is explicitly disabled.
         if (std::getenv("VULKAN_SDF_MATERIALS_TEST") != nullptr ||
             std::getenv("VULKAN_SDF_MATERIAL_SCENE") != nullptr) {
+            if (std::getenv("VULKAN_DISPLACEMENT") == nullptr)
+                settings.displacementEnabled = true;
+        }
+        if (std::getenv("VULKAN_PROCEDURAL_TEXTURE_LAB") != nullptr ||
+            std::getenv("VULKAN_LAB_SCENE") != nullptr) {
             if (std::getenv("VULKAN_DISPLACEMENT") == nullptr)
                 settings.displacementEnabled = true;
         }
@@ -2526,6 +2580,16 @@ public:
             sceneRenderer->setProceduralMaterialBuffer(
                 proceduralMaterials_->sceneParamsBuffer(),
                 proceduralMaterials_->sceneParamsBufferSize());
+            if (!labGpu_) labGpu_ = std::make_unique<app::ProceduralTextureLabGpu>();
+            if (labGpu_->initialize(this)) {
+                sceneRenderer->setProceduralLabBuffer(labGpu_->buffer(),
+                                                      labGpu_->size());
+                labGpu_->uploadIfChanged(
+                    this, labState_,
+                    proceduralMaterials_ ? &proceduralMaterials_->quality() : nullptr);
+            } else {
+                std::cerr << "[MyApp] procedural texture lab GPU table failed to initialize\n";
+            }
             sceneRenderer->updateTextureDescriptorSet(this, &textureArrayManager);
         }
 
@@ -2724,6 +2788,14 @@ public:
         proceduralMaterialsWidget = std::make_shared<ProceduralMaterialsWidget>(
             proceduralMaterials_.get(), &textureArrayManager, &settings,
             &brushManager, &materialMixLibrary);
+        proceduralTextureLabWidget = std::make_shared<ProceduralTextureLabWidget>(
+            &labState_, proceduralMaterials_.get(), &textureArrayManager, &settings,
+            [this](bool geometryRebuild) { onLabEdited(geometryRebuild); },
+            [this](float yawDeltaDeg, float pitchDeltaDeg) {
+                orbitLabCamera(yawDeltaDeg, pitchDeltaDeg);
+            },
+            [this](float factor) { zoomLabCamera(factor); },
+            [this]() { resetLabCamera(); });
 
         // Radial menu (input-agnostic overlay, not a Widget subclass)
         radialMenu = std::make_shared<RadialMenu>();
@@ -2741,6 +2813,7 @@ public:
     void registerUiWidgets() {
         widgetManager.addWidget(textureViewer);
         widgetManager.addWidget(proceduralMaterialsWidget);
+        widgetManager.addWidget(proceduralTextureLabWidget);
         widgetManager.addWidget(cameraWidget);
         widgetManager.addWidget(controllerParametersWidget);
         widgetManager.addWidget(gamepadWidget);
@@ -2903,6 +2976,85 @@ public:
             std::cout << "[MyApp::setup] Test Objects scene selected: "
                       << kTestShapeNames[static_cast<size_t>(selectedTestShape_)]
                       << "\n";
+        } else if (std::getenv("VULKAN_PROCEDURAL_TEXTURE_LAB") != nullptr ||
+                   std::getenv("VULKAN_LAB_SCENE") != nullptr) {
+            if (const char* presetEnv = std::getenv("VULKAN_LAB_PRESET")) {
+                const std::string presetName = presetEnv;
+                const LabPreset* builtIn = findBuiltInLabPreset(presetName);
+                if (builtIn) {
+                    labState_ = builtIn->state;
+                    labState_.touch();
+                } else {
+                    LabPreset loaded;
+                    std::string error;
+                    const std::string path = "lab_presets/" + presetName + ".ptlab";
+                    if (loadLabPreset(loaded, path, &error)) {
+                        labState_ = loaded.state;
+                        labState_.touch();
+                    } else {
+                        std::cerr << "[ProceduralTextureLab] preset '" << presetName
+                                  << "' not found: " << error << "\n";
+                    }
+                }
+            }
+            if (const char* v = std::getenv("VULKAN_LAB_MAX_ACTIVE")) {
+                labState_.distribution.maxActiveMaterials = static_cast<uint32_t>(
+                    std::clamp(std::atoi(v), 1,
+                               static_cast<int>(kLabMaxCompositionEntries)));
+            }
+            if (const char* v = std::getenv("VULKAN_LAB_FILL_ENTRIES")) {
+                const int want = std::clamp(std::atoi(v), 1,
+                    static_cast<int>(kLabMaxCompositionEntries));
+                uint32_t nextBase = 8u;
+                while (static_cast<int>(labState_.entries.size()) < want &&
+                       labState_.addMaterial(nextBase % kProceduralTextureBaseCount)) {
+                    ++nextBase;
+                }
+                labState_.selectedEntry = 0u;
+            }
+            if (const char* v = std::getenv("VULKAN_LAB_SHAPE")) {
+                const int index = std::atoi(v);
+                if (index >= 0 && index < static_cast<int>(kLabShapeCount))
+                    labState_.viewer.shape = static_cast<LabShape>(index);
+            }
+            if (const char* v = std::getenv("VULKAN_LAB_OBJECT_SCALE")) {
+                labState_.viewer.objectScale = std::clamp(
+                    static_cast<float>(std::atof(v)), 0.1f, 4.0f);
+            }
+            if (const char* v = std::getenv("VULKAN_LAB_ROTATION")) {
+                float yaw = 0.0f, pitch = 0.0f, roll = 0.0f;
+                if (std::sscanf(v, "%f,%f,%f", &yaw, &pitch, &roll) >= 1)
+                    labState_.viewer.objectRotationDeg = glm::vec3(yaw, pitch, roll);
+            }
+            if (const char* v = std::getenv("VULKAN_LAB_MAPPING_SCALE")) {
+                labState_.viewer.mappingScale = std::clamp(
+                    static_cast<float>(std::atof(v)), 0.05f, 16.0f);
+            }
+            if (const char* v = std::getenv("VULKAN_LAB_OBJECT_SPACE")) {
+                if (std::atoi(v) != 0)
+                    labState_.viewer.mappingSpace = LabMappingSpace::Object;
+            }
+            if (std::getenv("VULKAN_LAB_LOADED") != nullptr) {
+                for (LabCompositionEntry& e : labState_.entries)
+                    e.settings.sdfEnabled = false;
+            }
+            if (const char* v = std::getenv("VULKAN_LAB_PREVIEW")) {
+                const int mode = std::atoi(v);
+                if (mode >= 0 && mode < static_cast<int>(kLabPreviewModeCount))
+                    labState_.previewMode = static_cast<LabPreviewMode>(mode);
+            }
+            if (const char* v = std::getenv("VULKAN_LAB_BACKGROUND")) {
+                labState_.distribution.backgroundCoverage = std::clamp(
+                    static_cast<float>(std::atof(v)), 0.0f, 1.0f);
+            }
+            sanitizeLabState(labState_);
+            labState_.touch();
+            scene::LoadOptions options;
+            options.labViewer = labState_.viewer;
+            sceneManager_->requestGenerate(scene::kProceduralTextureLabType, options);
+            std::cout << "[MyApp::setup] Procedural Texture Lab scene selected ("
+                      << labState_.entries.size() << " entries, max active "
+                      << labState_.distribution.maxActiveMaterials << ")\n";
         } else if (std::getenv("VULKAN_REALISM_TEST") != nullptr) {
             sceneManager_->requestGenerate(scene::kRealismTestType, {});
             std::cout << "[MyApp::setup] Realism test scene selected\n";
@@ -2997,6 +3149,17 @@ public:
     // Applies a TestShape selection: records the UI preference and asks the
     // manager for a rebuild using the current tree snapshot.
     void selectTestShape(TestShape shape);
+    // Procedural Texture Lab integration (defined in MyApp.cpp).
+    bool activeSceneIsLab() const;
+    void setLabSceneActive(bool active);
+    void onLabEdited(bool geometryRebuild);
+    void requestLabRebuild();
+    void orbitLabCamera(float yawDeltaDeg, float pitchDeltaDeg);
+    void zoomLabCamera(float factor);
+    void resetLabCamera();
+    void syncLabCompositionTable();
+    void applyLabStudioEnvironment(bool force);
+    void refreshLabWidgetProfile();
     void onTestTextConfigChanged(const TestTextConfig& config);
     void onTestMaterialBrushesChanged(const std::array<int, 2>& brushes);
     bool gpuBusy() const override;
@@ -3199,6 +3362,47 @@ public:
         if (proceduralMaterials_) {
             proceduralMaterials_->setQuality(settings.proceduralSdf);
             proceduralMaterials_->update(this, deltaTime);
+        }
+        // Procedural Texture Lab: revision-gated table upload (only modified
+        // entry records) and debounced structural rebuild requests.
+        syncLabCompositionTable();
+        if (labSceneActive_ && sceneManager_ &&
+            std::getenv("VULKAN_LAB_PREVIEW_SWEEP") != nullptr &&
+            sceneContentReady() && !sceneContentLoading() && !sceneContentBusy() &&
+            labPreviewSweepIndex_ < static_cast<int>(kLabPreviewModeCount)) {
+            labState_.previewMode = static_cast<LabPreviewMode>(labPreviewSweepIndex_);
+            labState_.touch();
+            if (proceduralTextureLabWidget)
+                proceduralTextureLabWidget->applyPreviewDebugMode();
+            std::cout << "[ProceduralTextureLab] preview sweep mode="
+                      << labPreviewSweepIndex_ << " name="
+                      << labPreviewModeName(labState_.previewMode) << std::endl;
+            ++labPreviewSweepIndex_;
+        }
+        if (!labLiveEditDone_ && labSceneActive_ && sceneManager_ &&
+            std::getenv("VULKAN_LAB_LIVE_EDIT") != nullptr &&
+            sceneContentReady() && !sceneContentLoading() && !sceneContentBusy()) {
+            labLiveEditDone_ = true;
+            if (!labState_.entries.empty()) {
+                LabCompositionEntry& edited = labState_.entries[0];
+                edited.settings.primaryColor = glm::vec3(0.62f, 0.36f, 0.18f);
+                edited.settings.roughness = 0.42f;
+                edited.settings.jointDepth = 0.81f;
+                if (labState_.entries.size() > 1u)
+                    labState_.entries[1].amount = 0.55f;
+            }
+            labState_.distribution.backgroundCoverage = 0.08f;
+            labState_.distribution.noiseScale = 0.031f;
+            sanitizeLabState(labState_);
+            labState_.touch();
+            std::cout << "[ProceduralTextureLab] headless live edit applied (no scene rebuild): entries="
+                      << labState_.entries.size() << " revision="
+                      << labState_.revision << std::endl;
+            syncLabCompositionTable();
+        }
+        if (labRebuildPending_ && labSceneActive_ && sceneManager_ &&
+            !sceneContentBusy() && !sceneContentLoading()) {
+            requestLabRebuild();
         }
 
         if (deltaTime > 0.0f) profiler_.times().fps = 1.0f / deltaTime;
@@ -3744,6 +3948,14 @@ public:
             camera.setProjection(proj);
         }
 
+        // Procedural Texture Lab: apply the studio rig/environment right
+        // before packing the scene UBO (after any weather update), and keep
+        // the true SDF displacement path enabled for the lab scene.
+        if (labSceneActive_) {
+            settings.displacementEnabled = true;
+            applyLabStudioEnvironment(false);
+        }
+
         // Build per-frame UBO (viewProj now includes the updated projection)
         glm::mat4 viewProj = camera.getViewProjectionMatrix();
         uboStatic.viewProjection = viewProj;
@@ -3839,9 +4051,14 @@ public:
         // brushes referenced by the active scene/material mix count; loaded-only
         // scenes pass only non-procedural raw brushes and never activate
         // procedural SDF or its shader variant.
-        if (proceduralMaterials_)
+        if (proceduralMaterials_) {
+            proceduralMaterials_->setActiveLabComposition(
+                labSceneActive_ && labGpu_ && labGpu_->ready() &&
+                    labGpu_->activeEntryCount() > 0,
+                labGpu_ ? labGpu_->maxReliefMeters() : 0.0f);
             proceduralMaterials_->setActiveSceneBrushes(
                 raymarchTable_.activeBrushIndices);
+        }
         const bool activeProceduralMaterial =
             proceduralMaterials_ &&
             proceduralMaterials_->hasActiveProceduralMaterials();
@@ -5467,6 +5684,11 @@ public:
                     if (ImGui::MenuItem("SDF Materials")) {
                         sceneManager_->requestGenerate(scene::kSdfMaterialTestType, {});
                     }
+                    if (ImGui::MenuItem("Procedural Texture Lab")) {
+                        scene::LoadOptions options;
+                        options.labViewer = labState_.viewer;
+                        sceneManager_->requestGenerate(scene::kProceduralTextureLabType, options);
+                    }
                     ImGui::EndMenu();
                 }
                 if (ImGui::BeginMenu("Scene Tabs",
@@ -5496,6 +5718,12 @@ public:
                         sceneManager_->requestNewTab(scene::kLightingTestType, {}, true);
                     if (ImGui::MenuItem("New SDF Materials Tab"))
                         sceneManager_->requestNewTab(scene::kSdfMaterialTestType, {}, true);
+                    if (ImGui::MenuItem("New Procedural Texture Lab Tab")) {
+                        scene::LoadOptions options;
+                        options.labViewer = labState_.viewer;
+                        sceneManager_->requestNewTab(scene::kProceduralTextureLabType,
+                                                     options, true);
+                    }
                     ImGui::Separator();
                     if (ImGui::MenuItem("Close Current Tab", nullptr, false,
                                         sceneManager_->tabCount() > 1))
@@ -5674,6 +5902,12 @@ public:
                         sceneManager_->requestNewTab(scene::kLightingTestType, {}, true);
                     if (ImGui::MenuItem("SDF Materials"))
                         sceneManager_->requestNewTab(scene::kSdfMaterialTestType, {}, true);
+                    if (ImGui::MenuItem("Procedural Texture Lab")) {
+                        scene::LoadOptions options;
+                        options.labViewer = labState_.viewer;
+                        sceneManager_->requestNewTab(scene::kProceduralTextureLabType,
+                                                     options, true);
+                    }
                     ImGui::EndPopup();
                 }
                 sceneTabBarHeight = ImGui::GetWindowSize().y;
@@ -5870,6 +6104,7 @@ public:
         // VULKAN_HIDE_UI=1 keeps the 3D scene only (headless capture/A-B).
         static const bool hideUiForCapture = std::getenv("VULKAN_HIDE_UI") != nullptr;
         if (!hideUiForCapture && !hideWidgets) {
+            if (proceduralTextureLabWidget) refreshLabWidgetProfile();
             if (contentTreeLocked) {
                 std::vector<Widget*> skip;
                 if (octreeExplorerWidget) skip.push_back(octreeExplorerWidget.get());
@@ -6164,6 +6399,10 @@ public:
     if (proceduralMaterials_) {
         proceduralMaterials_->saveProfiles("procedural_materials.bin");
         proceduralMaterials_->shutdown(this);
+    }
+    if (labGpu_) {
+        labGpu_->shutdown(this);
+        labGpu_.reset();
     }
 
     // Scene windows own independent offscreen targets/descriptors and ImGui

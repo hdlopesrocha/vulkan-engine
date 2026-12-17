@@ -9,6 +9,7 @@
 #include "../types/TestTextConfig.hpp"
 #include "../utils/TestShape.hpp"
 #include "TestShapeMaterials.hpp"
+#include "../lab/LabViewerSettings.hpp"
 
 class Settings;
 
@@ -55,6 +56,10 @@ struct LoadOptions {
     // App-owned cache of the eight baked desert plant models, shared by every
     // Desert scene load.
     std::shared_ptr<PlantCache> plantCache;
+    // Procedural Texture Lab viewer state (shape/object transform/mapping).
+    // Copied on the main thread; the lab loader stamps the selected shape with
+    // the reserved lab brush and never touches app-global material profiles.
+    LabViewerSettings labViewer;
     // Keep the live camera instead of applying the loader's framing pose.
     // Used by live TestShape edits (the user may already have orbited).
     bool keepCamera = false;

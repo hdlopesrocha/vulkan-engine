@@ -3,6 +3,36 @@
 #include "math/geometry/Transformation.hpp"
 #include "models/tree/TreeLightEmitter.hpp"
 #include "scenes/TestObjectCatalog.hpp"
+#include "scenes/SceneCameraPose.hpp"
+
+namespace {
+uint64_t hashLabStudio(const LabStudioSettings& s) {
+    uint64_t h = 1469598103934665603ull;
+    auto mixBytes = [&](const void* data, size_t n) {
+        const auto* bytes = static_cast<const uint8_t*>(data);
+        for (size_t i = 0; i < n; ++i) {
+            h ^= bytes[i];
+            h *= 1099511628211ull;
+        }
+    };
+    auto mixFloat = [&](float v) { mixBytes(&v, sizeof(v)); };
+    auto mixVec3 = [&](const glm::vec3& v) {
+        mixFloat(v.x); mixFloat(v.y); mixFloat(v.z);
+    };
+    auto mixLight = [&](const LabStudioLight& l) {
+        mixBytes(&l.enabled, sizeof(l.enabled));
+        mixBytes(&l.point, sizeof(l.point));
+        mixFloat(l.intensity); mixVec3(l.color);
+        mixFloat(l.azimuthDeg); mixFloat(l.elevationDeg);
+        mixVec3(l.position); mixFloat(l.range); mixVec3(l.attenuation);
+    };
+    mixLight(s.key); mixLight(s.fill); mixLight(s.rim);
+    mixFloat(s.rigRotationDeg); mixVec3(s.ambientColor);
+    mixFloat(s.ambientIntensity); mixVec3(s.backgroundColor);
+    mixVec3(s.zenithColor); mixBytes(&s.shadows, sizeof(s.shadows));
+    return h;
+}
+}  // namespace
 
 
 // Build the {onAdded, onDeleted} renderer lambdas for one main-scene space
@@ -2037,6 +2067,10 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
 
     const scene::SceneType* type = sceneManager_
         ? sceneManager_->typeFor(tab) : nullptr;
+    if (labSceneActive_ && (type == nullptr ||
+                            type->id != scene::kProceduralTextureLabType)) {
+        setLabSceneActive(false);
+    }
     materialOverrides_->configurePatterns(type != nullptr && type->musicReactive);
     selectedTestShape_ = tab.testShape();
     testTextConfig_ = tab.testTextConfig();
@@ -2077,7 +2111,12 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
     options.testMaterialBrushes = testMaterialBrushes_;
 
     const scene::SceneType* type = sceneManager_ ? sceneManager_->activeType() : nullptr;
+    if (type && type->id == scene::kProceduralTextureLabType) {
+        options.labViewer = labState_.viewer;
+    }
     if (proceduralMaterials_) {
+        if (type && type->id == scene::kProceduralTextureLabType)
+            proceduralMaterials_->requestThumbnails();
         if (type && type->testShapePicker)
             proceduralMaterials_->requestThumbnails();
         if (type && type->id == scene::kDynamicMaterialsType) {
@@ -2159,7 +2198,12 @@ scene::LoadContext MyApp::makeLoadContext(scene::SceneTab& tab) {
 }
 
 void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
-    (void)to;
+    // Leaving a lab tab restores the pre-lab settings/weather while the
+    // outgoing tab's WeatherSystem is still the active binding.
+    if (from.typeId() == scene::kProceduralTextureLabType &&
+        to.typeId() != scene::kProceduralTextureLabType && labSceneActive_) {
+        setLabSceneActive(false);
+    }
     // The outgoing tab's loader-owned listener must not observe events while
     // the renderer is being rebound to another scene.
     detachTerrainListener();
@@ -2978,6 +3022,256 @@ void MyApp::onTestMaterialBrushesChanged(
                                     testMaterialBrushes_);
 }
 
+bool MyApp::activeSceneIsLab() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    return type != nullptr && type->id == scene::kProceduralTextureLabType;
+}
+
+void MyApp::setLabSceneActive(bool active) {
+    if (proceduralTextureLabWidget)
+        proceduralTextureLabWidget->setSceneActive(active);
+    if (active == labSceneActive_) {
+        if (active && proceduralTextureLabWidget)
+            proceduralTextureLabWidget->applyPreviewDebugMode();
+        return;
+    }
+    if (active) {
+        labSavedSettingsValid_ = true;
+        labSavedDebugMode_ = settings.debugMode;
+        labSavedRaycastPixelSize_ = settings.raycastPixelSize;
+        labSavedDisplacement_ = settings.displacementEnabled;
+        labSavedClouds_ = settings.cloudsEnabled;
+        labSavedDroplets_ = settings.dropletsEnabled;
+        labSavedWind_ = settings.windParticlesEnabled;
+        labSavedVegetation_ = settings.vegetationEnabled;
+        labSavedWeatherEnabled_ = activeWeather_ ? activeWeather_->enabled() : true;
+        if (sceneRenderer) {
+            captureLiveEnvironment(labSavedEnvironment_);
+            labSavedEnvironment_.initialized = true;
+        }
+        labSceneActive_ = true;
+        labRebuildPending_ = false;
+        settings.displacementEnabled = true;
+        settings.raycastPixelSize = 2;
+        settings.cloudsEnabled = false;
+        settings.dropletsEnabled = false;
+        settings.windParticlesEnabled = false;
+        settings.vegetationEnabled = false;
+        if (activeWeather_) activeWeather_->setEnabled(false);
+        labStudioHash_ = 0;
+        if (proceduralMaterials_) proceduralMaterials_->requestThumbnails();
+        if (proceduralTextureLabWidget) {
+            proceduralTextureLabWidget->setSceneActive(true);
+            proceduralTextureLabWidget->applyPreviewDebugMode();
+        }
+        syncLabCompositionTable();
+        std::cout << "[ProceduralTextureLab] scene activated: entries="
+                  << labState_.entries.size() << " maxActive="
+                  << labState_.distribution.maxActiveMaterials << std::endl;
+    } else {
+        labSceneActive_ = false;
+        labRebuildPending_ = false;
+        if (proceduralMaterials_) proceduralMaterials_->setActiveLabComposition(false, 0.0f);
+        if (labSavedSettingsValid_) {
+            settings.debugMode = labSavedDebugMode_;
+            settings.raycastPixelSize = labSavedRaycastPixelSize_;
+            settings.displacementEnabled = labSavedDisplacement_;
+            settings.cloudsEnabled = labSavedClouds_;
+            settings.dropletsEnabled = labSavedDroplets_;
+            settings.windParticlesEnabled = labSavedWind_;
+            settings.vegetationEnabled = labSavedVegetation_;
+            labSavedSettingsValid_ = false;
+        }
+        if (sceneRenderer && labSavedEnvironment_.initialized)
+            restoreLiveEnvironment(labSavedEnvironment_);
+        labSavedEnvironment_.initialized = false;
+        if (activeWeather_ && activeWeather_->enabled() != labSavedWeatherEnabled_)
+            activeWeather_->setEnabled(labSavedWeatherEnabled_);
+        labStudioHash_ = 0;
+        std::cout << "[ProceduralTextureLab] scene deactivated (cleanup complete)"
+                  << std::endl;
+    }
+}
+
+void MyApp::onLabEdited(bool geometryRebuild) {
+    if (geometryRebuild) {
+        labRebuildPending_ = true;
+        if (sceneManager_ && !sceneContentBusy() && !sceneContentLoading())
+            requestLabRebuild();
+    }
+}
+
+void MyApp::requestLabRebuild() {
+    if (!sceneManager_ || !activeSceneIsLab()) {
+        labRebuildPending_ = false;
+        return;
+    }
+    if (sceneContentBusy() || sceneContentLoading()) {
+        labRebuildPending_ = true;
+        return;
+    }
+    labRebuildPending_ = false;
+    scene::LoadOptions options;
+    options.labViewer = labState_.viewer;
+    options.keepCamera = true;
+    sceneManager_->requestGenerate(scene::kProceduralTextureLabType, options);
+    std::cout << "[ProceduralTextureLab] geometry rebuild requested shape="
+              << labShapeName(labState_.viewer.shape)
+              << " scale=" << labState_.viewer.objectScale << std::endl;
+}
+
+void MyApp::orbitLabCamera(float yawDeltaDeg, float pitchDeltaDeg) {
+    const glm::vec3 pos = camera.getPosition();
+    const float radius = glm::length(pos);
+    if (!(radius > 1.0e-4f)) return;
+    const glm::vec3 dir = pos / radius;
+    float yaw = std::atan2(dir.x, dir.z);
+    float elevation = std::asin(std::clamp(dir.y, -1.0f, 1.0f));
+    yaw += glm::radians(yawDeltaDeg);
+    elevation = std::clamp(elevation + glm::radians(pitchDeltaDeg),
+                           glm::radians(-85.0f), glm::radians(85.0f));
+    const float ce = std::cos(elevation);
+    const glm::vec3 newPos(radius * ce * std::sin(yaw),
+                           radius * std::sin(elevation),
+                           radius * ce * std::cos(yaw));
+    const glm::quat orientation =
+        glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
+        glm::angleAxis(-elevation, glm::vec3(1.0f, 0.0f, 0.0f));
+    camera.setPose(newPos, orientation);
+}
+
+void MyApp::zoomLabCamera(float factor) {
+    glm::vec3 pos = camera.getPosition();
+    const float radius = glm::length(pos);
+    if (!(radius > 1.0e-4f)) return;
+    const float next = std::clamp(radius * std::clamp(factor, 0.1f, 10.0f),
+                                  24.0f, 2400.0f);
+    camera.setPose(pos / radius * next, camera.getOrientation());
+}
+
+void MyApp::resetLabCamera() {
+    const float s = std::clamp(labState_.viewer.objectScale, 0.1f, 4.0f);
+    const SceneCameraPose pose = makeSceneCameraPose(
+        glm::vec3(120.0f, 100.0f, 150.0f) * s, 38.7f, -30.7f, 0.0f);
+    camera.setPose(pose.position, pose.orientation);
+    if (sceneManager_ && sceneManager_->tabCount() > 0) {
+        sceneManager_->activeTab().camera() = camera;
+        sceneManager_->activeTab().setInitialCamera(camera);
+    }
+}
+
+void MyApp::syncLabCompositionTable() {
+    if (!labSceneActive_ || !labGpu_ || !labGpu_->ready()) return;
+    float packMs = 0.0f, uploadMs = 0.0f;
+    const bool changed = labGpu_->uploadIfChanged(
+        this, labState_,
+        proceduralMaterials_ ? &proceduralMaterials_->quality() : nullptr,
+        &packMs, &uploadMs);
+    labLastPackMs_ = packMs;
+    labLastUploadMs_ = uploadMs;
+    if (changed && std::getenv("VULKAN_LAB_STATS") != nullptr) {
+        std::cout << "[ProceduralTextureLab] table upload active="
+                  << labGpu_->activeEntryCount()
+                  << " entriesChanged=" << labGpu_->lastChangedEntries()
+                  << " bytes=" << labGpu_->lastUploadBytes()
+                  << " packMs=" << packMs << " uploadMs=" << uploadMs
+                  << " revision=" << labGpu_->lastUploadedRevision() << std::endl;
+    }
+}
+
+void MyApp::applyLabStudioEnvironment(bool force) {
+    if (!labSceneActive_) return;
+    const LabStudioSettings& studio = labState_.studio;
+    const uint64_t hash = hashLabStudio(studio);
+    if (force || hash != labStudioHash_) {
+        if (lighting::LightCollection* lights = activeLightCollection()) {
+            lights->clear();
+            auto addLight = [&](const char* name, const LabStudioLight& l) {
+                if (!l.enabled || l.intensity <= 0.0f) return;
+                if (l.point) {
+                    lighting::PointLight* p = lights->addPoint(
+                        name, l.position, l.color, l.intensity,
+                        l.attenuation, l.range);
+                    p->setCastShadows(studio.shadows);
+                } else {
+                    lighting::DirectionalLight* d = lights->addDirectional(
+                        name, glm::vec3(0.0f, -1.0f, 0.0f), l.color,
+                        l.intensity);
+                    d->setFromHorizonSpherical(l.azimuthDeg + studio.rigRotationDeg,
+                                               l.elevationDeg);
+                    d->setCastShadows(studio.shadows);
+                }
+            };
+            addLight("Studio Key", studio.key);
+            addLight("Studio Fill", studio.fill);
+            addLight("Studio Rim", studio.rim);
+            if (studio.ambientIntensity > 0.0f) {
+                lighting::DirectionalLight* ambient = lights->addDirectional(
+                    "Studio Ambient", glm::vec3(0.0f, -1.0f, 0.0f),
+                    studio.ambientColor, studio.ambientIntensity);
+                ambient->setFromHorizonSpherical(0.0f, 89.0f);
+                ambient->setCastShadows(false);
+            }
+            if (radialMenuHandler) radialMenuHandler->setLight(lights->firstDirectional());
+        }
+        labStudioHash_ = hash;
+    }
+    if (!sceneRenderer) return;
+    if (sceneRenderer->skySettings) {
+        SkySettings& sky = *sceneRenderer->skySettings;
+        sky.mode = SkySettings::Mode::Gradient;
+        sky.horizonColor = studio.backgroundColor;
+        sky.zenithColor = studio.zenithColor;
+        sky.warmth = 0.0f;
+        sky.exponent = 1.0f;
+        sky.sunFlare = 0.0f;
+        sky.moon.enabled = false;
+        sky.stars.mapEnabled = false;
+        sky.stars.intensity = 0.0f;
+        sky.stars.mapIntensity = 0.0f;
+        sky.aurora.enabled = false;
+    }
+    if (sceneRenderer->cloudSettings) sceneRenderer->cloudSettings->enabled = false;
+    if (sceneRenderer->atmosphereSettings)
+        sceneRenderer->atmosphereSettings->enabled = false;
+    if (sceneRenderer->skyRenderer) sceneRenderer->skyRenderer->setCloudsEnabled(false);
+    settings.cloudsEnabled = false;
+}
+
+void MyApp::refreshLabWidgetProfile() {
+    if (!proceduralTextureLabWidget) return;
+    ProceduralTextureLabWidget::Profile profile;
+    if (sceneRenderer) {
+        const app::GpuProfiler::Times& t = profiler_.times();
+        profile.gpuFrameMs = t.gpuTotal();
+        profile.solidPassMs = t.solidDraw;
+        profile.traversalMs = t.octreeTraversal;
+        profile.shadingMs = t.octreeShading;
+        profile.cpuUpdateMs = t.cpuUpdate;
+    }
+    profile.uploadMs = labLastUploadMs_;
+    profile.packMs = labLastPackMs_;
+    profile.maxActive = labState_.distribution.maxActiveMaterials;
+    if (labGpu_) {
+        profile.activeEntries = labGpu_->activeEntryCount();
+        profile.uploads = labGpu_->uploadCount();
+        profile.uploadBytes = labGpu_->uploadedBytes();
+        profile.lastUploadBytes = labGpu_->lastUploadBytes();
+        profile.lastChangedEntries = labGpu_->lastChangedEntries();
+    }
+    proceduralTextureLabWidget->setProfile(profile);
+    std::string status;
+    if (useRemote) status = "remote scene";
+    else if (sceneManager_ && sceneManager_->contentLoading())
+        status = "building viewer geometry...";
+    else if (sceneManager_ && !sceneManager_->contentReady())
+        status = "loading/rebuilding";
+    else status = "ready";
+    if (labRebuildPending_) status += " (geometry rebuild queued)";
+    proceduralTextureLabWidget->setStatus(status);
+}
+
 void MyApp::finishTabSwitch(scene::SceneTab& to) {
     world = &to.world();
     installGlobalLayersForTab(to);
@@ -2996,6 +3290,14 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     // independent light collection, then reassert deterministic env overrides.
     bindSceneLighting();
     applyPersistentEnvOverrides();
+    if (to.typeId() == scene::kProceduralTextureLabType) {
+        setLabSceneActive(true);
+        if (activeWeather_) activeWeather_->setEnabled(false);
+        if (proceduralMaterials_) proceduralMaterials_->requestThumbnails();
+        labStudioHash_ = 0;
+    } else if (labSceneActive_) {
+        setLabSceneActive(false);
+    }
 
     // The manager already swapped the shared camera value; the material slots
     // are app-global, so re-point them at this tab's scene type.
@@ -3136,6 +3438,14 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     if (environment.initialized) restoreLiveEnvironment(environment);
     bindSceneLighting();
     applyPersistentEnvOverrides();
+    if (tab.typeId() == scene::kProceduralTextureLabType) {
+        setLabSceneActive(true);
+        if (activeWeather_) activeWeather_->setEnabled(false);
+        if (proceduralMaterials_) proceduralMaterials_->requestThumbnails();
+        labStudioHash_ = 0;
+    } else if (labSceneActive_) {
+        setLabSceneActive(false);
+    }
 
     Settings loaded;
     if (sceneManager_ && sceneManager_->takeLoadedSettings(loaded)) {
@@ -3183,12 +3493,37 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         settings.vegetationEnabled = false;
         settings.cloudsEnabled = false;
     }
+    if (tab.typeId() == scene::kProceduralTextureLabType) {
+        settings.dropletsEnabled = false;
+        settings.windParticlesEnabled = false;
+        settings.vegetationEnabled = false;
+        settings.cloudsEnabled = false;
+        settings.raycastPixelSize = 2;
+        settings.displacementEnabled = true;
+    }
     // Headless preset intent survives scene loads/saved settings and the
     // TestScene clean overrides above; applyGraphicsPreset also re-asserts
     // the headless per-gate A/B overrides.
     GraphicsQuality headlessQuality;
     if (headlessGraphicsQuality(headlessQuality)) {
         applyGraphicsPreset(headlessQuality);
+    }
+    if (tab.typeId() == scene::kProceduralTextureLabType) {
+        settings.dropletsEnabled = false;
+        settings.windParticlesEnabled = false;
+        settings.vegetationEnabled = false;
+        settings.cloudsEnabled = false;
+        settings.raycastPixelSize = 2;
+        settings.displacementEnabled = true;
+        if (activeWeather_) activeWeather_->setEnabled(false);
+        if (proceduralTextureLabWidget)
+            proceduralTextureLabWidget->applyPreviewDebugMode();
+        labStudioHash_ = 0;
+        std::cout << "[ProceduralTextureLab] loader ready shape="
+                  << labShapeName(labState_.viewer.shape)
+                  << " entries=" << labState_.entries.size()
+                  << " maxActive=" << labState_.distribution.maxActiveMaterials
+                  << std::endl;
     }
 
     // New octree content is the ONE geometry source now (terrain does not

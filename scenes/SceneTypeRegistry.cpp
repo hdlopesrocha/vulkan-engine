@@ -20,6 +20,7 @@
 #include "SurfaceMappingTestLoader.hpp"
 #include "SdfMaterialTestLoader.hpp"
 #include "RealismTestLoader.hpp"
+#include "ProceduralTextureLabLoader.hpp"
 
 namespace scene {
 
@@ -335,6 +336,24 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         false,
         true,
+        false,
+        false,
+    });
+
+    registry.add(SceneType{
+        kProceduralTextureLabType,
+        "Procedural Texture Lab",
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<ProceduralTextureLabLoader>(
+                options.labViewer);
+        },
+        [](const LoadOptions& options) {
+            ProceduralTextureLabLoader loader(options.labViewer);
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        false,
         false,
         false,
     });

@@ -136,3 +136,11 @@ Exclusive cross-process application lock built on `flock(2)`; `main()` acquires 
   `processBrushTasks()` answers after the octree edit. The command names and
   JSON schema are defined in [docs/agent-api.md](../docs/agent-api.md).
 - Controller ownership follows `MyApp`: none of these classes implement UI or scene loading.
+
+
+### `ProceduralTextureLabGpu` (`ProceduralTextureLabGpu.hpp`)
+
+- `bool initialize(VulkanApp* app)` — allocates the fixed 2672-byte host-visible/host-coherent composition table buffer and publishes a zero table; `void shutdown(VulkanApp* app)` destroys it.
+- `bool ready() const`, `const Buffer& buffer() const`, `VkDeviceSize size() const`, `const ProceduralLabGpuTable& table() const`.
+- `bool uploadIfChanged(VulkanApp* app, const ProceduralTextureLabState& state, const ProceduralSdfSettings* quality, float* cpuPackMs = nullptr, float* uploadMs = nullptr)` — revision-gated pack + diffed persistent-mapping copy of only changed header/entry records; returns true when bytes changed.
+- `uint32_t activeEntryCount() const`, `float maxReliefMeters() const`, `float maxBoundLq() const`, `uint64_t uploadCount() const`, `uint64_t uploadedBytes() const`, `uint64_t lastUploadedRevision() const`, `uint64_t lastUploadBytes() const`, `uint64_t lastChangedEntries() const`, `double lastPackMs() const`, `double lastUploadMs() const`.
