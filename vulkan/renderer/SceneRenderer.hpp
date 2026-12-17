@@ -82,6 +82,10 @@ public:
     // ProceduralMaterialGenerator). Fallback aliases materials until published.
     Buffer proceduralParamsBuffer_{};
     VkDeviceSize proceduralParamsSize_ = 0;
+    // Procedural Texture Lab composition table (binding 46, owned by MyApp).
+    // Fallback aliases materials until published.
+    Buffer proceduralLabBuffer_{};
+    VkDeviceSize proceduralLabSize_ = 0;
     MaterialManager* materialManagerPtr = nullptr;
     // Hierarchical material mixing tables + noise array (bindings 14-17).
     // Owned by MyApp; SceneRenderer only reads the handles when writing the
@@ -261,6 +265,9 @@ public:
     // Invalidates the static signature so the next descriptor update rewrites
     // it on both the classic and descriptor-buffer paths.
     void setProceduralMaterialBuffer(const Buffer& params, VkDeviceSize size);
+    // Publish the lab-owned composition table (binding 46). Invalidates the
+    // static signature so the next descriptor update rewrites it.
+    void setProceduralLabBuffer(const Buffer& table, VkDeviceSize size);
 
     // Scene resources the post-process atmospheric SDF surface shading reads
     // (per-frame scene UBO + material/brush/water tables + the four material

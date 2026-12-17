@@ -244,10 +244,13 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     // for live 3D SDF geometry/shading in the raymarch and solid paths.
     const VkDescriptorSetLayoutBinding proceduralTableBinding =
         makeMappingStorageBinding(45);
+    // Binding 46: Procedural Texture Lab composition table (fixed 2672 B).
+    const VkDescriptorSetLayoutBinding proceduralLabTableBinding =
+        makeMappingStorageBinding(46);
 
     // Binding numbers are sparse by design: 11 (legacy 360 cubemap) is
     // intentionally absent.
-    std::array<VkDescriptorSetLayoutBinding, 28> bindings = {
+    std::array<VkDescriptorSetLayoutBinding, 29> bindings = {
         uboLayoutBinding, samplerLayoutBinding, normalSamplerBinding, heightSamplerBinding,
         materialBinding, skyBinding, waterParamsBinding, waterRenderUBOBinding,
         roughnessSamplerBinding, aoSamplerBinding,
@@ -258,7 +261,7 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
         mixNoiseBinding, mixBufferBindings[0], mixBufferBindings[1],
         mixBufferBindings[2], textureMixerBinding,
         mappingDataBinding, mappingGridBinding, mappingStatsBinding,
-        proceduralTableBinding
+        proceduralTableBinding, proceduralLabTableBinding
     };
 
     const uint32_t layoutBindingCount = static_cast<uint32_t>(bindings.size());

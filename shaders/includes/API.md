@@ -15,6 +15,7 @@ None of these files is a stage entry point; they are included by entry-point sha
 | `SceneBindings.glsl` | set 0 binding 10 | `layout(std140) uniform WaterRenderBlock { WaterRenderUBO waterRenderUBO; }` |
 | `BrushMap.glsl` (via `SceneBindings.glsl`) | set 0 binding 28 | `layout(std430) readonly buffer BrushMapBuffer { uvec2 brushMap[]; }` (low range = image/mixer/video sources; `brushMap[4096 + base]` = procedural cache layer) |
 | `ProceduralMaterialTable.glsl` (via `SceneBindings.glsl`) | set 0 binding 45 | `layout(std430) readonly buffer ProceduralMaterialParamsTable { ProceduralTextureParamsGpu proceduralMaterialParams[]; }` (113 profiles for live 3D SDF procedural materials) |
+| `ProceduralLabTable.glsl` (via `SceneBindings.glsl`) | set 0 binding 46 | `layout(std430) readonly buffer ProceduralLabTable { ProceduralLabGpuTable proceduralLab; }` (fixed 2672 B Procedural Texture Lab composition table) |
 | `Textures.glsl` | set 0 bindings 1, 2, 3, 12, 13 | `sampler2DArray albedoArray`, `normalArray`, `heightArray`, `roughnessArray`, `aoArray` |
 | `noise/MixNoise.glsl` | set 0 binding 14 | `layout(set = 0, binding = 14) uniform sampler2DArray mixNoiseArray;` (R8, precomputed, seamless) |
 | `solid/MaterialMixCore.glsl` | set 0 binding 15 | `layout(std430) readonly buffer MaterialGroups { MaterialGroupGpu materialGroups[]; }` |
@@ -35,7 +36,8 @@ Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.
 
 ### Brush index / brush map (`BrushIndex.glsl`, `BrushMap.glsl`)
 
-- Constants (`BrushIndex.glsl`): `BRUSH_PROCEDURAL_BIT = 0x80000000u`, `BRUSH_BASE_MASK = 0x7fffffffu`, `BRUSH_INDEX_DISCARD = -1`, `BRUSH_MAP_PROCEDURAL_OFFSET = 4096u`.
+- Constants (`BrushIndex.glsl`): `BRUSH_PROCEDURAL_BIT = 0x80000000u`, `BRUSH_BASE_MASK = 0x7fffffffu`, `BRUSH_INDEX_DISCARD = -1`, `BRUSH_MAP_PROCEDURAL_OFFSET = 4096u`, `BRUSH_LAB_BASE = 253` (reserved Procedural Texture Lab base; 254/255 remain Normal/Land sentinels).
+- `bool brushIsLab(int brush)` — procedural brush whose base is `BRUSH_LAB_BASE`.
 - `bool brushIsProcedural(int brush)` — true when bit 31 is set and `brush != BRUSH_INDEX_DISCARD`.
 - `int brushBaseIndex(int brush)` — clears the MSB to recover the base material/brush index.
 - `int brushMakeProcedural(int base)` — sets the MSB on a base index (negative `int`; e.g. base 255 → -2147483393).
@@ -212,7 +214,8 @@ Full signatures are in [`weather/API.md`](weather/API.md). Pure helpers consumin
 - 80..94: `SURFACE_MAPPING_CHECKERBOARD`, `SURFACE_MAPPING_UV_DENSITY`, `SURFACE_MAPPING_TANGENT`, `SURFACE_MAPPING_BITANGENT`, `SURFACE_MAPPING_NORMAL`, `SURFACE_MAPPING_SEEDS`, `SURFACE_MAPPING_CHART_ORIGINS`, `SURFACE_MAPPING_CHART_BOUNDARIES`, `SURFACE_MAPPING_CHART_OVERLAP`, `SURFACE_MAPPING_CHART_IDS`, `SURFACE_MAPPING_INVALID`, `SURFACE_MAPPING_FALLBACK`, `SURFACE_MAPPING_STEPS`, `SURFACE_MAPPING_CURVATURE`, `SURFACE_MAPPING_DISTORTION` (per-material surface texture mapping diagnostics in the solid shading path; the dominant corner's effective material mode is displayed)
 - 95..112: `SDF_COMBINED`, `SDF_LAYERS`, `SDF_COMPONENTS`, `SDF_REPETITION_CELLS`, `SDF_CELL_IDS`, `SDF_DISTANCE`, `SDF_NORMAL`, `SDF_MATERIAL_WEIGHTS`, `SDF_LAYER_THICKNESS`, `SDF_GEOMETRIC_RELIEF`, `SDF_LIPSCHITZ`, `SDF_ITERATIONS`, `SDF_EVALUATION_COUNT`, `SDF_EMPTY_SKIP`, `SDF_DETAIL_LOD`, `SDF_SHADOW_CONSISTENCY`, `SDF_WIREFRAME`, `SDF_SEAM` (SDF field/material diagnostics)
 - 113..115: `SNOW_WETNESS`, `SURFACE_WETNESS`, `VEGETATION_CLUMP` (shading-only snow melt-crust mask, combined snow/procedural-wet/puddle mask, and the world-space vegetation clump field mirrored from `utils/VegetationClump.hpp`)
-- 116..128: `MOON_PHYSICAL_DIAMETER`, `MOON_APPARENT_DIAMETER`, `MOON_MAGNIFICATION`, `MOON_ELEVATION`, `MOON_REFRACTION`, `MOON_COMPRESSION`, `MOON_TRANSMITTANCE`, `MOON_ILLUMINATION`, `MOONLIGHT_INTENSITY`, `MOONLIGHT_DIRECTION`, `MOON_SHADOW_CONTRIBUTION`, `MOON_HALO_CONTRIBUTION`, `MOON_BOUNDARY` (derived Moon appearance/atmosphere/illumination/Moonlight/geometry diagnostics; next id 129 is the C++ `Count` sentinel)
+- 116..128: `MOON_PHYSICAL_DIAMETER`, `MOON_APPARENT_DIAMETER`, `MOON_MAGNIFICATION`, `MOON_ELEVATION`, `MOON_REFRACTION`, `MOON_COMPRESSION`, `MOON_TRANSMITTANCE`, `MOON_ILLUMINATION`, `MOONLIGHT_INTENSITY`, `MOONLIGHT_DIRECTION`, `MOON_SHADOW_CONTRIBUTION`, `MOON_HALO_CONTRIBUTION`, `MOON_BOUNDARY` (derived Moon appearance/atmosphere/illumination/Moonlight/geometry diagnostics)
+- 129..133: `DEBUG_MODE_LAB_METALLIC`, `DEBUG_MODE_LAB_MATERIAL_DISTRIBUTION`, `DEBUG_MODE_LAB_SDF_GEOMETRY`, `DEBUG_MODE_LAB_NOISE_VISUALIZATION`, `DEBUG_MODE_LAB_HEIGHT_RELIEF` (Procedural Texture Lab shader-evaluated preview modes; next id 134 is the C++ `Count` sentinel)
 
 ### Blend / mapping / image ids
 
