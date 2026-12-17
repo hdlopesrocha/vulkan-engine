@@ -27,7 +27,6 @@ the tree SDF carries no leaf volumes.
 | `TreeGenerator.hpp` | Space-colonization solver: pre-grown trunk, per-iteration growth toward average attractor directions, cached nearest-node association, branch radii and foliage cluster placement; reports `Stats` (nodes, depth, cap hit). |
 | `TreeSegment.hpp` | One flat parent→child branch segment (start/end, radii, depth) in generator space. |
 | `TreeGeometry.*` | The complete tree as one SDF: owns every branch capsule in one collection, references them from one `MultiUnionDistanceFunction`, and exposes the single AABB enclosing the complete union. Species-independent packaging. |
-| `FoliageDistanceFunction.hpp` | One oriented leaf volume as a conservative SDF, with shape-specific cross-sections, angular lobes, longitudinal scallops and Perlin bump displacement. It is a reusable primitive; `TreeHandler` now stamps branches only. |
 | `TreeHandler.*` | Turns a generated skeleton into geometry: emits the flat `TreeSegment` list (parent to child, for renderers), packs every segment into one `TreeGeometry` and applies that complete tree to the octree once. The foliage clusters are not SDF volumes, they feed the instanced leaf cards and the impostor bake. |
 | `TreePresets.hpp` | Runions/Lane/Prusinkiewicz paper archetypes plus a cork-oak age series, with names and source N/dk/di values shown by the editor. |
 

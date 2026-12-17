@@ -2620,25 +2620,3 @@ const ProceduralTextureSourceMetrics& proceduralTextureSourceMetrics(
     if (baseIndex >= kMetrics.size()) return fallback;
     return kMetrics[baseIndex];
 }
-
-const char* proceduralTextureAnomalyName(ProceduralTextureSourceFlag flag) {
-    switch (flag) {
-        case ProceduralTextureSourceFlag::ConstantHeight: return "constant/near-constant height";
-        case ProceduralTextureSourceFlag::LowHeightRelief: return "low height relief";
-        case ProceduralTextureSourceFlag::UniformRoughness: return "uniform roughness";
-        case ProceduralTextureSourceFlag::NearZeroRoughness: return "near-zero roughness";
-        case ProceduralTextureSourceFlag::NearOneRoughness: return "near-one roughness";
-        case ProceduralTextureSourceFlag::FlatNormal: return "flat normal";
-        case ProceduralTextureSourceFlag::NormalCarriesRelief: return "normal carries relief with flat height";
-        case ProceduralTextureSourceFlag::SpecDerivedRoughness: return "roughness derived from SPEC";
-        case ProceduralTextureSourceFlag::CatalogMismatch: return "catalogue mismatch";
-        case ProceduralTextureSourceFlag::DryGlossLookalike: return "dry gloss lookalike";
-        case ProceduralTextureSourceFlag::WetTarget: return "visible wet target";
-        case ProceduralTextureSourceFlag::PuddleTarget: return "standing puddles target";
-        case ProceduralTextureSourceFlag::CreviceWaterTarget: return "crevice water target";
-        case ProceduralTextureSourceFlag::NonWaterFluid: return "non-water fluid";
-        case ProceduralTextureSourceFlag::FrozenSnow: return "frozen snow";
-        case ProceduralTextureSourceFlag::DampTrace: return "damp trace";
-        default: return "none";
-    }
-}

@@ -5,7 +5,6 @@
 
 #include "../../core/VulkanApp.hpp"
 #include "../../core/TrackedHandle.hpp"
-#include "../../../math/geometry/Geometry.hpp"
 #include <glm/glm.hpp>
 #include <vector>
 #include <unordered_map>
@@ -16,7 +15,6 @@
 #include <array>
 #include <functional>
 #include "../CommandBufferState.hpp"
-#include "../../streaming/StreamCommon.hpp"
 #include "../../includes/shader/locations.hpp"
 #include "../SlotAllocator.hpp"
 #include "../PackedSpaceAllocator.hpp"
@@ -26,11 +24,8 @@
 #include "SdfCube.hpp"
 #include "BBox.hpp"
 #include "SpanReservation.hpp"
-#include "CascadeCullFrame.hpp"
 #include "MetaStageRecord.hpp"
 #include "PendingSpanFree.hpp"
-
-namespace streaming { class UploadManager; }
 
 // Manages a single large vertex/index/indirect buffer with stable per-chunk
 // draw entries ("slots"). Draws are performed via vkCmdDrawIndexedIndirect
@@ -38,7 +33,8 @@ namespace streaming { class UploadManager; }
 //
 // STABLE SLOT MODE (the only mode):
 // Call initSlots() once with the maximum expected active chunk count and the
-// TOTAL vertex/index element budgets, then use addMeshSlotted()/
+// TOTAL vertex/index element budgets, then use the GPU-resident span API
+// (reserveGpuMeshSpan/publishGpuMeshSpan/releaseGpuMeshSpan) and
 // removeMeshSlotted(). Each chunk gets a fixed draw-entry block (a "slot")
 // that is never compacted, while its vertex/index data is packed into the
 // shared element pools by PackedSpaceAllocator — multiple chunks share the
@@ -50,16 +46,6 @@ namespace streaming { class UploadManager; }
 class IndirectRenderer : public Renderer {
 public:
     static constexpr uint32_t MAX_CULL_FRAMES = 3;
-
-    // Route incremental per-chunk GPU copies through the shared async
-    // UploadManager (the real transfer engine). uploadSlot() enqueues an
-    // UploadJob (no per-frame cap, K concurrent staging slots) and publishes
-    // the chunk's indirect/bounds meta entry when its transfer retires.
-    // Requires UploadManager to be set; nullptr is not allowed.
-    void setUploadManager(streaming::UploadManager* mgr, streaming::StreamCategory category) {
-        uploadMgr_ = mgr;
-        streamCategory_ = category;
-    }
 
     IndirectRenderer();
     ~IndirectRenderer();
@@ -84,25 +70,6 @@ public:
                    uint32_t totalVertexBytes,
                    uint32_t totalIndexBytes);
 
-    // Add or update a mesh in a stable slot. The chunk's draw entry is
-    // allocated on first use and freed on removal; the vertex/index data is
-    // packed into the shared element pools. Returns the stable slot index,
-    // or UINT32_MAX on failure (pool exhausted or element budget exceeded).
-    // Each chunk owns exactly one draw entry (slot index == entry index).
-    // Re-publishing an already-allocated chunk allocates a NEW span and
-    // defers the free of the old span until the replacement upload completes
-    // (in-flight frames may still reference the old data).
-    // `cubeMin`/`cubeMax`: the chunk's OWN cube bounds. When provided they
-    // are published as the draw entry's bounds triple instead of the mesh
-    // AABB, keeping frustum culling conservative-correct for edge-surface
-    // chunks.
-    // `level`: the chunk's 0-based LoD level (0 = frontier chunks, the
-    // finest; higher = coarser ancestor cells). Stored in the entry's bounds
-    // meta and used by the GPU cull to keep only the chunk level matching
-    // the camera distance band.
-    uint32_t addMeshSlotted(const Geometry& mesh, uint32_t chunkId,
-                            const glm::vec3* cubeMin = nullptr, const glm::vec3* cubeMax = nullptr,
-                            int level = 0, const glm::vec3* boundsBase = nullptr);
     void removeMeshSlotted(uint32_t slotIndex);
 
     // ── GPU-resident spans (no host upload) ─────────────────────────────────
@@ -156,16 +123,8 @@ public:
     // setMaxLodLevel) or the parent-cell parity selects the wrong cube.
     void setLodRootMin(const glm::vec3& m) { lodRootMin_ = m; }
 
-    // Upload a single chunk's vertex/index data to the GPU, and write its
-    // indirect command + bounds into the host-visible metadata buffers.
-    // Only touches one slot. The GPU culling buffer layout is unchanged.
-    // `onComplete` is invoked after the transfer fence signals (async).
-    // Returns true on success.
-    bool uploadSlot(VulkanApp* app, uint32_t slotIndex, float priority = 0.0f,
-                    std::function<void()> onComplete = nullptr);
-    
     // Set which per-frame cull buffers to use. Must be called once per frame
-    // before prepareCull / drawPrepared. frame idx should be in [0, MAX_CULL_FRAMES).
+    // before prepareCull. frame idx should be in [0, MAX_CULL_FRAMES).
     void setCullFrame(uint32_t frame);
 
     // Re-point the core compute descriptor-set bindings (0..4: inCmds, outCmds,
@@ -183,16 +142,6 @@ public:
 
 public:
 
-    // Poll for completion of an in-flight async transfer and publish
-    // the results (update meta-buffers, etc.).  Call once per frame
-    // before acquireBuffers so deferred publications are visible to
-    // the current frame's draws.
-    void pollPendingTransfers(VulkanApp* app) {
-        // No-op: all mesh uploads now go through UploadManager which handles
-        // completion via its own onComplete callbacks.
-        (void)app;
-    }
-
     // Acquire vertex/index buffers from the transfer queue. Must be called once
     // per frame before draws. Records a buffer memory barrier with no QFO
     // (VK_QUEUE_FAMILY_IGNORED — buffers are CONCURRENT) to make transfer
@@ -202,9 +151,8 @@ public:
     // Run GPU culling/compaction (must be called outside any render pass).
     // `camPos`/`lodBias` drive the per-chunk LoD band selection.
     void prepareCull(VkCommandBuffer cmd, const glm::mat4& viewProj,
-                     glm::vec3 camPos = glm::vec3(0.0f), float lodBias = 8.0f, int maxTargetLod = 16,
-                     const glm::mat4* cascadeMatrices = nullptr, bool doCascade = false, bool doMain = true,
-                     bool doVegCascade = false, uint32_t vegChunkCount = 0, uint32_t targetLayer = 0);
+                     glm::vec3 camPos = glm::vec3(0.0f), float lodBias = 8.0f,
+                     int maxTargetLod = 16);
     // ── SDF debug-cube culling (merged into the solid IndirectRenderer.comp dispatch) ──
     // Supplies the AABBs of the SDF debug cubes. prepareCull appends them after
     // the solid entries and frustum-culls them in the SAME IndirectRenderer.comp dispatch,
@@ -263,20 +211,9 @@ public:
     // vegetation cull reads this table directly. Safe to call whenever the
     // VegetationRenderer recreates its chunk-info buffer.
     void setMainVegChunkInfo(VkBuffer chunkInfo);
-    // Vegetation cascade (shadow) streams: bind the per-cascade billboard/impostor
-    // command + count buffers into the merged IndirectRenderer.comp descriptor set (bindings
-    // 24..36). Called by VegetationRenderer each frame so re-grows are reflected and
-    // the veg cascade dispatch (doVegCascade=true) writes into VegetationRenderer's
-    // own output buffers. VEG_CULL_FRAMES == MAX_CULL_FRAMES == 3.
     // Chunk count for the main-view vegetation cull (set every frame by
-    // VegetationRenderer::prepareCull; independent of shadow cascades).
+    // VegetationRenderer::prepareCull).
     void setMainVegChunkCount(uint32_t count) { lastVegChunkCount_ = count; }
-
-    void setVegCascadeData(VkBuffer chunkInfo,
-                           const std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES>& bbCompact,
-                           const std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES>& bbCount,
-                           const std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES>& impCompact,
-                           const std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES>& impCount);
     // Rebuild the per-draw vegetation table (binding 9) from vegChunkInfoMap.
     // Called each frame from prepareCull so it tracks the slotted renderer's
     // incremental draw-index updates.
@@ -290,18 +227,6 @@ public:
     // Current cull frame index (so callers can align their draw frame with the one
     // the merged dispatch wrote into).
     uint32_t getCurrentCullFrame() const { return currentCullFrame; }
-    // Issue indirect draw using the compacted indirect buffer (call inside render pass).
-    void drawPrepared(VkCommandBuffer cmd, uint32_t maxDraws = 0);
-    void bindBuffers(VkCommandBuffer cmd);
-
-    // ── Cascade-aware culling (single pass, 3 cascades) ──
-    // Single compute dispatch that culls all chunks against 3 cascade frustums
-    // simultaneously. Each chunk is culled independently per cascade.
-    // Cascade streams are now emitted by the merged IndirectRenderer.comp dispatch
-    // (prepareCull with doCascade=true), not a separate pipeline.
-    // Draw a specific cascade's compacted output (call inside render pass).
-    void drawCascadeOnly(VkCommandBuffer cmd, uint32_t cascadeIndex);
-
     // Get the pre-allocated slot-pool capacity (fixed by initSlots).
     // Used for sizing external compact buffers (e.g. cubemap).
     size_t getMeshCapacity() const { return meshCapacity; }
@@ -354,11 +279,6 @@ private:
     // prepareCull, which is documented main-thread-only). Idempotent.
     void ensureSdfBboxBuffers();
 
-    // ── Slotted-mode internals ──
-    // Copy vertex/index data from a Geometry into the level's packed span in
-    // mergedVertices/mergedIndices (absolute offsets). Requires slotted mode.
-    void copyGeometryToLevel(const Geometry& mesh, LevelData& ld);
-
     // Caller must hold `mutex`. Allocates the chunk's draw entry on first use,
     // packs a new span of `neededVerts`/`neededIdxs` elements, registers the
     // chunk's LevelData with it and moves any previous span to the old* fields
@@ -370,15 +290,6 @@ private:
                                       const glm::vec3* cubeMax, int level,
                                       const glm::vec3* boundsBase);
 
-    // Write one draw command into the host-visible indirect buffer at `index`.
-    // The Buffer wrapper uses a persistent mapping, so map/unmap are cheap.
-    void writeIndirectCommand(const Buffer& buffer, uint32_t index,
-                              const VkDrawIndexedIndirectCommand& cmd);
-
-    // Async transfer engine (required). All mesh uploads route through it.
-    streaming::UploadManager* uploadMgr_ = nullptr;
-    streaming::StreamCategory streamCategory_ = streaming::StreamCategory::Solid;
-
     std::unordered_map<uint32_t, MeshInfo> meshes; // chunkId -> MeshInfo
     // Memoized active-mesh count backing getMeshCount()/dispatch-count reads.
     // Invalidated by every mutation of `meshes` (all under `mutex`), so the
@@ -386,18 +297,11 @@ private:
     mutable bool activeMeshCountDirty_ = true;
     mutable size_t activeMeshCount_ = 0;
 
-    // CPU-side staging mirrors of the GPU pools, pre-sized once by initSlots()
-    // to the shared element-pool / draw-entry capacity. Each chunk's span is
-    // written into its allocated sub-range (see copyGeometryToLevel); uploads
-    // copy out of these into the GPU buffers.
-    std::vector<Vertex> mergedVertices;
-    std::vector<uint32_t> mergedIndices;
+    // CPU-side mirror of the per-slot indirect commands, pre-sized once by
+    // initSlots(). Each chunk owns a draw-entry block (see slotAlloc); its
+    // span is tracked in MeshInfo::level_.
     std::vector<VkDrawIndexedIndirectCommand> indirectCommands;
 
-    // The slotted API is the only mesh API. mergedVertices and mergedIndices
-    // are pre-sized to the shared element pool capacity and each chunk owns a
-    // draw-entry block (see slotAlloc). The indirectCommands vector is also
-    // pre-sized. Each block and level span is updated independently.
     bool slottedMode = false;
 
     // Draw-entry allocator: one draw entry per active chunk. allocate(1,1)/
@@ -411,9 +315,6 @@ private:
 
     // Last slot-usage high-water mark logged (DEBUG capacity tuning aid).
     uint32_t lastPeakLogged_ = 0;
-
-    // Set which per-frame cull buffers to use. Must be called once per frame
-    // before prepareCull / drawPrepared. frame idx should be in [0, MAX_CULL_FRAMES).
 
     // A temporary compact indirect buffer used to upload only visible commands — per-frame to avoid cross-frame races.
     // DEVICE_LOCAL cull output: written by the cull dispatch (binding 1), read by
@@ -492,31 +393,15 @@ private:
     TrackedHandle<VkDescriptorPool> computeDescriptorPool;
     std::array<TrackedHandle<VkDescriptorSet>, MAX_CULL_FRAMES> computeDescriptorSets;
 
-    // ── Cascade-aware culling (per-frame resources) ──
-    std::array<CascadeCullFrame, MAX_CULL_FRAMES> cascadeCullFrames;
-    Buffer cascadeMatrixBuffer; // storage buffer with 3 mat4 cascade matrices
-    Buffer cascadeDummyBuffer;  // bound to the cascade bindings of external (Solid360) descriptor sets
-
-    bool cascadeCullInited = false;
-    void initCascadeCull(VulkanApp* app);
-
-    // Vegetation cascade (shadow) streams, bound into the merged IndirectRenderer.comp
-    // descriptor set (bindings 24..36) so a single dispatch can also emit the
-    // vegetation cascade billboard + impostor command streams. Bound once by
-    // VegetationRenderer after both renderers are initialized (VEG_CULL_FRAMES ==
-    // MAX_CULL_FRAMES == 3, so the per-frame indices line up).
-    VkBuffer vegCascadeInfoBuffer = VK_NULL_HANDLE;
-    // Main-view flat vegetation chunk table bound to binding 24 when no
-    // cascade table owns it (directional shadows are SDF-raymarched, so the
-    // main cull is the only consumer in the default scene).
+    // Main-view flat vegetation chunk table bound to binding 24 (directional
+    // shadows are SDF-raymarched, so the main cull is the only consumer).
     VkBuffer vegMainChunkInfoBuffer = VK_NULL_HANDLE;
     bool vegMainChunkInfoBound = false;
-    std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES> vegCascadeBbCompact{};
-    std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES> vegCascadeBbCount{};
-    std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES> vegCascadeImpCompact{};
-    std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES> vegCascadeImpCount{};
-    bool vegCascadeInited = false;
-    // Vegetation chunk count remembered from the cascade-cull call so the
+    // Dummy bound to the shader's statically-declared legacy cascade bindings
+    // (17..23) so descriptor sets stay complete even though no cascade streams
+    // are emitted (directional shadows are SDF-raymarched).
+    Buffer cascadeDummyBuffer;
+    // Vegetation chunk count remembered from setMainVegChunkCount() so the
     // main-view cull can iterate the flat vegetation table independently of
     // solid draw entries (terrain is raymarched and publishes no meshes).
     uint32_t lastVegChunkCount_ = 0;

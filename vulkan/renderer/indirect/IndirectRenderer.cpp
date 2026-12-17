@@ -1,9 +1,9 @@
 #include "vulkan/core/PipelineCompileLock.hpp"
 #include "IndirectRenderer.hpp"
+#include "../../../math/geometry/Vertex.hpp"
 #include "../DescriptorAllocator.hpp"
 #include "../DescriptorWriter.hpp"
 #include "../../core/VulkanApp.hpp"
-#include "../../streaming/UploadManager.hpp"
 #include "../../../utils/FileReader.hpp"
 #include "../../includes/shader/locations.hpp"
 #include "../SlotAllocator.hpp"
@@ -95,17 +95,6 @@ void IndirectRenderer::logUtilization(const char* tag) const {
         bboxCubes_.size(), bboxAlloc ? "allocated" : "lazy");
 }
 
-void IndirectRenderer::writeIndirectCommand(const Buffer& buffer, uint32_t index,
-                                            const VkDrawIndexedIndirectCommand& cmd) {
-    if (buffer.buffer == VK_NULL_HANDLE) return;
-    VkDeviceSize offset = static_cast<VkDeviceSize>(index) * sizeof(VkDrawIndexedIndirectCommand);
-    void* dst = buffer.map(offset);
-    if (dst) {
-        std::memcpy(dst, &cmd, sizeof(cmd));
-        buffer.unmap();
-    }
-}
-
 void IndirectRenderer::acquireBuffers(VkCommandBuffer cmd) {
     VkBufferMemoryBarrier2 barriers[4]{};
     uint32_t count = 0;
@@ -173,10 +162,6 @@ void IndirectRenderer::removeAllMeshes() {
     activeMeshCountDirty_ = true;
 
     // Pre-sized slot buffers: zero in-place instead of clearing/resizing.
-    if (!mergedVertices.empty())
-        for (auto& v : mergedVertices) v = Vertex{};
-    if (!mergedIndices.empty())
-        std::memset(mergedIndices.data(), 0, mergedIndices.size() * sizeof(uint32_t));
     if (!indirectCommands.empty())
         std::memset(indirectCommands.data(), 0,
                     indirectCommands.size() * sizeof(VkDrawIndexedIndirectCommand));
@@ -474,10 +459,8 @@ void IndirectRenderer::setMainVegChunkInfo(VkBuffer chunkInfo) {
     if (vegMainChunkInfoBuffer == chunkInfo && vegMainChunkInfoBound) return;
     vegMainChunkInfoBuffer = chunkInfo;
     if (computeDescriptorSets.empty()) return;
-    // Binding 24 is shared with the (now unused) cascade table. Directional
-    // shadows are SDF-raymarched, so the main-view vegetation cull is the only
-    // consumer; point it at the flat chunk table. initCascadeCull() clears the
-    // bound flag so a later re-init re-points the descriptor.
+    // Binding 24 holds the flat per-chunk vegetation table consumed by the
+    // main-view vegetation cull (directional shadows are SDF-raymarched).
     for (uint32_t f = 0; f < MAX_CULL_FRAMES; ++f) {
         DescriptorWriter(app_->getDevice())
             .writeBuffer(computeDescriptorSets[f], 24,
@@ -650,42 +633,8 @@ void IndirectRenderer::ensureSdfBboxBuffers() {
     }
 }
 
-void IndirectRenderer::setVegCascadeData(VkBuffer chunkInfo,
-        const std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES>& bbCompact,
-        const std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES>& bbCount,
-        const std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES>& impCompact,
-        const std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES>& impCount) {
-    vegCascadeInfoBuffer = chunkInfo;
-    vegMainChunkInfoBound = false;
-    vegCascadeBbCompact = bbCompact;
-    vegCascadeBbCount = bbCount;
-    vegCascadeImpCompact = impCompact;
-    vegCascadeImpCount = impCount;
-    vegCascadeInited = true;
-    if (computeDescriptorSets.empty()) return;
-    for (uint32_t f = 0; f < MAX_CULL_FRAMES; f++) {
-        DescriptorWriter(app_->getDevice())
-            .writeBuffer(computeDescriptorSets[f], 24, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeInfoBuffer, 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 25, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeBbCompact[f][0], 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 26, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeBbCount[f][0], 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 27, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeBbCompact[f][1], 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 28, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeBbCount[f][1], 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 29, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeBbCompact[f][2], 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 30, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeBbCount[f][2], 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 31, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeImpCompact[f][0], 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 32, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeImpCount[f][0], 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 33, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeImpCompact[f][1], 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 34, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeImpCount[f][1], 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 35, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeImpCompact[f][2], 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 36, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vegCascadeImpCount[f][2], 0, VK_WHOLE_SIZE)
-            .flush();
-    }
-}
-
 void IndirectRenderer::prepareCull(VkCommandBuffer cmd, const glm::mat4& viewProj,
-                                    glm::vec3 camPos, float lodBias, int maxTargetLod,
-                                    const glm::mat4* cascadeMatrices, bool doCascade, bool doMain,
-                                    bool doVegCascade, uint32_t vegChunkCount, uint32_t targetLayer) {
+                                    glm::vec3 camPos, float lodBias, int maxTargetLod) {
     if (std::getenv("VULKAN_GATE_DIAG") != nullptr) {
         static std::atomic<int> headerLogged{0};
         if (headerLogged.fetch_add(1) < 3) {
@@ -762,11 +711,6 @@ void IndirectRenderer::prepareCull(VkCommandBuffer cmd, const glm::mat4& viewPro
         return;
     }
 
-    // When cascade culling is requested we fold the 3 shadow-cascade streams into
-    // this SAME dispatch (retiring cascade_cull.comp). Only proceed if the cascade
-    // resources exist for this renderer.
-    bool doCascadeThisFrame = doCascade && cascadeCullInited;
-
     // Acquire uploaded geometry/meta buffers (written by async vkCmdCopyBuffer /
     // host staging) so the cull dispatch and subsequent indirect draw observe
     // their TRANSFER/HOST writes. Without this, the draw's VERTEX_ATTRIBUTE_READ
@@ -816,19 +760,9 @@ void IndirectRenderer::prepareCull(VkCommandBuffer cmd, const glm::mat4& viewPro
         vkCmdPipelineBarrier2(cmd, &depInfo);
     }
 
-    // Reset visible count + compact buffer, but ONLY for the main-view cull
-    // (perf report 21 M11). The cascade-only path (doMain==false) must
-    // preserve the main-view outputs: its dispatch never writes them
-    // (pc.doMain==0 gates the main streams in IndirectRenderer.comp), while
-    // concurrent readers need them intact — the async back-face task on the
-    // water queue reads the main compact/count under the tlSolid-transitive
-    // ordering, and the later passes read them after the blur-step restore.
-    // Zeroing here used to force a second full task-local cull for the
-    // back-face pass whenever shadows were on; the visibleLods guard right
-    // below follows the same pattern for the same reason.
     // Reset visible count to zero via vkCmdFillBuffer (GPU-side write) so each
     // prepareCull starts from a clean slate on the GPU timeline.  A CPU host
-    // write (HOST_COHERENT) would be overwritten by the previous cascade's
+    // write (HOST_COHERENT) would be overwritten by the previous frame's
     // atomicAdd before the GPU executes, causing each subsequent compute to
     // start from the accumulated count rather than 0.  vkCmdFillBuffer is used
     // instead of vkCmdUpdateBuffer to avoid the latter's implicit FULL_QUEUE
@@ -840,20 +774,12 @@ void IndirectRenderer::prepareCull(VkCommandBuffer cmd, const glm::mat4& viewPro
     // garbage indexCount read by vkCmdDrawIndexedIndirectCount would make
     // the GE process a draw with a giant index count and never finish
     // (GPU hang observed on RADV / Radeon 680M).
-    if (doMain) {
-        vkCmdFillBuffer(cmd, visibleCount.buffer, 0, sizeof(uint32_t), 0);
-        vkCmdFillBuffer(cmd, compactBuf.buffer, 0, VK_WHOLE_SIZE, 0);
-    }
+    vkCmdFillBuffer(cmd, visibleCount.buffer, 0, sizeof(uint32_t), 0);
+    vkCmdFillBuffer(cmd, compactBuf.buffer, 0, VK_WHOLE_SIZE, 0);
 
     // Zero the per-frame chosen-LoD output so entries beyond the current
     // dispatch range can never be misread as a stale (chunk, level) pair.
-    // Skip when doMain==false (cascade-only cull): the cascade branch reads
-    // the LoD selection the main-view cull stamped earlier in the frame
-    // (single source of truth), so zeroing here would erase it and the
-    // cascade LoD gate would reject every entry (selectedLevel==0 != entryLevel).
-    if (doMain) {
-        vkCmdFillBuffer(cmd, visibleLods.buffer, 0, VK_WHOLE_SIZE, 0);
-    }
+    vkCmdFillBuffer(cmd, visibleLods.buffer, 0, VK_WHOLE_SIZE, 0);
 
     // ── Vegetation merged-cull outputs ──
     // When vegetation culling is enabled the same dispatch also emits billboard
@@ -1195,174 +1121,6 @@ void IndirectRenderer::prepareCull(VkCommandBuffer cmd, const glm::mat4& viewPro
     if (cmdState) cmdState->bindComputeDescriptorSets(cmd, computePipelineLayout, 0, 1, &descSet, 0, nullptr);
     else vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, computePipelineLayout, 0, 1, &descSet, 0, nullptr);
 
-    // ── Cascade (shadow) culling pre-work ──
-    // Folded into the SAME IndirectRenderer.comp dispatch: zero the 3 cascade compact +
-    // count buffers and upload the cascade view-projection matrices so the shader
-    // can append to the cascade streams in this dispatch. Mirrors the old
-    // prepareCullCascades ordering (drain → fill → compute).
-    // The cascade matrix upload (binding 17) is needed by BOTH the solid cascade
-    // dispatch (doCascade) and the vegetation cascade dispatch (doVegCascade),
-    // since aabbVisibleCascade reads it in both branches.
-    if (doCascadeThisFrame || (doVegCascade && vegCascadeInited)) {
-        {
-            void* matData = cascadeMatrixBuffer.map(0);
-            if (matData) {
-                std::memcpy(matData, cascadeMatrices, sizeof(glm::mat4) * 3);
-                cascadeMatrixBuffer.unmap();
-            }
-        }
-        // HOST→COMPUTE barrier for cascadeMatrixBuffer (binding 17). Without it
-        // the host memcpy is not visible to the compute shader's read of
-        // cascades.viewProj, so aabbVisibleCascade sees zero matrices and
-        // rejects everything (cascCount=0 while mainVisible>0).
-        {
-            VkBufferMemoryBarrier2 matBarrier{};
-            matBarrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
-            matBarrier.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
-            matBarrier.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
-            matBarrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-            matBarrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
-            matBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            matBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            matBarrier.buffer = cascadeMatrixBuffer.buffer;
-            matBarrier.offset = 0;
-            matBarrier.size = VK_WHOLE_SIZE;
-            VkDependencyInfo depInfo{};
-            depInfo.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-            depInfo.bufferMemoryBarrierCount = 1;
-            depInfo.pBufferMemoryBarriers = &matBarrier;
-            vkCmdPipelineBarrier2(cmd, &depInfo);
-        }
-    }
-
-    // Cascade output zeroing (legacy path): only when this dispatch actually
-    // emits the cascade streams (doCascade). The engine no longer requests
-    // cascade culling (SDF shadows replaced CSM), so this stays dormant.
-    if (doCascadeThisFrame) {
-        {
-            VkBufferMemoryBarrier2 preFill[6]{};
-            uint32_t preCount = 0;
-            for (uint32_t i = 0; i < 3; i++) {
-                preFill[preCount].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
-                preFill[preCount].srcStageMask = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT
-                                           | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-                                           | VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT;
-                preFill[preCount].srcAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT
-                                           | VK_ACCESS_2_SHADER_READ_BIT
-                                           | VK_ACCESS_2_SHADER_WRITE_BIT
-                                           | VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                preFill[preCount].dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT;
-                preFill[preCount].dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                preFill[preCount].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                preFill[preCount].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                preFill[preCount].buffer = cascadeCullFrames[currentCullFrame].compactBuffers[i].buffer;
-                preFill[preCount].offset = 0;
-                preFill[preCount].size = VK_WHOLE_SIZE;
-                preCount++;
-                preFill[preCount] = preFill[preCount - 1];
-                preFill[preCount].buffer = cascadeCullFrames[currentCullFrame].countBuffers[i].buffer;
-                preCount++;
-            }
-            VkDependencyInfo depInfo{};
-            depInfo.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-            depInfo.bufferMemoryBarrierCount = preCount;
-            depInfo.pBufferMemoryBarriers = preFill;
-            vkCmdPipelineBarrier2(cmd, &depInfo);
-        }
-        for (uint32_t c = 0; c < 3; c++) {
-            vkCmdFillBuffer(cmd, cascadeCullFrames[currentCullFrame].compactBuffers[c].buffer, 0, VK_WHOLE_SIZE, 0);
-            vkCmdFillBuffer(cmd, cascadeCullFrames[currentCullFrame].countBuffers[c].buffer, 0, sizeof(uint32_t), 0);
-        }
-        {
-            VkBufferMemoryBarrier2 barriers[6]{};
-            for (uint32_t i = 0; i < 3; i++) {
-                barriers[i].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
-                barriers[i].srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT;
-                barriers[i].srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                barriers[i].dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-                                      | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT;
-                barriers[i].dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT
-                                      | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
-                barriers[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                barriers[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                barriers[i].buffer = cascadeCullFrames[currentCullFrame].compactBuffers[i].buffer;
-                barriers[i].offset = 0;
-                barriers[i].size = VK_WHOLE_SIZE;
-                barriers[3 + i] = barriers[i];
-                barriers[3 + i].buffer = cascadeCullFrames[currentCullFrame].countBuffers[i].buffer;
-                barriers[3 + i].dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT
-                                          | VK_ACCESS_2_SHADER_WRITE_BIT
-                                          | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
-            }
-            VkDependencyInfo depInfo{};
-            depInfo.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-            depInfo.bufferMemoryBarrierCount = 6;
-            depInfo.pBufferMemoryBarriers = barriers;
-            vkCmdPipelineBarrier2(cmd, &depInfo);
-        }
-    }
-
-    // Vegetation cascade pre-work: zero the 6 veg cascade output buffers (3
-    // cascades x {billboard, impostor}) and barrier them so the dispatch can
-    // atomically append. Mirrors the retired veg_cascade_cull.comp setup.
-    if (doVegCascade && vegCascadeInited) {
-        VkBuffer vegBuffers[12];
-        uint32_t nb = 0;
-        for (uint32_t i = 0; i < 3; i++) {
-            vegBuffers[nb++] = vegCascadeBbCompact[currentCullFrame][i];
-            vegBuffers[nb++] = vegCascadeBbCount[currentCullFrame][i];
-            vegBuffers[nb++] = vegCascadeImpCompact[currentCullFrame][i];
-            vegBuffers[nb++] = vegCascadeImpCount[currentCullFrame][i];
-        }
-        // Drain prior draws/compute before zeroing.
-        {
-            VkBufferMemoryBarrier2 preFill[12]{};
-            for (uint32_t i = 0; i < 12; i++) {
-                preFill[i].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
-                preFill[i].srcStageMask = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT;
-                preFill[i].srcAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                preFill[i].dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT;
-                preFill[i].dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                preFill[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                preFill[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                preFill[i].buffer = vegBuffers[i];
-                preFill[i].offset = 0;
-                preFill[i].size = VK_WHOLE_SIZE;
-            }
-            VkDependencyInfo depInfo{};
-            depInfo.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-            depInfo.bufferMemoryBarrierCount = 12;
-            depInfo.pBufferMemoryBarriers = preFill;
-            vkCmdPipelineBarrier2(cmd, &depInfo);
-        }
-        for (uint32_t i = 0; i < 3; i++) {
-            vkCmdFillBuffer(cmd, vegCascadeBbCompact[currentCullFrame][i], 0, VK_WHOLE_SIZE, 0);
-            vkCmdFillBuffer(cmd, vegCascadeBbCount[currentCullFrame][i], 0, sizeof(uint32_t), 0);
-            vkCmdFillBuffer(cmd, vegCascadeImpCompact[currentCullFrame][i], 0, VK_WHOLE_SIZE, 0);
-            vkCmdFillBuffer(cmd, vegCascadeImpCount[currentCullFrame][i], 0, sizeof(uint32_t), 0);
-        }
-        {
-            VkBufferMemoryBarrier2 barriers[12]{};
-            for (uint32_t i = 0; i < 12; i++) {
-                barriers[i].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
-                barriers[i].srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT;
-                barriers[i].srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-                barriers[i].dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT;
-                barriers[i].dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
-                barriers[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                barriers[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                barriers[i].buffer = vegBuffers[i];
-                barriers[i].offset = 0;
-                barriers[i].size = VK_WHOLE_SIZE;
-            }
-            VkDependencyInfo depInfo{};
-            depInfo.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-            depInfo.bufferMemoryBarrierCount = 12;
-            depInfo.pBufferMemoryBarriers = barriers;
-            vkCmdPipelineBarrier2(cmd, &depInfo);
-        }
-    }
-
     uint32_t numCmds = 0;
     {
         std::lock_guard<std::recursive_mutex> lock(mutex);
@@ -1386,11 +1144,8 @@ void IndirectRenderer::prepareCull(VkCommandBuffer cmd, const glm::mat4& viewPro
 #endif
     }
     // Fast return if nothing to cull — avoids touching the pipeline at all.
-    // For a vegetation cascade-only dispatch there are no solid/SDF/bbox entries
-    // but the veg chunks still need culling, so keep going when doVegCascade.
     bool hasWork = (numCmds + sdfCount + bboxCount) > 0
-        || (doMain && lastVegChunkCount_ > 0)
-        || (doVegCascade && vegCascadeInited && vegChunkCount > 0);
+        || lastVegChunkCount_ > 0;
     if (!hasWork) {
         // Count active meshes only on this rare path (used by the warn-once
         // printf below); avoids a full-map scan on every frame in the common
@@ -1407,7 +1162,7 @@ void IndirectRenderer::prepareCull(VkCommandBuffer cmd, const glm::mat4& viewPro
 
     CullPushConstants pc{};
     pc.viewProj     = viewProj;
-    pc.targetLayer  = targetLayer;
+    pc.targetLayer  = 0;
     pc.numCmds      = numCmds + sdfCount + bboxCount; // total: solid + SDF + bbox
     pc.camPos       = camPos;
     pc.lodBias      = lodBias;
@@ -1416,29 +1171,22 @@ void IndirectRenderer::prepareCull(VkCommandBuffer cmd, const glm::mat4& viewPro
     pc.terrainCount = numCmds; // solid entries occupy input indices [0, numCmds)
     pc.sdfCount     = sdfCount; // SDF entries appended at [numCmds, numCmds+sdfCount)
     pc.bboxCount    = bboxCount; // bbox entries appended at [numCmds+sdfCount, numCmds+sdfCount+bboxCount)
-    pc.doCascade         = doCascadeThisFrame ? 1u : 0u;
-    pc.cascadeEntryCount = numCmds; // cascade-cull the solid/veg/water draw entries
-    pc.doMain            = doMain ? 1u : 0u;
-    pc.doVegCascade      = (doVegCascade && vegCascadeInited) ? 1u : 0u;
+    // Legacy cascade streams and the per-solid vegetation path are retired:
+    // only the main view (solid/SDF/bbox plus the flat vegetation table) runs.
+    pc.doCascade         = 0;
+    pc.cascadeEntryCount = 0;
+    pc.doMain            = 1;
+    pc.doVegCascade      = 0;
     // Main-view vegetation is culled from the flat chunk table: the scene's
     // terrain has no raster mesh entries, so the per-solid-entry veg path
-    // (binding 9) can never emit anything. The cascade path passes the chunk
-    // count every frame; remember it for the main dispatch.
-    if (vegChunkCount > 0) lastVegChunkCount_ = vegChunkCount;
-    const uint32_t mainVegCount = doMain ? lastVegChunkCount_ : 0u;
-    pc.vegChunkCount     = (vegChunkCount > 0) ? vegChunkCount : mainVegCount;
-    pc.doVegMain         = (doMain && mainVegCount > 0) ? 1u : 0u;
+    // (binding 9) can never emit anything.
+    const uint32_t mainVegCount = lastVegChunkCount_;
+    pc.vegChunkCount     = mainVegCount;
+    pc.doVegMain         = mainVegCount > 0 ? 1u : 0u;
     pc.lodRootMin        = lodRootMin_;
     vkCmdPushConstants(cmd, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(CullPushConstants), &pc);
 
-    // Dispatch must cover the main-view entries (when doMain), the solid cascade
-    // entries (when cascade-only), or the vegetation cascade chunks (when veg
-    // cascade-only). cascadeEntryCount == terrainCount (== numCmds for solid/veg/water).
-    uint32_t dispatchCount;
-    if (doMain) dispatchCount = numCmds + sdfCount + bboxCount + mainVegCount;
-    else if (doVegCascade && vegCascadeInited) dispatchCount = vegChunkCount;
-    else if (doCascadeThisFrame) dispatchCount = numCmds;
-    else dispatchCount = numCmds + sdfCount + bboxCount;
+    const uint32_t dispatchCount = numCmds + sdfCount + bboxCount + mainVegCount;
     uint32_t groupSize = 64;
     uint32_t groups = (dispatchCount + groupSize - 1) / groupSize;
     if (groups > 0) {
@@ -1524,44 +1272,6 @@ void IndirectRenderer::prepareCull(VkCommandBuffer cmd, const glm::mat4& viewPro
         barrierCount++;
     }
 
-    // Cascade (shadow) streams (bindings 18/19, 20/21, 22/23) written by this
-    // dispatch must be published to the indirect-draw + compute consumers.
-    if (doCascadeThisFrame) {
-        for (uint32_t i = 0; i < 3; i++) {
-            barriers[barrierCount] = barriers[0];
-            barriers[barrierCount].buffer = cascadeCullFrames[currentCullFrame].compactBuffers[i].buffer;
-            barriers[barrierCount].dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT;
-            barrierCount++;
-            barriers[barrierCount] = barriers[0];
-            barriers[barrierCount].buffer = cascadeCullFrames[currentCullFrame].countBuffers[i].buffer;
-            barriers[barrierCount].dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT;
-            barrierCount++;
-        }
-    }
-
-    // Vegetation cascade (shadow) streams (bindings 25..36) written by this dispatch
-    // must be published to the indirect-draw + compute consumers.
-    if (doVegCascade && vegCascadeInited) {
-        for (uint32_t i = 0; i < 3; i++) {
-            barriers[barrierCount] = barriers[0];
-            barriers[barrierCount].buffer = vegCascadeBbCompact[currentCullFrame][i];
-            barriers[barrierCount].dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT;
-            barrierCount++;
-            barriers[barrierCount] = barriers[0];
-            barriers[barrierCount].buffer = vegCascadeBbCount[currentCullFrame][i];
-            barriers[barrierCount].dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT;
-            barrierCount++;
-            barriers[barrierCount] = barriers[0];
-            barriers[barrierCount].buffer = vegCascadeImpCompact[currentCullFrame][i];
-            barriers[barrierCount].dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT;
-            barrierCount++;
-            barriers[barrierCount] = barriers[0];
-            barriers[barrierCount].buffer = vegCascadeImpCount[currentCullFrame][i];
-            barriers[barrierCount].dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT;
-            barrierCount++;
-        }
-    }
-
     VkDependencyInfo depInfo{};
     depInfo.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     depInfo.bufferMemoryBarrierCount = barrierCount;
@@ -1627,42 +1337,6 @@ void IndirectRenderer::prepareCull(VkCommandBuffer cmd, const glm::mat4& viewPro
 }
 
 
-
-void IndirectRenderer::drawPrepared(VkCommandBuffer cmd, uint32_t maxDraws) {
-    // NOTE: No mutex lock here - this is only called from the main render thread
-    if (vertexBuffer.buffer == VK_NULL_HANDLE || indexBuffer.buffer == VK_NULL_HANDLE) {
-        static bool reported = false;
-        if (!reported) {
-            printf("[IndirectRenderer::drawPrepared] vertex or index buffer is NULL, skipping\n");
-            reported = true;
-        }
-        return;
-    }
-
-    // Bind merged geometry
-    VkBuffer vbs[] = { vertexBuffer.buffer };
-    VkDeviceSize offsets[] = { 0 };
-    vkCmdBindVertexBuffers(cmd, 0, 1, vbs, offsets);
-    vkCmdBindIndexBuffer(cmd, indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
-
-    // Issue indirect-draw call; compute shader compacts only visible commands
-    uint32_t maxCount = maxDraws > 0 ? maxDraws : static_cast<uint32_t>(indirectCommands.size());
-    uint32_t bufMaxCount = static_cast<uint32_t>(meshCapacity);
-    if (maxCount > bufMaxCount) {
-        std::cerr << "[drawPrepared] CLAMPING maxCount from " << maxCount << " to meshCapacity " << bufMaxCount << std::endl;
-        maxCount = bufMaxCount;
-    }
-    // Use indirect-count variant to let the GPU supply the visible count from compute shader
-    vkCmdDrawIndexedIndirectCount(cmd, compactIndirectBuffers[currentCullFrame].buffer, 0, visibleCountBuffers[currentCullFrame].buffer, 0, maxCount, sizeof(VkDrawIndexedIndirectCommand));
-}
-
-void IndirectRenderer::bindBuffers(VkCommandBuffer cmd) {
-    if (vertexBuffer.buffer == VK_NULL_HANDLE || indexBuffer.buffer == VK_NULL_HANDLE) return;
-    VkBuffer vbs[] = { vertexBuffer.buffer };
-    VkDeviceSize offsets[] = { 0 };
-    vkCmdBindVertexBuffers(cmd, 0, 1, vbs, offsets);
-    vkCmdBindIndexBuffer(cmd, indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
-}
 
 uint32_t IndirectRenderer::readVisibleCount(VulkanApp* app) const {
     const uint32_t frame = currentCullFrame;
@@ -1730,11 +1404,6 @@ void IndirectRenderer::initSlots(VulkanApp* app,
     spaceAlloc.reserve(static_cast<uint32_t>(vertexCapacity),
                        static_cast<uint32_t>(indexCapacity));
 
-    // Pre-size the CPU-side merged buffers (one element per pool, fixed at
-    // init). The chunk's span is written into its allocated sub-range.
-    mergedVertices.resize(vertexCapacity);
-    mergedIndices.resize(indexCapacity);
-
     // Pre-size indirect commands (one per chunk slot, initially zeroed).
     // Zeroed commands have indexCount=0, so GPU culling skips them.
     indirectCommands.resize(meshCapacity);
@@ -1764,7 +1433,7 @@ void IndirectRenderer::initSlots(VulkanApp* app,
     // Indirect buffer (host-visible, persistently mapped for per-slot writes).
     // Zero the entire buffer so unallocated slots always have indexCount=0 and
     // the GPU cull shader never reads garbage bounds for slots whose meta hasn't
-    // been written yet (between addMeshSlotted and the deferred writeSlotMeta).
+    // been written yet (between reserveGpuMeshSpan and the deferred meta write).
     // TRANSFER_DST: staged meta writes land here via vkCmdCopyBuffer.
     VkDeviceSize indirectBufferSize = sizeof(VkDrawIndexedIndirectCommand) * meshCapacity;
     indirectBuffer = app->createBuffer(indirectBufferSize,
@@ -2125,25 +1794,22 @@ void IndirectRenderer::initSlots(VulkanApp* app,
                  .writeBuffer(computeDs, 16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                               vegDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
                  .flush();
-            // Non-cascade renderers never run initCascadeCull, so bind the shared
-            // dummy buffer to the cascade inputs 17-23 (otherwise the descriptor
-            // set is left partially bound and the statically-used cascade bindings
-            // trip validation). Cascade renderers overwrite with real buffers below.
-            if (!cascadeCullInited) {
-                if (cascadeDummyBuffer.buffer == VK_NULL_HANDLE)
-                    cascadeDummyBuffer = app_->createBuffer(256,
-                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-                DescriptorWriter(app_->getDevice())
-                    .writeBuffer(computeDs, 17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
-                    .writeBuffer(computeDs, 18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
-                    .writeBuffer(computeDs, 19, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
-                    .writeBuffer(computeDs, 20, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
-                    .writeBuffer(computeDs, 21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
-                    .writeBuffer(computeDs, 22, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
-                    .writeBuffer(computeDs, 23, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
-                    .flush();
-            }
+            // Bind the shared dummy buffer to the shader's statically-declared
+            // legacy cascade inputs 17-23: no cascade streams are emitted, but
+            // the descriptor set must stay complete for validation.
+            if (cascadeDummyBuffer.buffer == VK_NULL_HANDLE)
+                cascadeDummyBuffer = app_->createBuffer(256,
+                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            DescriptorWriter(app_->getDevice())
+                .writeBuffer(computeDs, 17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
+                .writeBuffer(computeDs, 18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
+                .writeBuffer(computeDs, 19, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
+                .writeBuffer(computeDs, 20, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
+                .writeBuffer(computeDs, 21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
+                .writeBuffer(computeDs, 22, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
+                .writeBuffer(computeDs, 23, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, cascadeDummyBuffer.buffer, 0, VK_WHOLE_SIZE)
+                .flush();
     }
 
 
@@ -2154,8 +1820,7 @@ void IndirectRenderer::initSlots(VulkanApp* app,
 
     // Directional shadows are SDF-raymarched: no cascade cull resources are
     // allocated. The compute shader keeps its statically declared cascade
-    // bindings fed by the shared dummy buffer (see the !cascadeCullInited path
-    // above) and doCascade is never set.
+    // bindings fed by the shared dummy buffer and pc.doCascade is always 0.
 
     std::cerr << "[IndirectRenderer::initSlots] maxActiveChunks=" << maxActiveChunks
               << " meshCapacity=" << meshCapacity
@@ -2164,121 +1829,8 @@ void IndirectRenderer::initSlots(VulkanApp* app,
               << std::endl << std::flush;
 }
 
-void IndirectRenderer::copyGeometryToLevel(const Geometry& mesh, LevelData& ld)
-{
-    // Copy vertex data into the level's packed span (absolute position)
-    if (!mesh.vertices.empty() && ld.baseVertex + mesh.vertices.size() <= mergedVertices.size()) {
-        std::memcpy(&mergedVertices[ld.baseVertex],
-                    mesh.vertices.data(),
-                    mesh.vertices.size() * sizeof(Vertex));
-    }
-
-    // Copy index data into the level's packed span (absolute position)
-    if (!mesh.indices.empty() && ld.firstIndex + mesh.indices.size() <= mergedIndices.size()) {
-        std::memcpy(&mergedIndices[ld.firstIndex],
-                    mesh.indices.data(),
-                    mesh.indices.size() * sizeof(uint32_t));
-    }
-}
-
-uint32_t IndirectRenderer::addMeshSlotted(const Geometry& mesh, uint32_t chunkId,
-                                          const glm::vec3* cubeMin, const glm::vec3* cubeMax,
-                                          int level, const glm::vec3* boundsBase)
-{
-    if (!slottedMode) return UINT32_MAX;
-
-    std::lock_guard<std::recursive_mutex> guard(mutex);
-
-    const uint32_t neededVerts = static_cast<uint32_t>(mesh.vertices.size());
-    const uint32_t neededIdxs  = static_cast<uint32_t>(mesh.indices.size());
-
-    // Empty geometry: no span is packed. Release the chunk's previous spans now
-    // (no upload will reference them), register the chunk so removal can free
-    // its slot, and zero the entry so the GPU never draws it.
-    if (neededVerts == 0 || neededIdxs == 0) {
-        auto existing = meshes.find(chunkId);
-        const bool isNewChunk = (existing == meshes.end() || !existing->second.active);
-        uint32_t slotIdx = isNewChunk ? UINT32_MAX : existing->second.slotIndex;
-        if (slotIdx == UINT32_MAX) {
-            slotIdx = slotAlloc.allocate(1, 1);
-            if (slotIdx == UINT32_MAX) return UINT32_MAX;
-        }
-        if (slotIdx >= slotAlloc.capacity()) return UINT32_MAX;
-        if (isNewChunk) {
-            MeshInfo m{};
-            m.slotIndex = slotIdx;
-            m.active    = true;
-            m.boundsBase = boundsBase ? glm::vec4(*boundsBase, 0.0f) : glm::vec4(0.0f);
-            meshes[chunkId] = m;
-        } else {
-            LevelData& prev = existing->second.level_;
-            if (prev.allocated) {
-                if (prev.oldVertexBase != UINT32_MAX) {
-                    spaceAlloc.freeVertex(prev.oldVertexBase, prev.oldVertexCount);
-                    spaceAlloc.freeIndex(prev.oldIndexBase, prev.oldIndexCount);
-                }
-                spaceAlloc.freeVertex(prev.baseVertex, prev.vertexCount);
-                spaceAlloc.freeIndex(prev.firstIndex, prev.indexCount);
-                prev = LevelData{};
-            }
-        }
-        if (slotIdx < indirectCommands.size())
-            indirectCommands[slotIdx] = VkDrawIndexedIndirectCommand{};
-        activeMeshCountDirty_ = true;
-        {
-            VkDrawIndexedIndirectCommand zeroCmd{};
-            glm::vec4 zeroBounds[4] = { glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f) };
-            stageMeshMetaWrite(slotIdx, zeroCmd, zeroBounds, true);
-        }
-        return slotIdx;
-    }
-
-    SpanReservation r = reserveSpanLocked(chunkId, neededVerts, neededIdxs,
-                                          cubeMin, cubeMax, level, boundsBase);
-    if (r.slotIndex == UINT32_MAX || r.info == nullptr) return UINT32_MAX;
-    LevelData& ld = r.info->level_;
-
-    if (!cubeMin || !cubeMax) {
-        // No chunk cube supplied: fall back to the mesh's own AABB.
-        glm::vec3 minp(FLT_MAX), maxp(-FLT_MAX);
-        for (const auto& v : mesh.vertices) {
-            minp = glm::min(minp, v.position);
-            maxp = glm::max(maxp, v.position);
-        }
-        ld.boundsMin = glm::vec4(minp, 0.0f);
-        ld.boundsMax = glm::vec4(maxp, 0.0f);
-    }
-    // Copy geometry data into the chunk's packed span (absolute positions).
-    copyGeometryToLevel(mesh, ld);
-
-    // Publish the CPU-side indirect command for this entry (the GPU buffers
-    // stay zeroed until the deferred writeSlotMeta after upload).
-    if (r.slotIndex < indirectCommands.size()) {
-        indirectCommands[r.slotIndex].indexCount    = ld.indexCount;
-        indirectCommands[r.slotIndex].instanceCount = 1;
-        indirectCommands[r.slotIndex].firstIndex    = ld.firstIndex;
-        indirectCommands[r.slotIndex].vertexOffset  = static_cast<int32_t>(ld.baseVertex);
-        indirectCommands[r.slotIndex].firstInstance = r.slotIndex;
-    }
-
-    // Zero the GPU indirect + bounds for THIS entry (staged for the next
-    // prepareCull) so the cull shader never sees stale/garbage data during the
-    // window between this publish and the deferred writeSlotMeta (upload
-    // completion). Fresh slots are redundant with initSlots zeroing, but
-    // recycled slots may retain stale bounds from a prior occupant. Staged
-    // (not memcpy'd): in-flight cull dispatches may still be reading this
-    // entry, and a torn write would be observed as garbage by the cull.
-    {
-        VkDrawIndexedIndirectCommand zeroCmd{};
-        glm::vec4 zeroBounds[4] = { glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f) };
-        stageMeshMetaWrite(r.slotIndex, zeroCmd, zeroBounds, true);
-    }
-
-    return r.slotIndex;
-}
-
-// Caller must hold `mutex`. Shared by the CPU-upload path (addMeshSlotted) and
-// the GPU-resident path (reserveGpuMeshSpan): claim the chunk's stable draw
+// Caller must hold `mutex`. Shared by the GPU-resident path (reserveGpuMeshSpan):
+// claim the chunk's stable draw
 // entry, pack a new span of `neededVerts`/`neededIdxs` elements and register
 // the chunk's LevelData with it. The previous span is NOT freed here: in-flight
 // frames may still reference it, so it is moved to the old* fields and released
@@ -2453,7 +2005,7 @@ GpuMeshSpan IndirectRenderer::reserveGpuMeshSpan(
     }
 
     // The GPU pass writes the span; until it reports back the entry must stay
-    // undrawn (staged zero, same reasoning as addMeshSlotted).
+    // undrawn (staged zero, same reasoning as publishGpuMeshSpan).
     {
         VkDrawIndexedIndirectCommand zeroCmd{};
         glm::vec4 zeroBounds[4] = { glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f), glm::vec4(0.0f) };
@@ -2668,309 +2220,4 @@ void IndirectRenderer::removeMeshSlotted(uint32_t slotIndex)
         indirectCommands[slotIndex] = VkDrawIndexedIndirectCommand{};
     }
     stageMeshMetaWrite(slotIndex, zeroCmd, zeroBounds, true);
-}
-
-bool IndirectRenderer::uploadSlot(VulkanApp* app, uint32_t slotIndex, float priority,
-                                   std::function<void()> onComplete)
-{
-    if (!slottedMode) return false;
-
-    std::lock_guard<std::recursive_mutex> guard(mutex);
-
-    // Find the MeshInfo for this slot
-    MeshInfo* info = nullptr;
-    for (auto& kv : meshes) {
-        if (kv.second.active && kv.second.slotIndex == slotIndex) {
-            info = &kv.second;
-            break;
-        }
-    }
-    if (!info || !info->active) return false;
-
-    LevelData& ld = info->level_;
-
-    // If the chunk has no geometry, zero the entry (nothing to upload) and
-    // run the completion immediately.
-    if (!ld.allocated || ld.vertexCount == 0 || ld.indexCount == 0) {
-        uint32_t entryIndex = slotIndex;
-        if (entryIndex < indirectCommands.size())
-            indirectCommands[entryIndex] = VkDrawIndexedIndirectCommand{};
-        if (onComplete) onComplete();
-        return true;
-    }
-
-    // Capture metadata for deferred write — the MeshInfo/indirectCommands are
-    // stable until the slot is freed, but we capture the actual draw parameters
-    // by value so the write is correct even if the callback fires after the
-    // slot's MeshInfo is modified by a later republish.
-    const uint32_t entryIndex      = slotIndex;
-    uint32_t capEntryIndex         = entryIndex;
-    uint32_t capIndexCount         = ld.indexCount;
-    uint32_t capFirstIndex         = ld.firstIndex;
-    int32_t  capVertexOffset       = static_cast<int32_t>(ld.baseVertex);
-    glm::vec4 capBoundsMin         = ld.boundsMin;
-    glm::vec4 capBoundsMax         = ld.boundsMax;
-    glm::vec4 capBoundsBase        = info->boundsBase;
-    int      capLevel              = ld.level;
-    coarsestPublishedLevel_ = std::max(coarsestPublishedLevel_, capLevel);
-    uint32_t capOldVertexBase      = ld.oldVertexBase;
-    uint32_t capOldVertexCount     = ld.oldVertexCount;
-    uint32_t capOldIndexBase       = ld.oldIndexBase;
-    uint32_t capOldIndexCount      = ld.oldIndexCount;
-    // Consume the pending old-span record: it is handed to the completion
-    // callback below (freed once the replacement is resident on GPU). A second
-    // republish before this upload completes would otherwise chain its old
-    // span on top of this one.
-    ld.oldVertexBase = UINT32_MAX;
-    ld.oldIndexBase  = UINT32_MAX;
-
-    // Calculate vertex/index byte ranges for this chunk's packed span
-    VkDeviceSize vertexBytes = static_cast<VkDeviceSize>(ld.vertexCount) * sizeof(Vertex);
-    VkDeviceSize indexBytes  = static_cast<VkDeviceSize>(ld.indexCount) * sizeof(uint32_t);
-    VkDeviceSize vertexOffset = static_cast<VkDeviceSize>(ld.baseVertex) * sizeof(Vertex);
-    VkDeviceSize indexOffset  = static_cast<VkDeviceSize>(ld.firstIndex) * sizeof(uint32_t);
-
-    // Build a single BufferUpload per destination (vertex + index)
-    std::vector<streaming::BufferUpload> uploads;
-    uploads.reserve(2);
-
-    // Vertex data
-    {
-        streaming::BufferUpload vu;
-        vu.dst       = vertexBuffer;
-        vu.dstOffset = vertexOffset;
-        vu.cpuData.resize(vertexBytes);
-        std::memcpy(vu.cpuData.data(),
-                    &mergedVertices[ld.baseVertex],
-                    vertexBytes);
-        uploads.push_back(std::move(vu));
-    }
-    // Index data
-    {
-        streaming::BufferUpload iu;
-        iu.dst       = indexBuffer;
-        iu.dstOffset = indexOffset;
-        iu.cpuData.resize(indexBytes);
-        std::memcpy(iu.cpuData.data(),
-                    &mergedIndices[ld.firstIndex],
-                    indexBytes);
-        uploads.push_back(std::move(iu));
-    }
-
-    // Defer writeSlotMeta to the upload completion callback for ALL paths.
-    // Writing meta eagerly would modify the shared indirect/bounds buffers
-    // while in-flight frames may still be reading them (3 frames in flight).
-    // Those frames would see the new meta but stale vertex data (upload not
-    // yet executed for those frames) — causing a 1-frame hole.  The deferred
-    // write runs after the upload completes, once all prior frames have retired.
-    // The replaced span is freed in the same callback: the transfer completing
-    // proves every prior submission (including those frames' culls) finished,
-    // so the old data can no longer be referenced.
-    auto deferredWriteMeta = [this, capEntryIndex, capIndexCount, capFirstIndex,
-                              capVertexOffset, capBoundsMin, capBoundsMax, capLevel,
-                              capBoundsBase,
-                              capOldVertexBase, capOldVertexCount,
-                              capOldIndexBase, capOldIndexCount]()
-    {
-        std::lock_guard<std::recursive_mutex> lock(mutex);
-        if (capEntryIndex >= indirectCommands.size()) return;
-        if (indirectBuffer.buffer == VK_NULL_HANDLE) return;
-        // DIAG: log first few writes
-        if (capEntryIndex < 3) {
-            fprintf(stderr, "[WATER-WRITE] this=%p slot=%u idxCnt=%u lvl=%d min=(%.0f,%.0f,%.0f) max=(%.0f,%.0f,%.0f) cap=%zu\n",
-                (void*)this, capEntryIndex, capIndexCount, capLevel, capBoundsMin.x, capBoundsMin.y, capBoundsMin.z, capBoundsMax.x, capBoundsMax.y, capBoundsMax.z, indirectCommands.size());
-        }
-
-        VkDrawIndexedIndirectCommand cmd{};
-        cmd.indexCount    = capIndexCount;
-        cmd.instanceCount = 1;
-        cmd.firstIndex    = capFirstIndex;
-        cmd.vertexOffset  = capVertexOffset;
-        cmd.firstInstance = capEntryIndex;
-        writeIndirectCommand(indirectBuffer, capEntryIndex, cmd);
-
-        if (boundsBuffer.buffer != VK_NULL_HANDLE) {
-            VkDeviceSize boundsOffset = static_cast<VkDeviceSize>(capEntryIndex) * 4 * sizeof(glm::vec4);
-            void* bndData = boundsBuffer.map(boundsOffset);
-            if (bndData) {
-                // Four vec4 (per entry): min, max, lodMeta, boundsBase.
-                // lodMeta = {cellSize, level, maxLevel, unused}; cellSize is the
-                // rung's own cube length; level is the 0-based rung; maxLevel is
-                // the tree's real ladder depth. The shader-level hierarchical gate
-                // resolves the drawn rung from the entry AABB and its parent cell
-                // (derived from the tree root lattice), so exactly one rung
-                // survives per region (no holes, no overlap). boundsBase is
-                // informational only.
-                const float cellSize = capBoundsMax.x - capBoundsMin.x;
-                const glm::vec4 lodMeta = glm::vec4(cellSize,
-                                                    static_cast<float>(capLevel),
-                                                    metaMaxLevel(), 0.0f);
-                glm::vec4 bounds[4] = { capBoundsMin, capBoundsMax, lodMeta, capBoundsBase };
-                std::memcpy(bndData, bounds, sizeof(bounds));
-                boundsBuffer.unmap();
-            }
-        }
-
-        // Free the chunk's replaced span now that the replacement is resident.
-        if (capOldVertexBase != UINT32_MAX) {
-            spaceAlloc.freeVertex(capOldVertexBase, capOldVertexCount);
-            spaceAlloc.freeIndex(capOldIndexBase, capOldIndexCount);
-        }
-    };
-
-    // Eager write for host-visible indirect/bounds so the next cull can see
-    // correct indexCount/bounds even before the vertex/index transfer completes.
-    // The deferred write will overwrite with the same data after the transfer,
-    // which is harmless (same values) and preserves the deferred free of the old span.
-    {
-        std::lock_guard<std::recursive_mutex> lock(mutex);
-        if (capEntryIndex < indirectCommands.size() && indirectBuffer.buffer != VK_NULL_HANDLE) {
-            VkDrawIndexedIndirectCommand cmd{};
-            cmd.indexCount    = capIndexCount;
-            cmd.instanceCount = 1;
-            cmd.firstIndex    = capFirstIndex;
-            cmd.vertexOffset  = capVertexOffset;
-            cmd.firstInstance = capEntryIndex;
-            writeIndirectCommand(indirectBuffer, capEntryIndex, cmd);
-            if (boundsBuffer.buffer != VK_NULL_HANDLE) {
-                VkDeviceSize boundsOffset = static_cast<VkDeviceSize>(capEntryIndex) * 4 * sizeof(glm::vec4);
-                void* bndData = boundsBuffer.map(boundsOffset);
-                if (bndData) {
-                    const float cellSize = capBoundsMax.x - capBoundsMin.x;
-                    const glm::vec4 lodMeta = glm::vec4(cellSize, static_cast<float>(capLevel), metaMaxLevel(), 0.0f);
-                    glm::vec4 bounds[4] = { capBoundsMin, capBoundsMax, lodMeta, capBoundsBase };
-                    std::memcpy(bndData, bounds, sizeof(bounds));
-                    boundsBuffer.unmap();
-                }
-            }
-        }
-    }
-
-    auto chained = [deferredWriteMeta = std::move(deferredWriteMeta),
-                    onComplete = std::move(onComplete)]() mutable
-    {
-        deferredWriteMeta();
-        if (onComplete) onComplete();
-    };
-
-    // Legacy ring-backed staging path removed: slotted uploads always go through
-    // the UploadManager (now wired for every slotted IndirectRenderer). It is the
-    // only path that uploads both vertex/index data and publishes the indirect
-    // command on completion.
-    assert(uploadMgr_ != nullptr && "IndirectRenderer::uploadSlot requires UploadManager — it is the only upload path");
-    if (uploadMgr_ == nullptr) return false;
-    if ((vertexBytes + indexBytes) > uploadMgr_->slotSize()) return false;
-
-    streaming::UploadJob job;
-    job.category  = streamCategory_;
-    job.priority  = priority;
-    job.uploads   = std::move(uploads);
-    job.onComplete = std::move(chained);
-    uploadMgr_->enqueue(std::move(job));
-
-    return true;
-}
-
-// ── Cascade-aware culling ────────────────────────────────────────────────────
-
-void IndirectRenderer::initCascadeCull(VulkanApp* app) {
-    if (cascadeCullInited) return;
-    cascadeCullInited = true;
-    vegMainChunkInfoBound = false;
-
-    // Create storage buffer for cascade matrices (3 mat4 = 192 bytes)
-    cascadeMatrixBuffer = app->createBuffer(sizeof(glm::mat4) * 3,
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-
-    // Per-frame cascade cull resources
-    VkDeviceSize compactSize = sizeof(VkDrawIndexedIndirectCommand) * meshCapacity;
-    if (compactSize == 0) compactSize = sizeof(VkDrawIndexedIndirectCommand) * 1024;
-    VkDeviceSize countSize = sizeof(uint32_t);
-
-    for (uint32_t f = 0; f < MAX_CULL_FRAMES; f++) {
-        for (uint32_t c = 0; c < 3; c++) {
-            // DEVICE_LOCAL cull outputs (no host traffic): zero-initialized by
-            // createBuffer, reset each frame by vkCmdFillBuffer in prepareCull.
-            cascadeCullFrames[f].compactBuffers[c] = app->createBuffer(compactSize,
-                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-            cascadeCullFrames[f].countBuffers[c] = app->createBuffer(countSize,
-                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        }
-        // Bind this renderer's cascade resources into the merged IndirectRenderer.comp
-        // compute descriptor set (bindings 17..23) so a single dispatch can also
-        // emit the 3 cascade (shadow) streams. Each renderer owns its own
-        // cascadeCullFrames + cascadeMatrixBuffer.
-        DescriptorWriter(app->getDevice())
-            .writeBuffer(computeDescriptorSets[f], 17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                         cascadeMatrixBuffer.buffer, 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 18, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                         cascadeCullFrames[f].compactBuffers[0].buffer, 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 19, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                         cascadeCullFrames[f].countBuffers[0].buffer, 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 20, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                         cascadeCullFrames[f].compactBuffers[1].buffer, 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                         cascadeCullFrames[f].countBuffers[1].buffer, 0, VK_WHOLE_SIZE)
-            .writeBuffer(computeDescriptorSets[f], 22, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                         cascadeCullFrames[f].compactBuffers[2].buffer, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 23, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                             cascadeCullFrames[f].countBuffers[2].buffer, 0, VK_WHOLE_SIZE)
-                .flush();
-            // Vegetation cascade bindings (24..36) live in the SAME computeDescriptorSets
-            // array that initCascadeCull re-allocates, so re-point them here. Use the real
-            // veg buffers when setVegCascadeData() has run (vegCascadeInited); otherwise bind a
-            // tiny dummy so the statically-referenced bindings stay valid. The veg cascade
-            // dispatch is only actually issued when vegCascadeInited, so the dummy is never read.
-            VkBuffer vd = vegDummyBuffer.buffer;
-            VkBuffer v24 = vegCascadeInited ? vegCascadeInfoBuffer
-                          : (vegMainChunkInfoBuffer != VK_NULL_HANDLE
-                                 ? vegMainChunkInfoBuffer
-                                 : vd);
-            VkBuffer v25 = vegCascadeInited ? vegCascadeBbCompact[f][0] : vd;
-            VkBuffer v26 = vegCascadeInited ? vegCascadeBbCount[f][0] : vd;
-            VkBuffer v27 = vegCascadeInited ? vegCascadeBbCompact[f][1] : vd;
-            VkBuffer v28 = vegCascadeInited ? vegCascadeBbCount[f][1] : vd;
-            VkBuffer v29 = vegCascadeInited ? vegCascadeBbCompact[f][2] : vd;
-            VkBuffer v30 = vegCascadeInited ? vegCascadeBbCount[f][2] : vd;
-            VkBuffer v31 = vegCascadeInited ? vegCascadeImpCompact[f][0] : vd;
-            VkBuffer v32 = vegCascadeInited ? vegCascadeImpCount[f][0] : vd;
-            VkBuffer v33 = vegCascadeInited ? vegCascadeImpCompact[f][1] : vd;
-            VkBuffer v34 = vegCascadeInited ? vegCascadeImpCount[f][1] : vd;
-            VkBuffer v35 = vegCascadeInited ? vegCascadeImpCompact[f][2] : vd;
-            VkBuffer v36 = vegCascadeInited ? vegCascadeImpCount[f][2] : vd;
-            DescriptorWriter(app->getDevice())
-                .writeBuffer(computeDescriptorSets[f], 24, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v24, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 25, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v25, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 26, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v26, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 27, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v27, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 28, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v28, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 29, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v29, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 30, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v30, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 31, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v31, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 32, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v32, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 33, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v33, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 34, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v34, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 35, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v35, 0, VK_WHOLE_SIZE)
-                .writeBuffer(computeDescriptorSets[f], 36, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, v36, 0, VK_WHOLE_SIZE)
-                .flush();
-    }
-}
-
-void IndirectRenderer::drawCascadeOnly(VkCommandBuffer cmd, uint32_t cascadeIndex) {
-    if (cascadeIndex >= 3) return;
-    if (!cascadeCullInited) return;
-    Buffer& compactBuf = cascadeCullFrames[currentCullFrame].compactBuffers[cascadeIndex];
-    Buffer& countBuf = cascadeCullFrames[currentCullFrame].countBuffers[cascadeIndex];
-
-    if (compactBuf.buffer == VK_NULL_HANDLE || countBuf.buffer == VK_NULL_HANDLE) return;
-    if (vertexBuffer.buffer == VK_NULL_HANDLE || indexBuffer.buffer == VK_NULL_HANDLE) return;
-
-    uint32_t maxCount = static_cast<uint32_t>(meshCapacity);
-    if (maxCount == 0) maxCount = 1024;
-
-    // Cascade compact + cascade count (full cascade buffers)
-    vkCmdDrawIndexedIndirectCount(cmd, compactBuf.buffer, 0, countBuf.buffer, 0, maxCount, sizeof(VkDrawIndexedIndirectCommand));
 }

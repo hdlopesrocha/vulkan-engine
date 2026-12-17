@@ -62,13 +62,6 @@ World-space light emitted from a tree's crown center (disabled by default), buil
 - `float glowRadius = 0.0f` — world-space halo radius in meters.
 - `TreeLightEmitter treeLightEmitter(const tree::TreeParameters& params, const Transformation& model)` — returns a default disabled emitter when `params.emitLight` is false (or non-finite transform inputs); otherwise places the light at `model.translate + model.quaternion * (model.scale * glm::vec3(0, params.crownCenterY, 0))` (the SDF model transform of the normalized crown center above the root) and sets `glowRadius = max(max(params.crownRadiusXZ, params.crownRadiusY) * maxScale * 0.8f, 1.0f)` with `maxScale = max(|scale.x|, |scale.y|, |scale.z|)`. Non-finite scalar inputs are treated as zero.
 
-### `FoliageDistanceFunction` (`FoliageDistanceFunction.hpp`)
-
-Standalone oriented leaf-volume SDF primitive (`TreeHandler` no longer stamps it; kept as a reusable SDF shape).
-- `FoliageDistanceFunction(const glm::vec3& centerLocal, const glm::vec3& axisX, const glm::vec3& axisY, const glm::vec3& axisZ, float halfX, float halfY, float halfZ, const FoliageParameters& params, const Transformation& model, float bias = 0.0f)` — binds the volume frame, shape/bump parameters and model transform; axes are normalized and half extents clamped.
-- `float distance(const glm::vec3& p) const override` — conservative signed distance in world units.
-- `BoundingSphere getSphere(const Transformation& model, float bias) const override` — conservative world bounding sphere including bump amplitude.
-
 ## Structs and enums
 
 | Type | Header | Fields / values | Notes |

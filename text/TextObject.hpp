@@ -115,8 +115,6 @@ public:
     const std::string& error() const { return error_; }
     uint64_t revision() const { return revision_; }
 
-    void clearGenerated();
-
 private:
     void clearSceneOnly();
 

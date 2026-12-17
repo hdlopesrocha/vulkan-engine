@@ -1,4 +1,5 @@
 #include "MusicWidget.hpp"
+#include "../third_party/miniaudio/miniaudio.h"
 #include "components/ImGuiHelpers.hpp"
 #include "components/WindowGuard.hpp"
 
@@ -43,6 +44,14 @@ float freqToT(float freq, float nyquist, bool logScale) {
 
 } // namespace
 
+struct MusicWidget::Impl {
+    ma_engine engine{};
+    ma_sound sound{};
+    bool engineReady = false;
+    bool soundReady = false;
+    ma_uint64 lastAnalysisCursor_ = 0;
+};
+
 MusicWidget::MusicWidget()
     : Widget("Music Player", u8"\uf001"),
       selectedFile(),
@@ -53,10 +62,7 @@ MusicWidget::MusicWidget()
       soundLoaded(false),
       repeatEnabled(false),
       trackDurationSec(0.0f),
-      engine(),
-      sound(),
-      engineReady(false),
-      soundReady(false) {
+      impl_(std::make_unique<Impl>()) {
     analyzer_.setFftSize(kFftSizes[fftSizeIdx_]);
     analyzer_.setWindowType(AudioWindowType::Hann);
     analyzer_.setSpectrumSmoothing(spectrumSmoothing_);
@@ -72,9 +78,9 @@ MusicWidget::~MusicWidget() {
         decodeFuture_.get();
     }
     unloadSound();
-    if (engineReady) {
-        ma_engine_uninit(&engine);
-        engineReady = false;
+    if (impl_->engineReady) {
+        ma_engine_uninit(&impl_->engine);
+        impl_->engineReady = false;
     }
 }
 
@@ -91,20 +97,20 @@ bool MusicWidget::initAudio() {
     if (audioInitialized) {
         return true;
     }
-    ma_result result = ma_engine_init(nullptr, &engine);
+    ma_result result = ma_engine_init(nullptr, &impl_->engine);
     if (result != MA_SUCCESS) {
         pickerError = "Failed to initialize audio engine.";
         return false;
     }
-    engineReady = true;
+    impl_->engineReady = true;
     audioInitialized = true;
     return true;
 }
 
 void MusicWidget::unloadSound() {
-    if (soundReady) {
-        ma_sound_uninit(&sound);
-        soundReady = false;
+    if (impl_->soundReady) {
+        ma_sound_uninit(&impl_->sound);
+        impl_->soundReady = false;
     }
     soundLoaded = false;
     playbackState = PlaybackState::Stopped;
@@ -121,20 +127,20 @@ bool MusicWidget::loadSelectedTrack() {
 
     unloadSound();
 
-    ma_result result = ma_sound_init_from_file(&engine, selectedFile.c_str(), 0, nullptr, nullptr, &sound);
+    ma_result result = ma_sound_init_from_file(&impl_->engine, selectedFile.c_str(), 0, nullptr, nullptr, &impl_->sound);
     if (result != MA_SUCCESS) {
         pickerError = "Failed to load audio file with miniaudio.";
         return false;
     }
 
-    soundReady = true;
+    impl_->soundReady = true;
     soundLoaded = true;
     applyRepeatSetting();
 
     ma_uint64 lengthFrames = 0;
-    if (ma_sound_get_length_in_pcm_frames(&sound, &lengthFrames) == MA_SUCCESS) {
+    if (ma_sound_get_length_in_pcm_frames(&impl_->sound, &lengthFrames) == MA_SUCCESS) {
         ma_uint32 sampleRate = 0;
-        ma_sound_get_data_format(&sound, nullptr, nullptr, &sampleRate, nullptr, 0);
+        ma_sound_get_data_format(&impl_->sound, nullptr, nullptr, &sampleRate, nullptr, 0);
         if (sampleRate > 0) {
             trackDurationSec = static_cast<float>(static_cast<double>(lengthFrames) / static_cast<double>(sampleRate));
         }
@@ -157,16 +163,16 @@ bool MusicWidget::loadSelectedTrack() {
 }
 
 float MusicWidget::currentPlaybackPositionSeconds() const {
-    if (!soundReady) {
+    if (!impl_->soundReady) {
         return 0.0f;
     }
 
     ma_uint64 cursorFrames = 0;
     ma_uint32 sampleRate = 0;
-    if (ma_sound_get_cursor_in_pcm_frames(&sound, &cursorFrames) != MA_SUCCESS) {
+    if (ma_sound_get_cursor_in_pcm_frames(&impl_->sound, &cursorFrames) != MA_SUCCESS) {
         return 0.0f;
     }
-    ma_sound_get_data_format(&sound, nullptr, nullptr, &sampleRate, nullptr, 0);
+    ma_sound_get_data_format(&impl_->sound, nullptr, nullptr, &sampleRate, nullptr, 0);
     if (sampleRate == 0) {
         return 0.0f;
     }
@@ -174,7 +180,7 @@ float MusicWidget::currentPlaybackPositionSeconds() const {
 }
 
 void MusicWidget::seekTo(float seconds) {
-    if (!soundReady) {
+    if (!impl_->soundReady) {
         return;
     }
     if (seconds < 0.0f) {
@@ -185,20 +191,20 @@ void MusicWidget::seekTo(float seconds) {
     }
 
     ma_uint32 sampleRate = 0;
-    ma_sound_get_data_format(&sound, nullptr, nullptr, &sampleRate, nullptr, 0);
+    ma_sound_get_data_format(&impl_->sound, nullptr, nullptr, &sampleRate, nullptr, 0);
     if (sampleRate == 0) {
         return;
     }
     ma_uint64 targetFrame = static_cast<ma_uint64>(seconds * static_cast<float>(sampleRate));
-    ma_sound_seek_to_pcm_frame(&sound, targetFrame);
+    ma_sound_seek_to_pcm_frame(&impl_->sound, targetFrame);
     // Force the analyser to re-seed at the new cursor instead of smearing
     // the old spectrum across the seek discontinuity.
     analysisInit_ = false;
 }
 
 void MusicWidget::applyRepeatSetting() {
-    if (soundReady) {
-        ma_sound_set_looping(&sound, repeatEnabled ? MA_TRUE : MA_FALSE);
+    if (impl_->soundReady) {
+        ma_sound_set_looping(&impl_->sound, repeatEnabled ? MA_TRUE : MA_FALSE);
     }
 }
 
@@ -213,7 +219,7 @@ void MusicWidget::play() {
         return;
     }
 
-    if (ma_sound_start(&sound) == MA_SUCCESS) {
+    if (ma_sound_start(&impl_->sound) == MA_SUCCESS) {
         playbackState = PlaybackState::Playing;
         pickerError.clear();
     } else {
@@ -223,8 +229,8 @@ void MusicWidget::play() {
 
 void MusicWidget::pause() {
     pollPlayerState();
-    if (playbackState == PlaybackState::Playing && soundReady) {
-        if (ma_sound_stop(&sound) == MA_SUCCESS) {
+    if (playbackState == PlaybackState::Playing && impl_->soundReady) {
+        if (ma_sound_stop(&impl_->sound) == MA_SUCCESS) {
             playbackState = PlaybackState::Paused;
             pickerError.clear();
         }
@@ -233,30 +239,30 @@ void MusicWidget::pause() {
 
 void MusicWidget::stop() {
     pollPlayerState();
-    if (soundReady) {
-        ma_sound_stop(&sound);
-        ma_sound_seek_to_pcm_frame(&sound, 0);
+    if (impl_->soundReady) {
+        ma_sound_stop(&impl_->sound);
+        ma_sound_seek_to_pcm_frame(&impl_->sound, 0);
     }
     playbackState = PlaybackState::Stopped;
     analysisInit_ = false;
 }
 
 void MusicWidget::pollPlayerState() {
-    if (!soundReady || playbackState != PlaybackState::Playing) {
+    if (!impl_->soundReady || playbackState != PlaybackState::Playing) {
         return;
     }
 
     ma_uint64 cursor = 0;
     ma_uint64 length = 0;
-    if (ma_sound_get_cursor_in_pcm_frames(&sound, &cursor) == MA_SUCCESS &&
-        ma_sound_get_length_in_pcm_frames(&sound, &length) == MA_SUCCESS &&
+    if (ma_sound_get_cursor_in_pcm_frames(&impl_->sound, &cursor) == MA_SUCCESS &&
+        ma_sound_get_length_in_pcm_frames(&impl_->sound, &length) == MA_SUCCESS &&
         length > 0 && cursor >= length) {
         if (repeatEnabled) {
-            ma_sound_seek_to_pcm_frame(&sound, 0);
-            ma_sound_start(&sound);
+            ma_sound_seek_to_pcm_frame(&impl_->sound, 0);
+            ma_sound_start(&impl_->sound);
         } else {
             playbackState = PlaybackState::Stopped;
-            ma_sound_seek_to_pcm_frame(&sound, 0);
+            ma_sound_seek_to_pcm_frame(&impl_->sound, 0);
         }
         analysisInit_ = false;
     }
@@ -402,18 +408,18 @@ void MusicWidget::updateAnalysis(double dtDouble) {
         std::lock_guard<std::mutex> lock(trackMutex_);
         haveTrack = trackReady_ && !track_.mono.empty();
     }
-    if (!haveTrack || playbackState != PlaybackState::Playing || !soundReady) {
+    if (!haveTrack || playbackState != PlaybackState::Playing || !impl_->soundReady) {
         analyzer_.updateIdle(dt);
         return;
     }
 
     ma_uint64 cursor = 0;
     ma_uint32 soundRate = 0;
-    if (ma_sound_get_cursor_in_pcm_frames(&sound, &cursor) != MA_SUCCESS) {
+    if (ma_sound_get_cursor_in_pcm_frames(&impl_->sound, &cursor) != MA_SUCCESS) {
         analyzer_.updateIdle(dt);
         return;
     }
-    ma_sound_get_data_format(&sound, nullptr, nullptr, &soundRate, nullptr, 0);
+    ma_sound_get_data_format(&impl_->sound, nullptr, nullptr, &soundRate, nullptr, 0);
 
     // The engine may resample: map the sound cursor into decoded-PCM frames.
     uint32_t trackRate = 0;
@@ -431,17 +437,17 @@ void MusicWidget::updateAnalysis(double dtDouble) {
         windowScratch_.assign(static_cast<size_t>(n), 0.0f);
 
     // Seek / loop / track-change discontinuity: re-seed instead of smearing.
-    if (!analysisInit_ || std::llabs(static_cast<ma_int64>(pcmPos) - static_cast<ma_int64>(lastAnalysisCursor_)) >
+    if (!analysisInit_ || std::llabs(static_cast<ma_int64>(pcmPos) - static_cast<ma_int64>(impl_->lastAnalysisCursor_)) >
                                          static_cast<ma_int64>(n * 4)) {
         analyzer_.resetHistory();
-        lastAnalysisCursor_ = static_cast<ma_uint64>(pcmPos > 0 ? pcmPos : 0);
+        impl_->lastAnalysisCursor_ = static_cast<ma_uint64>(pcmPos > 0 ? pcmPos : 0);
         analysisInit_ = true;
     }
 
     // One FFT per hop of N/2 decoded frames (~43 updates/s at 48 kHz/N=2048:
     // at most one window per UI frame, trivially cheap).
-    if (pcmPos >= static_cast<ma_int64>(lastAnalysisCursor_) + n / 2 ||
-        pcmPos < static_cast<ma_int64>(lastAnalysisCursor_)) {
+    if (pcmPos >= static_cast<ma_int64>(impl_->lastAnalysisCursor_) + n / 2 ||
+        pcmPos < static_cast<ma_int64>(impl_->lastAnalysisCursor_)) {
         std::lock_guard<std::mutex> lock(trackMutex_);
         if (!track_.mono.empty()) {
             const ma_int64 start = pcmPos - n / 2; // centre the window on the cursor
@@ -452,7 +458,7 @@ void MusicWidget::updateAnalysis(double dtDouble) {
                     (idx >= 0 && static_cast<size_t>(idx) < mono.size()) ? mono[static_cast<size_t>(idx)] : 0.0f;
             }
             analyzer_.analyzeWindow(windowScratch_.data(), track_.sampleRate);
-            lastAnalysisCursor_ = static_cast<ma_uint64>(pcmPos > 0 ? pcmPos : 0);
+            impl_->lastAnalysisCursor_ = static_cast<ma_uint64>(pcmPos > 0 ? pcmPos : 0);
             return;
         }
     }

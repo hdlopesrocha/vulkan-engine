@@ -110,24 +110,12 @@ public:
                          const PipelineRegistry::CreatePipelineFn& create,
                          PipelinePriority priority,
                          const char* name = nullptr);
-    bool enqueueCompute(ComputePipelineDesc desc, VkPipelineLayout layout,
-                        const PipelineRegistry::CreatePipelineFn& create,
-                        PipelinePriority priority,
-                        const char* name = nullptr);
-    bool waitForGraphics(const GraphicsPipelineDesc& desc);
-    bool waitForCompute(const ComputePipelineDesc& desc);
-
     static std::string graphicsPipelineKey(const GraphicsPipelineDesc& desc);
-    static std::string computePipelineKey(const ComputePipelineDesc& desc);
 
     void noteCacheLoad(uint64_t bytes, double ms, bool loaded);
     void noteCacheSave(uint64_t bytes, double ms);
-    void noteLibraryComponent(bool reused);
-    void noteLibraryLinkedPipeline();
-    void notePipelineBinaryRestored();
     void notePipelineBinaryStored();
     void notePipelineBinaryMiss();
-    void setPipelineLibraryState(bool supported, bool enabled);
 
     PipelineStats stats() const;
 
@@ -137,9 +125,6 @@ public:
     void shutdown();
 
 private:
-    void fillLayoutKey(const std::vector<VkDescriptorSetLayout>& layouts,
-                       std::vector<uint8_t>& layoutKey) const;
-
     ShaderModuleCache shaderModules_;
     DescriptorSetLayoutRegistry descriptorSetLayouts_;
     PipelineLayoutRegistry pipelineLayouts_;
@@ -155,10 +140,6 @@ private:
     bool cacheLoaded_ = false;
     uint64_t cacheSaveBytes_ = 0;
     double cacheSaveMs_ = 0.0;
-    uint64_t libraryComponentsCreated_ = 0;
-    uint64_t libraryComponentsReused_ = 0;
-    uint64_t libraryLinked_ = 0;
-    uint64_t binaryRestored_ = 0;
     uint64_t binaryStored_ = 0;
     uint64_t binaryMisses_ = 0;
     bool librarySupported_ = false;

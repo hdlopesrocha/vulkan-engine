@@ -18,11 +18,6 @@ std::shared_ptr<const GlyphSdf> GlyphCache::get(const GlyphSdfKey& key,
 
 void GlyphCache::clear() { entries_.clear(); }
 
-void GlyphCache::setCapacity(size_t capacity) {
-    capacity_ = capacity;
-    prune();
-}
-
 void GlyphCache::prune() {
     if (entries_.size() <= capacity_) return;
     for (auto it = entries_.begin(); it != entries_.end() && entries_.size() > capacity_;) {

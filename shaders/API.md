@@ -9,7 +9,7 @@ The root folder has no shared declarations. It holds two entry-point families an
 | Folder / file | Entry points |
 |---------------|--------------|
 | `renderer/<subsystem>/` | Per-renderer stages, mirrored by [`vulkan/renderer/<subsystem>/`](../vulkan/renderer/); see [`renderer/README.md`](renderer/README.md) and the per-renderer READMEs. |
-| `computation/<subsystem>/` | Compute passes (`TextureMixer.comp`, indirect culling, octree topology, particle physics, vegetation, video, wind, procedural generator/validation); see [`computation/README.md`](computation/README.md). |
+| `computation/<subsystem>/` | Compute passes (indirect culling, octree topology, particle physics, vegetation, video, wind, procedural generator/validation); see [`computation/README.md`](computation/README.md). |
 | `RenderTargetsWidget.vert` | Fullscreen triangle: positions `(-1,-1)`, `(3,-1)`, `(-1,3)` from `gl_VertexIndex`; writes `gl_Position` and `layout(location = VARY_UV) out vec2 uv`. No bindings. Includes [`includes/Locations.glsl`](includes/Locations.glsl). |
 | `RenderTargetsWidget.frag` | `layout(binding = 0) uniform sampler2D depthTex`; `layout(push_constant)` block with `float zNear`, `float zFar`, `float mode`; `layout(location = VARY_UV) in vec2 uv`; `layout(location = FRAG_OUT_COLOR) out vec4 outColor`. `mode >= 0.5` is passthrough, otherwise perspective linearize and divide by `zFar`. |
 
@@ -36,4 +36,4 @@ None at the root. Shared types live in [`types/API.md`](types/API.md), uniform b
   - [`types/API.md`](types/API.md) — SDF/smoke/water structs and enum ids.
   - [`ubo/API.md`](ubo/API.md) — std140 blocks and their CPU twins.
   - [`ssbo/API.md`](ssbo/API.md) — std430 material/water/draw records.
-- Build rules and per-variant defines (`SOLID_NO_TESS`, `VEG_CAPTURE`, `SDF_VARIANT`) live in the [Makefile](../Makefile); the API files do not repeat them.
+- Build rules and per-variant defines (`VEG_CAPTURE`, `SDF_VARIANT`, `OCTREE_NO_PROCEDURAL_SDF`) live in the [Makefile](../Makefile); the API files do not repeat them.

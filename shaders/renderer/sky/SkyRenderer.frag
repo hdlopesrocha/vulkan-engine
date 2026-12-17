@@ -8,7 +8,6 @@ layout(location = VARY_NORMAL) in vec3 fragNormal;
 #include "../../includes/SceneBindings.glsl"
 #include "../../includes/weather/SkyView.glsl"
 #include "../../includes/weather/Atmosphere.glsl"
-#include "../../includes/noise/Perlin.glsl"
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/weather/Clouds.glsl"
 #include "../../includes/weather/CelestialSphere.glsl"

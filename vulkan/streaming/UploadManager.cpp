@@ -116,7 +116,7 @@ VkSemaphore UploadManager::makeBinarySemaphore() {
 
 void UploadManager::submitJob(StagingSlot& s, UploadJob&& job) {
     // UploadManager is the only upload path: the job must fit in one slot.
-    // Callers must size jobs to slotSize (IndirectRenderer::uploadSlot rejects
+    // Callers must size jobs to slotSize (callers reject
     // oversized chunks); overflowing here would corrupt the staging buffer
     // and produce buffer barrier / WRITE_AFTER_READ validation errors.
     VkDeviceSize total = 0;

@@ -35,7 +35,7 @@ host-visible SSBOs and the shared noise array:
 |---|---|---|---|---|
 | Material Groups (level 1) | `MaterialGroupGpu` | 192 B | set 0, binding 15 | `groupCount()` capacity, grow-only |
 | Terrain Group Mixers (level 2) | `TerrainMixerGpu` | 144 B | set 0, binding 16 | `terrainMixerCount()` capacity, grow-only |
-| Brush resolution table | `MaterialMixRefGpu` | 16 B | set 0, binding 17 | `mixRefCount()` capacity, grow-only |
+| Brush resolution table | `MaterialMixRefGpu` | 16 B | set 0, binding 17 | brush-table capacity, grow-only |
 | Seamless noise slices | `NoiseTextureLibrary` | R8 `sampler2DArray` | set 0, binding 14 | 256×256 × 8 slices by default |
 
 Nested records: `GroupMixerGpu` (64 B), `MaterialVariationGpu` (16 B) and
@@ -49,8 +49,7 @@ Invariants:
 - Buffers are sized by capacity and only grown. A mixer edit writes into the
   existing mapped buffers; adding groups/mixers/brushes can reallocate.
 - `uploadIfDirty()` is a zero-write no-op while
-  `MaterialMixLibrary::revision()` is unchanged; `uploadedRevision()` reports
-  the last uploaded revision.
+  `MaterialMixLibrary::revision()` is unchanged.
 - Capacity entries beyond the library count are zero-padded (groups/mixers) or
   filled with `Direct` self-references (brush table), so the shader can index
   the array without a range check.

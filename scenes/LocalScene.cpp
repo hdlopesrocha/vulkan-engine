@@ -1,3 +1,4 @@
+#include "../math/geometry/Vertex.hpp"
 #include "LocalScene.hpp"
 #include "../types/BrushIndex.hpp"
 
@@ -1634,7 +1635,7 @@ void LocalScene::loadScene(SceneLoaderCallback& callback, std::vector<Octree::Oc
     double elapsed = std::chrono::duration<double>(endTime - startTime).count();
     if (forestDraining) {
         std::cout << "LocalScene::loadScene: scene forest still building; the "
-                     "far units attach as they finish (sceneForestBuilding())"
+                     "far units attach as they finish"
                   << std::endl;
     }
     std::cout << "LocalScene::loadScene Ok! " << std::to_string(elapsed) << "s"  << std::endl;
@@ -1657,11 +1658,6 @@ void LocalScene::startSceneForestDrain(
               << build->logName()
               << " drain started; near unit attaches as soon as it finishes"
               << std::endl;
-}
-
-bool LocalScene::sceneForestBuilding() const {
-    std::lock_guard<std::mutex> lock(sceneForestMutex_);
-    return sceneForest_ != nullptr;
 }
 
 bool LocalScene::attachSceneForestUnit(

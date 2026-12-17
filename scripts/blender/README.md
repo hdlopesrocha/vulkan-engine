@@ -16,4 +16,4 @@ Run it inside Blender 4.x, not with a system Python:
 blender --background --python scripts/blender/octree_import.py -- <config.octree.json | file.glb> [options]
 ```
 
-Options include `--render <png>`, `--save-blend <path>`, `--engine eevee|cycles`, `--samples <n>`, `--no-grass`, `--no-sdf` and `--no-light`. The material graph ports `SolidTesc`, `SolidTese`, `SolidSurface`, `Triplanar`, `TangentBasis` and `Hsv` from `shaders/includes/`; lighting, wind, tessellation displacement and ray-marched effects are approximated as described in [../../docs/blender_export.md](../../docs/blender_export.md).
+Options include `--render <png>`, `--save-blend <path>`, `--engine eevee|cycles`, `--samples <n>`, `--no-grass`, `--no-sdf` and `--no-light`. The material graph ports `SolidSurface`, `Triplanar`, `TangentBasis` and `Hsv` from `shaders/includes/`; lighting, wind, tessellation displacement and ray-marched effects are approximated as described in [../../docs/blender_export.md](../../docs/blender_export.md).

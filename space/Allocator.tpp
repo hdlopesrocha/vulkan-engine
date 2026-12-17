@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdlib>
-#include <iostream>
 
 template <typename T>
 void Allocator<T>::allocateBlock() {

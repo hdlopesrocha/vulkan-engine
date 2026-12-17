@@ -703,8 +703,8 @@ and `weight` for a permanent share. Keep the total at four per group.
 ### Add a vegetation type
 
 1. Append the kind to `VegetationType`
-   ([`vegetation/VegetationType.hpp`](../vegetation/VegetationType.hpp)) and its
-   display name to `vegetationTypeName()`.
+   ([`vegetation/VegetationType.hpp`](../vegetation/VegetationType.hpp)) and give it
+   a display label wherever the UI lists types.
 2. Author `VegetationRule` entries in `scenes/SceneVegetationRules.cpp`
    (`density`, `minContribution`, `transitionSharpness`, `minSlope`/`maxSlope`,
    height gate, `tint`, `colourInfluence`).

@@ -188,7 +188,7 @@ Per-node/chunk file serialization; friend of `OctreeFile`.
 | Type | Header | Fields / values | Notes |
 | --- | --- | --- | --- |
 | `SpaceType` | `SpaceType.hpp` | `Empty`, `Surface`, `Solid` | Unscoped node classification. |
-| `NodeID` | `Octree.hpp` | `typedef uintptr_t` | Change-collector key; allocator addresses are recycled, so entries are replaced rather than version-compared. |
+| `NodeID` | `NodeID.hpp` | `using NodeID = uintptr_t` | Change-collector key; allocator addresses are recycled, so entries are replaced rather than version-compared. |
 | `BrushTally` | `BrushTally.hpp` | `int brush = DISCARD_BRUSH_INDEX`, `glm::vec3 hsv`, `int textureType`, `glm::vec2 data` | Parent material inherited from the last painted surface child. |
 | `SimplificationResult` | `SimplificationResult.hpp` | `bool isSimplified`, `BrushTally brushTally` | Constructor `SimplificationResult(bool simplified)`; tally is filled even when collapse is rejected. |
 | `Model3DVersion` | `Model3DVersion.hpp` | `uint32_t meshId = UINT32_MAX`, `uint version = 0` | Tracks an `IndirectRenderer` slot against its source node revision. |

@@ -488,16 +488,6 @@ void TreeImpostorRenderer::setLayerImpostor(
     }
 }
 
-void TreeImpostorRenderer::clearLayerImpostor(VulkanApp* app, Layer::Id layer) {
-    if (!app) return;
-    for (Asset& asset : assets_) {
-        if (asset.layer == layer) destroyAsset(app, asset);
-    }
-    assets_.erase(std::remove_if(assets_.begin(), assets_.end(),
-                                 [layer](const Asset& a) { return a.layer == layer; }),
-                  assets_.end());
-}
-
 void TreeImpostorRenderer::clearAll(VulkanApp* app) {
     if (app) {
         for (Asset& asset : assets_) destroyAsset(app, asset);
@@ -525,17 +515,6 @@ bool TreeImpostorRenderer::hasContent() const {
         if (asset.enabled && asset.instanceCount > 0) return true;
     }
     return false;
-}
-
-float TreeImpostorRenderer::nearestDistance(const glm::vec3& cameraPos) const {
-    float best = std::numeric_limits<float>::infinity();
-    for (const Asset& asset : assets_) {
-        if (!asset.enabled || !asset.cpu) continue;
-        for (const LayerImpostorInstance& inst : asset.cpu->instances) {
-            best = std::min(best, glm::distance(cameraPos, inst.position));
-        }
-    }
-    return best;
 }
 
 std::vector<Layer::Id> TreeImpostorRenderer::treeLayers() const {

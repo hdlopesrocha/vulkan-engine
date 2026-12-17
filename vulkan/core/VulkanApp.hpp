@@ -1,4 +1,5 @@
 #pragma once
+#include "../../math/geometry/Vertex.hpp"
 
 #include "../resources/Buffer.hpp"
 #include "../resources/StagingRingBuffer.hpp"
@@ -35,14 +36,12 @@ struct ImGui_ImplVulkan_InitInfo;
 #include "PendingLayoutUpdate.hpp"
 #include "QueueSegment.hpp"
 #include "MemoryHeapBudget.hpp"
-#include "BatchTransition.hpp"
-#include "../pipeline/ComputePipelineDesc.hpp"
-#include "../pipeline/GraphicsPipelineDesc.hpp"
+#include "../pipeline/PipelinePriority.hpp"
+#include "../pipeline/PipelineStats.hpp"
+
 #include "../pipeline/PipelineBinaryCache.hpp"
 #include "../pipeline/PipelineCacheStore.hpp"
 #include "../pipeline/PipelineManager.hpp"
-#include "../pipeline/PipelinePriority.hpp"
-#include "../pipeline/PipelineStats.hpp"
 
 class SceneDescriptorLayout;
 class SceneQueues;
@@ -488,11 +487,6 @@ public:
         VkDescriptorSetLayout getDescriptorSetLayout() const;
         VkDescriptorSet getStaticDescriptorSet() const;
         VkDescriptorSetLayout getBrushParamsDescriptorSetLayout() const;
-        // Register a descriptor set layout with the resource manager (used by
-        // SceneDescriptorLayout for cleanup tracking). Kept on VulkanApp so the
-        // renderer-owned layout class does not reach into private state.
-        void registerDescriptorSetLayout(VkDescriptorSetLayout layout, const char* name);
-
         const std::vector<VkPipeline>& getRegisteredPipelines() const { return registeredPipelines; }
 
         Buffer createVertexBuffer(const std::vector<Vertex> &vertices);
@@ -546,12 +540,6 @@ public:
             VkPipelineLayout layout, VkPipelineCreateFlags flags = 0,
             const char* name = nullptr,
             PipelinePriority priority = PipelinePriority::High);
-        // Managed graphics creation entry point for renderer helpers that
-        // build their own canonical description.
-        VkPipeline createGraphicsPipelineManaged(
-            GraphicsPipelineDesc desc, VkPipelineLayout layout,
-            const std::function<VkResult(VkPipeline*)>& create,
-            const char* name = nullptr);
     // Refactored: Accepts set layouts and optional push constant range, returns pipeline and layout
     // Main implementation accepts a vector of attribute descriptions so callers
     // that already have std::vector (e.g. vk_layouts::defaultAttributes()) can pass it directly.
@@ -684,17 +672,6 @@ public:
         VkQueue getBoundingBoxQueue() const;
         VkQueue getSolidQueue() const;
         VkQueue getSkyQueue() const;
-        // Return a graphics-family queue for parallel face work (round-robin index).
-        // When only one graphics queue exists (all dedicated queues aliased), every
-        // index maps to that same queue — the caller's submissions are simply
-        // serialized by the single queue, which is still correct.
-        VkQueue getCubeQueue(uint32_t index) const {
-            if (parallelGraphicsQueues.empty()) return graphicsQueue;
-            return parallelGraphicsQueues[index % parallelGraphicsQueues.size()];
-        }
-        // Number of distinct graphics-family queues available for parallel work
-        // (1 == no HW parallelism available).
-        size_t getCubeQueueCount() const { return parallelGraphicsQueues.empty() ? 1 : parallelGraphicsQueues.size(); }
         VkQueue getPresentQueue() const { return presentQueue; }
         VkQueue getTransferQueue() const { return transferQueue; }
         VkQueue getBrushQueue() const;
@@ -766,19 +743,6 @@ public:
 
         // Record an image layout transition into an existing command buffer (non-blocking).
         void recordTransitionImageLayoutLayer(VkCommandBuffer commandBuffer, VkImage image, VkFormat format, VkImageLayout oldLayout, VkImageLayout newLayout, uint32_t mipLevels, uint32_t baseArrayLayer, uint32_t layerCount);
-
-        // One batched transition request for recordTransitionBatch().
-        // Record N image layout transitions in a SINGLE vkCmdPipelineBarrier2
-        // call. Applies the exact same stage/access mapping and layout
-        // tracking as recordTransitionImageLayoutLayer per image, so semantics
-        // are unchanged — only the barrier call count drops. Items must refer
-        // to distinct (image, layer-range) subresources. Swapchain images are
-        // skipped as in the single path. Returns the number of
-        // vkCmdPipelineBarrier2 calls emitted (0 if every item was a no-op).
-        // Throws std::runtime_error on an unhandled layout pair (before
-        // emitting anything) or an out-of-bounds layer range.
-        uint32_t recordTransitionBatch(VkCommandBuffer commandBuffer,
-                                       const std::vector<BatchTransition>& transitions);
 
         void run();
     // request the app to close the main window

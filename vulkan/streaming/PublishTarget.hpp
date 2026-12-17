@@ -9,8 +9,9 @@
 #include <unordered_map>
 
 #include "../../space/Model3DVersion.hpp"
-#include "../../space/Octree.hpp"
-#include "../renderer/SceneRenderer.hpp"
+#include "../../space/NodeID.hpp"
+#include "../PendingMeshData.hpp"
+#include "../renderer/PendingDeleteEntry.hpp"
 
 struct PublishTarget {
     // Where finished meshes are queued for main-thread GPU upload. ONE shared

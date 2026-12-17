@@ -64,7 +64,6 @@ public:
                                   std::string* error = nullptr);
 
     VkPipeline findGraphics(const GraphicsPipelineDesc& desc) const;
-    VkPipeline findCompute(const ComputePipelineDesc& desc) const;
     PipelineState graphicsState(const GraphicsPipelineDesc& desc) const;
     PipelineState computeState(const ComputePipelineDesc& desc) const;
 

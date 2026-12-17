@@ -50,11 +50,6 @@ void WeatherWidget::setActiveScene(weather::WeatherSystem* weatherSystem,
     if (moonWidget) moonWidget->setLightCollection(lights);
 }
 
-void WeatherWidget::setLightCollection(lighting::LightCollection* lights) {
-    if (lightWidget) lightWidget->setCollection(lights);
-    if (moonWidget) moonWidget->setLightCollection(lights);
-}
-
 void WeatherWidget::render() {
     if (!weather) return;
     auto wg = ImGuiComponents::BeginColumnWindow(displayTitle().c_str(), &isOpen,

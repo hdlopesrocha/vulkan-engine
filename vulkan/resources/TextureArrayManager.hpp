@@ -1,6 +1,13 @@
+#pragma once
+
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <atomic>
 #include <vector>
+#include <imgui.h>
+#include "Buffer.hpp"
+#include "TextureImage.hpp"
 
 #ifdef __cplusplus
 extern "C" {
@@ -12,17 +19,10 @@ void convertSRGB8ToLinearInPlace(unsigned char* data, size_t pixelCount);
 #ifdef __cplusplus
 }
 #endif
-// TextureArrayManager declaration
-#pragma once
-
-#include <cstdint>
-#include <atomic>
-#include "Buffer.hpp"
-#include "TextureImage.hpp"
-#include <vector>
-#include <backends/imgui_impl_vulkan.h>
 
 #include "TextureTriple.hpp"
+
+class VulkanApp;
 
 class TextureArrayManager {
 public:

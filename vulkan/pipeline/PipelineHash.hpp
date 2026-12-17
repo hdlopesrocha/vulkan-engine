@@ -18,12 +18,10 @@ struct PipelineHash {
     static std::string hex64(uint64_t value);
 
     static void appendU8(std::vector<uint8_t>& out, uint8_t value);
-    static void appendU16(std::vector<uint8_t>& out, uint16_t value);
     static void appendU32(std::vector<uint8_t>& out, uint32_t value);
     static void appendU64(std::vector<uint8_t>& out, uint64_t value);
     static void appendI32(std::vector<uint8_t>& out, int32_t value);
     static void appendF32(std::vector<uint8_t>& out, float value);
-    static void appendBool(std::vector<uint8_t>& out, bool value);
     static void appendBytes(std::vector<uint8_t>& out, const void* data,
                             size_t size);
     static void appendString(std::vector<uint8_t>& out,

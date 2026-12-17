@@ -17,8 +17,6 @@ public:
     explicit LandBrush(int textureMixerBrush,
                        glm::vec3 hsv = glm::vec3(0.0f, 0.5f, 0.5f));
 
-    void setTextureMixerBrush(int brush, glm::vec3 hsv = glm::vec3(0.0f, 0.5f, 0.5f));
-    int textureMixerBrush() const { return textureMixerBrush_; }
 
     int paint(const OctreeNode &o) const override;
     glm::vec3 paintHSV(const OctreeNode &o) const override;

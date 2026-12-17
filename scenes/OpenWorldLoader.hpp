@@ -65,7 +65,6 @@ public:
     // the complete Open World terrain configuration is reused unchanged while
     // its nodes reference the generated material through brushIndex.
     void setTerrainBrushIndex(int brushIndex) { terrainBrushIndex_ = brushIndex; }
-    [[nodiscard]] int terrainBrushIndex() const { return terrainBrushIndex_; }
 
     void loadScene(
         std::vector<Octree*>& octrees,

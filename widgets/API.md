@@ -93,7 +93,6 @@ preview (six 512 px cells) without creating an ImGui texture descriptor.
 - `void render() override` — opens the standalone window and calls `renderContent()`.
 - `void renderContent()` — draws the controls without opening a window (parent-panel tab).
 - `void setOnChanged(ChangedCallback callback)` — called after edits that change the CPU card build (density/size/jitter/cards/leaf pair/tint/enable) so the integrator can rebuild; wind/draw-only edits update the renderer directly without rebuilding.
-- `void setSystem(foliage::FoliageSystem* system)` — swaps the instance-count source.
 
 ### `ImpostorWidget` (`ImpostorWidget.hpp`)
 
@@ -340,6 +339,6 @@ None; every public entry point is a class or struct member listed above.
 ### Procedural SDF Texture Studio widgets
 
 - `ProceduralTextureLabWidget(ProceduralTextureLabState*, ProceduralMaterialGenerator*, TextureArrayManager*, Settings*, EditedCallback onEdited, OrbitCallback onOrbit, ZoomCallback onZoom, ResetCameraCallback onResetCamera)` (`ProceduralTextureLabWidget.hpp`) — `EditedCallback = std::function<void(bool geometryRebuild)>`; `OrbitCallback = std::function<void(float yawDeltaDeg, float pitchDeltaDeg)>`; `ZoomCallback = std::function<void(float factor)>`.
-- `void setSceneActive(bool)`, `bool sceneActive() const`, `struct Profile { float gpuFrameMs, solidPassMs, traversalMs, shadingMs, cpuUpdateMs, uploadMs, packMs; uint32_t activeEntries, maxActive; uint64_t uploadBytes, lastUploadBytes, uploads, lastChangedEntries; }`, `void setProfile(const Profile&)`, `void setStatus(const std::string&)`, `void applyPreviewDebugMode()`, `void render() override`.
+- `void setSceneActive(bool)`, `struct Profile { float gpuFrameMs, solidPassMs, traversalMs, shadingMs, cpuUpdateMs, uploadMs, packMs; uint32_t activeEntries, maxActive; uint64_t uploadBytes, lastUploadBytes, uploads, lastChangedEntries; }`, `void setProfile(const Profile&)`, `void setStatus(const std::string&)`, `void applyPreviewDebugMode()`, `void render() override`.
 - Graph studio panel (private `drawSdfGraphStudio()`): definition inspector, macro/medium/micro scale sliders, node add/duplicate/delete/move/edit controls (`selectedGraphNode_`, `addGraphNodeOp_`), six material slot editors, library graph reuse (`graphLibraryBase_`), live `validateProceduralSdfGraph()` display; `graphEnabled`, `graphEdited` and node/material edits touch the document and upload changed entry graphs.
 - `bool drawProceduralSettingsEditor(ProceduralTextureSettings& settings, ProceduralTextureFamily family, bool& changed)` (`ProceduralSettingsEditor.hpp`) — edits every field in collapsible groups and returns whether any field changed.

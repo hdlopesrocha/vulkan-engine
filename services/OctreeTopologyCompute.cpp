@@ -1,3 +1,4 @@
+#include "../math/geometry/Vertex.hpp"
 #include "vulkan/core/PipelineCompileLock.hpp"
 #include "OctreeTopologyCompute.hpp"
 #include "OctreeTopologyCapacity.hpp"

@@ -1,4 +1,5 @@
 #pragma once
+#include "../math/geometry/Vertex.hpp"
 #include "OctreeNode.hpp"
 #include "EdgeCell.hpp"
 

@@ -1761,11 +1761,6 @@ void SdfRenderer::refreshFrameBindings(uint32_t frameIdx) {
 
 // Grass-only shadow cascade retired (no-op stubs in header).
 
-float SdfRenderer::getTime() const {
-    std::lock_guard<std::mutex> lock(sceneMutex);
-    return params_.time;
-}
-
 // ─── Draw ────────────────────────────────────────────────────────────────────
 
 void SdfRenderer::readProfile(uint32_t frameIdx) {

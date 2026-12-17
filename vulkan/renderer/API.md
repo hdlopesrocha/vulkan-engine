@@ -38,7 +38,6 @@ its passes from `preRenderPass()`/`draw()`.
 - `void writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArrayManager* textureArrayManager)` — rewrite static set-0 bindings into every frame's descriptor buffer; no-op when buffers are not ready.
 - `bool hasDescriptorBuffers() const` — descriptor buffers exist and are ready.
 - `bool descriptorBufferBindActive(VulkanApp* app) const` — true only when extension support, ready buffers and a capable layout all hold.
-- `void bindSet0ForFrame(VkCommandBuffer cmd, VulkanApp* app, VkPipelineLayout layout, uint32_t frameIndex) const` — bind frame N's descriptor buffer plus the set-0 offset (documented cutover bind point).
 - `void ensureLayerStates(size_t n)` — grow the per-layer state vector, creating generation pools on demand.
 - `std::unordered_map<NodeID, Model3DVersion>& layerChunks(Layer::Id layer)`
 - `std::recursive_mutex& layerMutex(Layer::Id layer)`

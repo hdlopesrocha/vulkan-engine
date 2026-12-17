@@ -1,16 +1,8 @@
 #pragma once
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
-#include <glm/matrix.hpp>
-#include "geometry/BoundingBox.hpp"
-#include "geometry/BoundingSphere.hpp"
-#include <string>
 #include <sstream>
 #include <fstream>
-#include <istream>
-#include <iostream>
-#include <filesystem>
-#include <random>
 #include <cmath>
 
 class Math {
@@ -21,7 +13,6 @@ public:
     static glm::quat eulerToQuat(float yaw, float pitch, float roll);
     static float squaredDistPointAABB(glm::vec3 p, glm::vec3 min, glm::vec3 max);
     static float check(float p, float min, float max);
-    static glm::vec3 solveLinearSystem(const glm::mat3& A, const glm::vec3& b);
     static float brightnessAndContrast(float color, float brightness, float contrast);
 };
 

@@ -12,7 +12,6 @@
 #include "../../includes/weather/SkyView.glsl"
 #include "../../includes/weather/Atmosphere.glsl"
 #include "../../includes/DebugModes.glsl"
-#include "../../includes/noise/Perlin.glsl"
 #include "../../includes/weather/Clouds.glsl"
 #include "../../includes/weather/CelestialSphere.glsl"
 #include "../../includes/weather/Aurora.glsl"

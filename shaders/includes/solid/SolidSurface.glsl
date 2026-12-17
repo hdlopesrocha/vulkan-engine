@@ -1,7 +1,4 @@
 
-#include "../../types/WaterParamsNamed.glsl"
-#include "../weather/SkyView.glsl"
-#include "../noise/Perlin.glsl"
 #include "../weather/Clouds.glsl"
 #include "../weather/Snow.glsl"
 #include "../weather/Foliage.glsl"

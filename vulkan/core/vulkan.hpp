@@ -3,8 +3,6 @@
 #define GLM_FORCE_DEPTH_ZERO_TO_ONE  // Use Vulkan depth range [0,1] instead of OpenGL [-1,1]
 
 #include <vulkan/vulkan.h>
-#define GLFW_INCLUDE_VULKAN
-#include <GLFW/glfw3.h>
 #include <cstring>
 #include <iostream>
 #include <vector>
@@ -22,11 +20,10 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/integer.hpp>
-#include <glm/gtc/type_ptr.hpp>
 #include <glm/gtx/norm.hpp> 
 #include <glm/matrix.hpp>
 
-#include "../../utils/FileReader.hpp"
+struct GLFWwindow;
 
 const uint32_t WIDTH = 1280;
 const uint32_t HEIGHT = 720;

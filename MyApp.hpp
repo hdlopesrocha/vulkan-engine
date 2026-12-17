@@ -1,3 +1,5 @@
+#pragma once
+
 // Standard library includes first
 #include <iostream>
 #include <memory>
@@ -24,8 +26,6 @@
 #include <cstdint>
 #include <cctype>
 #include <cstdio>
-#include <zlib.h>
-#include <sys/resource.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -43,6 +43,21 @@
 #include "vulkan/includes/debug/DebugMode.hpp"
 #include "vulkan/streaming/PublishTarget.hpp"
 #include "vulkan/renderer/SceneRenderer.hpp"
+#include "vulkan/renderer/brush/BrushSdfRenderer.hpp"
+#include "vulkan/renderer/debug/DebugCubeRenderer.hpp"
+#include "vulkan/renderer/debug/DebugSDFRenderer.hpp"
+#include "vulkan/renderer/indirect/IndirectRenderer.hpp"
+#include "vulkan/renderer/post/PostProcessRenderer.hpp"
+#include "vulkan/renderer/post/PostProcessSurfaceResources.hpp"
+#include "vulkan/renderer/sdf/SdfRenderer.hpp"
+#include "vulkan/renderer/sky/SkyRenderer.hpp"
+#include "vulkan/renderer/solid/SolidRenderer.hpp"
+#include "vulkan/renderer/tree/TreeImpostorRenderer.hpp"
+#include "vulkan/renderer/video/VideoRenderer.hpp"
+#include "vulkan/renderer/water/WaterRenderer.hpp"
+#include "vulkan/renderer/wind/WindRenderer.hpp"
+#include "vulkan/renderer/wind/WindRaymarchRenderer.hpp"
+#include "math/Math.hpp"
 #include "vulkan/renderer/SceneDescriptorLayout.hpp"
 #include "vulkan/renderer/SceneQueues.hpp"
 #include "vulkan/renderer/RendererUtils.hpp"
@@ -153,20 +168,14 @@
 #include "scenes/PlantCache.hpp"
 #include "models/plants/PlantFamily.hpp"
 #include "vulkan/renderer/sceneview/SceneViewRenderer.hpp"
-#include "scenes/MainSceneLoader.hpp"
-#include "scenes/LisbonLoader.hpp"
 #include "utils/TreeBiomeFamily.hpp"
-#include "scenes/TestSceneLoader.hpp"
-#include "scenes/MusicSceneLoader.hpp"
-#include "scenes/PatternTestLoader.hpp"
-#include "scenes/BlendTestLoader.hpp"
-#include "scenes/DisplacementTestLoader.hpp"
 #include "space/UniqueChangeCollector.hpp"
 #include "space/OctreeFile.hpp"
 #include "types/BootStage.hpp"
 #include "types/SecondarySdfPattern.hpp"
 #include "types/Settings.hpp"
 #include "types/WaterSettings.hpp"
+#include "types/BrushMap.hpp"
 #include "utils/GraphicsSettingsCommand.hpp"
 #include "math/WindFieldCpu.hpp"
 #include "math/FbmParams.hpp"
@@ -681,7 +690,6 @@ public:
         const scene::SceneTab& tab) const;
     TreeLightEmitter activeTreeLightEmitter() const;
     // Scene-owned weather: the active tab's WeatherSystem/document.
-    weather::WeatherSystem* activeWeather() { return activeWeather_; }
     SceneEnvironment& activeEnvironment();
     // Rebinds the weather system, Light widget and radial menu to the active
     // scene's lights/environment. Called on scene creation/switch/content load,
@@ -3890,7 +3898,7 @@ public:
 
         // Per-frame cull buffers: each IndirectRenderer needs its own per-frame
         // compact/visibleCount buffer to avoid cross-frame overwrite races.
-        // Must be set BEFORE prepareCull below so culls and drawPrepared use
+        // Must be set BEFORE prepareCull below so culls use
         // the same per-frame compact/visibleCount slots (setCullFrame in
         // draw() would make every draw read a stale, never-culled slot).
         sceneRenderer->solidRenderer->getIndirectRenderer().setCullFrame(frameIdx);

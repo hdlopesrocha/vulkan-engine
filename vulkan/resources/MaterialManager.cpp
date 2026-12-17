@@ -1,3 +1,4 @@
+#include "../../math/geometry/Vertex.hpp"
 #include "MaterialManager.hpp"
 #include "../core/VulkanApp.hpp"
 #include <stdexcept>

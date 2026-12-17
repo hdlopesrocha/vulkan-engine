@@ -48,8 +48,6 @@ public:
     float getHeightAt(float x, float z) const override;
 
     bool isLoaded() const { return imageWidth_ > 0 && imageHeight_ > 0; }
-    int imageWidth() const { return imageWidth_; }
-    int imageHeight() const { return imageHeight_; }
     glm::vec2 pixelSize() const { return pixelSize_; }
     // Coarsest ground footprint of one pixel; the minimum usable tile size.
     float minimumCellSize() const;

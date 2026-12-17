@@ -16,7 +16,7 @@ Deterministic hashing and canonical little-endian serialization helpers.
 - `static uint64_t fnv1a64(const std::vector<uint8_t>& bytes, uint64_t seed = 14695981039346656037ull)`
 - `static uint64_t combine(uint64_t a, uint64_t b)`
 - `static std::string hex64(uint64_t value)`
-- `static void appendU8/U16/U32/U64/I32/F32/Bool(...)`; `appendBytes(out, data, size)`; `appendString(out, value)`; template `appendEnum<Enum>(out, value)` (writes the enum as `u32`).
+- `static void appendU8/U32/U64/I32/F32(...)`; `appendBytes(out, data, size)`; `appendString(out, value)`; template `appendEnum<Enum>(out, value)` (writes the enum as `u32`).
 
 ### `PipelineState` (`PipelineState.hpp`)
 
@@ -25,10 +25,6 @@ Deterministic hashing and canonical little-endian serialization helpers.
 ### `PipelinePriority` (`PipelinePriority.hpp`)
 
 `enum class PipelinePriority { High = 0, Medium = 1, Low = 2 }`.
-
-### `PipelineKind` (`PipelineKind.hpp`)
-
-`enum class PipelineKind { Graphics, Compute }`.
 
 ### `ShaderStageKey` (`ShaderStageKey.hpp`)
 
@@ -106,7 +102,7 @@ Fields `std::vector<VkDescriptorSetLayout> setLayouts`; `std::vector<std::vector
 - `PipelineRegistry(DestroyPipelineFn destroy, unsigned maxConcurrentCompiles = 1, bool deduplicate = true)`.
 - `VkPipeline getOrCreateGraphics(const GraphicsPipelineDesc&, const CreatePipelineFn&, const char* name = nullptr, std::string* error = nullptr)`.
 - `VkPipeline getOrCreateCompute(const ComputePipelineDesc&, const CreatePipelineFn&, const char* name = nullptr, std::string* error = nullptr)`.
-- `VkPipeline findGraphics(const GraphicsPipelineDesc&) const`; `VkPipeline findCompute(const ComputePipelineDesc&) const`.
+- `VkPipeline findGraphics(const GraphicsPipelineDesc&) const`.
 - `PipelineState graphicsState(const GraphicsPipelineDesc&) const`; `PipelineState computeState(const ComputePipelineDesc&) const`.
 - `bool release(VkPipeline pipeline)` — true if last reference destroyed it.
 - `void destroyAll()`; `Counters counters() const`; `size_t liveCount() const`.
@@ -186,10 +182,9 @@ Fields: `vendorId`, `deviceId`, `driverVersion`, `apiVersion`, `formatVersion = 
 - `void releaseDescriptorSetLayout(VkDescriptorSetLayout)`; `void releasePipelineLayout(VkPipelineLayout)`; `bool releasePipeline(VkPipeline)`.
 - `VkPipeline getOrCreateGraphics(GraphicsPipelineDesc desc, VkPipelineLayout layout, const PipelineRegistry::CreatePipelineFn& create, const char* name = nullptr, std::string* error = nullptr)`; `VkPipeline getOrCreateCompute(ComputePipelineDesc desc, VkPipelineLayout layout, const PipelineRegistry::CreatePipelineFn& create, const char* name = nullptr, std::string* error = nullptr)`.
 - `PipelineState graphicsState(const GraphicsPipelineDesc&) const`; `PipelineState computeState(const ComputePipelineDesc&) const`.
-- `bool enqueueGraphics(GraphicsPipelineDesc, VkPipelineLayout, const PipelineRegistry::CreatePipelineFn&, PipelinePriority, const char* name = nullptr)`; `bool enqueueCompute(ComputePipelineDesc, VkPipelineLayout, const PipelineRegistry::CreatePipelineFn&, PipelinePriority, const char* name = nullptr)`.
-- `bool waitForGraphics(const GraphicsPipelineDesc&)`; `bool waitForCompute(const ComputePipelineDesc&)`.
-- `static std::string graphicsPipelineKey(const GraphicsPipelineDesc&)`; `static std::string computePipelineKey(const ComputePipelineDesc&)`.
-- Diagnostic note methods: `noteCacheLoad(bytes, ms, loaded)`, `noteCacheSave(bytes, ms)`, `noteLibraryComponent(reused)`, `noteLibraryLinkedPipeline()`, `notePipelineBinaryRestored()`, `notePipelineBinaryStored()`, `notePipelineBinaryMiss()`, `setPipelineLibraryState(supported, enabled)`.
+- `bool enqueueGraphics(GraphicsPipelineDesc, VkPipelineLayout, const PipelineRegistry::CreatePipelineFn&, PipelinePriority, const char* name = nullptr)`.
+- `static std::string graphicsPipelineKey(const GraphicsPipelineDesc&)`.
+- Diagnostic note methods: `noteCacheLoad(bytes, ms, loaded)`, `noteCacheSave(bytes, ms)`, `notePipelineBinaryStored()`, `notePipelineBinaryMiss()`.
 - `PipelineStats stats() const`; `void stopWorkers()`; `void shutdown()`.
 
 ### `ShaderStage` (`ShaderStage.hpp`)
@@ -200,7 +195,6 @@ Fields: `vendorId`, `deviceId`, `driverVersion`, `apiVersion`, `formatVersion = 
 
 | Type | Header | Fields | Notes |
 |---|---|---|---|
-| `PerlinPushConstants` | `PerlinPushConstants.hpp` | `float scale`, `octaves`, `persistence`, `lacunarity`; `uint32_t seed`; `float brightness`, `contrast`; `uint32_t textureSize`; `float time`; `uint32_t debugOutput` | 40-byte mirror of `TextureMixer.comp`. |
 | `VideoConvertPushConstants` | `VideoConvertPushConstants.hpp` | six `int32_t` sizes, two padding ints, `offset[3]`, padding, three 3-float matrix rows + padding | 96-byte YUV-to-RGBA block mirror. |
 | `VideoTestShapePushConstants` | `VideoTestShapePushConstants.hpp` | `glm::vec4 viewport`, `sphere`; `glm::ivec4 params` | 48-byte `VideoTestPush` block mirror. |
 

@@ -67,13 +67,6 @@ void TextObject::clearSceneOnly() {
     stats_ = TextStats{};
 }
 
-void TextObject::clearGenerated() {
-    clearSceneOnly();
-    error_.clear();
-    dirty_ = true;
-    ++revision_;
-}
-
 bool TextObject::ensureBuilt() {
     if (!dirty_) return error_.empty();
     return rebuild();

@@ -27,7 +27,6 @@ Static numeric and stream helpers.
 - `static glm::quat eulerToQuat(float yaw, float pitch, float roll)` — degrees; returns `qYaw * qPitch * qRoll`.
 - `static float squaredDistPointAABB(glm::vec3 p, glm::vec3 min, glm::vec3 max)` — squared distance from a point to an AABB.
 - `static float check(float p, float min, float max)` — squared per-axis out-of-range contribution used by `squaredDistPointAABB`.
-- `static glm::vec3 solveLinearSystem(const glm::mat3& A, const glm::vec3& b)` — Cramer's rule; returns zero for a singular matrix.
 - `static float brightnessAndContrast(float color, float brightness, float contrast)` — additive brightness then multiplicative contrast, both clamped to `[-1, 1]`.
 
 ### `HeightFunction` (`HeightFunction.hpp`)
@@ -51,7 +50,7 @@ Image-backed `HeightFunction`; inherits `HeightFunction`.
 - `RasterHeightFunction(const std::vector<std::string> &sourcePaths, const BoundingBox &worldBounds, glm::dvec2 geoOrigin, const std::string &targetSrs, float targetPixelSize, float minElevation, float maxElevation)` — runtime GDAL mosaic: opens every source one by one (including `/vsizip/` EU-DEM zips), builds a VRT, warps to `targetSrs` at `targetPixelSize`, treats sea/nodata as −200 m and samples the resulting in-memory grid; `geoOrigin` is the target-SRS coordinate of world (0, 0).
 - `float getHeightAt(float x, float z) const override` — bilinear sample in world metres; row 0 is the box's minimum-Z (north) edge and the border clamps.
 - `bool isLoaded() const`, `const std::string &error() const` — decode status and diagnostic.
-- `int imageWidth() const`, `int imageHeight() const`, `glm::vec2 pixelSize() const` — decoded raster dimensions and metres-per-pixel on each axis.
+- `glm::vec2 pixelSize() const` — metres-per-pixel on each axis.
 - `float minimumCellSize() const` — max pixel footprint in metres; the smallest octree tile that does not undersample the image.
 - `const BoundingBox &bounds() const` — world-metre mapping passed to the constructor.
 

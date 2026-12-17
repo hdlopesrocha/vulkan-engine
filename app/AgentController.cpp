@@ -26,6 +26,8 @@
 #include "../math/Math.hpp"
 #include "../world/World.hpp"
 #include "../vulkan/renderer/SceneRenderer.hpp"
+#include "../vulkan/renderer/sdf/SdfRenderer.hpp"
+#include "../text/TextObject.hpp"
 #include "../materials/MaterialMixLibrary.hpp"
 #include "AgentJsonHelpers.hpp"
 #include "BrushHistoryEvent.hpp"

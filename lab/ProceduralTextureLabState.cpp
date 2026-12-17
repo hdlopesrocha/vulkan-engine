@@ -82,12 +82,6 @@ void ProceduralTextureLabState::resetEntry(uint32_t index) {
     touch();
 }
 
-void ProceduralTextureLabState::randomizeSeed(uint32_t index, uint32_t seed) {
-    if (index >= entries.size()) return;
-    entries[index].settings.seed = seed;
-    touch();
-}
-
 void ProceduralTextureLabState::select(uint32_t index) {
     if (entries.empty()) {
         selectedEntry = 0u;

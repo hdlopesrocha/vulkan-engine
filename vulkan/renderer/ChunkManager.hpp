@@ -69,7 +69,7 @@ public:
     void removeAll();
 
     // Store the IndirectRenderer slot index for a chunk (called after
-    // addMeshSlotted in processPendingMeshes). The slot index is needed
+    // the GPU-span publish path in processPendingMeshes). The slot index is needed
     // by the erase path to free the slot via removeMeshSlotted.
     void setSlotIndex(ChunkId id, uint32_t slotIndex);
 

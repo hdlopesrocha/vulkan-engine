@@ -25,8 +25,6 @@ Vegetation kinds consumed by the rules and the spawner.
 ```cpp
 enum class VegetationType : uint32_t { /* ... */ };
 
-inline const char* vegetationTypeName(VegetationType type);
-// Returns the label above; any out-of-range value returns "Unknown".
 ```
 
 ## Structs
@@ -196,7 +194,6 @@ MaterialVegetationContext(const MaterialMixEvaluator& evaluator,
 // inline: distribution_.treeCandidateAccepted(position, forest, seed_);
 
 [[nodiscard]] uint32_t seed() const;
-void setSeed(uint32_t seed);
 ```
 
 `sampleAt` evaluates the material mix for `brush` and forwards the sample to

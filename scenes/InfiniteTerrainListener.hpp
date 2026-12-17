@@ -56,7 +56,6 @@ public:
     }
 
     bool hasPending() const { return pending_; }
-    glm::vec3 pendingCenter() const { return pendingCenter_; }
     Octree& opaqueLayer() const { return opaqueLayer_; }
 
     // Generates one heightmap volume around the pending camera position when

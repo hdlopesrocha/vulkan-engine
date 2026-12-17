@@ -47,7 +47,6 @@ public:
                                         uint32_t paddingPx);
     void clear();
     size_t size() const { return entries_.size(); }
-    void setCapacity(size_t capacity);
 
 private:
     void prune();

@@ -122,8 +122,7 @@ tessellation-control/emission-shader behaviour on the imported mesh:
 
 The terrain material is a port of:
 
-- `SolidTesc.glsl` — slot compression and weights;
-- `SolidTese.glsl` — interpolated weights, flat indices;
+- retired raster tessellation rules — slot compression/weights and interpolated weights/flat indices;
 - `SolidSurface.glsl` / `Triplanar.glsl` — triplanar UVs, albedo/normal/
   roughness/AO blending, dominant-projection picks;
 - `TangentBasis.glsl` — per-material normal conventions;

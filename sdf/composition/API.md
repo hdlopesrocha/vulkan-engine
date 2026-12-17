@@ -26,7 +26,6 @@ struct BrushOperand {
 
 struct CompositePrimitive { /* BrushEntry SDF fields (sdfType 0..12, prism fields); see header */ };
 CompositePrimitive compositePrimitiveFromEntry(const BrushEntry&);
-BrushEntry brushEntryFromCompositePrimitive(const CompositePrimitive&);
 
 struct OperationNode {
     using Parameters = std::variant<UnionParameters, IntersectionParameters,
@@ -35,7 +34,6 @@ struct OperationNode {
     CompositeOperationType type;
     Parameters parameters;
     std::vector<BrushOperand> operands;
-    uint64_t revision;
 };
 
 struct CompositeBrushValidation {
@@ -68,8 +66,6 @@ class CompositeBrush {
     size_t primitiveCount() const;
     size_t operationCount() const;
     uint64_t revision() const;
-    uint64_t primitiveRevision(uint32_t) const;
-    uint64_t operationRevision(uint32_t) const;
     void clear();
 };
 ```

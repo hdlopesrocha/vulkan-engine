@@ -126,7 +126,7 @@ BUILD ?= release
 # debug/release phony targets switch optimization/defines via a target-specific BUILD
 # without a recursive $(MAKE) submake (which triggered the "forced in submake" jobserver
 # warning and a redundant second parallel pass). LDFLAGS is unused (empty for both).
-CFLAGS = $(if $(filter debug,$(BUILD)),-std=c++23 -O0 -g -DDEBUG,-std=c++23 -O3 -march=native -DNDEBUG -pthread -DUSE_IMGUI) -pthread -Wall -Wshadow -isystem third_party/imgui
+CFLAGS = $(if $(filter debug,$(BUILD)),-std=c++23 -O0 -g -DDEBUG,-std=c++23 -O3 -march=native -DNDEBUG -pthread -DUSE_IMGUI) -pthread -DGLFW_INCLUDE_VULKAN -Wall -Wshadow -isystem third_party/imgui
 # Auto header dependencies (-MMD -MP): every compile emits a .d file next to
 # its .o, and the include below rebuilds dependents when a header changes.
 # Without this, editing a header (e.g. adding a class member) silently leaves
@@ -300,7 +300,6 @@ OUT_SPVS = \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv \
-	$(OUT_DIR)/shaders/renderer/solid/SolidRendererNoTess.vert.spv \
 	$(OUT_DIR)/shaders/renderer/sdf/SdfRendererSurface.frag.spv \
 	$(OUT_DIR)/shaders/renderer/vegetation/ImpostorCapture.vert.spv \
 
@@ -324,12 +323,6 @@ define compile_shader
 		glslangValidator -Ishaders/includes -V --target-env vulkan1.3 $(4) $(1) -o $(2); \
 	fi
 endef
-
-# C1 (perf report 19/21): non-tessellation geometry paths (TRIANGLE_LIST, no
-# TCS/TES). They write the fragment interface directly; selected at runtime
-# when settings.tessellationEnabled is false.
-$(OUT_DIR)/shaders/renderer/solid/SolidRendererNoTess.vert.spv: shaders/renderer/solid/SolidRenderer.vert $(SHADER_INCLUDES)
-	$(call compile_shader,shaders/renderer/solid/SolidRenderer.vert,$@,-DSOLID_NO_TESS=1,--D SOLID_NO_TESS=1,$(GLSL_OPT))
 
 
 # H4/C2: ImpostorCapture variant of VegetationRenderer.vert (VEG_CAPTURE=1):

@@ -9,7 +9,3 @@ enum class MixingNoiseType : uint32_t {
     Perlin = 0,
     Voronoi = 1,
 };
-
-constexpr const char* mixingNoiseTypeName(MixingNoiseType type) {
-    return type == MixingNoiseType::Voronoi ? "Voronoi" : "Perlin";
-}

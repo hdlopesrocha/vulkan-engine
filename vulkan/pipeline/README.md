@@ -18,7 +18,7 @@ graphics-pipeline-library component cache; diagnostics; and the original
 | `ShaderStageKey.hpp`, `.cpp` | Canonical stage description: stage flag, entry point, SPIR-V content hash/size, canonical specialisation map values. |
 | `GraphicsPipelineDesc.hpp`, `.cpp` | Canonical graphics pipeline description including every state affecting compilation/compatibility, layout content key, sorted/canonicalised stages, vertex input, raster/multisample/depth-stencil/blend, dynamic state and dynamic-rendering formats. |
 | `ComputePipelineDesc.hpp`, `.cpp` | Canonical compute pipeline description (stage key, layout key, flags, base index). |
-| `PipelineState.hpp`, `PipelinePriority.hpp`, `PipelineKind.hpp` | Lifecycle states (`NotRequested`/`Queued`/`Compiling`/`Ready`/`Failed`), compile priorities (`High`/`Medium`/`Low`) and pipeline kind enum. |
+| `PipelineState.hpp`, `PipelinePriority.hpp` | Lifecycle states (`NotRequested`/`Queued`/`Compiling`/`Ready`/`Failed`) and compile priorities (`High`/`Medium`/`Low`). |
 | `ShaderModuleCache.hpp`, `.cpp` | Content-addressed `VkShaderModule` cache (hash+size identity, path cache, handle-to-identity reverse map, reuse counters, per-cache lock, destroy-all). |
 | `DescriptorSetLayoutDesc.hpp`, `.cpp` | Canonical descriptor set layout description (sorted bindings, type/count/stage flags, binding flags, immutable samplers, layout flags). |
 | `DescriptorSetLayoutRegistry.hpp`, `.cpp` | Content-deduplicated descriptor set layout registry with reference counting and canonical key query. |
@@ -32,9 +32,9 @@ graphics-pipeline-library component cache; diagnostics; and the original
 | `PipelineCacheStore.hpp`, `.cpp` | Persistent cache files at `cache/pipelines/<identity>.bin` with magic/version/identity/checksum header, atomic save, validation/corruption recovery and legacy `pipeline_cache.bin` raw mirror for snapshot tooling. |
 | `GraphicsPipelineLibrary.hpp`, `.cpp` | `VK_EXT_graphics_pipeline_library` capability/enable decision, four component subset keys, component cache with reuse counters, linking wrapper and fallback accounting. |
 | `PipelineBinaryCache.hpp`, `.cpp` | Optional `VK_KHR_pipeline_binary` entry-point resolution, extraction/restore wrappers, validated per-device persistent key/data storage; failure degrades to unavailable. |
-| `PipelineManager.hpp`, `.cpp` | Facade owning the shader/layout registries, pipeline registry, graphics library cache, async compiler and prewarmer; implements shader-stage canonicalisation, layout helpers, graphics/compute requests, async enqueue, diagnostics and ordered shutdown. |
+| `PipelineManager.hpp`, `.cpp` | Facade owning the shader/layout registries, pipeline registry, graphics library cache, async compiler and prewarmer; implements shader-stage canonicalisation, layout helpers, graphics/compute requests, async graphics enqueue, diagnostics and ordered shutdown. |
 | `ShaderStage.hpp`, `.cpp` | Original `VkPipelineShaderStageCreateInfo` wrapper (entry point `"main"`). |
-| `PerlinPushConstants.hpp`, `VideoConvertPushConstants.hpp`, `VideoTestShapePushConstants.hpp` | CPU mirrors of compute/fragment push-constant blocks. |
+| `VideoConvertPushConstants.hpp`, `VideoTestShapePushConstants.hpp` | CPU mirrors of compute/fragment push-constant blocks. |
 
 ## Request flow
 

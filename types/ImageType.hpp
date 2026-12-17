@@ -24,8 +24,3 @@ inline const char* imageTypeName(ImageType type) {
         default: return "Image";
     }
 }
-
-// Compatibility umbrella: consumers that include ImageType.hpp also get the
-// brush-image records that use it.
-#include "BrushImage.hpp"
-#include "BrushMap.hpp"

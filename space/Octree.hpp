@@ -4,13 +4,11 @@
 #include "OctreeNodeFrame.hpp"
 #include "OctreeAllocator.hpp"
 #include <functional>
+#include "NodeID.hpp"
 #include "ShapeArgs.hpp"
 #include <shared_mutex>
 #include "../math/geometry/BoundingCube.hpp"
 #include <cstdint>
-// Node identifier used by change handlers/collectors to key per-node state
-// (previously defined in the removed OctreeChangeHandler.hpp).
-typedef uintptr_t NodeID;
 
 class Ray;
 

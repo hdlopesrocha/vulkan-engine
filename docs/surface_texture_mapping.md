@@ -92,7 +92,7 @@ sample with their own coordinate generator.
   Triplanar height projection (`OCTREE_NO_MAPPING_FIELD` in
   `RaymarchPrelude.glsl`) to keep the traversal shader within RADV
   cold-compile limits; material height/bump shading and the raster/TES
-  displacement helpers (`Displacement.glsl`) route each material through its
+  surface mapping displacement helpers route each material through its
   own selected mapping. The displacement debug views and secondary-SDF
   displacement modes remain unchanged.
 

@@ -4,7 +4,7 @@
 // The GPU-evaluation checks run a line-by-line CPU twin of the GLSL evaluator
 // in shaders/includes/brush/CompositeBrushSdf.glsl over the compiled instruction
 // buffer. The real Vulkan compute path is exercised by
-// shaders/computation/brush/CompositeBrushEvaluate.comp (see docs).
+// shared CompositeBrushSdf.glsl interpreter (see docs).
 //
 // Build/run: scripts/test_composite_brush.sh
 

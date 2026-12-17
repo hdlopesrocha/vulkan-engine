@@ -51,7 +51,6 @@ public:
     // WeatherSystem plus its light collection. Called on every scene switch.
     void setActiveScene(weather::WeatherSystem* weather,
                         lighting::LightCollection* lights);
-    void setLightCollection(lighting::LightCollection* lights);
 
 private:
     weather::WeatherSystem* weather = nullptr;

@@ -11,6 +11,7 @@
 #include "../utils/Brush3dManager.hpp"
 #include "../vulkan/core/VulkanApp.hpp"
 #include "../vulkan/renderer/SceneRenderer.hpp"
+#include "../vulkan/renderer/brush/BrushSdfRenderer.hpp"
 
 namespace app {
 

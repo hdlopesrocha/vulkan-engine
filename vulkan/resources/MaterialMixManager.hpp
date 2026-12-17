@@ -52,9 +52,7 @@ public:
 
     [[nodiscard]] size_t groupCount() const { return groupCount_; }
     [[nodiscard]] size_t terrainMixerCount() const { return terrainMixerCount_; }
-    [[nodiscard]] size_t mixRefCount() const { return mixRefCount_; }
     [[nodiscard]] size_t textureMixerCount() const { return textureMixerCount_; }
-    [[nodiscard]] uint64_t uploadedRevision() const { return uploadedRevision_; }
 
 private:
     void ensureCapacity(VulkanApp* app, size_t groups, size_t terrainMixers,

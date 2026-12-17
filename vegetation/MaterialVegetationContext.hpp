@@ -28,7 +28,6 @@ public:
     }
 
     [[nodiscard]] uint32_t seed() const { return seed_; }
-    void setSeed(uint32_t seed) { seed_ = seed; }
 
 private:
     const MaterialMixEvaluator& evaluator_;

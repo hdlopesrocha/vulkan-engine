@@ -1,6 +1,8 @@
 #pragma once
 
-#include "vulkan.hpp"
+#include <vulkan/vulkan.h>
+#include <cstdint>
+#include <optional>
 
 // Queue family indices helper
 struct QueueFamilyIndices {

@@ -34,11 +34,6 @@ void PipelineHash::appendU8(std::vector<uint8_t>& out, uint8_t value) {
     out.push_back(value);
 }
 
-void PipelineHash::appendU16(std::vector<uint8_t>& out, uint16_t value) {
-    out.push_back(static_cast<uint8_t>(value & 0xffu));
-    out.push_back(static_cast<uint8_t>((value >> 8) & 0xffu));
-}
-
 void PipelineHash::appendU32(std::vector<uint8_t>& out, uint32_t value) {
     for (unsigned shift = 0; shift < 32; shift += 8)
         out.push_back(static_cast<uint8_t>((value >> shift) & 0xffu));
@@ -55,10 +50,6 @@ void PipelineHash::appendI32(std::vector<uint8_t>& out, int32_t value) {
 
 void PipelineHash::appendF32(std::vector<uint8_t>& out, float value) {
     appendU32(out, std::bit_cast<uint32_t>(value));
-}
-
-void PipelineHash::appendBool(std::vector<uint8_t>& out, bool value) {
-    appendU8(out, value ? 1u : 0u);
 }
 
 void PipelineHash::appendBytes(std::vector<uint8_t>& out, const void* data,

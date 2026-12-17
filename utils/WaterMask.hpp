@@ -34,9 +34,6 @@ public:
     // the last feature; calling it again rebuilds from the stored rings.
     void build();
 
-    bool contains(float x, float z) const;
-    bool contains(const glm::vec2 &xz) const { return contains(xz.x, xz.y); }
-
     bool empty() const { return cells_.empty() || filled_ == 0; }
     size_t cellCount() const { return filled_; }
     float coverage() const;

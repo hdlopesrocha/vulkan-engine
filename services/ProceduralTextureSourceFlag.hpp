@@ -42,5 +42,3 @@ inline constexpr bool hasSourceFlag(ProceduralTextureSourceFlag mask,
                                     ProceduralTextureSourceFlag bit) {
     return (static_cast<uint32_t>(mask) & static_cast<uint32_t>(bit)) != 0u;
 }
-
-const char* proceduralTextureAnomalyName(ProceduralTextureSourceFlag flag);

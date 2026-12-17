@@ -18,10 +18,10 @@ transform per tree instance.
 - `bool setForest(VulkanApp* app, std::span<const CardLayer> layers)` — copies each card set once and each tree transform once into two storage buffers; uploads are proportional to distinct models + trees, not cards × trees. Empty input clears.
 - `void clearInstances(VulkanApp* app)` / `void clear(VulkanApp* app)` — drops the card/tree buffers, keeps atlas/pipeline.
 - `void update(float timeSeconds, const glm::vec3& windDirection, float windStrength)` — stores the frame clock, normalizes the XZ wind direction and clamps the ambient strength; call before recording. `draw()` uses `windStrength * settings.windStrength`.
-- `void draw(VulkanApp* app, VkCommandBuffer commandBuffer, uint32_t frameIndex, VkDescriptorSet mainSet)` — records the instanced draw into an active solid colour+depth scope using scene set 0; `frameIndex` is accepted for call symmetry and currently unused. Draws only `visibleInstanceCount()` cards.
+- `void draw(VulkanApp* app, VkCommandBuffer commandBuffer, uint32_t frameIndex, VkDescriptorSet mainSet)` — records the instanced draw into an active solid colour+depth scope using scene set 0; `frameIndex` is accepted for call symmetry and currently unused. Draws only the visible prefix set by `setVisibleInstanceCount()`.
 - `bool ready() const` — pipeline, layout, descriptor set, quad buffers and `init()` are valid.
 - `bool hasContent() const` / `uint32_t instanceCount() const` — total rendered card instances (`shared cards × trees` per layer).
-- `void setVisibleInstanceCount(uint32_t count)` / `uint32_t visibleInstanceCount() const` — leading rendered card instances drawn this frame. `MyApp` trims the hidden forest tail to match the raymarch root visibility; `draw()` skips the draw entirely at 0.
+- `void setVisibleInstanceCount(uint32_t count)` — leading rendered card instances drawn this frame. `MyApp` trims the hidden forest tail to match the raymarch root visibility; `draw()` skips the draw entirely at 0.
 - `uint32_t atlasPreviewWidth() const` / `uint32_t atlasPreviewHeight() const` — CPU colour-atlas preview size (normally 256x128, 64 px per cell).
 - `glm::u8vec4 atlasPreviewPixel(uint32_t x, uint32_t y) const` — preview texel in sRGB bytes; out-of-range returns transparent black.
 

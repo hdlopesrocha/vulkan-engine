@@ -80,14 +80,6 @@ inline glm::vec3 trunkBarkColor(Family family) {
     }
 }
 
-inline bool allowsMaterial(const PlacementProfile& profile, int material) {
-    for (int allowed : profile.materials) {
-        if (allowed < 0) break;
-        if (allowed == material) return true;
-    }
-    return false;
-}
-
 inline float materialBias(const PlacementProfile& profile, int material) {
     for (size_t i = 0; i < profile.materials.size(); ++i) {
         if (profile.materials[i] < 0) break;

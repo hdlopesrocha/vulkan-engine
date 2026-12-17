@@ -6,6 +6,8 @@
 
 #include "../types/Settings.hpp"
 #include "../vulkan/renderer/SceneRenderer.hpp"
+#include "../vulkan/renderer/debug/DebugCubeRenderer.hpp"
+#include "../vulkan/renderer/debug/DebugSDFRenderer.hpp"
 #include "../world/World.hpp"
 
 namespace scene {

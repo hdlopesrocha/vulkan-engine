@@ -11,6 +11,7 @@ GPU from these nodes.
 
 | File / folder | Purpose |
 | --- | --- |
+| `NodeID.hpp` | Shared `NodeID` (`uintptr_t`) identifier used by change handlers and per-node state keys. |
 | `Octree.hpp` / `Octree.cpp` | Root `BoundingCube` plus `chunkSize`: `expand` grows the root around a shape, `apply`/`shape` run the recursive brush/SDF build, `intersect`/`getSdfAt` query the field, `heightRootToChunk` maps LoD levels to chunks. Owns the allocator, thread pool and `treeMutex`. |
 | `OctreeNode.*`, `ChildBlock.*`, `OctreeAllocator.*`, `Allocator.*` | Node record (8 SDF corners, brush/HSV/texture data, stored `lod`/`chunkLod`, type bits, children block) and the pooled block allocator that recycles nodes by index. |
 | `OctreeNodeFrame.*`, `OctreeNodeData.*`, `NodeOperationResult.hpp`, `SpaceType.hpp`, `BrushTally.hpp`, `SimplificationResult.hpp` | Per-recursion frame, traversal result, Empty/Surface/Solid classification, and the material aggregation results used when children collapse into a parent. |

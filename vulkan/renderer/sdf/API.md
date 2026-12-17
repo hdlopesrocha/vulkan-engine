@@ -60,7 +60,6 @@ per-slot glyph atlas and the offscreen color/depth targets.
 - `void setSceneDepth(VkImageView view, VkImageLayout layout, VkImage image = VK_NULL_HANDLE, uint32_t width = 0, uint32_t height = 0)` — external solid depth for occlusion and for the depth preload copy; descriptors refresh only when the view changes.
 - `void setWaterDepth(VkImageView view, VkImageLayout layout, bool enabled)` — rasterized water-surface depth for the march exit clamp; `enabled` must be false when no valid water geometry depth exists this frame.
 - `void prepareCull(VkCommandBuffer cmd)` — upload pending slot data and record the Sync2 host/transfer→shader barriers; outside a render pass, before `render()`.
-- `float getTime() const` — global SDF clock (last `updateParams` time).
 - `void render(VulkanApp* app, VkCommandBuffer& cmd, VkDescriptorSet mainDescriptorSet, uint32_t frameIdx, bool enabled = true)` — proxy-cube instanced draw to this frame's offscreen targets; leaves them `SHADER_READ_ONLY_OPTIMAL` for the composite.
 - `const SdfStats& getStats() const` / `uint32_t getContainerCount() const`
 - `void readProfile(uint32_t frameIdx)` — copy the slot's last completed GPU counters into the snapshot returned by `getStats()`; frame-thread call.

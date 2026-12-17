@@ -249,9 +249,6 @@ public:
     // frame's slot. Call OUTSIDE a render pass, before render().
     void prepareCull(VkCommandBuffer cmd);
 
-    // Global SDF clock (last updateParams time).
-    float getTime() const;
-
     // Proxy-cube instanced draw (instanceCount = container count) to this
     // frame's offscreen color+depth. Ends SHADER_READ_ONLY for composite.
     void render(VulkanApp* app, VkCommandBuffer& cmd, VkDescriptorSet mainDescriptorSet, uint32_t frameIdx, bool enabled = true);

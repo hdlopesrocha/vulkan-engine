@@ -6,17 +6,9 @@ class World;
 class FoliageRenderer;
 
 #include <vulkan/vulkan.h>
-#include "Renderer.hpp"
-#include "../core/VulkanApp.hpp"
 #include <glm/gtc/type_ptr.hpp>
 #include <cmath>
-#include "../resources/TextureArrayManager.hpp"
-#include "../resources/MaterialManager.hpp"
-#include "../resources/MaterialMixManager.hpp"
-#include "../pipeline/ShaderStage.hpp"
-#include "../../utils/FileReader.hpp"
-#include "../../math/geometry/Vertex.hpp"
-#include "../../math/geometry/Geometry.hpp"
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <array>
@@ -26,40 +18,55 @@ class FoliageRenderer;
 #include <mutex>
 #include <deque>
 #include <vector>
+
+#include "Renderer.hpp"
+#include "../resources/Buffer.hpp"
+#include "../../utils/Layer.hpp"
+#include "../../space/NodeID.hpp"
 #include "../../space/Model3DVersion.hpp"
-#include "../../space/ThreadPool.hpp"
-#include "../../services/OctreeTopologyTypes.hpp"
-#include "solid/SolidRenderer.hpp"
-#include "video/VideoRenderer.hpp"
-#include "vegetation/VegetationRenderer.hpp"
-#include "water/WaterRenderer.hpp"
-#include "post/PostProcessRenderer.hpp"
-#include "post/PostProcessSurfaceResources.hpp"
-#include "sky/SkyRenderer.hpp"
-#include "debug/DebugCubeRenderer.hpp"
-#include "debug/DebugSDFRenderer.hpp"
-#include "sdf/SdfRenderer.hpp"
-#include "wind/WindRenderer.hpp"
-#include "wind/WindRaymarchRenderer.hpp"
-#include "brush/BrushSdfRenderer.hpp"
-#include "octree/OctreeRaymarchRenderer.hpp"
-#include "tree/TreeImpostorRenderer.hpp"
-#include "indirect/IndirectRenderer.hpp"
-#include "../../weather/CloudSettings.hpp"
-#include "../../weather/AtmosphereSettings.hpp"
 #include "../streaming/TerrainStreamer.hpp"   // TerrainStreamer: async streaming orchestration
-#include "../../world/World.hpp"
 
 #include "CommandBufferState.hpp"
-#include "../LodMesh.hpp"
 #include "../PendingMeshData.hpp"
 #include "PendingDeleteEntry.hpp"
-#include "SceneLayerState.hpp"
 #include "StreamStats.hpp"
 #include "StreamCounters.hpp"
 #include "StaticTextureSignature.hpp"
 #include "Set0DescriptorBuffers.hpp"
 #include "ChunkMeshProfileRegistry.hpp"
+
+struct AtmosphereSettings;
+struct CloudSettings;
+struct OctreeNodeData;
+struct OctreeTopologyInput;
+struct PostProcessSurfaceResources;
+struct SkySettings;
+struct WaterSettings;
+class BrushSdfRenderer;
+class DebugCubeRenderer;
+class DebugSDFRenderer;
+class IndirectRenderer;
+class MaterialManager;
+class MaterialMixManager;
+class Octree;
+class OctreeRaymarchRenderer;
+class PostProcessRenderer;
+class Scene;
+struct SceneLayerState;
+class SdfRenderer;
+class SkyRenderer;
+class ThreadPool;
+class TextureArrayManager;
+class TreeImpostorRenderer;
+class VideoRenderer;
+class WaterRenderer;
+class WindRaymarchRenderer;
+class WindRenderer;
+class World;
+class SolidRenderer;
+class VegetationRenderer;
+class FoliageRenderer;
+struct LoDMesh;
 
 class SceneRenderer : public Renderer {
 public:
@@ -177,10 +184,10 @@ public:
     // ── Chunk tracking (per Scene layer, index = Layer::Id) ──
     // Slots whose chunks were erased but may be replaced (same NodeID, new
     // version). For solid/water the octree node is reused on edit, so NodeID
-    // stays stable — addMeshSlotted finds the existing entry and republishes
-    // it in place (new packed span per level, old span freed after the
-    // replacement upload completes). The old slot must survive until the new
-    // upload completes to avoid a 1-frame hole. Entries are matched by NodeID
+    // stays stable — reserve/publishGpuMeshSpan reuses the existing entry and
+    // republishes it in place (new packed span per level, old span freed after
+    // the replacement completes). The old slot must survive until the new span
+    // is published to avoid a 1-frame hole. Entries are matched by NodeID
     // and aged out after MAX_FRAMES_IN_FLIGHT frames past their birth frame.
     // ── World reference (separates world logic from rendering) ──
     // The World owns chunks, octrees, and the ChunkManager state machine.
@@ -285,13 +292,6 @@ public:
     // are skipped.
     void writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArrayManager* textureArrayManager);
     bool hasDescriptorBuffers() const { return descBuffers_.ready; }
-    // Step 3: bind frame N's descriptor buffer + set-0 offset. Activates once
-    // the main layout carries DESCRIPTOR_BUFFER_BIT (see
-    // SceneDescriptorLayout::descriptorBufferBindActive); until then this is
-    // the documented per-frame bind point for the cutover, kept uncalled so
-    // the classic set-0/set-1/set-2 binds stay valid.
-    void bindSet0ForFrame(VkCommandBuffer cmd, VulkanApp* app,
-                          VkPipelineLayout layout, uint32_t frameIndex) const;
     // Step 5 helper: true only when the descriptor-buffer bind path is live
     // (extension supported + buffers ready + layout capable). False keeps the
     // existing vkUpdateDescriptorSets path unchanged.
@@ -452,8 +452,8 @@ private:
     // *contents* still stream via memcpy into the already-bound UBO buffers.
     // While SceneDescriptorLayout::descriptorBufferBindActive() is false the
     // buffers are warm mirrors (classic sets stay authoritative); once the
-    // main layout flips to DESCRIPTOR_BUFFER_BIT, bindSet0ForFrame() becomes
-    // the bind path and classic set-0 writes stop.
+    // main layout flips to DESCRIPTOR_BUFFER_BIT, the descriptor-buffer bind
+    // path becomes active and classic set-0 writes stop.
     // Offsets cover the set-0 bindings in use (binding 11 stays absent —
     // legacy cubemap removed).
     Set0DescriptorBuffers descBuffers_;

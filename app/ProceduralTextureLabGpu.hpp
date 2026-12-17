@@ -44,13 +44,11 @@ public:
         return static_cast<uint32_t>(table_.header.x);
     }
     [[nodiscard]] float maxReliefMeters() const { return table_.mapping.w; }
-    [[nodiscard]] float maxBoundLq() const { return table_.mapping.z; }
     [[nodiscard]] uint64_t uploadCount() const { return uploadCount_; }
     [[nodiscard]] uint64_t uploadedBytes() const { return uploadedBytes_; }
     [[nodiscard]] uint64_t lastUploadedRevision() const { return lastRevision_; }
     [[nodiscard]] uint64_t lastUploadBytes() const { return lastUploadBytes_; }
     [[nodiscard]] uint64_t lastChangedEntries() const { return lastChangedEntries_; }
-    [[nodiscard]] double lastPackMs() const { return lastPackMs_; }
     [[nodiscard]] double lastUploadMs() const { return lastUploadMs_; }
 
 private:

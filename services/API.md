@@ -10,22 +10,6 @@ Minimal service lifecycle interface.
 - `virtual void init(VulkanApp* app) = 0`
 - `virtual void cleanup() = 0`
 
-### `TextureMixer` (`TextureMixer.hpp`)
-Perlin generation compute pipeline writing stacked texture-array layers.
-- `TextureMixer()`
-- `void init(VulkanApp* app, class TextureArrayManager* textureArrayManager)`
-- `void generateInitialTextures(std::vector<MixerParameters> &mixerParams)`
-- `void enqueueGenerate(const MixerParameters &params, int map = -1)` — queues from the UI thread; `map`: -1 all, 0 albedo, 1 normal, 2 bump, 3 roughness, 4 AO.
-- `void flushPendingRequests(VulkanApp* app)` — synchronously flushes queued requests.
-- `void pollPendingGenerations(VulkanApp* app)` — polls async fences and fires callbacks.
-- `size_t getPendingGenerationCount()`
-- `uint32_t getLayerWidth() const`, `uint32_t getLayerHeight() const`
-- `void generatePerlinNoise(VulkanApp* app, MixerParameters &params, int map = -1)`
-- `VkDescriptorSet getPreviewDescriptor(int map, uint32_t layer)`
-- `VkDescriptorSet getNoiseDescriptor(uint32_t layer)` — samples only the layer alpha.
-- `uint32_t getArrayLayerCount() const`
-- `void attachTextureArrayManager(TextureArrayManager* tam)`
-
 ### `NoiseTextureLibrary` (`NoiseTextureLibrary.hpp`)
 Owns the precomputed, seamless noise texture array sampled by both material-mixing levels (`shaders/includes/noise/MixNoise.glsl`, set 0 binding 14). One R8 2D array keeps the bandwidth minimal; groups/mixers reference a slice by index.
 - Constants: `static constexpr uint32_t kDefaultResolution = 256`, `kDefaultSliceCount = 8`.
@@ -123,13 +107,13 @@ GPU water-droplet simulation (spawn/integrate/spatial hash/contact solve/finaliz
 
 ### Procedural SDF graph and studio definitions
 
-- `ProceduralSdfNodeOp` (`ProceduralSdfNodeOp.hpp`) — `enum class : uint32_t` with 57 operators (Transform, Repeat, Instance, ResetDomain; Sphere..FracturedSolid; NoisePerlin..NoiseWave; CsgUnion..CsgMaterialUnion; Displace, Strata, Terrace, Fracture, Erosion; RealismWeathering..RealismMineral; MaterialTint), `kProceduralSdfNodeOpCount`. Helpers: `proceduralSdfNodeOpName/Category/Description()`, `proceduralSdfNodeOpFromName()`, required/optional input queries, role predicates (`IsDomain/Primitive/Noise/Csg/Displacement/Realism/Material`) and `proceduralSdfNodeParamName(op, bank, component)`.
+- `ProceduralSdfNodeOp` (`ProceduralSdfNodeOp.hpp`) — `enum class : uint32_t` with 57 operators (Transform, Repeat, Instance, ResetDomain; Sphere..FracturedSolid; NoisePerlin..NoiseWave; CsgUnion..CsgMaterialUnion; Displace, Strata, Terrace, Fracture, Erosion; RealismWeathering..RealismMineral; MaterialTint), `kProceduralSdfNodeOpCount`. Helpers: `proceduralSdfNodeOpName()`/`proceduralSdfNodeOpDescription()`, required/optional input queries, role predicates (`IsDomain/Primitive/Noise/Csg/Displacement/Realism/Material`) and `proceduralSdfNodeParamName(op, bank, component)`.
 - `ProceduralSdfGraphNode` (`ProceduralSdfGraphNode.hpp`) — `op`, `inputA`, `inputB`, `material`, `scaleLevel`, `seed`, `enabled`, `paramsA[4]`, `paramsB[4]`; `kProceduralSdfNoInput`, `kProceduralSdfGraphMaxNodes = 24`, `kProceduralSdfGraphMaxMaterials = 6`.
 - `ProceduralSdfGraphMaterial` (`ProceduralSdfGraphMaterial.hpp`) — independent slot: `albedo`, `roughness`, `metallic`, `wetness`, `reliefScale`, `aoStrength`, `role`.
 - `ProceduralSdfGraph` (`ProceduralSdfGraph.hpp`) — `version`, `flags`, `outputNode`, `macroScale`, `mediumScale`, `microScale`, `materials[6]`, `nodes`; `makeProceduralSdfGraphNode()`, `addProceduralSdfGraphNode()`, `removeProceduralSdfGraphNode()`, `moveProceduralSdfGraphNode()`, `resetProceduralSdfGraph()`, `proceduralSdfGraphHash()`.
 - `ProceduralSdfGraphValidation` (`ProceduralSdfGraphValidation.hpp`) — `bool valid/complete`, node-role/scale/material counts, `qualityScore`, `errors`, `warnings`; `bool validateProceduralSdfGraph(const ProceduralSdfGraph&, ProceduralSdfGraphValidation* = nullptr)`.
 - `packProceduralSdfGraphGpu(const ProceduralSdfGraph&, uint32_t baseMaterial, ProceduralSdfGraphGpu& out)` (`ProceduralSdfGraphGpuPack.hpp`) — deterministic std430 graph packing.
-- `ProceduralTextureSourceFlag` (`ProceduralTextureSourceFlag.hpp`) — bitmask anomaly/wetness flags plus bitwise helpers and `proceduralTextureAnomalyName()`.
+- `ProceduralTextureSourceFlag` (`ProceduralTextureSourceFlag.hpp`) — bitmask anomaly/wetness flags plus bitwise helpers.
 - `ProceduralTextureSourceMetrics` (`ProceduralTextureSourceMetrics.hpp`) — per-pack measured albedo/palette/luminance/height/normal/occlusion/roughness metrics, recommended technique, wetness target, anomaly flags, category/rationale/notes; `const ProceduralTextureSourceMetrics& proceduralTextureSourceMetrics(uint32_t baseIndex)`.
 - `ProceduralTextureStudioDefinition` (`ProceduralTextureStudioDefinition.hpp`) — `id`, `name`, `category`, `subtype`, `description`, `source`, `graph`, `referenceMaps[5]`, `parameters`, `quality`, `graphHash`, `validationSummary`. Supporting records: `ProceduralTextureReferenceMap`, `ProceduralTextureStudioParameter`, `ProceduralTextureQualityInfo`, `ProceduralTextureQualityTier` (`proceduralTextureQualityTierName()`).
 - `proceduralTextureStudioDefinitions()` / `proceduralTextureStudioDefinition(uint32_t baseIndex)` / `copyProceduralTextureStudioGraph(uint32_t baseIndex, ProceduralSdfGraph& out)` (`ProceduralTextureStudioCatalog.hpp`) — cached all-113 catalogue and graph copy.
@@ -147,7 +131,7 @@ GPU-only procedural material generator for the 113 source materials; packs 288-b
 - `bool initialize(VulkanApp* app, TextureArrayManager* textures, MaterialManager* materialManager, const MaterialMixLibrary* mixLibrary, BrushMap* brushMap, uint32_t sourceCount, const std::vector<uint32_t>& poolLayers)` — creates the 8-binding compute descriptor layout (binding 0 288-byte params SSBO; 1 RGBA32F surface intermediate; 2–6 RGBA8 albedo/normal/height/roughness/AO slot views; 7 shared RGBA8 preview output), four pipelines (surface, normal, preview, and the two-binding thumbnail pass), the 64x64x113 RGBA8 thumbnail image2DArray with per-layer views, descriptors and timestamp queries; validates pool layers, publishes loaded fallback mappings and generates base 0. Thumbnail generation itself is deferred until `requestThumbnails()`. Returns false on invalid input.
 - `void shutdown(VulkanApp* app)` — releases generator-owned intermediates, preview and thumbnail images/views, cached ImGui descriptors, output views, parameter buffer and query pool while the device is valid.
 - `bool ready() const`, `uint32_t baseCount() const`, `uint32_t poolSlotCount() const`, `uint32_t poolLayer(uint32_t slot) const`, `uint32_t resolution() const`.
-- `ProceduralTextureSettings& settings(uint32_t base)`, `const ProceduralTextureSettings& settings(uint32_t base) const` — editable profiles for base 0..112.
+- `ProceduralTextureSettings& settings(uint32_t base)` — editable profiles for base 0..112.
 - `int slotForBase(uint32_t base) const`, `uint32_t layerForBase(uint32_t base) const`, `bool isBaseGenerated(uint32_t base) const`, `bool isBaseDirty(uint32_t base) const`, `uint32_t generatedBaseCount() const`.
 - `void resetBase(uint32_t base)` — restores authored catalogue defaults and queues regeneration; `void notifyEdited(uint32_t base)` — coalesces/throttles the next GPU update; `void selectPreview(uint32_t base)` — chooses the combined-preview target and assigns a cache slot.
 - `void ensureBase(uint32_t base, bool generateNow = false)`, `void ensureBrush(int brush, bool generateNow = false)`, `void ensureAllGroupMaterials(bool generateNow = false)` — assign cache slots for every base needed by a brush (Material Group, terrain-mixer and explicit texture-mixer members are resolved through `MaterialMixLibrary`), evicting LRU slots when full; `generateNow` generates them synchronously.
@@ -161,26 +145,17 @@ GPU-only procedural material generator for the 113 source materials; packs 288-b
 - `bool generateThumbnailsNow(VulkanApp* app)` — synchronous one-dispatch thumbnail generation for all bases (`groups x groups x baseCount`), evaluating the shared 3D material adapter and preview lighting into 64x64 RGBA8 layers and transitioning the image back to `SHADER_READ_ONLY_OPTIMAL`.
 - `void invalidateImGuiDescriptors()` — drops cached preview/thumbnail ImGui-pool descriptor handles before an ImGui backend/pool recreation; getters re-register against the new pool.
 - Profile edits (`notifyEdited()`) mark the thumbnails pending; `update()` refreshes them with the same edit debounce once `requestThumbnails()` was called.
-- `const Stats& stats() const`, `void setDebounceSeconds(float minIntervalSeconds, float settleSeconds)`, `void logState(const char* tag, uint32_t base) const`.
+- `const Stats& stats() const`, `void logState(const char* tag, uint32_t base) const`.
 - `static ProceduralTextureParamsGpu packParameters(uint32_t base, const ProceduralTextureSettings& settings, uint32_t resolution, const ProceduralSdfSettings* quality = nullptr)`, `static bool settingsEqual(const ProceduralTextureSettings& a, const ProceduralTextureSettings& b)`.
 - `void setQuality(const ProceduralSdfSettings& quality)` / `const ProceduralSdfSettings& quality() const` — apply a universal SDF quality preset (detail/shading multipliers, fBm octaves, pebble candidate radius, LOD filter, evaluation budget). Repacks the live scene table immediately and queues assigned baked slices/thumbnails; never moves repetition positions/seeds or disables SDF geometry.
 - `bool saveProfiles(const std::string& path) const` / `bool loadProfiles(const std::string& path)` — versioned (`PROCPRO1` v2) persistence of all 113 profiles plus quality preset; missing/older files fall back to defaults, enum values are sanitized.
 - `const Buffer& sceneParamsBuffer() const`, `VkDeviceSize sceneParamsBufferSize() const` — host-coherent 113 × 288-byte scene profile table for set 0 binding 45 (updated by `syncSceneParam()`/`syncAllSceneParams()` on init/edit/regeneration).
 - `void setActiveLabComposition(bool active, float maxReliefMeters)` — includes the reserved Procedural Texture Lab brush in active procedural/SDF flags and the max SDF relief bound without touching base profiles or cache slots; `refreshActiveProceduralBases()` skips lab brushes instead of treating them as unresolved catalogue bases.
 - `void setActiveSceneBrushes(const std::vector<int32_t>& rawBrushes)` — set the active raw signed brush indices (MSB preserved) referenced by the active raymarch table/material mix; expands procedural brushes and explicit Texture Mixer entries carrying per-entry MSB into procedural base profile indices, cached until the brush list or mix-library revision changes. Unconfigured generators and unresolvable non-empty procedural brush sets keep the conservative all-profile fallback.
-- `void setActiveProceduralBrushes(const std::vector<uint32_t>& bases)` — convenience overload marking the supplied (MSB-stripped) base indices as procedural. `activeProceduralBrushConfigured()` reports whether either setter has run.
 - `bool hasActiveProceduralMaterials() const` — true when an active procedural profile has `sdfEnabled` (live 3D material shading); drives `MyApp` variant selection.
 - `float maxSdfReliefMeters() const` — largest active procedural profile's conservative 3D SDF displacement bound in metres; drives root rejection box expansion.
 - `bool hasActiveSdfMaterials() const` — true when an active procedural profile has `sdfEnabled`, positive `sdfRelief`, `relief` and `bumpAmplitude` (live 3D CSG relief); drives `ubo.displacementEnabled`/`displacementMaxBound` and the procedural trace variant. Used by `MyApp::preRenderPass()`.
 - Nested `Stats`: `generations`, `dispatches`, `totalDispatches`, `previewDispatches`, `cacheEvictions`, `lastCpuMs`, `lastGpuTotalMs`, `lastStageMs[2]`, `lastPreviewMs`, `avgCpuMs`, `lastUpdateLatencyMs`, `intermediateBytes`, `previewBytes`, `poolSlots`, `assignedSlots`, `generatedBases`, `width`, `height`, `timestampsSupported`, `lastBase`, `lastFamily`, `lastSubtype`.
-
-### `CompositeBrushCompute` (`CompositeBrushCompute.hpp`)
-Synchronous compute evaluator for the cached compiled recursive brush program.
-- `static constexpr uint32_t kMaxSamples = 4096`
-- `void init(VulkanApp* app, VkDescriptorSetLayout brushSetLayout, VkDescriptorSet brushSet)` — creates the pipeline (set 0 = positions/distances, set 1 = the shared brush set) and host-visible buffers. Typically passed `BrushSdfRenderer::getParamsDescriptorSet(frameIndex)` and the brush layout.
-- `void destroy(VulkanApp* app)`
-- `bool ready() const`
-- `std::vector<float> evaluate(std::span<const glm::vec4> positions)` — one signed distance per sample; empty on error/too many samples. Blocks on a one-shot command buffer.
 
 ## Structs and enums
 
@@ -192,7 +167,6 @@ Synchronous compute evaluator for the cached compiled recursive brush program.
 | `ProceduralTextureInfo` | `ProceduralTextureCatalog.hpp` | `const char* name`, `ProceduralTextureFamily family`, `uint32_t defaultSubtype` | 113-entry source catalogue (`kProceduralTextureBaseCount = 113`) indexed by source material layer; `proceduralTextureInfo()`, `proceduralTextureMaterialName()`. |
 | `ProceduralSdfGraphNode` | `ProceduralSdfGraphNode.hpp` | `op`, `inputA`, `inputB`, `material`, `scaleLevel`, `seed`, `enabled`, `paramsA[4]`, `paramsB[4]` | Bounded graph node; 24-node/six-material limits in same headers. |
 | `ProceduralTextureStudioDefinition` | `ProceduralTextureStudioDefinition.hpp` | identity/description, `source` metrics, `graph`, `referenceMaps[5]`, `parameters`, `quality`, `graphHash`, `validationSummary` | One individual definition per source pack (113 total); per-map `ProceduralTextureReferenceMap` records resolution/SPEC/generated/anomaly flags. |
-| `MixerParameters` | `MixerParameters.hpp` | `targetLayer`, `primaryTextureIdx`, `secondaryTextureIdx`, `perlinScale=8`, `perlinOctaves=4`, `perlinPersistence=0.5`, `perlinLacunarity=2`, `perlinBrightness=0`, `perlinContrast=5`, `perlinSeed=12345`, `perlinTime=0` | Per-generation compute parameters. |
 | `AudioFeatures` | `AudioFeatures.hpp` | `instantAmplitude`, `amplitude`, `bassEnergy`, `midEnergy`, `highEnergy`, `beatIntensity`, `sampleRate`, `valid` | Normalized `0..1` except `sampleRate`; consumed by the music UI and reactive water. |
 | `AudioWindowType` | `AudioWindowType.hpp` | `Hann=0`, `Hamming`, `Blackman`, `Rectangular` | Pre-FFT window. |
 | `VideoTextureService::VideoState` | `VideoTextureService.hpp` | `name`, `path`, `backend`, `codec`, `width`, `height`, `duration`, `fps`, `frameCount`, `keyframeCount`, `compressedBytes`, `slot`, `layer`, `playing`, `looping`, `rate`, `clock`, `frameTime`, `decodePending`, `visible`, `framesDecoded`, `framesSubmitted`, `framesUploaded`, `uploadsCoalesced`, `uploadsSkippedInvisible`, `uploadsSkippedPaused`, `seeks`, `requestsServed`, `requestsSuperseded`, `cacheHits`, `loopCacheHits`, `loopCacheBytes`, `avgDecodeMs`, `avgSeekMs`, `avgConvertMs`, `avgMipMs`, `avgSubmitMs`, `avgUploadLatencyMs`, `lastUploadMs`, `uploadsPerSecond`, `gpuYuvBytes`, `stagingBytes` | Thread-safe snapshot of one clip. `slot` is logical, `layer` is the physical array layer currently sampled. `framesSubmitted` counts uploads handed to the queue, `framesUploaded` counts those retired by their fence; the stage timings are CPU record/submit times plus fence-callback latency, not GPU timestamps. |
@@ -222,7 +196,7 @@ Synchronous compute evaluator for the cached compiled recursive brush program.
 
 ## Contracts
 
-- `TextureMixer`, `ProceduralMaterialGenerator`, `VideoTextureService`, `ImpostorService`, `OctreeTopologyCompute` and `ParticlePhysicsSim` own Vulkan resources and require an initialized device; `TextureMixer` and `ProceduralMaterialGenerator` take `VulkanApp*` per call while the others store/init with it.
+- `ProceduralMaterialGenerator`, `VideoTextureService`, `ImpostorService`, `OctreeTopologyCompute` and `ParticlePhysicsSim` own Vulkan resources and require an initialized device; `ProceduralMaterialGenerator` takes `VulkanApp*` per call while the others store/init with it.
 - `ProceduralMaterialGenerator` writes cache layers in the existing material arrays mapped through `BrushMap[kProceduralBrushMapOffset + base]` (33 reused legacy mixer layers + 8 appended reserve layers = 41 cache slots) and owns the host-coherent 113-record `sceneParamsBuffer()` published at scene set 0 binding 45 for live 3D SDF geometry/shading. Its 288-byte parameter SSBO mirrors `ProceduralTextureParamsGpu`; the shared preview and 64x64 thumbnail compute passes reuse the same `ProceduralTextureFields.glsl` evaluator and `ProceduralPreview.glsl` lighting helper, with thumbnail array scratch 1.8 MiB and no CPU readback. `setActiveSceneBrushes()` receives the active raymarch table's raw referenced brush indices and expands procedural brushes plus explicit Texture Mixer entries with per-entry MSB through `MaterialMixLibrary`, scoping `hasActiveProceduralMaterials()`, `hasActiveSdfMaterials()` and `maxSdfReliefMeters()` to procedural bases actually referenced by the active scene/material mix (conservative all-profile fallback only when unconfigured or an active procedural brush cannot be resolved), feeding the raymarch rejection bound and octree shader-variant choice. Updates coalesce/throttle and never read back in the normal path. See [`../docs/procedural_materials.md`](../docs/procedural_materials.md).
 - `NoiseTextureLibrary` owns one `R8_UNORM` `sampler2DArray` and its sampler. Slices are generated once at bring-up and never regenerated per frame or per chunk; `math/NoiseFieldCpu` mirrors the same base generation settings for CPU evaluation. The array is bound at set 0 binding 14 and its slice count bounds `GroupMixerSettings::noiseLayer` (validated by `MaterialMixLibrary::validate`).
 - The topology pass has no CPU fallback: on span overflow the chunk's reservation is released, grown and retried; a chunk the provider still cannot fit is dropped.

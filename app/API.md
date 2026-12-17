@@ -68,7 +68,6 @@ with SemiBold headings); `Classic` restores the stock ImGui dark style and font
 captured from `VulkanApp::initImGui`.
 - `void loadImGuiThemeFonts()` — builds the classic and futuristic font families and merges Font Awesome into both; call once while the font atlas is editable.
 - `void applyImGuiTheme(Settings::UiTheme theme)` — applies the style and selects the font family in the current ImGui context; no-op without a context.
-- `Settings::UiTheme currentImGuiTheme()` — the last applied theme.
 - `ImFont* headingFont()` — SemiBold heading face under `Futuristic`, the classic body face under `Classic`; null before `loadImGuiThemeFonts()`.
 
 ### `DropletController` (`DropletController.hpp`)
@@ -83,7 +82,6 @@ Owns the GPU droplet simulation/renderer and the per-scene SDF collision region;
 - `void draw(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex, VkDescriptorSet mainSet, VkImageView skyView, const Settings& settings)` — draws the ray-marched droplets inside the solid color/depth scope after the terrain draw; no-op when empty.
 - `void updateStats(const Settings& settings, float frameDelta)` — throttled diagnostic readback (`VULKAN` droplet stats).
 - `bool ready() const` — readiness query for the owned simulation.
-- `uint32_t drawCount() const` — particles drawn in the last dispatch/draw pair.
 
 ### `GpuProfiler` (`GpuProfiler.hpp`)
 
@@ -143,4 +141,4 @@ Exclusive cross-process application lock built on `flock(2)`; `main()` acquires 
 - `bool initialize(VulkanApp* app)` — allocates the fixed 215632-byte host-visible/host-coherent composition + graph table buffer and publishes a zero table; `void shutdown(VulkanApp* app)` destroys it. The first `uploadIfChanged()` publishes the header, entries, `definitionGraphs[113]` and `entryGraphs[8]` together.
 - `bool ready() const`, `const Buffer& buffer() const`, `VkDeviceSize size() const`, `const ProceduralLabGpuTable& table() const`.
 - `bool uploadIfChanged(VulkanApp* app, const ProceduralTextureLabState& state, const ProceduralSdfSettings* quality, float* cpuPackMs = nullptr, float* uploadMs = nullptr)` — revision-gated pack + diffed persistent-mapping copy of changed header/entry records, definition-graph block and per-entry graph records; returns true when bytes changed.
-- `uint32_t activeEntryCount() const`, `float maxReliefMeters() const`, `float maxBoundLq() const`, `uint64_t uploadCount() const`, `uint64_t uploadedBytes() const`, `uint64_t lastUploadedRevision() const`, `uint64_t lastUploadBytes() const`, `uint64_t lastChangedEntries() const`, `double lastPackMs() const`, `double lastUploadMs() const`.
+- `uint32_t activeEntryCount() const`, `float maxReliefMeters() const`, `uint64_t uploadCount() const`, `uint64_t uploadedBytes() const`, `uint64_t lastUploadedRevision() const`, `uint64_t lastUploadBytes() const`, `uint64_t lastChangedEntries() const`, `double lastUploadMs() const`.

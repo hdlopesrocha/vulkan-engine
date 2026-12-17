@@ -16,7 +16,6 @@
 class TestSceneLoader : public SceneLoaderCallback, public TestObjectCatalog {
 public:
     void setSelectedShape(TestShape shape) { scene_.setShape(shape); }
-    TestShape selectedShape() const { return scene_.shape(); }
     void setTextConfig(const TestTextConfig& config) {
         textConfig_ = config;
         TestObjectCatalog::setTextConfig(config);

@@ -98,9 +98,9 @@ colour/roughness; the grain channel uses the analytic periodic `proc3Wave1`).
 Shading evaluates `procEvaluateMaterial3D()` at the true CSG hit point for
 albedo/roughness/AO and component percentages, building `Proc3Fields` once and
 reusing it for weights/relief/colour/roughness/AO. The raster
-TES `applyDisplacement()` / `materialDisplacementLod()` helpers remain a
-bounded scalar fallback for non-ray-marched geometry; the octree raymarcher is
-the authoritative terrain path. The baked texture arrays remain fallback/
+tessellation path and its `applyDisplacement()` helper were removed with the
+unused solid shader family; the octree raymarcher is the authoritative terrain
+path. The baked texture arrays remain fallback/
 preview when the live 3D path or global displacement is disabled.
 `MyApp::preRenderPass()` passes the active procedural/raw brush indices from the
 published raymarch table to the generator, folds the active
@@ -114,7 +114,7 @@ displacement master to ray-march the live 3D CSG materials.
 points are built as flat modules (`OCTREE_NO_PROCEDURAL_SDF`) that exclude
 `ProceduralMaterialScene.glsl`/`ProceduralMaterial3D.glsl` and every
 `d.procedural`/`proc3*` branch from `DisplacementField.glsl`,
-`RaymarchPrelude.glsl`, `solid/Displacement.glsl` and
+`RaymarchPrelude.glsl` and
 `MaterialMixSample.glsl`, plus full procedural modules. Procedural
 trace/telemetry modules additionally define `OCTREE_PROCEDURAL_GEOMETRY_ONLY`:
 only the geometry solid/gap evaluator (`procMaterial3DSolidWorld`) is compiled,

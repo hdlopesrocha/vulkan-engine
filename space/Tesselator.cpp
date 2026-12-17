@@ -1,3 +1,4 @@
+#include "../math/geometry/Vertex.hpp"
 #include "Tesselator.hpp"
 #include "../types/BrushIndex.hpp"
 #include "Octree.hpp"

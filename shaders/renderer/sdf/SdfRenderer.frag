@@ -1,6 +1,5 @@
 #version 450
 
-#include "../../types/Bullet.glsl"
 #include "../../types/SdfContainer.glsl"
 #include "../../types/SdfDefinition.glsl"
 #include "../../types/SdfDeformFlags.glsl"
@@ -9,7 +8,6 @@
 #include "../../types/SdfInstance.glsl"
 #include "../../types/SdfMaterial.glsl"
 #include "../../ubo/SdfParamsUBO.glsl"
-#include "../../types/SmokeBulletState.glsl"
 #include "../../types/SmokeSample.glsl"
 
 // Generic SDF raymarcher: surface + volume + emissive + transparent modes

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "../core/vulkan.hpp"
+#include <vulkan/vulkan.h>
+#include <cstdint>
 #include "../../third_party/VulkanMemoryAllocator/include/vk_mem_alloc.h"
 
 struct TextureImage {

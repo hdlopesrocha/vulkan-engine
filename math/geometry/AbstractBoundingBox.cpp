@@ -1,4 +1,5 @@
 #include "AbstractBoundingBox.hpp"
+#include "BoundingSphere.hpp"
 #include "../Math.hpp"
 #include "BoundingCube.hpp"
 

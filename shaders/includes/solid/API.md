@@ -1,11 +1,9 @@
 # `shaders/includes/solid/` API
 
-Terrain-pipeline stage bodies and shading helpers shared by the tessellated solid path and the octree raymarch shading body, including the two-level hierarchical material mixing core.
+Shading helpers shared by the octree raymarch shading body and the brush preview, including the two-level hierarchical material mixing core.
 
 ## Entry points / bindings
 
-- `SolidTesc.glsl` defines the tessellation control stage `void main()` and its `layout(vertices = 3) out`. It is included by [`../../renderer/solid/SolidRenderer.tesc`](../../renderer/solid/SolidRenderer.tesc).
-- `SolidTese.glsl` defines the tessellation evaluation stage `void main()` and its `layout(triangles, equal_spacing, cw) in`. It is included by [`../../renderer/solid/SolidRenderer.tese`](../../renderer/solid/SolidRenderer.tese).
 - `SolidSurface.glsl` defines `void shadeSolidSurface(vec3 geomNormalOverride)`, which writes the global `outColor`; it is not an entry point by itself.
 - `MaterialMixCore.glsl` declares the mixing tables and is a pure helper library; it also declares the noise binding transitively through `MixNoise.glsl`. `MaterialMixSample.glsl` adds `evaluateCornerMix()`.
 
@@ -23,12 +21,9 @@ Required before inclusion:
 
 | File | Requirements |
 |------|--------------|
-| `SolidTesc.glsl` | `ubo`, `Locations.glsl`, `materials[]` / `materialNamed()` |
-| `SolidTese.glsl` | `ubo`, `Locations.glsl`, `Textures.glsl`, `Common.glsl`, `Displacement.glsl`; `SHADOW_PASS` selects the depth-only interface |
 | `SolidSurface.glsl` | `ubo`, textures, the solid varyings (`fragUV`, `fragNormal`, `fragPosWorld`, `fragPosWorldNotDisplaced`, `fragTexIndices`, `fragTextureTypes`, `fragTexWeights`, `fragHSV`), `solidShadowTrace()`, triplanar helpers, `brush` (set 1 binding 0), `outColor`, `fragSdfAO`, optional `fragSnowCoverage`; it includes `MaterialMixSample.glsl` itself |
 | `MaterialMixCore.glsl` | nothing beyond set 0 (it pulls `../noise/MixNoise.glsl`); `materialNamed()` is not required |
 | `MaterialMixSample.glsl` | `MaterialMixCore.glsl`, `Textures.glsl` (`albedoArray`, `normalArray`, `heightArray`), `SceneBindings.glsl` (procedural profile table binding 45; omitted under `OCTREE_NO_PROCEDURAL_SDF`), `materials[]` / `materialNamed()`, triplanar helpers (`computeTriplanarAlbedoUVs`, `computeTriplanarNormalBlended`, `computeTriplanarRoughnessDominant`, `computeTriplanarAODominant`), `brushLayer()`, `dominantMappingUV()`, `applyNormalConvention()` |
-| `Displacement.glsl` | `materials[]`, `TextureMapping.glsl`, `ubo`, `SceneBindings.glsl` (procedural profile table binding 45; procedural include and branches compiled out under `OCTREE_NO_PROCEDURAL_SDF` or `OCTREE_PROCEDURAL_GEOMETRY_ONLY`) |
 | `Triplanar.glsl` | `materials[]`, `Textures.glsl`, `ubo` |
 | `TangentBasis.glsl` | none |
 
@@ -37,17 +32,10 @@ Required before inclusion:
 ### Tessellation stages
 
 - `float computeEdgeTess(vec3 a, vec3 b, int brushA, int brushB)` — per-edge tessellation level from distance and the deterministic lower valid brush index (`brushIsValid()` accepts negative procedural brushes); uses `brushBaseIndex()` for the material record; symmetric for adjacent patches.
-- `void main()` — `SolidTesc.glsl`: passes varyings through, compresses the three brush indices (MSB preserved) to up to three unique slots, writes per-edge/inside tess levels.
-- `void main()` — `SolidTese.glsl`: barycentric interpolation, material displacement, world position/normal/UV and the fragment varyings (or `VARY_POSWORLD` only under `SHADOW_PASS`); preserves full brush indices in `fragTexIndices` and uses `brushBaseIndex()` for material settings.
 
 ### Surface shading
 
 - `void shadeSolidSurface(vec3 geomNormalOverride)` — full terrain shading into `outColor`: per-corner hierarchical material evaluation (albedo + albedo alpha/opacity), per-material mapping via the lazy per-mode hit cache (each contribution resolves its own mode; debug helpers use the dominant corner's material mode; Snow_001's own mode drives dynamic snow), dynamic snow (Snow_001 albedo/normal/roughness/AO through its mapped or triplanar path, snow opacity blends alpha toward 1, `snowWetness()` melt-crust darkening/gloss/reflection boost), direct light (including the derived `ubo.moonLight` with physical Moon direction, linear radiance, cloud-shadow transmittance and per-light softness SDF shadows; debug view 126 shows its visibility), SDF/cloud shadows, rough-lobe environment reflection (mirror sky blended toward average sky radiance with a roughness-retained Fresnel floor) and cavity-AO-attenuated direct specular, debug views. A zero `geomNormalOverride` derives the geometric normal by screen-space derivatives (raymarch parity). Snow coverage uses the analytic shading normal (stable across cells) and a derivative-anti-aliased opacity ramp. Snow texture mapping uses a fixed world-space scale, not the per-cell `fragUV`. Writes `outColor.a` as the final material opacity (1 for opaque terrain and debug views). Publishes `rmShadeOpacity` for the octree visibility-weight tests and calls `solidShadowTraceRange(..., RV_CLASS_SHADOW, shadowWeight, ...)` when compiled on the octree path.
-- `vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worldNormal, vec2 uv, ivec3 texIndices, ivec3 texTypes, vec3 weights)` — displacement for the three patch corners: loaded contributions resolve each corner material's own surface mapping mode via the prepared hit cache (`displacementCornerHeight()`), falling back to raw Triplanar/projection UVs; procedural contributions use the bounded scalar `proc3DisplacementMeters()` fallback (terrain rendering itself uses the true 3D SDF CSG path in the octree raymarcher), blended with the same barycentric weights. Under `OCTREE_NO_PROCEDURAL_SDF` or `OCTREE_PROCEDURAL_GEOMETRY_ONLY` the procedural branch is compiled out and the texture-array height blend runs.
-- `float displacementCornerHeight(int texIndex, int texType, vec3 worldPos, vec3 worldNormal, vec2 uvScale)` — height sample for one corner using its material's valid mapped UV when selected, else raw triplanar or per-vertex projection.
-- `float displacementAngularHeight(int texIndex, int texType, vec3 worldPos, float h)` — applies the legacy Angular pole-cap fade (`textureMappingAngularDerivatives` weight, zero at the spherical poles) to a sampled height so raster TES and raymarched angular displacement agree.
-- `float materialDisplacementLod(int texIndex, int texType, vec2 uv, vec3 worldPos, vec3 worldNormal)` — explicit-LOD displacement (metres) used outside the raster stage; resolves the material's own mode via `surfaceMappingEvaluatePoint` and falls back to triplanar/projection on an invalid patch; procedural brushes return `proc3DisplacementMeters()` in the full variants only.
-
 ### Hierarchical mixing (`MaterialMixCore.glsl`)
 
 - `MaterialMixResult emptyMaterialMix()` — zeroed result with `group = -1` and `scale = 1`.
@@ -108,7 +96,6 @@ The stage interfaces use the location constants from [`../Locations.glsl`](../Lo
 
 ## Contracts
 
-- `SolidTesc.glsl` must see `SceneBindings.glsl` and `Locations.glsl`; it declares the `vertices = 3` layout itself. `SolidTese.glsl` must see `Textures.glsl`, `Common.glsl` and `Displacement.glsl`; it declares the `triangles` layout itself.
 - Per-corner UV scales (`fragUVScale0/1/2`) are projected with their own scale before the barycentric colour blend; the legacy `fragUV` is the averaged scale and is kept only for debug/displacement consumers. Blending scales before projection creates a cross-term that compresses/stretches the pattern and makes it swim at cell seams.
 - `shadeSolidSurface()` also evaluates the Lab preview debug views (129–133) through `procLabDebugSample()` / `ProcLabDebug` and uses the blended metallic value to shift diffuse/specular energy; `shadeSolidSurface()` requires the caller's varyings, `ubo`, textures, `solidShadowTrace()` (and `solidShadowTraceRange()` on the octree path) and the triplanar helpers in scope. It loops every enabled directional/point light in `ubo.lightCounts` (per-light SDF shadows, finite-length for point lights), then adds the derived `ubo.moonLight` directional term using the same solid lighting loop and shadow path (softness from `moonLight.params.y`, active at night/twilight and optional via its enabled/castShadows flags), then writes `outColor` and can return early for debug views.
 - Raster fallback and octree paths evaluate the same material profile: loaded TES materials apply `(height - 0.5) * tessHeightScale`; the octree raymarch path evaluates Union/Intersection procedural materials as true 3D SDF CSG volumes (protrusions/carved voids with their own silhouettes/normals) and SurfaceShift procedural materials as a bounded scalar displacement, while the TES helper keeps a bounded scalar fallback (`proc3DisplacementMeters()` via `procMaterial3DShiftWorld`) for non-ray-marched geometry. `materialDisplacementLod()` is the explicit-LOD twin. `evaluateCornerMix()` evaluates procedural contributions from the same profile table and component percentages at the undisplaced world position; loaded contributions preserve surface mapping; procedural water boosts reflection strength and smooths the normal/roughness/AO response.

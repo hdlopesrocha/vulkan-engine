@@ -6,11 +6,6 @@
 LandBrush::LandBrush(int textureMixerBrush, glm::vec3 hsv)
     : textureMixerBrush_(textureMixerBrush), hsv_(hsv) {}
 
-void LandBrush::setTextureMixerBrush(int brush, glm::vec3 hsv) {
-    textureMixerBrush_ = brush;
-    hsv_ = hsv;
-}
-
 int LandBrush::paint(const OctreeNode& o) const {
     (void)o;
     return isValidBrush(textureMixerBrush_) ? textureMixerBrush_ : LAND_BRUSH_INDEX;

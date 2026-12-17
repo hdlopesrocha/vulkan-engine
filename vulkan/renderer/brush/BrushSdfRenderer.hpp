@@ -60,16 +60,6 @@ public:
     // Passing nullptr disables composite evaluation (single-brush path).
     void setCompositeProgram(uint32_t frameIndex, const CompiledCompositeBrush* program);
 
-    VkBuffer compositeInstructionBuffer(uint32_t frameIndex) const {
-        return compositeInstructions_[frameIndex % BRUSH_FRAMES].buffer;
-    }
-    VkBuffer compositeParameterBuffer(uint32_t frameIndex) const {
-        return compositeParameters_[frameIndex % BRUSH_FRAMES].buffer;
-    }
-    VkBuffer compositePrimitiveBuffer(uint32_t frameIndex) const {
-        return compositePrimitives_[frameIndex % BRUSH_FRAMES].buffer;
-    }
-
     // Params descriptor set (set=1) consumed by both the preview pipeline and
     // SolidRenderer's draws.
     VkDescriptorSet getParamsDescriptorSet(uint32_t frameIndex) const {

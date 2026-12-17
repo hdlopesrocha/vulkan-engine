@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
+
 #include <algorithm>
 #include <iostream>
 #include <limits>

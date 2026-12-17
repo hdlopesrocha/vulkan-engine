@@ -11,14 +11,12 @@ Owns one FreeType `FT_Library`/`FT_Face` and one HarfBuzz face/font. Not copyabl
 - `FontFace()` / `~FontFace()`
 - `bool load(const std::string& path, std::string& error)` — resolves `path`, `bin/path`, `../path`, reads the bytes, creates FreeType/HarfBuzz, computes the content hash and metrics.
 - `void unload()` / `bool loaded() const`
-- `const std::string& resolvedPath() const`
 - `uint64_t fontHash() const` — FNV-1a over the font bytes (cache identity).
 - `const FontMetrics& metrics() const`
 - `bool shapeLine(std::string_view utf8, std::vector<ShapedGlyph>& out, std::string& error) const` — HarfBuzz shaping for one line; advances/offsets are font units.
 - `bool glyphOutline(uint32_t glyphId, GlyphOutline& out, std::string& error) const` — FreeType `FT_Outline_Decompose` without scale/hinting/bitmap; coordinates normalized to em.
 - `float glyphAdvanceEm(uint32_t glyphId) const`
 - `bool glyphMetrics(uint32_t glyphId, GlyphMetrics& out, std::string& error) const` — unscaled advance, `(horiBearingX, horiBearingY)` and box extent in em.
-- `float kerningEm(uint32_t leftGlyph, uint32_t rightGlyph) const` — legacy `kern` table, em units (shaping already applies GPOS kerning).
 - `uint32_t glyphIndex(uint32_t codepoint) const`
 
 ### `GlyphOutline` (`GlyphOutline.hpp`)
@@ -33,9 +31,9 @@ Vector outline in em units.
 ### `GlyphProfile2D` (`GlyphProfile2D.hpp`) — public `SignedDistance2D`
 2D profile view of a finalized glyph outline in em units, centred on the outline bounding-box centre; `x` is radial and `y` axial when revolved.
 - `GlyphProfile2D(std::shared_ptr<const GlyphOutline> outline, glm::vec2 outlineCenterEm)`
-- `float distance(const glm::vec2& p) const override` — `outline->distance(p + centerEm)`; far fallback `1e5` when empty.
+- `float distance(const glm::vec2& p) const override` — `outline->distance(p + outlineCenterEm)`; far fallback `1e5` when empty.
 - `float maxRadius() const override` — `length(halfExtentEm)`, clamped to at least `1e-4`.
-- `const std::shared_ptr<const GlyphOutline>& outline() const`, `glm::vec2 centerEm() const`, `glm::vec2 halfExtentEm() const`
+- `const std::shared_ptr<const GlyphOutline>& outline() const`, `glm::vec2 halfExtentEm() const`
 
 ### `GlyphSdf` (`GlyphSdf.hpp`)
 Immutable R16 SDF of one glyph. `0.5 - d/(2*rangeEm)` encoding, row 0 = local bottom.
@@ -47,7 +45,7 @@ Immutable R16 SDF of one glyph. `0.5 - d/(2*rangeEm)` encoding, row 0 = local bo
 ### `GlyphCache` (`GlyphCache.hpp`)
 - `static constexpr size_t kDefaultCapacity = 2048`
 - `std::shared_ptr<const GlyphSdf> get(const GlyphSdfKey& key, std::shared_ptr<const GlyphOutline> outline, uint32_t paddingPx)`
-- `void clear()`, `size_t size() const`, `void setCapacity(size_t)`
+- `void clear()`, `size_t size() const`
 
 ### `GlyphAtlasBuilder` (`GlyphAtlas.hpp`)
 - `static std::shared_ptr<const SdfGlyphAtlas> build(const std::vector<std::shared_ptr<const GlyphSdf>>& glyphs, std::vector<SdfGlyphRecord>& outRecords, std::string& error)` — 512²..2048² shelf packing; record order matches input; fills `params.x = rangeEm`, `params.yz = outline half extents`.
@@ -57,7 +55,7 @@ Immutable R16 SDF of one glyph. `0.5 - d/(2*rangeEm)` encoding, row 0 = local bo
 - `float distance(const glm::vec3& p) const override` — exact outline distance in XY + local-Z extrusion combine.
 - `ContainmentType check(const BoundingCube& cube) const override` / `bool isContained(const BoundingCube& cube) const override` — tight rotated AABB.
 - `BoundingSphere getSphere(const Transformation& model, float bias) const override`
-- `const BoundingBox& bounds() const`, `const glm::vec2& localHalfExtent() const`, `float localHalfDepth() const`, `const std::shared_ptr<const GlyphOutline>& outline() const`, `glm::vec2 outlineCenterEm() const`
+- `const BoundingBox& bounds() const`, `const std::shared_ptr<const GlyphOutline>& outline() const`, `glm::vec2 outlineCenterEm() const`
 
 ### `TextDistanceFunction` (`TextDistanceFunction.hpp`) — public `SignedDistanceFunction`
 - `explicit TextDistanceFunction(std::vector<std::unique_ptr<GlyphDistanceFunction>> glyphs)`
@@ -81,7 +79,6 @@ Logical text object; one GPU container + instance and one CPU glyph SDF per plac
 - `const BoundingBox& bounds() const`
 - `const std::vector<TextGlyphPlacement>& glyphs() const`
 - `const TextStats& stats() const`, `const std::string& error() const`, `uint64_t revision() const`
-- `void clearGenerated()`
 
 ## Structs and enums
 

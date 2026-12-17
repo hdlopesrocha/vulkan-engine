@@ -23,7 +23,6 @@ layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 #include "../../includes/SceneBindings.glsl"
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/weather/SkyView.glsl"
-#include "../../includes/noise/Perlin.glsl"
 #include "../../includes/weather/Clouds.glsl"
 
 // 60-layer impostor arrays: 3 vegetation types × 20 Fibonacci views.

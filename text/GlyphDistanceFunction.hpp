@@ -39,8 +39,6 @@ public:
     BoundingSphere getSphere(const Transformation& model, float bias) const override;
 
     const BoundingBox& bounds() const { return m_bounds; }
-    const glm::vec2& localHalfExtent() const { return m_localHalfExtent; }
-    float localHalfDepth() const { return m_halfDepthLocal; }
     const std::shared_ptr<const GlyphOutline>& outline() const { return m_outline; }
     glm::vec2 outlineCenterEm() const { return m_outlineCenterEm; }
 

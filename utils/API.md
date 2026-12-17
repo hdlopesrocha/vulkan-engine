@@ -92,7 +92,7 @@ CPU-side owner of one raymarch table revision, handed to `OctreeRaymarchRenderer
 - `ForestMask(glm::vec2 minXZ, glm::vec2 maxXZ, float cellSize)`; `void addRing(std::span<const glm::vec2>)`; `void build()`; `bool contains(float x, float z) const`; `float coverage(float x, float z, float radius) const` / `float coverage(const glm::vec2&, float) const` (local woodland fraction from a summed-area table); `bool empty() const`; `size_t ringCount() const`, `size_t cellCount() const`, `float coverage() const`, `float cellSize() const`, `const glm::vec2& minXZ() const`, `maxXZ() const`, `int width() const`, `height() const` — georeferenced woodland mask; rings are filled with the even-odd rule (holes work by adding the inner ring), rasterized at `cellSize` and queried in constant time.
 
 ### `WaterMask` (`WaterMask.hpp`)
-- `WaterMask(glm::vec2 minXZ, glm::vec2 maxXZ, float cellSize)`; `void addPolygon(std::span<const glm::vec2>)`; `void addCorridor(std::span<const glm::vec2>, float width)`; `void build()`; `bool contains(float x, float z) const`; `bool empty() const`; `size_t cellCount() const`; `float coverage() const`; `float cellSize() const`; `const glm::vec2& minXZ() const`, `maxXZ() const`; `int width() const`, `height() const` — georeferenced inland-water mask. Polygons and buffered polylines are union-filled (overlaps stay set), rasterized at `cellSize` and queried in constant time; lake holes are not modelled.
+- `WaterMask(glm::vec2 minXZ, glm::vec2 maxXZ, float cellSize)`; `void addPolygon(std::span<const glm::vec2>)`; `void addCorridor(std::span<const glm::vec2>, float width)`; `void build()`; `bool empty() const`; `size_t cellCount() const`; `float coverage() const`; `float cellSize() const`; `const glm::vec2& minXZ() const`, `maxXZ() const`; `int width() const`, `height() const` — georeferenced inland-water mask. Polygons and buffered polylines are union-filled (overlaps stay set), rasterized at `cellSize` and queried in constant time; lake holes are not modelled.
 
 ### `geojson::Value` (`GeoJsonValue.hpp`)
 - `enum class Value::Type { Null, Bool, Number, String, Array, Object }`; `Type type`, `bool boolean`, `double number`, `std::string string`, `std::vector<Value> array`, `std::vector<std::pair<std::string, Value>> object`.
@@ -160,7 +160,6 @@ Static whole-file loader.
 - `const char* treebiome::generationName(Family family, size_t generation)` — generation display name (cork uses Young/Middle-Aged/Old; others Young/Mature/Old).
 - `const char* treebiome::layerName(Family family, size_t generation)` — hidden layer name.
 - `treebiome::PlacementProfile treebiome::placementProfile(Family family)` — biome gate for a family.
-- `bool treebiome::allowsMaterial(const PlacementProfile& profile, int material)` — biome membership test.
 - `float treebiome::materialBias(const PlacementProfile& profile, int material)` — placement bias for a material.
 - `float treebiome::worldHeight(Family family, size_t generation)` — young/mature/old world height in metres.
 - `int treebiome::trunkMaterial(Family family)` — scene texture-array layer painted on a family's branch capsules (`Bark_006_Grey`, `Bark_005` and `Bark_Pine_003` for cork, eucalyptus and pine; `Bark_006` for the fallback).

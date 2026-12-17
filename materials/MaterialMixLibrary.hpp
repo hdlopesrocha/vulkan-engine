@@ -46,16 +46,12 @@ public:
     const MaterialGroup& group(uint32_t id) const;
     TerrainGroupMixer& terrainMixer(uint32_t id);
     const TerrainGroupMixer& terrainMixer(uint32_t id) const;
-    MaterialMixDefinition& mixDefinition(uint32_t id);
-    const MaterialMixDefinition& mixDefinition(uint32_t id) const;
     TextureMaterialMixer& textureMixer(uint32_t id);
     const TextureMaterialMixer& textureMixer(uint32_t id) const;
 
     // Look a group up by its authored name (-1 when absent). Configuration
     // helpers use this to bind vegetation rules without hardcoding ids.
     [[nodiscard]] int findGroup(std::string_view name) const;
-    // Find a terrain mixer by authored name (-1 when absent).
-    [[nodiscard]] int findTerrainMixer(std::string_view name) const;
     // Find a mix definition by authored name (-1 when absent).
     [[nodiscard]] int findMixDefinition(std::string_view name) const;
     // Find a Texture Mixer by authored name (-1 when absent).
@@ -63,7 +59,6 @@ public:
 
     [[nodiscard]] size_t groupCount() const { return groups_.size(); }
     [[nodiscard]] size_t terrainMixerCount() const { return terrainMixers_.size(); }
-    [[nodiscard]] size_t mixDefinitionCount() const { return mixDefinitions_.size(); }
     [[nodiscard]] size_t textureMixerCount() const { return textureMixers_.size(); }
     static constexpr uint32_t kMaxTextureMixers = 128;
 
@@ -80,9 +75,6 @@ public:
     void setBrushMix(uint32_t brush, uint32_t definitionId);
     // Explicit weighted mixer: `mixerId` selects a shared TextureMaterialMixer record.
     void setBrushTextureMix(uint32_t brush, uint32_t mixerId, uint32_t primaryMaterial);
-
-    // Restore the legacy direct path for a brush.
-    void setBrushDirect(uint32_t brush, uint32_t material);
 
     // Reserve a range of brush indices for dynamically authored texture
     // mixers. `bindTextureMixer` allocates one slot per mixer and is idempotent;

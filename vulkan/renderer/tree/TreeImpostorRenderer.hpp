@@ -43,7 +43,6 @@ public:
     void setLayerImpostor(VulkanApp* app, Layer::Id layer,
                           std::shared_ptr<const LayerImpostor> impostor,
                           bool impostorEnabled, bool renderEnabled);
-    void clearLayerImpostor(VulkanApp* app, Layer::Id layer);
     // Drops every uploaded asset while keeping the pipeline alive. Call after
     // deviceWaitIdle() when the scene content is about to be replaced.
     void clearAll(VulkanApp* app);
@@ -51,10 +50,6 @@ public:
     void retainLayers(VulkanApp* app, const std::vector<Layer::Id>& live);
 
     bool hasContent() const;
-    // Nearest instance distance to `cameraPos`, ignoring disabled assets.
-    // +infinity when no instanced impostor exists.
-    float nearestDistance(const glm::vec3& cameraPos) const;
-
     // ── Read-only inspection (Impostor widget / diagnostics) ───────────────
     // Every layer with an uploaded atlas, in publish order. Disabled assets
     // stay listed so a widget can preview a family that is currently culled.

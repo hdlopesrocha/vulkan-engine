@@ -53,4 +53,3 @@ struct BrushEntry; // defined in types/BrushEntry.hpp
 // primitive, and project a primitive back to a transient BrushEntry so the
 // existing primitive factory can be reused. SVG paths stay CPU-side.
 CompositePrimitive compositePrimitiveFromEntry(const BrushEntry& entry);
-BrushEntry brushEntryFromCompositePrimitive(const CompositePrimitive& primitive);

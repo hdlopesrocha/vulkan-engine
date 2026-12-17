@@ -18,19 +18,6 @@ enum class TreeFamily : int {
     Count = 3,
 };
 
-inline const char* treeFamilyName(TreeFamily family) {
-    switch (family) {
-        case TreeFamily::CorkOak:    return "Cork oak";
-        case TreeFamily::Eucalyptus: return "Eucalyptus";
-        case TreeFamily::Pine:       return "Pine";
-        default:                     return "?";
-    }
-}
-
-inline bool isValidTreeFamily(int family) {
-    return family >= 0 && family < static_cast<int>(TreeFamily::Count);
-}
-
 // Base/variant pair for the family. The variant seed lets the builder pick
 // the left/right source leaf deterministically without changing the family.
 inline LeafType leafTypeForFamily(TreeFamily family, std::uint32_t variantSeed = 0u) {

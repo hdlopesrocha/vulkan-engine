@@ -3,11 +3,11 @@
 #include "Widget.hpp"
 #include "components/FilePicker.hpp"
 #include "../services/AudioAnalyzer.hpp"
-#include "../third_party/miniaudio/miniaudio.h"
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -63,10 +63,8 @@ private:
     bool soundLoaded;
     bool repeatEnabled;
     float trackDurationSec;
-    ma_engine engine;
-    ma_sound sound;
-    bool engineReady;
-    bool soundReady;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 
     bool initAudio();
     void unloadSound();
@@ -109,7 +107,6 @@ private:
     // ── Analysis ──
     AudioAnalyzer analyzer_;
     std::vector<float> windowScratch_; // reusable gather buffer (size = FFT)
-    ma_uint64 lastAnalysisCursor_ = 0;
     bool analysisInit_ = false;
     double lastTickTime_ = 0.0;
 

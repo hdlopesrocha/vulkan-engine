@@ -1,7 +1,5 @@
 #include "ProceduralSdfNodeOp.hpp"
 
-#include <cstring>
-
 namespace {
 
 struct OpMeta {
@@ -142,25 +140,9 @@ const char* proceduralSdfNodeOpName(ProceduralSdfNodeOp op) {
     return m ? m->name : "Unknown";
 }
 
-const char* proceduralSdfNodeOpCategory(ProceduralSdfNodeOp op) {
-    const OpMeta* m = metaFor(op);
-    return m ? m->category : "Unknown";
-}
-
 const char* proceduralSdfNodeOpDescription(ProceduralSdfNodeOp op) {
     const OpMeta* m = metaFor(op);
     return m ? m->description : "";
-}
-
-bool proceduralSdfNodeOpFromName(const char* name, ProceduralSdfNodeOp& out) {
-    if (!name) return false;
-    for (const OpMeta& m : kOps) {
-        if (std::strcmp(m.name, name) == 0) {
-            out = m.op;
-            return true;
-        }
-    }
-    return false;
 }
 
 bool proceduralSdfNodeOpIsDomain(ProceduralSdfNodeOp op) {

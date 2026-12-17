@@ -335,7 +335,7 @@ Do:
   `OctreeRaymarch{Trace,Shade,WaterShade,Telemetry}.frag` (`*Flat.frag.spv`),
   completely excluding `ProceduralMaterialScene.glsl`/`ProceduralMaterial3D.glsl`
   and all `d.procedural`/`proc3*` branches from `DisplacementField.glsl`,
-  `RaymarchPrelude.glsl`, `solid/Displacement.glsl` and `MaterialMixSample.glsl`.
+  `RaymarchPrelude.glsl` and `MaterialMixSample.glsl`.
   `OctreeRaymarchRenderer` builds flat pipelines eagerly and creates procedural
   trace/shading pipelines lazily, logging the selected `trace=/shade=` variant
   once. Loaded-only frames use `trace=flat shade=flat`; procedural Minimal flat

@@ -235,19 +235,15 @@ MaterialGroup& group(uint32_t id);
 const MaterialGroup& group(uint32_t id) const;
 TerrainGroupMixer& terrainMixer(uint32_t id);
 const TerrainGroupMixer& terrainMixer(uint32_t id) const;
-MaterialMixDefinition& mixDefinition(uint32_t id);
-const MaterialMixDefinition& mixDefinition(uint32_t id) const;
 TextureMaterialMixer& textureMixer(uint32_t id);
 const TextureMaterialMixer& textureMixer(uint32_t id) const;
 
 [[nodiscard]] int findGroup(std::string_view name) const;
-[[nodiscard]] int findTerrainMixer(std::string_view name) const;
 [[nodiscard]] int findMixDefinition(std::string_view name) const;
 [[nodiscard]] int findTextureMixer(std::string_view name) const;
 
 [[nodiscard]] size_t groupCount() const;
 [[nodiscard]] size_t terrainMixerCount() const;
-[[nodiscard]] size_t mixDefinitionCount() const;
 [[nodiscard]] size_t textureMixerCount() const;
 static constexpr uint32_t kMaxTextureMixers = 128;
 
@@ -257,7 +253,6 @@ void resizeBrushes(size_t count);
 void setBrushGroup(uint32_t brush, uint32_t groupId, uint32_t primaryMaterial);
 void setBrushMix(uint32_t brush, uint32_t definitionId);
 void setBrushTextureMix(uint32_t brush, uint32_t mixerId, uint32_t primaryMaterial);
-void setBrushDirect(uint32_t brush, uint32_t material);
 void setTextureMixerBrushRange(uint32_t first, uint32_t count);
 int bindTextureMixer(uint32_t mixerId);
 [[nodiscard]] int textureMixerBrush(uint32_t mixerId) const;
@@ -284,12 +279,12 @@ Behaviour:
 - `setTextureMixerBrushRange` reserves a bounded brush-index range;
   `bindTextureMixer` allocates one shared index per mixer (idempotent) and
   `setBrushTextureMix` makes that index resolve to `MaterialMixMode::TextureMix`.
-- `group`/`terrainMixer`/`mixDefinition` throw `std::out_of_range` for an
-  unknown id. `findGroup`, `findTerrainMixer` and `findMixDefinition` return
+- `group`/`terrainMixer`/`textureMixer` throw `std::out_of_range` for an
+  unknown id. `findGroup`, `findMixDefinition` and `findTextureMixer` return
   `-1` when the name is absent.
 - `resizeBrushes` is grow-only; new entries become
   `MaterialMixReference::direct(i)`, existing entries are untouched.
-  `setBrushGroup` / `setBrushMix` / `setBrushDirect` resize on demand.
+  `setBrushGroup` / `setBrushMix` / `setBrushTextureMix` resize on demand.
 - `setBrushMix` stores `{TerrainMix, definition.terrainMixer,
   definition.fallbackMaterial, 0}`; the definition is resolved at authoring
   time, so later mixer edits are picked up through the terrain mixer id.

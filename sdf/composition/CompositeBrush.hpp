@@ -45,8 +45,6 @@ public:
     // Bumped on every structural or parameter change. A compiled program
     // records the revision it was built from and skips work when unchanged.
     uint64_t revision() const { return revision_; }
-    uint64_t primitiveRevision(uint32_t index) const;
-    uint64_t operationRevision(uint32_t index) const;
 
     void clear();
 
@@ -54,7 +52,6 @@ private:
     void touch(uint32_t operationIndex);
 
     std::vector<CompositePrimitive> primitives_;
-    std::vector<uint64_t> primitiveRevisions_;
     std::vector<OperationNode> operations_;
     BrushOperand root_{};
     bool hasRoot_ = false;

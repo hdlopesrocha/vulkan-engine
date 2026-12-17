@@ -35,7 +35,6 @@ public:
     bool removeEntry(uint32_t index);
     int duplicateEntry(uint32_t index);
     void resetEntry(uint32_t index);
-    void randomizeSeed(uint32_t index, uint32_t seed);
     void select(uint32_t index);
     LabCompositionEntry* selected();
     const LabCompositionEntry* selected() const;

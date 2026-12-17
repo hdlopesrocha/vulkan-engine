@@ -19,7 +19,6 @@ pipeline. Not a `Renderer` subclass; the scene-window manager calls it directly.
 - `void refreshSceneBindings(VulkanApp* app)` — re-copy the static scene bindings from the application's main sets after texture arrays/material tables are rebuilt.
 - `void setTable(std::shared_ptr<const OctreeRaymarchTable> table, uint64_t version)` — share an immutable CPU table revision with the pane and set its version; the caller keeps the table alive for every `uploadTable()` call.
 - `void setProceduralShaderRequired(bool proceduralTrace, bool proceduralShade)` — forward the active procedural shader-variant request to the pane's private `OctreeRaymarchRenderer` (procedural pipelines are created lazily on first request).
-- `bool hasTable() const`
 - `uint64_t tableVersion() const`
 - `void uploadTable(uint32_t frameIndex)` — publish the CPU table into the frame slot; main thread, after the slot's fence wait, before `record()`.
 - `uint32_t width() const` / `uint32_t height() const`

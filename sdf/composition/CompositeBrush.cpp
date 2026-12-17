@@ -17,7 +17,6 @@ bool references(const OperationNode& node, uint32_t operationIndex) {
 uint32_t CompositeBrush::addPrimitive(const CompositePrimitive& primitive) {
     const uint32_t index = static_cast<uint32_t>(primitives_.size());
     primitives_.push_back(primitive);
-    primitiveRevisions_.push_back(1);
     ++revision_;
     return index;
 }
@@ -54,7 +53,6 @@ const OperationNode* CompositeBrush::operation(uint32_t index) const {
 void CompositeBrush::setPrimitive(uint32_t index, const CompositePrimitive& primitive) {
     if (index >= primitives_.size()) return;
     primitives_[index] = primitive;
-    ++primitiveRevisions_[index];
     ++revision_;
 }
 
@@ -93,17 +91,8 @@ void CompositeBrush::setRoot(BrushOperand operand) {
     ++revision_;
 }
 
-uint64_t CompositeBrush::primitiveRevision(uint32_t index) const {
-    return index < primitiveRevisions_.size() ? primitiveRevisions_[index] : 0;
-}
-
-uint64_t CompositeBrush::operationRevision(uint32_t index) const {
-    return index < operations_.size() ? operations_[index].revision : 0;
-}
-
 void CompositeBrush::clear() {
     primitives_.clear();
-    primitiveRevisions_.clear();
     operations_.clear();
     root_ = {};
     hasRoot_ = false;

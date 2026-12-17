@@ -32,7 +32,6 @@ public:
     void renderContent();
 
     void setOnChanged(ChangedCallback callback) { onChanged_ = std::move(callback); }
-    void setSystem(foliage::FoliageSystem* system) { system_ = system; }
 
 private:
     void drawSettings();

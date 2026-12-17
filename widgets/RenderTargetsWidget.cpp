@@ -3,6 +3,12 @@
 
 #include "../vulkan/core/VulkanApp.hpp"
 #include "../vulkan/renderer/SceneRenderer.hpp"
+#include "../vulkan/renderer/post/PostProcessRenderer.hpp"
+#include "../vulkan/renderer/water/WaterRenderer.hpp"
+#include "../vulkan/renderer/brush/BrushSdfRenderer.hpp"
+#include "../vulkan/renderer/debug/DebugSDFRenderer.hpp"
+#include "../vulkan/renderer/debug/DebugCubeRenderer.hpp"
+#include "../vulkan/renderer/vegetation/VegetationRenderer.hpp"
 #include "../vulkan/renderer/solid/SolidRenderer.hpp"
 #include "../vulkan/renderer/sky/SkyRenderer.hpp"
 #include <imgui.h>

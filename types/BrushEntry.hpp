@@ -167,33 +167,6 @@ inline void brushApplyTranslation(BrushEntry& e, const glm::vec3& delta,
     e.translate += delta;
 }
 
-// Copy SDF-relevant fields from a brush entry into an interpolation target.
-inline BrushSdfTarget brushTargetFromEntry(const BrushEntry& e) {
-    BrushSdfTarget t;
-    t.sdfType = e.sdfType;
-    t.scale = e.scale;
-    t.translate = e.translate;
-    t.yaw = e.yaw;
-    t.pitch = e.pitch;
-    t.roll = e.roll;
-    t.rot = e.rot;
-    t.minSize = e.minSize;
-    t.capsuleA = e.capsuleA;
-    t.capsuleB = e.capsuleB;
-    t.capsuleRadius = e.capsuleRadius;
-    t.torusRadii = e.torusRadii;
-    t.taperedCylinderRadii = e.taperedCylinderRadii;
-    t.taperedCapsuleRadii = e.taperedCapsuleRadii;
-    t.prismSides = e.prismSides;
-    t.prismRadius = e.prismRadius;
-    t.prismHalfDepth = e.prismHalfDepth;
-    t.sweepMode = e.sweepMode;
-    t.previousTranslate = e.previousTranslate;
-    t.svgPath = e.svgPath;
-    t.svgTintFromFill = e.svgTintFromFill;
-    return t;
-}
-
 // Build a transient BrushEntry for the existing primitive factory. Only the
 // SDF-relevant fields are populated; brush mode/layer/material are unused by
 // forEachBrushSDF and are deliberately left at their defaults.

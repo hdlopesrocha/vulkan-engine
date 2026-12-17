@@ -394,14 +394,6 @@ void SceneViewRenderer::updateCompositeDescriptor(uint32_t frameIndex,
     writer.flush();
 }
 
-void SceneViewRenderer::transitionTargetsToRead(VulkanApp* app,
-                                                uint32_t frameIndex) {
-    const uint32_t fi = frameIndex % FRAMES;
-    TargetSet& t = targets_[fi];
-    // Color/depth were just written; final is about to be written.
-    (void)t;
-}
-
 void SceneViewRenderer::record(VkCommandBuffer cmd, VulkanApp* app,
                                uint32_t frameIndex, VkImageView skyView,
                                VkDescriptorSet brushSet) {

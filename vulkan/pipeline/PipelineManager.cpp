@@ -156,18 +156,6 @@ bool PipelineManager::releasePipeline(VkPipeline pipeline) {
     return pipelines_.release(pipeline);
 }
 
-void PipelineManager::fillLayoutKey(
-    const std::vector<VkDescriptorSetLayout>& layouts,
-    std::vector<uint8_t>& layoutKey) const {
-    PipelineLayoutDesc desc;
-    desc.setLayouts = layouts;
-    desc.setLayoutContentKeys.resize(layouts.size());
-    for (size_t i = 0; i < layouts.size(); ++i) {
-        descriptorSetLayouts_.getKey(layouts[i], desc.setLayoutContentKeys[i]);
-    }
-    layoutKey = desc.serialize();
-}
-
 VkPipeline PipelineManager::getOrCreateGraphics(
     GraphicsPipelineDesc desc, VkPipelineLayout layout,
     const PipelineRegistry::CreatePipelineFn& create, const char* name,
@@ -222,13 +210,6 @@ std::string PipelineManager::graphicsPipelineKey(
            std::to_string(bytes.size());
 }
 
-std::string PipelineManager::computePipelineKey(
-    const ComputePipelineDesc& desc) {
-    const std::vector<uint8_t> bytes = desc.serialize();
-    return "c:" + PipelineHash::hex64(PipelineHash::fnv1a64(bytes)) + ":" +
-           std::to_string(bytes.size());
-}
-
 bool PipelineManager::enqueueGraphics(
     GraphicsPipelineDesc desc, VkPipelineLayout layout,
     const PipelineRegistry::CreatePipelineFn& create,
@@ -252,41 +233,6 @@ bool PipelineManager::enqueueGraphics(
     return asyncCompiler_.enqueue(key, priority, std::move(job));
 }
 
-bool PipelineManager::enqueueCompute(
-    ComputePipelineDesc desc, VkPipelineLayout layout,
-    const PipelineRegistry::CreatePipelineFn& create,
-    PipelinePriority priority, const char* name) {
-    if (desc.layoutKey.empty()) {
-        if (!pipelineLayouts_.getKey(layout, desc.layoutKey)) {
-            uint64_t handle = 0;
-            std::memcpy(&handle, &layout,
-                        std::min(sizeof(handle), sizeof(layout)));
-            PipelineHash::appendU8(desc.layoutKey, 0x7fu);
-            PipelineHash::appendU64(desc.layoutKey, handle);
-        }
-    }
-    const std::string key = computePipelineKey(desc);
-    auto job = [this, desc = std::move(desc), layout, create,
-                name = name ? std::string(name) : std::string()]() -> bool {
-        VkPipeline pipeline = pipelines_.getOrCreateCompute(
-            desc, create, name.empty() ? nullptr : name.c_str());
-        return pipeline != VK_NULL_HANDLE;
-    };
-    return asyncCompiler_.enqueue(key, priority, std::move(job));
-}
-
-bool PipelineManager::waitForGraphics(const GraphicsPipelineDesc& desc) {
-    GraphicsPipelineDesc copy = desc;
-    if (copy.layoutKey.empty()) return false;
-    return asyncCompiler_.waitFor(graphicsPipelineKey(copy));
-}
-
-bool PipelineManager::waitForCompute(const ComputePipelineDesc& desc) {
-    ComputePipelineDesc copy = desc;
-    if (copy.layoutKey.empty()) return false;
-    return asyncCompiler_.waitFor(computePipelineKey(copy));
-}
-
 void PipelineManager::noteCacheLoad(uint64_t bytes, double ms, bool loaded) {
     std::lock_guard<std::mutex> lock(noteMutex_);
     cacheLoadBytes_ = bytes;
@@ -300,22 +246,6 @@ void PipelineManager::noteCacheSave(uint64_t bytes, double ms) {
     cacheSaveMs_ = ms;
 }
 
-void PipelineManager::noteLibraryComponent(bool reused) {
-    std::lock_guard<std::mutex> lock(noteMutex_);
-    if (reused) ++libraryComponentsReused_;
-    else ++libraryComponentsCreated_;
-}
-
-void PipelineManager::noteLibraryLinkedPipeline() {
-    std::lock_guard<std::mutex> lock(noteMutex_);
-    ++libraryLinked_;
-}
-
-void PipelineManager::notePipelineBinaryRestored() {
-    std::lock_guard<std::mutex> lock(noteMutex_);
-    ++binaryRestored_;
-}
-
 void PipelineManager::notePipelineBinaryStored() {
     std::lock_guard<std::mutex> lock(noteMutex_);
     ++binaryStored_;
@@ -324,12 +254,6 @@ void PipelineManager::notePipelineBinaryStored() {
 void PipelineManager::notePipelineBinaryMiss() {
     std::lock_guard<std::mutex> lock(noteMutex_);
     ++binaryMisses_;
-}
-
-void PipelineManager::setPipelineLibraryState(bool supported, bool enabled) {
-    std::lock_guard<std::mutex> lock(noteMutex_);
-    librarySupported_ = supported;
-    libraryEnabled_ = enabled;
 }
 
 PipelineStats PipelineManager::stats() const {
@@ -389,19 +313,15 @@ PipelineStats PipelineManager::stats() const {
         stats.cacheSaveBytes = cacheSaveBytes_;
         stats.cacheSaveMs = cacheSaveMs_;
         stats.cacheSaved = cacheSaveBytes_ > 0 ? 1 : 0;
-        stats.pipelineLibraryComponentsCreated = libraryComponentsCreated_;
-        stats.pipelineLibraryComponentReuses = libraryComponentsReused_;
-        stats.pipelineLibraryComponentsCreated +=
+        stats.pipelineLibraryComponentsCreated =
             graphicsLibraries_.counters().componentsCreated;
-        stats.pipelineLibraryComponentReuses +=
+        stats.pipelineLibraryComponentReuses =
             graphicsLibraries_.counters().componentsReused;
-        stats.pipelineLibraryLinkedPipelines = libraryLinked_;
-        stats.pipelineLibraryLinkedPipelines +=
+        stats.pipelineLibraryLinkedPipelines =
             graphicsLibraries_.counters().linkedPipelines;
         stats.pipelineLibrariesSupported = librarySupported_;
         stats.pipelineLibrariesEnabled = libraryEnabled_;
         stats.pipelineBinariesSupported = binarySupported_ ? 1 : 0;
-        stats.pipelineBinariesRestored = binaryRestored_;
         stats.pipelineBinariesStored = binaryStored_;
         stats.pipelineBinaryRestoreMisses = binaryMisses_;
     }

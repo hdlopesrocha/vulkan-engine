@@ -19,7 +19,7 @@ spawner only needs to understand the `VegetationType` value.
 
 | File | Purpose |
 |---|---|
-| `VegetationType.hpp` | `VegetationType` enum (`Grass`, `WildGrass`, `GroundPlant`, `Bush`, `Fern`, `Tree`, `Moss`, `Count`) and the `vegetationTypeName()` label table. |
+| `VegetationType.hpp` | `VegetationType` enum (`Grass`, `WildGrass`, `GroundPlant`, `Bush`, `Fern`, `Tree`, `Moss`, `Count`). |
 | `VegetationRule.hpp` | One configurable material-to-vegetation rule: type, species key, density, `minContribution`, `transitionSharpness`, slope/height gates, tint and `colourInfluence`. |
 | `ForestSpecies.hpp` | One species entry of a forest: name, `family` (tree catalogue key stored as `int`), `proportion`, `scaleMultiplier`, `spacingMultiplier`. |
 | `ForestConfiguration.hpp` / `.cpp` | Adjustable forest archetype: density/spacing/clustering/canopy, scale and rotation variation, understory and grass densities, forest-floor coverage, canopy attenuation, clearings, normal gate, species list, `speciesTotal()`/`speciesFor()` and four starting-point factories. |

@@ -46,8 +46,6 @@ Card-rank packing (also mirrored in `shaders/renderer/foliage/Foliage.vert`):
 - `int packCardCellAndRank(int cell, int rank)` — packs a 0..5 atlas cell in the low three bits and a 0..15 per-cluster card rank above it.
 - `int cardCellFromPacked(int packed)` — extracts the atlas cell from `FoliageInstance::atlasCell`.
 - `int cardRankFromPacked(int packed)` — extracts the 0..15 per-cluster card rank.
-- `const char* treeFamilyName(TreeFamily family)` — editor label.
-- `bool isValidTreeFamily(int family)` — true for 0..2.
 - `LeafType leafTypeForFamily(TreeFamily family, std::uint32_t variantSeed = 0u)` — base/variant pair chosen by the low bit.
 - `glm::vec3 defaultFamilyTint(TreeFamily family)` — multiplicative family tint near white.
 

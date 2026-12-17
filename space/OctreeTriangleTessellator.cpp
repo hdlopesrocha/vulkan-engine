@@ -1,3 +1,4 @@
+#include "../math/geometry/Vertex.hpp"
 #include "OctreeTriangleTessellator.hpp"
 #include "../types/BrushIndex.hpp"
 #include "EdgeCell.hpp"

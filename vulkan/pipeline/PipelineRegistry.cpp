@@ -277,10 +277,6 @@ VkPipeline PipelineRegistry::findGraphics(const GraphicsPipelineDesc& desc) cons
     return find(true, makeKey(true, desc.serialize()));
 }
 
-VkPipeline PipelineRegistry::findCompute(const ComputePipelineDesc& desc) const {
-    return find(false, makeKey(false, desc.serialize()));
-}
-
 PipelineState PipelineRegistry::state(bool graphics, const std::string& key) const {
     (void)graphics;
     std::shared_ptr<Slot> slot;

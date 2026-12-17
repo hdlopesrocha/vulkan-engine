@@ -39,7 +39,6 @@ public:
                                ResetCameraCallback onResetCamera);
 
     void setSceneActive(bool active);
-    [[nodiscard]] bool sceneActive() const { return sceneActive_; }
 
     struct Profile {
         float gpuFrameMs = 0.0f;

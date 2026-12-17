@@ -1,7 +1,9 @@
+#include "../../math/geometry/Vertex.hpp"
 #include "PipelineCompileLock.hpp"
 #include "../../app/ImGuiTheme.hpp"
 #include "../resources/Buffer.hpp"
 #include "VulkanApp.hpp"
+#include <GLFW/glfw3.h>
 #include "../renderer/RendererUtils.hpp"
 #include "../renderer/SceneDescriptorLayout.hpp"
 #include "../renderer/SceneQueues.hpp"
@@ -149,11 +151,9 @@ Buffer VulkanApp::createDeviceLocalBufferAsync(const void* data, VkDeviceSize si
 #include <stb/stb_image_write.h>
 #include <mutex>
 #include <functional>
-#include <vector>
 #include <limits>
 
 // Async submission bookkeeping migrated to VulkanApp members (m_submissionMutex guards all).
-#include "VulkanApp.hpp"
 #include "../../utils/FileReader.hpp"
 #include "imgui.h"
 #include "backends/imgui_impl_glfw.h"
@@ -2765,10 +2765,8 @@ uint32_t nextAllocTraceIndex() {
         }
     }
 
-    // Shared stage/access mapping for image layout transitions. Backs both
-    // recordTransitionImageLayoutLayer() and recordTransitionBatch() so a
-    // batched barrier has exactly the same semantics as the equivalent single
-    // barriers — only the vkCmdPipelineBarrier2 call count drops. Fills
+    // Shared stage/access mapping for image layout transitions. Backs
+    // recordTransitionImageLayoutLayer(). Fills
     // barrier.srcAccessMask/dstAccessMask/srcStageMask/dstStageMask from the
     // (effectiveOld, newLayout) pair. Returns false for unhandled pairs (the
     // caller throws with its own context message).
@@ -3131,163 +3129,6 @@ uint32_t nextAllocTraceIndex() {
             up.isBarrier = true;
             commandBufferPendingLayouts[commandBuffer].push_back(up);
         }
-    }
-
-    uint32_t VulkanApp::recordTransitionBatch(VkCommandBuffer commandBuffer,
-                                              const std::vector<BatchTransition>& transitions) {
-        if (commandBuffer == VK_NULL_HANDLE) throw std::runtime_error("recordTransitionBatch called with VK_NULL_HANDLE commandBuffer");
-        if (transitions.empty()) return 0;
-
-        // Same-CB pending lookups below only resolve correctly when every item
-        // targets a distinct (image, layer-range) subresource; shared images
-        // across items must use disjoint layer ranges.
-        std::vector<VkImageMemoryBarrier2> barriers;
-        std::vector<PendingLayoutUpdate> pushes;
-        barriers.reserve(transitions.size());
-        pushes.reserve(transitions.size());
-
-        for (const auto& t : transitions) {
-            if (t.image == VK_NULL_HANDLE) throw std::runtime_error("recordTransitionBatch called with VK_NULL_HANDLE image");
-
-            // Swapchain images are owned by drawFrame() — skip, as in the
-            // single-transition path.
-            bool isSwapchain = false;
-            for (const auto& si : swapchainImages) {
-                if (si == t.image) { isSwapchain = true; break; }
-            }
-            if (isSwapchain) {
-                std::cerr << "[VulkanApp] recordTransitionBatch: skipping swapchain image=" << (void*)t.image
-                          << " (drawFrame handles swapchain transitions)" << std::endl;
-                continue;
-            }
-
-            // Authoritative oldLayout: app-tracked value wins over the
-            // caller's hint (avoids VUID-oldLayout mismatches), exactly as in
-            // recordTransitionImageLayoutLayer().
-            VkImageLayout effectiveOld = t.oldLayout;
-            {
-                std::lock_guard<std::mutex> lk(imageLayoutMutex);
-                uint64_t key = ((uint64_t)(uintptr_t)t.image << 32) | (uint64_t)t.baseArrayLayer;
-                auto it = imageLayerLayouts.find(key);
-                if (it != imageLayerLayouts.end()) {
-                    if (it->second != t.oldLayout)
-                        effectiveOld = it->second;
-                } else {
-                    imageLayerLayouts[key] = t.oldLayout;
-                }
-            }
-
-            if (effectiveOld > 7) {
-                std::cerr << "[VulkanApp] WARNING: invalid effectiveOld " << effectiveOld
-                          << " for image " << (void*)t.image << ", clamping to UNDEFINED" << std::endl;
-                effectiveOld = VK_IMAGE_LAYOUT_UNDEFINED;
-            }
-
-            // Prefer the most recent same-CB pending *barrier* for an
-            // overlapping layer range (tracked-only render-pass layouts do not
-            // correspond to an emitted barrier and must not be adopted here).
-            {
-                std::lock_guard<std::mutex> plk(pendingLayoutMutex);
-                auto pit = commandBufferPendingLayouts.find(commandBuffer);
-                if (pit != commandBufferPendingLayouts.end()) {
-                    auto& vec = pit->second;
-                    for (auto it = vec.rbegin(); it != vec.rend(); ++it) {
-                        if (it->image == t.image && it->isBarrier) {
-                            uint32_t pendingBase = it->baseArrayLayer;
-                            uint32_t pendingCount = it->layerCount;
-                            if (t.baseArrayLayer >= pendingBase && t.baseArrayLayer < pendingBase + pendingCount) {
-                                effectiveOld = it->newLayout;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-
-            VkImageMemoryBarrier2 barrier{};
-            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-            barrier.oldLayout = effectiveOld;
-            barrier.newLayout = t.newLayout;
-            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.image = t.image;
-            barrier.subresourceRange.aspectMask = aspectFromFormat(t.format);
-            barrier.subresourceRange.baseMipLevel = 0;
-            barrier.subresourceRange.levelCount = t.mipLevels;
-            barrier.subresourceRange.baseArrayLayer = t.baseArrayLayer;
-            barrier.subresourceRange.layerCount = t.layerCount;
-
-            if (effectiveOld == t.newLayout) {
-                // Layout unchanged. Explicit frame-graph no-op entries become
-                // VK_ACCESS_2_NONE / VK_PIPELINE_STAGE_2_NONE barriers inside
-                // the merged call (document the edge, no stall); anything else
-                // is skipped, matching the single-transition early-out.
-                if (!t.isNoOp) continue;
-                barrier.srcAccessMask = VK_ACCESS_2_NONE;
-                barrier.dstAccessMask = VK_ACCESS_2_NONE;
-                barrier.srcStageMask  = VK_PIPELINE_STAGE_2_NONE;
-                barrier.dstStageMask  = VK_PIPELINE_STAGE_2_NONE;
-                barriers.push_back(barrier);
-                PendingLayoutUpdate up{};
-                up.image = t.image;
-                up.newLayout = t.newLayout;
-                up.baseArrayLayer = t.baseArrayLayer;
-                up.layerCount = t.layerCount;
-                up.isBarrier = true;
-                pushes.push_back(up);
-                continue;
-            }
-
-            // Layer bounds check (mirrors the single-transition path).
-            {
-                auto layersOpt = resources.getImageArrayLayers(t.image);
-                if (layersOpt.has_value()) {
-                    uint32_t recordedLayers = layersOpt.value();
-                    if (t.baseArrayLayer >= recordedLayers || t.baseArrayLayer + t.layerCount > recordedLayers) {
-                        auto entry = resources.find((uintptr_t)t.image);
-                        std::string desc = entry ? entry->desc : std::string("(unknown)");
-                        std::cerr << "[VulkanApp] ERROR: requested array layer range out-of-bounds for image=" << (void*)t.image
-                                  << " desc='" << desc << "' base=" << t.baseArrayLayer << " count=" << t.layerCount
-                                  << " recordedLayers=" << recordedLayers << std::endl;
-                        throw std::runtime_error("recordTransitionBatch: requested array layer range out-of-bounds");
-                    }
-                }
-            }
-
-            VkPipelineStageFlags2 sourceStage;
-            VkPipelineStageFlags2 destinationStage;
-            if (!fillTransitionStagesAccess(barrier, effectiveOld, t.newLayout, sourceStage, destinationStage)) {
-                throw std::runtime_error(
-                    std::string("[recordTransitionBatch] Unhandled transition: old=") +
-                    std::to_string((int)effectiveOld) + " new=" + std::to_string((int)t.newLayout));
-            }
-            barriers.push_back(barrier);
-            PendingLayoutUpdate up{};
-            up.image = t.image;
-            up.newLayout = t.newLayout;
-            up.baseArrayLayer = t.baseArrayLayer;
-            up.layerCount = t.layerCount;
-            up.isBarrier = true;
-            pushes.push_back(up);
-        }
-
-        if (barriers.empty()) return 0;
-
-        // Single barrier call for the whole batch: this is where the
-        // per-frame vkCmdPipelineBarrier2 count drops (N transitions, 1 call).
-        VkDependencyInfo depInfo{};
-        depInfo.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-        depInfo.imageMemoryBarrierCount = static_cast<uint32_t>(barriers.size());
-        depInfo.pImageMemoryBarriers = barriers.data();
-        vkCmdPipelineBarrier2(commandBuffer, &depInfo);
-        RendererUtils::BarrierStats::noteBarrier(barriers.size());
-
-        {
-            std::lock_guard<std::mutex> plk(pendingLayoutMutex);
-            auto& vec = commandBufferPendingLayouts[commandBuffer];
-            for (const auto& up : pushes) vec.push_back(up);
-        }
-        return 1;
     }
 
 void VulkanApp::transitionImageLayoutLayer(VkImage image, VkFormat format, VkImageLayout oldLayout, VkImageLayout newLayout, uint32_t mipLevels, uint32_t baseArrayLayer, uint32_t layerCount) {
@@ -3958,14 +3799,6 @@ VkPipeline VulkanApp::createComputePipeline(
         return result;
     };
     return pipelineManager_->getOrCreateCompute(desc, layout, create, name);
-}
-
-VkPipeline VulkanApp::createGraphicsPipelineManaged(
-    GraphicsPipelineDesc desc, VkPipelineLayout layout,
-    const std::function<VkResult(VkPipeline*)>& create, const char* name) {
-    if (!pipelineManager_) createPipelineManager();
-    return pipelineManager_->getOrCreateGraphics(std::move(desc), layout, create,
-                                                 name);
 }
 
 VkDevice VulkanApp::getDevice() const {
@@ -4667,10 +4500,6 @@ Buffer VulkanApp::createDeviceLocalBuffer(const void* data, VkDeviceSize size, V
     destroyBuffer(stagingBuffer);
     
     return gpuBuffer;
-}
-
-void VulkanApp::registerDescriptorSetLayout(VkDescriptorSetLayout layout, const char* name) {
-    resources.addDescriptorSetLayout(layout, name);
 }
 
 VulkanApp::~VulkanApp() = default;

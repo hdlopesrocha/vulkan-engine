@@ -26,7 +26,6 @@ public:
     float maxRadius() const override;
 
     const std::shared_ptr<const GlyphOutline>& outline() const { return m_outline; }
-    glm::vec2 centerEm() const { return m_centerEm; }
     glm::vec2 halfExtentEm() const { return m_halfExtentEm; }
 
 private:

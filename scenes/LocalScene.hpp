@@ -73,9 +73,6 @@ public:
     // objects stay alive in GlobalTrees, so other tabs keep their forest; the
     // next local layer resumes at the first tree id.
     void removeGlobalLayers();
-    const std::vector<std::shared_ptr<Layer>>& globalLayers() const {
-        return globalLayers_;
-    }
 
     // Explicitly stop all thread pools (LocalScene + every layer Octree).
     // Must be called before any objects captured by enqueued tasks are destroyed.
@@ -131,14 +128,6 @@ public:
     // concurrent read of the outgoing scene environment).
     bool takeLoadedEnvironment(SceneEnvironment& out);
 
-    // True while a scene-local forest (Lisbon/Madeira) is still running its far
-    // units after loadScene() returned. loadScene() no longer waits for the
-    // whole forest: the loader starts the build, the scene attaches the first
-    // finished (nearest) unit as soon as it completes and batches the rest when
-    // the build ends. A host that wants a settled forest (captures, benchmarks,
-    // the agent's content gate) can poll this instead of joining the content
-    // thread; the flag clears when every unit is attached.
-    bool sceneForestBuilding() const;
     // Monotonic counter bumped once when the late-bound forest batch is
     // attached. The host mixes this into the raymarch layer signature so the
     // table picks the background-stamped tree octrees up; without it the

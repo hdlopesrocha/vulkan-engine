@@ -1,10 +1,9 @@
 #pragma once
 #include <glm/glm.hpp>
-#include <vector>
+#include <array>
 #include <cstdint>
-#include "geometry/Vertex.hpp"
 
-const std::array<glm::ivec3, 8> CUBE_CORNERS = {{
+inline constexpr std::array<glm::ivec3, 8> CUBE_CORNERS = {{
     {0, 0, 0},
     {0, 0, 1},
     {0, 1, 0},

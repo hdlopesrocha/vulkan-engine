@@ -115,7 +115,6 @@ layout(push_constant) uniform OctreeRaymarchPush {
 #include "../../includes/Common.glsl"
 #include "../../includes/solid/TangentBasis.glsl"
 #include "../../includes/solid/Triplanar.glsl"
-#include "../../includes/solid/Displacement.glsl"
 // Shared true-displacement field definition: camera and shadow rays evaluate
 // the identical displaced field/materials. The field keeps the Triplanar
 // height projection in the raymarch loop so the traversal module stays within
@@ -130,7 +129,6 @@ layout(push_constant) uniform OctreeRaymarchPush {
 // windSVF() transitively through SolidSurface -> Clouds; the shading body now
 // owns that include, so the shared prelude pulls the wind field in directly.
 // Perlin must precede it (perlinNoise3D) exactly as Clouds.glsl does.
-#include "../../includes/noise/Perlin.glsl"
 #include "../../includes/weather/WindField.glsl"
 
 // Screen-space reflection refinement (set 0, bindings 19/20) required by

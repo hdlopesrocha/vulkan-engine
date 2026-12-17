@@ -1,3 +1,4 @@
+#include "../math/geometry/Vertex.hpp"
 #include "BlenderExport.hpp"
 #include "../types/BrushIndex.hpp"
 
@@ -138,7 +139,7 @@ inline uint8_t linear8ToSrgb8(uint8_t value) {
     return static_cast<uint8_t>(std::clamp(v, 0, 255));
 }
 
-// ── CPU twin of shaders/computation/TextureMixer.comp ──────────────────────────────────
+// ── CPU texture-layer mixing helper (twin of the retired TextureMixer pass) ────────────
 struct MixerNoise {
     int scale = 8;
     int octaves = 4;

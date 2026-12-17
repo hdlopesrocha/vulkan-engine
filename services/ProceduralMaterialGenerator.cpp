@@ -104,19 +104,6 @@ ProceduralTextureSettings& ProceduralMaterialGenerator::settings(uint32_t base) 
     return settings_[base];
 }
 
-const ProceduralTextureSettings& ProceduralMaterialGenerator::settings(
-    uint32_t base) const {
-    if (base >= settings_.size())
-        throw std::out_of_range("ProceduralMaterialGenerator::settings");
-    return settings_[base];
-}
-
-void ProceduralMaterialGenerator::setDebounceSeconds(float minIntervalSeconds,
-                                                     float settleSeconds) {
-    minIntervalSeconds_ = std::max(0.0f, minIntervalSeconds);
-    settleSeconds_ = std::max(0.0f, settleSeconds);
-}
-
 int ProceduralMaterialGenerator::slotForBase(uint32_t base) const {
     return base < baseToSlot_.size() ? baseToSlot_[base] : -1;
 }
@@ -298,15 +285,6 @@ void ProceduralMaterialGenerator::setActiveSceneBrushes(
     activeProceduralConfigured_ = true;
     activeRawBrushes_ = rawBrushes;
     refreshActiveProceduralBases();
-}
-
-void ProceduralMaterialGenerator::setActiveProceduralBrushes(
-    const std::vector<uint32_t>& bases) {
-    std::vector<int32_t> raw;
-    raw.reserve(bases.size());
-    for (uint32_t base : bases)
-        raw.push_back(makeProceduralBrush(static_cast<int>(base)));
-    setActiveSceneBrushes(raw);
 }
 
 void ProceduralMaterialGenerator::setActiveLabComposition(bool active,

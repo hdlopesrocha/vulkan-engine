@@ -1,3 +1,4 @@
+#include "../math/geometry/Vertex.hpp"
 #include "Octree.hpp"
 #include "../types/BrushIndex.hpp"
 #include <array>

@@ -158,7 +158,6 @@ struct FontFace::Impl {
     hb_face_t* hbFace = nullptr;
     hb_font_t* hbFont = nullptr;
     std::vector<uint8_t> bytes;
-    std::string path;
     uint64_t hash = 0u;
     FontMetrics metrics;
 
@@ -169,7 +168,6 @@ struct FontFace::Impl {
         if (face) { FT_Done_Face(face); face = nullptr; }
         if (library) { FT_Done_FreeType(library); library = nullptr; }
         bytes.clear();
-        path.clear();
         hash = 0u;
         metrics = FontMetrics{};
     }
@@ -247,7 +245,6 @@ bool FontFace::load(const std::string& path, std::string& error) {
     hb_ot_font_set_funcs(impl_->hbFont);
     hb_font_set_scale(impl_->hbFont, static_cast<int>(upem), static_cast<int>(upem));
 
-    impl_->path = resolved;
     impl_->hash = fnv1a(impl_->bytes);
     return true;
 }
@@ -255,8 +252,6 @@ bool FontFace::load(const std::string& path, std::string& error) {
 void FontFace::unload() { impl_->destroy(); }
 
 bool FontFace::loaded() const { return impl_->face != nullptr; }
-
-const std::string& FontFace::resolvedPath() const { return impl_->path; }
 
 uint64_t FontFace::fontHash() const { return impl_->hash; }
 
@@ -385,15 +380,6 @@ float FontFace::glyphAdvanceEm(uint32_t glyphId) const {
         return 0.0f;
     return static_cast<float>(impl_->face->glyph->advance.x) /
         impl_->metrics.unitsPerEm;
-}
-
-float FontFace::kerningEm(uint32_t leftGlyph, uint32_t rightGlyph) const {
-    if (!impl_->face || !FT_HAS_KERNING(impl_->face)) return 0.0f;
-    FT_Vector kerning{};
-    if (FT_Get_Kerning(impl_->face, leftGlyph, rightGlyph,
-                       FT_KERNING_UNSCALED, &kerning) != 0)
-        return 0.0f;
-    return static_cast<float>(kerning.x) / impl_->metrics.unitsPerEm;
 }
 
 uint32_t FontFace::glyphIndex(uint32_t codepoint) const {

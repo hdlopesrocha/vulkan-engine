@@ -90,7 +90,6 @@ public:
     // trailing grove, the matching rendered-card tail is hidden from the
     // per-layer draws; 0 disables all cards for this frame.
     void setVisibleInstanceCount(uint32_t count);
-    uint32_t visibleInstanceCount() const { return visibleInstanceCount_; }
 
     // CPU down-sampled copy of the colour atlas for the editor preview. The
     // full atlas is 2048x1024 with 512 px cells; the preview is 256x128 with

@@ -76,15 +76,12 @@ Per-brush image table uploaded to the GPU as a `(type, index)` table.
 - `const char* materialKindName(MaterialKind kind)` — display name for a material kind.
 - `const char* materialBlendModeName(MaterialBlendMode mode)` — display name for a blend mode.
 - `void brushApplyTranslation(BrushEntry& e, const glm::vec3& delta, float deltaTime, float timeSeconds, float intensity)` — adds a controller-driven translation and refreshes the secondary-SDF segment time/velocity/intensity; no-op for a zero delta.
-- `BrushSdfTarget brushTargetFromEntry(const BrushEntry& e)` — copies the SDF-relevant fields of a brush entry into an interpolation target.
 - `BrushEntry brushEntryFromTarget(const BrushSdfTarget& t)` — builds a transient entry populated with only the SDF-relevant fields.
 - `float brushSdfSampleMinSize(int sdfType, const glm::vec3& scale, float minSize)` — octree sampling size for one brush application; tetrahedra (type 11) get at least ~64 cells across their smallest extent.
 - `const char* secondary_sdf::name(int type)` — pattern display name or `"?"`.
-- `bool secondary_sdf::isPlatonic(int type)` — true for types 5..9.
 - `bool secondary_sdf::isPrimitive(int type)` — true for sphere/cone/cylinder (10..12).
 - `bool secondary_sdf::isStar(int type)` — true for the stellated icosahedron.
 - `bool secondary_sdf::isSolid(int type)` — true for any shape with a signed solid field (5..13).
-- `bool secondary_sdf::isGeometric(int type)` — true for types 5..13.
 - `int secondary_sdf::blendTargetFromIndex(int index)` — maps a blend-destination combo index (0 = none) to a pattern id.
 - `int secondary_sdf::blendTargetIndex(int type)` — maps a pattern id to its blend-destination combo index.
 

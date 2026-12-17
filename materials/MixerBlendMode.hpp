@@ -9,7 +9,3 @@ enum class MixerBlendMode : uint32_t {
     Noise = 0,
     Bump = 1,
 };
-
-constexpr const char* mixerBlendModeName(MixerBlendMode mode) {
-    return mode == MixerBlendMode::Bump ? "Bump height" : "Noise";
-}

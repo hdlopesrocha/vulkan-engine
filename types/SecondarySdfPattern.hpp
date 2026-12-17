@@ -69,10 +69,6 @@ inline const char* name(int type) {
     return (type >= 0 && type < kCount) ? kNames[type] : "?";
 }
 
-inline bool isPlatonic(int type) {
-    return type >= kTetrahedron && type <= kIcosahedron;
-}
-
 // The shared geometric-primitive path: one frame + local SDF per cell.
 inline bool isPrimitive(int type) {
     return type >= kSphere && type <= kCylinder;
@@ -85,10 +81,6 @@ inline bool isStar(int type) {
 // Any shape with a signed solid field in the shared local frame. This is the
 // set that can participate in smooth primitive-to-primitive blending.
 inline bool isSolid(int type) {
-    return type >= kTetrahedron && type <= kStarIcosahedron;
-}
-
-inline bool isGeometric(int type) {
     return type >= kTetrahedron && type <= kStarIcosahedron;
 }
 

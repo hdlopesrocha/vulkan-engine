@@ -1,3 +1,4 @@
+#include "../math/geometry/Vertex.hpp"
 #include "GrassPlacement.hpp"
 
 #include <algorithm>

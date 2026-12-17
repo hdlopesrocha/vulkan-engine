@@ -18,7 +18,6 @@ void loadImGuiThemeFonts();
 // set in Rajdhani. `Classic` restores the stock ImGui dark style captured at
 // first use.
 void applyImGuiTheme(Settings::UiTheme theme);
-Settings::UiTheme currentImGuiTheme();
 
 // Font used for emphasised text (boot title, section headings). Returns the
 // classic body font under the classic theme, so callers can push it

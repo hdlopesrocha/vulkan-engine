@@ -1,3 +1,4 @@
+#include "../math/geometry/Vertex.hpp"
 #include "Brush3dWidget.hpp"
 #include "../vulkan/resources/TextureArrayManager.hpp"
 #include "../events/EventManager.hpp"

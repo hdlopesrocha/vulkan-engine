@@ -4,7 +4,6 @@
 // No billboard textures: procedural blade palette (same as VegetationRenderer.frag).
 
 #include "../../includes/Locations.glsl"
-#include "../../includes/noise/Perlin.glsl"
 #include "../../includes/vegetation/BladeGrass.glsl"
 
 layout(location = VARY_UV) in vec3 inTexCoord;  // x=side, y=heightT, z=variant

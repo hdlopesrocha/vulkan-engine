@@ -47,7 +47,6 @@ public:
     void updateStats(const Settings& settings, float frameDelta);
 
     bool ready() const;
-    uint32_t drawCount() const { return drawCount_; }
 
 private:
     std::shared_ptr<ParticlePhysicsSim> sim_;

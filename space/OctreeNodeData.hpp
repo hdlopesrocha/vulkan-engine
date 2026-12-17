@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include "../math/geometry/BoundingCube.hpp"
 #include "../math/geometry/ContainmentType.hpp"
 

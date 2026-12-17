@@ -46,7 +46,6 @@ Fields: `LabStudioLight key`, `fill`, `rim`, `float rigRotationDeg`, `glm::vec3 
 - Public members: `std::vector<LabCompositionEntry> entries`, `uint32_t selectedEntry`, `LabDistributionSettings distribution`, `LabViewerSettings viewer`, `LabStudioSettings studio`, `LabPreviewMode previewMode`, `uint32_t nextInstanceId`, `uint64_t revision`.
 - `ProceduralTextureLabState()` — two-entry Rock + Moss default.
 - `void resetToDefaults()`, `void touch()`
-- `bool addMaterial(uint32_t baseMaterial)`, `bool removeEntry(uint32_t index)`, `int duplicateEntry(uint32_t index)`, `void resetEntry(uint32_t index)`, `void randomizeSeed(uint32_t index, uint32_t seed)`, `void select(uint32_t index)`, `LabCompositionEntry* selected()`, `const LabCompositionEntry* selected() const`.
 
 ### Composition math (`LabCompositionMath.hpp`)
 - `std::vector<uint32_t> labActiveEntryIndices(const ProceduralTextureLabState&)` — enabled + amount > 0 + SDF-enabled, sorted by amount desc/index asc, capped by `maxActiveMaterials`.

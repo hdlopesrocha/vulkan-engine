@@ -96,7 +96,6 @@ public:
     [[nodiscard]] uint32_t resolution() const { return resWidth_; }
 
     [[nodiscard]] ProceduralTextureSettings& settings(uint32_t base);
-    [[nodiscard]] const ProceduralTextureSettings& settings(uint32_t base) const;
 
     // Universal SDF quality preset applied when packing profiles into the
     // 288-byte scene/parameter records. Changing it updates the live scene
@@ -173,10 +172,6 @@ public:
     // flags let the app include the lab's live relief in the shader-variant and
     // root rejection-box decisions without touching generator cache slots.
     void setActiveLabComposition(bool active, float maxReliefMeters);
-    void setActiveProceduralBrushes(const std::vector<uint32_t>& bases);
-    [[nodiscard]] bool activeProceduralBrushConfigured() const {
-        return activeProceduralConfigured_;
-    }
     // True when an active procedural brush references a profile with live 3D
     // shading enabled (componentB.w > 0.5).
     [[nodiscard]] bool hasActiveProceduralMaterials() const;
@@ -214,7 +209,6 @@ public:
     void invalidateImGuiDescriptors();
 
     [[nodiscard]] const Stats& stats() const { return stats_; }
-    void setDebounceSeconds(float minIntervalSeconds, float settleSeconds);
 
     // Validation/debug helper: log a one-line summary for a base material's
     // current cache slot (used by VULKAN_PROCEDURAL_STATS). Normal path never

@@ -100,10 +100,8 @@ prismHalfDepth, 0)`. `flags.x` carries the clamped primitive id `0..12`.
 
 `shaders/includes/brush/BrushSdf.glsl` calls `compositeBrushDistance()` when
 `BrushSdfBlock::xComposite.x` is set, so the brush preview, the solid PAINT/
-REMOVE test and the octree raymarch shading body all see the composite. A
-standalone compute path, `shaders/computation/brush/CompositeBrushEvaluate.comp`
-and `services/CompositeBrushCompute`, evaluates an array of world positions for
-tools/tests using the same compiled program.
+REMOVE test and the octree raymarch shading body all see the composite. The CPU
+`CompositeBrushEvaluator` mirrors the same compiled program for tools and tests.
 
 Subtraction is emitted as `sdfCombine(cut, base, SDF_OP_SUBTRACTION, k)` to
 match the CPU `max(base, -cut)` convention — note the existing GLSL

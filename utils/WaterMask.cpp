@@ -159,18 +159,6 @@ void WaterMask::build() {
     for (const Corridor &corridor : corridors_) fillCorridor(corridor);
 }
 
-bool WaterMask::contains(float x, float z) const {
-    if (cells_.empty()) return false;
-    const float u = (x - minXZ_.x) / cellSize_;
-    const float v = (z - minXZ_.y) / cellSize_;
-    if (u < 0.0f || v < 0.0f) return false;
-    const int column = static_cast<int>(u);
-    const int row = static_cast<int>(v);
-    if (column >= width_ || row >= height_) return false;
-    return cells_[static_cast<size_t>(row) * static_cast<size_t>(width_) +
-                  static_cast<size_t>(column)] != 0;
-}
-
 float WaterMask::coverage() const {
     const size_t total =
         static_cast<size_t>(width_) * static_cast<size_t>(height_);

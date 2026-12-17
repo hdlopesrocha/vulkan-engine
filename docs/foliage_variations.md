@@ -1,13 +1,15 @@
 # Foliage variations for the procedural tree presets
 
 Status note: the SDF foliage volumes described in this report are no longer
-stamped into the tree octree. `TreeHandler::applyToOctree()` now emits branches
+stamped into the tree octree, and the old `FoliageDistanceFunction` primitive
+itself was removed as dead code; the shape/profile notes below are retained
+as historical rationale for the leaf-card parameters. `TreeHandler::applyToOctree()` now emits branches
 only; the generated foliage clusters feed the instanced leaf-card system
 (see `docs/foliage.md`) and the impostor bake. The placement, shape and palette
 parameters below still configure those clusters.
 
 Status: implemented in `models/tree/TreeParameters.hpp`, `models/tree/TreePresets.hpp`,
-`models/tree/TreeGenerator.hpp`, `models/tree/FoliageDistanceFunction.hpp`,
+`models/tree/TreeGenerator.hpp`,
 `models/tree/TreeHandler.hpp`, `widgets/TreeWidget.{hpp,cpp}` and a one-line
 editor-state fix in `MyApp.cpp`. The Space Colonization growth, branch
 capsules, taper functions, crown construction and octree insertion architecture
@@ -236,8 +238,8 @@ Each generated `FoliageCluster` is a source for instanced leaf cards, not an
 SDF volume: `TreeHandler::applyToOctree` now packs the branch skeleton into one
 `TreeGeometry` union and stamps that complete tree once. No leaf meshes or
 GPU-generated foliage were introduced. The cluster's local axes are orthonormal
-and the world transform is the same model as the branch capsules; the retained
-`FoliageDistanceFunction` primitive keeps the same frame.
+and the world transform is the same model as the branch capsules; the retired
+SDF foliage primitive used the same frame.
 
 The bounding sphere is now conservative for elongated volumes. This matters
 for `Octree::shape()`, which calls `function.check(cube)` after evaluating the
@@ -285,7 +287,7 @@ in `logs/build.log`). This compiles the tree headers, `TreeHandler`,
 ### 7.2 Shape and deformation harness
 
 A standalone harness was compiled against the repository headers and sources
-(`models/tree/FoliageDistanceFunction.hpp`, `models/tree/TreeGenerator.hpp`,
+(`models/tree/TreeGenerator.hpp`,
 `models/tree/TreePresets.hpp`, geometry and SDF support files; no engine changes).
 It samples the production SDF; it does not re-implement the profiles.
 

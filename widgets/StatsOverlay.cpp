@@ -1,9 +1,13 @@
+#include "../math/geometry/Vertex.hpp"
 #include "StatsOverlay.hpp"
 
 #include <imgui.h>
 #include <vulkan/vulkan.h>
 
 #include "../vulkan/renderer/SceneRenderer.hpp"
+#include "../vulkan/renderer/solid/SolidRenderer.hpp"
+#include "../vulkan/renderer/vegetation/VegetationRenderer.hpp"
+#include "../vulkan/renderer/sdf/SdfRenderer.hpp"
 
 namespace app {
 

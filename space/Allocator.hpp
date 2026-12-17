@@ -7,7 +7,6 @@
 #include <cstdlib>
 #include <climits>
 #include <stdexcept>
-#include <iostream>
 
 template <typename T>
 class Allocator {

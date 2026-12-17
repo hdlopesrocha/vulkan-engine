@@ -24,11 +24,3 @@ public:
     // The value written to the node's `data` (the vertex's texCoord).
     virtual glm::vec2 paintUV(const OctreeNode &o) const;
 };
-
-// Compatibility umbrella: consumers that include TextureCoordPainter.hpp also
-// get the concrete painters (they include this header for the base class).
-#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
-#include "../painters/textureCoordinates/ProjectionXMappingPainter.hpp"
-#include "../painters/textureCoordinates/ProjectionYMappingPainter.hpp"
-#include "../painters/textureCoordinates/ProjectionZMappingPainter.hpp"
-#include "../painters/textureCoordinates/AngularMappingPainter.hpp"

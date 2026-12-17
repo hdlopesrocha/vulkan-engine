@@ -14,5 +14,5 @@ Offscreen solid render targets and the frame's mesh-culling resources. Terrain r
 
 - Targets are `MAX_FRAMES_IN_FLIGHT` color images in the swapchain format plus `D32_SFLOAT` depth images, both sampled and transitioned to `SHADER_READ_ONLY_OPTIMAL` after use.
 - `getIndirectRenderer()` is the shared cull owner: vegetation and the debug renderers point at it with `setIndirectRenderer()`.
-- Vertex/tessellation sources remain in `../../../shaders/renderer/solid/` (the non-tessellated variant feeds the video layer); shared solid surface shading lives in `../../../shaders/includes/solid/` and is consumed by the octree raymarch shading body.
+- The retired raster terrain vertex/tessellation shader sources were removed; shared solid surface shading lives in `../../../shaders/includes/solid/` and is consumed by the octree raymarch shading body.
 - The solid pass itself (sky, terrain, tree impostors, droplets, debug overlay) is recorded by `MyApp` into these targets.

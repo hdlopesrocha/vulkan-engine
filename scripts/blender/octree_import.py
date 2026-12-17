@@ -16,8 +16,8 @@ Options:
   --no-light                keep the scene's existing lights
 
 The material graph is a port of the Vulkan solid renderer:
-  shaders/includes/solid/SolidTesc.glsl      (per-patch unique slots/weights)
-  shaders/includes/solid/SolidTese.glsl      (barycentric weights, flat indices)
+  Per-patch unique slots/weights and barycentric interpolation rules
+  (historically SolidTesc.glsl / SolidTese.glsl, retired with raster terrain)
   shaders/includes/solid/SolidSurface.glsl   (albedo/normal/rough/AO blending)
   shaders/includes/solid/Triplanar.glsl      (triplanar UVs and dominant picks)
   shaders/includes/solid/TangentBasis.glsl   (normal map conventions)
@@ -368,7 +368,7 @@ MATERIAL_PARAMS = [
 
 def build_corner_material_attributes(obj, cfg):
     """Compresses per-vertex texture indices into up to three unique slots per
-    face (SolidTesc.glsl), bakes per-corner weights and face normals, and
+    face (slot compression rule), bakes per-corner weights and face normals, and
     returns the material parameters that are constant across the used layers
     (varying ones are baked per face-corner instead)."""
     mesh = obj.data
@@ -399,7 +399,7 @@ def build_corner_material_attributes(obj, cfg):
     c1 = corner_tex[loop_start + 1]
     c2 = corner_tex[loop_start + 2]
 
-    # SolidTesc.glsl: u0 = i0 if i0>=0; u1 if distinct; u2 if distinct.
+    # Slot compression: u0 = i0 if i0>=0; u1 if distinct; u2 if distinct.
     u0 = np.where(c0 >= 0, c0, -1)
     u1 = np.where((c1 >= 0) & (c1 != u0), c1, -1)
     u2 = np.where((c2 >= 0) & (c2 != u0) & (c2 != u1), c2, -1)

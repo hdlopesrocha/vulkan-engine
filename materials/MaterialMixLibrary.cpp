@@ -37,12 +37,6 @@ int MaterialMixLibrary::findGroup(std::string_view name) const {
     return -1;
 }
 
-int MaterialMixLibrary::findTerrainMixer(std::string_view name) const {
-    for (size_t i = 0; i < terrainMixers_.size(); ++i)
-        if (terrainMixers_[i].name == name) return static_cast<int>(i);
-    return -1;
-}
-
 int MaterialMixLibrary::findMixDefinition(std::string_view name) const {
     for (size_t i = 0; i < mixDefinitions_.size(); ++i)
         if (mixDefinitions_[i].name == name) return static_cast<int>(i);
@@ -136,18 +130,6 @@ const TerrainGroupMixer& MaterialMixLibrary::terrainMixer(uint32_t id) const {
     return terrainMixers_[id];
 }
 
-MaterialMixDefinition& MaterialMixLibrary::mixDefinition(uint32_t id) {
-    if (id >= mixDefinitions_.size())
-        throw std::out_of_range("MaterialMixLibrary::mixDefinition");
-    return mixDefinitions_[id];
-}
-
-const MaterialMixDefinition& MaterialMixLibrary::mixDefinition(uint32_t id) const {
-    if (id >= mixDefinitions_.size())
-        throw std::out_of_range("MaterialMixLibrary::mixDefinition");
-    return mixDefinitions_[id];
-}
-
 void MaterialMixLibrary::resizeBrushes(size_t count) {
     if (count <= brushRefs_.size()) return;
     const size_t old = brushRefs_.size();
@@ -221,13 +203,6 @@ int MaterialMixLibrary::bindTextureMixer(uint32_t mixerId) {
         return static_cast<int>(brush);
     }
     return -1;
-}
-
-void MaterialMixLibrary::setBrushDirect(uint32_t brush, uint32_t material) {
-    const size_t need = static_cast<size_t>(brush) + 1u;
-    if (need > brushRefs_.size()) resizeBrushes(need);
-    brushRefs_[brush] = MaterialMixReference::direct(material);
-    touch();
 }
 
 MaterialMixReference MaterialMixLibrary::resolve(uint32_t brush) const {

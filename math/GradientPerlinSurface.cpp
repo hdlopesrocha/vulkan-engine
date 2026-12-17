@@ -1,3 +1,4 @@
+#include <iostream>
 #include "GradientPerlinSurface.hpp"
 #include "PerlinSurface.hpp"
 #include "Math.hpp"

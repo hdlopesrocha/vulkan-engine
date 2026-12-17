@@ -3,7 +3,7 @@
 #include "../core/vulkan.hpp"
 #include "Buffer.hpp"
 #include "types/MaterialProperties.hpp"
-#include "types/ImageType.hpp"
+#include "types/BrushImage.hpp"
 #include "../ssbo/Material.hpp"
 #include <glm/glm.hpp>
 

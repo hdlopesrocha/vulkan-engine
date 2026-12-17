@@ -25,7 +25,6 @@ Returns `NORMAL_BRUSH_INDEX`; the GPU keeps only nodes whose solved normal faces
 Terrain material classifier sentinel; the GPU classifies height, slope and Perlin biome per vertex in `shaders/includes/octree/LandBrush.glsl`.
 - `LandBrush() = default` — construction (original GPU-classifier behaviour).
 - `explicit LandBrush(int textureMixerBrush, glm::vec3 hsv = {0, 0.5, 0.5})` — optional shared explicit mixer brush index.
-- `void setTextureMixerBrush(int brush, glm::vec3 hsv = {0, 0.5, 0.5})`, `int textureMixerBrush() const`.
 - `int paint(const OctreeNode& o) const override` — returns the mixer brush when set, otherwise `LAND_BRUSH_INDEX`.
 - `glm::vec3 paintHSV(const OctreeNode& o) const override` — returns the mixer tint or the neutral land-brush tint.
 

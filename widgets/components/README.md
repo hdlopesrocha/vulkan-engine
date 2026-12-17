@@ -15,10 +15,7 @@ edited value changed.
 | `ColumnLayout.hpp` | Multi-column panel layout: `BeginColumnWindow`, separators, labelled fields/sliders/colour rows and `LayoutSections`. |
 | `FilePicker.hpp/.cpp` | Popup file picker with extension filter, directory navigation, bookmarks, save mode and an optional header line. |
 | `PaginatedTexturePicker.hpp/.cpp` | Page-limited (3 rows by default) texture grid spanning the available width, with page navigation and optional item labels. |
-| `ScrollablePicker.hpp/.cpp` | Horizontally scrollable thumbnail picker with rows, centring and optional index tooltips. |
 | `MaterialEditor.hpp` | Shared `MaterialProperties` editor (material kind, Angular origin, blend mode, video slot); used by the Textures, Mixer and Video panels. |
-| `TexturePreview.hpp/.cpp` | Square texture preview with checkerboard background, resolution and format text. |
-| `TexturePreviewTabs.hpp/.cpp` | Albedo/Normal/Bump preview tabs bound to `TextureMixer` and its `MixerParameters`. |
 | `SecondarySdfControls.hpp` | Shared sphere/cone/cylinder geometry and blend controls for the secondary-SDF pattern used by brushes and materials. |
 | ~~`PerlinMixControls.hpp`~~ | Moved to [`../mixer/components/`](../mixer/components/README.md). |
 | ~~`VoronoiMixControls.hpp`~~ | Moved to [`../mixer/components/`](../mixer/components/README.md). |
@@ -30,8 +27,8 @@ edited value changed.
 
 ## Notes
 
-- Most components are header-only inline code. `FilePicker`, `ScrollablePicker`
-  and `TexturePreview` have a `.cpp` and must be linked; they are already part
+- Most components are header-only inline code. `FilePicker` and `PaginatedTexturePicker`
+  have a `.cpp` and must be linked; they are already part
   of the `widgets/components/*.cpp` build set.
 - Namespaces are `ImGuiComponents`, `MaterialEditor`, `SecondarySdfControls`,
   `ImGuiHelpers` and `QueueNames`; the mixer panels live under

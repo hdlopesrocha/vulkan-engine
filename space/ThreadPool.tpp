@@ -1,7 +1,5 @@
 #pragma once
 
-#include "ThreadPool.hpp"
-
 template<class F, class... Args>
 auto ThreadPool::enqueue(F&& f, Args&&... args)
     -> std::future<std::invoke_result_t<F, Args...>>

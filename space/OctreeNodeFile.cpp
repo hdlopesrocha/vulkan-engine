@@ -1,3 +1,4 @@
+#include "../math/geometry/Vertex.hpp"
 #include "OctreeNodeFile.hpp"
 #include "Octree.hpp"
 #include "OctreeNode.hpp"

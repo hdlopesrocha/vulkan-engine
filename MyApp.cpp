@@ -1,4 +1,7 @@
 #include "MyApp.hpp"
+#include <zlib.h>
+#include "scenes/MainSceneLoader.hpp"
+#include "scenes/LisbonLoader.hpp"
 
 #include "math/geometry/Transformation.hpp"
 #include "models/tree/TreeLightEmitter.hpp"

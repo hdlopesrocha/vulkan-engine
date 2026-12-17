@@ -8,7 +8,6 @@
 #include "../components/ColumnSection.hpp"
 #include "../components/MaterialEditor.hpp"
 #include "../components/PaginatedTexturePicker.hpp"
-#include "../components/ScrollablePicker.hpp"
 #include "../components/SecondarySdfControls.hpp"
 #include "../../services/VideoTextureService.hpp"
 #include "../../types/SecondarySdfPattern.hpp"

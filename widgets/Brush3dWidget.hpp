@@ -9,7 +9,7 @@
 #include <functional>
 
 #include "types/BrushEntry.hpp"
-#include "types/ImageType.hpp"
+#include "types/BrushMap.hpp"
 #include "../utils/Brush3dManager.hpp"
 
 class TextureArrayManager;

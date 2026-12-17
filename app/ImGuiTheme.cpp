@@ -202,8 +202,6 @@ void applyImGuiTheme(Settings::UiTheme theme) {
     g_current = Settings::UiTheme::Futuristic;
 }
 
-Settings::UiTheme currentImGuiTheme() { return g_current; }
-
 ImFont* headingFont() {
     if (g_current == Settings::UiTheme::Classic) {
         if (g_classicFont != nullptr) return g_classicFont;

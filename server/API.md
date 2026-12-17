@@ -54,7 +54,7 @@ Dependency-free JSON value tree; parser/writer and base64 helpers are declared i
 - Nested `enum class Type { Null, Bool, Number, String, Array, Object }`.
 - `Value() = default`; explicit constructors for `bool`, `double`, `int`, `unsigned`, `int64_t`, `uint64_t`, `float`, `const char*`, `std::string`.
 - `static Value array()`, `static Value object()`
-- `Type type() const`; `bool isNull()`, `isBool()`, `isNumber()`, `isString()`, `isArray()`, `isObject()`.
+- `Type type() const`; `bool isBool()`, `isNumber()`, `isString()`, `isArray()`, `isObject()`.
 - `bool asBool(bool fallback = false)`, `double asNumber(double fallback = 0.0)`, `const std::string& asString()` — typed fallbacks.
 - `const std::vector<Value>& items() const`, `std::vector<Value>& items()`
 - `const std::map<std::string, Value>& fields() const`, `std::map<std::string, Value>& fields()`

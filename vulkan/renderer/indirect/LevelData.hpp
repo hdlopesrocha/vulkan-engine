@@ -7,9 +7,9 @@
 // One chunk mesh's packed span in the shared element pools.
 struct LevelData {
     bool allocated = false;
-    uint32_t baseVertex = 0;   // absolute element offset (mergedVertices)
+    uint32_t baseVertex = 0;   // absolute element offset in the vertex pool
     uint32_t vertexCount = 0;
-    uint32_t firstIndex = 0;   // absolute element offset (mergedIndices)
+    uint32_t firstIndex = 0;   // absolute element offset in the index pool
     uint32_t indexCount = 0;
     int level = 0;             // 0-based LoD level (0 = frontier chunk)
     // Ranges of the mesh's PREVIOUS geometry, freed once the replacement

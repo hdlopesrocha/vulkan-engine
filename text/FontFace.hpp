@@ -35,7 +35,6 @@ public:
     void unload();
     bool loaded() const;
 
-    const std::string& resolvedPath() const;
     // FNV-1a over the font bytes: the stable cache identity for this file.
     uint64_t fontHash() const;
     const FontMetrics& metrics() const;
@@ -54,9 +53,6 @@ public:
     // Unscaled advance + horizontal/vertical bearings + glyph box extent.
     bool glyphMetrics(uint32_t glyphId, GlyphMetrics& out,
                       std::string& error) const;
-    // Unscaled kerning pair (em units), exposed for callers that want to
-    // inspect the font's legacy `kern` table. Shaping already applies kerning.
-    float kerningEm(uint32_t leftGlyph, uint32_t rightGlyph) const;
     uint32_t glyphIndex(uint32_t codepoint) const;
 
 private:

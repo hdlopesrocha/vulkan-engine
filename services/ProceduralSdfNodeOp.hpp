@@ -85,9 +85,7 @@ enum class ProceduralSdfNodeOp : uint32_t {
 inline constexpr uint32_t kProceduralSdfNodeOpCount = 57u;
 
 const char* proceduralSdfNodeOpName(ProceduralSdfNodeOp op);
-const char* proceduralSdfNodeOpCategory(ProceduralSdfNodeOp op);
 const char* proceduralSdfNodeOpDescription(ProceduralSdfNodeOp op);
-bool proceduralSdfNodeOpFromName(const char* name, ProceduralSdfNodeOp& out);
 // Number of required input registers for the first pass of validation:
 // 0 for primitives/domain, 1 for unary operators, 2 for CSG.
 int proceduralSdfNodeOpRequiredInputs(ProceduralSdfNodeOp op);

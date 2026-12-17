@@ -53,7 +53,6 @@ public:
     void forEachLake(const LakeFn &fn) const;
     void forEachRiver(const RiverFn &fn) const;
 
-    const WaterMask &mask() const { return mask_; }
     const Stats &stats() const { return stats_; }
     bool empty() const { return features_.empty(); }
 

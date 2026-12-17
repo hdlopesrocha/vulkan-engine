@@ -2,6 +2,38 @@
 #include "../../types/BrushIndex.hpp"
 
 #include "foliage/FoliageRenderer.hpp"
+#include "../core/VulkanApp.hpp"
+#include "../resources/TextureArrayManager.hpp"
+#include "../resources/MaterialManager.hpp"
+#include "../resources/MaterialMixManager.hpp"
+#include "../pipeline/ShaderStage.hpp"
+#include "../../utils/FileReader.hpp"
+#include "../../math/geometry/Vertex.hpp"
+#include "../../math/geometry/Geometry.hpp"
+#include "../../space/ThreadPool.hpp"
+#include "../../services/OctreeTopologyTypes.hpp"
+#include "../../weather/CloudSettings.hpp"
+#include "../../weather/AtmosphereSettings.hpp"
+#include "../../weather/SkySettings.hpp"
+#include "../../world/World.hpp"
+#include "solid/SolidRenderer.hpp"
+#include "video/VideoRenderer.hpp"
+#include "vegetation/VegetationRenderer.hpp"
+#include "water/WaterRenderer.hpp"
+#include "post/PostProcessRenderer.hpp"
+#include "post/PostProcessSurfaceResources.hpp"
+#include "sky/SkyRenderer.hpp"
+#include "debug/DebugCubeRenderer.hpp"
+#include "debug/DebugSDFRenderer.hpp"
+#include "sdf/SdfRenderer.hpp"
+#include "wind/WindRenderer.hpp"
+#include "wind/WindRaymarchRenderer.hpp"
+#include "brush/BrushSdfRenderer.hpp"
+#include "octree/OctreeRaymarchRenderer.hpp"
+#include "tree/TreeImpostorRenderer.hpp"
+#include "indirect/IndirectRenderer.hpp"
+#include "../LodMesh.hpp"
+#include "SceneLayerState.hpp"
 #include "DescriptorWriter.hpp"
 #include "RendererUtils.hpp"
 #include "SceneDescriptorLayout.hpp"
@@ -419,17 +451,12 @@ void SceneRenderer::beginInit(VulkanApp* app, TextureArrayManager* textureArrayM
     // concurrent 4 MiB staging slots, no per-frame cap). slotSize =
     // chunkVertexBytes + chunkIndexBytes = 2 MiB + 2 MiB = 4 MiB, covering the
     // largest chunk (512 KB vertex + 128 KB index worst case with headroom);
-    // each chunk uploads in a single slot (IndirectRenderer::uploadSlot
-    // rejects chunks larger than one slot).
+    // each chunk occupies a single slot.
     streamer.init(app,
                   /*chunkVertexBytes*/ 2u << 20,
                   /*chunkIndexBytes*/  2u << 20,
                   /*stagingSlots*/     32,
                   /*workersPerCategory*/ 2);
-
-    // Route solid/water IndirectRenderer incremental copies through the manager.
-    solidRenderer->getIndirectRenderer().setUploadManager(
-        &streamer.uploadManager(), streaming::StreamCategory::Solid);
 
     // skySettingsRef was initialized at construction and must be valid
     
@@ -1283,29 +1310,6 @@ void SceneRenderer::writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArray
         std::cerr << "[SceneRenderer] descriptor-buffer static writes: " << failures << " skipped/failed (missing source or address)\n";
 }
 
-// Step 3: per-frame bind of set 0 from the descriptor buffer. Activates with
-// the main-layout DESCRIPTOR_BUFFER_BIT cutover (all set-0 classic binds must
-// be removed at the same time: VUID-08010 forbids classic binds of sets from
-// a DESCRIPTOR_BUFFER_BIT layout, and SetDescriptorBufferOffsets invalidates
-// classic set-1/set-2 binds in the same draw). Until then this is the
-// documented bind point — kept uncalled so the classic path stays valid.
-void SceneRenderer::bindSet0ForFrame(VkCommandBuffer cmd, VulkanApp* app,
-                                     VkPipelineLayout layout, uint32_t frameIndex) const {
-    if (!app || cmd == VK_NULL_HANDLE || layout == VK_NULL_HANDLE) return;
-    if (!descriptorBufferBindActive(app)) return;
-    if (descBuffers_.buffers.empty() || descBuffers_.addresses.empty()) return;
-    const uint32_t idx = frameIndex % static_cast<uint32_t>(descBuffers_.buffers.size());
-    VkDescriptorBufferBindingInfoEXT bindInfo{};
-    bindInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_BUFFER_BINDING_INFO_EXT;
-    bindInfo.address = descBuffers_.addresses[idx];
-    bindInfo.usage = VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT;
-    app->fpCmdBindDescriptorBuffersEXT(cmd, 1, &bindInfo);
-    const uint32_t bufferIndex = 0;
-    const VkDeviceSize setOffset = 0;
-    app->fpCmdSetDescriptorBufferOffsetsEXT(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                            layout, 0, 1, &bufferIndex, &setOffset);
-}
-
 // Step 5 helper: the bind path is live only with extension + ready buffers +
 // a DESCRIPTOR_BUFFER_BIT-capable main layout. False selects the unchanged
 // vkUpdateDescriptorSets fallback.
@@ -1416,7 +1420,7 @@ StaticTextureSignature SceneRenderer::currentStaticSignature(TextureArrayManager
 // descriptorBufferBindActive() is false the classic DescriptorWriter path below
 // still runs so the bound sets stay current (buffers kept warm for the
 // cutover), otherwise it returns early. Full set-0 descriptor-buffer *binding*
-// (bindSet0ForFrame) requires the main layout to carry
+// requires the main layout to carry
 // VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT plus the set-1/2
 // migration — tracked as follow-up; the buffer update path here is live.
 void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManager * textureArrayManager) {
@@ -1774,8 +1778,6 @@ void SceneRenderer::drainPendingMeshes(std::deque<PendingMeshData>& out, size_t 
 }
 
 void SceneRenderer::processPendingMeshes(VulkanApp* app, std::deque<PendingMeshData>& batch) {
-    solidRenderer->getIndirectRenderer().pollPendingTransfers(app);
-
     // Keep the GPU LoD gate meta in sync with the tree (self-correcting once
     // the scene is loaded). maxLodLevel is the tree's real ladder depth and
     // lodRootMin the tree root's min corner — the dyadic lattice origin the

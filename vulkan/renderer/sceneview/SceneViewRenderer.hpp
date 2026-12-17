@@ -62,7 +62,6 @@ public:
         if (raymarch_)
             raymarch_->setProceduralShaderRequired(proceduralTrace, proceduralShade);
     }
-    bool hasTable() const { return hasTable_; }
     uint64_t tableVersion() const { return tableVersion_; }
     // Publish the CPU table into the frame slot. Call on the main thread after
     // the frame slot's fence wait, before record().
@@ -113,7 +112,6 @@ private:
     void destroyTargets(VulkanApp* app);
     void destroyImages(VulkanApp* app, TargetSet& t);
     void updateCompositeDescriptor(uint32_t frameIndex, VkImageView skyView);
-    void transitionTargetsToRead(VulkanApp* app, uint32_t frameIndex);
 
     VulkanApp* app_ = nullptr;
     SceneDescriptorLayout* sceneLayout_ = nullptr;

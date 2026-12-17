@@ -1,4 +1,6 @@
 #include "Transformation.hpp"
+#include "BoundingBox.hpp"
+#include "BoundingSphere.hpp"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>

@@ -1,0 +1,519 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{tcolorbox}
+\tcbuselibrary{breakable}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,
+    urlcolor=cyan,
+}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\file}[1]{\textsl{#1}}
+\newcommand{\sev}[1]{\textbf{#1}}
+
+\title{Dead Code Report 03: Vulkan Engine \\
+\large Dead Whole Units, Dormant Raster and Culling Paths, \\
+Unused Shader Families, and Include-Graph Reorganization}
+\author{}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This report audits the Vulkan engine at HEAD \code{7075255c} (working tree
+including the removal described here). It extends the relocation-scan method of
+reports 01 and 02 with a shader-load audit and a compiler-dependency audit, then
+removes everything that is provably unreachable from the application, the
+audio/renderer paths, the shader loaders, the CPU tests and the maintained
+tools.
+
+The change deletes \textbf{28 tracked files} (2{,}146 lines), including the
+unreferenced \code{TextureMixer} service and its shader, the synchronous
+\code{CompositeBrushCompute} evaluator, three obsolete UI components, one
+orphan tree SDF header, one orphan pipeline enum, and the retired solid-raster
+tessellation shader family. It also removes roughly 1{,}800 lines of dead
+methods, inline accessors and dead shader includes from live files. The largest
+single finding is the dormant half of \code{IndirectRenderer}: CPU mesh
+uploads, indirect drawing and the three-cascade shadow cull were all left
+behind when terrain rasterization moved to the octree raymarcher, and no
+caller or shader loads them any more.
+
+Finally, the include graph was reorganized to reduce fan-out and compile cost:
+the average tracked dependency count per translation unit fell from
+\textbf{42.6} to \textbf{38.3}; the fan-out of \code{math/geometry/Vertex.hpp}
+fell from 212 to 120 translation units, \code{utils/FileReader.hpp} from 77 to
+13, \code{miniaudio.h} was removed from \code{MyApp.cpp} via a pimpl boundary
+around \code{MusicWidget}, GLFW is no longer pulled in by
+\code{vulkan/core/vulkan.hpp}, the include cycles were broken, and two
+compatibility umbrella headers were de-umbrellaed. All modified translation
+units compile with \code{make -j8 debug}, all shaders compile with
+\code{make shaders}, and the affected CPU test suites pass (10,666 checks plus
+56,004 land-brush checks across the rerun suites; see
+Section~\ref{sec:verification}).
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Scope and Methodology}
+\label{sec:method}
+
+\textbf{Snapshot.} HEAD \code{7075255c}. The working tree contains the
+deletions and include edits described in this report. Line counts in the
+whole-file table are the number of lines in the tracked file before deletion.
+
+\textbf{Dead-code evidence.} A deletion had to satisfy all applicable checks:
+
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{Relocation/symbol scan.} Debug objects under
+  \code{bin/obj/debug} were inspected with \code{nm -f posix --defined-only}
+  and \code{objdump -r}. A function defined but never appearing as a relocation
+  target has no direct call, no address-taken use and no vtable entry.
+\item \textbf{Class-qualified textual verification.} Because many methods share
+  names (\code{setEnabled}, \code{contains}, \code{find}, \code{draw},
+  \code{update}), every candidate was checked with its owning class or exact
+  call site across all project \code{.cpp}/\code{.hpp}/\code{.tpp}/tests and
+  scripts, excluding \code{third_party/} and historical reports.
+\item \textbf{Cascade closure.} Removing a dead caller was followed through
+  every helper, field and header it alone used. The cascade is recorded in
+  Section~\ref{sec:methods}.
+\item \textbf{Shader load check.} Every shader source was matched against
+  literal \code{.spv} paths in C++, tests and scripts and against explicit
+  Makefile variants. A source with no loader is dead even if the generic
+  wildcard still compiles it.
+\item \textbf{Include graph audit.} Direct includes and compiler dependency
+  files were analysed for cycles, duplicate includes, stale includes and
+  high-fanout heavyweight headers. Each cleanup was compile-verified.
+\end{enumerate}
+
+\textbf{Deliberate exceptions.} Code used only by tests was retained (for
+example \code{PipelinePrewarmer::activeScene()},
+\code{CompositeBrush::setOperand()}, \code{PipelineRegistry::findGraphics()},
+and \code{OperationNode::revision}). The dormant monolithic
+\code{shaders/renderer/octree/OctreeRaymarch.frag} was also retained: it is
+explicitly excluded from \code{make shaders}, explicitly documented as a
+historical reference, and is cited line-by-line by extensive existing design
+reports (\code{docs/raymarch-octree.tex}, \code{docs/qef_gpu.tex}, etc.).
+Removing it would invalidate hundreds of source-line citations with no runtime
+or compile benefit.
+
+\section{Whole-File Deletions}
+\label{sec:files}
+
+Twenty-eight tracked files were deleted, totalling 2{,}146 lines.
+
+\begin{longtable}{L{5.4cm} r L{7.2cm}}
+\toprule
+\textbf{Deleted file} & \textbf{Lines} & \textbf{Evidence / reason} \\
+\midrule
+\endhead
+\code{services/TextureMixer.hpp} & 99 & Legacy Perlin texture-generation service. No call site remains; \code{TextureMixer} is not constructed, included or referenced by C++ or tests. The material-mixing \code{TextureMixerBrush}/\code{TextureMaterialMixer} path is a different live feature. \\
+\code{services/TextureMixer.cpp} & 456 & Implementation of the above. Its only consumers were the deleted \code{TexturePreviewTabs} widget and its own shader. \\
+\code{services/MixerParameters.hpp} & 20 & Parameter record used only by the dead \code{TextureMixer} and dead \code{TexturePreviewTabs} declarations. \\
+\code{vulkan/pipeline/PerlinPushConstants.hpp} & 23 & CPU mirror used only by \code{TextureMixer.cpp} and \code{TextureMixer.comp}. \\
+\code{services/CompositeBrushCompute.hpp} & 39 & Synchronous compute evaluator for recursive brush programs; no caller outside its deleted implementation/tests comments. \\
+\code{services/CompositeBrushCompute.cpp} & 151 & Implementation of the above; no C++ or script call site. \\
+\code{widgets/components/TexturePreviewTabs.hpp} & 14 & Mixer preview tab bar bound to the dead \code{TextureMixer}/\code{MixerParameters}. No call site in any panel. \\
+\code{widgets/components/TexturePreviewTabs.cpp} & 53 & Implementation of the above. \\
+\code{widgets/components/TexturePreview.hpp} & 12 & Square texture preview helper used only by \code{TexturePreviewTabs}. \\
+\code{widgets/components/TexturePreview.cpp} & 28 & Implementation of the above. \\
+\code{widgets/components/ScrollablePicker.hpp} & 21 & Horizontally scrolling thumbnail picker; no caller. Only a stale include in \code{widgets/textures/MaterialsTab.cpp} remained and was removed. \\
+\code{widgets/components/ScrollablePicker.cpp} & 54 & Implementation of the above. \\
+\code{models/tree/FoliageDistanceFunction.hpp} & 226 & Orphan leaf-volume SDF header: never included by any translation unit; class name occurs nowhere else in C++/tests/scripts. \code{TreeHandler} stamps branch capsules only and leaf cards feed the impostor/foliage path. \\
+\code{vulkan/pipeline/PipelineKind.hpp} & 6 & Orphan enum header: never included and no reference to \code{PipelineKind}. \\
+\code{vulkan/core/BatchTransition.hpp} & 22 & Value type only used by the dead \code{VulkanApp::recordTransitionBatch()}; removed together with that method. \\
+\code{vulkan/renderer/indirect/CascadeCullFrame.hpp} & 11 & Per-cascade buffer record used only by the dormant cascade culling fields and methods of \code{IndirectRenderer}. \\
+\code{shaders/computation/TextureMixer.comp} & 224 & Compute shader for the dead \code{TextureMixer} service; no C++ loader path referenced its SPIR-V. \\
+\code{shaders/computation/brush/CompositeBrushEvaluate.comp} & 28 & Compute shader for the dead \code{CompositeBrushCompute} service; no loader path. \\
+\code{shaders/computation/brush/API.md} & 12 & Documentation for the deleted compute shader folder. \\
+\code{shaders/computation/brush/README.md} & 14 & Documentation for the deleted compute shader folder. \\
+\code{shaders/renderer/solid/SolidRenderer.vert} & 117 & Raster solid tessellation vertex stage. \code{SolidRenderer.cpp} creates no raster pipelines; no \code{.spv} loader references the base or \code{SolidRendererNoTess.vert.spv}. \\
+\code{shaders/renderer/solid/SolidRenderer.tesc} & 11 & Tessellation-control stage for the retired raster terrain pass; no loader. \\
+\code{shaders/renderer/solid/SolidRenderer.tese} & 16 & Tessellation-evaluation stage for the retired raster terrain pass; no loader. \\
+\code{shaders/renderer/solid/README.md} & 19 & Documentation for the deleted shader folder. \\
+\code{shaders/renderer/solid/API.md} & 24 & Documentation for the deleted shader folder. \\
+\code{shaders/includes/solid/SolidTesc.glsl} & 141 & Stage body included only by the deleted \code{SolidRenderer.tesc}. \\
+\code{shaders/includes/solid/SolidTese.glsl} & 141 & Stage body included only by the deleted \code{SolidRenderer.tese}. \\
+\code{shaders/includes/solid/Displacement.glsl} & 162 & Included only by the deleted TES and the unused \code{RaymarchPrelude.glsl} import; \code{applyDisplacement()} had no caller after the raster path was removed. \\
+\bottomrule
+\end{longtable}
+
+\section{Dead Methods, Accessors and Cascades in Live Files}
+\label{sec:methods}
+
+\subsection{Dormant IndirectRenderer path (largest cascade)}
+
+Indirect raster terrain rendering was removed when the octree raymarcher
+replaced the solid raster pass. The half of \code{IndirectRenderer} that only
+served that path remained compiled but unreachable:
+
+\begin{itemize}[itemsep=2pt]
+\item \textbf{CPU upload path.} \code{addMeshSlotted()} and
+  \code{uploadSlot()} had no call sites; \code{writeIndirectCommand()},
+  \code{copyGeometryToLevel()}, \code{mergedVertices},
+  \code{mergedIndices}, the \code{UploadManager} pointer and
+  \code{setUploadManager()} existed only for them. The live path is the
+  GPU-resident \code{reserveGpuMeshSpan()}/\code{publishGpuMeshSpan()}/
+  \code{releaseGpuMeshSpan()} sequence plus \code{removeMeshSlotted()}.
+\item \textbf{Indirect draw helpers.} \code{drawPrepared()} and
+  \code{bindBuffers()} had no callers; \code{drawCascadeOnly()} belonged to the
+  retired cascade path. Terrain solid draws no longer exist; vegetation and
+  debug renderers consume their own compacted streams directly.
+\item \textbf{Cascade culling.} \code{initCascadeCull()},
+  \code{setVegCascadeData()}, \code{cascadeMatrices}/\code{doCascade}/
+  \code{doMain}/\code{doVegCascade}/\code{vegChunkCount}/\code{targetLayer}
+  parameters of \code{prepareCull()}, the per-cascade and per-frame cascade
+  buffers, and the three cascade maintenance blocks in \code{prepareCull()}
+  were never requested by any caller. \code{prepareCull()} is now the
+  five-argument main-view cull; the shader's statically declared cascade
+  bindings (17--23) remain fed by a single dummy buffer so the descriptor set
+  stays valid, and the push-constant cascade words are written zero.
+\item \textbf{No-op compatibility hook.} \code{pollPendingTransfers()} was an
+  empty method called unconditionally from \code{SceneRenderer}; both the call
+  and method were removed.
+\item \textbf{IndirectRenderer methods/fields removed:}
+  \code{setUploadManager}, \code{addMeshSlotted}, \code{uploadSlot},
+  \code{pollPendingTransfers}, \code{drawPrepared}, \code{bindBuffers},
+  \code{initCascadeCull}, \code{setVegCascadeData}, \code{drawCascadeOnly},
+  \code{writeIndirectCommand}, \code{copyGeometryToLevel}; private
+  \code{uploadMgr_}, \code{streamCategory_}, \code{mergedVertices},
+  \code{mergedIndices}, \code{cascadeCullFrames}, \code{cascadeMatrixBuffer},
+  \code{cascadeCullInited}, \code{vegCascadeInfoBuffer},
+  \code{vegCascadeBbCompact}, \code{vegCascadeBbCount},
+  \code{vegCascadeImpCompact}, \code{vegCascadeImpCount},
+  \code{vegCascadeInited}. The old monolith comments and dead includes
+  (\code{Geometry.hpp}, \code{StreamCommon.hpp}, \code{UploadManager.hpp}) were
+  removed with them.
+\end{itemize}
+
+\subsection{Rendering, pipeline and core classes}
+
+\begin{longtable}{L{5.1cm} L{7.5cm}}
+\toprule
+\textbf{Location} & \textbf{Removed method(s) / cascade} \\
+\midrule
+\endhead
+\code{vulkan/core/VulkanApp.*} & \code{createGraphicsPipelineManaged()},
+  \code{recordTransitionBatch()} (plus \code{BatchTransition.hpp}),
+  \code{registerDescriptorSetLayout()}, \code{getCubeQueue(uint32_t)},
+  \code{getCubeQueueCount()}. No callers; pipeline creation uses the existing
+  registry paths and queue selection uses \code{getParallelGraphicsQueues()}. \\
+\code{vulkan/renderer/SceneRenderer.*} & \code{bindSet0ForFrame()} — documented
+  cutover hook whose call condition never becomes true; descriptor buffer
+  query/bind helpers that are live remain. \\
+\code{vulkan/renderer/sceneview/SceneViewRenderer.*} & Empty stub
+  \code{transitionTargetsToRead()} and unused \code{hasTable()} accessor. \\
+\code{vulkan/renderer/sdf/SdfRenderer.*} & \code{getTime()} accessor. \\
+\code{vulkan/renderer/tree/TreeImpostorRenderer.*} & \code{clearLayerImpostor()}
+  (scene reset uses \code{clearAll()}/\code{retainLayers()}) and
+  \code{nearestDistance()}. \\
+\code{vulkan/renderer/brush/BrushSdfRenderer.hpp} &
+  \code{compositeInstructionBuffer()}, \code{compositeParameterBuffer()},
+  \code{compositePrimitiveBuffer()} accessors (the buffers remain private for
+  \code{setCompositeProgram()}). \\
+\code{vulkan/renderer/foliage/FoliageRenderer.hpp} &
+  \code{visibleInstanceCount()} external accessor; internal field remains for
+  draw trimming. \\
+\code{vulkan/pipeline/PipelineHash.*} & \code{appendU16()}, \code{appendBool()}
+  serialization helpers. \\
+\code{vulkan/pipeline/PipelineRegistry.*} & \code{findCompute()} only;
+  \code{findGraphics()} is retained because the CPU tests use it. \\
+\code{vulkan/pipeline/PipelineManager.*} & \code{enqueueCompute()},
+  \code{waitForGraphics()}, \code{waitForCompute()}, \code{computePipelineKey()},
+  \code{fillLayoutKey()}, \code{noteLibraryComponent()},
+  \code{noteLibraryLinkedPipeline()}, \code{notePipelineBinaryRestored()},
+  \code{setPipelineLibraryState()}, plus the always-zero private counters they
+  maintained (\code{libraryComponentsCreated_}, \code{libraryComponentsReused_},
+  \code{libraryLinked_}, \code{binaryRestored_}). \code{enqueueGraphics()} is
+  retained because tests exercise it. \\
+\code{vulkan/resources/MaterialMixManager.hpp} & \code{mixRefCount()} and
+  \code{uploadedRevision()} accessors; capacity fields and revision tracking
+  remain internal. \\
+\code{materials/MaterialMixLibrary.*} & \code{findTerrainMixer()},
+  \code{mixDefinition()} (both overloads), \code{mixDefinitionCount()},
+  \code{setBrushDirect()}; \code{addMixDefinition()} and
+  \code{findMixDefinition()} remain live/test-used. \\
+\code{painters/brush/LandBrush.*} & \code{setTextureMixerBrush()} and
+  \code{textureMixerBrush()} accessor; the explicit-mixer constructor and
+  painting path remain. \\
+\code{scenes/LocalScene.*} & \code{sceneForestBuilding()} poll (hosts use
+  \code{sceneForestRevision()} and the background drain still joins on
+  teardown); \code{globalLayers()} accessor. \\
+\code{scenes/*Loader.hpp} & \code{OpenWorldLoader::terrainBrushIndex()},
+  \code{TestSceneLoader::selectedShape()},
+  \code{InfiniteTerrainListener::pendingCenter()} read-only duplicates. \\
+\code{utils/WaterMask.*} & \code{contains(float,float)} and
+  \code{contains(vec2)}; the mask is used only for coverage/statistics, while
+  water stamping consumes the rings/centrelines directly. \\
+\code{utils/TreeBiomeCatalog.hpp} & \code{allowsMaterial()} helper. \\
+\code{types/SecondarySdfPattern.hpp} & \code{isPlatonic()},
+  \code{isGeometric()} helpers (existing predicates cover all users). \\
+\code{types/BrushEntry.hpp} & \code{brushTargetFromEntry()}. \\
+\code{sdf/composition/CompositeBrush.*} & \code{primitiveRevision()},
+  \code{operationRevision()}, the \code{primitiveRevisions_} cache and its
+  initialization/increments; \code{OperationNode::revision} and its propagation
+  were deliberately retained because \code{tests/composite_brush_test.cpp}
+  asserts node revision isolation. \\
+\code{sdf/composition/CompositePrimitive.*} & \code{brushEntryFromCompositePrimitive()}. \\
+\code{models/tree/foliage/FoliageTreeFamily.hpp} & \code{treeFamilyName()},
+  \code{isValidTreeFamily()} helpers. \\
+\code{math/Math.*} & \code{solveLinearSystem()}. \\
+\code{math/RasterHeightFunction.hpp} & \code{imageWidth()}, \code{imageHeight()}
+  accessors; fields remain for sampling. \\
+\code{lab/ProceduralTextureLabState.*} & \code{randomizeSeed()}. \\
+\code{services/ProceduralMaterialGenerator.*} & \code{setActiveProceduralBrushes()},
+  \code{activeProceduralBrushConfigured()}, \code{setDebounceSeconds()}, and the
+  const \code{settings(uint32_t)} overload; the non-const settings accessor is
+  live and \code{setActiveSceneBrushes()} remains the active-brush entry point. \\
+\code{services/ProceduralSdfNodeOp.*} & \code{proceduralSdfNodeOpCategory()},
+  \code{proceduralSdfNodeOpFromName()} (name/description queries remain). \\
+\code{services/ProceduralTextureSourceFlag.hpp} and generated metrics &
+  \code{proceduralTextureAnomalyName()}; \code{scripts/generate_procedural_source_metrics.py}
+  was updated so regeneration does not reintroduce it. \\
+\code{app/ImGuiTheme.*} & \code{currentImGuiTheme()}. \\
+\code{widgets/weather/WeatherWidget.*} & \code{setLightCollection()};
+  \code{setActiveScene()} already performs the scene rebinding. \\
+\code{server/Value.hpp} & \code{isNull()} (callers use \code{type()}). \\
+\bottomrule
+\end{longtable}
+
+\subsection{Inline accessors and small helpers}
+
+The following zero-call inline functions/accessors were removed from live
+headers (fields or helper functions used internally are retained where noted):
+
+\begin{longtable}{L{4.8cm} L{8.0cm}}
+\toprule
+\textbf{File} & \textbf{Removed} \\
+\midrule
+\endhead
+\code{MyApp.hpp} & \code{activeWeather()} accessor. \\
+\code{app/DropletController.hpp} & \code{drawCount()} accessor. \\
+\code{app/ProceduralTextureLabGpu.hpp} & \code{maxBoundLq()}, \code{lastPackMs()}
+  accessors. \\
+\code{materials/MixerBlendMode.hpp} & \code{mixerBlendModeName()} helper. \\
+\code{materials/MixingNoiseType.hpp} & \code{mixingNoiseTypeName()} helper. \\
+\code{text/FontFace.hpp/.cpp} & \code{resolvedPath()}, \code{kerningEm()}, and
+  the now-unused stored \code{path} field in \code{Impl}. \\
+\code{text/GlyphProfile2D.hpp} & \code{centerEm()} accessor. \\
+\code{text/GlyphDistanceFunction.hpp} & \code{localHalfExtent()},
+  \code{localHalfDepth()} accessors. \\
+\code{text/GlyphCache.hpp/.cpp} & \code{setCapacity()} (capacity remains at the
+  compile-time default). \\
+\code{text/TextObject.hpp/.cpp} & \code{clearGenerated()}. \\
+\code{vegetation/VegetationType.hpp} & \code{vegetationTypeName()} helper. \\
+\code{vegetation/MaterialVegetationContext.hpp} & \code{setSeed()} setter. \\
+\code{widgets/FoliageWidget.hpp} & \code{setSystem()} setter. \\
+\code{widgets/ProceduralTextureLabWidget.hpp} & \code{sceneActive()} accessor. \\
+\code{models/infrastructure/OsmWaterAreas.hpp} & \code{mask()} accessor (mask is
+  an implementation detail used for stats). \\
+\bottomrule
+\end{longtable}
+
+\section{Shader Source and Include Cleanup}
+\label{sec:shaders}
+
+Beyond the two dead compute services and the solid raster shader family listed
+in Section~\ref{sec:files}, the shader audit removed unused imports and
+compiled all remaining sources:
+
+\begin{itemize}[itemsep=2pt]
+\item Removed unused \code{Perlin.glsl} includes from
+  \code{ImpostorCapture.frag}, \code{SkyRenderer.frag},
+  \code{SkyRendererEquirect.frag}, \code{VegetationRenderer.frag},
+  \code{VegetationRendererImpostor.frag}, \code{SolidSurface.glsl} and the
+  duplicate import in \code{RaymarchPrelude.glsl}.
+\item Removed unused \code{Bullet.glsl} and \code{SmokeBulletState.glsl}
+  imports from \code{SdfRenderer.frag}; removed unused
+  \code{WaterParamsNamed.glsl}, \code{SkyView.glsl} and \code{Perlin.glsl}
+  imports from \code{SolidSurface.glsl}; removed unused
+  \code{solid/Displacement.glsl} and duplicate Perlin imports from
+  \code{RaymarchPrelude.glsl}.
+\item Retained \code{shaders/renderer/octree/OctreeRaymarch.frag} as a
+  documented dormant historical reference (excluded by \code{Makefile}) and
+  retained \code{shaders/includes/weather/SkyView.glsl} because six live
+  shaders still include it (it is a thin wrapper over \code{SkyUniform.glsl}).
+\item Makefile no longer emits \code{SolidRendererNoTess.vert.spv}; the
+  \code{SHADER_FILES} discovery now naturally omits the deleted solid sources.
+\end{itemize}
+
+\section{Include-Graph Reorganization}
+\label{sec:includes}
+
+The include cleanup was driven by the compiler dependency files generated with
+\code{-MMD -MP} (394 translation units) and a source-level graph covering all
+application \code{.cpp}/\code{.hpp} files. It removes fan-out without changing
+runtime behavior.
+
+\subsection{Measured effect}
+
+\begin{longtable}{L{6.4cm} r r}
+\toprule
+\textbf{Metric (394 debug translation units)} & \textbf{Before} & \textbf{After} \\
+\midrule
+\endhead
+Average tracked project/third-party dependencies per TU & 42.6 & 38.3 \\
+TUs reaching \code{math/geometry/Vertex.hpp} & 212 & 120 \\
+TUs reaching \code{utils/FileReader.hpp} & 77 & 13 \\
+TUs reaching \code{miniaudio.h} & 3 (incl.\ MyApp.cpp) & 2 (MusicWidget.cpp + miniaudio\_impl.cpp) \\
+TUs reaching \code{vulkan/core/VulkanApp.hpp} & 63 & 61 \\
+Direct GLFW include reachability & every TU through \code{vulkan.hpp} & 16 explicit consumer files; \code{vulkan.hpp} forwards \code{GLFWwindow} \\
+\bottomrule
+\end{longtable}
+
+The remaining 81 TUs reaching \code{vk_mem_alloc.h} are intentionally
+unchanged; that header is still included by the resource bundles and is a
+separate, riskier follow-up (opaque forward declarations plus a single
+configuration TU), not part of this sweep.
+
+\subsection{Structural changes}
+
+\begin{itemize}[itemsep=2pt]
+\item \textbf{MusicWidget pimpl.} \code{widgets/MusicWidget.hpp} previously
+  included the 95{,}864-line \code{miniaudio.h} because it stored
+  \code{ma_engine}/\code{ma_sound} by value; through \code{MyApp.hpp} this made
+  \code{MyApp.cpp} parse all of miniaudio. The backend state and
+  \code{lastAnalysisCursor_} moved into a private \code{MusicWidget::Impl}
+  defined in \code{MusicWidget.cpp}; the header now only holds the analyzer,
+  decoded-track state and a \code{unique_ptr<Impl>}. \code{MyApp.cpp} no longer
+  sees miniaudio.
+\item \textbf{SceneRenderer forward declarations.}
+  \code{vulkan/renderer/SceneRenderer.hpp} included all 16 subsystem renderer
+  headers, \code{VulkanApp.hpp}, \code{World.hpp}, \code{ThreadPool.hpp} and
+  the material/texture managers although it holds them only by pointer or
+  \code{unique_ptr} and its destructor is out of line. The header now
+  forward-declares them and includes only value-member headers
+  (\code{Buffer.hpp}, \code{Layer.hpp}, \code{NodeID.hpp},
+  \code{Model3DVersion.hpp}, \code{TerrainStreamer.hpp}, state/signature
+  headers). \code{SceneRenderer.cpp} and the few consumers that dereference
+  subsystem renderers include the concrete headers they actually use.
+\item \textbf{New \code{space/NodeID.hpp}.}
+  \code{PublishTarget.hpp} and \code{SceneRenderer.hpp} need the
+  \code{NodeID} typedef but not the whole octree; the typedef moved into a tiny
+  header included by both and by \code{Octree.hpp}. \code{PublishTarget.hpp}
+  now includes \code{PendingMeshData.hpp} and \code{PendingDeleteEntry.hpp}
+  instead of \code{SceneRenderer.hpp}.
+\item \textbf{\code{vulkan/core/vulkan.hpp} cleanup.} Removed the duplicate
+  \code{<glm/gtc/type_ptr.hpp>} and the transitive \code{FileReader.hpp} and
+  \code{GLFW/glfw3.h} includes; added a \code{struct GLFWwindow;} forward
+  declaration. \code{GLFW_INCLUDE_VULKAN} is now a project compile definition
+  in \code{Makefile} so direct GLFW consumers consistently see the Vulkan
+  header configuration. \code{QueueFamilyIndices.hpp} includes
+  \code{<vulkan/vulkan.h>}, \code{<cstdint>}, \code{<optional>} directly and
+  \code{TextureImage.hpp} includes \code{<vulkan/vulkan.h>}, breaking both
+  cycles through \code{vulkan.hpp}.
+\item \textbf{Umbrella de-aliasing.} Removed the compatibility umbrella blocks
+  from \code{math/TextureCoordPainter.hpp} (which re-exported the five concrete
+  mapping painters and created five include cycles) and
+  \code{types/ImageType.hpp} (which re-exported \code{BrushImage.hpp} and
+  \code{BrushMap.hpp}, creating a cycle with \code{BrushImage.hpp}).
+  \code{ThreadPool.tpp} no longer includes \code{ThreadPool.hpp} (the header
+  includes the \code{.tpp} at its end); explicit includes were added to the
+  only consumers that needed the concrete painters/brush records.
+\item \textbf{Geometry header trimming.} \code{math/Common.hpp} no longer
+  includes \code{geometry/Vertex.hpp}; \code{CUBE_CORNERS} is now
+  \code{inline constexpr std::array} and the header includes \code{<array>}
+  instead of unused \code{<vector>}. Every file that uses \code{Vertex} but did
+  not include \code{Vertex.hpp}/\code{Geometry.hpp} received an explicit
+  include (23 files, with comment-only false positives filtered out).
+  \code{math/geometry/Transformation.hpp} forward-declares
+  \code{BoundingBox}/\code{BoundingSphere} and implementation files include
+  them directly. \code{math/Math.hpp} dropped unused geometry, \code{<iostream>},
+  \code{<filesystem>}, \code{<random>}, \code{<istream>} and \code{<string>}
+  includes; affected implementation files include what they use.
+\item \textbf{Lightweight headers.} \code{space/Allocator.hpp} and
+  \code{Allocator.tpp} no longer include unused \code{<iostream>};
+  \code{space/OctreeNodeData.hpp} dropped unused \code{<functional>}.
+\item \textbf{TextureArrayManager header hygiene.}
+  \code{vulkan/resources/TextureArrayManager.hpp} had preamble declarations
+  before \code{#pragma once}, duplicated \code{<vector>}, and included
+  \code{<backends/imgui_impl_vulkan.h>} only for \code{ImTextureID}. It now
+  starts with \code{#pragma once}, includes \code{<imgui.h>} and
+  \code{<cstddef>}/\code{<cstdint>}/\code{<functional>}/\code{<atomic>}
+  explicitly, and forwards \code{class VulkanApp;}.
+\item \textbf{VulkanApp pipeline includes.}
+  \code{vulkan/core/VulkanApp.hpp} dropped unused
+  \code{ComputePipelineDesc.hpp} and \code{GraphicsPipelineDesc.hpp} includes
+  (the remaining pipeline/cache headers stay because the unique-pointer
+  destructors require complete types in derived translation units).
+\item \textbf{MyApp header/import cleanup.} Added the missing
+  \code{#pragma once}; removed unused scene-loader, \code{<zlib.h>} and
+  \code{<sys/resource.h>} includes from \code{MyApp.hpp} (the two used headers
+  moved to \code{MyApp.cpp}, and the two scene loaders actually used moved to
+  \code{MyApp.cpp}).
+\item \textbf{Duplicate includes and hygiene.} Removed duplicate
+  \code{VulkanApp.hpp}/\code{<vector>} includes in \code{VulkanApp.cpp},
+  duplicate \code{<chrono>} in \code{OctreeRaymarchRenderer.cpp}, duplicate
+  \code{<glm/gtc/type_ptr.hpp>} in \code{vulkan.hpp}; removed the UTF-8 BOM
+  before \code{#pragma once} in \code{widgets/OctreeExplorerWidget.hpp}.
+\end{itemize}
+
+\section{Verification}
+\label{sec:verification}
+
+\begin{itemize}[itemsep=2pt]
+\item \textbf{Debug build.} \code{make -j8 debug} completed and linked
+  \code{bin/app}; output was logged automatically by the make target to
+  \code{logs/build.log}.
+\item \textbf{Shaders.} \code{ALERT_MODE=off make shaders} compiled all
+  remaining and variant SPIR-V modules successfully after deletion of the dead
+  shader sources and unused imports.
+\item \textbf{CPU tests.} The affected test suites were rebuilt and run from
+  their scripts with GPU stages skipped where applicable: composite brush
+  (82 checks), pipelines (157), texture mixer/material mix (39 + 3{,}847 +
+  land brush 56{,}004), universal SDF (158), procedural materials (2{,}481),
+  procedural texture lab (2{,}653), visual realism (941), surface mapping
+  (243), text SDF (65), plus atmosphere/script checks run by those suites.
+  Saved logs live under \code{logs/dead-code/}.
+\item \textbf{Validation scope.} No live pipeline or descriptor binding was
+  added or removed in the shader interfaces; the only descriptor change is
+  that the dormant host cascade path no longer overwrites bindings 17--23 with
+  real buffers, and the existing dummy binding path remains exercised for all
+  renderers. Full GPU validation was not re-run for this CPU-side cleanup;
+  descriptor-set binding layout is unchanged (37 bindings).
+\end{itemize}
+
+\section{Retained Dead-Looking Items and Rationale}
+\label{sec:retained}
+
+\begin{itemize}[itemsep=2pt]
+\item \textbf{\code{OperationNode::revision} and update propagation} are kept:
+  \code{tests/composite_brush_test.cpp} asserts that editing one operation
+  bumps only the affected node revisions. Production code no longer needs
+  per-node revision queries, but the field is part of the tested graph
+  contract.
+\item \textbf{\code{tests/texture_mixer_test.cpp}} tests the live
+  \code{MaterialMixLibrary}/\code{TextureMaterialMixer} feature, not the
+  deleted \code{services/TextureMixer} service; its name is historical.
+\item \textbf{\code{TextureMixerBrush} and \code{TextureMaterialMixer}}
+  remain live material-mixing features; only the old baked-texture
+  \code{services/TextureMixer} pipeline was deleted.
+\item \textbf{\code{shaders/renderer/octree/OctreeRaymarch.frag}} is retained
+  as an explicitly dormant, excluded historical reference cited extensively in
+  design reports. \code{shaders/includes/weather/SkyView.glsl} remains because
+  six live shaders include it, although it is a thin wrapper.
+\item \textbf{\code{utils/BlenderExport.cpp}} still contains the CPU
+  texture-mixing helper (its comment was updated from ``CPU twin of
+  TextureMixer.comp''); that helper is used by the Blender export path.
+\item \textbf{\code{PipelinePrewarmer::activeScene()}} and other test-used
+  accessors were retained because CPU tests exercise them.
+\end{itemize}
+
+\end{document}

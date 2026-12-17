@@ -15,16 +15,3 @@ enum class VegetationType : uint32_t {
     Moss,
     Count,
 };
-
-inline const char* vegetationTypeName(VegetationType type) {
-    switch (type) {
-        case VegetationType::Grass: return "Grass";
-        case VegetationType::WildGrass: return "Wild Grass";
-        case VegetationType::GroundPlant: return "Ground Plant";
-        case VegetationType::Bush: return "Bush";
-        case VegetationType::Fern: return "Fern";
-        case VegetationType::Tree: return "Tree";
-        case VegetationType::Moss: return "Moss";
-        default: return "Unknown";
-    }
-}
