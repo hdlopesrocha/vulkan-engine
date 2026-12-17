@@ -65,8 +65,10 @@ if [ "$flat_bytes" -gt 330000 ]; then
     echo "FAIL: flat octree trace SPIR-V ${flat_bytes} B exceeds 330000 B guard" >&2
     exit 1
 fi
-if [ "$proc_bytes" -gt 480000 ]; then
-    echo "FAIL: procedural octree trace SPIR-V ${proc_bytes} B exceeds 480000 B guard" >&2
+# Raised from 480000 B for the Procedural Texture Lab composition
+distribution/geometry helpers (flat variant remains under 330000 B).
+if [ "$proc_bytes" -gt 560000 ]; then
+    echo "FAIL: procedural octree trace SPIR-V ${proc_bytes} B exceeds 560000 B guard" >&2
     exit 1
 fi
 if [ "$flat_bytes" -ge "$proc_bytes" ]; then

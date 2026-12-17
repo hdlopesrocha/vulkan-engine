@@ -36,6 +36,8 @@ sources plus GLM.
 | `scripts/test_atmosphere.sh` | Integration checks for the same model: shader compilation, validation-clean headless runs, settings-application log checks and pixel A/B comparisons against fog/zero-density/sun-elevation controls. |
 | `scripts/test_desert.sh` | Headless Desert biome regression: runs `VULKAN_DESERT_SCENE=1` with validation checks, asserts the eight cached plant models, 80 placed instances across four families × two generations, eight plant octree layers (ids 17..24), eight uploaded impostor atlases and uploaded leaf cards, and saves `logs/desert/desert.png`. |
 
+| `procedural_texture_lab_test.cpp` | CPU validation for the Procedural Texture Lab: coverage normalization/background/disabled/zero/max-active selection, duplicates/independent seeds, complete parameter packing, CPU/GPU table layout, update propagation, deterministic packing/randomization, built-in presets and versioned preset serialization/error handling. |
+
 ## Notes
 
 - The tests exist to catch edge cases a render pass cannot assert on; keep each mirror in sync with its shader/engine source, including clamps and constants.
