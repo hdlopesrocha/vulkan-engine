@@ -150,7 +150,7 @@ Family & Count & Stages / shaders & Reuse introduced \\
 \midrule
 Graphics: fullscreen / wind / sky / post / sceneview / brush & 13 & \code{Fullscreen.vert} or \code{SkyRendererFullscreen.vert} + fragment & shared module content, shared layout keys, canonical dedupe, optional GPL components \\
 Graphics: vegetation / foliage / impostor capture & 8 & vertex + fragment (+ depth-only variants) & shared modules, layout dedupe (vegetation/impostor pairs), canonical dedupe \\
-Graphics: octree raymarch (trace/shade/water/telemetry, flat+procedural) & 8 & \code{Fullscreen.vert} + fragment variant & shared modules/layouts, canonical dedupe, async optional telemetry \\
+Graphics: octree raymarch (trace/shade/water/telemetry, flat+procedural) & 8 & \code{Fullscreen.vert} + fragment variant & shared modules/layouts, canonical dedupe, async optional telemetry and procedural variants \\
 Graphics: SDF (generic+surface), video (shape+cube), debug cube/SDF, droplet, tree impostor, RenderTargetsWidget & 8 & custom vertex input or fullscreen + fragment & shared sibling layouts/modules, registry entry for direct sites \\
 Compute: procedural generator (3), octree topology (2), aurora (2) & 7 & compute modules & shared descriptor/pipeline layouts, canonical compute dedupe \\
 Compute: particle physics, texture mixer, composite brush, video convert, wind particles, vegetation bake/placement, indirect cull, octree derive & 9 & compute modules & canonical compute dedupe, shared layouts/modules \\
@@ -484,7 +484,24 @@ a real low-priority asynchronous request: on first need it enqueues a job on
 \code{PipelineManager::asyncCompiler()} and returns false, so the telemetry pass
 is skipped until the worker publishes the handle under a mutex; the render
 thread never binds an unfinished pipeline and never blocks on this optional
-compilation.
+compilation. The heavy procedural trace and solid-shading variants follow the
+same rule at High priority: the first procedural request queues two independent
+jobs, each publishing into the renderer's shared mailbox; frames keep binding
+the flat variant until a handle is adopted and solid shading switches as soon as
+its job finishes. The water pass defaults to the flat water pipeline (baked
+procedural texture fallback for secondary solid hits); the full procedural
+water-only module is opt-in via \code{VULKAN\_PROCEDURAL\_WATER=1} because on
+the reference RADV device its cold compile ran over 8 minutes and drove the
+27\,GiB host into memory exhaustion/OOM before the OS killed it, so it queues a
+third High-priority job only when explicitly enabled. Cold RADV compiles of the 1\,MiB procedural modules take
+minutes; they no longer block \code{asyncSolidFuture.get()} or the UI. Renderer
+teardown cancels the mailbox and releases published-but-unadopted handles; a
+job still inside the driver call finishes during
+\code{PipelineManager::stopWorkers()} before device teardown.
+\code{OctreeRaymarchRenderer::proceduralPipelinesPending()} exposes the
+unresolved-request state lock-free so headless capture/benchmark gating waits
+for the requested variant (including opt-in water shading) before counting
+ready frames, sampling or taking the exit screenshot.
 
 \section{Scene-aware prewarming}
 
@@ -642,8 +659,8 @@ compile-time variants were replaced with runtime branches without measurement.
 The only deliberate variation reductions are identical pipeline/layout/module
 reuse, canonical handling of ignored state, and component reuse via GPL
 (opt-in). Octree procedural variants remain lazy (loaded-only scenes never
-compile them) and telemetry is now asynchronous low priority rather than
-blocking the render thread.
+compile them) and both telemetry (low priority) and procedural variants (High
+priority) compile asynchronously rather than blocking the render thread.
 
 \section{Synchronisation and lifetime management}
 
@@ -673,16 +690,22 @@ blocking the render thread.
   \item \term{Workers vs device.} \code{VulkanApp::cleanup()} stops the async
         compiler workers before \code{deviceWaitIdle()} and renderer cleanup;
         running jobs finish, queued jobs are dropped, and no worker can call
-        Vulkan after device destruction. Device-lost teardown releases the
-        manager/binary cache without issuing Vulkan destroys and stops workers
-        CPU-side.
+        Vulkan after device destruction. Because a cold procedural driver
+        compile cannot be interrupted, closing the app while one is in flight
+        waits for that single driver call to finish (queued procedural jobs are
+        dropped). Device-lost teardown releases the manager/binary cache without
+        issuing Vulkan destroys and stops workers CPU-side.
   \item \term{Persistent cache.} Save happens before device/cache destruction
         and uses temp-file+rename; load validates before passing initial data
         to \code{vkCreatePipelineCache}, and retries with an empty cache if the
         driver rejects the blob.
-  \item \term{Debug telemetry publication.} The async telemetry pipeline handle
-        is written under a mutex by the worker and transferred to the render
-        thread's handle on a later frame; the pass is skipped until ready.
+  \item \term{Debug telemetry and procedural variant publication.} The async
+        telemetry pipeline handle is written under a mutex by the worker and
+        transferred to the render thread's handle on a later frame; the pass is
+        skipped until ready. Procedural trace/solid/water pipelines use a
+        shared mailbox with a cancellation flag checked before and after each
+        driver call; cleanup cancels and releases unadopted handles, and the
+        worker never dereferences the renderer after teardown.
 \end{itemize}
 
 \section{Error handling}
@@ -738,9 +761,12 @@ and \code{summary.csv}.
   \item scene switching: prewarmer reuse/cancel/switch behaviour is covered by
         the CPU test suite; the shipped benchmark matrix does not automate GUI
         tab switches, and repeated runs show cached-handle reuse;
-  \item first use of optional features: march telemetry is asynchronous (CPU
-        tests cover queue/ready states); GPL and pipeline binaries are measured
-        as configuration scenarios I and F;
+  \item first use of optional features: march telemetry and the procedural
+        octree trace/solid-shading variants are asynchronous (the full
+        procedural water-only variant is opt-in via
+        \code{VULKAN\_PROCEDURAL\_WATER=1}; CPU tests cover queue/ready states;
+        cold procedural compile cost is not part of a measured frame); GPL and
+        pipeline binaries are measured as configuration scenarios I and F;
   \item restart with populated persistent cache: \code{warm_cache};
   \item restart with empty cache: \code{cold_empty} (fresh isolated directory);
   \item concurrent pipeline compilation: \code{warm_workers2} uses 2 workers
@@ -911,9 +937,11 @@ enabled. \\
         and tests are exercised; restore integration is opt-in and validated on
         hardware where the extension resolves.
   \item \term{Scene prewarming integration.} The prewarmer and async compiler
-        APIs, tests and the asynchronous optional telemetry integration are in
-        place; scene/renderer declarations for every scene-specific optional
-        feature are not yet exhaustively authored. The current engine
+        APIs, tests and the asynchronous optional telemetry/procedural
+        integrations are in place; scene/renderer declarations for every
+        scene-specific optional feature are not yet exhaustively authored
+        (procedural variants are requested on first use rather than prewarmed
+        at scene load). The current engine
         initialises renderer pipelines once and reuses registry handles across
         scene switches; adding per-scene requirement tables for future lazy
         effects should call \code{declareScene}/\code{activateScene} at scene

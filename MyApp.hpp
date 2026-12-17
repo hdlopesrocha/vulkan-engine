@@ -3289,8 +3289,16 @@ public:
             (raymarchTable_.version != 0 && !raymarchBuildFuture_.valid());
         const bool mappingReady =
             !surfaceMappingManager_ || surfaceMappingManager_->readyForCapture();
+        // A cold asynchronous procedural shader compile must not exit the
+        // headless run on frames that still render the flat fallback; wait for
+        // the requested variant's job(s) to publish and be adopted.
+        const bool proceduralPipelinesReady =
+            useRemote || !sceneRenderer ||
+            !sceneRenderer->octreeRaymarchRenderer ||
+            !sceneRenderer->octreeRaymarchRenderer->proceduralPipelinesPending();
         if (benchExitAfterFrames_ > 0 && sceneContentReady() &&
-            !sceneContentLoading() && raymarchReady && mappingReady) {
+            !sceneContentLoading() && raymarchReady && mappingReady &&
+            proceduralPipelinesReady) {
             if (++benchReadyFrames_ >= benchExitAfterFrames_) {
                 std::cout << "[Bench] capture frame reached (" << benchExitAfterFrames_
                           << " ready frames); requesting exit" << std::endl;
@@ -3637,7 +3645,8 @@ public:
         const bool benchSceneReady =
             sceneContentReady() && !sceneContentLoading() &&
             (useRemote || !sceneRenderer || !sceneRenderer->octreeRaymarchRenderer ||
-             (raymarchTable_.version != 0 && !raymarchBuildFuture_.valid())) &&
+             (raymarchTable_.version != 0 && !raymarchBuildFuture_.valid() &&
+              !sceneRenderer->octreeRaymarchRenderer->proceduralPipelinesPending())) &&
             (!surfaceMappingManager_ || surfaceMappingManager_->readyForCapture());
         const bool benchWindowOpen =
             benchExitAfterFrames_ == 0 ||
@@ -3883,8 +3892,9 @@ public:
         // a procedural SDF CSG field is active (displacement master on + active
         // relief); shading needs the full procedural module whenever an active
         // procedural brush evaluates the live 3D material. Loaded-only frames
-        // stay on the flat variant; procedural pipelines are built lazily by
-        // the renderer on first request.
+        // stay on the flat variant; the first procedural request queues the
+        // procedural pipelines on the asynchronous pipeline compiler and the
+        // renderer keeps the flat variant bound until they are published.
         if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
             sceneRenderer->octreeRaymarchRenderer->setProceduralShaderRequired(
                 activeProceduralSdf && uboStatic.displacementEnabled != 0u,

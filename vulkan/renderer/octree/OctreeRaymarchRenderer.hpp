@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -189,11 +190,42 @@ public:
     //   * `proceduralShade` selects the full procedural shading modules when
     //     any active procedural brush evaluates the live 3D material shading.
     // Loaded-only frames leave both false and never bind a procedural variant.
-    // The procedural pipelines/modules are compiled lazily on first request;
-    // the selected variant is logged once per change.
+    // The first request queues the heavy procedural pipelines on
+    // PipelineManager::asyncCompiler() (High priority) and keeps the flat
+    // variant bound until the worker publishes the finished handles, so the
+    // frame thread never blocks on a cold RADV shader compile. The selected
+    // variant is logged once per change.
     void setProceduralShaderRequired(bool proceduralTrace, bool proceduralShade) {
-        proceduralTraceRequested_ = proceduralTrace;
-        proceduralShadeRequested_ = proceduralShade;
+        proceduralTraceRequested_.store(proceduralTrace,
+                                        std::memory_order_release);
+        proceduralShadeRequested_.store(proceduralShade,
+                                        std::memory_order_release);
+    }
+
+    // True while a requested procedural variant is still compiling
+    // asynchronously (or its handle has not been adopted yet). Headless
+    // capture/benchmark gating uses this so the ready-frame count and exit
+    // screenshot wait for the requested variant instead of measuring the flat
+    // fallback; interactive rendering never blocks on it.
+    bool proceduralPipelinesPending() const {
+        const bool traceRequested =
+            proceduralTraceRequested_.load(std::memory_order_acquire);
+        const bool shadeRequested =
+            proceduralShadeRequested_.load(std::memory_order_acquire);
+        if (traceRequested &&
+            !proceduralTraceReady_.load(std::memory_order_acquire) &&
+            !proceduralTraceFailed_.load(std::memory_order_acquire))
+            return true;
+        if (shadeRequested) {
+            if (!proceduralShadeReady_.load(std::memory_order_acquire) &&
+                !proceduralShadeFailed_.load(std::memory_order_acquire))
+                return true;
+            if (proceduralWaterShadingEnabled_ &&
+                !proceduralWaterReady_.load(std::memory_order_acquire) &&
+                !proceduralWaterShadeFailed_.load(std::memory_order_acquire))
+                return true;
+        }
+        return false;
     }
 
     // Builds the set-2 layout/pool/sets, the fullscreen raymarch pipeline and
@@ -403,16 +435,47 @@ private:
     static constexpr uint32_t kShaderVariantFlat = 0;
     static constexpr uint32_t kShaderVariantProcedural = 1;
     static constexpr uint32_t kShaderVariantCount = 2;
+    // Shared mailbox between the async pipeline compiler worker and this
+    // renderer. The worker only owns a shared_ptr to this state (never the
+    // renderer), so a SceneViewRenderer destroyed while a compile is running
+    // cannot be used after free: cleanup marks cancelled, drains published
+    // handles and releases them, and the worker releases anything it finishes
+    // afterwards instead of writing to a dead renderer.
+    struct ProceduralAsyncState {
+        std::mutex mutex;
+        bool cancelled = false;
+        std::array<VkPipeline, kShaderVariantCount> traceReady{};
+        std::array<VkPipeline, kShaderVariantCount> shadingReady{};
+        std::array<VkPipeline, kShaderVariantCount> waterShadingReady{};
+        std::array<bool, kShaderVariantCount> traceFailed{};
+        std::array<bool, kShaderVariantCount> shadingFailed{};
+        std::array<bool, kShaderVariantCount> waterShadingFailed{};
+    };
     // Variant compilation helpers. `compileLog` prints the per-pipeline
     // compile time lines used by the T10 diagnostics.
     bool buildTracePipeline(VulkanApp* app, uint32_t variant, bool compileLog);
     bool buildShadePipelines(VulkanApp* app, uint32_t variant, bool compileLog);
     void resolveShaderVariants(VulkanApp* app);
     void logSelectedVariantOnce();
-    // Lazy procedural pipeline creation (only invoked when an active
-    // procedural brush requests that path).
-    bool ensureProceduralTracePipeline(VulkanApp* app);
-    bool ensureProceduralShadePipelines(VulkanApp* app);
+    // Queue the procedural variants on the unified async pipeline compiler.
+    // These never call vkCreateGraphicsPipelines on the caller's thread.
+    // Trace and solid shading are separate High-priority jobs so each becomes
+    // usable as soon as it finishes. The full procedural water-only shading
+    // module duplicates the procedural evaluator into the water path and its
+    // cold RADV compile consumes unbounded memory/time on the reference
+    // hardware; it is opt-in via VULKAN_PROCEDURAL_WATER=1, and otherwise the
+    // water pass uses the flat water pipeline (baked procedural texture
+    // fallback) while solid shading stays on the live procedural variant.
+    bool enqueueProceduralTracePipeline(VulkanApp* app);
+    bool enqueueProceduralShadePipeline(VulkanApp* app);
+    bool enqueueProceduralWaterShadePipeline(VulkanApp* app);
+    // Move completed async handles into tracePipeline_/shadingPipeline_/
+    // waterShadingPipeline_ on the render thread. Called by
+    // resolveShaderVariants() before selecting the active variant.
+    void adoptProceduralPipelines();
+    // Mark the mailbox cancelled and release handles that were published but
+    // not yet adopted. Called from cleanup() before the renderer is destroyed.
+    void releaseProceduralMailbox(VulkanApp* app);
     // True when the split pair can run for this slot/size this frame (pipelines,
     // descriptors, images, a bound table revision and a non-telemetry view).
     bool splitPathReady(uint32_t fi, uint32_t width, uint32_t height,
@@ -471,14 +534,29 @@ private:
     bool loggedSplitUnavailable_ = false;
     bool loggedTelemetryUnavailable_ = false;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
-    // Per-frame procedural variant requests (set in MyApp::preRenderPass())
-    // and the resolved active shader variants (0 flat / 1 procedural).
-    bool proceduralTraceRequested_ = false;
-    bool proceduralShadeRequested_ = false;
+    // Per-frame procedural variant requests (written by the main thread in
+    // MyApp::preRenderPass()/prepareSceneViewFrame(), read by the recording
+    // worker) and the resolved active shader variants (0 flat / 1 procedural,
+    // render/record thread only).
+    std::atomic<bool> proceduralTraceRequested_{false};
+    std::atomic<bool> proceduralShadeRequested_{false};
     bool proceduralTraceAttempted_ = false;
     bool proceduralShadeAttempted_ = false;
+    bool proceduralWaterShadeAttempted_ = false;
+    bool proceduralWaterShadingEnabled_ = false;
     uint32_t activeTraceVariant_ = kShaderVariantFlat;
     uint32_t activeShadeVariant_ = kShaderVariantFlat;
+    // Async procedural variant compilation (see ProceduralAsyncState above).
+    // The ready/failed atomics mirror publication state for the lock-free
+    // proceduralPipelinesPending() query from the main thread.
+    std::shared_ptr<ProceduralAsyncState> proceduralAsyncState_;
+    uint64_t asyncInstanceId_ = 0;
+    std::atomic<bool> proceduralTraceReady_{false};
+    std::atomic<bool> proceduralTraceFailed_{false};
+    std::atomic<bool> proceduralShadeReady_{false};
+    std::atomic<bool> proceduralShadeFailed_{false};
+    std::atomic<bool> proceduralWaterReady_{false};
+    std::atomic<bool> proceduralWaterShadeFailed_{false};
     int loggedVariant_ = -1;
     // See setHiddenRootMask(). Re-pushed with every fullscreen draw.
     uint32_t hiddenRootMask_ = 0;
@@ -508,7 +586,8 @@ private:
     // colour), one pipeline per shader variant (flat / procedural). Pass 1
     // writes the three record attachments + depth, pass 2 writes only solid
     // colour. The flat variant is built in init(); the procedural variant is
-    // created lazily on first procedural request.
+    // created asynchronously on first procedural request and adopted here once
+    // the compiler worker publishes it.
     std::array<VkPipeline, kShaderVariantCount> tracePipeline_{};
     std::array<VkPipeline, kShaderVariantCount> shadingPipeline_{};
     std::array<VkPipeline, kShaderVariantCount> waterShadingPipeline_{};

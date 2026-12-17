@@ -210,8 +210,22 @@ sample the baked texture arrays; the renderer selects flat modules for
 loaded-only frames and procedural shading modules for active procedural
 brushes (trace remains flat in Minimal flat because CSG geometry is disabled;
 procedural trace is used only when live procedural CSG is active). The
-renderer builds flat pipelines eagerly and procedural pipelines lazily, logging
-the selected `trace=<flat|procedural> shade=<flat|procedural>` variant once.
+renderer builds flat pipelines eagerly and queues the procedural trace and
+solid-shading pipelines as asynchronous High-priority jobs on
+`PipelineManager::asyncCompiler()` on first request (each job logs
+`procedural ... pipeline queued (asynchronous compile, High priority)` and the
+existing `(procedural)` compile-time line). Until a job publishes its handle the
+affected pass stays on the flat variant, so a cold RADV compile can never block
+the frame thread; procedural solid shading activates as soon as its job
+finishes. The water pass defaults to the flat water pipeline, which still
+samples the baked procedural texture arrays for secondary (refracted/reflected)
+solid hits; the full procedural water-only module
+(`OctreeRaymarchWaterShade.frag`) is opt-in via `VULKAN_PROCEDURAL_WATER=1`
+because its duplicated procedural evaluator made the cold RADV compile run
+for over 8 minutes and drive the 27 GiB reference machine into host-memory
+exhaustion/OOM.
+The renderer logs the selected
+`trace=<flat|procedural> shade=<flat|procedural>` variant once per change.
 
 `ProceduralMaterialScene.glsl` bridges brush indices and the world-space
 profile table (set 0 binding 45), computing `q = worldPos * proc3WorldScale`,
@@ -528,9 +542,11 @@ resident on frame 0. No octree or terrain rebuild is needed for widget edits.
    conservative bounds for all 113 profiles and the snow layer.
 2. Headless Test scene loaded vs procedural brick (`base 57`) in the default Cube:
    both load once, validation clean, screenshots differ; the flat trace SPIR-V
-   size guard passes; loaded-only stays `trace=flat shade=flat` and never builds
-   procedural modules, while procedural Minimal flat selects
-   `trace=flat shade=procedural` (live 3D shading with the fast flat march).
+   size guard passes; loaded-only stays `trace=flat shade=flat` and never
+   requests or builds procedural modules, while procedural Minimal flat queues
+   the procedural shading job asynchronously and selects
+   `trace=flat shade=procedural` once its handle is published (live 3D shading
+   with the fast flat march; a cold compile no longer hangs `preRenderPass`).
    The headless logs also assert the material-picker thumbnail pass ran
    (`[ProceduralMaterials] thumbnails refreshed bases=113 size=64`) and that a
    live profile edit refreshed it again.
@@ -547,7 +563,7 @@ resident on frame 0. No octree or terrain rebuild is needed for widget edits.
    variations generated (≥33 including startup base 0), Open World root budget
    reused, validation clean.
 
-Other env hooks: `VULKAN_PROCEDURAL_TEST_EDIT=brick|color|group|all_families|all_bases|preview|resolution`,
+Other env hooks: `VULKAN_PROCEDURAL_WATER=1` (opt-in full procedural water-only secondary shading variant; default uses the flat water module with baked procedural fallback), `VULKAN_PROCEDURAL_TEST_EDIT=brick|color|group|all_families|all_bases|preview|resolution`,
 `VULKAN_PROCEDURAL_STATS` (state summary logging), `VULKAN_SDF_MATERIALS_TEST=0..8` /
 `VULKAN_SDF_MATERIAL_SCENE=1` (dedicated SDF Materials scene), `VULKAN_SDF_QUALITY=performance|balanced|high|ultra`
 (procedural SDF quality preset override) and `VULKAN_GENERATE_SCENE=sdf-materials|sdf`.
