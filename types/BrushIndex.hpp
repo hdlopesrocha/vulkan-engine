@@ -17,6 +17,7 @@ inline constexpr uint32_t kBrushBaseMask = 0x7fffffffu;
 inline constexpr uint32_t kProceduralBrushMapOffset = 4096u;
 inline constexpr uint32_t kProceduralExtraPoolLayers = 8u;
 
+
 inline constexpr bool isProceduralBrush(int brush) {
     return brush != DISCARD_BRUSH_INDEX &&
            (static_cast<uint32_t>(brush) & kProceduralBrushBit) != 0u;
@@ -28,6 +29,19 @@ inline constexpr int brushBaseIndex(int brush) {
 
 inline constexpr int makeProceduralBrush(int base) {
     return static_cast<int>(static_cast<uint32_t>(base) | kProceduralBrushBit);
+}
+
+// Reserved procedural base used by the Procedural Texture Lab composition.
+// MyApp pads the material table so material slot 253 is a valid lab fallback
+// material; the lab composition itself lives in the GPU lab table bound at
+// set 0 binding 46 and is routed by this base in shaders.
+inline constexpr uint32_t kLabBrushBase = 253u;
+inline constexpr int makeLabBrush() {
+    return makeProceduralBrush(static_cast<int>(kLabBrushBase));
+}
+inline constexpr bool isLabBrush(int brush) {
+    return isProceduralBrush(brush) &&
+           static_cast<uint32_t>(brushBaseIndex(brush)) == kLabBrushBase;
 }
 
 // True for painted brushes, including negative procedural indices, while

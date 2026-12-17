@@ -330,3 +330,11 @@ Dependency-free SVG loader for paths, primitives, transforms and fills.
 - `HeightMapDistanceFunction` references its `HeightMap`; `SatelliteDistance` owns its raster and `HeightMap`; `OctreeDifferenceFunction` references its `Octree`; `RoadDistanceFunction` references its `RoadSpline`; `SvgPolygonDistanceFunction` shares ownership of its `SvgShape`. All referenced objects must outlive the field.
 - `HeightMapDistanceFunction` and `SatelliteDistance` are infinite and unbounded; clip them with a finite `IntersectedDistanceFunction` before use as an octree root bound.
 - Base contract: [../core/API.md](../core/API.md). Wrappers: [../operations/API.md](../operations/API.md). Effects: [../effects/API.md](../effects/API.md). Folder overview: [README.md](README.md).
+
+
+### `RoundedBoxDistanceFunction` (`RoundedBoxDistanceFunction.hpp`)
+
+Rounded box: local-space box distance with half extents `max(model.scale - radius, 1e-4)` minus `radius`; `radius` is clamped to `[0, 0.95 * min(scale)]` in the constructor. Inherits `SignedDistanceFunction`.
+- `RoundedBoxDistanceFunction(const Transformation& model, float radius, float bias)`.
+- `float radius` (resolved clamped corner radius).
+- `float distance(const glm::vec3& p) const override`; `BoundingSphere getSphere(const Transformation& model, float bias) const override`.

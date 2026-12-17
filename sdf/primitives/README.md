@@ -11,6 +11,7 @@ sampling them.
 
 | File / folder | Purpose |
 | --- | --- |
+| `RoundedBoxDistanceFunction.*` | Rounded box with an exact local-space Euclidean SDF (half extents shrunk by a clamped corner radius, Minkowski sphere radius); used by the Procedural Texture Lab RoundedCube/Plane/Extend viewer shapes. |
 | `BoxDistanceFunction.*`, `Box2DDistanceFunction.hpp`, `Circle2DDistanceFunction.hpp` | Axis-aligned box field (with a reusable `boxDistance` helper) and normalized 2D box/circle profiles for extrude/revolve. |
 | `SphereDistanceFunction.*`, `CapsuleDistanceFunction.*`, `TaperedCapsuleDistanceFunction.*`, `CylinderDistanceFunction.*`, `TaperedCylinderDistanceFunction.*`, `ConeDistanceFunction.*`, `TorusDistanceFunction.*` | Closed-form analytic solids with their parameters stored directly on the class. |
 | `CappedTorusDistanceFunction.*` | Torus arc around local Y (ring in XZ, centered on +X) with rounded sweep-sphere end caps; `sweepAngle = 2*pi` is a full torus. |

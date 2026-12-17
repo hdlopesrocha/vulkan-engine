@@ -10,6 +10,7 @@ const uint BRUSH_PROCEDURAL_BIT = 0x80000000u;
 const uint BRUSH_BASE_MASK = 0x7fffffffu;
 const int BRUSH_INDEX_DISCARD = -1;
 const uint BRUSH_MAP_PROCEDURAL_OFFSET = 4096u;
+const int BRUSH_LAB_BASE = 253;
 
 bool brushIsProcedural(int brush) {
     return brush != BRUSH_INDEX_DISCARD &&
@@ -22,6 +23,10 @@ int brushBaseIndex(int brush) {
 
 int brushMakeProcedural(int base) {
     return int(uint(base) | BRUSH_PROCEDURAL_BIT);
+}
+
+bool brushIsLab(int brush) {
+    return brushIsProcedural(brush) && brushBaseIndex(brush) == BRUSH_LAB_BASE;
 }
 
 bool brushIsValid(int brush) {

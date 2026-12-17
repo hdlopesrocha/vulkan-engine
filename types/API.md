@@ -40,6 +40,7 @@ Per-brush image table uploaded to the GPU as a `(type, index)` table.
 - `inline constexpr bool isProceduralBrush(int brush)` — true when bit 31 is set and `brush != DISCARD_BRUSH_INDEX`.
 - `inline constexpr int brushBaseIndex(int brush)` — clears the MSB to recover the base index.
 - `inline constexpr int makeProceduralBrush(int base)` — sets the MSB on `base` (negative `int`; e.g. base 255 → -2147483393).
+- `inline constexpr uint32_t kLabBrushBase = 253u` — reserved Procedural Texture Lab base (254/255 remain Normal/Land brush sentinels); `makeLabBrush()` = `makeProceduralBrush(253)`, `isLabBrush(int)` tests procedural MSB + base 253.
 - `inline constexpr bool isValidBrush(int brush)` — true for painted non-negative brushes and negative procedural brushes, false for `DISCARD_BRUSH_INDEX` (-1).
 
 ## Structs and enums
