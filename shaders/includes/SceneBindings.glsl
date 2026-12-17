@@ -39,6 +39,7 @@ MaterialNamed materialNamed(Material m) {
     n.flipNormalY = m.normalParams.x > 0.5;
     n.swapNormalXZ = m.normalParams.y > 0.5;
     n.invertWidth = m.normalParams.z > 0.5;
+    n.surfaceMappingMode = int(m.normalParams.w + 0.5);
     n.minLevel = m.tessLevelParams.x;
     n.maxLevel = m.tessLevelParams.y;
     n.reflectionStrength = m.tessLevelParams.z;

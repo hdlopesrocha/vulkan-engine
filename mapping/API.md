@@ -16,16 +16,25 @@ inline constexpr const char* kSurfaceMappingModeNames[];
 inline constexpr uint32_t kSurfaceMappingModeCount = 3u;
 const char* surfaceMappingModeName(SurfaceMappingMode mode);
 SurfaceMappingMode surfaceMappingModeFromInt(int value);
+SurfaceMappingMode effectiveSurfaceMappingMode(
+    SurfaceMappingMode materialMode, bool useGlobal,
+    SurfaceMappingMode globalMode);
+inline constexpr uint32_t surfaceMappingModeBit(SurfaceMappingMode mode);
 ```
 
 `Settings::SurfaceMappingMode` is an alias of this enum; the default and
-`Settings::resetToDefaults()` value is `Triplanar`.
+`Settings::resetToDefaults()` value is `Triplanar`, the global default for
+materials whose selector inherits it. `MaterialProperties::surfaceMappingMode`
+is the per-material selector (`surfaceMappingUseGlobal` follows the global
+default while the material mode is Triplanar; a non-Triplanar value overrides
+it). Organic and natural scene materials default to `SdfSurfaceFollowing`.
 
 ## `SurfaceMappingManager` — `SurfaceMappingManager.hpp`
 
 ```cpp
 struct Stats {
-    SurfaceMappingMode mode;
+    SurfaceMappingMode mode;     // global default (Settings)
+    uint32_t requestedModes;     // per-material non-triplanar bitmask (SDF = 1u<<1, Spline = 1u<<2)
     uint64_t revision;
     bool building, ready, cacheValid;
     double lastGenerationMs, averageGenerationMs;
@@ -52,6 +61,7 @@ SurfaceMappingManager();
 ~SurfaceMappingManager();
 bool initialize(VulkanApp* app, Settings* settings);
 void shutdown(VulkanApp* app);
+void setRequestedModes(uint32_t modeMask);
 void notifySceneRevision(uint64_t revision, bool fullRebuild, bool hasDirty,
                          const glm::vec3& dirtyMin, const glm::vec3& dirtyMax,
                          const std::vector<std::shared_ptr<Octree>>& solidOctrees);
@@ -73,19 +83,28 @@ void logStats(const char* tag) const;
 
 - `initialize()` creates the persistent fallback data/grid and optional atomic
   statistics buffers, resolves `VULKAN_SURFACE_MAPPING_MODE`
-  (`triplanar|sdf|spline`) and `VULKAN_SURFACE_MAPPING_STATS`.
-- `notifySceneRevision()` snapshots the Solid octrees and records either a
-  full rebuild or the scoped dirty world AABB against the previously published
-  raymarch revision.
-- `update()` is the per-frame pump: clamps settings, switches modes
-  immediately, consumes finished futures only when their generation, revision
-  and mode match, launches background preprocessing, uploads changed mapping
-  tables and reads optional GPU counters.
-- `applyToUniformObject()` writes the appended mapping UBO block. While a
-  non-triplanar cache is stale, all counts are zero so the shader uses the
-  unchanged Triplanar path.
-- `readyForCapture()` is true in Triplanar mode or once the active cache is
-  ready and no build future is pending.
+  (`triplanar|sdf|spline`) and `VULKAN_SURFACE_MAPPING_STATS`. The mode env
+  sets the global default; `MyApp` also switches every material to inherit it
+  for the global benchmark override (while
+  `VULKAN_SURFACE_MAPPING_MATERIAL_MODE` can override individual materials).
+- `setRequestedModes()` sets the non-triplanar algorithm bitmask requested by
+  the current material table (`surfaceMappingModeBit()`: bit 1/SDF = 2, bit
+  2/Spline = 4; the Triplanar bit is ignored). Both tables can be published
+  together; removing a bit republishes without that table.
+- `notifySceneRevision()` snapshots the Solid octrees and records per-mode
+  full/incremental dirty work against the previously published raymarch
+  revision.
+- `update()` is the per-frame pump: clamps settings, consumes finished futures
+  only when their generation, revision and requested-mode mask match, launches
+  the next requested-mode build one at a time (incremental when the cache
+  revision is the incremental base and a scoped dirty box exists), republishes
+  the combined seed/chart table and reads optional GPU counters.
+- `applyToUniformObject()` writes the appended mapping UBO block. It reports
+  the global default mode plus published seed/chart counts so materials using
+  either algorithm resolve their own table; a stale/missing mode contributes
+  zero counts and falls back to Triplanar.
+- `readyForCapture()` is true when no non-triplanar mode is requested or once
+  every requested cache is current and no build future is pending.
 
 ## `SurfaceMappingSdf` — `SurfaceMappingSdf.hpp`
 

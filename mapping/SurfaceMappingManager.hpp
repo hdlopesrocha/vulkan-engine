@@ -15,14 +15,19 @@ class VulkanApp;
 struct UniformObject;
 
 // Owns the CPU parameterization preprocessing, incremental caches, GPU
-// mapping buffers and runtime diagnostics for the three global surface texture
-// mapping algorithms. Triplanar needs no data and stays on the original path;
-// SDF Surface-Following and Smoothed Geodesic Splines publish compact bounded
-// seed/chart tables in storage buffers bound at set 0 bindings 42..44.
+// mapping buffers and runtime diagnostics for the three surface texture mapping
+// algorithms. Triplanar needs no data and stays on the original path; SDF
+// Surface-Following and Smoothed Geodesic Splines publish compact bounded
+// seed/chart tables in storage buffers bound at set 0 bindings 42..44. Both
+// non-triplanar tables can be published together when different materials
+// select different per-material modes.
 class SurfaceMappingManager {
 public:
     struct Stats {
+        // Global default mode from Settings::surfaceMappingMode; the actual
+        // per-material modes are summarized by requestedModes.
         SurfaceMappingMode mode = SurfaceMappingMode::Triplanar;
+        uint32_t requestedModes = 0;
         uint64_t revision = 0;
         bool building = false;
         bool ready = false;
@@ -85,20 +90,32 @@ public:
     bool initialize(VulkanApp* app, Settings* settings);
     void shutdown(VulkanApp* app);
 
+    // Bitmask of algorithms required by the current material table using
+    // surfaceMappingModeBit(mode): bit 1 = SDF Surface-Following, bit 2 =
+    // Smoothed Geodesic Splines (bit 0 Triplanar is data-free and ignored).
+    // Cached tables are published/kept for every requested mode; dropping a
+    // bit removes its published data.
+    void setRequestedModes(uint32_t modeMask);
+
     // Snapshot the active Solid octree layers and schedule preprocessing for
-    // the active algorithm. `fullRebuild` clears cached charts; otherwise the
-    // dirty world AABB is used for incremental invalidation/rebuild.
+    // every requested non-triplanar algorithm. `fullRebuild` clears cached
+    // charts; otherwise the dirty world AABB is used for incremental
+    // invalidation/rebuild.
     void notifySceneRevision(
         uint64_t revision, bool fullRebuild, bool hasDirty,
         const glm::vec3& dirtyMin, const glm::vec3& dirtyMax,
         const std::vector<std::shared_ptr<Octree>>& solidOctrees);
 
-    // Per-frame pump: detects mode switches, consumes finished background
-    // builds with revision/generation checks, uploads changed buffers.
+    // Per-frame pump: consumes finished background builds with
+    // revision/generation/requested-mode checks, republishes combined tables
+    // when the requested mode mask/caches change and starts the next pending
+    // requested-mode build.
     void update(VulkanApp* app, const glm::vec3& cameraPos);
 
-    // Fill the appended scene-UBO mapping fields. Safe in Triplanar mode (the
-    // mapping counts are zero and the shader takes the untouched fast path).
+    // Fill the appended scene-UBO mapping fields. Safe when no mapping table
+    // is published (counts are zero and the shader takes the untouched
+    // Triplanar fast path). mappingFlags.x carries the global default used by
+    // materials whose selector is "inherit global".
     void applyToUniformObject(UniformObject& ubo) const;
 
     [[nodiscard]] bool buffersDirty() const;

@@ -165,9 +165,10 @@ public:
     float triplanarExponent = 1.0f;
 
     // ── Surface texture mapping ────────────────────────────────────────────
-    // Global selector for Triplanar-mode surfaces. Trail/loaded/Procedural
-    // material sampling is unchanged; only the coordinate-generation algorithm
-    // for per-vertex TextureType::Triplanar switches. Explicit ProjectionX/Y/Z,
+    // Global default algorithm for per-vertex TextureType::Triplanar surfaces
+    // whose material leaves its selector on "inherit global" (or has no
+    // explicit non-Triplanar mode). Organic/natural materials default to
+    // SdfSurfaceFollowing in MaterialProperties; explicit ProjectionX/Y/Z,
     // Angular and Custom vertices retain their existing semantics.
     using SurfaceMappingMode = ::SurfaceMappingMode;
     SurfaceMappingMode surfaceMappingMode = SurfaceMappingMode::Triplanar;

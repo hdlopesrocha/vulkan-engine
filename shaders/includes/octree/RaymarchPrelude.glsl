@@ -2648,10 +2648,14 @@ vec3 rmIndirectAlbedo(uint node, int material, vec3 p, vec3 n) {
     if (!brushIsValid(material)) return vec3(0.0);
     int texType = int(rmNodes[node].hsv0.w + 0.5);
     vec2 uvScale = rmNodes[node].hsv1.xy;
-    if (mappingUsesTriplanar(texType) && ubo.mappingFlags.x != 0u) {
-        SurfaceMappingResult sm = surfaceMappingEvaluatePoint(p, n);
-        if (sm.valid > 0.5)
-            return computeSurfaceMappedAlbedo(material, sm.uv * uvScale);
+    if (mappingUsesTriplanar(texType)) {
+        const uint mode = surfaceMappingModeForMaterial(material);
+        if (surfaceMappingModeSelected(mode)) {
+            SurfaceMappingResult sm =
+                surfaceMappingEvaluatePoint(p, n, mode);
+            if (sm.valid > 0.5)
+                return computeSurfaceMappedAlbedo(material, sm.uv * uvScale);
+        }
     }
     vec2 uvX, uvY, uvZ;
     vec3 weights;

@@ -64,11 +64,16 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // the surface, which flips the snow slope gate off and makes the base
     // terrain show through; make it face the same way as the shading normal.
     if (dot(geomN, N) < 0.0) geomN = -geomN;
-    // Global surface-mapping selection: generate one coherent coordinate and
-    // tangent frame from the canonical undisplaced hit, reused by every corner
-    // contribution and map fetch below. Triplanar mode leaves this a no-op.
-    surfaceMappingPrepare(fragPosWorldNotDisplaced, geomN);
-    const bool surfaceMappedHit = surfaceMappingActive();
+    // Per-material surface mapping: prepare the hit cache once from the
+    // canonical undisplaced hit with every mode reachable by the three corner
+    // material mixes (plus dynamic snow when enabled). Contributions then read
+    // their own material's cached table result.
+    uint mappingMask = surfaceMappingModeMaskForBrush(texIndices.x);
+    if (w.y > 0.0) mappingMask |= surfaceMappingModeMaskForBrush(texIndices.y);
+    if (w.z > 0.0) mappingMask |= surfaceMappingModeMaskForBrush(texIndices.z);
+    if (sky.snowEnabled != 0u && sky.snowAmount > 0.0)
+        mappingMask |= 1u << surfaceMappingModeForMaterial(SNOW_MATERIAL_INDEX);
+    surfaceMappingPrepare(fragPosWorldNotDisplaced, geomN, mappingMask);
     vec3 worldNormal = N;
 
     // Precompute triplanar blend weights from geometric normal (abs^2 normalized)
@@ -233,8 +238,21 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         float snowRough;
         float snowAO;
         vec3 snowNormal;
-        if (surfaceMappedHit) {
-            vec2 snowUV = surfaceMappingGet().uv * snowScale;
+        bool snowMapped = false;
+        vec2 snowUV = vec2(0.0);
+        {
+            const uint snowMode =
+                surfaceMappingModeForMaterial(SNOW_MATERIAL_INDEX);
+            if (surfaceMappingModeSelected(snowMode)) {
+                const SurfaceMappingResult snowSm =
+                    surfaceMappingGetForMode(snowMode);
+                if (snowSm.valid > 0.5) {
+                    snowMapped = true;
+                    snowUV = snowSm.uv * snowScale;
+                }
+            }
+        }
+        if (snowMapped) {
             snowAlbedo = computeSurfaceMappedAlbedo(SNOW_MATERIAL_INDEX, snowUV);
             snowRough = computeSurfaceMappedRoughness(SNOW_MATERIAL_INDEX, snowUV);
             snowAO = computeSurfaceMappedAO(SNOW_MATERIAL_INDEX, snowUV);
@@ -553,10 +571,32 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     }
     if (debugMode == DEBUG_MODE_NORMAL_MAP) {
         // Raw normal-map samples at each corner's dominant mapped UV, blended
-        // by barycentric weights.
+        // by barycentric weights. A corner whose material selects an active
+        // surface mapping uses that corner's mapped coordinate.
         vec2 nuv0 = dominantMappingUV(mw0, uv0X, uv0Y, uv0Z);
         vec2 nuv1 = dominantMappingUV(mw1, uv1X, uv1Y, uv1Z);
         vec2 nuv2 = dominantMappingUV(mw2, uv2X, uv2Y, uv2Z);
+        if (mappingUsesTriplanar(texTypes.x)) {
+            const uint m0 = surfaceMappingModeForMaterial(texIndices.x);
+            if (surfaceMappingModeSelected(m0)) {
+                const SurfaceMappingResult s0 = surfaceMappingGetForMode(m0);
+                if (s0.valid > 0.5) nuv0 = s0.uv * fragUVScale0;
+            }
+        }
+        if (mappingUsesTriplanar(texTypes.y)) {
+            const uint m1 = surfaceMappingModeForMaterial(texIndices.y);
+            if (surfaceMappingModeSelected(m1)) {
+                const SurfaceMappingResult s1 = surfaceMappingGetForMode(m1);
+                if (s1.valid > 0.5) nuv1 = s1.uv * fragUVScale1;
+            }
+        }
+        if (mappingUsesTriplanar(texTypes.z)) {
+            const uint m2 = surfaceMappingModeForMaterial(texIndices.z);
+            if (surfaceMappingModeSelected(m2)) {
+                const SurfaceMappingResult s2 = surfaceMappingGetForMode(m2);
+                if (s2.valid > 0.5) nuv2 = s2.uv * fragUVScale2;
+            }
+        }
         vec3 rn0 = texture(normalArray, vec3(nuv0, float(brushLayer(texIndices.x)))).rgb;
         vec3 rn1 = texture(normalArray, vec3(nuv1, float(brushLayer(texIndices.y)))).rgb;
         vec3 rn2 = texture(normalArray, vec3(nuv2, float(brushLayer(texIndices.z)))).rgb;
@@ -565,31 +605,57 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     }
     if (debugMode == DEBUG_MODE_HEIGHT_MAP) {
         // Final height/bump sample driving displacement. Triplanar materials
-        // keep the world-space triplanar fetch; every other mapping mode
-        // samples at its dominant mapped UV.
+        // keep the world-space triplanar fetch unless their per-material
+        // mapping mode has a valid mapped coordinate; every other mapping
+        // mode samples at its dominant mapped UV.
+        vec2 huv0 = dominantMappingUV(mw0, uv0X, uv0Y, uv0Z);
+        vec2 huv1 = dominantMappingUV(mw1, uv1X, uv1Y, uv1Z);
+        vec2 huv2 = dominantMappingUV(mw2, uv2X, uv2Y, uv2Z);
+        bool hm0 = false, hm1 = false, hm2 = false;
+        if (mappingUsesTriplanar(texTypes.x)) {
+            const uint m0 = surfaceMappingModeForMaterial(texIndices.x);
+            if (surfaceMappingModeSelected(m0)) {
+                const SurfaceMappingResult s0 = surfaceMappingGetForMode(m0);
+                if (s0.valid > 0.5) { hm0 = true; huv0 = s0.uv * fragUVScale0; }
+            }
+        }
+        if (mappingUsesTriplanar(texTypes.y)) {
+            const uint m1 = surfaceMappingModeForMaterial(texIndices.y);
+            if (surfaceMappingModeSelected(m1)) {
+                const SurfaceMappingResult s1 = surfaceMappingGetForMode(m1);
+                if (s1.valid > 0.5) { hm1 = true; huv1 = s1.uv * fragUVScale1; }
+            }
+        }
+        if (mappingUsesTriplanar(texTypes.z)) {
+            const uint m2 = surfaceMappingModeForMaterial(texIndices.z);
+            if (surfaceMappingModeSelected(m2)) {
+                const SurfaceMappingResult s2 = surfaceMappingGetForMode(m2);
+                if (s2.valid > 0.5) { hm2 = true; huv2 = s2.uv * fragUVScale2; }
+            }
+        }
         float h0 = 0.0;
         float h1 = 0.0;
         float h2 = 0.0;
         if (w.x > 0.0) {
-            h0 = surfaceMappedHit && mappingUsesTriplanar(texTypes.x)
-                ? sampleSurfaceMappedHeight(texIndices.x, dominantMappingUV(mw0, uv0X, uv0Y, uv0Z), 0.0, false)
+            h0 = hm0
+                ? sampleSurfaceMappedHeight(texIndices.x, huv0, 0.0, false)
                 : (mappingUsesTriplanar(texTypes.x)
                     ? sampleHeightTriplanar(fragPosWorld, worldNormal, texIndices.x, uv)
-                    : texture(heightArray, vec3(dominantMappingUV(mw0, uv0X, uv0Y, uv0Z), float(brushLayer(texIndices.x)))).r);
+                    : texture(heightArray, vec3(huv0, float(brushLayer(texIndices.x)))).r);
         }
         if (w.y > 0.0) {
-            h1 = surfaceMappedHit && mappingUsesTriplanar(texTypes.y)
-                ? sampleSurfaceMappedHeight(texIndices.y, dominantMappingUV(mw1, uv1X, uv1Y, uv1Z), 0.0, false)
+            h1 = hm1
+                ? sampleSurfaceMappedHeight(texIndices.y, huv1, 0.0, false)
                 : (mappingUsesTriplanar(texTypes.y)
                     ? sampleHeightTriplanar(fragPosWorld, worldNormal, texIndices.y, uv)
-                    : texture(heightArray, vec3(dominantMappingUV(mw1, uv1X, uv1Y, uv1Z), float(brushLayer(texIndices.y)))).r);
+                    : texture(heightArray, vec3(huv1, float(brushLayer(texIndices.y)))).r);
         }
         if (w.z > 0.0) {
-            h2 = surfaceMappedHit && mappingUsesTriplanar(texTypes.z)
-                ? sampleSurfaceMappedHeight(texIndices.z, dominantMappingUV(mw2, uv2X, uv2Y, uv2Z), 0.0, false)
+            h2 = hm2
+                ? sampleSurfaceMappedHeight(texIndices.z, huv2, 0.0, false)
                 : (mappingUsesTriplanar(texTypes.z)
                     ? sampleHeightTriplanar(fragPosWorld, worldNormal, texIndices.z, uv)
-                    : texture(heightArray, vec3(dominantMappingUV(mw2, uv2X, uv2Y, uv2Z), float(brushLayer(texIndices.z)))).r);
+                    : texture(heightArray, vec3(huv2, float(brushLayer(texIndices.z)))).r);
         }
         float h = h0 * w.x + h1 * w.y + h2 * w.z;
         outColor = vec4(vec3(h), 1.0);
@@ -691,9 +757,14 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // ── Surface texture mapping diagnostics ─────────────────────────────
     if (debugMode >= DEBUG_MODE_SURFACE_MAPPING_CHECKERBOARD &&
         debugMode <= DEBUG_MODE_SURFACE_MAPPING_DISTORTION) {
-        const SurfaceMappingResult sm = surfaceMappingGet();
-        const bool selected = surfaceMappingSelected();
-        const bool valid = selected && surfaceMappingActive();
+        // Diagnostics describe the dominant corner's material mode.
+        int debugBrush = texIndices.x;
+        if (w.y > w.x && w.y >= w.z) debugBrush = texIndices.y;
+        else if (w.z > w.x && w.z > w.y) debugBrush = texIndices.z;
+        const uint debugMappingMode = surfaceMappingModeForMaterial(debugBrush);
+        const SurfaceMappingResult sm = surfaceMappingGetForMode(debugMappingMode);
+        const bool selected = surfaceMappingSelectedForMode(debugMappingMode);
+        const bool valid = selected && sm.valid > 0.5;
         const vec3 p0 = fragPosWorldNotDisplaced;
         if (debugMode == DEBUG_MODE_SURFACE_MAPPING_CHECKERBOARD) {
             vec2 cuv;
@@ -770,7 +841,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                 outColor = vec4(0.15, 0.15, 0.2, 1.0);
                 return;
             }
-            if (!valid) {
+            if (!valid || sm.mode != 2.0) {
                 outColor = vec4(0.8, 0.0, 0.3, 1.0);
                 return;
             }
@@ -1186,8 +1257,9 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         finalColor = hsvToRgb(texHSV);
     }
     
-    // Optional surface-mapping texture-fetch counter (mapping-related fetches).
-    if (smStatsOn() && surfaceMappingSelected())
+    // Optional surface-mapping texture-fetch counter (mapping-related fetches
+    // counted by the single-mapping fetch helpers across all contributions).
+    if (smStatsOn() && gSurfaceMapTextureFetchCount > 0u)
         smStatAdd(SM_STAT_TEXTURE_FETCHES, gSurfaceMapTextureFetchCount);
     // Final output (single color target). Alpha is the sampled material
     // opacity; fully opaque materials keep alpha 1 and the historical output.

@@ -10,5 +10,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     mapping/SurfaceMappingSdf.cpp \
     mapping/detail/SurfaceMappingChartBuilder.cpp \
     mapping/detail/SurfaceMappingBuild.cpp \
+    scenes/SceneMaterialTable.cpp \
+    services/ProceduralTextureCatalog.cpp \
+    services/ProceduralTextureFamily.cpp \
     -Wl,--gc-sections -o "$BIN"
 "$BIN"

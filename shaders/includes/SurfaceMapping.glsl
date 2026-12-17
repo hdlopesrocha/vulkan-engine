@@ -1,15 +1,16 @@
 #ifndef SURFACE_MAPPING_GLSL
 #define SURFACE_MAPPING_GLSL
 
-// Global surface texture mapping interface.
+// Per-material surface texture mapping interface.
 //
 // Per-vertex TextureType::Triplanar surfaces normally generate X/Y/Z world
-// projections. When ubo.mappingFlags.x selects a global algorithm:
+// projections. Each material selects its own algorithm:
 //   0 = Triplanar (reference / fallback, untouched code path)
 //   1 = SDF Surface-Following (Implicit UVs: per-pixel log map, CPU seed graph)
 //   2 = Smoothed Geodesic Splines (Madan & Levin: CPU radial charts, GPU inverse)
-// this include produces ONE coherent world-metre surface coordinate and its
-// tangent frame for every material contribution. Explicit per-vertex modes
+//   3 = inherit the global default from ubo.mappingFlags.x (Settings).
+// This include produces ONE coherent world-metre surface coordinate and tangent
+// frame per material contribution. Explicit per-vertex modes
 // (ProjectionX/Y/Z, Angular, Custom) never take this branch.
 //
 // The mapping data buffers are compact std430 tables:
@@ -100,7 +101,7 @@ struct SmLogMap {
     mat3 transport;
 };
 
-SurfaceMappingResult smEmptyResult() {
+SurfaceMappingResult smEmptyResult(uint mode) {
     SurfaceMappingResult r;
     r.uv = vec2(0.0);
     r.tangent = vec3(1.0, 0.0, 0.0);
@@ -111,7 +112,7 @@ SurfaceMappingResult smEmptyResult() {
     r.valid = 0.0;
     r.fallback = 1.0;
     r.invalid = 1.0;
-    r.mode = float(ubo.mappingFlags.x);
+    r.mode = float(mode);
     r.seedId = -1.0;
     r.chartId = -1.0;
     r.steps = 0.0;
@@ -120,6 +121,32 @@ SurfaceMappingResult smEmptyResult() {
     r.overlapWeight = 0.0;
     r.distortion = 0.0;
     return r;
+}
+
+SurfaceMappingResult smTriplanarResult() {
+    SurfaceMappingResult r = smEmptyResult(0u);
+    r.valid = 1.0;
+    r.invalid = 0.0;
+    r.fallback = 0.0;
+    return r;
+}
+
+bool surfaceMappingModeSelected(uint mode) {
+    return mode == 1u || mode == 2u;
+}
+
+// Resolve one material's effective algorithm:
+//   0 = Triplanar, 1 = SDF Surface-Following, 2 = Smoothed Geodesic Splines.
+// Material::normalParams.w stores 0..2 explicitly or 3 for "inherit global"
+// (ubo.mappingFlags.x), matching MaterialManager::toGPU.
+uint surfaceMappingModeForMaterial(int brush) {
+    if (!brushIsValid(brush)) return 0u;
+    // Only normalParams.w is needed; read it directly to avoid inlining the
+    // full MaterialNamed decode at every mapping call site.
+    const int selector =
+        int(materials[brushBaseIndex(brush)].normalParams.w + 0.5);
+    if (selector == 3) return min(ubo.mappingFlags.x, 2u);
+    return uint(clamp(selector, 0, 2));
 }
 
 bool smStatsOn() {
@@ -522,8 +549,7 @@ float smGetWeight(float dXpi, float dXpj, float dPiPj, float sigma) {
 }
 
 SurfaceMappingResult surfaceMappingSeed(vec3 pos, vec3 geomN) {
-    SurfaceMappingResult res = smEmptyResult();
-    res.mode = 1.0;
+    SurfaceMappingResult res = smEmptyResult(1u);
     uint seedCount = min(ubo.mappingFlags.z, SM_MAX_SEEDS);
     if (seedCount == 0u) {
         smStatAdd(SM_STAT_INVALID_HITS, 1u);
@@ -715,7 +741,8 @@ SurfaceMappingResult surfaceMappingSeed(vec3 pos, vec3 geomN) {
 
 // ── Algorithm C: Smoothed Geodesic Splines chart evaluation ─────────────
 vec4 smChartHeader(int chart, int word) {
-    return mappingWords[uint(chart) * SM_CHART_HEADER_WORDS + uint(word)];
+    return mappingWords[ubo.mappingChartMeta.x +
+                        uint(chart) * SM_CHART_HEADER_WORDS + uint(word)];
 }
 
 bool smEvalChartSpline(int chart, float r, float theta, out vec3 pos,
@@ -875,8 +902,7 @@ bool smInvertChart(int chart, vec3 pos, out float rOut, out float thetaOut,
 }
 
 SurfaceMappingResult surfaceMappingChart(vec3 pos, vec3 geomN) {
-    SurfaceMappingResult res = smEmptyResult();
-    res.mode = 2.0;
+    SurfaceMappingResult res = smEmptyResult(2u);
     uint chartCount = min(ubo.mappingFlags.w, SM_MAX_CHARTS);
     if (chartCount == 0u) {
         smStatAdd(SM_STAT_INVALID_HITS, 1u);
@@ -1006,46 +1032,92 @@ SurfaceMappingResult surfaceMappingChart(vec3 pos, vec3 geomN) {
 }
 
 // ── Raw evaluator + per-hit cache ───────────────────────────────────────
-SurfaceMappingResult surfaceMappingEvaluateRaw(vec3 pos, vec3 geomN) {
-    uint mode = ubo.mappingFlags.x;
+// Mode is resolved per material contribution; both tables can be published at
+// once (seed data at mappingSeedMeta.x, chart headers at mappingChartMeta.x).
+SurfaceMappingResult surfaceMappingEvaluateRaw(vec3 pos, vec3 geomN, uint mode) {
     if (mode == 1u) return surfaceMappingSeed(pos, geomN);
     if (mode == 2u) return surfaceMappingChart(pos, geomN);
-    SurfaceMappingResult r = smEmptyResult();
-    r.mode = float(mode);
-    r.valid = 1.0;
-    r.invalid = 0.0;
-    r.fallback = 0.0;
-    return r;
+    return smTriplanarResult();
 }
 
 #ifndef SURFACE_MAPPING_RAW_ONLY
 bool gSurfaceMapPrepared = false;
-bool gSurfaceMappingSelected = false;
-bool gSurfaceMapActive = false;
-SurfaceMappingResult gSurfaceMap;
+bool gSurfaceMapSeedReady = false;
+bool gSurfaceMapChartReady = false;
+vec3 gSurfaceMapPos = vec3(0.0);
+vec3 gSurfaceMapNormal = vec3(0.0, 1.0, 0.0);
+SurfaceMappingResult gSurfaceMapSeed;
+SurfaceMappingResult gSurfaceMapChart;
 uint gSurfaceMapTextureFetchCount = 0u;
 
-void surfaceMappingPrepare(vec3 pos, vec3 geomN) {
+// Start one fragment's mapping cache. `modeMask` is the union of mode bits
+// (1u << mode) required by the hit's material contributions; only those
+// non-triplanar algorithms are evaluated, each through the single raw
+// evaluator call site below.
+void surfaceMappingPrepare(vec3 pos, vec3 geomN, uint modeMask) {
     gSurfaceMapPrepared = true;
-    gSurfaceMapActive = false;
-    gSurfaceMapTextureFetchCount = 0u;
-    uint mode = ubo.mappingFlags.x;
-    gSurfaceMappingSelected = (mode == 1u || mode == 2u);
-    if (!gSurfaceMappingSelected) {
-        gSurfaceMap = smEmptyResult();
-        return;
+    gSurfaceMapSeedReady = false;
+    gSurfaceMapChartReady = false;
+    gSurfaceMapPos = pos;
+    gSurfaceMapNormal = geomN;
+    for (uint m = 1u; m <= 2u; ++m) {
+        if ((modeMask & (1u << m)) == 0u) continue;
+        SurfaceMappingResult r = surfaceMappingEvaluateRaw(pos, geomN, m);
+        if (m == 1u) {
+            gSurfaceMapSeed = r;
+            gSurfaceMapSeedReady = true;
+        } else {
+            gSurfaceMapChart = r;
+            gSurfaceMapChartReady = true;
+        }
     }
-    gSurfaceMap = surfaceMappingEvaluateRaw(pos, geomN);
-    gSurfaceMapActive = gSurfaceMap.valid > 0.5;
 }
 
+SurfaceMappingResult surfaceMappingGetForMode(uint mode) {
+    if (!gSurfaceMapPrepared) return smEmptyResult(mode);
+    if (mode == 1u) {
+        return gSurfaceMapSeedReady ? gSurfaceMapSeed : smEmptyResult(1u);
+    }
+    if (mode == 2u) {
+        return gSurfaceMapChartReady ? gSurfaceMapChart : smEmptyResult(2u);
+    }
+    return smTriplanarResult();
+}
+
+SurfaceMappingResult surfaceMappingGetForMaterial(int brush) {
+    return surfaceMappingGetForMode(surfaceMappingModeForMaterial(brush));
+}
+
+bool surfaceMappingSelectedForMode(uint mode) {
+    return surfaceMappingModeSelected(mode);
+}
+bool surfaceMappingSelectedForMaterial(int brush) {
+    return surfaceMappingSelectedForMode(
+        surfaceMappingModeForMaterial(brush));
+}
+bool surfaceMappingActiveForMode(uint mode) {
+    if (!gSurfaceMapPrepared || !surfaceMappingModeSelected(mode))
+        return false;
+    return surfaceMappingGetForMode(mode).valid > 0.5;
+}
+bool surfaceMappingActiveForMaterial(int brush) {
+    return surfaceMappingActiveForMode(surfaceMappingModeForMaterial(brush));
+}
+
+// Legacy global-mode accessors kept for callers that explicitly query the
+// global default rather than a material contribution.
 bool surfaceMappingSelected() {
-    return gSurfaceMapPrepared && gSurfaceMappingSelected;
+    return gSurfaceMapPrepared &&
+           surfaceMappingSelectedForMode(min(ubo.mappingFlags.x, 2u));
 }
 bool surfaceMappingActive() {
-    return gSurfaceMapPrepared && gSurfaceMappingSelected && gSurfaceMapActive;
+    return gSurfaceMapPrepared &&
+           surfaceMappingActiveForMode(min(ubo.mappingFlags.x, 2u));
 }
-SurfaceMappingResult surfaceMappingGet() { return gSurfaceMap; }
+SurfaceMappingResult surfaceMappingGet() {
+    return surfaceMappingGetForMode(min(ubo.mappingFlags.x, 2u));
+}
+
 void surfaceMappingCountFetch(uint n) { gSurfaceMapTextureFetchCount += n; }
 vec3 surfaceMappingProjectTangent(vec3 v, vec3 n) { return smProjectTangent(v, n); }
 vec3 surfaceMappingHashColor(float id) {
@@ -1059,17 +1131,23 @@ vec3 surfaceMappingHashColor(float id) {
 // stubs for the cached/debug entry points referenced by shared headers so
 // the hot traversal module does not duplicate the shading call graph.
 bool gSurfaceMapPrepared = false;
-bool gSurfaceMappingSelected = false;
-bool gSurfaceMapActive = false;
 SurfaceMappingResult gSurfaceMap;
 uint gSurfaceMapTextureFetchCount = 0u;
-void surfaceMappingPrepare(vec3 pos, vec3 geomN) {
+void surfaceMappingPrepare(vec3 pos, vec3 geomN, uint modeMask) {
     gSurfaceMapPrepared = true;
-    gSurfaceMappingSelected = false;
-    gSurfaceMapActive = false;
     gSurfaceMapTextureFetchCount = 0u;
-    gSurfaceMap = smEmptyResult();
+    gSurfaceMap = smEmptyResult(0u);
 }
+SurfaceMappingResult surfaceMappingGetForMode(uint mode) {
+    return smEmptyResult(mode);
+}
+SurfaceMappingResult surfaceMappingGetForMaterial(int brush) {
+    return smEmptyResult(0u);
+}
+bool surfaceMappingSelectedForMode(uint mode) { return false; }
+bool surfaceMappingSelectedForMaterial(int brush) { return false; }
+bool surfaceMappingActiveForMode(uint mode) { return false; }
+bool surfaceMappingActiveForMaterial(int brush) { return false; }
 bool surfaceMappingSelected() { return false; }
 bool surfaceMappingActive() { return false; }
 SurfaceMappingResult surfaceMappingGet() { return gSurfaceMap; }
@@ -1080,17 +1158,9 @@ vec3 surfaceMappingHashColor(float id) { return vec3(0.5); }
 
 // Direct point evaluation for displacement / shadow field sampling: never
 // mutates the per-hit shading cache.
-SurfaceMappingResult surfaceMappingEvaluatePoint(vec3 pos, vec3 geomN) {
-    uint mode = ubo.mappingFlags.x;
-    if (mode != 1u && mode != 2u) {
-        SurfaceMappingResult r = smEmptyResult();
-        r.mode = float(mode);
-        r.valid = 1.0;
-        r.invalid = 0.0;
-        r.fallback = 0.0;
-        return r;
-    }
-    return surfaceMappingEvaluateRaw(pos, geomN);
+SurfaceMappingResult surfaceMappingEvaluatePoint(vec3 pos, vec3 geomN, uint mode) {
+    if (!surfaceMappingModeSelected(mode)) return smTriplanarResult();
+    return surfaceMappingEvaluateRaw(pos, geomN, mode);
 }
 
 #ifndef SURFACE_MAPPING_RAW_ONLY
@@ -1116,13 +1186,21 @@ float surfaceMappingCurvatureEstimate(vec3 pos, vec3 tangent) {
 vec3 smProjectTangent(vec3 v, vec3 n) { return v - n * dot(v, n); }
 SurfaceMappingResult gSurfaceMap;
 SurfaceMappingResult surfaceMappingGet() { return gSurfaceMap; }
+SurfaceMappingResult surfaceMappingGetForMode(uint mode) { return smEmptyResult(mode); }
+SurfaceMappingResult surfaceMappingGetForMaterial(int brush) { return smEmptyResult(0u); }
+bool surfaceMappingActiveForMode(uint mode) { return false; }
+bool surfaceMappingActiveForMaterial(int brush) { return false; }
 bool surfaceMappingActive() { return false; }
-void surfaceMappingPrepare(vec3 pos, vec3 geomN) { gSurfaceMap = smEmptyResult(); }
+void surfaceMappingPrepare(vec3 pos, vec3 geomN, uint modeMask) { gSurfaceMap = smEmptyResult(0u); }
+bool surfaceMappingSelectedForMode(uint mode) { return false; }
+bool surfaceMappingSelectedForMaterial(int brush) { return false; }
 bool surfaceMappingSelected() { return false; }
 void surfaceMappingCountFetch(uint n) { }
 vec3 surfaceMappingProjectTangent(vec3 v, vec3 n) { return smProjectTangent(v, n); }
 vec3 surfaceMappingHashColor(float id) { return vec3(0.5); }
-SurfaceMappingResult surfaceMappingEvaluatePoint(vec3 pos, vec3 geomN) { return smEmptyResult(); }
+SurfaceMappingResult surfaceMappingEvaluatePoint(vec3 pos, vec3 geomN, uint mode) {
+    return smEmptyResult(mode);
+}
 #endif // SURFACE_MAPPING_DISABLED
 
 #endif // SURFACE_MAPPING_GLSL

@@ -8,13 +8,40 @@
 #include "../procedural/ProceduralMaterialScene.glsl"
 #define SOLID_PROCEDURAL_DISPLACEMENT 1
 #endif
+// Height fetch for one corner material: its own Triplanar-mode surface
+// mapping result when valid, otherwise the raw per-vertex technique
+// projection (Triplanar or explicit projection/angular/custom).
+float displacementCornerHeight(int texIndex, int texType, vec3 worldPos,
+                               vec3 worldNormal, vec2 uvScale) {
+    if (mappingUsesTriplanar(texType)) {
+        const uint mode = surfaceMappingModeForMaterial(texIndex);
+        if (surfaceMappingModeSelected(mode)) {
+            const SurfaceMappingResult sm = surfaceMappingGetForMode(mode);
+            if (sm.valid > 0.5)
+                return sampleHeight(sm.uv * uvScale, texIndex);
+        }
+        return sampleHeightTriplanarW(worldPos, worldNormal,
+                                      computeTriplanarWeights(worldNormal),
+                                      texIndex, uvScale);
+    }
+    vec2 uvX, uvY, uvZ;
+    vec3 mappingWeights;
+    computeMaterialUVs(texType, texIndex, worldPos, worldNormal, uvScale,
+                       ubo.triplanarThreshold, ubo.triplanarExponent,
+                       uvX, uvY, uvZ, mappingWeights);
+    return sampleHeight(dominantMappingUV(mappingWeights, uvX, uvY, uvZ),
+                        texIndex);
+}
+
 // Tessellation displacement function
 vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worldNormal, vec2 uv, ivec3 texIndices, ivec3 texTypes, vec3 weights) {
-    // Use the same canonical surface mapping as the shading pass; the
-    // per-vertex Triplanar path switches to one coherent mapped UV, while
-    // explicit projection/angular/custom vertices keep their own mapping.
-    surfaceMappingPrepare(worldPos, worldNormal);
-    const bool mappedHit = surfaceMappingActive();
+    // Use the same canonical surface mapping cache as the shading pass; each
+    // corner resolves its own material's mapping mode, and explicit
+    // projection/angular/custom vertices keep their own mapping.
+    uint mappingMask = 1u << surfaceMappingModeForMaterial(texIndices.x);
+    mappingMask |= 1u << surfaceMappingModeForMaterial(texIndices.y);
+    mappingMask |= 1u << surfaceMappingModeForMaterial(texIndices.z);
+    surfaceMappingPrepare(worldPos, worldNormal, mappingMask);
 
     MaterialNamed matX = materialNamed(materials[brushBaseIndex(texIndices.x)]);
     MaterialNamed matY = materialNamed(materials[brushBaseIndex(texIndices.y)]);
@@ -24,44 +51,12 @@ vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worl
     float h0 = 0.5;
     float h1 = 0.5;
     float h2 = 0.5;
-
-    // Compute triplanar blend weights once for all three materials (same worldNormal)
-    vec3 triplanarWeights = computeTriplanarWeights(worldNormal);
-
-    // Material 0. Triplanar materials keep the world-space triplanar fetch;
-    // every other mapping mode samples at the UV of its dominant axis.
-    if (matX.mappingEnabled) {
-        if (mappingUsesTriplanar(texTypes.x) && !mappedHit) {
-            h0 = sampleHeightTriplanarW(worldPos, worldNormal, triplanarWeights, texIndices.x, uv);
-        } else {
-            vec2 uvX, uvY, uvZ;
-            vec3 mappingWeights;
-            computeMaterialUVs(texTypes.x, texIndices.x, worldPos, worldNormal, uv, ubo.triplanarThreshold, ubo.triplanarExponent, uvX, uvY, uvZ, mappingWeights);
-            h0 = sampleHeight(dominantMappingUV(mappingWeights, uvX, uvY, uvZ), texIndices.x);
-        }
-    }
-    // Material 1
-    if (matY.mappingEnabled) {
-        if (mappingUsesTriplanar(texTypes.y) && !mappedHit) {
-            h1 = sampleHeightTriplanarW(worldPos, worldNormal, triplanarWeights, texIndices.y, uv);
-        } else {
-            vec2 uvX, uvY, uvZ;
-            vec3 mappingWeights;
-            computeMaterialUVs(texTypes.y, texIndices.y, worldPos, worldNormal, uv, ubo.triplanarThreshold, ubo.triplanarExponent, uvX, uvY, uvZ, mappingWeights);
-            h1 = sampleHeight(dominantMappingUV(mappingWeights, uvX, uvY, uvZ), texIndices.y);
-        }
-    }
-    // Material 2
-    if (matZ.mappingEnabled) {
-        if (mappingUsesTriplanar(texTypes.z) && !mappedHit) {
-            h2 = sampleHeightTriplanarW(worldPos, worldNormal, triplanarWeights, texIndices.z, uv);
-        } else {
-            vec2 uvX, uvY, uvZ;
-            vec3 mappingWeights;
-            computeMaterialUVs(texTypes.z, texIndices.z, worldPos, worldNormal, uv, ubo.triplanarThreshold, ubo.triplanarExponent, uvX, uvY, uvZ, mappingWeights);
-            h2 = sampleHeight(dominantMappingUV(mappingWeights, uvX, uvY, uvZ), texIndices.z);
-        }
-    }
+    if (matX.mappingEnabled)
+        h0 = displacementCornerHeight(texIndices.x, texTypes.x, worldPos, worldNormal, uv);
+    if (matY.mappingEnabled)
+        h1 = displacementCornerHeight(texIndices.y, texTypes.y, worldPos, worldNormal, uv);
+    if (matZ.mappingEnabled)
+        h2 = displacementCornerHeight(texIndices.z, texTypes.z, worldPos, worldNormal, uv);
 
     // Blend heights and per-material height scales. Procedural brushes use
     // the live 3D SDF field at the undisplaced world position instead of the
@@ -114,8 +109,10 @@ float materialDisplacementLod(int texIndex, int texType, vec2 uv,
     float h = 0.5;
     if (mappingUsesTriplanar(texType)) {
         bool mapped = false;
-        if (ubo.mappingFlags.x != 0u) {
-            SurfaceMappingResult sm = surfaceMappingEvaluatePoint(worldPos, worldNormal);
+        const uint mode = surfaceMappingModeForMaterial(texIndex);
+        if (surfaceMappingModeSelected(mode)) {
+            SurfaceMappingResult sm =
+                surfaceMappingEvaluatePoint(worldPos, worldNormal, mode);
             if (sm.valid > 0.5) {
                 h = sampleHeightLod(sm.uv * uv, texIndex, 0.0);
                 mapped = true;

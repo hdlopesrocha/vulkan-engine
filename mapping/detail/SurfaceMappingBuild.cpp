@@ -1293,7 +1293,7 @@ void packChartMapping(const ChartCacheData& cache,
             glm::vec4(float(rec.radialCount), float(rec.radialSegments),
                       rec.maxRadius, -1.0f);
     }
-    out.chartDataWordOffset = static_cast<uint32_t>(headerWords);
+    out.chartHeaderWordOffset = 0;
     for (size_t i = 0; i < count; ++i) {
         const uint32_t cell =
             gridCellIndex(records[i]->origin, gridMin, cellSize, dim);
@@ -1301,6 +1301,48 @@ void packChartMapping(const ChartCacheData& cache,
         out.dataWords[i * kChartHeaderWords + 4].w =
             (prev == kEmptyGridSlot) ? -1.0f : float(prev);
         out.gridWords[cell] = static_cast<uint32_t>(i);
+    }
+}
+
+void combineGpuMappingTables(const GpuMappingTable& seed,
+                             const GpuMappingTable& chart,
+                             GpuMappingTable& out) {
+    out = GpuMappingTable{};
+    // Seed records and grid are packed at offset 0 by packSeedMapping.
+    out.seedCount = seed.seedCount;
+    out.seedGridMin = seed.seedGridMin;
+    out.seedGridCellSize = seed.seedGridCellSize;
+    out.seedGridDim = seed.seedGridDim;
+    out.seedGridDim.x = 0u;
+    out.seedDataWordOffset = 0u;
+    out.maxConnections = seed.maxConnections;
+    out.dataWords = seed.dataWords;
+    out.gridWords = seed.gridWords;
+
+    const uint32_t chartDataBase =
+        static_cast<uint32_t>(out.dataWords.size());
+    const uint32_t chartGridBase =
+        static_cast<uint32_t>(out.gridWords.size());
+    out.dataWords.insert(out.dataWords.end(), chart.dataWords.begin(),
+                         chart.dataWords.end());
+    out.gridWords.insert(out.gridWords.end(), chart.gridWords.begin(),
+                         chart.gridWords.end());
+
+    out.chartCount = chart.chartCount;
+    out.chartGridMin = chart.chartGridMin;
+    out.chartGridCellSize = chart.chartGridCellSize;
+    out.chartGridDim = chart.chartGridDim;
+    out.chartGridDim.x = chartGridBase;
+    out.chartHeaderWordOffset = chartDataBase;
+
+    // Header word 2.w stores the absolute cell offset inside the chart table;
+    // rebase it to the combined dataWords array.
+    for (uint32_t i = 0; i < chart.chartCount; ++i) {
+        const size_t headerBase =
+            size_t(chartDataBase) + size_t(i) * kChartHeaderWords;
+        if (headerBase + 2u >= out.dataWords.size()) break;
+        glm::vec4& header2 = out.dataWords[headerBase + 2u];
+        if (header2.w >= 0.0f) header2.w += float(chartDataBase);
     }
 }
 

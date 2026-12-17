@@ -360,7 +360,7 @@ void SettingsWidget::render() {
         {
             int mode = static_cast<int>(settings.surfaceMappingMode);
             ImGuiComponents::FieldLabel("Algorithm",
-                "Global coordinate generator for Triplanar-mode surfaces");
+                "Default coordinate generator for materials set to 'Use Global Setting'");
             ImGui::SetNextItemWidth(kSettingsColWidth);
             if (ImGui::Combo("##SurfaceMappingMode", &mode,
                              kSurfaceMappingModeNames,
@@ -374,6 +374,8 @@ void SettingsWidget::render() {
                 "  transport and geodesic Voronoi blending over CPU-placed seeds.\n"
                 "Smoothed Geodesic Splines: radial geodesic charts with curvature-aware\n"
                 "  substepping, holonomy smoothing and periodic/natural cubic splines.\n"
+                "Organic and natural materials default to SDF Surface-Following and can\n"
+                "  be overridden per material in the Textures > Materials tab.\n"
                 "Explicit Projection X/Y/Z, Angular and Custom vertices keep their own\n"
                 "mapping modes. Applied immediately without a scene rebuild.");
         }
@@ -422,10 +424,16 @@ void SettingsWidget::render() {
                 "positions, chart boundaries/overlap/ids, invalid/fallback regions,\n"
                 "integration step count and SDF curvature.");
         }
+        const uint32_t requestedModes =
+            surfaceMapping ? surfaceMapping->stats().requestedModes : 0u;
         const bool sdfMode =
-            settings.surfaceMappingMode == Settings::SurfaceMappingMode::SdfSurfaceFollowing;
+            settings.surfaceMappingMode == Settings::SurfaceMappingMode::SdfSurfaceFollowing ||
+            (requestedModes & surfaceMappingModeBit(
+                Settings::SurfaceMappingMode::SdfSurfaceFollowing)) != 0u;
         const bool splineMode =
-            settings.surfaceMappingMode == Settings::SurfaceMappingMode::SmoothedGeodesicSplines;
+            settings.surfaceMappingMode == Settings::SurfaceMappingMode::SmoothedGeodesicSplines ||
+            (requestedModes & surfaceMappingModeBit(
+                Settings::SurfaceMappingMode::SmoothedGeodesicSplines)) != 0u;
         if (sdfMode) {
             if (ImGui::CollapsingHeader("Advanced SDF Surface-Following")) {
                 ImGui::PushID("SdfMapping");
@@ -485,7 +493,12 @@ void SettingsWidget::render() {
         // Runtime information (numbers come from the CPU/GPU mapping manager).
         if (surfaceMapping) {
             const SurfaceMappingManager::Stats& st = surfaceMapping->stats();
-            ImGui::TextDisabled("Algorithm: %s", surfaceMappingModeName(st.mode));
+            ImGui::TextDisabled("Global default: %s  |  per-material requested: SDF=%s Spline=%s",
+                surfaceMappingModeName(st.mode),
+                (st.requestedModes & surfaceMappingModeBit(
+                    Settings::SurfaceMappingMode::SdfSurfaceFollowing)) ? "on" : "off",
+                (st.requestedModes & surfaceMappingModeBit(
+                    Settings::SurfaceMappingMode::SmoothedGeodesicSplines)) ? "on" : "off");
             ImGui::TextDisabled("Cache: %s%s  generation: %.2f ms (avg %.2f ms)",
                 st.ready ? "ready" : (st.building ? "building" : "stale"),
                 st.cacheValid ? "" : " (triplanar fallback)",

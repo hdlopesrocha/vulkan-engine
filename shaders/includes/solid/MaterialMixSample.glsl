@@ -6,6 +6,62 @@
 #include "../procedural/ProceduralMaterialScene.glsl"
 #endif
 
+// Union of the surface-mapping mode bits reachable by one brush's material
+// mix, resolved from the mix tables without evaluating noise. The shading path
+// prepares these modes once per hit so each contribution samples with its own
+// per-material algorithm.
+uint surfaceMappingModeMaskForBrush(int brush) {
+    if (!brushIsValid(brush)) return 0u;
+    const int baseBrush = brushBaseIndex(brush);
+    const int idx = clamp(baseBrush, 0, int(materialMixRefs.length()) - 1);
+    const MaterialMixRefGpu ref = materialMixRefs[idx];
+    uint mask = 1u << surfaceMappingModeForMaterial(baseBrush);
+    if (ref.mode == 0u) return mask;
+    if (ref.mode == 1u) {
+        const int gid = clamp(int(ref.index), 0,
+                              int(materialGroups.length()) - 1);
+        const MaterialGroupGpu g = materialGroups[gid];
+        const int count = clamp(int(g.counts.x), 1, 4);
+        for (int i = 0; i < count; ++i)
+            mask |= 1u << surfaceMappingModeForMaterial(
+                int(g.variations[i].materialIndex));
+        if (ref.primary != 0u)
+            mask |= 1u << surfaceMappingModeForMaterial(int(ref.primary));
+        return mask;
+    }
+    if (ref.mode == 3u) {
+        const int mid = clamp(int(ref.index), 0,
+                              int(textureMixers.length()) - 1);
+        const TextureMixerGpu mixer = textureMixers[mid];
+        const int count = clamp(int(mixer.counts.x), 0, 4);
+        for (int i = 0; i < count; ++i)
+            mask |= 1u << surfaceMappingModeForMaterial(
+                int(mixer.entries[i].material));
+        if (ref.primary != 0u)
+            mask |= 1u << surfaceMappingModeForMaterial(int(ref.primary));
+        return mask;
+    }
+    const int tid = clamp(int(ref.index), 0,
+                          int(terrainMixers.length()) - 1);
+    const TerrainMixerGpu mixer = terrainMixers[tid];
+    const int groupCount = clamp(int(mixer.counts.x), 1, 4);
+    for (int i = 0; i < groupCount; ++i) {
+        if (mixer.groups[i].primaryMaterial != 0u)
+            mask |= 1u << surfaceMappingModeForMaterial(
+                int(mixer.groups[i].primaryMaterial));
+        const int gid = clamp(int(mixer.groups[i].group), 0,
+                              int(materialGroups.length()) - 1);
+        const MaterialGroupGpu g = materialGroups[gid];
+        const int count = clamp(int(g.counts.x), 1, 4);
+        for (int j = 0; j < count; ++j)
+            mask |= 1u << surfaceMappingModeForMaterial(
+                int(g.variations[j].materialIndex));
+    }
+    if (ref.primary != 0u)
+        mask |= 1u << surfaceMappingModeForMaterial(int(ref.primary));
+    return mask;
+}
+
 // Per-corner evaluation of the hierarchical material mix: resolves the brush's
 // contributions once, then samples each contribution's albedo/normal and the
 // dominant contribution's roughness/AO. The four-contribution cap is enforced
@@ -95,7 +151,16 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             const vec2 bsx = uvX * bc.scale;
             const vec2 bsy = uvY * bc.scale;
             const vec2 bsz = uvZ * bc.scale;
-            const vec2 buv = dominantMappingUV(mw, bsx, bsy, bsz);
+            vec2 buv = dominantMappingUV(mw, bsx, bsy, bsz);
+            if (triplanar) {
+                const uint bmode = surfaceMappingModeForMaterial(bc.material);
+                if (surfaceMappingModeSelected(bmode)) {
+                    const SurfaceMappingResult bsm =
+                        surfaceMappingGetForMode(bmode);
+                    if (bsm.valid > 0.5)
+                        buv = bsm.uv * uvScale * bc.scale;
+                }
+            }
             const MaterialNamed bmat = materialNamed(materials[brushBaseIndex(bc.material)]);
             // Procedural materials use their live 3D SDF relief field as the
             // bump gate; loaded materials keep the height-array fetch. The
@@ -135,7 +200,6 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         for (int i = 0; i < mixResult.count; ++i) weights[i] = mixResult.contributions[i].weight;
     }
 
-    const bool surfaceMapped = triplanar && surfaceMappingActive();
     vec3 normalAccum = vec3(0.0);
     float dominantWeight = -1.0;
     int dominantMaterial = brush;
@@ -147,6 +211,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             dominantWeight = weights[i];
     }
     const float normalCutoff = max(dominantWeight * 0.35, 0.02);
+    float selectedDominantWeight = -1.0;
 
     for (int i = 0; i < mixResult.count; ++i) {
         const MixContribution c = mixResult.contributions[i];
@@ -156,6 +221,24 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         const vec2 sx = uvX * s;
         const vec2 sy = uvY * s;
         const vec2 sz = uvZ * s;
+
+        // Per-material surface mapping: each contribution resolves its own
+        // effective mode and uses that mode's cached hit coordinate (scaled by
+        // the per-vertex UV scale and this contribution's mix scale). Missing
+        // patches fall through to the raw Triplanar projection below.
+        bool surfaceMapped = false;
+        vec2 surfaceUV = vec2(0.0);
+        if (triplanar) {
+            const uint cmode = surfaceMappingModeForMaterial(m);
+            if (surfaceMappingModeSelected(cmode)) {
+                const SurfaceMappingResult csm =
+                    surfaceMappingGetForMode(cmode);
+                if (csm.valid > 0.5) {
+                    surfaceMapped = true;
+                    surfaceUV = csm.uv * uvScale * s;
+                }
+            }
+        }
 
         // Live 3D SDF procedural contribution: evaluate the four-component
         // volumetric material at the undisplaced world position. Albedo,
@@ -184,7 +267,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
 #endif
         {
             albedoAlpha = surfaceMapped
-                ? computeSurfaceMappedAlbedoAlpha(m, sx)
+                ? computeSurfaceMappedAlbedoAlpha(m, surfaceUV)
                 : computeTriplanarAlbedoAlphaUVs(mw, m, sx, sy, sz);
         }
         result.albedo += albedoAlpha.rgb * cw;
@@ -201,7 +284,8 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                     procN = normalize(mix(procN, baseN, procWater * 0.5));
                 normalAccum += procN * cw;
             } else if (surfaceMapped) {
-                normalAccum += computeSurfaceMappedNormal(m, sx, surfaceN) * cw;
+                normalAccum += computeSurfaceMappedNormal(m, surfaceUV,
+                                                          surfaceN) * cw;
             } else if (triplanar) {
                 normalAccum += computeTriplanarNormalBlended(mw, m, surfaceN,
                                                              sx, sy, sz) * cw;
@@ -236,20 +320,20 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         }
         if (materialNamed(mat).kind == 3) result.foliageWeight += cw;
 
-        if (cw > dominantWeight) {
-            dominantWeight = cw;
+        if (cw > selectedDominantWeight) {
+            selectedDominantWeight = cw;
             dominantMaterial = m;
             result.dominantMaterial = m;
             result.dominantGroup = c.group;
             result.roughness = p3
                 ? procRough
                 : (surfaceMapped
-                    ? computeSurfaceMappedRoughness(m, sx)
+                    ? computeSurfaceMappedRoughness(m, surfaceUV)
                     : computeTriplanarRoughnessDominant(mw, m, sx, sy, sz));
             result.ao = p3
                 ? procAo
                 : (surfaceMapped
-                    ? computeSurfaceMappedAO(m, sx)
+                    ? computeSurfaceMappedAO(m, surfaceUV)
                     : computeTriplanarAODominant(mw, m, sx, sy, sz));
         }
 

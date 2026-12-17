@@ -17,6 +17,8 @@
 #include "../mapping/SurfaceMappingGpuLayout.hpp"
 #include "../mapping/detail/SurfaceMappingChartBuilder.hpp"
 #include "../mapping/detail/SurfaceMappingBuild.hpp"
+#include "../scenes/SceneMaterialTable.hpp"
+#include "../types/SurfaceMappingMode.hpp"
 
 namespace {
 
@@ -266,6 +268,93 @@ void testChartAlignment() {
     }
 }
 
+void testModeResolution() {
+    using Mode = SurfaceMappingMode;
+    check(effectiveSurfaceMappingMode(Mode::Triplanar, true,
+                                      Mode::SmoothedGeodesicSplines) ==
+              Mode::SmoothedGeodesicSplines,
+          "global default applies to inheriting material");
+    check(effectiveSurfaceMappingMode(Mode::Triplanar, false,
+                                      Mode::SdfSurfaceFollowing) ==
+              Mode::Triplanar,
+          "explicit Triplanar override stays Triplanar");
+    check(effectiveSurfaceMappingMode(Mode::SdfSurfaceFollowing, true,
+                                      Mode::SmoothedGeodesicSplines) ==
+              Mode::SdfSurfaceFollowing,
+          "non-triplanar per-material mode overrides global default");
+    check(effectiveSurfaceMappingMode(Mode::SmoothedGeodesicSplines, false,
+                                      Mode::Triplanar) ==
+              Mode::SmoothedGeodesicSplines,
+          "explicit spline mode is preserved");
+}
+
+void testMaterialDefaults() {
+    using Mode = SurfaceMappingMode;
+    const std::vector<MaterialProperties> mats =
+        sceneMaterialProperties(256, 0);
+    check(mats.size() == 256, "material table has requested size");
+    if (mats.size() < 230) return;
+
+    // Organic and natural source pools default to SDF Surface-Following.
+    for (uint32_t index : {1u, 2u, 3u, 4u, 7u, 8u, 9u, 10u, 11u, 15u,
+                           16u, 17u, 24u, 25u, 32u, 47u, 48u, 63u, 64u,
+                           69u, 70u, 82u, 83u, 86u, 87u}) {
+        check(mats[index].surfaceMappingMode == Mode::SdfSurfaceFollowing &&
+                  !mats[index].surfaceMappingUseGlobal,
+              "organic/natural material defaults to SDF Surface-Following");
+    }
+    // Man-made families inherit the global selector (Triplanar default).
+    for (uint32_t index : {0u, 5u, 6u, 12u, 13u, 14u, 19u, 20u, 23u, 35u,
+                           44u, 57u, 90u, 96u}) {
+        check(mats[index].surfaceMappingMode == Mode::Triplanar &&
+                  mats[index].surfaceMappingUseGlobal,
+              "man-made material keeps the global selector");
+    }
+    // Terrain-mix layers combine natural packs and use SDF as well.
+    const size_t sourceCount = sceneTextureTriples().size();
+    for (const SceneMixerDesc& mixer : sceneMixerDescs()) {
+        if (mixer.target >= mats.size()) continue;
+        check(mats[mixer.target].surfaceMappingMode ==
+                  Mode::SdfSurfaceFollowing,
+              "terrain-mix layer defaults to SDF Surface-Following");
+        (void)sourceCount;
+    }
+}
+
+void testCombineGpuTables() {
+    using namespace surface_mapping::detail;
+    GpuMappingTable seed;
+    seed.seedCount = 1;
+    seed.maxConnections = 2;
+    seed.seedDataWordOffset = 0;
+    seed.seedGridDim = glm::uvec4(0u, 1u, 1u, 2u);
+    seed.dataWords.assign(11, glm::vec4(0.0f));
+    seed.gridWords.assign(2, 0xFFFFFFFFu);
+
+    GpuMappingTable chart;
+    chart.chartCount = 1;
+    chart.chartHeaderWordOffset = 0;
+    chart.chartGridDim = glm::uvec4(0u, 1u, 1u, 3u);
+    chart.dataWords.assign(5 + 16, glm::vec4(0.0f));
+    chart.dataWords[2].w = 5.0f;
+    chart.gridWords.assign(3, 0xFFFFFFFFu);
+
+    GpuMappingTable combined;
+    combineGpuMappingTables(seed, chart, combined);
+    check(combined.seedCount == 1 && combined.chartCount == 1,
+          "combined table keeps both counts");
+    check(combined.seedDataWordOffset == 0,
+          "combined seed data stays at word 0");
+    check(combined.chartHeaderWordOffset == 11,
+          "combined chart headers follow seed data");
+    check(combined.chartGridDim.x == 2,
+          "combined chart grid follows seed grid");
+    check(near(combined.dataWords[11 + 2].w, 16.0f),
+          "combined chart spline offsets are rebased");
+    check(combined.dataWords.size() == 32 && combined.gridWords.size() == 5,
+          "combined buffers concatenate data and grids");
+}
+
 }  // namespace
 
 int main() {
@@ -273,6 +362,9 @@ int main() {
     testPeriodicTridiagonal();
     testChartEvaluateInverse();
     testChartAlignment();
+    testModeResolution();
+    testMaterialDefaults();
+    testCombineGpuTables();
     std::printf("surface mapping test: %d checks, %d failure(s)\n",
                 g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

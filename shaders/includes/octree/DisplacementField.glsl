@@ -384,14 +384,18 @@ float rmSampleDisplacementHeight(RmDisplacement d, MaterialNamed m, int texType,
     // three triplanar projections; an invalid patch falls back to Triplanar.
     bool surfaceMapped = false;
 #ifndef OCTREE_NO_MAPPING_FIELD
-    if (mappingUsesTriplanar(texType) && ubo.mappingFlags.x != 0u) {
-        SurfaceMappingResult sm = surfaceMappingEvaluatePoint(p, n);
-        if (sm.valid > 0.5) {
-            uvX = sm.uv * scale;
-            uvY = vec2(0.0);
-            uvZ = vec2(0.0);
-            w = vec3(1.0, 0.0, 0.0);
-            surfaceMapped = true;
+    if (mappingUsesTriplanar(texType)) {
+        const uint mode = surfaceMappingModeForMaterial(d.material);
+        if (surfaceMappingModeSelected(mode)) {
+            SurfaceMappingResult sm =
+                surfaceMappingEvaluatePoint(p, n, mode);
+            if (sm.valid > 0.5) {
+                uvX = sm.uv * scale;
+                uvY = vec2(0.0);
+                uvZ = vec2(0.0);
+                w = vec3(1.0, 0.0, 0.0);
+                surfaceMapped = true;
+            }
         }
     }
 #endif
@@ -1331,8 +1335,10 @@ float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
         if (mappingUsesTriplanar(texType)) {
             bool mapped = false;
 #ifndef OCTREE_NO_MAPPING_FIELD
-            if (ubo.mappingFlags.x != 0u) {
-                SurfaceMappingResult sm = surfaceMappingEvaluatePoint(p, n);
+            const uint mode = surfaceMappingModeForMaterial(material);
+            if (surfaceMappingModeSelected(mode)) {
+                SurfaceMappingResult sm =
+                    surfaceMappingEvaluatePoint(p, n, mode);
                 if (sm.valid > 0.5) {
                     h = rmHeightSampleLod(sm.uv * uvScale, brushLayer(material),
                                           m.invertHeight, m.invertWidth, lod);

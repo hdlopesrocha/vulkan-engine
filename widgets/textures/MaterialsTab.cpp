@@ -197,6 +197,38 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
         ImGui::Text("Mapping / Displacement");
         ColSeparator();
         MaterialProperties& mat = (*materials)[currentIndex];
+        {
+            // 0 = follow Settings::surfaceMappingMode; 1..3 = explicit mode.
+            static const char* kSurfaceMappingItems[] = {
+                "Use Global Setting",
+                "Triplanar",
+                "SDF Surface-Following",
+                "Smoothed Geodesic Splines",
+            };
+            int selection = 0;
+            if (!(mat.surfaceMappingMode == SurfaceMappingMode::Triplanar &&
+                  mat.surfaceMappingUseGlobal)) {
+                selection = 1 + static_cast<int>(mat.surfaceMappingMode);
+            }
+            FieldLabel("Surface Mapping",
+                "Coordinate generator for this material's Triplanar vertices.\n"
+                "Organic and natural materials default to SDF Surface-Following;\n"
+                "'Use Global Setting' follows Settings > Surface Texture Mapping.");
+            ImGui::SetNextItemWidth(kColumnWidth);
+            if (ImGui::Combo("##SurfaceMappingMode", &selection,
+                             kSurfaceMappingItems,
+                             static_cast<int>(std::size(kSurfaceMappingItems)))) {
+                if (selection == 0) {
+                    mat.surfaceMappingMode = SurfaceMappingMode::Triplanar;
+                    mat.surfaceMappingUseGlobal = true;
+                } else {
+                    mat.surfaceMappingMode =
+                        surfaceMappingModeFromInt(selection - 1);
+                    mat.surfaceMappingUseGlobal = false;
+                }
+                materialDirty = true;
+            }
+        }
         if (CheckboxField("Enable Tessellation & Bump Mapping", &mat.mappingMode)) materialDirty = true;
         if (CheckboxField("Invert Height (mirror V)", &mat.invertHeight)) materialDirty = true;
         if (CheckboxField("Invert Width (mirror U)", &mat.invertWidth)) materialDirty = true;

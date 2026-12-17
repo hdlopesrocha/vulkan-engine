@@ -21,6 +21,10 @@ struct MaterialNamed {
     bool flipNormalY;
     bool swapNormalXZ;
     bool invertWidth;
+    // Per-material surface mapping selector: 0 = Triplanar, 1 = SDF
+    // Surface-Following, 2 = Smoothed Geodesic Splines, 3 = inherit the
+    // scene/global mode from ubo.mappingFlags.x.
+    int surfaceMappingMode;
     float minLevel;
     float maxLevel;
     float reflectionStrength;

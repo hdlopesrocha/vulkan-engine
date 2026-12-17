@@ -105,7 +105,7 @@ vec3 computeSurfaceMappedNormal(in int brushIndex, in vec2 uv, in vec3 surfaceN)
     vec3 nSample = texture(normalArray, vec3(uv, float(brushLayer(brushIndex)))).rgb * 2.0 - 1.0;
     nSample = applyNormalConvention(normalize(nSample),
                                     materials[brushBaseIndex(brushIndex)].normalParams);
-    SurfaceMappingResult sm = surfaceMappingGet();
+    SurfaceMappingResult sm = surfaceMappingGetForMaterial(brushIndex);
     vec3 n = normalize(surfaceN);
     vec3 T = surfaceMappingProjectTangent(sm.tangent, n);
     if (length(T) < 1.0e-4)

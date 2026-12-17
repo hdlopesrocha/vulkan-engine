@@ -72,12 +72,15 @@ subtraction; see
   attenuation and ray-marched point-light shadows.
 - **Editor theme** — default futuristic navy/cyan ImGui style set in Rajdhani,
   with a lossless switch back to the classic ImGui dark theme and stock font.
-- **Surface texture mapping** — a global algorithm selector for Triplanar-mode
-  terrain corners: original Triplanar (reference/fallback), **SDF
-  Surface-Following** (Implicit UVs logarithmic maps over CPU-placed seeds with
-  parallel transport and geodesic Voronoi blending), and **Smoothed Geodesic
-  Splines** (Madan & Levin 2025 radial charts with holonomy smoothing and
-  periodic/natural cubic splines), with one coherent coordinate across material
+- **Surface texture mapping** — a per-material algorithm selector for
+  Triplanar-mode terrain corners: original Triplanar (reference/fallback),
+  **SDF Surface-Following** (Implicit UVs logarithmic maps over CPU-placed
+  seeds with parallel transport and geodesic Voronoi blending), and **Smoothed
+  Geodesic Splines** (Madan & Levin 2025 radial charts with holonomy smoothing
+  and periodic/natural cubic splines), with a global default for inheriting
+  materials (organic/natural materials default to SDF Surface-Following;
+  man-made materials inherit the global Triplanar default; both non-triplanar
+  tables can be published together), one coherent coordinate across material
   channels, dynamic snow, diagnostics and a dedicated A–E test scene. See
   [docs/surface_texture_mapping.md](docs/surface_texture_mapping.md).
 - **Hierarchical terrain materials** — Material Groups blend up to four

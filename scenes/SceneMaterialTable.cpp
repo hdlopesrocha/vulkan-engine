@@ -3,7 +3,33 @@
 #include <cstdlib>
 #include <iostream>
 
+#include "../services/ProceduralTextureCatalog.hpp"
 #include "../types/SecondarySdfPattern.hpp"
+
+namespace {
+
+// Organic and natural source families default to surface-following UVs
+// (SDF Surface-Following) instead of the global/triplanar fallback. Man-made
+// families (masonry, tile/roof, metal/tech, coating/floor) keep the global
+// selector, which defaults to Triplanar.
+bool isOrganicOrNaturalFamily(ProceduralTextureFamily family) {
+    switch (family) {
+        case ProceduralTextureFamily::Ground:
+        case ProceduralTextureFamily::Grass:
+        case ProceduralTextureFamily::Rock:
+        case ProceduralTextureFamily::Sand:
+        case ProceduralTextureFamily::Mud:
+        case ProceduralTextureFamily::Gravel:
+        case ProceduralTextureFamily::Wood:
+        case ProceduralTextureFamily::Bark:
+        case ProceduralTextureFamily::Organic:
+            return true;
+        default:
+            return false;
+    }
+}
+
+}  // namespace
 
 // Source-pack layers are also mirrored by LAND_SOURCE_COUNT in
 // shaders/includes/octree/LandBrush.glsl and kSourceCount in
@@ -264,6 +290,25 @@ std::array<uint64_t, 2> sceneGrassBrushMask() {
 std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount,
                                                        size_t patternMaterialBase) {
     std::vector<MaterialProperties> materials(materialCount, MaterialProperties{});
+
+    // Per-material surface mapping defaults: organic/natural source packs use
+    // SDF Surface-Following; all terrain-mix layers (combinations of those
+    // natural packs) do too. Everything else keeps the global setting.
+    const size_t sourceCount = sceneTextureTriples().size();
+    for (size_t i = 0; i < sourceCount && i < materials.size(); ++i) {
+        const ProceduralTextureInfo* info =
+            proceduralTextureInfo(static_cast<uint32_t>(i));
+        if (!info || !isOrganicOrNaturalFamily(info->family)) continue;
+        materials[i].surfaceMappingMode =
+            SurfaceMappingMode::SdfSurfaceFollowing;
+        materials[i].surfaceMappingUseGlobal = false;
+    }
+    for (const SceneMixerDesc& mixer : sceneMixerDescs()) {
+        if (mixer.target >= materials.size()) continue;
+        materials[mixer.target].surfaceMappingMode =
+            SurfaceMappingMode::SdfSurfaceFollowing;
+        materials[mixer.target].surfaceMappingUseGlobal = false;
+    }
 
     // Table-driven overrides: every entry shares the same mapping/invert
     // defaults and only the listed values differ. Kept index-identical

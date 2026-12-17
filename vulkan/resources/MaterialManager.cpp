@@ -124,7 +124,15 @@ static Material toGPU(const MaterialProperties &m) {
     out.mappingParams = glm::vec4(m.mappingMode ? 1.0f : 0.0f, m.tessLevel, m.invertHeight ? 1.0f : 0.0f, m.tessHeightScale);
     out.specularParams = glm::vec4(m.specularStrength, m.shininess,
                                    m.bumpMixScale, m.bumpMixBias);
-    out.normalParams = glm::vec4(m.normalFlipY ? 1.0f : 0.0f, m.normalSwapXZ ? 1.0f : 0.0f, m.invertWidth ? 1.0f : 0.0f, 0.0f);
+    // normalParams.w selects the per-material surface mapping algorithm. A
+    // Triplanar material left on "use global" is encoded as 3 so the shader
+    // reads UniformObject::mappingFlags.x; explicit Triplanar stays 0.
+    const uint32_t surfaceMode =
+        (m.surfaceMappingMode == SurfaceMappingMode::Triplanar &&
+         m.surfaceMappingUseGlobal)
+            ? 3u
+            : std::min(static_cast<uint32_t>(m.surfaceMappingMode), 2u);
+    out.normalParams = glm::vec4(m.normalFlipY ? 1.0f : 0.0f, m.normalSwapXZ ? 1.0f : 0.0f, m.invertWidth ? 1.0f : 0.0f, static_cast<float>(surfaceMode));
     out.tessLevelParams = glm::vec4(m.tessMinLevel, m.tessMaxLevel, m.reflectionStrength, 0.0f);
     out.roughnessAOParams = glm::vec4(m.roughnessFactor, m.aoFactor,
                                       m.useAO ? 1.0f : 0.0f, m.bumpMixTransition);

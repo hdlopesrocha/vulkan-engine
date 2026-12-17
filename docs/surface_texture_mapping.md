@@ -1,6 +1,6 @@
 # Surface texture mapping
 
-Global selector and GPU/CPU implementation of three coordinate-generation
+Per-material selector and GPU/CPU implementation of three coordinate-generation
 algorithms for per-vertex `TextureType::Triplanar` corners:
 
 | Mode | Enum value | Coordinate source |
@@ -9,30 +9,71 @@ algorithms for per-vertex `TextureType::Triplanar` corners:
 | **SDF Surface-Following** (Implicit UVs) | `1` | Pointwise logarithmic maps over a CPU-built geodesic seed graph, parallel transport and geodesic Voronoi blending. |
 | **Smoothed Geodesic Splines** (Madan & Levin 2025) | `2` | CPU-traced radial geodesic charts with curvature-sensitive substepping, holonomy smoothing, periodic/natural cubic splines and a bounded GPU inverse query. |
 
-The global mode is `Settings::surfaceMappingMode` (type alias of the enum in
-[`types/SurfaceMappingMode.hpp`](../types/SurfaceMappingMode.hpp)). It is
-selected in the Settings widget **Surface Texture Mapping** section, saved with
-the scene settings, and reset to `Triplanar` by **Reset to Defaults**. Changing
-the selector updates the UBO on the next frame without rebuilding the scene or
-restarting. Headless overrides: `VULKAN_SURFACE_MAPPING_MODE=triplanar|sdf|spline`
-and `VULKAN_SURFACE_MAPPING_STATS=1` (optional atomic GPU counters).
+The algorithm is selected **per material** through
+`MaterialProperties::surfaceMappingMode` (type
+`SurfaceMappingMode` from [`types/SurfaceMappingMode.hpp`](../types/SurfaceMappingMode.hpp))
+plus `MaterialProperties::surfaceMappingUseGlobal`. A non-Triplanar material
+value is an explicit override; a Triplanar material follows the global default
+`Settings::surfaceMappingMode` when `surfaceMappingUseGlobal` is true and stays
+explicit Triplanar when it is false. The Textures **Materials** tab exposes
+this as **Surface Mapping** (`Use Global Setting` / `Triplanar` / `SDF
+Surface-Following` / `Smoothed Geodesic Splines`), and the per-material mode
+and inherit flag are uploaded in `Material::normalParams.w` (0..2 explicit, 3 =
+inherit global).
 
-Only vertices whose per-vertex `TextureType` is `Triplanar` use the global
+Organic and natural source families (**Ground**, **Grass**, **Rock**, **Sand**,
+**Mud**, **Gravel**, **Wood**, **Bark**, **Organic / Crystal**) and the
+terrain-mix layers built from them default to
+`SurfaceMappingMode::SdfSurfaceFollowing` with `surfaceMappingUseGlobal =
+false`. Man-made families (**Masonry**, **Tile / Roof / Ceramic**, **Metal /
+Tech**, **Coating / Floor**), app-only slots and video materials keep
+`Triplanar` + `surfaceMappingUseGlobal = true`, so they follow the global
+selector, which defaults to `Triplanar`. The global selector in the Settings
+widget **Surface Texture Mapping** section applies to materials that inherit
+it, is saved with the scene settings, and resets to `Triplanar` by **Reset to
+Defaults**; changing it or a per-material selector updates the next frame
+without rebuilding the scene or restarting.
+
+Headless overrides: `VULKAN_SURFACE_MAPPING_MODE=triplanar|sdf|spline` sets the
+global selector **and** switches every material in the table to inherit it, so
+the dedicated benchmark scene can compare all three algorithms globally.
+`VULKAN_SURFACE_MAPPING_MATERIAL_MODE="<material>:<mode>[,<...>]"` overrides
+individual material selectors headlessly (`-1` = inherit global, `0` =
+Triplanar, `1` = SDF Surface-Following, `2` = Smoothed Geodesic Splines), e.g.
+to verify a mixed hit with one SDF material and one spline material published
+together. `VULKAN_SURFACE_MAPPING_STATS=1` enables the optional atomic GPU
+counters.
+
+Only vertices whose per-vertex `TextureType` is `Triplanar` use the selected
 algorithm. Explicit `ProjectionX/Y/Z`, `Angular` and `Custom` vertices keep
-their existing semantics. While a non-triplanar cache is stale or missing, the
-manager publishes zero counts and the shader takes the unchanged Triplanar
-fallback path; a hit that cannot find a valid seed/chart patch also falls back
-to Triplanar and is counted in the diagnostics.
+their existing semantics. `SurfaceMappingManager` keeps independent seed (SDF)
+and chart (spline) caches/tables and can publish both at once for different
+materials; while a requested non-triplanar cache is stale or missing, that
+mode publishes zero counts and the shader takes the unchanged Triplanar
+fallback path for materials selecting it. A hit that cannot find a valid
+seed/chart patch also falls back to Triplanar and is counted in the
+diagnostics.
 
 ## One coherent mapping per material contribution
 
-For an active hit the shader resolves **one** world-metre coordinate `uv` and
-one right-handed tangent frame `(T, B, N = cross(T, B))`:
+For an active hit each material contribution resolves **one** world-metre
+coordinate `uv` and one right-handed tangent frame `(T, B, N = cross(T, B))`
+for its own effective mode. The per-hit cache is prepared once per hit with
+the union of mode bits reachable by the corner brushes' material mixes
+(`surfaceMappingModeMaskForBrush()`, which scans the direct/group/terrain/
+texture-mix tables without evaluating noise), evaluates each requested mode
+once (seed and/or chart through one raw-evaluator call site), and material
+indices pass through `brushBaseIndex()` (procedural MSB preserved); mixed
+corners/mixers keep per-contribution modes and scales, so an organic SDF
+contribution and a man-made Triplanar or spline contribution on one hit each
+sample with their own coordinate generator.
 
-- `computeMaterialUVs()` returns the mapped UV in the dominant slot for
-  Triplanar-mode corners, scaled by the per-vertex UV scale; the hierarchical
-  material mixer keeps its existing per-contribution scales, bump-driven
-  dominance, group variations and organic transitions.
+- `computeMaterialUVs()` returns the raw per-vertex technique projection
+  (Triplanar, single projection, Angular or Custom); `MaterialMixSample`
+  overrides Triplanar-mode contributions with their material's cached mapped
+  UV scaled by the per-vertex UV scale and contribution mix scale, while the
+  hierarchical material mixer keeps its bump-driven dominance, group
+  variations and organic transitions.
 - Albedo/opacity, normal, roughness, ambient occlusion, height/bump and
   displacement use that same coordinate. Normal maps decode through the
   material's existing convention (`applyNormalConvention`) and are transformed
@@ -40,10 +81,11 @@ one right-handed tangent frame `(T, B, N = cross(T, B))`:
 - The height-map UV invert flags are applied consistently through
   `mappingHeightUV()`; derivative/unwrapped behaviour of the generated
   coordinate is preserved in the albedo/normal/UV/density debug views.
-- Dynamic snow uses `surfaceMappingGet().uv * snowScale` and the mapped tangent
-  frame for the albedo, normal, roughness and AO snow samples, both in the
-  primary solid pass and in the compact secondary solid shading used behind
-  water.
+- Dynamic snow uses the mode of `SNOW_MATERIAL_INDEX` (`Snow_001`, an
+  organic/natural SDF default): `surfaceMappingGetForMode(...).uv * snowScale`
+  and the mapped tangent frame for the albedo, normal, roughness and AO snow
+  samples, both in the primary solid pass and in the compact secondary solid
+  shading used behind water; missing snow patches fall back to Triplanar.
 - Screen-space derivatives of the generated UV feed the UV-density and
   distortion diagnostics; the geometry normal always comes from the canonical
   undisplaced hit, so displaced/material-normal perturbation never changes the
@@ -52,9 +94,9 @@ one right-handed tangent frame `(T, B, N = cross(T, B))`:
   Triplanar height projection (`OCTREE_NO_MAPPING_FIELD` in
   `RaymarchPrelude.glsl`) to keep the traversal shader within RADV
   cold-compile limits; material height/bump shading and the raster/TES
-  displacement helpers (`Displacement.glsl`) route through the selected
-  mapping. The displacement debug views and secondary-SDF displacement modes
-  remain unchanged.
+  displacement helpers (`Displacement.glsl`) route each material through its
+  own selected mapping. The displacement debug views and secondary-SDF
+  displacement modes remain unchanged.
 
 ## SDF Surface-Following (Implicit UVs)
 
@@ -153,18 +195,24 @@ one right-handed tangent frame `(T, B, N = cross(T, B))`:
 
 - `SurfaceMappingManager` snapshots the SDF trees when a raymarch revision is
   published. A revision with a scoped dirty world AABB requests an incremental
-  rebuild when the cache revision matches the previous revision; full rebuilds
-  clear the cache. Camera/LoD changes alone do not publish a new mapping
-  revision and therefore do not invalidate chart or seed coordinates.
+  rebuild per requested mode when that mode's cache revision matches the
+  previous revision; full rebuilds clear the cache. Camera/LoD changes alone
+  do not publish a new mapping revision and therefore do not invalidate chart
+  or seed coordinates.
 - Each background job carries a generation, requested revision, mode and
-  settings copy. Results whose generation/revision/mode no longer match the
-  active state are discarded (`Stats::discards`); stale futures can never
-  overwrite newer revisions.
-- The active mode switch is immediate: cached data is republished if its
-  revision matches, otherwise the worker rebuilds and the shader uses the
-  Triplanar fallback until ready. Changing the advanced SDF/spline parameters
-  changes the build-settings hash and schedules a full rebuild for the active
-  mode; camera position and LoD are deliberately excluded from that hash.
+  settings copy. Results whose generation/revision/mode is no longer requested
+  are discarded (`Stats::discards`); stale futures can never overwrite newer
+  revisions. One worker runs at a time; when both modes are requested the
+  manager builds SDF seeds before the costlier spline charts (global default
+  first when applicable).
+- Changing the material table's effective modes calls
+  `setRequestedModes()`: cached tables whose revision matches are republished
+  immediately (both seed and chart data are combined into one data buffer and
+  one grid buffer with `mappingChartMeta.x` / `mappingChartGridDim.x` offsets),
+  otherwise zero counts fall back to Triplanar for the missing mode until its
+  worker finishes. Changing the advanced SDF/spline parameters changes the
+  build-settings hash and schedules a full rebuild for that mode; camera
+  position and LoD are deliberately excluded from that hash.
 - GPU buffers are persistent host-mapped storage buffers with
   `SHADER_DEVICE_ADDRESS_BIT` so both classic descriptor writes and the
   descriptor-buffer path can rewrite them after a resize. The mapping UBO
@@ -183,10 +231,15 @@ Scene type `surface-mapping` (`VULKAN_SURFACE_MAPPING_SCENE=1` or
   thin capsule and cave overhang.
 - **E** wide wavy terrain slab — 16 m tiles across chunk/LoD boundaries.
 
-All five objects share one material (`Triplanar` per-vertex mode). Set
+All five objects share one material (`Triplanar` per-vertex mode); the default
+material 7 (`Rough_rock_021`) is organic/natural and therefore uses per-material
+SDF Surface-Following unless overridden. Set
 `VULKAN_TEST_MATERIAL_BASE=6` to use the checkerboard-like
-`Linoleum_Floor_001` source material for continuity checks. The scene camera
-looks at the objects from `(0, 175, 480)`.
+`Linoleum_Floor_001` source material for continuity checks. The benchmark
+harness sets `VULKAN_SURFACE_MAPPING_MODE=triplanar|sdf|spline`, which switches
+every material to inherit the global selector so all three modes can be
+compared on the same geometry/material. The scene camera looks at the objects
+from `(0, 175, 480)`.
 
 ## Diagnostics
 
@@ -209,7 +262,9 @@ New canonical debug IDs (appended after 0–79; mirror in
 | 93 | Mapping Curvature | SDF directional curvature estimate heat. |
 | 94 | Mapping UV Distortion | UV Jacobian anisotropy / distortion heat. |
 
-The Settings widget also reports active/valid/invalid seed/chart counts,
+The mapping debug views describe the dominant corner's effective material
+mode. The Settings widget also reports the global default and per-material
+requested SDF/Spline flags, active/valid/invalid seed/chart counts,
 accepted/rejected candidates, full/incremental build counts, CPU SDF
 evaluations, preprocessing ms (last/average), GPU buffer memory and optional
 GPU counters: SDF evaluations, walk steps, seed candidates, walk failures,
@@ -291,8 +346,10 @@ Procedural brushes (`brushIndex` MSB set) now evaluate their true volumetric
 four-component 3D SDF material directly at a world-anchored isotropic tile
 coordinate (`q = worldPos * worldUVScale`) in both the ray-march displacement
 field and solid shading. That coordinate is inherently continuous across
-octree cells and charts, so the global surface-mapping selector remains applied
-to loaded textures, dynamic snow, raster TES displacement helpers and debug
-views without affecting the procedural 3D field. The baked procedural slice
-maps still resolve through `BrushMap` as the preview/fallback when the live 3D
-SDF path (`componentB.w`) or global displacement is disabled.
+octree cells and charts, so the per-material surface-mapping selectors remain
+applied to loaded textures, dynamic snow, raster TES displacement helpers and
+debug views without affecting the procedural 3D field. The baked procedural
+slice maps still resolve through `BrushMap` as the preview/fallback when the
+live 3D SDF path (`componentB.w`) or global displacement is disabled. The
+`SurfaceMapping` cache resolves modes from the base material index (MSB
+cleared), so procedural brushes keep their base material's default mode.

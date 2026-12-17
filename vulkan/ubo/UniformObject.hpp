@@ -108,15 +108,15 @@ struct alignas(16) UniformObject {
         directionalLights[kMaxDirectionalLights]{}; // offset 352
     alignas(16) PointLightUniform
         pointLights[kMaxPointLights]{}; // offset 544
-    // Global surface texture mapping selection and compact GPU mapping tables
+    // Per-material surface texture mapping tables + global default selector
     // (appended after the lighting block; all earlier offsets are unchanged).
-    alignas(16) glm::uvec4 mappingFlags{0u};      // offset 2080 x=mode, y=stats, z=seedCount, w=chartCount
+    alignas(16) glm::uvec4 mappingFlags{0u};      // offset 2080 x=global default mode, y=stats, z=seedCount, w=chartCount
     alignas(16) glm::vec4 mappingSeedGridMin{0.0f}; // offset 2096 xyz=min, w=cellSize
-    alignas(16) glm::uvec4 mappingSeedGridDim{0u};  // offset 2112 x=wordOffset, yzw=dim
-    alignas(16) glm::uvec4 mappingSeedMeta{0u};     // offset 2128 x=dataWordOffset, y=maxConnections
+    alignas(16) glm::uvec4 mappingSeedGridDim{0u};  // offset 2112 x=gridWordOffset, yzw=dim
+    alignas(16) glm::uvec4 mappingSeedMeta{0u};     // offset 2128 x=seedDataWordOffset, y=maxConnections, z=steps, w=curvatureAware
     alignas(16) glm::vec4 mappingChartGridMin{0.0f}; // offset 2144 xyz=min, w=cellSize
-    alignas(16) glm::uvec4 mappingChartGridDim{0u};  // offset 2160 x=wordOffset, yzw=dim
-    alignas(16) glm::uvec4 mappingChartMeta{0u};     // offset 2176 x=dataWordOffset
+    alignas(16) glm::uvec4 mappingChartGridDim{0u};  // offset 2160 x=gridWordOffset, yzw=dim
+    alignas(16) glm::uvec4 mappingChartMeta{0u};     // offset 2176 x=chartHeaderWordOffset
     alignas(16) glm::vec4 mappingParams{0.0f};       // offset 2192 x=seedBlend, y=overlapBlend, z=invIters, w=invTol
     // Appended after all existing fields so offsets above are unchanged.
     // Directional lunar light derived once per frame from the active scene's

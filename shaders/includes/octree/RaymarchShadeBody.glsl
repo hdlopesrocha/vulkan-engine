@@ -190,11 +190,15 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     vec3 geomN = h.baseNormal;
     if (length(geomN) < 1e-5) geomN = N;
     if (dot(geomN, N) < 0.0) geomN = -geomN;
-    surfaceMappingPrepare(h.basePos, geomN);
-    const bool surfaceMappedHit = surfaceMappingActive();
     ivec3 idx = h.blend.indices;
     ivec3 ttypes = h.blend.types;
     vec3 w = h.blend.weights;
+    uint mappingMask = surfaceMappingModeMaskForBrush(idx.x);
+    if (w.y > 0.0) mappingMask |= surfaceMappingModeMaskForBrush(idx.y);
+    if (w.z > 0.0) mappingMask |= surfaceMappingModeMaskForBrush(idx.z);
+    if (sky.snowEnabled != 0u && sky.snowAmount > 0.0)
+        mappingMask |= 1u << surfaceMappingModeForMaterial(SNOW_MATERIAL_INDEX);
+    surfaceMappingPrepare(h.basePos, geomN, mappingMask);
     vec2 uvX0 = vec2(0.0), uvY0 = vec2(0.0), uvZ0 = vec2(0.0);
     vec2 uvX1 = vec2(0.0), uvY1 = vec2(0.0), uvZ1 = vec2(0.0);
     vec2 uvX2 = vec2(0.0), uvY2 = vec2(0.0), uvZ2 = vec2(0.0);
@@ -241,9 +245,18 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
         float snowOpacity = smoothstep(0.02 - coverageAA, 0.45 + coverageAA, snowCoverage);
         vec2 snowScale = vec2(0.01);
         vec3 snowAlbedo;
-        if (surfaceMappedHit) {
-            snowAlbedo = computeSurfaceMappedAlbedo(SNOW_MATERIAL_INDEX,
-                                                    surfaceMappingGet().uv * snowScale);
+        bool snowMapped = false;
+        vec2 snowUV = vec2(0.0);
+        const uint snowMode = surfaceMappingModeForMaterial(SNOW_MATERIAL_INDEX);
+        if (surfaceMappingModeSelected(snowMode)) {
+            const SurfaceMappingResult snowSm = surfaceMappingGetForMode(snowMode);
+            if (snowSm.valid > 0.5) {
+                snowMapped = true;
+                snowUV = snowSm.uv * snowScale;
+            }
+        }
+        if (snowMapped) {
+            snowAlbedo = computeSurfaceMappedAlbedo(SNOW_MATERIAL_INDEX, snowUV);
         } else {
             vec3 snowWeights = computeMappingTriplanarWeights(geomN, ubo.triplanarThreshold, ubo.triplanarExponent);
             vec2 snowUVX = textureMappingUV(TEXTURE_AXIS_X, pos, geomN, snowScale);

@@ -100,16 +100,11 @@ vec2 dominantMappingUV(in vec3 weights, in vec2 uvX, in vec2 uvY, in vec2 uvZ) {
 void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geomN, in vec2 fragUV,
                         in float threshold, in float exponent,
                         out vec2 uvX, out vec2 uvY, out vec2 uvZ, out vec3 weights) {
-    // Global surface-following mapping replaces only Triplanar-mode vertices;
-    // explicit Projection/Angular/Custom modes keep their own semantics below.
-    // A failed patch falls through to the untouched three-projection fallback.
-    if (mode == TEXTURE_MAPPING_TRIPLANAR && surfaceMappingActive()) {
-        uvX = surfaceMappingGet().uv * fragUV;
-        uvY = vec2(0.0);
-        uvZ = vec2(0.0);
-        weights = vec3(1.0, 0.0, 0.0);
-        return;
-    }
+    // Per-material surface-following mapping is resolved by the material-aware
+    // callers (MaterialMixSample / displacement helpers) through the prepared
+    // SurfaceMapping cache; this function returns the raw per-vertex technique
+    // projection (which also remains the Triplanar fallback when a mapping
+    // patch is missing or a material selects Triplanar).
     MaterialNamed m = materialNamed(materials[brushBaseIndex(brushIndex)]);
     uvX = vec2(0.0);
     uvY = vec2(0.0);
@@ -148,6 +143,8 @@ void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geo
 // Height sampling flips matching the legacy triplanar path; surface-mapped
 // height/bump fetches pass their world-metre mapped UV through this helper so
 // material invert flags apply consistently.
+// Per-material mapping mode resolution lives in SurfaceMapping.glsl
+// (surfaceMappingModeForMaterial) and the per-hit cache (surfaceMappingGetFor*).
 vec2 mappingHeightUV(in vec2 uv, in int brushIndex) {
     MaterialNamed m = materialNamed(materials[brushBaseIndex(brushIndex)]);
     vec2 tc = uv;

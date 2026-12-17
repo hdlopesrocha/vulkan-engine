@@ -12,7 +12,7 @@ context, tab content and reusable group panels in [`components/`](components/REA
 |---|---|
 | `TextureViewerWidget.hpp/.cpp` | Window shell: builds `textures_ui::Context` and draws the five tabs (Textures / Video / Water / Foliage / Groups). |
 | `Context.hpp` | `textures_ui::Context`: borrowed texture array, material table, material library, video service and callbacks, plus material/group selection. |
-| `MaterialsTab.hpp/.cpp` | Shared body of the four material-kind tabs: preview first with a full-width image and a 4-row paginated picker; the shared editor and all other fields follow in the next column. |
+| `MaterialsTab.hpp/.cpp` | Shared body of the four material-kind tabs: preview first with a full-width image and a 4-row paginated picker; the shared editor and all other fields (including the per-material **Surface Mapping** combo: Use Global Setting / Triplanar / SDF Surface-Following / Smoothed Geodesic Splines) follow in the next column. |
 | `GroupsTab.hpp/.cpp` | Grid of every `MaterialGroup` albedo preview, group creation from the current material, and an editor for the selected group. |
 | `components/` | `MaterialGroupPreview` (weighted albedo thumbnail) and `MaterialGroupEditor` (name, variations, mixer and vegetation signals). |
 

@@ -60,7 +60,7 @@ Every field is a `glm::vec4`; offsets are sequential from 0 in 16-byte steps.
 | `materialFlags` | 0 | x skipEnvMap, y geometric Voronoi cells, z ambientFactor, w secondary SDF operation. |
 | `mappingParams` | 16 | x mappingEnabled (0/1), y tessLevel, z invertHeight (0/1), w tessHeightScale. |
 | `specularParams` | 32 | x specularStrength, y shininess. |
-| `normalParams` | 48 | x flipNormalY, y swapNormalXZ, z invertWidth (all 0/1). |
+| `normalParams` | 48 | x flipNormalY, y swapNormalXZ, z invertWidth (all 0/1), w surface mapping selector (0 Triplanar, 1 SDF Surface-Following, 2 Smoothed Geodesic Splines, 3 inherit global `ubo.mappingFlags.x`). |
 | `tessLevelParams` | 64 | x minLevel, y maxLevel, z reflectionStrength, w displacement bounds. |
 | `roughnessAOParams` | 80 | x roughnessFactor, y aoFactor, z useAO (1.0/0.0). |
 | `layerParams` | 96 | x MaterialKind, y textureIndex (-1 = own layer), z displacement texture layer (-1 = own), w MaterialBlendMode. |

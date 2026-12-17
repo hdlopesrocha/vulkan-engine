@@ -48,8 +48,10 @@ struct GpuMappingTable {
     uint32_t maxConnections = 0;
     glm::vec3 chartGridMin{0.0f};
     float chartGridCellSize = 1.0f;
-    glm::uvec4 chartGridDim{0u};
-    uint32_t chartDataWordOffset = 0;
+    glm::uvec4 chartGridDim{0u}; // x=wordOffset, yzw=dim
+    // Base word offset of the chart header block in mappingWords when both
+    // mapping algorithms are published together.
+    uint32_t chartHeaderWordOffset = 0;
 };
 
 // Build/update the SDF Surface-Following seed cache. `fullRebuild` ignores the
@@ -82,5 +84,12 @@ void packSeedMapping(const SeedCacheData& cache,
 void packChartMapping(const ChartCacheData& cache,
                       const MappingBuildSettings& settings,
                       GpuMappingTable& out);
+
+// Combine independently packed seed/chart tables into one publication:
+// seed data/grid stay at offset 0; chart headers, chart spline cell offsets
+// and chart grid heads are rebased after them.
+void combineGpuMappingTables(const GpuMappingTable& seed,
+                             const GpuMappingTable& chart,
+                             GpuMappingTable& out);
 
 }  // namespace surface_mapping::detail

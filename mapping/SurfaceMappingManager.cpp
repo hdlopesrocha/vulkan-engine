@@ -171,10 +171,10 @@ struct SurfaceMappingManager::Impl {
     bool statsEnabled = false;
 
     SurfaceMappingMode activeMode = SurfaceMappingMode::Triplanar;
-    SurfaceMappingMode publishedMetaMode = SurfaceMappingMode::Triplanar;
+    uint32_t requestedModeMask = 0u;
+    bool publishPending = false;
     uint64_t currentRevision = 0;
     SurfaceMappingSdf sdfSnapshot;
-    bool hasSceneSnapshot = false;
     glm::vec3 lastCamera{0.0f};
 
     SeedCacheData seedCache;
@@ -183,10 +183,14 @@ struct SurfaceMappingManager::Impl {
     uint64_t chartSettingsHash = 0;
     GpuMappingTable meta;
 
-    bool dirtyAccumFull = true;
-    bool dirtyAccumHas = false;
-    glm::vec3 dirtyAccumMin{0.0f};
-    glm::vec3 dirtyAccumMax{0.0f};
+    struct ModePending {
+        bool full = true;
+        bool hasDirty = false;
+        glm::vec3 dirtyMin{0.0f};
+        glm::vec3 dirtyMax{0.0f};
+    };
+    ModePending seedPending;
+    ModePending chartPending;
 
     std::future<BuildResult> future;
     uint64_t generation = 0;
@@ -197,55 +201,53 @@ struct SurfaceMappingManager::Impl {
     double generationSumMs = 0.0;
     uint64_t generationCount = 0;
 
+    static constexpr uint32_t kSeedBit =
+        surfaceMappingModeBit(SurfaceMappingMode::SdfSurfaceFollowing);
+    static constexpr uint32_t kChartBit =
+        surfaceMappingModeBit(SurfaceMappingMode::SmoothedGeodesicSplines);
+
+    bool seedRequested() const { return (requestedModeMask & kSeedBit) != 0u; }
+    bool chartRequested() const { return (requestedModeMask & kChartBit) != 0u; }
+    bool modeRequested(SurfaceMappingMode mode) const {
+        return (requestedModeMask & surfaceMappingModeBit(mode)) != 0u;
+    }
+
     void markDescriptorDirty() { buffersDirty = true; }
 
     void updateStatsFromCaches() {
         stats.mode = activeMode;
+        stats.requestedModes = requestedModeMask;
         stats.revision = currentRevision;
         stats.building = future.valid();
-        if (activeMode == SurfaceMappingMode::Triplanar) {
-            stats.ready = true;
-            stats.cacheValid = true;
-            stats.activeSeeds = stats.validSeeds = stats.invalidSeeds = 0;
-            stats.acceptedSeeds = stats.rejectedSeeds = 0;
-            stats.activeCharts = stats.validCharts = stats.invalidCharts = 0;
-            stats.acceptedCharts = stats.rejectedCharts = 0;
-            stats.seedEdges = 0;
-            return;
-        }
-        if (activeMode == SurfaceMappingMode::SdfSurfaceFollowing) {
-            stats.activeSeeds = static_cast<uint32_t>(seedCache.records.size());
-            uint32_t valid = 0;
-            for (const auto& r : seedCache.records)
-                if (r.second.valid) ++valid;
-            stats.validSeeds = valid;
-            stats.invalidSeeds = stats.activeSeeds - valid;
-            stats.seedEdges = static_cast<uint32_t>(seedCache.edges.size());
-            stats.acceptedSeeds =
-                static_cast<uint32_t>(seedCache.acceptedCandidates);
-            stats.rejectedSeeds =
-                static_cast<uint32_t>(seedCache.rejectedCandidates);
-            stats.activeCharts = stats.validCharts = stats.invalidCharts = 0;
-            stats.acceptedCharts = stats.rejectedCharts = 0;
-            stats.cacheValid = seedCache.revision == currentRevision &&
-                               currentRevision != 0;
-        } else {
-            stats.activeCharts = static_cast<uint32_t>(chartCache.records.size());
-            uint32_t valid = 0;
-            for (const auto& r : chartCache.records)
-                if (r.second.valid) ++valid;
-            stats.validCharts = valid;
-            stats.invalidCharts = stats.activeCharts - valid;
-            stats.activeSeeds = stats.validSeeds = stats.invalidSeeds = 0;
-            stats.acceptedSeeds = stats.rejectedSeeds = 0;
-            stats.seedEdges = 0;
-            stats.acceptedCharts =
-                static_cast<uint32_t>(chartCache.acceptedCandidates);
-            stats.rejectedCharts =
-                static_cast<uint32_t>(chartCache.rejectedCandidates);
-            stats.cacheValid = chartCache.revision == currentRevision &&
-                               currentRevision != 0;
-        }
+
+        stats.activeSeeds = static_cast<uint32_t>(seedCache.records.size());
+        uint32_t validSeeds = 0;
+        for (const auto& r : seedCache.records)
+            if (r.second.valid) ++validSeeds;
+        stats.validSeeds = validSeeds;
+        stats.invalidSeeds = stats.activeSeeds - validSeeds;
+        stats.seedEdges = static_cast<uint32_t>(seedCache.edges.size());
+        stats.acceptedSeeds =
+            static_cast<uint32_t>(seedCache.acceptedCandidates);
+        stats.rejectedSeeds =
+            static_cast<uint32_t>(seedCache.rejectedCandidates);
+
+        stats.activeCharts = static_cast<uint32_t>(chartCache.records.size());
+        uint32_t validCharts = 0;
+        for (const auto& r : chartCache.records)
+            if (r.second.valid) ++validCharts;
+        stats.validCharts = validCharts;
+        stats.invalidCharts = stats.activeCharts - validCharts;
+        stats.acceptedCharts =
+            static_cast<uint32_t>(chartCache.acceptedCandidates);
+        stats.rejectedCharts =
+            static_cast<uint32_t>(chartCache.rejectedCandidates);
+
+        const bool seedOk = !seedRequested() ||
+            (currentRevision != 0 && seedCache.revision == currentRevision);
+        const bool chartOk = !chartRequested() ||
+            (currentRevision != 0 && chartCache.revision == currentRevision);
+        stats.cacheValid = seedOk && chartOk;
         stats.ready = stats.cacheValid && !future.valid();
     }
 
@@ -310,9 +312,6 @@ struct SurfaceMappingManager::Impl {
 
     void uploadMapping(const GpuMappingTable& table) {
         if (!app) return;
-        const bool seedMode = activeMode == SurfaceMappingMode::SdfSurfaceFollowing;
-        const bool chartMode =
-            activeMode == SurfaceMappingMode::SmoothedGeodesicSplines;
         const VkDeviceSize dataBytes = std::max<VkDeviceSize>(
             table.dataWords.size() * sizeof(glm::vec4), sizeof(glm::vec4));
         const VkDeviceSize gridBytes = std::max<VkDeviceSize>(
@@ -344,15 +343,27 @@ struct SurfaceMappingManager::Impl {
         stats.dataWords = table.dataWords.size();
         stats.gridCells = table.gridWords.size();
         meta = table;
-        if (!seedMode && !chartMode) {
-            meta.seedCount = 0;
-            meta.chartCount = 0;
-            meta.maxConnections = 0;
-        }
-        (void)seedMode;
-        (void)chartMode;
         markDescriptorDirty();
         updateStatsFromCaches();
+    }
+
+    // Publish every requested mode whose cache matches the current scene
+    // revision; a missing/stale mode simply contributes zero counts so the
+    // shader falls back to Triplanar for materials using it.
+    void publishCombined() {
+        if (!settings) return;
+        const MappingBuildSettings bs = snapshotSettings(*settings, lastCamera);
+        const bool seedReady = seedRequested() && currentRevision != 0 &&
+                               seedCache.revision == currentRevision;
+        const bool chartReady = chartRequested() && currentRevision != 0 &&
+                                chartCache.revision == currentRevision;
+        GpuMappingTable seedTable;
+        GpuMappingTable chartTable;
+        if (seedReady) packSeedMapping(seedCache, bs, seedTable);
+        if (chartReady) packChartMapping(chartCache, bs, chartTable);
+        GpuMappingTable combined;
+        combineGpuMappingTables(seedTable, chartTable, combined);
+        uploadMapping(combined);
     }
 
     void launch(const BuildRequest& request) {
@@ -449,46 +460,27 @@ struct SurfaceMappingManager::Impl {
         return req;
     }
 
-    void publishActiveIfCached() {
-        if (activeMode == SurfaceMappingMode::Triplanar) {
-            GpuMappingTable empty;
-            uploadMapping(empty);
-            publishedMetaMode = activeMode;
-            return;
-        }
-        if (activeMode == SurfaceMappingMode::SdfSurfaceFollowing) {
-            if (seedCache.revision != currentRevision || currentRevision == 0)
-                return;
-            GpuMappingTable table;
-            packSeedMapping(seedCache,
-                            snapshotSettings(*settings, lastCamera), table);
-            uploadMapping(table);
-            publishedMetaMode = activeMode;
-            return;
-        }
-        if (chartCache.revision != currentRevision || currentRevision == 0) return;
-        GpuMappingTable table;
-        packChartMapping(chartCache, snapshotSettings(*settings, lastCamera),
-                         table);
-        uploadMapping(table);
-        publishedMetaMode = activeMode;
+    ModePending& pendingFor(SurfaceMappingMode mode) {
+        return mode == SurfaceMappingMode::SmoothedGeodesicSplines
+                   ? chartPending
+                   : seedPending;
     }
 
-    void mergeDirtyAccum(bool full, bool hasDirty, const glm::vec3& mn,
-                         const glm::vec3& mx) {
+    void mergePending(ModePending& pending, bool full, bool hasDirty,
+                      const glm::vec3& mn, const glm::vec3& mx) {
         if (full) {
-            dirtyAccumFull = true;
-            dirtyAccumHas = false;
+            pending.full = true;
+            pending.hasDirty = false;
             return;
         }
         if (!hasDirty) return;
-        if (!dirtyAccumHas) {
-            dirtyAccumHas = true;
-            dirtyAccumMin = mn;
-            dirtyAccumMax = mx;
+        if (!pending.hasDirty) {
+            pending.hasDirty = true;
+            pending.dirtyMin = mn;
+            pending.dirtyMax = mx;
         } else {
-            dirtyAccumMin = glm::min(dirtyAccumMin, mn);
-            dirtyAccumMax = glm::max(dirtyAccumMax, mx);
+            pending.dirtyMin = glm::min(pending.dirtyMin, mn);
+            pending.dirtyMax = glm::max(pending.dirtyMax, mx);
         }
     }
 };
@@ -520,12 +512,12 @@ bool SurfaceMappingManager::initialize(VulkanApp* app, Settings* settings) {
 
     // Valid fallback buffers with zero counts so early descriptor binds are
     // always complete; the shader checks the counts before dereferencing.
+    impl_->activeMode = settings->surfaceMappingMode;
     GpuMappingTable empty;
     impl_->uploadMapping(empty);
-    impl_->activeMode = settings->surfaceMappingMode;
     impl_->stats.mode = impl_->activeMode;
     impl_->stats.building = false;
-    impl_->stats.ready = impl_->activeMode == SurfaceMappingMode::Triplanar;
+    impl_->stats.ready = true;
     std::cout << "[SurfaceMapping] initialized mode="
               << surfaceMappingModeName(impl_->activeMode)
               << " gpuStats=" << (impl_->statsEnabled ? 1 : 0) << std::endl;
@@ -557,6 +549,14 @@ void SurfaceMappingManager::shutdown(VulkanApp* app) {
     impl_->statsCapacity = 0;
 }
 
+void SurfaceMappingManager::setRequestedModes(uint32_t modeMask) {
+    modeMask &= (impl_->kSeedBit | impl_->kChartBit);
+    if (modeMask == impl_->requestedModeMask) return;
+    impl_->requestedModeMask = modeMask;
+    impl_->publishPending = true;
+    impl_->updateStatsFromCaches();
+}
+
 void SurfaceMappingManager::notifySceneRevision(
     uint64_t revision, bool fullRebuild, bool hasDirty, const glm::vec3& dirtyMin,
     const glm::vec3& dirtyMax,
@@ -565,25 +565,28 @@ void SurfaceMappingManager::notifySceneRevision(
     impl_->currentRevision = revision;
     impl_->sdfSnapshot.clear();
     for (const auto& tree : solidOctrees) impl_->sdfSnapshot.addOctree(tree);
-    impl_->hasSceneSnapshot = !impl_->sdfSnapshot.empty();
     if (impl_->settings)
         impl_->activeMode = impl_->settings->surfaceMappingMode;
-    if (impl_->activeMode == SurfaceMappingMode::Triplanar) {
-        impl_->stats.ready = true;
-        return;
-    }
-    uint64_t cacheRev = 0;
-    if (impl_->activeMode == SurfaceMappingMode::SdfSurfaceFollowing)
-        cacheRev = impl_->seedCache.revision;
-    else
-        cacheRev = impl_->chartCache.revision;
-    const bool cacheMatchesPrev = prevRevision != 0 && cacheRev == prevRevision;
-    if (fullRebuild || !hasDirty || !cacheMatchesPrev) {
-        impl_->dirtyAccumFull = true;
-        impl_->dirtyAccumHas = false;
-    } else if (!impl_->dirtyAccumFull) {
-        impl_->mergeDirtyAccum(false, true, dirtyMin, dirtyMax);
-    }
+
+    const auto updatePending = [&](uint64_t cacheRev,
+                                   Impl::ModePending& pending) {
+        if (cacheRev == revision) {
+            pending.full = false;
+            pending.hasDirty = false;
+            return;
+        }
+        const bool cacheMatchesPrev =
+            prevRevision != 0 && cacheRev == prevRevision;
+        const bool full = fullRebuild || !hasDirty || !cacheMatchesPrev;
+        if (full) {
+            pending.full = true;
+            pending.hasDirty = false;
+        } else if (!pending.full) {
+            impl_->mergePending(pending, false, true, dirtyMin, dirtyMax);
+        }
+    };
+    updatePending(impl_->seedCache.revision, impl_->seedPending);
+    updatePending(impl_->chartCache.revision, impl_->chartPending);
 }
 
 void SurfaceMappingManager::update(VulkanApp* app, const glm::vec3& cameraPos) {
@@ -617,35 +620,9 @@ void SurfaceMappingManager::update(VulkanApp* app, const glm::vec3& cameraPos) {
     s.splineMappingOverlapBlend =
         std::clamp(s.splineMappingOverlapBlend, 0.1f, 64.0f);
 
-    const auto cacheRevisionFor = [&](SurfaceMappingMode m) -> uint64_t {
-        if (m == SurfaceMappingMode::SdfSurfaceFollowing)
-            return impl_->seedCache.revision;
-        if (m == SurfaceMappingMode::SmoothedGeodesicSplines)
-            return impl_->chartCache.revision;
-        return 0;
-    };
-
-    const SurfaceMappingMode requested = s.surfaceMappingMode;
-    if (requested != impl_->activeMode) {
-        impl_->activeMode = requested;
-        impl_->meta.seedCount = 0;
-        impl_->meta.chartCount = 0;
-        impl_->publishedMetaMode = SurfaceMappingMode::Triplanar;
-        impl_->stats.mode = requested;
-        if (requested == SurfaceMappingMode::Triplanar) {
-            impl_->stats.ready = true;
-        } else if (cacheRevisionFor(requested) != impl_->currentRevision ||
-                   impl_->currentRevision == 0 || impl_->dirtyAccumHas ||
-                   impl_->dirtyAccumFull) {
-            // The target cache is stale or has pending edits: fall back to
-            // Triplanar while the background worker rebuilds it.
-            impl_->dirtyAccumFull = true;
-            impl_->dirtyAccumHas = false;
-        } else {
-            impl_->publishActiveIfCached();
-        }
-        impl_->updateStatsFromCaches();
-    }
+    impl_->activeMode = s.surfaceMappingMode;
+    bool publishNeeded = impl_->publishPending;
+    impl_->publishPending = false;
 
     // Poll the in-flight preprocessing job.
     if (impl_->future.valid() &&
@@ -658,16 +635,52 @@ void SurfaceMappingManager::update(VulkanApp* app, const glm::vec3& cameraPos) {
             std::cerr << "[SurfaceMapping] build worker failed: " << e.what()
                       << std::endl;
             impl_->future = std::future<BuildResult>();
-            impl_->stats.building = false;
-            impl_->stats.ready = true;
+            if (impl_->activeRequestValid) {
+                const SurfaceMappingMode mode = impl_->activeRequest.mode;
+                const uint64_t hash = hashMappingBuildSettings(
+                    snapshotSettings(s, cameraPos));
+                if (mode == SurfaceMappingMode::SdfSurfaceFollowing) {
+                    impl_->seedCache = SeedCacheData{};
+                    impl_->seedCache.revision = impl_->currentRevision;
+                    impl_->seedSettingsHash = hash;
+                } else if (mode ==
+                           SurfaceMappingMode::SmoothedGeodesicSplines) {
+                    impl_->chartCache = ChartCacheData{};
+                    impl_->chartCache.revision = impl_->currentRevision;
+                    impl_->chartSettingsHash = hash;
+                }
+                auto& pending = impl_->pendingFor(mode);
+                pending.full = false;
+                pending.hasDirty = false;
+            }
+            impl_->activeRequestValid = false;
+            impl_->publishCombined();
             impl_->updateStatsFromCaches();
             return;
         } catch (...) {
             std::cerr << "[SurfaceMapping] build worker failed (unknown)"
                       << std::endl;
             impl_->future = std::future<BuildResult>();
-            impl_->stats.building = false;
-            impl_->stats.ready = true;
+            if (impl_->activeRequestValid) {
+                const SurfaceMappingMode mode = impl_->activeRequest.mode;
+                const uint64_t hash = hashMappingBuildSettings(
+                    snapshotSettings(s, cameraPos));
+                if (mode == SurfaceMappingMode::SdfSurfaceFollowing) {
+                    impl_->seedCache = SeedCacheData{};
+                    impl_->seedCache.revision = impl_->currentRevision;
+                    impl_->seedSettingsHash = hash;
+                } else if (mode ==
+                           SurfaceMappingMode::SmoothedGeodesicSplines) {
+                    impl_->chartCache = ChartCacheData{};
+                    impl_->chartCache.revision = impl_->currentRevision;
+                    impl_->chartSettingsHash = hash;
+                }
+                auto& pending = impl_->pendingFor(mode);
+                pending.full = false;
+                pending.hasDirty = false;
+            }
+            impl_->activeRequestValid = false;
+            impl_->publishCombined();
             impl_->updateStatsFromCaches();
             return;
         }
@@ -675,8 +688,8 @@ void SurfaceMappingManager::update(VulkanApp* app, const glm::vec3& cameraPos) {
         const bool accepted =
             result.ok && result.generation == impl_->generation &&
             result.revision == impl_->currentRevision &&
-            result.mode == impl_->activeMode &&
-            result.mode != SurfaceMappingMode::Triplanar;
+            result.mode != SurfaceMappingMode::Triplanar &&
+            impl_->modeRequested(result.mode);
         ++impl_->stats.buildCount;
         impl_->stats.lastGenerationMs = result.buildMs;
         impl_->stats.cpuSdfEvals = result.cpuSdfEvals;
@@ -694,20 +707,14 @@ void SurfaceMappingManager::update(VulkanApp* app, const glm::vec3& cameraPos) {
                 impl_->seedCache = std::move(result.seeds);
                 impl_->seedCache.revision = impl_->currentRevision;
                 impl_->seedSettingsHash = result.settingsHash;
-                GpuMappingTable table;
-                packSeedMapping(impl_->seedCache,
-                                snapshotSettings(s, cameraPos), table);
-                impl_->uploadMapping(table);
             } else {
                 impl_->chartCache = std::move(result.charts);
                 impl_->chartCache.revision = impl_->currentRevision;
                 impl_->chartSettingsHash = result.settingsHash;
-                GpuMappingTable table;
-                packChartMapping(impl_->chartCache,
-                                 snapshotSettings(s, cameraPos), table);
-                impl_->uploadMapping(table);
             }
-            impl_->publishedMetaMode = result.mode;
+            publishNeeded = true;
+            impl_->publishCombined();
+            publishNeeded = false;
             if (std::getenv("VULKAN_SURFACE_MAPPING_DEBUG_SEEDS") &&
                 result.mode == SurfaceMappingMode::SdfSurfaceFollowing) {
                 for (const auto& entry : impl_->seedCache.records) {
@@ -751,54 +758,74 @@ void SurfaceMappingManager::update(VulkanApp* app, const glm::vec3& cameraPos) {
         } else {
             ++impl_->stats.discards;
             if (impl_->activeRequestValid &&
-                impl_->activeRequest.mode == impl_->activeMode) {
-                impl_->mergeDirtyAccum(impl_->activeRequest.fullRebuild,
-                                       impl_->activeRequest.hasDirty,
-                                       impl_->activeRequest.dirtyMin,
-                                       impl_->activeRequest.dirtyMax);
+                impl_->modeRequested(impl_->activeRequest.mode) &&
+                impl_->activeRequest.revision == impl_->currentRevision) {
+                impl_->mergePending(
+                    impl_->pendingFor(impl_->activeRequest.mode),
+                    impl_->activeRequest.fullRebuild,
+                    impl_->activeRequest.hasDirty,
+                    impl_->activeRequest.dirtyMin,
+                    impl_->activeRequest.dirtyMax);
             }
             impl_->updateStatsFromCaches();
         }
         impl_->activeRequestValid = false;
     }
 
-    // Launch the pending build for the active mode (incremental when the
-    // cached revision is the incremental base and a scoped dirty box exists).
-    if (!impl_->future.valid() &&
-        impl_->activeMode != SurfaceMappingMode::Triplanar &&
-        impl_->hasSceneSnapshot && impl_->currentRevision != 0) {
-        const uint64_t cacheRev = cacheRevisionFor(impl_->activeMode);
-        const bool hasCache = cacheRev != 0;
-        const bool cacheCurrent = cacheRev == impl_->currentRevision;
+    if (publishNeeded) {
+        impl_->publishCombined();
+        publishNeeded = false;
+    }
+
+    // Launch the next requested-mode build. One worker runs at a time;
+    // incremental builds are used only when the cached revision is the
+    // incremental base and a scoped dirty box exists.
+    if (!impl_->future.valid() && impl_->currentRevision != 0) {
         const MappingBuildSettings bs = snapshotSettings(s, cameraPos);
         const uint64_t bsHash = hashMappingBuildSettings(bs);
-        const uint64_t cachedHash =
-            impl_->activeMode == SurfaceMappingMode::SdfSurfaceFollowing
-                ? impl_->seedSettingsHash
-                : impl_->chartSettingsHash;
-        const bool settingsCurrent = cacheCurrent && cachedHash == bsHash;
-        const bool settingsChanged = cacheCurrent && cachedHash != bsHash;
-        const bool needsFullForSettings = hasCache && cachedHash != bsHash;
-        const bool pending = impl_->dirtyAccumFull || impl_->dirtyAccumHas ||
-                             settingsChanged;
-        if ((!cacheCurrent || pending) && (cacheCurrent || hasCache || pending)) {
-            bool full = impl_->dirtyAccumFull || !hasCache ||
-                        !impl_->dirtyAccumHas || settingsChanged ||
-                        needsFullForSettings;
-            if (cacheCurrent && impl_->dirtyAccumHas &&
-                !impl_->dirtyAccumFull && !settingsChanged)
-                full = false;
+        const auto tryLaunch = [&](SurfaceMappingMode mode) -> bool {
+            if (!impl_->modeRequested(mode)) return false;
+            if (impl_->future.valid()) return false;
+            const bool seedMode =
+                mode == SurfaceMappingMode::SdfSurfaceFollowing;
+            const uint64_t cacheRev =
+                seedMode ? impl_->seedCache.revision
+                         : impl_->chartCache.revision;
+            const uint64_t cachedHash =
+                seedMode ? impl_->seedSettingsHash
+                         : impl_->chartSettingsHash;
+            Impl::ModePending& pending = impl_->pendingFor(mode);
+            const bool cacheCurrent = cacheRev == impl_->currentRevision;
+            const bool settingsChanged =
+                cacheCurrent && cachedHash != bsHash;
+            const bool needs = !cacheCurrent || pending.full ||
+                               pending.hasDirty || settingsChanged;
+            if (!needs) return false;
+            const bool incremental = cacheCurrent && pending.hasDirty &&
+                                     !pending.full && !settingsChanged;
+            const bool full = !incremental;
+            const bool hasDirty = incremental;
+            const glm::vec3 dmin = pending.dirtyMin;
+            const glm::vec3 dmax = pending.dirtyMax;
             BuildRequest req = impl_->makeRequest(
-                impl_->currentRevision, impl_->activeMode, bs, full,
-                !full && impl_->dirtyAccumHas, impl_->dirtyAccumMin,
-                impl_->dirtyAccumMax);
-            impl_->dirtyAccumFull = false;
-            impl_->dirtyAccumHas = false;
+                impl_->currentRevision, mode, bs, full, hasDirty, dmin, dmax);
+            pending.full = false;
+            pending.hasDirty = false;
             impl_->launch(req);
-        } else if (cacheCurrent && settingsCurrent &&
-                   impl_->publishedMetaMode != impl_->activeMode) {
-            impl_->publishActiveIfCached();
-        }
+            return true;
+        };
+        // Prefer the global default mode when requested, then SDF before the
+        // costlier spline chart build.
+        bool launched = false;
+        if (impl_->activeMode != SurfaceMappingMode::Triplanar)
+            launched = tryLaunch(impl_->activeMode);
+        if (!launched && impl_->activeMode !=
+                             SurfaceMappingMode::SdfSurfaceFollowing)
+            launched = tryLaunch(SurfaceMappingMode::SdfSurfaceFollowing);
+        if (!launched && impl_->activeMode !=
+                             SurfaceMappingMode::SmoothedGeodesicSplines)
+            launched = tryLaunch(SurfaceMappingMode::SmoothedGeodesicSplines);
+        (void)launched;
     }
 
     impl_->readGpuStats();
@@ -809,16 +836,8 @@ void SurfaceMappingManager::applyToUniformObject(UniformObject& ubo) const {
     const Settings* s = impl_->settings;
     const SurfaceMappingMode mode = s ? s->surfaceMappingMode
                                       : SurfaceMappingMode::Triplanar;
-    const bool publishedMatch = impl_->publishedMetaMode == mode &&
-                                mode != SurfaceMappingMode::Triplanar;
-    const uint32_t seeds =
-        publishedMatch && mode == SurfaceMappingMode::SdfSurfaceFollowing
-            ? impl_->meta.seedCount
-            : 0u;
-    const uint32_t charts =
-        publishedMatch && mode == SurfaceMappingMode::SmoothedGeodesicSplines
-            ? impl_->meta.chartCount
-            : 0u;
+    const uint32_t seeds = impl_->meta.seedCount;
+    const uint32_t charts = impl_->meta.chartCount;
     ubo.mappingFlags = glm::uvec4(static_cast<uint32_t>(mode),
                                   impl_->statsEnabled ? 1u : 0u, seeds, charts);
     if (seeds > 0) {
@@ -840,8 +859,8 @@ void SurfaceMappingManager::applyToUniformObject(UniformObject& ubo) const {
         ubo.mappingChartGridMin =
             glm::vec4(impl_->meta.chartGridMin, impl_->meta.chartGridCellSize);
         ubo.mappingChartGridDim = impl_->meta.chartGridDim;
-        ubo.mappingChartMeta = glm::uvec4(impl_->meta.chartDataWordOffset, 0u, 0u,
-                                          0u);
+        ubo.mappingChartMeta = glm::uvec4(impl_->meta.chartHeaderWordOffset,
+                                          0u, 0u, 0u);
     } else {
         ubo.mappingChartGridMin = glm::vec4(0.0f);
         ubo.mappingChartGridDim = glm::uvec4(0u);
@@ -876,7 +895,7 @@ VkDeviceSize SurfaceMappingManager::statsBufferSize() const {
     return impl_->statsCapacity;
 }
 bool SurfaceMappingManager::readyForCapture() const {
-    if (impl_->activeMode == SurfaceMappingMode::Triplanar) return true;
+    if (impl_->requestedModeMask == 0u) return true;
     return impl_->stats.ready && !impl_->future.valid();
 }
 const SurfaceMappingManager::Stats& SurfaceMappingManager::stats() const {
@@ -890,6 +909,7 @@ void SurfaceMappingManager::logStats(const char* tag) const {
     const Stats& s = impl_->stats;
     std::cout << "[SurfaceMapping] stats tag=" << (tag ? tag : "")
               << " mode=" << surfaceMappingModeName(s.mode)
+              << " requestedModes=" << s.requestedModes
               << " revision=" << s.revision
               << " ready=" << (s.ready ? 1 : 0)
               << " building=" << (s.building ? 1 : 0)

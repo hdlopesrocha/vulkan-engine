@@ -952,6 +952,10 @@ Stats exportSceneToBlender(Scene& scene, const Options& options, const Extras& e
         json << ",\"generated\":{\"primary\":" << (mixerIndex >= 0 ? int(mixers[mixerIndex].primary) : -1)
              << ",\"secondary\":" << (mixerIndex >= 0 ? int(mixers[mixerIndex].secondary) : -1) << "}";
         json << ",\"mappingMode\":" << (m.mappingMode ? "true" : "false")
+             << ",\"surfaceMappingMode\":"
+             << static_cast<uint32_t>(m.surfaceMappingMode)
+             << ",\"surfaceMappingUseGlobal\":"
+             << (m.surfaceMappingUseGlobal ? "true" : "false")
              << ",\"normalFlipY\":" << (m.normalFlipY ? "true" : "false")
              << ",\"normalSwapXZ\":" << (m.normalSwapXZ ? "true" : "false")
              << ",\"invertWidth\":" << (m.invertWidth ? "true" : "false")

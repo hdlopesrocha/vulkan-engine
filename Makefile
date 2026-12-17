@@ -254,6 +254,9 @@ OUT = $(OUT_DIR)/app
 # the latter are filtered here.
 SERVER_OBJS := $(filter-out $(OBJ_DIR)/MyApp.o $(OBJ_DIR)/app/%.o $(OBJ_DIR)/scenes/SceneManager.o $(OBJ_DIR)/scenes/SceneTab.o $(OBJ_DIR)/scenes/SceneTypeRegistry.o $(OBJ_DIR)/scenes/SceneMaterialController.o $(OBJ_DIR)/scenes/SceneDebugOverlayController.o $(OBJ_DIR)/vulkan/%.o $(OBJ_DIR)/widgets/%.o $(OBJ_DIR)/services/%.o $(OBJ_DIR)/mapping/%.o $(OBJ_DIR)/events/KeyboardPublisher.o $(OBJ_DIR)/events/GamepadPublisher.o $(OBJ_DIR)/events/MousePublisher.o $(OBJ_DIR)/events/RadialMenuHandler.o,$(OBJS))
 SERVER_OBJS += $(OBJ_DIR)/services/OctreeTopologyTypes.o
+# CPU-only procedural catalogue used by SceneMaterialTable's per-material
+# surface-mapping defaults (no GPU/Vulkan dependency).
+SERVER_OBJS += $(OBJ_DIR)/services/ProceduralTextureCatalog.o $(OBJ_DIR)/services/ProceduralTextureFamily.o
 
 # Server-specific link flags: now include glfw and vulkan libs for ImGui backends
 SERVER_LIBS := $(LIBS)

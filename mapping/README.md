@@ -1,12 +1,14 @@
 # `mapping/`
 
 CPU preprocessing, incremental caches, GPU table packing and runtime control
-for the global surface texture mapping algorithms. Per-vertex
+for the per-material surface texture mapping algorithms. Per-vertex
 `TextureType::Triplanar` corners normally project with weighted triplanar
-sampling; the global selector can instead route them through **SDF
+sampling; each material can select its own mode: **Triplanar**, **SDF
 Surface-Following** (Implicit UVs) or **Smoothed Geodesic Splines** (Madan &
-Levin 2025). Explicit `ProjectionX/Y/Z`, `Angular` and `Custom` corners keep
-their own mapping semantics regardless of the global mode.
+Levin 2025), or inherit the global `Settings::surfaceMappingMode` default.
+Organic/natural scene materials default to SDF Surface-Following. Explicit
+`ProjectionX/Y/Z`, `Angular` and `Custom` corners keep their own mapping
+semantics regardless of the mode.
 
 **API reference:** [API.md](API.md)  
 **Design and benchmark notes:** [`../docs/surface_texture_mapping.md`](../docs/surface_texture_mapping.md)
@@ -21,7 +23,7 @@ their own mapping semantics regardless of the global mode.
 | `SurfaceMappingGpuLayout.hpp` | Shared CPU/GPU layout constants for the mapping storage buffers: set 0 bindings 42–44, seed/chart record sizes, caps and spatial-grid constants. |
 | `detail/SurfaceMappingRecords.hpp` | Internal cache record types (`SeedRecord`, `SeedEdge`, `ChartRecord`, `SeedCacheData`, `ChartCacheData`) and the stable 21-bit-per-axis cell key. |
 | `detail/SurfaceMappingChartBuilder.hpp/.cpp` | Radial chart tracing with curvature-sensitive normal-alignment bisection, holonomy smoothing via a cyclic tridiagonal solve, natural radial / periodic angular cubic spline construction, CPU chart evaluation, bounded Gauss-Newton inverse and the periodic-solver test hook. |
-| `detail/SurfaceMappingBuild.hpp/.cpp` | Candidate placement and pruning, seed adjacency graph construction and frame/offset alignment, chart overlap sampling and UV alignment, GPU seed/chart table packing, spatial-grid linked-list publication, incremental dirty-box rebuild helpers. |
+| `detail/SurfaceMappingBuild.hpp/.cpp` | Candidate placement and pruning, seed adjacency graph construction and frame/offset alignment, chart overlap sampling and UV alignment, GPU seed/chart table packing, combined seed+chart publication (rebased chart header/spline/grid offsets), spatial-grid linked-list publication, incremental dirty-box rebuild helpers. |
 
 ## Data flow
 
@@ -29,26 +31,36 @@ their own mapping semantics regardless of the global mode.
    calls `SurfaceMappingManager::notifySceneRevision()` with the enabled Solid
    octrees, whether the change is full or a scoped dirty world AABB, and the
    revision number.
-2. `SurfaceMappingManager::update()` clamps all exposed settings, detects a
-   global mode switch, polls the background future and discards stale results
-   whose generation, revision or mode no longer matches the active request.
-3. A background worker snapshots the SDF trees and builds either the seed graph
-   (`updateSeedCache`) or the spline chart cache (`updateChartCache`). Full
-   builds place candidates nearest the camera first; incremental edits rebuild
-   only records intersecting the dirty box and keep unaffected fixed records so
-   their coordinates do not jump.
-4. The finished cache is packed into two compact std430 tables: binding 42
-   (`vec4` records: 11 words per seed, 5 header words + 16 words per chart
-   spline cell) and binding 43 (uint grid cell heads forming per-cell linked
-   lists). The manager uploads them into persistent storage buffers (binding
-   44 is the optional atomic GPU statistics buffer).
-5. The packed metadata fills the appended `UniformObject` fields (mode, data
-   counts, grid origin/cell size/dimensions, walk/inverse parameters) and the
-   shader `shaders/includes/SurfaceMapping.glsl` evaluates one coherent UV and
-   tangent frame per hit.
-6. Until a request is ready for the selected non-triplanar mode, the manager
-   publishes zero counts so the shader takes the original untouched Triplanar
-   path.
+2. `MyApp` computes the requested non-triplanar mode bitmask from the current
+   material table (resolving each material's per-material/global selector),
+   passes it to `SurfaceMappingManager::setRequestedModes()`, and
+   `SurfaceMappingManager::update()` clamps all exposed settings, polls the
+   background future and discards stale results whose generation, revision or
+   mode is no longer requested.
+3. A background worker (one mode at a time) snapshots the SDF trees and builds
+   the seed graph (`updateSeedCache`) and/or spline chart cache
+   (`updateChartCache`) for the requested modes. Per-mode pending dirty state
+   lets both caches reuse scoped dirty boxes; full builds place candidates
+   nearest the camera first, and incremental edits rebuild only records
+   intersecting the dirty box while keeping unaffected fixed records so their
+   coordinates do not jump.
+4. The finished caches are packed into compact std430 tables and combined into
+   one publication: binding 42 (`vec4` words: 11 words per seed, then chart
+   headers at `mappingChartMeta.x` and 16 words per chart spline cell) and
+   binding 43 (uint grid cell heads: seed grid at offset 0, chart grid at
+   `mappingChartGridDim.x`). Both tables can be live simultaneously. The
+   manager uploads them into persistent storage buffers (binding 44 is the
+   optional atomic GPU statistics buffer).
+5. The packed metadata fills the appended `UniformObject` fields (global
+   default mode, data counts, grid origins/cell sizes/dimensions/offsets,
+   walk/inverse parameters) and `shaders/includes/SurfaceMapping.glsl` resolves
+   each material's mode from `Material::normalParams.w` (0..2 explicit, 3 =
+   global default), evaluating the hit's requested modes once from a per-hit
+   mode mask and serving each contribution's coherent UV and tangent frame.
+6. Until a request is ready for a material's selected non-triplanar mode, that
+   mode publishes zero counts so the shader takes the original untouched
+   Triplanar path for it; materials selecting Triplanar or another ready mode
+   are unaffected.
 
 ## Modes and fallback
 
