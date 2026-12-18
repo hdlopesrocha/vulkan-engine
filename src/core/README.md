@@ -1,0 +1,18 @@
+# `src/core/`
+
+Tier 0 foundation modules with no project dependencies outside core: types, settings, math, events, commands, I/O, theme and audio.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File / folder | Purpose |
+|---|---|
+| `audio/` | Submodule. |
+| `commands/` | CommandManager/Command/ICommandHandler framework. |
+| `events/` | Submodule. |
+| `io/` | Submodule. |
+| `math/` | Submodule. |
+| `settings/` | Submodule. |
+| `commands/` (Command bus framework), `theme/` | Submodule. |
+| `types/` | Submodule. |

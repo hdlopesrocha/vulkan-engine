@@ -13,20 +13,20 @@
 
 #include <glm/glm.hpp>
 
-#include "models/tree/AttractorField.hpp"
-#include "models/tree/FoliageParameters.hpp"
-#include "models/tree/TreeGenerationConfig.hpp"
-#include "models/tree/TreeGenerator.hpp"
-#include "models/tree/TreeGeometry.hpp"
-#include "models/tree/TreeGrowthEnvironment.hpp"
-#include "models/tree/TreeHandler.hpp"
-#include "models/tree/TreePresets.hpp"
-#include "models/tree/TreeSpatialGrid.hpp"
-#include "models/tree/foliage/FoliageLeafType.hpp"
-#include "models/tree/foliage/FoliageSystem.hpp"
-#include "models/tree/species/TreeSpeciesPresets.hpp"
-#include "models/tree/species/TreeSpeciesRegistry.hpp"
-#include "utils/TreeBiomeCatalog.hpp"
+#include "src/world/trees/AttractorField.hpp"
+#include "src/world/trees/FoliageParameters.hpp"
+#include "src/world/trees/TreeGenerationConfig.hpp"
+#include "src/world/trees/TreeGenerator.hpp"
+#include "src/world/trees/TreeGeometry.hpp"
+#include "src/world/trees/TreeGrowthEnvironment.hpp"
+#include "src/world/trees/TreeHandler.hpp"
+#include "src/world/trees/TreePresets.hpp"
+#include "src/world/trees/TreeSpatialGrid.hpp"
+#include "src/core/settings/FoliageLeafType.hpp"
+#include "src/world/trees/foliage/FoliageSystem.hpp"
+#include "src/world/trees/species/TreeSpeciesPresets.hpp"
+#include "src/world/trees/species/TreeSpeciesRegistry.hpp"
+#include "src/world/trees/TreeBiomeCatalog.hpp"
 
 namespace {
 

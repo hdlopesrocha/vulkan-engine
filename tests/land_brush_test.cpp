@@ -6,7 +6,7 @@
 //   * wet rock (slope palette) is water-line only,
 //   * stone-path materials are never classified by the Land Brush.
 //
-// The test drives the Vulkan-free CPU twin (utils/LandBrush.cpp) that also
+// The test drives the Vulkan-free CPU twin (src/geometry/octree/terrain/LandBrush.cpp) that also
 // feeds grass/tree placement, so it guards both the raster LandBrush shader's
 // palette contract and the CPU consumers.
 //
@@ -17,7 +17,7 @@
 #include <set>
 #include <vector>
 
-#include "../utils/LandBrush.hpp"
+#include "src/geometry/octree/terrain/LandBrush.hpp"
 
 namespace {
 

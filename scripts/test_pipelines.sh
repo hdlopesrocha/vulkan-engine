@@ -10,24 +10,24 @@ cd "$ROOT"
 OUT="${TMPDIR:-/tmp}/pipeline_test"
 SRC=(
     tests/pipeline_test.cpp
-    vulkan/pipeline/PipelineHash.cpp
-    vulkan/pipeline/ShaderStageKey.cpp
-    vulkan/pipeline/GraphicsPipelineDesc.cpp
-    vulkan/pipeline/ComputePipelineDesc.cpp
-    vulkan/pipeline/DescriptorSetLayoutDesc.cpp
-    vulkan/pipeline/DescriptorSetLayoutRegistry.cpp
-    vulkan/pipeline/PipelineLayoutDesc.cpp
-    vulkan/pipeline/PipelineLayoutRegistry.cpp
-    vulkan/pipeline/ShaderModuleCache.cpp
-    vulkan/pipeline/PipelineRegistry.cpp
-    vulkan/pipeline/AsyncPipelineCompiler.cpp
-    vulkan/pipeline/PipelinePrewarmer.cpp
-    vulkan/pipeline/PipelineCacheIdentity.cpp
-    vulkan/pipeline/PipelineCacheStore.cpp
-    vulkan/pipeline/GraphicsPipelineLibrary.cpp
-    vulkan/pipeline/PipelineBinaryCache.cpp
-    vulkan/pipeline/PipelineStats.cpp
-    vulkan/pipeline/PipelineManager.cpp
+    src/render/gpu/pipeline/PipelineHash.cpp
+    src/render/gpu/pipeline/ShaderStageKey.cpp
+    src/render/gpu/pipeline/GraphicsPipelineDesc.cpp
+    src/render/gpu/pipeline/ComputePipelineDesc.cpp
+    src/render/gpu/pipeline/DescriptorSetLayoutDesc.cpp
+    src/render/gpu/pipeline/DescriptorSetLayoutRegistry.cpp
+    src/render/gpu/pipeline/PipelineLayoutDesc.cpp
+    src/render/gpu/pipeline/PipelineLayoutRegistry.cpp
+    src/render/gpu/pipeline/ShaderModuleCache.cpp
+    src/render/gpu/pipeline/PipelineRegistry.cpp
+    src/render/gpu/pipeline/AsyncPipelineCompiler.cpp
+    src/render/gpu/pipeline/PipelinePrewarmer.cpp
+    src/render/gpu/pipeline/PipelineCacheIdentity.cpp
+    src/render/gpu/pipeline/PipelineCacheStore.cpp
+    src/render/gpu/pipeline/GraphicsPipelineLibrary.cpp
+    src/render/gpu/pipeline/PipelineBinaryCache.cpp
+    src/render/gpu/pipeline/PipelineStats.cpp
+    src/render/gpu/pipeline/PipelineManager.cpp
 )
 
 g++ -std=c++23 -O2 -Wall -Wextra -pthread \

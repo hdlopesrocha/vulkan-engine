@@ -12,12 +12,12 @@
 #include <cstdio>
 #include <string>
 
-#include "services/ProceduralSdfBounds.hpp"
-#include "services/ProceduralTextureCatalog.hpp"
-#include "services/ProceduralTextureSettings.hpp"
-#include "utils/VegetationClump.hpp"
-#include "vulkan/includes/debug/DebugMode.hpp"
-#include "scenes/SceneType.hpp"
+#include "src/geometry/procedural/ProceduralSdfBounds.hpp"
+#include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/ProceduralTextureSettings.hpp"
+#include "src/world/vegetation/VegetationClump.hpp"
+#include "src/render/gpu/includes/debug/DebugMode.hpp"
+#include "src/world/scenes/SceneType.hpp"
 
 namespace {
 

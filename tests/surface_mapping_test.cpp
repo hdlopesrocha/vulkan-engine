@@ -13,12 +13,12 @@
 
 #include <glm/glm.hpp>
 
-#include "../mapping/SurfaceMappingGeodesic.hpp"
-#include "../mapping/SurfaceMappingGpuLayout.hpp"
-#include "../mapping/detail/SurfaceMappingChartBuilder.hpp"
-#include "../mapping/detail/SurfaceMappingBuild.hpp"
-#include "../scenes/SceneMaterialTable.hpp"
-#include "../types/SurfaceMappingMode.hpp"
+#include "src/geometry/mapping/SurfaceMappingGeodesic.hpp"
+#include "src/geometry/mapping/SurfaceMappingGpuLayout.hpp"
+#include "src/geometry/mapping/detail/SurfaceMappingChartBuilder.hpp"
+#include "src/geometry/mapping/detail/SurfaceMappingBuild.hpp"
+#include "src/geometry/materials/SceneMaterialTable.hpp"
+#include "src/core/types/SurfaceMappingMode.hpp"
 
 namespace {
 

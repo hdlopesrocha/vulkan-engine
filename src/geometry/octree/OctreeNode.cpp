@@ -1,0 +1,161 @@
+#include "src/core/math/geometry/Vertex.hpp"
+#include "src/geometry/octree/OctreeNode.hpp"
+#include "src/geometry/octree/OctreeAllocator.hpp"
+#include "src/geometry/octree/OctreeNodeData.hpp"
+#include "src/core/types/BrushMode.hpp"
+#include "src/geometry/sdf/core/SDF.hpp"
+#include <cmath>
+#include <cstring>
+
+
+const float FAR_ARRAY [8] = {INFINITY,INFINITY,INFINITY,INFINITY,INFINITY,INFINITY,INFINITY,INFINITY};
+
+
+OctreeNode::OctreeNode() {
+	version = 0u;
+	init(Vertex());
+}
+
+OctreeNode * OctreeNode::init(Vertex vert) {
+	memcpy(this->sdf, FAR_ARRAY, sizeof(float)*8);
+	this->bits = 0x0;
+	// lod / chunkLod must be reset too: the allocator hands out raw (malloc'd) or
+	// recycled memory without running the constructor, so the member
+	// initializer `uint8_t chunkLod = 0` never executes — without this the
+	// field holds garbage/stale values and the bottom-up propagation reads
+	// phantom chunkLods (thousands of spurious mesh nodes). 0 = unset in the
+	// +1-shifted uint8_t representation.
+	this->lod = 0;
+	this->chunkLod = 0;
+	this->setChunk(false);
+	this->setType(SpaceType::Surface);
+	// Unpainted until a painter or the parent tally assigns a real brush.
+	// Defaulting to 0 made every intermediate cell look like material 0, so a
+	// discard-brush region still tessellated as real geometry.
+	this->brushIndex = DISCARD_BRUSH_INDEX;
+	this->textureType = vert.textureType;
+	this->data = vert.texCoord;
+	this->hsv = vert.hsv;
+	this->blockId = UINT_MAX;
+	this->version = 0u;
+	return this;
+}
+
+ChildBlock * OctreeNode::getBlock(OctreeAllocator &allocator) const {
+	return allocator.childAllocator.getFromIndex(this->blockId);
+}
+
+
+void OctreeNode::setChildren(OctreeAllocator &allocator, OctreeNode * childrenPtr[8]) {
+	uint localBlockId = this->blockId;
+	ChildBlock * block = NULL;
+	if(localBlockId == UINT_MAX) {
+		block = allocator.childAllocator.allocate()->init();
+		this->blockId = allocator.childAllocator.getIndex(block);
+	} else {
+		block = allocator.childAllocator.getFromIndex(localBlockId);
+	}
+
+    uint childNodes[8] = {UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX,UINT_MAX};
+	for(int i=0; i < 8; ++i) {
+		if(childrenPtr[i] != NULL) {
+			childNodes[i] = allocator.getIndex(childrenPtr[i]);
+		}
+	}
+	memcpy(block->children, childNodes, sizeof(uint)*8);
+}
+
+void OctreeNode::getChildren(OctreeAllocator &allocator, OctreeNode * childNodes[8]) const {
+	ChildBlock * block = getBlock(allocator);
+	if(block != NULL) {
+	    allocator.get(childNodes, block->children);
+	}
+}
+
+ChildBlock * OctreeNode::allocate(OctreeAllocator &allocator) {
+	ChildBlock * block = NULL;
+	if(this->blockId == UINT_MAX) {
+		block = allocator.childAllocator.allocate();
+		this->blockId = allocator.childAllocator.getIndex(block);
+	}
+	if(block == NULL) {
+		block = allocator.childAllocator.getFromIndex(this->blockId);
+	}
+	return block;
+}
+
+
+
+OctreeNode::~OctreeNode() {
+
+}
+
+ChildBlock * OctreeNode::clear(OctreeAllocator &allocator, ChildBlock * block) {
+
+	if(this->blockId != UINT_MAX) {
+		if(block == NULL) {
+			block = getBlock(allocator);
+		}
+		if(block!=NULL) {	
+			block->clear(allocator);
+			allocator.childAllocator.deallocate(block);
+			this->blockId = UINT_MAX;
+			block = NULL;
+		}
+	}
+	return block;
+}
+
+void OctreeNode::setSDF(float value[8]) {
+	memcpy(this->sdf, value, sizeof(float)*8);
+}
+
+void OctreeNode::setType(SpaceType type) {
+	uint8_t mask = (0x1 << 0) | (0x1 << 1);
+	uint8_t value = (type  == SpaceType::Solid ? 0x1 : 0x0) | (type  == SpaceType::Empty ? 0x1 : 0x0) << 1;
+	this->bits = (this->bits & (mask ^ 0xff)) | value;
+}
+
+bool OctreeNode::isChunk() const {
+	return this->bits & (0x1 << 7);
+}
+void OctreeNode::setChunk(bool value) {
+	uint8_t mask = (0x1 << 7);
+	this->bits = (this->bits & ~mask) | (value ? mask : 0x0);
+}
+
+bool OctreeNode::isLeaf() const {
+	return this->blockId == UINT_MAX;
+}
+
+
+SpaceType OctreeNode::getType() const {
+	if(this->bits & (0x1 << 0)) {
+		return SpaceType::Solid;
+	} else if(this->bits & (0x1 << 1)) {
+		return SpaceType::Empty;
+	} else {
+		return SpaceType::Surface;
+	}
+}
+
+void OctreeNode::setBrush(int index) {
+	this->brushIndex = index;
+}
+int OctreeNode::getBrush() const {
+	return this->brushIndex;
+}
+
+
+void OctreeNode::setHSV(glm::vec3 value) {
+	this->hsv = value;
+}
+
+void OctreeNode::setTextureType(int value) {
+	this->textureType = value;
+}
+
+void OctreeNode::setData(glm::vec2 value) {
+	this->data = value;
+}
+

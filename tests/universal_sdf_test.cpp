@@ -12,11 +12,11 @@
 #include <string>
 #include <vector>
 
-#include "services/ProceduralTextureCatalog.hpp"
-#include "services/ProceduralCompositionTechnique.hpp"
-#include "services/ProceduralTextureSettings.hpp"
-#include "types/ProceduralSdfQuality.hpp"
-#include "types/ProceduralSdfSettings.hpp"
+#include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/ProceduralCompositionTechnique.hpp"
+#include "src/geometry/procedural/ProceduralTextureSettings.hpp"
+#include "src/core/types/ProceduralSdfQuality.hpp"
+#include "src/core/types/ProceduralSdfSettings.hpp"
 
 namespace {
 

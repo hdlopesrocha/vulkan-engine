@@ -12,18 +12,18 @@
 
 #include <glm/glm.hpp>
 
-#include "../math/geometry/BoundingBox.hpp"
-#include "../math/geometry/BoundingCube.hpp"
-#include "../math/geometry/Transformation.hpp"
-#include "../space/Octree.hpp"
-#include "../space/Simplifier.hpp"
-#include "../models/plants/Fibonacci.hpp"
-#include "../models/plants/PlantFamily.hpp"
-#include "../models/plants/PlantGenerator.hpp"
-#include "../models/plants/PlantInfo.hpp"
-#include "../models/tree/TreeGeometry.hpp"
-#include "../models/tree/TreeHandler.hpp"
-#include "../scenes/Scene.hpp"
+#include "src/core/math/geometry/BoundingBox.hpp"
+#include "src/core/math/geometry/BoundingCube.hpp"
+#include "src/core/math/geometry/Transformation.hpp"
+#include "src/geometry/octree/Octree.hpp"
+#include "src/geometry/octree/Simplifier.hpp"
+#include "src/world/plants/Fibonacci.hpp"
+#include "src/world/plants/PlantFamily.hpp"
+#include "src/world/plants/PlantGenerator.hpp"
+#include "src/world/plants/PlantInfo.hpp"
+#include "src/world/trees/TreeGeometry.hpp"
+#include "src/world/trees/TreeHandler.hpp"
+#include "src/world/scenes/Scene.hpp"
 
 namespace {
 

@@ -10,13 +10,13 @@
 
 #include <glm/glm.hpp>
 
-#include "../materials/MaterialMixEvaluator.hpp"
-#include "../materials/MaterialMixLibrary.hpp"
-#include "../materials/TextureMaterialMixer.hpp"
-#include "../vulkan/ssbo/TextureMixerGpu.hpp"
-#include "../vegetation/MaterialVegetationRules.hpp"
-#include "../vegetation/VegetationDistribution.hpp"
-#include "../vegetation/VegetationRule.hpp"
+#include "src/geometry/materials/MaterialMixEvaluator.hpp"
+#include "src/geometry/materials/MaterialMixLibrary.hpp"
+#include "src/geometry/materials/TextureMaterialMixer.hpp"
+#include "src/render/gpu/ssbo/TextureMixerGpu.hpp"
+#include "src/world/vegetation/MaterialVegetationRules.hpp"
+#include "src/world/vegetation/VegetationDistribution.hpp"
+#include "src/world/vegetation/VegetationRule.hpp"
 
 namespace {
 

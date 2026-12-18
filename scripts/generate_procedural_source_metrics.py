@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate services/ProceduralTextureSourceMetrics.cpp from the audited
+"""Generate src/geometry/procedural/ProceduralTextureSourceMetrics.cpp from the audited
 per-pack analysis report (docs/specs/procedural_texture_analysis.md) and the pack
 descriptions in assets/textures/README.md.
 

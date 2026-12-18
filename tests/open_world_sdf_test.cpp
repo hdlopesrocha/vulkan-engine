@@ -10,14 +10,14 @@
 
 #include <glm/glm.hpp>
 
-#include "../math/OpenWorldSurface.hpp"
-#include "../scenes/OpenWorldTerrainConfig.hpp"
-#include "../math/geometry/BoundingCube.hpp"
-#include "../math/geometry/ContainmentType.hpp"
-#include "../math/geometry/Transformation.hpp"
-#include "../sdf/core/SDF.hpp"
-#include "../sdf/operations/IntersectedDistanceFunction.hpp"
-#include "../sdf/primitives/BoxDistanceFunction.hpp"
+#include "src/world/terrain/OpenWorldSurface.hpp"
+#include "src/world/scenes/OpenWorldTerrainConfig.hpp"
+#include "src/core/math/geometry/BoundingCube.hpp"
+#include "src/core/math/geometry/ContainmentType.hpp"
+#include "src/core/math/geometry/Transformation.hpp"
+#include "src/geometry/sdf/core/SDF.hpp"
+#include "src/geometry/sdf/operations/IntersectedDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
 
 namespace {
 

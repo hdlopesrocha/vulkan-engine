@@ -13,7 +13,7 @@ MAKE_JOBS ?= 8
 #   shaders : shaders (start), shaders-success/shaders-error — played only
 #             when shaders actually need recompiling (make -q gate below)
 #   setup   : setup-layout/.../setup-ready — announced when each MyApp startup
-#             step completes, dispatched from playSetupAlert() in MyApp.cpp
+#             step completes, dispatched from playSetupAlert() in src/app/MyApp.cpp
 #             through the same front end and queue
 #   run     : run (start), run-success/run-error (app exit)
 #   commit  : the commit subject, announced by sounds/alert.sh after `make commit`
@@ -39,7 +39,7 @@ MAKE_JOBS ?= 8
 # recipe order, even across nested makes) and only the drainer is
 # backgrounded, playing one alert at a time in request order (voices never
 # overlap). MyApp's setup alerts use the same dispatcher (playSetupAlert in
-# MyApp.cpp). The script picks the first available player and is a silent
+# src/app/MyApp.cpp). The script picks the first available player and is a silent
 # no-op when none is installed; the build/run never waits for the alert.
 # After a build, SPEAK_DIAGNOSTIC below also announces the first compiler
 # warning/error found in logs/build.log (quote characters stripped).
@@ -144,7 +144,7 @@ INCLUDES = $(VK_SDK_INCLUDE) `pkg-config --cflags glfw3 vulkan` -I. -isystem thi
 LIBS = `pkg-config --libs glfw3 vulkan` -lstb -ljpeg -lz
 
 # Font-to-SDF text. FreeType extracts the original vector outlines and
-# HarfBuzz shapes the string; both are required by text/ and the SDF renderer.
+# HarfBuzz shapes the string; both are required by src/geometry/text/ and the SDF renderer.
 # Prefer system development packages, otherwise use the vendored headers in
 # third_party/ and link the versioned runtime sonames (present on every
 # FreeType/HarfBuzz host). make install installs the -dev packages.
@@ -169,7 +169,7 @@ endif
 INCLUDES += $(FONT_INCLUDES)
 LIBS += $(FONT_LIBS)
 
-# Video textures (services/VideoTextureService): FFmpeg demux + decode with
+# Video textures (src/render/passes/video/VideoTextureService): FFmpeg demux + decode with
 # hardware decoding where the device provides it (libavcodec's Vulkan Video
 # hwaccel when VK_KHR_video_decode_queue is present, else VAAPI), software
 # decode as the fallback. Optional dependency: without libav* the service
@@ -183,7 +183,7 @@ LIBS += $(shell pkg-config --libs libavformat libavcodec libavutil libswscale)
 endif
 
 # GDAL: the satellite heightmap path reads GeoTIFF rasters through libgdal
-# (math/RasterHeightFunction). Optional so the core engine still builds on a
+# (src/core/math/RasterHeightFunction). Optional so the core engine still builds on a
 # host without it; Lisbon then falls back to the pre-encoded PNG and reports a
 # clear load error if neither is present.
 HAVE_GDAL := $(shell pkg-config --exists gdal && echo 1)
@@ -224,7 +224,7 @@ IMGUI_CORE_OBJS := $(patsubst third_party/imgui/%.cpp,$(OBJ_DIR)/imgui/%.o,$(IMG
 IMGUI_BACKEND_OBJS := $(patsubst third_party/imgui/backends/%.cpp,$(OBJ_DIR)/imgui/backends/%.o,$(IMGUI_BACKEND_SRCS))
 IMGUI_OBJS := $(IMGUI_CORE_OBJS) $(IMGUI_BACKEND_OBJS)
 # shader sources and generated SPIR-V
-SRCS := $(wildcard MyApp.cpp app/*.cpp materials/*.cpp vegetation/*.cpp painters/brush/*.cpp painters/textureCoordinates/*.cpp models/*/*.cpp models/tree/foliage/*.cpp models/tree/species/*.cpp scenes/*.cpp world/*.cpp utils/*.cpp vulkan/*.cpp vulkan/core/*.cpp vulkan/resources/*.cpp vulkan/pipeline/*.cpp vulkan/renderer/*.cpp vulkan/renderer/*/*.cpp vulkan/streaming/*.cpp vulkan/ubo/*.cpp lighting/*.cpp widgets/*.cpp widgets/components/*.cpp widgets/weather/*.cpp widgets/weather/components/*.cpp widgets/mixer/*.cpp widgets/mixer/components/*.cpp widgets/textures/*.cpp widgets/textures/components/*.cpp weather/*.cpp events/*.cpp math/*.cpp math/geometry/*.cpp sdf/*.cpp sdf/core/*.cpp sdf/composition/*.cpp sdf/gpu/*.cpp sdf/primitives/*.cpp sdf/operations/*.cpp sdf/effects/*.cpp sdf/types/*.cpp space/*.cpp services/*.cpp lab/*.cpp server/*.cpp text/*.cpp mapping/*.cpp mapping/detail/*.cpp) third_party/miniaudio/miniaudio_impl.cpp
+SRCS := $(sort $(shell find src -name '*.cpp' -not -path 'src/server/main.cpp')) third_party/miniaudio/miniaudio_impl.cpp
 
 # Build-mode stamp. The binary path is shared (bin/app) by both modes, so
 # switching modes has to force a relink: make cannot see that bin/app was
@@ -249,14 +249,10 @@ OBJS := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(SRCS)) $(IMGUI_OBJS) $(WIIUSE_OBJS)
 OUT = $(OUT_DIR)/app
 
 # Objects used for the standalone server (exclude the app's MyApp.o and vulkan objects to avoid duplicate main
-# and linking against Vulkan). The scenes/ folder mixes Vulkan-free documents
+# and linking against Vulkan). The src/world/scenes/ folder mixes Vulkan-free documents
 # (Scene/LocalScene/RemoteScene, material table) with app-only managers; only
 # the latter are filtered here.
-SERVER_OBJS := $(filter-out $(OBJ_DIR)/MyApp.o $(OBJ_DIR)/app/%.o $(OBJ_DIR)/scenes/SceneManager.o $(OBJ_DIR)/scenes/SceneTab.o $(OBJ_DIR)/scenes/SceneTypeRegistry.o $(OBJ_DIR)/scenes/SceneMaterialController.o $(OBJ_DIR)/scenes/SceneDebugOverlayController.o $(OBJ_DIR)/vulkan/%.o $(OBJ_DIR)/widgets/%.o $(OBJ_DIR)/services/%.o $(OBJ_DIR)/mapping/%.o $(OBJ_DIR)/lab/%.o $(OBJ_DIR)/events/KeyboardPublisher.o $(OBJ_DIR)/events/GamepadPublisher.o $(OBJ_DIR)/events/MousePublisher.o $(OBJ_DIR)/events/RadialMenuHandler.o,$(OBJS))
-SERVER_OBJS += $(OBJ_DIR)/services/OctreeTopologyTypes.o
-# CPU-only procedural catalogue used by SceneMaterialTable's per-material
-# surface-mapping defaults (no GPU/Vulkan dependency).
-SERVER_OBJS += $(OBJ_DIR)/services/ProceduralTextureCatalog.o $(OBJ_DIR)/services/ProceduralTextureFamily.o
+SERVER_OBJS := $(filter-out $(OBJ_DIR)/src/app/%.o $(OBJ_DIR)/src/render/%.o $(OBJ_DIR)/src/ui/%.o $(OBJ_DIR)/src/geometry/procedural/lab/%.o,$(OBJS))
 
 # Server-specific link flags: now include glfw and vulkan libs for ImGui backends
 SERVER_LIBS := $(LIBS)
@@ -270,7 +266,7 @@ DEPS := $(OBJS:.o=.d)
 
 
 # Automatically find all shader source files under shaders/ (any depth) with
-# known extensions. The layout mirrors vulkan/: per-renderer sources live under
+# known extensions. The layout mirrors src/render/gpu/: per-renderer sources live under
 # shaders/renderer/<subsystem>/.
 SHADER_EXTS = vert frag geom comp tesc tese
 SHADER_FILES := $(filter-out shaders/renderer/octree/OctreeRaymarch.frag,$(shell find shaders -type f \( \
@@ -371,7 +367,7 @@ define make-obj-dirs
 	@mkdir -p $(OBJ_DIR)
 	@mkdir -p $(OBJ_DIR)/imgui
 	@mkdir -p $(OBJ_DIR)/imgui/backends
-	@find painters/brush painters/textureCoordinates models world utils vulkan widgets weather events math sdf space services server scenes lighting text mapping -type d 2>/dev/null | while read dir; do \
+	@find src -type d 2>/dev/null | while read dir; do \
 		mkdir -p $(OBJ_DIR)/$$dir; \
 	done
 endef
@@ -404,16 +400,16 @@ imgui: $(IMGUI_OBJS)
 
 .PHONY: web
 web:
-	@if [ -f server/web/package.json ]; then \
+	@if [ -f src/server/web/package.json ]; then \
 		echo "Building web viewer (vite)"; \
-		cd server/web && (test -d node_modules || npm ci) && npm run build; \
+		cd src/server/web && (test -d node_modules || npm ci) && npm run build; \
 	fi
 
 .PHONY: server
 server: $(SERVER_OBJS) web
 	@mkdir -p $(OUT_DIR)
-	@$(CC) $(CFLAGS) $(SERVER_INCLUDES) server.cpp $(SERVER_OBJS) -o $(OUT_DIR)/server $(SERVER_LIBS) $(LDFLAGS)
-	@if [ -d server/web/dist ]; then mkdir -p $(OUT_DIR)/web && cp -a server/web/dist/. $(OUT_DIR)/web/ || true; fi
+	@$(CC) $(CFLAGS) $(SERVER_INCLUDES) src/server/main.cpp $(SERVER_OBJS) -o $(OUT_DIR)/server $(SERVER_LIBS) $(LDFLAGS)
+	@if [ -d src/server/web/dist ]; then mkdir -p $(OUT_DIR)/web && cp -a src/server/web/dist/. $(OUT_DIR)/web/ || true; fi
 	@if [ -d scripts ]; then mkdir -p $(OUT_DIR)/scripts && cp -a scripts/. $(OUT_DIR)/scripts/ || true; fi
 	@mkdir -p $(OUT_DIR)/assets
 	@for d in models fonts osm svg textures; do \
@@ -474,8 +470,8 @@ $(OPTIONAL_DEPS_STAMP): FORCE
 	@mkdir -p $(dir $@)
 	@if [ "`cat $@ 2>/dev/null`" != "$(OPTIONAL_DEPS)" ]; then echo "$(OPTIONAL_DEPS)" > $@; fi
 
-$(OBJ_DIR)/services/VideoTextureService.o: $(OPTIONAL_DEPS_STAMP)
-$(OBJ_DIR)/math/RasterHeightFunction.o: $(OPTIONAL_DEPS_STAMP)
+$(OBJ_DIR)/src/render/passes/video/VideoTextureService.o: $(OPTIONAL_DEPS_STAMP)
+$(OBJ_DIR)/src/core/math/RasterHeightFunction.o: $(OPTIONAL_DEPS_STAMP)
 
 
 # Shader-compilation phase with its own voice alerts. `make -q` decides
@@ -645,7 +641,7 @@ docs-clean:
 debug: BUILD = debug
 debug: all
 	
-# FFmpeg development libraries for services/VideoTextureService (video
+# FFmpeg development libraries for src/render/passes/video/VideoTextureService (video
 # materials and the VideoSphere test shapes). Optional: without them the
 # service compiles to a stub, but no clip can decode. This installs only the
 # video dependencies; `make install` includes the same packages plus the rest

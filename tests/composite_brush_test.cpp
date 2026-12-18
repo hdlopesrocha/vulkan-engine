@@ -17,10 +17,10 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include "../sdf/composition/CompositeBrushCompiler.hpp"
-#include "../sdf/composition/CompositeBrushEvaluator.hpp"
-#include "../sdf/composition/CompositeBrushSerializer.hpp"
-#include "../vulkan/ssbo/CompositeInstruction.hpp"
+#include "src/geometry/sdf/composition/CompositeBrushCompiler.hpp"
+#include "src/geometry/sdf/composition/CompositeBrushEvaluator.hpp"
+#include "src/geometry/sdf/composition/CompositeBrushSerializer.hpp"
+#include "src/geometry/sdf/gpu_types/CompositeInstruction.hpp"
 
 namespace {
 

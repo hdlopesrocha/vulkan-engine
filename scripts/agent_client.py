@@ -4,7 +4,7 @@
 Start the engine as a server first (from the repository root):
 
     make serve-debug                 # or: cd bin && ./app --serve --headless
-    ./bin/app --serve --headless --local --scene scenes/foo.scene
+    ./bin/app --serve --headless --local --scene src/world/scenes/foo.scene
 
 Examples:
 

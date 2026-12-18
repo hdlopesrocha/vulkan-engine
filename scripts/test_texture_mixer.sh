@@ -10,14 +10,14 @@ mkdir -p "$(dirname "$OUT")"
 echo "=== building texture mixer test ==="
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/texture_mixer_test.cpp \
-    materials/MaterialMixLibrary.cpp \
-    materials/TextureMaterialMixer.cpp \
-    materials/MaterialMixEvaluator.cpp \
-    math/NoiseFieldCpu.cpp \
-    math/TileablePerlinNoise.cpp \
-    vegetation/ForestConfiguration.cpp \
-    vegetation/VegetationDistribution.cpp \
-    vegetation/MaterialVegetationContext.cpp \
+    src/geometry/materials/MaterialMixLibrary.cpp \
+    src/geometry/materials/TextureMaterialMixer.cpp \
+    src/geometry/materials/MaterialMixEvaluator.cpp \
+    src/core/math/NoiseFieldCpu.cpp \
+    src/core/math/TileablePerlinNoise.cpp \
+    src/world/vegetation/ForestConfiguration.cpp \
+    src/world/vegetation/VegetationDistribution.cpp \
+    src/world/vegetation/MaterialVegetationContext.cpp \
     -o "$OUT"
 
 echo "=== running ==="

@@ -6,13 +6,13 @@
 #include <memory>
 #include <vector>
 
-#include "math/geometry/Transformation.hpp"
-#include "sdf/types/SdfScene.hpp"
-#include "text/FontFace.hpp"
-#include "text/GlyphDistanceFunction.hpp"
-#include "text/GlyphSdf.hpp"
-#include "text/TextDistanceFunction.hpp"
-#include "text/TextObject.hpp"
+#include "src/core/math/geometry/Transformation.hpp"
+#include "src/geometry/sdf/types/SdfScene.hpp"
+#include "src/geometry/text/FontFace.hpp"
+#include "src/geometry/text/GlyphDistanceFunction.hpp"
+#include "src/geometry/text/GlyphSdf.hpp"
+#include "src/geometry/text/TextDistanceFunction.hpp"
+#include "src/geometry/text/TextObject.hpp"
 
 namespace {
 

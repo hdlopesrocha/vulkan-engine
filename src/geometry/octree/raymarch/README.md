@@ -1,0 +1,16 @@
+# `src/geometry/octree/raymarch/`
+
+CPU-side flattened octree raymarch tables and dirty-region/build-mode records.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File / folder | Purpose |
+|---|---|
+| `OctreeRaymarchNode.hpp` | One flattened octree node consumed by the split SDF raymarch passes |
+| `OctreeRaymarchRoot.hpp` | One rendered layer root: the node index the shader starts from plus the |
+| `OctreeRaymarchTable.cpp` | Store `child` in `slot` of `parent`'s compact child header. |
+| `OctreeRaymarchTable.hpp` | CPU-side owner of one raymarch table revision. The owner (MyApp) rebuilds it |
+| `RaymarchBuildMode.hpp` | Which table/vegetation build path produced the published revision. |
+| `RaymarchDirtyRegion.hpp` | One pending octree edit, recorded at the paint/apply funnel and consumed by |

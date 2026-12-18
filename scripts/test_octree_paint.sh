@@ -7,31 +7,31 @@ cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/octree_paint_refine_test"
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/octree_paint_refine_test.cpp \
-    sdf/primitives/BoxDistanceFunction.cpp \
-    sdf/operations/MultiUnionDistanceFunction.cpp \
-    sdf/core/SDF.cpp \
-    space/Octree.cpp \
-    space/OctreeAllocator.cpp \
-    space/ChildBlock.cpp \
-    space/NodeOperationResult.cpp \
-    space/OctreeNode.cpp \
-    space/OctreeNodeData.cpp \
-    space/OctreeNodeFrame.cpp \
-    space/ShapeArgs.cpp \
-    space/Simplifier.cpp \
-    space/ThreadPool.cpp \
-    math/BrushPainter.cpp \
-    math/TextureCoordPainter.cpp \
-    math/Math.cpp \
-    math/geometry/AbstractBoundingBox.cpp \
-    math/geometry/BoundingBox.cpp \
-    math/geometry/BoundingCube.cpp \
-    math/geometry/BoundingSphere.cpp \
-    math/geometry/Geometry.cpp \
-    math/geometry/Ray.cpp \
-    math/geometry/Transformation.cpp \
-    painters/brush/SimpleBrush.cpp \
-    painters/textureCoordinates/TriplanarMappingPainter.cpp \
+    src/geometry/sdf/primitives/BoxDistanceFunction.cpp \
+    src/geometry/sdf/operations/MultiUnionDistanceFunction.cpp \
+    src/geometry/sdf/core/SDF.cpp \
+    src/geometry/octree/Octree.cpp \
+    src/geometry/octree/OctreeAllocator.cpp \
+    src/geometry/octree/ChildBlock.cpp \
+    src/geometry/octree/NodeOperationResult.cpp \
+    src/geometry/octree/OctreeNode.cpp \
+    src/geometry/octree/OctreeNodeData.cpp \
+    src/geometry/octree/OctreeNodeFrame.cpp \
+    src/geometry/octree/ShapeArgs.cpp \
+    src/geometry/octree/Simplifier.cpp \
+    src/geometry/octree/ThreadPool.cpp \
+    src/core/math/BrushPainter.cpp \
+    src/core/math/TextureCoordPainter.cpp \
+    src/core/math/Math.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/geometry/Ray.cpp \
+    src/core/math/geometry/Transformation.cpp \
+    src/geometry/brushes/brush/SimpleBrush.cpp \
+    src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.cpp \
     -pthread -lstb -lz \
     -o "$OUT"
 

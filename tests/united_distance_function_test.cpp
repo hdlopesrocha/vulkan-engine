@@ -7,12 +7,12 @@
 
 #include <glm/glm.hpp>
 
-#include "../math/geometry/BoundingBox.hpp"
-#include "../math/geometry/BoundingCube.hpp"
-#include "../math/geometry/BoundingSphere.hpp"
-#include "../math/geometry/Transformation.hpp"
-#include "../sdf/operations/UnitedDistanceFunction.hpp"
-#include "../sdf/primitives/SphereDistanceFunction.hpp"
+#include "src/core/math/geometry/BoundingBox.hpp"
+#include "src/core/math/geometry/BoundingCube.hpp"
+#include "src/core/math/geometry/BoundingSphere.hpp"
+#include "src/core/math/geometry/Transformation.hpp"
+#include "src/geometry/sdf/operations/UnitedDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/SphereDistanceFunction.hpp"
 
 namespace {
 

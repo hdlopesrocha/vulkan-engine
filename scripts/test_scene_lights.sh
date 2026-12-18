@@ -9,34 +9,34 @@ cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/scene_lights_test"
 g++ -std=c++20 -O2 -Wall -Wextra -I. \
     tests/lighting_collection_test.cpp \
-    lighting/Light.cpp \
-    lighting/DirectionalLight.cpp \
-    lighting/PointLight.cpp \
-    lighting/LightCollection.cpp \
-    math/Math.cpp \
-    math/geometry/AbstractBoundingBox.cpp \
-    math/geometry/BoundingBox.cpp \
-    math/geometry/BoundingCube.cpp \
-    math/geometry/BoundingSphere.cpp \
-    math/geometry/Transformation.cpp \
-    models/tree/TreeLightEmitter.cpp \
-    scenes/SceneEnvironment.cpp \
-    scenes/SceneLightPresets.cpp \
-    vulkan/ubo/LightingUpload.cpp \
-    weather/AtmosphericSdfSettings.cpp \
-    weather/AuroraSettings.cpp \
-    weather/DustSettings.cpp \
-    weather/MoonSettings.cpp \
-    weather/MoonRuntime.cpp \
-    weather/MoonPreset.cpp \
-    weather/NightSettings.cpp \
-    weather/SnowSettings.cpp \
-    weather/StarSettings.cpp \
-    weather/WeatherPreset.cpp \
-    weather/WeatherSeason.cpp \
-    weather/WeatherState.cpp \
-    weather/WeatherSystem.cpp \
-    weather/WeatherTimeOfDay.cpp \
+    src/world/lighting/Light.cpp \
+    src/world/lighting/DirectionalLight.cpp \
+    src/world/lighting/PointLight.cpp \
+    src/world/lighting/LightCollection.cpp \
+    src/core/math/Math.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/Transformation.cpp \
+    src/world/trees/TreeLightEmitter.cpp \
+    src/world/scenes/SceneEnvironment.cpp \
+    src/world/scenes/SceneLightPresets.cpp \
+    src/render/gpu/ubo/LightingUpload.cpp \
+    src/world/weather/AtmosphericSdfSettings.cpp \
+    src/world/weather/AuroraSettings.cpp \
+    src/world/weather/DustSettings.cpp \
+    src/world/weather/MoonSettings.cpp \
+    src/world/weather/MoonRuntime.cpp \
+    src/world/weather/MoonPreset.cpp \
+    src/world/weather/NightSettings.cpp \
+    src/world/weather/SnowSettings.cpp \
+    src/world/weather/StarSettings.cpp \
+    src/world/weather/WeatherPreset.cpp \
+    src/world/weather/WeatherSeason.cpp \
+    src/world/weather/WeatherState.cpp \
+    src/world/weather/WeatherSystem.cpp \
+    src/world/weather/WeatherTimeOfDay.cpp \
     -lz \
     -o "$OUT"
 "$OUT"

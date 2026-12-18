@@ -2,7 +2,7 @@
 # Headless benchmark for the universal procedural SDF Materials scene
 # (conservative Lipschitz bounds + live 3D SDF geometry) on the real GPU.
 #
-# Each case runs the real app (hidden UI, no vegetation/trees) with
+# Each case runs the real app (hidden UI, no src/world/vegetation/trees) with
 # VULKAN_BENCH_REPORT=1 and captures the GPU frame/traversal/solid means and
 # medians reported by the [Bench] shutdown line, plus a screenshot and log.
 # The persistent isolated CWD/cache is reused across cases so first-use RADV

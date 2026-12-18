@@ -16,7 +16,7 @@ Examples
     ./scripts/fetch_osm_forest.py --site madeira --keep-raw /tmp/madeira_forest.json
 
 The Overpass bbox of each site covers its scene crop; the crop filter uses the
-UTM extents from scenes/LisbonGeoreference.hpp and scenes/MadeiraGeoreference.hpp
+UTM extents from src/world/scenes/LisbonGeoreference.hpp and src/world/scenes/MadeiraGeoreference.hpp
 so the stored file matches the scene exactly.
 """
 
@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 
 # ---------------------------------------------------------------------------
-# Scene crops. Keep in sync with scenes/<Scene>Georeference.hpp.
+# Scene crops. Keep in sync with src/world/scenes/<Scene>Georeference.hpp.
 # ---------------------------------------------------------------------------
 SITES = {
     "lisbon": {

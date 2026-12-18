@@ -7,18 +7,18 @@ OUT="${TMPDIR:-/tmp}/open_world_sdf_test"
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/open_world_sdf_test.cpp \
-    math/OpenWorldSurface.cpp \
-    scenes/OpenWorldTerrainConfig.cpp \
-    sdf/core/SDF.cpp \
-    sdf/operations/IntersectedDistanceFunction.cpp \
-    sdf/primitives/BoxDistanceFunction.cpp \
-    math/geometry/Transformation.cpp \
-    math/geometry/BoundingSphere.cpp \
-    math/geometry/BoundingCube.cpp \
-    math/geometry/BoundingBox.cpp \
-    math/geometry/AbstractBoundingBox.cpp \
-    math/geometry/Geometry.cpp \
-    math/Math.cpp \
+    src/world/terrain/OpenWorldSurface.cpp \
+    src/world/scenes/OpenWorldTerrainConfig.cpp \
+    src/geometry/sdf/core/SDF.cpp \
+    src/geometry/sdf/operations/IntersectedDistanceFunction.cpp \
+    src/geometry/sdf/primitives/BoxDistanceFunction.cpp \
+    src/core/math/geometry/Transformation.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/Math.cpp \
     -lstb -lz \
     -o "$OUT"
 

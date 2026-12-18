@@ -1,0 +1,285 @@
+# `src/world/scenes/`
+
+All scene code: the Vulkan-free `Scene` documents (`Scene`, `LocalScene`,
+`RemoteScene`), the loader contract and every concrete loader, the
+application-side scene lifecycle (`SceneManager`, `SceneTab`, `SceneType`,
+`SceneTypeRegistry`), the
+scene material table and Main's infinite-terrain listener. The folder
+deliberately mixes Vulkan-free documents that the headless server and offline
+exporters share with app-only managers, so it is the scene *code* folder, not
+the saved `.scene` bundle directory: bundles are read and written through
+`LocalScene` but are not stored here.
+
+**API reference:** [API.md](API.md)
+
+> **Module boundaries:** `SceneManager`, `SceneTab`, `SceneTypeRegistry` and
+> `SceneMaterialController` live in `src/app/scenes/`; `SceneMaterialTable`
+> and its descriptors live in `src/geometry/materials/`;
+> `SceneDebugOverlayController` and `World` live in `src/render/scene/`;
+> `ChunkProtocol`/`ChunkRecord`/`SceneMetaLayer`/`MeshData` live in
+> `src/world/scenes/remote/protocol/`; `BlenderExport` lives in
+> `src/world/scenes/export/`; `TestShape` lives in `src/core/types/`.
+
+
+## Contents
+
+| File / folder | Purpose |
+|---|---|
+| `SurfaceMappingTestLoader.hpp/.cpp` | Dedicated `surface-mapping` test scene (A sphere, B torus, C complex rock terrain, D recursive SDF CSG, E wavy chunk/LoD terrain slab) sharing one material so mapping modes can be compared without geometry/material changes; the default rock material is organic/natural (SDF Surface-Following per-material default), while `VULKAN_SURFACE_MAPPING_MODE` assigns that algorithm to every material for triplanar/sdf/spline benchmarks; `VULKAN_SURFACE_MAPPING_SCENE=1` or `VULKAN_GENERATE_SCENE=surface-mapping`. |
+| `Scene.hpp/.cpp` | Abstract scene: dynamic layer list, loader entry point, chunk-topology flattening, SDF region/raymarch tables, debug cube walks, layer id constants, scene-owned `LightCollection`, and the per-scene `SceneEnvironment` (weather system + sky/cloud/atmosphere/water/wind blocks). |
+| `SceneEnvironment.hpp/.cpp` | Scene-owned weather document: `SkySettings`, `CloudSettings`, `AtmosphereSettings`, per-layer `WaterSettings`, `WindSettings`, the scene's own `weather::WeatherSystem`, and an `initialized` flag. `copyLiveToSceneEnvironment` / `copySceneEnvironmentToLive` mirror the live renderer/widget blocks on deactivate/activate so every tab keeps its own look. |
+| `SceneLightPresets.hpp/.cpp` | Authored per-scene light configurations (`applySceneLightPreset`), including the neutral default, terrain-scene suns, the Desert sun and the Lighting Test's directional + five point lights. Presets replace, never append. |
+| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. It adopts the app-global tree layers through `addGlobalLayers` and preserves them across reset/save/load/pool shutdown; `removeGlobalLayers` drops them from a single scene (Lisbon/Madeira/Open World/Dynamic Materials and the isolated test/music/pattern scenes do not adopt the shared forest; those terrain scenes build their own scene-local forests instead). Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision; while walking stored nodes it records each layer's referenced procedural brush bases and raw brush indices (`OctreeRaymarchTable::layerProceduralBrushes`/`layerBrushIndices` and their `activeProceduralBrushes`/`activeBrushIndices` unions) so the app can scope procedural SDF/variant state without rescanning all profiles. It also owns the scene-local forest late-binding drain: `loadScene` takes a loader's still-running `sceneforest::SceneForestBuild`, attaches the finished units to the matching layers on a scene thread, exposes `sceneForestRevision()` as the poll and bumps `sceneForestRevision()` once after the far batch so the host rebuilds the SDF table. `loadScene` logs the loader-side raymarch root budget (`kSceneRootBudget = 32`, `kRendererRootLimit = 32`) so a scene cannot silently exceed it. |
+| `GlobalTrees.hpp/.cpp` | App-global procedural biome forest for Main: owns the nine shared tree `Layer`s (ids 3..11), starts its background build lazily when a Main tab adopts it, uses the shared `BiomeTreeCache`, builds near-first and publishes each finished family/generation unit onto its shared layer as it completes (the host's per-frame asset sync and raymarch signature then show it), keeps `publish()` as the final main-thread completion step and stops the octree pools at shutdown. Vulkan-free. |
+| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp` | Shared forest build used by `GlobalTrees` and the Lisbon/Madeira loaders: places the forest with `treeimpostor::findBiomeForests` (32 m cell scatter inside an OSM mask, grove patches otherwise), takes the cached nine tree models, creates one shared local-space leaf-card set per unit (reused by every tree transform) plus the per-place impostor instances, and stamps the SDF into the target octrees. `memorySafeTreesPerFamily()` caps authored defaults (13,100/family for Lisbon/Madeira, 5,000 for Main and the Open World scene-local forest) by system RAM and the measured 15,000-tree ceiling; an explicit `VULKAN_TREES_PER_FAMILY` bypasses the guard for density measurements. The scene path resets each target to the terrain's root cube and uses the scene's own DEM height function. `BuildSettings::prioritizeView` + `preferredCenter` start the units nearest the view first and `UnitCompleteCallback` reports each finished unit while the far ones still stamp; placement, per-layer instance order, stamp work and the returned assets are unchanged. Each unit log carries the stamp split `sdf <busy> s, foliage <busy> s` (tree SDF apply vs leaf-card builder), added only as benchmark instrumentation. `BuildSettings::forestMask` optionally constrains placement to an OSM woodland mask (Lisbon/Madeira). `SceneForestBuild` is the off-thread wrapper: `launch()` resets the target roots on the calling (content) thread and starts the build; `waitForUnit`/`takeCompleted`/`finish` hand the finished units and the final `Assets` to the owning drain, which is what makes the scene load stop blocking on the far families. |
+| `BiomeTreeCache.hpp/.cpp`, `BiomeTreeModel.hpp` | App-owned cache of baked tree models (generated `TreeHandler` + immutable `LayerImpostorAtlas`), keyed by stable `treeGenerationConfig()` hash plus atlas family/tint so species/age/noise/growth/LOD variants cannot collide. `getOrBuild()` returns the nine-model set for a settings configuration; `getOrBuildModel()` shares one immutable model per config with synchronized cancellation-aware builds. Thread-safe lazy build. |
+| `PlantCache.hpp/.cpp` | App-owned cache of the eight baked desert plant models (`plantbiome::PlantFamily` × `kPlantGenerations`): generates each plant, bakes its 12×4 impostor atlas with the plant `bakeAtlas` overload and stores it as a `sceneforest::BiomeTreeModel`. Thread-safe lazy build; `VULKAN_PLANT_BAKE_UNITS` bounds the bake workers. |
+| `RemoteScene.hpp/.cpp` | `Scene` backed by the chunk-streaming server; downloads the snapshot, replays records through stub nodes and receives live batches on a receiver thread. |
+| `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor and foliage bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
+| `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog`; owns the camera-following `InfiniteTerrainListener`. The biome trees are no longer part of this loader — `GlobalTrees` builds them lazily when a Main tab adopts the shared layers. |
+| `OpenWorldTerrainConfig.hpp/.cpp` | Real-world Open World scale constants and the single `OpenWorldSurface::Parameters` factory shared by the terrain SDF, water clip, scene-local forest heightmap and tests: 8,192 m square map at 16 m tiles, 512 m nominal relief, 4,096 m base wavelength, 160 m ridged mountains, 0 m water, biome flat-field target 0.25 m and the aligned 8,192 m root cube. |
+| `OpenWorldLoader.hpp` | Inigo Quilez fBM SDF open world using `OpenWorldTerrainConfig`: an 8,192 m real-world square terrain with 512 m metre-scale relief and map-preserving capped-cylinder columns (column grid baked over the map box at tile spacing), clipped by the map box, with an exact shoreline water clip (inset water box, zero-bias terrain difference). Enables biome-gated open-field flattening to the 0 m water level (0.25 m lift; mountain biomes stay steep and may rise at the water) and ridge/erosion-mimic mountain shaping (domain-warped ridged fBm plus carved gullies/spurs). Builds a **scene-local** nine-layer forest from the same `OpenWorldSurface` heightmap on the 32 m eligible-cell lattice (5,000/family request under the shared memory guard, late-bound through `SceneForestLateBinding` from the loader camera) so realistic-metre trees follow the rendered open-world terrain. Optional `setTerrainBrushIndex()` stamps with an explicit brush/material index. |
+| `LandmarkLayer.hpp` | Header-only `{ Layer::Id id; const char* name; }` record for the five Lisbon landmark layers appended before the scene forest roots. |
+| `LisbonLoader.hpp` | Real-world Lisbon scene: a 40 x 50 km UTM 29N crop built at runtime by opening the zipped EU-DEM tiles one by one through GDAL and warping the mosaic in memory, the Tagus/Atlantic water volume, OSM inland-water stamped into the transparent layer, a terrain paint and a scene-local nine-layer biome forest both driven by the OSM woodland mask (terrain: `LisbonBrush`, 32 m OSM cell scatter) and the five per-scene landmark layers (`Cristo Rei`, `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`, `Padrão dos Descobrimentos`); forest and landmark layers use near-SDF/far-impostor hand-off. |
+| `LisbonGeoreference.hpp` | UTM crop bounds, landmark coordinates/yaw and bridge bearing shared by the loader and `src/world/`. |
+| `MadeiraLoader.hpp` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles under `assets/osm/heightmaps/madeira/`, opened one by one through GDAL and warped to UTM 28N at 200 m; terrain painted by `MadeiraBrush` from the OSM woodland mask, OSM inland water stamped into the transparent layer, Atlantic water and a scene-local nine-layer biome forest scattered one tree per 32 m cell of the same mapped woods, `docs/handbook/chapters/world/21-vegetation-trees-foliage.tex` covering why the stamp/node/card budgets cap that count. |
+| `MadeiraGeoreference.hpp` | UTM 28N centre, 112 x 88 km crop, 200 m grid, elevation range and `utmToWorld`. |
+| `DesertLoader.hpp/.cpp` | Procedural desert biome scene: 1.6 km dune heightfield painted with `Sand_007`, nine Fibonacci-disc canyon-rock outcrops (`SimpleBrush(15)`), and eight scene-local plant layers (ids 17..24) for the four Fibonacci-patterned plant families × two generations. Places 10 instances per layer (two showcase rings in front of the camera plus a Fibonacci-disc scatter filtered by slope/rock exclusion/min spacing), stamps one whole-plant capsule union per instance, builds one shared leaf-card template per layer and attaches one baked `LayerImpostor` per layer through `layerImpostors()`/`layerFoliage()`. `VULKAN_NO_PLANTS` and `VULKAN_PLANTS_PER_LAYER` control the population. |
+| `TestSceneLoader.hpp`, `TestScene.hpp` | Test-object loader and its document: single-shape mode stamps the selected `TestShape` (the enum itself stays in `src/world/scenes/test/TestShape.hpp`) at the origin, with per-shape camera framing. The default/first shape is `Cube` (128 m box, triplanar mapping, default brush 7) framed from a three-quarter pose showing all three faces for loaded/procedural comparison. The `Text` entry carries `src/core/types/TestTextConfig.hpp` through the loader and uses the font dimensions for framing; `setMaterialBrushes()` forwards the per-role loaded/procedural overrides to the catalogue. |
+| `TestShapeMaterials.hpp/.cpp` | Per-role Test-scene material catalogue: `kNoTestMaterialOverride` sentinel (`0x7fffffff`), `TestShapeMaterialRole { label, defaultBrush }`, role counts (0 for video shapes, 2 for Grass/Sand Sphere and Composite Blend, otherwise 1) and default role descriptors (`testShapeMaterialRoleCount()`, `testShapeMaterialRole()`). |
+| `TestObjectCatalog.hpp` | Shared catalogue that stamps every test shape (including generated trees) into layer octrees; inherited by the Main and Test loaders, with the Test loader stamping the selected entry. `materialBrushes` / `materialBrush(role, default)` apply per-role loaded or procedural brush overrides to every `SimpleBrush`, tree-handler bark, `SvgBrush`, pattern and SDF material. `TestShape::Text` builds one `text::GlyphDistanceFunction` from `text::FontFace` and stamps it, with a requested-height-based octree tile and the exact glyph AABB. `TestShape::RevolveX` shapes the glyph `X` and revolves its `text::GlyphProfile2D` outline around local Y; the catalogue also stamps the analytic `RevolvedVesica`, `TriangularPrism`, `HexagonalPrism`, `Prism3`..`Prism10` (generic N-sided prisms using `PrismDistanceFunction`), `CappedTorus` and `ChainLink` fields and a twisted cube for `TestShape::Twist`. The three video-sphere and three video-cube entries stamp no geometry: they select dedicated Normal-blended slot 0/1/2 materials and `VideoRenderer`'s analytic-SDF raymarch pass (one triplanar colour repeat per 40 m radius/half extent); the original demo video cube keeps the octree path with a separate Screen-blended material. |
+| `MusicSceneLoader.hpp`, `MusicScene.hpp` | Music-reactive scene: seven horizontal capsules on nine secondary-SDF pattern slots, with its descriptor and camera pose. |
+| `PatternTestLoader.hpp`, `BlendTestLoader.hpp`, `DisplacementTestLoader.hpp` | Focused deterministic test scenes for pattern displacement, smooth blending and true displacement without the full catalogue build. |
+| `SdfMaterialTestLoader.hpp` | Dedicated `sdf-materials` test scene (display **SDF Materials**): nine world-space pads through the normal octree/procedural-brush path (brick wall/floor base 57, repeated pebble ground 49, rock slab/boulder 7, grass/soil 3, snow pad/drifts 9, wet mud/rocky mud/wet pebble 70/48/72, four-quadrant mixed composition, repetition stress wall/slab, chunk/LOD rock pad), 2048 m root cube (1024 m half-extent); `VULKAN_SDF_MATERIALS_TEST=0..8` or `VULKAN_SDF_MATERIAL_TEST=0..8` frames one pad, `VULKAN_SDF_MATERIAL_SCENE=1`/`VULKAN_GENERATE_SCENE=sdf-materials`. Live SDF displacement is enabled by default for this scene unless `VULKAN_DISPLACEMENT=0`; generation replaces SDF materials with live 3D CSG/shift geometry. |
+| `ProceduralTextureLabLoader.hpp` | Dedicated `procedural-texture-lab` viewer loader (display **Procedural Texture Lab**): one viewer object at the origin stamped with the reserved lab brush (`makeLabBrush()`, base 253), curated existing TestShape catalogue shapes plus lab RoundedCube/Plane/Extend/Sphere CPU SDF shapes, optional catalog object scale/Euler rotation, and a framing camera pose. Material/parameter edits are GPU-only; shape/transform edits rebuild in place with `keepCamera=true`. |
+| `RealismTestLoader.hpp` | Dedicated `realism` visual-realism scene (display **Realism Test**): 1024 m root cube with a low basin bed, tilted beach and real water layer (`octrees[1]`, top y=0) for shoreline foam/depth tests; wet mud and wet shoreline rocks; stacked layered rock formation and boulders; soil/gravel/grass pad with embedded pebbles and surface roots; flat/tilted snow plus bare tilted rock; imperfect brick wall + plinth; distant pillars for haze/cloud shadows. Loaded material brushes by default, `VULKAN_REALISM_PROCEDURAL=1` selects the procedural MSB counterparts; `VULKAN_REALISM_TEST=1`/`VULKAN_GENERATE_SCENE=realism` selects the scene and `VULKAN_REALISM_VIEW=0..3` selects overview/shoreline/wall/snow-wet cameras. |
+| `LightingTestLoader.hpp` | Dedicated ray-marched lighting scene: a 1200 m ground slab plus sphere, boxes, capsule, cylinder and torus at different heights/orientations, framed to show directional/point illumination, attenuation and overlapping shadows. Its `lighting-test` preset owns one directional key and five coloured point lights (different positions, colours, intensities and attenuation models); all runtime control is the normal Light widget. |
+| `InfiniteTerrainListener.hpp/.cpp` | Extends the Main height field around the camera: one smooth heightmap volume per update after an occupancy probe (coverage radius horizontally, map-ball radius vertically), using the initial map sphere for the probe height and plane, deferred until after submission. |
+| `InlandWaterStamp.hpp/.cpp` | Stamps OSM lake/reservoir polygons and river/stream/canal ribbons into a scene's TRANSPARENT octree as water SDFs applied on 8 m stamp tiles with `SimpleBrush(1)`. Lakes fill to their highest shore sample; rivers are road-SDF ribbons over a 10 m resampled centreline, each section filled to the highest terrain across the ribbon (45°-clamped slope times half width) plus a ±30 m longitudinal max window, and stamped as a 16 m deep prism (top at the water level) so the march's distance LOD cannot sample over them. The opaque layer is not carved: subtracting the footprint makes the SDF raymarch drop the refined region. Lakes get a 28 m radius boost (4 m base + 24 m extra; override with `VULKAN_OSM_WATER_RADIUS`); rivers are stamped 48 m wide (a wider OSM `width` tag wins). |
+| `DynamicMaterialsLoader.hpp` | Dynamic Materials scene loader (`dynamic-materials`, display **Dynamic Materials**): thin `OpenWorldLoader` subclass whose constructor sets `terrainBrushIndex = makeProceduralBrush(LAND_BRUSH_INDEX)` (MSB | 255, base 255), reusing the Open World terrain/water/octree/camera and scene-local forest configuration with procedural LandBrush classification. |
+| `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 113 texture triples, 33 terrain-mix brush slots (the old generated mixer layers are now evaluated by `SceneMaterialGroups`), stable `kSceneLayerBark*` and ground-cover indices (the Forest Floor group members 67/68/69 that the OSM woodland brushes paint) and the default `MaterialProperties` table shared with the headless paths. Organic/natural source families (Ground, Grass, Rock, Sand, Mud, Gravel, Wood, Bark, Organic) and all terrain-mix layers default to per-material SDF Surface-Following; man-made families default to Triplanar. |
+| `SceneMaterialGroups.hpp/.cpp` | Builds the built-in `MaterialMixLibrary` for the terrain palette: 15 Material Groups (Grass, Rock, Soil, Sand, Mud, Forest Floor, Moss, Gravel, Wet Gravel, Wet Rock, Leaves, Snow, Paving, Canyon Rock, Ground Grass) with up to four variations each (32 unique variation material indices, all fitting the generator's 41-layer procedural cache), one group mixer and an aggregate `{grass, bush, ground, tree}` vegetation-density vector plus a tint/canopy vector. It also registers the 33 Terrain Group Mixers on the legacy mixer slots (plus four reusable extra definitions: Grass + Soil, Soil + Mud, Rock + Soil, Grass + Forest Floor), so brush indices and LandBrush assignments do not change; those 33 legacy mixer texture layers are also reused as procedural cache storage. |
+| `SceneVegetationRules.hpp/.cpp` | Authored material-to-vegetation rules for the built-in groups: a `VegetationRule` list per group id (Grass, Ground Grass, Forest Floor, Leaves, Soil, Rock, Moss, Sand, Mud, Gravel), forest configurations for the five tree-bearing groups (Forest Floor uses the dense archetype with the densest understory rules, because the OSM woodland brushes paint that group) and the four editable archetypes (`sparse`/`medium`/`dense`/`very dense`) returned by `sceneForestConfigurations()`. |
+| `SceneManager.hpp/.cpp` | Tab list, deferred switch/close/new/load requests, background content build, content state/error and the main-thread `poll()`. `requestTestShape` snapshots tree inputs, single-glyph text inputs and the two-slot per-role material brushes; `setActiveTestTextConfig` keeps non-active edits on the tab. The host boundary lives in `SceneHost.hpp`, the per-build snapshot in `LoadContext.hpp`. |
+| `SceneHost.hpp` | Application-side hooks implemented by `MyApp`: quiesce/rebuild GPU state, fill load options, snapshot layer handlers and switch tabs. |
+| `LoadContext.hpp` | Per-build snapshot of layer handlers, material slots and settings handed to the content build thread. |
+| `SceneTab.hpp/.cpp` | One scene document: owned `World`, persisted `Camera`, type id, selected `TestShape`, tree parameters, single-glyph text inputs, per-role `testMaterialBrushes` (`{kNoTestMaterialOverride, kNoTestMaterialOverride}` default), source path, ready flag and the loader kept alive for persistent listeners. |
+| `VisibilityTestLoader.hpp` | Deterministic validation scene for the ray visibility/opacity system (`VULKAN_VISIBILITY_TEST=1`): three overlapping solid plates using the appended RGBA8 alpha test material in front of an opaque backdrop plus opaque framing posts, in a 2048 m root cube sized so no stamp's bounding sphere doubles the root. `VULKAN_VISIBILITY_TEST_WATER=1` adds a horizontal water-root slab behind the plates and looks down through them, exercising the compact transparent-solid → water continuation. Only active in that test mode; appends `assets/textures/VisibilityTest/COLOR.png` as the last source triple and paints with its material index. |
+| `SceneType.hpp` | Built-in type ids (`empty`, `main`, `open-world`, `dynamic-materials`, `lisbon`, `madeira`, `desert`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`, `visibility-test`, `lighting-test`, `sdf-materials`, `realism`), factory/presentation metadata (`testShapePicker`, `musicReactive`, `editable`, `globalForest`, `sceneForest`) and the `SceneType` value. |
+| `LoadOptions.hpp` | Loader parameters resolved on the main thread (selected test shape, material slots, per-role `testMaterialBrushes`, settings pointer, tree and text-glyph inputs, foliage snapshot, shared tree/plant caches, keep-camera flag). |
+| `SceneTypeRegistry.hpp/.cpp` | Registry of procedural scene factories and `SceneTypeRegistry::builtins()`. |
+| `SceneMaterialController.hpp/.cpp` | Owns the fourteen secondary-SDF pattern material slots: authored catalogue defaults vs MusicScene axis/displacement setup (first nine slots), plus per-frame music modulation from `MusicAudioFrame`. |
+| `MusicAudioFrame.hpp` | Compact per-frame music analysis (amplitude, bass/mid/high, beat, playing) consumed by the material layer. |
+| `SceneDebugOverlayController.hpp/.cpp` | Keeps SDF-cube and mesh bounding-box debug overlays in sync with their settings; toggling on performs the one-shot chunk collection. |
+| `SceneWindowLayout.hpp` | Header-only binary split-tree layout for tiled scene panes: open/close/focus/maximize, flattened pane rectangles and draggable splitter handles. |
+
+## Notes
+
+- `VULKAN_NO_INLAND_WATER=1` is a headless load-time escape hatch accepted by
+  `LisbonLoader`/`MadeiraLoader`: it skips only the CPU-heavy OSM inland-water
+  body stamping (several minutes on the reference host) while preserving the
+  default scene for normal runs; controlled A/B benchmark matrices apply it
+  identically to every configuration.
+- `SceneLoaderCallback` is the loader contract: `SceneManager` looks a type up
+  in its `SceneTypeRegistry`, the type's factory creates a loader, and the
+  loader populates the tab's layer octrees and supplies optional impostor
+  assets, foliage assets, a camera pose and a persistent event listener. The
+  application supplies GPU wiring through the `SceneHost` interface, so the
+  documents and managers here stay CPU-only.
+- Landmark geometry lives in [`src/world/`](../models/README.md)
+  (`models/statues`, `models/buildings`, `models/infrastructure`); Lisbon
+  appends five named per-scene Solid layers, `Cristo Rei`,
+  `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`
+  and `Padrão dos Descobrimentos`, in `MyApp::prepareContentLoad` before the
+  build. The loader receives their positional ids/names through
+  `SceneLoaderCallback::setSceneLayers`, stamps them with no-op chunk
+  collectors and returns near/far impostor bindings with
+  the two independent gates; the raymarch table renders the real SDF and
+  `TreeImpostorRenderer` the billboard.
+- `GlobalTrees` is app-owned, not tab-owned: `MyApp` constructs it once, injects
+  the same `Layer` objects into every terrain `LocalScene` that sets
+  `SceneType::globalForest` (Main and an unknown/loaded file)
+  through `SceneHost::tabCreated`/`installGlobalLayers`, and publishes the
+  finished assets from `postSubmit`. Its build starts lazily on the first tab
+  that adopts it, so Lisbon/Madeira/Test/Open World tabs do not pay for the
+  shared Main forest; Open World and Dynamic Materials build scene-local
+  forests from their own real-world `OpenWorldSurface` heightmap.
+  `Scene::globalLayerCount/globalLayerAt` expose that subset to the Layers
+  widget. Global layers are marked `Layer::isGlobal()` and are skipped by
+  per-scene reset, save and shutdown.
+- The forest builder is view-ordered and can publish per unit. `GlobalTrees`
+  enables `BuildSettings::prioritizeView` from the Main framing point `(0,0,0)`
+  (the app-global forest has no loader camera), Lisbon/Madeira/Open World from
+  their `cameraPose().position`; the unit whose nearest trunk is closest starts
+  first. At most `VULKAN_TREE_STAMP_UNITS` workers stay alive and
+  `build()` reports each finished unit through `sceneforest::UnitCompleteCallback`
+  on its own thread, so no per-unit callback runs concurrently. `GlobalTrees`
+  uses that callback to attach impostor/leaf-card assets and enable the shared
+  layer unit by unit. The active scene's existing per-frame
+  `refreshTreeImpostorAssets()` / `refreshTreeFoliageAssets()` and the
+  `impostor` bit in `raymarchLayerSignature()` see the new assets without any
+  `MyApp` change, so the real SDF, cards and billboards of the near family
+  appear while the far units still stamp. An attach can cost one raymarch
+  revision and one leaf-card buffer rebuild, but the host debounces to one build
+  in flight, so units that finish in the same stamp wave (the default six slots)
+  coalesce into a single revision and time-to-first-forest is bought with a
+  couple of revisions rather than one per family. The final `publish()`
+  re-attaches every unit idempotently (same `LayerImpostor` pointer, so the GPU
+  impostor renderer skips the upload), and the finished state is unchanged.
+  `VULKAN_TREE_NO_PROGRESSIVE_PUBLISH` keeps the near-first order but restores
+  the single post-completion publish, which is the switch for captures that
+  compare frames across runs (`scripts/test_trees.sh` determinism).
+  Lisbon/Madeira use the same ordering and the same per-unit reporting, but
+  `sceneforest::build` no longer runs on the content thread: the loader calls
+  `sceneforest::SceneForestBuild::launch` and returns, then
+  `LocalScene::loadScene` takes the job through
+  `sceneforest::SceneForestLateBinding` and drains it on a scene-owned thread.
+  The drain attaches the first finished (nearest) unit's cards/impostors as
+  soon as it lands and batches the remaining units when the build ends. The SDF
+  table revision is deliberately coalesced to that batch (`sceneForestRevision()`
+  bumps once): rebuilding while the nine stamp workers still run caused a
+  measured 500 ms frame class, while the near family's cards and billboards are
+  visible without the table. Units are resolved by octree identity, so a layer
+  removed or a bundle reloaded after `loadScene()` drops the unit instead of
+  attaching it to a foreign octree; the final `Assets` snapshot is reconciled
+  idempotently, which makes the settled state identical to the synchronous path.
+  `loadScene` therefore returns before the far families finish: `SceneManager`
+  marks the tab ready and the first table revision is built from the terrain
+  and landmarks. `LocalScene::sceneForestRevision()` reports when the far forest batch has
+  attached, so the host knows a settled forest is ready for table rebuilds and
+  the agent's content gate;  `VULKAN_TREE_SYNC_FOREST` restores the historical blocking build for a
+  load-time A/B.
+  `VULKAN_TREE_NO_VIEW_ORDER` disables just the ordering (same content,
+  canonical order) for an A/B; `VULKAN_NO_TREES` remains the exact no-forest
+  path.
+- Lisbon, Madeira, Open World and Dynamic Materials set
+  `SceneType::sceneForest`: `MyApp` adds their nine scene-local tree layers
+  (ids 3..11) before the content build, and the loader starts a
+  `sceneforest::SceneForestBuild` on its own height function (the shared DEM
+  raster + OSM mask for Lisbon/Madeira, the shared real-world
+  `OpenWorldSurface` heightmap and aligned 8,192 m root cube for Open
+  World/Dynamic Materials; the job owns all inputs, never a loader local). The
+  global forest stays off for those types. Test/Music/pattern types set both
+  flags false, so a TestScene capture stays at 2 roots / ~900 nodes instead of
+  11 roots / ~220k nodes and cannot trip the GPU watchdog.
+  `BiomeTreeCache` generates and bakes the nine models once (default four
+  `VULKAN_TREE_BAKE_UNITS`); every later scene forest only creates instance
+  lists and stamps them (default six `VULKAN_TREE_STAMP_UNITS`), so a scene
+  switch no longer pays the 9--12 s generation/atlas bake again. The cached
+  `LayerImpostorAtlas` data is shared by Main, Lisbon and Madeira; each layer
+  keeps only its own `LayerImpostorInstance` list and `LayerFoliage` cards.
+  Lisbon and Madeira point `BuildSettings::forestMask` at the 100 m
+  `ForestMask` built from their `assets/osm/forest/<scene>_forest.geojson`, so the
+  forest follows the mapped woodland instead of the grass-material bands; the
+  mask replaces the grass gate with a land/slope gate, and the mapped woodland
+  is covered by a 32 m cell scatter whose three family passes split the cells by
+  hash (authored defaults: Lisbon and Madeira 13,100 trees per family, 39,300
+  total, clamped by `memorySafeTreesPerFamily()` to a host-memory-safe budget
+  before the build starts). The forest's SDF
+  stamp and node budget, not the placement, bound that budget; see
+  `docs/handbook/chapters/world/21-vegetation-trees-foliage.tex`.
+  The forest layers are appended after the Lisbon landmarks, so their roots
+  form the trailing raymarch tail: `MyApp::updateTreeRealLayer` hides a root
+  outside its hand-off, trims the trailing hidden root count and removes
+  the matching leaf-card tail. At the default cameras Lisbon visits 6 of 16
+  roots and Madeira 2 of 11, with the billboards covering the gap up to the
+  1.10/1.30 hand-off hysteresis. `docs/specs/madeira.md` and
+  `docs/specs/lisbon.md` publish the current node counts; Lisbon's scene has 16 roots
+  of the 32-root table.
+- The Desert biome does not use the tree-forest machinery: `MyApp` creates its
+  eight scene-local plant layers (ids 17..24, names from `plantbiome::layerName`)
+  before the load, `DesertLoader` fills them from the shared `PlantCache`
+  models and returns one baked `LayerImpostor`/`LayerFoliage` binding per layer,
+  and `VegetationSampler` skips those plant roots alongside the tree roots.
+  Saved bundles that keep the plant layer names restore the reserved plant ids
+  in `LocalScene::load`; regenerating a tab as another scene type removes the
+  stale plant layers. See [`docs/specs/plants.md`](../docs/specs/plants.md).
+- The scene-local forest drain is bounded by the scene's own lifetime.
+  `LocalScene` stops it before anything that would invalidate the stamps:
+  `loadScene` (a second load must not inherit a build), `load` (bundle layers
+  replace the targets), `resetAllLayers` (it resets the octrees the worker
+  writes), `stopPools` and the destructor. Stopping cancels the builder (it
+  checks the flag between instances and between units) and joins both the
+  drain and the builder, so nothing references a `Layer` or an `Octree` after
+  the scene drops it. Removed layers are retired rather than destroyed, so the
+  worker's target octrees stay alive even if the user deletes a forest layer
+  mid-build; the drain then drops that unit by octree identity.
+- The loader-side raymarch root budget is checked at the end of
+  `LocalScene::loadScene`: it counts the layers the table pass would accept
+  (`Solid`/`Water`, octree present, enabled or impostor-backed) and prints
+  `[LocalScene] raymarch root budget: N/32`. Above
+  `LocalScene::kSceneRootBudget` (32) or `kRendererRootLimit` (32, mirror of
+  `OctreeRaymarchRenderer::SHADER_MAX_ROOTS` / shader `RM_MAX_ROOTS`) it is an
+  error; at 80% or more it warns that there is no headroom for another root
+  layer. The check runs before the tab is marked ready, and the late forest
+  units only set impostors on already-counted layers, so a new landmark cannot
+  grow the root count invisibly.
+- Every `Scene` owns its own lighting and weather document. `Scene::lights()`
+  and `Scene::environment()` return the tab's `LightCollection` and
+  `SceneEnvironment`; `SceneManager` applies the type's light preset when a tab
+  is created or changes type, while an in-place regenerate keeps edited lights.
+  `MyApp` mirrors the live sky/cloud/atmosphere/water/wind blocks into the
+  outgoing scene and restores the incoming one on a tab switch, then rebinds the
+  scene's own `weather::WeatherSystem` and the Light widget. Inactive tabs keep
+  their independent light and weather configuration; no collection or weather
+  system is shared between tabs.
+- `.scene` V6 bundles store the scene-owned light collection, the complete
+  scene weather document (sky/cloud/atmosphere/water/wind plus the scene's
+  WeatherSystem state) after the layer list and before the raw `Settings` blob.
+  V6 appends `ProceduralSdfSettings` after the Settings prefix (V1–V5 Settings tails remain readable); V4 bundles store lights only; V3 bundles no longer store the nine tree layers;
+  V2 bundles that do are still readable (their positions 3..11 are consumed and
+  discarded because the forest is rebuilt at startup). V1-V3 light-less bundles
+  receive the scene-type preset (or the neutral default for a loaded file) and
+  remain readable. The lights and weather always belong to the loaded scene;
+  saving one tab cannot overwrite another tab's configuration.
+- `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event
+  listener (for example the Main scene's infinite terrain) outlives the content
+  build.
+- `MainSceneLoader::loadScene` prints one `[load] <phase> <ms>` line per phase
+  (`terrain`, `props`, `objects`, `water`, `fire+road`, `triangle strips`,
+  `paint boxes`) plus `[load] loader total <ms>`. `GlobalTrees` runs on its own
+  setup thread and prints `[load] global trees placement|bake|stamp|total
+  <ms>`, one `[GlobalTrees] <layer> published at <ms> ms after build start` line
+  per near-first unit and `[load] global trees published <ms>` when the main
+  thread attaches the shared assets (its build prints
+  `[GlobalTrees] near-first stamp order from ...` once). Lisbon/Madeira print
+  `[<Name>Forest] scene forest build started`, one `[<Name>Forest] <layer>
+  completed at <ms> ms` per finished unit and `[<Name>Forest] scene forest
+  build finished|cancelled at <ms> ms`; the scene drain prints `[LocalScene]
+  <Name>Forest unit <slot> ('<layer>') attached at <ms> ms` and `[LocalScene]
+  scene forest late binding complete`, and `loadScene` reports whether the
+  scene forest is still draining plus the raymarch root budget. `MyApp` adds
+  `[load] impostor upload <ms>` for the synchronous GPU mirror that runs on the
+  render thread before the first drawable frame. These lines are the attribution
+  source for the loader budget
+  in
+  [docs/handbook/chapters/quality/25-performance-method-and-measurements.tex](../docs/handbook/chapters/quality/25-performance-method-and-measurements.tex).
+- `SceneManager::stopPools()` is terminal because thread pools cannot restart;
+  it is only for shutdown or the device-lost path.
+- `SceneManager`, `SceneTab`, `SceneTypeRegistry`, `SceneMaterialController` and
+  `SceneDebugOverlayController` are app-only: the Makefile's `SERVER_OBJS`
+  filter excludes their `.o` files from `bin/server`. `Scene`, `LocalScene`,
+  `RemoteScene` and `SceneMaterialTable` are Vulkan-free and are shared with
+  the headless server and the offline Blender exporter.
+- `SceneMaterialTable` must match the texture-array layer order; the CPU
+  `GrassPlacement`/`LandBrush` shader twins and the layer/impostor assets remain
+  in [src/core/io/README.md](../utils/README.md).
+- The tiled workspace and its per-pane rendering are described in
+  [docs/specs/scene-windows.md](../docs/specs/scene-windows.md).
+- Dynamic Materials is registered in `SceneTypeRegistry::builtins()` with display name **Dynamic Materials**; `DynamicMaterialsLoader` constructs with `terrainBrushIndex = makeProceduralBrush(LAND_BRUSH_INDEX)` (MSB set, base 255), reusing `OpenWorldLoader`'s entire real-world terrain/water/octree/camera and scene-local forest configuration and the Open World sun preset. `OpenWorldLoader` accepts valid negative procedural brushes and stamps `SimpleBrush(MSB | 255)`; GPU `LandBrush` classification preserves the MSB on every classified material, and the generator resolves every Material Group variation through its cache (33 reused mixer layers + 8 reserve layers). `MyApp::prepareLoadOptions()` calls `ensureAllGroupMaterials(true)` before the build; loaded textures stay available at MSB-clear indices. See [`docs/specs/procedural_materials.md`](../docs/specs/procedural_materials.md).
+- Test scene materials use `TestShapeMaterials.hpp/.cpp`: video shapes expose no role, most shapes one and Grass/Sand Sphere plus Composite Blend two roles, each defaulting to a loaded brush unless overridden via `LoadOptions::testMaterialBrushes`. `SceneManager::requestTestShape` snapshots the two-slot brush array into the tab and options; `MyApp::prepareLoadOptions()` warms procedural picks and rewrites the shared Grass/Sand `TextureMaterialMixer` entries with per-entry MSB so a multi-material shape can blend loaded and procedural variants. `TestSceneWidget` lists loaded/procedural pairs sorted by base `brushIndex` (MSB ignored) with **Reset Material Picks**; headless runs use `VULKAN_TEST_MATERIAL_BASE`/`_PROC` and `VULKAN_TEST_MATERIAL2_BASE`/`_PROC`.
+- Hierarchical material mixing and material-driven vegetation are built once in
+  `MyApp::setupTexturesFinish`: `buildSceneMaterialMixLibrary` fills the
+  `MaterialMixLibrary` uploaded through `MaterialMixManager`,
+  `buildSceneVegetationRules` fills the app-owned `VegetationDistribution`, and
+  `MaterialVegetationContext` binds that distribution to the CPU
+  `MaterialMixEvaluator` (same two-level masks as the terrain shader). Brush
+  indices stay stable: a plain terrain material keeps its own assignment as its
+  group's pinned variation, and the 33 mixer slots resolve to Terrain Group
+  Mixers instead of pre-generated textures. `GlobalTrees::setVegetationContext`
+  forwards the context into `sceneforest::BuildSettings::vegetation` and then
+  `treeimpostor::findBiomeForests`; `VULKAN_MATERIAL_MIX=0` collapses both
+  mixing levels to the assigned material for the legacy A/B. The library and
+  rule types live in [src/geometry/materials/](../materials/README.md) and
+  [src/world/vegetation/](../vegetation/README.md); the design note is
+  [docs/specs/material_mixing.md](../docs/specs/material_mixing.md).

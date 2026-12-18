@@ -7,26 +7,26 @@ OUT="${TMPDIR:-/tmp}/sdf_shapes_test"
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/sdf_shapes_test.cpp \
-    sdf/operations/RevolveDistanceFunction.cpp \
-    sdf/operations/TwistDistanceFunction.cpp \
-    sdf/primitives/BoxDistanceFunction.cpp \
-    sdf/primitives/CappedTorusDistanceFunction.cpp \
-    sdf/primitives/ChainLinkDistanceFunction.cpp \
-    sdf/primitives/HexagonalPrismDistanceFunction.cpp \
-    sdf/primitives/PrismDistanceFunction.cpp \
-    sdf/primitives/RevolvedVesicaDistanceFunction.cpp \
-    sdf/primitives/TriangularPrismDistanceFunction.cpp \
-    sdf/primitives/Vesica2DDistanceFunction.cpp \
-    text/GlyphCurve.cpp \
-    text/GlyphOutline.cpp \
-    text/GlyphProfile2D.cpp \
-    math/geometry/Transformation.cpp \
-    math/geometry/BoundingSphere.cpp \
-    math/geometry/BoundingCube.cpp \
-    math/geometry/BoundingBox.cpp \
-    math/geometry/AbstractBoundingBox.cpp \
-    math/geometry/Geometry.cpp \
-    math/Math.cpp \
+    src/geometry/sdf/operations/RevolveDistanceFunction.cpp \
+    src/geometry/sdf/operations/TwistDistanceFunction.cpp \
+    src/geometry/sdf/primitives/BoxDistanceFunction.cpp \
+    src/geometry/sdf/primitives/CappedTorusDistanceFunction.cpp \
+    src/geometry/sdf/primitives/ChainLinkDistanceFunction.cpp \
+    src/geometry/sdf/primitives/HexagonalPrismDistanceFunction.cpp \
+    src/geometry/sdf/primitives/PrismDistanceFunction.cpp \
+    src/geometry/sdf/primitives/RevolvedVesicaDistanceFunction.cpp \
+    src/geometry/sdf/primitives/TriangularPrismDistanceFunction.cpp \
+    src/geometry/sdf/primitives/Vesica2DDistanceFunction.cpp \
+    src/geometry/text/GlyphCurve.cpp \
+    src/geometry/text/GlyphOutline.cpp \
+    src/geometry/text/GlyphProfile2D.cpp \
+    src/core/math/geometry/Transformation.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/Math.cpp \
     -lz \
     -o "$OUT"
 

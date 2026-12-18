@@ -21,11 +21,11 @@ cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/visual_realism_test"
 g++ -std=c++23 -O2 -Wall -Wextra -I. \
     tests/visual_realism_test.cpp \
-    services/ProceduralCompositionTechnique.cpp \
-    services/ProceduralTextureCatalog.cpp \
-    services/ProceduralTextureFamily.cpp \
-    services/ProceduralSdfBounds.cpp \
-    services/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/ProceduralCompositionTechnique.cpp \
+    src/geometry/procedural/ProceduralTextureCatalog.cpp \
+    src/geometry/procedural/ProceduralTextureFamily.cpp \
+    src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralTextureSettings.cpp \
     $(pkg-config --cflags --libs vulkan) -o "$OUT"
 "$OUT"
 

@@ -22,22 +22,22 @@
 
 #include <glm/glm.hpp>
 
-#include "../math/geometry/BoundingBox.hpp"
-#include "../math/geometry/BoundingCube.hpp"
-#include "../math/geometry/BoundingSphere.hpp"
-#include "../math/geometry/Transformation.hpp"
-#include "../models/tree/TreeGeometry.hpp"
-#include "../models/tree/TreeHandler.hpp"
-#include "../models/tree/TreePresets.hpp"
-#include "../models/tree/TreeSegment.hpp"
-#include "../painters/brush/SimpleBrush.hpp"
-#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
-#include "../sdf/operations/AddSignedDistanceOperation.hpp"
-#include "../sdf/operations/MultiUnionDistanceFunction.hpp"
-#include "../sdf/primitives/SphereDistanceFunction.hpp"
-#include "../sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
-#include "../space/Octree.hpp"
-#include "../space/Simplifier.hpp"
+#include "src/core/math/geometry/BoundingBox.hpp"
+#include "src/core/math/geometry/BoundingCube.hpp"
+#include "src/core/math/geometry/BoundingSphere.hpp"
+#include "src/core/math/geometry/Transformation.hpp"
+#include "src/world/trees/TreeGeometry.hpp"
+#include "src/world/trees/TreeHandler.hpp"
+#include "src/world/trees/TreePresets.hpp"
+#include "src/world/trees/TreeSegment.hpp"
+#include "src/geometry/brushes/brush/SimpleBrush.hpp"
+#include "src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.hpp"
+#include "src/geometry/sdf/operations/AddSignedDistanceOperation.hpp"
+#include "src/geometry/sdf/operations/MultiUnionDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/SphereDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
+#include "src/geometry/octree/Octree.hpp"
+#include "src/geometry/octree/Simplifier.hpp"
 
 namespace {
 

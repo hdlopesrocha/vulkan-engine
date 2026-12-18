@@ -16,11 +16,11 @@
 #include <string>
 #include <vector>
 
-#include "../services/ProceduralSdfBounds.hpp"
-#include "../services/ProceduralTextureCatalog.hpp"
-#include "../services/ProceduralTextureSettings.hpp"
-#include "../vulkan/ssbo/ProceduralTextureParamsGpu.hpp"
-#include "../vulkan/ubo/SkyUniform.hpp"
+#include "src/geometry/procedural/ProceduralSdfBounds.hpp"
+#include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/ProceduralTextureSettings.hpp"
+#include "src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp"
+#include "src/render/gpu/ubo/SkyUniform.hpp"
 
 namespace {
 

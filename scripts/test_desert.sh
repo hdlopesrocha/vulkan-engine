@@ -2,7 +2,7 @@
 # Desert plant biome regression test.
 #
 # Runs the Desert scene headlessly and checks the four-family x two-generation
-# plant population: eight cached models/atlases in 12x4 tree-impostor layout,
+# plant population: eight cached src/world/atlases in 12x4 tree-impostor layout,
 # eight scene-local octree layers (ids 17..24), 80 placed instances, baked
 # impostors and leaf cards, validation-clean execution and a saved screenshot.
 #
@@ -89,4 +89,4 @@ if ! grep -q "\[foliage\] tree cards:" "${OUT}/desert.log"; then
     echo "FAIL: desert plant leaf cards were not uploaded" >&2
     exit 1
 fi
-echo "ok: desert plant biome (8 models/layers, 80 instances, impostors + cards, validation clean)"
+echo "ok: desert plant biome (8 src/world/layers, 80 instances, impostors + cards, validation clean)"

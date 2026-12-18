@@ -63,7 +63,7 @@ DEVICE_CACHE_DIR="${DEVICE_CACHE_DIR:-$ROOT/bin/cache/pipelines}"
 SNAPSHOT_DIR="${SNAPSHOT_DIR:-$ROOT/logs/pipeline_cache}"
 
 # The OctreeRaymarch pipeline modules, in the same fixed order the renderer
-# hashes them (vulkan/renderer/octree/OctreeRaymarchRenderer.cpp,
+# hashes them (src/render/passes/octree/OctreeRaymarchRenderer.cpp,
 # kPipelineModules). Paths are relative to bin/, where the app runs.
 OCTREE_VARIANT_SCHEMA="octree-raymarch-pipeline-v3"
 OCTREE_MODULES=(
@@ -244,7 +244,7 @@ snapshot_variant() {
 }
 
 app_lock_path() {
-    # Mirror app/SingleInstanceLock.cpp: fixed per-user lock in /tmp,
+    # Mirror src/app/controllers/SingleInstanceLock.cpp: fixed per-user lock in /tmp,
     # independent of XDG_RUNTIME_DIR and the working directory.
     printf '/tmp/vulkan-engine-app-%s.lock\n' "$(id -u)"
 }

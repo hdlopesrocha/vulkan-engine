@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdio>
 
-#include "vulkan/ssbo/VirtualSdfCacheGpu.hpp"
+#include "src/render/gpu/ssbo/VirtualSdfCacheGpu.hpp"
 
 namespace {
 

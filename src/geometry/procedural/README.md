@@ -1,0 +1,20 @@
+# `src/geometry/procedural/`
+
+CPU-side procedural SDF/material data: graph definitions and validation,
+node operators, catalogue/family tables, source metrics, studio presets,
+quality tiers, settings, packed GPU layout mirrors and the Procedural Texture
+Lab state (`lab/`). No Vulkan calls live here; GPU dispatch lives in
+`src/render/gpu/resources/procedural/` and `src/app/controllers/ProceduralTextureLabGpu`.
+
+**API reference:** [API.md](API.md)
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `ProceduralSdfGraph*`, `ProceduralSdfNodeOp*`, `ProceduralSdfGraphValidation*` | Graph model, node operator definitions and validation. |
+| `ProceduralTextureCatalog*`, `ProceduralTextureFamily*`, `ProceduralTextureQuality*`, `ProceduralTextureSource*` | Texture-pack catalogue, families, quality tiers, reference maps and source metrics. |
+| `ProceduralTextureStudio*`, `ProceduralCompositionTechnique*` | Authored studio definitions/catalogue and composition techniques. |
+| `ProceduralTextureSettings*`, `ProceduralSdfBounds*`, `ProceduralSdfGraphGpuPack*` | Packed settings, bounds helpers and deterministic GPU packing. |
+| `gpu_types/` | std430 layout mirrors shared with shaders. |
+| `lab/` | `ProceduralTextureLabState`, presets, composition math, distribution/noise/shape settings and `LabGpuPack`. |

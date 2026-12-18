@@ -10,11 +10,11 @@ cd "$(dirname "$0")/.."
 CPU_BIN="${TMPDIR:-/tmp}/universal_sdf_test"
 g++ -std=c++23 -O2 -Wall -Wextra -I. \
     tests/universal_sdf_test.cpp \
-    services/ProceduralCompositionTechnique.cpp \
-    services/ProceduralTextureCatalog.cpp \
-    services/ProceduralTextureFamily.cpp \
-    services/ProceduralSdfBounds.cpp \
-    services/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/ProceduralCompositionTechnique.cpp \
+    src/geometry/procedural/ProceduralTextureCatalog.cpp \
+    src/geometry/procedural/ProceduralTextureFamily.cpp \
+    src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralTextureSettings.cpp \
     -o "$CPU_BIN"
 "$CPU_BIN"
 
@@ -51,11 +51,11 @@ fi
 LIP_BIN="${TMPDIR:-/tmp}/sdf_lipschitz_gpu_test"
 g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     tests/sdf_lipschitz_gpu_test.cpp \
-    services/ProceduralCompositionTechnique.cpp \
-    services/ProceduralTextureCatalog.cpp \
-    services/ProceduralTextureFamily.cpp \
-    services/ProceduralSdfBounds.cpp \
-    services/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/ProceduralCompositionTechnique.cpp \
+    src/geometry/procedural/ProceduralTextureCatalog.cpp \
+    src/geometry/procedural/ProceduralTextureFamily.cpp \
+    src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralTextureSettings.cpp \
     $(pkg-config --cflags --libs vulkan) -o "$LIP_BIN"
 "$LIP_BIN" bin/shaders/computation/procedural/ProceduralSdfValidation.comp.spv \
     bin/shaders/computation/procedural/SnowValidation.comp.spv | tee "${OUT}/lipschitz_gpu.log"

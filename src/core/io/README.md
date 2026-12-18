@@ -1,0 +1,14 @@
+# `src/core/io/`
+
+Vulkan-free I/O and network helpers used across all layers.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File | Purpose |
+|---|---|
+| `FileReader.hpp/.cpp` | Static whole-file loader (`readFile`). |
+| `GeoJsonValue.hpp/.cpp` | Minimal dependency-free JSON/GeoJSON document model and parser. |
+| `GltfWriter.hpp/.cpp` | Self-contained glTF 2.0 binary writer (aligned views, primitives, embedded images, PBR materials). |
+| `WsClient.hpp/.cpp`, `WsSha1.hpp` | Blocking masked WebSocket client and RFC 6455 SHA-1/Base64 handshake helper. |

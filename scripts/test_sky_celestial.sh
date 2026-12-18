@@ -33,7 +33,7 @@ fi
 echo "ok: shaders compiled"
 
 # Self-contained headless capture: local TestScene (no remote server needed),
-# no vegetation/clouds/droplets, atmosphere on so the moon colour path is live.
+# no src/world/vegetation/clouds/droplets, atmosphere on so the moon colour path is live.
 capture() {
     local name="$1"
     shift

@@ -1,0 +1,12 @@
+#pragma once
+#include "src/geometry/sdf/effects/SignedDistanceEffect.hpp"
+#include <glm/glm.hpp>
+
+class SineDistortDistanceEffect : public SignedDistanceEffect {
+    public:
+    float amplitude;
+    float frequency;
+    glm::vec3 offset;
+    SineDistortDistanceEffect(SignedDistanceFunction &function_, float amplitude_, float frequency_, glm::vec3 offset_, const Transformation &model, float bias);
+    float distance(const glm::vec3 &p) const override;
+};

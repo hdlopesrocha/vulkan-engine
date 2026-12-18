@@ -10,16 +10,16 @@ cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/material_mix_test"
 SOURCES=(
     tests/material_mix_test.cpp
-    math/TileablePerlinNoise.cpp
-    math/NoiseFieldCpu.cpp
-    materials/MaterialMixLibrary.cpp
-    materials/TextureMaterialMixer.cpp
-    materials/MaterialMixEvaluator.cpp
-    scenes/SceneMaterialGroups.cpp
-    scenes/SceneVegetationRules.cpp
-    vegetation/ForestConfiguration.cpp
-    vegetation/VegetationDistribution.cpp
-    vegetation/MaterialVegetationContext.cpp
+    src/core/math/TileablePerlinNoise.cpp
+    src/core/math/NoiseFieldCpu.cpp
+    src/geometry/materials/MaterialMixLibrary.cpp
+    src/geometry/materials/TextureMaterialMixer.cpp
+    src/geometry/materials/MaterialMixEvaluator.cpp
+    src/world/scenes/SceneMaterialGroups.cpp
+    src/world/scenes/SceneVegetationRules.cpp
+    src/world/vegetation/ForestConfiguration.cpp
+    src/world/vegetation/VegetationDistribution.cpp
+    src/world/vegetation/MaterialVegetationContext.cpp
 )
 
 g++ -std=c++20 -O2 -Wall -Wextra -I. "${SOURCES[@]}" -o "$OUT"
@@ -29,8 +29,9 @@ g++ -std=c++20 -O2 -Wall -Wextra -I. "${SOURCES[@]}" -o "$OUT"
 LAND_OUT="${TMPDIR:-/tmp}/land_brush_test"
 LAND_SOURCES=(
     tests/land_brush_test.cpp
-    utils/LandBrush.cpp
-    utils/GrassPlacement.cpp
+    src/geometry/octree/terrain/LandBrush.cpp
+    src/core/math/Perlin2D.cpp
+    src/world/vegetation/GrassPlacement.cpp
 )
 g++ -std=c++20 -O2 -Wall -Wextra -I. "${LAND_SOURCES[@]}" -o "$LAND_OUT"
 "$LAND_OUT"

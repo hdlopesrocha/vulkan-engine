@@ -28,11 +28,11 @@ cd "$(dirname "$0")/.."
 CPU_BIN="${TMPDIR:-/tmp}/procedural_material_test"
 g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     tests/procedural_material_test.cpp \
-    services/ProceduralCompositionTechnique.cpp \
-    services/ProceduralTextureCatalog.cpp \
-    services/ProceduralTextureFamily.cpp \
-    services/ProceduralSdfBounds.cpp \
-    services/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/ProceduralCompositionTechnique.cpp \
+    src/geometry/procedural/ProceduralTextureCatalog.cpp \
+    src/geometry/procedural/ProceduralTextureFamily.cpp \
+    src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralTextureSettings.cpp \
     -o "$CPU_BIN"
 "$CPU_BIN"
 

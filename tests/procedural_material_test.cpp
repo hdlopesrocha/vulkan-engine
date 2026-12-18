@@ -9,15 +9,15 @@
 #include <set>
 #include <string>
 
-#include "../services/ProceduralCompositionTechnique.hpp"
-#include "../services/ProceduralTextureCatalog.hpp"
-#include "../services/ProceduralTextureFamily.hpp"
-#include "../services/ProceduralTextureSettings.hpp"
-#include "../types/BrushIndex.hpp"
-#include "../types/GraphicsQuality.hpp"
-#include "../types/Settings.hpp"
-#include "../utils/GraphicsSettingsCommand.hpp"
-#include "../vulkan/ssbo/ProceduralTextureParamsGpu.hpp"
+#include "src/geometry/procedural/ProceduralCompositionTechnique.hpp"
+#include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/ProceduralTextureFamily.hpp"
+#include "src/geometry/procedural/ProceduralTextureSettings.hpp"
+#include "src/core/types/BrushIndex.hpp"
+#include "src/core/types/GraphicsQuality.hpp"
+#include "src/core/settings/Settings.hpp"
+#include "src/app/commands/GraphicsSettingsCommand.hpp"
+#include "src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp"
 
 namespace {
 
