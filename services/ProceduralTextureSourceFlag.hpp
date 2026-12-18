@@ -3,7 +3,7 @@
 #include <cstdint>
 
 // Data-quality and wetness flags derived from the audited source texture packs
-// (docs/procedural_texture_analysis.md). Stored as a bitmask on each
+// (docs/specs/procedural_texture_analysis.md). Stored as a bitmask on each
 // ProceduralTextureSourceMetrics record; the GPU studio definition uses these
 // flags to choose realism operators and to document reference-map caveats.
 enum class ProceduralTextureSourceFlag : uint32_t {

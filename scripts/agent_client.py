@@ -13,7 +13,7 @@ Examples:
     python3 scripts/agent_client.py cmd '{"cmd":"camera.lookAt","target":[0,0,0]}'
     python3 scripts/agent_client.py cmd '{"cmd":"brush.stroke","from":[-90,0,0],"to":[90,0,0],"radius":26}'
 
-The API is described in docs/agent-api.md.
+The API is described in docs/specs/agent-api.md.
 """
 from __future__ import annotations
 

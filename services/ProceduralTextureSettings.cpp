@@ -674,7 +674,7 @@ void applyAuthoredTextureOverrides(ProceduralTextureSettings& s,
 }
 
 // Analysis-driven refinements measured from the staged five-map source packs
-// (see docs/procedural_texture_analysis.md and scripts/analyze_textures.py).
+// (see docs/specs/procedural_texture_analysis.md and scripts/analyze_textures.py).
 // Values are pre-gain linear RGB literals matching applyAuthoredTextureOverrides;
 // resetProceduralTextureSettings applies the per-index brightness gain after.
 void applyAnalysisOverrides(ProceduralTextureSettings& s, const char* name) {

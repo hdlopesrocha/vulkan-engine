@@ -13,7 +13,7 @@
 // below. The constants mirror scenes/LisbonGeoreference.hpp.
 namespace madeira {
 
-// Map crop (keep in sync with docs/madeira.md and the loader).
+// Map crop (keep in sync with docs/specs/madeira.md and the loader).
 inline constexpr double kCenterEasting = 333000.0;
 inline constexpr double kCenterNorthing = 3626500.0;
 inline constexpr float kPixelSize = 200.0f;

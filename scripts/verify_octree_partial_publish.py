@@ -42,7 +42,7 @@ partial and one full run, then checks:
 Exit status: 0 on success, 1 on a failed check, 2 on a usage/IO problem.
 
 This is a developer verification tool: it edits the scene through the same
-unauthenticated API documented in docs/agent-api.md.
+unauthenticated API documented in docs/specs/agent-api.md.
 """
 from __future__ import annotations
 

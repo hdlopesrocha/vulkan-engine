@@ -7,7 +7,7 @@ from ``services/ProceduralTextureCatalog.cpp`` and
 ``services/ProceduralTextureFamily.cpp``, measures all five maps (albedo,
 height, normal, occlusion, roughness), derives a wetness/water indicator and a
 suggested procedural SDF technique per pack, and writes
-``docs/procedural_texture_analysis.md`` (optionally JSON).
+``docs/specs/procedural_texture_analysis.md`` (optionally JSON).
 
 Default run (from the repository root)::
 
@@ -40,7 +40,7 @@ from PIL import Image
 # ---------------------------------------------------------------------------
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REPORT = REPO_ROOT / "docs" / "procedural_texture_analysis.md"
+DEFAULT_REPORT = REPO_ROOT / "docs" / "specs" / "procedural_texture_analysis.md"
 DEFAULT_JSON = REPO_ROOT / "logs" / "procedural_texture_analysis.json"
 
 

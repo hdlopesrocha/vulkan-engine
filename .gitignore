@@ -29,7 +29,7 @@
 *.scene
 # Video sources: assets/videos/base (committed) and assets/videos/extra (local, can be very
 # large). Converted clips are written by `make videos` into bin/assets/videos/
-# (already ignored with bin/); see assets/videos/README.md and docs/videos.md.
+# (already ignored with bin/); see assets/videos/README.md and docs/specs/videos.md.
 /assets/videos/extra/*
 !/assets/videos/extra/.gitkeep
 
