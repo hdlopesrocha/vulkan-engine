@@ -1,0 +1,22 @@
+# `src/commands/render/` API
+
+- `ApplyGraphicsQualityCommand` — command name `"ApplyGraphicsQualityCommand"`.
+- `ResetSettingsCommand` — command name `"ResetSettingsCommand"`.
+- `SetAmbientOcclusionCommand` — command name `"SetAmbientOcclusionCommand"`.
+- `SetCloudsCommand` — command name `"SetCloudsCommand"`.
+- `SetDebugModeCommand` — command name `"SetDebugModeCommand"`.
+- `SetDiffuseGICommand` — command name `"SetDiffuseGICommand"`.
+- `SetDisplacementCommand` — command name `"SetDisplacementCommand"`.
+- `SetDropletsCommand` — command name `"SetDropletsCommand"`.
+- `SetGrassModeCommand` — command name `"SetGrassModeCommand"`.
+- `SetNormalMappingCommand` — command name `"SetNormalMappingCommand"`.
+- `SetRayMarchingCommand` — command name `"SetRayMarchingCommand"`.
+- `SetReflectionsCommand` — command name `"SetReflectionsCommand"`.
+- `SetRefractionsCommand` — command name `"SetRefractionsCommand"`.
+- `SetRoughnessCommand` — command name `"SetRoughnessCommand"`.
+- `SetShadowsCommand` — command name `"SetShadowsCommand"`.
+- `SetTessellationCommand` — command name `"SetTessellationCommand"`.
+- `SetTextureArraySizeCommand` — command name `"SetTextureArraySizeCommand"`.
+- `SetVegetationRenderScaleCommand` — command name `"SetVegetationRenderScaleCommand"`.
+- `SetWindParticlesCommand` — command name `"SetWindParticlesCommand"`.
+- `SetWindRaymarchCommand` — command name `"SetWindRaymarchCommand"`.

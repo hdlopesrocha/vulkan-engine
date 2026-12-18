@@ -1,0 +1,21 @@
+# `src/events/render/` API
+
+- `AmbientOcclusionChangedEvent` — event payload fields listed in `AmbientOcclusionChangedEvent.hpp`.
+- `CloudsChangedEvent` — event payload fields listed in `CloudsChangedEvent.hpp`.
+- `DebugModeChangedEvent` — event payload fields listed in `DebugModeChangedEvent.hpp`.
+- `DiffuseGIChangedEvent` — event payload fields listed in `DiffuseGIChangedEvent.hpp`.
+- `DisplacementChangedEvent` — event payload fields listed in `DisplacementChangedEvent.hpp`.
+- `DropletsChangedEvent` — event payload fields listed in `DropletsChangedEvent.hpp`.
+- `GrassModeChangedEvent` — event payload fields listed in `GrassModeChangedEvent.hpp`.
+- `NormalMappingChangedEvent` — event payload fields listed in `NormalMappingChangedEvent.hpp`.
+- `RayMarchingChangedEvent` — event payload fields listed in `RayMarchingChangedEvent.hpp`.
+- `ReflectionsChangedEvent` — event payload fields listed in `ReflectionsChangedEvent.hpp`.
+- `RefractionsChangedEvent` — event payload fields listed in `RefractionsChangedEvent.hpp`.
+- `RoughnessChangedEvent` — event payload fields listed in `RoughnessChangedEvent.hpp`.
+- `SettingsResetEvent` — event payload fields listed in `SettingsResetEvent.hpp`.
+- `ShadowsChangedEvent` — event payload fields listed in `ShadowsChangedEvent.hpp`.
+- `TessellationChangedEvent` — event payload fields listed in `TessellationChangedEvent.hpp`.
+- `TextureArraySizeChangedEvent` — event payload fields listed in `TextureArraySizeChangedEvent.hpp`.
+- `VegetationRenderScaleChangedEvent` — event payload fields listed in `VegetationRenderScaleChangedEvent.hpp`.
+- `WindParticlesChangedEvent` — event payload fields listed in `WindParticlesChangedEvent.hpp`.
+- `WindRaymarchChangedEvent` — event payload fields listed in `WindRaymarchChangedEvent.hpp`.
