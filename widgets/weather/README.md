@@ -66,4 +66,4 @@ into the outgoing scene.
 - [../../shaders/includes/weather/README.md](../../shaders/includes/weather/README.md) — the shader snow layer.
 - [../README.md](../README.md) — the `widgets/` folder overview.
 - [components/README.md](components/README.md) — the shared panels composed as tabs.
-- [../../docs/weather.md](../../docs/weather.md) — design notes.
+- [../../docs/specs/weather.md](../../docs/specs/weather.md) — design notes.

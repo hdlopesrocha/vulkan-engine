@@ -1,7 +1,7 @@
 # `lab/` — Procedural Texture Lab data model
 
 Vulkan-free, ImGui-free document and support code for the Procedural Texture
-Lab built-in scene. See [`docs/procedural_texture_lab.md`](../docs/procedural_texture_lab.md)
+Lab built-in scene. See [`docs/specs/procedural_texture_lab.md`](../docs/specs/procedural_texture_lab.md)
 for the architecture, shader/GPU contract, UI and validation workflow, and
 [`API.md`](API.md) for exact signatures.
 

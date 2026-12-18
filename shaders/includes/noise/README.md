@@ -20,4 +20,4 @@ Procedural noise shared by every shader family. `Perlin.glsl` is the full 3D/4D 
 - `Perlin.glsl`, `Perlin2D.glsl` and `ProceduralNoise.glsl` are pure functions of their coordinates and carry no descriptor bindings, so they are safe in vertex, fragment and compute stages.
 - `MixNoise.glsl` is the exception: it declares a descriptor binding, so include it exactly once per module (it is guarded) and only in stages that can bind set 0. In practice the fragment stage (solid/raymarch shading) and the retained vegetation placement compute shader. The mask is **sampled, never generated**: the array is uploaded once by [`services/NoiseTextureLibrary`](../../../services/NoiseTextureLibrary.hpp), and nothing regenerates it per frame.
 - The Perlin path reads `mixNoiseArray` only; the Voronoi path is analytic with per-mixer parameters. Both are pure functions of world position/normal, so masks stay identical across vendors and chunk borders.
-- Design note: [`docs/material_mixing.md`](../../../docs/material_mixing.md).
+- Design note: [`docs/specs/material_mixing.md`](../../../docs/specs/material_mixing.md).

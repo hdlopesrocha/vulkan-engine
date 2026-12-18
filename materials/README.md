@@ -142,5 +142,5 @@ scenes documentation).
   `MaterialMixSample.glsl` and `../shaders/includes/noise/MixNoise.glsl`
 - Tests: [`../tests/README.md`](../tests/README.md) and
   [`../scripts/test_material_mix.sh`](../scripts/README.md)
-- Design note: [`../docs/material_mixing.md`](../docs/material_mixing.md)
-- Organisation rules: [`../docs/coding-rules.md`](../docs/coding-rules.md)
+- Design note: [`../docs/specs/material_mixing.md`](../docs/specs/material_mixing.md)
+- Organisation rules: [`../docs/specs/coding-rules.md`](../docs/specs/coding-rules.md)

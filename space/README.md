@@ -30,4 +30,4 @@ GPU from these nodes.
 - A terminal cell promoted from an Empty/Solid centre fast path to Surface (its corner `resultSDF` crosses zero even though the shape centre test missed the surface) is a new surface of the current apply and receives the painter's material. Its paint gate uses the shape's own corner classification (`SDF::eval(r.shapeSDF)`), not the centre-overwritten `r.shapeType`, so coarse terrain/cliff cells never render with the invalid `-1` brush.
 - Workers must use their own `OctreeThreadContext`; the shape cache is generation-tagged so a new apply invalidates it without clearing storage.
 - Node addresses are recycled, so change collectors key on address and replace entries rather than comparing node versions.
-- See `docs/handbook/chapters/geometry/09-octree-and-meshing.tex` and `docs/blender_export.md`.
+- See `docs/handbook/chapters/geometry/09-octree-and-meshing.tex` and `docs/specs/blender_export.md`.

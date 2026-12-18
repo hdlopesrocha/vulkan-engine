@@ -22,4 +22,4 @@ Far-distance tree billboards. `TreeImpostorRenderer` uploads each procedural-tre
 - Wind is a renderer-side setting (`setWind()`); the vertex stage pushes direction, strength and elapsed time in the 48-byte push constant. Only upper vertices move and the impostor-distance cull is untouched.
 - `treeLayers()`, `hasTreeImpostor()`, `getAtlasImGuiDescSet()` and `layerLabel()` are read-only inspection helpers for the Impostor widget; `setLayerNameResolver()` supplies display names without requiring `MyApp`. The ImGui descriptor set wraps the albedo atlas.
 - Shaders: `../../../shaders/renderer/tree/TreeImpostor.vert` and `.frag`.
-- Procedural tree generation and foliage details are documented in `../../../docs/procedural_tree.md`; the desert plant system (`../../../docs/plants.md`) reuses the same renderer and atlas layout for its cactus/agave/yucca/sunflower layers.
+- Procedural tree generation and foliage details are documented in `../../../docs/specs/procedural_tree.md`; the desert plant system (`../../../docs/specs/plants.md`) reuses the same renderer and atlas layout for its cactus/agave/yucca/sunflower layers.

@@ -14,4 +14,4 @@ Generic GPU particle-physics pass. One pipeline serves six dispatches per subste
 
 - The particle record (`position`, `radius`, `velocity`, `mass`, `prevPosition`, `flags`) is canonical at set 0 binding 0; consumers keep that layout and add their own rendering, which is independent of the solver.
 - Collision geometry is the world-space octree SDF queried through [`WorldSdf.glsl`](../../includes/physics/WorldSdf.glsl), so the same pass works for any emitter that binds the node table.
-- The water-droplet renderer is one configuration of this pass (spawn mode 0); see [`docs/water_droplets.md`](../../../docs/water_droplets.md) and [`vulkan/renderer/water/DropletRenderer.cpp`](../../../vulkan/renderer/water/DropletRenderer.cpp).
+- The water-droplet renderer is one configuration of this pass (spawn mode 0); see [`docs/specs/water_droplets.md`](../../../docs/specs/water_droplets.md) and [`vulkan/renderer/water/DropletRenderer.cpp`](../../../vulkan/renderer/water/DropletRenderer.cpp).

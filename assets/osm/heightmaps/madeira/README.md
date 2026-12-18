@@ -5,7 +5,7 @@ Madeira, the Desertas and Porto Santo. The engine opens these three GeoTIFFs
 one by one through GDAL, mosaics them into a VRT and warps the result to
 UTM zone 28N at 200 m at runtime; no prebuilt wide raster is required.
 
-**Scene:** [`docs/madeira.md`](../../../docs/madeira.md)
+**Scene:** [`docs/specs/madeira.md`](../../../../docs/specs/madeira.md)
 
 ## Source
 

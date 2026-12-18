@@ -174,5 +174,5 @@ ids, and returns the four forest archetypes. The companion
   (`TreeImpostor`), [`../scenes/README.md`](../scenes/README.md) (`GlobalTrees`,
   `BiomeForestBuilder`)
 - Tests: [`../tests/README.md`](../tests/README.md) (`material_mix_test.cpp`)
-- Design note: [`../docs/material_mixing.md`](../docs/material_mixing.md)
-- Organisation rules: [`../docs/coding-rules.md`](../docs/coding-rules.md)
+- Design note: [`../docs/specs/material_mixing.md`](../docs/specs/material_mixing.md)
+- Organisation rules: [`../docs/specs/coding-rules.md`](../docs/specs/coding-rules.md)

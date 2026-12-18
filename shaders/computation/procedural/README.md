@@ -31,7 +31,7 @@ Shared true-3D SDF evaluator, generator adapter and preview lighting live in
   request and after a settled profile edit; it transitions the RGBA8 thumbnail
   array `SHADER_READ_ONLY_OPTIMAL -> GENERAL -> SHADER_READ_ONLY_OPTIMAL` in
   the same submission. See [../../README.md](../../README.md) and
-  [`docs/procedural_materials.md`](../../../docs/procedural_materials.md).
+  [`docs/specs/procedural_materials.md`](../../../docs/specs/procedural_materials.md).
 - `ProceduralTextureFields.glsl` is binding-free (it includes only the profile
   type); `ProceduralTextureSurface.comp` and `ProceduralTextureNormal.comp`
   declare `procTex` via `../../ssbo/ProceduralTextureParams.glsl`, while the

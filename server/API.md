@@ -108,4 +108,4 @@ Dependency-free JSON value tree; parser/writer and base64 helpers are declared i
 - Snapshot, meta and mesh providers must be thread-safe; they run on client threads. `SceneServer` guards provider lifetimes with `ProviderState`, so a provider that starts after `stop()` returns without touching the scene.
 - `WebServer` is held by `SceneServer` through `std::shared_ptr`; the transport outlives `stop()` long enough for detached client threads. JSON text handlers and render handlers may block and run on client threads, so the host must marshal scene access onto its render thread.
 - The server is SDF-only: `ChunkMesh` never tessellates on the host, and `MeshData` replies are empty for protocol compatibility. The viewer builds triangles on the GPU from chunk records.
-- Protocol endpoints and command schema: [../docs/agent-api.md](../docs/agent-api.md). Viewer: [web/README.md](web/README.md). Folder overview: [README.md](README.md).
+- Protocol endpoints and command schema: [../docs/specs/agent-api.md](../docs/specs/agent-api.md). Viewer: [web/README.md](web/README.md). Folder overview: [README.md](README.md).

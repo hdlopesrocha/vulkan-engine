@@ -28,7 +28,7 @@ command and block on its one-shot result; the render thread drains commands
 before input and applies deferred brush edits after present. All app/VulkanApp
 operations are injected through [`AgentContext`](AgentContext.hpp), so it never
 names `MyApp` and the wire protocol stays unchanged
-([docs/agent-api.md](../docs/agent-api.md)). Copy-disabled.
+([docs/specs/agent-api.md](../docs/specs/agent-api.md)). Copy-disabled.
 - `explicit AgentController(AgentContext context)` — borrows the supplied live state and callbacks.
 - `void installHandlers(SceneServer& server)` — installs the JSON text and `/render` callbacks; the server remains owned by the caller.
 - `std::string text(const std::string& payload)` — WS text entry point; returns a self-contained JSON reply and never throws.
@@ -125,14 +125,14 @@ Exclusive cross-process application lock built on `flock(2)`; `main()` acquires 
 
 - `GpuProfiler` uses 32 timestamps and 3 frame slots; `timestampPeriod == 0` disables profiling without creating the pools. Dead slots 4/5, 6/7 (depth) and 14/15 (water) are retired and never written or read; the live slots are 0-1 (octree traversal), 2-3 (octree shading), 8-9 (sky), 10-11 (solid), 12-13 (vegetation), 16-17 (post), 18-19 (ImGui), 20-21 (video), 22-23 (SDF), 24-25 (cull), 26-27 (brush preview), 28-29 (leaf cards) and 30-31 (tree impostors).
 - The throttled console line is machine-readable and has no depth/water fields: `[gpu] total=<ms> sky=<ms> solid=<ms> veg=<ms> post=<ms> imgui=<ms> octreeT=<ms> octreeS=<ms> sdf=<ms> cull=<ms> brush=<ms> video=<ms> cards=<ms> impostors=<ms> fps=<rate>`. It only prints frames above 40 ms: every 32nd readback with `VULKAN_BENCH_REPORT=1`, at most once per second otherwise (T12). The shutdown summary keeps `frames`, `gpu`, `post`, `sky`, `cpu_update`, `cpu_record` and `cull`, `brush`, `video`, `cards`, `impostors`, `traversal`, `solid`, `veg` means, then appends `gpu_median`, `gpu_p95`, `cpu_update_median`, `cpu_update_p95`, `cpu_record_median`, `cpu_record_p95` (linear interpolation over the same ready-frame samples as the means) and the `cpu_record_cull`, `cpu_record_ubo`, `cpu_record_desc`, `cpu_record_barrier` means. `frames` is tied to the update-side ready counter, so `VULKAN_BENCH_EXIT_AFTER=N` reports `frames=N` (T9).
-- `DropletController::destroy()` drops only the simulation; `shutdown()` also releases the renderer. See [docs/water_droplets.md](../docs/water_droplets.md).
-- `BlenderExportController` hands the finished `blender_export::Stats` to the UI exactly once through `takeStatus()`; the file set is documented in [docs/blender_export.md](../docs/blender_export.md).
+- `DropletController::destroy()` drops only the simulation; `shutdown()` also releases the renderer. See [docs/specs/water_droplets.md](../docs/specs/water_droplets.md).
+- `BlenderExportController` hands the finished `blender_export::Stats` to the UI exactly once through `takeStatus()`; the file set is documented in [docs/specs/blender_export.md](../docs/specs/blender_export.md).
 - `SingleInstanceLock` uses `flock`, so the kernel drops the lock on any exit (including a crash) and the lock file is intentionally left on disk. The descriptor is `O_CLOEXEC`, so child processes cannot extend the lock's lifetime; the lock is per user at a fixed `/tmp` path (not per working directory and not keyed on `XDG_RUNTIME_DIR`), so a release build, a debug build, `--serve` and any copied folder of the app all serialize against each other.
 - `AgentController` marshals every mutation onto the render thread: transport
   threads park a task and wait (30 s default, 15 s for render preparation,
   20 s for the capture callback); `drainTasks()` answers immediately and
   `processBrushTasks()` answers after the octree edit. The command names and
-  JSON schema are defined in [docs/agent-api.md](../docs/agent-api.md).
+  JSON schema are defined in [docs/specs/agent-api.md](../docs/specs/agent-api.md).
 - Controller ownership follows `MyApp`: none of these classes implement UI or scene loading.
 
 

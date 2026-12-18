@@ -10,7 +10,7 @@ volumes, and it feeds both the CPU `SignedDistanceFunction` path and the GPU
 `SdfRenderer` (one container + instance per glyph, one R16 SDF atlas).
 
 **API reference:** [API.md](API.md)  
-**Design note:** [`docs/text-sdf.md`](../docs/text-sdf.md)
+**Design note:** [`docs/specs/text-sdf.md`](../docs/specs/text-sdf.md)
 
 ## Contents
 

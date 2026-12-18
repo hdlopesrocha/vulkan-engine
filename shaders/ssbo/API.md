@@ -145,7 +145,7 @@ Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../
 | `componentA` (192) | x primary %, y secondary %, z joint %, w accent % (0..100) |
 | `componentB` (208) | x organicBlend [0..1], y 3D SDF relief depth (m), z reserved, w 3D SDF enabled (0/1) |
 
-The generator's descriptor set additionally binds storage images at 1–7 (RGBA32F `surfaceTex`; RGBA8 albedo/normal/height/roughness/AO output layers; shared RGBA8 preview); see [`../computation/procedural/API.md`](../computation/procedural/API.md) and [`../../docs/procedural_materials.md`](../../docs/procedural_materials.md).
+The generator's descriptor set additionally binds storage images at 1–7 (RGBA32F `surfaceTex`; RGBA8 albedo/normal/height/roughness/AO output layers; shared RGBA8 preview); see [`../computation/procedural/API.md`](../computation/procedural/API.md) and [`../../docs/specs/procedural_materials.md`](../../docs/specs/procedural_materials.md).
 - `Material` stays at a 320 B/20-vec4 stride and `WaterParams` at a 672 B/42-vec4 stride; packing fields tighter would break the std430 array stride.
 - `DrawCmd` must keep the exact `VkDrawIndexedIndirectCommand` layout; the indirect cull pass and every indirect draw stream share this one 20 B record.
 - `MaterialKind` is 0 texture, 1 video, 2 water, 3 foliage; `MaterialBlendMode` indices are 0 normal and 1..19 for the shader blend modes in [`../includes/BlendModes.glsl`](../includes/BlendModes.glsl).

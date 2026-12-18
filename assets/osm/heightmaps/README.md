@@ -70,7 +70,7 @@ cover Madeira (`N32W018`, `N32W017`) and Porto Santo (`N33W017`). The engine
 opens them one by one with GDAL, mosaics the VRT and warps the result to UTM
 zone 28N at 200 m for the 112 x 88 km `Madeira` scene. No wide raster is
 generated; see [`madeira/README.md`](madeira/README.md) and
-[`docs/madeira.md`](../../docs/madeira.md).
+[`docs/specs/madeira.md`](../../../docs/specs/madeira.md).
 
 The tiles are downloaded by `scripts/fetch_madeira_dem.sh`, which also verifies
 their SHA-256 checksums.
@@ -87,7 +87,7 @@ their SHA-256 checksums.
 - `scenes/LisbonLoader.hpp` builds the terrain, water and
   the five landmark layers at real scale. There is no GeoTIFF fallback: the zips
 are the only source, so a missing zip set fails the load with a clear message.
-See [docs/lisbon.md](../../docs/lisbon.md).
+See [docs/specs/lisbon.md](../../../docs/specs/lisbon.md).
 
 ## Notes
 

@@ -42,4 +42,4 @@ None declared in this folder.
 - `WaterRenderer::init()` uploads `min(waterParams.size(), layerCount)` layers; `updateGPUParamsForLayer()` is the live-edit path used by the water widget and `updateMusicAudio()` updates all layers in place.
 - `DropletRenderer::draw()` requires an active solid rendering scope after solid geometry, with depth test on and depth write off; set 0 is the shared scene set, set 1 is owned by this renderer (binding 0 droplet state SSBO, binding 1 sky/environment texture), push constant `vec4(particleCount, radiusScale, ior, debugMode)`.
 - The droplet simulation is independent of this pass; `draw()` only presents the state buffer and never advances it.
-- See [`README.md`](README.md), [`../solid/API.md`](../solid/API.md), [`../../ssbo/WaterParams.hpp`](../../ssbo/WaterParams.hpp) and [`../../../docs/water_droplets.md`](../../../docs/water_droplets.md).
+- See [`README.md`](README.md), [`../solid/API.md`](../solid/API.md), [`../../ssbo/WaterParams.hpp`](../../ssbo/WaterParams.hpp) and [`../../../docs/specs/water_droplets.md`](../../../docs/specs/water_droplets.md).

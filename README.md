@@ -15,18 +15,18 @@ actual displaced zero set without tessellating or subdividing the octree. The
 default **Minimal** graphics preset leaves displacement off and ray-marches the
 flat base octree surface; **Maximum** restores true displacement and live 3D
 procedural SDF CSG geometry. See
-[docs/raymarch-displacement.md](docs/raymarch-displacement.md). Displacement can
+[docs/specs/raymarch-displacement.md](docs/specs/raymarch-displacement.md). Displacement can
 come from a height texture or from a GPU-only secondary SDF (scales, Perlin,
 ridged noise, Voronoi, polyhedra) combined by union, intersection or
 subtraction; see
-[docs/secondary_sdf_primitives.md](docs/secondary_sdf_primitives.md) and
-[docs/secondary_sdf_blending.md](docs/secondary_sdf_blending.md).
+[docs/specs/secondary_sdf_primitives.md](docs/specs/secondary_sdf_primitives.md) and
+[docs/specs/secondary_sdf_blending.md](docs/specs/secondary_sdf_blending.md).
 
 ## Highlights
 
 - **Octree SDF terrain and water** — one raymarch over all terrain layers,
   LOD-locked SDF sun shadows, no shadow maps, and a split trace/shade path.
-- **Procedural SDF Texture Studio (Procedural Texture Lab scene)** — a GPU-only graph studio for all 113 texture packs: individual SDF graphs built from 57 reusable nodes (domain/instancing, primitives, periodic noise, material-aware CSG, multi-scale displacement, weathering/cracks/moss/puddles/rust/corrosion/inclusions/manufacturing defects/lava/mineral realism), per-node material slots, reference-map/metric/quality/validation metadata, node/material editing with live validation, graph reuse, composition of up to 8 independent instances, GPU previews, studio lighting, versioned v2 presets with graph persistence and live table uploads without octree rebuilds; see [docs/procedural_sdf_studio.md](docs/procedural_sdf_studio.md) and [docs/procedural_texture_lab.md](docs/procedural_texture_lab.md).
+- **Procedural SDF Texture Studio (Procedural Texture Lab scene)** — a GPU-only graph studio for all 113 texture packs: individual SDF graphs built from 57 reusable nodes (domain/instancing, primitives, periodic noise, material-aware CSG, multi-scale displacement, weathering/cracks/moss/puddles/rust/corrosion/inclusions/manufacturing defects/lava/mineral realism), per-node material slots, reference-map/metric/quality/validation metadata, node/material editing with live validation, graph reuse, composition of up to 8 independent instances, GPU previews, studio lighting, versioned v2 presets with graph persistence and live table uploads without octree rebuilds; see [docs/specs/procedural_sdf_studio.md](docs/specs/procedural_sdf_studio.md) and [docs/specs/procedural_texture_lab.md](docs/specs/procedural_texture_lab.md).
 - **Procedural and real-world worlds** — Main, Open World, Dynamic Materials,
   Lisbon, Madeira, Desert, Test Shape, Music, Lighting, Realism, Surface
   Mapping, SDF Materials and Procedural Texture Lab scenes with heightfield
@@ -52,13 +52,13 @@ subtraction; see
   tightly bounded SDF volume per required glyph, a shared per-glyph SDF cache
   and R16 atlas, and free text/font/size/depth editing in the Text SDF widget,
   the Test Shape `Text` entry and the agent API. See
-  [docs/text-sdf.md](docs/text-sdf.md).
+  [docs/specs/text-sdf.md](docs/specs/text-sdf.md).
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric
   clouds, a real Milky Way panorama, and a physically lit Moon with real lunar
   maps, artistic Moon Illusion (disc/halo only), atmospheric refraction/
   compression/extinction/halo and radiometric scene-owned Moonlight with
   optional SDF shadows; see
-  [docs/celestial-sky.md](docs/celestial-sky.md) and the handbook chapter on
+  [docs/specs/celestial-sky.md](docs/specs/celestial-sky.md) and the handbook chapter on
   weather, sky, atmosphere and lighting
   ([docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex)).
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
@@ -85,7 +85,7 @@ subtraction; see
   Triplanar; both non-triplanar tables can be published together), one
   coherent coordinate across material channels, dynamic snow, diagnostics and
   a dedicated A–E test scene. See
-  [docs/surface_texture_mapping.md](docs/surface_texture_mapping.md).
+  [docs/specs/surface_texture_mapping.md](docs/specs/surface_texture_mapping.md).
 - **Hierarchical terrain materials** — Material Groups blend up to four
   authored variations per family (Grass, Rock, Soil, Sand, Mud, Forest Floor,
   Moss, Gravel, Leaves, Snow, Paving, ...) in two GPU-evaluated noise levels,
@@ -188,7 +188,7 @@ curl -s 'http://localhost:8090/render?format=jpg' -o frame.jpg
 
 `/state` returns scene/camera/layer/brush state, `/render` captures the real
 Vulkan frame, and `/ws` accepts JSON commands alongside the binary chunk
-stream. The protocol is documented in [docs/agent-api.md](docs/agent-api.md);
+stream. The protocol is documented in [docs/specs/agent-api.md](docs/specs/agent-api.md);
 the transport and web viewer live in [server/README.md](server/README.md) and
 [server/web/README.md](server/web/README.md).
 
@@ -210,22 +210,22 @@ how the folder participates in the engine. Code folders have an `API.md` with
 the exact public class, struct, function and shader-interface signatures; the
 folder README links it at the top. Start with the README for the overview, then
 open `API.md` for the interface contract. The executable entry points and a
-top-level API index are in [API.md](API.md); topic design notes live under
-[`docs/`](docs/README.md).
+top-level API index are in [API.md](API.md); project specifications live under
+[`docs/specs/`](docs/specs/) and are indexed in [`docs/README.md`](docs/README.md).
 
 | Area | Start here |
 |------|-----------|
 | **Definitive handbook (LaTeX, visual, all modules)** | [docs/handbook/README.md](docs/handbook/README.md) · [docs/handbook/main.tex](docs/handbook/main.tex) |
-| Documentation index and topic notes | [docs/README.md](docs/README.md) |
+| Documentation index and project specifications | [docs/README.md](docs/README.md) |
 | Historical performance, RenderDoc and dead-code reports | [docs/reports/README.md](docs/reports/README.md) · [report template](docs/reports/performance.md#template-for-a-performance-report) |
-| Scene-owned lighting and weather | [docs/scene-lighting.md](docs/scene-lighting.md) |
-| Moon rendering, Moon Illusion and Moonlight | [docs/celestial-sky.md](docs/celestial-sky.md), [handbook ch. 19](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) |
-| Surface texture mapping algorithms and diagnostics | [docs/surface_texture_mapping.md](docs/surface_texture_mapping.md), [handbook ch. 15](docs/handbook/chapters/materials/15-surface-mapping.tex) |
+| Scene-owned lighting and weather | [docs/specs/scene-lighting.md](docs/specs/scene-lighting.md) |
+| Moon rendering, Moon Illusion and Moonlight | [docs/specs/celestial-sky.md](docs/specs/celestial-sky.md), [handbook ch. 19](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) |
+| Surface texture mapping algorithms and diagnostics | [docs/specs/surface_texture_mapping.md](docs/specs/surface_texture_mapping.md), [handbook ch. 15](docs/handbook/chapters/materials/15-surface-mapping.tex) |
 | Vulkan setup, frame loop, synchronization | [vulkan/README.md](vulkan/README.md), [handbook ch. 5](docs/handbook/chapters/runtime/05-vulkan-runtime.tex) |
 | Unified pipeline management, cache and diagnostics | [vulkan/pipeline/README.md](vulkan/pipeline/README.md), [handbook ch. 6](docs/handbook/chapters/runtime/06-pipeline-management.tex) |
 | Unified incremental ray traversal and adaptive light transport | [docs/handbook/chapters/geometry/12-ray-visibility-and-transport.tex](docs/handbook/chapters/geometry/12-ray-visibility-and-transport.tex), [shaders/includes/octree/README.md](shaders/includes/octree/README.md) |
 | Octree raymarch, displacement and SVSO | [docs/handbook/chapters/geometry/10-octree-raymarcher.tex](docs/handbook/chapters/geometry/10-octree-raymarcher.tex), [docs/handbook/chapters/materials/17-svso.tex](docs/handbook/chapters/materials/17-svso.tex) |
-| Procedural 3D materials, SDF graph studio and Lab | [docs/procedural_materials.md](docs/procedural_materials.md), [docs/procedural_sdf_studio.md](docs/procedural_sdf_studio.md), [handbook ch. 13–14](docs/handbook/chapters/materials/13-procedural-materials.tex) |
+| Procedural 3D materials, SDF graph studio and Lab | [docs/specs/procedural_materials.md](docs/specs/procedural_materials.md), [docs/specs/procedural_sdf_studio.md](docs/specs/procedural_sdf_studio.md), [handbook ch. 13–14](docs/handbook/chapters/materials/13-procedural-materials.tex) |
 | Renderer inventory, pass order, culling | [vulkan/renderer/README.md](vulkan/renderer/README.md) |
 | Terrain/water raymarch and SDF shadows | [vulkan/renderer/octree/README.md](vulkan/renderer/octree/README.md) |
 | Sky, atmosphere, clouds, celestial sphere | [vulkan/renderer/sky/README.md](vulkan/renderer/sky/README.md) |
@@ -238,15 +238,15 @@ top-level API index are in [API.md](API.md); topic design notes live under
 | GPU services (mixer, video, audio, physics) | [services/README.md](services/README.md) |
 | Application controllers and profiling | [app/README.md](app/README.md) |
 | Scene tabs, loaders and document model | [scenes/README.md](scenes/README.md), [utils/README.md](utils/README.md) |
-| Desert plant system and biome | [docs/plants.md](docs/plants.md), [models/plants/README.md](models/plants/README.md) |
-| Hierarchical material mixing and vegetation rules | [materials/README.md](materials/README.md), [vegetation/README.md](vegetation/README.md), [docs/material_mixing.md](docs/material_mixing.md) |
-| Procedural Texture Lab, composition and presets | [docs/procedural_texture_lab.md](docs/procedural_texture_lab.md), [lab/README.md](lab/README.md), [widgets/README.md](widgets/README.md) |
-| GPU procedural materials and Dynamic Materials scene | [docs/procedural_materials.md](docs/procedural_materials.md), [services/README.md](services/README.md), [widgets/README.md](widgets/README.md), [handbook ch. 13](docs/handbook/chapters/materials/13-procedural-materials.tex) |
+| Desert plant system and biome | [docs/specs/plants.md](docs/specs/plants.md), [models/plants/README.md](models/plants/README.md) |
+| Hierarchical material mixing and vegetation rules | [materials/README.md](materials/README.md), [vegetation/README.md](vegetation/README.md), [docs/specs/material_mixing.md](docs/specs/material_mixing.md) |
+| Procedural Texture Lab, composition and presets | [docs/specs/procedural_texture_lab.md](docs/specs/procedural_texture_lab.md), [lab/README.md](lab/README.md), [widgets/README.md](widgets/README.md) |
+| GPU procedural materials and Dynamic Materials scene | [docs/specs/procedural_materials.md](docs/specs/procedural_materials.md), [services/README.md](services/README.md), [widgets/README.md](widgets/README.md), [handbook ch. 13](docs/handbook/chapters/materials/13-procedural-materials.tex) |
 | Input, events, controllers | [events/README.md](events/README.md) |
 | Camera, height fields, geometry | [math/README.md](math/README.md) |
 | Shared plain-data types and settings | [types/README.md](types/README.md) |
 | 3D models, trees and foliage | [models/README.md](models/README.md), [models/tree/README.md](models/tree/README.md) |
-| Font-to-SDF 3D text | [text/README.md](text/README.md), [docs/text-sdf.md](docs/text-sdf.md) |
+| Font-to-SDF 3D text | [text/README.md](text/README.md), [docs/specs/text-sdf.md](docs/specs/text-sdf.md) |
 | ImGui widgets | [widgets/README.md](widgets/README.md) |
 | Headless/streaming server and agent API | [server/README.md](server/README.md) |
 | Test scripts and acceptance sweeps | [scripts/README.md](scripts/README.md), [tests/README.md](tests/README.md) |

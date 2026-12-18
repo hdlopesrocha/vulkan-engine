@@ -16,7 +16,7 @@ Water parameters and droplet rendering. Water surfaces are shaded by the octree 
 - Water hits write the solid color/depth targets; the post-process water inputs therefore point at the dummy view and the water blur path can be disabled.
 - Droplets are simulations independent of the render pass; the draw returns false and records nothing when the state buffer or sky view is unavailable.
 - Shaders: `../../../shaders/renderer/water/DropletRenderer.vert` and `.frag`.
-- Simulation, collision reuse and tuning are documented in `../../../docs/water_droplets.md`.
+- Simulation, collision reuse and tuning are documented in `../../../docs/specs/water_droplets.md`.
 
 ## Water shading in the raymarch
 

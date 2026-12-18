@@ -80,5 +80,5 @@ loaders and application-side scene lifecycle now live in
   once per process (24 MiB total) and shared by every layer bake.
 - `WsClient` is not internally synchronized; `scenes/RemoteScene` gives it a
   single owner. The wire format is documented in
-  [docs/agent-api.md](../docs/agent-api.md). Export details live in
-  [docs/blender_export.md](../docs/blender_export.md).
+  [docs/specs/agent-api.md](../docs/specs/agent-api.md). Export details live in
+  [docs/specs/blender_export.md](../docs/specs/blender_export.md).

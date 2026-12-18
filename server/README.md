@@ -23,4 +23,4 @@ Dependency-free server-side support for streaming an octree scene to remote clie
 
 ## Notes
 
-The HTTP/WebSocket endpoints and JSON command schema are documented in [../docs/agent-api.md](../docs/agent-api.md). Build the CPU-only binary with `make server`; `bin/server --vulkan --port 8090` hands over to `bin/app` when `/render` and live scene control are needed. Binary WebSocket payloads are always gzip blobs, while text frames carry the agent API JSON.
+The HTTP/WebSocket endpoints and JSON command schema are documented in [../docs/specs/agent-api.md](../docs/specs/agent-api.md). Build the CPU-only binary with `make server`; `bin/server --vulkan --port 8090` hands over to `bin/app` when `/render` and live scene control are needed. Binary WebSocket payloads are always gzip blobs, while text frames carry the agent API JSON.

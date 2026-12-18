@@ -52,7 +52,7 @@ the active scene through the live mirror.
 ## File organisation
 
 `weather/` is the first folder migrated to the project's one-type-per-header
-rule ([`../docs/coding-rules.md`](../docs/coding-rules.md)):
+rule ([`../docs/specs/coding-rules.md`](../docs/specs/coding-rules.md)):
 
 - Every public struct, class or enum owns one `.hpp`; non-trivial behaviour
   (`lerp*`, `apply*`, the built-in palettes) lives in the matching `.cpp`.
@@ -299,5 +299,5 @@ headless captures remain deterministic.
 - [../shaders/includes/weather/README.md](../shaders/includes/weather/README.md) — the sky/cloud/snow/wind/water shader modules.
 - [../widgets/README.md](../widgets/README.md) — widget index, including the shared Lights/Sky/Night/Stars/Moon/Clouds/Atmosphere/Water/Wind components.
 - [../vulkan/renderer/sky/README.md](../vulkan/renderer/sky/README.md) — sky renderer and the `SkyUniform` inputs.
-- [../docs/weather.md](../docs/weather.md) — design notes and tuning guide.
-- [../docs/celestial-sky.md](../docs/celestial-sky.md) — Milky Way photograph and moon model.
+- [../docs/specs/weather.md](../docs/specs/weather.md) — design notes and tuning guide.
+- [../docs/specs/celestial-sky.md](../docs/specs/celestial-sky.md) — Milky Way photograph and moon model.

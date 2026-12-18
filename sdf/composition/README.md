@@ -4,7 +4,7 @@ Recursive, editable SDF brush compositions and their compiled GPU form.
 
 The CPU composition is the **single source of truth**. The linear GPU program
 is generated from it, cached by revision, and never edited independently.
-Design notes: [`../../docs/composite_brush.md`](../../docs/composite_brush.md).
+Design notes: [`../../docs/specs/composite_brush.md`](../../docs/specs/composite_brush.md).
 Signature reference: [`API.md`](API.md).
 
 | File | Role |

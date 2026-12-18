@@ -20,7 +20,7 @@ Compute shader passes. Each subfolder mirrors the C++ system that dispatches it,
 ## Notes
 
 - Workgroup sizes are declared in each shader (`local_size_x = 64` for most, 8x8 for the procedural material passes); host dispatch counts derive from them.
-- The procedural passes write mapped cache layers of the existing `TextureArrayManager` arrays through single-layer storage views, share one RGBA32F surface intermediate and one RGBA8 preview image, and run surface -> normal plus optional preview per generation; see [`procedural/README.md`](procedural/README.md) and [`../../docs/procedural_materials.md`](../../docs/procedural_materials.md).
+- The procedural passes write mapped cache layers of the existing `TextureArrayManager` arrays through single-layer storage views, share one RGBA32F surface intermediate and one RGBA8 preview image, and run surface -> normal plus optional preview per generation; see [`procedural/README.md`](procedural/README.md) and [`../../docs/specs/procedural_materials.md`](../../docs/specs/procedural_materials.md).
 - Dispatches are recorded on the application's compute queue and pools, not the graphics queue; the consumer renderer or service is named in each row.
 - The octree passes are bit-exactness-sensitive ports of CPU code; see [`docs/handbook/chapters/geometry/09-octree-and-meshing.tex`](../../docs/handbook/chapters/geometry/09-octree-and-meshing.tex).
 - Passes that produce frame data (indirect, wind, vegetation) keep persistent device-local state instead of per-frame copies; their buffer layouts are declared in [`../includes/`](../includes/) and [`../ubo/`](../ubo/).

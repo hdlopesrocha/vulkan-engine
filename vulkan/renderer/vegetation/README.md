@@ -20,7 +20,7 @@ Procedural grass rendering. `VegetationRenderer` builds a per-chunk instance str
 - `createRenderTargets()` initializes the recreated color/depth targets with one dynamic-rendering clear (transparent color, depth 1.0). The composite samples these targets even when the vegetation task is skipped (empty/disabled layer); without the clear a fresh depth allocation reads as 0 and falsely occludes the video layer after a swapchain resize.
 - Shaders: `../../../shaders/renderer/vegetation/` and compute `../../../shaders/computation/vegetation/`.
 - `WindField` (`../../ubo/WindField.hpp`) is owned here and bound on set 0 binding 27 for every wind consumer.
-- Design note for the material/vegetation coupling: [`docs/material_mixing.md`](../../../docs/material_mixing.md).
+- Design note for the material/vegetation coupling: [`docs/specs/material_mixing.md`](../../../docs/specs/material_mixing.md).
 
 ## Placement and LOD
 

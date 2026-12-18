@@ -18,4 +18,4 @@ folder owns only the light math that multiple passes can share.
 - [`../../ubo/README.md`](../../ubo/README.md) — scene UBO layout and light arrays.
 - [`../solid/README.md`](../solid/README.md) — the shading body that loops the lights.
 - [`../../../lighting/README.md`](../../../lighting/README.md) — CPU light types and collection.
-- [`../../../docs/scene-lighting.md`](../../../docs/scene-lighting.md) — architecture and test scene.
+- [`../../../docs/specs/scene-lighting.md`](../../../docs/specs/scene-lighting.md) — architecture and test scene.

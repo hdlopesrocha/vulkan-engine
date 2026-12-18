@@ -10,7 +10,7 @@ other materials default to Triplanar. Explicit `ProjectionX/Y/Z`, `Angular`
 and `Custom` corners keep their own mapping semantics regardless of the mode.
 
 **API reference:** [API.md](API.md)  
-**Design and benchmark notes:** [`../docs/surface_texture_mapping.md`](../docs/surface_texture_mapping.md)
+**Design and benchmark notes:** [`../docs/specs/surface_texture_mapping.md`](../docs/specs/surface_texture_mapping.md)
 
 ## Contents
 

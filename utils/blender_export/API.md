@@ -17,5 +17,5 @@ Plain-old-data metadata passed from the application to the offline Blender expor
 
 - `Options::cancel` is overwritten by `app::BlenderExportController` with its own atomic flag; the exporter polls it between chunks and layers.
 - `Extras` is only needed for `sdf_gpu` effects (flames, smoke). Scene geometry, water, grass and trees are read directly from `Scene`.
-- `Stats` is transferred once to the UI through `BlenderExportController::takeStatus()`; see [docs/blender_export.md](../../docs/blender_export.md) for the generated file set and the headless Blender step.
+- `Stats` is transferred once to the UI through `BlenderExportController::takeStatus()`; see [docs/specs/blender_export.md](../../docs/specs/blender_export.md) for the generated file set and the headless Blender step.
 - The exporter entry point `blender_export::exportSceneToBlender` lives in [../API.md](../API.md).

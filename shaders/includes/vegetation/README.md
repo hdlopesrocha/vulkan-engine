@@ -21,4 +21,4 @@ Shared helpers for the bladed-grass and impostor pipeline. The vertex/fragment t
 - `VegetationCommon.glsl` includes `NormalTilt.glsl`. Include order is documented at the top of each file; the shared wind-field header is [`../weather/WindField.glsl`](../weather/WindField.glsl).
 - `ImpostorViews.glsl` and `ImpostorPlacement.glsl` carry bit-identical contracts: the same inputs must produce the same layer/position as the inline code they replaced.
 - Blade constants must match `RendererUtils::kBladeCount` and `kBladeIndicesPerTuft` used by [`renderer/vegetation/`](../../renderer/vegetation/) and [`computation/indirect/IndirectRenderer.comp`](../../computation/indirect/IndirectRenderer.comp).
-- The impostor atlas layout and capture are described in [`docs/foliage_variations.md`](../../../docs/foliage_variations.md) and `services/ImpostorService`.
+- The impostor atlas layout and capture are described in [`docs/specs/foliage_variations.md`](../../../docs/specs/foliage_variations.md) and `services/ImpostorService`.

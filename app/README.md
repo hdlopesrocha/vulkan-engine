@@ -18,7 +18,7 @@ scene loading.
 | `ImGuiTheme.hpp/.cpp` | Project editor themes: the default futuristic navy/cyan style with Rajdhani body/heading fonts and the classic stock ImGui dark style/font, switchable at runtime. |
 | `SingleInstanceLock.hpp/.cpp` | Process-wide application lock: an exclusive `flock` on a fixed per-user lock file in `/tmp` (`/tmp/vulkan-engine-app-<uid>.lock`) so only one app instance runs at a time, including across copied folders, working directories and `XDG_RUNTIME_DIR` values; a second launch logs the owner PID and blocks until the first exits. |
 | `CommandLine.hpp/.cpp` | Argument and `VULKAN_*` environment parsing for `main()`; the entry point only applies the options and runs `MyApp`. |
-| `AgentController.hpp/.cpp`, `AgentContext.hpp` | Owns the agent command queues, JSON dispatch and one-shot replies; `AgentContext` borrows the app state and MyApp-owned callbacks. Drained from `update`/`updateBoot` and `postSubmit`. See [docs/agent-api.md](../docs/agent-api.md). |
+| `AgentController.hpp/.cpp`, `AgentContext.hpp` | Owns the agent command queues, JSON dispatch and one-shot replies; `AgentContext` borrows the app state and MyApp-owned callbacks. Drained from `update`/`updateBoot` and `postSubmit`. See [docs/specs/agent-api.md](../docs/specs/agent-api.md). |
 | `RaymarchBuildResult.hpp`, `RaymarchSamplesResult.hpp`, `PendingRaymarchSamples.hpp` | Header-only POD results of the two-stage raymarch-table / vegetation-sampling pipeline extracted from `MyApp`. |
 | `FoliageLayerRange.hpp` | Header-only per-layer rendered-card count for the `FoliageRenderer` draw ranges, extracted from `MyApp`. |
 | `AgentJsonHelpers.hpp/.cpp` | Stateless JSON/vector/quaternion readers and result builders shared by the agent command and render handlers. |
@@ -39,15 +39,15 @@ scene loading.
   `update`/`updateBoot`, and brush edits are applied by `processBrushTasks()`
   from `postSubmit()` after the frame is presented. Each command wakes exactly
   one waiting transport thread; the JSON wire format is unchanged (see
-  [docs/agent-api.md](../docs/agent-api.md)).
+  [docs/specs/agent-api.md](../docs/specs/agent-api.md)).
 - `BenchCameraController` holds the start pose while content is still building
   (`update(..., frozen)`), so A/B runs align on the ready period.
 - `DropletController::destroy()` drops only the simulation on a scene or tab
   change; `shutdown()` also releases the renderer. See
-  [docs/water_droplets.md](../docs/water_droplets.md).
+  [docs/specs/water_droplets.md](../docs/specs/water_droplets.md).
 - `BlenderExportController` is copy-disabled, joins in its destructor, and
   hands the finished `blender_export::Stats` to the UI exactly once; the file
-  set is documented in [docs/blender_export.md](../docs/blender_export.md).
+  set is documented in [docs/specs/blender_export.md](../docs/specs/blender_export.md).
 - `GpuProfiler` uses 32 timestamps and 3 frame slots; a zero
   `timestampPeriod` leaves the pools uncreated and profiling disabled.
 - Interval boundaries use `vkCmdWriteTimestamp2` with

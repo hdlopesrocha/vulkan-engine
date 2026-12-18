@@ -46,5 +46,5 @@ near SDF and a matching sRGB stem/leaf average for the baked impostor.
   loader's uniform scale (`worldHeight / atlas.canonicalHeight`) maps them to
   world metres. `params.meshMinSize` is 0.35 m so thin leaves/spines stay
   representable in the plant layers' octrees.
-- See [docs/plants.md](../../docs/plants.md) for the biome placement,
+- See [docs/specs/plants.md](../../docs/specs/plants.md) for the biome placement,
   instance layering and impostor hand-off.

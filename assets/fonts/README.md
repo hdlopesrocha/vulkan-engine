@@ -28,7 +28,7 @@ load any other font path available to the process.
 - `text::FontFace` (Font-to-SDF 3D text) loads TTF/OTF outlines through
   FreeType and shapes with HarfBuzz. The default text font is
   `assets/fonts/Rajdhani-Medium.ttf`; the text widget/agent may point at any
-  other font file. See [`../../docs/text-sdf.md`](../../docs/text-sdf.md).
+  other font file. See [`../../docs/specs/text-sdf.md`](../../docs/specs/text-sdf.md).
 
 ## Sources
 

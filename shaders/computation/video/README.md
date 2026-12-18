@@ -1,6 +1,6 @@
 # `shaders/computation/video/`
 
-Video frame conversion for the video material layer. One dispatch per uploaded frame converts a decoded 4:2:0 frame, packed tightly into a single R8 image, into the RGBA8 layer of the engine's texture array that the video's material samples. The dispatcher is [`services/VideoTextureService.cpp`](../../../services/VideoTextureService.cpp); the playback pipeline is described in [`docs/videos.md`](../../../docs/videos.md).
+Video frame conversion for the video material layer. One dispatch per uploaded frame converts a decoded 4:2:0 frame, packed tightly into a single R8 image, into the RGBA8 layer of the engine's texture array that the video's material samples. The dispatcher is [`services/VideoTextureService.cpp`](../../../services/VideoTextureService.cpp); the playback pipeline is described in [`docs/specs/videos.md`](../../../docs/specs/videos.md).
 
 **API reference:** [API.md](API.md)
 

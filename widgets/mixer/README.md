@@ -29,5 +29,5 @@ The window owns no authored state: `MaterialMixLibrary`, `Brush3dManager` and
 ## Related documentation
 
 - [`../../materials/README.md`](../../materials/README.md) — mixer/group data model.
-- [`../../docs/material_mixing.md`](../../docs/material_mixing.md) — design notes.
+- [`../../docs/specs/material_mixing.md`](../../docs/specs/material_mixing.md) — design notes.
 - [`../textures/README.md`](../textures/README.md) — material-group browser.

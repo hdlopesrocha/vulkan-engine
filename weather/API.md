@@ -3,7 +3,7 @@
 Season, weather and time-of-day model plus the system that applies/blends it
 into the live renderer settings, including the active scene's directional
 light. Every type lives in its own header (the
-one-type-per-header rule in [`../docs/coding-rules.md`](../docs/coding-rules.md));
+one-type-per-header rule in [`../docs/specs/coding-rules.md`](../docs/specs/coding-rules.md));
 include the owning header directly rather than an umbrella.
 
 ## Enums

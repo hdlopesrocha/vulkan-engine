@@ -343,7 +343,7 @@ Behaviour:
   declares both `MaterialMixMode` and `MaterialMixReference`, and
   `MaterialMixEvaluator.hpp` declares `MaterialMixContributionCpu`,
   `MaterialMixSampleCpu` and `MaterialMixEvaluator`; those headers are pending a
-  split under [`../docs/coding-rules.md`](../docs/coding-rules.md). Include the
+  split under [`../docs/specs/coding-rules.md`](../docs/specs/coding-rules.md). Include the
   owning header, not an umbrella.
 - The CPU evaluator must stay behaviourally identical to
   `shaders/includes/solid/MaterialMixCore.glsl`: same partition formulas, same

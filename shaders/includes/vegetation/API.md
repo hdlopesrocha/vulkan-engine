@@ -68,4 +68,4 @@ No function. It is a code block with a fixed inclusion contract:
 - `bladeHash()` must depend only on the blade index: impostor capture bakes the canonical tuft, so any instance-position dependence would make the impostor differ from the blades.
 - `ImpostorViews.glsl` and `ImpostorPlacement.glsl` carry bit-identical contracts: the same inputs must produce the same layer/position as the inline code they replaced.
 - `GrassShading.grassShade()` must produce the same brightness for blades and captured tufts; do not add height-dependent terms.
-- Related API: [`../API.md`](../API.md), [`../../ubo/API.md`](../../ubo/API.md), [`../weather/API.md`](../weather/API.md), [`../noise/API.md`](../noise/API.md), [`../../../docs/foliage_variations.md`](../../../docs/foliage_variations.md).
+- Related API: [`../API.md`](../API.md), [`../../ubo/API.md`](../../ubo/API.md), [`../weather/API.md`](../weather/API.md), [`../noise/API.md`](../noise/API.md), [`../../../docs/specs/foliage_variations.md`](../../../docs/specs/foliage_variations.md).

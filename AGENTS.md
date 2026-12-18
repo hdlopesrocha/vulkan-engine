@@ -85,10 +85,10 @@ Two entry points: `MyApp.hpp`/`MyApp.cpp` (class `MyApp` extends `VulkanApp`) an
 - `sdf/primitives/` — concrete SDF primitives (Box, Sphere, Capsule, Cylinder, Cone, Torus, Tetrahedron, Octahedron, Dodecahedron, Icosahedron, star (stellated) polyhedra, Pyramid, HeightMap, SatelliteDistance raster heightfield, RobeDistanceFunction drapery, RoadDistanceFunction, TriangleStrip, SVG polygon); `sdf/operations/` — CSG ops, interpolation, union/intersection/subtraction and sweep wrappers; `sdf/effects/` — CPU effect wrappers (Perlin/Voronoi/Sine); `sdf/core/` holds the base class and lattice helpers (SignedDistanceFunction, SDF); primitive geometry/SVG/road helpers live in `sdf/primitives/`
 - `events/` — Input system (keyboard, gamepad, nunchuk), EventManager, IEventHandler
 - `math/` — Camera, HeightMap/HeightFunction, RasterHeightFunction (16-bit PNG terrain), Perlin/Gradient/Open-World surfaces, WindFieldCpu and the math utilities; `math/geometry/` holds the geometry types (BoundingBox/BoundingCube/BoundingSphere/BoundingVolume, AbstractBoundingBox, ContainmentType, Geometry, BoxLineGeometry, Frustum, Ray, Transformation, Vertex, VertexHasher)
-- `weather/` — sun `Light` plus the weather/season/time-of-day model (`WeatherSystem`): season palettes, time-of-day sun profiles, weather presets, dynamic ground snow and seasonal foliage settings blended into `Light`, sky, clouds, atmosphere, water, wind, grass and trees; see `docs/weather.md`
-- `text/` — font-to-SDF text: FreeType face/outline extraction, HarfBuzz shaping, per-glyph R16 SDF generation/cache, atlas packing, CPU glyph/union SDFs and the logical `TextObject` that feeds both the CPU `SignedDistanceFunction` path and the GPU `SdfScene` (one container + instance per glyph); see `docs/text-sdf.md`
-- `services/` — ProceduralMaterialGenerator, VideoTextureService (on-demand video decode → dedicated video texture array + video layer materials, see `docs/videos.md`), ImpostorService (Fibonacci capture), AudioAnalyzer (FFT features), OctreeTopologyCompute and ParticlePhysicsSim
-- `server/` — POSIX HTTP/WebSocket transport (`WebServer`), the chunk-streaming scene binding (`SceneServer`), the binary chunk protocol, and the dependency-free JSON/base64 agent API helpers (`AgentApi`); see `docs/agent-api.md`
+- `weather/` — sun `Light` plus the weather/season/time-of-day model (`WeatherSystem`): season palettes, time-of-day sun profiles, weather presets, dynamic ground snow and seasonal foliage settings blended into `Light`, sky, clouds, atmosphere, water, wind, grass and trees; see `docs/specs/weather.md`
+- `text/` — font-to-SDF text: FreeType face/outline extraction, HarfBuzz shaping, per-glyph R16 SDF generation/cache, atlas packing, CPU glyph/union SDFs and the logical `TextObject` that feeds both the CPU `SignedDistanceFunction` path and the GPU `SdfScene` (one container + instance per glyph); see `docs/specs/text-sdf.md`
+- `services/` — ProceduralMaterialGenerator, VideoTextureService (on-demand video decode → dedicated video texture array + video layer materials, see `docs/specs/videos.md`), ImpostorService (Fibonacci capture), AudioAnalyzer (FFT features), OctreeTopologyCompute and ParticlePhysicsSim
+- `server/` — POSIX HTTP/WebSocket transport (`WebServer`), the chunk-streaming scene binding (`SceneServer`), the binary chunk protocol, and the dependency-free JSON/base64 agent API helpers (`AgentApi`); see `docs/specs/agent-api.md`
 - `scripts/` — helper scripts, including `convert_videos.sh` (the only video conversion/staging path; the engine loads converted clips only), `fetch_madeira_dem.sh` (Copernicus GLO-30 Madeira tiles), `fetch_osm_forest.py` (OSM woodland extracts, `--site lisbon|madeira|all`), `import_textures.py` (texture-pack zip import) and `agent_client.py` (dependency-free HTTP/WS client for the agent API)
 - `assets/osm/` — real-world geodata staged to `bin/assets/osm/`: `heightmaps/` (satellite elevation rasters: Lisbon EU-DEM zips, Madeira Copernicus GLO-30 DSM tiles) and `forest/` (OSM woodland GeoJSON for Lisbon and Madeira, ODbL, rasterized by `models/infrastructure/OsmForestAreas` into the `ForestMask` that gates the scene forest); see `assets/osm/README.md`
 - `assets/` — runtime mesh/data assets staged to `bin/assets/` (for example `assets/models/bunny.obj`); never C++ sources
@@ -378,7 +378,7 @@ Avoid:
 
 C++ types are organised one public type per header, with behaviour in a
 matching `.cpp`. The full rule set is in
-[`docs/coding-rules.md`](docs/coding-rules.md); `weather/` is the reference
+[`docs/specs/coding-rules.md`](docs/specs/coding-rules.md); `weather/` is the reference
 folder.
 
 - Every public `struct`, `class` and `enum class` owns its own `.hpp` named
@@ -459,7 +459,7 @@ change:
   figures/tables/algorithms/decisions) when a mechanism, algorithm, layout,
   runtime control, debug view, test or measured decision changes.
 - Update parent/sibling indexes that point at the changed folder, and any
-  topic note in `docs/` whose description is now wrong. Delete stale documents
+  specification in `docs/specs/` whose description is now wrong. Delete stale documents
   or sections for removed features; do not leave links to files that no longer
   exist.
 - Keep figures reproducible: TikZ diagrams live in `docs/handbook/figures/tikz/`
@@ -502,9 +502,9 @@ When modifying Vulkan code:
 11. Build and verify with `make -j8 debug` only (never release `make`/`make all` for agent checks) and do not redirect output into `logs/` yourself: `make -j8 debug` tees to `logs/build.log` and `make run` / `make run-debug` tee to `logs/run.log`. After a failed build or run, read those files before changing code.
 12. Save all other agent-generated logs and captures under `logs/<task>/` with one folder per task; never write logs into the repository root, `bin/`, `/tmp`, or beside sources. See [logs/README.md](logs/README.md).
 13. Commit through `MSG="scope: subject" make commit` (never bare `git commit`) so the commit subject is announced through the configured alert backend and the message is archived in `logs/<commit_hash>.log`; stage files with `git add` first. Prefix MSG as an environment variable — make expands `$` in `make MSG=...` arguments and would silently alter the message.
-14. Update documentation with the code: edit the affected folder `README.md` (the one whose files or behaviour changed), its `API.md` for any public signature/class/struct/enum/shader-interface change, any parent/sibling index that points to it, the relevant `docs/handbook/chapters/...` chapter/figures/decision record, and any `docs/` topic note. Verify with `make docs`. The root `README.md` only changes when the high-level feature list, build/run flow or documentation map changes. See "Documentation" above; documentation is part of the definition of done.
+14. Update documentation with the code: edit the affected folder `README.md` (the one whose files or behaviour changed), its `API.md` for any public signature/class/struct/enum/shader-interface change, any parent/sibling index that points to it, the relevant `docs/handbook/chapters/...` chapter/figures/decision record, and any `docs/specs/` specification. Verify with `make docs`. The root `README.md` only changes when the high-level feature list, build/run flow or documentation map changes. See "Documentation" above; documentation is part of the definition of done.
 15. Fan out to multiple subagents by default. Any task with two or more independent parts (codebase exploration, per-subsystem research, separate file edits, doc sweeps, review/verification passes) should be split across several subagents launched concurrently in the same message, not handled serially by one agent. Work serially only when the steps genuinely depend on each other or the task is one trivial edit. Give each child full context, keep file ownership disjoint so they cannot conflict, and review/integrate their results yourself before finishing.
-16. Follow the one-type-per-header rule in [`docs/coding-rules.md`](docs/coding-rules.md): one public struct/class/enum per `.hpp`, matching `.cpp` for non-trivial behaviour, include the owning header instead of an umbrella, explicit dependencies and no mutable globals. When you touch an un-split header, migrate the type you are changing in the same change; new code follows the rule immediately. `weather/` is the reference folder.
+16. Follow the one-type-per-header rule in [`docs/specs/coding-rules.md`](docs/specs/coding-rules.md): one public struct/class/enum per `.hpp`, matching `.cpp` for non-trivial behaviour, include the owning header instead of an umbrella, explicit dependencies and no mutable globals. When you touch an un-split header, migrate the type you are changing in the same change; new code follows the rule immediately. `weather/` is the reference folder.
 
 ---
 
@@ -527,6 +527,6 @@ Verify that:
 - Feature detection is preserved.
 - No unnecessary allocations are added.
 - The solution follows modern Vulkan best practices.
-- The affected `README.md` files, `API.md` files, `docs/` topic notes and `docs/handbook/` chapters/figures are updated to match the code (new/removed files, changed behaviour, signatures, links), and `make docs` builds the handbook successfully.
+- The affected `README.md` files, `API.md` files, `docs/specs/` specifications and `docs/handbook/` chapters/figures are updated to match the code (new/removed files, changed behaviour, signatures, links), and `make docs` builds the handbook successfully.
 
 If multiple implementations are possible, prefer the simplest one that remains performant, maintainable, and compatible across vendors.

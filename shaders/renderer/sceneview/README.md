@@ -15,4 +15,4 @@ Per-window composite for the tiled scene workspace. Each window's terrain pass w
 - Vertex stage: the shared [`../Fullscreen.vert`](../Fullscreen.vert); one 96 B UBO per frame slot carries the inverse view-projection, camera position and target extent in pixels.
 - The pass deliberately bypasses the main post-process chain: water, brush, vegetation and video overlays belong to the single-scene tab, while the window's terrain, water and material shading are already in the terrain colour.
 - CPU owner: [`SceneViewRenderer`](../../../vulkan/renderer/sceneview/SceneViewRenderer.hpp), which also owns the window's [`OctreeRaymarchRenderer`](../../../vulkan/renderer/octree/OctreeRaymarchRenderer.hpp) instance.
-- Workspace behaviour: [`docs/scene-windows.md`](../../../docs/scene-windows.md).
+- Workspace behaviour: [`docs/specs/scene-windows.md`](../../../docs/specs/scene-windows.md).

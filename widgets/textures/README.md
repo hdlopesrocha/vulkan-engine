@@ -30,6 +30,6 @@ edits call `MaterialMixLibrary::touch()` so the next frame re-uploads the mix ta
 ## Related documentation
 
 - [`../../materials/README.md`](../../materials/README.md) — CPU material-group model.
-- [`../../docs/material_mixing.md`](../../docs/material_mixing.md) — design notes and debug views.
+- [`../../docs/specs/material_mixing.md`](../../docs/specs/material_mixing.md) — design notes and debug views.
 - [`../README.md`](../README.md) — widget index.
 - [`components/README.md`](components/README.md) — group panels.

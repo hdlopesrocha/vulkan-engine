@@ -18,4 +18,4 @@ except for `MaskHeightCache`, which is owned by the window.
 
 - [`../API.md`](../API.md) — window signatures.
 - [`../../../materials/README.md`](../../../materials/README.md) — mix data model.
-- [`../../../docs/material_mixing.md`](../../../docs/material_mixing.md) — design notes.
+- [`../../../docs/specs/material_mixing.md`](../../../docs/specs/material_mixing.md) — design notes.

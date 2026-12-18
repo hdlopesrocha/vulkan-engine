@@ -26,5 +26,5 @@ are safe for the headless server path.
   water, grass and trees are read directly from `Scene`.
 - `Stats` is transferred once to the UI through
   `BlenderExportController::takeStatus()`; see
-  [docs/blender_export.md](../../docs/blender_export.md) for the generated file
+  [docs/specs/blender_export.md](../../docs/specs/blender_export.md) for the generated file
   set and the headless Blender step.
