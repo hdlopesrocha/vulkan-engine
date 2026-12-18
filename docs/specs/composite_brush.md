@@ -3,7 +3,7 @@
 A composite brush combines existing primitive brushes through nested SDF
 operations. It has two representations:
 
-* **CPU (source of truth):** `sdf/composition/CompositeBrush` — an editable,
+* **CPU (source of truth):** `src/geometry/sdf/composition/CompositeBrush` — an editable,
   index-addressed graph of `CompositePrimitive` records and `OperationNode`s.
 * **GPU (compiled):** `CompiledCompositeBrush` — a flat instruction array,
   parameter array and primitive-record array consumed by Vulkan shaders.
@@ -94,8 +94,8 @@ prismHalfDepth, 0)`. `flags.x` carries the clamped primitive id `0..12`.
 
 ## GPU representation and execution
 
-* `vulkan/ssbo/CompositeInstruction.hpp` / `shaders/ssbo/CompositeInstruction.glsl` — 5 × uint32, std430 stride 20 B.
-* `vulkan/ssbo/CompositePrimitiveGpu.hpp` / `shaders/ssbo/CompositePrimitiveGpu.glsl` — 10 × vec4 (160 B), matching `brushPrimitiveAt`'s packing.
+* `src/geometry/sdf/gpu_types/CompositeInstruction.hpp` / `shaders/ssbo/CompositeInstruction.glsl` — 5 × uint32, std430 stride 20 B.
+* `src/geometry/sdf/gpu_types/CompositePrimitiveGpu.hpp` / `shaders/ssbo/CompositePrimitiveGpu.glsl` — 10 × vec4 (160 B), matching `brushPrimitiveAt`'s packing.
 * `shaders/includes/brush/CompositeBrushSdf.glsl` — linear evaluator over a local `float[256]` stack. It reuses `brushEffectWarp`, `brushRawDistanceShape` and `sdfCombine`; no recursion or pointer traversal.
 
 `shaders/includes/brush/BrushSdf.glsl` calls `compositeBrushDistance()` when

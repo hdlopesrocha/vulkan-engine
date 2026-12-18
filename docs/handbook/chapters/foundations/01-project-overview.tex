@@ -46,23 +46,23 @@ maps these capabilities to their status and primary implementation folders.
 \toprule
 Capability & Status & Primary implementation \\
 \midrule
-Vulkan runtime, frame loop, sync, uploads & \statusCurrent & \fpath{vulkan/core/}, \fpath{vulkan/resources/}, \fpath{vulkan/streaming/}, \fpath{vulkan/sync/} \\
-Unified pipeline registry/cache/async compile & \statusCurrent & \fpath{vulkan/pipeline/}, \fpath{vulkan/renderer/} \\
-Octree SDF terrain/water ray marcher & \statusCurrent & \fpath{shaders/renderer/octree/}, \fpath{shaders/includes/octree/}, \fpath{vulkan/renderer/octree/} \\
+Vulkan runtime, frame loop, sync, uploads & \statusCurrent & \fpath{src/render/gpu/core/}, \fpath{src/render/gpu/resources/}, \fpath{src/render/gpu/streaming/}, \fpath{src/render/gpu/sync/} \\
+Unified pipeline registry/cache/async compile & \statusCurrent & \fpath{src/render/gpu/pipeline/}, \fpath{src/render/scene/} \\
+Octree SDF terrain/water ray marcher & \statusCurrent & \fpath{shaders/renderer/octree/}, \fpath{shaders/includes/octree/}, \fpath{src/render/passes/octree/} \\
 True displacement and procedural CSG & \statusCurrent & \fpath{shaders/includes/octree/DisplacementField.glsl}, \fpath{shaders/includes/procedural/} \\
 Ray visibility, opacity accumulation, unified transport & \statusCurrent & \fpath{shaders/includes/RayVisibility.glsl}, \fpath{shaders/includes/octree/RayTransport.glsl} \\
-Shared Virtual SDF Octree (SVSO) & \statusExperimental & \fpath{shaders/includes/octree/VirtualSdfOctree.glsl}, \fpath{vulkan/renderer/octree/}, \fpath{vulkan/ssbo/VirtualSdfCacheGpu.hpp} \\
+Shared Virtual SDF Octree (SVSO) & \statusExperimental & \fpath{shaders/includes/octree/VirtualSdfOctree.glsl}, \fpath{src/render/passes/octree/}, \fpath{src/render/gpu/ssbo/VirtualSdfCacheGpu.hpp} \\
 Procedural 3D materials (113 profiles) & \statusCurrent & \fpath{shaders/includes/procedural/}, \fpath{services/ProceduralMaterialGenerator.*}, \fpath{services/ProceduralSdfBounds.*} \\
-Procedural SDF graph studio and Texture Lab & \statusCurrent & \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl}, \fpath{app/ProceduralTextureLabGpu.*}, \fpath{widgets/} \\
-Surface texture mapping (3 algorithms) & \statusCurrent & \fpath{mapping/}, \fpath{shaders/includes/SurfaceMapping.glsl} \\
-Hierarchical terrain material mixing & \statusCurrent & \fpath{materials/}, \fpath{vulkan/resources/MaterialMixManager.*}, \fpath{shaders/includes/solid/MaterialMix*.glsl} \\
-SDF primitive/composite library and text-to-SDF & \statusCurrent & \fpath{sdf/}, \fpath{text/} \\
-Octree build, LOD and offline Surface Nets export & \statusCurrent & \fpath{space/}, \fpath{utils/BlenderExport.*}, \fpath{models/BlenderExport.*} \\
-Weather, seasons, sky, atmosphere, Moon, clouds & \statusCurrent & \fpath{weather/}, \fpath{lighting/}, \fpath{vulkan/renderer/sky/}, \fpath{shaders/includes/weather/} \\
+Procedural SDF graph studio and Texture Lab & \statusCurrent & \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl}, \fpath{app/ProceduralTextureLabGpu.*}, \fpath{src/ui/widgets/} \\
+Surface texture mapping (3 algorithms) & \statusCurrent & \fpath{src/geometry/mapping/}, \fpath{shaders/includes/SurfaceMapping.glsl} \\
+Hierarchical terrain material mixing & \statusCurrent & \fpath{src/geometry/materials/}, \fpath{vulkan/resources/MaterialMixManager.*}, \fpath{shaders/includes/solid/MaterialMix*.glsl} \\
+SDF primitive/composite library and text-to-SDF & \statusCurrent & \fpath{src/geometry/sdf/}, \fpath{src/geometry/text/} \\
+Octree build, LOD and offline Surface Nets export & \statusCurrent & \fpath{src/geometry/octree/}, \fpath{utils/BlenderExport.*}, \fpath{models/BlenderExport.*} \\
+Weather, seasons, sky, atmosphere, Moon, clouds & \statusCurrent & \fpath{src/world/weather/}, \fpath{src/world/lighting/}, \fpath{src/render/passes/sky/}, \fpath{shaders/includes/weather/} \\
 Water rendering and droplets & \statusCurrent & \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{shaders/renderer/water/}, \fpath{services/ParticlePhysicsSim.*} \\
-Vegetation, procedural trees, foliage, impostors & \statusCurrent & \fpath{vegetation/}, \fpath{models/tree/}, \fpath{models/plants/}, \fpath{vulkan/renderer/foliage/}, \fpath{vulkan/renderer/vegetation/} \\
-Scenes and real-world worlds & \statusCurrent & \fpath{scenes/}, \fpath{scenes/LisbonLoader.*}, \fpath{scenes/MadeiraLoader.*}, \fpath{scenes/MainSceneLoader.*} \\
-Agent server, streaming and editor widgets & \statusCurrent & \fpath{server/}, \fpath{app/AgentController.*}, \fpath{widgets/} \\
+Vegetation, procedural trees, foliage, impostors & \statusCurrent & \fpath{src/world/vegetation/}, \fpath{src/world/trees/}, \fpath{src/world/plants/}, \fpath{src/render/passes/foliage/}, \fpath{src/render/passes/vegetation/} \\
+Scenes and real-world worlds & \statusCurrent & \fpath{src/world/scenes/}, \fpath{scenes/LisbonLoader.*}, \fpath{scenes/MadeiraLoader.*}, \fpath{scenes/MainSceneLoader.*} \\
+Agent server, streaming and editor widgets & \statusCurrent & \fpath{src/server/}, \fpath{app/AgentController.*}, \fpath{src/ui/widgets/} \\
 Validation, CPU mirrors and benchmark harnesses & \statusCurrent & \fpath{tests/}, \fpath{scripts/}, \fpath{logs/} \\
 \bottomrule
 \end{tabularx}
@@ -112,7 +112,7 @@ mirrored by explicit headers and \code{static_assert} where possible.
 \begin{decisionbox}[One owner per concern]
 Scenes own layers, light collections and environment; the world owns the
 octree and chunk state; the renderer owns GPU resources; the application
-orchestrates frames through small controllers in \fpath{app/}; the Vulkan layer
+orchestrates frames through small controllers in \fpath{src/app/}; the Vulkan layer
 owns device setup and submission; the pipeline manager owns compilation and
 caching. A folder README/API pair documents every boundary.
 \end{decisionbox}
@@ -135,7 +135,7 @@ forest). \Cref{tab:scenes} lists the built-in scene types.
 
 {\footnotesize
 \begin{longtable}{@{}L{3.9cm}L{2.1cm}L{9.6cm}@{}}
-\caption{Built-in scene types in \fpath{scenes/SceneTypeRegistry.cpp}.}
+\caption{Built-in scene types in \fpath{src/app/scenes/SceneTypeRegistry.cpp}.}
 \label{tab:scenes}\\
 \toprule
 Scene id & Short name & Purpose \\

@@ -16,13 +16,13 @@ capsule stamp, card template and impostor atlas pipeline.
 
 \section{Material-driven vegetation rules}
 
-\fpath{vegetation/} is a pure CPU library and the second consumer of the
+\fpath{src/world/vegetation/} is a pure CPU library and the second consumer of the
 two-level \code{MaterialMixEvaluator} (the terrain shader is the first). Rules
 are data keyed by Material Group id, not code: nothing in the folder knows a
 material or species name. The authors and built-in tables live in
 \fpath{scenes/SceneVegetationRules.*} and \fpath{scenes/SceneMaterialGroups.*};
-the exact signatures are in \fpath{vegetation/README.md} and
-\fpath{vegetation/API.md}.
+the exact signatures are in \fpath{src/world/vegetation/README.md} and
+\fpath{src/world/vegetation/API.md}.
 
 \paragraph{Rule records.}
 \code{VegetationType} enumerates the kinds a spawner understands: Grass,
@@ -230,7 +230,7 @@ live blades and captured quads.
 
 \section{Procedural trees and whole-tree SDF stamps}
 
-\code{models/tree/} generates trees with a space-colonization skeleton after
+\code{src/world/trees/} generates trees with a space-colonization skeleton after
 Runions, Lane and Prusinkiewicz: an attractor field defines the crown
 envelope, a growth solver adds branches toward attractors, and a taper
 function assigns radii along growth order. \code{TreePresets} supplies the
@@ -247,7 +247,7 @@ The old \code{FoliageDistanceFunction} SDF foliage primitive was removed as
 dead code, and \code{TreeHandler::applyToOctree()} emits branches only.
 
 The species-driven framework keeps the same topology/geometry pipeline while
-separating generation inputs. \fpath{models/tree/species/} provides immutable
+separating generation inputs. \fpath{src/world/trees/species/} provides immutable
 profiles for ten named species plus generic broadleaf/conifer/shrub archetypes
 and five age stages; profile application copies trunk/crown/branching/growth/
 thickness/foliage/variation blocks into a per-instance \code{TreeParameters}
@@ -273,7 +273,7 @@ layer while the default nine-layer forest keeps its legacy catalogue. The
 \code{TreeWidget} now exposes species/age, crown, distribution, noise/masks,
 growth, branching, foliage, environment, statistics, attractor/cloud preview
 modes and a six-tree comparison laboratory. See
-\fpath{docs/specs/procedural_tree.md} and \fpath{models/tree/API.md}.
+\fpath{docs/specs/procedural_tree.md} and \fpath{src/world/trees/API.md}.
 
 Each tree's branch segments are converted to one
 \code{TaperedCapsuleDistanceFunction} per segment, collected into
@@ -544,7 +544,7 @@ same per-frame pass, with hysteresis preventing chatter.
 
 \section{Desert plants}
 
-\code{models/plants/} implements four Fibonacci-patterned families for the
+\code{src/world/plants/} implements four Fibonacci-patterned families for the
 Desert biome: Saguaro Cactus, Spiral Agave, Flowering Yucca and Desert
 Sunflower, each with a young and mature generation (eight models total). The
 golden angle used throughout is $2\pi(1-1/\varphi)\approx137.5078^\circ$;
@@ -582,17 +582,17 @@ generate/stamp checks) plus \fpath{scripts/test_desert.sh} (headless 80
 instances across eight layers, validation clean) cover the system.
 
 \begin{modulebox}[: Vegetation module map]
-\fpath{vegetation/} holds rule records, forest configuration,
+\fpath{src/world/vegetation/} holds rule records, forest configuration,
 \code{VegetationDistribution} and \code{MaterialVegetationContext};
-\fpath{materials/} owns the mix evaluator and library;
-\fpath{models/tree/} owns the attractor field, generator, skeleton presets and
-\code{TreeHandler}; \fpath{models/tree/foliage/} owns leaf-card settings,
-atlas cell families and \code{FoliageSystem}; \fpath{models/plants/} owns the
-Fibonacci plant catalogue and generator; \fpath{scenes/} owns
+\fpath{src/geometry/materials/} owns the mix evaluator and library;
+\fpath{src/world/trees/} owns the attractor field, generator, skeleton presets and
+\code{TreeHandler}; \fpath{src/world/trees/foliage/} owns leaf-card settings,
+atlas cell families and \code{FoliageSystem}; \fpath{src/world/plants/} owns the
+Fibonacci plant catalogue and generator; \fpath{src/world/scenes/} owns
 \code{GlobalTrees}, \code{PlantCache}, \code{BiomeForestBuilder} and forest
-placement; \fpath{utils/} owns \code{TreeImpostor}, \code{LayerImpostor} and
-\code{GrassPlacement}; \fpath{app/} owns the live \code{VegetationSampler};
-\fpath{vulkan/renderer/vegetation/}, \fpath{foliage/} and \fpath{tree/} own
+placement; \fpath{src/core/io/} owns \code{TreeImpostor}, \code{LayerImpostor} and
+\code{GrassPlacement}; \fpath{src/app/} owns the live \code{VegetationSampler};
+\fpath{src/render/passes/vegetation/}, \fpath{foliage/} and \fpath{tree/} own
 the GPU passes; \fpath{shaders/renderer/vegetation/},
 \fpath{shaders/renderer/foliage/}, \fpath{shaders/renderer/tree/} and
 \fpath{shaders/includes/vegetation/} hold the corresponding shader code.

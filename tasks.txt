@@ -13,14 +13,14 @@ getMaterialDescriptorSet() always returns VK_NULL_HANDLE (the member has not
 been written since the SceneRenderer refactor; its setter was removed in
 commit 09e9dbf). The set=1 bind blocks are therefore unreachable AND useless
 even if reachable. Dead/redundant bind sites:
-  - vulkan/renderer/WaterRenderer.cpp:867-873   (water geometry pass)
-  - vulkan/renderer/SceneRenderer.cpp:649-655   (water pass)
-  - vulkan/renderer/SceneRenderer.cpp:676-684   (water wireframe pass)
-  - vulkan/renderer/WaterBackFaceRenderer.cpp:350-355 (back-face pass)
+  - src/render/scene/WaterRenderer.cpp:867-873   (water geometry pass)
+  - src/render/scene/SceneRenderer.cpp:649-655   (water pass)
+  - src/render/scene/SceneRenderer.cpp:676-684   (water wireframe pass)
+  - src/render/scene/WaterBackFaceRenderer.cpp:350-355 (back-face pass)
 
 Layout slots are harmless and can stay:
-  - vulkan/renderer/WaterRenderer.cpp:411  waterSetLayouts[1] = material layout
-  - vulkan/renderer/SceneRenderer.cpp:1136 water wireframe setLayouts[1]
+  - src/render/scene/WaterRenderer.cpp:411  waterSetLayouts[1] = material layout
+  - src/render/scene/SceneRenderer.cpp:1136 water wireframe setLayouts[1]
 
 Suggested fix: delete the four dead bind blocks. Optionally later remove the
 material layout slot + renumber water shaders set 2 -> 1 (more invasive).
@@ -29,9 +29,9 @@ material layout slot + renumber water shaders set 2 -> 1 (more invasive).
 
 capture.vert uses set 0; capture.frag uses sets 0+1. Set 2 is never referenced
 since commit e2732a4 removed the set=2 block from capture.frag.
-  - vulkan/renderer/ImpostorCapture.cpp:312-316 binds 3 sets incl. wind set
-  - vulkan/renderer/ImpostorCapture.cpp:665   wind layout at layout index 2
-  - vulkan/renderer/ImpostorCapture.cpp:37-42 init readiness check on
+  - src/render/scene/ImpostorCapture.cpp:312-316 binds 3 sets incl. wind set
+  - src/render/scene/ImpostorCapture.cpp:665   wind layout at layout index 2
+  - src/render/scene/ImpostorCapture.cpp:37-42 init readiness check on
     sharedVegRenderer wind params; sharedVegRenderer is used ONLY for this
     vestigial set (member at ImpostorCapture.hpp:127)
 
@@ -47,16 +47,16 @@ Cascade removal:
 
 ## Finding C (minor) — Solid depth pre-pass binds brush-depth set unused by depth-only stages
 
-vulkan/renderer/SolidRenderer.cpp:387-393 renderDepthPrepass binds
+src/render/scene/SolidRenderer.cpp:387-393 renderDepthPrepass binds
 {perTextureDescriptorSet, brushDepthSet} but depth-only stages never read
 set 1 (main.vert = set 0, depth_only.frag = set 0). Bind only set 0
 (bindCount = 1) for this pass.
 
 ## Finding D (minor) — shadowPass() unused mainDescriptorSet parameter
 
-vulkan/renderer/SceneRenderer.cpp:340 shadowPass signature includes
+src/render/scene/SceneRenderer.cpp:340 shadowPass signature includes
 VkDescriptorSet mainDescriptorSet but the body never uses it (binds
-shadowDescriptorSets[idx] instead). Call site: MyApp.cpp:934.
+shadowDescriptorSets[idx] instead). Call site: src/app/MyApp.cpp:934.
 
 ## Verified live (no action)
 
@@ -67,7 +67,7 @@ shadowDescriptorSets[idx] instead). Call site: MyApp.cpp:934.
   - cube360ComputeDs/cube360WaterComputeDs: bound via
     IndirectRenderer::prepareCullWithDescriptor from Solid360Renderer.cpp:418
   - per-frame water depth sets (prepareSceneTexturesForFrame) + async per-task
-    sets (MyApp.cpp) — intentionally non-shared
+    sets (src/app/MyApp.cpp) — intentionally non-shared
   - TextureMixer compute sets, ShadowRenderer blur sets, DebugSDF/DebugCube
     sets, PostProcessRenderer set 0, SkyRenderer set 0
   - RenderTargetsWidget linearizeDescriptorSet: single persistent set reused

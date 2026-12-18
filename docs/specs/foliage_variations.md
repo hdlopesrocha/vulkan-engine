@@ -7,16 +7,16 @@ as historical rationale for the leaf-card parameters. The current framework
 extends these parameters with `FoliageArchitecture`, `FoliageDistributionMode`,
 `windResponse`, `seasonalDrop`, `autumnColor`/`autumnMix`, whorl/along-branch/
 cluster placement controls and the species profile registry under
-`models/tree/species/`; see [`procedural_tree.md`](procedural_tree.md) and
-[`models/tree/foliage/README.md`](../../models/tree/foliage/README.md). `TreeHandler::applyToOctree()` now emits branches
+`src/world/trees/species/`; see [`procedural_tree.md`](procedural_tree.md) and
+[`src/world/trees/foliage/README.md`](../../models/tree/foliage/README.md). `TreeHandler::applyToOctree()` now emits branches
 only; the generated foliage clusters feed the instanced leaf-card system
 (see `docs/specs/foliage.md`) and the impostor bake. The placement, shape and palette
 parameters below still configure those clusters.
 
-Status: implemented in `models/tree/TreeParameters.hpp`, `models/tree/TreePresets.hpp`,
-`models/tree/TreeGenerator.hpp`,
-`models/tree/TreeHandler.hpp`, `widgets/TreeWidget.{hpp,cpp}` and a one-line
-editor-state fix in `MyApp.cpp`. The Space Colonization growth, branch
+Status: implemented in `src/world/trees/TreeParameters.hpp`, `src/world/trees/TreePresets.hpp`,
+`src/world/trees/TreeGenerator.hpp`,
+`src/world/trees/TreeHandler.hpp`, `widgets/TreeWidget.{hpp,cpp}` and a one-line
+editor-state fix in `src/app/MyApp.cpp`. The Space Colonization growth, branch
 capsules, taper functions, crown construction and octree insertion architecture
 are unchanged; this report covers the foliage work only.
 
@@ -292,8 +292,8 @@ in `logs/build.log`). This compiles the tree headers, `TreeHandler`,
 ### 7.2 Shape and deformation harness
 
 A standalone harness was compiled against the repository headers and sources
-(`models/tree/TreeGenerator.hpp`,
-`models/tree/TreePresets.hpp`, geometry and SDF support files; no engine changes).
+(`src/world/trees/TreeGenerator.hpp`,
+`src/world/trees/TreePresets.hpp`, geometry and SDF support files; no engine changes).
 It samples the production SDF; it does not re-implement the profiles.
 
 Shape sampling used half extents `(0.10, 0.05, 0.03)` and a full 3D grid. The

@@ -27,12 +27,12 @@ exactly one 32-bit \code{int} per vertex.
 \toprule
 Module & Responsibility \\
 \midrule
-\fpath{materials/} & Vulkan-free authoring library: group/variation/mixer
+\fpath{src/geometry/materials/} & Vulkan-free authoring library: group/variation/mixer
 records, terrain mixer, mix definitions, explicit texture mixers, per-brush
 reference table, revision tracking, validation and CPU evaluator
 \code{MaterialMixEvaluator}. \\
 \fpath{vulkan/resources/MaterialMixManager.*} and
-\fpath{vulkan/ssbo/*Gpu.hpp} & GPU record mirrors, three mix SSBOs plus the
+\fpath{src/render/gpu/ssbo/*Gpu.hpp} & GPU record mirrors, three mix SSBOs plus the
 explicit texture-mixer SSBO, capacity management and revision-gated upload;
 owns \code{NoiseTextureLibrary}. \\
 \fpath{services/NoiseTextureLibrary.*}, \fpath{math/TileablePerlinNoise.*},
@@ -53,7 +53,7 @@ reflection, GI publication, debug/preview dispatch and final colour/opacity. \\
 \fpath{shaders/includes/solid/Triplanar.glsl}, \fpath{shaders/includes/TextureMapping.glsl} and
 \fpath{shaders/includes/lighting/SceneLighting.glsl} & Projection/sampling
 helpers, normal convention helpers and point-light attenuation. \\
-\fpath{lighting/} & Scene-owned \code{LightCollection} (directional/point
+\fpath{src/world/lighting/} & Scene-owned \code{LightCollection} (directional/point
 lights) and serialization. \\
 \fpath{vulkan/ubo/LightingUpload.*} & Packs enabled scene lights into the
 scene UBO (up to 4 directional and 32 point lights) plus the derived Moon
@@ -460,7 +460,7 @@ skipped for resolved GI rays.
 
 \subsection{Scene lights, shadows and attenuation}
 
-\fpath{vulkan/ubo/LightingUpload.cpp} uploads only enabled lights from the
+\fpath{src/render/gpu/ubo/LightingUpload.cpp} uploads only enabled lights from the
 active scene's \code{LightCollection}: at most
 \code{kMaxDirectionalLights = 4} directional lights and
 \code{kMaxPointLights = 32} point lights, with counts in

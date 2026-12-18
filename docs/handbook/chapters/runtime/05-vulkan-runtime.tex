@@ -141,10 +141,10 @@ is destroyed. A device-lost cleanup clears the registries without issuing
 work would violate the in-use validation rules.
 
 \code{VmaContext} wraps the Vulkan Memory Allocator with dynamically loaded
-entry points. Only \fpath{vulkan/core/VmaImpl.cpp} compiles
+entry points. Only \fpath{src/render/gpu/core/VmaImpl.cpp} compiles
 \code{VMA_IMPLEMENTATION}; lightweight headers include
-\fpath{vulkan/core/VmaTypes.hpp} and only translation units that call the VMA
-API include \fpath{vulkan/core/VmaConfig.hpp}. VMA suballocates device-local
+\fpath{src/render/gpu/core/VmaTypes.hpp} and only translation units that call the VMA
+API include \fpath{src/render/gpu/core/VmaConfig.hpp}. VMA suballocates device-local
 and host-visible resources into large heaps, so the renderer minimizes raw
 \code{vkAllocateMemory} calls. \code{Buffer} bundles the \code{VkBuffer}, its
 VMA allocation, optional device memory and a persistently mapped pointer;
@@ -155,21 +155,21 @@ receiving one binding per object.
 
 \begin{modulebox}[Runtime module map]
 \begin{itemize}
-  \item \fpath{vulkan/core/}: \code{VulkanApp} device, swapchain, frame loop,
+  \item \fpath{src/render/gpu/core/}: \code{VulkanApp} device, swapchain, frame loop,
         resource factories, layout tracking, timeline/fence helpers and
         \code{VulkanResourceManager}.
-  \item \fpath{vulkan/resources/}: reusable buffers, texture arrays, material
+  \item \fpath{src/render/gpu/resources/}: reusable buffers, texture arrays, material
         and mixing tables, sky uniform buffer and the one-shot staging ring.
-  \item \fpath{vulkan/renderer/}: \code{SceneRenderer} and subsystem renderers,
+  \item \fpath{src/render/scene/}: \code{SceneRenderer} and subsystem renderers,
         plus \code{DescriptorAllocator}, \code{DescriptorWriter},
         \code{DescriptorBuffer}, \code{Set0DescriptorBuffers},
         \code{CommandBufferState}, \code{SlotAllocator} and packed-pool
         helpers.
-  \item \fpath{vulkan/streaming/}: lock-free MPSC upload queues, fixed staging
+  \item \fpath{src/render/gpu/streaming/}: lock-free MPSC upload queues, fixed staging
         slots, \code{UploadManager} and \code{TerrainStreamer}.
-  \item \fpath{vulkan/sync/}: diagnostic submission ring used for stall
+  \item \fpath{src/render/gpu/sync/}: diagnostic submission ring used for stall
         attribution; it never participates in synchronization decisions.
-  \item \fpath{vulkan/pipeline/}: canonical pipeline registry, compiler,
+  \item \fpath{src/render/gpu/pipeline/}: canonical pipeline registry, compiler,
         prewarmer and persistent caches; see \cref{chap:pipeline-management}.
 \end{itemize}
 \end{modulebox}
@@ -637,7 +637,7 @@ Boundaries that matter in practice:
         16-byte aligned; headless buffer/image copy offsets and row pitches
         honor device limits. Offsets are used instead of one buffer per object.
   \item \textbf{CPU and GPU layouts are mirrored explicitly.} Shared headers
-        under \fpath{vulkan/ubo/}, \fpath{vulkan/ssbo/} and
+        under \fpath{src/render/gpu/ubo/}, \fpath{src/render/gpu/ssbo/} and
         \fpath{shaders/types/} are kept in sync by hand and pinned with
         \code{static_assert} on sizes and offsets where practical.
   \item \textbf{Images have a single tracked layout.} Every transition goes

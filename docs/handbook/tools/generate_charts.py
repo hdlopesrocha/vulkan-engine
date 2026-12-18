@@ -142,36 +142,44 @@ def chart_svso_work() -> None:
 
 
 def chart_source_inventory() -> None:
-    """Count non-empty C/C++/GLSL lines per top-level source folder in this checkout."""
-    skip = {"bin", "logs", "third_party", ".git", "docs", "assets", "sounds", "changelogs"}
+    """Count non-empty source lines per architecture layer in this checkout."""
+    groups = {
+        "core": ROOT / "src" / "core",
+        "geometry": ROOT / "src" / "geometry",
+        "world": ROOT / "src" / "world",
+        "commands": ROOT / "src" / "commands",
+        "events": ROOT / "src" / "events",
+        "render": ROOT / "src" / "render",
+        "ui": ROOT / "src" / "ui",
+        "app": ROOT / "src" / "app",
+        "server": ROOT / "src" / "server",
+        "shaders": ROOT / "shaders",
+        "tests": ROOT / "tests",
+        "scripts": ROOT / "scripts",
+    }
     exts = {".cpp", ".hpp", ".h", ".c", ".vert", ".frag", ".comp", ".geom", ".tesc", ".tese", ".glsl", ".py", ".sh"}
     counts: dict[str, int] = {}
-    files: dict[str, int] = {}
-    for entry in sorted(ROOT.iterdir()):
-        if not entry.is_dir() or entry.name in skip:
+    for name, base in groups.items():
+        if not base.is_dir():
             continue
         total = 0
-        nfiles = 0
-        for p in entry.rglob("*"):
+        for p in base.rglob("*"):
             if not p.is_file() or p.suffix not in exts:
                 continue
             try:
                 with p.open("r", encoding="utf-8", errors="ignore") as f:
-                    n = sum(1 for line in f if line.strip())
+                    total += sum(1 for line in f if line.strip())
             except OSError:
                 continue
-            total += n
-            nfiles += 1
         if total > 0:
-            counts[entry.name] = total
-            files[entry.name] = nfiles
+            counts[name] = total
     items = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
     labels = [k for k, _ in items]
     vals = np.array([v for _, v in items]) / 1000.0
     fig, ax = plt.subplots(figsize=(8.8, 4.2))
     bars = ax.bar(labels, vals, color=[BLUE if v > 12 else CYAN for v in vals], width=0.68)
     ax.set_ylabel("Non-empty source lines (thousands)")
-    ax.set_title("Source footprint by top-level module (current working tree)")
+    ax.set_title("Source footprint by architecture layer (current working tree)")
     ax.tick_params(axis="x", rotation=32)
     for b, (k, v) in zip(bars, items):
         ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 1.5,
@@ -200,7 +208,7 @@ digraph G {
   subgraph cluster_entry { label="Entry & orchestration"; style="rounded,dashed"; color="#8a97aa";
     main [label="main.cpp / CommandLine"];
     app  [label="MyApp\nframe orchestration & state"];
-    ctrl [label="app/ controllers\nagent · bench · droplets · profiler\nexport · brush · scene overrides", fillcolor="#e7f0fa"];
+    ctrl [label="src/app/ controllers\nagent · bench · droplets · profiler\nexport · brush · scene overrides", fillcolor="#e7f0fa"];
   }
   subgraph cluster_runtime { label="Vulkan runtime"; style="rounded,dashed"; color="#8a97aa";
     vkapp [label="VulkanApp\ninstance · device · 3 frames\ncommand buffers · async queue", fillcolor="#fff1e8", color="#c4561e"];
@@ -209,22 +217,22 @@ digraph G {
     renderers [label="SceneRenderer\nsceneview · post · sky · octree\nsolid · water · vegetation · video\nsdf · indirect · debug · wind", fillcolor="#fff1e8", color="#c4561e"];
   }
   subgraph cluster_world { label="Scene, content & world state"; style="rounded,dashed"; color="#8a97aa";
-    scenes [label="scenes/\nScene · LocalScene · RemoteScene\nMain · OpenWorld · Lisbon · Madeira\nTest · Lab · SurfaceMapping · Lighting · Music", fillcolor="#eaf6ef", color="#1c784a"];
-    weather [label="weather/ + lighting/\nWeatherSystem · Sky · Clouds\nAtmosphere · Water · Wind · Lights", fillcolor="#eaf6ef", color="#1c784a"];
-    models [label="models/ + terrain/vegetation/\ntrees · plants · OSM masks\nmaterial rules · biome forest", fillcolor="#eaf6ef", color="#1c784a"];
+    scenes [label="src/world/scenes/\nScene · LocalScene · RemoteScene\nMain · OpenWorld · Lisbon · Madeira\nTest · Lab · SurfaceMapping · Lighting · Music", fillcolor="#eaf6ef", color="#1c784a"];
+    weather [label="src/world/weather/ + src/world/lighting/\nWeatherSystem · Sky · Clouds\nAtmosphere · Water · Wind · Lights", fillcolor="#eaf6ef", color="#1c784a"];
+    models [label="src/world/ + terrain/vegetation/\ntrees · plants · OSM masks\nmaterial rules · biome forest", fillcolor="#eaf6ef", color="#1c784a"];
   }
   subgraph cluster_algorithms { label="Geometry & materials"; style="rounded,dashed"; color="#8a97aa";
-    octree [label="space/\nOctree · Surface Nets\nLOD · simplification · serialization"];
-    sdf [label="sdf/\nprimitives · CSG/blends\neffects · composite brushes\ntext SDF"];
+    octree [label="src/geometry/octree/\nOctree · Surface Nets\nLOD · simplification · serialization"];
+    sdf [label="src/geometry/sdf/\nprimitives · CSG/blends\neffects · composite brushes\ntext SDF"];
     raymarch [label="Octree raymarch\ntrace → solid/water shade\nLipschitz march · SVSO experimental"];
     proc [label="Procedural materials\n113 profiles · SDF graph studio\nLab composition · generator"];
     mapping [label="Surface mapping\nTriplanar · SDF Surface-Following\nSmoothed Geodesic Splines"];
-    text [label="text/\nFreeType + HarfBuzz\nglyph SDF atlas"];
+    text [label="src/geometry/text/\nFreeType + HarfBuzz\nglyph SDF atlas"];
   }
   subgraph cluster_services { label="Services, tools & contracts"; style="rounded,dashed"; color="#8a97aa";
-    services [label="services/\nvideo · impostor · audio\nprocedural generator · droplets\ntopology compute"];
-    server [label="server/ + app/Agent*\nHTTP/WebSocket agent API\nchunk streaming", fillcolor="#f3eefb", color="#6b4fa3"];
-    widgets [label="widgets/\nImGui panels & weather tabs", fillcolor="#f3eefb", color="#6b4fa3"];
+    services [label="render/ + geometry/procedural/\nvideo · impostor · audio\nprocedural catalogues · droplets\ntopology compute"];
+    server [label="src/server/ + src/app/controllers/\nHTTP/WebSocket agent API\nchunk streaming", fillcolor="#f3eefb", color="#6b4fa3"];
+    widgets [label="src/ui/widgets/\nImGui panels & weather tabs", fillcolor="#f3eefb", color="#6b4fa3"];
     tests [label="tests/ + scripts/\nCPU mirrors · headless validation\nbenchmarks & captures", fillcolor="#f3eefb", color="#6b4fa3"];
   }
 
@@ -323,45 +331,53 @@ def chart_frame_passes() -> None:
 
 
 def dependency_graph() -> None:
-    """Top-level include dependency graph derived from project #include lines."""
+    """Layer include dependency graph derived from project #include lines."""
     import re
-    dirs = [d.name for d in sorted(ROOT.iterdir()) if d.is_dir() and d.name not in {"bin", "logs", "third_party", ".git", "assets", "sounds", "changelogs", "docs"}]
-    dirset = set(dirs)
-    inc_re = re.compile(r'^\s*#\s*include\s*[<"]')
+    roots = ["src", "tests"]
+    files = []
+    for r in roots:
+        for p in (ROOT / r).rglob("*"):
+            if p.is_file() and p.suffix in {".cpp", ".hpp", ".h", ".c", ".tpp"}:
+                files.append(p)
+    file_set = {p.as_posix() for p in files}
+    inc_re = re.compile(r'^\s*#\s*include\s*["<]([^">]+)[">]')
+    def layer_of(p: Path) -> str:
+        rel = p.relative_to(ROOT).parts
+        if rel[0] == "src" and len(rel) > 2:
+            return rel[1]
+        return rel[0]
     edges: dict[tuple[str, str], int] = {}
-    for d in dirs:
-        for p in (ROOT / d).rglob("*"):
-            if not p.is_file() or p.suffix not in {".cpp", ".hpp", ".h", ".c"}:
+    for p in files:
+        cur = layer_of(p)
+        for ln in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+            m = inc_re.match(ln)
+            if not m:
                 continue
-            try:
-                lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
-            except OSError:
+            target = m.group(1)
+            cands = [
+                (p.parent / target).resolve().as_posix(),
+                (ROOT / target).resolve().as_posix(),
+            ]
+            hit = next((c for c in cands if c in file_set), None)
+            if not hit:
                 continue
-            cur = p.relative_to(ROOT).parts[0]
-            for ln in lines:
-                if not inc_re.match(ln):
-                    continue
-                m = re.search(r'["<]([^">]+)[">]', ln)
-                if not m:
-                    continue
-                target = m.group(1)
-                parts = target.split("/")
-                if parts[0] == "..":
-                    continue
-                if parts[0] in dirset and parts[0] != cur:
-                    edges[(cur, parts[0])] = edges.get((cur, parts[0]), 0) + 1
+            dst = layer_of(Path(hit))
+            if dst != cur:
+                edges[(cur, dst)] = edges.get((cur, dst), 0) + 1
+    colors = {"core": "#165ca8", "geometry": "#17879c", "world": "#1c784a", "commands": "#8a5a20", "events": "#8a5a20", "render": "#c4561e", "server": "#6b4fa3", "ui": "#6b4fa3", "app": "#18202e", "tests": "#a07020", "shaders": "#c4561e"}
+    nodes = ["core", "geometry", "world", "commands", "events", "render", "server", "ui", "app", "tests"]
     lines = [
         'digraph G {',
-        '  graph [rankdir=LR, bgcolor="white", pad=0.2, nodesep=0.20, ranksep=0.55,',
-        '         fontname="DejaVu Sans", fontsize=10, label="Top-level source dependency graph (#include counts)", labelloc=t, fontcolor="#18202e"];',
-        '  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=8.5, color="#165ca8", fillcolor="#eef2f7"];',
-        '  edge [color="#8391a5", arrowsize=0.55, fontname="DejaVu Sans", fontsize=6.2];',
+        '  graph [rankdir=LR, bgcolor="white", pad=0.25, nodesep=0.28, ranksep=0.7,',
+        '         fontname="DejaVu Sans", fontsize=10, label="Layered include dependency graph (#include counts, acyclic contract layer)", labelloc=t, fontcolor="#18202e"];',
+        '  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9.5, color="#165ca8", fillcolor="#eef2f7"];',
+        '  edge [color="#8391a5", arrowsize=0.55, fontname="DejaVu Sans", fontsize=7];',
     ]
-    for d in dirs:
-        lines.append(f'  "{d}";')
+    for n in nodes:
+        lines.append(f'  "{n}" [fillcolor="#eef2f7", color="{colors.get(n, "#667080")}"];')
     for (a, b), w in sorted(edges.items()):
         if w >= 2:
-            lines.append(f'  "{a}" -> "{b}" [penwidth="{min(1.0 + 0.22 * np.log1p(w), 2.4):.2f}", label="{w}"];')
+            lines.append(f'  "{a}" -> "{b}" [penwidth="{min(1.0 + 0.22 * np.log1p(w), 2.6):.2f}", label="{w}"];')
     lines.append('}')
     dot_graph("folder-dependencies", "\n".join(lines))
 

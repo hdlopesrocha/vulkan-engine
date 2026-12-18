@@ -32,12 +32,12 @@ completeness flags, errors/warnings and quality score. \\
 \fpath{services/ProceduralTextureStudioCatalog.*} & Cached 113-definition
 catalogue: identity, measured source metrics, five reference-map records,
 authored graph, parameter metadata, quality tier and validation summary. \\
-\fpath{lab/} & Vulkan-free Lab document: composition entries, distribution
+\fpath{src/geometry/procedural/lab/} & Vulkan-free Lab document: composition entries, distribution
 and mapping settings, studio lighting, active-entry math, GPU table packing
 and versioned presets. \\
-\fpath{app/ProceduralTextureLabGpu.*} & Persistent host-coherent 215,632-byte
+\fpath{app/ProceduralTextureLabGpu.*} & Persistent host-coherent 215,776-byte
 GPU composition table at set~0 binding~46 with revision-gated diff uploads. \\
-\fpath{vulkan/ssbo/ProceduralLabGpuTable.hpp}, \fpath{ProceduralSdfGraphGpu.hpp}, \fpath{ProceduralLabEntryGpu.hpp} & Static-asserted std430 mirrors
+\fpath{src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp}, \fpath{ProceduralSdfGraphGpu.hpp}, \fpath{ProceduralLabEntryGpu.hpp} & Static-asserted std430 mirrors
 for the table, graph and entry records. \\
 \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl} & Bounded
 sequential DAG interpreter: geometry-only structural path and full shading /
@@ -64,7 +64,7 @@ node records. Every node's inputs must reference earlier indices (or the
 \code{PROC_GRAPH_NO_INPUT} sentinel), so the graph is a sequential DAG with no
 GPU recursion and no dynamic dispatch tables. A graph has six independent
 material slots and one explicit output node index. The 57 operators are
-mirrored one-to-one between \fpath{services/ProceduralSdfNodeOp.hpp} and the
+mirrored one-to-one between \fpath{src/geometry/procedural/ProceduralSdfNodeOp.hpp} and the
 \code{PROC_GRAPH_OP_*} constants in the GLSL interpreter.
 
 \begin{table}[htbp]
@@ -143,7 +143,7 @@ per-role node counts, unique material count, a bitmask of scale levels, a
 \code{complete} flag (geometry + multi-scale noise + realism/material) and a
 clamped quality score used by the Studio definition inspector.
 
-\fpath{services/ProceduralTextureStudioCatalog.cpp} builds one cached
+\fpath{src/geometry/procedural/ProceduralTextureStudioCatalog.cpp} builds one cached
 \code{ProceduralTextureStudioDefinition} for each catalogue index 0--112 in
 exact material-table order. Each definition owns its identity, measured source
 metrics generated from the five-map audit (including anomaly flags and wetness
@@ -331,10 +331,10 @@ family profile adapter \code{procEvaluateTexture}, not the graph interpreter;
 that is intentional generator/fallback behaviour, not the live Lab shading
 path.
 
-\section{The fixed 215,632-byte Lab GPU table}
+\section{The fixed 215,776-byte Lab GPU table}
 
 Set~0 binding~46 is a single fixed-size std430 record,
-\code{ProceduralLabGpuTable}, of 215,632 bytes. It is allocated once at
+\code{ProceduralLabGpuTable}, of 215,776 bytes. It is allocated once at
 renderer initialization and never reallocated; descriptor layouts, classic
 writes, descriptor-buffer mirrors, per-frame copies and tiled scene views all
 include binding~46.
@@ -360,20 +360,22 @@ object scale, max radial \code{relief}$\cdot L_q$ bound, max live SDF relief
 (metres). \\
 96 & \code{objectInvRotation} & 16 B & inverse object rotation quaternion
 (xyzw) for object-space mapping. \\
-112 & \code{entries[8]} & 2560 B & 8 $\times$ 320 B: 288-byte packed
+112 & \code{biome} & 16 B & test-plane half span (base-coordinate units),
+organic boundary warp amplitude, reserved. \\
+128 & \code{entries[8]} & 2688 B & 8 $\times$ 336 B: 288-byte packed
 \code{ProceduralTextureParamsGpu} profile followed by \code{vec4 coverage}
-(normalized weight, per-entry scale, blend intensity, blend softness) and
-\code{vec4 identity} (instance id, base material, random variation, enabled).
-\\
-2672 & \code{definitionGraphs[113]} & 198,880 B & 113 $\times$ 1760 B
+(normalized weight, per-entry scale, blend intensity, blend softness),
+\code{vec4 identity} (instance id, base material, random variation, enabled)
+and \code{vec4 region} (biome start, end, intensity, edge softness). \\
+2816 & \code{definitionGraphs[113]} & 198,880 B & 113 $\times$ 1760 B
 authored per-catalogue-pack \code{ProceduralSdfGraphGpu}. \\
-201552 & \code{entryGraphs[8]} & 14,080 B & 8 $\times$ 1760 B live
+201696 & \code{entryGraphs[8]} & 14,080 B & 8 $\times$ 1760 B live
 (possibly edited) graph for each packed active entry. \\
 \bottomrule
 \end{tabularx}
 \caption{Exact layout of \texttt{ProceduralLabGpuTable}. The arithmetic checks:
-$112 + 8\times320 = 2672$; $2672 + 113\times1760 = 201{,}552$;
-$201{,}552 + 8\times1760 = 215{,}632$ bytes.}
+$128 + 8\times336 = 2816$; $2816 + 113\times1760 = 201{,}696$;
+$201{,}696 + 8\times1760 = 215{,}776$ bytes.}
 \label{tab:lab-table-layout}
 \end{table}
 
@@ -388,9 +390,9 @@ host-visible/host-coherent buffer and keeps a shadow copy of the uploaded
 table. \code{uploadIfChanged()} returns immediately when
 \code{state.revision == lastUploadedRevision()}. Otherwise it compares:
 \begin{itemize}
-\item the 112-byte header block (offsets 0--112) and copies it only when
+\item the 128-byte header+biome block (offsets 0--128) and copies it only when
 different;
-\item each 320-byte entry record, copying only changed slots;
+\item each 336-byte entry record, copying only changed slots;
 \item the static \code{definitionGraphs[113]} block, copied once (or when the
 table/source definitions changed);
 \item each 1760-byte \code{entryGraphs[i]} record, so a live node or
@@ -424,7 +426,7 @@ legacy evaluator or making a malformed edit render an undefined material.
 \end{decisionbox}
 
 \begin{invariantbox}[Table publication contract]
-Every byte of the 215,632-byte table has a pinned offset and size. The GPU
+Every byte of the 215,776-byte table has a pinned offset and size. The GPU
 table is a single persistent buffer; uploads are revision-gated, copy only
 changed fixed-size regions into the persistent mapping and publish before the
 next frame read. Material and graph edits never reallocate descriptors,
@@ -456,7 +458,7 @@ input A/B, both parameter banks, op-specific parameter labels and output node.
 \item \textbf{Materials:} six-slot editor with albedo, roughness, metallic and
 wetness (plus relief/AO response in the record).
 \item \textbf{Reuse:} select any source pack and load its graph into the
-current pack; save/reload through preset v2 files.
+current pack; save/reload through preset v3 files.
 \item \textbf{Validation:} live error/warning list and quality score while
 editing; every edit touches the document revision and uploads only changed
 table regions.
@@ -488,7 +490,9 @@ A composition stores up to \code{kLabMaxCompositionEntries = 8} entries. Each
 \code{LabCompositionEntry} has \code{instanceId}, \code{baseMaterial}
 (0--112), \code{enabled}, relative coverage \code{amount}, per-entry mapping
 \code{scale}, \code{blendIntensity}, \code{blendSoftness},
-\code{randomVariation}, a complete independent
+\code{randomVariation}, normalized left-to-right biome region
+\code{region = [start, end]} with \code{regionIntensity} and
+\code{regionSoftness}, a complete independent
 \code{ProceduralTextureSettings} record (including seed, \code{sdfEnabled},
 technique, all pattern/imperfection/PBR fields and internal component
 fractions), and a live \code{ProceduralSdfGraph} with \code{graphEdited}
@@ -497,7 +501,7 @@ record and assigns a new instance id, so duplicates of one base material
 coexist with independent seeds and edits.
 
 The active-selection math is deterministic CPU code in
-\fpath{lab/LabCompositionMath.cpp}:
+\fpath{src/geometry/procedural/lab/LabCompositionMath.cpp}:
 \begin{enumerate}
 \item Filter entries to those that are enabled, have finite
 $\text{amount}>10^{-6}$ and have \code{sdfEnabled == true}. Sort by
@@ -512,9 +516,13 @@ active entries background coverage is forced to 1 and material coverage to
 with albedo, roughness, metallic, AO and height.
 \end{enumerate}
 
-The default document is \textbf{Rock + Moss}: base 7 (\code{Rough_rock_021})
-at amount 0.65 and base 74 at amount 0.35, Organic distribution style,
-Perlin fBm algorithm, background coverage 0 and max active 4. \code{sanitizeLabState}
+The default document targets the front-on \code{Plane} test shape with an
+organic left-to-right \textbf{Rock → Sand → Water} biome progression: base 7
+(\code{Rough_rock_021}) over region [0.00, 0.44], base 8 (\code{Sand_007})
+over [0.34, 0.76] and wet base 73 (\code{Ground_Wet_003}) over [0.64, 1.00]
+with overlapping bands, per-entry region intensities/softnesses, Organic
+distribution style, Perlin fBm algorithm, domain warp 0.40, transition
+softness 0.36, background coverage 0 and max active 4. \code{sanitizeLabState}
 clamps all numeric fields, repairs graph bounds/ops/materials and ensures an
 empty or disabled graph copies or falls back appropriately. The default
 distribution settings are: noise scale 0.022 (1/m), frequency 3.0, octaves
@@ -542,6 +550,13 @@ $f=\max(2,\lfloor\text{frequency}+0.5\rfloor)$; optional domain warp applies
 Perlin fBm (1--6 octaves, persistence from settings),
 \code{procTileVoronoi3} (hash/edge mix with cell jitter) and
 \code{proc3Wave} (periodic analytic wave). Contrast is applied around 0.5.
+\item Left-to-right biome masking: the mapping-space X coordinate is
+normalized to $u=0.5+0.5\,x/\text{biome.x}$ (0 at the plane left edge, 1 at
+the right), warped per entry by $(n-0.5)\,\text{biome.y}$ and feathered at
+the entry's \code{region} start/end bounds by an edge width derived from the
+combined softness. The resulting mask multiplies the entry by
+\code{regionIntensity} before normalization, so overlapping bands blend
+organically and gaps fall back to the background record.
 \item Four styles shape the per-entry modulation: \textbf{Smooth}
 ($\operatorname{mix}(1,0.35+1.30n,\text{intensity})$), \textbf{Organic}
 (smoothstep edge from mixture of per-entry softness and global softness,
@@ -650,10 +665,12 @@ legacy profile field whenever no valid graph is present.
 
 \section{Presets, preview modes and controls}
 
-\subsection{PTLABP01 v2 preset format}
+\subsection{PTLABP01 v3 preset format}
 
-\fpath{lab/LabPreset.cpp} implements a versioned binary preset format with
-magic \code{PTLABP01} and \code{kLabPresetVersion = 2}. Version 2 appends each
+\fpath{src/geometry/procedural/lab/LabPreset.cpp} implements a versioned binary preset format with
+magic \code{PTLABP01} and \code{kLabPresetVersion = 3}. Version 3 appends each entry's biome region
+(start/end/intensity/softness); version 2 files still load with full-plane
+defaults. Version 2 appended each
 entry's graph document: graph version, flags, output node, macro/medium/micro
 scales, six material slots and the bounded node list (op, inputs, material,
 scale level, seed, enabled flag and both parameter banks), followed by
@@ -762,11 +779,11 @@ saved logs.
 \section{Validation and limitations}
 
 The CPU test \code{tests/procedural_texture_lab_test.cpp}
-(2,654 checks as documented) covers graph document add/edit/move/hash and
+(2,660 checks as documented) covers graph document add/edit/move/hash and
 validation, all 113 studio definitions (identity, metrics, maps, parameter
 metadata, quality, unique hashes, topology diversity, wetness/lava operators,
 reference-map anomalies), graph GPU packing, all 113 definition graphs in the
-Lab table, disabled/invalid graph fallback, preset v2 graph round-trip and
+Lab table, disabled/invalid graph fallback, preset v3 biome/graph round-trip and
 deterministic packing. \code{scripts/test_procedural_texture_lab.sh} also runs
 the real app for the eight built-in compositions, loaded fallback, all ten
 preview modes, a live material edit proving table re-upload without an octree

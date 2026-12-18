@@ -35,7 +35,7 @@ the studio records per definition:
 - 10 catalogue subtype/description mismatches are recorded so authored graph
   geometry overrides stale family/subtype labels where needed.
 
-`services/ProceduralTextureSourceMetrics.cpp` is generated from
+`src/geometry/procedural/ProceduralTextureSourceMetrics.cpp` is generated from
 `docs/specs/procedural_texture_analysis.md` and `assets/textures/README.md` by
 `scripts/generate_procedural_source_metrics.py`. Each entry stores measured
 albedo/palette, luminance, height, normal, occlusion and roughness metrics,
@@ -70,7 +70,7 @@ frozen snow has no wet target.
 
 ## Reusable GPU SDF graph
 
-`services/ProceduralSdfNodeOp.hpp` defines 57 reusable node operators in
+`src/geometry/procedural/ProceduralSdfNodeOp.hpp` defines 57 reusable node operators in
 seven categories, mirrored by constants in
 `shaders/includes/procedural/ProceduralSdfGraph.glsl`:
 
@@ -181,20 +181,20 @@ parameters.
 ## GPU table and upload layout
 
 The scene table at set 0 binding 46 (`ProceduralLabGpuTable`) grew from
-2672 bytes to **215632 bytes**:
+2816 bytes to **215776 bytes**:
 
 | Offset | Field |
 |---:|---|
 | 0 | 112-byte header (`header`, `background`, `backgroundResponse`, `noiseA`, `noiseB`, `mapping`, `objectInvRotation`) |
 | 112 | `entries[8]` (320 bytes each) |
-| 2672 | `definitionGraphs[113]` (`ProceduralSdfGraphGpu`, 1760 bytes each) |
-| 201552 | `entryGraphs[8]` (`ProceduralSdfGraphGpu`, 1760 bytes each) |
+| 2816 | `definitionGraphs[113]` (`ProceduralSdfGraphGpu`, 1760 bytes each) |
+| 201696 | `entryGraphs[8]` (`ProceduralSdfGraphGpu`, 1760 bytes each) |
 
 `ProceduralSdfGraphNodeGpu` is 64 bytes (`code` uvec4, `paramsA`/`paramsB`
 vec4, `meta` uvec4); `ProceduralSdfGraphMaterialGpu` is 32 bytes; the graph
 header is `uvec4 header` (node count, base id, version, output node),
 `vec4 params` (macro/medium/micro scales and flags), six materials and 24
-nodes. `services/ProceduralSdfGraphGpuPack.cpp` packs deterministically with
+nodes. `src/geometry/procedural/ProceduralSdfGraphGpuPack.cpp` packs deterministically with
 bounds/clamps and no evaluation.
 
 `app::ProceduralTextureLabGpu` uploads the static definition-graph block once
@@ -226,7 +226,7 @@ Studio** panel in the right drawer:
 - per-node material slot editor (six slots: albedo, roughness, metallic,
   wetness);
 - reuse a graph from any other pack (`Reuse Graph Source Pack` + `Load Graph
-  from Pack`) and save/reload graphs through preset v2 files;
+  from Pack`) and save/reload graphs through preset v3 files (v2 still loads);
 - live graph validation display with errors/warnings and quality score.
 
 Every graph edit touches the document revision and uploads only changed table
@@ -236,7 +236,7 @@ path.
 
 ## Presets and serialization
 
-`lab/LabPreset.cpp` bumps the preset format to `kLabPresetVersion = 2` and
+`src/geometry/procedural/lab/LabPreset.cpp` bumps the preset format to `kLabPresetVersion = 3` and
 appends per-entry graph serialization: graph version/flags/output/scales,
 six materials, bounded node list (op, inputs, material, scale level, seed,
 enabled flag, both parameter banks), plus `graphEdited` and `graphEnabled`.
@@ -249,12 +249,12 @@ material colors.
 ## Validation
 
 - CPU (`tests/procedural_texture_lab_test.cpp`, run by
-  `scripts/test_procedural_texture_lab.sh`): 2654 checks covering graph model
+  `scripts/test_procedural_texture_lab.sh`): 2660 checks covering graph model
   add/edit/move/hash/validation, all 113 definitions (id/name/metrics/maps/
   metadata/parameters/quality/hash uniqueness/topology diversity/wet/lava
   operators), reference-map size/SPEC/generated anomalies, graph GPU pack
   fields, all 113 definition graphs packed into the lab table, disabled/invalid
-  graph fallback, preset v2 graph round-trip and deterministic packing.
+  graph fallback, preset v3 graph round-trip and deterministic packing.
 - GPU/headless: the existing lab acceptance script exercises the real app
   through eight representative compositions, loaded fallback, all ten preview
   modes, live table edits without octree rebuild and shape/transform rebuilds;

@@ -31,7 +31,7 @@ assets/osm/heightmaps/lisbon/N*.zip (16 EU-DEM v1.1 tiles, 50 km x 50 km, 25 m, 
 in-memory 320 x 400 Float32 grid (40 x 50 km)
         │  sea/nodata <= 0 m -> flat -200 m seabed
         ▼
-math/RasterHeightFunction → sdf/primitives/SatelliteDistance
+src/core/math/RasterHeightFunction → src/geometry/sdf/primitives/SatelliteDistance
         │  intersect with the 40 x 50 km map box
         ▼
 octree SDF terrain (LisbonBrush -> OSM woodland, LandBrush fallback)
@@ -56,7 +56,7 @@ InlandWaterStamp: lake prisms + river ribbons in the transparent layer
 
 The raster extent, vertical range, landmark coordinates and regeneration
 command are documented in [`assets/osm/heightmaps/README.md`](../../assets/osm/heightmaps/README.md);
-the shared constants live in `scenes/LisbonGeoreference.hpp`. The app links
+the shared constants live in `src/world/scenes/LisbonGeoreference.hpp`. The app links
 libgdal when `pkg-config --exists gdal`, opens the 16 staged zips one by one,
 builds a VRT mosaic and warps it to the scene grid at startup. The zips are the
 only terrain source: there is no prebuilt wide GeoTIFF.
@@ -92,7 +92,7 @@ projects the lake/reservoir/riverbank polygons and the river/stream/canal
 centrelines, drops features at or below 1 m DEM height (the Tagus estuary and
 the Atlantic stay on the sea slab) and union-fills them into a 100 m
 `WaterMask` for coverage stats. The rings and centrelines are stamped into
-the **transparent** layer by `scenes/InlandWaterStamp` on 8 m stamp tiles (lakes fill to their highest sampled shore) with
+the **transparent** layer by `src/world/scenes/InlandWaterStamp` on 8 m stamp tiles (lakes fill to their highest sampled shore) with
 `SimpleBrush(1)`; the same rings/centrelines cut matching one-tile-deep hollows out of
 opaque terrain with `DeleteSignedDistanceOperation`, while its material stays
 woodland / LandBrush.
@@ -220,9 +220,9 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 
 | File | Role |
 |---|---|
-| `scenes/LisbonLoader.hpp` | Terrain/water/aqueduct-cut stamping, OSM water/woodland masks, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
+| `src/world/scenes/LisbonLoader.hpp` | Terrain/water/aqueduct-cut stamping, OSM water/woodland masks, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
 | `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
-| `scenes/LisbonGeoreference.hpp` | UTM extent, landmark coordinates/yaw, bridge bearing/dimensions and `utmToWorld`. |
+| `src/world/scenes/LisbonGeoreference.hpp` | UTM extent, landmark coordinates/yaw, bridge bearing/dimensions and `utmToWorld`. |
 | `models/statues/CristoReiModel.hpp/.cpp` | Cristo Rei SDF composition and canonical impostor solids. |
 | `models/infrastructure/Ponte25AbrilModel.hpp/.cpp` | Ponte 25 de Abril SDF composition and main-span impostor solids. |
 | `models/buildings/CasteloSaoJorgeModel.hpp/.cpp` | Castelo de São Jorge plan, walls/towers, timber structures and impostor solids. |
@@ -245,8 +245,8 @@ Headless benchmark matrices may set `VULKAN_NO_INLAND_WATER=1` to skip the
 CPU-heavy OSM inland-water body stamping (877 bodies on Lisbon) while keeping
 the identical default scene when unset; the skip is recorded in the load log.
 
-See also [models/README.md](../../models/README.md),
-[utils/README.md](../../utils/README.md),
-[sdf/primitives/README.md](../../sdf/primitives/README.md),
-[math/README.md](../../math/README.md) and
-[scenes/README.md](../../scenes/README.md).
+See also [src/world/README.md](../../models/README.md),
+[src/core/io/README.md](../../utils/README.md),
+[src/geometry/sdf/primitives/README.md](../../sdf/primitives/README.md),
+[src/core/math/README.md](../../math/README.md) and
+[src/world/scenes/README.md](../../scenes/README.md).

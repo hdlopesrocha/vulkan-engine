@@ -1,7 +1,7 @@
 \chapter{Debug view catalogue}
 \label{app:debug-modes}
 
-The canonical debug view table is \fpath{vulkan/includes/debug/DebugMode.hpp}:
+The canonical debug view table is \fpath{src/render/gpu/includes/debug/DebugMode.hpp}:
 the \code{DebugMode} enum and \code{kDebugModeNames[]} array must stay in
 exact order and value with \fpath{shaders/includes/DebugModes.glsl}. A
 \code{static_assert} enforces that the name array length equals

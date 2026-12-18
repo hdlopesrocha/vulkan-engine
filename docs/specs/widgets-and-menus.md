@@ -1,0 +1,48 @@
+# Widgets, panels and menus
+
+## Widget contract
+
+Every editor panel derives from `Widget` with standardized metadata:
+`title`, `WidgetCategory`, icon, visibility (`show`/`hide`/`isVisible`) and
+`render()`. `WidgetCategory` labels group the panels:
+
+- Scene & Objects
+- World & Environment
+- Rendering
+- Materials & Textures
+- Geometry & Procedural
+- Input & Controls
+- Media
+- Diagnostics
+
+`WidgetManager` sorts panels by category/title and renders the **Panels** menu
+as `Panels > <Category> > <Widget>` submenus (with checkmarks reflecting
+visibility).
+
+## Menus
+
+The main menu is categorized:
+
+- **File** — `New Scene Tab` (Empty / Procedural Worlds / Test & Tools),
+  `Generate Scene` (Procedural Worlds / Test & Tools), `Scene File`
+  (Save / Load / Run Action), `Export` (Blender), `Exit`
+- **Environment** — `Weather` (all `WeatherPage` sections as submenu items),
+  `Lighting`, `Atmosphere`, `Water & Wind`
+- **View** — `Scene Windows` (open/tile/maximize/restore/minimize/close/switch),
+  `Interface` (Editor Theme, Fullscreen, Show Demo)
+- **Panels** — categorized widget submenus built by `WidgetManager`
+
+## No tabbed windows
+
+ImGui tab bars were removed from panels. Section selection uses the shared
+`ImGuiComponents::SelectionMenuField` (static method on the `ImGuiComponents` class) popup submenu helper (Weather, Texture &
+Material Editor, material preview maps, procedural material preview), and the
+main `Environment` menu exposes weather sections directly as submenus.
+
+## Input helpers
+
+`src/ui/widgets/components/InputHelpers.hpp` provides consistent labeled,
+tooltipped helpers for every ImGui input kind: checkbox, float/int sliders
+(1–4 components), drag float/int, color edit 3/4, combo, single-line and
+multiline text, integer/float input, button, toggle button, radio button and
+selection menu.

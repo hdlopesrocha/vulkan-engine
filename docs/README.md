@@ -54,7 +54,9 @@ All project specification notes live under [`specs/`](specs/).
 | [`specs/agent-api.md`](specs/agent-api.md) | HTTP endpoints and WebSocket JSON commands for the agent control API, including frame capture, scene edits, camera, layers and brush. |
 | [`specs/blender_export.md`](specs/blender_export.md) | Octree export to `.glb`/`.blend` and the Blender material setup that mirrors the solid renderer (static, undisplaced export limitations). |
 | [`specs/celestial-sky.md`](specs/celestial-sky.md) | Real Milky Way photograph, physically lit Moon, Moon Illusion/refraction/halo, Moonlight, equirect probe and headless Moon overrides. |
-| [`specs/coding-rules.md`](specs/coding-rules.md) | Project-wide C++ organisation rules: one public type per header, matching `.cpp`, include discipline, explicit dependencies, documentation and incremental migration (`weather/` is the reference folder). |
+| [`specs/coding-rules.md`](specs/coding-rules.md) | Project-wide C++ organisation rules: one public type per header, matching `.cpp`, include discipline, explicit dependencies, documentation and incremental migration (`src/world/weather/` is the reference folder). |
+| [`specs/widgets-and-menus.md`](specs/widgets-and-menus.md) | Standardized widget base/categories, categorized Panels/menu submenus, tab-free section selectors and complete input helpers. |
+| [`specs/commands-and-events.md`](specs/commands-and-events.md) | Command-driven application architecture: CommandManager, CommandRouter, command/event catalogs and subscribed event flow. |
 | [`specs/composite_brush.md`](specs/composite_brush.md) | Recursive composite SDF brushes: CPU composition model, CPU→GPU compilation, flattened instruction execution, caching and serialization. |
 | [`specs/foliage.md`](specs/foliage.md) | Instanced leaf-card foliage: shared templates/cards, runtime tiers, wind, impostor hand-off, atlas and editor. |
 | [`specs/foliage_variations.md`](specs/foliage_variations.md) | Foliage parameters, presets and distance functions layered on procedural trees. |
@@ -67,6 +69,8 @@ All project specification notes live under [`specs/`](specs/).
 | [`specs/procedural_texture_analysis.md`](specs/procedural_texture_analysis.md) | Measured analysis of the 113 loaded five-map texture packs (palettes, height/normal/occlusion/roughness metrics, technique suggestions, wetness targets). |
 | [`specs/procedural_texture_lab.md`](specs/procedural_texture_lab.md) | Procedural Texture Lab scene: independent document, GPU composition table, weighted multi-entry relief/shading evaluator, distribution/noise styles, studio UI, presets, profiling and validation. |
 | [`specs/procedural_tree.md`](specs/procedural_tree.md) | Space-colonization tree archetypes stamped into the scene octree as branch SDF geometry. |
+| [`specs/procedural_tree_framework.tex`](specs/procedural_tree_framework.tex) | Preliminary architectural study for the composable, species-driven procedural tree framework: baseline pipeline, species/distribution/growth/foliage design and implementation phases. |
+| [`specs/procedural_tree_framework_implementation.tex`](specs/procedural_tree_framework_implementation.tex) | Implementation report for the species-driven procedural tree framework: built interfaces, environment/growth/foliage features, tests and request-change notes. |
 | [`specs/raymarch-displacement.md`](specs/raymarch-displacement.md) | True raymarched displacement folded into the octree field, secondary patterns, CSG/shell composition, normals and conservative bounds. |
 | [`specs/scene-lighting.md`](specs/scene-lighting.md) | Scene-owned light collections and weather architecture: directional/point shading, finite SDF shadows, Lighting Test scene, serialization and validation. |
 | [`specs/scene-windows.md`](specs/scene-windows.md) | Tiled multi-scene workspace and the scene tab bar controls. |

@@ -31,7 +31,7 @@ Widget: `widgets/ProceduralMaterialsWidget.*` (exact title
 
 The octree still stores one 32-bit `int brushIndex` per vertex. Bit 31 marks a
 procedural lookup and bits 0–30 are the normal base brush/material index
-(`types/BrushIndex.hpp`, mirror `shaders/includes/BrushIndex.glsl`):
+(`src/core/types/BrushIndex.hpp`, mirror `shaders/includes/BrushIndex.glsl`):
 
 | Definition | Value / behaviour |
 |---|---|
@@ -82,7 +82,7 @@ fit simultaneously in the 41-layer cache.
 | `services/ProceduralTextureFamily.hpp/.cpp` | 13 families and their subtype name tables |
 | `services/ProceduralTextureSettings.hpp/.cpp` | Complete profile struct (colours, structure, imperfections, surface, component percentages/organic mix/3D relief), reset/pack/equality helpers |
 | `services/ProceduralTextureCatalog.hpp/.cpp` | 113-entry catalogue in `SceneMaterialTable` order (name, family, default subtype) |
-| `vulkan/ssbo/ProceduralTextureParamsGpu.hpp` | 288-byte std430 mirror (`header`, `colorA-D`, `shapeA-D`, `surfaceA-B`, `extraA`, `componentA-B`, `qualityParams`, `lipParams`, `cellParams`, `cellOffset`) |
+| `src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp` | 288-byte std430 mirror (`header`, `colorA-D`, `shapeA-D`, `surfaceA-B`, `extraA`, `componentA-B`, `qualityParams`, `lipParams`, `cellParams`, `cellOffset`) |
 | `services/ProceduralSdfBounds.hpp/.cpp` | Conservative Lipschitz derivation `lipschitzBoundQ()` and geometry `proc3Cell` lattice metadata `cellLattice()` packed into the record |
 | `services/ProceduralCompositionTechnique.hpp/.cpp` | `Union` / `Intersection` / `SurfaceShift` composition technique enum and names |
 
@@ -173,7 +173,7 @@ detail colour/roughness micro-detail, with the grain channel using the
 analytic periodic `proc3Wave1` (one 2-octave fBm instead of two).
 `procMaterial3DSolidWorld()` returns the world-metre solid field normalized to
 be provably 1-Lipschitz (`min(sdSolid,sdAccent) * tileWorld / L_q` with `L_q`
-derived analytically by `services/ProceduralSdfBounds` and packed into
+derived analytically by `src/geometry/procedural/ProceduralSdfBounds` and packed into
 `lipParams.x`); `procMaterial3DShiftWorld()` returns `clamp(-sd*1.65,-1,1) *
 reliefM` with its bound `1.65*|reliefM|*L_q/tileWorld`.
 `procMaterial3DField()` returns the signed normalized relief in `[-1,1]`;
@@ -269,7 +269,7 @@ inherently coherent across octree cells and charts.
 
 **Conservative Lipschitz bounds and stepping.** Every procedural geometry
 operation propagates a proven conservative Lipschitz bound:
-`services/ProceduralSdfBounds` derives the q-space bound `L_q` from the recipe
+`src/geometry/procedural/ProceduralSdfBounds` derives the q-space bound `L_q` from the recipe
 formulas (warp Jacobian `1+4π·amount`, periodic wave partials `(4,3,4)·(0.8/3)·2π·f_i`,
 Perlin/Worley/fBm bounds, cell scaling `max(counts)·Jw`, smoothstep weak slope
 `1.5/|e1-e0|`, primitive bounds, smooth-CSG max-preservation and the accent
@@ -285,7 +285,7 @@ and clamps to the next material cell face or cylindrical `atan2` branch cut
 warp-speed bounds and forward-face distance when the axial term dominates the
 warp derivative, or `rmSecondaryCellBoundaryDistance`); graph-backed Lab
 entries skip the unrelated legacy profile lattice. The old feature-wavelength floors and
-heuristic scaling were removed. `services/ProceduralSdfBounds` mirrors the
+heuristic scaling were removed. `src/geometry/procedural/ProceduralSdfBounds` mirrors the
 shader's float32 lattice arithmetic (cell count expressions and
 `floor(freq + 0.5f)`) so packed `cellParams` and conservative bounds agree with
 `proc3Cell`/`proc3Wave1` on borderline values; the masonry/tile
@@ -673,4 +673,4 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
 
 ## Procedural Texture Lab composition integration
 
-The Procedural Texture Lab (`docs/specs/procedural_texture_lab.md`) builds arbitrary multi-material compositions from the same catalogue/settings/evaluator without adding a second procedural architecture. The reserved lab brush (`makeLabBrush()`, MSB | base 253; 254/255 remain Normal/Land brush sentinels) routes through `ProceduralMaterialScene.glsl` to `ProceduralTextureLab.glsl`, which evaluates up to `maxActiveMaterials` active entries packed into the fixed 215632-byte GPU composition/graph table at set 0 binding 46 (2672-byte composition base + 113 definition graphs + 8 live entry graphs) (`vulkan/ssbo/ProceduralLabGpuTable.hpp`). Geometry sums every active entry's weighted real 3D SDF relief field in the raymarcher; shading evaluates every active entry with `procEvaluateMaterial3D()` and blends albedo/roughness/metallic/AO/water/wet/relief/component weights plus an explicit background record. `Proc3Sample`/`CornerMix` now carry an explicit metallic channel, and debug ids 129–133 were appended for the Lab preview views. `ProceduralMaterialGenerator::setActiveLabComposition()` includes the lab brush in active procedural/SDF gates and relief bounds without touching the 113 base profiles or cache slots. The existing flat/procedural wall is preserved; the procedural trace SPIR-V size guard is documented in `scripts/test_procedural_materials.sh` (340000 B flat / 600000 B procedural after the studio graph interpreter) while the flat variant stays well below its procedural counterpart. The studio graph system and all 113 individual definitions are documented in [`procedural_sdf_studio.md`](procedural_sdf_studio.md).
+The Procedural Texture Lab (`docs/specs/procedural_texture_lab.md`) builds arbitrary multi-material compositions from the same catalogue/settings/evaluator without adding a second procedural architecture. The reserved lab brush (`makeLabBrush()`, MSB | base 253; 254/255 remain Normal/Land brush sentinels) routes through `ProceduralMaterialScene.glsl` to `ProceduralTextureLab.glsl`, which evaluates up to `maxActiveMaterials` active entries packed into the fixed 215776-byte GPU composition/graph table at set 0 binding 46 (2816-byte composition base + 113 definition graphs + 8 live entry graphs) (`src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp`). Geometry sums every active entry's weighted real 3D SDF relief field in the raymarcher; shading evaluates every active entry with `procEvaluateMaterial3D()` and blends albedo/roughness/metallic/AO/water/wet/relief/component weights plus an explicit background record. `Proc3Sample`/`CornerMix` now carry an explicit metallic channel, and debug ids 129–133 were appended for the Lab preview views. `ProceduralMaterialGenerator::setActiveLabComposition()` includes the lab brush in active procedural/SDF gates and relief bounds without touching the 113 base profiles or cache slots. The existing flat/procedural wall is preserved; the procedural trace SPIR-V size guard is documented in `scripts/test_procedural_materials.sh` (340000 B flat / 600000 B procedural after the studio graph interpreter) while the flat variant stays well below its procedural counterpart. The studio graph system and all 113 individual definitions are documented in [`procedural_sdf_studio.md`](procedural_sdf_studio.md).

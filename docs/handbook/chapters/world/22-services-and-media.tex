@@ -1,7 +1,7 @@
 \chapter{Services, video textures and audio analysis}
 \label{chap:services-media}
 
-\fpath{services/} collects the heavier CPU/GPU subsystems that do not belong to
+\fpath{src/geometry/procedural/} collects the heavier CPU/GPU subsystems that do not belong to
 a scene document or a single renderer: procedural material generation and
 validation, the precomputed mixing-noise library, on-demand video decoding
 and texture ring management, impostor capture, real-time audio analysis,
@@ -10,7 +10,7 @@ SDF texture studio catalogue. Services own their device resources and
 lifecycle explicitly; scenes, loaders and widgets never reach into Vulkan
 state directly. This chapter documents the service contracts and the video,
 audio, noise, impostor, topology and validation services. The font-to-SDF
-\fpath{text/} subsystem is covered in the geometry/text chapter (chapter 8 in
+\fpath{src/geometry/text/} subsystem is covered in the geometry/text chapter (chapter 8 in
 the current ordering; see \fpath{docs/specs/text-sdf.md}) and is noted here only as
 a separate shared subsystem; particle physics and
 droplet rendering are covered with water, and procedural material generation
@@ -460,7 +460,7 @@ called again to replace the image after a resolution change; it unregisters
 and destroys the old sampler, view and image first and throws a descriptive
 error if the application is null or image-view creation fails.
 \code{sliceSettings()} records each slice's generation parameters for the
-debug UI, and \code{math/NoiseFieldCpu} mirrors the same generation settings
+debug UI, and \code{src/core/math/NoiseFieldCpu} mirrors the same generation settings
 for CPU evaluation so the two sides agree.
 
 \section{Impostor capture service and procedural validation}

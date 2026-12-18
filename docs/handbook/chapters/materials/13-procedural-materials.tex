@@ -52,13 +52,13 @@ SurfaceShift enumeration and names. \\
 \fpath{services/ProceduralMaterialGenerator.*} & GPU-only compute generator,
 41-slot cache, scene table at binding 45, thumbnails, active-brush gating and
 revision counter. \\
-\fpath{vulkan/ssbo/ProceduralTextureParamsGpu.hpp} & 288-byte std430 mirror,
+\fpath{src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp} & 288-byte std430 mirror,
 also mirrored in \fpath{shaders/types/ProceduralTextureParamsGpu.glsl}. \\
 \fpath{shaders/includes/procedural/} & \file{ProceduralSdf.glsl},
 \file{ProceduralMaterial3D.glsl}, \file{ProceduralMaterialScene.glsl},
 \file{ProceduralSdfGraph.glsl}, \file{ProceduralTextureLab.glsl},
 \file{ProceduralTextureFields.glsl} and \file{ProceduralPreview.glsl}. \\
-\fpath{types/BrushIndex.hpp} & Bit-31 procedural flag, base masking, lab
+\fpath{src/core/types/BrushIndex.hpp} & Bit-31 procedural flag, base masking, lab
 sentinel and cache map offset. \\
 \fpath{widgets/ProceduralMaterialsWidget.*} & Per-profile editor, seven GPU
 preview tabs, cache/resolution/profiling controls. \\
@@ -187,7 +187,7 @@ record. Offsets are pinned in the C++ and GLSL mirror headers.}
 
 \begin{invariantbox}[Layout and packing contract]
 The record is 288 bytes, not the stale 256-byte figure that still appears in
-one comment in \fpath{services/ProceduralTextureSettings.hpp}. The last four
+one comment in \fpath{src/geometry/procedural/ProceduralTextureSettings.hpp}. The last four
 \code{vec4} blocks are appended after the original fields and must never
 shift earlier offsets. \code{ProceduralSdfBounds} fills \code{lipParams},
 \code{cellParams} and \code{cellOffset} from the same recipe parameters the
@@ -408,7 +408,7 @@ procedural wet response is not a snow replacement.
 \section{Conservative Lipschitz bounds and cell metadata}
 
 No composed field is assumed to remain 1-Lipschitz because its primitives
-are. \code{services/ProceduralSdfBounds} derives a conservative bound $L_q$ on
+are. \code{src/geometry/procedural/ProceduralSdfBounds} derives a conservative bound $L_q$ on
 $\lVert\nabla_q s\rVert$ analytically from the exact recipe terms and packs it
 into \code{lipParams}. The derivation mirrors the shader formulas:
 
@@ -645,7 +645,7 @@ normalized 0--1 geometry height from one per-entry evaluation; used by
 \code{proc3FamilySd} loaded from the table entry/profile only on fallback. \\
 \code{procProceduralBrushGeometry(material, ppSeed, ...)} & Unified per-entry
 geometry loop for Lab relief, non-Lab shift/CSG and debug; reads Lab entries
-directly from the studio table (no 320-byte entry copy), computes shift metres
+directly from the studio table (no 336-byte entry copy), computes shift metres
 and raw SD through the shared geometry call site. \\
 \code{procEntrySampleLod(..., paramsSeed, q, qPixel)} & One-entry shading
 sample: graph studio sample when present/valid, legacy
@@ -765,7 +765,7 @@ not the live procedural shading evaluation. Do not describe Minimal as
 describe Maximum as required for procedural shading.
 \item \code{ProceduralMaterialGenerator} does not generate textures on the
 CPU and never reads texture data back to the CPU in the normal path. The
-\fpath{services/ProceduralTextureSettings.hpp} header comment calling the
+\fpath{src/geometry/procedural/ProceduralTextureSettings.hpp} header comment calling the
 record 256 bytes is stale; the pinned record is 288 bytes.
 \item Procedural 3D coordinates are world-anchored isotropic tile coordinates
 and are not routed through surface-mapping charts; the per-material surface

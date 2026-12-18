@@ -3,7 +3,7 @@
 Project-wide C++ organisation rules. They exist so a folder can be read and
 changed one type at a time: the header names the type, the `.cpp` holds its
 behaviour, and nothing pulls in a pile of unrelated declarations by accident.
-`weather/` is the reference folder that already follows them; see
+`src/world/weather/` is the reference folder that already follows them; see
 [`../../weather/README.md`](../../weather/README.md) and
 [`docs/specs/weather.md`](weather.md).
 
@@ -25,6 +25,21 @@ behaviour, and nothing pulls in a pile of unrelated declarations by accident.
 - Internal helpers with no owning type go in a `detail/` header and stay out of
   the public API. One-line primitives may be `inline`; anything with real
   behaviour gets a `.cpp`.
+
+## Classes over namespaces
+
+- Do not create project namespaces. Put behaviour on the owning class, as
+  static members for stateless helpers (for example `ImGuiComponents::SliderFloatField`,
+  `ImGuiTheme::apply`, `Perlin2D::sample`, `Widget::categoryLabel`) or extract a
+  new class in its own header when a helper has a real responsibility.
+- Refer to classes directly (`WidgetManager`, `CommandRouter`, `WindowGuard`)
+  rather than through a namespace prefix or a `using namespace` directive.
+- Keep fields private (or protected for base classes). Expose the minimum
+  const accessors; do not reach into another object's internals or make fields
+  public for convenience.
+- No mutable globals or file-scope singletons. Pass dependencies explicitly
+  through constructor parameters or owning members; per-instance state lives in
+  the object that owns it.
 
 ## Matching implementation file
 
@@ -79,13 +94,13 @@ behaviour, and nothing pulls in a pile of unrelated declarations by accident.
   `API.md` (signature-level reference). Update them in the same change as the
   code.
 - When a file is split, update every index and design note that mentions the
-  old path. `weather/README.md` documents the one-type-per-file map as the
+  old path. `src/world/weather/README.md` documents the one-type-per-file map as the
   worked example.
 - Documentation is part of the definition of done, not a follow-up.
 
 ## Migration note
 
-`weather/` is the first fully migrated folder. Existing folders are migrated
+`src/world/weather/` is the first fully migrated folder. Existing folders are migrated
 incrementally: when you touch a header that still defines several public types,
 split the type you are changing (and any sibling that blocks a clean include)
 in the same change. Do not start a bulk rename of an untouched folder, and do

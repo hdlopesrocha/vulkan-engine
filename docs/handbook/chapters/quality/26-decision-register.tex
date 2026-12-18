@@ -52,29 +52,29 @@ ID & Status & Decision & Primary evidence / paths \\
 ID & Status & Decision & Primary evidence / paths \\
 \midrule
 \endhead
-ADR-01 & \statusCurrent & Modern Vulkan (1.3 baseline, 1.4 when supported) with feature queries, explicit Synchronization2, dynamic rendering, timeline semaphores and three frames in flight. & \fpath{vulkan/core/}, \fpath{docs/handbook/chapters/runtime/}. \\
-ADR-02 & \statusCurrent & Split octree trace/shade/water pipeline plus a separate telemetry-only module; no monolithic full-shading fallback. & \fpath{shaders/renderer/octree/}, \fpath{vulkan/renderer/octree/}. \\
-ADR-03 & \statusCurrent & Ray-marched octree SDF terrain and water are authoritative geometry; rasterization draws cards, effects, debug and the composite; CPU Surface Nets is offline/export only. & \fpath{vulkan/renderer/octree/}, \fpath{space/}, \fpath{utils/BlenderExport}. \\
-ADR-04 & \statusCurrent & Conservative regional Lipschitz bound plus guaranteed clearance drives every sphere-trace step, with cell-boundary clamping and conservative fallback. & \fpath{shaders/includes/octree/RaymarchPrelude.glsl}, \fpath{services/ProceduralSdfBounds}. \\
-ADR-05 & \statusCurrent & A trilinear base field carries folded displacement, secondary-SDF CSG and dynamic snow; Minimal keeps the flat base, Maximum enables true displacement/CSG. & \fpath{shaders/includes/octree/DisplacementField.glsl}, \fpath{types/Settings}. \\
-ADR-06 & \statusCurrent & Procedural 3D SDF materials for all 113 source packs with 288-byte profiles, geometry-only trace variants, lazy async variants and SPIR-V size guards. & \fpath{shaders/includes/procedural/}, \fpath{services/ProceduralMaterialGenerator}, \fpath{types/BrushIndex}. \\
-ADR-07 & \statusCurrent & A compute-only GPU procedural generator writes the existing five texture arrays, with baked previews/fallback and no CPU texture generation on the live path. & \fpath{services/ProceduralMaterialGenerator}, \fpath{shaders/computation/procedural/}. \\
-ADR-08 & \statusCurrent & A data-driven bounded GPU SDF graph studio and Lab composition table (215{,}632 bytes) compose authored definitions and live edits without octree rebuilds. & \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl}, \fpath{lab/}, \fpath{app/ProceduralTextureLabGpu}. \\
-ADR-09 & \statusCurrent & Two-level hierarchical terrain material mixing (Material Groups and Terrain Group Mixers) drives both shading and vegetation density from authored data. & \fpath{materials/}, \fpath{vegetation/}, \fpath{scenes/SceneMaterialGroups}. \\
-ADR-10 & \statusCurrent & Three per-material surface mappings---Triplanar, SDF Surface-Following and Smoothed Geodesic Splines---with organic/natural defaults to SDF. & \fpath{mapping/}, \fpath{shaders/includes/SurfaceMapping.glsl}, \fpath{types/SurfaceMappingMode}. \\
+ADR-01 & \statusCurrent & Modern Vulkan (1.3 baseline, 1.4 when supported) with feature queries, explicit Synchronization2, dynamic rendering, timeline semaphores and three frames in flight. & \fpath{src/render/gpu/core/}, \fpath{docs/handbook/chapters/runtime/}. \\
+ADR-02 & \statusCurrent & Split octree trace/shade/water pipeline plus a separate telemetry-only module; no monolithic full-shading fallback. & \fpath{shaders/renderer/octree/}, \fpath{src/render/passes/octree/}. \\
+ADR-03 & \statusCurrent & Ray-marched octree SDF terrain and water are authoritative geometry; rasterization draws cards, effects, debug and the composite; CPU Surface Nets is offline/export only. & \fpath{src/render/passes/octree/}, \fpath{src/geometry/octree/}, \fpath{src/world/scenes/export/BlenderExport}. \\
+ADR-04 & \statusCurrent & Conservative regional Lipschitz bound plus guaranteed clearance drives every sphere-trace step, with cell-boundary clamping and conservative fallback. & \fpath{shaders/includes/octree/RaymarchPrelude.glsl}, \fpath{src/geometry/procedural/ProceduralSdfBounds}. \\
+ADR-05 & \statusCurrent & A trilinear base field carries folded displacement, secondary-SDF CSG and dynamic snow; Minimal keeps the flat base, Maximum enables true displacement/CSG. & \fpath{shaders/includes/octree/DisplacementField.glsl}, \fpath{src/core/settings/Settings}. \\
+ADR-06 & \statusCurrent & Procedural 3D SDF materials for all 113 source packs with 288-byte profiles, geometry-only trace variants, lazy async variants and SPIR-V size guards. & \fpath{shaders/includes/procedural/}, \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator}, \fpath{src/core/types/BrushIndex}. \\
+ADR-07 & \statusCurrent & A compute-only GPU procedural generator writes the existing five texture arrays, with baked previews/fallback and no CPU texture generation on the live path. & \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator}, \fpath{shaders/computation/procedural/}. \\
+ADR-08 & \statusCurrent & A data-driven bounded GPU SDF graph studio and Lab composition table (215{,}632 bytes) compose authored definitions and live edits without octree rebuilds. & \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl}, \fpath{src/geometry/procedural/lab/}, \fpath{src/app/controllers/ProceduralTextureLabGpu}. \\
+ADR-09 & \statusCurrent & Two-level hierarchical terrain material mixing (Material Groups and Terrain Group Mixers) drives both shading and vegetation density from authored data. & \fpath{src/geometry/materials/}, \fpath{src/world/vegetation/}, \fpath{src/world/scenes/SceneMaterialGroups}. \\
+ADR-10 & \statusCurrent & Three per-material surface mappings---Triplanar, SDF Surface-Following and Smoothed Geodesic Splines---with organic/natural defaults to SDF. & \fpath{src/geometry/mapping/}, \fpath{shaders/includes/SurfaceMapping.glsl}, \fpath{src/core/types/SurfaceMappingMode}. \\
 ADR-11 & \statusCurrent & An 8-byte-per-pixel visibility map and front-to-back opacity accumulation resolve transparent layers without re-marching primary rays per layer. & \fpath{shaders/includes/RayVisibility.glsl}, \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}. \\
-ADR-12 & \statusCurrent & Unified ray transport is a runtime bitmask policy (A reference, B/C/D/E/F); shipped default 12 (D$\mid$E), with exact mode 0 preserved. & \fpath{shaders/includes/octree/RayTransport.glsl}, \fpath{types/Settings}. \\
-ADR-13 & \statusCurrent & Unified pipeline management: canonical descriptions, registry dedup, layout/module reuse, priority async compile, prewarming, validated cache; GPL and pipeline binaries opt-in with fallback. & \fpath{vulkan/pipeline/}, \fpath{docs/handbook/chapters/runtime/06-pipeline-management.tex}. \\
-ADR-14 & \statusCurrent & Every scene owns its light collection, weather system and environment document; tab switches mirror/restore live blocks and never share lights or weather. & \fpath{scenes/SceneEnvironment}, \fpath{weather/}, \fpath{lighting/}. \\
-ADR-15 & \statusCurrent & Per-scene light collections support directional and point lights; Moon physical direction/Moonlight is separated from artistic Moon Illusion disc/halo magnification. & \fpath{lighting/}, \fpath{weather/Moon*}, \fpath{scenes/SceneLightPresets}. \\
-ADR-16 & \statusCurrent & The sky renders through a view-independent equirectangular probe cached by input signature; stars/Milky Way/Moon share the physical view direction. & \fpath{vulkan/renderer/sky/}, \fpath{MyApp.hpp}. \\
-ADR-17 & \statusCurrent & Water layers are octree roots shaded in the shared raymarch body; compact secondary water hits and explicit lobes replace a raster water pass. & \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{vulkan/renderer/water/}. \\
-ADR-18 & \statusCurrent & Live grass placement is the CPU \code{VegetationSampler} over the published raymarch table; the GPU placement compute shader is retained as a reference path, not dispatched. & \fpath{app/VegetationSampler}, \fpath{shaders/computation/vegetation/VegetationPlacement.comp}. \\
-ADR-19 & \statusCurrent & Trees use a shared local-space leaf-card template per model plus a 12$\times$4 impostor atlas per family/generation for near/far hand-off; card bytes scale with models, not trees. & \fpath{utils/TreeImpostor}, \fpath{vulkan/renderer/foliage/}, \fpath{utils/LayerImpostor}. \\
-ADR-20 & \statusCurrent & Forest ownership splits app-global trees (Main) from scene-local forests (Lisbon/Madeira/Open World/Dynamic Materials on their own heightmaps), bounded by a node cap, a 32\,m placement lattice, realistic metre tree heights/height-scaled leaves and a RAM guard with a 15{,}000 measured ceiling. & \fpath{scenes/GlobalTrees}, \fpath{scenes/BiomeForestBuilder}, \fpath{scenes/OpenWorldTerrainConfig}, \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex}. \\
+ADR-12 & \statusCurrent & Unified ray transport is a runtime bitmask policy (A reference, B/C/D/E/F); shipped default 12 (D$\mid$E), with exact mode 0 preserved. & \fpath{shaders/includes/octree/RayTransport.glsl}, \fpath{src/core/settings/Settings}. \\
+ADR-13 & \statusCurrent & Unified pipeline management: canonical descriptions, registry dedup, layout/module reuse, priority async compile, prewarming, validated cache; GPL and pipeline binaries opt-in with fallback. & \fpath{src/render/gpu/pipeline/}, \fpath{docs/handbook/chapters/runtime/06-pipeline-management.tex}. \\
+ADR-14 & \statusCurrent & Every scene owns its light collection, weather system and environment document; tab switches mirror/restore live blocks and never share lights or weather. & \fpath{src/world/scenes/SceneEnvironment}, \fpath{src/world/weather/}, \fpath{src/world/lighting/}. \\
+ADR-15 & \statusCurrent & Per-scene light collections support directional and point lights; Moon physical direction/Moonlight is separated from artistic Moon Illusion disc/halo magnification. & \fpath{src/world/lighting/}, \fpath{weather/Moon*}, \fpath{src/world/scenes/SceneLightPresets}. \\
+ADR-16 & \statusCurrent & The sky renders through a view-independent equirectangular probe cached by input signature; stars/Milky Way/Moon share the physical view direction. & \fpath{src/render/passes/sky/}, \fpath{src/app/MyApp.hpp}. \\
+ADR-17 & \statusCurrent & Water layers are octree roots shaded in the shared raymarch body; compact secondary water hits and explicit lobes replace a raster water pass. & \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{src/render/passes/water/}. \\
+ADR-18 & \statusCurrent & Live grass placement is the CPU \code{VegetationSampler} over the published raymarch table; the GPU placement compute shader is retained as a reference path, not dispatched. & \fpath{src/app/controllers/VegetationSampler}, \fpath{shaders/computation/vegetation/VegetationPlacement.comp}. \\
+ADR-19 & \statusCurrent & Trees use a shared local-space leaf-card template per model plus a 12$\times$4 impostor atlas per family/generation for near/far hand-off; card bytes scale with models, not trees. & \fpath{src/world/trees/TreeImpostor}, \fpath{src/render/passes/foliage/}, \fpath{src/world/layers/LayerImpostor}. \\
+ADR-20 & \statusCurrent & Forest ownership splits app-global trees (Main) from scene-local forests (Lisbon/Madeira/Open World/Dynamic Materials on their own heightmaps), bounded by a node cap, a 32\,m placement lattice, realistic metre tree heights/height-scaled leaves and a RAM guard with a 15{,}000 measured ceiling. & \fpath{src/world/scenes/GlobalTrees}, \fpath{src/world/scenes/BiomeForestBuilder}, \fpath{src/world/scenes/OpenWorldTerrainConfig}, \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex}. \\
 ADR-21 & \statusCurrent & GPU Surface Nets places cell vertices at the conserved mass point; QEF/mass-point solving remains in the CPU/export path. & \fpath{shaders/includes/octree/SdfCell.glsl}, \fpath{shaders/computation/octree/OctreeTriangles.comp}. \\
 ADR-22 & \statusExperimental & Shared Virtual SDF Octree (SVSO) is an opt-in, default-off separate trace pipeline with honest smoke measurements showing no net speedup. & \fpath{shaders/includes/octree/VirtualSdfOctree.glsl}, \fpath{docs/specs/virtual_sdf_octree.md}. \\
-ADR-23 & \statusCurrent & A headless POSIX HTTP/WS agent server with queued render-thread commands and chunk streaming; tiled scene windows give each pane an independent \code{SceneViewRenderer}. & \fpath{server/}, \fpath{app/AgentController}, \fpath{vulkan/renderer/sceneview/}. \\
+ADR-23 & \statusCurrent & A headless POSIX HTTP/WS agent server with queued render-thread commands and chunk streaming; tiled scene windows give each pane an independent \code{SceneViewRenderer}. & \fpath{src/server/}, \fpath{src/app/controllers/AgentController}, \fpath{src/render/passes/sceneview/}. \\
 ADR-24 & \statusCurrent & Folder README/API files are local truth; this definitive LaTeX handbook is the cross-cutting illustrated explanation; generated figures and AI concept art are separated by provenance. & \fpath{docs/handbook/}, \fpath{docs/README.md}, \fpath{AGENTS.md}. \\
 ADR-25 & \statusCurrent & Verification combines CPU mirrors, GPU numerical Lipschitz validation, validation-clean headless captures, deterministic cameras/frame windows and preserved logs; unmeasured claims are not reported. & \fpath{tests/}, \fpath{scripts/}, \cref{chap:validation,chap:performance}. \\
 \bottomrule
@@ -95,8 +95,8 @@ after last-use fences. \textbf{Consequences:} there is one submission and
 synchronization model; no legacy render pass or \code{vkQueueSubmit} path is
 kept, and every optional extension (descriptor buffers, conditional rendering,
 pipeline libraries, pipeline binaries, Vulkan Video) has a runtime
-availability check. \textbf{Evidence:} \fpath{vulkan/core/VulkanApp.cpp},
-\fpath{vulkan/core/README.md}, \fpath{vulkan/README.md}.
+availability check. \textbf{Evidence:} \fpath{src/render/gpu/core/VulkanApp.cpp},
+\fpath{src/render/gpu/core/README.md}, \fpath{src/render/README.md}.
 
 \paragraph{ADR-02 --- Split trace/shade/water passes with telemetry-only debug module (\statusCurrent).}
 \textbf{Context:} a monolithic full-shading raymarch shader had huge register
@@ -112,7 +112,7 @@ the telemetry module compiles lazily asynchronously and never serves as a
 fallback; if the split pair is unavailable terrain is skipped and logged rather
 than binding a monolithic pipeline. \textbf{Evidence:}
 \fpath{shaders/renderer/octree/README.md}, \fpath{shaders/renderer/octree/API.md},
-\fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp}.
+\fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp}.
 
 \paragraph{ADR-03 --- Ray-marched terrain and water are authoritative geometry (\statusCurrent).}
 \textbf{Context:} maintaining a raster terrain/water mesh alongside a
@@ -129,8 +129,8 @@ a single authoritative field drives all
 visibility; terrain mesh generated on the CPU is no longer read back; LOD is a
 field-step/cell refinement policy. \textbf{Evidence:}
 \fpath{shaders/includes/octree/RaymarchPrelude.glsl},
-\fpath{types/Settings.hpp}, \fpath{shaders/computation/octree/OctreeTriangles.comp},
-\fpath{utils/BlenderExport.cpp}.
+\fpath{src/core/settings/Settings.hpp}, \fpath{shaders/computation/octree/OctreeTriangles.comp},
+\fpath{src/world/scenes/export/BlenderExport.cpp}.
 
 \paragraph{ADR-04 --- Conservative Lipschitz field contract and clearance (\statusCurrent).}
 \textbf{Context:} procedural, displaced and blended fields are not exact SDFs;
@@ -147,7 +147,7 @@ GPU validation checks gradients against them. \textbf{Consequences:} loose
 bounds cost steps but not safety; no non-conservative shortcut is allowed on
 geometry or shadows. \textbf{Evidence:}
 \fpath{shaders/includes/octree/RaymarchPrelude.glsl},
-\fpath{services/ProceduralSdfBounds.cpp},
+\fpath{src/geometry/procedural/ProceduralSdfBounds.cpp},
 \fpath{shaders/computation/procedural/ProceduralSdfValidation.comp},
 \fpath{shaders/computation/procedural/SnowValidation.comp}.
 
@@ -163,7 +163,7 @@ merging only when every sibling passes the same predicate. \textbf{Consequences:
 scene presets change rendered geometry directly; the CPU export path shares
 the displacement/material definitions but remains offline. \textbf{Evidence:}
 \fpath{shaders/includes/octree/DisplacementField.glsl},
-\fpath{types/Settings.hpp}, \fpath{types/ProceduralSdfSettings.hpp},
+\fpath{src/core/settings/Settings.hpp}, \fpath{src/core/types/ProceduralSdfSettings.hpp},
 \fpath{docs/specs/raymarch-displacement.md}.
 
 \paragraph{ADR-11 --- Ray visibility map and opacity accumulation (\statusCurrent).}
@@ -198,7 +198,7 @@ atmosphere and cloud-shadow projection only. The initial A--F matrix is
 partial/historical and needs a clean rerun (see \cref{chap:performance}).
 \textbf{Evidence:} \fpath{shaders/includes/octree/RayTransport.glsl},
 \fpath{shaders/includes/weather/MediumIntegration.glsl},
-\fpath{types/Settings.hpp}, \fpath{docs/handbook/chapters/geometry/12-ray-visibility-and-transport.tex}.
+\fpath{src/core/settings/Settings.hpp}, \fpath{docs/handbook/chapters/geometry/12-ray-visibility-and-transport.tex}.
 
 \paragraph{ADR-16 --- Cached equirectangular sky probe (\statusCurrent).}
 \textbf{Context:} rendering the offscreen sky every frame repeated costly
@@ -210,8 +210,8 @@ change or swapchain resize. Celestial directions (stars, Milky Way, physical
 Moon) use the view direction so Moon Illusion magnification never moves
 background stars. \textbf{Consequences:} the offscreen sky only re-renders on
 changes; the sky UBO signature must include every new input or the cache will
-be stale. \textbf{Evidence:} \fpath{vulkan/renderer/sky/},
-\fpath{MyApp.hpp} (\code{skySig}/probe ring), \fpath{docs/specs/celestial-sky.md}.
+be stale. \textbf{Evidence:} \fpath{src/render/passes/sky/},
+\fpath{src/app/MyApp.hpp} (\code{skySig}/probe ring), \fpath{docs/specs/celestial-sky.md}.
 
 \paragraph{ADR-17 --- Water as octree roots with explicit lobes and compact secondary hits (\statusCurrent).}
 \textbf{Context:} a separate raster water pass cannot see the ray-marched
@@ -227,7 +227,7 @@ same SDF shadows and bed march as terrain; a separate \code{WaterRenderer}
 raster pass no longer exists (only parameter upload and droplet billboards
 remain). \textbf{Evidence:}
 \fpath{shaders/includes/octree/RaymarchShadeBody.glsl},
-\fpath{vulkan/renderer/water/README.md}, \fpath{types/WaterSettings.hpp}.
+\fpath{src/render/passes/water/README.md}, \fpath{src/core/types/WaterSettings.hpp}.
 
 \section{Materials, mapping and shading}
 
@@ -246,10 +246,10 @@ loaded textures remain available at MSB-clear indices; procedural CSG is real
 geometry only when displacement/CSG is active, while live shading can run in
 Minimal; procedural modules are validated and compiled lazily to avoid cold
 compile cost. \textbf{Evidence:}
-\fpath{services/ProceduralMaterialGenerator.cpp},
-\fpath{services/ProceduralTextureSettings.cpp},
+\fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator.cpp},
+\fpath{src/geometry/procedural/ProceduralTextureSettings.cpp},
 \fpath{shaders/includes/procedural/ProceduralMaterial3D.glsl},
-\fpath{types/BrushIndex.hpp}, \fpath{docs/specs/procedural_materials.md}.
+\fpath{src/core/types/BrushIndex.hpp}, \fpath{docs/specs/procedural_materials.md}.
 
 \paragraph{ADR-07 --- GPU procedural generator with preview/fallback path (\statusCurrent).}
 \textbf{Context:} generating 113 procedural texture counterparts on the CPU at
@@ -263,9 +263,9 @@ preview slices rather than leaving undefined materials. \textbf{Consequences:}
 no CPU image generation or readback is needed on the normal path; profile
 edits regenerate only affected cache entries; the compute previews use the
 same evaluator so thumbnails and live rendering cannot diverge structurally.
-\textbf{Evidence:} \fpath{services/ProceduralMaterialGenerator.cpp},
+\textbf{Evidence:} \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator.cpp},
 \fpath{shaders/computation/procedural/ProceduralTexture*.comp},
-\fpath{services/README.md}.
+\fpath{src/geometry/procedural/README.md}.
 
 \paragraph{ADR-08 --- Data-driven SDF graph studio and Lab composition (\statusCurrent).}
 \textbf{Context:} per-material procedural detail was previously hard-coded in
@@ -278,14 +278,14 @@ an authored graph for each of the 113 packs. A {215{,}632}-byte set-0 binding-46
 table holds the header/entries, 113 definition graphs and eight live entry
 graphs; the Procedural Texture Lab composes up to eight entries (default
 active cap 4), maps world or object space and edits graphs live through
-diffed uploads and preset v2 files. \textbf{Consequences:} material authoring
+diffed uploads and preset v3 files. \textbf{Consequences:} material authoring
 is data-driven and editable without rebuilding the octree; geometry is
 composed as a scalar relief field on the viewer/base brush, not as
 per-node re-stamped octree CSG solids; hand-edited graphs rely on a
 conservative graph Lipschitz allowance. \textbf{Evidence:}
 \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl},
-\fpath{services/ProceduralSdfNodeOp.cpp},
-\fpath{lab/LabGpuPack.cpp}, \fpath{app/ProceduralTextureLabGpu.cpp},
+\fpath{src/geometry/procedural/ProceduralSdfNodeOp.cpp},
+\fpath{src/geometry/procedural/lab/LabGpuPack.cpp}, \fpath{src/app/controllers/ProceduralTextureLabGpu.cpp},
 \fpath{docs/specs/procedural_sdf_studio.md}, \fpath{docs/specs/procedural_texture_lab.md}.
 
 \paragraph{ADR-09 --- Two-level hierarchical material mixing (\statusCurrent).}
@@ -301,8 +301,8 @@ separate reusable brush compositions. \textbf{Consequences:} editing a mixer
 uploads small GPU tables and never rebuilds octree geometry; SSBO record sizes
 and group ids are stable and pinned by \code{material_mix_test}; the CPU
 mirror is structural, not a bit-exact GPU pixel comparison. \textbf{Evidence:}
-\fpath{materials/}, \fpath{vegetation/}, \fpath{scenes/SceneMaterialGroups.cpp},
-\fpath{scenes/SceneVegetationRules.cpp}, \fpath{docs/specs/material_mixing.md}.
+\fpath{src/geometry/materials/}, \fpath{src/world/vegetation/}, \fpath{src/world/scenes/SceneMaterialGroups.cpp},
+\fpath{src/world/scenes/SceneVegetationRules.cpp}, \fpath{docs/specs/material_mixing.md}.
 
 \paragraph{ADR-10 --- Per-material surface mapping with three algorithms (\statusCurrent).}
 \textbf{Context:} one global mapping mode cannot suit organic rock/bark and
@@ -319,8 +319,8 @@ evaluation is shared across material channels. \textbf{Consequences:} mapping
 overrides are per material and can publish both non-triplanar tables
 together; invalid/fallback regions are visible in debug views 80--94 and
 measured by dedicated tests/benchmarks. \textbf{Evidence:}
-\fpath{types/SurfaceMappingMode.hpp}, \fpath{mapping/},
-\fpath{shaders/includes/SurfaceMapping.glsl}, \fpath{scenes/SurfaceMappingTestLoader.cpp},
+\fpath{src/core/types/SurfaceMappingMode.hpp}, \fpath{src/geometry/mapping/},
+\fpath{shaders/includes/SurfaceMapping.glsl}, \fpath{src/world/scenes/SurfaceMappingTestLoader.cpp},
 \fpath{docs/specs/surface_texture_mapping.md}.
 
 \section{Pipeline infrastructure and experimental acceleration}
@@ -344,7 +344,7 @@ startup to scene-ready drops from about 350\,s to 22\,s with a warm cache,
 layout and module creation are deduplicated, and optional paths fail closed.
 GPL measured slower on RADV and pipeline-binary entry points are unavailable
 there, so both remain off by default. \textbf{Evidence:}
-\fpath{vulkan/pipeline/}, \fpath{vulkan/core/VulkanApp.cpp},
+\fpath{src/render/gpu/pipeline/}, \fpath{src/render/gpu/core/VulkanApp.cpp},
 \fpath{docs/handbook/chapters/runtime/06-pipeline-management.tex}, \fpath{tests/pipeline_test.cpp}.
 
 \paragraph{ADR-22 --- SVSO is experimental, default off and measured honestly (\statusExperimental).}
@@ -364,7 +364,7 @@ nothing. It remains default off, unsupported as a speedup, and requires a
 clean full validation sweep and a winning configuration before promotion.
 \textbf{Evidence:} \fpath{docs/specs/virtual_sdf_octree.md},
 \fpath{shaders/includes/octree/VirtualSdfOctree.glsl},
-\fpath{vulkan/ssbo/VirtualSdfCacheGpu.hpp},
+\fpath{src/render/gpu/ssbo/VirtualSdfCacheGpu.hpp},
 \fpath{scripts/test_virtual_sdf_octree.sh}.
 
 \section{Scenes, world, vegetation and media}
@@ -384,7 +384,7 @@ defaults. \textbf{Consequences:} no application-global mutable weather or light
 state exists; every widget edits the active scene's document; serialization
 cannot silently overwrite another tab's configuration. \textbf{Evidence:}
 \fpath{scenes/SceneEnvironment.*}, \fpath{scenes/SceneLightPresets.*},
-\fpath{weather/}, \fpath{docs/specs/scene-lighting.md}, \fpath{docs/specs/weather.md}.
+\fpath{src/world/weather/}, \fpath{docs/specs/scene-lighting.md}, \fpath{docs/specs/weather.md}.
 
 \paragraph{ADR-15 --- Per-scene light collections and physical/artistic Moon split (\statusCurrent).}
 \textbf{Context:} a single directional sun could not represent point-light
@@ -401,7 +401,7 @@ explicitly. \textbf{Consequences:} Moonlight is independent of illusion and
 earthshine; Moon shadows reuse the SDF shadow march with a per-light softness
 and are skipped when the Sun already dominates; debug views 116--128 expose
 physical versus apparent quantities. \textbf{Evidence:}
-\fpath{lighting/}, \fpath{weather/MoonSettings.*}, \fpath{weather/MoonRuntime.*},
+\fpath{src/world/lighting/}, \fpath{weather/MoonSettings.*}, \fpath{weather/MoonRuntime.*},
 \fpath{docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex}, \fpath{docs/specs/celestial-sky.md}.
 
 \paragraph{ADR-18 --- CPU vegetation sampler is live; GPU placement retained as reference (\statusCurrent).}
@@ -419,7 +419,7 @@ not dispatched by the live pipeline. \textbf{Consequences:} placement runs
 once per table revision on workers and publishes immutable buckets; scoped
 rebuilds remain identical to full builds; no GPU chunk geometry is required.
 \textbf{Evidence:} \fpath{app/VegetationSampler.*},
-\fpath{utils/VegetationClump.hpp}, \fpath{vulkan/renderer/vegetation/README.md},
+\fpath{src/world/vegetation/VegetationClump.hpp}, \fpath{src/render/passes/vegetation/README.md},
 \fpath{shaders/computation/vegetation/README.md}.
 
 \paragraph{ADR-19 --- Shared leaf-card template and three-level impostor hand-off (\statusCurrent).}
@@ -437,8 +437,8 @@ independent Render and Impostor gates; leaf-card build-time LOD
 not tree count; the impostor atlas is baked once per model and shared across
 scenes; atlas memory (171\,MiB for nine models) is negligible compared with
 per-instance SDF/card budgets. \textbf{Evidence:}
-\fpath{utils/TreeImpostor.*}, \fpath{utils/LayerImpostor.hpp},
-\fpath{scenes/BiomeTreeCache.*}, \fpath{vulkan/renderer/foliage/README.md},
+\fpath{utils/TreeImpostor.*}, \fpath{src/world/layers/LayerImpostor.hpp},
+\fpath{scenes/BiomeTreeCache.*}, \fpath{src/render/passes/foliage/README.md},
 \fpath{docs/specs/foliage.md}.
 
 \paragraph{ADR-20 --- Split global/scene forests with explicit memory caps (\statusCurrent).}
@@ -465,7 +465,7 @@ native forest SDF detail under the current cap; placement on the historical
 bounded by CPU/GPU memory. Near-first publishing improves perceived load, not
 total build cost. \textbf{Evidence:}
 \fpath{scenes/GlobalTrees.*}, \fpath{scenes/BiomeForestBuilder.*},
-\fpath{scenes/BiomeForestBuildSettings.cpp}, \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex}.
+\fpath{src/world/scenes/BiomeForestBuildSettings.cpp}, \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex}.
 
 \paragraph{ADR-21 --- Mass-point GPU Surface Nets; QEF payload retired from raymarching (\statusCurrent).}
 \textbf{Context:} the GPU topology pass flattened octree cells into vertex and
@@ -473,7 +473,7 @@ index pools without a CPU geometry round-trip; an earlier raymarcher carried a
 QEF position/normal side payload per node, which duplicated work and memory.
 \textbf{Decision:} \code{OctreeTriangles.comp} places each cell vertex at the
 Surface-Nets mass point defined by \code{sdfCellPosition()} in
-\code{SdfCell.glsl}, matching the CPU reference in \fpath{space/Tesselator}.
+\code{SdfCell.glsl}, matching the CPU reference in \fpath{src/geometry/octree/Tesselator}.
 Mass-point placement remains in the CPU/offline mesher and Blender export
 path; QEF is retired. The raymarcher's per-node QEF payload and its 32-byte side buffer
 are gone. Hit position is the direct ray parameter and normals come from the
@@ -482,7 +482,7 @@ through the octree node record or hit ring; CPU and GPU vertex placement share
 the mass-point rule; export tools still use CPU Surface Nets. \textbf{Evidence:}
 \fpath{shaders/includes/octree/SdfCell.glsl},
 \fpath{shaders/computation/octree/OctreeTriangles.comp},
-\fpath{space/Tesselator.cpp}, \fpath{utils/BlenderExport.cpp}.
+\fpath{src/geometry/octree/Tesselator.cpp}, \fpath{src/world/scenes/export/BlenderExport.cpp}.
 
 \section{Tools, automation, documentation and verification}
 
@@ -490,7 +490,7 @@ the mass-point rule; export tools still use CPU Surface Nets. \textbf{Evidence:}
 \textbf{Context:} agents, scripts and remote viewers need to inspect and drive
 the real renderer without a visible editor, while people benefit from viewing
 several live scenes in one window. \textbf{Decision:} expose the POSIX HTTP/WS
-transport in \code{server/} with gzipped CHK1 chunk streaming and JSON text
+transport in \code{src/server/} with gzipped CHK1 chunk streaming and JSON text
 commands; the application hosts it in \code{--serve} mode, marshals commands
 through \code{AgentController} queues onto the render thread, captures the next
 presented frame for \code{/render}, and keeps the CPU-only \code{bin/server}
@@ -500,8 +500,8 @@ semaphore while the single-scene path retains raster extras. \textbf{Consequence
 one process owns the Vulkan device (single-instance flock); the server binds
 all interfaces without authentication and must be trusted/firewalled; tab
 changes restart the scene server (clients reconnect). \textbf{Evidence:}
-\fpath{server/}, \fpath{app/AgentController.*}, \fpath{docs/specs/agent-api.md},
-\fpath{docs/specs/scene-windows.md}, \fpath{vulkan/renderer/sceneview/}.
+\fpath{src/server/}, \fpath{app/AgentController.*}, \fpath{docs/specs/agent-api.md},
+\fpath{docs/specs/scene-windows.md}, \fpath{src/render/passes/sceneview/}.
 
 \paragraph{ADR-24 --- Documentation architecture: local truth, definitive handbook and dated report archive (\statusCurrent).}
 \textbf{Context:} historical standalone reports, dead-code snapshots and
@@ -560,13 +560,13 @@ ID & Status & Retired/rejected item & Reason and replacement \\
 \endhead
 R-01 & \statusRetired & Per-node QEF position/normal side payload in the raymarcher, \code{RM_FLAG_QEF}/\code{RM_FLAG_PAYLOAD}, 32-byte payload buffer and fragment QEF solve. & Removed; hit position is the direct ray parameter and normals come from the field gradient/trilinear base. Surface-Nets mass-point placement remains in the CPU/offline mesher and Blender export path; QEF is retired from the current engine. Archived historical report (removed). \\
 R-02 & \statusRetired & Monolithic full-shading octree shader \code{OctreeRaymarch.frag}, single-pass fallback and \code{VULKAN_OCTREE_SINGLE_PASS}. & Kept only as dormant historical source, excluded from the shader build and never loaded. Split trace/shade/water pair is mandatory; split failure logs once and skips terrain. \fpath{shaders/renderer/octree/README.md}. \\
-R-03 & \statusRetired & Raster terrain/water mesh renderer, terrain chunk VBO/IBO path and CPU-produced terrain vertices in the runtime. & Replaced by the fullscreen octree SDF march with folded displacement and water layers; CPU Surface Nets remains for the offline export/mesher path and GPU mass-point topology supplies packed chunk vertices, neither feeding a terrain rasterizer. \fpath{types/Settings.hpp} comment, \fpath{vulkan/renderer/water/README.md}. \\
-R-04 & \statusRetired & Legacy composite water blur inputs (\code{WaterSettings::enableBlur}, \code{blurRadius}, \code{blurDepthScale} and packed \code{blurParams}). & Fields remain in the serialized CPU struct/SSBO layout for compatibility, but the live SDF water path writes solid color/depth and the post-composite water inputs point at a dummy view; no composite blur runs on water hits. Do not document it as an active effect. \fpath{types/WaterSettings.hpp}, \fpath{vulkan/renderer/water/WaterRenderer.cpp}. \\
+R-03 & \statusRetired & Raster terrain/water mesh renderer, terrain chunk VBO/IBO path and CPU-produced terrain vertices in the runtime. & Replaced by the fullscreen octree SDF march with folded displacement and water layers; CPU Surface Nets remains for the offline export/mesher path and GPU mass-point topology supplies packed chunk vertices, neither feeding a terrain rasterizer. \fpath{src/core/settings/Settings.hpp} comment, \fpath{src/render/passes/water/README.md}. \\
+R-04 & \statusRetired & Legacy composite water blur inputs (\code{WaterSettings::enableBlur}, \code{blurRadius}, \code{blurDepthScale} and packed \code{blurParams}). & Fields remain in the serialized CPU struct/SSBO layout for compatibility, but the live SDF water path writes solid color/depth and the post-composite water inputs point at a dummy view; no composite blur runs on water hits. Do not document it as an active effect. \fpath{src/core/types/WaterSettings.hpp}, \fpath{src/render/passes/water/WaterRenderer.cpp}. \\
 R-05 & \statusRetired & Legacy vertex-refinement dispatch (\code{OctreeVirtualRefine.comp}) writing refined positions; \code{VULKAN_VIRTUAL_REFINE} and \code{VULKAN_REFINE_*}. & The shader is a no-op that writes zeros so \code{OctreeTriangles.comp} falls through to the Surface-Nets mass point; controls are parsed but have no positional effect. Remove dispatch/buffer/shader together when the service is next touched. \fpath{shaders/computation/octree/OctreeVirtualRefine.comp}, the archived legacy-refinement note (removed). \\
-R-06 & \statusRetired & Old pipeline audit proposals: per-worker \code{VkPipelineCache} merging, blanket conversion of static state to dynamic state, GPL/binary as default creation paths, global compile mutex as the primary throttle. & Per-worker cache merging would duplicate large blobs without measured benefit; dynamic-state conversion needs \code{vkCmdSet*} in every pass and was not justified without measurement; GPL measured slower on RADV and binaries have unavailable device entry points; compile credit is now a configurable semaphore in the registry. \fpath{docs/handbook/chapters/runtime/06-pipeline-management.tex}, \fpath{vulkan/pipeline/}. \\
+R-06 & \statusRetired & Old pipeline audit proposals: per-worker \code{VkPipelineCache} merging, blanket conversion of static state to dynamic state, GPL/binary as default creation paths, global compile mutex as the primary throttle. & Per-worker cache merging would duplicate large blobs without measured benefit; dynamic-state conversion needs \code{vkCmdSet*} in every pass and was not justified without measurement; GPL measured slower on RADV and binaries have unavailable device entry points; compile credit is now a configurable semaphore in the registry. \fpath{docs/handbook/chapters/runtime/06-pipeline-management.tex}, \fpath{src/render/gpu/pipeline/}. \\
 R-07 & \statusRetired & Pre-studio material generator/table counts and the older five-view displacement telemetry description in historical reports. & Superseded by the 215{,}632-byte binding-46 table with 113 authored graph definitions plus 8 live entry graphs, and by 13 march-local telemetry views (the dedicated \code{OctreeRaymarchTelemetry.frag}); old standalone reports and stale counts are not current documentation. \fpath{docs/specs/procedural_sdf_studio.md}, \fpath{shaders/renderer/octree/README.md}. \\
-R-08 & \statusRetired & Legacy grass billboard quads and SDF-raymarched grass representation. & Replaced by bladed triangle tufts plus Fibonacci-captured impostors (the only live grass path) or grass disabled; Minimal selects off, Maximum restores bladed grass. \fpath{types/Settings.hpp}, \fpath{vulkan/renderer/vegetation/README.md}. \\
-R-09 & \statusRetired & Hardware ray tracing acceleration structures, ray-query pipelines and RT renderer paths. & No acceleration structures, ray queries or RT pipelines exist in the renderer; terrain/water visibility and shadows are SDF ray marching. Debug names mentioning CSM/RT are retained legacy labels for stable IDs, not hardware-RT features. \fpath{vulkan/core/VulkanApp.cpp} comment, \fpath{vulkan/includes/debug/DebugMode.hpp}. \\
-R-10 & \statusRetired & Standalone baked-texture \code{TextureMixerWidget} editor and the old two-SDF interpolation window. & Baked texture mixing was replaced by \code{MaterialMixLibrary}/\code{TextureMaterialMixer} edited through \fpath{widgets/mixer/}; compositional SDF editing moved to \code{CompositeBrushWidget} and the recursive composite brush model. \fpath{widgets/README.md}. \\
+R-08 & \statusRetired & Legacy grass billboard quads and SDF-raymarched grass representation. & Replaced by bladed triangle tufts plus Fibonacci-captured impostors (the only live grass path) or grass disabled; Minimal selects off, Maximum restores bladed grass. \fpath{src/core/settings/Settings.hpp}, \fpath{src/render/passes/vegetation/README.md}. \\
+R-09 & \statusRetired & Hardware ray tracing acceleration structures, ray-query pipelines and RT renderer paths. & No acceleration structures, ray queries or RT pipelines exist in the renderer; terrain/water visibility and shadows are SDF ray marching. Debug names mentioning CSM/RT are retained legacy labels for stable IDs, not hardware-RT features. \fpath{src/render/gpu/core/VulkanApp.cpp} comment, \fpath{src/render/gpu/includes/debug/DebugMode.hpp}. \\
+R-10 & \statusRetired & Standalone baked-texture \code{TextureMixerWidget} editor and the old two-SDF interpolation window. & Baked texture mixing was replaced by \code{MaterialMixLibrary}/\code{TextureMaterialMixer} edited through \fpath{src/ui/widgets/mixer/}; compositional SDF editing moved to \code{CompositeBrushWidget} and the recursive composite brush model. \fpath{src/ui/widgets/README.md}. \\
 \bottomrule
 \end{longtable}

@@ -64,7 +64,7 @@ effects, which live in the Vulkan renderer), and exits.
 ## Geometry extraction
 
 The export uses the engine's own CPU walker
-(`space/OctreeTriangleTessellator.cpp` + `space/Tesselator.cpp`) — the reference
+(`src/geometry/octree/OctreeTriangleTessellator.cpp` + `src/geometry/octree/Tesselator.cpp`) — the reference
 implementation that the GPU topology pass mirrors. Every **chunk cell**
 (`Octree::isChunkNode`) whose frontier rung is present (`chunkLod == 1`) is
 tessellated, including the `finestSurfaceLod` fallback.
@@ -175,7 +175,7 @@ the default rock's tessellation settings.
 ## Grass
 
 The renderer's deterministic placement math was extracted to
-`utils/GrassPlacement.cpp` (PRNG, hashes, biome noise, area-weighted slot
+`src/world/vegetation/GrassPlacement.cpp` (PRNG, hashes, biome noise, area-weighted slot
 expansion, dominant-vertex brush test) and is shared by the renderer and the
 exporter. The export writes the placed tufts as a point cloud; the Blender
 script rebuilds the 12-blade tuft triangles with the vertex-shader math
@@ -274,7 +274,7 @@ Checks used during development:
 | `scenes/SceneMaterialTable.{hpp,cpp}` | shared material/texture/mixer table used by `MyApp::setupTextures` and the exporter |
 | `utils/GrassPlacement.{hpp,cpp}` | deterministic placement shared by `VegetationRenderer` and the exporter |
 | `scripts/blender/octree_import.py` | glTF import, tile extraction, UDIM setup, material node graph, grass blades, SDF proxies, camera/light, optional render/save |
-| `MyApp.cpp` | File menu entry, picker, background worker, progress/result UI, SDF extras |
+| `src/app/MyApp.cpp` | File menu entry, picker, background worker, progress/result UI, SDF extras |
 | `widgets/OctreeExplorerWidget.{hpp,cpp}` | export button |
-| `server.cpp` | `--export-glb` headless path |
-| `vulkan/renderer/sdf/SdfRenderer.hpp` | `exportScene()` accessor for the CPU SDF scene |
+| `src/server/main.cpp` | `--export-glb` headless path |
+| `src/render/passes/sdf/SdfRenderer.hpp` | `exportScene()` accessor for the CPU SDF scene |

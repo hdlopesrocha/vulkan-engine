@@ -122,7 +122,7 @@ its explicit sRGB-to-linear step.
 | `videoBump` | `VideoBumpSettings`: enable, extraction, transformation + parameters, contrast, offset, strength, signed world height scale and world-space spatial scale |
 
 The texture-coordinate technique is a **per-vertex** value
-(`Vertex::textureType`, `TextureType` in `math/TextureType.hpp`) painted by the
+(`Vertex::textureType`, `TextureType` in `src/core/math/TextureType.hpp`) painted by the
 `BrushPainter` (`paintTextureType`) and assigned per shape in `MainSceneLoader`;
 the vertex carries the matching UV (`paintUV`, default `(0, 0)`). `Triplanar`
 derives its UVs from the world position on the GPU, so a triplanar vertex is
@@ -309,7 +309,7 @@ mode is needed.
 
 ## Video layer
 
-`vulkan/renderer/video/VideoRenderer` owns a color+depth target per frame and
+`src/render/passes/video/VideoRenderer` owns a color+depth target per frame and
 draws the active video shape after solid and water. Video materials are no
 longer rasterized as octree geometry: the original `VideoCube` and the
 `VideoSphere1/2/3` / `VideoCube1/2/3` entries are all analytic displaced SDFs

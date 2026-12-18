@@ -2,7 +2,7 @@
 \label{chap:pipeline-management}
 
 Every graphics and compute pipeline in the engine is requested through the
-unified layer in \fpath{vulkan/pipeline/}. Renderers no longer call
+unified layer in \fpath{src/render/gpu/pipeline/}. Renderers no longer call
 \code{vkCreateGraphicsPipelines} or \code{vkCreateComputePipelines} directly
 and no longer construct layouts or shader modules ad hoc. The layer provides
 address-independent canonical descriptions, content-addressed shader-module

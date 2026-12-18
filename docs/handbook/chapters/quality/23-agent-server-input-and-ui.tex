@@ -19,16 +19,16 @@ Three boundaries meet in this chapter and none of them crosses into scene
 loading or GPU ownership:
 
 \begin{itemize}
-  \item \textbf{Transport:} \fpath{server/} provides POSIX-socket HTTP/1.1 and
+  \item \textbf{Transport:} \fpath{src/server/} provides POSIX-socket HTTP/1.1 and
   WebSocket transport, the CHK1 chunk wire protocol, chunk snapshot/id helpers
   and dependency-free JSON/base64 utilities. It owns no Vulkan resources.
-  \item \textbf{Application marshalling:} \fpath{app/} provides controllers
+  \item \textbf{Application marshalling:} \fpath{src/app/} provides controllers
   that wrap long-lived jobs or borrowed application state. The agent
   controller parks transport requests in queues that the render thread drains
   at fixed phases; the benchmark camera, profiler, droplet, export, brush,
   sampling and lab-gpu controllers expose narrow \code{update}/\code{dispatch}/
   \code{draw} or one-shot interfaces.
-  \item \textbf{Editor:} \fpath{widgets/} contains ImGui panels compiled only
+  \item \textbf{Editor:} \fpath{src/ui/widgets/} contains ImGui panels compiled only
   with \code{USE_IMGUI}. Every panel borrows renderer, material, scene or
   \code{Settings} handles from \code{MyApp}; no widget owns a scene loader or
   a scene document.
@@ -45,7 +45,7 @@ intact while still giving scripts a synchronous request/response protocol.
 
 \section{HTTP and WebSocket transport}
 
-\code{WebServer} is a reference-counted POSIX socket server (\fpath{server/WebServer.hpp}).
+\code{WebServer} is a reference-counted POSIX socket server (\fpath{src/server/WebServer.hpp}).
 It spawns accept and broadcast-flusher threads and one detached thread per
 client, so a scene reload may replace a \code{SceneServer} while a detached
 client still finishes its request. It binds all interfaces
@@ -214,7 +214,7 @@ remote client. The SDF-only server answers \code{REQUEST_MESH} and
 same record geometry as \code{0x14} and may omit the trailing per-vertex brush
 array for old senders. Receivers omit empty meshes and reconstruct vertices
 from the chunk cubes and corner samples on the GPU. The bundled viewer is a
-Vue 3 + Vite single-page application under \fpath{server/web/}: \code{proto.js}
+Vue 3 + Vite single-page application under \fpath{src/server/web/}: \code{proto.js}
 implements the CHK1 gzip codec, \code{store.js} holds the chunk map and
 WebSocket state, \code{gl.js} builds/frustum-culls wireframe cubes and meshes,
 and \code{camera.js} mirrors the Vulkan camera controls. The built \code{dist/}
@@ -283,10 +283,10 @@ whose reply waits past the frame in which they were drained.}
 \label{tab:agent-phases}
 \end{table}
 
-The dependency-free JSON layer consists of \code{server/Value} (Null, Bool,
-Number, String, Array and Object tree with typed getters), \code{server/AgentApi}
+The dependency-free JSON layer consists of \code{src/server/Value} (Null, Bool,
+Number, String, Array and Object tree with typed getters), \code{src/server/AgentApi}
 (a recursive-descent parser, deterministic compact writer and RFC 4648 base64
-encoder with no line breaks) and \code{app/AgentJsonHelpers} (stateless vector/
+encoder with no line breaks) and \code{src/app/controllers/AgentJsonHelpers} (stateless vector/
 quaternion readers, look-at conversion and result builders). The writer sorts
 object keys and emits non-finite numbers as \code{null}, so a serialised
 response is always valid JSON. \code{AgentRenderRequest} carries the capture
@@ -295,14 +295,14 @@ format, UI flag, position/quaternion/target/up overrides and FOV;
 
 \section{Application controllers}
 
-Controllers in \fpath{app/} each own one long-lived concern behind a narrow
+Controllers in \fpath{src/app/} each own one long-lived concern behind a narrow
 interface. \code{MyApp} wires them at setup and calls them at frame phases; none
 implements a widget or loads a scene.
 
 {\small
 \begin{longtable}{@{}L{3.1cm}L{12.1cm}@{}}
-\caption{Application controllers composed by \code{MyApp}; see \fpath{app/README.md}
-and \fpath{app/API.md} for signatures.}
+\caption{Application controllers composed by \code{MyApp}; see \fpath{src/app/README.md}
+and \fpath{src/app/API.md} for signatures.}
 \label{tab:agent-controllers}\\
 \toprule
 Controller / file & Responsibility and invariant \\
@@ -320,8 +320,8 @@ Controller / file & Responsibility and invariant \\
 \code{GpuProfiler} (\fpath{app/GpuProfiler.*}) & Per-frame GPU timestamp query pools: 32 timestamps and 3 frame slots. Uses \code{vkCmdWriteTimestamp2} with \code{ALL_COMMANDS} when core synchronization2 is available and falls back to top/bottom-of-pipe otherwise. Live intervals cover octree traversal/shading, sky, solid, vegetation, post, ImGui, video, SDF, cull, brush preview, leaf cards and tree impostors; retired depth/water slots are never written. Handles a zero \code{timestampPeriod} by leaving profiling disabled. See \cref{chap:performance} for the interval table and report fields. \\
 \code{ImGuiTheme} (\fpath{app/ImGuiTheme.*}) & Loads the stock ImGui family and the Rajdhani family with Font Awesome merged into both while the atlas is editable, and applies the default futuristic navy/cyan theme or restores the captured stock dark style. \code{headingFont()} returns the SemiBold heading face under Futuristic and the body face under Classic. \\
 \code{ProceduralTextureLabGpu} (\fpath{app/ProceduralTextureLabGpu.*}) & Owns the fixed-size host-coherent composition/graph table at set 0 binding 46 (215{,}632 bytes). Revision-gated packing; uploads only changed header/entry blocks, the definition-graph block on first publish and changed 1760-byte entry graphs; records last hash/byte/upload counters for the Lab profile bar. No descriptor set or pipeline is rebuilt for material edits. \\
-\code{ProceduralTextureSettings} / Lab state & \fpath{lab/} owns the document model: composition entries, distribution/noise/style settings, mapping space, viewer settings, studio light, preview modes and preset v2 serialization (\code{PTLABP01}). Editing a material or graph never rebuilds the octree; shape/object transform edits use the normal in-place rebuild path. \\
-Sampling results (\fpath{app/RaymarchBuildResult.hpp}, \fpath{RaymarchSamplesResult.hpp}, \fpath{PendingRaymarchSamples.hpp}) & Header-only result/POD records for the two-stage table build and grass-sampling pipeline. Stage 1 publishes an immutable table revision; stage 2 samples against that revision without blocking terrain availability and merges/replaces buckets atomically. \\
+\code{ProceduralTextureSettings} / Lab state & \fpath{src/geometry/procedural/lab/} owns the document model: composition entries, distribution/noise/style settings, mapping space, viewer settings, studio light, preview modes, left-to-right biome regions/intensity controls and preset v3 serialization (\code{PTLABP01}). Editing a material or graph never rebuilds the octree; shape/object transform edits use the normal in-place rebuild path. \\
+Sampling results (\fpath{src/app/controllers/RaymarchBuildResult.hpp}, \fpath{RaymarchSamplesResult.hpp}, \fpath{PendingRaymarchSamples.hpp}) & Header-only result/POD records for the two-stage table build and grass-sampling pipeline. Stage 1 publishes an immutable table revision; stage 2 samples against that revision without blocking terrain availability and merges/replaces buckets atomically. \\
 \code{VegetationSampler} (\fpath{app/VegetationSampler.*}) & Pure CPU grass sampler over the published raymarch table: produces immutable bucket payloads, evaluates the world-space deterministic clump field and skips tree/plant roots so vegetation never seeds itself from its own capsules. It owns no Vulkan state and can be used by headless validation. \\
 Brush controllers & \code{BrushUndoHistory} stores a compressed base snapshot per layer plus ordered brush events; undo restores the base and replays remaining events for exact non-invertible edits. \code{BrushMaterialSync} pushes brush secondary-SDF authoring state into the material table and re-uploads only the changed material. \code{BrushPreviewController} streams the selected brush (including a revision-cached compiled composite) into preview buffers. \code{BrushSdfFactory} centralises SDF primitive dispatch, SVG caching, effect application and conservative bounds. \\
 \code{SceneMaterialOverrides} (\fpath{app/SceneMaterialOverrides.*}) & Applies headless A/B overrides for pattern materials (\code{VULKAN_PATTERN_*}, \code{VULKAN_SECONDARY_SDF_OP}) and the blend test (\code{VULKAN_BLEND_TEST*}) directly to the material table, updating only affected material records. \\
@@ -340,7 +340,7 @@ the referenced objects must outlive it. Sampled bucket payloads are shared via
 
 \section{Input, events and the radial menu}
 
-The event layer in \fpath{events/} is shared by the application and all
+The event layer in \fpath{src/core/events/} is shared by the application and all
 controllers. \code{EventManager} stores subscribed non-owning handlers:
 \code{publish()} delivers an event immediately on the caller's thread (in
 practice the main thread; its dispatch scratch is not safe for concurrent
@@ -373,7 +373,7 @@ Publisher & Input mapping and notes \\
 \code{MousePublisher} & Chains the GLFW scroll callback; maps drag/scroll to camera actions per mouse page and suppresses camera events while ImGui captures the mouse. \\
 \code{GamepadPublisher} & Polls the first GLFW joystick with a deadzone, caches buttons and applies stick/button actions through \code{ControllerManager}. \\
 \code{NunchukPublisher} & Wiimote/Nunchuk support through vendored \code{wiiuse}: background auto-connect/reconnect, MotionPlus aim/colour control, full sensor snapshot and edge-detected Home/C/Z buttons. \\
-\code{RadialMenuHandler} & Controller-agnostic radial menu driver: detects toggles (Home key, middle mouse, Nunchuk Home, gamepad Start), routes input vectors, builds pages and manages texture/label/HSV rings. Pairs with \code{widgets/RadialMenu}. \\
+\code{RadialMenuHandler} & Controller-agnostic radial menu driver: detects toggles (Home key, middle mouse, Nunchuk Home, gamepad Start), routes input vectors, builds pages and manages texture/label/HSV rings. Pairs with \code{src/ui/widgets/RadialMenu}. \\
 \bottomrule
 \end{tabularx}
 \caption{Input publishers and the radial-menu handler.}
@@ -394,7 +394,7 @@ camera-moving path, while pure rotations do not publish it.
 
 ImGui is compiled only when \code{USE_IMGUI} is defined (release builds).
 Debug builds exclude the editor entirely; the standalone server's build also
-filters out \code{widgets/*.o}. \code{WidgetManager} registers widgets,
+filters out \code{src/ui/widgets/*.o}. \code{WidgetManager} registers widgets,
 renders all visible panels and populates the Windows menu, with
 \code{renderAllExcept()} allowing the host to skip panels while a background
 build owns the octree. A widget is a title/icon/visibility wrapper around
@@ -439,7 +439,7 @@ procedural SDF CSG, every secondary technique, bladed grass and wind features.
 
 \code{WeatherWidget} is the single environment editor. Its window owns the
 tab bar (\code{WeatherTabs}) and the twelve shared component panels under
-\fpath{widgets/weather/components/}; the components expose
+\fpath{src/ui/widgets/weather/components/}; the components expose
 \code{renderContent()} for the tabs and are not separately registered in the
 \code{WidgetManager}. Tabs are Weather, Season, Snow and Dust, followed by the
 component panels Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere,
@@ -479,7 +479,7 @@ Widget / folder & Content and edited state \\
 \bottomrule
 \end{tabularx}
 \caption{Editor panels and shared ImGui components. The authoritative file
-list and contracts are in \fpath{widgets/README.md}, \fpath{widgets/API.md}
+list and contracts are in \fpath{src/ui/widgets/README.md}, \fpath{src/ui/widgets/API.md}
 and the per-subfolder README/API files.}
 \label{tab:agent-widgets}
 \end{table}
@@ -487,7 +487,7 @@ and the per-subfolder README/API files.}
 \begin{pitfallbox}[Removed editor paths are not widgets]
 The standalone baked-texture \code{TextureMixerWidget} editor was removed;
 texture mixing now lives in \code{MaterialMixLibrary} and
-\code{TextureMaterialMixer} edited through \code{widgets/mixer/}. The
+\code{TextureMaterialMixer} edited through \code{src/ui/widgets/mixer/}. The
 two-shape interpolation window was replaced by the recursive
 \code{CompositeBrushWidget}. Do not reintroduce those old headers or describe
 the old standalone weather panels as separately registered windows: the

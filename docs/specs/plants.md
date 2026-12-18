@@ -22,7 +22,7 @@ VULKAN_GENERATE_SCENE=desert VULKAN_BENCH_EXIT_AFTER=4 bin/app
 
 ## Plant catalogue and Fibonacci patterns
 
-The catalogue lives in [`models/plants/`](../../models/plants/README.md). The
+The catalogue lives in [`src/world/plants/`](../../models/plants/README.md). The
 golden angle is `2π(1 − 1/φ) = π(3 − √5) ≈ 137.5078°`; successive organs placed
 at consecutive multiples of it never align.
 
@@ -108,7 +108,7 @@ per plant layer:
 - `MyApp` creates `plantCache_`, adds the plant layers for `desert` in
   `prepareContentLoad`, cleans them up on type change, and exposes
   `VULKAN_DESERT_SCENE` / `VULKAN_GENERATE_SCENE=desert`.
-- `app/VegetationSampler` skips `isPlantLayer(root.layerId)` roots alongside the
+- `src/app/controllers/VegetationSampler` skips `isPlantLayer(root.layerId)` roots alongside the
   tree roots so the grass sampler never seeds blades from plant capsules.
 - `LocalScene::load` restores the reserved plant layer ids by matching the
   eight layer names; `SceneLoaderCallback::layerImpostors()` /
@@ -122,6 +122,6 @@ per plant layer:
 - `scripts/test_desert.sh` — headless integration test: validation-clean run,
   eight cached models, 80 instances, eight octree layers, eight impostor
   atlases and uploaded leaf cards; saves `logs/desert/desert.png`.
-- `models/plants/README.md`, `models/plants/API.md`, `scenes/README.md`,
-  `scenes/API.md`, `utils/API.md` (plant `bakeAtlas` overload and
+- `src/world/plants/README.md`, `src/world/plants/API.md`, `src/world/scenes/README.md`,
+  `src/world/scenes/API.md`, `src/core/io/API.md` (plant `bakeAtlas` overload and
   `LayerFoliage::tint`), `tests/README.md`, `scripts/README.md`.

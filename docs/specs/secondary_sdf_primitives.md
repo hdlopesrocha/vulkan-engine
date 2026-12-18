@@ -163,32 +163,32 @@ so silhouettes, depth, normals, AO and shadows agree.
 | `displacementPatternOperation` | material / brush | Displace / Union / Intersection / Subtraction (existing) |
 
 The brush editor and the material editor use one shared control block
-(`widgets/components/SecondarySdfControls.hpp`), so the ranges, tooltips and
+(`src/ui/widgets/components/SecondarySdfControls.hpp`), so the ranges, tooltips and
 initial values stay identical. The brush supports the surface-normal mode; the
 material panel shows the resolved fixed axis.
 
 ## Implementation files
 
-- `types/SecondarySdfPattern.hpp` — pattern ids, names and category helpers.
-- `types/MaterialProperties.hpp`, `types/BrushEntry.hpp` — authoring fields.
-- `vulkan/ssbo/Material.hpp`, `shaders/ssbo/Material.glsl` — packed material
+- `src/core/types/SecondarySdfPattern.hpp` — pattern ids, names and category helpers.
+- `src/core/types/MaterialProperties.hpp`, `src/geometry/sdf/brush/BrushEntry.hpp` — authoring fields.
+- `src/render/gpu/ssbo/Material.hpp`, `shaders/ssbo/Material.glsl` — packed material
   layout, now 320 bytes (three primitive `vec4` blocks, two blend blocks and
   the later video bump/carving blocks).
 - `shaders/types/MaterialNamed.glsl`,
   `shaders/includes/SceneBindings.glsl` — named material view.
-- `vulkan/resources/MaterialManager.cpp` — CPU-to-GPU packing.
+- `src/render/gpu/resources/MaterialManager.cpp` — CPU-to-GPU packing.
 - `shaders/includes/octree/DisplacementField.glsl` — shared frame, primitive
   SDFs, CSG and conservative bounds.
-- `widgets/components/SecondarySdfControls.hpp` — shared editor block.
-- `widgets/Brush3dWidget.cpp`, `widgets/textures/MaterialsTab.cpp` — UI.
-- `MyApp.cpp` — brush/material sync, pattern count, headless overrides.
-- `scenes/SceneMaterialController.cpp`, `scenes/SceneMaterialTable.cpp` — the
+- `src/ui/widgets/components/SecondarySdfControls.hpp` — shared editor block.
+- `src/ui/widgets/Brush3dWidget.cpp`, `src/ui/widgets/textures/MaterialsTab.cpp` — UI.
+- `src/app/MyApp.cpp` — brush/material sync, pattern count, headless overrides.
+- `src/app/scenes/SceneMaterialController.cpp`, `src/geometry/materials/SceneMaterialTable.cpp` — the
   pattern materials for the catalogue/test scenes (including the stellated
   icosahedron and ridged noise).
-- `scenes/PatternTestLoader.hpp` — 3x5 test grid with sphere/cone/cylinder,
+- `src/world/scenes/PatternTestLoader.hpp` — 3x5 test grid with sphere/cone/cylinder,
   the stellated icosahedron and ridged noise.
-- `scenes/BlendTestLoader.hpp` — five-value smooth-blend scene.
-- `events/NunchukPublisher.cpp`, `space/Octree.*` — Aim surface-normal capture
+- `src/world/scenes/BlendTestLoader.hpp` — five-value smooth-blend scene.
+- `src/ui/input/NunchukPublisher.cpp`, `space/Octree.*` — Aim surface-normal capture
   for surface-aligned orientation.
 
 ## Test scene and headless controls

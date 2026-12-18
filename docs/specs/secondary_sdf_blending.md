@@ -231,7 +231,7 @@ star approximation is substituted.
 - the star constants and `rmStarIcosahedronSdf`.
 
 `shaders/types/MaterialNamed.glsl`, `shaders/ssbo/Material.glsl`,
-`vulkan/ssbo/Material.hpp`, `vulkan/resources/MaterialManager.cpp` and
+`src/render/gpu/ssbo/Material.hpp`, `src/render/gpu/resources/MaterialManager.cpp` and
 `shaders/includes/SceneBindings.glsl` carry the new fields. The destination id
 is `0` when blending is disabled.
 
@@ -258,7 +258,7 @@ heightfield surfaces from tunnelling through coarse trilinear mismatches.
 
 The existing editor block was extended rather than duplicated:
 
-- `widgets/components/SecondarySdfControls.hpp` has `drawBlendControls(...)`.
+- `src/ui/widgets/components/SecondarySdfControls.hpp` has `drawBlendControls(...)`.
 - The brush (`Brush3dWidget`) and material (`TextureViewerWidget`) panels both
   use it, so ranges/tooltips/defaults stay identical.
 - Controls: blend target, blend amount `0..1`, transition easing, stroke ramp,
@@ -279,7 +279,7 @@ secondary-SDF fields).
 
 ### Blend test scene
 
-`scenes/BlendTestLoader.hpp` registers the `blend-test` scene. It stamps five
+`src/world/scenes/BlendTestLoader.hpp` registers the `blend-test` scene. It stamps five
 primary spheres at five adjacent pattern cell centres and paints them with
 pattern material slots 8..12 (five of the fourteen reserved pattern materials). `app::SceneMaterialOverrides::applyBlendTest()` then
 sets:
@@ -417,18 +417,18 @@ primary envelope and does not exhibit that fill.
 
 | File | Role |
 |---|---|
-| `types/SecondarySdfPattern.hpp` | pattern ids, names and blend target list |
-| `types/MaterialProperties.hpp`, `types/BrushEntry.hpp` | authoring fields |
-| `vulkan/ssbo/Material.hpp`, `shaders/ssbo/Material.glsl` | packed material, now 320 bytes (the later video bump/carving blocks are appended) |
-| `vulkan/resources/MaterialManager.cpp` | CPU -> GPU packing |
+| `src/core/types/SecondarySdfPattern.hpp` | pattern ids, names and blend target list |
+| `src/core/types/MaterialProperties.hpp`, `src/geometry/sdf/brush/BrushEntry.hpp` | authoring fields |
+| `src/render/gpu/ssbo/Material.hpp`, `shaders/ssbo/Material.glsl` | packed material, now 320 bytes (the later video bump/carving blocks are appended) |
+| `src/render/gpu/resources/MaterialManager.cpp` | CPU -> GPU packing |
 | `shaders/types/MaterialNamed.glsl`, `shaders/includes/SceneBindings.glsl` | named material view |
 | `shaders/includes/octree/DisplacementField.glsl` | shape fields, blend math, star SDF, bounds |
 | `shaders/includes/octree/RaymarchPrelude.glsl` | camera/shadow marches, CSG step and cross-node hit |
 | `shaders/includes/octree/RaymarchShadeBody.glsl` | hit shading |
-| `widgets/components/SecondarySdfControls.hpp` | shared blend editor |
-| `widgets/Brush3dWidget.cpp`, `widgets/textures/MaterialsTab.cpp` | editor integration |
-| `MyApp.cpp` | brush sync, bounds, blend-test overrides |
-| `scenes/SceneMaterialController.cpp`, `scenes/SceneMaterialTable.cpp` | catalogue pattern materials |
-| `scenes/PatternTestLoader.hpp` | 14-object pattern test scene |
-| `scenes/BlendTestLoader.hpp`, `scenes/SceneTypeRegistry.cpp` | five-value blend-test scene |
+| `src/ui/widgets/components/SecondarySdfControls.hpp` | shared blend editor |
+| `src/ui/widgets/Brush3dWidget.cpp`, `src/ui/widgets/textures/MaterialsTab.cpp` | editor integration |
+| `src/app/MyApp.cpp` | brush sync, bounds, blend-test overrides |
+| `src/app/scenes/SceneMaterialController.cpp`, `src/geometry/materials/SceneMaterialTable.cpp` | catalogue pattern materials |
+| `src/world/scenes/PatternTestLoader.hpp` | 14-object pattern test scene |
+| `src/world/scenes/BlendTestLoader.hpp`, `src/app/scenes/SceneTypeRegistry.cpp` | five-value blend-test scene |
 | `scripts/test_raymarch_displacement.sh` | headless acceptance sweep |

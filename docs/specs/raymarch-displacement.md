@@ -714,9 +714,9 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 
 | File | Role |
 |---|---|
-| `types/MaterialProperties.hpp` | CPU material controls |
-| `vulkan/ssbo/Material.hpp` | Packed GPU material (+3 vec4: displacement/pattern/segment) |
-| `vulkan/resources/MaterialManager.cpp` | CPU -> GPU packing |
+| `src/core/types/MaterialProperties.hpp` | CPU material controls |
+| `src/render/gpu/ssbo/Material.hpp` | Packed GPU material (+3 vec4: displacement/pattern/segment) |
+| `src/render/gpu/resources/MaterialManager.cpp` | CPU -> GPU packing |
 | `shaders/includes/octree/DisplacementField.glsl` | Shared field/material sampling/wavelength, blend math, star field |
 | `shaders/includes/octree/RaymarchPrelude.glsl` | Camera march, LOD-locked SDF shadow ray, CSG step, cross-node hit |
 | `shaders/includes/octree/RaymarchShadeBody.glsl` | Hit shading and debug views |
@@ -725,12 +725,12 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 | `shaders/includes/procedural/ProceduralMaterial3D.glsl` | True 3D composite evaluator; `OCTREE_PROCEDURAL_GEOMETRY_ONLY` compiles out shading fBm/albedo/relief helpers and styling-only bump/accent-mask work for the march-only trace/telemetry variants |
 | `shaders/includes/RayVisibility.glsl` | Per-pixel visibility/opacity map, class-aware rejection and early termination |
 | `vulkan/renderer/octree/OctreeRaymarchRenderer.*` | Node-table pipeline + record path |
-| `widgets/textures/MaterialsTab.cpp` | Material/texture and pattern displacement editor |
-| `widgets/Brush3dWidget.cpp` | Secondary-SDF authoring and segment defaults |
-| `widgets/components/SecondarySdfControls.hpp` | Shared primitive/blend editor |
-| `widgets/RaymarchWidget.cpp` | Global path / AO switches |
-| `widgets/SettingsWidget.cpp` | Shadow softness / max distance / max steps |
-| `scenes/BlendTestLoader.hpp`, `scenes/SceneTypeRegistry.cpp` | Five-value blend-test scene |
+| `src/ui/widgets/textures/MaterialsTab.cpp` | Material/texture and pattern displacement editor |
+| `src/ui/widgets/Brush3dWidget.cpp` | Secondary-SDF authoring and segment defaults |
+| `src/ui/widgets/components/SecondarySdfControls.hpp` | Shared primitive/blend editor |
+| `src/ui/widgets/RaymarchWidget.cpp` | Global path / AO switches |
+| `src/ui/widgets/SettingsWidget.cpp` | Shadow softness / max distance / max steps |
+| `src/world/scenes/BlendTestLoader.hpp`, `src/app/scenes/SceneTypeRegistry.cpp` | Five-value blend-test scene |
 | `docs/specs/secondary_sdf_blending.md` | Blend/star technical report |
 | `scripts/test_raymarch_displacement.sh` | Headless A/B + secondary-SDF/blend validation test |
 | `scripts/bench_raymarch_displacement.sh` | Timing A/B |

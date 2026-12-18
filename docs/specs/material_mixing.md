@@ -20,11 +20,11 @@ mix hierarchy is resolved through small tables indexed by that int.
 `sampler2DArray` created at bring-up. Nothing is regenerated per frame, per
 chunk or per edit.
 
-Related documentation: [`materials/`](../../materials/) owns the authoring data,
-[`vegetation/`](../../vegetation/) the placement rules,
-[`vulkan/resources/MaterialMixManager.hpp`](../../vulkan/resources/MaterialMixManager.hpp)
+Related documentation: [`src/geometry/materials/`](../../materials/) owns the authoring data,
+[`src/world/vegetation/`](../../vegetation/) the placement rules,
+[`src/render/gpu/resources/MaterialMixManager.hpp`](../../vulkan/resources/MaterialMixManager.hpp)
 the GPU upload, [`shaders/includes/solid/README.md`](../../shaders/includes/solid/README.md)
-the shader core, [`scenes/README.md`](../../scenes/README.md) the built-in library.
+the shader core, [`src/world/scenes/README.md`](../../scenes/README.md) the built-in library.
 
 ---
 
@@ -102,12 +102,12 @@ Everything else is table lookup plus noise.
 ## Data model
 
 All records are `std430`-safe and sized so a shader loop is statically bounded.
-The CPU and GPU mirrors are asserted by `static_assert` in `vulkan/ssbo/*.hpp`
+The CPU and GPU mirrors are asserted by `static_assert` in `src/render/gpu/ssbo/*.hpp`
 and by `tests/material_mix_test.cpp`.
 
 ### Material Group (`MaterialGroup`, `MaterialGroupGpu`, 224 B)
 
-| CPU field (`materials/MaterialGroup.hpp`) | GPU field | Meaning |
+| CPU field (`src/geometry/materials/MaterialGroup.hpp`) | GPU field | Meaning |
 |---|---|---|
 | `name` | — | Authoring label only |
 | `variations[<=4]` | `variations[4]` (16 B each) | Authored texture variations; `kMaxVariations = 4` |
@@ -171,7 +171,7 @@ The table has exactly one record per addressable brush index, so it is
 
 ### Built-in library
 
-`scenes/SceneMaterialGroups.cpp` builds the shipped palette:
+`src/world/scenes/SceneMaterialGroups.cpp` builds the shipped palette:
 
 - **15 groups**: Grass, Rock, Soil, Sand, Mud, Forest Floor, Moss, Gravel,
   Wet Gravel, Wet Rock, Leaves, Snow, Paving, Canyon Rock, Ground Grass.
@@ -195,7 +195,7 @@ The table has exactly one record per addressable brush index, so it is
 
 **Zero extra bytes per vertex, zero extra chunks, zero new octree fields.**
 
-- `Vertex::brushIndex` is still a single `int`; its most-significant bit selects a procedural texture counterpart (`types/BrushIndex.hpp`) and is masked only for material/material-group lookups while propagating to every contribution of a mixed brush. The GPU mesher, serialization,
+- `Vertex::brushIndex` is still a single `int`; its most-significant bit selects a procedural texture counterpart (`src/core/types/BrushIndex.hpp`) and is masked only for material/material-group lookups while propagating to every contribution of a mixed brush. The GPU mesher, serialization,
   the Land Brush, the Blender exporter and every existing consumer are unchanged.
 - Brush indices with no registered reference resolve to `MaterialMixMode::Direct`
   and shade exactly like the legacy path.
@@ -216,8 +216,8 @@ palette or mixer edit.
 
 Both levels sample `mixNoiseArray` (set 0, binding 14): a precomputed,
 **seamless** R8 `sampler2DArray` produced by
-[`services/NoiseTextureLibrary`](../../services/NoiseTextureLibrary.hpp) from
-`math/TileablePerlinNoise`. Defaults: 256×256 per slice, 8 slices, deterministic
+[`src/render/gpu/resources/NoiseTextureLibrary`](../../services/NoiseTextureLibrary.hpp) from
+`src/core/math/TileablePerlinNoise`. Defaults: 256×256 per slice, 8 slices, deterministic
 per seed. The built-in library uses exactly those 8 slices
 (`kSceneNoiseSliceCount`); groups and mixers may share a slice freely and
 decorrelate with their own scale/offset.
@@ -252,7 +252,7 @@ Two implementation details matter for correctness:
   `coordIndex` and offsets the sample position by a fixed irrational-looking
   pair (`37.17`, `-19.31`), decorrelating the two coordinates from one slice.
 
-`math/NoiseFieldCpu` mirrors the GPU array bit-for-bit and
+`src/core/math/NoiseFieldCpu` mirrors the GPU array bit-for-bit and
 `MaterialMixEvaluator::shapedNoise()` runs the same shaping, so CPU placement
 and the rendered surface agree.
 
@@ -423,7 +423,7 @@ and because the material records it consumes are already bound.
 ## Debug modes
 
 IDs 65–77 are appended after every earlier view so saved mode numbers keep
-their meaning. Host-side names live in `vulkan/includes/debug/DebugMode.hpp`;
+their meaning. Host-side names live in `src/render/gpu/includes/debug/DebugMode.hpp`;
 the shader constants live in `shaders/includes/DebugModes.glsl`; the solid
 dispatch is in `SolidSurface.glsl`.
 
@@ -525,9 +525,9 @@ for decorative groups.
 `scripts/test_material_mix.sh` builds and runs
 [`tests/material_mix_test.cpp`](../../tests/material_mix_test.cpp) with plain
 `g++ -std=c++20`. It links only the Vulkan-free sources
-(`math/TileablePerlinNoise.cpp`, `math/NoiseFieldCpu.cpp`,
-`materials/*`, `scenes/SceneMaterialGroups.cpp`,
-`scenes/SceneVegetationRules.cpp`, `vegetation/*`) and asserts the invariants
+(`src/core/math/TileablePerlinNoise.cpp`, `src/core/math/NoiseFieldCpu.cpp`,
+`src/geometry/materials/*`, `src/world/scenes/SceneMaterialGroups.cpp`,
+`src/world/scenes/SceneVegetationRules.cpp`, `src/world/vegetation/*`) and asserts the invariants
 the GPU shader relies on:
 
 - every blend is normalized (energy preserving) at both levels,
@@ -559,7 +559,7 @@ bindings).
 
 The noise-driven hierarchy is ideal for natural seams, but some authored
 surfaces need exact weights (“50% Grass + 50% Sand”, “40% Sand + 35% Grass +
-25% Rock”). `TextureMaterialMixer` (`materials/TextureMaterialMixer.hpp`) is a
+25% Rock”). `TextureMaterialMixer` (`src/geometry/materials/TextureMaterialMixer.hpp`) is a
 reusable definition of those weights with **no texture data**: entries are
 existing material ids plus normalized weights (≤4). Each entry inherits its
 Material Group, vegetation density and tint from the group that owns the
@@ -577,7 +577,7 @@ values — transitions come from the existing barycentric corner blend, not from
 geometry changes.
 
 Consecutive strokes are predictable: when the node already carries a texture
-mix, `painters/brush/TextureMixerBrush` blends the existing weights with the
+mix, `src/geometry/brushes/brush/TextureMixerBrush` blends the existing weights with the
 incoming mixer (default factor 0.5) and registers the combined definition via
 `MaterialMixLibrary::getOrCreateTextureMixer()`. Identical combinations share
 one record; the mixer budget (128 definitions) bounds the table. Painting over
@@ -630,7 +630,7 @@ projection introduced a cross-term (`P · ds/dp`) that compressed or reversed
 the pattern inside a triangle and made the texture swim at cell seams.
 `fragUV` remains the averaged scale for debug views and displacement.
 
-The Texture Mixer window is a single panel (`widgets/mixer/MixerPanel.cpp`).
+The Texture Mixer window is a single panel (`src/ui/widgets/mixer/MixerPanel.cpp`).
 Its navigator uses the same paginated texture picker as the Textures panel
 (three rows per page with page navigation) for **all three mixer families** —
 material groups, terrain mixers and explicit texture mixers — each with a live
@@ -643,17 +643,17 @@ in the same panel, and every edit calls `MaterialMixLibrary::touch()`.
 The mask preview is a cheap sRGB-space authoring aid, not a pixel-exact render
 of the shader result.
 
-The Textures window (`widgets/textures/`) has a **Groups** tab for the level-1
+The Textures window (`src/ui/widgets/textures/`) has a **Groups** tab for the level-1
 `MaterialGroup` records: it creates a group from the currently selected material,
 shows every group's weighted albedo preview in one grid, and edits the selected
 group's name, variations (material, weight, bias), influence, texture scale,
 Mixing Function and vegetation signals. Edits call `MaterialMixLibrary::touch()`.
 The former single Textures panel is unchanged as the **Materials** tab
-(`widgets/textures/MaterialsTab.cpp`).
+(`src/ui/widgets/textures/MaterialsTab.cpp`).
 
 The legacy baked `TextureMixerWidget` and two-SDF `BrushInterpolationWidget`
-were removed; the reusable material mixer UI lives in `widgets/mixer/MixerWidget`
-with its components in `widgets/mixer/components/` (`PerlinMixControls`,
+were removed; the reusable material mixer UI lives in `src/ui/widgets/mixer/MixerWidget`
+with its components in `src/ui/widgets/mixer/components/` (`PerlinMixControls`,
 `VoronoiMixControls`, `BumpMixControls`, `MixerNoiseControls` and
 `MixerTexturePreview`).
 
@@ -663,11 +663,11 @@ with its components in `widgets/mixer/components/` (`PerlinMixControls`,
 
 ### Add a material
 
-1. Add the layer to the scene texture table (`scenes/SceneMaterialTable.cpp`) —
+1. Add the layer to the scene texture table (`src/geometry/materials/SceneMaterialTable.cpp`) —
    the creator, blend and PBR triple must keep the existing layer order, because
    `BrushMap`/`brushLayer()` and the Land Brush palettes index by it.
 2. Append it to the owning group's `variations` in
-   `scenes/SceneMaterialGroups.cpp` (max four uploaded; more is reported by
+   `src/world/scenes/SceneMaterialGroups.cpp` (max four uploaded; more is reported by
    `validate()`), and add its index to the matching `assignGroup(...)` list so
    the Land Brush pin resolves.
 3. If it is a new family, add a `MaterialGroup` and a `setBrushGroup()` entry.
@@ -703,9 +703,9 @@ and `weight` for a permanent share. Keep the total at four per group.
 ### Add a vegetation type
 
 1. Append the kind to `VegetationType`
-   ([`vegetation/VegetationType.hpp`](../../vegetation/VegetationType.hpp)) and give it
+   ([`src/world/vegetation/VegetationType.hpp`](../../vegetation/VegetationType.hpp)) and give it
    a display label wherever the UI lists types.
-2. Author `VegetationRule` entries in `scenes/SceneVegetationRules.cpp`
+2. Author `VegetationRule` entries in `src/world/scenes/SceneVegetationRules.cpp`
    (`density`, `minContribution`, `transitionSharpness`, `minSlope`/`maxSlope`,
    height gate, `tint`, `colourInfluence`).
 3. Teach the spawner that produces it to consume
@@ -718,7 +718,7 @@ views and placement, and carries its own species/behaviour on the CPU side.
 
 ### Add or retune a forest configuration
 
-`ForestConfiguration` ([`vegetation/ForestConfiguration.hpp`](../../vegetation/ForestConfiguration.hpp))
+`ForestConfiguration` ([`src/world/vegetation/ForestConfiguration.hpp`](../../vegetation/ForestConfiguration.hpp))
 is plain data: density, spacing, clustering, canopy coverage, scale/rotation
 variation, understory densities, canopy attenuation, clearings, slope gate and
 the species list. Attach it to the group's `MaterialVegetationRules::forest` and
@@ -738,7 +738,7 @@ array is never rebuilt.
 
 ## Known limits
 
-- **Blender exporter still bakes legacy pair blends.** `utils/BlenderExport.cpp`
+- **Blender exporter still bakes legacy pair blends.** `src/world/scenes/export/BlenderExport.cpp`
   cannot evaluate the hierarchy, so it exports the mix definitions' legacy
   source pairs (`sceneMixerDescs()`) and the `fallbackMaterial`. A group with
   more than two authored variations, or a mixer with more than two groups,

@@ -35,13 +35,13 @@ field wrappers, shadow march, compact secondary trace),
 layouts), \code{SdfCell.glsl}, \code{LandBrush.glsl},
 \code{DisplacementField.glsl}, \code{RayTransport.glsl} and
 \code{VirtualSdfOctree.glsl}. \\
-\fpath{vulkan/renderer/octree/} & \code{OctreeRaymarchRenderer}: table upload
+\fpath{src/render/passes/octree/} & \code{OctreeRaymarchRenderer}: table upload
 and revision pool, set-2 descriptors, push constants, derive dispatch, split
 shading and telemetry pipeline management, visibility/stats buffers, debug
 paths and experimental SVSO resources. \\
 \fpath{utils/OctreeRaymarchTable.*} & Host mirror of the node/root records and
 provenance metadata. \\
-\fpath{scenes/LocalScene.cpp} & Per-layer BFS table build, cap retry and
+\fpath{src/world/scenes/LocalScene.cpp} & Per-layer BFS table build, cap retry and
 incremental splice (\cref{chap:octree-meshing}). \\
 \bottomrule
 \end{tabularx}

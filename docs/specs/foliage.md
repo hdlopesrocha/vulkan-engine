@@ -1,9 +1,9 @@
 # Instanced tree foliage
 
-Status: implemented in `foliage/`, `vulkan/renderer/foliage/`,
+Status: implemented in `foliage/`, `src/render/passes/foliage/`,
 `shaders/renderer/foliage/`, `widgets/FoliageWidget.{hpp,cpp}`,
-`utils/LayerFoliage.hpp`, `scenes/GlobalTrees.hpp`, `scenes/TestSceneLoader.hpp`
-and `MyApp.cpp`.
+`src/world/layers/LayerFoliage.hpp`, `src/world/scenes/GlobalTrees.hpp`, `src/world/scenes/TestSceneLoader.hpp`
+and `src/app/MyApp.cpp`.
 
 The procedural trees already own a foliage-cluster description: `tree::TreeHandler`
 exposes the clusters that `TreeGenerator` placed on the outer branches. The
@@ -21,8 +21,8 @@ transform, so they line up without a separate placement pass. Species-driven
 foliage architectures (broadleaf, needles, scale, narrow leaves, compound),
 placement modes (terminal, branch-order, whorl, along-branch, cluster,
 crown-surface), seasonal cluster drop/autumn tint and card wind-response scaling
-are configured in `models/tree/FoliageParameters.hpp` /
-`models/tree/FoliageArchitecture.hpp` and never alter the shared 80-byte
+are configured in `src/world/trees/FoliageParameters.hpp` /
+`src/world/trees/FoliageArchitecture.hpp` and never alter the shared 80-byte
 `FoliageInstance` layout, atlas cells or impostor pipeline.
 
 ## Atlas
@@ -46,7 +46,7 @@ full per-layer mip chains. Array layers + clamp-to-edge mean a coarser mip of
 one spray cannot bleed into a neighbouring cell, and the alpha cutout fades the
 cutoff at high LOD instead of popping the distant silhouette away.
 
-The impostor bake in `utils/TreeImpostor.cpp` samples the same colour, normal and
+The impostor bake in `src/world/trees/TreeImpostor.cpp` samples the same colour, normal and
 params maps for its leaf cards, so the near cards and the far billboards share
 the same leaf art and per-card tint. The cluster canopy supplies a macro normal
 and the leaf normal map adds the leaf-scale orientation; both are captured with
@@ -133,7 +133,7 @@ applies two wind terms:
 Each shared card set is drawn instanced over its tree transforms; the LOD
 happens per card in the vertex stage so dropped cards never rasterise (no extra
 compute or indirect pipeline). `axisZCell.w` carries the packed cell + rank from
-`models/tree/foliage/FoliageLeafType.hpp`; the shader extracts both. It computes the card's
+`src/core/settings/FoliageLeafType.hpp`; the shader extracts both. It computes the card's
 projected height as a fraction of the viewport:
 
 ```
@@ -168,7 +168,7 @@ the ranks.
 
 The vertex LOD above never removes a card from the shared set, so the
 near-crown layers stay dense. `FoliageSettings::cardLod`
-(`models/tree/foliage/FoliageCardLod.hpp`) is the complementary CPU-side cap
+(`src/core/settings/FoliageCardLod.hpp`) is the complementary CPU-side cap
 added for the iteration-4 crown-overdraw item (T13): it decides which ranks the
 builder emits at all. `buildTemplate()` applies the near tier once per model;
 the per-card projected-height LOD still thins distant instances at draw time.

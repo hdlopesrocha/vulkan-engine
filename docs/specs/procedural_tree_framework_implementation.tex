@@ -58,14 +58,14 @@ paper/Cork presets continue to generate valid deterministic trees.
 
 \section{New files}
 
-\paragraph{Species (`models/tree/species/`).}
+\paragraph{Species (`src/world/trees/species/`).}
 \code{TreeSpeciesId.hpp}, \code{TreeAgeStage.hpp}, \code{TreeAgeProfile.hpp/.cpp},
 \code{TrunkProfile.hpp}, \code{CrownProfile.hpp}, \code{BranchingProfile.hpp},
 \code{ThicknessProfile.hpp}, \code{VariationProfile.hpp},
 \code{TreeSpeciesProfile.hpp}, \code{TreeSpeciesRegistry.hpp/.cpp},
 \code{TreeSpeciesPresets.hpp/.cpp}, \code{README.md}, \code{API.md}.
 
-\paragraph{Generator/configuration (`models/tree/`).}
+\paragraph{Generator/configuration (`src/world/trees/`).}
 \code{AttractorDistributionParameters.hpp}, \code{AttractorMask.hpp},
 \code{TreeNoiseType.hpp}, \code{TreeNoiseParameters.hpp},
 \code{TreeSpatialGrid.hpp/.cpp}, \code{TreeGrowthStrategy.hpp},
@@ -78,41 +78,41 @@ paper/Cork presets continue to generate valid deterministic trees.
 \paragraph{Tests and reports.}
 \code{tests/procedural_tree_framework_test.cpp},
 \code{scripts/test_procedural_tree_framework.sh},
-\code{docs/procedural_tree_framework.tex},
-\code{docs/procedural_tree_framework_implementation.tex}.
+\code{docs/specs/procedural_tree_framework.tex},
+\code{docs/specs/procedural_tree_framework_implementation.tex}.
 
 \paragraph{Related request changes.}
 \code{shaders/includes/weather/WaterFoam.glsl} gained the shared
 \code{waterShoreFoamMask} helper gating crest/contact foam to near-shore depth;
-\code{math/OpenWorldSurface.hpp/.cpp} and \code{scenes/OpenWorldLoader.hpp}
+\code{math/OpenWorldSurface.hpp/.cpp} and \code{src/world/scenes/OpenWorldLoader.hpp}
 gained biome-masked open-field flattening to the 0\,m water level and
 ridge/erosion-mimic mountain shaping.
 
 \section{Modified files}
 
-\code{models/tree/AttractorDistribution.hpp}, \code{AttractorField.hpp},
+\code{src/world/trees/AttractorDistribution.hpp}, \code{AttractorField.hpp},
 \code{TreeParameters.hpp}, \code{FoliageParameters.hpp},
 \code{TreeGenerator.hpp}, \code{TreePresets.hpp} (Cork species/age metadata),
 \code{foliage/FoliageSystem.cpp} (wind-response stiffness),
 \code{foliage/FoliageTreeFamily.hpp} (species-to-atlas family mapping),
-\code{foliage/README.md}, \code{foliage/API.md}, \code{models/tree/README.md},
-\code{models/tree/API.md}.
+\code{foliage/README.md}, \code{foliage/API.md}, \code{src/world/trees/README.md},
+\code{src/world/trees/API.md}.
 
-\code{scenes/BiomeForestBuildSettings.hpp} (optional
+\code{src/world/scenes/BiomeForestBuildSettings.hpp} (optional
 \code{useSpeciesProfiles}/\code{familySpecies}/\code{familyAges}),
 \code{scenes/BiomeTreeCache.hpp/.cpp} (keyed per-configuration immutable models
-and synchronized/cancellable builds), \code{scenes/API.md},
-\code{scenes/README.md}.
+and synchronized/cancellable builds), \code{src/world/scenes/API.md},
+\code{src/world/scenes/README.md}.
 
 \code{widgets/TreeWidget.hpp/.cpp} (full Tree Lab), \code{Makefile}
-(\code{models/tree/species/*.cpp}), test scripts, \code{tests/README.md},
+(\code{src/world/trees/species/*.cpp}), test scripts, \code{tests/README.md},
 \code{scripts/README.md}, \code{docs/specs/procedural_tree.md},
 \code{docs/specs/foliage.md}, \code{docs/specs/foliage_variations.md},
-\code{math/API.md}, \code{math/README.md},
+\code{src/core/math/API.md}, \code{src/core/math/README.md},
 \code{shaders/includes/weather/API.md}, \code{shaders/includes/weather/README.md},
 \code{shaders/includes/octree/API.md}, \code{shaders/includes/octree/README.md},
 \code{shaders/includes/procedural/API.md},
-\code{shaders/renderer/octree/README.md}, \code{vulkan/renderer/octree/README.md},
+\code{shaders/renderer/octree/README.md}, \code{src/render/passes/octree/README.md},
 other affected docs/handbook chapters, and the lab crash-fix shader files
 documented in the same change set (root-box clamp, per-material displaced-child
 skip, table-direct procedural graph/profile evaluation, 4-vertex tetrahedral
@@ -257,7 +257,7 @@ runs completed with no \code{Validation Error}/\code{VUID-}/\code{DEVICE_LOST}
 and final SPIR-V guards hold (flat trace 339,112\,B $\le$ 340,000\,B;
 procedural trace 591,352\,B $\le$ 600,000\,B). Details are in
 \code{logs/procedural-lab-crash/}.
-\item CPU Lab regression tests remain passing (2654 Lab, 158 universal SDF,
+\item CPU Lab regression tests remain passing (2660 Lab, 158 universal SDF,
 2481 procedural material checks).
 \item \code{make docs} regenerates handbook charts and builds the handbook PDF.
 \end{itemize}

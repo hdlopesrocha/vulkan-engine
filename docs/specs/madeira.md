@@ -30,7 +30,7 @@ assets/osm/heightmaps/madeira/N32W018.tif, N32W017.tif, N33W017.tif
 in-memory 560 x 440 Float32 grid (112 x 88 km)
         │  sea/nodata <= 0 m -> flat -200 m seabed
         ▼
-math/RasterHeightFunction → sdf/primitives/SatelliteDistance
+src/core/math/RasterHeightFunction → src/geometry/sdf/primitives/SatelliteDistance
         │  intersect with the 112 x 88 km map box
         ▼
 octree SDF terrain (MadeiraBrush -> OSM woodland, LandBrush fallback)
@@ -74,7 +74,7 @@ download is `scripts/fetch_madeira_dem.sh`.
 
 World units are metres; **+X is east, +Z is south, Y is elevation**. The crop
 covers Madeira (`-17.27…-16.28 E`), the Desertas and Porto Santo
-(`≈33.07 N`). The constants live in `scenes/MadeiraGeoreference.hpp`.
+(`≈33.07 N`). The constants live in `src/world/scenes/MadeiraGeoreference.hpp`.
 
 ## Terrain and water
 
@@ -91,7 +91,7 @@ and lakes plus the island's river, stream and levada/canal centrelines are
 projected to UTM 28N, filtered to features above 1 m DEM height and
 union-filled into a 100 m `WaterMask` for coverage stats. The rings and
 centrelines are stamped into the **transparent** layer by
-`scenes/InlandWaterStamp` on 8 m stamp tiles (lakes fill to their highest sampled shore) with `SimpleBrush(1)`, and the same rings cut matching one-tile-deep hollows out of the opaque
+`src/world/scenes/InlandWaterStamp` on 8 m stamp tiles (lakes fill to their highest sampled shore) with `SimpleBrush(1)`, and the same rings cut matching one-tile-deep hollows out of the opaque
 terrain with `DeleteSignedDistanceOperation` (its material stays woodland). River channels keep their typical OSM width (6–16 m; `width` tags win), and
 `InlandWaterStamp` adds the 28 m visibility radius on each bank before
 stamping the ribbon on 8 m tiles.
@@ -158,10 +158,10 @@ archipelago is visible and the ocean reaches the horizon.
 
 | File | Role |
 |---|---|
-| `scenes/MadeiraLoader.hpp` | Terrain/water stamping, OSM water/woodland masks, scene-forest build, tile discovery, impostor/foliage bindings and camera pose. |
+| `src/world/scenes/MadeiraLoader.hpp` | Terrain/water stamping, OSM water/woodland masks, scene-forest build, tile discovery, impostor/foliage bindings and camera pose. |
 | `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
-| `scenes/MadeiraGeoreference.hpp` | UTM 28N centre, crop, grid, elevation range and `utmToWorld`. |
-| `scenes/SceneTypeRegistry.cpp` | Registers the `madeira` scene type. |
+| `src/world/scenes/MadeiraGeoreference.hpp` | UTM 28N centre, crop, grid, elevation range and `utmToWorld`. |
+| `src/app/scenes/SceneTypeRegistry.cpp` | Registers the `madeira` scene type. |
 | `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
 | `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |
 | `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper on 8 m tiles for the transparent layer (`SimpleBrush(1)`), lakes filled to the highest shore sample and rivers to the highest terrain sample across the ribbon; no opaque carve. 28 m lake radius boost (4 m base + 24 m extra), 4 m river banks, overridable with `VULKAN_OSM_WATER_RADIUS`. |
@@ -181,6 +181,6 @@ the identical default scene when unset; the skip is recorded in the load log.
 
 See also [assets/osm/heightmaps/README.md](../../assets/osm/heightmaps/README.md),
 [assets/osm/forest/README.md](../../assets/osm/forest/README.md),
-[math/README.md](../../math/README.md),
-[sdf/primitives/README.md](../../sdf/primitives/README.md) and
-[scenes/README.md](../../scenes/README.md).
+[src/core/math/README.md](../../math/README.md),
+[src/geometry/sdf/primitives/README.md](../../sdf/primitives/README.md) and
+[src/world/scenes/README.md](../../scenes/README.md).

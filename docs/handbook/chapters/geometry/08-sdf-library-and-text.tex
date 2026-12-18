@@ -17,22 +17,22 @@ that implements both the CPU field interface and the GPU scene records.
 \toprule
 Location & Responsibility \\
 \midrule
-\fpath{sdf/core/} & \code{SignedDistanceFunction}, \code{SignedDistance2D},
+\fpath{src/geometry/sdf/core/} & \code{SignedDistanceFunction}, \code{SignedDistance2D},
 \code{HeightFieldSurface}, lattice helpers in \code{SDF}. \\
-\fpath{sdf/primitives/} & Analytic solids, prisms, polyhedra, mesh fields,
+\fpath{src/geometry/sdf/primitives/} & Analytic solids, prisms, polyhedra, mesh fields,
 heightfields, roads, SVG extrusion and octree-difference volumes. \\
-\fpath{sdf/operations/} & Per-corner \code{Add}/\code{Delete}/\code{Paint}
+\fpath{src/geometry/sdf/operations/} & Per-corner \code{Add}/\code{Delete}/\code{Paint}
 operations and wrapper fields for CSG, sweeps, extrusion, revolution, bend and
 twist. \\
-\fpath{sdf/effects/} & Noise, Voronoi and rock-chop wrappers that keep the
+\fpath{src/geometry/sdf/effects/} & Noise, Voronoi and rock-chop wrappers that keep the
 field conservative for octree classification and sphere tracing. \\
-\fpath{sdf/composition/} & Recursive editable composite brush, CPU evaluator,
+\fpath{src/geometry/sdf/composition/} & Recursive editable composite brush, CPU evaluator,
 GPU compiler, compiled program and versioned serializer. \\
-\fpath{sdf/types/} & Canonical std430 GPU records, CPU \code{SdfScene} builder,
+\fpath{src/geometry/sdf/types/} & Canonical std430 GPU records, CPU \code{SdfScene} builder,
 smoke, bullet, flame and lava authoring types. \\
-\fpath{text/} & Font loading, HarfBuzz shaping, vector outlines, exact glyph
+\fpath{src/geometry/text/} & Font loading, HarfBuzz shaping, vector outlines, exact glyph
 SDFs, R16 atlas, CPU text field and logical text object. \\
-\fpath{vulkan/renderer/sdf/} and \fpath{shaders/renderer/sdf/} & Per-frame slot
+\fpath{src/render/passes/sdf/} and \fpath{shaders/renderer/sdf/} & Per-frame slot
 buffers, glyph atlas upload, proxy-cube instanced draw and fragment marcher for
 fire, smoke and text. \\
 \bottomrule
@@ -428,7 +428,7 @@ truth for each path explicit.
 
 A composite brush combines existing primitive brushes through nested SDF
 operations. It has two representations. The CPU
-\code{sdf/composition/CompositeBrush} is an editable, index-addressed graph of
+\code{src/geometry/sdf/composition/CompositeBrush} is an editable, index-addressed graph of
 \code{CompositePrimitive} records and \code{OperationNode}s and is the single
 source of truth. \code{CompiledCompositeBrush} is a flat instruction array,
 parameter array and GPU primitive-record array regenerated from the CPU graph;
@@ -547,7 +547,7 @@ shape blending is available as the nested Blend operation.
 
 \subsection{Scene records and CPU builder}
 
-The records in \fpath{sdf/types/} are stored in their upload layout, so the
+The records in \fpath{src/geometry/sdf/types/} are stored in their upload layout, so the
 renderer copies vectors directly into storage buffers without a conversion
 pass. Every record has a GLSL twin under \fpath{shaders/types/} and sizes and
 offsets are pinned by \code{static_assert}.

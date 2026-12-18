@@ -1,6 +1,6 @@
 # Celestial sky: real stars and the Moon
 
-The sky renderer (`vulkan/renderer/sky/`) draws the night sky from a real
+The sky renderer (`src/render/passes/sky/`) draws the night sky from a real
 equirectangular photograph and a physically lit Moon. Both the on-screen sky
 (`shaders/renderer/sky/SkyRenderer.frag`) and the 2048×1024 reflection probe
 (`SkyRendererEquirect.frag`) include the same
@@ -112,10 +112,10 @@ normal/surface maps are regenerated from the LOLA elevation with
 
 ## Settings and headless overrides
 
-The sky authoring block lives in `weather/SkySettings.hpp`; the celestial values
-are the nested `StarSettings stars` block (`weather/StarSettings.hpp`) and the
-`MoonSettings moon` block (`weather/MoonSettings.hpp`), with the night dome in
-`weather/NightSettings.hpp` (Night widget).
+The sky authoring block lives in `src/world/weather/SkySettings.hpp`; the celestial values
+are the nested `StarSettings stars` block (`src/world/weather/StarSettings.hpp`) and the
+`MoonSettings moon` block (`src/world/weather/MoonSettings.hpp`), with the night dome in
+`src/world/weather/NightSettings.hpp` (Night widget).
 
 | Field | Default | Meaning |
 |-------|---------|---------|

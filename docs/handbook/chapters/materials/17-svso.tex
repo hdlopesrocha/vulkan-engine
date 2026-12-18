@@ -48,13 +48,13 @@ trace without touching normal solid/water shading modules. \\
 asynchronous pipeline request/fallback, private set-3 layout and descriptor
 sets (bindings 0--6), 104-byte push layout, per-frame-slot cache clear,
 lifetime and optional statistics readback. \\
-\fpath{vulkan/ssbo/VirtualSdfCacheGpu.hpp} & CPU mirror of the 40-byte cache
+\fpath{src/render/gpu/ssbo/VirtualSdfCacheGpu.hpp} & CPU mirror of the 40-byte cache
 entry, state/flag bits, stats count and push flags, \code{static_assert}ed. \\
-\fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp} & Exact shadow
+\fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp} & Exact shadow
 carry-forward reuse (independent Phase-2 fix) and the virtual trace request
 logic, \code{setVirtualSdfConfig()}, cache allocation and \code{[SVSO] stats}
 logging. \\
-\fpath{widgets/RaymarchWidget.cpp} & Terrain Octree Path $\rightarrow$
+\fpath{src/ui/widgets/RaymarchWidget.cpp} & Terrain Octree Path $\rightarrow$
 Virtual SDF Octree controls, environment tooltips and diagnostics pointer. \\
 \bottomrule
 \end{tabularx}

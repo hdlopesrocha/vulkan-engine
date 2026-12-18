@@ -21,13 +21,13 @@ also restores the futuristic default. `MyApp` applies the stored theme in the
 
 ## Fonts
 
-`app::loadImGuiThemeFonts()` runs inside `VulkanApp::initImGui()` while the
+`ImGuiTheme::loadFonts()` runs inside `VulkanApp::initImGui()` while the
 font atlas is still editable. It registers the stock ImGui family and the
 Rajdhani family, merges Font Awesome into both, and leaves the atlas upload to
-the existing first-frame path. `applyImGuiTheme()` switches `io.FontDefault`:
+the existing first-frame path. `ImGuiTheme::apply()` switches `io.FontDefault`:
 
 - **Futuristic** — `Rajdhani-Medium.ttf` at 16 px; `Rajdhani-SemiBold.ttf` at
-  19 px is exposed through `app::headingFont()` for the boot title and
+  19 px is exposed through `ImGuiTheme::headingFont()` for the boot title and
   emphasised text.
 - **Classic** — the stock ImGui font at 13 px; `headingFont()` returns the same
   face.

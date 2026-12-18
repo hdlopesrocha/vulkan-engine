@@ -1,6 +1,6 @@
 # Weather, seasons and time of day
 
-The weather system (`weather/`) turns a single authored look into every sky,
+The weather system (`src/world/weather/`) turns a single authored look into every sky,
 light, cloud, fog, water, wind, ground-snow, flying-dust and aurora parameter.
 It never renders anything itself: it writes the active scene's first
 `DirectionalLight`, `SkySettings`, `CloudSettings`,
@@ -8,7 +8,7 @@ It never renders anything itself: it writes the active scene's first
 block and the live `SnowSettings`/`DustSettings` blocks that the existing
 renderers consume.
 This keeps the weather path validation-identical to the hand-authored path.
-All of those settings structs are declared in `weather/`, one type per header
+All of those settings structs are declared in `src/world/weather/`, one type per header
 (`SkySettings.hpp` with its `night`/`stars`/`moon`/`aurora` blocks from
 `NightSettings.hpp`, `StarSettings.hpp`, `MoonSettings.hpp`,
 `AuroraType.hpp` and `AuroraSettings.hpp`, `CloudSettings.hpp`, `AtmosphereSettings.hpp` plus
@@ -77,7 +77,7 @@ never disagree. Seasons author the base colour, time of day tints it (warm at
 dawn/sunset, cold at night) and weather dims it. The Lights tab edits the same
 scene-owned values directly.
 
-The `lighting::DirectionalLight` class (`lighting/DirectionalLight.hpp`) stores the direction *from* the light toward the scene, so a
+The `lighting::DirectionalLight` class (`src/world/lighting/DirectionalLight.hpp`) stores the direction *from* the light toward the scene, so a
 sun above the horizon has a negative direction-space elevation. The weather
 model and the Lights tab both use the intuitive "elevation above the horizon"
 and negate at the boundary; the headless `VULKAN_SUN` override keeps the
@@ -383,7 +383,7 @@ background rather than secondary rays.
 `WeatherSystem` capture/write never reads or writes `atmosphericSdf`: it is
 user-owned/live and persists across season, weather and time-of-day
 transitions. Edit it in the **Atmospheric SDF** tab of
-`widgets/weather/WeatherWidget`. It is saved with the scene-environment
+`src/ui/widgets/weather/WeatherWidget`. It is saved with the scene-environment
 document, which is format version **8**: version 2 added aurora, version 3
 added this nested `AtmosphericSdfSettings` block, version 4 added its
 positioning fields (`positionMode`, `fbmFrequency`, `fbmOctaves`), version 5
@@ -528,7 +528,7 @@ seasonal foliage tint, uploaded in the scene UBO:
 
 ## Editor
 
-`widgets/weather/WeatherWidget` is one window with tabs:
+`src/ui/widgets/weather/WeatherWidget` is one window with tabs:
 
 | Tab | Contents |
 |---|---|
@@ -554,7 +554,7 @@ are no longer registered; their content is composed in these tabs.
 
 ## Scene ownership
 
-Each scene tab owns a `SceneEnvironment` (`scenes/SceneEnvironment.hpp`) with
+Each scene tab owns a `SceneEnvironment` (`src/world/scenes/SceneEnvironment.hpp`) with
 its own `WeatherSystem` and its own sky/cloud/atmosphere/water/wind blocks.
 Switching tabs mirrors the live renderer blocks into the outgoing scene, copies
 the incoming scene's blocks back, then rebinds that scene's weather system to

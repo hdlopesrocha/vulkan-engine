@@ -9,7 +9,7 @@ digraph G {
   subgraph cluster_entry { label="Entry & orchestration"; style="rounded,dashed"; color="#8a97aa";
     main [label="main.cpp / CommandLine"];
     app  [label="MyApp\nframe orchestration & state"];
-    ctrl [label="app/ controllers\nagent · bench · droplets · profiler\nexport · brush · scene overrides", fillcolor="#e7f0fa"];
+    ctrl [label="src/app/ controllers\nagent · bench · droplets · profiler\nexport · brush · scene overrides", fillcolor="#e7f0fa"];
   }
   subgraph cluster_runtime { label="Vulkan runtime"; style="rounded,dashed"; color="#8a97aa";
     vkapp [label="VulkanApp\ninstance · device · 3 frames\ncommand buffers · async queue", fillcolor="#fff1e8", color="#c4561e"];
@@ -18,22 +18,22 @@ digraph G {
     renderers [label="SceneRenderer\nsceneview · post · sky · octree\nsolid · water · vegetation · video\nsdf · indirect · debug · wind", fillcolor="#fff1e8", color="#c4561e"];
   }
   subgraph cluster_world { label="Scene, content & world state"; style="rounded,dashed"; color="#8a97aa";
-    scenes [label="scenes/\nScene · LocalScene · RemoteScene\nMain · OpenWorld · Lisbon · Madeira\nTest · Lab · SurfaceMapping · Lighting · Music", fillcolor="#eaf6ef", color="#1c784a"];
-    weather [label="weather/ + lighting/\nWeatherSystem · Sky · Clouds\nAtmosphere · Water · Wind · Lights", fillcolor="#eaf6ef", color="#1c784a"];
-    models [label="models/ + terrain/vegetation/\ntrees · plants · OSM masks\nmaterial rules · biome forest", fillcolor="#eaf6ef", color="#1c784a"];
+    scenes [label="src/world/scenes/\nScene · LocalScene · RemoteScene\nMain · OpenWorld · Lisbon · Madeira\nTest · Lab · SurfaceMapping · Lighting · Music", fillcolor="#eaf6ef", color="#1c784a"];
+    weather [label="src/world/weather/ + src/world/lighting/\nWeatherSystem · Sky · Clouds\nAtmosphere · Water · Wind · Lights", fillcolor="#eaf6ef", color="#1c784a"];
+    models [label="src/world/ + terrain/vegetation/\ntrees · plants · OSM masks\nmaterial rules · biome forest", fillcolor="#eaf6ef", color="#1c784a"];
   }
   subgraph cluster_algorithms { label="Geometry & materials"; style="rounded,dashed"; color="#8a97aa";
-    octree [label="space/\nOctree · Surface Nets\nLOD · simplification · serialization"];
-    sdf [label="sdf/\nprimitives · CSG/blends\neffects · composite brushes\ntext SDF"];
+    octree [label="src/geometry/octree/\nOctree · Surface Nets\nLOD · simplification · serialization"];
+    sdf [label="src/geometry/sdf/\nprimitives · CSG/blends\neffects · composite brushes\ntext SDF"];
     raymarch [label="Octree raymarch\ntrace → solid/water shade\nLipschitz march · SVSO experimental"];
     proc [label="Procedural materials\n113 profiles · SDF graph studio\nLab composition · generator"];
     mapping [label="Surface mapping\nTriplanar · SDF Surface-Following\nSmoothed Geodesic Splines"];
-    text [label="text/\nFreeType + HarfBuzz\nglyph SDF atlas"];
+    text [label="src/geometry/text/\nFreeType + HarfBuzz\nglyph SDF atlas"];
   }
   subgraph cluster_services { label="Services, tools & contracts"; style="rounded,dashed"; color="#8a97aa";
-    services [label="services/\nvideo · impostor · audio\nprocedural generator · droplets\ntopology compute"];
-    server [label="server/ + app/Agent*\nHTTP/WebSocket agent API\nchunk streaming", fillcolor="#f3eefb", color="#6b4fa3"];
-    widgets [label="widgets/\nImGui panels & weather tabs", fillcolor="#f3eefb", color="#6b4fa3"];
+    services [label="render/ + geometry/procedural/\nvideo · impostor · audio\nprocedural catalogues · droplets\ntopology compute"];
+    server [label="src/server/ + src/app/controllers/\nHTTP/WebSocket agent API\nchunk streaming", fillcolor="#f3eefb", color="#6b4fa3"];
+    widgets [label="src/ui/widgets/\nImGui panels & weather tabs", fillcolor="#f3eefb", color="#6b4fa3"];
     tests [label="tests/ + scripts/\nCPU mirrors · headless validation\nbenchmarks & captures", fillcolor="#f3eefb", color="#6b4fa3"];
   }
 

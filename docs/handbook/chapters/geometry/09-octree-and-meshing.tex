@@ -32,14 +32,14 @@ renderer features; those are retired and are not current behaviour.
 \toprule
 Location & Responsibility \\
 \midrule
-\fpath{space/} & \code{Octree}, \code{OctreeNode}, \code{ChildBlock},
+\fpath{src/geometry/octree/} & \code{Octree}, \code{OctreeNode}, \code{ChildBlock},
 pooled allocators, simplifier, thread pool, shape cache, CPU Surface-Nets
 walker, serialization. \\
 \fpath{utils/OctreeRaymarchTable.*} & CPU raymarch table, 96-byte node and
 48-byte root records, host build provenance, brush lists and byte hash. \\
-\fpath{scenes/LocalScene.cpp} & Layer eligibility, parallel per-layer BFS
+\fpath{src/world/scenes/LocalScene.cpp} & Layer eligibility, parallel per-layer BFS
 slice build, cap retry, dirty-layer incremental splice and verification. \\
-\fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp} & Revision upload,
+\fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp} & Revision upload,
 64 KiB page diff, adopt/partial/full policy, barriers and derive dispatch. \\
 \fpath{shaders/computation/octree/} & \code{OctreeTriangles.comp} mesher,
 \code{OctreeDerive.comp} material/Lipschitz cache and legacy no-op
@@ -591,7 +591,7 @@ fallback ($L=2$). The fragment-side material resolver and derive pass share
 \subsection{Current status and packed output}
 
 \code{OctreeTriangles.comp} is the GPU port of the adaptive Surface-Nets
-topology walker and remains active through \code{services/OctreeTopologyCompute}:
+topology walker and remains active through \code{src/render/passes/octree/OctreeTopologyCompute}:
 it writes chunk geometry directly into the renderer's packed vertex and index
 pools. It is \emph{not} the terrain/water rendering path (the raymarcher is),
 but it still owns the chunk geometry pools used by the engine's geometry
@@ -809,7 +809,7 @@ Terrain Group Mixers.
 Water is exported as the transparent layer's tessellated surface with a static,
 slightly transmissive material; GPU wave/droplet effects are not reproduced.
 Grass uses the deterministic placement shared with the runtime in
-\fpath{utils/GrassPlacement.cpp} (PRNG, hashes, biome noise, weighted slot
+\fpath{src/world/vegetation/GrassPlacement.cpp} (PRNG, hashes, biome noise, weighted slot
 expansion, dominant-vertex brush test), emitted as a point cloud capped by
 default at 120,000 tufts with a deterministic spatially uniform hash subset
 (the cap is overridable with \code{BLENDER_EXPORT_MAX_GRASS}); the Blender
@@ -863,8 +863,8 @@ empty.
 record is 48 bytes. The child presence mask plus absolute child base must
 always resolve the same children the builder emitted.
 \item The GPU mesher's cell position, normal, type evaluation and edge table are
-bit-exact with the CPU reference in \fpath{space/} and
-\fpath{sdf/core/SDF.cpp}; the offline exporter and GPU mesh must therefore
+bit-exact with the CPU reference in \fpath{src/geometry/octree/} and
+\fpath{src/geometry/sdf/core/SDF.cpp}; the offline exporter and GPU mesh must therefore
 produce the same unique triangle set.
 \item Published raymarch revisions are immutable after publication; new
 revisions allocate new buffers, derive once, and are adopted by slots only

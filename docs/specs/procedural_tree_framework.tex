@@ -40,7 +40,7 @@ CPU procedural tree generation pipeline into a composable, species-driven
 framework. It describes the code that exists in the repository before the
 implementation, distinguishes that baseline from proposed additions, and
 records the intended interfaces and implementation phases. A companion
-implementation report (\fpath{docs/procedural_tree_framework_implementation.tex})
+implementation report (\fpath{docs/specs/procedural_tree_framework_implementation.tex})
 records the features actually built and tested.
 
 The framework remains CPU-only and Vulkan-independent. Generated branches keep
@@ -52,7 +52,7 @@ or geometry pipeline is introduced.
 
 \subsection{Parameters and presets}
 
-\fpath{models/tree/TreeParameters.hpp} is a plain value snapshot consumed by the
+\fpath{src/world/trees/TreeParameters.hpp} is a plain value snapshot consumed by the
 content build thread. It stores crown shape/distribution, crown radii and shell
 thickness, attractor count and seed, space-colonization radii and segment
 length, upward bias, iteration/node caps, taper function and radius controls,
@@ -60,7 +60,7 @@ a complete \code{FoliageParameters} block, the octree leaf size, and the
 optional crown-centre light-emission controls. It is snapshotted into scene load
 options and is deliberately independent of live UI state.
 
-\fpath{models/tree/TreePresets.hpp} supplies 14 Runions/Lane/Prusinkiewicz
+\fpath{src/world/trees/TreePresets.hpp} supplies 14 Runions/Lane/Prusinkiewicz
 paper archetypes plus the three Cork Oak age presets. Each preset returns a
 complete \code{TreeParameters}, including a complete per-preset
 \code{FoliageParameters}. The older \code{TreePreset} enum and all existing
@@ -68,7 +68,7 @@ test-shape/scene entry points remain part of the compatibility surface.
 
 \subsection{Crown and attractors}
 
-\fpath{models/tree/AttractorField.hpp} samples the crown by rejection sampling
+\fpath{src/world/trees/AttractorField.hpp} samples the crown by rejection sampling
 inside the bounding box of the selected \code{CrownShape} (ellipsoid, sphere,
 cylinder, cone, inverted cone, teardrop, umbrella, fan or box). It supports
 uniform volume sampling and the paper's near-envelope shell band
@@ -79,7 +79,7 @@ both attractor sampling and foliage placement. Sampling uses
 
 \subsection{Growth, topology and taper}
 
-\fpath{models/tree/TreeGenerator.hpp} implements one growth strategy: Runions
+\fpath{src/world/trees/TreeGenerator.hpp} implements one growth strategy: Runions
 space colonization. A pre-grown, slightly wobbling trunk reaches into the
 crown; each iteration assigns every alive attractor to its cached nearest node,
 sums normalized directions for nodes within the influence radius, appends one
@@ -103,7 +103,7 @@ deterministic 80-byte \code{FoliageInstance} leaf cards; one immutable template
 is built per tree model and reused by every placed tree through a compact
 transform stream. The leaf atlas supplies three family pairs (cork/eucalyptus/
 pine), per-card rank LOD, and wind stiffness/phase. The far representation is
-\fpath{utils/TreeImpostor.cpp}, which bakes a 12-yaw by 4-pitch atlas from the
+\fpath{src/world/trees/TreeImpostor.cpp}, which bakes a 12-yaw by 4-pitch atlas from the
 same tree skeleton and leaf art.
 
 \subsection{Geometry, rendering, caching and biomes}
@@ -123,9 +123,9 @@ performs placement scan, single-tree stamping, shared card templates and
 progressive unit publication. \fpath{scenes/GlobalTrees.hpp/.cpp} owns the
 app-global nine shared layers and builds them on a background thread against
 the Main height function (Open World and the other real-world scenes use
-scene-local forests on their own heightmap/height function). \fpath{utils/TreeBiomeCatalog.hpp} chooses
+scene-local forests on their own heightmap/height function). \fpath{src/world/trees/TreeBiomeCatalog.hpp} chooses
 the three existing families and their age parameters; placement and material
-gates live in \fpath{utils/TreeImpostor.cpp} and the material vegetation
+gates live in \fpath{src/world/trees/TreeImpostor.cpp} and the material vegetation
 context. \fpath{widgets/TreeWidget.hpp/.cpp} edits the existing
 \code{TreeParameters} snapshot, debounces live rebuilds and draws a 2D
 skeleton/foliage preview.
@@ -196,7 +196,7 @@ Vulkan-free.
 \begin{enumerate}
   \item \textbf{Species identity:} \code{TreeSpeciesId}, \code{TreeAgeStage},
   \code{TreeSpeciesProfile}, \code{TreeSpeciesRegistry} and
-  \code{TreeSpeciesPresets} under \fpath{models/tree/species/}.
+  \code{TreeSpeciesPresets} under \fpath{src/world/trees/species/}.
   \item \textbf{Crown geometry:} existing \code{CrownShape}, crown dimensions
   and asymmetry/flattening fields, with crown parameters supplied by the
   species profile and age stage.
@@ -231,7 +231,7 @@ Vulkan-free.
 
 \subsection{Species profiles and registry}
 
-A new folder \fpath{models/tree/species/} contains:
+A new folder \fpath{src/world/trees/species/} contains:
 
 \begin{itemize}
   \item \code{TreeSpeciesId.hpp}: the ten named initial species

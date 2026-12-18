@@ -24,7 +24,7 @@ collection. It introduces no second material catalogue or generator.
   VULKAN_BENCH_EXIT_AFTER=4 ./app)
 ```
 
-The scene uses its own `ProceduralTextureLabState` document and a fixed-size
+The scene uses its own `ProceduralTextureLabState` document (defaults to `LabShape::Plane` with rock → sand → water biome bands) and a fixed-size
 GPU composition table bound at set 0 binding 46. Leaving the tab restores the
 pre-lab debug mode, raycast quality, displacement/weather/effect gates,
 weather enabled state and saved live sky/cloud/atmosphere/water/wind blocks,
@@ -34,7 +34,7 @@ an in-place scene rebuild.
 
 ## Scene and viewer
 
-`scenes/ProceduralTextureLabLoader.hpp` rebases layer 0 to a 512 m half-extent
+`src/world/scenes/ProceduralTextureLabLoader.hpp` rebases layer 0 to a 512 m half-extent
 root cube and stamps one viewer object at the origin with the reserved lab
 brush (`makeLabBrush()` = procedural MSB | base 253). Bases 254/255 are the
 existing Normal/Land brush sentinels, so 253 is reserved for the lab and
@@ -48,8 +48,9 @@ Shapes (`LabShape`):
   (which now supports an optional catalog object scale/Euler rotation):
   Cube, Torus, Cone, Cylinder, Pyramid, Rock, Tetrahedron, Octahedron,
   Dodecahedron, Icosahedron, Star Icosahedron.
-- Lab-specific CPU SDF shapes: `RoundedCube`, `Plane`, `Extend` (elongated
-  rounded box, using `RoundedBoxDistanceFunction`) and `Sphere`.
+- Lab-specific CPU SDF shapes: `RoundedCube`, `Plane` (the default main test
+  shape: a 128 m × 8 m × 128 m slab viewed front-on from +Z), `Extend`
+  (elongated rounded box, using `RoundedBoxDistanceFunction`) and `Sphere`.
 
 The viewer toolbar exposes shape, object scale, Euler object rotation
 (X/Y/Z), object reset, mapping scale/space, preview mode and camera reset.
@@ -79,13 +80,20 @@ A composition stores up to `kLabMaxCompositionEntries = 8` entries. Each
 - `instanceId`, `baseMaterial` (0..112), `enabled`;
 - relative **coverage amount** (weight), per-entry mapping `scale`,
   `blendIntensity`, `blendSoftness`, `randomVariation`;
+- **biome region** `region = [start, end]` normalized along the test plane X
+  axis (0 = left, 1 = right), `regionIntensity` in [0..1] and `regionSoftness`
+  in [0..1]. Default Plane composition: Rough_rock_021 [0.00–0.44],
+  Sand_007 [0.34–0.76] and wet Ground_Wet_003 [0.64–1.00] with overlapping
+  bands so the organic noise gives warped transitions rather than hard seams;
+  `regionIntensity` scales a material inside its band and `domainWarp` /
+  `transitionSoftness` / per-entry softness drive the organic edge;
 - a complete independent `ProceduralTextureSettings` record, including
   `seed`, `sdfEnabled`, `technique`, all pattern/imperfection/PBR fields and all
   internal component fractions (`primaryFraction`, `secondaryFraction`,
   `jointFraction`, `accentFraction`, `organicBlend`, `sdfRelief`).
 
 The coverage model is deliberately separate from the internal component
-fractions of each material. `lab/LabCompositionMath.cpp` implements the
+fractions of each material. `src/geometry/procedural/lab/LabCompositionMath.cpp` implements the
 deterministic CPU rules:
 
 1. Active entries are enabled, have `amount > 1e-6` and `sdfEnabled == true`.
@@ -105,9 +113,9 @@ independent random seeds.
 
 ## GPU composition table (set 0 binding 46)
 
-`ProceduralLabGpuTable` (`vulkan/ssbo/ProceduralLabGpuTable.hpp` and the GLSL
-mirror `shaders/types/ProceduralLabGpu.glsl`) is a fixed 215632-byte std430
-record (2672-byte base + graph pool):
+`ProceduralLabGpuTable` (`src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp` and the GLSL
+mirror `shaders/types/ProceduralLabGpu.glsl`) is a fixed 215776-byte std430
+record (2816-byte base + graph pool):
 
 | Offset | Field | Meaning |
 |-------:|-------|---------|
@@ -118,15 +126,16 @@ record (2672-byte base + graph pool):
 | 64 | `noiseB` | domain warp, cell jitter, contrast, transition softness |
 | 80 | `mapping` | mapping space (0 world, 1 object), inverse object scale, max radial `relief*Lq` bound, max live SDF relief |
 | 96 | `objectInvRotation` | inverse object rotation quaternion |
-| 112 | `entries[8]` | 320 B each: 288 B packed `ProceduralTextureParamsGpu` profile + coverage control + identity/random variation |
-| 2672 | `definitionGraphs[113]` | 1760 B each: authored per-pack `ProceduralSdfGraphGpu` |
-| 201552 | `entryGraphs[8]` | 1760 B each: live (possibly edited) graph for each packed active entry |
+| 112 | `biome` | test-plane half span (base-coordinate units), organic boundary warp amplitude, reserved |
+| 128 | `entries[8]` | 336 B each: 288 B packed `ProceduralTextureParamsGpu` profile + coverage control + identity/random variation + biome `region` (start/end/intensity/softness) |
+| 2816 | `definitionGraphs[113]` | 1760 B each: authored per-pack `ProceduralSdfGraphGpu` |
+| 201696 | `entryGraphs[8]` | 1760 B each: live (possibly edited) graph for each packed active entry |
 
-`lab/LabGpuPack.cpp` packs the table deterministically from the CPU document
+`src/geometry/procedural/lab/LabGpuPack.cpp` packs the table deterministically from the CPU document
 using the existing `packProceduralTextureParameters()` and the graph packer
-(same quality preset, Lipschitz bound and cell lattice data). `app/ProceduralTextureLabGpu`
+(same quality preset, Lipschitz bound and cell lattice data). `src/app/controllers/ProceduralTextureLabGpu`
 owns the host-visible/host-coherent buffer. Uploads are revision-gated; when a
-change occurs only the changed regions — the header block, modified 320-byte
+change occurs only the changed regions — the header block, modified 336-byte
 entry records, the definition-graph block when first published and modified
 1760-byte entry-graph records — are copied into the persistent mapping
 (`lastChangedEntries`/`lastUploadBytes` are exposed in the bottom profile
@@ -146,14 +155,19 @@ lab brush to the new lab evaluator (shading uses `procEvaluateLabSampleLod`
   geometry keeps full octave detail):
 
 - **Geometry:** `procLabComputeWeights()` supplies the same spatial blend
-  weights to geometry and shading. The raymarch field path routes through
+  weights to geometry and shading. The plane coordinate along X is normalized
+  by the packed test-plane half span (`proceduralLab.biome.x`); each entry's
+  biome band `region` is feathered inward/outward by its softness and warped by
+  the per-entry distribution noise (`biome.y`), multiplied by `regionIntensity`,
+  then normalized with the organic distribution style. Empty gaps fall back to
+  the background record. The raymarch field path routes through
   `procProceduralBrushGeometry()` (shared with non-Lab procedural geometry),
   while `procLabGeometryDisplacementMeters()` remains the debug/preview helper
   that sums each active entry's true 3D SDF relief field (graph sd or
   `procMaterial3DShiftWorld` legacy fallback) at its own mapping coordinate,
   scale and entry weight. All hot Lab helpers and graph evaluators read the
   active entries/graphs/nodes directly from the binding-46 `proceduralLab`
-  table by index+seed instead of copying 320-byte entries, 288-byte profiles or
+  table by index+seed instead of copying 336-byte entries, 288-byte profiles or
   1,760-byte graph records by value per field sample; the non-Lab profile
   branches in `rmDisplacementParams`/`rmBaseFieldExLip` likewise read only the
   needed `componentB`/`lipParams`/`header` fields from the binding-45 table
@@ -245,15 +259,17 @@ lab scene:
   object rotation; top toolbar with shape/object scale/rotation/reset, camera
   reset, mapping scale/space and preview mode.
 - **Right panel (scrollable):** composition entry list with enable/duplicate/
-  delete, selected entry sliders (coverage/amount, scale, blend
+  delete, selected entry sliders (weight, biome region drag interval + start/end and
+  size/center drag inputs, biome intensity and edge softness, scale, blend
   intensity/softness, random variation, independent seed), collapsible
   Distribution/Noise/Coverage controls, Mapping/Viewer, **GPU SDF Graph
   Studio** (definition inspector, multi-scale sliders, reusable node list and
   add/duplicate/delete/reorder, selected-node op/inputs/params/material/seed
   editor, six per-node material slots, graph reuse from a library pack and
   live validation), Studio Lighting, and the complete collapsible
-  selected-material parameter editor (`widgets/ProceduralSettingsEditor`)
+  selected-material parameter editor (`src/ui/widgets/ProceduralSettingsEditor`)
   exposing every `ProceduralTextureSettings` field.
+- **Biome plane controls:** the default test shape is `Plane` viewed front-on; the selected entry exposes a normalized start/end biome region drag input and dual slider, width/center drag inputs, a biome intensity slider and an edge-softness slider. Combined with the global Organic distribution style, domain warp and transition softness, these produce organic rock → sand → water transitions across the plane X axis.
 - **Bottom panel:** built-in/user preset controls (load, save, save overrides,
   duplicate, delete, rename, restore defaults, randomize), preview mode,
   active/max entry count, background coverage, `[Bench]`-sourced GPU frame and
@@ -263,8 +279,10 @@ lab scene:
 ## Presets
 
 `LabPreset` uses the versioned binary format `PTLABP01`, version
-`kLabPresetVersion = 2` (v2 appends each entry's graph document, graph material
-slots and graph edit/enable flags), implemented in `lab/LabPreset.cpp`. It
+`kLabPresetVersion = 3` (v3 appends each entry's biome region
+start/end/intensity/softness; v2 files still load with full-plane default
+regions; v2 appended each entry's graph document, graph material slots and
+graph edit/enable flags), implemented in `src/geometry/procedural/lab/LabPreset.cpp`. It
 stores viewer shape/object transform/mapping/space, preview mode, every
 distribution/noise/background field, every entry identity/coverage/blend
 setting and the complete `ProceduralTextureSettings` field-by-field, the
@@ -306,7 +324,7 @@ and explicit background coverage.
   entry bytes change), deterministic packing/randomization, built-in presets
   and versioned serialization/error handling, plus all 113 studio definitions,
   graph validation/hash/topology uniqueness, graph GPU packing/fallback, the
-  extended table layout, preset v2 graph round-trips and balanced default studio fill lighting (2654 checks).
+  extended table layout, biome region packing/round-trips, preset v3 biome/graph round-trips and balanced default studio fill lighting (2660 checks).
 - GPU/headless: `scripts/test_procedural_texture_lab.sh` runs the CPU test,
   then the real app for all eight built-in compositions (validation-clean,
   screenshots saved under `logs/procedural_texture_lab/`), the loaded-fallback

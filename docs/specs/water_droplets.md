@@ -10,7 +10,7 @@ terrain SDF, with the water plane and with each other, and are re-seeded every
 
 | Piece | Reused component | Notes |
 |---|---|---|
-| Collision geometry | Octree SDF corner samples | `LocalScene::buildSdfRegionTable` flattens the subtree(s) intersecting the simulation region into `OctreeGpuNode` — the exact node layout the GPU topology pass consumes (`services/OctreeTopologyTypes.hpp`) |
+| Collision geometry | Octree SDF corner samples | `LocalScene::buildSdfRegionTable` flattens the subtree(s) intersecting the simulation region into `OctreeGpuNode` — the exact node layout the GPU topology pass consumes (`src/geometry/octree/topology/OctreeTopologyTypes.hpp`) |
 | Node semantics | entry 0 = world root, `type` 1 = surface / 2 = solid / 0 = empty, `flags` bit0 = leaf, corner bit order `bit2=x, bit1=y, bit0=z`, `INFINITY` = no data | identical to `shaders/computation/octree/OctreeTriangles.comp` |
 | SDF evaluation | root descent + trilinear corner interpolation | `sdfNodeAt` / `sdfAt` / `sdfGradient` in `shaders/includes/physics/WorldSdf.glsl` mirror the walker's arithmetic (documented duplicate: the topology tables are per-chunk and transient, so a world-space query needs its own persistent table) |
 | Particle radius | `Settings::dropletRadius` | the *same* value drives the SDF contact query and the rendered sphere: switching render settings can never change the collision shape |
@@ -77,7 +77,7 @@ One compute pipeline, six passes selected by a push-constant id:
 
 ## Configuration
 
-`Settings` (see `types/Settings.hpp`) + the *Droplets* widget
+`Settings` (see `src/core/settings/Settings.hpp`) + the *Droplets* widget
 (`widgets/DropletsWidget.{hpp,cpp}`): master toggle, count, spawn radius/height,
 particle radius, reset interval, gravity, restitution, friction, damping, IOR,
 solver iterations, substeps, stats readback, "Reset now".

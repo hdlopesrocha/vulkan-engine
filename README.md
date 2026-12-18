@@ -26,7 +26,7 @@ subtraction; see
 
 - **Octree SDF terrain and water** — one raymarch over all terrain layers,
   LOD-locked SDF sun shadows, no shadow maps, and a split trace/shade path.
-- **Procedural SDF Texture Studio (Procedural Texture Lab scene)** — a GPU-only graph studio for all 113 texture packs: individual SDF graphs built from 57 reusable nodes (domain/instancing, primitives, periodic noise, material-aware CSG, multi-scale displacement, weathering/cracks/moss/puddles/rust/corrosion/inclusions/manufacturing defects/lava/mineral realism), per-node material slots, reference-map/metric/quality/validation metadata, node/material editing with live validation, graph reuse, composition of up to 8 independent instances, GPU previews, studio lighting, versioned v2 presets with graph persistence and live table uploads without octree rebuilds; see [docs/specs/procedural_sdf_studio.md](docs/specs/procedural_sdf_studio.md) and [docs/specs/procedural_texture_lab.md](docs/specs/procedural_texture_lab.md).
+- **Procedural SDF Texture Studio (Procedural Texture Lab scene)** — a GPU-only graph studio for all 113 texture packs: individual SDF graphs built from 57 reusable nodes (domain/instancing, primitives, periodic noise, material-aware CSG, multi-scale displacement, weathering/cracks/moss/puddles/rust/corrosion/inclusions/manufacturing defects/lava/mineral realism), per-node material slots, reference-map/metric/quality/validation metadata, node/material editing with live validation, graph reuse, composition of up to 8 independent instances, GPU previews, studio lighting, versioned v3 presets with biome-region/graph persistence, a default front-on Plane test shape with left→right rock/sand/water biome bands and live table uploads without octree rebuilds; see [docs/specs/procedural_sdf_studio.md](docs/specs/procedural_sdf_studio.md) and [docs/specs/procedural_texture_lab.md](docs/specs/procedural_texture_lab.md).
 - **Procedural and real-world worlds** — Main, Open World, Dynamic Materials,
   Lisbon, Madeira, Desert, Test Shape, Music, Lighting, Realism, Surface
   Mapping, SDF Materials and Procedural Texture Lab scenes with heightfield
@@ -122,7 +122,7 @@ subtraction; see
   priority asynchronous compilation and scene prewarming, device-specific
   validated persistent pipeline cache, optional graphics-pipeline-library and
   pipeline-binary paths with automatic fallback, and pipeline diagnostics; see
-  [vulkan/pipeline/README.md](vulkan/pipeline/README.md) and the handbook
+  [src/render/gpu/pipeline/README.md](src/render/gpu/pipeline/README.md) and the handbook
   chapter on pipeline management
   ([docs/handbook/chapters/runtime/06-pipeline-management.tex](docs/handbook/chapters/runtime/06-pipeline-management.tex)).
 - **Editor and tools** — ImGui panels (release builds), Blender export,
@@ -189,8 +189,8 @@ curl -s 'http://localhost:8090/render?format=jpg' -o frame.jpg
 `/state` returns scene/camera/layer/brush state, `/render` captures the real
 Vulkan frame, and `/ws` accepts JSON commands alongside the binary chunk
 stream. The protocol is documented in [docs/specs/agent-api.md](docs/specs/agent-api.md);
-the transport and web viewer live in [server/README.md](server/README.md) and
-[server/web/README.md](server/web/README.md).
+the transport and web viewer live in [src/server/README.md](src/server/README.md) and
+[src/server/web/README.md](src/server/web/README.md).
 
 ## Documentation
 
@@ -221,34 +221,35 @@ top-level API index are in [API.md](API.md); project specifications live under
 | Scene-owned lighting and weather | [docs/specs/scene-lighting.md](docs/specs/scene-lighting.md) |
 | Moon rendering, Moon Illusion and Moonlight | [docs/specs/celestial-sky.md](docs/specs/celestial-sky.md), [handbook ch. 19](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) |
 | Surface texture mapping algorithms and diagnostics | [docs/specs/surface_texture_mapping.md](docs/specs/surface_texture_mapping.md), [handbook ch. 15](docs/handbook/chapters/materials/15-surface-mapping.tex) |
-| Vulkan setup, frame loop, synchronization | [vulkan/README.md](vulkan/README.md), [handbook ch. 5](docs/handbook/chapters/runtime/05-vulkan-runtime.tex) |
-| Unified pipeline management, cache and diagnostics | [vulkan/pipeline/README.md](vulkan/pipeline/README.md), [handbook ch. 6](docs/handbook/chapters/runtime/06-pipeline-management.tex) |
+| Vulkan setup, frame loop, synchronization | [src/render/README.md](src/render/README.md), [handbook ch. 5](docs/handbook/chapters/runtime/05-vulkan-runtime.tex) |
+| Unified pipeline management, cache and diagnostics | [src/render/gpu/pipeline/README.md](src/render/gpu/pipeline/README.md), [handbook ch. 6](docs/handbook/chapters/runtime/06-pipeline-management.tex) |
 | Unified incremental ray traversal and adaptive light transport | [docs/handbook/chapters/geometry/12-ray-visibility-and-transport.tex](docs/handbook/chapters/geometry/12-ray-visibility-and-transport.tex), [shaders/includes/octree/README.md](shaders/includes/octree/README.md) |
 | Octree raymarch, displacement and SVSO | [docs/handbook/chapters/geometry/10-octree-raymarcher.tex](docs/handbook/chapters/geometry/10-octree-raymarcher.tex), [docs/handbook/chapters/materials/17-svso.tex](docs/handbook/chapters/materials/17-svso.tex) |
 | Procedural 3D materials, SDF graph studio and Lab | [docs/specs/procedural_materials.md](docs/specs/procedural_materials.md), [docs/specs/procedural_sdf_studio.md](docs/specs/procedural_sdf_studio.md), [handbook ch. 13–14](docs/handbook/chapters/materials/13-procedural-materials.tex) |
-| Renderer inventory, pass order, culling | [vulkan/renderer/README.md](vulkan/renderer/README.md) |
-| Terrain/water raymarch and SDF shadows | [vulkan/renderer/octree/README.md](vulkan/renderer/octree/README.md) |
-| Sky, atmosphere, clouds, celestial sphere | [vulkan/renderer/sky/README.md](vulkan/renderer/sky/README.md) |
-| Light, weather, seasons and time of day | [weather/README.md](weather/README.md), [lighting/README.md](lighting/README.md) |
-| Post-processing composite | [vulkan/renderer/post/README.md](vulkan/renderer/post/README.md) |
-| Vegetation and impostors | [vulkan/renderer/vegetation/README.md](vulkan/renderer/vegetation/README.md) |
+| Renderer inventory, pass order, culling | [src/render/scene/README.md](src/render/scene/README.md) |
+| Terrain/water raymarch and SDF shadows | [src/render/passes/octree/README.md](src/render/passes/octree/README.md) |
+| Sky, atmosphere, clouds, celestial sphere | [src/render/passes/sky/README.md](src/render/passes/sky/README.md) |
+| Light, weather, seasons and time of day | [src/world/weather/README.md](src/world/weather/README.md), [src/world/lighting/README.md](src/world/lighting/README.md) |
+| Post-processing composite | [src/render/passes/post/README.md](src/render/passes/post/README.md) |
+| Vegetation and impostors | [src/render/passes/vegetation/README.md](src/render/passes/vegetation/README.md) |
 | GLSL sources and shared includes | [shaders/README.md](shaders/README.md) |
-| Octree, tessellation, LOD, threading | [space/README.md](space/README.md) |
-| SDF primitives, operations, effects and painters | [sdf/README.md](sdf/README.md), [painters/README.md](painters/README.md) |
-| GPU services (mixer, video, audio, physics) | [services/README.md](services/README.md) |
-| Application controllers and profiling | [app/README.md](app/README.md) |
-| Scene tabs, loaders and document model | [scenes/README.md](scenes/README.md), [utils/README.md](utils/README.md) |
-| Desert plant system and biome | [docs/specs/plants.md](docs/specs/plants.md), [models/plants/README.md](models/plants/README.md) |
-| Hierarchical material mixing and vegetation rules | [materials/README.md](materials/README.md), [vegetation/README.md](vegetation/README.md), [docs/specs/material_mixing.md](docs/specs/material_mixing.md) |
-| Procedural Texture Lab, composition and presets | [docs/specs/procedural_texture_lab.md](docs/specs/procedural_texture_lab.md), [lab/README.md](lab/README.md), [widgets/README.md](widgets/README.md) |
-| GPU procedural materials and Dynamic Materials scene | [docs/specs/procedural_materials.md](docs/specs/procedural_materials.md), [services/README.md](services/README.md), [widgets/README.md](widgets/README.md), [handbook ch. 13](docs/handbook/chapters/materials/13-procedural-materials.tex) |
-| Input, events, controllers | [events/README.md](events/README.md) |
-| Camera, height fields, geometry | [math/README.md](math/README.md) |
-| Shared plain-data types and settings | [types/README.md](types/README.md) |
-| 3D models, trees and foliage | [models/README.md](models/README.md), [models/tree/README.md](models/tree/README.md) |
-| Font-to-SDF 3D text | [text/README.md](text/README.md), [docs/specs/text-sdf.md](docs/specs/text-sdf.md) |
-| ImGui widgets | [widgets/README.md](widgets/README.md) |
-| Headless/streaming server and agent API | [server/README.md](server/README.md) |
+| Octree, tessellation, LOD, threading | [src/geometry/octree/README.md](src/geometry/octree/README.md) |
+| SDF primitives, operations, effects and painters | [src/geometry/sdf/README.md](src/geometry/sdf/README.md), [src/geometry/brushes/README.md](src/geometry/brushes/README.md) |
+| Procedural catalogs, studio data and audio analysis | [src/geometry/procedural/README.md](src/geometry/procedural/README.md), [src/core/audio/README.md](src/core/audio/README.md) |
+| GPU services (video decode, impostors, topology compute, particles, noise) | [src/render/README.md](src/render/README.md), [src/render/gpu/resources/README.md](src/render/gpu/resources/README.md), [src/render/passes/README.md](src/render/passes/README.md) |
+| Application controllers and profiling | [src/app/README.md](src/app/README.md) |
+| Scene tabs, loaders and document model | [src/world/scenes/README.md](src/world/scenes/README.md), [src/app/scenes/README.md](src/app/scenes/README.md) |
+| Desert plant system and biome | [docs/specs/plants.md](docs/specs/plants.md), [src/world/plants/README.md](src/world/plants/README.md) |
+| Hierarchical material mixing and vegetation rules | [src/geometry/materials/README.md](src/geometry/materials/README.md), [src/world/vegetation/README.md](src/world/vegetation/README.md), [docs/specs/material_mixing.md](docs/specs/material_mixing.md) |
+| Procedural Texture Lab, composition and presets | [docs/specs/procedural_texture_lab.md](docs/specs/procedural_texture_lab.md), [src/geometry/procedural/lab/README.md](src/geometry/procedural/lab/README.md), [src/ui/widgets/README.md](src/ui/widgets/README.md) |
+| GPU procedural materials and Dynamic Materials scene | [docs/specs/procedural_materials.md](docs/specs/procedural_materials.md), [src/geometry/procedural/README.md](src/geometry/procedural/README.md), [src/ui/widgets/README.md](src/ui/widgets/README.md), [handbook ch. 13](docs/handbook/chapters/materials/13-procedural-materials.tex) |
+| Input, events, controllers | [src/core/events/README.md](src/core/events/README.md), [src/ui/input/README.md](src/ui/input/README.md) |
+| Camera, height fields, geometry | [src/core/math/README.md](src/core/math/README.md) |
+| Shared plain-data types and settings | [src/core/types/README.md](src/core/types/README.md) |
+| 3D models, trees and foliage | [src/world/README.md](src/world/README.md), [src/world/trees/README.md](src/world/trees/README.md) |
+| Font-to-SDF 3D text | [src/geometry/text/README.md](src/geometry/text/README.md), [docs/specs/text-sdf.md](docs/specs/text-sdf.md) |
+| ImGui widgets | [src/ui/widgets/README.md](src/ui/widgets/README.md) |
+| Headless/streaming server and agent API | [src/server/README.md](src/server/README.md) |
 | Test scripts and acceptance sweeps | [scripts/README.md](scripts/README.md), [tests/README.md](tests/README.md) |
 | Textures, video, sounds and other assets | [assets/textures/README.md](assets/textures/README.md), [assets/osm/heightmaps/README.md](assets/osm/heightmaps/README.md), [assets/osm/forest/README.md](assets/osm/forest/README.md), [assets/videos/README.md](assets/videos/README.md), [sounds/README.md](sounds/README.md), [assets/fonts/README.md](assets/fonts/README.md), [assets/svg/README.md](assets/svg/README.md) |
 | Release notes | [changelogs/README.md](changelogs/README.md) |

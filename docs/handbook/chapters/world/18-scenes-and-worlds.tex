@@ -18,17 +18,17 @@ every built-in scene type, the real-world DEM/OSM loaders, the \code{World}
 ownership boundary and chunk lifecycle, procedural forest placement, and the
 versioned \file{.scene} bundle. Water, weather/lighting, vegetation and services
 are covered in their own chapters; the folder-level file map and exact
-signatures live in \fpath{scenes/README.md} and \fpath{scenes/API.md}.
+signatures live in \fpath{src/world/scenes/README.md} and \fpath{src/world/scenes/API.md}.
 
 \begin{modulebox}[: Scene and world code map]
-\fpath{scenes/} holds the Vulkan-free documents (\code{Scene},
+\fpath{src/world/scenes/} holds the Vulkan-free documents (\code{Scene},
 \code{LocalScene}, \code{RemoteScene}, \code{SceneEnvironment},
 \code{SceneMaterialTable}) and the application-side managers
 (\code{SceneManager}, \code{SceneTab}, \code{SceneTypeRegistry}), while
-\fpath{world/} owns the \code{World} aggregate that binds a \code{LocalScene}
-to the chunk state machine. \fpath{math/} and \fpath{sdf/primitives/} provide
+\fpath{src/render/scene/world/} owns the \code{World} aggregate that binds a \code{LocalScene}
+to the chunk state machine. \fpath{src/core/math/} and \fpath{src/geometry/sdf/primitives/} provide
 the shared heightfield and \code{SatelliteDistance} fields;
-\fpath{models/} supplies the landmark and OSM mask readers; \fpath{server/}
+\fpath{src/world/} supplies the landmark and OSM mask readers; \fpath{src/server/}
 streams chunk records to \code{RemoteScene}. Application-only manager sources
 are excluded from the headless server build.
 \end{modulebox}
@@ -90,7 +90,7 @@ renderer calls. Its notable contracts are:
 streaming protocol. It connects to the host/port endpoint, downloads a scene
 snapshot, replays chunk records through stub nodes and receives live batches
 on a receiver thread. It is copy-disabled. The \code{World} aggregate in
-\fpath{world/} owns the local \code{LocalScene} and the \code{ChunkManager};
+\fpath{src/render/scene/world/} owns the local \code{LocalScene} and the \code{ChunkManager};
 \code{World::setActiveScene()} selects the non-owning remote scene for the
 renderer once at startup (never mid-frame), and \code{activeScene()} falls
 back to the local scene. The world itself contains no Vulkan code.
@@ -152,7 +152,7 @@ records, rejects empty or duplicate ids and returns the built-ins from
 \code{SceneTypeRegistry::builtins()}. Adding a scene requires registering a
 factory and metadata, not deriving a new manager subclass or editing
 \code{SceneManager}. The registry lives in the application-only portion of
-\fpath{scenes/}.
+\fpath{src/world/scenes/}.
 \end{decisionbox}
 
 \code{SceneManager} owns the tab list, the deferred switch/close/new-tab/load
@@ -366,7 +366,7 @@ scene tasks are destroyed, for example before the renderer unregisters change
 handlers; the destructor does not join pools implicitly.
 
 Chunk rebuilds are asynchronous and follow the state machine in
-\fpath{vulkan/renderer/ChunkState.hpp}:
+\fpath{src/render/scene/ChunkState.hpp}:
 \begin{center}
 \code{Dirty} $\to$ \code{Queued} $\to$ \code{BuildingCPU} $\to$
 \code{UploadingGPU} $\to$ \code{ReadyToSwap} $\to$ live swap.
@@ -412,7 +412,7 @@ until the job stops, preventing dangling octree pointers.
 
 Forests exist in two ownership modes, both sharing the same placement,
 stamping, card and impostor code in \fpath{scenes/BiomeForestBuilder.*}. The
-shared settings record lives in \fpath{scenes/BiomeForestBuildSettings.hpp} as
+shared settings record lives in \fpath{src/world/scenes/BiomeForestBuildSettings.hpp} as
 \code{sceneforest::BuildSettings}; \code{sceneforest::build()} is the common
 build entry point, and \code{SceneForestBuild} wraps it for off-thread scene
 loading.

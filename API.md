@@ -7,7 +7,7 @@ linked from the folder READMEs; start at the documentation map in
 
 ## Executables
 
-### `bin/app` — `main(int argc, char** argv)` (`MyApp.cpp`)
+### `bin/app` — `main(int argc, char** argv)` (`src/app/MyApp.cpp`)
 
 Constructs `MyApp`, applies CLI overrides, then calls `VulkanApp::run()`.
 
@@ -20,7 +20,7 @@ Constructs `MyApp`, applies CLI overrides, then calls `VulkanApp::run()`.
 | `--headless` | Hide the window and UI. |
 | `--hide-window`, `--hide-ui` | Hide only the window or only the ImGui overlay. |
 
-### `bin/server` — `main(int argc, char** argv)` (`server.cpp`)
+### `bin/server` — `main(int argc, char** argv)` (`src/server/main.cpp`)
 
 CPU-only chunk/export server. `--vulkan` re-executes `bin/app` for rendering and
 the live agent API.
@@ -37,12 +37,12 @@ the live agent API.
 ## `MyApp`
 
 `class MyApp : public VulkanApp, public IEventHandler, public scene::SceneHost`
-(declared in `MyApp.hpp`, with its frame orchestration and `main()` in
-`MyApp.cpp`). Owns application state and records the frame; `VulkanApp` owns the
+(declared in `src/app/MyApp.hpp`, with its frame orchestration and `main()` in
+`src/app/MyApp.cpp`). Owns application state and records the frame; `VulkanApp` owns the
 device, swapchain and frame loop. The public POD records it used to nest now
-live one-per-header in [`app/API.md`](app/API.md) (raymarch/sampling results,
-foliage ranges), [`scenes/API.md`](scenes/API.md) (`LandmarkLayer`) and
-[`vulkan/renderer/sceneview/API.md`](vulkan/renderer/sceneview/API.md)
+live one-per-header in [`src/app/API.md`](src/app/API.md) (raymarch/sampling results,
+foliage ranges), [`src/world/scenes/API.md`](src/world/scenes/API.md) (`LandmarkLayer`) and
+[`src/render/passes/sceneview/API.md`](src/render/passes/sceneview/API.md)
 (`SceneViewState`).
 
 - `bool setup() override` — compatibility path: pumps `setupStep()` until the
@@ -77,26 +77,26 @@ Key owned state: `Settings settings`, `SceneRenderer* sceneRenderer`,
 `std::unique_ptr<app::AgentController> agent_` (JSON command queues, with
 `app::AgentContext` borrowing the live state and MyApp callbacks), the layer
 documents and the `RemoteScene`/`LocalScene` selection. Public helpers exposed
-to widgets and loaders are documented in the folder API files for `scenes/`,
-`utils/` and `vulkan/renderer/`.
+to widgets and loaders are documented in the folder API files for `src/world/scenes/`,
+`src/core/io/` and `src/render/scene/`.
 
 ## Folder API index
 
 | Area | API |
 |------|-----|
-| Application, scenes, loaders | [app/API.md](app/API.md), [scenes/API.md](scenes/API.md), [utils/API.md](utils/API.md) |
-| 3D models and trees | [models/API.md](models/API.md), [models/tree/API.md](models/tree/API.md) |
-| Rendering infrastructure | [vulkan/API.md](vulkan/API.md), [vulkan/renderer/API.md](vulkan/renderer/API.md) |
-| Renderers | [vulkan/renderer/octree/API.md](vulkan/renderer/octree/API.md), [sky](vulkan/renderer/sky/API.md), [water](vulkan/renderer/water/API.md), [vegetation](vulkan/renderer/vegetation/API.md), [foliage](vulkan/renderer/foliage/API.md), [post](vulkan/renderer/post/API.md) |
-| Foliage | [models/tree/foliage/API.md](models/tree/foliage/API.md) |
+| Application, scenes, loaders | [src/app/API.md](src/app/API.md), [src/world/scenes/API.md](src/world/scenes/API.md), [src/core/io/API.md](src/core/io/API.md) |
+| 3D models and trees | [src/world/API.md](src/world/API.md), [src/world/trees/API.md](src/world/trees/API.md) |
+| Rendering infrastructure | [src/render/API.md](src/render/API.md), [src/render/scene/API.md](src/render/scene/API.md) |
+| Renderers | [src/render/passes/octree/API.md](src/render/passes/octree/API.md), [sky](src/render/passes/sky/API.md), [water](src/render/passes/water/API.md), [vegetation](src/render/passes/vegetation/API.md), [foliage](src/render/passes/foliage/API.md), [post](src/render/passes/post/API.md) |
+| Foliage | [src/world/trees/foliage/API.md](src/world/trees/foliage/API.md) |
 | Shader interfaces | [shaders/API.md](shaders/API.md), [shaders/includes/API.md](shaders/includes/API.md), [shaders/types/API.md](shaders/types/API.md) |
-| World data | [space/API.md](space/API.md), [sdf/API.md](sdf/API.md), [models/tree/API.md](models/tree/API.md), [math/API.md](math/API.md), [painters/API.md](painters/API.md) |
-| Materials and vegetation rules | [materials/API.md](materials/API.md), [vegetation/API.md](vegetation/API.md) |
-| Surface texture mapping | [mapping/API.md](mapping/API.md), [types/API.md](types/API.md) (`SurfaceMappingMode`, `Settings`) |
-| Scene-owned lights and weather | [lighting/API.md](lighting/API.md), [scenes/API.md](scenes/API.md) |
-| Weather and seasons | [weather/API.md](weather/API.md) |
-| Services and server | [services/API.md](services/API.md), [server/API.md](server/API.md), [server/web/src/API.md](server/web/src/API.md) |
-| UI | [widgets/API.md](widgets/API.md), [events/API.md](events/API.md) |
+| World data | [src/geometry/octree/API.md](src/geometry/octree/API.md), [src/geometry/sdf/API.md](src/geometry/sdf/API.md), [src/world/trees/API.md](src/world/trees/API.md), [src/core/math/API.md](src/core/math/API.md), [src/geometry/brushes/API.md](src/geometry/brushes/API.md) |
+| Materials and vegetation rules | [src/geometry/materials/API.md](src/geometry/materials/API.md), [src/world/vegetation/API.md](src/world/vegetation/API.md) |
+| Surface texture mapping | [src/geometry/mapping/API.md](src/geometry/mapping/API.md), [src/core/types/API.md](src/core/types/API.md) (`SurfaceMappingMode`, `Settings`) |
+| Scene-owned lights and weather | [src/world/lighting/API.md](src/world/lighting/API.md), [src/world/scenes/API.md](src/world/scenes/API.md) |
+| Weather and seasons | [src/world/weather/API.md](src/world/weather/API.md) |
+| Services and server | [src/geometry/procedural/API.md](src/geometry/procedural/API.md), [src/server/API.md](src/server/API.md), [src/server/web/src/API.md](src/server/web/src/API.md) |
+| UI | [src/ui/widgets/API.md](src/ui/widgets/API.md), [src/core/events/API.md](src/core/events/API.md) |
 
 ## Contracts
 
@@ -104,7 +104,7 @@ to widgets and loaders are documented in the folder API files for `scenes/`,
   are non-owning pointers/references configured during boot.
 - Boot is staged and non-blocking: `setupStep()` may return false for many
   frames while uploads/compiles run. Do not call `setup()` in the frame loop.
-- The two executables share `utils/` and `server/`; the CPU-only server must not
+- The two executables share `src/core/io/` and `src/server/`; the CPU-only server must not
   link Vulkan/ImGui code.
 - Keep this file and the folder `API.md` files in sync with public signatures;
   the maintenance rule is in [AGENTS.md](AGENTS.md#documentation).

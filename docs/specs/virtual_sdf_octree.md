@@ -17,7 +17,7 @@ The implementation lives in these files:
 | `shaders/renderer/octree/OctreeRaymarchVirtualTrace.frag` | Separate experimental trace pipeline. It compiles the normal traversal plus the SVSO module and writes the identical three-attachment hit record. |
 | `shaders/renderer/octree/OctreeRaymarchVirtualDebug.frag` | Tiny fullscreen passthrough that displays the diagnostic colour written by the virtual trace (views 138–147) without changing the normal solid/water shading modules. |
 | `vulkan/renderer/octree/OctreeRaymarchRenderer.{hpp,cpp}` | Runtime controls, asynchronous pipeline request, set-3 cache/statistics bindings, per-frame cache clear and lifetime, optional `[SVSO]` statistics readback. |
-| `vulkan/ssbo/VirtualSdfCacheGpu.hpp` | CPU mirror of the 40-byte cache entry and flags (`static_assert`ed). |
+| `src/render/gpu/ssbo/VirtualSdfCacheGpu.hpp` | CPU mirror of the 40-byte cache entry and flags (`static_assert`ed). |
 
 The normal flat/procedural trace and telemetry modules do not include the SVSO
 module and their SPIR-V modules stay within the existing 340,000 B / 600,000 B

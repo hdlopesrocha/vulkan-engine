@@ -11,7 +11,7 @@ algorithms for per-vertex `TextureType::Triplanar` corners:
 
 The algorithm is selected **per material** through
 `MaterialProperties::surfaceMappingMode` (type
-`SurfaceMappingMode` from [`types/SurfaceMappingMode.hpp`](../../types/SurfaceMappingMode.hpp)).
+`SurfaceMappingMode` from [`src/core/types/SurfaceMappingMode.hpp`](../../types/SurfaceMappingMode.hpp)).
 There is no global default mode. The Textures **Materials** tab exposes this as
 **Surface Mapping** (`Triplanar` / `SDF Surface-Following` / `Smoothed Geodesic
 Splines`), and the per-material mode is uploaded in `Material::normalParams.w`
@@ -98,7 +98,7 @@ sample with their own coordinate generator.
 
 ## SDF Surface-Following (Implicit UVs)
 
-### CPU preprocessing (`mapping/detail/SurfaceMappingBuild.cpp`)
+### CPU preprocessing (`src/geometry/mapping/detail/SurfaceMappingBuild.cpp`)
 
 1. `SurfaceMappingManager::notifySceneRevision()` snapshots the enabled Solid
    octrees. `SurfaceMappingSdf` samples their union field with the same
@@ -149,7 +149,7 @@ sample with their own coordinate generator.
 
 ## Smoothed Geodesic Splines (Madan & Levin 2025)
 
-### CPU chart construction (`mapping/detail/SurfaceMappingChartBuilder.cpp`)
+### CPU chart construction (`src/geometry/mapping/detail/SurfaceMappingChartBuilder.cpp`)
 
 1. Chart origins are projected from a world lattice with spacing
    `splineMappingMaxRadius`/placement spacing, nearest-camera first up to 1024

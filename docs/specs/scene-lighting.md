@@ -9,8 +9,8 @@ switching tabs restores that scene's configuration.
 
 | Owner | Type | Contents |
 |---|---|---|
-| `Scene` | `lighting::LightCollection` (`lighting/`) | Stable ids, names, enabled/shadow flags and typed `DirectionalLight`/`PointLight` instances. |
-| `Scene` | `SceneEnvironment` (`scenes/SceneEnvironment.hpp`) | The scene's own `weather::WeatherSystem`, plus authored `SkySettings`, `CloudSettings`, `AtmosphereSettings`, per-layer `WaterSettings` and `WindSettings`. |
+| `Scene` | `lighting::LightCollection` (`src/world/lighting/`) | Stable ids, names, enabled/shadow flags and typed `DirectionalLight`/`PointLight` instances. |
+| `Scene` | `SceneEnvironment` (`src/world/scenes/SceneEnvironment.hpp`) | The scene's own `weather::WeatherSystem`, plus authored `SkySettings`, `CloudSettings`, `AtmosphereSettings`, per-layer `WaterSettings` and `WindSettings`. |
 | `SceneTab` | `World` + `Camera` | One tab maps to one `LocalScene` document (or the remote override), so each tab keeps its lights/weather independently. |
 
 `Scene::lights()` and `Scene::environment()` are the only scene accessors the
@@ -92,7 +92,7 @@ above the horizon), matching the weather model and the Light widget.
 
 ## Lighting Test scene
 
-Registered as `lighting-test` (`scenes/LightingTestLoader.hpp`; `File >
+Registered as `lighting-test` (`src/world/scenes/LightingTestLoader.hpp`; `File >
 Generate Scene > Lighting Test`, a new tab, or `VULKAN_LIGHTING_TEST=1`). The
 geometry is a 1200 x 40 x 1200 ground slab plus a sphere, an axis-aligned box, a
 tilted box, a vertical capsule, a horizontal cylinder and an upright torus, at
