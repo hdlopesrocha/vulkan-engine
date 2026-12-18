@@ -402,7 +402,10 @@ build owns the octree. A widget is a title/icon/visibility wrapper around
 their own UI state. \code{VULKAN_HIDE_UI=1} disables the whole editor and the
 GLFW backend input poll; \code{VULKAN_HIDE_WIDGETS=1} keeps the menu/tab bar
 and scene panes while hiding floating panels (including the Profiling and
-Stats widgets).
+Stats widgets). The main menu bar carries the live controller status at its
+right edge on one line: Keyboard always, plus Gamepad and Wiimote when
+connected, each showing its active CAM/BRU category and subpage; there is no
+separate floating controller-status overlay.
 
 \subsection{Global settings, quality and weather editors}
 

@@ -5972,6 +5972,39 @@ public:
             }
             // Widget menu
             widgetManager.renderMenu();
+
+            // Controller status in a single right-aligned top-bar line:
+            // keyboard always, gamepad and Wiimote when connected.
+            {
+                std::string status;
+                status.reserve(192);
+                auto appendController = [&status](const char* name,
+                                                  const ControllerContext& ctx) {
+                    if (!status.empty()) status += "  |  ";
+                    status += name;
+                    status += ' ';
+                    status += ctx.activeCategory() == PageCategory::CAMERA ? "CAM" : "BRU";
+                    status += ": ";
+                    status += ctx.activeSubpageName();
+                };
+                appendController("Keyboard", controllerManager.keyboardContext);
+                bool gamepadConnected = false;
+                for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
+                    if (glfwJoystickIsGamepad(jid)) { gamepadConnected = true; break; }
+                }
+                if (gamepadConnected)
+                    appendController("Gamepad", controllerManager.gamepadContext);
+                if (nunchukPublisher.isConnected())
+                    appendController("Wiimote", controllerManager.wiimoteContext);
+
+                ImGui::SameLine();
+                const float statusWidth = ImGui::CalcTextSize(status.c_str()).x;
+                const float targetX = ImGui::GetWindowWidth() - statusWidth -
+                                      ImGui::GetStyle().WindowPadding.x - 4.0f;
+                if (targetX > ImGui::GetCursorPosX() + ImGui::GetStyle().ItemSpacing.x)
+                    ImGui::SetCursorPosX(targetX);
+                ImGui::TextUnformatted(status.c_str());
+            }
             ImGui::EndMainMenuBar();
 
             // Scene tab bar: a compact strip directly under the main menu.
@@ -6145,48 +6178,6 @@ public:
                     statsData_.memoryBudgets.push_back(
                         {static_cast<uint64_t>(b.flags), b.usage, b.budget, b.size});
                 }
-            }
-
-            // Small top-right overlay under the main menu bar showing gamepad connection
-            {
-                ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
-                ImGui::SetNextWindowBgAlpha(0.35f);
-                float padding = 10.0f;
-                float y = ImGui::GetFrameHeight() + sceneTabBarHeight + 6.0f; // menu bar + scene tabs
-                ImVec2 disp = ImGui::GetIO().DisplaySize;
-                // anchor by top-right using pivot (1,0)
-                ImGui::SetNextWindowPos(ImVec2(disp.x - padding, y), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
-
-                bool gamepadConnected = false;
-                for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
-                    if (glfwJoystickIsGamepad(jid)) { gamepadConnected = true; break; }
-                }
-                bool wiimoteConnected = nunchukPublisher.isConnected();
-
-                ImGui::Begin("GamepadOverlay", nullptr, flags);
-
-                // Keyboard (always present)
-                {
-                    const char* catLabel = controllerManager.keyboardContext.activeCategory() == PageCategory::CAMERA ? "CAM" : "BRU";
-                    ImGui::Text("Keyboard %s", catLabel);
-                    ImGui::Text("%s", controllerManager.keyboardContext.activeSubpageName().c_str());
-                }
-
-                if (gamepadConnected) {
-                    ImGui::Separator();
-                    const char* catLabel = controllerManager.gamepadContext.activeCategory() == PageCategory::CAMERA ? "CAM" : "BRU";
-                    ImGui::Text("Gamepad %s", catLabel);
-                    ImGui::Text("%s", controllerManager.gamepadContext.activeSubpageName().c_str());
-                }
-
-                if (wiimoteConnected) {
-                    ImGui::Separator();
-                    const char* catLabel = controllerManager.wiimoteContext.activeCategory() == PageCategory::CAMERA ? "CAM" : "BRU";
-                    ImGui::Text("Wiimote %s", catLabel);
-                    ImGui::Text("%s", controllerManager.wiimoteContext.activeSubpageName().c_str());
-                }
-
-                ImGui::End();
             }
         }
 
