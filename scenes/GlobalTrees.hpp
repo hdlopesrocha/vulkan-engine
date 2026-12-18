@@ -53,10 +53,12 @@ public:
     // The app-owned list, in treeLayerId() order (family * 3 + generation).
     const std::vector<std::shared_ptr<Layer>> &layers() const { return layers_; }
 
-    // Starts the CPU build once. Reads only the foliage settings from
-    // `settings`; Main/Open World use a uniform 32 m candidate lattice with a
-    // 5,000/family authored cap (15,000 trees), reduced further by
+    // Starts the CPU build once for the Main tab. Reads only the foliage
+    // settings from `settings`; Main uses a uniform 32 m candidate lattice
+    // with a 5,000/family authored cap (15,000 trees), reduced further by
     // memorySafeTreesPerFamily() when the host does not have enough free RAM.
+    // Open World/Dynamic Materials build scene-local forests on their own
+    // OpenWorldSurface heightmap instead.
     // Tree counts and size caps still come from the same VULKAN_TREE_*
     // environment overrides; an explicit VULKAN_TREES_PER_FAMILY bypasses the
     // host-memory guard. The units are ordered

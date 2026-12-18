@@ -26,6 +26,7 @@
 #include "models/tree/foliage/FoliageSystem.hpp"
 #include "models/tree/species/TreeSpeciesPresets.hpp"
 #include "models/tree/species/TreeSpeciesRegistry.hpp"
+#include "utils/TreeBiomeCatalog.hpp"
 
 namespace {
 
@@ -927,6 +928,52 @@ void testGeometryAndHash() {
           }), "hash distinguishes generation LOD");
 }
 
+void testBiomeCatalogueScale() {
+    const treebiome::Family families[] = {
+        treebiome::Family::Cork,
+        treebiome::Family::Eucalyptus,
+        treebiome::Family::Pine,
+    };
+    bool realistic = true;
+    bool ordered = true;
+    bool leafScales = true;
+    for (treebiome::Family family : families) {
+        const float young = treebiome::worldHeight(family, 0);
+        const float mature = treebiome::worldHeight(family, 1);
+        const float old = treebiome::worldHeight(family, 2);
+        realistic = realistic &&
+                    young >= 3.0f && young <= 10.0f &&
+                    mature >= 10.0f && mature <= 25.0f &&
+                    old >= 16.0f && old <= 35.0f;
+        ordered = ordered && young < mature && mature < old;
+        for (size_t generation = 0; generation < 3; ++generation) {
+            const float height = treebiome::worldHeight(family, generation);
+            const float leaf = treebiome::forestMeshMinSize(family, generation);
+            const tree::TreeParameters params =
+                treebiome::parameters(family, generation);
+            const float expected =
+                std::clamp(height * 0.05f, 0.35f, 1.70f);
+            leafScales = leafScales &&
+                         std::fabs(leaf - expected) < 1.0e-6f &&
+                         std::fabs(params.meshMinSize - leaf) < 1.0e-6f &&
+                         leaf >= 0.35f && leaf <= 1.70f;
+        }
+    }
+    for (size_t generation = 0; generation < 3; ++generation) {
+        ordered = ordered &&
+                  treebiome::worldHeight(treebiome::Family::Eucalyptus,
+                                         generation) >
+                      treebiome::worldHeight(treebiome::Family::Cork,
+                                             generation) &&
+                  treebiome::worldHeight(treebiome::Family::Cork, generation) >
+                      treebiome::worldHeight(treebiome::Family::Pine,
+                                             generation);
+    }
+    check(realistic, "biome catalogue heights are realistic metres");
+    check(ordered, "biome catalogue ages grow and family heights are ordered");
+    check(leafScales, "forest mesh leaf size scales with metre tree height");
+}
+
 } // namespace
 
 int main() {
@@ -938,6 +985,7 @@ int main() {
     testBranchingAndLod();
     testFoliageArchitectures();
     testGeometryAndHash();
+    testBiomeCatalogueScale();
     std::printf("procedural_tree_framework_test: %d checks, %d failures\n",
                 checks, failures);
     return failures == 0 ? 0 : 1;

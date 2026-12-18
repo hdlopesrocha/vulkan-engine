@@ -67,13 +67,14 @@ void GlobalTrees::start(const Settings &settings) {
     parameters.prioritizeView = true;
     parameters.preferredCenter = glm::vec3(0.0f);
     parameters.vegetation = vegetationContext_;
-    // Main/Open World use the same one-candidate-per-32 m-cell density as the
-    // mapped scene forests. The app-global map has no OSM mask, so the
+    // Main uses the same one-candidate-per-32 m-cell density as the mapped
+    // scene forests. The app-global map has no OSM mask, so the
     // material/forest-potential gates select the lattice cells. Keep the
     // environment override authoritative. The authored cap is additionally
-    // clamped by the host-memory guard so a 5,000/family Open World request
-    // cannot exhaust a workstation that is already running the editor + GPU
-    // driver; see memorySafeTreesPerFamily().
+    // clamped by the host-memory guard so a 5,000/family request cannot
+    // exhaust a workstation that is already running the editor + GPU driver;
+    // see memorySafeTreesPerFamily(). Open World builds its own scene-local
+    // forest from the OpenWorldSurface heightmap instead.
     parameters.fullDensity = true;
     if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
         std::getenv("VULKAN_NO_TREES") == nullptr) {

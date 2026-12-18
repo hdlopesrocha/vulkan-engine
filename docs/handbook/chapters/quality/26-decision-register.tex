@@ -71,7 +71,7 @@ ADR-16 & \statusCurrent & The sky renders through a view-independent equirectang
 ADR-17 & \statusCurrent & Water layers are octree roots shaded in the shared raymarch body; compact secondary water hits and explicit lobes replace a raster water pass. & \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{vulkan/renderer/water/}. \\
 ADR-18 & \statusCurrent & Live grass placement is the CPU \code{VegetationSampler} over the published raymarch table; the GPU placement compute shader is retained as a reference path, not dispatched. & \fpath{app/VegetationSampler}, \fpath{shaders/computation/vegetation/VegetationPlacement.comp}. \\
 ADR-19 & \statusCurrent & Trees use a shared local-space leaf-card template per model plus a 12$\times$4 impostor atlas per family/generation for near/far hand-off; card bytes scale with models, not trees. & \fpath{utils/TreeImpostor}, \fpath{vulkan/renderer/foliage/}, \fpath{utils/LayerImpostor}. \\
-ADR-20 & \statusCurrent & Forest ownership splits app-global trees (Main/Open World) from scene-local forests (Lisbon/Madeira), bounded by a node cap, a 32\,m placement lattice and a RAM guard with a 15{,}000 measured ceiling. & \fpath{scenes/GlobalTrees}, \fpath{scenes/BiomeForestBuilder}, \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex}. \\
+ADR-20 & \statusCurrent & Forest ownership splits app-global trees (Main) from scene-local forests (Lisbon/Madeira/Open World/Dynamic Materials on their own heightmaps), bounded by a node cap, a 32\,m placement lattice, realistic metre tree heights/height-scaled leaves and a RAM guard with a 15{,}000 measured ceiling. & \fpath{scenes/GlobalTrees}, \fpath{scenes/BiomeForestBuilder}, \fpath{scenes/OpenWorldTerrainConfig}, \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex}. \\
 ADR-21 & \statusCurrent & GPU Surface Nets places cell vertices at the conserved mass point; QEF/mass-point solving remains in the CPU/export path. & \fpath{shaders/includes/octree/SdfCell.glsl}, \fpath{shaders/computation/octree/OctreeTriangles.comp}. \\
 ADR-22 & \statusExperimental & Shared Virtual SDF Octree (SVSO) is an opt-in, default-off separate trace pipeline with honest smoke measurements showing no net speedup. & \fpath{shaders/includes/octree/VirtualSdfOctree.glsl}, \fpath{docs/specs/virtual_sdf_octree.md}. \\
 ADR-23 & \statusCurrent & A headless POSIX HTTP/WS agent server with queued render-thread commands and chunk streaming; tiled scene windows give each pane an independent \code{SceneViewRenderer}. & \fpath{server/}, \fpath{app/AgentController}, \fpath{vulkan/renderer/sceneview/}. \\
@@ -442,19 +442,22 @@ per-instance SDF/card budgets. \textbf{Evidence:}
 \fpath{docs/specs/foliage.md}.
 
 \paragraph{ADR-20 --- Split global/scene forests with explicit memory caps (\statusCurrent).}
-\textbf{Context:} Main/Open World share one generated forest that should be
-adopted by terrain tabs, while Lisbon/Madeira place forests inside real OSM
-woodland masks; forest density can exhaust host RAM, device VRAM or the
-raymarch node table. \textbf{Decision:} \code{GlobalTrees} owns the shared
-Main/Open World layers (ids 3--11) and starts lazily when adopted;
-Lisbon/Madeira use scene-local \code{SceneForestBuild} jobs driven by their own
-DEM height function and OSM woodland mask on a 32\,m cell lattice. Forest SDF
-detail is bounded by the 7{,}340{,}032-node table cap (96 bytes per node,
-three slots); leaf cards are shared per model; authored defaults
-(13{,}100/family for Lisbon/Madeira, 5{,}000/family for GlobalTrees) pass
-through \code{memorySafeTreesPerFamily()}, which budgets at most a quarter of
-physical RAM and half of available memory at 768\,KiB per tree and clamps to
-the measured 15{,}000-tree complete-render ceiling. Explicit
+\textbf{Context:} Main uses one generated forest adopted by Main/loaded-file
+tabs, while Lisbon/Madeira place forests inside real OSM woodland masks and
+Open World/Dynamic Materials need forests on their real-world terrain
+heightmap; forest density can exhaust host RAM, device VRAM or the raymarch
+node table. \textbf{Decision:} \code{GlobalTrees} owns the shared Main layers
+(ids 3--11) and starts lazily when adopted; Lisbon/Madeira use scene-local
+\code{SceneForestBuild} jobs driven by their own DEM height function and OSM
+woodland mask, and Open World/Dynamic Materials use the same late-bound
+pipeline on their shared real-world \code{OpenWorldSurface} heightmap, all on a
+32\,m cell lattice. Tree heights are realistic metres with height-scaled
+forest leaves. Forest SDF detail is bounded by the 7{,}340{,}032-node table cap
+(96 bytes per node, three slots); leaf cards are shared per model; authored
+defaults (13{,}100/family for Lisbon/Madeira, 5{,}000/family for Main/Open
+World) pass through \code{memorySafeTreesPerFamily()}, which budgets at most a
+quarter of physical RAM and half of available memory at 768\,KiB per tree and
+clamps to the measured 15{,}000-tree complete-render ceiling. Explicit
 \code{VULKAN_TREES_PER_FAMILY} bypasses the guard for measurement.
 \textbf{Consequences:} no configuration at 7{,}200 or above preserves full
 native forest SDF detail under the current cap; placement on the historical

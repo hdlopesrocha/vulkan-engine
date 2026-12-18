@@ -43,6 +43,7 @@ digraph G {
   "tests" -> "services" [penwidth="1.43", label="6"];
   "tests" -> "text" [penwidth="1.48", label="8"];
   "tests" -> "types" [penwidth="1.24", label="2"];
+  "tests" -> "utils" [penwidth="1.24", label="2"];
   "tests" -> "vulkan" [penwidth="1.39", label="5"];
   "tests" -> "weather" [penwidth="1.46", label="7"];
   "text" -> "math" [penwidth="1.35", label="4"];

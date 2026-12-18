@@ -48,10 +48,11 @@ struct SceneType {
     // roots otherwise multiply every primary/secondary ray budget and can push
     // a test capture past the GPU watchdog).
     bool globalForest = true;
-    // Build a scene-local biome forest on this scene's own terrain (Lisbon and
-    // Madeira). The layers are created before the content build and stamped by
-    // the loader with its DEM height function, so the trees follow the real
-    // terrain instead of the shared Main placement.
+    // Build a scene-local biome forest on this scene's own terrain (Lisbon,
+    // Madeira, Open World and Dynamic Materials). The layers are created
+    // before the content build and stamped by the loader with its own height
+    // function (DEM/OSM mask or the real-world OpenWorld surface), so trees
+    // follow the rendered terrain instead of the shared Main placement.
     bool sceneForest = false;
 };
 

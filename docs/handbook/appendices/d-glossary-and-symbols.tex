@@ -156,7 +156,7 @@ LROC lunar maps & Real albedo, normal and packed surface maps of the Moon loaded
 Vegetation clump field & Deterministic world-space field \code{vegetation::clumpAt(x,y,z)} in $[0.55,1]$ (debug view 115 shows 0.45--1 display range) multiplying grass placement probability to make natural clumps/clearings. Shared by CPU sampler and GLSL view. & \fpath{utils/VegetationClump.hpp}, \fpath{app/VegetationSampler.cpp} \\
 Leaf-card template & Shared local-space set of quad cards built once per tree/plant model; placed trees store compact transforms instead of duplicating world-space card geometry. & \fpath{models/tree/foliage/}, \fpath{vulkan/renderer/foliage/} \\
 Impostor atlas / three-level LOD & Baked 12$\times$4 view colour+shading atlas per tree family and generation used for far billboards; near real SDF geometry, mid instanced leaf cards and far impostors hand off with independent Render/Impostor gates. & \fpath{utils/LayerImpostor.*}, \fpath{scripts/build_leaf_atlas.sh} \\
-Global vs scene-local forest & \code{GlobalTrees} shares nine tree layers (ids 3--11) across Main/Open World tabs; Lisbon and Madeira own scene-local forests built inside OSM woodland masks. & \fpath{scenes/GlobalTrees.*}, \fpath{scenes/BiomeForestBuilder.*} \\
+Global vs scene-local forest & \code{GlobalTrees} shares nine tree layers (ids 3--11) across Main/loaded-file tabs; Lisbon, Madeira, Open World and Dynamic Materials own scene-local forests built on their own DEM or real-world OpenWorld surface heightmaps. & \fpath{scenes/GlobalTrees.*}, \fpath{scenes/BiomeForestBuilder.*}, \fpath{scenes/OpenWorldTerrainConfig.*} \\
 \bottomrule
 \end{longtable}
 

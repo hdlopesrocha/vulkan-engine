@@ -157,21 +157,23 @@ selected silhouette is visible even before the octree restamp completes.
 ### Scene files
 
 The current `.scene` format stores octree nodes only; it does not serialize
-`TreeParameters` or impostor/leaf-card assets. The nine **Main/Open World** tree
-layers are app-global: `MyApp` owns them, those tabs adopt the same `Layer`
-objects, and they are not written into the bundle. `LocalScene::save` skips
-them; `LocalScene::load` keeps the live globals and appends the saved per-scene
-layers after the reserved tree-id range. Legacy V2 bundles that still carry the
-nine tree layers at positions 3..11 consume their streams without installing
-scene-local duplicates (V3 bundles omit them entirely). A saved tree therefore
-keeps its baked branch SDF geometry and per-node material/tint, but re-opening
-the file does not rebuild the global forest or the leaf-card assets — they are
-generated at startup.
+`TreeParameters` or impostor/leaf-card assets. The nine **Main** tree layers are
+app-global: `MyApp` owns them, Main (and an unknown/loaded file without its own
+forest) adopts the same `Layer` objects, and they are not written into the
+bundle. `LocalScene::save` skips them; `LocalScene::load` keeps the live globals
+and appends the saved per-scene layers after the reserved tree-id range. Legacy
+V2 bundles that still carry the nine tree layers at positions 3..11 consume
+their streams without installing scene-local duplicates (V3 bundles omit them
+entirely). A saved tree therefore keeps its baked branch SDF geometry and
+per-node material/tint, but re-opening the file does not rebuild the global
+forest or the leaf-card assets — they are generated at startup.
 
-Lisbon and Madeira use **scene-local** forest layers at the same ids/names
-instead of the shared layers. They are ordinary per-scene layers: a saved
-bundle stores their branch SDF, and a reload keeps the geometry but not the
-baked impostor/leaf-card assets (the loader is not re-run for a file load).
+Lisbon, Madeira, Open World and Dynamic Materials use **scene-local** forest
+layers at the same ids/names instead of the shared layers. They are ordinary
+per-scene layers: a saved bundle stores their branch SDF, and a reload keeps
+the geometry but not the baked impostor/leaf-card assets (the loader is not
+re-run for a file load). Open World's scene-local forest uses the same
+real-world `OpenWorldSurface` heightmap and map dimensions as its terrain.
 
 ## Species-driven framework
 
@@ -299,18 +301,18 @@ three families × three generations:
 | Pine | `LAYER_PINE_YOUNG` | `LAYER_PINE_MATURE` | `LAYER_PINE_OLD` |
 
 The layers are marked `Layer::isGlobal()` and shared by every `LocalScene` whose
-`SceneType::globalForest` is true (Main and Open World; an unknown/loaded file
-also adopts them). `LocalScene::addGlobalLayers` keeps their dense ids at
-positions 3..11. Global layers are skipped by `resetAllLayers`, `stopPools`,
-`save` and `removeLayer`, so switching or closing a tab never clears the forest.
+`SceneType::globalForest` is true (Main; an unknown/loaded file also adopts
+them). `LocalScene::addGlobalLayers` keeps their dense ids at positions 3..11.
+Global layers are skipped by `resetAllLayers`, `stopPools`, `save` and
+`removeLayer`, so switching or closing a tab never clears the forest.
 `GlobalTrees` stops the nine octree pools once at shutdown.
 
 `GlobalTrees::start` is called lazily by `MyApp` when the first tab that adopts
-the shared layers is created (Main/Open World or a loaded file), so
-Lisbon/Madeira/Test tabs never build it. A loaded `.scene` file that already
-contains scene-local forest layers keeps them; a legacy file without them
-adopts the shared layers, preserving the pre-scene-forest behavior. The CPU build matches the Main terrain
-inputs exactly
+the shared layers is created (Main or a loaded file), so Lisbon/Madeira/Open
+World/Dynamic Materials/Test tabs never build it. A loaded `.scene` file that
+already contains scene-local forest layers keeps them; a legacy file without
+them adopts the shared layers, preserving the pre-scene-forest behavior. The
+CPU build matches the Main terrain inputs exactly
 (`GradientPerlinSurface(2048, 1/(256*32), -64)`, map sphere radius 4096, height
 tile 32) and never touches a scene or the GPU. A background `std::thread`
 resolves the shared tree-model cache, finds the biome groves, then stamps each
@@ -319,12 +321,16 @@ parallel phase. `MyApp::pollGlobalTrees` publishes the result
 from `postSubmit` once the renderers exist: it attaches each
 `LayerImpostor`/`LayerFoliage`, marks the raymarch table dirty and re-uploads
 the billboard/card assets. Scene content loading never waits for the forest, so
-the Main terrain finishes loading while the trees are still baking.
+the Main terrain finishes loading while the trees are still baking. Tree world
+heights are realistic metres from `treebiome::worldHeight` (cork oak 6/12/18 m,
+eucalyptus 9/20/34 m, pine 5/10/16 m young/mature/old); each forest-LOD octree
+leaf is `clamp(height × 0.05, 0.35, 1.70)` m so the smaller trees keep the
+historical detail ratio.
 
 ### Shared tree-model cache
 
 `MyApp` owns one `sceneforest::BiomeTreeCache` for the app lifetime. The first
-forest that needs trees—Main/Open World, Lisbon or Madeira—generates the nine
+forest that needs trees—Main, Lisbon, Madeira or Open World—generates the nine
 family/generation `TreeHandler` models and bakes their `LayerImpostorAtlas`
 data once (about 10–12 s on the Renoir host, bounded by
 `VULKAN_TREE_BAKE_UNITS`). Every later scene forest reuses the same immutable
@@ -346,19 +352,26 @@ scene builders log `[load] <scene> forest instances` instead of a bake. The
 first forest's model parameters (seed/caps/foliage tint) define the shared
 atlas; per-scene `FoliageSettings` still drive the leaf-card vectors.
 
-### Scene-local forests (Lisbon, Madeira)
+### Scene-local forests (Lisbon, Madeira, Open World, Dynamic Materials)
 
 `scenes/BiomeForestBuilder.hpp/.cpp` exposes the same placement and stamp
 pipeline as `GlobalTrees` without owning layers, using the cache above.
 `MyApp` creates the nine scene-local layers before the content build
-(`SceneType::sceneForest`), and the loader calls `sceneforest::build` with the
-scene's own `SatelliteDistance` height function and map volume. The builder
-resets each target octree to the terrain's root cube, places the groves on the
-real DEM (including the `LandBrush` material bands and slope gate), creates the
+(`SceneType::sceneForest`), and the loader calls `sceneforest::build` (or
+`SceneForestBuild::launch` for the late-bound loaders) with the scene's own
+height function and map volume. Lisbon and Madeira use `SatelliteDistance` and
+their real DEM/OSM mask; Open World and Dynamic Materials use the shared
+`OpenWorldSurface` heightmap built from `OpenWorldTerrainConfig` (8,192 m
+square, 512 m relief, 16 m column grid), an aligned 8,192 m root cube and the
+unmasked full-density 32 m eligible-cell lattice with a 5,000/family request
+reduced by the memory guard, so the realistic-metre trees sit on the rendered
+terrain instead of Main's heightmap. The builder resets each target octree to
+the terrain's root cube, places the groves on the heightmap, creates the
 per-scene impostor/leaf-card instances from the cached models, stamps the tree
-SDF and returns the assets as loader bindings. The default is 36 trees per
-family (108 total) and can be changed with `VULKAN_TREES_PER_FAMILY`;
-`VULKAN_NO_TREES=1` skips both forest modes.
+SDF and returns the assets as loader bindings (or late-binds through
+`SceneForestLateBinding`). `makeBuildSettings()` defaults to 36 trees per
+family; Lisbon/Madeira request 13,100 and Main/Open World 5,000, and all can be
+changed with `VULKAN_TREES_PER_FAMILY`; `VULKAN_NO_TREES=1` skips every forest.
 
 Each layer generates exactly **one** tree (`tree::TreeHandler`) and reuses that
 same skeleton and foliage clusters at every one of its instances; only the
@@ -438,10 +451,13 @@ changes density, spacing, clustering and scale without touching the placement
 code. The design note is [material_mixing.md](material_mixing.md); the types
 live in [vegetation/](../../vegetation/README.md).
 
-The default budget is **36 trees per family** (108 total) over three groves
-per family. Every generation layer uses a lightweight forest LOD: 6 m octree
-leaf, 180 branch-node cap / 120 foliage clusters for cork, 210 nodes /
-100 clusters for eucalyptus, and 210 nodes / 110 clusters for pine. The
+The base `BuildSettings` budget is **36 trees per family** (108 total) over
+three groves per family; scene loaders override it (Main/Open World 5,000/family
+before the memory guard, Lisbon/Madeira 13,100/family). Every generation layer
+uses a lightweight forest LOD with a height-scaled octree leaf
+(`clamp(height × 0.05, 0.35, 1.70)` m for the realistic 5–34 m tree heights),
+180 branch-node cap / 120 foliage clusters for cork, 210 nodes / 100 clusters
+for eucalyptus, and 210 nodes / 110 clusters for pine. The
 octree carries branches only; the foliage clusters drive instanced leaf cards
 and the far impostor bake. The terrain
 alone occupies about **464,502** raymarch-table nodes; the nine branch-only
@@ -578,7 +594,8 @@ one-apply-per-segment loop over the same capsules:
 | Paper 6b conical (471) | 471 | 1 | 277 ms | 109 ms | 2.5x |
 | Paper 3a dense (412) | 412 | 1 | 185 ms | 107 ms | 1.7x |
 
-Forest LOD (6 m leaf, 150 m tree, world-scale layer root): Cork Oak Old
+Historical forest-LOD benchmark (former 6 m leaf / 150 m tree scale,
+world-scale layer root): Cork Oak Old
 590 -> 245 ms (2.4x), Paper 6b 325 -> 134 ms (2.4x), Paper 3a 224 -> 150 ms
 (1.5x). Collecting the capsules and building the union/BVH costs about 0.2 ms
 per tree, so the reduction is in the octree work: one write lock, one descent

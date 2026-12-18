@@ -546,7 +546,7 @@ Owner & Data and lifetime \\
 \code{Scene} / \code{SceneTab} & Layers, lights (\code{LightCollection}) and weather/environment (\code{SceneEnvironment}). Each tab keeps its own configuration; switching mirrors live blocks into the outgoing document and restores the incoming one. \\
 \code{SceneManager} & Tabs, per-tab world/camera, content build thread, deferred requests and content state. Application-only; excluded from the headless server. \\
 \code{SceneViewRenderer} & Private renderer stack and GPU targets for one tiled pane; CPU table is built on demand and shared table revisions are reused. \\
-\code{GlobalTrees} & App-owned shared tree layers (ids 3--11) for Main/Open World; adopted by reference by terrain tabs and never serialized as per-scene layers. Lisbon and Madeira use scene-local forests instead. \\
+\code{GlobalTrees} & App-owned shared tree layers (ids 3--11) for Main; adopted by reference by Main/loaded-file tabs and never serialized as per-scene layers. Lisbon, Madeira, Open World and Dynamic Materials use scene-local forests instead. \\
 \bottomrule
 \end{tabularx}
 \caption{Scene document, tab, window and shared-layer ownership.}

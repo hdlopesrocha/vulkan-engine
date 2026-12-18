@@ -1202,7 +1202,7 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
               });
 
     // Concentrate the budget into a few compact groves. A 12-tree stand is
-    // dense at the 90-155 m family heights; splitting the same budget over many
+    // dense at the 5-34 m family heights; splitting the same budget over many
     // large patches would make every stand read as isolated trees.
     const size_t maxPatchCount = std::min(
         kMaxPatches, std::max<size_t>(1, maxTrees / 12));

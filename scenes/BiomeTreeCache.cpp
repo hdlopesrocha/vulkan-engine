@@ -61,7 +61,7 @@ tree::TreeParameters parametersForUnit(const BuildSettings& settings,
         // Forest generation LOD for the species path: keep silhouettes while
         // bounding per-model node/cluster memory like the legacy LOD.
         p.generationLod = tree::TreeGenerationLod::Medium;
-        p.meshMinSize = 6.0f;
+        p.meshMinSize = treebiome::forestMeshMinSize(family, generation);
         p.maxNodes = std::min(p.maxNodes, 220);
         p.foliage.maxClusters = std::min(p.foliage.maxClusters, 180);
     } else {

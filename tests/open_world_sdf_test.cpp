@@ -11,6 +11,7 @@
 #include <glm/glm.hpp>
 
 #include "../math/OpenWorldSurface.hpp"
+#include "../scenes/OpenWorldTerrainConfig.hpp"
 #include "../math/geometry/BoundingCube.hpp"
 #include "../math/geometry/ContainmentType.hpp"
 #include "../math/geometry/Transformation.hpp"
@@ -480,6 +481,65 @@ int main() {
         check(finite, "erosion-mimic heights are finite");
         check(erosionDiffers, "ridge erosion strength changes the mountain field");
     }
+
+    // ── Open World real-world terrain scale ───────────────────────────────
+    check(OpenWorldTerrainConfig::kTileSize == 16.0f &&
+              OpenWorldTerrainConfig::kTiles == 512 &&
+              OpenWorldTerrainConfig::kMapSize == 8192.0f &&
+              OpenWorldTerrainConfig::kHalfExtent == 4096.0f,
+          "OpenWorld config: 8.192 km square map at 16 m tiles");
+    const OpenWorldSurface::Parameters worldParams =
+        OpenWorldTerrainConfig::terrainParameters();
+    check(worldParams.amplitude == 512.0f &&
+              worldParams.frequency == 1.0f / 4096.0f &&
+              worldParams.offset == -16.0f &&
+              worldParams.ridgeAmplitude == 160.0f &&
+              worldParams.flattenOpenFields && worldParams.ridgedMountains,
+          "OpenWorld config: real-world metre relief and erosion-mimic ridges");
+    const BoundingBox worldBox(
+        glm::vec3(-OpenWorldTerrainConfig::kHalfExtent,
+                  OpenWorldTerrainConfig::kMinY,
+                  -OpenWorldTerrainConfig::kHalfExtent),
+        glm::vec3(OpenWorldTerrainConfig::kHalfExtent,
+                  OpenWorldTerrainConfig::kMaxY,
+                  OpenWorldTerrainConfig::kHalfExtent));
+    const OpenWorldSurface worldSurface(worldParams, worldBox, 16.0f);
+    float worldMin = 1.0e9f;
+    float worldMax = -1.0e9f;
+    int worldSamples = 0;
+    int worldLand = 0;
+    int worldOcean = 0;
+    int worldFlat = 0;
+    bool worldFinite = true;
+    for (int gz = -32; gz <= 32; ++gz) {
+        for (int gx = -32; gx <= 32; ++gx) {
+            const float x = static_cast<float>(gx) * 128.0f;
+            const float z = static_cast<float>(gz) * 128.0f;
+            const float h = worldSurface.getHeightAt(x, z);
+            if (!std::isfinite(h)) worldFinite = false;
+            worldMin = std::min(worldMin, h);
+            worldMax = std::max(worldMax, h);
+            ++worldSamples;
+            if (h > 0.5f) ++worldLand;
+            if (h < -0.5f) ++worldOcean;
+            if (std::fabs(h - OpenWorldTerrainConfig::kFlattenTargetOffset) <
+                0.5f)
+                ++worldFlat;
+        }
+    }
+    check(worldFinite, "OpenWorld real-world heights are finite");
+    check(worldSamples == 65 * 65, "OpenWorld real-world grid evaluated");
+    check(worldMin > -100.0f && worldMax > 250.0f && worldMax < 700.0f,
+          "OpenWorld real-world relief stays in plausible metre bounds");
+    check(worldLand > worldSamples / 2 && worldOcean > 0,
+          "OpenWorld real-world map has land and ocean");
+    check(worldFlat > 0,
+          "OpenWorld real-world heightmap keeps biome-gated flat fields");
+    check(worldSurface.distance(glm::vec3(
+              0.0f, OpenWorldTerrainConfig::kMaxY - 1.0f, 0.0f)) > 0.0f &&
+              worldSurface.distance(glm::vec3(
+                  0.0f, OpenWorldTerrainConfig::kMinY + 1.0f, 0.0f)) < 0.0f,
+          "OpenWorld real-world map box brackets the terrain surface");
 
     // ── CPU trilinear normal mirrors the GPU SdfCell convention ───────────
     // Corner bit2=x, bit1=y, bit0=z. f(local) = y*(1 + x + 3z) has distinct

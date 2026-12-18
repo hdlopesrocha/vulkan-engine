@@ -294,9 +294,10 @@ On the development host, replacing one \code{Octree::apply()} per branch with
 one whole-tree union changed Cork Oak Old (922 branches) from 459 ms to
 173 ms (2.6 times), Paper 6b conical (471 branches) from 277 ms to 109 ms
 (2.5 times) and Paper 3a dense (412 branches) from 185 ms to 107 ms (1.7
-times). Forest LOD measurements at a 6 m leaf similarly reduced Cork Oak Old
-from 590 ms to 245 ms, Paper 6b from 325 ms to 134 ms and Paper 3a from
-224 ms to 150 ms. Stored node counts changed only by a handful of nodes on
+times). Historical forest-LOD measurements at the former 6 m leaf / 150 m tree scale
+similarly reduced Cork Oak Old from 590 ms to 245 ms, Paper 6b from 325 ms to
+134 ms and Paper 3a from 224 ms to 150 ms; current forest leaves scale with
+the realistic metre tree heights. Stored node counts changed only by a handful of nodes on
 the same root; near-surface occupancy was identical outside points within
 0.03 m of the zero crossing. The union's BVH keeps each distance/corner
 query local to nearby capsules, and collecting capsules costs about 0.2 ms
@@ -309,12 +310,16 @@ The app-owned \code{BiomeTreeCache} generates and bakes the nine biome tree
 models once (three families times three generations) and returns an immutable
 set of \code{BiomeTreeModel} entries, each holding the \code{TreeHandler} and
 its shared \code{LayerImpostorAtlas}. The first forest that needs trees pays
-the one-time generation and impostor bake; Main/Open World, Lisbon and Madeira
-then only place instances, build per-layer leaf-card templates and stamp the
-SDF. The cache is thread-safe with cancellation and its build concurrency is
-bounded by \code{VULKAN_TREE_BAKE_UNITS}. \code{GlobalTrees} owns the shared
-Main/Open World layers; Lisbon and Madeira create scene-local layers with
-the same ids 3..11, as described in the scenes and worlds chapter.
+the one-time generation and impostor bake; Main, Lisbon, Madeira and Open
+World then only place instances, build per-layer leaf-card templates and stamp
+the SDF. The cache is thread-safe with cancellation and its build concurrency
+is bounded by \code{VULKAN_TREE_BAKE_UNITS}. \code{GlobalTrees} owns the shared
+Main layers; Lisbon, Madeira, Open World and Dynamic Materials create
+scene-local layers with the same ids 3..11, as described in the scenes and
+worlds chapter. Tree catalogue heights are realistic metres
+(\code{treebiome::worldHeight}: cork oak 6/12/18 m, eucalyptus 9/20/34 m, pine
+5/10/16 m young/mature/old) and the forest-LOD octree leaf scales with height
+(\code{clamp(height × 0.05, 0.35, 1.70)} m).
 
 \code{sceneforest::build()} is the shared placement and stamp entry point. It
 resolves the cached models, calls \code{treeimpostor::findBiomeForests} to
@@ -339,11 +344,13 @@ total to the measured 15,000-tree complete-render ceiling, which is the
 default fallback cap when a scene requests more. The guard logs a
 memory warning only when it lowers the request; \code{VULKAN_TREE_MEMORY_BUDGET_MB}
 and \code{VULKAN_TREE_MEMORY_GUARD=0} tune it, while an explicit
-\code{VULKAN_TREES_PER_FAMILY} bypasses it for density sweeps. Global Main
-and Open World request 5,000 trees per family through this guard; Main's
-procedural gates expose about 760 eligible cells and the default fills 713
-trees. Lisbon and Madeira request 13,100 trees per family (39,300 total)
-before the guard reduces the count on a given host.
+\code{VULKAN_TREES_PER_FAMILY} bypasses it for density sweeps. Main and the
+scene-local Open World forest request 5,000 trees per family through this
+guard; Main's procedural gates expose about 760 eligible cells and the default
+fills 713 trees, while Open World's real-world terrain heightmap exposes
+thousands of eligible 32 m cells so the host memory guard (or the 15,000-tree
+ceiling) determines its population. Lisbon and Madeira request 13,100 trees
+per family (39,300 total) before the guard reduces the count on a given host.
 
 \subsection{Measured forest scaling and the node-table wall}
 

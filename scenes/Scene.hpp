@@ -55,8 +55,9 @@ constexpr size_t treeFamilyOfLayer(Layer::Id id) {
 }
 
 // Scene-local desert plant layers: four plant families x two generations,
-// owned by the Desert scene loader (never global; Main/Open World adopt only
-// the tree range 3..11). The reserved ids sit after the Lisbon landmark range
+// owned by the Desert scene loader (never global; Main adopts only the tree
+// range 3..11; other terrain scenes build scene-local tree layers in the same
+// id range). The reserved ids sit after the Lisbon landmark range
 // (12..16) so the two scene-local groups never collide.
 constexpr size_t kPlantFamilyCount = 4;
 constexpr size_t kPlantGenerations = 2;

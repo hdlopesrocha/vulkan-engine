@@ -88,19 +88,29 @@ inline float materialBias(const PlacementProfile& profile, int material) {
     return 0.0f;
 }
 
-// Young/mature/old world heights. The cork series is the existing 120 m
-// reference scaled by age; eucalyptus is the tallest and pine the shortest.
+// Young/mature/old world heights in metres, matching real-world tree sizes for
+// the three families: cork oak (6-18 m), eucalyptus (9-34 m) and pine
+// (5-16 m). Eucalyptus is the tallest and pine the shortest at every age.
 inline float worldHeight(Family family, size_t generation) {
     generation = std::min(generation, kGenerations - 1);
-    constexpr float kCorkHeights[3] = {90.0f, 120.0f, 140.0f};
-    constexpr float kEucalyptusHeights[3] = {95.0f, 135.0f, 155.0f};
-    constexpr float kPineHeights[3] = {75.0f, 105.0f, 125.0f};
+    constexpr float kCorkHeights[3] = {6.0f, 12.0f, 18.0f};
+    constexpr float kEucalyptusHeights[3] = {9.0f, 20.0f, 34.0f};
+    constexpr float kPineHeights[3] = {5.0f, 10.0f, 16.0f};
     switch (family) {
         case Family::Cork: return kCorkHeights[generation];
         case Family::Eucalyptus: return kEucalyptusHeights[generation];
         case Family::Pine: return kPineHeights[generation];
-        default: return 120.0f;
+        default: return 18.0f;
     }
+}
+
+// Forest-LOD octree leaf size for a tree of the given world height. Keeping
+// the leaf at ~5% of tree height preserves the historical octree detail ratio
+// after the realistic metre heights (about 0.35-1.7 m instead of 6 m on a
+// 120 m tree); clamped so very young trees stay bounded and old trees keep a
+// manageable leaf size.
+inline float forestMeshMinSize(Family family, size_t generation) {
+    return std::clamp(worldHeight(family, generation) * 0.05f, 0.35f, 1.70f);
 }
 
 // Forest LOD shared by the nine layers. The raymarch table is shared with the
@@ -212,7 +222,7 @@ inline tree::TreeParameters parameters(Family family, size_t generation) {
     }
 
     // Common forest LOD. The editor still uses each preset's full detail.
-    p.meshMinSize = 6.0f;
+    p.meshMinSize = forestMeshMinSize(family, generation);
     return p;
 }
 

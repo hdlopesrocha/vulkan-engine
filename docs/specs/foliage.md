@@ -250,8 +250,9 @@ procedural-tree impostor atlas owned by `TreeImpostorRenderer`.
 ## Budget
 
 The app-global `GlobalTrees` service builds nine shared tree layers lazily when
-Main/Open World adopts them; Lisbon/Madeira build the same nine assets as
-scene-local layers through `sceneforest::build` on their own DEM. All three
+Main adopts them; Lisbon/Madeira/Open World/Dynamic Materials build the same
+nine assets as scene-local layers through `sceneforest::build` on their own
+DEM or real-world OpenWorld surface heightmap. All three
 reuse one `BiomeTreeCache`: the first forest generates the nine `TreeHandler`s
 and bakes their shared `LayerImpostorAtlas` data, and later scenes only create
 per-scene billboard instances plus the per-layer card templates and transforms.

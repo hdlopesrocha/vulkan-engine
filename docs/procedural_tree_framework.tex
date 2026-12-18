@@ -122,7 +122,8 @@ by a generation configuration identifier. \fpath{scenes/BiomeForestBuilder.hpp/.
 performs placement scan, single-tree stamping, shared card templates and
 progressive unit publication. \fpath{scenes/GlobalTrees.hpp/.cpp} owns the
 app-global nine shared layers and builds them on a background thread against
-the Main/Open World height function. \fpath{utils/TreeBiomeCatalog.hpp} chooses
+the Main height function (Open World and the other real-world scenes use
+scene-local forests on their own heightmap/height function). \fpath{utils/TreeBiomeCatalog.hpp} chooses
 the three existing families and their age parameters; placement and material
 gates live in \fpath{utils/TreeImpostor.cpp} and the material vegetation
 context. \fpath{widgets/TreeWidget.hpp/.cpp} edits the existing

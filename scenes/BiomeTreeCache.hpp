@@ -22,7 +22,7 @@ namespace sceneforest {
 
 // App-owned cache of baked tree models.
 //
-// The Main/Open World, Lisbon and Madeira forests use the same nine
+// The Main, Lisbon, Madeira and Open World forests use the same nine
 // family/generation trees by default. Building a model (TreeHandler generation
 // + impostor atlas rasterisation) is the expensive half of a forest load; this
 // cache builds it once and lets each scene place/stamp instances. Models are

@@ -78,8 +78,9 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
     registry.add(SceneType{
         kOpenWorldType,
         "Open World",
-        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<OpenWorldLoader>();
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<OpenWorldLoader>(options.foliage,
+                                                     options.treeCache);
         },
         [](const LoadOptions&) {
             OpenWorldLoader loader;
@@ -88,19 +89,24 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         false,
         true,
+        false,
+        true,
     });
 
     registry.add(SceneType{
         kDynamicMaterialsType,
         "Dynamic Materials",
-        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<DynamicMaterialsLoader>();
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<DynamicMaterialsLoader>(options.foliage,
+                                                            options.treeCache);
         },
         [](const LoadOptions&) {
             OpenWorldLoader loader;
             return loader.cameraPose();
         },
         false,
+        false,
+        true,
         false,
         true,
     });

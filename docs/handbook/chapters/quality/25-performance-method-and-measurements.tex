@@ -524,8 +524,9 @@ measured 20\,GiB CPU peak plus material arrays leaves the host unable to fit
 the build. \code{memorySafeTreesPerFamily()} therefore reduces authored
 defaults using a budget of the smaller of one quarter of physical RAM and half
 of available memory, at a conservative 768\,KiB per tree, and clamps the total
-to the measured 15{,}000-tree complete-render ceiling; Main/Open World use an
-authored 5{,}000/family shared cap also passed through the guard. An explicit
+to the measured 15{,}000-tree complete-render ceiling; Main and the
+scene-local Open World forest use an authored 5{,}000/family shared cap also
+passed through the guard. An explicit
 \code{VULKAN_TREES_PER_FAMILY} bypasses the guard for controlled scaling
 runs; \code{VULKAN_TREE_MEMORY_BUDGET_MB} overrides the byte budget and
 \code{VULKAN_TREE_MEMORY_GUARD=0} disables it. Lisbon at the 15{,}000

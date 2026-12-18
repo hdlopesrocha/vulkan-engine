@@ -12,7 +12,10 @@
 // textures stay available at MSB-clear indices for comparison.
 class DynamicMaterialsLoader : public OpenWorldLoader {
 public:
-    DynamicMaterialsLoader() {
+    explicit DynamicMaterialsLoader(
+        foliage::FoliageSettings foliage = {},
+        std::shared_ptr<sceneforest::BiomeTreeCache> treeCache = {})
+        : OpenWorldLoader(std::move(foliage), std::move(treeCache)) {
         setTerrainBrushIndex(makeProceduralBrush(LAND_BRUSH_INDEX));
     }
 };

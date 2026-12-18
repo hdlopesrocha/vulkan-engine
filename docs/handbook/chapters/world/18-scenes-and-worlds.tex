@@ -171,8 +171,9 @@ The registry contains eighteen built-in scene types. The table below is the
 authoritative list together with each loader's data source and forest policy;
 \code{globalForest} defaults to true in the record, but isolated test, pattern,
 music, desert and lab scenes set it false so their raymarch tables stay small.
-\code{sceneForest} is true only for the two real-world archipelago/estuary
-scenes that build their own nine layers from their own DEM and OSM mask.
+\code{sceneForest} is true for Lisbon, Madeira, Open World and Dynamic
+Materials, which build their own nine layers from their own DEM/OSM mask or
+real-world OpenWorld surface heightmap.
 
 \begin{longtable}{@{}L{2.15cm}L{2.0cm}L{6.4cm}L{3.2cm}@{}}
 \caption{Built-in scene types, loader data sources and forest policy.}
@@ -187,8 +188,8 @@ Scene id / display & Loader & Content and data source & Flags\\
 \endhead
 \code{empty} / Empty & none & Blank document seeded with the neutral sun preset; used for scripted construction and tests. & editable, no global forest \\
 \code{main} / Main & \code{MainSceneLoader} & Procedural heightmap island clipped to a ball, flat sea, fire, roads and shared test catalogue; camera-following \code{InfiniteTerrainListener}; global forest layers built by \code{GlobalTrees}. & editable, global forest \\
-\code{open-world} / Open World & \code{OpenWorldLoader} & Inigo Quilez fBM SDF terrain (8.2 km square, capped-cylinder columns, map box clip) with exact shoreline water clip; same shared forest and grass system. & editable, global forest \\
-\code{dynamic-materials} / Dynamic Materials & \code{DynamicMaterialsLoader} & Thin \code{OpenWorldLoader} subclass stamping the terrain with the procedural \code{LandBrush} index (MSB plus base 255) for live material editing. & editable, global forest \\
+\code{open-world} / Open World & \code{OpenWorldLoader} & Inigo Quilez fBM SDF terrain (8.192 km square, 512 m real-world metre relief, capped-cylinder columns, map box clip) with exact shoreline water clip and scene-local nine-layer forest on the same terrain heightmap. & editable, scene forest \\
+\code{dynamic-materials} / Dynamic Materials & \code{DynamicMaterialsLoader} & Thin \code{OpenWorldLoader} subclass stamping the terrain with the procedural \code{LandBrush} index (MSB plus base 255) for live material editing, sharing the Open World terrain and scene-local forest. & editable, scene forest \\
 \code{lisbon} / Lisbon & \code{LisbonLoader} & Sixteen EU-DEM zips mosaicked and warped at runtime to UTM 29N at 125 m, Tagus/Atlantic slab, OSM woodland mask and inland water stamps, five named landmark layers, scene-local nine-layer forest. & editable, scene forest \\
 \code{madeira} / Madeira & \code{MadeiraLoader} & Three Copernicus GLO-30 DSM tiles warped to UTM 28N at 200 m, Atlantic slab, OSM woodland/lake/river stamps, scene-local nine-layer forest. & editable, scene forest \\
 \code{test} / Test & \code{TestSceneLoader} & One selected \code{TestShape} at the origin with per-role materials, single-glyph text and generated tree/preset support; video entries spawn no octree geometry. & chooser, editable \\
@@ -253,22 +254,30 @@ radius around the camera in one smooth volume per update, guarded by an
 occupancy probe at the leading edge and applied after submission.
 
 \code{OpenWorldLoader} builds an 8,192 m square terrain directly as an SDF
-from \code{OpenWorldSurface} with Main's noise parameters (amplitude 2048,
-frequency 1/4096, offset $-64$, sixteen octaves, gain 0.5). Its default
-map-preserving capped-cylinder column shape extends columns downward to the
-map box, avoiding detached overhangs. On top of the baked column height the
-loader enables two opt-in post-process stages (default off in
-\code{OpenWorldSurface::Parameters}): a low-frequency biome mask flattens land
-above the 0 m water plane in open-field regions to $0.25$\,m (a small lift
-avoiding coincident terrain/water zero surfaces) while mountain-biome regions
-retain relief and may rise directly beside the water; and domain-warped ridged
-multifractal mountains with thresholded high-frequency drainage-gully carving
-and spur detail mimic hydraulic erosion in the mountain biome. Ocean columns
-below 0\,m are left below the plane so the shoreline stays natural. The water
-clip is an octree difference over a two-tile-inset water box with a zero
-terrain-difference bias; a positive bias would let water leak through
-coarse-LOD terrain holes. \code{DynamicMaterialsLoader} is a thin subclass
-that sets the terrain brush index to the reserved procedural Land Brush.
+from \code{OpenWorldSurface} using the shared real-world
+\code{OpenWorldTerrainConfig}: a 16 m tile over 512 tiles per side, 512 m
+nominal relief with a 4,096 m base wavelength and $-16$ m offset, and 160 m
+ridged mountain detail (the sampled terrain peaks around 450 m with a few
+percent ocean below 0 m). Its default map-preserving capped-cylinder column
+shape extends columns downward to the map box, avoiding detached overhangs.
+On top of the baked column height the loader enables two opt-in post-process
+stages (default off in \code{OpenWorldSurface::Parameters}): a low-frequency
+biome mask flattens land above the 0 m water plane in open-field regions to
+$0.25$\,m while mountain-biome regions retain relief and may rise directly
+beside the water; and domain-warped ridged multifractal mountains with
+thresholded high-frequency drainage-gully carving and spur detail mimic
+hydraulic erosion in the mountain biome. Ocean columns below 0\,m are left
+below the plane so the shoreline stays natural. Terrain, water and forest
+layers share an aligned 8,192 m root cube. The water clip is an octree
+difference over a two-tile-inset water box with a zero terrain-difference
+bias; a positive bias would let water leak through coarse-LOD terrain holes.
+Open World and Dynamic Materials build their nine-layer forest scene-locally
+from the same \code{OpenWorldSurface} heightmap on the unmasked 32 m eligible-
+cell lattice (5,000 trees per family requested, reduced by the shared memory
+guard), using realistic metre tree heights and height-scaled forest leaves, so
+trunks follow the rendered real-world terrain rather than Main's heightmap.
+\code{DynamicMaterialsLoader} is a thin subclass that sets the terrain brush
+index to the reserved procedural Land Brush and forwards the forest inputs.
 
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 
@@ -414,21 +423,23 @@ loading.
   canonical tree-layer order: three families (cork oak, eucalyptus, pine)
   times three generations (young, mature/old). A tab whose type sets
   \code{globalForest} adopts the same layer objects through
-  \code{addGlobalLayers()}, so Main and Open World share the exact built
-  forest. \code{GlobalTrees::start()} runs lazily when the first adopting tab
-  is created and is idempotent; other scene types never pay for it. Its build
-  uses the unmasked full-density 32 m candidate lattice
+  \code{addGlobalLayers()}, so Main and an unknown/loaded file share the exact
+  built forest. \code{GlobalTrees::start()} runs lazily when the first adopting
+  tab is created and is idempotent; other scene types never pay for it. Its
+  build uses the unmasked full-density 32 m candidate lattice
   (\code{BuildSettings::fullDensity}), a 5,000-per-family authored request
   reduced by the memory guard, and a preferred center at the Main framing
   point for near-first ordering.
-  \item \textbf{Scene-local forest.} Lisbon and Madeira set
-  \code{SceneType::sceneForest}. The application creates the same nine layer
-  slots inside each scene before the content build, and the loader starts a
-  \code{sceneforest::SceneForestBuild} on its own DEM height function, map
-  volume and 100 m OSM \code{ForestMask}. The job owns shared ownership of
-  the raster and mask because it outlives \code{loadScene()}. The loader
-  derives from \code{sceneforest::SceneForestLateBinding} and returns the
-  still-running build through \code{takePendingSceneForest()};
+  \item \textbf{Scene-local forest.} Lisbon, Madeira, Open World and Dynamic
+  Materials set \code{SceneType::sceneForest}. The application creates the same
+  nine layer slots inside each scene before the content build, and the loader
+  starts a \code{sceneforest::SceneForestBuild} on its own height function and
+  map volume (the DEM plus 100 m OSM \code{ForestMask} for Lisbon/Madeira;
+  the shared \code{OpenWorldSurface} real-world heightmap and 8,192 m root
+  cube for Open World/Dynamic Materials). The job holds shared ownership of
+  the raster, surface and mask because it outlives \code{loadScene()}. The
+  loader derives from \code{sceneforest::SceneForestLateBinding} and returns
+  the still-running build through \code{takePendingSceneForest()};
   \code{LocalScene} drains completed units on a scene-owned thread, attaches
   the first nearest unit immediately and batches the remaining units when the
   build ends, then bumps \code{sceneForestRevision()} once so the host
