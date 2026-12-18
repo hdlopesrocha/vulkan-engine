@@ -1,0 +1,73 @@
+# `src/ui/widgets/weather/`
+
+The single Weather editor window and all weather-specific tab content. The
+window shell only builds the tab bar; `WeatherTabs.*` owns the Weather, Season,
+Snow and Dust layouts and wraps the twelve shared panels in
+[`components/`](components/README.md) for the remaining tabs.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File | Purpose |
+|---|---|
+| `WeatherWidget.hpp/.cpp` | Window shell: owns the shared sub-panels, builds the `weather_ui::Context` and draws the tab bar. Rebinds the whole editor to the active scene's own `WeatherSystem` and light collection on a scene switch. |
+| `Context.hpp` | `weather_ui::Context`: borrowed references the window assembles for the tab draw functions. |
+| `WeatherTabs.hpp/.cpp` | Tab content: look selection, editable season palette, dynamic-snow and procedural-dust editors and the thin wrappers that call each shared panel's `renderContent()`. |
+| `components/` | The twelve weather component panels owned by the window: Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Atmospheric SDF, Water, Wind and Wind Trails. See [components/README.md](components/README.md). |
+
+## Tabs
+
+| Tab | Source |
+|---|---|
+| Weather | `weather_ui::drawWeatherTab` — enable, season/time/weather buttons, the continuous Season Slide scrubber, transition, progress, summary. |
+| Season | `weather_ui::drawSeasonTab` — editable base palette for the active season. |
+| Snow | `weather_ui::drawSnowTab` — dynamic snow temperature/lapse, melt/freeze, slope, SDF height, organic noise, colour/roughness and an altitude preview. |
+| Dust | `weather_ui::drawDustTab` — procedural post-process dust volume (no particles): enable, density/coverage/brightness/colour, base height and layer thickness, 3D noise scale, FBM octaves, turbulence, animated domain warp, speed/wind response, raymarch steps and max distance; edits the active season's `dust` palette block. |
+| Lights | `LightWidget::renderContent()` — active scene's light collection: create/delete/duplicate/rename, enable/disable and type-specific directional/point properties. |
+| Sky | `SkyWidget::renderContent()` — day gradient only (mode, horizon/zenith, warmth, exponent, sun flare). |
+| Night | `NightWidget::renderContent()` — night horizon/zenith colours and night intensity. |
+| Stars | `StarWidget::renderContent()` — procedural star intensity and the real Milky-Way photo (enable, intensity, galactic tilt, yaw). |
+| Moon | `MoonWidget::renderContent()` — physical Moon controls (enable, base position, distance/eccentricity, orbit, brightness/earthshine/tint), Moon Illusion (enable, max magnification, horizon influence, curve), atmospheric refraction/vertical compression and halo, Moonlight (enable, intensity, colour, phase radiometric vs linear, atmospheric attenuation, shadows/softness), Realistic/Cinematic/Exaggerated preset buttons and live calculated readouts (physical/apparent diameter, magnification, elevation, refraction, compression, transmittance, illuminated fraction/phase name, Moonlight intensity). |
+| Aurora | `AuroraWidget::renderContent()` — Type combo before tuning (IFS Fractal, Ridged Noise, Plasma Curtain, Plasma Vortex, Vertical Volumetric), master enable, intensity, speed, coverage, height, nonlinear twist/warp, Gaussian glow, IFS iterations (8..48 chaos-game steps per compute sample chain; IFS-only/disabled for procedural types) and low/high colours. Live edits sync back into the active season palette; the tab shows a night-only note and **Switch to Night** button when weather is enabled and the target sun is above the horizon. |
+| Clouds | `CloudWidget::renderContent()` |
+| Atmosphere | `AtmosphereWidget::renderContent()` |
+| Atmospheric SDF | `AtmosphericSdfWidget::renderContent()` — repeated brush-style SDFs with configurable Positioning (Fibonacci / Blue Noise / Perlin FBM), seed/spacing/jitter, Wind-Driven Positions toggle (default off), Perlin FBM Frequency (0.01..8) and Octaves (1..8), infinite/fade repetition (max distance/steps/fade), shape type plus scale, rotation/rotation speed with Organic Rotation toggle (default off) and type-specific primitive parameters, surface mode (Solid/Water) and brush index (0..255), Mask controls (Disabled / Perlin FBM / Ridged Perlin, Frequency 0.001..4, Octaves 1..8, Threshold 0..1, Min Scale 0.05..1), and colour/opacity/emission/roughness. |
+| Water | `WaterWidget::renderContent()` |
+| Wind | `WindWidget::renderContent()` |
+| Wind Trails | `WindParticlesWidget::renderContent()` — trail presentation from `Settings::windParticles` plus the shared wind field. |
+
+The four celestial tabs edit the matching `NightSettings`, `StarSettings`,
+`MoonSettings` and `AuroraSettings` blocks nested in `SkySettings`
+(`sky.night`, `sky.stars`, `sky.moon`, `sky.aurora`), so the weather system can
+blend each group independently. The Season tab also exposes the selected
+palette's `aurora` block (including its **Aurora Type** combo) for blending;
+the Aurora tab is the immediate live editor whose edits are mirrored into the
+active season palette with `notifySeasonEdited()`, so type/enable/values
+survive time-of-day/weather/season transitions. The Atmospheric SDF tab edits the independent
+`AtmosphereSettings::atmosphericSdf` block live: it is not part of
+`WeatherSystem` state or the season palettes, and `SkySphere` reads it every
+frame.
+
+Season, Snow and Dust edits call `WeatherSystem::notifySeasonEdited()` while
+Live Preview is on; otherwise they wait for Apply Now. Aurora tab live edits
+sync into `activeSeasonState().aurora` and call `notifySeasonEdited()` directly;
+on a daytime target the tab offers a **Switch to Night** shortcut. Weather presets and
+transitions blend the dust block (Storm and Fog enable it; other presets leave
+it off), and the volume is driven by the shared wind field and composited
+before the atmosphere. Lights and the weather panels
+always edit the active scene's own document; switching tabs preserves each
+scene's light and weather configuration and clears any selected-light reference
+into the outgoing scene.
+
+## Related documentation
+
+- [../../weather/README.md](../../weather/README.md) — weather/season/snow model and the live settings it drives.
+- [../../shaders/includes/weather/README.md](../../shaders/includes/weather/README.md) — the shader snow layer.
+- [../README.md](../README.md) — the `src/ui/widgets/` folder overview.
+- [components/README.md](components/README.md) — the shared panels composed as tabs.
+- [../../docs/specs/weather.md](../../docs/specs/weather.md) — design notes.
+
+### Sections instead of tabs
+
+`WeatherPage.hpp` defines the `WeatherPage` enum; `WeatherWidget::pageName(WeatherPage)` returns section names. `WeatherWidget::setPage(WeatherPage)` and the submenu-style `SelectionMenuField` replace the former ImGui tab bar; the main `Environment > Weather` menu exposes the same sections.
