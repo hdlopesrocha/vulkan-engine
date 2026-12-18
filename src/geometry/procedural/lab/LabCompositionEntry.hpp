@@ -2,8 +2,10 @@
 
 #include <cstdint>
 
-#include "../services/ProceduralSdfGraph.hpp"
-#include "../services/ProceduralTextureSettings.hpp"
+#include <glm/vec2.hpp>
+
+#include "src/geometry/procedural/ProceduralSdfGraph.hpp"
+#include "src/geometry/procedural/ProceduralTextureSettings.hpp"
 
 // One material instance inside a lab composition. The coverage amount is
 // independent from ProceduralTextureSettings::primaryFraction /
@@ -18,6 +20,13 @@ struct LabCompositionEntry {
     float blendIntensity = 0.60f; // spatial blend strength [0..1]
     float blendSoftness = 0.35f;  // transition softness [0..1]
     float randomVariation = 0.25f; // per-entry distribution variation [0..1]
+    // Longitudinal biome band on the lab test shape, normalized across the
+    // plane X axis [0..1]: x = start, y = end. Overlapping bands blend
+    // organically through the distribution noise. regionIntensity scales this
+    // entry inside its band; regionSoftness controls the band edge feather.
+    glm::vec2 region{0.0f, 1.0f};
+    float regionIntensity = 1.0f;
+    float regionSoftness = 0.35f;
     // Complete editable procedural material parameters; seed is the
     // independent material seed for this instance.
     ProceduralTextureSettings settings;

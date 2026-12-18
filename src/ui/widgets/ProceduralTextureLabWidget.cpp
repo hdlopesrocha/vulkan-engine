@@ -1,4 +1,4 @@
-#include "ProceduralTextureLabWidget.hpp"
+#include "src/ui/widgets/ProceduralTextureLabWidget.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -10,20 +10,20 @@
 
 #include <imgui.h>
 
-#include "../lab/LabCompositionMath.hpp"
-#include "../lab/LabPreset.hpp"
-#include "../services/ProceduralMaterialGenerator.hpp"
-#include "../services/ProceduralSdfGraphValidation.hpp"
-#include "../services/ProceduralTextureCatalog.hpp"
-#include "../services/ProceduralTextureFamily.hpp"
-#include "../services/ProceduralTextureSourceMetrics.hpp"
-#include "../services/ProceduralTextureStudioCatalog.hpp"
-#include "../types/Settings.hpp"
-#include "../vulkan/includes/debug/DebugMode.hpp"
-#include "../vulkan/resources/TextureArrayManager.hpp"
-#include "ProceduralSettingsEditor.hpp"
-#include "components/ColumnLayout.hpp"
-#include "components/ImGuiHelpers.hpp"
+#include "src/geometry/procedural/lab/LabCompositionMath.hpp"
+#include "src/geometry/procedural/lab/LabPreset.hpp"
+#include "src/render/gpu/resources/procedural/ProceduralMaterialGenerator.hpp"
+#include "src/geometry/procedural/ProceduralSdfGraphValidation.hpp"
+#include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/ProceduralTextureFamily.hpp"
+#include "src/geometry/procedural/ProceduralTextureSourceMetrics.hpp"
+#include "src/geometry/procedural/ProceduralTextureStudioCatalog.hpp"
+#include "src/core/settings/Settings.hpp"
+#include "src/render/gpu/includes/debug/DebugMode.hpp"
+#include "src/render/gpu/resources/TextureArrayManager.hpp"
+#include "src/ui/widgets/ProceduralSettingsEditor.hpp"
+#include "src/ui/widgets/components/ColumnLayout.hpp"
+#include "src/ui/widgets/components/ImGuiHelpers.hpp"
 
 namespace {
 
@@ -74,12 +74,12 @@ ProceduralTextureLabWidget::ProceduralTextureLabWidget(
     TextureArrayManager* textures, Settings* settings,
     EditedCallback onEdited, OrbitCallback onOrbit, ZoomCallback onZoom,
     ResetCameraCallback onResetCamera)
-    : Widget("Procedural SDF Texture Studio", u8"\uf1b2"),
+    : Widget("Procedural Texture Lab", WidgetCategory::Materials, u8"\uf1b2"),
       state_(state), generator_(generator), textures_(textures),
       settings_(settings), onEdited_(std::move(onEdited)),
       onOrbit_(std::move(onOrbit)), onZoom_(std::move(onZoom)),
       onResetCamera_(std::move(onResetCamera)) {
-    isOpen = true;
+    open_ = true;
     refreshUserPresets();
 }
 
@@ -253,9 +253,9 @@ void ProceduralTextureLabWidget::restoreDefaults() {
     if (!state_) return;
     *state_ = ProceduralTextureLabState{};
     state_->touch();
-    std::snprintf(presetName_, sizeof(presetName_), "Rock + Moss");
+    std::snprintf(presetName_, sizeof(presetName_), "Rock Sand Water");
     currentUserFile_.clear();
-    statusMessage_ = "Restored lab defaults.";
+    statusMessage_ = "Restored lab defaults (Rock to Water plane).";
     applyPreviewDebugMode();
     notifyEdited(true);
 }
@@ -441,8 +441,10 @@ void ProceduralTextureLabWidget::drawCompositionList() {
             ImGui::SameLine();
             const ProceduralTextureInfo* info = proceduralTextureInfo(e.baseMaterial);
             char label[160];
-            std::snprintf(label, sizeof(label), "%s  [%u]  amount %.2f%s",
+            std::snprintf(label, sizeof(label),
+                          "%s  [%u]  weight %.2f  region %.2f-%.2f%s",
                           info ? info->name : "?", e.baseMaterial, e.amount,
+                          e.region.x, e.region.y,
                           e.enabled ? "" : " (disabled)");
             if (ImGui::Selectable(label, state_->selectedEntry == i))
                 state_->select(i);
@@ -478,9 +480,50 @@ void ProceduralTextureLabWidget::drawCompositionList() {
     ImGui::Text("Selected: %s [%u]", info ? info->name : "?", e->baseMaterial);
     bool changed = false;
     changed |= ImGuiComponents::SliderFloatField(
-        "Coverage / Amount", &e->amount, 0.0f, 4.0f, "%.2f",
+        "Weight", &e->amount, 0.0f, 4.0f, "%.2f",
         "Relative coverage weight. Normalized independently from the internal "
         "primary/secondary/joint/accent percentages; 0 removes it from coverage.");
+    changed |= ImGuiComponents::DragFloat2Field(
+        "Biome Region (Start / End)", &e->region.x, 0.005f, 0.0f, 1.0f, "%.3f",
+        "Drag the left/right biome band bounds on the test plane X axis (0 = left, 1 = right).");
+    changed |= ImGuiComponents::SliderFloat2Field(
+        "Biome Interval Sliders", &e->region.x, 0.0f, 1.0f, "%.2f",
+        "Slider form of the biome band start/end interval.");
+    {
+        const float width = std::max(0.01f, e->region.y - e->region.x);
+        const float center = 0.5f * (e->region.x + e->region.y);
+        float size = width;
+        float centerEdit = center;
+        if (ImGuiComponents::DragFloatField(
+                "Biome Size (Width)", &size, 0.005f, 0.02f, 1.0f, "%.3f",
+                "Drag the biome band width; the start bound stays fixed.")) {
+            e->region.y = std::clamp(e->region.x + size, e->region.x + 0.01f, 1.0f);
+            changed = true;
+        }
+        if (ImGuiComponents::DragFloatField(
+                "Biome Center", &centerEdit, 0.005f, 0.0f, 1.0f, "%.3f",
+                "Drag the band center while preserving its width.")) {
+            const float half = 0.5f * width;
+            e->region.x = std::clamp(centerEdit - half, 0.0f, 1.0f - width);
+            e->region.y = std::clamp(e->region.x + width, 0.0f, 1.0f);
+            changed = true;
+        }
+    }
+    if (changed) {
+        e->region.x = std::clamp(e->region.x, 0.0f, 1.0f);
+        e->region.y = std::clamp(e->region.y, 0.0f, 1.0f);
+        if (e->region.y < e->region.x + 0.01f) {
+            e->region.y = std::min(1.0f, e->region.x + 0.01f);
+            if (e->region.y <= e->region.x)
+                e->region.x = std::max(0.0f, e->region.y - 0.01f);
+        }
+    }
+    changed |= ImGuiComponents::SliderFloatField(
+        "Biome Intensity", &e->regionIntensity, 0.0f, 1.0f, "%.2f",
+        "Contribution strength of this material inside its biome region.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Biome Edge Softness", &e->regionSoftness, 0.0f, 1.0f, "%.2f",
+        "Feather width of this biome band boundary, combined with the organic warp noise.");
     changed |= ImGuiComponents::SliderFloatField(
         "Entry Mapping Scale", &e->scale, 0.1f, 6.0f, "%.2f",
         "Multiplier on the pattern tile frequency for this material instance.");
@@ -520,6 +563,10 @@ void ProceduralTextureLabWidget::drawDistribution() {
         return;
     LabDistributionSettings& d = state_->distribution;
     bool changed = false;
+    ImGui::TextWrapped(
+        "Biome bands run left to right along the test plane X axis. Each entry's "
+        "Biome Region sets its normalized interval and Biome Intensity its "
+        "strength; Domain Warp and Transition Softness drive the organic edges.");
     const char* styles[] = {"Smooth Blend", "Organic Transitions",
                             "Sharp Transitions", "Noise-Driven Patches"};
     int style = std::clamp(static_cast<int>(d.style), 0, 3);
@@ -607,7 +654,7 @@ void ProceduralTextureLabWidget::drawMapping() {
     LabViewerSettings& v = state_->viewer;
     changed |= ImGuiComponents::SliderFloatField(
         "Material Mapping Scale", &v.mappingScale, 0.05f, 8.0f, "%.2f",
-        "Global world/object-space mapping scale for pattern and distribution noise.");
+        "Global src/render/scene/world/object-space mapping scale for pattern and distribution noise.");
     const char* spaces[] = {"World Space", "Object Space"};
     int space = static_cast<int>(v.mappingSpace);
     if (ImGui::Combo("Mapping Space", &space, spaces, 2)) {

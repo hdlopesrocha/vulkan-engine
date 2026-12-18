@@ -1,4 +1,4 @@
-#include "LabGpuPack.hpp"
+#include "src/geometry/procedural/lab/LabGpuPack.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -6,12 +6,12 @@
 
 #include <glm/gtc/quaternion.hpp>
 
-#include "../services/ProceduralSdfGraphGpuPack.hpp"
-#include "../services/ProceduralSdfGraphValidation.hpp"
-#include "../services/ProceduralTextureSettings.hpp"
-#include "../services/ProceduralTextureSourceMetrics.hpp"
-#include "../services/ProceduralTextureStudioCatalog.hpp"
-#include "LabCompositionMath.hpp"
+#include "src/geometry/procedural/ProceduralSdfGraphGpuPack.hpp"
+#include "src/geometry/procedural/ProceduralSdfGraphValidation.hpp"
+#include "src/geometry/procedural/ProceduralTextureSettings.hpp"
+#include "src/geometry/procedural/ProceduralTextureSourceMetrics.hpp"
+#include "src/geometry/procedural/ProceduralTextureStudioCatalog.hpp"
+#include "src/geometry/procedural/lab/LabCompositionMath.hpp"
 
 ProceduralLabGpuTable packProceduralLabGpuTable(
     const ProceduralTextureLabState& state,
@@ -81,6 +81,11 @@ ProceduralLabGpuTable packProceduralLabGpuTable(
                                  static_cast<float>(e.baseMaterial),
                                  e.randomVariation,
                                  1.0f);
+        dst.region = glm::vec4(
+            std::clamp(e.region.x, 0.0f, 1.0f),
+            std::clamp(e.region.y, 0.0f, 1.0f),
+            std::clamp(e.regionIntensity, 0.0f, 1.0f),
+            std::clamp(e.regionSoftness, 0.0f, 1.0f));
         const ProceduralSdfGraph* graph = &e.graph;
         ProceduralSdfGraph fallback;
         if (!e.graphEnabled || e.graph.nodes.empty() ||
@@ -133,5 +138,15 @@ ProceduralLabGpuTable packProceduralLabGpuTable(
     out.mapping = glm::vec4(
         static_cast<float>(static_cast<uint32_t>(clean.viewer.mappingSpace)),
         invScale, maxBound, maxRelief);
+    // The test plane spans 128 m in base coordinates; object-space mapping
+    // divides by objectScale, world-space keeps the scaled world extent.
+    const float planeHalfSpan = clean.viewer.mappingSpace == LabMappingSpace::Object
+        ? 64.0f
+        : 64.0f * std::max(clean.viewer.objectScale, 0.01f);
+    const float biomeWarp = std::clamp(
+        0.03f + 0.12f * std::clamp(d.domainWarp, 0.0f, 4.0f) +
+        0.08f * std::clamp(d.transitionSoftness, 0.0f, 1.0f),
+        0.0f, 0.40f);
+    out.biome = glm::vec4(planeHalfSpan, biomeWarp, 0.0f, 0.0f);
     return out;
 }

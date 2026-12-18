@@ -1,4 +1,4 @@
-#include "LabPreviewMode.hpp"
+#include "src/geometry/procedural/lab/LabPreviewMode.hpp"
 
 const char* labPreviewModeName(LabPreviewMode mode) {
     switch (mode) {

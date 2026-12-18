@@ -14,20 +14,20 @@
 #include <string>
 #include <vector>
 
-#include "../lab/LabCompositionMath.hpp"
-#include "../lab/LabGpuPack.hpp"
-#include "../lab/LabPreset.hpp"
-#include "../lab/ProceduralTextureLabState.hpp"
-#include "../services/ProceduralSdfGraphGpuPack.hpp"
-#include "../services/ProceduralSdfGraphValidation.hpp"
-#include "../services/ProceduralTextureCatalog.hpp"
-#include "../services/ProceduralTextureFamily.hpp"
-#include "../services/ProceduralTextureSettings.hpp"
-#include "../services/ProceduralTextureSourceMetrics.hpp"
-#include "../services/ProceduralTextureStudioCatalog.hpp"
-#include "../types/BrushIndex.hpp"
-#include "../vulkan/ssbo/ProceduralLabGpuTable.hpp"
-#include "../vulkan/ssbo/ProceduralSdfGraphGpu.hpp"
+#include "src/geometry/procedural/lab/LabCompositionMath.hpp"
+#include "src/geometry/procedural/lab/LabGpuPack.hpp"
+#include "src/geometry/procedural/lab/LabPreset.hpp"
+#include "src/geometry/procedural/lab/ProceduralTextureLabState.hpp"
+#include "src/geometry/procedural/ProceduralSdfGraphGpuPack.hpp"
+#include "src/geometry/procedural/ProceduralSdfGraphValidation.hpp"
+#include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/ProceduralTextureFamily.hpp"
+#include "src/geometry/procedural/ProceduralTextureSettings.hpp"
+#include "src/geometry/procedural/ProceduralTextureSourceMetrics.hpp"
+#include "src/geometry/procedural/ProceduralTextureStudioCatalog.hpp"
+#include "src/core/types/BrushIndex.hpp"
+#include "src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp"
+#include "src/geometry/procedural/gpu_types/ProceduralSdfGraphGpu.hpp"
 
 namespace {
 
@@ -112,16 +112,17 @@ LabCompositionEntry makeTestEntry(uint32_t base, float amount, uint32_t seed) {
 
 int main() {
     // ── GPU mirror layout parity (CPU C++ <-> GLSL offsets) ──────────────
-    check(sizeof(ProceduralLabEntryGpu) == 320, "lab entry GPU size 320");
+    check(sizeof(ProceduralLabEntryGpu) == 336, "lab entry GPU size 336");
     check(offsetof(ProceduralLabEntryGpu, params) == 0, "lab entry params offset");
     check(offsetof(ProceduralLabEntryGpu, coverage) == 288, "lab entry coverage offset");
     check(offsetof(ProceduralLabEntryGpu, identity) == 304, "lab entry identity offset");
+    check(offsetof(ProceduralLabEntryGpu, region) == 320, "lab entry region offset");
     check(sizeof(ProceduralSdfGraphNodeGpu) == 64, "graph node GPU size 64");
     check(sizeof(ProceduralSdfGraphMaterialGpu) == 32, "graph material GPU size 32");
     check(sizeof(ProceduralSdfGraphGpu) == 1760, "graph GPU size 1760");
     check(offsetof(ProceduralSdfGraphGpu, materials) == 32, "graph materials offset");
     check(offsetof(ProceduralSdfGraphGpu, nodes) == 224, "graph nodes offset");
-    check(sizeof(ProceduralLabGpuTable) == 215632, "lab table size 215632");
+    check(sizeof(ProceduralLabGpuTable) == 215776, "lab table size 215776");
     check(offsetof(ProceduralLabGpuTable, header) == 0, "lab table header offset");
     check(offsetof(ProceduralLabGpuTable, background) == 16, "lab table background offset");
     check(offsetof(ProceduralLabGpuTable, backgroundResponse) == 32,
@@ -131,10 +132,11 @@ int main() {
     check(offsetof(ProceduralLabGpuTable, mapping) == 80, "lab table mapping offset");
     check(offsetof(ProceduralLabGpuTable, objectInvRotation) == 96,
           "lab table objectInvRotation offset");
-    check(offsetof(ProceduralLabGpuTable, entries) == 112, "lab table entries offset");
-    check(offsetof(ProceduralLabGpuTable, definitionGraphs) == 2672,
+    check(offsetof(ProceduralLabGpuTable, biome) == 112, "lab table biome offset");
+    check(offsetof(ProceduralLabGpuTable, entries) == 128, "lab table entries offset");
+    check(offsetof(ProceduralLabGpuTable, definitionGraphs) == 2816,
           "lab table definitionGraphs offset");
-    check(offsetof(ProceduralLabGpuTable, entryGraphs) == 201552,
+    check(offsetof(ProceduralLabGpuTable, entryGraphs) == 201696,
           "lab table entryGraphs offset");
     check(kLabMaxCompositionEntries == 8u, "max stored entries is 8");
     check(isLabBrush(makeLabBrush()), "lab brush recognised");
@@ -147,7 +149,8 @@ int main() {
 
     // ── State defaults and editing ──────────────────────────────────────
     ProceduralTextureLabState state;
-    check(state.entries.size() == 2, "default lab composition has two entries");
+    check(state.entries.size() == 3, "default lab composition has three biome entries");
+    check(state.viewer.shape == LabShape::Plane, "default lab test shape is Plane");
     {
         const LabStudioLight& fill = state.studio.fill;
         const float d = glm::length(fill.position);
@@ -158,16 +161,29 @@ int main() {
               "default studio fill point light is balanced (not over-bright)");
     }
     check(state.entries[0].baseMaterial == 7u &&
-              state.entries[1].baseMaterial == 74u,
-          "default Rock + Moss entries");
-    check(state.entries[0].instanceId != state.entries[1].instanceId,
+              state.entries[1].baseMaterial == 8u &&
+              state.entries[2].baseMaterial == 73u,
+          "default Rock -> Sand -> Water biome entries");
+    check(state.entries[0].instanceId != state.entries[1].instanceId &&
+              state.entries[1].instanceId != state.entries[2].instanceId,
           "entries have unique instance ids");
+    check(close(state.entries[0].region.x, 0.0f) &&
+              close(state.entries[0].region.y, 0.44f) &&
+              close(state.entries[1].region.x, 0.34f) &&
+              close(state.entries[1].region.y, 0.76f) &&
+              close(state.entries[2].region.x, 0.64f) &&
+              close(state.entries[2].region.y, 1.0f),
+          "default biome intervals progress left-to-right with organic overlap");
+    check(state.entries[0].regionIntensity > 0.0f &&
+              state.entries[1].regionIntensity > 0.0f &&
+              state.entries[2].regionIntensity > 0.0f,
+          "default biome intensities set");
     check(state.distribution.maxActiveMaterials == 4u,
           "default max active is 4");
     check(state.revision > 0, "initial revision set");
     const uint64_t rev0 = state.revision;
     check(state.addMaterial(8u), "add material succeeds");
-    check(state.revision > rev0 && state.entries.size() == 3, "add propagates revision");
+    check(state.revision > rev0 && state.entries.size() == 4, "add propagates revision");
     check(state.entries.back().settings.seed ==
               (1337u + 8u * 7919u),
           "added material gets catalogue seed");
@@ -297,6 +313,7 @@ int main() {
 
     // ── Parameter packing / CPU-GPU layout consistency / determinism ───
     state.resetToDefaults();
+    state.entries.resize(2);
     state.entries[0].baseMaterial = 7u;
     resetProceduralTextureSettings(7u, state.entries[0].settings);
     state.entries[0].settings.subtype = 3u;
@@ -350,6 +367,9 @@ int main() {
     state.entries[0].blendIntensity = 0.55f;
     state.entries[0].blendSoftness = 0.45f;
     state.entries[0].randomVariation = 0.35f;
+    state.entries[0].region = glm::vec2(0.05f, 0.42f);
+    state.entries[0].regionIntensity = 0.85f;
+    state.entries[0].regionSoftness = 0.30f;
     state.entries[1].baseMaterial = 74u;
     resetProceduralTextureSettings(74u, state.entries[1].settings);
     state.entries[1].amount = 0.2f;
@@ -435,6 +455,12 @@ int main() {
     check(close(e0->identity.x, static_cast<float>(state.entries[0].instanceId)) &&
               close(e0->identity.z, 0.35f) && e0->identity.w == 1.0f,
           "entry identity / variation / enabled packed");
+    check(close(e0->region.x, 0.05f) && close(e0->region.y, 0.42f) &&
+              close(e0->region.z, 0.85f) && close(e0->region.w, 0.30f),
+          "entry biome region / intensity / softness packed");
+    check(close(packed.biome.x, 64.0f) &&
+              packed.biome.y > 0.0f && packed.biome.y <= 0.40f,
+          "test plane biome span and organic warp packed");
     check(e0->params.header.x == 7u && e0->params.header.z == 3u &&
               e0->params.header.w == 424242u,
           "entry profile header packed");
@@ -562,8 +588,12 @@ int main() {
                   close(a.scale, b.scale) &&
                   close(a.blendIntensity, b.blendIntensity) &&
                   close(a.blendSoftness, b.blendSoftness) &&
-                  close(a.randomVariation, b.randomVariation),
-              "preset entry identity/coverage round-trips");
+                  close(a.randomVariation, b.randomVariation) &&
+                  close(a.region.x, b.region.x) &&
+                  close(a.region.y, b.region.y) &&
+                  close(a.regionIntensity, b.regionIntensity) &&
+                  close(a.regionSoftness, b.regionSoftness),
+              "preset entry identity/coverage/biome region round-trips");
         check(settingsEqual(a.settings, b.settings),
               "preset complete material parameter overrides round-trip");
     }
@@ -879,7 +909,7 @@ int main() {
                   !restored.state.entries[0].graphEnabled &&
                   close(restored.state.entries[0].graph.nodes[0].paramsA[0], 0.37f) &&
                   close(restored.state.entries[0].graph.materials[0].roughness, 0.41f),
-              "edited graph fields round-trip through preset v2");
+              "edited graph fields round-trip through preset v3");
         gs.entries[0].graphEnabled = true;
         const auto packedOn = packProceduralLabGpuTable(gs);
         const auto packedAgain = packProceduralLabGpuTable(gs);

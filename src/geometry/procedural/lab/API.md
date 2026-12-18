@@ -1,4 +1,4 @@
-# `lab/` API
+# `src/geometry/procedural/lab/` API
 
 All lab types live in the global namespace and are Vulkan-free.
 
@@ -31,7 +31,7 @@ All lab types live in the global namespace and are Vulkan-free.
 Fields: `LabNoiseAlgorithm noiseAlgorithm`, `LabDistributionStyle style`, `float noiseScale`, `float frequency`, `int octaves`, `float persistence`, `float domainWarp`, `float cellJitter`, `float contrast`, `float transitionSoftness`, `uint32_t seed`, `float backgroundCoverage`, `glm::vec3 backgroundColor`, `float backgroundRoughness`, `float backgroundMetallic`, `uint32_t maxActiveMaterials`. `inline constexpr uint32_t kLabMaxCompositionEntries = 8`.
 
 ### `LabCompositionEntry` (`LabCompositionEntry.hpp`)
-Fields: `uint32_t instanceId`, `uint32_t baseMaterial`, `bool enabled`, `float amount`, `float scale`, `float blendIntensity`, `float blendSoftness`, `float randomVariation`, `ProceduralTextureSettings settings`, `ProceduralSdfGraph graph`, `bool graphEdited`, `bool graphEnabled`.
+Fields: `uint32_t instanceId`, `uint32_t baseMaterial`, `bool enabled`, `float amount`, `float scale`, `float blendIntensity`, `float blendSoftness`, `float randomVariation`, `glm::vec2 region` (normalized left→right biome band `[start, end]`), `float regionIntensity`, `float regionSoftness`, `ProceduralTextureSettings settings`, `ProceduralSdfGraph graph`, `bool graphEdited`, `bool graphEnabled`.
 
 ### `LabViewerSettings` (`LabViewerSettings.hpp`)
 Fields: `LabShape shape`, `float objectScale`, `glm::vec3 objectRotationDeg` (x = yaw, y = pitch, z = roll), `float mappingScale`, `LabMappingSpace mappingSpace`.
@@ -44,7 +44,7 @@ Fields: `LabStudioLight key`, `fill`, `rim`, `float rigRotationDeg`, `glm::vec3 
 
 ### `ProceduralTextureLabState` (`ProceduralTextureLabState.hpp`)
 - Public members: `std::vector<LabCompositionEntry> entries`, `uint32_t selectedEntry`, `LabDistributionSettings distribution`, `LabViewerSettings viewer`, `LabStudioSettings studio`, `LabPreviewMode previewMode`, `uint32_t nextInstanceId`, `uint64_t revision`.
-- `ProceduralTextureLabState()` — two-entry Rock + Moss default.
+- `ProceduralTextureLabState()` — default Plane test composition with left→right rock (7), sand (8) and water-like (73) biome bands overlapping organically; default viewer shape is `LabShape::Plane`.
 - `void resetToDefaults()`, `void touch()`
 
 ### Composition math (`LabCompositionMath.hpp`)
@@ -55,11 +55,11 @@ Fields: `LabStudioLight key`, `fill`, `rim`, `float rigRotationDeg`, `glm::vec3 
 - `void sanitizeLabState(ProceduralTextureLabState&)`
 
 ### GPU packing (`LabGpuPack.hpp`)
-- `ProceduralLabGpuTable packProceduralLabGpuTable(const ProceduralTextureLabState&, const ProceduralSdfSettings* quality = nullptr)` — packs the 215632-byte table: base composition header/entries plus `definitionGraphs[113]` and active `entryGraphs[8]`; disabled/invalid entry graphs fall back to empty/catalogue graphs.
+- `ProceduralLabGpuTable packProceduralLabGpuTable(const ProceduralTextureLabState&, const ProceduralSdfSettings* quality = nullptr)` — packs the 215776-byte table: base composition header/biome/entries plus `definitionGraphs[113]` and active `entryGraphs[8]`; disabled/invalid entry graphs fall back to empty/catalogue graphs. Each 336-byte entry includes its 16-byte `region` record (`start`, `end`, intensity, softness).
 
 ### Presets (`LabPreset.hpp`)
 - `struct LabPreset { std::string name; ProceduralTextureLabState state; bool builtIn = false; }`
-- `inline constexpr uint32_t kLabPresetVersion = 2` (v2 appends per-entry graph serialization)
+- `inline constexpr uint32_t kLabPresetVersion = 3` (v3 appends per-entry biome region serialization; v2 still loads with full-plane regions)
 - `const std::vector<LabPreset>& builtInLabPresets()`
 - `const LabPreset* findBuiltInLabPreset(const std::string& name)`
 - `bool serializeLabPreset(const LabPreset&, std::vector<uint8_t>& out, std::string* error = nullptr)`

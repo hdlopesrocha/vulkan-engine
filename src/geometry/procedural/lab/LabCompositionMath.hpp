@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "ProceduralTextureLabState.hpp"
+#include "src/geometry/procedural/lab/ProceduralTextureLabState.hpp"
 
 // Deterministic CPU mirror of the lab composition coverage model. Entry
 // amounts and background coverage are completely independent from the

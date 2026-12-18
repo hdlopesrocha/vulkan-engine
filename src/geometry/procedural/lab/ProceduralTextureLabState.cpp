@@ -1,11 +1,11 @@
-#include "ProceduralTextureLabState.hpp"
+#include "src/geometry/procedural/lab/ProceduralTextureLabState.hpp"
 
 #include <algorithm>
 #include <cmath>
 
-#include "../services/ProceduralTextureCatalog.hpp"
-#include "../services/ProceduralTextureSettings.hpp"
-#include "../services/ProceduralTextureStudioCatalog.hpp"
+#include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/ProceduralTextureSettings.hpp"
+#include "src/geometry/procedural/ProceduralTextureStudioCatalog.hpp"
 
 namespace {
 
@@ -23,16 +23,50 @@ LabCompositionEntry makeEntry(uint32_t base, float amount) {
 }  // namespace
 
 ProceduralTextureLabState::ProceduralTextureLabState() {
-    entries.push_back(makeEntry(7u, 0.65f));   // Rough_rock_021
-    entries.push_back(makeEntry(74u, 0.35f));  // Rock_Moss_001
+    // Default test composition for the Plane test shape: rock on the left,
+    // sand in the middle and a wet water-like material on the right. The
+    // normalized region bands overlap so the organic distribution noise
+    // produces irregular, warped transitions instead of hard seams.
+    entries.push_back(makeEntry(7u, 1.0f));   // Rough_rock_021 (rock)
+    entries.push_back(makeEntry(8u, 1.0f));   // Sand_007 (sand)
+    entries.push_back(makeEntry(73u, 1.0f));  // Ground_Wet_003 (water-like)
+    entries[0].region = glm::vec2(0.00f, 0.44f);
+    entries[1].region = glm::vec2(0.34f, 0.76f);
+    entries[2].region = glm::vec2(0.64f, 1.00f);
+    entries[0].regionIntensity = 1.0f;
+    entries[1].regionIntensity = 1.0f;
+    entries[2].regionIntensity = 0.92f;
+    entries[0].regionSoftness = 0.42f;
+    entries[1].regionSoftness = 0.38f;
+    entries[2].regionSoftness = 0.45f;
+    entries[0].blendIntensity = 0.65f;
+    entries[1].blendIntensity = 0.65f;
+    entries[2].blendIntensity = 0.72f;
+    entries[0].blendSoftness = 0.42f;
+    entries[1].blendSoftness = 0.38f;
+    entries[2].blendSoftness = 0.45f;
+
+    ProceduralTextureSettings& water = entries[2].settings;
+    water.primaryColor = glm::vec3(0.03f, 0.15f, 0.23f);
+    water.secondaryColor = glm::vec3(0.08f, 0.38f, 0.48f);
+    water.jointColor = glm::vec3(0.01f, 0.06f, 0.10f);
+    water.accentColor = glm::vec3(0.55f, 0.78f, 0.82f);
+    water.wetness = 1.0f;
+    water.roughness = 0.16f;
+    water.metallic = 0.0f;
+    water.aoStrength = 0.55f;
+
     entries[0].instanceId = nextInstanceId++;
     entries[1].instanceId = nextInstanceId++;
-    entries[1].blendIntensity = 0.75f;
-    entries[1].blendSoftness = 0.45f;
+    entries[2].instanceId = nextInstanceId++;
     distribution.style = LabDistributionStyle::Organic;
     distribution.noiseAlgorithm = LabNoiseAlgorithm::PerlinFbm;
+    distribution.noiseScale = 0.032f;
+    distribution.domainWarp = 0.40f;
+    distribution.transitionSoftness = 0.36f;
     distribution.backgroundCoverage = 0.0f;
     distribution.maxActiveMaterials = 4u;
+    viewer.shape = LabShape::Plane;
 }
 
 void ProceduralTextureLabState::resetToDefaults() {

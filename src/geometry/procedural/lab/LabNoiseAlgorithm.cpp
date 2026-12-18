@@ -1,4 +1,4 @@
-#include "LabNoiseAlgorithm.hpp"
+#include "src/geometry/procedural/lab/LabNoiseAlgorithm.hpp"
 
 const char* labNoiseAlgorithmName(LabNoiseAlgorithm algorithm) {
     switch (algorithm) {

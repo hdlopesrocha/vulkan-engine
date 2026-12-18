@@ -1,4 +1,4 @@
-#include "LabShape.hpp"
+#include "src/geometry/procedural/lab/LabShape.hpp"
 
 const char* labShapeName(LabShape shape) {
     switch (shape) {

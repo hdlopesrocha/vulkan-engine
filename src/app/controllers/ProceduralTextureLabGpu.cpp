@@ -1,10 +1,10 @@
-#include "ProceduralTextureLabGpu.hpp"
+#include "src/app/controllers/ProceduralTextureLabGpu.hpp"
 
 #include <chrono>
 #include <cstring>
 
-#include "../lab/LabGpuPack.hpp"
-#include "../vulkan/core/VulkanApp.hpp"
+#include "src/geometry/procedural/lab/LabGpuPack.hpp"
+#include "src/render/gpu/core/VulkanApp.hpp"
 
 namespace app {
 

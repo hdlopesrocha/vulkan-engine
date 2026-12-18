@@ -16,27 +16,27 @@ cd "$(dirname "$0")/.."
 CPU_BIN="${TMPDIR:-/tmp}/procedural_texture_lab_test"
 g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     tests/procedural_texture_lab_test.cpp \
-    lab/LabCompositionMath.cpp \
-    lab/LabGpuPack.cpp \
-    lab/LabPreset.cpp \
-    lab/LabDistributionStyle.cpp \
-    lab/LabMappingSpace.cpp \
-    lab/LabNoiseAlgorithm.cpp \
-    lab/LabPreviewMode.cpp \
-    lab/LabShape.cpp \
-    lab/ProceduralTextureLabState.cpp \
-    services/ProceduralCompositionTechnique.cpp \
-    services/ProceduralSdfNodeOp.cpp \
-    services/ProceduralSdfGraph.cpp \
-    services/ProceduralSdfGraphValidation.cpp \
-    services/ProceduralSdfGraphGpuPack.cpp \
-    services/ProceduralTextureCatalog.cpp \
-    services/ProceduralTextureFamily.cpp \
-    services/ProceduralTextureSourceMetrics.cpp \
-    services/ProceduralTextureStudioCatalog.cpp \
-    services/ProceduralTextureQualityTier.cpp \
-    services/ProceduralSdfBounds.cpp \
-    services/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/lab/LabCompositionMath.cpp \
+    src/geometry/procedural/lab/LabGpuPack.cpp \
+    src/geometry/procedural/lab/LabPreset.cpp \
+    src/geometry/procedural/lab/LabDistributionStyle.cpp \
+    src/geometry/procedural/lab/LabMappingSpace.cpp \
+    src/geometry/procedural/lab/LabNoiseAlgorithm.cpp \
+    src/geometry/procedural/lab/LabPreviewMode.cpp \
+    src/geometry/procedural/lab/LabShape.cpp \
+    src/geometry/procedural/lab/ProceduralTextureLabState.cpp \
+    src/geometry/procedural/ProceduralCompositionTechnique.cpp \
+    src/geometry/procedural/ProceduralSdfNodeOp.cpp \
+    src/geometry/procedural/ProceduralSdfGraph.cpp \
+    src/geometry/procedural/ProceduralSdfGraphValidation.cpp \
+    src/geometry/procedural/ProceduralSdfGraphGpuPack.cpp \
+    src/geometry/procedural/ProceduralTextureCatalog.cpp \
+    src/geometry/procedural/ProceduralTextureFamily.cpp \
+    src/geometry/procedural/ProceduralTextureSourceMetrics.cpp \
+    src/geometry/procedural/ProceduralTextureStudioCatalog.cpp \
+    src/geometry/procedural/ProceduralTextureQualityTier.cpp \
+    src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralTextureSettings.cpp \
     -o "$CPU_BIN"
 "$CPU_BIN"
 

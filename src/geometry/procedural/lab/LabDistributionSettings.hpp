@@ -4,8 +4,8 @@
 
 #include <glm/glm.hpp>
 
-#include "LabDistributionStyle.hpp"
-#include "LabNoiseAlgorithm.hpp"
+#include "src/geometry/procedural/lab/LabDistributionStyle.hpp"
+#include "src/geometry/procedural/lab/LabNoiseAlgorithm.hpp"
 
 // Spatially varying distribution of the composition entries. All fields are
 // global to one composition; per-entry relative amount/blend/scale/seed live

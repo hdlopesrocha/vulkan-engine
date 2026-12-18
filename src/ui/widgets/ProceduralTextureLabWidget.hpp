@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "Widget.hpp"
-#include "../lab/ProceduralTextureLabState.hpp"
+#include "src/ui/widgets/Widget.hpp"
+#include "src/geometry/procedural/lab/ProceduralTextureLabState.hpp"
 
 class ProceduralMaterialGenerator;
 class TextureArrayManager;
@@ -106,7 +106,7 @@ private:
 
     int builtInPresetIndex_ = 0;
     int userPresetIndex_ = -1;
-    char presetName_[96] = "Rock + Moss";
+    char presetName_[96] = "Rock Sand Water";
     char renameBuf_[96] = {};
     std::string currentUserFile_;
     std::vector<std::string> userPresetFiles_;

@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "ProceduralTextureLabState.hpp"
+#include "src/geometry/procedural/lab/ProceduralTextureLabState.hpp"
 
 // One named lab preset. Built-in presets are generated in code; user presets
 // are stored as versioned binary files with the magic "PTLABP01".
@@ -14,9 +14,10 @@ struct LabPreset {
     bool builtIn = false;
 };
 
-// v2 appends the per-entry SDF graph document (nodes, materials, output and
-// graph enable/edit flags) to every entry so graph authoring round-trips.
-inline constexpr uint32_t kLabPresetVersion = 2u;
+// v2 appended the per-entry SDF graph document; v3 appends each entry's
+// longitudinal biome region (start/end/intensity/softness). v2 files still
+// load with full-plane default regions.
+inline constexpr uint32_t kLabPresetVersion = 3u;
 
 const std::vector<LabPreset>& builtInLabPresets();
 const LabPreset* findBuiltInLabPreset(const std::string& name);

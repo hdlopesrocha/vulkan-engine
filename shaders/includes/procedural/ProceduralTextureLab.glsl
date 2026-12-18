@@ -138,13 +138,21 @@ ProcLabWeights procLabComputeWeights(vec3 worldPos) {
     // array is unnecessary and only added Function-memory traffic per sample.
     float sum = 0.0;
     const int style = int(proceduralLab.header.y + 0.5);
+    const float halfSpan = max(proceduralLab.biome.x, 1.0e-4);
+    const float warpAmp = clamp(proceduralLab.biome.y, 0.0, 0.5);
+    // Left-to-right normalized test-plane coordinate (plane X axis). Entries
+    // carry normalized biome bands [start, end]; the organic distribution noise
+    // warps the band boundary and feathers the edge.
+    const float planeU = clamp(0.5 + 0.5 * r.coord.x / halfSpan, 0.0, 1.0);
     for (int i = 0; i < count; ++i) {
         const vec4 coverage = proceduralLab.entries[i].coverage;
+        const vec4 region = proceduralLab.entries[i].region;
         float baseW = max(coverage.x, 0.0);
         float n = procLabDistributionNoise(r.coord, i);
         float intensity = clamp(coverage.z, 0.0, 1.0);
-        float soft = clamp(0.5 * clamp(coverage.w, 0.0, 1.0) +
-                               0.5 * clamp(proceduralLab.noiseB.w, 0.0, 1.0),
+        float soft = clamp(0.35 * clamp(coverage.w, 0.0, 1.0) +
+                           0.35 * clamp(region.w, 0.0, 1.0) +
+                           0.30 * clamp(proceduralLab.noiseB.w, 0.0, 1.0),
                            0.0, 1.0);
         float variation =
             clamp(proceduralLab.entries[i].identity.z, 0.0, 1.0);
@@ -165,15 +173,19 @@ ProcLabWeights procLabComputeWeights(vec3 worldPos) {
             mod = mix(1.0, 0.05 + 1.95 * t * t, intensity);
         }
         mod *= mix(1.0, 0.65 + 0.70 * n, variation * 0.5);
-        r.w[i] = baseW * max(mod, 1.0e-4);
+        const float rs = clamp(region.x, 0.0, 1.0);
+        float re = clamp(region.y, 0.0, 1.0);
+        if (re < rs + 0.001) re = min(1.0, rs + 0.001);
+        const float xw = clamp(planeU + (n - 0.5) * warpAmp, 0.0, 1.0);
+        const float edgeX = mix(0.015, 0.30, soft);
+        const float maskStart = rs <= 0.001 ? 1.0
+            : smoothstep(rs - edgeX, rs + edgeX, xw);
+        const float maskEnd = re >= 0.999 ? 1.0
+            : 1.0 - smoothstep(re - edgeX, re + edgeX, xw);
+        const float regionMask = max(maskStart * maskEnd, 0.0);
+        const float regionIntensity = clamp(region.z, 0.0, 1.0);
+        r.w[i] = baseW * regionMask * regionIntensity * max(mod, 1.0e-4);
         sum += r.w[i];
-    }
-    if (sum <= 1.0e-6) {
-        sum = 0.0;
-        for (int i = 0; i < count; ++i) {
-            r.w[i] = max(proceduralLab.entries[i].coverage.x, 0.0);
-            sum += r.w[i];
-        }
     }
     if (sum <= 1.0e-6) {
         for (int i = 0; i < count; ++i) r.w[i] = 0.0;

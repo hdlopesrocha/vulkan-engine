@@ -3,29 +3,29 @@
 #include <algorithm>
 #include <iostream>
 
-#include "../lab/LabViewerSettings.hpp"
-#include "../math/geometry/Transformation.hpp"
-#include "../painters/brush/SimpleBrush.hpp"
-#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
-#include "../sdf/operations/AddSignedDistanceOperation.hpp"
-#include "../sdf/primitives/BoxDistanceFunction.hpp"
-#include "../sdf/primitives/ConeDistanceFunction.hpp"
-#include "../sdf/primitives/CylinderDistanceFunction.hpp"
-#include "../sdf/primitives/DodecahedronDistanceFunction.hpp"
-#include "../sdf/primitives/IcosahedronDistanceFunction.hpp"
-#include "../sdf/primitives/OctahedronDistanceFunction.hpp"
-#include "../sdf/primitives/PyramidDistanceFunction.hpp"
-#include "../sdf/primitives/RoundedBoxDistanceFunction.hpp"
-#include "../sdf/primitives/SphereDistanceFunction.hpp"
-#include "../sdf/primitives/StarIcosahedronDistanceFunction.hpp"
-#include "../sdf/primitives/TetrahedronDistanceFunction.hpp"
-#include "../sdf/primitives/TorusDistanceFunction.hpp"
-#include "../space/Octree.hpp"
-#include "../space/Simplifier.hpp"
-#include "../types/BrushIndex.hpp"
-#include "SceneCameraPose.hpp"
-#include "SceneLoaderCallback.hpp"
-#include "TestObjectCatalog.hpp"
+#include "src/geometry/procedural/lab/LabViewerSettings.hpp"
+#include "src/core/math/geometry/Transformation.hpp"
+#include "src/geometry/brushes/brush/SimpleBrush.hpp"
+#include "src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.hpp"
+#include "src/geometry/sdf/operations/AddSignedDistanceOperation.hpp"
+#include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/ConeDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/CylinderDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/DodecahedronDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/IcosahedronDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/OctahedronDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/PyramidDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/RoundedBoxDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/SphereDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/StarIcosahedronDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/TetrahedronDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/TorusDistanceFunction.hpp"
+#include "src/geometry/octree/Octree.hpp"
+#include "src/geometry/octree/Simplifier.hpp"
+#include "src/core/types/BrushIndex.hpp"
+#include "src/world/scenes/SceneCameraPose.hpp"
+#include "src/world/scenes/SceneLoaderCallback.hpp"
+#include "src/world/scenes/TestObjectCatalog.hpp"
 
 // Procedural Texture Lab scene loader. It stamps exactly one viewer object at
 // the origin with the reserved lab brush (MSB procedural bit + base 253); the
@@ -138,8 +138,16 @@ public:
 
     SceneCameraPose cameraPose() const override {
         const float s = std::clamp(viewer_.objectScale, 0.1f, 4.0f);
-        SceneCameraPose pose = makeSceneCameraPose(
-            glm::vec3(120.0f, 100.0f, 150.0f) * s, 38.7f, -30.7f, 0.0f);
+        SceneCameraPose pose;
+        if (viewer_.shape == LabShape::Plane) {
+            // Front-on view so the left-to-right biome gradient spans the
+            // screen horizontally (world X = screen right).
+            pose = makeSceneCameraPose(
+                glm::vec3(0.0f, 140.0f, 220.0f) * s, 0.0f, -32.5f, 0.0f);
+        } else {
+            pose = makeSceneCameraPose(
+                glm::vec3(120.0f, 100.0f, 150.0f) * s, 38.7f, -30.7f, 0.0f);
+        }
         pose.farPlane = 8000.0f;
         return pose;
     }

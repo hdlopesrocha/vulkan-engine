@@ -4,9 +4,9 @@
 
 #include <vulkan/vulkan.h>
 
-#include "../lab/ProceduralTextureLabState.hpp"
-#include "../vulkan/resources/Buffer.hpp"
-#include "../vulkan/ssbo/ProceduralLabGpuTable.hpp"
+#include "src/geometry/procedural/lab/ProceduralTextureLabState.hpp"
+#include "src/render/gpu/resources/Buffer.hpp"
+#include "src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp"
 
 class VulkanApp;
 
@@ -14,8 +14,8 @@ namespace app {
 
 // Owns the fixed-size host-coherent GPU composition table (set 0 binding 46)
 // for the Procedural Texture Lab. Uploads are revision-gated and copy only the
-// changed fixed-table regions (112-byte header and modified 320-byte entry
-// records) into the persistent mapping, so material edits never allocate or
+// changed fixed-table regions (128-byte header/biome block and modified
+// 336-byte entry records) into the persistent mapping, so material edits never allocate or
 // rebuild descriptors.
 class ProceduralTextureLabGpu {
 public:

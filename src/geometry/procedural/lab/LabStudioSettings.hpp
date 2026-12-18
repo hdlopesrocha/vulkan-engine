@@ -2,7 +2,7 @@
 
 #include <glm/glm.hpp>
 
-#include "LabStudioLight.hpp"
+#include "src/geometry/procedural/lab/LabStudioLight.hpp"
 
 // Independent studio rig for the Procedural Texture Lab. Applied to the active
 // scene's existing lighting::LightCollection and neutral sky settings.

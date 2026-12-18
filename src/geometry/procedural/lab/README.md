@@ -1,4 +1,4 @@
-# `lab/` — Procedural Texture Lab data model
+# `src/geometry/procedural/lab/` — Procedural Texture Lab data model
 
 Vulkan-free, ImGui-free document and support code for the Procedural Texture
 Lab built-in scene. See [`docs/specs/procedural_texture_lab.md`](../docs/specs/procedural_texture_lab.md)
@@ -13,13 +13,13 @@ for the architecture, shader/GPU contract, UI and validation workflow, and
 | `LabDistributionStyle.hpp`, `.cpp` | Transition style enum (smooth, organic, sharp, noise-driven) and names. |
 | `LabPreviewMode.hpp`, `.cpp` | Lab preview mode enum (Final + all shader-evaluated debug previews) and names. |
 | `LabDistributionSettings.hpp` | Spatial distribution/noise/background/max-active settings. |
-| `LabCompositionEntry.hpp` | One independent material instance: base id, coverage amount, scale/blend/seed controls, full `ProceduralTextureSettings` and its live editable `ProceduralSdfGraph` (`graphEdited`, `graphEnabled`). |
+| `LabCompositionEntry.hpp` | One independent material instance: base id, coverage amount, scale/blend/seed controls, normalized left→right biome region `{start, end}` plus `regionIntensity`/`regionSoftness`, full `ProceduralTextureSettings` and its live editable `ProceduralSdfGraph` (`graphEdited`, `graphEnabled`). |
 | `LabViewerSettings.hpp` | Shape, object scale/rotation, mapping scale and mapping space. |
 | `LabStudioLight.hpp` | One studio lamp (directional or point). |
 | `LabStudioSettings.hpp` | Key/fill/rim studio rig, ambient, background/zenith colours and shadow gate. |
 | `ProceduralTextureLabState.hpp`, `.cpp` | Complete lab document with deterministic add/remove/duplicate/reset/select mutators and revision counter. |
 | `LabCompositionMath.hpp`, `.cpp` | Coverage normalization, active-entry selection/cap, background coverage and sanitization. |
 | `LabGpuPack.hpp`, `.cpp` | CPU document -> fixed `ProceduralLabGpuTable` packing via the existing procedural profile packer plus all 113 definition graphs and per-entry live graphs; untouched entry graphs map flat colour/PBR settings onto material slots 0–4. |
-| `LabPreset.hpp`, `.cpp` | Versioned `PTLABP01` v2 preset serialization including per-entry SDF graphs/materials/flags, user file save/load, eight built-in representative presets and deterministic randomizer. |
+| `LabPreset.hpp`, `.cpp` | Versioned `PTLABP01` v3 preset serialization including per-entry SDF graphs/materials/flags and biome regions, user file save/load, eight built-in representative presets and deterministic randomizer. |
 
-Related folders: [`services/`](../services/README.md) (procedural catalogue/settings/evaluator profile packing), [`app/ProceduralTextureLabGpu.hpp`](../app/README.md) (GPU table buffer owner), [`shaders/includes/procedural/ProceduralTextureLab.glsl`](../shaders/includes/procedural/README.md), [`vulkan/ssbo/ProceduralLabGpuTable.hpp`](../vulkan/ssbo/API.md), [`widgets/ProceduralTextureLabWidget.hpp`](../widgets/README.md), [`scenes/ProceduralTextureLabLoader.hpp`](../scenes/README.md).
+Related folders: [`src/geometry/procedural/`](../services/README.md) (procedural catalogue/settings/evaluator profile packing), [`src/app/controllers/ProceduralTextureLabGpu.hpp`](../app/README.md) (GPU table buffer owner), [`shaders/includes/procedural/ProceduralTextureLab.glsl`](../shaders/includes/procedural/README.md), [`src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp`](../vulkan/ssbo/API.md), [`src/ui/widgets/ProceduralTextureLabWidget.hpp`](../widgets/README.md), [`src/world/scenes/ProceduralTextureLabLoader.hpp`](../scenes/README.md).

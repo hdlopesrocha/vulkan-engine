@@ -1,4 +1,4 @@
-#include "LabPreset.hpp"
+#include "src/geometry/procedural/lab/LabPreset.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -6,9 +6,9 @@
 #include <fstream>
 #include <random>
 
-#include "../services/ProceduralTextureCatalog.hpp"
-#include "../services/ProceduralTextureSettings.hpp"
-#include "LabCompositionMath.hpp"
+#include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/ProceduralTextureSettings.hpp"
+#include "src/geometry/procedural/lab/LabCompositionMath.hpp"
 
 namespace {
 
@@ -390,6 +390,10 @@ bool serializeLabPreset(const LabPreset& preset, std::vector<uint8_t>& out,
         writePod(out, e.blendIntensity);
         writePod(out, e.blendSoftness);
         writePod(out, e.randomVariation);
+        writePod(out, e.region.x);
+        writePod(out, e.region.y);
+        writePod(out, e.regionIntensity);
+        writePod(out, e.regionSoftness);
         writeSettings(out, e.settings);
         writeGraph(out, e.graph);
         writePod(out, static_cast<uint8_t>(e.graphEdited ? 1u : 0u));
@@ -424,7 +428,7 @@ bool deserializeLabPreset(const uint8_t* data, size_t size, LabPreset& out,
     size_t offset = sizeof(kLabPresetMagic);
     uint32_t version = 0;
     if (!readPod(data, size, offset, version)) return fail("truncated version");
-    if (version != kLabPresetVersion)
+    if (version != kLabPresetVersion && version != 2u)
         return fail("unsupported preset version");
 
     LabPreset loaded;
@@ -493,8 +497,15 @@ bool deserializeLabPreset(const uint8_t* data, size_t size, LabPreset& out,
             !readPod(data, size, offset, e.scale) ||
             !readPod(data, size, offset, e.blendIntensity) ||
             !readPod(data, size, offset, e.blendSoftness) ||
-            !readPod(data, size, offset, e.randomVariation) ||
-            !readSettings(data, size, offset, e.settings) ||
+            !readPod(data, size, offset, e.randomVariation))
+            return fail("truncated entry block");
+        if (version >= 3u &&
+            (!readPod(data, size, offset, e.region.x) ||
+             !readPod(data, size, offset, e.region.y) ||
+             !readPod(data, size, offset, e.regionIntensity) ||
+             !readPod(data, size, offset, e.regionSoftness)))
+            return fail("truncated biome region block");
+        if (!readSettings(data, size, offset, e.settings) ||
             !readGraph(data, size, offset, e.graph) ||
             !readPod(data, size, offset, graphEdited) ||
             !readPod(data, size, offset, graphEnabled))
@@ -579,8 +590,21 @@ void randomizeLabPreset(ProceduralTextureLabState& state, uint32_t seed) {
                                   0.13f + unit(rng) * 0.18f);
     d.maxActiveMaterials = 2u + static_cast<uint32_t>(rng() % 5u);
 
+    const float entryCountF = static_cast<float>(std::max<size_t>(1, state.entries.size()));
     for (uint32_t i = 0; i < state.entries.size(); ++i) {
         LabCompositionEntry& e = state.entries[i];
+        // Keep the randomized biome bands ordered left to right along the
+        // test plane while varying width, center jitter, intensity and edge
+        // feather independently per entry.
+        const float bandSpan = 1.0f / entryCountF;
+        const float halfWidth = bandSpan * (0.58f + unit(rng) * 0.20f);
+        const float bandCenter = (static_cast<float>(i) + 0.5f) * bandSpan;
+        const float centerJitter = (unit(rng) - 0.5f) * bandSpan * 0.25f;
+        const float c = std::clamp(bandCenter + centerJitter, halfWidth,
+                                   1.0f - halfWidth);
+        e.region = glm::vec2(c - halfWidth, c + halfWidth);
+        e.regionIntensity = 0.65f + unit(rng) * 0.35f;
+        e.regionSoftness = 0.20f + unit(rng) * 0.45f;
         e.amount = 0.25f + unit(rng) * 1.75f;
         e.scale = 0.7f + unit(rng) * 0.9f;
         e.blendIntensity = 0.25f + unit(rng) * 0.75f;

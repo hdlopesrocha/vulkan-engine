@@ -3,11 +3,11 @@
 #include <cstdint>
 #include <vector>
 
-#include "LabCompositionEntry.hpp"
-#include "LabDistributionSettings.hpp"
-#include "LabPreviewMode.hpp"
-#include "LabStudioSettings.hpp"
-#include "LabViewerSettings.hpp"
+#include "src/geometry/procedural/lab/LabCompositionEntry.hpp"
+#include "src/geometry/procedural/lab/LabDistributionSettings.hpp"
+#include "src/geometry/procedural/lab/LabPreviewMode.hpp"
+#include "src/geometry/procedural/lab/LabStudioSettings.hpp"
+#include "src/geometry/procedural/lab/LabViewerSettings.hpp"
 
 // Complete independent document for the Procedural Texture Lab built-in scene.
 // The state is Vulkan-free so the CPU tests, GPU packing and widget share one

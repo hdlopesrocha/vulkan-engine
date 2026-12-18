@@ -1,10 +1,10 @@
-#include "LabCompositionMath.hpp"
+#include "src/geometry/procedural/lab/LabCompositionMath.hpp"
 
 #include <algorithm>
 #include <cmath>
 
-#include "LabDistributionSettings.hpp"
-#include "../services/ProceduralTextureStudioCatalog.hpp"
+#include "src/geometry/procedural/lab/LabDistributionSettings.hpp"
+#include "src/geometry/procedural/ProceduralTextureStudioCatalog.hpp"
 
 std::vector<uint32_t> labActiveEntryIndices(const ProceduralTextureLabState& state) {
     struct Candidate {
@@ -109,6 +109,20 @@ void sanitizeLabState(ProceduralTextureLabState& state) {
         e.blendIntensity = std::clamp(std::isfinite(e.blendIntensity) ? e.blendIntensity : 0.6f, 0.0f, 1.0f);
         e.blendSoftness = std::clamp(std::isfinite(e.blendSoftness) ? e.blendSoftness : 0.35f, 0.0f, 1.0f);
         e.randomVariation = std::clamp(std::isfinite(e.randomVariation) ? e.randomVariation : 0.25f, 0.0f, 1.0f);
+        if (!std::isfinite(e.region.x)) e.region.x = 0.0f;
+        if (!std::isfinite(e.region.y)) e.region.y = 1.0f;
+        e.region.x = std::clamp(e.region.x, 0.0f, 1.0f);
+        e.region.y = std::clamp(e.region.y, 0.0f, 1.0f);
+        if (e.region.y < e.region.x + 0.01f) {
+            e.region.y = std::min(1.0f, e.region.x + 0.01f);
+            if (e.region.y <= e.region.x) {
+                e.region.x = std::max(0.0f, e.region.y - 0.01f);
+            }
+        }
+        e.regionIntensity = std::clamp(
+            std::isfinite(e.regionIntensity) ? e.regionIntensity : 1.0f, 0.0f, 1.0f);
+        e.regionSoftness = std::clamp(
+            std::isfinite(e.regionSoftness) ? e.regionSoftness : 0.35f, 0.0f, 1.0f);
         if (e.instanceId == 0u) e.instanceId = state.nextInstanceId++;
         // Sanitize/repair the editable graph: empty graphs are filled from the
         // catalog definition, out-of-range fields are clamped without losing

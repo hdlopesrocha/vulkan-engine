@@ -1,4 +1,4 @@
-#include "LabDistributionStyle.hpp"
+#include "src/geometry/procedural/lab/LabDistributionStyle.hpp"
 
 const char* labDistributionStyleName(LabDistributionStyle style) {
     switch (style) {
