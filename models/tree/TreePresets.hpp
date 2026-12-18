@@ -837,6 +837,18 @@ inline TreeParameters treePresetParameters(TreePreset preset) {
         default:
             break;
     }
+    // Preserve the authored paper/Cork parameter snapshots while tagging the
+    // Cork age series with the species/lifecycle metadata of the framework.
+    if (preset == TreePreset::CorkYoung) {
+        p.species = TreeSpeciesId::CorkOak;
+        p.ageStage = TreeAgeStage::Young;
+    } else if (preset == TreePreset::CorkMiddleAged) {
+        p.species = TreeSpeciesId::CorkOak;
+        p.ageStage = TreeAgeStage::Mature;
+    } else if (preset == TreePreset::CorkOld) {
+        p.species = TreeSpeciesId::CorkOak;
+        p.ageStage = TreeAgeStage::Old;
+    }
     return p;
 }
 

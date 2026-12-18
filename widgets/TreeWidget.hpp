@@ -1,28 +1,34 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
 
 #include "Widget.hpp"
+#include "models/tree/AttractorField.hpp"
 #include "models/tree/FoliageShape.hpp"
 #include "models/tree/TreeGenerator.hpp"
+#include "models/tree/TreeNoiseParameters.hpp"
 #include "models/tree/TreeParameters.hpp"
+#include "models/tree/TreePreviewMode.hpp"
 #include "models/tree/TreePresets.hpp"
+#include "models/tree/species/TreeSpeciesRegistry.hpp"
+#include "models/tree/species/TreeSpeciesPresets.hpp"
 #include "utils/TestShape.hpp"
 
-// Editor for the procedural Generated Tree test shape. Parameter edits are
+// Editor and experimentation lab for procedural trees. Parameter edits are
 // accumulated in the widget and published through the apply callback, which
 // snapshots them into the scene tab and asks SceneManager for an in-place
 // rebuild. The rebuild itself is deferred/coalesced by SceneManager, so rapid
 // slider edits can never overlap a content build.
 //
-// A small 2D skeleton + foliage preview is regenerated locally, so the tree
-// responds as soon as an edit settles even while the (slower) octree restamp
-// and tessellation are still running. Light-emission edits are geometry-neutral
-// (see TreeParameters::sameGeometry): they update live without rebuilding the
-// skeleton preview or restamping the octree.
+// The 2D preview regenerates locally (attractor cloud, crown, skeleton,
+// foliage or comparison tiles), so the editor responds while the slower octree
+// restamp and tessellation are still running. Light-emission edits remain
+// geometry-neutral (see TreeParameters::sameGeometry).
 class TreeWidget : public Widget {
 public:
     using ApplyCallback = std::function<void(const tree::TreeParameters&)>;
@@ -57,22 +63,58 @@ private:
         glm::vec2 b{0.0f};
         float r1 = 0.0f;
         int depth = 0;
+        int branchOrder = 0;
     };
     struct PreviewLeaf {
         glm::vec2 center{0.0f};
-        glm::vec2 axis{1.0f, 0.0f}; // long axis in the X/Y preview plane
+        glm::vec2 axis{1.0f, 0.0f};
         float halfLong = 0.0f;
         float halfShort = 0.0f;
         glm::vec3 color{0.0f};
         tree::FoliageShape shape = tree::FoliageShape::Round;
     };
+    struct PreviewPoint {
+        glm::vec2 position{0.0f};
+        float depth = 0.0f;
+    };
+    struct ComparisonEntry {
+        std::string label;
+        tree::TreeGenerator::Stats stats;
+        std::vector<PreviewSegment> segments;
+        std::vector<PreviewLeaf> foliage;
+        std::vector<PreviewPoint> points;
+    };
 
     void applyNow();
     void markDirty();
     void rebuildPreview();
+    void rebuildPointCloud();
+    void rebuildComparison();
     void renderPreview();
+    static void appendPreviewTree(const tree::TreeGenerator& generator,
+                                  std::vector<PreviewSegment>& segments,
+                                  std::vector<PreviewLeaf>& foliage,
+                                  const tree::TreeParameters& params);
+    static void appendPreviewPoints(const tree::AttractorField& field,
+                                    std::vector<PreviewPoint>& points);
+    void drawPreviewScene(const glm::vec2& origin, const glm::vec2& size,
+                          const std::vector<PreviewSegment>& segments,
+                          const std::vector<PreviewLeaf>& foliage,
+                          const std::vector<PreviewPoint>& points,
+                          tree::TreePreviewMode mode,
+                          const tree::TreeGenerator::Stats& stats,
+                          const char* footer);
     void drawTaperControls(bool& changed);
     void drawFoliageControls(bool& changed);
+    void drawSpeciesControls(bool& changed);
+    void drawDistributionControls(bool& changed);
+    void drawNoiseBlock(const char* id, tree::TreeNoiseParameters& noise,
+                        bool& changed, bool densityStage);
+    void drawNoiseControls(bool& changed);
+    void drawGrowthControls(bool& changed);
+    void drawBranchControls(bool& changed);
+    void drawEnvironmentControls(bool& changed);
+    void drawStatistics();
 
     ApplyCallback onApply_;
     ShapeCallback onSelectShape_;
@@ -83,6 +125,16 @@ private:
     tree::TreeGenerator::Stats stats_;
     std::vector<PreviewSegment> preview_;
     std::vector<PreviewLeaf> previewFoliage_;
+    std::vector<PreviewPoint> previewPoints_;
+    tree::AttractorField::Stats previewAttractorStats_;
+    tree::TreePreviewMode previewMode_ = tree::TreePreviewMode::FinalTree;
+    int previewIterations_ = 0; // 0 = use maxIterations
+    bool pointCloudValid_ = false;
+    bool comparisonEnabled_ = false;
+    bool comparisonSameSeed_ = true;
+    bool comparisonValid_ = false;
+    int comparisonAxis_ = 0; // 0 = distribution, 1 = growth, 2 = species
+    std::vector<ComparisonEntry> comparison_;
     bool previewValid_ = false;
 
     tree::TreePreset preset_ = tree::TreePreset::Generic;

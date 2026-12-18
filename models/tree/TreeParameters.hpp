@@ -1,11 +1,20 @@
 #pragma once
 
+#include <array>
+
 #include <glm/glm.hpp>
 
 #include "AttractorDistribution.hpp"
+#include "AttractorDistributionParameters.hpp"
 #include "CrownShape.hpp"
 #include "FoliageParameters.hpp"
 #include "TaperFunction.hpp"
+#include "TreeGenerationLod.hpp"
+#include "TreeGrowthEnvironment.hpp"
+#include "TreeGrowthParameters.hpp"
+#include "species/BranchingProfile.hpp"
+#include "species/TreeAgeStage.hpp"
+#include "species/TreeSpeciesId.hpp"
 
 // Tunable inputs of the procedural tree. The generator works in a normalized
 // space (root at the origin, +Y up); the scene loader maps that space onto
@@ -17,25 +26,44 @@
 namespace tree {
 
 struct TreeParameters {
+    // ── Species / lifecycle metadata ─────────────────────────────────────
+    TreeSpeciesId species = TreeSpeciesId::GenericBroadleaf;
+    TreeAgeStage ageStage = TreeAgeStage::Mature;
+    TreeGenerationLod generationLod = TreeGenerationLod::Full;
+
     // ── Crown (attractor cloud) ──────────────────────────────────────────
     // Crown centre, measured from the root (root = 0,0,0).
     CrownShape crownShape = CrownShape::Ellipsoid;
     AttractorDistribution crownDistribution = AttractorDistribution::Volume;
+    AttractorDistributionParameters distributionParams;
     float crownCenterY   = 1.30f;
     float crownRadiusXZ  = 0.72f;
     float crownRadiusY   = 0.62f;
     float crownFlattenZ  = 1.0f;  // < 1 flattens the crown into a fan/plane
     float crownShellThickness = 0.30f;
+    glm::vec2 crownAsymmetry{0.0f, 0.0f}; // XZ centre offset in crown radii
+    float crownEnvelopeVariation = 0.0f;
+    float crownDensityDistribution = 0.0f;
     int   attractorCount = 1000;
     int   seed           = 42;
 
-    // ── Space colonization ──────────────────────────────────────────────
+    // ── Space colonization / growth ──────────────────────────────────────
     float influenceRadius = 0.42f; // attractors farther than this are ignored
     float killRadius      = 0.16f; // attractors this close to a new branch die
     float segmentLength   = 0.15f; // length of one new branch segment
     float upwardBias      = 0.06f; // added to each growth direction (+Y pull)
     int   maxIterations   = 300;
     int   maxNodes        = 1500;  // hard safety cap for live regeneration
+    TreeGrowthParameters growth;
+    TreeGrowthEnvironment environment;
+    BranchingProfile branching;
+
+    // ── Trunk shape ─────────────────────────────────────────────────────
+    float trunkInitialHeight = 0.0f; // 0 = legacy auto height
+    float trunkCurvature = 0.10f;
+    float trunkAsymmetry = 0.0f;
+    float trunkBranchingHeight = 0.0f;
+    float trunkIrregularity = 1.0f;
 
     // ── Branch thickness ────────────────────────────────────────────────
     TaperFunction taperFunction = TaperFunction::Exponential;
@@ -44,6 +72,15 @@ struct TreeParameters {
     float taperRate  = 0.06f;  // linear/inverse/sigmoid rate
     float pipeExponent = 2.3f; // pipe model / Da Vinci exponent
     float minRadius  = 0.020f; // branches never get thinner than this
+    std::array<float, 8> branchOrderRadiusScale{
+        1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    float radiusVariation = 0.0f;
+
+    // ── Individual variation ────────────────────────────────────────────
+    float individualVariation = 0.0f;
+    float crownVariation = 0.0f;
+    float branchVariation = 0.0f;
+    float foliageVariation = 0.0f;
 
     // ── Foliage ─────────────────────────────────────────────────────────
     FoliageParameters foliage;

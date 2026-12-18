@@ -83,11 +83,12 @@ shape of the curve.
 
 ## Foliage
 
-Foliage is a set of oriented SDF volumes placed on outer branch segments. Every
-tree owns a complete `FoliageParameters` block in its `TreeParameters`; the
-editor never reads a global foliage default. The paper presets seed that block
-from `treePresetFoliage()`, and a per-tree edit only changes the active tree's
-snapshot.
+Foliage clusters are oriented `FoliageCluster` volumes placed on branches; they
+are the source for instanced leaf cards and the impostor bake, not SDF
+geometry. Every tree owns a complete `FoliageParameters` block in its
+`TreeParameters`; the editor never reads a global foliage default. The paper
+presets seed that block from `treePresetFoliage()`, and a per-tree edit only
+changes the active tree's snapshot.
 
 ### Shapes
 
@@ -171,6 +172,94 @@ Lisbon and Madeira use **scene-local** forest layers at the same ids/names
 instead of the shared layers. They are ordinary per-scene layers: a saved
 bundle stores their branch SDF, and a reload keeps the geometry but not the
 baked impostor/leaf-card assets (the loader is not re-run for a file load).
+
+## Species-driven framework
+
+The original paper/Cork presets remain supported, while the generator is now
+composed from independent configuration stages:
+
+- **Species profiles (`models/tree/species/`).** `TreeSpeciesRegistry` provides
+  immutable profiles for Cork Oak, Holm Oak, Pedunculate Oak, Maritime Pine,
+  Stone Pine, Cypress, Willow, Birch, Poplar, Olive and generic broadleaf,
+  conifer and shrub archetypes. A profile contains trunk, crown, branching,
+  growth, thickness, foliage and variation blocks plus five age profiles
+  (Sapling, Young, Mature, Old, Ancient). `treeSpeciesParameters()` applies a
+  profile/age/seed into a mutable `TreeParameters` snapshot; instance overrides
+  never mutate the registry. Continuous age interpolation uses
+  `treeSpeciesParameters(id, float age, seed)`. Age changes actual trunk, crown,
+  branch-order/growth and foliage parameters, not a uniform mesh scale. The
+  existing Cork age presets keep their tuned values and carry species/age
+  metadata.
+- **Attractor distributions (`AttractorField`).** `AttractorDistribution`
+  supports Volume, Shell, BlueNoise, UniformRandom, Stratified, Perlin, Fbm,
+  Clustered and Hybrid. Blue noise uses a `TreeSpatialGrid` uniform-grid
+  neighbour check (no all-pairs loop); stratified uses jittered crown cells;
+  clustered scatters around deterministic cluster centres; hybrid allocates the
+  budget by weights. Each draws from explicit deterministic streams.
+- **Independent displacement, density and masks.** `AttractorDistributionParameters`
+  carries separate `displacementNoise`/`displacementAmplitude` fields (Perlin,
+  fBM, directional, independent channels, optional secondary frequency) and a
+  density stage (`densityModulationEnabled`, `TreeNoiseParameters densityNoise`,
+  normalization). Position displacement moves accepted candidates while density
+  modulation accepts/rejects candidates without moving them; masks (crown,
+  surface proximity, height, horizontal radius, direction cone, light,
+  environment, procedural noise) are evaluated before growth. Both fixed
+  candidate budgets and target accepted counts are supported; `AttractorField::Stats`
+  reports requested/candidates/accepted/rejected counts. Density normalization
+  keeps average accepted counts comparable across field strengths.
+- **Growth strategies (`TreeGenerator`).** `TreeGrowthStrategy` selects Space
+  Colonization (default reference), Directional, Gravitropic, Phototropic,
+  Competition or Hybrid. `TreeGrowthParameters` exposes direction,
+  speciesDirection, attractor/directional/species-direction weights, gravity,
+  phototropism, competition and environmental sensitivity. Phototropic sampling
+  uses a spatial light field attenuated by local branch density; competition
+  queries the spatial grid and crown boundary. Hybrid combines compatible
+  contributors and falls back safely when vectors cancel; all strategies emit
+  the existing `TreeNode` parent-index topology.
+- **Branching, taper and environment.** `BranchingProfile` controls max branch
+  order (optional deterministic pruning with parent remapping), branching
+  frequency, branch angle/variation, curvature, length scale/variation, apical
+  dominance, lateral branching, order bias and split buds. `ThicknessProfile`
+  retains all taper functions and adds branch-order radius multipliers and
+  deterministic radius variation. `TreeGrowthEnvironment` optionally supplies
+  light (directional + spatial variation/occlusion), wind, moisture, soil,
+  available space, neighbour density and terrain normal; a disabled environment
+  contributes nothing and preserves the baseline.
+- **Foliage architectures and seasonal/wind controls.** `FoliageArchitecture`
+  adds Broadleaf, Needles, Scale, NarrowLeaves and Compound; cluster placement
+  uses Terminal (legacy weighted), BranchOrder, Whorl, AlongBranch, Cluster or
+  CrownSurface modes. Extents/orientation adapt per architecture (elongated
+  needles/narrow leaves, compact scale clusters, compound clusters; droop for
+  weeping foliage). `seasonalDrop` deterministically thins clusters, `autumnMix`
+  blends the autumn palette, and `windResponse` scales card stiffness without
+  changing the `FoliageInstance` ABI. `FoliageSystem` and the impostor bake keep
+  their existing shared-template and atlas pipelines.
+- **Generation LOD and deterministic caching.** `TreeGenerationLod` (Full,
+  Medium, Coarse) reduces attractors, iterations, segment length, branch order
+  and foliage clusters while leaving rendering LOD (branch SDF, cards,
+  impostors) unchanged. `treeGenerationConfig(params)` provides a stable
+  explicit-field FNV-1a hash; `BiomeTreeCache` keys immutable `BiomeTreeModel`
+  entries by it (plus atlas family/tint) and synchronizes per-key builds with
+  cancellation, so different species/ages/noise/growth cannot collide.
+  `BuildSettings::useSpeciesProfiles`, `familySpecies` and `familyAges` allow
+  biome/forest callers to select species and age per family layer while the
+  default nine-layer forest stays on its legacy tuned catalogue.
+- **Tree Lab (`TreeWidget`).** The editor adds Species/Age/variation controls,
+  crown extras, all distribution and noise/mask editors, growth/environment/
+  branch/foliage controls, statistics (requested/accepted/consumed attractors,
+  nodes, branches, depth/order, clusters, generation ms, geometry memory
+  estimate), eight preview modes (point cloud, crown envelope, skeleton,
+  branch-order colours, branch radius, foliage clusters, final tree, growth
+  iteration) and a comparison laboratory generating six synchronized previews
+  by distribution, growth strategy or species with same/independent seeds.
+  A point-cloud-only rebuild button inspects distribution/noise changes without
+  running the full skeleton.
+
+`tests/procedural_tree_framework_test.cpp` /
+`scripts/test_procedural_tree_framework.sh` cover the distributions, noise,
+masks, growth strategies, invariants, species/ages, foliage architectures/cards,
+geometry packing and config hashes; `scripts/test_tree_union.sh` remains the
+whole-tree SDF/octree regression gate.
 
 ## Tree light emission
 
@@ -347,7 +436,7 @@ the other natural groups only get understory rules. Nothing in the distribution
 code hardcodes a material or group name, so replacing the rules at runtime
 changes density, spacing, clustering and scale without touching the placement
 code. The design note is [material_mixing.md](material_mixing.md); the types
-live in [vegetation/](../vegetation/README.md).
+live in [vegetation/](../../vegetation/README.md).
 
 The default budget is **36 trees per family** (108 total) over three groves
 per family. Every generation layer uses a lightweight forest LOD: 6 m octree
@@ -524,7 +613,7 @@ requests, so dragging a slider never queues overlapping builds. The
 skeleton/foliage preview is the immediate feedback; the 3D scene catches up.
 
 Measured on the development machine with the verification harness in
-`docs/foliage_variations.md`: generation plus the single-union branch stamp of a
+`docs/specs/foliage_variations.md`: generation plus the single-union branch stamp of a
 paper preset (70-803 branch nodes, 16-320 foliage clusters) takes roughly
 0.1-0.6 s on the CPU, excluding card construction, GPU tessellation and upload.
 The old cork oak is the largest test preset at 923 branch nodes and 320 foliage

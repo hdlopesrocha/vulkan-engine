@@ -2,7 +2,9 @@
 
 #include <glm/glm.hpp>
 
+#include "FoliageArchitecture.hpp"
 #include "FoliageBump.hpp"
+#include "FoliageDistributionMode.hpp"
 #include "FoliageShape.hpp"
 
 namespace tree {
@@ -27,6 +29,21 @@ struct FoliageParameters {
     float surfaceThreshold = 0.55f;
     int   maxClusters = 180;
     int   seed = 7;
+
+    // Architecture and distribution
+    FoliageArchitecture architecture = FoliageArchitecture::Broadleaf;
+    FoliageDistributionMode distribution = FoliageDistributionMode::Terminal;
+    int whorlCount = 5;
+    float whorlSpacing = 0.12f;
+    float alongBranchSpacing = 0.08f;
+    float clusterRadius = 0.18f;
+    int clusterGroupCount = 3;
+    float orientationVariation = 0.35f;
+    float droop = 0.0f;
+    float windResponse = 1.0f;
+    float seasonalDrop = 0.0f;
+    glm::vec3 autumnColor{0.62f, 0.30f, 0.06f};
+    float autumnMix = 0.0f;
 
     // Silhouette
     FoliageShape shape = FoliageShape::Elliptic;

@@ -3,9 +3,14 @@
 Status note: the SDF foliage volumes described in this report are no longer
 stamped into the tree octree, and the old `FoliageDistanceFunction` primitive
 itself was removed as dead code; the shape/profile notes below are retained
-as historical rationale for the leaf-card parameters. `TreeHandler::applyToOctree()` now emits branches
+as historical rationale for the leaf-card parameters. The current framework
+extends these parameters with `FoliageArchitecture`, `FoliageDistributionMode`,
+`windResponse`, `seasonalDrop`, `autumnColor`/`autumnMix`, whorl/along-branch/
+cluster placement controls and the species profile registry under
+`models/tree/species/`; see [`procedural_tree.md`](procedural_tree.md) and
+[`models/tree/foliage/README.md`](../../models/tree/foliage/README.md). `TreeHandler::applyToOctree()` now emits branches
 only; the generated foliage clusters feed the instanced leaf-card system
-(see `docs/foliage.md`) and the impostor bake. The placement, shape and palette
+(see `docs/specs/foliage.md`) and the impostor bake. The placement, shape and palette
 parameters below still configure those clusters.
 
 Status: implemented in `models/tree/TreeParameters.hpp`, `models/tree/TreePresets.hpp`,

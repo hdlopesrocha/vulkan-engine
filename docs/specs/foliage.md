@@ -17,7 +17,13 @@ same tree has:
   their silhouette and motion at close range.
 
 All three representations use the same generated tree and the same world
-transform, so they line up without a separate placement pass.
+transform, so they line up without a separate placement pass. Species-driven
+foliage architectures (broadleaf, needles, scale, narrow leaves, compound),
+placement modes (terminal, branch-order, whorl, along-branch, cluster,
+crown-surface), seasonal cluster drop/autumn tint and card wind-response scaling
+are configured in `models/tree/FoliageParameters.hpp` /
+`models/tree/FoliageArchitecture.hpp` and never alter the shared 80-byte
+`FoliageInstance` layout, atlas cells or impostor pipeline.
 
 ## Atlas
 
@@ -177,8 +183,8 @@ The T13 decision is to keep the build-time cap opt-in: the runtime 16/8/4
 projected-size LOD is already the default, and the p99 overdraw tail is the
 near crowns that deliberately keep all 16 ranks. The measured evidence and the
 visual gate are in the handbook performance chapter
-([`quality/25-performance-method-and-measurements.tex`](handbook/chapters/quality/25-performance-method-and-measurements.tex))
-and [`../models/tree/foliage/README.md`](../models/tree/foliage/README.md).
+([`quality/25-performance-method-and-measurements.tex`](../handbook/chapters/quality/25-performance-method-and-measurements.tex))
+and [`../../models/tree/foliage/README.md`](../../models/tree/foliage/README.md).
 
 Because one card set serves every instance of a model, the build-time distance
 tier cannot differ between those instances; the runtime per-card projected-size

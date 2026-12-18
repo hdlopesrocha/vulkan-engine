@@ -53,8 +53,8 @@ staged `assets/osm/forest/` data.
 
 ## See also
 
-- [tree/README.md](tree/README.md), [tree/foliage/README.md](tree/foliage/README.md)
+- [tree/README.md](tree/README.md), [tree/foliage/README.md](tree/foliage/README.md), [tree/species/README.md](tree/species/README.md)
 - [plants/README.md](plants/README.md)
 - [statues/README.md](statues/README.md), [buildings/README.md](buildings/README.md), [infrastructure/README.md](infrastructure/README.md)
-- [docs/procedural_tree.md](../docs/procedural_tree.md), [docs/foliage.md](../docs/foliage.md), [docs/plants.md](../docs/plants.md)
-- [docs/lisbon.md](../docs/lisbon.md)
+- [docs/specs/procedural_tree.md](../docs/specs/procedural_tree.md), [docs/specs/foliage.md](../docs/specs/foliage.md), [docs/specs/plants.md](../docs/specs/plants.md)
+- [docs/specs/lisbon.md](../docs/specs/lisbon.md)

@@ -1,0 +1,288 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.5em}
+\setlist[enumerate]{leftmargin=1.8em}
+
+\title{Procedural Tree System:\\Multi-Species Vegetation Framework\\Implementation Report}
+\author{Vulkan Engine}
+\date{18 December 2026}
+
+\begin{document}
+\maketitle
+
+\section{Implemented architecture}
+
+The existing CPU tree pipeline was extended in place: \code{TreeParameters}
+remains the copyable scene snapshot, \code{TreeHandler} remains the single-tree
+owner and \code{TreeGeometry} still packs every branch into one multi-input SDF
+union stamped with one \code{Octree::apply}. Rendering still uses branch SDF
+capsules, the shared 80-byte instanced leaf cards, and the baked impostor
+atlas. No second geometry or rendering pipeline was introduced, and all
+generation remains Vulkan-free.
+
+Generation is now composed from independent data blocks:
+
+\begin{itemize}
+\item species/age/profile metadata and deterministic parameter application;
+\item modular crown attractor sampling (distribution, noise/masks, displacement,
+density acceptance and budget reporting);
+\item six composable growth strategies with optional spatial environment fields;
+\item branching/order/curvature and trunk controls plus existing and extended
+taper/radius models;
+\item architecture-aware foliage placement with seasonal/wind controls;
+\item generation LOD and a stable explicit-field generation-configuration hash;
+\item a keyed, thread-safe immutable model cache with optional biome species/age
+selection;
+\item an extended Tree Lab widget with statistics, preview modes, independent
+point-cloud regeneration and a six-tree comparison laboratory.
+\end{itemize}
+
+With default parameters, the legacy volume/shell sampling, space-colonization
+growth and broadleaf terminal foliage paths are preserved; all existing
+paper/Cork presets continue to generate valid deterministic trees.
+
+\section{New files}
+
+\paragraph{Species (`models/tree/species/`).}
+\code{TreeSpeciesId.hpp}, \code{TreeAgeStage.hpp}, \code{TreeAgeProfile.hpp/.cpp},
+\code{TrunkProfile.hpp}, \code{CrownProfile.hpp}, \code{BranchingProfile.hpp},
+\code{ThicknessProfile.hpp}, \code{VariationProfile.hpp},
+\code{TreeSpeciesProfile.hpp}, \code{TreeSpeciesRegistry.hpp/.cpp},
+\code{TreeSpeciesPresets.hpp/.cpp}, \code{README.md}, \code{API.md}.
+
+\paragraph{Generator/configuration (`models/tree/`).}
+\code{AttractorDistributionParameters.hpp}, \code{AttractorMask.hpp},
+\code{TreeNoiseType.hpp}, \code{TreeNoiseParameters.hpp},
+\code{TreeSpatialGrid.hpp/.cpp}, \code{TreeGrowthStrategy.hpp},
+\code{TreeGrowthParameters.hpp}, \code{TreeGrowthEnvironment.hpp/.cpp},
+\code{TreeGenerationLod.hpp}, \code{TreeGenerationLodSettings.hpp},
+\code{TreeGenerationConfig.hpp/.cpp}, \code{FoliageArchitecture.hpp},
+\code{FoliageDistributionMode.hpp}, \code{TreePreviewMode.hpp},
+\code{TreeGenerator.cpp}, \code{AttractorField.cpp}.
+
+\paragraph{Tests and reports.}
+\code{tests/procedural_tree_framework_test.cpp},
+\code{scripts/test_procedural_tree_framework.sh},
+\code{docs/procedural_tree_framework.tex},
+\code{docs/procedural_tree_framework_implementation.tex}.
+
+\paragraph{Related request changes.}
+\code{shaders/includes/weather/WaterFoam.glsl} gained the shared
+\code{waterShoreFoamMask} helper gating crest/contact foam to near-shore depth;
+\code{math/OpenWorldSurface.hpp/.cpp} and \code{scenes/OpenWorldLoader.hpp}
+gained biome-masked open-field flattening to the 0\,m water level and
+ridge/erosion-mimic mountain shaping.
+
+\section{Modified files}
+
+\code{models/tree/AttractorDistribution.hpp}, \code{AttractorField.hpp},
+\code{TreeParameters.hpp}, \code{FoliageParameters.hpp},
+\code{TreeGenerator.hpp}, \code{TreePresets.hpp} (Cork species/age metadata),
+\code{foliage/FoliageSystem.cpp} (wind-response stiffness),
+\code{foliage/FoliageTreeFamily.hpp} (species-to-atlas family mapping),
+\code{foliage/README.md}, \code{foliage/API.md}, \code{models/tree/README.md},
+\code{models/tree/API.md}.
+
+\code{scenes/BiomeForestBuildSettings.hpp} (optional
+\code{useSpeciesProfiles}/\code{familySpecies}/\code{familyAges}),
+\code{scenes/BiomeTreeCache.hpp/.cpp} (keyed per-configuration immutable models
+and synchronized/cancellable builds), \code{scenes/API.md},
+\code{scenes/README.md}.
+
+\code{widgets/TreeWidget.hpp/.cpp} (full Tree Lab), \code{Makefile}
+(\code{models/tree/species/*.cpp}), test scripts, \code{tests/README.md},
+\code{scripts/README.md}, \code{docs/specs/procedural_tree.md},
+\code{docs/specs/foliage.md}, \code{docs/specs/foliage_variations.md},
+\code{math/API.md}, \code{math/README.md},
+\code{shaders/includes/weather/API.md}, \code{shaders/includes/weather/README.md},
+\code{shaders/includes/octree/API.md}, \code{shaders/includes/octree/README.md},
+\code{shaders/includes/procedural/API.md},
+\code{shaders/renderer/octree/README.md}, \code{vulkan/renderer/octree/README.md},
+other affected docs/handbook chapters, and the lab crash-fix shader files
+documented in the same change set (root-box clamp, per-material displaced-child
+skip, table-direct procedural graph/profile evaluation, 4-vertex tetrahedral
+normal and near-shore foam gating).
+
+\section{Species implemented}
+
+Initial procedural archetypes (not botanically exact simulations):
+Cork Oak (\emph{Quercus suber}), Holm Oak (\emph{Quercus ilex}), Pedunculate
+Oak (\emph{Quercus robur}), Maritime Pine (\emph{Pinus pinaster}), Stone Pine
+(\emph{Pinus pinea}), Cypress (\emph{Cupressus sempervirens}), Willow
+(\emph{Salix}), Birch (\emph{Betula}), Poplar (\emph{Populus}) and Olive
+(\emph{Olea europaea}), plus Generic Broadleaf, Generic Conifer and Generic
+Shrub. Each profile supplies trunk, crown, branching, growth, thickness,
+foliage and variation blocks and five age profiles (Sapling, Young, Mature,
+Old, Ancient). Age application modifies actual generation parameters; linear
+interpolation between adjacent stages is supported. Per-instance overrides edit
+the returned \code{TreeParameters} copy and never mutate the immutable registry.
+Existing Runions/Lane/Prusinkiewicz paper presets and the Cork Oak age series
+remain available unchanged (with Cork species/age metadata).
+
+\section{Attractor distributions and noise}
+
+Implemented in \code{AttractorField}: Volume and Shell (legacy rejection path
+preserved), BlueNoise (Poisson-disk dart throwing with \code{TreeSpatialGrid}
+neighbour lookup), UniformRandom, Stratified (jittered 3D crown cells), Perlin
+density, fBm density, Clustered (centres + radius/density/variation controls)
+and Hybrid (weighted strategy allocation). Position displacement is a separate
+stage supporting Perlin/fBm/directional noise, independent or shared channels,
+optional secondary frequency and amplitude. Density modulation is an
+independent acceptance stage with bias/strength and optional average-density
+normalization; fixed candidate budgets and target accepted counts are both
+supported and actual requested/candidate/accepted/rejected/cluster counts are
+reported in \code{AttractorField::Stats}. Composable masks cover crown
+envelope, surface proximity, height, horizontal radius, direction cone, light,
+environmental thresholds and composable procedural noise. Determinism uses
+explicit SplitMix64-derived streams; legacy Volume/Shell default parameters
+keep the original \code{std::mt19937} sequence and path.
+
+\section{Growth strategies and environment}
+
+\code{TreeGenerator} implements SpaceColonization (baseline reference),
+Directional (configurable direction/species direction), Gravitropic (signed
+gravity), Phototropic (spatial light field attenuated by local branch density),
+Competition (spatial-grid repulsion and crown-boundary constraint) and Hybrid
+(weighted vector contributors with degenerate/cancelling fallback). All emit
+the existing \code{TreeNode} topology with valid parent indices, no cycles,
+finite coordinates, branch orders and node limits. \code{TreeGrowthEnvironment}
+optionally supplies light, wind, moisture, soil quality, available space,
+neighbour density and terrain normal through deterministic spatial CPU Perlin
+sampling; disabled environment contributes nothing and preserves baseline.
+Branching controls add branch-order caps/pruning (parent remapping), branching
+frequency, branch angle/variation, curvature, length scale/variation, apical
+dominance, lateral branching, order-distribution bias and deterministic split
+buds. Taper functions are retained with branch-order radius multipliers,
+radius variation, minimum-radius floors, pipe/Da Vinci bottom-up assignment and
+trunk curvature/asymmetry/irregularity/branching-height controls.
+
+\section{Foliage architectures}
+
+\code{FoliageArchitecture} implements Broadleaf, Needles, Scale, NarrowLeaves
+and Compound, changing cluster extents/orientation and placement behaviour
+while still producing \code{FoliageCluster} records. \code{FoliageDistributionMode}
+implements Terminal (legacy weighted sampler preserved), BranchOrder, Whorl
+(with whorl count/spacing around the branch axis), AlongBranch (spacing-based),
+Cluster (group count/radius) and CrownSurface. Seasonal drop deterministically
+thins clusters, autumn mix modulates palette/tint, droop tilts narrow/weeping
+clusters and \code{windResponse} scales card stiffness in \code{FoliageSystem}.
+All architectures build valid shared card templates with the existing 80-byte
+\code{FoliageInstance}, atlas cell/rank packing, wind animation, instancing and
+impostor pipeline. Branch topology is independent of foliage seed.
+
+\section{Generation LOD, caching and forest integration}
+
+\code{TreeGenerationLod::Full/Medium/Coarse} reduces attractors, iterations,
+segment length, branch max order and foliage clusters while preserving
+silhouette/topology invariants; rendering LOD remains branch SDF, shared cards
+and impostor atlases. \code{treeGenerationConfig()} computes a stable FNV-1a
+hash over explicit fields (no raw struct bytes) for caching.
+\code{BiomeTreeCache} now keys individual immutable \code{BiomeTreeModel}
+entries by that hash plus atlas family/tint, synchronizes concurrent per-key
+builds, honors cancellation and caches the nine-model set per full settings
+configuration. \code{BuildSettings} can select species and age stages per
+family layer via \code{useSpeciesProfiles}, \code{familySpecies} and
+\code{familyAges}; the default remains the legacy tuned nine-layer forest.
+The existing whole-tree SDF stamp, card templates and impostor bake remain the
+only geometry/rendering paths. Existing desert plant integration remains on
+the shared tree geometry/foliage infrastructure.
+
+\section{Tree Lab/editor}
+
+\code{TreeWidget} extends the existing Generated Tree window with sections for
+Species (species/age/reset-to-species-defaults/seed/variation), Crown
+(shape/dimensions/centre/asymmetry/envelope variation/density/shell), Attractor
+Distribution (all nine strategies, masks and budget), Noise (separate position
+displacement and density modulation blocks), Growth (strategy, radii, directions,
+weights, gravity/phototropism/competition/environment sensitivity, LOD),
+Branches and taper (frequency, angle, curvature, length, order caps,
+apical dominance, lateral branching, splitting, trunk, order radius multipliers),
+Foliage (architecture, distribution, shape, placement, deformation, palette,
+seasonal/wind), Environment (light/wind/moisture/soil/space/terrain) and
+Statistics (requested/candidate/accepted/rejected attractors, consumed/remaining,
+nodes/branches, depth/order, clusters, generation time, memory estimate). Preview
+modes cover attractor point cloud, crown envelope, growing skeleton, branch-order
+colours, branch radius, foliage clusters, final tree and growth-iteration preview.
+A point-cloud-only rebuild button refreshes the distribution without generating a
+full skeleton. The comparison laboratory generates six synchronized previews
+varying only distribution, growth strategy or species, with same/independent seed
+options and per-entry stats. ImGui code follows the project's compilation guard
+and was compiled by the debug build.
+
+\section{Performance and memory}
+
+Long tree-growth loops reuse member scratch vectors and explicit deterministic
+hashes instead of global RNG state. Blue-noise separation and branch competition
+use \code{TreeSpatialGrid} uniform-grid neighbour queries rather than all-pairs
+scans; nearest-node attractor association retains the existing cached nearest
+index. Species profiles/age tables are immutable shared data; per-instance
+snapshots are plain values. Configuration hashing is explicit and stable.
+\code{BiomeTreeCache} shares immutable generated models/atlases across callers
+with identical configuration hashes and prevents cross-configuration collisions.
+Generation LOD gives coarse/medium district models reduced skeleton/foliage cost.
+No per-frame skeleton regeneration or new GPU compute generation was added.
+
+\section{Build and verification results}
+
+\begin{itemize}
+\item \code{make -j8 debug} completed successfully after the framework and
+related shader/open-world edits (see \code{logs/build.log}).
+\item \code{bash scripts/test_procedural_tree_framework.sh} passed
+\textbf{500 checks, 0 failures}.
+\item \code{bash scripts/test_tree_union.sh} passed
+\textbf{27,214 checks, 0 failures} (existing whole-tree union/octree/legacy
+equivalence regression).
+\item \code{bash scripts/test_plants.sh} passed \textbf{246 checks, 0 failures}
+(desert plant compatibility).
+\item \code{bash scripts/test_open_world_sdf.sh} passed \textbf{64 checks, 0
+failures} (default OpenWorldSurface regression plus biome-gated flattening,
+ridge/erosion-mimic mountain shaping, connectivity and determinism).
+\item Procedural Lab validation-enabled 320$\times$180 and 1280$\times$720 smoke
+runs completed with no \code{Validation Error}/\code{VUID-}/\code{DEVICE_LOST}
+and final SPIR-V guards hold (flat trace 339,112\,B $\le$ 340,000\,B;
+procedural trace 591,352\,B $\le$ 600,000\,B). Details are in
+\code{logs/procedural-lab-crash/}.
+\item CPU Lab regression tests remain passing (2654 Lab, 158 universal SDF,
+2481 procedural material checks).
+\item \code{make docs} regenerates handbook charts and builds the handbook PDF.
+\end{itemize}
+
+\section{Known limitations and deferred work}
+
+\begin{itemize}
+\item The species models are procedural archetypes, not calibrated botanical
+simulations; leaf atlas families remain the existing three artwork pairs
+(cork/eucalyptus/pine) with a species-to-family default mapping.
+\item Hydraulic erosion in the Open World terrain is an explicit procedural
+ridged/warped/gully mimic, not a physical sediment transport simulation.
+\item Open World's shared Main/Open World forest placement still uses the
+existing Main height generator for tree heights; full relocation of the shared
+forest onto the new Open World post-processed terrain is deferred because the
+shared app-global forest is also Main's forest.
+\item Interactive GUI behavior was compiled through the debug ImGui build but
+was not manually clicked in a live desktop session; CPU tests cover generator/
+preview data and widget compilation covers API usage.
+\item Tree parameters remain runtime snapshot state (the existing engine
+scene serialization still stores octree geometry rather than procedural tree
+parameter documents); serialization of full species/TreeParameters snapshots is
+deferred.
+\item Persisting per-configuration cache entries across process runs is deferred;
+the in-memory cache deduplicates all runtime requests.
+\end{itemize}
+
+\end{document}

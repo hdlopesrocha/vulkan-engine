@@ -13,6 +13,10 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/tree_union_test.cpp \
     models/tree/TreeGeometry.cpp \
     models/tree/TreeHandler.cpp \
+    models/tree/TreeGenerator.cpp \
+    models/tree/AttractorField.cpp \
+    models/tree/TreeGrowthEnvironment.cpp \
+    models/tree/TreeSpatialGrid.cpp \
     sdf/operations/MultiUnionDistanceFunction.cpp \
     sdf/primitives/SphereDistanceFunction.cpp \
     sdf/primitives/TaperedCapsuleDistanceFunction.cpp \

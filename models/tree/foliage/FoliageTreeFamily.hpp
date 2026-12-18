@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 
 #include "FoliageLeafType.hpp"
+#include "../species/TreeSpeciesId.hpp"
 
 // Tree families supported by the scene's procedural tree catalogue. The
 // family selects the atlas cell pair; a per-tree override can still pin one
@@ -35,6 +36,32 @@ inline glm::vec3 defaultFamilyTint(TreeFamily family) {
         case TreeFamily::Eucalyptus: return glm::vec3(0.92f, 1.02f, 1.00f);
         case TreeFamily::Pine:       return glm::vec3(0.86f, 0.98f, 0.88f);
         default:                     return glm::vec3(1.0f);
+    }
+}
+
+// Maps a species profile to one of the three existing leaf-atlas families.
+// Broadleaf oaks/olive/willow/birch/poplar use the cork spray pair, conifers
+// use the pine needle pair, and narrow/scale foliage can use the eucalyptus
+// spray pair. Callers may still override the family explicitly.
+inline TreeFamily foliageFamilyForSpecies(tree::TreeSpeciesId species) {
+    switch (species) {
+        case tree::TreeSpeciesId::MaritimePine:
+        case tree::TreeSpeciesId::StonePine:
+        case tree::TreeSpeciesId::Cypress:
+        case tree::TreeSpeciesId::GenericConifer:
+            return TreeFamily::Pine;
+        case tree::TreeSpeciesId::CorkOak:
+        case tree::TreeSpeciesId::HolmOak:
+        case tree::TreeSpeciesId::PedunculateOak:
+        case tree::TreeSpeciesId::Birch:
+        case tree::TreeSpeciesId::Poplar:
+        case tree::TreeSpeciesId::GenericBroadleaf:
+        case tree::TreeSpeciesId::GenericShrub:
+        default:
+            return TreeFamily::CorkOak;
+        case tree::TreeSpeciesId::Willow:
+        case tree::TreeSpeciesId::Olive:
+            return TreeFamily::Eucalyptus;
     }
 }
 

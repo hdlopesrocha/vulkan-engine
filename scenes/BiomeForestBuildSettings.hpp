@@ -1,10 +1,13 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 
 #include <glm/glm.hpp>
 
 #include "../models/tree/foliage/FoliageSettings.hpp"
+#include "../models/tree/species/TreeAgeStage.hpp"
+#include "../models/tree/species/TreeSpeciesId.hpp"
 
 class ForestMask;
 class MaterialVegetationContext;
@@ -43,6 +46,25 @@ struct BuildSettings {
     // strongest tree-bearing Material Group's rules/configuration instead of
     // the legacy material table.
     const MaterialVegetationContext* vegetation = nullptr;
+
+    // Optional species-profile selection for the three biome family layers.
+    // Disabled by default so the existing hand-tuned nine-layer forest stays
+    // bit-for-bit compatible. When enabled, the three generational models of
+    // each family are generated from these species profiles at the listed
+    // age stages (instead of treebiome::parameters' legacy switch).
+    bool useSpeciesProfiles = false;
+    std::array<tree::TreeSpeciesId, 3> familySpecies{
+        tree::TreeSpeciesId::CorkOak,
+        tree::TreeSpeciesId::GenericBroadleaf,
+        tree::TreeSpeciesId::MaritimePine};
+    std::array<std::array<tree::TreeAgeStage, 3>, 3> familyAges{{
+        {tree::TreeAgeStage::Young, tree::TreeAgeStage::Mature,
+         tree::TreeAgeStage::Old},
+        {tree::TreeAgeStage::Young, tree::TreeAgeStage::Mature,
+         tree::TreeAgeStage::Old},
+        {tree::TreeAgeStage::Young, tree::TreeAgeStage::Mature,
+         tree::TreeAgeStage::Old},
+    }};
 };
 
 // Applies the shared VULKAN_NO_TREES / VULKAN_TREES_PER_FAMILY / VULKAN_TREE_*

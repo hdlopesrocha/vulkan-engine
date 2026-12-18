@@ -37,7 +37,7 @@ digraph G {
   "services" -> "vulkan" [penwidth="1.61", label="15"];
   "tests" -> "lighting" [penwidth="1.30", label="3"];
   "tests" -> "math" [penwidth="1.43", label="6"];
-  "tests" -> "models" [penwidth="1.24", label="2"];
+  "tests" -> "models" [penwidth="1.61", label="15"];
   "tests" -> "scenes" [penwidth="1.35", label="4"];
   "tests" -> "sdf" [penwidth="1.56", label="12"];
   "tests" -> "services" [penwidth="1.43", label="6"];
@@ -52,7 +52,7 @@ digraph G {
   "utils" -> "types" [penwidth="1.30", label="3"];
   "vulkan" -> "sdf" [penwidth="1.58", label="13"];
   "vulkan" -> "types" [penwidth="1.35", label="4"];
-  "widgets" -> "models" [penwidth="1.60", label="14"];
+  "widgets" -> "models" [penwidth="1.71", label="24"];
   "widgets" -> "types" [penwidth="1.51", label="9"];
   "widgets" -> "utils" [penwidth="1.24", label="2"];
   "widgets" -> "vulkan" [penwidth="1.43", label="6"];

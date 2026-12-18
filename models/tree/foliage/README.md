@@ -12,7 +12,7 @@ Vulkan-free and can be tested on the build thread.
 | File | Purpose |
 |---|---|
 | `FoliageLeafType.hpp` | Atlas cell enum, names and grid constants (4x2 cells of 512 px; cells 0-5 populated). |
-| `FoliageTreeFamily.hpp` | Cork oak / eucalyptus / pine family enum, family-to-cell mapping and default family tint. |
+| `FoliageTreeFamily.hpp` | Cork oak / eucalyptus / pine family enum, family-to-cell mapping, default family tint and `foliageFamilyForSpecies()` mapping from species profiles. |
 | `FoliageCardLod.hpp` | Optional per-tree card-rank caps (`nearRanks`, `farRanks`, `distance`) used by the build-time card LOD. Default keeps every card. |
 | `FoliageSettings.hpp` | Shared builder + renderer settings: density, size/jitter, cards per cluster, card LOD, leaf override, wind, cull distance, tint. |
 | `FoliageInstance.hpp` | 80-byte leaf-card POD shared in local tree space (center+size, axisX+stiffness, axisY+phase, axisZ+packed atlas cell/rank, tint+fade); the renderer composes it with per-tree transforms. |
@@ -62,8 +62,12 @@ their mip chains cannot bleed into a neighbouring spray.
 - Family selects a base/variant atlas pair. `leafTypeOverride >= 0` pins one
   exact cell, both in `FoliageSettings` and per tree.
 - Cards take their albedo from the atlas. `cluster.tint` only modulates card
-  brightness; the tree foliage palette is only used by the impostor bake, not
-  by the card path. Use `FoliageSettings::tint` and the per-tree tint for grading.
+  brightness; the tree foliage palette/config drives cluster placement, the
+  preview and the impostor bake, not atlas card albedo. Use
+  `FoliageSettings::tint` and the per-tree tint for grading. The species
+  framework (`FoliageArchitecture`, `FoliageDistributionMode`, seasonal drop and
+  `windResponse`) changes placement/extents or scales card stiffness; it never
+  changes the card ABI.
 - Card stiffness falls from 1 near the trunk toward ~0.1 at the crown. The
   shader turns that into height-based sway; the SDF branch geometry itself stays
   static until a future branch-mesh renderer implements deformation.
@@ -76,7 +80,7 @@ beyond it. Because one card set is now shared by every instance of a model,
 `buildTemplate()` uses the near tier; the shader's per-card projected-height
 LOD still drops distant ranks. The knobs (`VULKAN_FOLIAGE_CARD_RANKS`,
 `VULKAN_FOLIAGE_CARD_LOD`) are documented in
-[`docs/foliage.md`](../../../docs/foliage.md#build-time-card-lod). A capped
+[`docs/specs/foliage.md`](../../../docs/specs/foliage.md#build-time-card-lod). A capped
 template uploads fewer shared `FoliageInstance` records.
 
 ### Runtime card LOD (default) and the T13 decision

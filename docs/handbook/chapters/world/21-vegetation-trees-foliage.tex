@@ -246,6 +246,35 @@ leaf cards and impostor captions; they are not stamped as SDF leaf volumes.
 The old \code{FoliageDistanceFunction} SDF foliage primitive was removed as
 dead code, and \code{TreeHandler::applyToOctree()} emits branches only.
 
+The species-driven framework keeps the same topology/geometry pipeline while
+separating generation inputs. \fpath{models/tree/species/} provides immutable
+profiles for ten named species plus generic broadleaf/conifer/shrub archetypes
+and five age stages; profile application copies trunk/crown/branching/growth/
+thickness/foliage/variation blocks into a per-instance \code{TreeParameters}
+snapshot, with deterministic variation and continuous age interpolation. The
+existing paper and Cork presets remain unchanged, with Cork metadata migrated.
+\code{AttractorDistribution} adds blue noise (uniform-grid Poisson-disk
+neighbour checks), uniform random, stratified, clustered, Perlin/fBM density
+and hybrid combinations; position displacement, composable masks and a
+separate average-normalized density acceptance stage report actual candidate/
+accepted/rejected counts. Growth supports space colonization (the preserved
+reference), directional, gravitropic, phototropic, competition and hybrid
+weighted direction fields with optional spatial light/wind/moisture/soil/
+available-space environment sampling; branching profiles control branch order,
+frequency, angle, curvature, apical dominance, lateral branching and splitting.
+Foliage adds broadleaf/needle/scale/narrow/compound architectures and terminal/
+branch-order/whorl/along-branch/cluster/crown-surface placement, plus seasonal
+drop/autumn mix and card wind-response scaling without changing the 80-byte
+card or impostor ABI. Generation LOD (Full/Medium/Coarse) reduces skeleton and
+foliage work separately from rendering LOD; \code{treeGenerationConfig()}
+provides a stable explicit-field hash used by the keyed immutable
+\code{BiomeTreeCache}; \code{BuildSettings} can select species/age per family
+layer while the default nine-layer forest keeps its legacy catalogue. The
+\code{TreeWidget} now exposes species/age, crown, distribution, noise/masks,
+growth, branching, foliage, environment, statistics, attractor/cloud preview
+modes and a six-tree comparison laboratory. See
+\fpath{docs/specs/procedural_tree.md} and \fpath{models/tree/API.md}.
+
 Each tree's branch segments are converted to one
 \code{TaperedCapsuleDistanceFunction} per segment, collected into
 \code{tree::TreeGeometry}, wrapped in one \code{MultiUnionDistanceFunction}

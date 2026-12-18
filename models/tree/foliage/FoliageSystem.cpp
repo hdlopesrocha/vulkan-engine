@@ -238,8 +238,14 @@ void FoliageSystem::appendTree(std::vector<FoliageInstance>& out,
             const float cardSize = std::max(clusterSize * jitter, kEpsilon);
 
             const float heightJitter = 0.9f + 0.2f * unit(rng);
-            const float stiffness =
+            float stiffness =
                 heightStiffness(cardCenter.y, base.y, treeHeight, heightJitter);
+            const float windResponse = glm::clamp(
+                tree.params.foliage.windResponse, 0.1f, 4.0f);
+            if (windResponse != 1.0f) {
+                stiffness = glm::clamp(stiffness / std::sqrt(windResponse),
+                                       0.05f, 1.0f);
+            }
 
             const float phase = std::fmod(
                 std::abs(cardCenter.x * 0.73f + cardCenter.y * 1.37f +
