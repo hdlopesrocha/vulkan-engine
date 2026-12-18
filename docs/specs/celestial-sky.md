@@ -106,7 +106,7 @@ transmission as separate fields.
   Sun/weather changes the phase and relative daylight contrast naturally.
 
 The real-map assets and their licences are documented in
-[`assets/textures/sky/README.md`](../assets/textures/sky/README.md); the
+[`assets/textures/sky/README.md`](../../assets/textures/sky/README.md); the
 normal/surface maps are regenerated from the LOLA elevation with
 `scripts/generate_moon_maps.py`.
 

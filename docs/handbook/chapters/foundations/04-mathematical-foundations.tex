@@ -111,12 +111,15 @@ and the hit ring reconstructs the material blend.
 Procedural recipes may contain integer lattice cells (masonry bonds, tiles,
 planks, pebbles, etc.) whose local coordinates jump at cell faces. A continuous
 Lipschitz bound crossing such a face would be invalid. The engine therefore
-exposes \code{proc3CellLattice} and \code{proc3CellBoundaryDistance}:
+exposes \code{proc3CellLattice} and
+\code{proc3CellBoundaryDistanceFields}/\code{proc3CellBoundaryDistance}:
 \begin{enumerate}
 \item evaluate the actual warped cell coordinate $c=(w(q)+\text{offset})\cdot
-  \text{counts}$ and its conservative speed bound $J_w$;
-\item return the nearest fraction-to-integer-face distance divided by the speed
-  bound;
+  \text{counts}$ and per-axis speed bounds
+  $\text{counts}_i(|dq_i|+2\pi a(|dq_j|+|dq_k|))$;
+\item return the forward integer-face distance in the direction of travel
+  when the axial term dominates the off-diagonal warp derivative, otherwise the
+  nearer face in either direction, divided by the matching speed bound;
 \item clamp a march step to that distance and nudge across the face so the
   $d>0 \leftrightarrow d\le0$ comparison samples the far side.
 \end{enumerate}

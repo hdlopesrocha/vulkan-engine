@@ -7,8 +7,9 @@ Documentation for the Vulkan Engine. It has three complementary areas:
    technique, module, component, algorithm and design decision. Build it with
    `make docs`; the PDF and LaTeX intermediates are written to
    `logs/handbook/`.
-2. **Topic notes and local references** — Markdown design notes in this folder
-   plus the per-folder `README.md`/`API.md` files throughout the source tree.
+2. **Project specifications** in [`specs/`](specs/) — Markdown design and
+   feature specifications plus the per-folder `README.md`/`API.md` files
+   throughout the source tree.
 3. **Historical report archive** in [`reports/`](reports/README.md) — preserved
    performance, RenderDoc and dead-code reports with their data, figures and
    reusable report specifications/template. They are dated engineering
@@ -44,37 +45,39 @@ Documentation for the Vulkan Engine. It has three complementary areas:
 | [`reports/dead_code_01.tex`](reports/dead_code_01.tex), [`dead_code_02.tex`](reports/dead_code_02.tex), [`dead_code_03.tex`](reports/dead_code_03.tex) | Dead-code audits at three snapshots. |
 | [`reports/renderdoc/README.md`](reports/renderdoc/README.md) | RenderDoc investigations, capture/table inputs, figures and reproducible tools. |
 
-## Topic notes
+## Specifications
+
+All project specification notes live under [`specs/`](specs/).
 
 | File | Purpose |
 |---|---|
-| `agent-api.md` | HTTP endpoints and WebSocket JSON commands for the agent control API, including frame capture, scene edits, camera, layers and brush. |
-| `blender_export.md` | Octree export to `.glb`/`.blend` and the Blender material setup that mirrors the solid renderer (static, undisplaced export limitations). |
-| `celestial-sky.md` | Real Milky Way photograph, physically lit Moon, Moon Illusion/refraction/halo, Moonlight, equirect probe and headless Moon overrides. |
-| `coding-rules.md` | Project-wide C++ organisation rules: one public type per header, matching `.cpp`, include discipline, explicit dependencies, documentation and incremental migration (`weather/` is the reference folder). |
-| `composite_brush.md` | Recursive composite SDF brushes: CPU composition model, CPU→GPU compilation, flattened instruction execution, caching and serialization. |
-| `foliage.md` | Instanced leaf-card foliage: shared templates/cards, runtime tiers, wind, impostor hand-off, atlas and editor. |
-| `foliage_variations.md` | Foliage parameters, presets and distance functions layered on procedural trees. |
-| `lisbon.md` | Real-world Lisbon satellite scene: EU-DEM/GDAL pipeline, OSM woodland/lakes/rivers, five landmark SDF layers, scene-local forest. |
-| `madeira.md` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles, runtime GDAL VRT/warp, OSM woodland scatter, Atlantic water. |
-| `material_mixing.md` | Hierarchical two-level Material Groups/Terrain Group Mixers and their vegetation coupling; data model, shader flow, debug views, measurements and limits. |
-| `plants.md` | Desert plant system: Fibonacci cactus/agave/yucca/sunflower models, Desert biome loader, plant layers, shared models, cards and impostors. |
-| `procedural_materials.md` | GPU procedural 3D SDF materials for all 113 profiles: four-component field, Union/Intersection/SurfaceShift, wetness, profile packing, brush MSB, generator, cache, UI and limitations. |
-| `procedural_sdf_studio.md` | Procedural SDF Texture Studio: audit data, 113 graph definitions, 57 node ops, per-node materials, graph tables, authoring/reuse UI, presets, validation. |
-| `procedural_texture_analysis.md` | Measured analysis of the 113 loaded five-map texture packs (palettes, height/normal/occlusion/roughness metrics, technique suggestions, wetness targets). |
-| `procedural_texture_lab.md` | Procedural Texture Lab scene: independent document, GPU composition table, weighted multi-entry relief/shading evaluator, distribution/noise styles, studio UI, presets, profiling and validation. |
-| `procedural_tree.md` | Space-colonization tree archetypes stamped into the scene octree as branch SDF geometry. |
-| `raymarch-displacement.md` | True raymarched displacement folded into the octree field, secondary patterns, CSG/shell composition, normals and conservative bounds. |
-| `scene-lighting.md` | Scene-owned light collections and weather architecture: directional/point shading, finite SDF shadows, Lighting Test scene, serialization and validation. |
-| `scene-windows.md` | Tiled multi-scene workspace and the scene tab bar controls. |
-| `secondary_sdf_blending.md`, `secondary_sdf_primitives.md` | GPU-only secondary SDF relief primitives and smooth source-to-target blending. |
-| `surface_texture_mapping.md` | Per-material mapping selector and algorithms: Triplanar, SDF Surface-Following (implicit log maps, parallel transport, geodesic seed graph), Smoothed Geodesic Splines (radial charts, holonomy, cubic splines), caches, debug views and tests. |
-| `text-sdf.md` | Font-to-SDF 3D text: FreeType outlines, HarfBuzz shaping, per-glyph R16 SDFs, extrusion, bounds, cache/atlas and GPU/CPU integration. |
-| `ui-theme.md` | Futuristic/classic editor themes, palette, default selection and runtime switch. |
-| `videos.md` | Video texture array, three-layer upload ring, on-demand decode, derived roughness/bump path, video materials, pass gating and playback. |
-| `virtual_sdf_octree.md` | Experimental Shared Virtual SDF Octree (SVSO): conservative intervals, local traversal, shared GPU cache, private pipeline layout, controls, debug views, instrumentation, measurements and no-net-win limitations. |
-| `water_droplets.md` | GPU water-droplet particle simulation and ray-marched rendering. |
-| `weather.md` | Weather/season/time-of-day model: season palettes, weather presets, dynamic ground snow, dust, aurora, sky/cloud/atmosphere/water/wind coupling and Weather widget tabs. |
+| [`specs/agent-api.md`](specs/agent-api.md) | HTTP endpoints and WebSocket JSON commands for the agent control API, including frame capture, scene edits, camera, layers and brush. |
+| [`specs/blender_export.md`](specs/blender_export.md) | Octree export to `.glb`/`.blend` and the Blender material setup that mirrors the solid renderer (static, undisplaced export limitations). |
+| [`specs/celestial-sky.md`](specs/celestial-sky.md) | Real Milky Way photograph, physically lit Moon, Moon Illusion/refraction/halo, Moonlight, equirect probe and headless Moon overrides. |
+| [`specs/coding-rules.md`](specs/coding-rules.md) | Project-wide C++ organisation rules: one public type per header, matching `.cpp`, include discipline, explicit dependencies, documentation and incremental migration (`weather/` is the reference folder). |
+| [`specs/composite_brush.md`](specs/composite_brush.md) | Recursive composite SDF brushes: CPU composition model, CPU→GPU compilation, flattened instruction execution, caching and serialization. |
+| [`specs/foliage.md`](specs/foliage.md) | Instanced leaf-card foliage: shared templates/cards, runtime tiers, wind, impostor hand-off, atlas and editor. |
+| [`specs/foliage_variations.md`](specs/foliage_variations.md) | Foliage parameters, presets and distance functions layered on procedural trees. |
+| [`specs/lisbon.md`](specs/lisbon.md) | Real-world Lisbon satellite scene: EU-DEM/GDAL pipeline, OSM woodland/lakes/rivers, five landmark SDF layers, scene-local forest. |
+| [`specs/madeira.md`](specs/madeira.md) | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles, runtime GDAL VRT/warp, OSM woodland scatter, Atlantic water. |
+| [`specs/material_mixing.md`](specs/material_mixing.md) | Hierarchical two-level Material Groups/Terrain Group Mixers and their vegetation coupling; data model, shader flow, debug views, measurements and limits. |
+| [`specs/plants.md`](specs/plants.md) | Desert plant system: Fibonacci cactus/agave/yucca/sunflower models, Desert biome loader, plant layers, shared models, cards and impostors. |
+| [`specs/procedural_materials.md`](specs/procedural_materials.md) | GPU procedural 3D SDF materials for all 113 profiles: four-component field, Union/Intersection/SurfaceShift, wetness, profile packing, brush MSB, generator, cache, UI and limitations. |
+| [`specs/procedural_sdf_studio.md`](specs/procedural_sdf_studio.md) | Procedural SDF Texture Studio: audit data, 113 graph definitions, 57 node ops, per-node materials, graph tables, authoring/reuse UI, presets, validation. |
+| [`specs/procedural_texture_analysis.md`](specs/procedural_texture_analysis.md) | Measured analysis of the 113 loaded five-map texture packs (palettes, height/normal/occlusion/roughness metrics, technique suggestions, wetness targets). |
+| [`specs/procedural_texture_lab.md`](specs/procedural_texture_lab.md) | Procedural Texture Lab scene: independent document, GPU composition table, weighted multi-entry relief/shading evaluator, distribution/noise styles, studio UI, presets, profiling and validation. |
+| [`specs/procedural_tree.md`](specs/procedural_tree.md) | Space-colonization tree archetypes stamped into the scene octree as branch SDF geometry. |
+| [`specs/raymarch-displacement.md`](specs/raymarch-displacement.md) | True raymarched displacement folded into the octree field, secondary patterns, CSG/shell composition, normals and conservative bounds. |
+| [`specs/scene-lighting.md`](specs/scene-lighting.md) | Scene-owned light collections and weather architecture: directional/point shading, finite SDF shadows, Lighting Test scene, serialization and validation. |
+| [`specs/scene-windows.md`](specs/scene-windows.md) | Tiled multi-scene workspace and the scene tab bar controls. |
+| [`specs/secondary_sdf_blending.md`](specs/secondary_sdf_blending.md), [`specs/secondary_sdf_primitives.md`](specs/secondary_sdf_primitives.md) | GPU-only secondary SDF relief primitives and smooth source-to-target blending. |
+| [`specs/surface_texture_mapping.md`](specs/surface_texture_mapping.md) | Per-material mapping selector and algorithms: Triplanar, SDF Surface-Following (implicit log maps, parallel transport, geodesic seed graph), Smoothed Geodesic Splines (radial charts, holonomy, cubic splines), caches, debug views and tests. |
+| [`specs/text-sdf.md`](specs/text-sdf.md) | Font-to-SDF 3D text: FreeType outlines, HarfBuzz shaping, per-glyph R16 SDFs, extrusion, bounds, cache/atlas and GPU/CPU integration. |
+| [`specs/ui-theme.md`](specs/ui-theme.md) | Futuristic/classic editor themes, palette, default selection and runtime switch. |
+| [`specs/videos.md`](specs/videos.md) | Video texture array, three-layer upload ring, on-demand decode, derived roughness/bump path, video materials, pass gating and playback. |
+| [`specs/virtual_sdf_octree.md`](specs/virtual_sdf_octree.md) | Experimental Shared Virtual SDF Octree (SVSO): conservative intervals, local traversal, shared GPU cache, private pipeline layout, controls, debug views, instrumentation, measurements and no-net-win limitations. |
+| [`specs/water_droplets.md`](specs/water_droplets.md) | GPU water-droplet particle simulation and ray-marched rendering. |
+| [`specs/weather.md`](specs/weather.md) | Weather/season/time-of-day model: season palettes, weather presets, dynamic ground snow, dust, aurora, sky/cloud/atmosphere/water/wind coupling and Weather widget tabs. |
 
 ## Notes
 

@@ -20,11 +20,11 @@ mix hierarchy is resolved through small tables indexed by that int.
 `sampler2DArray` created at bring-up. Nothing is regenerated per frame, per
 chunk or per edit.
 
-Related documentation: [`materials/`](../materials/) owns the authoring data,
-[`vegetation/`](../vegetation/) the placement rules,
-[`vulkan/resources/MaterialMixManager.hpp`](../vulkan/resources/MaterialMixManager.hpp)
-the GPU upload, [`shaders/includes/solid/README.md`](../shaders/includes/solid/README.md)
-the shader core, [`scenes/README.md`](../scenes/README.md) the built-in library.
+Related documentation: [`materials/`](../../materials/) owns the authoring data,
+[`vegetation/`](../../vegetation/) the placement rules,
+[`vulkan/resources/MaterialMixManager.hpp`](../../vulkan/resources/MaterialMixManager.hpp)
+the GPU upload, [`shaders/includes/solid/README.md`](../../shaders/includes/solid/README.md)
+the shader core, [`scenes/README.md`](../../scenes/README.md) the built-in library.
 
 ---
 
@@ -216,7 +216,7 @@ palette or mixer edit.
 
 Both levels sample `mixNoiseArray` (set 0, binding 14): a precomputed,
 **seamless** R8 `sampler2DArray` produced by
-[`services/NoiseTextureLibrary`](../services/NoiseTextureLibrary.hpp) from
+[`services/NoiseTextureLibrary`](../../services/NoiseTextureLibrary.hpp) from
 `math/TileablePerlinNoise`. Defaults: 256×256 per slice, 8 slices, deterministic
 per seed. The built-in library uses exactly those 8 slices
 (`kSceneNoiseSliceCount`); groups and mixers may share a slice freely and
@@ -523,7 +523,7 @@ for decorative groups.
 ## Test coverage
 
 `scripts/test_material_mix.sh` builds and runs
-[`tests/material_mix_test.cpp`](../tests/material_mix_test.cpp) with plain
+[`tests/material_mix_test.cpp`](../../tests/material_mix_test.cpp) with plain
 `g++ -std=c++20`. It links only the Vulkan-free sources
 (`math/TileablePerlinNoise.cpp`, `math/NoiseFieldCpu.cpp`,
 `materials/*`, `scenes/SceneMaterialGroups.cpp`,
@@ -703,7 +703,7 @@ and `weight` for a permanent share. Keep the total at four per group.
 ### Add a vegetation type
 
 1. Append the kind to `VegetationType`
-   ([`vegetation/VegetationType.hpp`](../vegetation/VegetationType.hpp)) and give it
+   ([`vegetation/VegetationType.hpp`](../../vegetation/VegetationType.hpp)) and give it
    a display label wherever the UI lists types.
 2. Author `VegetationRule` entries in `scenes/SceneVegetationRules.cpp`
    (`density`, `minContribution`, `transitionSharpness`, `minSlope`/`maxSlope`,
@@ -718,7 +718,7 @@ views and placement, and carries its own species/behaviour on the CPU side.
 
 ### Add or retune a forest configuration
 
-`ForestConfiguration` ([`vegetation/ForestConfiguration.hpp`](../vegetation/ForestConfiguration.hpp))
+`ForestConfiguration` ([`vegetation/ForestConfiguration.hpp`](../../vegetation/ForestConfiguration.hpp))
 is plain data: density, spacing, clustering, canopy coverage, scale/rotation
 variation, understory densities, canopy attenuation, clearings, slope gate and
 the species list. Attach it to the group's `MaterialVegetationRules::forest` and

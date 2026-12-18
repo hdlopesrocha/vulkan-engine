@@ -509,7 +509,7 @@ Historical ACO shader & 256 VGPRs, 4,896 B VGPR spills, 89,088 B scratch, 334,26
 R1 split traversal/shading outcome & 262.7 $\rightarrow$ 216.3 ms combined R1--R5 ($-$17.7 \%); R1 $-$15.0 \%, R2 $-$10.0 \%, R3 $-$4.2 \%, R5 \textasciitilde{}1 \% & \texttt{[M]} historical \texttt{docs/\allowbreak{}reports/\allowbreak{}renderdoc/\allowbreak{}renderdoc\_\allowbreak{}analysis.\allowbreak{}tex:\allowbreak{}1578-\allowbreak{}1696} \\
 Main/Lisbon/Madeira load & 15.35 / 64.59 / 40.87 s debug; forest +8.30/+22.66/+23.48 s; table 683k/2.40M/2.20M nodes & \texttt{[M]} old content \\
 Atmosphere post cost (Scene D dense fog High) & post 0.376 baseline $\rightarrow$ 0.426 (+0.050) with scatter, 0.738 (+0.362) with clouds+shadow; cloud sky dominates GPU 17.1 $\rightarrow$ 43.5 ms & \texttt{[M]} old docs/atmosphere.tex \\
-Lighting Test scale & GPU 232.6 / 404.7 / 1238.6 ms at 1/8/32 point lights with shadows; solid 47.1 / 222.9 / 1026.1 ms; traversal 179--211 ms & \texttt{[M]} docs/scene-lighting.md \\
+Lighting Test scale & GPU 232.6 / 404.7 / 1238.6 ms at 1/8/32 point lights with shadows; solid 47.1 / 222.9 / 1026.1 ms; traversal 179--211 ms & \texttt{[M]} docs/specs/scene-lighting.md \\
 Material mixing (grass camera) & solid 8.8 $\rightarrow$ 17.0 ms; frame 104.4 $\rightarrow$ 112.3 ms (+7.6 \%) & \texttt{[M]} old docs/material\_mixing.md \\
 Video current implementation & empty pass 0.000 ms; active displaced SDF shape pass 0.40--1.27 ms (old table 10--16 ms superseded) & \texttt{[M]} \texttt{docs/video\_\allowbreak{}performance\_\allowbreak{}analysis.\allowbreak{}tex} \\
 Video array memory & 8 slots \texttimes{} 3 ring layers @1024\textsuperscript{2}, 8 mips: 127 MiB albedo + 24 MiB R8 roughness & \texttt{[S]} logs/docs/videos.md \\

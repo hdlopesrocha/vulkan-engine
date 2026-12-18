@@ -158,4 +158,4 @@ and the maximal map shrink together; the printed statistics row is the gate
 (the committed CSV keeps one row per mode). `VULKAN_FOLIAGE_CARD_RANKS=8` keeps
 half of every cluster's ranks; `VULKAN_FOLIAGE_CARD_LOD=250:4` keeps full cards
 within 250 m of the Main map origin and a quarter beyond it. See
-[`docs/foliage.md`](../../../foliage.md#build-time-card-lod).
+[`docs/specs/foliage.md`](../../../specs/foliage.md#build-time-card-lod).

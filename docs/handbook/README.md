@@ -7,7 +7,7 @@ maintained in the same change as the code; the folder `README.md`/`API.md`
 files remain the local file/signature references, while the handbook is the
 cross-folder narrative and diagram layer.
 
-Current detailed topic notes remain as Markdown under `docs/`. Historical
+Current project specifications remain as Markdown under `docs/specs/`. Historical
 performance, RenderDoc and dead-code reports (plus their committed data,
 figures and tools) are preserved for provenance in
 [`../reports/`](../reports/README.md) with their evidence specifications and

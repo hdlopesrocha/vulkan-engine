@@ -48,7 +48,7 @@ outputs is kept next to its PDF/PNG.
 | `frame-passes.pdf/.png` | Compact producer-group overview of the current frame pipeline (detailed swimlane in chapter 7). | 2 |
 | `source-inventory.png` | Non-empty source lines per top-level module, measured from the working tree. | 2 |
 | `pipeline-startup.png` | the archived pipeline-management measurement table recorded in `generate_charts.py`: cold/warm startup and compile totals. | 6 |
-| `svso-work.png` | `docs/virtual_sdf_octree.md` measured Sand_007 baseline vs SVSO smoke run. | 17 |
+| `svso-work.png` | `docs/specs/virtual_sdf_octree.md` measured Sand_007 baseline vs SVSO smoke run. | 17 |
 | `forest-scaling.png` | the archived forest-scaling measurement tables recorded in `generate_charts.py`. | 21 |
 
 ## `figures/generated/`

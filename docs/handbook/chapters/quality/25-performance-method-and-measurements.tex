@@ -385,7 +385,7 @@ scene (AMD Radeon 680M, RADV, debug build, warm flat cache).}
 
 \section{Experimental SVSO smoke measurements}
 
-The SVSO smoke run in \fpath{docs/virtual_sdf_octree.md} is a 320$\times$180,
+The SVSO smoke run in \fpath{docs/specs/virtual_sdf_octree.md} is a 320$\times$180,
 three-ready-frame debug-view capture on RADV Radeon 680M (\code{Shader variant
 trace=virtual-svso}, debug mode 138, shared cache enabled, strategy 6
 adaptive+parent reuse, \code{Sand_007} base 8, \code{VULKAN_DISPLACEMENT=1}).
@@ -570,19 +570,19 @@ asynchronously while the flat variant stays bound.
   enlarge y limits=0.08,
 ]
 \addplot[fill=accent!65,draw=accent!85!black] coordinates {
-  (336.752,TF) (579.676,TP) (861.524,SF) (1261.800,SP)
-  (786.508,WF) (1161.004,WP) (424.152,MF) (667.044,MP)
-  (640.668,VT) (1.628,VD)
+  (339.112,TF) (591.352,TP) (864.808,SF) (1284.048,SP)
+  (789.372,WF) (1182.572,WP) (427.028,MF) (679.268,MP)
+  (654.524,VT) (1.628,VD)
 };
 \end{axis}
 \end{tikzpicture}%
 }
 \caption{Current debug-build SPIR-V sizes for the octree trace, shade, water
 shade, telemetry and experimental virtual-SVSO modules in kilobytes (1000
-bytes). Exact bytes are 336{,}752 flat trace; 579{,}676 procedural trace;
-861{,}524 flat and 1{,}261{,}800 procedural solid shade; 786{,}508 flat and
-1{,}161{,}004 procedural water shade; 424{,}152 flat and 667{,}044 procedural
-telemetry; 640{,}668 virtual trace; and 1{,}628 virtual debug passthrough.
+bytes). Exact bytes are 339{,}112 flat trace; 591{,}352 procedural trace;
+864{,}808 flat and 1{,}284{,}048 procedural solid shade; 789{,}372 flat and
+1{,}182{,}572 procedural water shade; 427{,}028 flat and 679{,}268 procedural
+telemetry; 654{,}524 virtual trace; and 1{,}628 virtual debug passthrough.
 Data from the current source documentation and shader size guards.}
 \label{fig:shader-module-sizes}
 \end{figure}

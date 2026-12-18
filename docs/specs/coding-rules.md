@@ -4,8 +4,8 @@ Project-wide C++ organisation rules. They exist so a folder can be read and
 changed one type at a time: the header names the type, the `.cpp` holds its
 behaviour, and nothing pulls in a pile of unrelated declarations by accident.
 `weather/` is the reference folder that already follows them; see
-[`../weather/README.md`](../weather/README.md) and
-[`../docs/weather.md`](weather.md).
+[`../../weather/README.md`](../../weather/README.md) and
+[`docs/specs/weather.md`](weather.md).
 
 ## One public type per header
 
@@ -106,5 +106,5 @@ New code follows these rules immediately, regardless of the folder:
 - Does every source include what it uses, and compile on its own?
 - Are implementation details private (`.cpp` anonymous namespace)?
 - Are dependencies passed in instead of read from globals?
-- Are the folder README/API and any `docs/` page updated?
+- Are the folder README/API and any `docs/specs/` specification updated?
 - Did a moved header leave a stale include path or documentation link?

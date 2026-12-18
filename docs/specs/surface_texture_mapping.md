@@ -11,7 +11,7 @@ algorithms for per-vertex `TextureType::Triplanar` corners:
 
 The algorithm is selected **per material** through
 `MaterialProperties::surfaceMappingMode` (type
-`SurfaceMappingMode` from [`types/SurfaceMappingMode.hpp`](../types/SurfaceMappingMode.hpp)).
+`SurfaceMappingMode` from [`types/SurfaceMappingMode.hpp`](../../types/SurfaceMappingMode.hpp)).
 There is no global default mode. The Textures **Materials** tab exposes this as
 **Surface Mapping** (`Triplanar` / `SDF Surface-Following` / `Smoothed Geodesic
 Splines`), and the per-material mode is uploaded in `Material::normalParams.w`

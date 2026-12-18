@@ -11,7 +11,7 @@ lifecycle explicitly; scenes, loaders and widgets never reach into Vulkan
 state directly. This chapter documents the service contracts and the video,
 audio, noise, impostor, topology and validation services. The font-to-SDF
 \fpath{text/} subsystem is covered in the geometry/text chapter (chapter 8 in
-the current ordering; see \fpath{docs/text-sdf.md}) and is noted here only as
+the current ordering; see \fpath{docs/specs/text-sdf.md}) and is noted here only as
 a separate shared subsystem; particle physics and
 droplet rendering are covered with water, and procedural material generation
 with materials.
@@ -303,7 +303,7 @@ the same displayed texels as the colour and the pattern stays metric.
 Positive height raises and negative height carves the silhouette; zero scale
 or the disabled toggle preserves the base geometry and normal. Ambient
 occlusion remains independent and unchanged. The full control ranges and
-blend-mode list are documented in \fpath{docs/videos.md}.
+blend-mode list are documented in \fpath{docs/specs/videos.md}.
 
 \paragraph{Inactive pass and diagnostics.}
 \code{VideoRenderer::hasActiveShape()} gates the pass: when no video shape is

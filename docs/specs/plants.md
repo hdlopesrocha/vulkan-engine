@@ -22,7 +22,7 @@ VULKAN_GENERATE_SCENE=desert VULKAN_BENCH_EXIT_AFTER=4 bin/app
 
 ## Plant catalogue and Fibonacci patterns
 
-The catalogue lives in [`models/plants/`](../models/plants/README.md). The
+The catalogue lives in [`models/plants/`](../../models/plants/README.md). The
 golden angle is `2π(1 − 1/φ) = π(3 − √5) ≈ 137.5078°`; successive organs placed
 at consecutive multiples of it never align.
 

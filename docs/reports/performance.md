@@ -338,7 +338,7 @@ layer's whole-slice rebuild; a region-limited BFS is the next step.
 - **Goal:** halve card overdraw outside the first ring without changing the
   close view.
 - **Touch:** `models/tree/foliage/FoliageSystem.cpp`, `models/tree/foliage/FoliageSettings.hpp`,
-  `MyApp.cpp`, `docs/foliage.md`.
+  `MyApp.cpp`, `docs/specs/foliage.md`.
 - **Approach:** per-cluster distance/screen-size tier emitting 16/8/4 cards;
   per-cluster bounding-sphere cull when the flat vector is built. Keep the
   nearest ring at 16 cards and the same seed so the close capture is
@@ -358,7 +358,7 @@ layer's whole-slice rebuild; a region-limited BFS is the next step.
 
 - **Goal:** bake phase ≤ 6 s without changing the near tree.
 - **Touch:** `utils/TreeImpostor.cpp`, `utils/LayerImpostor.hpp`,
-  `docs/procedural_tree.md`.
+  `docs/specs/procedural_tree.md`.
 - **Approach:** pitch-row quality tier: row 1 (22°, the common horizontal view)
   at full 256 px colour / 128 px shading; rows 0 and 2 at half resolution,
   replicated into the fixed atlas cell. Keep the atlas dimensions and the

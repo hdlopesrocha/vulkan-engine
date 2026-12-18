@@ -8,7 +8,7 @@ solids. This change adds **sphere**, **cone** and **cylinder** primitives to
 the same GPU-only secondary field. They share one cell lattice, one orientation
 frame, one variation mechanism and one CSG path with the existing solids. A
 later extension adds the existing **stellated icosahedron**, smooth
-solid-to-solid blending (`docs/secondary_sdf_blending.md`) and the
+solid-to-solid blending (`docs/specs/secondary_sdf_blending.md`) and the
 **ridged-noise** mask (pattern id 14).
 
 The primary octree SDF is unchanged. The new shapes are never stored in the
@@ -257,7 +257,7 @@ adds the shared frame (a few hashes/trig operations) plus one sphere or frustum
 distance; it adds no octree nodes, no draw calls, no descriptor updates and no
 per-frame CPU allocations. The material block grew from 176 to 224 bytes for
 the primitives and is now 320 bytes with the blend and video bump vectors; the
-star/blend performance is covered in `docs/secondary_sdf_blending.md`.
+star/blend performance is covered in `docs/specs/secondary_sdf_blending.md`.
 
 ## Remaining limitations
 

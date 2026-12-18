@@ -58,7 +58,7 @@ nine scene-local forest roots, with no pruning (77.7% of the 4.19M table cap). T
 prebuilt wide GeoTIFF: `MadeiraLoader` passes
 the three source tiles to `RasterHeightFunction`, which opens them one by one,
 mosaics them in a VRT and performs the UTM 28N warp in memory. The files live in
-[`assets/osm/heightmaps/madeira/`](../assets/osm/heightmaps/madeira/README.md); the reproducible
+[`assets/osm/heightmaps/madeira/`](../../assets/osm/heightmaps/madeira/README.md); the reproducible
 download is `scripts/fetch_madeira_dem.sh`.
 
 ## Georeference
@@ -144,7 +144,7 @@ visibility pass trims the shader root count at the default camera. At the
 about 16 minutes and the final capped table is 7.34M nodes (100 %, 13.96M
 pruned surface children). See
 the handbook vegetation/forest chapter
-[`21-vegetation-trees-foliage.tex`](handbook/chapters/world/21-vegetation-trees-foliage.tex)
+[`21-vegetation-trees-foliage.tex`](../handbook/chapters/world/21-vegetation-trees-foliage.tex)
 for the measured scaling, the node/memory/card walls and the options to raise
 the ceiling.
 
@@ -179,8 +179,8 @@ Headless benchmark matrices may set `VULKAN_NO_INLAND_WATER=1` to skip the
 CPU-heavy OSM inland-water body stamping (735 bodies on Madeira) while keeping
 the identical default scene when unset; the skip is recorded in the load log.
 
-See also [assets/osm/heightmaps/README.md](../assets/osm/heightmaps/README.md),
-[assets/osm/forest/README.md](../assets/osm/forest/README.md),
-[math/README.md](../math/README.md),
-[sdf/primitives/README.md](../sdf/primitives/README.md) and
-[scenes/README.md](../scenes/README.md).
+See also [assets/osm/heightmaps/README.md](../../assets/osm/heightmaps/README.md),
+[assets/osm/forest/README.md](../../assets/osm/forest/README.md),
+[math/README.md](../../math/README.md),
+[sdf/primitives/README.md](../../sdf/primitives/README.md) and
+[scenes/README.md](../../scenes/README.md).

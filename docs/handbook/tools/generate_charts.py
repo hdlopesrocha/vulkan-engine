@@ -112,7 +112,7 @@ def chart_forest_scaling() -> None:
 
 
 def chart_svso_work() -> None:
-    """docs/virtual_sdf_octree.md measured Sand_007 debug-view capture (320x180, 3 frames)."""
+    """docs/specs/virtual_sdf_octree.md measured Sand_007 debug-view capture (320x180, 3 frames)."""
     modes = ["Baseline\n(SVSO off)", "SVSO on\n(shared, depth 6)"]
     exact = np.array([1348140, 162665])
     virt = np.array([0, 9956012])

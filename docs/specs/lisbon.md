@@ -55,7 +55,7 @@ InlandWaterStamp: lake prisms + river ribbons in the transparent layer
 ```
 
 The raster extent, vertical range, landmark coordinates and regeneration
-command are documented in [`assets/osm/heightmaps/README.md`](../assets/osm/heightmaps/README.md);
+command are documented in [`assets/osm/heightmaps/README.md`](../../assets/osm/heightmaps/README.md);
 the shared constants live in `scenes/LisbonGeoreference.hpp`. The app links
 libgdal when `pkg-config --exists gdal`, opens the 16 staged zips one by one,
 builds a VRT mosaic and warps it to the scene grid at startup. The zips are the
@@ -189,7 +189,7 @@ guard for density measurements; `VULKAN_TREE_MEMORY_BUDGET_MB` and
 the forest entirely. The cache build and stamp phase
 use the bounded `VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots.
 The handbook vegetation/forest chapter
-[`21-vegetation-trees-foliage.tex`](handbook/chapters/world/21-vegetation-trees-foliage.tex)
+[`21-vegetation-trees-foliage.tex`](../handbook/chapters/world/21-vegetation-trees-foliage.tex)
 covers why the stamp,
 the raymarch node cap and the leaf-card set -- not the placement -- decide how
 far this budget can go.
@@ -245,8 +245,8 @@ Headless benchmark matrices may set `VULKAN_NO_INLAND_WATER=1` to skip the
 CPU-heavy OSM inland-water body stamping (877 bodies on Lisbon) while keeping
 the identical default scene when unset; the skip is recorded in the load log.
 
-See also [models/README.md](../models/README.md),
-[utils/README.md](../utils/README.md),
-[sdf/primitives/README.md](../sdf/primitives/README.md),
-[math/README.md](../math/README.md) and
-[scenes/README.md](../scenes/README.md).
+See also [models/README.md](../../models/README.md),
+[utils/README.md](../../utils/README.md),
+[sdf/primitives/README.md](../../sdf/primitives/README.md),
+[math/README.md](../../math/README.md) and
+[scenes/README.md](../../scenes/README.md).
