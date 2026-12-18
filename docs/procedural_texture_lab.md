@@ -60,10 +60,15 @@ transform edits request a scene rebuild with `keepCamera=true`.
 Lighting is an independent studio rig (`LabStudioSettings`): key/fill/rim
 directional or point lights with colour/intensity/position/range or
 azimuth/elevation, rig rotation, ambient colour/intensity, background and
-zenith environment colours, and an optional shadow-casting gate. The rig is
-applied to the active scene's existing `lighting::LightCollection`; clouds,
-atmosphere and weather transitions are disabled while the lab is active and
-the sky renders a neutral gradient. No Open World, vegetation, terrain or
+zenith environment colours, and an optional shadow-casting gate. Point lamps
+use the engine's physical inverse-power falloff
+`A(d) = 1 / (kc + kl*d + kq*d*d)`; the default fill is a soft point light
+(`intensity 60`, attenuation `(1, 0.04, 0.001)`, range 1000 m), not a second
+key light (the earlier default `(1, 0.002, 0.00002)` at intensity 140 produced
+~30x key radiance and blew out the procedural surface). The rig is applied to
+the active scene's existing `lighting::LightCollection`; clouds, atmosphere
+and weather transitions are disabled while the lab is active and the sky
+renders a neutral gradient. No Open World, vegetation, terrain or
 atmosphere systems are loaded (`globalForest=false`).
 
 ## Composition model
@@ -285,7 +290,7 @@ and explicit background coverage.
   entry bytes change), deterministic packing/randomization, built-in presets
   and versioned serialization/error handling, plus all 113 studio definitions,
   graph validation/hash/topology uniqueness, graph GPU packing/fallback, the
-  extended table layout and preset v2 graph round-trips (2653 checks).
+  extended table layout, preset v2 graph round-trips and balanced default studio fill lighting (2654 checks).
 - GPU/headless: `scripts/test_procedural_texture_lab.sh` runs the CPU test,
   then the real app for all eight built-in compositions (validation-clean,
   screenshots saved under `logs/procedural_texture_lab/`), the loaded-fallback

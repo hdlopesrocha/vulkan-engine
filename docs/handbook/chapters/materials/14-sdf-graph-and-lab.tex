@@ -452,8 +452,11 @@ rounded box, sphere). Shape/object transforms rebuild the scene in place while
 keeping the camera; palette, graph, distribution, mapping-scale and lighting
 edits do not rebuild the octree. Studio lighting is an independent
 three-lamp rig (key directional, fill point, rim directional) applied to the
-active scene's existing \code{LightCollection}; clouds, weather transitions
-and open-world systems are disabled and the sky is a neutral gradient.
+active scene's existing \code{LightCollection}; the default point fill uses
+physical inverse-power attenuation $(1, 0.04, 0.001)$ at intensity $60$
+(so it stays a soft fill; a much smaller denominator overexposes the
+procedural surface), and clouds, weather transitions and open-world systems are
+disabled while the sky is a neutral gradient.
 
 \subsection{Entries, active selection and background}
 

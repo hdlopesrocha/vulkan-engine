@@ -37,10 +37,10 @@ Fields: `uint32_t instanceId`, `uint32_t baseMaterial`, `bool enabled`, `float a
 Fields: `LabShape shape`, `float objectScale`, `glm::vec3 objectRotationDeg` (x = yaw, y = pitch, z = roll), `float mappingScale`, `LabMappingSpace mappingSpace`.
 
 ### `LabStudioLight` (`LabStudioLight.hpp`)
-Fields: `bool enabled`, `bool point`, `float intensity`, `glm::vec3 color`, `float azimuthDeg`, `float elevationDeg`, `glm::vec3 position`, `float range`, `glm::vec3 attenuation`.
+Fields: `bool enabled`, `bool point`, `float intensity`, `glm::vec3 color`, `float azimuthDeg`, `float elevationDeg`, `glm::vec3 position`, `float range`, `glm::vec3 attenuation` (default physical inverse-power falloff `(1.0, 0.04, 0.001)`).
 
 ### `LabStudioSettings` (`LabStudioSettings.hpp`)
-Fields: `LabStudioLight key`, `fill`, `rim`, `float rigRotationDeg`, `glm::vec3 ambientColor`, `float ambientIntensity`, `glm::vec3 backgroundColor`, `glm::vec3 zenithColor`, `bool shadows`. Constructor initializes the authored neutral studio rig.
+Fields: `LabStudioLight key`, `fill`, `rim`, `float rigRotationDeg`, `glm::vec3 ambientColor`, `float ambientIntensity`, `glm::vec3 backgroundColor`, `glm::vec3 zenithColor`, `bool shadows`. Constructor initializes the authored neutral studio rig: directional key 1.10, soft point fill 60 at `(220,170,240)` with inverse-power attenuation `(1.0, 0.04, 0.001)` (range 1000 m), directional rim 0.65 and ambient 0.30.
 
 ### `ProceduralTextureLabState` (`ProceduralTextureLabState.hpp`)
 - Public members: `std::vector<LabCompositionEntry> entries`, `uint32_t selectedEntry`, `LabDistributionSettings distribution`, `LabViewerSettings viewer`, `LabStudioSettings studio`, `LabPreviewMode previewMode`, `uint32_t nextInstanceId`, `uint64_t revision`.

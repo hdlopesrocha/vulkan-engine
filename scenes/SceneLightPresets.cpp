@@ -215,8 +215,8 @@ void applySceneLightPreset(lighting::LightCollection& lights,
         addSun(lights, "Studio Key", 45.0f, 42.0f, glm::vec3(1.0f, 0.98f, 0.94f),
                1.10f);
         addPoint(lights, "Studio Fill", glm::vec3(220.0f, 170.0f, 240.0f),
-                 glm::vec3(0.78f, 0.86f, 1.0f), 140.0f,
-                 glm::vec3(1.0f, 0.002f, 0.00002f), 1000.0f);
+                 glm::vec3(0.78f, 0.86f, 1.0f), 60.0f,
+                 glm::vec3(1.0f, 0.04f, 0.001f), 1000.0f);
         addSun(lights, "Studio Rim", 215.0f, 28.0f, glm::vec3(1.0f, 0.86f, 0.72f),
                0.65f);
         return;

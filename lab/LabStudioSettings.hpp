@@ -27,9 +27,9 @@ struct LabStudioSettings {
         fill.point = true;
         fill.position = glm::vec3(220.0f, 170.0f, 240.0f);
         fill.range = 1000.0f;
-        fill.intensity = 140.0f;
+        fill.intensity = 60.0f;
         fill.color = glm::vec3(0.78f, 0.86f, 1.0f);
-        fill.attenuation = glm::vec3(1.0f, 0.002f, 0.00002f);
+        fill.attenuation = glm::vec3(1.0f, 0.04f, 0.001f);
 
         rim.point = false;
         rim.azimuthDeg = 215.0f;

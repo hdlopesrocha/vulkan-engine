@@ -13,5 +13,5 @@ struct LabStudioLight {
     float elevationDeg = 40.0f;
     glm::vec3 position{200.0f, 160.0f, 220.0f};
     float range = 900.0f;
-    glm::vec3 attenuation{1.0f, 0.002f, 0.00002f};
+    glm::vec3 attenuation{1.0f, 0.04f, 0.001f};
 };

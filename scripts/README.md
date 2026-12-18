@@ -62,7 +62,7 @@ Helper scripts for validation, benchmarking, visual comparison, asset conversion
 | `blender/` | Blender importer and material builder for octree exports (see `blender/README.md`). |
 | `__pycache__/` | Generated Python bytecode from the helper imports; ignored by git. |
 
-| `test_procedural_texture_lab.sh` | Procedural SDF Texture Studio (Procedural Texture Lab scene) acceptance test: CPU test (2653 checks: all 113 individual GPU SDF graph definitions, validation/hashes/topologies, reference-map assets/anomalies, graph packing/fallback, 215632-byte table layout and preset v2 graph round-trip) + headless app runs for eight representative compositions, loaded fallback, all ten preview modes, live table/graph edit without scene rebuild, rounded cube/plane/extend shapes, validation and screenshots; `PROCEDURAL_LAB_SKIP_GPU=1` for CPU-only. |
+| `test_procedural_texture_lab.sh` | Procedural SDF Texture Studio (Procedural Texture Lab scene) acceptance test: CPU test (2654 checks: all 113 individual GPU SDF graph definitions, validation/hashes/topologies, reference-map assets/anomalies, graph packing/fallback, 215632-byte table layout, preset v2 graph round-trip and balanced default studio fill lighting) + headless app runs for eight representative compositions, loaded fallback, all ten preview modes, live table/graph edit without scene rebuild, rounded cube/plane/extend shapes, validation and screenshots; `PROCEDURAL_LAB_SKIP_GPU=1` for CPU-only. |
 | `bench_procedural_texture_lab.sh` | Measures real headless `[Bench]` GPU frame/traversal/solid times for active-entry caps 1/2/4/8 on an 8-entry lab composition (`VULKAN_LAB_FILL_ENTRIES=8`), writing JSON/log summaries under `logs/procedural_texture_lab/profile_active_N.*`. |
 
 ## Notes

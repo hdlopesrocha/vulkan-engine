@@ -148,6 +148,15 @@ int main() {
     // ── State defaults and editing ──────────────────────────────────────
     ProceduralTextureLabState state;
     check(state.entries.size() == 2, "default lab composition has two entries");
+    {
+        const LabStudioLight& fill = state.studio.fill;
+        const float d = glm::length(fill.position);
+        const float denom = fill.attenuation.x + fill.attenuation.y * d +
+                            fill.attenuation.z * d * d;
+        const float radiance = denom > 1.0e-6f ? fill.intensity / denom : 0.0f;
+        check(fill.enabled && fill.point && radiance > 0.2f && radiance < 1.5f,
+              "default studio fill point light is balanced (not over-bright)");
+    }
     check(state.entries[0].baseMaterial == 7u &&
               state.entries[1].baseMaterial == 74u,
           "default Rock + Moss entries");
