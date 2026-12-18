@@ -447,7 +447,7 @@ crust; the same expression is used by the compact water-secondary solid path.
 The `SnowWetness` debug view shows R=wetness and G=coverage, and
 `SurfaceWetness` shows R=snow melt wetness, G=procedural wet film and B=standing
 puddle. The SDF water path now consumes the existing `WaterSettings` foam and
-volumetric fields (`WaterFoam.glsl`): whitecaps from the Gerstner profile,
+volumetric fields (`WaterFoam.glsl`): near-shore depth-gated whitecaps from the Gerstner profile,
 shoreline contact foam from the refracted water-column depth, and single
 scattering volume in-scatter; existing debug IDs 33/35/37 are dispatched by
 the water shading pass. `VULKAN_WATER_FOAM=0|1` toggles `enableFoam` for
@@ -607,7 +607,7 @@ contribution cutoff `VULKAN_RAY_TRANSPORT_EPSILON` when E is also enabled). It
 reuses the same Atmosphere/Clouds fields and adds no new weather binding; the
 default reference path keeps the analytic `applyAtmosphere()` pass. See the
 handbook chapter
-[`12-ray-visibility-and-transport.tex`](handbook/chapters/geometry/12-ray-visibility-and-transport.tex).
+[`12-ray-visibility-and-transport.tex`](../handbook/chapters/geometry/12-ray-visibility-and-transport.tex).
 
 The weather selection itself has headless controls:
 

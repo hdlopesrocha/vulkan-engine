@@ -255,10 +255,18 @@ occupancy probe at the leading edge and applied after submission.
 \code{OpenWorldLoader} builds an 8,192 m square terrain directly as an SDF
 from \code{OpenWorldSurface} with Main's noise parameters (amplitude 2048,
 frequency 1/4096, offset $-64$, sixteen octaves, gain 0.5). Its default
-map-preserving capped-cylinder column shape keeps the top surface unchanged
-while extending columns downward to the map box, avoiding detached overhangs.
-The water clip is an octree difference over a two-tile-inset water box with a
-zero terrain-difference bias; a positive bias would let water leak through
+map-preserving capped-cylinder column shape extends columns downward to the
+map box, avoiding detached overhangs. On top of the baked column height the
+loader enables two opt-in post-process stages (default off in
+\code{OpenWorldSurface::Parameters}): a low-frequency biome mask flattens land
+above the 0 m water plane in open-field regions to $0.25$\,m (a small lift
+avoiding coincident terrain/water zero surfaces) while mountain-biome regions
+retain relief and may rise directly beside the water; and domain-warped ridged
+multifractal mountains with thresholded high-frequency drainage-gully carving
+and spur detail mimic hydraulic erosion in the mountain biome. Ocean columns
+below 0\,m are left below the plane so the shoreline stays natural. The water
+clip is an octree difference over a two-tile-inset water box with a zero
+terrain-difference bias; a positive bias would let water leak through
 coarse-LOD terrain holes. \code{DynamicMaterialsLoader} is a thin subclass
 that sets the terrain brush index to the reserved procedural Land Brush.
 
@@ -305,7 +313,7 @@ near representation is the raymarch root. The Padrão receives a small quay
 apron because its 125 m DEM cell reads as open water; the castle is seated so
 its plinth reaches the coarse terrain. The scene opens north of Cristo Rei
 looking south-west across the Tagus with an 80 km far plane. Full model
-provenance and dimensions are in \fpath{docs/lisbon.md}.
+provenance and dimensions are in \fpath{docs/specs/lisbon.md}.
 
 \subsection{Madeira: three DSM tiles and an Atlantic slab}
 
@@ -325,7 +333,7 @@ The 749 mapped woodland areas (about 160 km$^2$) become a 100 m
 authored request is 13,100 trees per family (39,300 instances) on the 32 m
 mapped-woodland lattice, clamped by the host-memory guard before the build
 starts. The camera opens south of Funchal at 3.2 km altitude with a 180 km
-far plane. See \fpath{docs/madeira.md} for georeference and provenance.
+far plane. See \fpath{docs/specs/madeira.md} for georeference and provenance.
 
 \subsection{Desert and the focused scenes}
 

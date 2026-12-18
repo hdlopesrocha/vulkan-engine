@@ -228,11 +228,13 @@ already available in the water shading function:
   \item \textbf{Breaking-crest whitewater} uses the Gerstner swell crest and
   slope returned by \code{rmWaterSurface()} with \code{foamCrestThreshold},
   edge hardness, coverage, trail phase, decay and advected 2D foam noise.
-  The trail decays with the measured refracted depth, and a mask floor lets
-  quiet water retain a faint foam trace. The result is gated by
-  \code{enableFoam} and scaled by the authored foam colour amount.
-  \item \textbf{Shoreline contact foam} peaks where the measured water-column
-  depth approaches zero and falls off over \code{foamContactWidth}, broken by
+  It is multiplied by the shared \code{waterShoreFoamMask(depth, wp)} band, so
+  whitecaps and the mask-floor residual only appear in the near-shore depth
+  band rather than across open water; foam is zero when no refracted depth is
+  available. The result is gated by \code{enableFoam} and scaled by the
+  authored foam colour amount.
+  \item \textbf{Shoreline contact foam} uses the same shared squared
+  \code{waterShoreFoamMask} falloff over \code{foamContactWidth}, broken by
   the same advected noise and pulsed by the passing swell. It returns zero
   whenever the refraction lobe did not provide a measured depth (refraction
   gated off, no bed hit, or depth below zero), so no extra depth ray is

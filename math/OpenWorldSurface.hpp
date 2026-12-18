@@ -88,6 +88,43 @@ public:
         // article field with overhangs, or add another BaseShape for more
         // shapes.
         BaseShape baseShape = BaseShape::CappedCylinder;
+
+        // ── Biome-gated open-field flattening (CappedCylinder top surface) ──
+        // When enabled, the biome mask below selects open-field regions; land
+        // above `waterLevel` in those regions is flattened to the target level
+        // (waterLevel + flattenTargetOffset), while mountain-biome regions keep
+        // their relief and may rise directly beside water. Ocean columns below
+        // waterLevel are left untouched so the shoreline remains natural.
+        bool flattenOpenFields = false;
+        float waterLevel = 0.0f;
+        // Small positive lift avoids coincident terrain/water zero surfaces;
+        // set to 0 for an exact water-plane target.
+        float flattenTargetOffset = 0.25f;
+        float flattenBiomeScale = 1.0f / 1400.0f;
+        float flattenBiomeThreshold = 0.52f;
+        float flattenBiomeBlend = 0.12f;
+        float flattenBiomeSeed = 19.0f;
+        // Vertical softness for the final blend at the target level.
+        float flattenEdgeSoftness = 12.0f;
+
+        // ── Ridged erosion-like mountains (CappedCylinder top surface) ─────
+        // Optional ridged multifractal applied mainly in the mountain biome
+        // (1 - open-field mask): domain-warped (1 - |perlin|)^2 octaves plus
+        // thresholded high-frequency gullies that mimic hydraulic drainage
+        // carving without running a real erosion simulation.
+        bool ridgedMountains = false;
+        float ridgeAmplitude = 520.0f;
+        float ridgeFrequency = 1.0f / 900.0f;
+        int ridgeOctaves = 5;
+        float ridgeLacunarity = 2.03f;
+        float ridgePersistence = 0.52f;
+        float ridgeWarpAmplitude = 0.38f;
+        float ridgeWarpFrequency = 1.0f / 2300.0f;
+        float ridgeCarveThreshold = 0.22f;
+        float ridgeErosionStrength = 0.72f;
+        float ridgeBiomeThreshold = 0.52f;
+        float ridgeBiomeBlend = 0.12f;
+        float ridgeSeed = 7.0f;
     };
 
     OpenWorldSurface();
@@ -121,6 +158,10 @@ public:
 private:
     float sphereFieldDistance(const glm::vec3 &p) const;
     float cappedCylinderDistance(const glm::vec3 &p) const;
+    float rawHeightAt(float x, float z) const;
+    float openFieldMask(float x, float z) const;
+    float ridgedMountainHeight(float x, float z) const;
+    float finalizeTopHeight(float x, float z, float rawHeight) const;
     void bakeColumns(const BoundingBox &mapBounds, float columnStep);
     void bakeSlopeBounds();
     bool gridHeightAt(float x, float z, float &height) const;

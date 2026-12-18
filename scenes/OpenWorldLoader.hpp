@@ -97,18 +97,35 @@ public:
             glm::vec3(kHalfExtent, kMaxY, kHalfExtent));
 
         {
-            std::cout << "\tOpenWorld.loadScene: landscape (IQ fBM SDF, Main HeightMap noise parameters, capped-cylinder columns)"
+            std::cout << "\tOpenWorld.loadScene: landscape (IQ fBM SDF, Main HeightMap noise parameters, capped-cylinder columns, biome-gated 0 m flattening, ridged erosion-mimic mountains)"
                       << std::endl;
 
             // Defaults mirror MainSceneLoader's HeightMap noise parameters:
             // GradientPerlinSurface(2048, 1/(256*16), -64), 16 octaves, 0.5
             // weight decay, with capped-cylinder columns preserving the same
             // map top surface while extending the land downward toward -Y.
-            // Bake a conservative column grid over the map bounds at tile
-            // resolution so fill queries are O(1); the map box clips the
-            // columns.
-            OpenWorldSurface surface(OpenWorldSurface::Parameters{},
-                                     mapBox, kTileSize);
+            // Open World enables the biome-gated water-level flattening and
+            // the ridged/erosion-mimicking mountain shaping on top of that
+            // field; the small target lift keeps flat fields distinct from
+            // the 0 m water zero set. Bake a conservative column grid over the
+            // map bounds at tile resolution so fill queries are O(1); the map
+            // box clips the columns.
+            OpenWorldSurface::Parameters terrainParameters;
+            terrainParameters.flattenOpenFields = true;
+            terrainParameters.waterLevel = kWaterLevel;
+            terrainParameters.flattenTargetOffset = 0.25f;
+            terrainParameters.flattenBiomeScale = 1.0f / 1400.0f;
+            terrainParameters.flattenBiomeThreshold = 0.52f;
+            terrainParameters.flattenBiomeBlend = 0.12f;
+            terrainParameters.ridgedMountains = true;
+            terrainParameters.ridgeAmplitude = 520.0f;
+            terrainParameters.ridgeFrequency = 1.0f / 900.0f;
+            terrainParameters.ridgeOctaves = 5;
+            terrainParameters.ridgeBiomeThreshold =
+                terrainParameters.flattenBiomeThreshold;
+            terrainParameters.ridgeBiomeBlend =
+                terrainParameters.flattenBiomeBlend;
+            OpenWorldSurface surface(terrainParameters, mapBox, kTileSize);
 
             const Transformation mapModel(mapBox.getLength() * 0.5f,
                                           mapBox.getCenter(), 0, 0, 0);

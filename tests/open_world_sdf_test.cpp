@@ -379,6 +379,108 @@ int main() {
               glm::length(clipped.getCenter() - box.getCenter()) <= 1.0e-5f,
           "clipped terrain is finite and centered on the clip box");
 
+    // ── Biome-gated flat open fields and ridged erosion-mimic mountains ───
+    check(!defaults.flattenOpenFields && !defaults.ridgedMountains,
+          "defaults keep legacy OpenWorldSurface field when new post-process disabled");
+    {
+        OpenWorldSurface::Parameters feature = OpenWorldSurface::Parameters{};
+        feature.octaves = 5;
+        feature.amplitude = 1024.0f;
+        feature.flattenOpenFields = true;
+        feature.waterLevel = 0.0f;
+        feature.flattenTargetOffset = 0.25f;
+        feature.flattenBiomeScale = 1.0f / 650.0f;
+        feature.flattenBiomeThreshold = 0.52f;
+        feature.flattenBiomeBlend = 0.12f;
+        feature.flattenEdgeSoftness = 8.0f;
+        feature.ridgedMountains = true;
+        feature.ridgeAmplitude = 180.0f;
+        feature.ridgeFrequency = 1.0f / 320.0f;
+        feature.ridgeOctaves = 3;
+        feature.ridgeWarpFrequency = 1.0f / 900.0f;
+        feature.ridgeBiomeThreshold = feature.flattenBiomeThreshold;
+        feature.ridgeBiomeBlend = feature.flattenBiomeBlend;
+
+        OpenWorldSurface::Parameters rawParams = feature;
+        rawParams.flattenOpenFields = false;
+        rawParams.ridgedMountains = false;
+        const OpenWorldSurface rawSurface(rawParams);
+
+        const BoundingBox featureBounds(glm::vec3(-900.0f, -512.0f, -900.0f),
+                                         glm::vec3(900.0f, 2048.0f, 900.0f));
+        const OpenWorldSurface featureSurface(feature, featureBounds, 30.0f);
+
+        int flatColumns = 0;
+        int ridgeColumns = 0;
+        int checkedColumns = 0;
+        float minHeight = 1.0e9f;
+        float maxHeight = -1.0e9f;
+        bool finite = true;
+        bool contiguous = true;
+        for (int gz = 0; gz <= 60; gz += 5) {
+            for (int gx = 0; gx <= 60; gx += 5) {
+                const float x = -900.0f + static_cast<float>(gx) * 30.0f;
+                const float z = -900.0f + static_cast<float>(gz) * 30.0f;
+                const float h = featureSurface.getHeightAt(x, z);
+                const float raw = rawSurface.getHeightAt(x, z);
+                if (!std::isfinite(h) || !std::isfinite(raw)) finite = false;
+                minHeight = std::min(minHeight, h);
+                maxHeight = std::max(maxHeight, h);
+                ++checkedColumns;
+                if (raw > 10.0f && std::fabs(h - feature.flattenTargetOffset) < 0.5f)
+                    ++flatColumns;
+                if (raw > -20.0f && h - raw > 20.0f) ++ridgeColumns;
+                bool inside = featureSurface.distance(glm::vec3(x, -512.0f, z)) < 0.0f;
+                int transitions = 0;
+                for (int s = 1; s <= 64; ++s) {
+                    const float y = -512.0f + 2560.0f * static_cast<float>(s) / 64.0f;
+                    const bool next = featureSurface.distance(glm::vec3(x, y, z)) < 0.0f;
+                    if (next != inside) ++transitions;
+                    inside = next;
+                }
+                if (transitions != 1) contiguous = false;
+            }
+        }
+        check(finite, "flatten/ridge feature heights are finite");
+        check(checkedColumns == 13 * 13, "feature sample grid evaluated");
+        check(flatColumns > 0,
+              "biome-gated open fields flatten land toward the water-level target");
+        check(ridgeColumns > 0,
+              "mountain biome adds ridged erosion-mimic height beside low water-level areas");
+        check(maxHeight - minHeight > 100.0f,
+              "flatten/ridge terrain keeps mountains and open fields distinct");
+        check(minHeight >= -512.0f && maxHeight < 2048.0f,
+              "feature heights remain within the map box");
+        check(contiguous,
+              "feature columns remain contiguous solid-to-air without holes");
+        check(bits(featureSurface.getHeightAt(137.0f, -413.0f)) ==
+                  bits(featureSurface.getHeightAt(137.0f, -413.0f)),
+              "feature terrain is deterministic");
+
+        // Erosion-mimic strength changes mountain shape while staying finite.
+        OpenWorldSurface::Parameters noErosion = feature;
+        noErosion.flattenOpenFields = false;
+        noErosion.ridgeErosionStrength = 0.0f;
+        OpenWorldSurface::Parameters withErosion = noErosion;
+        withErosion.ridgeErosionStrength = 0.9f;
+        const OpenWorldSurface s0(noErosion);
+        const OpenWorldSurface s1(withErosion);
+        bool erosionDiffers = false;
+        for (int i = 0; i < 32 && !erosionDiffers; ++i) {
+            const float x = -500.0f + static_cast<float>(i) * 31.7f;
+            const float z = 150.0f - static_cast<float>(i) * 23.3f;
+            const float a = s0.getHeightAt(x, z);
+            const float b = s1.getHeightAt(x, z);
+            if (!std::isfinite(a) || !std::isfinite(b)) {
+                finite = false;
+                break;
+            }
+            erosionDiffers = std::fabs(a - b) > 1.0e-3f;
+        }
+        check(finite, "erosion-mimic heights are finite");
+        check(erosionDiffers, "ridge erosion strength changes the mountain field");
+    }
+
     // ── CPU trilinear normal mirrors the GPU SdfCell convention ───────────
     // Corner bit2=x, bit1=y, bit0=z. f(local) = y*(1 + x + 3z) has distinct
     // y-edge differences along x/z, so swapping the mixed dy weights gives

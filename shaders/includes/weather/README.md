@@ -55,7 +55,7 @@ celestial features. All sky parameters arrive in the shared `SkyUniform` block;
 the type is declared in [`../../ubo/SkyUniform.glsl`](../../ubo/SkyUniform.glsl)
 and mirrored by `vulkan/ubo/SkyUniform.hpp`. Model and parameter details:
 [`docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex`](../../../docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) and
-[`docs/celestial-sky.md`](../../../docs/celestial-sky.md).
+[`docs/specs/celestial-sky.md`](../../../docs/specs/celestial-sky.md).
 
 ## Atmospheric SDF weather mode
 
@@ -270,7 +270,7 @@ amplitude; this file evaluates the resulting geometry only.
 - The train generates no foam: `foam` and `contact` are returned as 0 and the comment states that wind/pressure growth is the caller's responsibility. Do not document or use them as produced here.
 - Parameters are read through the named view of the packed water material ([`../../types/WaterParamsNamed.glsl`](../../types/WaterParamsNamed.glsl), CPU twin `vulkan/ssbo/WaterParams.hpp`); fields ending in `Scale` are 1/period and are converted at the upload boundary.
 - The normal comes from the inverse-transpose Jacobian of the Gerstner sum, not finite differences, and `waterRippleNormal()` builds its tangent frame from the undisplaced base normal so the raster and raymarched water paths match.
-- `WaterFoam.glsl` turns the existing `enableFoam`, `foamCrestThreshold`, `foamTrailPhase`, `foamDecay`, `foamNoise*`, `foamContact*`, `foamShape`, `foamColor*`, `foamMaskFloor` and `volumetric*` fields into the SDF water path's whitecap, shoreline contact foam and single-scattering response. Whitecaps use the Gerstner `wf.swell`/`wf.swellSlope` samples already returned by `rmWaterSurface()`; contact foam uses the refracted bed distance projected onto the interface normal and is skipped when the refraction gate is off (no extra depth ray). Existing debug IDs 33 (`WaterContact`), 35 (`WaterFoamMask`) and 37 (`ShoreDirection`) are dispatched by the water shading body.
+- `WaterFoam.glsl` turns the existing `enableFoam`, `foamCrestThreshold`, `foamTrailPhase`, `foamDecay`, `foamNoise*`, `foamContact*`, `foamShape`, `foamColor*`, `foamMaskFloor` and `volumetric*` fields into the SDF water path's near-shore whitecap, shoreline contact foam and single-scattering response. Both crest and contact foam reuse `waterShoreFoamMask(depth, wp)` so foam is restricted to the calibrated near-shore depth band (zero when refraction depth is unavailable); whitecaps use the Gerstner `wf.swell`/`wf.swellSlope` samples already returned by `rmWaterSurface()`, and no extra depth ray is launched. Existing debug IDs 33 (`WaterContact`), 35 (`WaterFoamMask`) and 37 (`ShoreDirection`) are dispatched by the water shading body.
 
 ## Aurora
 
@@ -425,8 +425,8 @@ inherited LODs.
 ## Related documentation
 
 - [../../../weather/README.md](../../../weather/README.md) — season/weather authors, the live sky block and the wind field data.
-- [../../../docs/weather.md](../../../docs/weather.md) — design notes.
-- [../../../docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex](../../../docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) and [../../../docs/celestial-sky.md](../../../docs/celestial-sky.md) — sky model details.
+- [../../../docs/specs/weather.md](../../../docs/specs/weather.md) — design notes.
+- [../../../docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex](../../../docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) and [../../../docs/specs/celestial-sky.md](../../../docs/specs/celestial-sky.md) — sky model details.
 - [../octree/README.md](../octree/README.md) — the raymarch field snow offsets and the water surface composition.
 - [../solid/README.md](../solid/README.md) — the shared surface shading.
 - [../vegetation/README.md](../vegetation/README.md) — blade/grass helpers that consume the wind field and cloud shadows.

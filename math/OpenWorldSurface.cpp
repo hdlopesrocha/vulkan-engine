@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <thread>
 
+#include <stb/stb_perlin.h>
+
 namespace {
 
 // IQ's octave transform from iquilezles.org/articles/fbmsdf: a scaled
@@ -336,11 +338,7 @@ float OpenWorldSurface::distance(const glm::vec3 &p) const {
     return cappedCylinderDistance(p);
 }
 
-float OpenWorldSurface::getHeightAt(float x, float z) const {
-    if (params_.baseShape == BaseShape::CappedCylinder) {
-        float height = 0.0f;
-        if (gridHeightAt(x, z, height)) return height;
-    }
+float OpenWorldSurface::rawHeightAt(float x, float z) const {
     // Trace downward from above the maximum octave extent to the topmost
     // surface crossing, then refine the sign change with a safeguarded secant
     // iteration. This samples the sphere-lattice top surface used to bake the
@@ -382,6 +380,151 @@ float OpenWorldSurface::getHeightAt(float x, float z) const {
         }
     }
     return params_.offset;
+}
+
+float OpenWorldSurface::openFieldMask(float x, float z) const {
+    if (!params_.flattenOpenFields) return 0.0f;
+    const float f = std::max(params_.flattenBiomeScale, 1.0e-8f);
+    const float seed = params_.flattenBiomeSeed;
+    const float ox = seed * 137.31f;
+    const float oz = -seed * 73.17f;
+    const float n0 = stb_perlin_noise3(x * f + ox, seed * 0.37f,
+                                      z * f + oz, 0, 0, 0);
+    const float n1 = stb_perlin_noise3(x * f * 2.03f - ox * 0.7f,
+                                      seed * 0.71f + 11.3f,
+                                      z * f * 2.03f + oz * 0.5f, 0, 0, 0);
+    const float n2 = stb_perlin_noise3(x * f * 4.11f + 31.7f,
+                                      seed * 0.19f - 7.9f,
+                                      z * f * 4.11f - 19.3f, 0, 0, 0);
+    const float n = std::clamp(0.60f * n0 + 0.28f * n1 + 0.12f * n2,
+                               -1.0f, 1.0f);
+    const float value = std::clamp(0.5f + 0.5f * n, 0.0f, 1.0f);
+    const float blend = std::max(params_.flattenBiomeBlend, 1.0e-4f);
+    const float lo = params_.flattenBiomeThreshold - blend;
+    const float hi = params_.flattenBiomeThreshold + blend;
+    const float t = std::clamp((value - lo) / std::max(hi - lo, 1.0e-5f),
+                               0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+float OpenWorldSurface::ridgedMountainHeight(float x, float z) const {
+    if (!params_.ridgedMountains) return 0.0f;
+    const float seed = params_.ridgeSeed;
+    const float baseF = std::max(params_.ridgeFrequency, 1.0e-8f);
+    const float warpF = std::max(params_.ridgeWarpFrequency, 1.0e-8f);
+    const float warpScale = params_.ridgeWarpAmplitude /
+                            std::max(baseF, 1.0e-8f) * 0.5f;
+    const float wx = stb_perlin_noise3(x * warpF + seed * 91.7f,
+                                      seed * 0.43f + 17.1f,
+                                      z * warpF - seed * 47.3f, 0, 0, 0);
+    const float wz = stb_perlin_noise3(x * warpF - seed * 57.9f,
+                                      seed * 0.61f - 5.7f,
+                                      z * warpF + seed * 83.1f, 0, 0, 0);
+    const float qx = x + wx * warpScale;
+    const float qz = z + wz * warpScale;
+
+    float total = 0.0f;
+    float norm = 0.0f;
+    float amp = 1.0f;
+    float f = baseF;
+    const int octaves = std::clamp(params_.ridgeOctaves, 1, 8);
+    const float lacunarity = std::max(params_.ridgeLacunarity, 1.05f);
+    const float persistence = std::clamp(params_.ridgePersistence, 0.0f, 0.95f);
+    for (int i = 0; i < octaves; ++i) {
+        const float n = stb_perlin_noise3(
+            qx * f + seed * 13.7f + static_cast<float>(i) * 19.3f,
+            seed * 0.31f + static_cast<float>(i) * 7.7f,
+            qz * f - seed * 29.1f - static_cast<float>(i) * 11.9f,
+            0, 0, 0);
+        const float ridge = 1.0f - std::abs(n);
+        total += amp * ridge * ridge;
+        norm += amp;
+        amp *= persistence;
+        f *= lacunarity;
+    }
+    const float ridgeBase = total / std::max(norm, 1.0e-5f);
+
+    // Hydraulic-erosion mimic: thresholded high-frequency ridges carve narrow
+    // drainage gullies into the mountain flanks, with a secondary spur field
+    // adding chipped crest detail. This is purely procedural, not a simulation.
+    const float carveF = baseF * 3.7f;
+    const float carveN = stb_perlin_noise3(
+        qx * carveF + seed * 3.1f + 41.3f, seed * 0.83f - 9.1f,
+        qz * carveF - seed * 5.7f + 23.7f, 0, 0, 0);
+    const float carveRidge = (1.0f - std::abs(carveN));
+    const float threshold = std::clamp(params_.ridgeCarveThreshold, 0.0f, 0.95f);
+    const float carve = std::clamp(
+        (carveRidge * carveRidge - threshold) / std::max(1.0f - threshold, 1.0e-4f),
+        0.0f, 1.0f);
+    const float spurN = stb_perlin_noise3(
+        qx * carveF * 0.83f - seed * 7.7f - 17.9f, seed * 0.47f + 27.3f,
+        qz * carveF * 0.83f + seed * 4.3f + 63.1f, 0, 0, 0);
+    const float spurRidge = 1.0f - std::abs(spurN);
+    const float spur = spurRidge * spurRidge;
+    const float erosion = std::clamp(params_.ridgeErosionStrength, 0.0f, 1.5f);
+    const float eroded = std::pow(std::max(ridgeBase, 0.0f), 1.15f) -
+                         erosion * 0.38f * carve * ridgeBase +
+                         erosion * 0.10f * spur * ridgeBase;
+    return std::max(eroded, 0.0f) * std::max(params_.ridgeAmplitude, 0.0f);
+}
+
+float OpenWorldSurface::finalizeTopHeight(float x, float z,
+                                          float rawHeight) const {
+    float height = rawHeight;
+    const float waterLevel = params_.waterLevel;
+    float field = 0.0f;
+    if (params_.flattenOpenFields) {
+        field = openFieldMask(x, z);
+        if (field > 0.0f && height > waterLevel) {
+            const float target = waterLevel + params_.flattenTargetOffset;
+            const float edge = std::max(params_.flattenEdgeSoftness, 0.0f);
+            const float rise = edge > 1.0e-4f
+                ? std::clamp((height - waterLevel) / edge, 0.0f, 1.0f)
+                : 1.0f;
+            const float blend = field * rise * rise * (3.0f - 2.0f * rise);
+            height = height + (target - height) * blend;
+        }
+    }
+    if (params_.ridgedMountains) {
+        const float f = std::max(params_.flattenBiomeScale, 1.0e-8f);
+        const float seed = params_.flattenBiomeSeed;
+        const float ox = seed * 137.31f;
+        const float oz = -seed * 73.17f;
+        const float n0 = stb_perlin_noise3(x * f + ox, seed * 0.37f,
+                                          z * f + oz, 0, 0, 0);
+        const float n1 = stb_perlin_noise3(x * f * 2.03f - ox * 0.7f,
+                                          seed * 0.71f + 11.3f,
+                                          z * f * 2.03f + oz * 0.5f, 0, 0, 0);
+        const float n2 = stb_perlin_noise3(x * f * 4.11f + 31.7f,
+                                          seed * 0.19f - 7.9f,
+                                          z * f * 4.11f - 19.3f, 0, 0, 0);
+        const float value = std::clamp(
+            0.5f + 0.5f * (0.60f * n0 + 0.28f * n1 + 0.12f * n2), 0.0f, 1.0f);
+        const float blend = std::max(params_.ridgeBiomeBlend, 1.0e-4f);
+        const float lo = params_.ridgeBiomeThreshold - blend;
+        const float hi = params_.ridgeBiomeThreshold + blend;
+        const float t = std::clamp((value - lo) / std::max(hi - lo, 1.0e-5f),
+                                   0.0f, 1.0f);
+        const float openAtRidge = t * t * (3.0f - 2.0f * t);
+        float mountain = 1.0f - openAtRidge;
+        if (params_.flattenOpenFields) {
+            // Keep flattened open fields free of ridge detail even if the two
+            // thresholds differ slightly.
+            mountain *= 1.0f - field;
+        }
+        const float landRise = std::clamp(
+            (rawHeight - (waterLevel - 140.0f)) / 280.0f, 0.0f, 1.0f);
+        height += ridgedMountainHeight(x, z) * mountain * landRise;
+    }
+    return height;
+}
+
+float OpenWorldSurface::getHeightAt(float x, float z) const {
+    if (params_.baseShape == BaseShape::CappedCylinder) {
+        float height = 0.0f;
+        if (gridHeightAt(x, z, height)) return height;
+    }
+    return finalizeTopHeight(x, z, rawHeightAt(x, z));
 }
 
 bool OpenWorldSurface::gridHeightAt(float x, float z, float &height) const {

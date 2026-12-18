@@ -33,14 +33,30 @@ float waterFoamNoise(vec3 p, float time, WaterParamsNamed wp) {
     return clamp(0.5 + (n / 1.5), 0.0, 1.0);
 }
 
+// Shared near-shore depth mask. `depth` is the measured normal water-column
+// depth from the refraction lobe; negative means unavailable, which must not
+// be mistaken for a waterline depth. The band matches the calibrated shoreline
+// contact falloff: squared falloff over the edge-derived foamContactWidth.
+float waterShoreFoamMask(float depth, WaterParamsNamed wp) {
+    if (depth < 0.0) return 0.0;
+    const float width = max(wp.foamContactWidth, 1.0e-3);
+    const float edge = mix(0.65, 0.05, clamp(wp.foamEdge, 0.0, 1.0));
+    const float bandEdge = mix(width, width * 0.45, 1.0 - edge);
+    float band = 1.0 - smoothstep(0.0, bandEdge, max(depth, 0.0));
+    return band * band;
+}
+
 // Breaking-crest whitewater. `crest` is the normalised Gerstner profile
 // (wf.swell, [-1,1]) and `slope` its normalised phase derivative, so no second
 // wave field evaluation is required. The threshold/edge/coverage fields match
 // WaterSettings: foamCrestThreshold, foamEdge, foamCoverage, foamColorAmount,
-// foamNoiseAmount, foamMaskFloor.
+// foamNoiseAmount, foamMaskFloor. Crest foam is gated to the same near-shore
+// depth band as contact foam so open water stays free of offshore whitecaps.
 float waterCrestFoam(float crest, float slope, vec3 p, float time,
                      float depth, WaterParamsNamed wp) {
     if (!wp.enableFoam || !wp.enableWaves) return 0.0;
+    const float shore = waterShoreFoamMask(depth, wp);
+    if (shore <= 0.0) return 0.0;
 
     const float edge = mix(0.55, 0.06, clamp(wp.foamEdge, 0.0, 1.0));
     const float threshold = clamp(wp.foamCrestThreshold, -1.0, 1.0);
@@ -62,7 +78,7 @@ float waterCrestFoam(float crest, float slope, vec3 p, float time,
     float floorFoam = clamp(wp.foamMaskFloor, 0.0, 1.0) * 0.12;
     float mask = max(crestMask + 0.18 * trail * decay, floorFoam) *
                  breakup * coverage;
-    return clamp(mask, 0.0, 1.0) * clamp(wp.foamColorAmount, 0.0, 1.0);
+    return clamp(mask * shore, 0.0, 1.0) * clamp(wp.foamColorAmount, 0.0, 1.0);
 }
 
 // Shoreline contact foam: peaks where the measured water column depth goes to
@@ -72,18 +88,14 @@ float waterCrestFoam(float crest, float slope, vec3 p, float time,
 float waterContactFoam(float depth, float crest, vec3 p, float time,
                        WaterParamsNamed wp) {
     if (!wp.enableFoam || depth < 0.0) return 0.0;
-    const float width = max(wp.foamContactWidth, 1.0e-3);
     const float amount = clamp(wp.foamContactAmount, 0.0, 1.0);
     const float alpha = clamp(wp.foamContactAlpha, 0.0, 1.0);
     if (amount <= 0.0 || alpha <= 0.0) return 0.0;
 
-    const float edge = mix(0.65, 0.05, clamp(wp.foamEdge, 0.0, 1.0));
     // Hard edges narrow the transition near the waterline; soft edges widen it.
-    float bandEdge = mix(width, width * 0.45, 1.0 - edge);
     // Square the depth falloff so the foam concentrates near the waterline
     // instead of blanketing a gently sloping shallow shelf.
-    float band = 1.0 - smoothstep(0.0, bandEdge, max(depth, 0.0));
-    band *= band;
+    const float band = waterShoreFoamMask(depth, wp);
     // The contact line advances and retreats with the passing swell.
     float pulse = mix(clamp(wp.foamContactFloor, 0.0, 1.0), 1.0,
                       smoothstep(-0.35, 0.65, crest));

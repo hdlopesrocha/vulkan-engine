@@ -18,7 +18,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     math/geometry/AbstractBoundingBox.cpp \
     math/geometry/Geometry.cpp \
     math/Math.cpp \
-    -lz \
+    -lstb -lz \
     -o "$OUT"
 
 "$OUT"
