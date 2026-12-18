@@ -191,10 +191,14 @@ RmDisplacement rmDisplacementParams(int material) {
         return d;
     }
     if (brushIsProcedural(material)) {
-        ProceduralTextureParamsGpu pp = proc3BrushParams(material);
-        if (pp.componentB.w > 0.5) {
+        // Read the two fields this branch needs directly from the profile
+        // table; returning the 288-byte ProceduralTextureParamsGpu by value
+        // copied ~18 vectors into every inlined call site of rmDisplacementParams.
+        int last = max(int(proceduralMaterialParams.length()) - 1, 0);
+        int base = clamp(brushBaseIndex(material), 0, last);
+        if (proceduralMaterialParams[base].componentB.w > 0.5) {
             if (ubo.displacementEnabled != 0u) {
-                float reliefM = proc3ReliefMeters(pp);
+                float reliefM = proc3TableReliefMeters(base);
                 if (reliefM > 1.0e-6) {
                     d.enabled = true;
                     d.procedural = true;
@@ -343,12 +347,57 @@ RmDisplacement rmDisplacementParams(int material) {
 }
 
 bool rmDisplacementActive(int material) {
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+    if (proc3IsLabBrush(material)) {
+        return ubo.displacementEnabled != 0u &&
+               proc3BrushEnabled(material) &&
+               proc3BrushReliefMeters(material) > 1.0e-6;
+    }
+#endif
     return rmDisplacementParams(material).enabled;
+}
+
+// Conservative world-space displacement bound for one node's material, used
+// by the displaced Empty/Solid child skip. Lab and ordinary procedural brushes
+// read their relief directly from the packed table: this keeps the skip tight
+// for a sub-metre procedural relief field even when unrelated scene materials
+// carry a large pattern bound, and it also avoids decoding a full
+// RmDisplacement/materialNamed record on every child-skip check (a long miss
+// ray can visit hundreds of coarse cells). Non-procedural materials keep the
+// scene-wide ubo.displacementMaxBound bound.
+float rmDisplacementBoundForMaterial(int material) {
+    if (!brushIsValid(material)) return 0.0;
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+    if (proc3IsLabBrush(material)) {
+        if (ubo.displacementEnabled == 0u || !proc3BrushEnabled(material))
+            return 0.0;
+        const float relief = proc3BrushReliefMeters(material);
+        return relief > 1.0e-6 ? relief : 0.0;
+    }
+    if (brushIsProcedural(material)) {
+        int last = max(int(proceduralMaterialParams.length()) - 1, 0);
+        int base = clamp(brushBaseIndex(material), 0, last);
+        if (proceduralMaterialParams[base].componentB.w > 0.5) {
+            // The procedural branch in rmDisplacementParams returns before
+            // the legacy/pattern fallback; disabled or zero-relief procedural
+            // materials therefore have no displacement on either path.
+            if (ubo.displacementEnabled == 0u) return 0.0;
+            const float relief = proc3TableReliefMeters(base);
+            return relief > 1.0e-6 ? relief : 0.0;
+        }
+        // componentB.w <= 0.5 falls through to MaterialNamed legacy/pattern
+        // displacement in rmDisplacementParams; use the scene-wide bound.
+    }
+#endif
+    return max(ubo.displacementMaxBound, 0.0);
 }
 
 // True when the secondary pattern is used as a CSG field rather than a
 // surface-offset displacement. Both paths share the same enable/settings.
 bool rmSecondaryCsgActive(int material) {
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+    if (proc3IsLabBrush(material)) return false;
+#endif
     RmDisplacement d = rmDisplacementParams(material);
     return d.enabled && !d.legacy && d.pattern > 0 &&
            d.operation != RM_SECONDARY_DISPLACE;
@@ -360,6 +409,7 @@ bool rmProceduralCsgActive(int material) {
 #ifdef OCTREE_NO_PROCEDURAL_SDF
     return false;
 #else
+    if (proc3IsLabBrush(material)) return false;
     RmDisplacement d = rmDisplacementParams(material);
     return d.enabled && d.procedural &&
            !proc3BrushIsSurfaceShift(material);
@@ -373,6 +423,9 @@ bool rmProceduralCsgActive(int material) {
 // of crawling through empty space at the pattern's feature scale. Union (min)
 // is not confined: its secondary shape may extend past the primary.
 bool rmCsgConfinedToBase(int material) {
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+    if (proc3IsLabBrush(material)) return false;
+#endif
     RmDisplacement d = rmDisplacementParams(material);
     return d.enabled && !d.legacy && d.pattern > 0 &&
            d.operation != RM_SECONDARY_DISPLACE &&
@@ -1393,10 +1446,15 @@ float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
         // Geometry-only procedural variants (trace / march telemetry) still
         // need the scalar surface-shift displacement for hit normals; the CSG
         // path uses procMaterial3DSolidWorld() in rmBaseFieldEx().
-        ProceduralTextureParamsGpu pp = proc3BrushParams(material);
+        uint ppSeed = 0u;
+        if (!proc3IsLabBrush(material)) {
+            int last = max(int(proceduralMaterialParams.length()) - 1, 0);
+            int base = clamp(brushBaseIndex(material), 0, last);
+            ppSeed = proceduralMaterialParams[base].header.w;
+        }
         float shiftWorld;
         float rawSd;
-        procProceduralBrushGeometry(material, pp, p, uvScale, 1.0,
+        procProceduralBrushGeometry(material, ppSeed, p, uvScale, 1.0,
                                     abs(d.amplitude), true, false, shiftWorld,
                                     rawSd);
         return clamp(shiftWorld, -d.amplitude, d.amplitude);

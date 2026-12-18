@@ -161,10 +161,13 @@ operators and lava/snow are classified correctly.
 
 \section{GPU graph interpreter}
 
-\code{ProceduralSdfGraph.glsl} evaluates one \code{ProceduralSdfGraphGpu}
-together with the entry's 288-byte \code{ProceduralTextureParamsGpu} profile
-(this supplies the seed and fallback profile) at tile coordinate $q$. All
-operations are integer-periodic and seamless.
+\code{ProceduralSdfGraph.glsl} evaluates the graph selected by
+\code{(useEntryGraphs, graphIndex)} directly from the binding-46
+\code{proceduralLab} table (\code{entryGraphs} or \code{definitionGraphs}) using
+the profile's packed \code{header.w} seed; it never copies the 1{,}760-byte
+\code{ProceduralSdfGraphGpu} or 288-byte \code{ProceduralTextureParamsGpu}
+profile by value. Table profile fields are read only on the legacy fallback
+path. All operations are integer-periodic and seamless.
 
 \subsection{Domain state and primitives}
 
@@ -222,29 +225,37 @@ defects, cavity dirt, lava glow and mineral glints; \code{MaterialTint}
 blends a material slot with a noise-weighted coverage.
 \end{itemize}
 
+All graph evaluators read nodes and material slots directly from the studio
+table at binding~46 by \code{(bool useEntryGraphs, int graphIndex, uint
+paramsSeed, vec3 q[, float qPixel])} instead of copying the 1,760-byte
+\code{ProceduralSdfGraphGpu} and 288-byte \code{ProceduralTextureParamsGpu}
+records by value; the seed is the profile's \code{header.w} used for node
+seeds. This is the same data the previous struct form carried, without the
+giant per-call copy in the unoptimized GLSL path.
+
 The public shading output is \code{ProcGraphSample}: \code{sd}, a
 \code{validity} flag, albedo, roughness, metallic, AO, water, wet, height and
 the four component weights. \code{procGraphEvaluateStudioLod} returns
-\code{validity = 0} with fallback metadata when the graph is empty or its
-output node is the no-input sentinel. \code{procGraphEvaluateValueLod} is the
-interpreter proper and \code{procGraphEvaluateValue} is the full-detail
-wrapper ($q_\text{pixel}=0$). \code{procGraphEvaluateSdf} returns the
-structural \code{.sd} by running the value interpreter; in geometry-only
-builds that is already the reduced interpreter.
+\code{validity = 0} with neutral fallback metadata when the graph is empty or
+its output node is the no-input sentinel. \code{procGraphEvaluateValueLod} is
+the shading interpreter proper (full builds only) and
+\code{procGraphEvaluateValue} is the full-detail wrapper ($q_\text{pixel}=0$).
+\code{procGraphEvaluateSdf} returns the structural \code{.sd}: it returns
+\code{1.0} for an empty graph and otherwise delegates to the single
+structural evaluator \code{procGraphEvaluateGeometrySdf}.
 
-\begin{keyidea}[One geometry query in full shading]
+\begin{keyidea}[One geometry query for trace and shading]
 Calling the full value interpreter to answer a geometry-only query would
 inline the entire material/realism graph into shading modules multiple
-times. In full builds, \code{procGraphEvaluateGeometrySdf} is therefore a
-dedicated structural-only evaluator producing the same SD result as the
-geometry-only build, without material/realism branches. Geometry queries in
-full shading route through \code{procEntryGeometrySd} to
-\code{procGraphEvaluateGeometrySdf}; in geometry-only builds
-\code{procGraphEvaluateGeometrySdf} is simply an alias of
-\code{procGraphEvaluateSdf}. The two implementations of the structural
-subset (geometry-only value interpreter and full-build geometry query) keep
-the same domain, primitive, noise, CSG and displacement operations so trace
-and shading geometry remain coherent.
+times. \code{procGraphEvaluateGeometrySdf} is therefore a dedicated
+structural-only evaluator producing the same SD result in trace and shading
+builds, without material/realism branches. Geometry queries in all variants
+route through \code{procEntryGeometrySd} to
+\code{procGraphEvaluateGeometrySdf} (via \code{procGraphEvaluateSdf} for the
+direct SD helper). Its domain, primitive, noise, CSG and displacement
+operations match the shading interpreter's structural subset so trace and
+shading geometry remain coherent, while the shading-only value interpreter is
+compiled out of geometry-only builds.
 \end{keyidea}
 
 \subsection{Consolidated noise call site and compile memory}
@@ -262,7 +273,19 @@ by their Nyquist weight; geometry-only builds and $q_\text{pixel}\le0$ return
 the full-detail function. This consolidation, together with the shared scene
 geometry bridge, was introduced to reduce cold RADV compile memory for the
 procedural trace, solid shade and virtual SVSO modules without changing the
-structural arithmetic.
+structural arithmetic. \code{procGraphTileNoise} further folds the
+Perlin/fBm/anisotropic/ridged/turbulence family (and the unknown-op Perlin
+fallback) into one bounded octave loop with a single \code{procTilePerlin3}
+call site, and Worley/Voronoi share one \code{procTileVoronoi3} call.
+\code{procTilePerlin3} precomputes wrapped integer cells and one seed vector,
+evaluates the eight corners with unrolled scalar
+\code{procSdfGradientCornerDot} calls and immediate mixes, and decodes the
+historical 12 axis-plane gradients with branchless selects; \code{procTileVoronoi3}
+hoists its three seed vectors out of the $3\times3\times3$ neighbour loops.
+The geometry evaluator also caches \code{procGraphLocalPoint} across
+consecutive primitive nodes, loads node fields on demand instead of copying a
+node record, and writes disabled/domain \code{vals[]} entries directly
+instead of pre-filling all 24 slots.
 
 \subsection{Scene routing, fallback and studio adapter}
 
@@ -273,11 +296,12 @@ evaluation:
 \item Base procedural brushes read \code{proceduralLab.definitionGraphs[base]};
 Lab composition entries read \code{proceduralLab.entryGraphs[i]} (the live
 packed graph for that entry, including edits).
-\item \code{procEntryGeometrySd(allowGraph, useEntryGraphs, graphIndex, p, q)}
-is the single tile-space structural field call site: if a graph is allowed
-and present (\code{header.x > 0}) it calls
+\item \code{procEntryGeometrySd(allowGraph, useEntryGraphs, graphIndex,
+paramsSeed, q)} is the single tile-space structural field call site: if a
+graph is allowed and present (\code{header.x > 0}) it calls
 \code{procGraphEvaluateGeometrySdf}, otherwise legacy
-\code{proc3FamilySd}.
+\code{proc3FamilySd} loaded from the table entry/profile only on that fallback
+path.
 \item \code{procEntrySampleLod} is the single entry shading call site: when a
 graph is present and valid it evaluates
 \code{procGraphEvaluateStudioLod} and converts through
@@ -573,12 +597,28 @@ L_\text{lab} = \text{coverage}\cdot\max_i L_{\text{shift},i}
 where each per-entry shift bound uses the graph-aware allowance (twice the
 legacy bound) and the second term covers the spatial weight derivative
 (noise frequency includes global mapping scale). The cell-boundary distance
-is the minimum over active entries of \code{proc3CellBoundaryDistance} at
-each entry's own mapped coordinate and direction, so a march step can never
-jump across any entry's lattice face. The raymarcher uses both through
-\code{proc3BrushShiftLipschitzWorld} and
+is the minimum over graph-disabled fallback entries of
+\code{proc3CellBoundaryDistanceFields} at each entry's own mapped coordinate
+and direction; graph-backed entries evaluate the graph SDF (not the legacy
+profile cell lattice) and skip that legacy clamp. The raymarcher uses both
+through \code{proc3BrushShiftLipschitzWorld} and
 \code{proc3BrushCellBoundaryDistance}; the gradient of the composed field
-supplies the hit normal.
+supplies the hit normal. All hot Lab helpers (weights, Lipschitz bound,
+geometry loop and graph evaluation) read \code{proceduralLab.entries[i]} /
+\code{entryGraphs[i]} in place; the \code{rmBaseFieldExLip} Lab branch also
+skips constructing \code{RmDisplacement} and uses
+\code{rmDisplacementBoundForMaterial} for the displaced-child skip rather
+than the scene-wide pattern bound. The solid root test box is additionally
+clamped to the root node cube: the Lab stored surface AABB spans its
+1024\,m-per-side root cube, so expanding it by the scene-wide 24\,m
+displacement bound made the march interval extend past the cube; every cell
+exit plane then fell behind the nudged point, so each miss ray burned its
+full 512-step displaced budget on hair-length nudges. Clamping the primary
+and shadow root boxes fixes that dead band while keeping the conservative
+rejection box. Together these changes removed the per-sample record copies,
+empty-space skip suppression and out-of-cube budget exhaustion that previously
+made a 320$\times$180 Lab frame exhaust the displaced step budget and take
+watchdog-scale GPU time.
 
 \subsection{Shading blend and background}
 
@@ -711,11 +751,18 @@ deterministically excluded by descending amount. The benchmark script
 cost at active caps 1, 2, 4 and 8 using deterministic presets, persistent
 warm caches and the engine's \code{[Bench]} timestamps, recording JSON/log
 summaries; documentation does not hard-code unverified frame times.
+The headless Lab trace regression benchmark uses the same timestamps plus
+the debug view 64 iteration heat map. The table-direct evaluator,
+per-material skip bound and root-box clamp keep the Rock + Moss
+320$\times$180 trace bounded well below watchdog-scale frames on the
+development host; traversal remains heavy and host-load dependent, so the
+handbook does not hard-code frame times---use the benchmark script and its
+saved logs.
 
 \section{Validation and limitations}
 
 The CPU test \code{tests/procedural_texture_lab_test.cpp}
-(2,653 checks as documented) covers graph document add/edit/move/hash and
+(2,654 checks as documented) covers graph document add/edit/move/hash and
 validation, all 113 studio definitions (identity, metrics, maps, parameter
 metadata, quality, unique hashes, topology diversity, wetness/lava operators,
 reference-map anomalies), graph GPU packing, all 113 definition graphs in the

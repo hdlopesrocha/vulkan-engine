@@ -243,25 +243,29 @@ bool proc3CellLattice(const ProceduralTextureParamsGpu p, out vec3 counts,
 // each actual proc3Cell cell with the declared Lipschitz bound and jumps only
 // at cell faces (local/hash changes). We evaluate the actual warped cell
 // coordinate c = (wq(q) + offset) * counts (+ bond stagger) and bound its
-// speed along the world ray by |dc_i/dt| <= counts_i * Jw * worldScale
-// (Jw=1+4*pi*amount is the warp Jacobian operator bound; |dq/dt|=worldScale).
-// Moving at speed <= U_i, the time to reach any integer face of c_i is at
-// least dist(c_i, Z) / U_i where dist is the distance to the nearest face in
-// either direction. Taking the minimum over axes is conservative (it may
-// over-clamp when the nearest face is behind the ray, but never under-clamps);
-// on a face the distance is zero and the march nudges across and compares
-// signs on the far side.
-float proc3CellBoundaryDistance(const ProceduralTextureParamsGpu p,
-                                const vec3 q, const vec3 dq) {
-    vec3 cnt, offset;
-    int bond;
-    bool useWarp;
-    if (!proc3CellLattice(p, cnt, bond, offset, useWarp)) return 1.0e30;
-    const float amount = useWarp ? clamp(p.shapeB.y, 0.0, 2.0) * 0.02 : 0.0;
-    const float Jw = procLipWarpJacobian(amount);
+// speed along the world ray per axis by
+// |dc_i/dt| <= counts_i*(|dq_i| + 2*pi*amount*(|dq_j|+|dq_k|)),
+// where dq is the tile-space rate and proc3Warp contributes sin(4*pi*(q_j+q_k))
+// with amplitude 0.5*amount. When the axial term dominates the off-diagonal
+// warp derivative, the coordinate's direction is guaranteed and only the next
+// face in the direction of travel can be crossed; otherwise the nearest face
+// in either direction bounds the crossing time. Taking the minimum over axes is
+// conservative; on a face the distance is zero and the march nudges across and
+// compares signs on the far side.
+// Scalar-field form used directly by table-backed callers (the Lab table
+// records live in the studio SSBO; passing a 288-byte profile by value would
+// copy it on every march step).
+float proc3CellBoundaryDistanceFields(vec3 cnt, int flags, vec3 offset,
+                                      float warpShape, uint headerSeed,
+                                      const vec3 q, const vec3 dq) {
+    if ((flags & 8) == 0) return 1.0e30;
+    const int bond = flags & 3;
+    const bool useWarp = (flags & 4) != 0;
+    cnt = max(floor(cnt + 0.5), vec3(1.0));
+    const float amount = useWarp ? clamp(warpShape, 0.0, 2.0) * 0.02 : 0.0;
     vec3 base = q;
     if (useWarp && amount > 1.0e-4)
-        base = proc3Warp(q, amount, float(p.header.w % 100000u) + 13.0);
+        base = proc3Warp(q, amount, float(headerSeed % 100000u) + 13.0);
     vec3 c = (base + offset) * cnt;
     if (bond == 1) {
         const float row = mod(floor(c.y), cnt.y);
@@ -274,16 +278,38 @@ float proc3CellBoundaryDistance(const ProceduralTextureParamsGpu p,
         const float row = mod(floor(c.y), cnt.y);
         c.x += mod(row, 2.0) * 0.5;
     }
-    const float ws = length(dq);
-    if (!(ws > 1.0e-12)) return 1.0e30;
-    const vec3 faceDist = min(fract(c), 1.0 - fract(c));
-    if (faceDist.x < 1.0e-6 || faceDist.y < 1.0e-6 ||
-        faceDist.z < 1.0e-6) return 0.0;
-    const vec3 speed = cnt * Jw * ws;
-    const float tx = faceDist.x / max(speed.x, 1.0e-9);
-    const float ty = faceDist.y / max(speed.y, 1.0e-9);
-    const float tz = faceDist.z / max(speed.z, 1.0e-9);
-    return max(min(tx, min(ty, tz)), 0.0);
+    const vec3 dqAbs = abs(dq);
+    if (!(max(dqAbs.x, max(dqAbs.y, dqAbs.z)) > 1.0e-12)) return 1.0e30;
+    const vec3 fr = fract(c);
+    const vec3 faceEither = min(fr, 1.0 - fr);
+    if (faceEither.x < 1.0e-6 || faceEither.y < 1.0e-6 ||
+        faceEither.z < 1.0e-6) return 0.0;
+    // The off-diagonal warp derivatives are bounded per axis by
+    // 2*pi*amount*(|dq_j| + |dq_k|) (proc3Warp uses sin(4*pi*(q_j+q_k)) with
+    // amplitude 0.5*amount). Per-axis velocity bounds keep a ray that is
+    // nearly parallel to a cell plane from being clamped to that plane's tiny
+    // distance forever. When the axial term dominates, the coordinate's
+    // direction is guaranteed, so only the next face in the direction of
+    // travel can be crossed; otherwise fall back to the nearer of both faces.
+    const float warpRate = 6.28318530718 * amount;
+    const vec3 warpOther = vec3(dqAbs.y + dqAbs.z, dqAbs.z + dqAbs.x,
+                                dqAbs.x + dqAbs.y);
+    const vec3 vel = cnt * (dqAbs + warpRate * warpOther);
+    const vec3 known = step(warpRate * warpOther + 1.0e-12, dqAbs);
+    const vec3 faceForward = vec3(
+        dq.x > 0.0 ? 1.0 - fr.x : fr.x,
+        dq.y > 0.0 ? 1.0 - fr.y : fr.y,
+        dq.z > 0.0 ? 1.0 - fr.z : fr.z);
+    const vec3 faceDist = mix(faceEither, faceForward, known);
+    const vec3 t = faceDist / max(vel, vec3(1.0e-9));
+    return max(min(t.x, min(t.y, t.z)), 0.0);
+}
+
+float proc3CellBoundaryDistance(const ProceduralTextureParamsGpu p,
+                                const vec3 q, const vec3 dq) {
+    return proc3CellBoundaryDistanceFields(
+        p.cellParams.xyz, int(p.cellParams.w + 0.5f), p.cellOffset.xyz,
+        p.shapeB.y, p.header.w, q, dq);
 }
 
 // Accent component: 3D wave threshold calibrated by the accent percentage and

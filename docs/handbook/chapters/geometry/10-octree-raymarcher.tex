@@ -276,9 +276,13 @@ primary continuation behind a transparent layer. For a new camera ray it
 initializes the visibility pixel, runs the primary class visibility test, and
 applies the sky/horizon early-out. The root array is tested against each root's
 conservative rejection box (surface AABB for water; surface AABB expanded by
-the global displacement bound plus snow bound for solid roots) and the
-intersecting intervals are inserted into a stable ascending-entry array of
-\code{RM_MAX_ROOTS} entries. Roots beyond the sort budget keep their table
+the global displacement bound plus snow bound for solid roots, then clamped to
+the root node cube) and the intersecting intervals are inserted into a stable
+ascending-entry array of \code{RM_MAX_ROOTS} entries. Clamping matters: the
+root march descends only stored cells inside the root cube, so an expanded box
+extending past the cube would hand it an exit plane beyond its last child cell,
+where \code{rmChildExitFast} rejects every axis and the march advances only by
+a fixed hair nudge per iteration until the step budget is exhausted. Roots beyond the sort budget keep their table
 order in an unsorted fallback loop; the two lists share a single
 \code{rmMarchRoot} call site so the driver's inliner cannot clone the heavy
 march body. Each root's march is clamped to \code{tMax = nearestT}, so a root
@@ -331,7 +335,8 @@ cross there. Without displacement this is exact by construction. With an active
 material offset, snow or procedural displacement, the shader allows the skip
 only when the conservative \code{rmCanSkipDisplacedChild} test proves that the
 parent's multilinear range over the child's eight corners stays beyond the
-global displacement bound; a confined intersection/subtraction CSG field also
+resolved node material's displacement bound plus snow; a confined
+intersection/subtraction CSG field also
 permits skipping an all-outside child because adding or subtracting a secondary
 field cannot make a positive base cross zero;
 \item when interval merging is enabled (transport flag D), consecutive

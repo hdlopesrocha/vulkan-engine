@@ -268,7 +268,8 @@ void rmVsoSetHold(uint node, vec3 mn, float sz) {
 
 // Conservative proof that the whole q-space ball (qCenter, rQ) is inside one
 // integer proc3Cell lattice cell (no material discontinuity inside the virtual
-// cell). Uses the same warp Jacobian operator bound as proc3CellBoundaryDistance.
+// cell). Uses the conservative warp Jacobian operator bound Jw; the ray-march
+// clamp proc3CellBoundaryDistanceFields uses a tighter per-axis velocity bound.
 bool rmVsoRegionInsideOneCell(const ProceduralTextureParamsGpu p,
                               vec3 qCenter, float rQ) {
     vec3 cnt, offset;

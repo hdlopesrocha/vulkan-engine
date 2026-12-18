@@ -163,11 +163,11 @@ Test source & Checks & Scope and runner \\
 \code{composite_brush_test.cpp} & runtime summary & Recursive composite brushes: CPU evaluation of union/intersection/subtraction and smooth variants, validation (operand counts, bad refs, cycles), post-order compilation/parameter references, serialization round-trip, revision caching and CPU twin of the GLSL interpreter. Runner \code{test_composite_brush.sh}. \\
 \code{subtracted_distance_function_test.cpp} & 16 & \code{SubtractedDistanceFunction} distance, subset bounds/centre, conservative cube containment, bias and infinite-base behaviour. Runner \code{test_subtracted_distance_function.sh}. \\
 \code{octree_paint_refine_test.cpp} & runtime summary & Octree material preservation on terminal/promoted surface cells: finer paint subdivides existing surface leaves without clearing inherited brushes; interior painted cells get the new material; promoted cells take the painter's material. Runner \code{test_octree_paint.sh}. \\
-\code{open_world_sdf_test.cpp} & 53 & \code{OpenWorldSurface}: Main constants/defaults, configurable base shape, infinite-field semantics, signs/shore crossings, overhang fill, determinism, octave/gain/inflation sensitivity, Lipschitz bound, box clipping and CPU trilinear-normal regression. Runner \code{test_open_world_sdf.sh}. \\
+\code{open_world_sdf_test.cpp} & 64 & \code{OpenWorldSurface}: Main constants/defaults, configurable base shape, infinite-field semantics, signs/shore crossings, overhang fill, determinism, octave/gain/inflation sensitivity, Lipschitz bound, box clipping, CPU trilinear-normal regression, biome-gated 0 m open-field flattening and ridged erosion-mimic mountain shaping. Runner \code{test_open_world_sdf.sh}. \\
 \code{land_brush_test.cpp} & 56{,}004 & Wet/shore placement invariants: mud, mud rocks and wet ground/rock only at or below 6\,m above the water line; stone-path materials absent from the Land Brush. Run by \code{test_material_mix.sh}. \\
 \code{surface_mapping_test.cpp} & 243 & Surface mapping CPU rules: minimal-rotation parallel transport, periodic tridiagonal solver vs dense product, planar chart spline values/derivatives/inverse/out-of-domain rejection, overlapping chart UV alignment, mode name/int/bit resolution, per-material organic defaults and combined GPU table offsets. Runner \code{test_surface_mapping.sh}. \\
 \code{procedural_material_test.cpp} & 2{,}481 & Procedural material model: 288-byte profile layout/offsets, component packing, quality/Lipschitz/cell-lattice payloads, 3D SDF defaults, \code{brushIndex} MSB encode/decode and map range, 13 families/subtypes, all 113 catalogue entries, settings packing/equality/reset. Runner \code{test_procedural_materials.sh}. \\
-\code{procedural_texture_lab_test.cpp} & 2{,}653 & Procedural SDF Texture Studio/Lab: coverage normalization/background/disabled/max-active selection, duplicate/independent seeds, full parameter packing, 215{,}632-byte GPU table layout, deterministic packing/randomization, all 113 individual graph definitions (hashes/topologies/validation/maps/anomalies), graph editing/fallback and preset v2 graph round-trip. Runner \code{test_procedural_texture_lab.sh}. Note: \fpath{tests/README.md} still lists an older 1{,}974-check figure for the same file; the runner and \fpath{docs/procedural_texture_lab.md} report 2{,}653 checks. Treat the runner output as authoritative and update the local README when touched. \\
+\code{procedural_texture_lab_test.cpp} & 2{,}654 & Procedural SDF Texture Studio/Lab: coverage normalization/background/disabled/max-active selection, duplicate/independent seeds, full parameter packing, 215{,}632-byte GPU table layout, deterministic packing/randomization, all 113 individual graph definitions (hashes/topologies/validation/maps/anomalies), graph editing/fallback and preset v2 graph round-trip. Runner \code{test_procedural_texture_lab.sh}. Note: \fpath{tests/README.md} still lists an older 1{,}974-check figure for the same file; the runner and \fpath{docs/specs/procedural_texture_lab.md} report 2{,}654 checks. Treat the runner output as authoritative and update the local README when touched. \\
 \code{visual_realism_test.cpp} & 941 & Visual-realism regression: deterministic world-space vegetation clump field range/mean/overload parity, finite positive conservative bounds for all 113 profiles, float32-matched tile lattice counts, appended debug IDs 113--115/name parity and realism scene id. Runner \code{test_visual_realism.sh}; \code{VISUAL_REALISM_SKIP_GPU=1} runs CPU only. \\
 \code{universal_sdf_test.cpp} & 144 & Universal SDF architecture: periodic waves, repetition/wrapped-hash periodicity and negative coordinates, chunk/LOD stability, bounded $3\times3\times3$ pebble search vs brute force, volumetric layer shell zero sets, smooth union, conservative Lipschitz step, quality presets and catalogue coverage. Runner \code{test_universal_sdf.sh}. \\
 \code{sdf_lipschitz_gpu_test.cpp} & GPU & Headless Vulkan compute validation: dispatches \code{ProceduralSdfValidation.comp} over 113 profiles $\times$ 512 samples and \code{SnowValidation.comp} for snow height/shell gradients; fails above ratio 1.03. Sky uniform size is pinned to \code{sizeof(SkyUniform)} (976\,B). Runner \code{test_universal_sdf.sh}. \\
@@ -176,6 +176,7 @@ Test source & Checks & Scope and runner \\
 \code{lighting_collection_test.cpp} & 419 & Scene-owned lighting/weather: light create/remove/duplicate, per-scene isolation, attenuation edges, GPU packing, presets, serialization, tree light emitter/extra point upload, aurora/dust blends and sanitization, complete \code{SceneEnvironment}/\code{WeatherSystem} round-trip (including Atmospheric SDF and aurora types), malformed input safety, per-scene weather/environment mirroring and the Moon model (physical phase/size, Lambert Moonlight, independence from illusion/earthshine, refraction/compression, presets, sanitize/lerp/serialization). Runner \code{test_scene_lights.sh}. \\
 \code{united_distance_function_test.cpp} & runtime summary & \code{UnitedDistanceFunction} union distance, enclosing bounds/centre, conservative containment, bias and infinite operands. Runner \code{test_united_distance_function.sh}. \\
 \code{sdf_shapes_test.cpp} & runtime summary & SDF operations and primitives: revolve/twist wrappers, triangular/hexagonal/generic N-sided prisms, vesica, capped torus, chain link, glyph profile 2D and revolution; bounds, scale, rotation and bias. Runner \code{test_sdf_shapes.sh}. \\
+\code{procedural_tree_framework_test.cpp} & 500 & Species-driven tree framework: legacy presets, 13 species/ages and determinism/non-mutation, nine attractor distributions, noise/masks/budgets/normalization, six growth strategies and disabled-environment baseline, branching/order/radius/LOD controls, foliage architectures/distributions/cards/seasonal/wind, geometry packing and configuration hashes. Runner \code{test_procedural_tree_framework.sh}. \\
 \code{tree_union_test.cpp} & runtime summary & Multi-input tree union vs direct \code{min} reference (empty/infinite/null operands), enclosing AABB, preset coverage, single-apply octree stamp and node/occupancy equivalence with legacy per-segment stamp; optional timing via \code{TREE_UNION_BENCH=1}. Runner \code{test_tree_union.sh}. \\
 \code{pipeline_test.cpp} & 157 & Unified pipeline management: canonical hashing/serialization/equality, concurrent identical-request dedup, failure/retry/exception handling, content-addressed shader module reuse, layout/descriptor dedup and reference counting, async priority/duplicate suppression/cancellation/failure/shutdown, scene prewarm/switch/reuse, GPL component keys/cache/link/fallback, persistent cache validation/corruption/identity/atomic save, pipeline-binary validation and manager integration/statistics/specialization keys. Runner \code{test_pipelines.sh}; \code{--bench} runs the registry microbenchmark. \\
 \code{plant_test.cpp} & 246 & Desert plant system: Fibonacci/golden-angle helpers, four-family/two-generation catalogue metadata and layer names, deterministic cactus/agave/yucca/sunflower generation, capsule packaging and octree stamp. Runner \code{test_plants.sh}. \\
@@ -287,7 +288,7 @@ Script(s) & Kind & Evidence and checks \\
 \endhead
 \code{test_universal_sdf.sh} & CPU + GPU & Compiles/runs the 144-check universal SDF test and the headless GPU Lipschitz validation (113 profiles $\times$ 512 + snow; ratio limit 1.03); guards flat/procedural trace SPIR-V ($\leq 340{,}000$ / $\leq 600{,}000$ B); unless skipped, runs SDF Materials pads 0 (brick) and 4 (snow) with validation-clean logs and screenshots under \fpath{logs/universal_sdf/}. \\
 \code{test_procedural_materials.sh} & CPU + GPU & 2{,}481-check procedural material test; guards the flat/procedural trace SPIR-V split; runs loaded vs procedural brick difference, loaded-only flat/flat with no procedural variant compiled, procedural Minimal flat (\code{trace=flat shade=procedural}), material-picker thumbnails for all 113 bases and refresh after edit, live profile edit without scene rebuild, multi-material mixed picks, all 13 family representatives and 113 bases including cache eviction, and Dynamic Materials procedural Land Brush with $\geq 33$ Material Group generations. \code{PROCEDURAL_SKIP_GPU=1} stops after CPU. \\
-\code{test_procedural_texture_lab.sh} & CPU + GPU & Runs the Lab/Studio CPU test (2{,}653 checks per runner/docs; see CPU table note), eight built-in representative compositions, loaded fallback comparison, all ten preview modes, live table/graph edit without octree rebuild, rounded cube/plane/extend shape rebuilds and validation-clean logs under \fpath{logs/procedural_texture_lab/}. \code{PROCEDURAL_LAB_SKIP_GPU=1} runs CPU only. \\
+\code{test_procedural_texture_lab.sh} & CPU + GPU & Runs the Lab/Studio CPU test (2{,}654 checks per runner/docs; see CPU table note), eight built-in representative compositions, loaded fallback comparison, all ten preview modes, live table/graph edit without octree rebuild, rounded cube/plane/extend shape rebuilds and validation-clean logs under \fpath{logs/procedural_texture_lab/}. \code{PROCEDURAL_LAB_SKIP_GPU=1} runs CPU only. \\
 \code{test_virtual_sdf_octree.sh} & CPU + GPU & 11-check SVSO CPU mirror; guards flat/procedural/virtual SPIR-V; runs Procedural Texture Lab (2 active entries), SDF Materials brick and Visibility Test in exact baseline vs local vs local+shared modes; checks validation-clean logs, \code{[SVSO]} counters and bounded image differences; cycles debug views 138--147 through the separate virtual trace pipeline; defaults to 320$\times$180 and 256\,px texture arrays, \code{MAX_DIFF_MEAN=0.35}, logs under \fpath{logs/virtual-sdf-octree/test/}. \code{SKIP_GPU=1} runs CPU only. \\
 \code{test_ray_visibility.sh} & GPU & Runs the transparent-stack Visibility Test with visibility on vs \code{VULKAN_VISIBILITY=0}; requires differing images and per-class \code{generated = rejected + entered} counters. Opaque Displacement Test ON vs OFF must agree; \code{VULKAN_OPACITY_THRESHOLD=1.0} must remain validation-clean. Logs under \fpath{logs/ray_visibility/}. \\
 \code{bench_ray_visibility.sh}, \code{bench_ray_visibility_rejection.sh} & GPU bench & A/B timing and rejection sweeps for visibility, opacity threshold/layers/epsilon and per-class counters; fixed deterministic camera, \code{[Bench]} parsing and \code{png_diff.py} comparisons. Rejection harness defaults to \code{VULKAN_BENCH_FRAMES=16}, three epsilon values plus a visibility-off control, and is described in \fpath{scripts/README.md}. \\
@@ -320,8 +321,10 @@ and a smoke run whose recorded evidence must be read precisely:
 \begin{itemize}
   \item The CPU contract mirror passed \code{11 checks, 0 failures}, and the
   trace-size guard in that run reported flat 336{,}752\,B, procedural
-  579{,}676\,B and virtual 640{,}668\,B.
-  \item \fpath{docs/virtual_sdf_octree.md} records that all ten SVSO diagnostic
+  579{,}676\,B and virtual 640{,}668\,B (the current modules after the
+  table-direct evaluator refactor are 339{,}112\,B, 591{,}352\,B and
+  654{,}524\,B; the 340{,}000/600{,}000\,B guards still hold).
+  \item \fpath{docs/specs/virtual_sdf_octree.md} records that all ten SVSO diagnostic
   views 138--147 were exercised with validation layers enabled and no
   validation/synchronization errors were reported for that validated smoke
   run. These views route through the separate \code{OctreeRaymarchVirtualTrace}
@@ -334,11 +337,25 @@ and a smoke run whose recorded evidence must be read precisely:
   log shows \code{radv/amdgpu: The CS has been cancelled because the context is
   lost} and \code{vkQueueSubmit2 returned VK_ERROR_DEVICE_LOST}, followed by
   degraded cleanup. The harness correctly reported a validation/device error.
-  This intermittent RADV device-lost/timeout event was not investigated and
-  the sweep was not rerun to completion. Therefore the record supports
+  Subsequent analysis traced the long-frame watchdog failure to three
+  compounding costs: the procedural geometry bridge copied 1,760-byte graph
+  and 288-byte profile records by value on every field sample; the displaced
+  Empty/Solid child skip used the scene-wide 24\,m pattern displacement bound
+  instead of the node material's own bound (which defeated empty-space
+  skipping for the Lab's $\approx0.95$\,m relief); and expanding the Lab's
+  full-root-cube surface AABB by that 24\,m bound pushed the solid root
+  rejection interval past the cube the march descends, so every miss ray
+  exhausted its 512-step displaced budget on hair-length nudges after the
+  child exit planes fell behind it. The table-direct evaluator, per-material
+  skip bound (\code{rmDisplacementBoundForMaterial}) and root-box clamp to the
+  root node cube (\code{rmRootTestBox} and the shadow march) remove those
+  costs. A validation-enabled 320$\times$180 Rock + Moss Lab run now completes
+  cleanly; traversal remains heavy and host-load dependent, so timings are
+  recorded in the benchmark logs rather than hard-coded here. The full SVSO
+  sweep itself has still not been rerun to completion, so the record supports
   validation-clean smoke evidence for the ten debug views and the completed
-  lab comparison, but \emph{not} a claim that the entire SVSO acceptance matrix
-  passed on that run. A clean, repeatable sweep is required before promotion.
+  lab comparison, but \emph{not} a claim that the entire SVSO acceptance
+  matrix passed. A clean, repeatable sweep is required before promotion.
 \end{itemize}
 
 The measured smoke timing also shows no net speedup (see
@@ -352,7 +369,7 @@ Documentation is part of the change contract. Before a code change is complete:
   \item Update the affected folder \fpath{README.md} (file map and behaviour)
   and its \fpath{API.md} for every public class, method, struct, enum, shader
   interface, binding or entry-point change. Update every parent or sibling
-  index that points at a changed folder and any topic note in \fpath{docs/}
+  index that points at a changed folder and any specification in \fpath{docs/specs/}
   whose description is now wrong. Delete stale sections rather than leaving a
   link to a removed file or feature.
   \item Update the corresponding handbook chapter, figures, tables and decision

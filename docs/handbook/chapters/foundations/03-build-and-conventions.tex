@@ -64,9 +64,9 @@ do not include the SVSO code.
 
 Compile-size guards are enforced by scripts: flat trace $\le 340{,}000$ B and
 procedural trace $\le 600{,}000$ B. Current debug build module sizes are:
-flat trace 336,752 B; procedural trace 579,676 B; flat/procedural solid shade
-861,524 / 1,261,800 B; flat/procedural water shade 786,508 / 1,161,004 B;
-flat/procedural telemetry 424,152 / 667,044 B; virtual trace 640,668 B; virtual
+flat trace 339,112 B; procedural trace 591,352 B; flat/procedural solid shade
+864,808 / 1,284,048 B; flat/procedural water shade 790,368 / 1,183,568 B;
+flat/procedural telemetry 427,028 / 679,268 B; virtual trace 654,524 B; virtual
 debug 1,628 B. Cold RADV compilations are expensive (minutes for the large
 procedural shaders), so the flat pipelines are built eagerly and procedural
 variants compile asynchronously on a worker; the renderer keeps the fallback
@@ -97,7 +97,7 @@ validation is enabled with \code{VULKAN_GPU_ASSISTED=1}.
 \section{Code organisation rules}
 
 The project follows a strict one-public-type-per-header discipline (see
-\fpath{docs/coding-rules.md}); \fpath{weather/} is the reference folder. New
+\fpath{docs/specs/coding-rules.md}); \fpath{weather/} is the reference folder. New
 code places one public \code{struct}/\code{class}/\code{enum class} per
 \file{.hpp} file named after it, behaviour in a matching \file{.cpp}, and
 implementation details in the anonymous namespace of that \file{.cpp}. Includes

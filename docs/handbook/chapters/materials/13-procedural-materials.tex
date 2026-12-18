@@ -71,7 +71,7 @@ preview tabs, cache/resolution/profiling controls. \\
 The catalogue follows the exact source order of the scene material table, so
 base index $b$ has one procedural profile and one loaded texture triple. The
 family counts below come from the audited source-pack table in
-\fpath{docs/procedural_texture_analysis.md}; they sum to 113. Each family has
+\fpath{docs/specs/procedural_texture_analysis.md}; they sum to 113. Each family has
 its own structural SDF recipe built from rounded boxes, ellipsoids, capsules,
 tapered capsules, tori, prisms, curved blades, fractured solids, organic
 shells, periodic noise and analytic waves.
@@ -312,8 +312,9 @@ h(p) = \operatorname{clamp}\!\left(-s(q)\cdot 1.65,\,-1,\,1\right)\cdot R,
 \end{equation}
 where $s(q)$ is the structural family field and $T$ is the world tile size
 (metres per unit $q$). Its gradient bound is
-$1.65\,|R|\,L_q/T$. The tetrahedral displacement gradient supplies the hit
-normal and \code{rmProceduralCsgActive()} is false.
+$1.65\,|R|\,L_q/T$. The four-vertex centered tetrahedral displacement
+gradient supplies the hit normal and \code{rmProceduralCsgActive()} is false
+(the redundant centre sample cancels because $\sum e_i=0$).
 
 The normalized solid field used by Union/Intersection is
 \begin{equation}
@@ -384,11 +385,15 @@ validation and all geometry-only trace paths. Frequencies, seeds, lattice
 counts and repetition positions never move, so shading detail fades smoothly
 without swimming and the marched zero set stays unchanged with camera
 distance. The geometric cell-boundary clamp
-\code{proc3CellBoundaryDistance} evaluates the actual warped cell coordinate
-$c=(w(q)+\text{offset})\cdot\text{counts}$ and returns the conservative
-distance to the next integer face divided by the speed bound; the march
-clamps every step to that face and nudges across it so the sign change is
-sampled on the far side.
+\code{proc3CellBoundaryDistanceFields} (wrapped by \code{proc3CellBoundaryDistance})
+evaluates the actual warped cell coordinate
+$c=(w(q)+\text{offset})\cdot\text{counts}$ with per-axis velocity bounds and
+returns the distance to the next integer face in the direction of travel when
+the axial term dominates the off-diagonal warp derivative (otherwise the
+nearer face in either direction); the march clamps every step to that face and
+nudges across it so the sign change is sampled on the far side. Graph-backed
+Lab entries skip the legacy profile lattice because their geometry is the
+graph SDF.
 
 Wet profiles produce a shading film/puddle response rather than a separate
 ray-marched water volume: standing water and wet film darken the substrate,
@@ -561,7 +566,8 @@ The resulting queries drive rendering decisions:
 shading modules whenever an active procedural profile has live 3D shading
 enabled (\code{componentB.w > 0.5}).
 \item \code{hasActiveSdfMaterials()} and \code{maxSdfReliefMeters()} gate
-the displacement master, root rejection-box expansion and bias columns, and
+the displacement master, root rejection-box expansion (clamped to the root
+node cube by \code{rmRootTestBox}) and bias columns, and
 the procedural trace/CSG variant. \code{setActiveLabComposition(active,
 maxRelief)} adds the reserved Lab composition's live relief without touching
 the 113 base profiles or cache slots.
@@ -633,17 +639,20 @@ fields once. \\
 \code{proc3EvaluateBrushSampleAndHeightLod} & Fused shading sample plus
 normalized 0--1 geometry height from one per-entry evaluation; used by
 \code{evaluateCornerMix} for bump-driven mixers. \\
-\code{procEntryGeometrySd} & One tile-space structural field call site:
-graph \code{procGraphEvaluateGeometrySdf} when allowed and present, otherwise
-legacy \code{proc3FamilySd}. \\
-\code{procProceduralBrushGeometry} & Unified per-entry geometry loop for Lab
-relief, non-Lab shift/CSG and debug; computes shift metres and raw SD through
-the shared geometry call site. \\
-\code{procEntrySampleLod} & One-entry shading sample: graph studio sample
-when present/valid, legacy \code{procEvaluateMaterial3DLod} otherwise; same
-function used by ordinary brushes and Lab entries. \\
-\code{procEntryRaw} & Graph or legacy raw \code{sd}/\code{height} query with
-one graph and one legacy call site. \\
+\code{procEntryGeometrySd(allowGraph, useEntryGraphs, graphIndex, paramsSeed, q)}
+& One tile-space structural field call site: table graph
+\code{procGraphEvaluateGeometrySdf} when allowed and present, otherwise legacy
+\code{proc3FamilySd} loaded from the table entry/profile only on fallback. \\
+\code{procProceduralBrushGeometry(material, ppSeed, ...)} & Unified per-entry
+geometry loop for Lab relief, non-Lab shift/CSG and debug; reads Lab entries
+directly from the studio table (no 320-byte entry copy), computes shift metres
+and raw SD through the shared geometry call site. \\
+\code{procEntrySampleLod(..., paramsSeed, q, qPixel)} & One-entry shading
+sample: graph studio sample when present/valid, legacy
+\code{procEvaluateMaterial3DLod} otherwise; same function used by ordinary
+brushes and Lab entries. \\
+\code{procEntryRaw(..., paramsSeed, ...)} & Graph or legacy raw
+\code{sd}/\code{height} query with one graph and one legacy call site. \\
 \code{procGraphSampleToProc3} & Converts a valid \code{ProcGraphSample} to
 \code{Proc3Sample}; falls back to \code{procEvaluateMaterial3DLod} only when
 graph validity is zero. \\
@@ -652,6 +661,19 @@ graph validity is zero. \\
 \caption{Shared single-call-site helpers in the procedural include folder.}
 \label{tab:proc3-helpers}
 \end{table}
+
+Graph and profile records are read directly from the scene tables at bindings
+45/46 by selector, index and packed profile seed; the hot graph evaluators no
+longer accept the 1,760-byte \code{ProceduralSdfGraphGpu} or 288-byte
+\code{ProceduralTextureParamsGpu} by value. Together with the per-material
+displaced-child skip bound described in \cref{chap:displacement} (the Lab
+$\approx0.95$\,m relief is no longer shadowed by unrelated 24\,m pattern
+bounds) and the solid root rejection-box clamp to the root node cube
+(\code{rmRootTestBox} and the shadow march, so a box expanded past the cube no
+longer sends every miss ray into a hair-nudge loop that exhausts its 512-step
+budget), this removes the per-field-sample struct-copy, empty-space-skip and
+out-of-cube end-plane costs that previously tripped RADV's watchdog on the Lab
+scene.
 
 \section{Quality presets}
 

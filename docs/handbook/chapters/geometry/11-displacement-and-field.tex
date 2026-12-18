@@ -327,7 +327,9 @@ compaction and sastrugi. Snow geometry is bounded by \code{snowHeightBound()}
 and a conservative Lipschitz bound
 \code{snowHeightLipschitzWorld(normalLip)} that includes the base-normal
 derivative; dynamic snow therefore widens the solid root rejection box by its
-height bound and adds its Lipschitz term to the combined field. Snow melt
+height bound (before the box is clamped to the root node cube, as for
+displacement) and adds its Lipschitz term to the combined field. The shadow
+march clamps its displacement-expanded box to the same root cube. Snow melt
 wetness (\code{snowWetness}) is a shading response only; it changes albedo,
 roughness and Fresnel but not the snow geometry or its conservative bound.
 
@@ -462,10 +464,18 @@ the zero set outside the positive base region.
 \subsection{Material-cell discontinuity clamping}
 
 A continuous Lipschitz bound is invalid across an integer material-cell face.
-Procedural 3D materials use \code{proc3CellBoundaryDistance} (or the Lab brush
-variant \code{proc3BrushCellBoundaryDistance}) to return the ray distance to the
-next cell face in the warped coordinate, using the conservative warp speed
-bound. Secondary pattern solids and blends use
+Procedural 3D materials use \code{proc3CellBoundaryDistanceFields} (wrapped by
+\code{proc3CellBoundaryDistance}; the Lab brush uses
+\code{proc3BrushCellBoundaryDistance}) to return the ray distance to the next
+cell face in the warped coordinate. The speed bound is per axis,
+$\text{counts}_i(|dq_i| + 2\pi a(|dq_j|+|dq_k|))$; when the axial term dominates
+the off-diagonal warp derivative the direction is guaranteed and only the
+forward face in the direction of travel is used, otherwise the nearer face in
+either direction is used conservatively. This removes the tiny-step crawl that
+otherwise occurs for a ray leaving (or parallel to) a cell plane. Graph-backed
+Lab entries skip this legacy profile lattice because their geometry is the
+graph SDF; only graph-disabled fallback entries clamp to the legacy cells.
+Secondary pattern solids and blends use
 \code{rmSecondaryCellBoundaryDistance}: for the shared cell frame it works in
 $q=p/\mathrm{repeat}+\mathrm{velocity}\cdot(\mathrm{age}\cdot
 (0.25+0.75\cdot\mathrm{intensity})/\mathrm{repeat})+\mathrm{age}\cdot(0.025)$
@@ -501,12 +511,20 @@ parent's trilinear field at the eight corners of the child cell; because the
 base field is multilinear on the sub-cube, its range over the child is bounded
 by the minimum and maximum of those eight corner values. Let
 $\mathrm{bound}=\max(\mathrm{dispBound},0)+10^{-5}$, where
-$\mathrm{dispBound}$ is the global displacement maximum plus snow height when
-snow is active. An Empty child is skippable only when
+$\mathrm{dispBound}$ is the resolved node material's own displacement bound
+from \code{rmDisplacementBoundForMaterial(bumpBrush)} plus snow height when
+snow is active (Lab and ordinary procedural brushes read their relief directly
+from the packed table; non-procedural pattern/legacy materials keep the
+scene-wide \code{ubo.displacementMaxBound}). Using the per-material bound
+instead of the scene-wide value for procedural brushes keeps the skip tight
+for small procedural relief fields even when unrelated scene materials carry
+large secondary-SDF pattern bounds (the scene-wide value still expands the
+root rejection box and shadow bias). An Empty child is skippable only when
 $\min_{\mathrm{corners}} d > \mathrm{bound}$; a Solid child is skippable only
 when $\max_{\mathrm{corners}} d < -\mathrm{bound}$; a Surface child is never
 skippable. This restores empty-space skipping away from the surface while
-remaining conservative for every displacement within the global bound. A
+remaining conservative for every displacement within the node material's own
+displacement band plus snow. A
 confined secondary CSG empty child (intersection or subtraction) is also
 skippable exactly because the combined field cannot cross outside a positive
 base; secondary CSG is otherwise excluded from the scalar displaced-skip branch
@@ -527,20 +545,22 @@ field:
   N = \operatorname{normalize}\!\left(
     \nabla d_{\mathrm{base}} - \nabla h\right).
 \end{equation}
-\code{rmDisplacedNormal} estimates $\nabla h$ with a regular-tetrahedron
-finite difference of the displacement field:
+\code{rmDisplacedNormal} estimates $\nabla h$ with a centered
+regular-tetrahedron finite difference of the displacement field:
 \begin{equation}
   \nabla h(p) \approx \frac{3}{4h_s}\sum_{i=1}^{4}
-    \left(h(p+h_s e_i)-h(p)\right)e_i,
+    h(p+h_s e_i)\,e_i,
 \end{equation}
-where the four unit tetrahedron directions satisfy
-$\sum e_i e_i^{T}=\tfrac43 I$ and the four samples plus the centre avoid an
-axis-aligned bias. The sample offset $h_s$ is about half a pixel at the hit
-distance (caller supplies a pixel-scaled normal epsilon), clamped to half the
-distance to the owning cell's nearest face and at least $10^{-6}$, so the
-stencil never straddles a cell boundary and mixes two trilinear gradients. At
-each sample the base normal is recomputed for triplanar weights instead of
-freezing the hit basis. The gradient is $n_{\mathrm{base}}-\nabla h$; a
+where the four unit tetrahedron directions satisfy $\sum e_i=0$ and
+$\sum e_i e_i^{T}=\tfrac43 I$. Because the tetrahedron is centered on $p$,
+the centre term cancels identically; the four vertex samples alone give an
+unbiased gradient without an axis-aligned stencil, and \code{dispAtHit}
+reports their average for debug telemetry. The sample offset $h_s$ is about
+half a pixel at the hit distance (caller supplies a pixel-scaled normal
+epsilon), clamped to half the distance to the owning cell's nearest face and
+at least $10^{-6}$, so the stencil never straddles a cell boundary and mixes
+two trilinear gradients. At each vertex the base normal is recomputed for
+triplanar weights instead of freezing the hit basis. The gradient is $n_{\mathrm{base}}-\nabla h$; a
 degenerate gradient falls back to the base normal. The base normal is still
 used to recover the undisplaced shading point / inverse mapping, not as the
 surface normal.

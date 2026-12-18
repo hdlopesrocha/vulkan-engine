@@ -61,10 +61,14 @@ vec3 procLabBaseDirection(vec3 worldDir) {
     return worldDir;
 }
 
-float procLabEntryReliefMeters(const ProceduralTextureParamsGpu p) {
-    return clamp(p.componentB.y, 0.0, 8.0) *
-           clamp(p.shapeD.w, 0.0, 2.0) *
-           clamp(p.shapeB.w, 0.0, 2.0);
+float procLabEntryReliefMeters(int entryIndex) {
+    const vec4 componentB =
+        proceduralLab.entries[entryIndex].params.componentB;
+    const vec4 shapeD = proceduralLab.entries[entryIndex].params.shapeD;
+    const vec4 shapeB = proceduralLab.entries[entryIndex].params.shapeB;
+    return clamp(componentB.y, 0.0, 8.0) *
+           clamp(shapeD.w, 0.0, 2.0) *
+           clamp(shapeB.w, 0.0, 2.0);
 }
 
 // Conservative total relief bound of the active composition. Sums of entry
@@ -80,15 +84,18 @@ float procLabGeometryReliefMeters() {
 // periodic 3D fBm, 3D Voronoi cells and periodic analytic waves. Each entry
 // derives an independent seed from its instance id and material seed so its
 // noise field is independent of active-entry ordering.
-float procLabDistributionNoise(vec3 coord, ProceduralLabEntryGpu e) {
+float procLabDistributionNoise(vec3 coord, int entryIndex) {
     const int alg = int(proceduralLab.header.z + 0.5);
     const float scale = max(proceduralLab.noiseA.x, 1.0e-5);
     const float freq = max(proceduralLab.noiseA.y, 1.0);
     const float f = max(2.0, floor(freq + 0.5));
     const float mappingScale = max(proceduralLab.backgroundResponse.w, 1.0e-4);
     const float seed = mod(proceduralLab.header.w +
-                               e.identity.x * 37.13 +
-                               e.params.header.w * 0.731, 100000.0);
+                               proceduralLab.entries[entryIndex].identity.x *
+                                   37.13 +
+                               proceduralLab.entries[entryIndex]
+                                       .params.header.w * 0.731,
+                           100000.0);
     // Work in integer-periodic lattice units: `q` spans `f` cells per
     // distribution tile (affected by the global mapping scale). Perlin fBm
     // and Voronoi consume `q` directly; the analytic wave primitive takes the
@@ -117,29 +124,30 @@ float procLabDistributionNoise(vec3 coord, ProceduralLabEntryGpu e) {
 
 ProcLabWeights procLabComputeWeights(vec3 worldPos) {
     ProcLabWeights r;
-    for (int i = 0; i < PROC_LAB_MAX_ENTRIES; ++i) r.w[i] = 0.0;
     r.background = clamp(proceduralLab.background.w, 0.0, 1.0);
     r.materialCoverage = clamp(proceduralLab.backgroundResponse.z, 0.0, 1.0);
     r.coord = procLabBaseCoord(worldPos);
     const int count = procLabActiveCount();
     if (count <= 0) {
+        for (int i = 0; i < PROC_LAB_MAX_ENTRIES; ++i) r.w[i] = 0.0;
         r.background = 1.0;
         r.materialCoverage = 0.0;
         return r;
     }
-    float raw[PROC_LAB_MAX_ENTRIES];
-    for (int i = 0; i < PROC_LAB_MAX_ENTRIES; ++i) raw[i] = 0.0;
+    // Use r.w itself as the raw-weight buffer; the separate raw[] scratch
+    // array is unnecessary and only added Function-memory traffic per sample.
     float sum = 0.0;
     const int style = int(proceduralLab.header.y + 0.5);
     for (int i = 0; i < count; ++i) {
-        ProceduralLabEntryGpu e = proceduralLab.entries[i];
-        float baseW = max(e.coverage.x, 0.0);
-        float n = procLabDistributionNoise(r.coord, e);
-        float intensity = clamp(e.coverage.z, 0.0, 1.0);
-        float soft = clamp(0.5 * clamp(e.coverage.w, 0.0, 1.0) +
+        const vec4 coverage = proceduralLab.entries[i].coverage;
+        float baseW = max(coverage.x, 0.0);
+        float n = procLabDistributionNoise(r.coord, i);
+        float intensity = clamp(coverage.z, 0.0, 1.0);
+        float soft = clamp(0.5 * clamp(coverage.w, 0.0, 1.0) +
                                0.5 * clamp(proceduralLab.noiseB.w, 0.0, 1.0),
                            0.0, 1.0);
-        float variation = clamp(e.identity.z, 0.0, 1.0);
+        float variation =
+            clamp(proceduralLab.entries[i].identity.z, 0.0, 1.0);
         float mod = 1.0;
         if (style == PROC_LAB_STYLE_SMOOTH) {
             mod = mix(1.0, 0.35 + 1.30 * n, intensity);
@@ -157,23 +165,24 @@ ProcLabWeights procLabComputeWeights(vec3 worldPos) {
             mod = mix(1.0, 0.05 + 1.95 * t * t, intensity);
         }
         mod *= mix(1.0, 0.65 + 0.70 * n, variation * 0.5);
-        raw[i] = baseW * max(mod, 1.0e-4);
-        sum += raw[i];
+        r.w[i] = baseW * max(mod, 1.0e-4);
+        sum += r.w[i];
     }
     if (sum <= 1.0e-6) {
         sum = 0.0;
         for (int i = 0; i < count; ++i) {
-            raw[i] = max(proceduralLab.entries[i].coverage.x, 0.0);
-            sum += raw[i];
+            r.w[i] = max(proceduralLab.entries[i].coverage.x, 0.0);
+            sum += r.w[i];
         }
     }
     if (sum <= 1.0e-6) {
+        for (int i = 0; i < count; ++i) r.w[i] = 0.0;
         r.background = 1.0;
         r.materialCoverage = 0.0;
         return r;
     }
     for (int i = 0; i < count; ++i) {
-        r.w[i] = r.materialCoverage * raw[i] / sum;
+        r.w[i] = r.materialCoverage * r.w[i] / sum;
     }
     return r;
 }
@@ -197,15 +206,20 @@ float procLabGeometryLipschitzWorld(vec2 uvScale, float contributionScale) {
     float maxL = 0.0;
     float maxRelief = 0.0;
     for (int i = 0; i < count; ++i) {
-        ProceduralLabEntryGpu e = proceduralLab.entries[i];
-        const float relief = procLabEntryReliefMeters(e.params);
+        const float relief = procLabEntryReliefMeters(i);
         if (relief <= 1.0e-6) continue;
         const float ws = procLabEntryWorldScale(
-            uvScale, contributionScale * globalScale * e.coverage.y);
+            uvScale, contributionScale * globalScale *
+                         proceduralLab.entries[i].coverage.y);
         const float tileWorld = 1.0 / max(ws, 1.0e-6);
-        const ProceduralSdfGraphGpu gg = proceduralLab.entryGraphs[i];
-        maxL = max(maxL, procGraphShiftLipschitzWorld(
-                             gg, e.params, tileWorld, relief));
+        const float Lq = max(
+            proceduralLab.entries[i].params.lipParams.x, 1.0e-4);
+        const float legacyL = 1.65 * abs(relief) * Lq /
+                              max(tileWorld, 1.0e-6);
+        const bool hasGraph =
+            proceduralLab.entryGraphs[i].header.x > 0u;
+        maxL = max(maxL, hasGraph ? max(legacyL * 2.0, 1.0e-4)
+                                  : legacyL);
         maxRelief = max(maxRelief, relief);
     }
     const float freq = max(2.0, floor(max(proceduralLab.noiseA.y, 1.0) + 0.5));
@@ -226,10 +240,22 @@ float procLabGeometryCellBoundaryDistance(vec3 worldPos, vec3 worldDir,
     const vec3 base = procLabBaseCoord(worldPos);
     const vec3 dir = procLabBaseDirection(worldDir);
     for (int i = 0; i < count; ++i) {
-        ProceduralLabEntryGpu e = proceduralLab.entries[i];
+        // Graph-backed Lab entries evaluate the graph sd (whose discontinuities
+        // are the graph Instance cell faces, not the legacy profile lattice);
+        // do not clamp the march to the unrelated legacy material cells.
+        if (proceduralLab.entryGraphs[i].header.x > 0u) continue;
         const float ws = procLabEntryWorldScale(
-            uvScale, contributionScale * globalScale * e.coverage.y);
-        best = min(best, proc3CellBoundaryDistance(e.params, base * ws, dir * ws));
+            uvScale, contributionScale * globalScale *
+                         proceduralLab.entries[i].coverage.y);
+        const vec4 cellParams = proceduralLab.entries[i].params.cellParams;
+        const vec3 cellOffset =
+            proceduralLab.entries[i].params.cellOffset.xyz;
+        best = min(best, proc3CellBoundaryDistanceFields(
+                             cellParams.xyz, int(cellParams.w + 0.5),
+                             cellOffset,
+                             proceduralLab.entries[i].params.shapeB.y,
+                             proceduralLab.entries[i].params.header.w,
+                             base * ws, dir * ws));
     }
     return best;
 }
@@ -267,14 +293,16 @@ Proc3Sample procEvaluateLabSampleLod(int brush, vec3 worldPos, vec2 uvScale,
     for (int i = 0; i < count; ++i) {
         float w = lw.w[i];
         if (w <= 1.0e-6) continue;
-        ProceduralLabEntryGpu e = proceduralLab.entries[i];
         float ws = procLabEntryWorldScale(
-            uvScale, contributionScale * globalScale * e.coverage.y);
+            uvScale, contributionScale * globalScale *
+                         proceduralLab.entries[i].coverage.y);
         vec3 q = lw.coord * ws;
         const float mappingScale = proceduralLab.mapping.x > 0.5
             ? max(abs(proceduralLab.mapping.y), 1.0e-6) : 1.0;
         const float qPixel = max(pixelWorld, 0.0) * mappingScale * ws;
-        Proc3Sample ps = procEntrySampleLod(true, true, i, e.params, q,
+        const uint paramsSeed =
+            proceduralLab.entries[i].params.header.w;
+        Proc3Sample ps = procEntrySampleLod(true, true, i, paramsSeed, q,
                                             qPixel);
         res.albedo += ps.albedo * w;
         res.roughness += ps.roughness * w;
@@ -333,19 +361,21 @@ ProcLabDebug procLabDebugSample(int brush, vec3 worldPos, vec2 uvScale,
     float bestW = -1.0;
     float noiseWeight = 0.0;
     for (int i = 0; i < count; ++i) {
-        ProceduralLabEntryGpu e = proceduralLab.entries[i];
         float w = lw.w[i];
-        vec3 colour = procLabEntryPalette(e.identity.x + e.identity.y * 3.0);
+        const float identityX = proceduralLab.entries[i].identity.x;
+        const float identityY = proceduralLab.entries[i].identity.y;
+        vec3 colour = procLabEntryPalette(identityX + identityY * 3.0);
         d.distributionColor += colour * w;
         if (w > 1.0e-6) {
-            float n = procLabDistributionNoise(lw.coord, e);
+            float n = procLabDistributionNoise(lw.coord, i);
             d.noise += n * w;
             noiseWeight += w;
         }
         if (w > bestW) {
             bestW = w;
-            d.dominantCellHash = fract(e.identity.x * 0.137 +
-                                       e.params.header.w * 0.0011);
+            d.dominantCellHash = fract(
+                identityX * 0.137 +
+                proceduralLab.entries[i].params.header.w * 0.0011);
         }
     }
     if (noiseWeight > 1.0e-6) d.noise /= noiseWeight;

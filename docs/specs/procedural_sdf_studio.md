@@ -14,7 +14,7 @@ mesh, heightmap, image or texture is produced.
 Related: [procedural_texture_lab.md](procedural_texture_lab.md),
 [procedural_materials.md](procedural_materials.md),
 [procedural_texture_analysis.md](procedural_texture_analysis.md),
-[`../shaders/includes/procedural/ProceduralSdfGraph.glsl`](../shaders/includes/procedural/ProceduralSdfGraph.glsl).
+[`../../shaders/includes/procedural/ProceduralSdfGraph.glsl`](../../shaders/includes/procedural/ProceduralSdfGraph.glsl).
 
 ## Audit baseline and source data
 
@@ -36,7 +36,7 @@ the studio records per definition:
   geometry overrides stale family/subtype labels where needed.
 
 `services/ProceduralTextureSourceMetrics.cpp` is generated from
-`docs/procedural_texture_analysis.md` and `assets/textures/README.md` by
+`docs/specs/procedural_texture_analysis.md` and `assets/textures/README.md` by
 `scripts/generate_procedural_source_metrics.py`. Each entry stores measured
 albedo/palette, luminance, height, normal, occlusion and roughness metrics,
 recommended technique, wetness target/category, anomaly flags and composition
@@ -110,8 +110,22 @@ deterministic hashing, validation/warnings/quality score and GPU packing.
 
 ### GPU evaluation
 
-`ProceduralSdfGraph.glsl` evaluates a `ProceduralSdfGraphGpu` with the entry's
-288-byte `ProceduralTextureParamsGpu` and tile coordinate `q`. Domain wrapping
+`ProceduralSdfGraph.glsl` evaluates the graph selected by
+`(useEntryGraphs, graphIndex)` directly from the binding-46 `proceduralLab`
+table (`entryGraphs` or `definitionGraphs`) at tile coordinate `q`, using the
+entry profile's `header.w` seed; graph evaluators take table selectors and
+that seed instead of copying the 1,760-byte `ProceduralSdfGraphGpu` and
+288-byte `ProceduralTextureParamsGpu` records by value on every sample. The
+geometry evaluator reads node/material/profile fields directly on demand,
+caches one `procGraphLocalPoint` per domain across consecutive primitives,
+writes disabled/domain `vals[]` entries directly instead of pre-filling the
+24-node array, and keeps a single `procGraphTileNoise` call site; the shading
+value interpreter likewise accesses graph/material records in place (loading
+one 64-byte node record at a time as it walks the graph). `procGraphTileNoise`
+folds the Perlin/fBm/Ridged/Turbulence/Anisotropic family into one bounded
+octave loop with one `procTilePerlin3` call site (and one shared
+Worley/Voronoi call), while `procTilePerlin3` uses an unrolled scalar
+branchless gradient-corner dot product with a precomputed seed vector. Domain wrapping
 uses integer repeat counts and wrapped cell hashes, all primitive and
 displacement noise use integer-periodic lattices, and every primitive SDF is
 divided by the domain repeat/scale so the field stays conservative and
@@ -141,9 +155,18 @@ same graph evaluator in `ProceduralMaterialScene.glsl` and
   material;
 - graph geometry uses the same normalized scalar relief path as the existing
   surface-shift trace (`clamp(-sd * 1.65, -1, 1) * relief`) with a conservative
-  graph Lipschitz multiplier;
+  graph Lipschitz multiplier; hit normals use the centered four-vertex
+  tetrahedral displacement gradient, and the ray-march root rejection boxes are
+  clamped to the root node cube;
 - graph samples are converted to `Proc3Sample`, so existing metallic, water,
   wetness, AO and lab blending/preview debug modes continue to work.
+
+The ray-march root rejection boxes (`rmRootTestBox` for camera/continuation
+rays and the displacement-expanded shadow root box) are clamped to the root
+node cube. The graph geometry only lives inside that cube, and an exit plane
+beyond it would make every child-cell exit test fail once the ray left the cube,
+leaving the march to advance by a hair-length nudge per iteration until its
+step budget ran out.
 
 ### Multi-scale geometry
 
@@ -226,7 +249,7 @@ material colors.
 ## Validation
 
 - CPU (`tests/procedural_texture_lab_test.cpp`, run by
-  `scripts/test_procedural_texture_lab.sh`): 2653 checks covering graph model
+  `scripts/test_procedural_texture_lab.sh`): 2654 checks covering graph model
   add/edit/move/hash/validation, all 113 definitions (id/name/metrics/maps/
   metadata/parameters/quality/hash uniqueness/topology diversity/wet/lava
   operators), reference-map size/SPEC/generated anomalies, graph GPU pack
@@ -237,10 +260,22 @@ material colors.
   modes, live table edits without octree rebuild and shape/transform rebuilds;
   new graph records execute in both trace (geometry-only) and full shading
   shaders. `spirv-val` validates the compiled modules.
+- Shader hot-path optimizations: `procTilePerlin3` precomputes wrapped integer
+  cells and one seed vector, evaluates the eight corners with unrolled scalar
+  `procSdfGradientCornerDot` calls and immediate mixes, and decodes the 12
+  axis-plane gradients with branchless selects (identical gradient order);
+  `procTileVoronoi3` hoists its three seed vectors out of the neighbour loops.
+  `procGraphEvaluateGeometrySdf` uses one `procGraphTileNoise` call site,
+  caches `procGraphLocalPoint` for consecutive primitives, skips the stale
+  `vals[]` pre-fill, and folds Perlin-family graph noise into one octave loop.
+  The Lab normal stencil samples the four centered tetrahedron vertices
+  directly (the center sample cancels mathematically), and the Lab/non-Lab
+  displacement branches read packed profile fields directly rather than
+  copying the 288-byte `ProceduralTextureParamsGpu` by value.
 - SPIR-V size guards for the graph interpreter:
   flat trace <= 340,000 B, procedural trace <= 600,000 B (current debug sizes:
-  flat trace 336,752 B, procedural trace 579,676 B, procedural solid shade
-  1,261,800 B, procedural water shade 1,161,004 B). Flat trace remains far
+  flat trace 339,112 B, procedural trace 591,352 B, procedural solid shade
+  1,284,048 B, procedural water shade 1,183,568 B). Flat trace remains far
   below procedural trace and loaded-only frames still bind flat variants.
 
 ## Limitations and notes

@@ -527,28 +527,32 @@ int rmCachedBrush(uint id) {
 bool rmCanSkipDisplacedChild(uint node, int childType, vec3 childMin,
                              float childSize, float dispBound) {
     if (childType == RM_TYPE_SURFACE) return false;
-    float sdf[8];
-    for (int i = 0; i < 8; ++i) sdf[i] = rmNodeSdf(node, i);
-    vec3 mn = rmNodeMin(node);
-    float sz = rmNodeSize(node);
+    // Read the parent corners once and evaluate the eight child-corner
+    // trilinear samples through rmTrilinearMix(). This runs on every skipped
+    // Empty/Solid child, so the old local sdf array + rmTrilinearSdf path paid
+    // finite-corner scratch-memory overhead on every empty-space step.
+    const vec4 a = rmNodes[node].sdf0;
+    const vec4 b = rmNodes[node].sdf1;
+    if (!rmNodeCornersFinite(a, b)) return false;
+    const vec3 mn = rmNodeMin(node);
+    const float sz = max(rmNodeSize(node), 1.0e-8);
     // A multilinear field restricted to a subcube is the multilinear
     // interpolation of its values at the eight child corners, so its range is
-    // bounded by the min/max of those corner samples. This is tight enough to
-    // keep skipping far Empty/Solid children even while displaced materials
-    // sample the parent field near the surface.
+    // bounded by the min/max of those corner samples. Child corners sit at
+    // parent-local coordinates 0/0.5 or 0.5/1 on each axis.
+    const vec3 l0 = clamp((childMin - mn) / sz, 0.0, 1.0);
+    const vec3 l1 = clamp((childMin + vec3(childSize) - mn) / sz, 0.0, 1.0);
     float lo = 1.0e30;
     float hi = -1.0e30;
     for (int i = 0; i < 8; ++i) {
-        vec3 corner = childMin + vec3(
-            (i & 4) != 0 ? 1.0 : 0.0,
-            (i & 2) != 0 ? 1.0 : 0.0,
-            (i & 1) != 0 ? 1.0 : 0.0) * childSize;
-        float v = rmTrilinearSdf(sdf, mn, sz, corner);
-        if (!rmIsFinite(v)) return false;
+        const vec3 l = vec3((i & 4) != 0 ? l1.x : l0.x,
+                            (i & 2) != 0 ? l1.y : l0.y,
+                            (i & 1) != 0 ? l1.z : l0.z);
+        const float v = rmTrilinearMix(a, b, l);
         lo = min(lo, v);
         hi = max(hi, v);
     }
-    float bound = max(dispBound, 0.0) + 1.0e-5;
+    const float bound = max(dispBound, 0.0) + 1.0e-5;
     if (childType == RM_TYPE_EMPTY) return lo > bound;
     if (childType == RM_TYPE_SOLID) return hi < -bound;
     return false;
@@ -678,6 +682,43 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
     early = false;
     if (waterRoot || !brushIsValid(material) || !rmIsFinite(base)) return base;
     if (ubo.debugMode == DEBUG_MODE_ORIGINAL_SDF_SURFACE) return base;
+
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+    // Procedural Texture Lab fast path: read the active composition directly
+    // from the studio table. Avoids materializing the full RmDisplacement /
+    // 288-byte profile records on every field sample and keeps empty-space
+    // early-outs independent of the unrelated global displacement bound.
+    if (proc3IsLabBrush(material)) {
+        const float reliefM = proc3BrushReliefMeters(material);
+        if (ubo.displacementEnabled == 0u || !proc3BrushEnabled(material) ||
+            reliefM <= 1.0e-6)
+            return base;
+        vec2 uvS = rmNodes[id].hsv1.xy;
+        const float matBand = max(reliefM, 1.0e-4);
+        const float Lshift = procLabGeometryLipschitzWorld(uvS, 1.0);
+        const float Lmat = LB + Lshift;
+        const float outerBand = matBand + extraBand;
+        const float tol = max(sz * 2.0e-3, 1.0e-4);
+        maxDisp = matBand;
+        if (abs(base) > outerBand + tol) {
+            early = true;
+            csgField = false;
+            lip = Lmat + extraLip;
+            clearance = max(abs(base) - outerBand, 0.0);
+            return base;
+        }
+        float shiftWorld;
+        float rawSd;
+        procProceduralBrushGeometry(material, 0u, p, uvS, 1.0, matBand, true,
+                                    false, shiftWorld, rawSd);
+        float f = base - shiftWorld;
+        lip = Lmat;
+        clearance = abs(f);
+        csgField = false;
+        return f;
+    }
+#endif
+
     RmDisplacement d = rmDisplacementParams(material);
     if (!d.enabled) return base;
 
@@ -685,17 +726,22 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
     if (d.procedural) {
         vec2 uvS = rmNodes[id].hsv1.xy;
         float matBand = max(d.maxAbs, 1.0e-4);
-        const bool lab = proc3IsLabBrush(material);
-        const ProceduralTextureParamsGpu pp = proc3BrushParams(material);
+        int last = max(int(proceduralMaterialParams.length()) - 1, 0);
+        int profileBase = clamp(brushBaseIndex(material), 0, last);
+        const uint ppSeed = proceduralMaterialParams[profileBase].header.w;
+        const float Lq = max(proceduralMaterialParams[profileBase].lipParams.x, 1.0e-4);
+        const float invLq = proceduralMaterialParams[profileBase].lipParams.y > 0.0
+                                ? proceduralMaterialParams[profileBase].lipParams.y
+                                : 1.0 / Lq;
         const float ws = proc3WorldScale(uvS, 1.0);
         const float tileWorld = 1.0 / max(ws, 1.0e-6);
-        const bool shift = proc3SurfaceShift(pp);
-        const float Lshift = lab
-            ? proc3BrushShiftLipschitzWorld(material, uvS, 1.0)
-            : (shift
-                   ? procMaterial3DShiftLipschitzWorld(pp, tileWorld, matBand)
-                   : 0.0);
-        const float Lmat = (lab || shift) ? (LB + Lshift) : max(LB, 1.0);
+        const int technique = clamp(
+            int(proceduralMaterialParams[profileBase].componentB.z + 0.5), 0, 2);
+        const bool shift = technique == PROC3_TECH_SURFACE_SHIFT;
+        const float Lshift =
+            shift ? (1.65 * abs(matBand) * Lq / max(tileWorld, 1.0e-6))
+                  : 0.0;
+        const float Lmat = shift ? (LB + Lshift) : max(LB, 1.0);
         const float outerBand = matBand + extraBand;
         const float tol = max(sz * 2.0e-3, 1.0e-4);
         maxDisp = matBand;
@@ -711,9 +757,9 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
         }
         float shiftWorld;
         float rawSd;
-        procProceduralBrushGeometry(material, pp, p, uvS, 1.0, matBand, shift,
-                                    false, shiftWorld, rawSd);
-        if (lab || shift) {
+        procProceduralBrushGeometry(material, ppSeed, p, uvS, 1.0,
+                                    matBand, shift, false, shiftWorld, rawSd);
+        if (shift) {
             float f = base - shiftWorld;
             lip = Lmat;
             clearance = abs(f);
@@ -721,9 +767,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
             return f;
         }
         csgField = true;
-        float invL = pp.lipParams.y > 0.0 ? pp.lipParams.y
-                                          : 1.0 / proc3LipschitzBound(pp);
-        float materialSdf = rawSd * max(tileWorld, 1.0e-6) * invL;
+        float materialSdf = rawSd * max(tileWorld, 1.0e-6) * invLq;
         float R = matBand;
         float shell = abs(base) - R;
         float addSolid = min(base, max(materialSdf, shell));
@@ -803,17 +847,41 @@ float rmClampToMaterialCell(int material, uint node, vec3 p, vec3 rd,
     if (!brushIsValid(material)) return stepLen;
     float cellDist = 1.0e30;
 #ifndef OCTREE_NO_PROCEDURAL_SDF
-    if (brushIsProcedural(material)) {
-        RmDisplacement md = rmDisplacementParams(material);
-        if (md.enabled && md.procedural) {
-            vec2 uvS = rmNodes[node].hsv1.xy;
-            if (proc3IsLabBrush(material)) {
-                cellDist = proc3BrushCellBoundaryDistance(material, p, rd, uvS);
-            } else {
-                ProceduralTextureParamsGpu pp = proc3BrushParams(material);
-                float ws = proc3WorldScale(uvS, 1.0);
-                cellDist = proc3CellBoundaryDistance(pp, p * ws, rd * ws);
+    if (proc3IsLabBrush(material)) {
+        // Graph-backed Lab entries evaluate the graph SDF, whose
+        // discontinuities are the graph Instance cell faces rather than the
+        // legacy profile cell lattice. Only graph-disabled fallback entries
+        // use the legacy profile lattice; checking the table header directly
+        // also avoids rebuilding RmDisplacement every step.
+        if (ubo.displacementEnabled != 0u && proc3BrushEnabled(material)) {
+            bool anyLegacy = false;
+            const int count = procLabActiveCount();
+            for (int i = 0; i < count; ++i) {
+                if (proceduralLab.entryGraphs[i].header.x == 0u) {
+                    anyLegacy = true;
+                    break;
+                }
             }
+            if (anyLegacy) {
+                cellDist = proc3BrushCellBoundaryDistance(
+                    material, p, rd, rmNodes[node].hsv1.xy);
+            }
+        }
+    } else if (brushIsProcedural(material)) {
+        int last = max(int(proceduralMaterialParams.length()) - 1, 0);
+        int base = clamp(brushBaseIndex(material), 0, last);
+        if (ubo.displacementEnabled != 0u &&
+            proceduralMaterialParams[base].componentB.w > 0.5 &&
+            proc3TableReliefMeters(base) > 1.0e-6) {
+            vec2 uvS = rmNodes[node].hsv1.xy;
+            float ws = proc3WorldScale(uvS, 1.0);
+            const vec4 cellParams = proceduralMaterialParams[base].cellParams;
+            const vec3 cellOffset = proceduralMaterialParams[base].cellOffset.xyz;
+            cellDist = proc3CellBoundaryDistanceFields(
+                cellParams.xyz, int(cellParams.w + 0.5), cellOffset,
+                proceduralMaterialParams[base].shapeB.y,
+                proceduralMaterialParams[base].header.w,
+                p * ws, rd * ws);
         }
     } else
 #endif
@@ -1065,23 +1133,24 @@ vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
     vec3 dFace = min(p - mn, cellMax - p);
     float faceDist = max(min(min(dFace.x, dFace.y), dFace.z), 0.0);
     float h = max(min(eps, faceDist * 0.5), 1e-6);
-    float f0 = 0.0;
+    // The four tetrahedron vertices are centered on p (sum e_i = 0), so
+    // (3/(4h)) * sum_i f(p + h e_i) e_i is already the exact linear gradient;
+    // the previous center sample cancelled out of the sum and only served
+    // dispAtHit. Sample the four vertices directly and report their average
+    // as the scalar displacement for debug telemetry.
+    float dispSum = 0.0;
     vec3 gradDisp = vec3(0.0);
-    for (int i = 0; i < 5; ++i) {
-        const int ti = max(i - 1, 0);
-        vec3 q = p + kTetra[ti] * ((i == 0) ? 0.0 : h);
+    for (int i = 0; i < 4; ++i) {
+        vec3 q = p + kTetra[i] * h;
         // Recompute the base normal at the sample so the triplanar weights
         // follow the real surface orientation instead of freezing the hit
         // basis (the field itself does the same during the march).
-        vec3 nq = (i == 0) ? baseNormal : rmNodeNormal(id, q);
+        vec3 nq = rmNodeNormal(id, q);
         float fi = rmDisplacementValue(d, m, material, texType, uvScale, q, nq, 0.0);
-        if (i == 0) {
-            f0 = fi;
-            dispAtHit = fi;
-        } else {
-            gradDisp += (fi - f0) * kTetra[ti];
-        }
+        dispSum += fi;
+        gradDisp += fi * kTetra[i];
     }
+    dispAtHit = dispSum * 0.25;
     gradDisp *= 3.0 / (4.0 * h);
 
     vec3 g = baseNormal - gradDisp;
@@ -1825,8 +1894,8 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
     hitNormal = vec3(0.0);
     float t0, t1;
     if (haveRootInterval) {
-        // The caller already tested the root cube with the same invRd (the
-        // tessellation-displacement rejection box is the root cube).
+        // The caller already tested the root's conservative rejection box
+        // (displacement/tessellation active) with the same invRd.
         t0 = rootT0;
         t1 = rootT1;
     } else if (!rmRayBoxInv(rmNodeMin(root), rmNodeSize(root), ro, invRd, t0, t1)) {
@@ -2033,7 +2102,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 // displacements are bounded by the global band and may skip.
                 if (bumpActive && !emptySkip && brushIsValid(bumpBrush) &&
                     !rmSecondaryCsgActive(bumpBrush)) {
-                    childDispBound = max(ubo.displacementMaxBound, 0.0) +
+                    childDispBound = rmDisplacementBoundForMaterial(bumpBrush) +
                                      (snowActive() ? snowHeightBound() : 0.0);
                     displacedSkip = rmCanSkipDisplacedChild(
                         node, childType, childMin, childSize, childDispBound);
@@ -2669,8 +2738,8 @@ struct RmRootInterval {
 
 // Stable insertion into the ascending-t0 list: roots with the same entry keep
 // their table order, so exact ties select the same root as the old unsorted
-// loop. t1 is retained so the march can reuse the caller's root-cube slab
-// result when the rejection box is the root cube (tessellation active).
+// loop. t1 is retained so the march can reuse the caller's rejection-box slab
+// result when displacement/tessellation is active.
 void rmInsertRootInterval(inout RmRootInterval iv[RM_MAX_ROOTS],
                           inout int count, uint root, float t0, float t1) {
     int j = count;
@@ -2705,24 +2774,23 @@ void rmInsertSecondaryRootInterval(
 }
 
 // Root rejection box. The stored-cell surface AABB bounds the unbumped
-// isosurface exactly, but solid tessellation displacement folds an offset into
-// the field and can move the surface outside those cells. While displacement is
-// active the only safe rejection box for a SOLID root is the root cube itself,
-// which is the interval the march actually samples anyway. Water roots never
-// take the material bump (rmField), so their surface AABB stays exact and also
-// keeps the march out of the empty water-volume cells.
-// True when rmRootTestBox returns the root cube interval (so the caller's
-// slab result can be reused by rmMarchRoot).
-bool rmRootBoxIsCube() {
-    return ubo.displacementEnabled != 0u || ubo.tessellationEnabled != 0u;
-}
-
+// isosurface exactly, but solid displacement/snow can move the surface outside
+// those cells, so the solid box expands by the conservative bounds. Water
+// roots never take the material bump (rmField), so their surface AABB stays
+// exact and also keeps the march out of the empty water-volume cells.
+//
+// The expanded box is clamped to the root node cube. rmMarchRoot descends the
+// root node's stored cells inside that cube; a rejection box extending past
+// the cube would hand rmMarchRoot an end plane beyond its last cell, where
+// rmChildExitFast rejects every axis (exit plane behind the nudged point) and
+// the traversal falls back to a fixed hair-length nudge per iteration until the
+// step budget is exhausted. Clamping keeps the box conservative for rejection
+// and sorting while guaranteeing the marched interval stays inside the root
+// cube.
 void rmRootTestBox(uint root, out vec3 mn, out vec3 mx) {
-    // The stored surface AABB bounds the undisplaced iso-surface exactly.
-    // Displacement can move it by at most ubo.displacementMaxBound, so expand
-    // the AABB by that bound instead of falling back to the whole root cube.
-    // The expanded box still bounds every reachable displaced point, but keeps
-    // the rejection tight for camera and shadow rays.
+    const uint node = rmRoots[root].node;
+    const vec3 cubeMin = rmNodeMin(node);
+    const vec3 cubeMax = cubeMin + vec3(rmNodeSize(node));
     const bool displacedSolid =
         (ubo.displacementEnabled != 0u || ubo.tessellationEnabled != 0u) &&
         rmRoots[root].kind != 1u;
@@ -2737,6 +2805,15 @@ void rmRootTestBox(uint root, out vec3 mn, out vec3 mx) {
         mn -= b;
         mx += b;
     }
+    mn = max(mn, cubeMin);
+    mx = min(mx, cubeMax);
+}
+
+// True when displacement/tessellation is active, so the caller's slab result
+// for the clamped conservative rejection box can be reused by rmMarchRoot
+// instead of re-testing the root cube.
+bool rmRootBoxIsCube() {
+    return ubo.displacementEnabled != 0u || ubo.tessellationEnabled != 0u;
 }
 
 // Nearest hit among the SOLID layer roots only. The water refraction and
@@ -3232,10 +3309,17 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
     occlT = 0.0;
 
     // Same conservative root rejection box as the primary shadow path: the
-    // stored surface AABB expanded by the global displacement bound.
+    // stored surface AABB expanded by the global displacement bound and clamped
+    // to the root node cube (the shadow march descends only inside that cube;
+    // an end plane beyond it would leave every child-exit test behind the ray
+    // and burn the step budget on hair-length nudges). Shadows skip snow, so
+    // no snow expansion is added here.
     vec3 b = vec3(max(ubo.displacementMaxBound, 0.0));
-    vec3 boxMin = rmRoots[root].surfaceMin.xyz - b;
-    vec3 boxMax = rmRoots[root].surfaceMax.xyz + b;
+    const uint rootNode = rmRoots[root].node;
+    const vec3 cubeMin = rmNodeMin(rootNode);
+    const vec3 cubeMax = cubeMin + vec3(rmNodeSize(rootNode));
+    vec3 boxMin = max(rmRoots[root].surfaceMin.xyz - b, cubeMin);
+    vec3 boxMax = min(rmRoots[root].surfaceMax.xyz + b, cubeMax);
     float t0, t1;
     if (!rmRayBoxInv(boxMin, boxMax - boxMin, ro, invRd, t0, t1)) return false;
     t1 = min(t1, tMax);
@@ -3371,7 +3455,7 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                         float shadowDispBound = 0.0;
                         if (displaced && !emptySkip && brushIsValid(brush) &&
                             !rmSecondaryCsgActive(brush)) {
-                            shadowDispBound = max(ubo.displacementMaxBound, 0.0) +
+                            shadowDispBound = rmDisplacementBoundForMaterial(brush) +
                                               (snowActive() ? snowHeightBound() : 0.0);
                             displacedSkip = rmCanSkipDisplacedChild(
                                 node, childType, childMin, childSize,

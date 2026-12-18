@@ -146,12 +146,28 @@ lab brush to the new lab evaluator (shading uses `procEvaluateLabSampleLod`
   geometry keeps full octave detail):
 
 - **Geometry:** `procLabComputeWeights()` supplies the same spatial blend
-  weights to geometry and shading. The raymarch field path routes through `procProceduralBrushGeometry()` (shared with non-Lab procedural geometry), while `procLabGeometryDisplacementMeters()` remains the debug/preview helper that sums
-  each active entry's true 3D SDF relief field (`procMaterial3DShiftWorld`) at
-  its own mapping coordinate, scale and entry weight; the raymarcher uses that
-  composed scalar displacement in `rmBaseFieldExLip`, a composed conservative
-  Lipschitz bound and the minimum cell-boundary distance across active entries.
-  Normals come from finite-difference gradients of the combined field.
+  weights to geometry and shading. The raymarch field path routes through
+  `procProceduralBrushGeometry()` (shared with non-Lab procedural geometry),
+  while `procLabGeometryDisplacementMeters()` remains the debug/preview helper
+  that sums each active entry's true 3D SDF relief field (graph sd or
+  `procMaterial3DShiftWorld` legacy fallback) at its own mapping coordinate,
+  scale and entry weight. All hot Lab helpers and graph evaluators read the
+  active entries/graphs/nodes directly from the binding-46 `proceduralLab`
+  table by index+seed instead of copying 320-byte entries, 288-byte profiles or
+  1,760-byte graph records by value per field sample; the non-Lab profile
+  branches in `rmDisplacementParams`/`rmBaseFieldExLip` likewise read only the
+  needed `componentB`/`lipParams`/`header` fields from the binding-45 table
+  instead of returning the 288-byte profile struct. The raymarcher uses the
+  composed scalar displacement in `rmBaseFieldExLip` through a table-direct Lab
+  fast path (no `RmDisplacement` materialization), a composed conservative
+  Lipschitz bound and cell-boundary clamping only for graph-disabled legacy
+  fallback entries (graph-backed entries evaluate the graph SDF rather than the
+  legacy profile cell lattice). Normals come from the four-vertex centered
+  tetrahedral finite-difference gradient of the combined field (no redundant
+  center sample); `procTilePerlin3` uses branchless scalar corner-gradient dots
+  with one seed vector, `procGraphTileNoise` folds the Perlin family into one
+  octave loop/call site, and `procLabComputeWeights` accumulates raw weights in
+  place.
 - **Shading:** `procEvaluateLabSample()` / `procEvaluateLabSampleLod()`
   evaluates every active entry through `procEvaluateMaterial3D()` /
   `procEvaluateMaterial3DLod()` at its own tile coordinate (with per-sample
@@ -298,6 +314,24 @@ and explicit background coverage.
   the table re-uploads without an octree rebuild, and rounded cube/plane/
   extend shape/transform rebuilds.
 - `PROCEDURAL_LAB_SKIP_GPU=1` runs the CPU check only.
+- Regression note: opening the Lab previously could trip the RADV GPU watchdog
+  (`context is lost` / `VK_ERROR_DEVICE_LOST`). Three compounding costs caused
+  the long frame: every field sample copied large graph/profile records by
+  value in the unoptimized shader path; the Empty/Solid child skip used the
+  scene-wide 24 m pattern displacement bound instead of the Lab relief
+  (~0.95 m), defeating empty-space skipping; and because the Lab's stored
+  surface AABB is the full 1024 m root cube, expanding the solid root
+  rejection box by that 24 m bound made the march interval leave the root cube,
+  where every child-exit plane lies behind the ray and the traversal burns its
+  full 512-step displaced budget on hair-length nudges. The table-direct
+  evaluator, per-material skip bound (`rmDisplacementBoundForMaterial`) and
+  root-box clamp to the root node cube (`rmRootTestBox` and the shadow march)
+  remove all three. The remaining per-sample cost is reduced by branchless
+  unrolled Perlin corner dots, consolidated graph-noise call sites, the
+  4-vertex tetrahedral normal stencil, table-direct profile reads (including
+  the non-Lab branches), in-place weight accumulation and a register-based
+  displaced-child skip with a vector finite check; the full Lab shader variant
+  remains guarded by the 340,000 B flat / 600,000 B procedural trace limits.
 
 ### Environment overrides (headless/test)
 
@@ -328,7 +362,7 @@ and explicit background coverage.
   graph SDF / legacy scalar relief field on the viewer object's base octree
   SDF; separate per-material solids are not re-stamped into the octree.
   Material/graph edits stay GPU-only and never require an octree rebuild.
-- The experimental Shared Virtual SDF Octree controls (`docs/virtual_sdf_octree.md`)
+- The experimental Shared Virtual SDF Octree controls (`docs/specs/virtual_sdf_octree.md`)
   are off by default; when enabled, their diagnostic views 138–147 (`Virtual
   SDF ...`) are available from the Debug Mode list while viewing the lab and
   work across active lab compositions.

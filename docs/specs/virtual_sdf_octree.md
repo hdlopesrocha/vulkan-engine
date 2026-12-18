@@ -24,9 +24,15 @@ module and their SPIR-V modules stay within the existing 340,000 B / 600,000 B
 guards. SVSO is compiled lazily as a separate pipeline only when requested; the
 normal trace remains the fallback until it is ready. The shared procedural
 geometry bridge (`procProceduralBrushGeometry`/`procEntryGeometrySd`) and the
-`procGraphEvaluateGeometrySdf` interpreter were introduced with the same change
-to reduce RADV cold-compile memory for the procedural trace/shade/virtual
-modules without changing the structural field arithmetic.
+`procGraphEvaluateGeometrySdf` interpreter read the binding-46 studio table
+directly by `(useEntryGraphs, graphIndex, paramsSeed)` rather than copying
+1,760-byte graph/288-byte profile records per sample; the same table-direct
+refactor, per-material displaced-child skip bound (`rmDisplacementBoundForMaterial`)
+and root-box clamp to the root node cube (the expanded solid rejection box must
+not extend past the cube the march descends, or every miss ray exhausts its
+step budget nudging in place) removed the long-frame device-loss cause in the
+Lab and SDF Materials procedural trace paths without changing the structural
+field arithmetic.
 
 ## 1. Audit of the existing path
 
@@ -45,8 +51,9 @@ mechanisms:
   (`procMaterial3DSolidWorld` normalized to 1-Lipschitz, SurfaceShift bound
   `procMaterial3DShiftLipschitzWorld`, Lab weighted bound
   `procLabGeometryLipschitzWorld`).
-- Material-cell discontinuity clamping (`proc3CellBoundaryDistance`,
-  `procLabGeometryCellBoundaryDistance`) and cylindrical branch cuts.
+- Material-cell discontinuity clamping (`proc3CellBoundaryDistanceFields`/`proc3CellBoundaryDistance`
+  with per-axis forward-face distance; graph-backed Lab entries skip the legacy
+  profile cell lattice) and cylindrical branch cuts.
 - Split trace/shade/water-shade modules, geometry-only trace variants and lazy
   asynchronous procedural pipeline compilation.
 - Accepted geometric-normal reuse from the trace record in the shading pass
@@ -168,9 +175,11 @@ so different strategies do not mix bounds in a benchmark.
 
 `rmVsoMaterialCellSafe()` proves that the whole virtual cell lies inside one
 `proc3Cell` integer lattice cell for each active procedural profile/Lab entry,
-using the same warp Jacobian bound and bond-row rules as
-`proc3CellBoundaryDistance()` (`Jw = procLipWarpJacobian(amount)`, fractional
-margins `> delta`). If a cell crosses a lattice face, no continuous Lipschitz
+using the conservative warp Jacobian operator bound
+`Jw = procLipWarpJacobian(amount)` and the same bond-row rules as
+`proc3CellBoundaryDistanceFields()` (which uses the tighter per-axis
+`2*pi*amount` velocity bound and forward-face distance for the ray-march step),
+with fractional margins `> delta`. If a cell crosses a lattice face, no continuous Lipschitz
 interval is used; it subdivides (or falls back at a leaf) exactly as required
 by the material-cell discontinuity contract. Lab compositions check every
 active entry in its own mapping scale, and Lab object-space mapping scale is

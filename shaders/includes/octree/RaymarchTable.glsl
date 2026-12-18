@@ -79,6 +79,22 @@ float rmNodeSdf(uint id, int idx) {
 
 bool rmIsFinite(float v) { return !(isnan(v) || isinf(v)); }
 
+// Vector exponent-bit test for the eight node corners (shared by the field
+// evaluator and the displaced-child skip). Non-finite corners carry the
+// RM_INF/NaN sentinel.
+bool rmNodeCornersFinite(vec4 a, vec4 b) {
+    const uvec4 expAll = uvec4(0x7f800000u);
+    return all(lessThan(floatBitsToUint(a) & expAll, expAll)) &&
+           all(lessThan(floatBitsToUint(b) & expAll, expAll));
+}
+
+// Trilinear interpolation of a node's eight corner SDFs without building a
+// local float[8] scratch array. `l` is the clamped node-local coordinate.
+float rmTrilinearMix(vec4 a, vec4 b, vec3 l) {
+    const vec4 x = mix(a, b, l.x);
+    return mix(mix(x.x, x.z, l.y), mix(x.y, x.w, l.y), l.z);
+}
+
 // Trilinear field over one node's eight stored corner samples.
 //
 // INFINITY marks a corner with no SDF data (untouched / pruned / outside the

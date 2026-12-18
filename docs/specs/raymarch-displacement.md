@@ -104,9 +104,17 @@ path. The baked texture arrays remain fallback/
 preview when the live 3D path or global displacement is disabled.
 `MyApp::preRenderPass()` passes the active procedural/raw brush indices from the
 published raymarch table to the generator, folds the active
-`maxSdfReliefMeters()` into `ubo.displacementMaxBound` and the global
-`displacementEnabled` gate, and selects the octree shader variant from the same
-active procedural state. The Minimal preset leaves that gate off, so its
+`maxSdfReliefMeters()` into `ubo.displacementMaxBound` (used for the root
+rejection box and shadow bias) and the global `displacementEnabled` gate, and
+selects the octree shader variant from the same active procedural state; the
+per-node Empty/Solid child skip uses `rmDisplacementBoundForMaterial()`. The
+solid root rejection box expands the surface AABB by that global bound (plus
+snow when active) and clamps it to the root node cube; the shadow march clamps
+its displacement-expanded box the same way. Inside the root cube the march
+descends stored cells; a box extending past the cube would leave every child
+exit plane behind the ray, so `rmChildExitFast` would fail and the traversal
+would advance by a fixed hair nudge per iteration until its step budget ran
+out on every miss. The Minimal preset leaves the displacement gate off, so its
 primary march is the flat base surface; choose Maximum or enable the True
 displacement master to ray-march the live 3D CSG materials.
 
@@ -169,7 +177,7 @@ bump/carving parameters). Two previously reserved floats carry the texture
 bounds clamp and texture index. A material with `displacementStrength == 0`
 (the default) behaves exactly as before.
 
-Smooth blending is documented in `docs/secondary_sdf_blending.md`. The source
+Smooth blending is documented in `docs/specs/secondary_sdf_blending.md`. The source
 is `displacementPattern`, the destination is `displacementPatternTarget`, and
 the shader mixes the two conservative world-space signed fields. The endpoints
 are exact; the intermediate field remains 1-Lipschitz, so the CSG half-distance
@@ -258,8 +266,8 @@ spatial interval. The displacement band does two things:
 * Empty/Solid child skipping uses `rmCanSkipDisplacedChild()`: the parent
   trilinear field at the eight child corners bounds the base field over the
   whole child (multilinear interpolation range), and the child is skipped only
-  when the base field stays beyond the global displacement bound (otherwise the
-  parent field is sampled through the child);
+  when the base field stays beyond the resolved node material's own displacement
+  bound plus snow (otherwise the parent field is sampled through the child);
 * the in-band step is clamped to the material feature wavelength, which can be
   much finer than the cell, so detail finer than the octree resolution is
   resolved analytically inside the cell ("virtual" refinement).
@@ -339,7 +347,7 @@ world-space fields, optionally eases the transition and can ramp the blend
 along the pattern axis. At `0` and `1` it takes explicit endpoint branches so
 the original source and destination geometry is reproduced exactly. The star,
 Platonic reference circumradii and the blend math are detailed in
-`docs/secondary_sdf_blending.md`.
+`docs/specs/secondary_sdf_blending.md`.
 
 The scale masks (triangles, hexagons) and the Voronoi mask use a cylindrical
 frame around the brush segment velocity:
@@ -430,13 +438,15 @@ N = normalize(grad(F)) = normalize(grad(d_base) - grad(h))
 difference of the displacement field:
 
 ```
-grad(h) ~= (3 / 4h) * sum_i (h(p + h e_i) - h(p)) e_i
+grad(h) ~= (3 / 4h) * sum_i h(p + h e_i) e_i
 ```
 
-with four unit tetra directions and a sample offset of about half a pixel at
-the hit distance (clamped to the cell scale). Four displacement samples give a
-stable gradient without an axis-aligned stencil or a six-tap central
-difference. The ring's blended per-cell base normals are still used for the
+with four unit tetra directions satisfying `sum_i e_i = 0` and a sample offset
+of about half a pixel at the hit distance (clamped to the cell scale). Because
+the tetrahedron is centered on `p`, the center term cancels and the four vertex
+samples alone give the gradient; `dispAtHit` reports their average for debug
+telemetry. Four displacement samples give a stable gradient without an
+axis-aligned stencil or a six-tap central difference. The ring's blended per-cell base normals are still used for the
 undisplaced path (raster-parity normal smoothing across cell boundaries); with
 displacement active the true displaced normal replaces them for lighting,
 visibility, shadow bias, AO and secondary rays.
@@ -678,7 +688,7 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
   interface); this preserves the existing water/terrain contract. The SDF
   water shading path consumes the existing per-layer `WaterSettings`
   foam/volumetric fields through `shaders/includes/weather/WaterFoam.glsl`
-  (breaking-crest whitewater, refracted-depth shoreline contact foam,
+  (near-shore depth-gated breaking-crest whitewater, refracted-depth shoreline contact foam,
   single-scattering water-column in-scatter); existing debug views 33/35/37
   are implemented there and no extra secondary ray is launched when
   refractions are gated off.
@@ -721,7 +731,7 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 | `widgets/RaymarchWidget.cpp` | Global path / AO switches |
 | `widgets/SettingsWidget.cpp` | Shadow softness / max distance / max steps |
 | `scenes/BlendTestLoader.hpp`, `scenes/SceneTypeRegistry.cpp` | Five-value blend-test scene |
-| `docs/secondary_sdf_blending.md` | Blend/star technical report |
+| `docs/specs/secondary_sdf_blending.md` | Blend/star technical report |
 | `scripts/test_raymarch_displacement.sh` | Headless A/B + secondary-SDF/blend validation test |
 | `scripts/bench_raymarch_displacement.sh` | Timing A/B |
 | `scripts/bench_procedural_testshape.sh` | Loaded/procedural TestShape Cube default/fullscreen Minimal-flat and displacement benchmark + trace SPIR-V size guard and variant-binding assertions |

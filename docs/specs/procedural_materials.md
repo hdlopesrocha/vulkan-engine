@@ -18,7 +18,7 @@ representative 3D slice into the existing five texture arrays as preview and
 legacy/raster fallback; it never creates texture data on the CPU and the normal
 path never reads texture data back to the CPU.
 
-Definitive handbook chapter: [`13-procedural-materials.tex`](handbook/chapters/materials/13-procedural-materials.tex).
+Definitive handbook chapter: [`13-procedural-materials.tex`](../handbook/chapters/materials/13-procedural-materials.tex).
 Widget: `widgets/ProceduralMaterialsWidget.*` (exact title
 **Procedural Materials**). Scene type: `dynamic-materials` (display name
 **Dynamic Materials**).
@@ -201,7 +201,9 @@ compiled out. `proc3Fbm`/`Proc3Sample`/`proc3ReliefField`/
 `proc3ComponentWeights`/`procMaterial3DField`/`procMaterial3DHeight`/
 `procEvaluateMaterial3D` and the shading geometry/height helpers
 (`proc3EvaluateBrushSampleAndHeightLod`, `proc3DisplacementMeters`) are excluded; the shared
-geometry bridge (`procProceduralBrushGeometry`/`procEntryGeometrySd`) and `procMaterial3DShiftWorld`
+geometry bridge (`procProceduralBrushGeometry`/`procEntryGeometrySd`, now taking
+table selectors and seeds so graph/profile records are read in place from
+binding 45/46 instead of copied by value) and `procMaterial3DShiftWorld`
 and `procMaterial3DSolidWorld` share the same structural evaluator so
 Union/Intersection CSG and SurfaceShift displacement agree across variants. The full procedural shading modules (`OctreeRaymarchShade`,
 `OctreeRaymarchWaterShade`) keep the complete evaluator and evaluate
@@ -279,7 +281,10 @@ bound `rmNodeLipBound()`, the material/offset bounds and the snow bound
 `snowHeightLipschitzWorld()` into `(lip, clearance)`; every primary, shadow,
 water-lobe and secondary march uses `RM_STEP_ETA=0.98 · clearance / max(lip,ε)`
 and clamps to the next material cell face or cylindrical `atan2` branch cut
-(`proc3CellBoundaryDistance` / `rmSecondaryCellBoundaryDistance`). The old feature-wavelength floors and
+(`proc3CellBoundaryDistanceFields`/`proc3CellBoundaryDistance` with per-axis
+warp-speed bounds and forward-face distance when the axial term dominates the
+warp derivative, or `rmSecondaryCellBoundaryDistance`); graph-backed Lab
+entries skip the unrelated legacy profile lattice. The old feature-wavelength floors and
 heuristic scaling were removed. `services/ProceduralSdfBounds` mirrors the
 shader's float32 lattice arithmetic (cell count expressions and
 `floor(freq + 0.5f)`) so packed `cellParams` and conservative bounds agree with
@@ -307,9 +312,18 @@ all-profile fallback only when unconfigured or an active procedural brush cannot
 be resolved. `hasActiveProceduralMaterials()` selects the
 full procedural shading modules whenever an active procedural profile is
 enabled; `hasActiveSdfMaterials()`/`maxSdfReliefMeters()` gate
-`ubo.displacementEnabled`/`displacementMaxBound` and the procedural trace
-variant (procedural CSG active). Loaded-only scenes therefore stay on the flat
-octree shader variants instead of activating every default profile.
+`ubo.displacementEnabled`/`displacementMaxBound` (used for root rejection-box
+expansion and shadow bias) and the procedural trace variant (procedural CSG
+active). `rmRootTestBox()` and the shadow march's root box clamp the expanded
+surface AABB to the root node cube so the marched interval never leaves the
+cube; an expanded box past the cube boundary otherwise makes child-exit tests
+fail and burns the step budget on hair-length nudges for every miss ray in a
+scene whose stored surface AABB spans the root cube (such as the Lab). The
+displaced Empty/Solid child skip instead uses the resolved node material's own
+`rmDisplacementBoundForMaterial()` bound plus snow, so one scene material with
+a large secondary-pattern bound does not suppress empty-space skipping for
+procedural relief fields. Loaded-only scenes therefore stay on the flat octree
+shader variants instead of activating every default profile.
 
 `ProceduralTextureFields.glsl` is now a thin binding-free generator adapter: it
 evaluates the same `procEvaluateMaterial3D()` at the canonical slice
@@ -597,7 +611,7 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
   block and keeps its brushIndex (with/without MSB), resolving to the
   regenerated procedural counterpart. Older V1–V5 bundles stay readable with
   safe defaults for appended fields.
-* An opt-in experimental Shared Virtual SDF Octree (`docs/virtual_sdf_octree.md`)
+* An opt-in experimental Shared Virtual SDF Octree (`docs/specs/virtual_sdf_octree.md`)
   can cache conservative procedural SDF intervals in a temporary spatial
   hierarchy and a per-frame-slot GPU hash cache; it defaults off, keeps the
   exact march as the leaf fallback and does not change the procedural material
@@ -658,4 +672,4 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
 
 ## Procedural Texture Lab composition integration
 
-The Procedural Texture Lab (`docs/procedural_texture_lab.md`) builds arbitrary multi-material compositions from the same catalogue/settings/evaluator without adding a second procedural architecture. The reserved lab brush (`makeLabBrush()`, MSB | base 253; 254/255 remain Normal/Land brush sentinels) routes through `ProceduralMaterialScene.glsl` to `ProceduralTextureLab.glsl`, which evaluates up to `maxActiveMaterials` active entries packed into the fixed 215632-byte GPU composition/graph table at set 0 binding 46 (2672-byte composition base + 113 definition graphs + 8 live entry graphs) (`vulkan/ssbo/ProceduralLabGpuTable.hpp`). Geometry sums every active entry's weighted real 3D SDF relief field in the raymarcher; shading evaluates every active entry with `procEvaluateMaterial3D()` and blends albedo/roughness/metallic/AO/water/wet/relief/component weights plus an explicit background record. `Proc3Sample`/`CornerMix` now carry an explicit metallic channel, and debug ids 129–133 were appended for the Lab preview views. `ProceduralMaterialGenerator::setActiveLabComposition()` includes the lab brush in active procedural/SDF gates and relief bounds without touching the 113 base profiles or cache slots. The existing flat/procedural wall is preserved; the procedural trace SPIR-V size guard is documented in `scripts/test_procedural_materials.sh` (340000 B flat / 600000 B procedural after the studio graph interpreter) while the flat variant stays well below its procedural counterpart. The studio graph system and all 113 individual definitions are documented in [`procedural_sdf_studio.md`](procedural_sdf_studio.md).
+The Procedural Texture Lab (`docs/specs/procedural_texture_lab.md`) builds arbitrary multi-material compositions from the same catalogue/settings/evaluator without adding a second procedural architecture. The reserved lab brush (`makeLabBrush()`, MSB | base 253; 254/255 remain Normal/Land brush sentinels) routes through `ProceduralMaterialScene.glsl` to `ProceduralTextureLab.glsl`, which evaluates up to `maxActiveMaterials` active entries packed into the fixed 215632-byte GPU composition/graph table at set 0 binding 46 (2672-byte composition base + 113 definition graphs + 8 live entry graphs) (`vulkan/ssbo/ProceduralLabGpuTable.hpp`). Geometry sums every active entry's weighted real 3D SDF relief field in the raymarcher; shading evaluates every active entry with `procEvaluateMaterial3D()` and blends albedo/roughness/metallic/AO/water/wet/relief/component weights plus an explicit background record. `Proc3Sample`/`CornerMix` now carry an explicit metallic channel, and debug ids 129–133 were appended for the Lab preview views. `ProceduralMaterialGenerator::setActiveLabComposition()` includes the lab brush in active procedural/SDF gates and relief bounds without touching the 113 base profiles or cache slots. The existing flat/procedural wall is preserved; the procedural trace SPIR-V size guard is documented in `scripts/test_procedural_materials.sh` (340000 B flat / 600000 B procedural after the studio graph interpreter) while the flat variant stays well below its procedural counterpart. The studio graph system and all 113 individual definitions are documented in [`procedural_sdf_studio.md`](procedural_sdf_studio.md).
