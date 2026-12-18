@@ -4,7 +4,7 @@
 
 namespace app {
 
-// One GPU memory-budget row drawn by the stats overlay (VK_EXT_memory_budget).
+// One GPU memory-budget row drawn by the Stats widget (VK_EXT_memory_budget).
 struct StatsMemoryBudget {
     uint64_t flags = 0;
     uint64_t usage = 0;

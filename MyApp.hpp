@@ -115,8 +115,9 @@
 #include "widgets/RaymarchWidget.hpp"
 #include "widgets/TextWidget.hpp"
 #include "widgets/GrassWidget.hpp"
-#include "widgets/StatsOverlay.hpp"
 #include "widgets/StatsOverlayData.hpp"
+#include "widgets/ProfilingWidget.hpp"
+#include "widgets/StatsWidget.hpp"
 #include "widgets/TestSceneWidget.hpp"
 #include "widgets/TreeWidget.hpp"
 #include "utils/TreeShapeCatalog.hpp"
@@ -436,7 +437,9 @@ public:
     // Generated-tree editor: live space-colonization parameters, applied as an
     // in-place TestScene rebuild with the camera kept where the user put it.
     std::shared_ptr<TreeWidget> treeWidget;
-    app::StatsOverlay statsOverlay_;
+    app::StatsOverlayData statsData_;
+    std::shared_ptr<ProfilingWidget> profilingWidget;
+    std::shared_ptr<StatsWidget> statsWidget;
     std::shared_ptr<MusicWidget> mp3Widget;
     std::shared_ptr<OctreeExplorerWidget> octreeExplorerWidget;
     std::shared_ptr<class LayersWidget> layersWidget;
@@ -642,8 +645,9 @@ public:
     // screenshot is taken at the same post-load frame in each run.
     uint64_t benchReadyFrames_ = 0;
     uint64_t benchExitAfterFrames_ = 0;
-    // VULKAN_BENCH_REPORT=1 steady-state accumulation (see the stats overlay
-    // block): means are printed once at shutdown next to the exit camera.
+    // VULKAN_BENCH_REPORT=1 steady-state accumulation (see the
+    // Profiling/Stats widgets block): means are printed once at shutdown
+    // next to the exit camera.
     bool benchReport_ = std::getenv("VULKAN_BENCH_REPORT") != nullptr;
     uint64_t benchFrames_ = 0;
     double benchSumGpu_ = 0.0, benchSumPost_ = 0.0, benchSumSky_ = 0.0;
@@ -2826,6 +2830,8 @@ public:
 
         // Right-aligned main-UI preset buttons (publishes SetGraphicsQualityEvent).
         graphicsQualityWidget = std::make_shared<GraphicsQualityWidget>(&eventManager);
+        profilingWidget = std::make_shared<ProfilingWidget>(&statsData_);
+        statsWidget = std::make_shared<StatsWidget>(&statsData_);
 
         renderTargetsWidget = std::make_shared<RenderTargetsWidget>(
             this,
@@ -2924,6 +2930,8 @@ public:
         widgetManager.addWidget(gamepadWidget);
         widgetManager.addWidget(settingsWidget);
         widgetManager.addWidget(graphicsQualityWidget);
+        widgetManager.addWidget(profilingWidget);
+        widgetManager.addWidget(statsWidget);
         widgetManager.addWidget(weatherWidget);
         widgetManager.addWidget(renderTargetsWidget);
         widgetManager.addWidget(vulkanResourcesManagerWidget);
@@ -3966,8 +3974,8 @@ public:
         profiler_.setEnabled(profilingEnabled);
         profiler_.readback(this, frameIdx);
         // VULKAN_BENCH_REPORT=1: steady-state average for the benchmark table.
-        // Accumulated here (not in the stats overlay) so headless captures with
-        // VULKAN_HIDE_UI report identically. Only counted once the scene content
+        // Accumulated here (not in the Profiling/Stats widgets) so headless
+        // captures with VULKAN_HIDE_UI report identically. Only counted once the scene content
         // is ready AND the first raymarch revision is published: counting the
         // empty/loading frames reported a 2.9 ms GPU average against a 48.3 ms
         // steady frame (the 867-frame / 32-ready-frame case).
@@ -5757,10 +5765,16 @@ public:
         static const bool hideUi = std::getenv("VULKAN_HIDE_UI") != nullptr;
         if (hideUi) return;
         // VULKAN_HIDE_WIDGETS=1 keeps the menu/tab bar and tiled scene windows
-        // but hides the floating editor panels and profiling overlay
-        // (window-workspace captures).
+        // but hides the floating editor panels (including the Profiling/Stats
+        // widgets) for window-workspace captures.
         static const bool hideWidgets =
             std::getenv("VULKAN_HIDE_WIDGETS") != nullptr;
+
+        // Profiling is a normal Windows-menu widget now; keep the GPU
+        // profiler master aligned with its visibility. Headless
+        // HIDE_UI/HIDE_WIDGETS runs skip this so benchmarks keep timing.
+        if (!hideWidgets && profilingWidget)
+            profilingEnabled = profilingWidget->isVisible();
 
         // S2: while the content worker owns the octree, structural scene
         // commands are disabled and the explorer is suppressed. While chunks
@@ -5887,7 +5901,11 @@ public:
             }
             if (ImGui::BeginMenu("View")) {
                 ImGui::MenuItem("Show Demo", NULL, &imguiShowDemo);
-                ImGui::MenuItem("Show Profiling", NULL, &profilingEnabled);
+                if (ImGui::MenuItem("Show Profiling", NULL, &profilingEnabled) &&
+                    profilingWidget) {
+                    if (profilingEnabled) profilingWidget->show();
+                    else profilingWidget->hide();
+                }
                 if (ImGui::MenuItem("Fullscreen", "F11", isFullscreen)) {
                     toggleFullscreen();
                 }
@@ -6094,42 +6112,39 @@ public:
                 startBlenderExport(s);
             }
 
-            // Small top-left overlay under the main menu bar. The widget only
-            // draws a plain snapshot; no MyApp pointer crosses the boundary.
+            // Plain snapshot read by ProfilingWidget and StatsWidget (both
+            // WidgetManager panels); no MyApp pointer crosses the boundary.
             {
-                app::StatsOverlayData stats;
-                stats.renderer = sceneRenderer;
-                stats.loadedTextureLayers = loadedTextureLayers;
-                stats.sceneTabBarHeight = sceneTabBarHeight;
-                stats.profiling = profilingEnabled;
-                stats.sdfProfiling = &sdfProfilingEnabled_;
+                statsData_.renderer = sceneRenderer;
+                statsData_.loadedTextureLayers = loadedTextureLayers;
+                statsData_.sceneTabBarHeight = sceneTabBarHeight;
+                statsData_.sdfProfiling = &sdfProfilingEnabled_;
                 const app::GpuProfiler::Times& times = profiler_.times();
-                // depthPrepass/water are retained for this overlay only; the
-                // profiler no longer reads the retired depth/water queries.
-                stats.depthPrepass = times.depthPrepass;
-                stats.sky = times.sky;
-                stats.solidDraw = times.solidDraw;
-                stats.vegetation = times.vegetation;
-                stats.water = times.water;
-                stats.postProcess = times.postProcess;
-                stats.imgui = times.imgui;
-                stats.sdf = times.sdf;
-                stats.sdfCpu = times.sdfCpu;
-                stats.octreeMarch = times.octreeMarch;
-                stats.fps = times.fps;
-                stats.cpuUpdate = times.cpuUpdate;
-                stats.cpuRecord = times.cpuRecord;
-                stats.cpuRecordCull = times.cpuRecordCull;
-                stats.cpuRecordUbo = times.cpuRecordUbo;
-                stats.cpuRecordDesc = times.cpuRecordDesc;
-                stats.cpuRecordBarrier = times.cpuRecordBarrier;
-                stats.totalSubmitted = getTotalSubmitted();
-                stats.memoryBudgets.reserve(4);
+                // depthPrepass/water are retained for the profiling panel only;
+                // the profiler no longer reads the retired depth/water queries.
+                statsData_.depthPrepass = times.depthPrepass;
+                statsData_.sky = times.sky;
+                statsData_.solidDraw = times.solidDraw;
+                statsData_.vegetation = times.vegetation;
+                statsData_.water = times.water;
+                statsData_.postProcess = times.postProcess;
+                statsData_.imgui = times.imgui;
+                statsData_.sdf = times.sdf;
+                statsData_.sdfCpu = times.sdfCpu;
+                statsData_.octreeMarch = times.octreeMarch;
+                statsData_.fps = times.fps;
+                statsData_.cpuUpdate = times.cpuUpdate;
+                statsData_.cpuRecord = times.cpuRecord;
+                statsData_.cpuRecordCull = times.cpuRecordCull;
+                statsData_.cpuRecordUbo = times.cpuRecordUbo;
+                statsData_.cpuRecordDesc = times.cpuRecordDesc;
+                statsData_.cpuRecordBarrier = times.cpuRecordBarrier;
+                statsData_.totalSubmitted = getTotalSubmitted();
+                statsData_.memoryBudgets.clear();
                 for (const MemoryHeapBudget& b : getMemoryBudgets()) {
-                    stats.memoryBudgets.push_back(
+                    statsData_.memoryBudgets.push_back(
                         {static_cast<uint64_t>(b.flags), b.usage, b.budget, b.size});
                 }
-                if (!hideWidgets) statsOverlay_.render(stats);
             }
 
             // Small top-right overlay under the main menu bar showing gamepad connection

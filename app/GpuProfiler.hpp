@@ -17,7 +17,7 @@ public:
     static constexpr uint32_t kFramesInFlight = 3;
 
     struct Times {
-        // depthPrepass and water are retained for the stats overlay's GPU
+        // depthPrepass and water are retained for the Profiling widget's GPU
         // timing block, but the engine no longer records those intervals:
         // there is no depth prepass and no raster water pass, so readback
         // leaves both at 0. They are not part of GpuProfiler::gpuTotal().

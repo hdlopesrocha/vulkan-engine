@@ -42,7 +42,7 @@ service pointers where noted).
 | `QueueTimelineWidget.hpp/.cpp` | Per-queue timeline from `VulkanApp`'s `QueueSegment` snapshots (latest-frame grid or rolling Gantt). |
 | `VulkanResourcesManagerWidget.hpp/.cpp` | Instance/device/swapchain/queue/descriptor/pipeline views, per-queue in-flight activity history, and a Pipeline Manager diagnostics tree (requests/unique/dedup, compile timings/failures/queue/workers, shader/layout reuse, cache load/save, GPL/binary/prewarm counters). |
 | `RadialMenu.hpp/.cpp`, `RadialMenuIcons.hpp`, `Page.hpp`, `SubPage.hpp`, `RingType.hpp` | Radial HUD: page/subpage/texture/label/HSV rings, navigation stack and Font Awesome codepoint labels. Driven by `events/RadialMenuHandler`. |
-| `StatsOverlay.hpp/.cpp`, `StatsOverlayData.hpp`, `StatsMemoryBudget.hpp` | Top-left performance overlay; `app::StatsOverlayData` (and its `app::StatsMemoryBudget` rows) is filled by the app, so the overlay holds no application back-pointer. |
+| `ProfilingWidget.hpp/.cpp`, `StatsWidget.hpp/.cpp`, `StatsOverlayData.hpp`, `StatsMemoryBudget.hpp` | Registered movable/closable widgets splitting the former fixed top-left overlay: **Profiling** shows GPU/CPU timing and SDF-engine counters; **Stats** shows loaded/visible counts, chunk-mesh utilization and GPU memory budgets. `app::StatsOverlayData` (and its `app::StatsMemoryBudget` rows) is filled by the app; the widgets hold only a pointer to that plain snapshot and no application back-pointer. |
 
 ## Notes
 
@@ -75,7 +75,7 @@ service pointers where noted).
 - Shared editor building blocks live in [components/README.md](components/README.md);
   the controller-side menu logic is in [events/README.md](../events/README.md).
 - Supporting value types own their headers: `StatsOverlayData.hpp` and
-  `StatsMemoryBudget.hpp` hold the overlay snapshot, and
+  `StatsMemoryBudget.hpp` hold the profiling/stats snapshot, and
   [weather/Context.hpp](weather/Context.hpp) holds the weather tab context.
   Panels stay in the header named after them; the composed Textures panel is
   `textures/TextureViewerWidget.hpp`, and its Materials/Groups tab content lives

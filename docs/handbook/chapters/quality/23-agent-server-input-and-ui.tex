@@ -401,7 +401,8 @@ build owns the octree. A widget is a title/icon/visibility wrapper around
 \code{render()}; panels edit live state by reference or pointer and hold only
 their own UI state. \code{VULKAN_HIDE_UI=1} disables the whole editor and the
 GLFW backend input poll; \code{VULKAN_HIDE_WIDGETS=1} keeps the menu/tab bar
-and scene panes while hiding floating panels and overlays.
+and scene panes while hiding floating panels (including the Profiling and
+Stats widgets).
 
 \subsection{Global settings, quality and weather editors}
 
@@ -470,7 +471,7 @@ Widget / folder & Content and edited state \\
 \code{TreeWidget}, \code{TestSceneWidget} & Generated-tree parameters with skeleton preview and deferred rebuild (including optional light emission); Test tab shape dropdown, per-role paginated loaded/procedural material pickers and Text glyph inputs. \\
 \code{RaymarchWidget} & SDF effect controls plus terrain-octree section: screen-space hit epsilon, distance-adaptive LOD, unified ray transport checkboxes/sliders, and experimental SVSO controls (enable, shared cache, depth, nodes, cell size, strategy, stats). \\
 \code{OctreeExplorerWidget}, \code{RenderTargetsWidget}, \code{QueueTimelineWidget}, \code{VulkanResourcesManagerWidget} & Octree/layer browser; sky/solid/water/depth/brush target thumbnails; per-queue timeline; Vulkan object views and pipeline-manager diagnostics (requests, dedup, compile timings, reuse, cache/GPL/binary counters). \\
-\code{RadialMenu} family, \code{StatsOverlay} & Radial HUD rings driven by \code{RadialMenuHandler}; top-left performance/memory overlay fed by \code{StatsOverlayData} and \code{StatsMemoryBudget}. \\
+\code{RadialMenu} family, \code{ProfilingWidget}, \code{StatsWidget} & Radial HUD rings driven by \code{RadialMenuHandler}; the former fixed top-left overlay is split into the movable/closable **Profiling** widget (GPU/CPU timings and SDF-engine counters) and **Stats** widget (loaded/visible counts, chunk-mesh utilization and GPU memory budgets), both reading \code{StatsOverlayData} and \code{StatsMemoryBudget} and registered in \code{WidgetManager}. Visibility of **Profiling** is synchronized with the GPU profiler master. \\
 \code{components/} & Shared building blocks: \code{ColumnLayout}/\code{ColumnSection}, \code{FilePicker}, \code{PaginatedTexturePicker}, \code{MaterialEditor}, \code{SecondarySdfControls}, \code{WindowGuard}, \code{ImGuiHelpers} and \code{QueueNames}. They own no state. \\
 \bottomrule
 \end{tabularx}

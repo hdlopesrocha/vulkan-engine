@@ -1814,7 +1814,7 @@ void SceneRenderer::processPendingMeshes(VulkanApp* app, std::deque<PendingMeshD
     // ── Async visible-count snapshot (stats only) ─────────────────────────
     // The cull counts live in DEVICE_LOCAL buffers; every prepareCull copies
     // them into small host-visible readback slots. Snapshot both layers here
-    // once per frame (1-frame latency) so the stats overlay never touches GPU
+    // once per frame (1-frame latency) so the Stats widget never touches GPU
     // memory on the ImGui path.
     lastOpaqueVisible_ = solidRenderer->getIndirectRenderer().readVisibleCount(app);
     lastTransparentVisible_ = 0;

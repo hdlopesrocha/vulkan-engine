@@ -9,13 +9,12 @@ class SceneRenderer;
 
 namespace app {
 
-// Plain data snapshot for the top-left performance overlay. No back-pointer
-// into MyApp: the app fills the fields and the overlay only draws them.
+// Plain data snapshot for the profiling and stats widgets. No back-pointer
+// into MyApp: the app fills the fields and the widgets only draw them.
 struct StatsOverlayData {
     SceneRenderer* renderer = nullptr;
     uint32_t loadedTextureLayers = 0;
     float sceneTabBarHeight = 0.0f;
-    bool profiling = false;
     bool* sdfProfiling = nullptr;
 
     float depthPrepass = 0.0f;

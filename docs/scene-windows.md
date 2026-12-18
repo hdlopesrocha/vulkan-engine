@@ -65,7 +65,7 @@ its octree again.
 | `VULKAN_SCENE_WINDOW=1` | Open the active scene in a tiled window when content is ready |
 | `VULKAN_SCENE_WINDOW_TEST=1` | Build a second Test tab and tile both scenes |
 | `VULKAN_SCENE_WINDOW_ACTION=maximize\|minimize\|close\|restore\|closeall` | Apply the action four ready frames after tiling |
-| `VULKAN_HIDE_WIDGETS=1` | Hide floating editor panels/profiling but keep the tab bar and scene panes |
+| `VULKAN_HIDE_WIDGETS=1` | Hide floating editor panels (including the Profiling and Stats widgets) but keep the tab bar and scene panes |
 
 Example:
 

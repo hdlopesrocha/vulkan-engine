@@ -209,11 +209,21 @@ Global `Settings` editor with optional pointers to the atmosphere/cloud/sky bloc
 - `explicit SettingsWidget(Settings& settings, AtmosphereSettings* atmosphere = nullptr, CloudSettings* clouds = nullptr, SkySettings* sky = nullptr, SurfaceMappingManager* mapping = nullptr)` — binds the global settings, optional sub-blocks and the optional surface-mapping manager used for runtime diagnostics (none owned).
 - `void render() override` — draws the editor; the reset control restores application defaults, including the futuristic editor theme. Surface mapping is configured per material in Textures > Materials; the **Surface Texture Mapping** section exposes mapping diagnostic shortcuts (IDs 80–94), collapsible shared SDF/Spline parameter controls (visible when any material requests that algorithm) with UI clamping, and live runtime readouts (requested SDF/Spline flags, cache/build state, seeds/charts, accepted/rejected candidates, CPU SDF evaluations, GPU memory and optional GPU counters).
 
-### `StatsOverlay` (`StatsOverlay.hpp`)
+### `ProfilingWidget` (`ProfilingWidget.hpp`)
 
-Draws the top-left performance overlay from an app-filled snapshot (`StatsOverlayData`, defined in `StatsOverlayData.hpp`; its memory rows are `StatsMemoryBudget`, defined in `StatsMemoryBudget.hpp`).
+Registered `Widget` titled **Profiling** (default visible, movable/closable and listed in the Windows menu), showing GPU/CPU timings plus the SDF-engine counters and optional march-counter toggle from the app-filled `StatsOverlayData` snapshot. `MyApp` synchronizes the GPU profiler master with its visibility.
 
-- `void render(const StatsOverlayData& data)` — draws the supplied timings, counters and memory budgets; holds no application back-pointer.
+- `explicit ProfilingWidget(const app::StatsOverlayData* data = nullptr)` — binds the plain snapshot pointer (not owned).
+- `void setData(const app::StatsOverlayData* data)` — rebinds the snapshot pointer.
+- `void render() override` — draws the panel; holds no application back-pointer.
+
+### `StatsWidget` (`StatsWidget.hpp`)
+
+Registered `Widget` titled **Stats** (default visible, movable/closable and listed in the Windows menu), drawing the remainder of the former overlay: loaded/visible counts, vegetation counts, chunk-mesh utilization table and GPU memory budgets.
+
+- `explicit StatsWidget(const app::StatsOverlayData* data = nullptr)` — binds the plain snapshot pointer (not owned).
+- `void setData(const app::StatsOverlayData* data)` — rebinds the snapshot pointer.
+- `void render() override` — draws the panel; holds no application back-pointer.
 
 ### `TestSceneWidget` (`TestSceneWidget.hpp`)
 
@@ -307,8 +317,8 @@ twelve panels it composes — `LightWidget`, `SkyWidget`, `NightWidget`,
 | `SubPage` | `SubPage.hpp` | `label`, `textLabel` | Radial-menu subpage. |
 | `RingType` | `RingType.hpp` | `NONE`, `SUBPAGE`, `TEXTURE`, `LABEL`, `HSV_SLIDER` | Kind of the active radial ring. |
 | `OctreeExplorerWidget::CubeWithColor` | `OctreeExplorerWidget.hpp` | `BoundingCube cube`, `glm::vec3 color` | Debug-cube output of the expanded nodes. |
-| `app::StatsMemoryBudget` | `StatsMemoryBudget.hpp` | `uint64_t flags`, `uint64_t usage`, `uint64_t budget`, `uint64_t size` | Memory-budget row drawn by the overlay. |
-| `app::StatsOverlayData` | `StatsOverlayData.hpp` | `SceneRenderer* renderer`, `uint32_t loadedTextureLayers`, `float sceneTabBarHeight`, `bool profiling`, `bool* sdfProfiling`, `float depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `octreeMarch`, `fps`, `cpuUpdate`, `cpuRecord`, `cpuRecordCull`, `cpuRecordUbo`, `cpuRecordDesc`, `cpuRecordBarrier`, `uint64_t totalSubmitted`, `std::vector<StatsMemoryBudget> memoryBudgets` | App-filled plain snapshot; the overlay holds no back-pointer. The four `cpuRecord*` sub-timers are attribution buckets inside `cpuRecord` (cull task join, UBO build, descriptor refresh, async pass/barrier record-submit-join) and are drawn indented under the Record line. |
+| `app::StatsMemoryBudget` | `StatsMemoryBudget.hpp` | `uint64_t flags`, `uint64_t usage`, `uint64_t budget`, `uint64_t size` | Memory-budget row drawn by `StatsWidget`. |
+| `app::StatsOverlayData` | `StatsOverlayData.hpp` | `SceneRenderer* renderer`, `uint32_t loadedTextureLayers`, `float sceneTabBarHeight`, `bool* sdfProfiling`, `float depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `octreeMarch`, `fps`, `cpuUpdate`, `cpuRecord`, `cpuRecordCull`, `cpuRecordUbo`, `cpuRecordDesc`, `cpuRecordBarrier`, `uint64_t totalSubmitted`, `std::vector<StatsMemoryBudget> memoryBudgets` | App-filled plain snapshot read by `ProfilingWidget` and `StatsWidget`; the widgets hold no application back-pointer. The four `cpuRecord*` sub-timers are attribution buckets inside `cpuRecord` (cull task join, UBO build, descriptor refresh, async pass/barrier record-submit-join) and are drawn indented under the Record line. |
 | `ICON_FA_*` macros | `RadialMenuIcons.hpp` | Font Awesome 6 Solid UTF-8 labels, codepoints `U+F005`–`U+F3ED` | Page, subpage, navigation, control, paint-mode and light icons; see the header for the per-icon codepoint. |
 
 The weather settings blocks (`SkySettings` and its nested `NightSettings`/

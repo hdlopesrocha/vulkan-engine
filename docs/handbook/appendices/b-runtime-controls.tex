@@ -57,7 +57,7 @@ Variable(s) & Values, defaults and effect & Source \\
 \code{VULKAN_WINDOW_FULLSCREEN} & Flag (non-zero): create the window fullscreen on the primary monitor at the requested size. & \fpath{vulkan/core/VulkanApp.cpp} \\
 \code{VULKAN_HIDE_WINDOW} & Flag: hide the real GLFW window (still creates surface/swapchain). \code{--headless} sets it. & \fpath{vulkan/core/VulkanApp.cpp}, \fpath{app/CommandLine.cpp} \\
 \code{VULKAN_HIDE_UI} & Flag: disable the ImGui editor and skip the GLFW backend input poll. \code{--headless} sets it. & \fpath{MyApp.hpp}, \fpath{vulkan/core/VulkanApp.cpp}, \fpath{app/CommandLine.cpp} \\
-\code{VULKAN_HIDE_WIDGETS} & Flag: keep the menu/tab bar and scene panes but hide floating panels/profiling overlay. & \fpath{MyApp.hpp} \\
+\code{VULKAN_HIDE_WIDGETS} & Flag: keep the menu/tab bar and scene panes but hide floating panels (including the Profiling and Stats widgets). & \fpath{MyApp.hpp} \\
 \code{VULKAN_GRAPHICS_QUALITY} & \code{maximum|max|1} selects Maximum; any other value selects Minimal. Default Minimal. Preset is applied at renderer setup, then explicit gate overrides are reasserted. & \fpath{MyApp.hpp} \\
 \code{VULKAN_DEBUG_MODE} & Debug view index 0--147 (out-of-range falls back to 0). Preserved over Lab preview activation. & \fpath{MyApp.hpp}, \fpath{widgets/ProceduralTextureLabWidget.cpp} \\
 \code{VULKAN_CAMERA} & \code{x,y,z,yaw,pitch,roll} (metres, degrees); overrides loader start pose and also used as benchmark path base. & \fpath{MyApp.hpp} \\

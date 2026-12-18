@@ -864,7 +864,7 @@ public:
         std::unordered_map<VkQueue, int>      m_queuePending;   // in-flight command buffers
         std::unordered_map<VkQueue, uint64_t> m_queueSubmitted; // cumulative submissions
         // All-queues cumulative submit count (perf report 22 C3): bumped next
-        // to m_queueSubmitted on every submit path; the stats overlay diffs it
+        // to m_queueSubmitted on every submit path; the Profiling widget diffs it
         // per frame. Same lock domain as the maps below.
         uint64_t m_totalSubmitted = 0;
         std::unordered_map<VkQueue, uint64_t> m_queueCompleted; // cumulative completions
