@@ -16,7 +16,7 @@
 //   binding 42: vec4 words (seed records or chart headers + spline cells)
 //   binding 43: uint spatial-grid linked-list heads
 //   binding 44: optional atomic diagnostic counters
-// Keep in sync with mapping/SurfaceMappingGpuLayout.hpp.
+// Keep in sync with src/geometry/mapping/SurfaceMappingGpuLayout.hpp.
 
 const uint SM_DATA_BINDING = 42u;
 const uint SM_GRID_BINDING = 43u;

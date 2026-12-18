@@ -2,7 +2,7 @@
 #define SMOKE_GLSL
 
 // Canonical smoke tuning (std430, 176 B). Single definition shared with the
-// CPU (widget/renderer): sdf/types/Smoke.hpp — identical layout, names
+// CPU (widget/renderer): src/geometry/sdf/types/Smoke.hpp — identical layout, names
 // and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   growthDuration 0, loopDuration 4, dissipation 8, noiseScale 12,

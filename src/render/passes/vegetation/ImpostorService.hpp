@@ -1,0 +1,37 @@
+#pragma once
+
+#include "src/render/gpu/Service.hpp"
+#include "src/render/passes/vegetation/ImpostorCapture.hpp"
+#include <vulkan/vulkan.h>
+#include <cstdint>
+
+class VulkanApp;
+class VegetationRenderer;
+
+class ImpostorService : public Service {
+public:
+    ImpostorService();
+    void init(VulkanApp* app) override;
+    void cleanup() override;
+
+    void setSource(VkImageView albedo, VkImageView normal, VkImageView opacity,
+                   VkSampler sampler);
+    void setVegetationRenderer(VegetationRenderer* renderer) { vegRenderer = renderer; }
+    void captureAll(float scale);
+    void rewire();
+    void invalidateImGuiDescriptors();
+    void recreateImGuiDescriptors();
+
+    bool isReady() const { return capture.isReady(); }
+
+    VkDescriptorSet getImGuiDescSet(uint32_t billboardType, uint32_t viewIdx) const;
+    VkDescriptorSet getImGuiNormalDescSet(uint32_t billboardType, uint32_t viewIdx) const;
+    VkDescriptorSet getImGuiDepthDescSet(uint32_t billboardType, uint32_t viewIdx) const;
+    const glm::vec3& getViewDir(uint32_t viewIdx) const { return capture.getViewDir(viewIdx); }
+    uint32_t closestView(const glm::vec3& dir) const { return capture.closestView(dir); }
+
+private:
+    ImpostorCapture capture;
+    VulkanApp* vulkanApp = nullptr;
+    VegetationRenderer* vegRenderer = nullptr;
+};

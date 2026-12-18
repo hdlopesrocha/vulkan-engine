@@ -19,6 +19,6 @@ One file per SDF primitive plus the typed dispatcher. Every primitive shares the
 
 ## Notes
 
-- Primitive ids live in [`../../../types/SdfPrimitiveType.glsl`](../../../types/SdfPrimitiveType.glsl) (`SDF_PRIM_*`) and mirror `sdf/types/SdfPrimitiveType.hpp`; ids are stable, and retired values such as the old rock primitive are left as gaps.
-- Parameter packing (`p0`/`p1` per primitive) matches `sdf/types/SdfDefinition.hpp` and `sdf/types/SdfScene.cpp`; each file documents its own component letters.
+- Primitive ids live in [`../../../types/SdfPrimitiveType.glsl`](../../../types/SdfPrimitiveType.glsl) (`SDF_PRIM_*`) and mirror `src/geometry/sdf/types/SdfPrimitiveType.hpp`; ids are stable, and retired values such as the old rock primitive are left as gaps.
+- Parameter packing (`p0`/`p1` per primitive) matches `src/geometry/sdf/types/SdfDefinition.hpp` and `src/geometry/sdf/types/SdfScene.cpp`; each file documents its own component letters.
 - Consumers: the generic SDF renderer and the volumetric cloud shader through [`../SdfPrimitives.glsl`](../SdfPrimitives.glsl), plus the brush stack for its brush shape. `TextGlyph.glsl` is included directly by `SdfRenderer.frag` after the set=1 binding 11/12 declarations.

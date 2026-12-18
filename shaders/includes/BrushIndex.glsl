@@ -1,7 +1,7 @@
 #ifndef BRUSH_INDEX_GLSL
 #define BRUSH_INDEX_GLSL
 
-// Brush-index bit encoding (mirror of types/BrushIndex.hpp). The octree stores
+// Brush-index bit encoding (mirror of src/core/types/BrushIndex.hpp). The octree stores
 // one int per vertex; the most significant bit marks a procedural texture
 // lookup and the low 31 bits are the base/brush index. BrushMap reserves
 // BRUSH_MAP_PROCEDURAL_OFFSET + baseMaterial for the procedural cache layer

@@ -67,7 +67,7 @@ Constants: `GRID_BUCKETS = 8192u`, `GRID_MAX_PER_BUCKET = 64u`, `FLAG_ACTIVE = 1
 ## Contracts
 
 - The particle buffer must keep the 48 B canonical layout; the solver never declares an emitter or renderer.
-- `WorldSdf.glsl` expects the flattened octree layout consumed by `OctreeTriangles.comp` (entry 0 = world root); the node record layout is defined by [`../octree/RaymarchNodeRecord.glsl`](../octree/RaymarchNodeRecord.glsl) and `OctreeGpuNode` in `services/OctreeGpuNode.hpp`.
+- `WorldSdf.glsl` expects the flattened octree layout consumed by `OctreeTriangles.comp` (entry 0 = world root); the node record layout is defined by [`../octree/RaymarchNodeRecord.glsl`](../octree/RaymarchNodeRecord.glsl) and `OctreeGpuNode` in `src/geometry/octree/topology/OctreeGpuNode.hpp`.
 - `gridExtra[0]` is `(overflowCount, pairContacts, terrainContacts, maxContactsPerParticle)`; pass 5 also adds escaped particles to `.z`.
 - The water plane is `y = pc.regionMin.w`; particles outside the region are retired by `finalizeParticle()`.
-- Consumer: [`../../computation/physics/ParticlePhysics.comp`](../../computation/physics/ParticlePhysics.comp), dispatched by `services/ParticlePhysicsSim.cpp`. Related API: [`../octree/API.md`](../octree/API.md), [`../../types/API.md`](../../types/API.md).
+- Consumer: [`../../computation/physics/ParticlePhysics.comp`](../../computation/physics/ParticlePhysics.comp), dispatched by `src/render/passes/wind/ParticlePhysicsSim.cpp`. Related API: [`../octree/API.md`](../octree/API.md), [`../../types/API.md`](../../types/API.md).

@@ -2,7 +2,7 @@
 #define UNIFORM_OBJECT_GLSL
 
 // Canonical scene UBO (std140, 2256 B). Single definition shared with the CPU:
-// vulkan/ubo/UniformObject.hpp — same names, fields and offsets.
+// src/render/gpu/ubo/UniformObject.hpp — same names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   viewProjection 0, invViewProjection 64, viewPosition 128,
 //   lightElevation 140, lightDirection 144, cubemapCapture 156,
@@ -85,7 +85,7 @@ struct UniformObject {
     float raymarchLodPixels;       // offset 308  LOD cell target (px, <= 0 = shader default)
     float raymarchLodFullDist;     // offset 312  full primary budget (m)
     float raymarchLodFarDist;      // offset 316  half budget floor (m)
-    // Seasonal foliage tint (weather/Foliage.glsl).
+    // Seasonal foliage tint (src/world/weather/Foliage.glsl).
     vec3 foliageTint;              // offset 320  target seasonal colour
     float foliageTintStrength;     // offset 332  0 = authored vegetation colour
     // Scene-owned lighting (packed from the rendered scene's LightCollection).

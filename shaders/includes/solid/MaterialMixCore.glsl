@@ -10,7 +10,7 @@
 //          with a second, independent noise slice.
 //
 // The octree stores one int per vertex. That brush index resolves here to a
-// direct material, a group blend, or a terrain mix (vulkan/ssbo/MaterialMixRefGpu.hpp).
+// direct material, a group blend, or a terrain mix (src/render/gpu/ssbo/MaterialMixRefGpu.hpp).
 // No noise is evaluated procedurally: both levels sample the precomputed,
 // seamless R8 noise array. No combined texture is ever generated.
 //

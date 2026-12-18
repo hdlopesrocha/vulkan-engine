@@ -7,7 +7,7 @@
 // stops the two stages from drifting apart.
 //
 // Field order/size must match OctreeRaymarchNode
-// (utils/OctreeRaymarchTable.hpp).
+// (src/geometry/octree/raymarch/OctreeRaymarchTable.hpp).
 //
 // Children use a compact header: the stored Surface children of a node are
 // appended contiguously, so meta.y holds the first child index (childBase)

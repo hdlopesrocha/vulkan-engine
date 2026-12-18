@@ -1,6 +1,6 @@
 # `shaders/ubo/` API
 
-Canonical std140 uniform-block structs shared byte-for-byte with the host structs in [`vulkan/ubo/`](../../vulkan/ubo/).
+Canonical std140 uniform-block structs shared byte-for-byte with the host structs in [`src/render/gpu/ubo/`](../../vulkan/ubo/).
 
 ## Entry points / bindings
 
@@ -27,7 +27,7 @@ None.
 
 ## Types
 
-### `UniformObject` — 2256 B, CPU twin `vulkan/ubo/UniformObject.hpp`
+### `UniformObject` — 2256 B, CPU twin `src/render/gpu/ubo/UniformObject.hpp`
 
 | Field (offset) | | |
 |---|---|---|
@@ -50,7 +50,7 @@ Appended `DirectionalLightData moonLight` at offset 2208 (48 B): `directionEnabl
 
 Flags are `uint` compared with `== 0u` / `!= 0u`; `debugMode` is `int`.
 
-### `SkyUniform` — 976 B (61 x `vec4`), CPU twin `vulkan/ubo/SkyUniform.hpp`
+### `SkyUniform` — 976 B (61 x `vec4`), CPU twin `src/render/gpu/ubo/SkyUniform.hpp`
 
 Field groups and offsets, in declaration order:
 
@@ -67,23 +67,23 @@ Field groups and offsets, in declaration order:
 - Atmospheric SDF mask: `vec4 atmSdfMask` 816 (x maskMode 0 disabled / 1 Perlin FBM / 2 ridged Perlin, y maskFrequency cell units, z maskOctaves, w maskThreshold 0..1), `vec4 atmSdfMaskParams` 832 (x maskMinScale 0.05..1, yzw reserved 0).
 - Moon appearance/illusion/Moonlight: `vec3 moonApparentDirection` 848, `moonApparentMagnification` 860, `vec4 moonIllusionParams` 864 (enabled, maxMagnification, horizonInfluence, curve), `vec4 moonAtmosphereParams` 880 (refractionEnabled, refractionLiftRad, verticalCompression, haze01), `vec4 moonHaloParams` 896 (haloEnabled, haloIntensity, haloRadiusRad, elevationDeg), `vec4 moonLightColor` 912 (rgb Moonlight radiance, w active), `vec4 moonPhaseParams` 928 (illuminatedFraction, phaseAngleRad, phaseFactor, lightIntensity), `vec4 moonShadowParams` 944 (castShadows, shadowSoftness, physicalDiameterDeg, apparentDiameterDeg), `vec4 moonTransmittance` 960 (rgb transmittance, w atmosphereEnabled). Source of the fields: [`../../includes/weather/MoonAtmosphere.glsl`](../../includes/weather/MoonAtmosphere.glsl), [`CelestialSphere.glsl`](../../includes/weather/CelestialSphere.glsl), [`Clouds.glsl`](../../includes/weather/Clouds.glsl), [`SolidSurface.glsl`](../../includes/solid/SolidSurface.glsl), and `weather::MoonRuntime`.
 
-### `SdfParamsUBO` — 80 B, CPU twin `vulkan/ubo/SdfParamsUBO.hpp`
+### `SdfParamsUBO` — 80 B, CPU twin `src/render/gpu/ubo/SdfParamsUBO.hpp`
 
 `float time` 0, `maxSteps` 4, `safety` 8, `minStep` 12, `maxStep` 16, `epsilon` 20, `earlyTerm` 24, `uint renderMode` 28, `uint debugFlags` 32, `float waterDepthEnabled` 36, `vec2 invScreenSize` 40, `raycastPixelSize` 48, `impostorStart` 52, `impostorFull` 56, `grassImpostorDistance` 60, `sdfLodNear` 64, `sdfLodFar` 68, `smokeSamples` 72, `maxTurbulence` 76.
 
-### `CaptureUBO` — 112 B, CPU twin `vulkan/ubo/CaptureUBO.hpp`
+### `CaptureUBO` — 112 B, CPU twin `src/render/gpu/ubo/CaptureUBO.hpp`
 
 `mat4 viewProjection` 0, `vec3 viewPosition` 64, `vec3 lightDirection` 80, `vec3 lightColor` 96.
 
-### `WaterUBO` — 176 B, CPU twin `vulkan/ubo/WaterUBO.hpp`
+### `WaterUBO` — 176 B, CPU twin `src/render/gpu/ubo/WaterUBO.hpp`
 
 `mat4 viewProjection` 0, `mat4 invViewProjection` 64, `vec3 viewPosition` 128, `float brushAlpha` 140, `vec2 screenSize` 144, `vec2 invScreenSize` 152, `float brushMode` 160, `float waterBlurEnabled` 164, `float vegetationScaled` 168.
 
-### `WaterRenderUBO` — 32 B, CPU twin `vulkan/ubo/WaterRenderUBO.hpp`
+### `WaterRenderUBO` — 32 B, CPU twin `src/render/gpu/ubo/WaterRenderUBO.hpp`
 
 `float waterTime` 0, `uint refractionAllowed` 4, `uint reflectionAllowed` 8, `uint blurAllowed` 12, `uint solidDepthIsCurrent` 16.
 
-### `WindField` — 320 B, CPU twin `vulkan/ubo/WindField.hpp`
+### `WindField` — 320 B, CPU twin `src/render/gpu/ubo/WindField.hpp`
 
 | Type | Fields | Layout |
 |------|--------|--------|
@@ -92,15 +92,15 @@ Field groups and offsets, in declaration order:
 
 `WIND_FIELD_MAX_TORNADOES` = 4; `WIND_FBM_MAX_OCTAVES` = 6.
 
-### `WindParamsUBO` — 80 B, CPU twin `vulkan/ubo/WindParamsUBO.hpp`
+### `WindParamsUBO` — 80 B, CPU twin `src/render/gpu/ubo/WindParamsUBO.hpp`
 
 `float windStrength` 0, `windBaseFrequency` 4, `windSpeed` 8, `gustFrequency` 12, `gustStrength` 16, `skewAmount` 20, `trunkStiffness` 24, `noiseScale` 28, `verticalFlutter` 32, `turbulence` 36, `uint densityEnabled` 40, `nearDistance` 44, `farDistance` 48, `minFactor` 52, `windLeanSpeed` 56, `windSwirlVelocity` 60, `vec3 cameraPosition` 64, `densityFalloff` 76.
 
-### `WindParticlesUBO` — 224 B, CPU twin `vulkan/ubo/WindParticlesUBO.hpp`
+### `WindParticlesUBO` — 224 B, CPU twin `src/render/gpu/ubo/WindParticlesUBO.hpp`
 
 `mat4 viewProjection` 0, `mat4 invViewProjection` 64, `vec4 timing` 128, `vec4 trail` 144, `vec4 style` 160, `vec4 spawn` 176, `vec4 cameraPosition` 192, `vec4 extra` 208.
 
-### `WindRaymarchUBO` — 112 B, CPU twin `vulkan/ubo/WindRaymarchUBO.hpp`
+### `WindRaymarchUBO` — 112 B, CPU twin `src/render/gpu/ubo/WindRaymarchUBO.hpp`
 
 `mat4 invViewProjection` 0, `vec4 surface` 64, `vec4 viewport` 80, `vec4 cameraPosition` 96.
 

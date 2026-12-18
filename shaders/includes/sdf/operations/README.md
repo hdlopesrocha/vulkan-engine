@@ -17,6 +17,6 @@ One file per CSG or space operation, plus the dispatcher that maps the `SDF_OP_*
 
 ## Notes
 
-- Operator ids live in [`../../../types/SdfOpType.glsl`](../../../types/SdfOpType.glsl) and mirror `sdf/types/SdfOpType.hpp`; adding an operator means updating both and the dispatcher.
+- Operator ids live in [`../../../types/SdfOpType.glsl`](../../../types/SdfOpType.glsl) and mirror `src/geometry/sdf/types/SdfOpType.hpp`; adding an operator means updating both and the dispatcher.
 - Smooth operations clamp `k` so a material's stored value can never invert the field or break the sphere-tracing bound.
 - Consumers: [`../SdfOps.glsl`](../SdfOps.glsl) umbrella, the generic SDF renderer, the cloud shader and `SdfModel`.

@@ -1,0 +1,151 @@
+# `src/render/scene/`
+
+Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk registries, publish queues, descriptor sets, per-frame UBOs) and the subsystem renderers; `MyApp` records the passes in `preRenderPass()` and `draw()`. Shared infrastructure here covers descriptor allocation, packed mesh pools, command-buffer state deduplication, profiling and queue-role assignment.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File / folder | Purpose |
+|---|---|
+| `Renderer.hpp` | Lifecycle interface for renderers: `cleanup(VulkanApp*)` and `setCmdState(CommandBufferState*)`. |
+| `RendererUtils.hpp`, `.cpp` | Fullscreen pipeline builder (builds a canonical `GraphicsPipelineDesc`, shares shader modules/layouts and deduplicates through `PipelineManager`), layout transitions, dynamic-rendering scope helpers and blade constants; `.cpp` holds `BarrierStats::endFrameReport` and `createImage2DWithVma` (kept out of the header so VMA stays out of renderer include fan-out). |
+| `SceneRenderer.hpp`, `.cpp` | Scene orchestrator: staged init (`beginInit`/`pollInit`/`finishInit`), layer state, chunk drain/publish, descriptor sets (including the material-mixing upload manager wiring, set-0 bindings 42–44 surface-mapping buffers via `setSurfaceMappingBuffers`, binding 45 procedural profile table via `setProceduralMaterialBuffer` and binding 46 lab composition table via `setProceduralLabBuffer`) and sub-renderer ownership. |
+| `SceneDescriptorLayout.hpp`, `.cpp` | Builds the set-0 scene layout and per-frame/static sets (frame UBO, texture arrays, materials, sky, water, wind field, hierarchical material-mixing noise + tables, surface-mapping tables 42–44 and procedural profile table 45); optional descriptor-buffer query layout. |
+| `SceneLayerState.hpp`, `.cpp` | Per-layer chunk map, deferred-delete map, recursive mutex and generation `ThreadPool`. |
+| `SceneQueues.hpp` | Assigns scene roles (vegetation, SDF, bbox, brush, solid, sky) to parallel graphics queues. |
+| `ChunkManager.hpp`, `ChunkState.hpp` | Chunk rebuild state machine (Clean -> Queued -> BuildingCPU -> UploadingGPU -> ReadyToSwap) with coalescing. |
+| `ChunkMeshProfile*.hpp` | Per-chunk mesh-build telemetry: status, capacities/counts, overflow, aggregate, snapshot and utilization stats. |
+| `StreamStats.hpp`, `StreamCounters.hpp` | Snapshot and relaxed atomics for the chunk-streaming diagnostics (`VULKAN_STREAM_DIAG`). |
+| `BarrierStats.hpp` | Per-frame `vkCmdPipelineBarrier2` accounting, reported when `VULKAN_BARRIER_STATS` is set. |
+| `CommandBufferState.hpp` | Per-command-buffer pipeline-bind cache; not thread-safe, so concurrent recorders use separate trackers. |
+| `DescriptorAllocator.hpp` | Layout/pool/set creation helper that registers objects with the resource manager. |
+| `DescriptorBuffer.hpp`, `DescriptorBufferHelper.hpp` | Non-owning host-visible descriptor-buffer view and `vkGetDescriptorEXT` write helpers. |
+| `DescriptorWriter.hpp` | Fluent batched `vkUpdateDescriptorSets` writer with stable descriptor-info storage. |
+| `Set0DescriptorBuffers.hpp` | Three per-frame host-visible set-0 descriptor buffers, addresses and binding offsets. |
+| `FullscreenPipelineOpts.hpp` | Fill/cull/depth/blend/format options for `RendererUtils::buildFullscreenPipeline`. |
+| `SlotAllocator.hpp` | Stable, non-compacting draw-entry slots for the indirect renderer. |
+| `PackedSpaceAllocator.hpp` | Best-fit free-space allocator for the shared vertex/index element pools. |
+| `PendingDeleteEntry.hpp` | Deferred mesh-slot free aged out after `MAX_FRAMES_IN_FLIGHT` frames. |
+| `StaticTextureSignature.hpp` | Sampler/view/buffer/version snapshot (including the binding 14–18 mixing sources, bindings 42–44 mapping buffers, binding 45 procedural profile table and binding 46 lab composition table) used to skip redundant set-0 descriptor refreshes. |
+| [`brush/`](brush/README.md) | SDF brush preview pass and its params set. |
+| [`debug/`](debug/README.md) | Wireframe bounding-box and SDF-sign cube overlays. |
+| [`indirect/`](indirect/README.md) | Slotted packed-pool mesh renderer, GPU culling and upload integration. |
+| [`octree/`](octree/README.md) | Octree SDF raymarch terrain path. |
+| [`post/`](post/README.md) | Final composite of solid/water, vegetation, SDF, debug, video and brush targets. |
+| [`sceneview/`](sceneview/README.md) | Per-scene-window terrain and sky render path. |
+| [`src/geometry/sdf/`](src/geometry/sdf/README.md) | Generic GPU-driven SDF renderer (surface, volume, emissive, transparent). |
+| [`sky/`](sky/README.md) | Procedural sky, clouds, atmosphere, stars, moon and the GPU IFS aurora density compute chain. |
+| [`solid/`](solid/README.md) | Offscreen solid color/depth targets and the embedded culling `IndirectRenderer`. |
+| [`tree/`](tree/README.md) | Instanced tree-impostor quads drawn inside the solid pass. |
+| [`foliage/`](foliage/README.md) | Instanced leaf-card foliage with atlas arrays, wind and alpha cutout, drawn inside the solid pass. |
+| [`src/world/vegetation/`](src/world/vegetation/README.md) | Procedural grass blades and impostor capture. |
+| [`video/`](video/README.md) | Analytic displaced video shapes rendered to their own targets. |
+| [`water/`](water/README.md) | Water parameter service and ray-marched droplet billboards. |
+| [`wind/`](wind/README.md) | Wind-trail particles and the wind-magnitude isosurface overlay. |
+
+## Notes
+
+- Every subsystem renderer implements `Renderer` except `DropletRenderer` and the per-window `SceneViewRenderer`, which manage their own lifetime and are called directly.
+- Lifecycle: construct, `init()`, optional `setCmdState()`, record per frame, then `cleanup(app)` while the device is valid; destructor cleanup is only a null-safe fallback.
+- Passes use dynamic rendering; pipeline barriers and layout transitions are recorded outside rendering scopes.
+- Per-frame targets and descriptor sets are sized `MAX_FRAMES_IN_FLIGHT` (3) and indexed by `VulkanApp::getCurrentFrame()`.
+
+## Frame passes
+
+The main frame is split into independently recorded passes; the cull and
+composite run on the graphics queue, and the offscreen passes use the parallel
+queue roles below when the device exposes them.
+
+1. **Aurora compute** — when `SkySettings::aurora` is enabled with positive
+   intensity, `SkyRenderer::recordAuroraCompute()` runs `AuroraAccumulate.comp`
+   (4 chaos-game sample chains per bin, 64-thread groups, 4096 groups for the
+   256x256 grid into the 512 KiB bins SSBO) then `AuroraResolve.comp` (16x16
+   groups, 16x16 groups in x/y; 3x3 density smoothing + 5x5 glow resolve) into
+   layer `frameIndex % 3` of the 256x256 RGBA32F 3-layer aurora array on the sky
+   queue. It signals `tlAurora`; the sky probe and solid sky draw wait on it.
+2. **Cull + early brush** — `IndirectRenderer.comp` frustum-culls and compacts the
+   terrain, vegetation, SDF-cube and bounding-box streams; the brush preview
+   records right after the cull.
+3. **Sky probe** — `SkyRenderer` renders the 2048x1024 equirectangular probe on
+   the sky queue (cached while clouds are disabled; waits `tlAurora` when the
+   aurora pass ran).
+4. **Solid** — the fullscreen sky, the octree trace pass (depth + hit record),
+   the octree shade pass (color), tree impostors, leaf-card foliage and
+   droplets, all in the solid color/depth scope (waits `tlAurora` when active).
+5. **Vegetation** — blade color/depth and impostor color/depth into separate
+   vegetation targets.
+6. **SDF effects and debug** — the generic SDF renderer and debug SDF cubes on
+   the SDF queue; bounding boxes on the bbox queue.
+7. **Video layer** — analytic displaced video shapes into their own color/depth targets; skipped entirely while no video shape is active.
+8. **Composite** — `PostProcessRenderer` resolves solid, vegetation, SDF/debug,
+   video and brush layers into the swapchain.
+9. **Overlays** — wind trails or the wind isosurface after the composite, then
+   ImGui in release builds.
+
+Passes synchronize through per-task timeline semaphores rather than a global
+GPU stall; the composite waits on the producers it samples.
+
+## Queue roles
+
+`SceneQueues` assigns roles from the device's parallel graphics-queue pool and
+falls back to the single graphics queue when fewer queues are exposed.
+
+| Role | Work |
+|------|------|
+| `vegetation` | Bladed grass + impostor color/depth |
+| `sdf` | Generic SDF effect renderer |
+| `bbox` | Debug bounding-box overlay |
+| `brush` | SDF brush preview (color + front depth) |
+| `solid` | On-screen sky, octree raymarch, tree impostors and droplets |
+| `sky` | Offscreen equirectangular sky probe + GPU IFS aurora density compute |
+
+Culling, the video shape pass and the final composite run on the graphics queue.
+
+## Scene descriptor set
+
+The main scene set is a fixed layout (no descriptor arrays). Bound resources:
+
+| Binding | Content |
+|---------|---------|
+| 0 | Per-frame scene UBO (transforms, camera, light, debug flags) |
+| 1, 2, 3 | Albedo, normal and height texture arrays |
+| 5 | Materials SSBO |
+| 6 | Sky / cloud / atmosphere UBO |
+| 7 | Water parameters SSBO |
+| 10 | Water render UBO (time and lobe gates) |
+| 12, 13 | Roughness and ambient-occlusion texture arrays |
+| 14 | Precomputed seamless material-mixing noise array (R8 `sampler2DArray`) |
+| 15 | `MaterialGroupGpu[]` — level-1 mixers, variations, vegetation density/tint |
+| 16 | `TerrainMixerGpu[]` — level-2 mixers and their group entries |
+| 17 | `MaterialMixRefGpu[]` — per-brush resolution table (direct / group / terrain mix) |
+| 19, 20 | Previous-frame solid HDR color and depth (SSR) |
+| 27 | Shared wind-field UBO |
+| 28 | Per-brush image-source table |
+| 29 | Equirectangular all-sky photograph |
+| 30, 31, 32 | Lunar albedo, normal and packed surface maps |
+| 33 | GPU IFS aurora density: 256x256 RGBA32F 3-layer 2D array, sampled at `GENERAL` layout (written in place by the resolve compute pass) |
+
+Binding 11 stays a deliberate hole (the retired 360° environment cubemap), which
+is why the mixing tables were appended at 14–17 instead of inserted: every
+existing descriptor-buffer offset and shadow-set comment assumes it. Bindings
+14–17 are written for **every** pipeline at init, with valid fallbacks (the
+texture arrays and the materials buffer) before `MaterialMixManager` is ready,
+and replaced by `updateTextureDescriptorSet()` once the tables exist. Binding 33
+is the aurora density array: its sampled descriptor pins `VK_IMAGE_LAYOUT_GENERAL`
+because the compute resolve pass writes a layer in place each frame and the
+image is never layout-transitioned per frame.
+
+Set 0 is written through `VK_EXT_descriptor_buffer` when available (three
+host-visible buffers, one per frame) and falls back to classic descriptor sets
+otherwise. The post-process set uses the same descriptor-buffer path with a
+per-slot write cache. The required descriptor-indexing features are queried at
+runtime; no update-after-bind binding remains.
+
+`SceneViewRenderer` copies bindings 1, 2, 3, 5, 6, 7, 10, 12, 13, 14, 15, 16,
+17, 18, 19, 20, 27 and 28 into each per-window set, so the material-mixing
+tables (including the explicit Texture Mixer records at binding 18) are
+available to any per-window solid draw. Its descriptor pool reserves 32
+storage-buffer descriptors for the three per-window sets. `writeStaticDescriptorsToBuffers()`
+mirrors 14–18 with exact byte ranges (`vkGetDescriptorEXT` forbids
+`VK_WHOLE_SIZE`) and skips a write when the corresponding source is missing.

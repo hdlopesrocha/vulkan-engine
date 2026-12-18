@@ -90,7 +90,7 @@ vec3 celestialStarMap(vec3 dir, float mask) {
 vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir) {
     if (sky.moonEnabled == 0u) return vec3(0.0);
     // Apparent sky position is refraction-lifted by the CPU MoonRuntime; the
-    // physical moonDir remains the lighting/shadow direction and the phase
+    // physical moonDir remains the src/world/lighting/shadow direction and the phase
     // source. Fall back to the physical direction if the runtime is missing.
     vec3 appDir = sky.moonApparentDirection;
     float appLen2 = dot(appDir, appDir);

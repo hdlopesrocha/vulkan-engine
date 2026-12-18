@@ -2,7 +2,7 @@
 #define MIX_NOISE_GLSL
 
 // Precomputed seamless noise sampled by the two material mixing levels.
-// One R8 slice per field, uploaded once by services/NoiseTextureLibrary.
+// One R8 slice per field, uploaded once by src/geometry/procedural/NoiseTextureLibrary.
 layout(set = 0, binding = 14) uniform sampler2DArray mixNoiseArray;
 
 // Pick the 2D projection that matches the surface orientation, so a cliff does

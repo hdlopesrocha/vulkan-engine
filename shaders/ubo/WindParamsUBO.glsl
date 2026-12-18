@@ -1,8 +1,8 @@
 #ifndef WIND_PARAMS_U_B_O_GLSL
 #define WIND_PARAMS_U_B_O_GLSL
 
-// Canonical vegetation/impostor wind parameters (std140, 80 B). Single
-// definition shared with the CPU: vulkan/ubo/WindParamsUBO.hpp — same names,
+// Canonical src/world/vegetation/impostor wind parameters (std140, 80 B). Single
+// definition shared with the CPU: src/render/gpu/ubo/WindParamsUBO.hpp — same names,
 // fields and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   windStrength 0, windBaseFrequency 4, windSpeed 8, gustFrequency 12,

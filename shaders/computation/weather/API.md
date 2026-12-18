@@ -6,8 +6,8 @@ Fractal aurora compute passes: accumulate a deterministic chaos-game density/add
 
 | File | Local size | Dispatch owner | Inputs/outputs |
 |------|------------|----------------|----------------|
-| `AuroraAccumulate.comp` | `64 x 1 x 1` | [`vulkan/renderer/sky/SkyRenderer.cpp`](../../../vulkan/renderer/sky/SkyRenderer.cpp) (`recordAuroraCompute()`) | Inputs: push constant `AuroraPush` (48 B); set 0 binding 0 `AuroraBins` read/write storage buffer. Dispatched `ceil(width * height * AURORA_CHAINS / 64) x 1 x 1` — 4096 groups / 262144 threads at 256x256 with `AURORA_CHAINS = 4`. |
-| `AuroraResolve.comp` | `16 x 16 x 1` | [`vulkan/renderer/sky/SkyRenderer.cpp`](../../../vulkan/renderer/sky/SkyRenderer.cpp) (`recordAuroraCompute()`) | Inputs: push constant `AuroraPush` (48 B); set 0 binding 0 readonly `AuroraBins`; output: set 0 binding 1 `image2DArray` (`rgba32f`, writeonly). Dispatched `ceil(width / 16) x ceil(height / 16) x 1` — 256 groups at 256x256. |
+| `AuroraAccumulate.comp` | `64 x 1 x 1` | [`src/render/passes/sky/SkyRenderer.cpp`](../../../vulkan/renderer/sky/SkyRenderer.cpp) (`recordAuroraCompute()`) | Inputs: push constant `AuroraPush` (48 B); set 0 binding 0 `AuroraBins` read/write storage buffer. Dispatched `ceil(width * height * AURORA_CHAINS / 64) x 1 x 1` — 4096 groups / 262144 threads at 256x256 with `AURORA_CHAINS = 4`. |
+| `AuroraResolve.comp` | `16 x 16 x 1` | [`src/render/passes/sky/SkyRenderer.cpp`](../../../vulkan/renderer/sky/SkyRenderer.cpp) (`recordAuroraCompute()`) | Inputs: push constant `AuroraPush` (48 B); set 0 binding 0 readonly `AuroraBins`; output: set 0 binding 1 `image2DArray` (`rgba32f`, writeonly). Dispatched `ceil(width / 16) x ceil(height / 16) x 1` — 256 groups at 256x256. |
 
 ## Parameters
 

@@ -1,7 +1,7 @@
 #ifndef OCTREE_RAYMARCH_TABLE_GLSL
 #define OCTREE_RAYMARCH_TABLE_GLSL
 
-// GPU mirror of utils/OctreeRaymarchTable.hpp.
+// GPU mirror of src/core/io/OctreeRaymarchTable.hpp.
 //
 // One flat node array per frame slot (set=2 binding=0) and the per-layer root
 // entries (binding=1: node index + stable Layer::Id). The table stores surface

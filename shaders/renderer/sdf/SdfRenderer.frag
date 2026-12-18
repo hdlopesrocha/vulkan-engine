@@ -96,7 +96,7 @@ layout(std430, set = 1, binding = 11) readonly buffer SdfGlyphBuffer {
 // SDF march counters (SdfProfileCounters, set=1 binding 10): fragment-atomic
 // target written ONLY while the profiler gate is non-zero, so the default
 // path pays a uniform branch and no atomics. Layout shared with
-// sdf/types/SdfProfileCounters.hpp:
+// src/geometry/sdf/types/SdfProfileCounters.hpp:
 //   0 rays, 1 steps, 2 cellVisits, 3 candidates, 4 hits, 5 enabled.
 layout(std430, set = 1, binding = 10) buffer SdfProfileBuffer {
     uint sdfCounters[];

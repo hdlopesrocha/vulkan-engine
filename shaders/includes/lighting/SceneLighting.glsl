@@ -3,7 +3,7 @@
 
 // Shared scene-light helpers. Light records live in UniformObject
 // (shaders/ubo/UniformObject.glsl) and are packed per scene by
-// vulkan/ubo/LightingUpload.cpp.
+// src/render/gpu/ubo/LightingUpload.cpp.
 
 // Physical inverse-power falloff A(d) = 1 / (kc + kl*d + kq*d^2). The epsilon
 // keeps d == 0 finite (the caller usually skips the coincident case).

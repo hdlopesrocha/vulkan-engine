@@ -2,7 +2,7 @@
 #define PROCEDURAL_TEXTURE_PARAMS_GPU_GLSL
 
 // Pure std430 procedural material profile record (288 bytes). Mirrors
-// vulkan/ssbo/ProceduralTextureParamsGpu.hpp. This header deliberately declares
+// src/render/gpu/ssbo/ProceduralTextureParamsGpu.hpp. This header deliberately declares
 // no descriptor binding so the same 3D material evaluator can be included by
 // the generator compute shaders, the octree raymarcher and the solid shading
 // path. The bindings live in shaders/ssbo/ProceduralTextureParams.glsl

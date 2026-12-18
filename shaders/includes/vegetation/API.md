@@ -38,7 +38,7 @@ Include order:
 
 - `float grassVariation(vec3 worldPos)` — per-tuft albedo variation from 3 m world cells.
 - `vec3 grassShade(vec3 albedo, vec3 N, vec3 L, vec3 worldPos, bool shadowPass)` — ambient + Lambert + Blinn-Phong + view-dependent backlit translucency (surface back-lit term plus `pow(dot(-V,L),3)` forward transmission), gated by cloud shadows; returns the shaded colour. Consumes the derived `ubo.moonLight` alongside the scene lights and uses Moonlight cloud-shadow transmittance when active; blades and captured impostors share the exact expression.
-- `float vegetationClump(vec3 p)` (`VegetationClump.glsl`) — deterministic world-space grass clump density in [0.55,1] (0.55 = clearing, 1 = dense clump), mirroring `utils/VegetationClump.hpp::vegetation::clumpAt` used by CPU placement.
+- `float vegetationClump(vec3 p)` (`VegetationClump.glsl`) — deterministic world-space grass clump density in [0.55,1] (0.55 = clearing, 1 = dense clump), mirroring `src/world/vegetation/VegetationClump.hpp::vegetation::clumpAt` used by CPU placement.
 
 ### Impostor view selection (`ImpostorViews.glsl`)
 

@@ -2,7 +2,7 @@
 #define SDF_DEFINITION_GLSL
 
 // Canonical SDF primitive definition (std430, 48 B). Single definition shared
-// with the CPU scene builder: sdf/types/SdfDefinition.hpp — identical
+// with the CPU scene builder: src/geometry/sdf/types/SdfDefinition.hpp — identical
 // layout, names and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   params0 0, params1 16, prim 32, op 36, deformFlags 40, smoothK 44.

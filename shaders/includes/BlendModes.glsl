@@ -7,7 +7,7 @@
 // Photoshop/W3C-style blend modes for fragment shaders.
 //
 // Mode index map (must match the CPU enum `MaterialBlendMode` in
-// types/MaterialProperties.hpp):
+// src/core/types/MaterialProperties.hpp):
 //
 //   0  Normal        10 Overlay
 //   1  Darken        11 Difference

@@ -3,7 +3,7 @@
 
 // Texture-coordinate mapping shared by the solid shading and displacement
 // paths. The technique is a per-vertex value (Vertex::textureType, painted by
-// the TexturePositionPainter) that mirrors TextureType in math/TextureType.hpp:
+// the TexturePositionPainter) that mirrors TextureType in src/core/math/TextureType.hpp:
 //   0 = triplanar, 1/2/3 = Projection X/Y/Z, 4 = Angular, 5 = Custom (UV).
 //
 // Requires the caller to have declared materials[] / materialNamed()
@@ -12,7 +12,7 @@
 #include "../types/MaterialNamed.glsl"
 #include "SurfaceMapping.glsl"
 
-// Mapping modes (keep in sync with TextureType in math/TextureType.hpp).
+// Mapping modes (keep in sync with TextureType in src/core/math/TextureType.hpp).
 const int TEXTURE_MAPPING_TRIPLANAR = 0;
 const int TEXTURE_MAPPING_PROJECTION_X = 1;
 const int TEXTURE_MAPPING_PROJECTION_Y = 2;

@@ -1,7 +1,7 @@
 #ifndef WIND_FIELD_BLOCK_GLSL
 #define WIND_FIELD_BLOCK_GLSL
 
-// Exact GLSL mirror of vulkan/ubo/WindField.hpp (std140 uniform block
+// Exact GLSL mirror of src/render/gpu/ubo/WindField.hpp (std140 uniform block
 // member). Offsets must match the C++ side 1:1:
 //   ambientA @ 0, ambientB @ 16, ambientC @ 32, tornadoes[i] @ 48 + i*64,
 //   counts @ 304, total size 320 bytes. EVERY component letter is documented
@@ -39,7 +39,7 @@ struct WindField {
 };
 
 #define WIND_FIELD_MAX_TORNADOES 4
-// Must match vulkan/ubo/WindFieldConstants.hpp kWindFbmMaxOctaves (GLSL needs
+// Must match src/render/gpu/ubo/WindFieldConstants.hpp kWindFbmMaxOctaves (GLSL needs
 // a compile-time loop bound; the active count comes from ambientB.y).
 #define WIND_FBM_MAX_OCTAVES 6
 

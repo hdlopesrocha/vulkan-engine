@@ -1,0 +1,47 @@
+# `src/app/controllers/`
+
+Application-level controllers and CPU helpers composed by `MyApp`.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File / folder | Purpose |
+|---|---|
+| `AgentContext.hpp` | Borrowed state for the agent controller. MyApp owns every referenced object |
+| `AgentController.cpp` | The engine is driven from tools (LLM agents, scripts) over the same web |
+| `AgentController.hpp` | Owns the agent command queues and the JSON command dispatch. Transport |
+| `AgentJsonHelpers.cpp` | cpp source |
+| `AgentJsonHelpers.hpp` | hpp source |
+| `BenchCameraController.cpp` | The path is defined at the nominal 60 fps benchmark cadence: one step |
+| `BenchCameraController.hpp` | Deterministic benchmark camera paths (VULKAN_CAMERA_PATH). Kept out of |
+| `BlenderExportController.cpp` | cpp source |
+| `BlenderExportController.hpp` | Owns the background Blender export worker and its progress/status snapshot. |
+| `BrushHistoryEvent.hpp` | One brush stamp recorded for undo/replay. Stored by value so the history is |
+| `BrushMaterialSync.cpp` | cpp source |
+| `BrushMaterialSync.hpp` | Pushes the brush's GPU-only secondary-SDF fields into the authored material |
+| `BrushPreviewController.cpp` | No brush: zero-radius bounds disable both the preview and the |
+| `BrushPreviewController.hpp` | Streams the selected brush (single primitive or compiled composite) into the |
+| `BrushSdfFactory.cpp` | Parsed-SVG cache for the SVG brush (sdfType 10). Keyed by the path as typed |
+| `BrushSdfFactory.hpp` | Vulkan-free helpers shared by the brush preview, the CPU apply path and the |
+| `BrushUndoHistory.cpp` | cpp source |
+| `BrushUndoHistory.hpp` | Owns the per-layer undo snapshots and event lists. The CPU brush composition |
+| `CommandLine.cpp` | cpp source |
+| `CommandLine.hpp` | Parsed process arguments. `main()` stays a thin wrapper: it applies these to |
+| `DropletController.cpp` | Region: a vertical column around the spawn XZ wide enough for the spawn |
+| `DropletController.hpp` | Owns the GPU droplet simulation/renderer and the per-scene collision region. |
+| `FoliageLayerRange.hpp` | Per-layer rendered-card count in the FoliageRenderer's ordered draw ranges, |
+| `GpuProfiler.cpp` | Core vkCmdWriteTimestamp2 needs Vulkan 1.3; the engine enables the |
+| `GpuProfiler.hpp` | GPU timestamp profiler: owns the per-frame query pools, the readback and the |
+| `LayerBrushHistory.hpp` | Compressed base octree snapshot plus the ordered brush events that replay it. |
+| `PendingRaymarchSamples.hpp` | An in-flight stage-2 sampling job: the table revision it samples, the |
+| `ProceduralTextureLabGpu.cpp` | Keep hasUploaded_ false so the first upload publishes the header, |
+| `ProceduralTextureLabGpu.hpp` | Owns the fixed-size host-coherent GPU composition table (set 0 binding 46) |
+| `RaymarchBuildResult.hpp` | Stage-1 result of an asynchronous raymarch-table build: the built table plus |
+| `RaymarchSamplesResult.hpp` | Stage-2 result: counts and the immutable bucket set produced from a published |
+| `SceneMaterialOverrides.cpp` | cpp source |
+| `SceneMaterialOverrides.hpp` | Applies the VULKAN_PATTERN_* / VULKAN_BLEND_TEST* A/B overrides to the |
+| `SingleInstanceLock.cpp` | Per-user lock file in /tmp, so every build, checkout or copied folder of the |
+| `SingleInstanceLock.hpp` | Cross-process guard that allows only one application instance at a time. |
+| `VegetationSampler.cpp` | Same placement rule as grass::kDensity (area-weighted slots), scaled up |
+| `VegetationSampler.hpp` | One immutable bucket payload, shared between the published snapshot and the |

@@ -7,7 +7,7 @@
 // final post pass before the scene atmosphere. The primitive shapes come from
 // the exact same include the brush preview and octree/brush field use
 // (../brush/BrushSdfPrimitives.glsl), driven by the sky.atmSdf* fields in the
-// canonical SkyUniform block (weather/AtmosphericSdfSettings).
+// canonical SkyUniform block (src/world/weather/AtmosphericSdfSettings).
 //
 // Placement comes from integer lattice cells of size `spacing`. Every cell
 // owns one repetition center at

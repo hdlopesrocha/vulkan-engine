@@ -1,12 +1,12 @@
 // Generic SDF primitive library (exact IQ-style formulas).
-// Implementations live one file per primitive under sdf/primitives/; this
+// Implementations live one file per primitive under src/geometry/sdf/primitives/; this
 // file stays as the single umbrella include used by the generic SDF renderer
 // and the cloud shader.
 //
 // All primitives share one signature so the dispatcher can evaluate any
 // definition: float sdfX(vec3 p, vec4 p0, vec4 p1).
 //
-// Parameter packing (matches sdf/types/SdfDefinition.hpp + sdf/types/SdfScene.cpp):
+// Parameter packing (matches src/geometry/sdf/types/SdfDefinition.hpp + src/geometry/sdf/types/SdfScene.cpp):
 //   sphere:      p0.x = radius
 //   box:         p0.xyz = half extents
 //   rounded box: p0.xyz = half extents (outer), p1.x = corner radius

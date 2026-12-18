@@ -1,0 +1,28 @@
+# `src/app/controllers/` API
+
+Public header contracts for this module. Include the owning header directly.
+
+| Header | Public types / contract |
+|---|---|
+| `AgentContext.hpp` | `Brush3dManager`, `BrushEntry`, `Camera`, `MaterialMixLibrary`, `SceneRenderer`, `SceneServer`, `Settings`, `World`, `AgentRenderRequest`, `AgentRenderResult`, `TestShape`, `AgentContext` |
+| `AgentController.hpp` | `SceneServer`, `AgentRenderRequest`, `AgentRenderResult`, `AgentController`, `AgentResult`, `AgentTask`, `AgentBrushTask` |
+| `AgentJsonHelpers.hpp` | `BrushEntry`, `Layer`, `SceneRenderer` |
+| `BenchCameraController.hpp` | `Camera`, `BenchCameraController`, `Path` |
+| `BlenderExportController.hpp` | `LocalScene`, `BlenderExportController` |
+| `BrushHistoryEvent.hpp` | `BrushHistoryEvent` |
+| `BrushMaterialSync.hpp` | `MaterialManager`, `SceneRenderer`, `VulkanApp`, `BrushMaterialSync` |
+| `BrushPreviewController.hpp` | `Brush3dManager`, `SceneRenderer`, `VulkanApp`, `BrushPreviewController` |
+| `BrushSdfFactory.hpp` | Free functions/constants in header |
+| `BrushUndoHistory.hpp` | `Octree`, `BrushUndoHistory` |
+| `CommandLine.hpp` | `CommandLineOptions` |
+| `DropletController.hpp` | `DropletRenderer`, `ParticlePhysicsSim`, `Settings`, `VulkanApp`, `World`, `DropletController` |
+| `FoliageLayerRange.hpp` | `FoliageLayerRange` |
+| `GpuProfiler.hpp` | `VulkanApp`, `GpuProfiler`, `Times` |
+| `LayerBrushHistory.hpp` | `LayerBrushHistory` |
+| `PendingRaymarchSamples.hpp` | `PendingRaymarchSamples` |
+| `ProceduralTextureLabGpu.hpp` | `VulkanApp`, `ProceduralTextureLabGpu` |
+| `RaymarchBuildResult.hpp` | `RaymarchBuildResult` |
+| `RaymarchSamplesResult.hpp` | `RaymarchSamplesResult` |
+| `SceneMaterialOverrides.hpp` | `VulkanApp`, `MaterialManager`, `SceneMaterialOverrides` |
+| `SingleInstanceLock.hpp` | `SingleInstanceLock` |
+| `VegetationSampler.hpp` | `MaterialVegetationContext`, `VegetationBucketData`, `VegetationBucket` |

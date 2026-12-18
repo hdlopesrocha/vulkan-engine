@@ -2,7 +2,7 @@
 #define SDF_PRIMITIVES_DISPATCH_GLSL
 
 // Dispatcher for the generic SDF primitive library. Each primitive lives in
-// its own file under sdf/primitives/; include those directly if a shader only
+// its own file under src/geometry/sdf/primitives/; include those directly if a shader only
 // needs a subset.
 
 #include "../../../types/SdfPrimitiveType.glsl"

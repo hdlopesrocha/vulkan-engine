@@ -545,7 +545,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
 
     // ── Unified debug views (IDs shared with the water path) ──
     // Canonical IDs live in includes/DebugModes.glsl (mirror of
-    // vulkan/includes/debug/DebugMode.hpp). Water-only views (sky/refraction/
+    // src/render/gpu/includes/debug/DebugMode.hpp). Water-only views (sky/refraction/
     // noise/displacement/thickness/absorption/caustics/depth/compose) fall
     // through to normal shading here; 0 = normal render.
     int debugMode = ubo.debugMode;
@@ -838,7 +838,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     if (debugMode == DEBUG_MODE_TESS_HEAT) {
         // Tessellation-level heatmap (tess levels / 16: black = 1 inactive,
         // blue→green→red = increasing subdivision). Proves per-fragment which
-        // materials/distances actually subdivide.
+        // src/geometry/materials/distances actually subdivide.
         float t = clamp(fragTessLevel.x, 0.0, 4.0);
         vec3 heat = mix(vec3(0.0), vec3(0.0, 0.0, 1.0), clamp(t * 4.0, 0.0, 1.0));
         heat = mix(heat, vec3(0.0, 1.0, 0.0), clamp((t - 0.25) * 4.0, 0.0, 1.0));

@@ -133,5 +133,5 @@ layout(std430, set = 0, binding = 7) readonly buffer WaterParamsBlock {
     WaterParams waterParams[];
 };
 
-// waterParamsNamed() lives with WaterParamsNamed (types/WaterParamsNamed.glsl)
+// waterParamsNamed() lives with WaterParamsNamed (src/core/types/WaterParamsNamed.glsl)
 // so stages that cannot include this file can still decode the packed block.

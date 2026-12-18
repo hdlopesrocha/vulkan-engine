@@ -2,7 +2,7 @@
 #define SDF_OP_TYPE_GLSL
 
 // CSG / blending operator encoded in SdfDefinition::meta.y.
-// CPU twin: sdf/types/SdfOpType.hpp (SdfOpType).
+// CPU twin: src/geometry/sdf/types/SdfOpType.hpp (SdfOpType).
 #define SDF_OP_UNION 0u
 #define SDF_OP_INTERSECTION 1u
 #define SDF_OP_SUBTRACTION 2u

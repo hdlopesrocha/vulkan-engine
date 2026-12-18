@@ -2,7 +2,7 @@
 #define SDF_GLYPH_RECORD_GLSL
 
 // Per-glyph atlas record (std430, 48 B). Single definition shared with the
-// CPU scene builder: sdf/types/SdfGlyphRecord.hpp — identical layout, names
+// CPU scene builder: src/geometry/sdf/types/SdfGlyphRecord.hpp — identical layout, names
 // and offsets.
 // Offset table:
 //   atlasRect 0, localBounds 16, params 32.

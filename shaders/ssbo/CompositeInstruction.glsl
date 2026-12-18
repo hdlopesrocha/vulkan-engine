@@ -2,7 +2,7 @@
 #define COMPOSITE_INSTRUCTION_GLSL
 
 // std430 struct of scalars: base alignment 4, array stride 20 bytes.
-// Mirrors vulkan/ssbo/CompositeInstruction.hpp.
+// Mirrors src/render/gpu/ssbo/CompositeInstruction.hpp.
 struct CompositeInstruction {
     uint opcode;
     uint operandStart;

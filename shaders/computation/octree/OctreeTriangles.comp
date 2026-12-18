@@ -2,7 +2,7 @@
 #extension GL_EXT_scalar_block_layout : enable
 
 // GPU port of the adaptive Surface-Nets topology walker
-// (Octree::iterateTriangles in space/Octree.cpp).
+// (Octree::iterateTriangles in src/geometry/octree/Octree.cpp).
 //
 // The CPU walker is hierarchical: every cell at targetLod scans its 12 edges,
 // collectBreaks() recursively subdivides an edge by the cube bounds of the
@@ -24,7 +24,7 @@ layout(local_size_x = 64) in;
 // shader is the runtime's vertex-payload producer. OctreeVirtualRefine.comp
 // may replace the position with a refined result first (currently a no-op).
 #include "../../includes/octree/SdfCell.glsl"
-// Terrain material classification (utils/LandBrush.cpp ported to the GPU).
+// Terrain material classification (src/geometry/octree/terrain/LandBrush.cpp ported to the GPU).
 #include "../../includes/octree/LandBrush.glsl"
 
 layout(set = 0, binding = 0,  scalar) readonly buffer InSdf0  { vec4 sdf0[]; };
@@ -56,7 +56,7 @@ layout(set = 0, binding = 8, scalar) buffer Counters {
 // vertex payload exactly once. `nodeWritten` is cleared with vkCmdFillBuffer
 // before the dispatch, so atomicExchange() elects one writer per surface node
 // even though many triangle corners reference it. The pool element is the
-// renderer's 64-byte Vertex (see math/Vertex.hpp):
+// renderer's 64-byte Vertex (see src/core/math/Vertex.hpp):
 //   vec4[0] position.xyz | color.x
 //   vec4[1] color.yz | texCoord.xy
 //   vec4[2] normal.xyz | brushIndex bits
@@ -111,12 +111,12 @@ const int DISCARD_BRUSH = -1;
 const uint INVALID_ID = 0xFFFFFFFFu;
 #define INF (uintBitsToFloat(0x7F800000u))
 
-// CUBE_CORNERS convention: bit2 = x, bit1 = y, bit0 = z (math/Common.hpp).
+// CUBE_CORNERS convention: bit2 = x, bit1 = y, bit0 = z (src/core/math/Common.hpp).
 const vec3 CORNERS[8] = vec3[](
     vec3(0, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0), vec3(0, 1, 1),
     vec3(1, 0, 0), vec3(1, 0, 1), vec3(1, 1, 0), vec3(1, 1, 1)
 );
-// SDF_EDGES (sdf/SDF.hpp).
+// SDF_EDGES (src/geometry/sdf/SDF.hpp).
 const ivec2 EDGES[12] = ivec2[](
     ivec2(0, 1), ivec2(1, 3), ivec2(2, 3), ivec2(0, 2),
     ivec2(4, 5), ivec2(5, 7), ivec2(6, 7), ivec2(4, 6),
@@ -934,7 +934,7 @@ void residentWriteVertex(uint slot, vec3 p, vec3 n, int brush, vec3 h, int type,
     // Triplanar/ProjectionX/Y/Z, the authored UV for Custom), read by the shader.
     const vec2 data = nodeDataIn;
     const uint o = (pc.vertexBase + slot) * 4u;
-    // Vertex layout (math/Vertex.hpp), 4 x vec4 = 64 bytes:
+    // Vertex layout (src/core/math/Vertex.hpp), 4 x vec4 = 64 bytes:
     //   position.xyz | color.x
     //   color.yz    | texCoord.xy
     //   normal.xyz  | brushIndex

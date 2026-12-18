@@ -1,0 +1,3897 @@
+#include "src/app/MyApp.hpp"
+#include <zlib.h>
+#include "src/world/scenes/MainSceneLoader.hpp"
+#include "src/world/scenes/LisbonLoader.hpp"
+
+#include "src/core/math/geometry/Transformation.hpp"
+#include "src/world/trees/TreeLightEmitter.hpp"
+#include "src/world/scenes/TestObjectCatalog.hpp"
+#include "src/world/scenes/SceneCameraPose.hpp"
+
+namespace {
+uint64_t hashLabStudio(const LabStudioSettings& s) {
+    uint64_t h = 1469598103934665603ull;
+    auto mixBytes = [&](const void* data, size_t n) {
+        const auto* bytes = static_cast<const uint8_t*>(data);
+        for (size_t i = 0; i < n; ++i) {
+            h ^= bytes[i];
+            h *= 1099511628211ull;
+        }
+    };
+    auto mixFloat = [&](float v) { mixBytes(&v, sizeof(v)); };
+    auto mixVec3 = [&](const glm::vec3& v) {
+        mixFloat(v.x); mixFloat(v.y); mixFloat(v.z);
+    };
+    auto mixLight = [&](const LabStudioLight& l) {
+        mixBytes(&l.enabled, sizeof(l.enabled));
+        mixBytes(&l.point, sizeof(l.point));
+        mixFloat(l.intensity); mixVec3(l.color);
+        mixFloat(l.azimuthDeg); mixFloat(l.elevationDeg);
+        mixVec3(l.position); mixFloat(l.range); mixVec3(l.attenuation);
+    };
+    mixLight(s.key); mixLight(s.fill); mixLight(s.rim);
+    mixFloat(s.rigRotationDeg); mixVec3(s.ambientColor);
+    mixFloat(s.ambientIntensity); mixVec3(s.backgroundColor);
+    mixVec3(s.zenithColor); mixBytes(&s.shadows, sizeof(s.shadows));
+    return h;
+}
+}  // namespace
+
+
+// Build the {onAdded, onDeleted} renderer lambdas for one main-scene space
+// (solid or water). Returns the pair of renderer-side lambdas; the caller
+// wires them behind a UniqueChangeCollector dedup stage and dispatches on the
+// main thread.
+std::pair<Octree::OctreeNodeDataHandler, Octree::OctreeNodeDataHandler> build(SceneRenderer* renderer, VulkanApp* app, Scene* scene,
+              Layer::Id layer, ThreadPool* genPool, const PublishTarget& target) {
+
+    // Solid/Water terrain is consumed directly by the SDF raymarch table: the
+    // octree shape only has to materialize its SDF nodes. No chunk topology
+    // pass runs, no vertex/index span is reserved and no VBO/IBO is written
+    // for these layers. Video layers keep their dedicated textured renderer.
+    Layer* layerObj = scene ? scene->findLayer(layer) : nullptr;
+    const bool raymarchOnlyLayer =
+        layerObj && layerObj->renderer() != LayerRendererType::Video;
+
+    Octree::OctreeNodeDataHandler onAdded = [renderer, app, scene, layer, genPool, target, raymarchOnlyLayer](const OctreeNodeData& nd) {
+        NodeID nid = reinterpret_cast<NodeID>(nd.node);
+
+        if (raymarchOnlyLayer) {
+            // Terrain never touches the chunk mesh pools. processNodeLayer()
+            // takes its raymarch-only branch: debug overlays plus the
+            // disposable CPU surface queued for vegetation placement.
+            OctreeNodeData nodeCopy = nd;
+            renderer->processNodeLayer(
+                *scene, layer, nid, nodeCopy,
+                [](Layer::Id, NodeID, const LoDMesh&) {},
+                genPool);
+            return;
+        }
+
+        ChunkManager::ChunkId cid = static_cast<ChunkManager::ChunkId>(nid);
+
+        // SDF debug cubes are collected inside SceneRenderer::processNodeLayer
+        // via scene.requestSDFCubes (mirrors the solid mesh walk) — no separate
+        // marker pass needed here.
+        // Phase 1: mark dirty and begin build IMMEDIATELY when the octree
+        // change is detected (before tessellation is dispatched to the
+        // worker pool). This transitions Clean → Queed → BuildingCPU.
+        if (renderer->world()) {
+            renderer->world()->chunkManager().markDirty(cid, nd.node->version);
+            renderer->world()->chunkManager().beginBuild(cid);
+        }
+
+        OctreeNodeData nodeCopy = nd;
+        // Single-mesh handler: each chunk emits exactly one LoDMesh and it is
+        // queued as its own entry — the consumer publishes it into the chunk's
+        // stable slot.
+        renderer->processNodeLayer(*scene, layer, nid, nodeCopy,
+            [renderer, cid, nodeCopy, target](Layer::Id layer_, NodeID nid_, const LoDMesh& lodMesh) {
+                // Every published chunk is GPU-resident. There is no host-side
+                // vertex mirror; an invalidation without a live slot is dropped.
+                if (lodMesh.gpuSlot == UINT32_MAX) {
+                    return;
+                }
+                // lodMesh.lod is the 0-based band level (chunkLod - 1); the
+                // stored chunkLod is 1-based. finishBuild only when the mesh is
+                // the added node's own rung.
+                if (nodeCopy.node->getChunkLod() == lodMesh.lod + 1) {
+                    // Phase 3: tessellation complete on a worker thread. The
+                    // chunk mesh is complete; only the octree version is
+                    // tracked here — GPU data goes through slots.
+                    if (renderer->world()) {
+                        renderer->world()->chunkManager().finishBuild(cid, lodMesh.version);
+                    }
+                }
+                // Phase 4: Queue for main-thread GPU upload. The map is keyed
+                // by the emitting octree node id (one entry per octree node;
+                // pushing again for the same node overwrites in place, so the
+                // last tessellation result wins).
+                std::lock_guard<std::mutex> lock(target.queueMutex);
+                target.meshData[nid_] = {layer_, nid_, lodMesh, nodeCopy};
+            },
+            genPool);
+    };
+
+    Octree::OctreeNodeDataHandler onDeleted = [renderer, app, scene, target, raymarchOnlyLayer](const OctreeNodeData& nd) {
+        NodeID nid = reinterpret_cast<NodeID>(nd.node);
+
+        if (raymarchOnlyLayer) {
+            // No chunk slot/dedup record exists for an SDF-only terrain node;
+            // just drop any retained debug-overlay records for its address.
+            if (renderer->debugCubeRenderer) renderer->debugCubeRenderer->removeCubeForNode(nid);
+            if (renderer->debugSDFRenderer) renderer->debugSDFRenderer->removeCubesForNode(nid);
+            return;
+        }
+
+        // Forget the node's tessellation dedupe record: the node memory may be
+        // reused, and a stale entry would suppress re-tessellation of the new
+        // occupant.
+        if (auto* ls = dynamic_cast<LocalScene*>(scene)) {
+            ls->noteDeletedNode(static_cast<uintptr_t>(nid));
+        }
+
+        if (renderer->world()) {
+            // One slot per chunk: defer the chunk's single slot until its
+            // matching re-publish completes (or it ages out in
+            // processPendingMeshes). Don't free immediately — the octree node
+            // is reused on edit (same NodeID), so republishing the chunk
+            // updates the slot in place and consumes this entry.
+            const ChunkManager::ChunkId base = static_cast<ChunkManager::ChunkId>(nid);
+            uint32_t sidx = renderer->world()->chunkManager().getSlotIndex(base);
+            if (sidx == UINT32_MAX) {
+                // Coarse ancestor cells are not tracked by the ChunkManager
+                // (only frontier chunks are); resolve their slot through the
+                // scene chunk map recorded at publish time.
+                std::lock_guard<std::recursive_mutex> lock(target.chunksMutex);
+                auto it = target.chunks.find(nid);
+                if (it != target.chunks.end()) {
+                    sidx = it->second.meshId;
+                    target.chunks.erase(it);
+                }
+            }
+            if (sidx != UINT32_MAX) {
+                target.deferredSlots[nid] = {sidx, app->getCurrentFrame()};
+            }
+            renderer->world()->chunkManager().removeChunk(base);
+            if (renderer->debugCubeRenderer) renderer->debugCubeRenderer->removeCubeForNode(nid);
+            if (renderer->debugSDFRenderer) renderer->debugSDFRenderer->removeCubesForNode(nid);
+            if (renderer->sdfRenderer) {
+                renderer->sdfRenderer->removeLavaChunk(static_cast<uintptr_t>(nid));
+            }
+            return;
+        }
+    };
+    return { onAdded, onDeleted };
+}
+
+// ── Setup-phase alerts ────────────────────────────────────────────────────
+// Each setup step below announces itself through the shared alert front end
+// in sounds/ once it has completed. sounds/alert.sh honors ALERT_MODE (tts by
+// default, notify for an OS notification, both in parallel, or off): in TTS
+// mode it enqueues the checked-in mp3 synchronously on sounds/play.sh (queue
+// order == call order) and leaves playback to a detached drainer, so app and
+// build voices serialize instead of overlapping; notifications are dispatched
+// immediately and independently. This is the same front end the Makefile
+// alerts use, so app and build alerts follow one configuration. No-op when
+// the sounds folder is missing (e.g. a standalone copy of bin/).
+void playSetupAlert(const char* name) {
+    namespace fs = std::filesystem;
+    static const fs::path script = [] {
+        std::error_code ec;
+        for (const char* candidate : {"../sounds/alert.sh", "sounds/alert.sh"})
+            if (fs::exists(candidate, ec)) return fs::weakly_canonical(candidate, ec);
+        return fs::path{};
+    }();
+    if (script.empty()) return;
+
+    std::string cmd = "sh '" + script.string() + "' '" + name + "'";
+    cmd += " </dev/null >/dev/null 2>&1";
+    // Best-effort: a failed spawn must not affect startup, but keep the result
+    // checked so a broken sounds/ script is at least visible in the log.
+    const int spawnResult = std::system(cmd.c_str());
+    if (spawnResult != 0) {
+        std::cerr << "[Alert] failed to dispatch alert '" << name
+                  << "' (system returned " << spawnResult << ")\n";
+    }
+}
+
+// Linear-interpolation percentile (p in 0..100) over a copy of `values`;
+// empty input returns 0. Only the shutdown [Bench] summary calls it (T9), so
+// the copy and the O(n log n) sort never touch the per-frame record path.
+double percentile(std::vector<double> values, double p) {
+    if (values.empty()) return 0.0;
+    std::sort(values.begin(), values.end());
+    if (values.size() == 1) return values.front();
+    const double rank = static_cast<double>(values.size() - 1) * (p / 100.0);
+    const size_t low = static_cast<size_t>(std::floor(rank));
+    const size_t high = static_cast<size_t>(std::ceil(rank));
+    if (low == high) return values[low];
+    return values[low] +
+           (values[high] - values[low]) * (rank - static_cast<double>(low));
+}
+
+int main(int argc, char** argv) {
+    app::raiseRealtimePriorityLimit();
+    const app::CommandLineOptions options = app::parseCommandLine(argc, argv);
+    app::applyCommandLineToEnvironment(options);
+
+    // One running instance owns the GPU, window and audio at a time. A second
+    // launch blocks here until the current instance exits, then continues with
+    // its own window; the kernel releases the lock even after a crash.
+    app::SingleInstanceLock instanceLock;
+    instanceLock.acquire();
+
+    try {
+        MyApp app;
+        app.remoteEndpoint = options.remoteEndpoint;
+        app.remoteDisabled = options.remoteDisabled;
+        app.run();
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << "Fatal error: " << e.what() << std::endl;
+        return 1;
+    }
+}
+
+
+uint64_t MyApp::raymarchLayerSignature() const {
+    if (!world) return 0;
+    const Scene& scene = world->activeScene();
+    // FNV-1a over the layer list shape. IDs are stable handles; the octree
+    // pointer catches a layer re-created with the same id.
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&h](uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ull;
+    };
+    mix(scene.layerCount());
+    for (size_t i = 0; i < scene.layerCount(); ++i) {
+        const Layer* l = scene.layerAt(i);
+        if (!l) {
+            mix(0xffffffffu);
+            continue;
+        }
+        mix(static_cast<uint64_t>(static_cast<uint32_t>(l->id())));
+        mix(l->enabled() ? 1u : 0u);
+        mix(static_cast<uint64_t>(l->renderer()));
+        mix(reinterpret_cast<uintptr_t>(l->octree()));
+    }
+    // Late-bound scene forest: the tree octrees are stamped by a background
+    // worker, so the layer list/pointers above do not change when a unit
+    // attaches. This revision bumps once when the far batch lands, giving the
+    // table one rebuild after the forest is settled (the near unit's cards and
+    // impostors already attached without needing the SDF table).
+    if (const auto* local = dynamic_cast<const LocalScene*>(&scene)) {
+        mix(local->sceneForestRevision());
+    }
+    return h;
+}
+
+void MyApp::markRaymarchDirtyRegion(Layer::Id layer, const glm::vec3& min,
+                                    const glm::vec3& max) {
+    if (layer < 0 || raymarchFullRebuild_) return; // full walk already covers it
+    RaymarchDirtyRegion& region = raymarchDirtyRegion_;
+    if (!region.valid) {
+        region.layer = layer;
+        region.min = min;
+        region.max = max;
+        region.valid = true;
+        region.wholeLayer = false;
+        return;
+    }
+    if (region.layer != layer) {
+        // One splice can only rebuild one contiguous slice; two edited layers
+        // before the same revision need the full walk.
+        markRaymarchWorldDirty();
+        return;
+    }
+    region.min = glm::min(region.min, min);
+    region.max = glm::max(region.max, max);
+}
+
+void MyApp::markRaymarchDirtySphere(Layer::Id layer, const glm::vec3& center,
+                                    float radius) {
+    const glm::vec3 extent(glm::max(radius, 0.0f));
+    markRaymarchDirtyRegion(layer, center - extent, center + extent);
+}
+
+void MyApp::markRaymarchWholeLayerDirty(Layer::Id layer) {
+    if (layer < 0 || raymarchFullRebuild_) return;
+    RaymarchDirtyRegion& region = raymarchDirtyRegion_;
+    if (region.valid && region.layer != layer) {
+        markRaymarchWorldDirty();
+        return;
+    }
+    region.layer = layer;
+    region.valid = true;
+    region.wholeLayer = true;
+}
+
+void MyApp::markRaymarchWorldDirty() {
+    raymarchFullRebuild_ = true;
+    raymarchDirtyRegion_ = RaymarchDirtyRegion{};
+    raymarchFirstBuildWait_ = 0.0f;
+}
+
+void MyApp::waitForRaymarchBuild() {
+    if (raymarchBuildFuture_.valid()) {
+        try {
+            (void)raymarchBuildFuture_.get();
+        } catch (const std::exception& e) {
+            std::cerr << "[raymarch] build worker failed: " << e.what() << std::endl;
+        } catch (...) {
+            std::cerr << "[raymarch] build worker failed (unknown)" << std::endl;
+        }
+    }
+    waitForRaymarchSamples();
+}
+
+void MyApp::waitForRaymarchSamples() {
+    if (raymarchSamplesFuture_.valid()) {
+        try {
+            (void)raymarchSamplesFuture_.get();
+        } catch (const std::exception& e) {
+            std::cerr << "[raymarch] sample worker failed: " << e.what() << std::endl;
+        } catch (...) {
+            std::cerr << "[raymarch] sample worker failed (unknown)" << std::endl;
+        }
+    }
+    raymarchPendingSamples_.reset();
+}
+
+void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
+    if (!job || !job->table) return;
+    if (raymarchSamplesFuture_.valid()) {
+        // Keep only the newest request; the old table's samples are stale.
+        raymarchPendingSamples_ = std::move(job);
+        return;
+    }
+    auto table = std::move(job->table);
+    auto previous = std::move(job->previous);
+    const RaymarchDirtyRegion dirty = job->dirty;
+    const bool scoped = job->scoped;
+    const uint64_t generation = job->generation;
+    raymarchSamplesFuture_ = std::async(
+        std::launch::async,
+        [table = std::move(table), previous = std::move(previous), dirty, scoped,
+         generation, vegContext = vegetationContext_.get()]() {
+            RaymarchSamplesResult result;
+            result.generation = generation;
+            const auto sampleStart = std::chrono::steady_clock::now();
+            buildVegetationSamples(*table, previous, dirty, scoped,
+                                   result.buckets, result.totalSamples,
+                                   result.grassPatches, result.sampledPatches,
+                                   result.dirtyBuckets, result.replacedBuckets,
+                                   result.reusedPrevious, vegContext);
+            result.sampleMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - sampleStart).count();
+            result.bucketCount = result.buckets ? result.buckets->size() : 0;
+            return result;
+        });
+}
+
+void MyApp::pollRaymarchSamples() {
+    if (raymarchSamplesFuture_.valid() &&
+        raymarchSamplesFuture_.wait_for(std::chrono::seconds(0)) ==
+            std::future_status::ready) {
+        RaymarchSamplesResult result;
+        try {
+            result = raymarchSamplesFuture_.get();
+        } catch (const std::exception& e) {
+            std::cerr << "[raymarch] sample worker failed: " << e.what()
+                      << std::endl;
+        } catch (...) {
+            std::cerr << "[raymarch] sample worker failed (unknown)" << std::endl;
+        }
+        if (result.generation != 0 &&
+            result.generation == raymarchTable_.version) {
+            raymarchSamples_ = std::move(result.buckets);
+            raymarchSampleTotal_ = result.totalSamples;
+            if (result.dirtyBuckets == 0 && !result.reusedPrevious) {
+                raymarchGrassPatches_ = result.grassPatches;
+                raymarchSampledPatches_ = result.sampledPatches;
+            }
+            generateVegetationFromRaymarchTable();
+            std::string sampleScope;
+            if (result.reusedPrevious) {
+                sampleScope = "reused previous set";
+            } else if (result.dirtyBuckets > 0) {
+                sampleScope = "scoped " +
+                    std::to_string(result.replacedBuckets) + "/" +
+                    std::to_string(result.dirtyBuckets) + " buckets replaced";
+            } else {
+                sampleScope = "full";
+            }
+            std::cout << "[raymarch] samples revision " << result.generation
+                      << ": " << raymarchSampleTotal_ << " samples, sample "
+                      << result.sampleMs << " ms (" << sampleScope
+                      << "), buckets " << result.bucketCount << std::endl;
+        }
+    }
+    if (!raymarchSamplesFuture_.valid() && raymarchPendingSamples_) {
+        startRaymarchSamples(std::move(raymarchPendingSamples_));
+    }
+}
+
+void MyApp::refreshRaymarchTable(float deltaTime) {
+    if (!sceneRenderer || !sceneRenderer->octreeRaymarchRenderer) return;
+    OctreeRaymarchRenderer& renderer = *sceneRenderer->octreeRaymarchRenderer;
+
+    // Consume completed stage-2 grass work before starting a new table build.
+    pollRaymarchSamples();
+
+    // Consume a completed worker build first. The table and grass samples are
+    // produced off the render thread; only the swap, upload and enqueue happen
+    // here. A build that finished for an older generation is discarded.
+    if (raymarchBuildFuture_.valid()) {
+        if (raymarchBuildFuture_.wait_for(std::chrono::seconds(0)) !=
+            std::future_status::ready) {
+            return;
+        }
+        RaymarchBuildResult result;
+        try {
+            result = raymarchBuildFuture_.get();
+        } catch (const std::exception& e) {
+            std::cerr << "[raymarch] build worker failed: " << e.what() << std::endl;
+            return;
+        } catch (...) {
+            std::cerr << "[raymarch] build worker failed (unknown)" << std::endl;
+            return;
+        }
+        if (result.generation == raymarchBuildGeneration_ && !useRemote) {
+            const auto publishStart = std::chrono::steady_clock::now();
+            // Ping-pong: the worker's table becomes current and the old table
+            // becomes the next build target, keeping its vector capacity.
+            std::swap(raymarchTable_, raymarchBuildTable_);
+            raymarchTable_.version = ++raymarchTableVersion_;
+            // Keep the next build target at least as large as the table just
+            // published. The two-table swap then reuses capacity instead of
+            // regrowing 74 MB from the 32k seed on every edit.
+            if (raymarchBuildTable_.nodes.capacity() <
+                raymarchTable_.nodes.size()) {
+                raymarchBuildTable_.nodes.reserve(raymarchTable_.nodes.size());
+            }
+            raymarchTableView_.reset();
+            // Publish into this frame's slot now; the other slots version-check
+            // on their next use (upload() is a no-op when the revision matches).
+            const auto uploadStart = std::chrono::steady_clock::now();
+            renderer.upload(getCurrentFrame(), raymarchTable_);
+            const double uploadMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - uploadStart).count();
+            const double publishMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - publishStart).count();
+            // Stage 2 starts from an immutable copy, so the render thread is
+            // free to publish the table and keep drawing while grass is
+            // sampled. The previous published set stays live until then.
+            auto job = std::make_unique<PendingRaymarchSamples>();
+            job->table = result.sampleTable;
+            job->previous = result.previousSamples
+                                ? result.previousSamples
+                                : raymarchSamples_;
+            job->dirty = result.dirty;
+            job->generation = raymarchTable_.version;
+            job->scoped = result.scoped;
+            const bool samplesPending = static_cast<bool>(job->table);
+            if (samplesPending) startRaymarchSamples(std::move(job));
+            if (surfaceMappingManager_ && world) {
+                Scene& activeScene = world->activeScene();
+                std::vector<std::shared_ptr<Octree>> solidOctrees;
+                for (size_t li = 0; li < activeScene.layerCount(); ++li) {
+                    Layer* layer = activeScene.layerAt(li);
+                    if (!layer || !layer->enabled()) continue;
+                    if (layer->renderer() != LayerRendererType::Solid) continue;
+                    std::shared_ptr<Octree> tree = layer->octreeRef();
+                    if (tree && tree->root) solidOctrees.push_back(std::move(tree));
+                }
+                const bool scopedDirty = result.dirty.valid &&
+                                         !result.dirty.wholeLayer &&
+                                         result.mode == RaymarchBuildMode::Incremental;
+                surfaceMappingManager_->notifySceneRevision(
+                    raymarchTable_.version,
+                    !scopedDirty && result.mode != RaymarchBuildMode::Incremental,
+                    scopedDirty, result.dirty.min, result.dirty.max, solidOctrees);
+            }
+            std::cout << "[raymarch] published revision " << raymarchTable_.version
+                      << ": " << raymarchTable_.nodes.size() << " nodes, build "
+                      << result.buildMs << " ms ("
+                      << (result.mode == RaymarchBuildMode::Incremental
+                              ? "incremental" : "full")
+                      << "), publish " << publishMs << " ms (upload "
+                      << uploadMs << " ms), "
+                      << (samplesPending ? "samples pending" : "no samples");
+            // The 65 MB FNV scan is a gate diagnostic, not a release cost.
+            if (std::getenv("VULKAN_RAYMARCH_VERIFY") != nullptr) {
+                std::cout << ", table hash "
+                          << octreeRaymarchTableHash(raymarchTable_);
+            }
+            std::cout << std::endl;
+        }
+    }
+
+    // S2: the table is walked from the octree. Never read it while the content
+    // worker owns the tree; contentReady gates the empty pre-content state.
+    if (sceneContentLoading() || !sceneContentReady()) return;
+    // Remote scenes stream chunk records and carry no local octree SDFs, so
+    // there is nothing to march. There is no raster terrain fallback.
+    if (!world || useRemote) return;
+
+    const uint64_t sig = raymarchLayerSignature();
+    if (!raymarchSignaturePrimed_ || sig != raymarchLayerSignature_) {
+        const bool firstBuild = !raymarchSignaturePrimed_;
+        raymarchLayerSignature_ = sig;
+        raymarchSignaturePrimed_ = true;
+        raymarchDirty_ = true;
+        // The layer list changed (load/tab switch/add/remove/re-renderer):
+        // the slices are no longer a common base, so force the full walk. The
+        // first build after content load starts immediately; later changes
+        // keep the short debounce so a rebuild burst coalesces.
+        markRaymarchWorldDirty();
+        raymarchDirtyTime_ = firstBuild ? 1.0f : 0.0f;
+    }
+    if (!raymarchDirty_) return;
+    // Phase 2: avoid a terrain-only first revision that the tree publish
+    // immediately invalidates. The grace is bounded so a slow or stuck tree
+    // build cannot hide the terrain indefinitely.
+    if (raymarchTable_.version == 0 && globalTrees_ &&
+        (globalTrees_->building() ||
+         (globalTrees_->complete() && !globalTrees_->published())) &&
+        raymarchFirstBuildWait_ < 3.0f) {
+        raymarchFirstBuildWait_ += std::max(deltaTime, 0.0f);
+        return;
+    }
+    raymarchDirtyTime_ += std::max(deltaTime, 0.0f);
+    if (raymarchDirtyTime_ < 0.4f) return;
+    if (raymarchBuildFuture_.valid()) return; // one build in flight
+
+    raymarchDirty_ = false;
+    raymarchDirtyTime_ = 0.0f;
+    raymarchFirstBuildWait_ = 0.0f;
+    const uint64_t generation = ++raymarchBuildGeneration_;
+    // The scene outlives the build: reset/tab-switch paths join the future
+    // before touching the tree or destructing the scene.
+    Scene& scene = world->activeScene();
+    const size_t maxNodes = renderer.maxNodes();
+    // Consume the recorded edit scope. The worker owns the snapshot from here;
+    // edits that land while it runs accumulate in raymarchDirtyRegion_ for the
+    // next revision (a different layer invalidates the region -> full build).
+    const bool fullBuild = raymarchFullRebuild_;
+    const RaymarchDirtyRegion dirty =
+        fullBuild ? RaymarchDirtyRegion{} : raymarchDirtyRegion_;
+    raymarchFullRebuild_ = false;
+    raymarchDirtyRegion_ = RaymarchDirtyRegion{};
+    // Immutable snapshot for the scoped vegetation merge: only the pointer is
+    // copied, the bucket payloads stay shared with the published set.
+    std::shared_ptr<const std::vector<VegetationBucket>> previousSamples =
+        raymarchSamples_;
+    raymarchBuildTable_.version = 0;
+    raymarchBuildFuture_ = std::async(
+        std::launch::async,
+        [this, &scene, maxNodes, generation, dirty, previousSamples]() {
+            RaymarchBuildResult result;
+            result.generation = generation;
+            const auto buildStart = std::chrono::steady_clock::now();
+            LocalScene* localScene = dynamic_cast<LocalScene*>(&scene);
+            if (localScene != nullptr && dirty.valid) {
+                // The ping-pong build target holds the revision before the
+                // last publish, not the current one. Start every incremental
+                // revision from the exact published table: the dirty slice
+                // rebuild then splices onto the current state, not a stale
+                // base (a copy is ~65 MB, an order of magnitude below the
+                // saved full walk).
+                raymarchBuildTable_ = raymarchTable_;
+                raymarchBuildTable_.version = 0;
+                result.mode = localScene->buildRaymarchTableIncremental(
+                    raymarchBuildTable_, maxNodes, dirty);
+                result.ok = !raymarchBuildTable_.nodes.empty();
+            } else {
+                raymarchBuildTable_.version = 0;
+                result.ok = scene.buildRaymarchTable(raymarchBuildTable_, maxNodes);
+                result.mode = RaymarchBuildMode::Full;
+            }
+            result.buildMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - buildStart).count();
+            result.dirty = dirty;
+            result.scoped =
+                result.mode == RaymarchBuildMode::Incremental && dirty.valid &&
+                previousSamples && !previousSamples->empty();
+            result.previousSamples = previousSamples;
+            // Immutable stage-2 input: the render thread swaps the built table
+            // into raymarchTable_ while the grass worker reads this copy.
+            if (result.ok)
+                result.sampleTable =
+                    std::make_shared<const OctreeRaymarchTable>(raymarchBuildTable_);
+            return result;
+        });
+}
+
+bool MyApp::treeFamilyEnabled(treebiome::Family family) const {
+    switch (family) {
+        case treebiome::Family::Cork: return settings.corkTreesEnabled;
+        case treebiome::Family::Eucalyptus: return settings.eucalyptusTreesEnabled;
+        case treebiome::Family::Pine: return settings.pineTreesEnabled;
+        default: return true;
+    }
+}
+
+void MyApp::refreshTreeImpostorAssets() {
+    if (!world || !sceneRenderer || !sceneRenderer->treeImpostorRenderer) return;
+    Scene& scene = world->activeScene();
+    std::vector<Layer::Id> live;
+    live.reserve(scene.layerCount());
+    for (size_t i = 0; i < scene.layerCount(); ++i) {
+        Layer* layer = scene.layerAt(i);
+        if (!layer) continue;
+        live.push_back(layer->id());
+        // Render and Impostor are independent gates. A family disabled in the
+        // settings draws neither representation.
+        bool renderEnabled = layer->enabled();
+        bool impostorEnabled = layer->impostorEnabled();
+        if (isTreeLayer(layer->id())) {
+            const auto family = static_cast<treebiome::Family>(
+                treeFamilyOfLayer(layer->id()));
+            if (!treeFamilyEnabled(family)) {
+                renderEnabled = false;
+                impostorEnabled = false;
+            }
+        }
+        std::shared_ptr<const LayerImpostor> asset = layer->impostor();
+        sceneRenderer->treeImpostorRenderer->setLayerImpostor(
+            this, layer->id(), std::move(asset), impostorEnabled, renderEnabled);
+    }
+    sceneRenderer->treeImpostorRenderer->retainLayers(this, live);
+}
+
+void MyApp::updateTreeRealLayer() {
+    // The real octree is populated once at content build time and never
+    // changes; the impostor only replaces its far view. Switching between the
+    // two therefore costs NOTHING here: the layer's SDF stays resident in the
+    // raymarch table (LocalScene::buildRaymarchTable keeps impostor layers)
+    // and this function only recomputes one visibility bit per frame. Do not
+    // toggle Layer::enabled() or dirty the table: that rebuilt the whole scene
+    // table and regenerated 550k grass samples on every hand-off (seconds).
+    if (!sceneRenderer || !sceneRenderer->octreeRaymarchRenderer) return;
+    OctreeRaymarchRenderer& raymarch = *sceneRenderer->octreeRaymarchRenderer;
+
+    // Always recompute from scratch: root indices are only stable within one
+    // table revision, so a stale bit could hide an unrelated layer.
+    uint32_t hiddenMask = 0;
+    std::unordered_set<Layer::Id> hiddenRealLayers;
+    if (world && !useRemote && !sceneContentLoading() && sceneContentReady()) {
+        // Cheap idempotent sync: picks up the Layers widget's impostor gate and
+        // any asset replaced by a content rebuild.
+        refreshTreeImpostorAssets();
+
+        Scene& scene = world->activeScene();
+        const glm::vec3 cameraPos = camera.getPosition();
+        std::vector<Layer::Id> live;
+        live.reserve(scene.layerCount());
+        for (size_t i = 0; i < scene.layerCount(); ++i) {
+            Layer* layer = scene.layerAt(i);
+            if (!layer) continue;
+            std::shared_ptr<const LayerImpostor> asset = layer->impostor();
+            if (!asset || asset->instances.empty()) continue;
+            live.push_back(layer->id());
+            const float handoff = std::max(
+                0.0f, asset->impostorDistance > 0.0f
+                          ? asset->impostorDistance
+                          : settings.impostorDistance);
+
+            // Render and Impostor are independent gates:
+            //   Render on,  Impostor off -> real geometry at every distance
+            //   Render off, Impostor on  -> billboard at every distance
+            //   Render on,  Impostor on  -> automatic near/far hand-off
+            //   both off                 -> neither representation
+            // A family disabled in the settings draws neither. Hide the real
+            // raymarch root here and let refreshTreeImpostorAssets() disable
+            // the billboards for the no-render cases.
+            const bool familyEnabled =
+                !isTreeLayer(layer->id()) ||
+                treeFamilyEnabled(static_cast<treebiome::Family>(
+                    treeFamilyOfLayer(layer->id())));
+            const bool renderEnabled = layer->enabled() && familyEnabled;
+            const bool impostorEnabled = layer->impostorEnabled() && familyEnabled;
+
+            auto hideRealRoot = [&]() {
+                hiddenRealLayers.insert(layer->id());
+                for (size_t r = 0; r < raymarchTable_.layerRoots.size() &&
+                                   r < 32u; ++r) {
+                    if (raymarchTable_.layerRoots[r].layerId == layer->id()) {
+                        hiddenMask |= 1u << r;
+                        break;
+                    }
+                }
+            };
+
+            if (!renderEnabled) {
+                // Render off: no real SDF at any distance. With Impostor on the
+                // billboard is the full representation; with both off nothing
+                // is drawn.
+                bool& realVisible = impostorRealVisible_[layer->id()];
+                realVisible = false;
+                hideRealRoot();
+                continue;
+            }
+            if (!impostorEnabled) {
+                // Render on, Impostor off: the real SDF owns every distance.
+                impostorRealVisible_[layer->id()] = true;
+                continue;
+            }
+
+            // Grove bounds: one layer can contain several distant groves, so a
+            // single layer-wide sphere is too coarse. The nearest instance is
+            // the conservative grove distance; if it is farther than the
+            // hand-off radius the whole root is outside the view's real
+            // geometry and can be dropped from this frame's root count.
+            float groveDistance = std::numeric_limits<float>::infinity();
+            for (const LayerImpostorInstance& inst : asset->instances) {
+                groveDistance = std::min(groveDistance,
+                                         glm::distance(cameraPos, inst.position));
+            }
+            if (!std::isfinite(groveDistance)) continue;
+
+            // Both gates on: hysteresis state is per layer. Real geometry owns
+            // everything within the impostor distance; the billboards own the
+            // rest. The reveal threshold sits just OUTSIDE the billboard cull
+            // distance (1.10x > 1.0x) so an approaching camera never sees a gap
+            // where the billboard is already culled but the SDF is still hidden.
+            bool& realVisible = impostorRealVisible_[layer->id()];
+            if (handoff <= 0.0f) {
+                realVisible = true;
+            } else if (!realVisible && groveDistance < handoff * 1.10f) {
+                realVisible = true;
+                std::cout << "[MyApp] real geometry shown (layer " << layer->id()
+                          << " '" << layer->name() << "', grove distance "
+                          << groveDistance << " m)\n";
+            } else if (realVisible && groveDistance > handoff * 1.30f) {
+                realVisible = false;
+                std::cout << "[MyApp] real geometry hidden (layer " << layer->id()
+                          << " '" << layer->name() << "', grove distance "
+                          << groveDistance << " m)\n";
+            }
+            if (realVisible) continue;
+            hideRealRoot();
+        }
+        // Drop hysteresis state for layers that no longer carry an impostor.
+        for (auto it = impostorRealVisible_.begin();
+             it != impostorRealVisible_.end();) {
+            if (std::find(live.begin(), live.end(), it->first) == live.end())
+                it = impostorRealVisible_.erase(it);
+            else
+                ++it;
+        }
+    }
+    raymarch.setHiddenRootMask(hiddenMask);
+    // Scene-forest roots are appended after terrain/water/landmarks. If the
+    // whole tail is hidden, shrink the root count so the shader loops do not
+    // visit those entries at all. Non-trailing hidden roots stay in the loop
+    // and are skipped by hiddenRootMask.
+    uint32_t visibleRootCount = std::min<uint32_t>(
+        static_cast<uint32_t>(raymarchTable_.layerRoots.size()), 32u);
+    while (visibleRootCount > 0 &&
+           (hiddenMask & (1u << (visibleRootCount - 1u)))) {
+        --visibleRootCount;
+    }
+    raymarch.setVisibleRootCount(visibleRootCount);
+
+    // The same trailing-tier rule applies to the leaf cards: when the real
+    // forest roots are hidden, their card tail is hidden with them. The
+    // impostor billboards own the distance. Card ranges follow scene layer
+    // order, so only a contiguous hidden tail can be trimmed.
+    if (sceneRenderer->foliageRenderer) {
+        uint32_t visibleCards =
+            sceneRenderer->foliageRenderer->instanceCount();
+        for (auto it = foliageLayerRanges_.rbegin();
+             it != foliageLayerRanges_.rend(); ++it) {
+            if (hiddenRealLayers.count(it->layer) == 0) break;
+            visibleCards = it->count > visibleCards
+                               ? 0u : visibleCards - it->count;
+        }
+        sceneRenderer->foliageRenderer->setVisibleInstanceCount(visibleCards);
+    }
+}
+
+void MyApp::refreshTreeFoliageAssets() {
+    if (!world || !sceneRenderer || !sceneRenderer->foliageRenderer) return;
+
+    Scene& scene = world->activeScene();
+    uint64_t signature = 1469598103934665603ull;
+    auto mix = [&signature](uint64_t value) {
+        signature ^= value;
+        signature *= 1099511628211ull;
+    };
+    for (size_t i = 0; i < scene.layerCount(); ++i) {
+        Layer* layer = scene.layerAt(i);
+        if (!layer) {
+            mix(0xffffffffu);
+            continue;
+        }
+        const std::shared_ptr<const LayerFoliage> asset = layer->foliage();
+        mix(static_cast<uint64_t>(layer->id()));
+        mix(asset ? asset->revision : 0u);
+        mix(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(asset.get())));
+    }
+    // The builder snapshot hash closes the load-time race the dirty flag alone
+    // cannot see: the loader stamps its own FoliageSettings copy, and an edit
+    // that lands while content is loading leaves every worker vector stale.
+    const uint64_t currentSettingsHash = foliage::hashSettings(settings.foliage);
+    mix(currentSettingsHash);
+    if (signature == foliageAssetSignature_ && !foliageSettingsDirty_) return;
+    foliageAssetSignature_ = signature;
+    const bool settingsDirty = foliageSettingsDirty_;
+    foliageSettingsDirty_ = false;
+
+    foliageLayerRanges_.clear();
+    struct PendingLayer {
+        Layer::Id id = -1;
+        const std::vector<foliage::FoliageInstance>* cards = nullptr;
+        const std::vector<Transformation>* trees = nullptr;
+    };
+    std::vector<PendingLayer> pending;
+    pending.reserve(scene.layerCount());
+    std::vector<std::shared_ptr<const std::vector<foliage::FoliageInstance>>>
+        rebuiltCards;
+    rebuiltCards.reserve(scene.layerCount());
+    size_t treeLayers = 0;
+    size_t reusedLayers = 0;
+    size_t rebuiltLayers = 0;
+    size_t treeInstances = 0;
+
+    const auto cardBuildStart = std::chrono::steady_clock::now();
+    for (size_t i = 0; i < scene.layerCount(); ++i) {
+        Layer* layer = scene.layerAt(i);
+        if (!layer) continue;
+        const std::shared_ptr<const LayerFoliage> asset = layer->foliage();
+        if (!asset || !asset->tree || asset->transforms.empty()) continue;
+        ++treeLayers;
+        // A forest layer carries one shared card set for its model. TestScene
+        // layers carry only transforms and get a canonical template here.
+        const bool canReuse = !settingsDirty && asset->cards &&
+                              !asset->cards->empty() &&
+                              asset->settingsHash == currentSettingsHash;
+        const std::vector<foliage::FoliageInstance>* cards = nullptr;
+        if (canReuse) {
+            cards = asset->cards.get();
+            ++reusedLayers;
+        } else {
+            auto built = foliage::FoliageSystem::buildTemplate(
+                *asset->tree, asset->family, settings.foliage,
+                asset->seedBase, -1, asset->tint);
+            cards = built.get();
+            rebuiltCards.push_back(std::move(built));
+            ++rebuiltLayers;
+        }
+        pending.push_back({layer->id(), cards, &asset->transforms});
+        treeInstances += asset->transforms.size();
+    }
+    const double cardBuildMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - cardBuildStart).count();
+
+    std::vector<FoliageRenderer::CardLayer> cardLayers;
+    cardLayers.reserve(pending.size());
+    size_t totalCards = 0;
+    for (const PendingLayer& layer : pending) {
+        const size_t rendered = layer.cards->size() * layer.trees->size();
+        totalCards += rendered;
+        foliageLayerRanges_.push_back(
+            {layer.id, static_cast<uint32_t>(rendered)});
+        cardLayers.push_back(
+            {std::span<const foliage::FoliageInstance>(
+                 layer.cards->data(), layer.cards->size()),
+             std::span<const Transformation>(
+                 layer.trees->data(), layer.trees->size())});
+    }
+
+    // The previous card/tree buffers may still be referenced by the frame in
+    // flight; drain the frame slots before replacing them.
+    const auto drainStart = std::chrono::steady_clock::now();
+    waitForFrameFences();
+    waitForAllPendingCommandBuffers();
+    const double drainMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - drainStart).count();
+    const auto uploadStart = std::chrono::steady_clock::now();
+    if (!sceneRenderer->foliageRenderer->setForest(this, cardLayers)) {
+        std::cerr << "[foliage] shared card upload failed" << std::endl;
+        return;
+    }
+    const double uploadMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - uploadStart).count();
+    if (totalCards > 0) {
+        std::cout << "[foliage] tree cards: " << totalCards
+                  << " rendered cards from " << cardLayers.size()
+                  << " shared card sets and " << treeInstances
+                  << " tree transforms across " << treeLayers
+                  << " tree layer(s) (" << reusedLayers << " reused, "
+                  << rebuiltLayers << " rebuilt), build " << cardBuildMs
+                  << " ms, drain " << drainMs << " ms, upload " << uploadMs
+                  << " ms" << std::endl;
+    }
+}
+
+void MyApp::generateVegetationFromRaymarchTable() {
+    if (!sceneRenderer || !sceneRenderer->vegetationRenderer) return;
+    VegetationRenderer* veg = sceneRenderer->vegetationRenderer.get();
+    if (!veg) return;
+
+    if (raymarchTable_.nodes.empty() || raymarchTable_.layerRoots.empty()) {
+        veg->clearAllInstances();
+        raymarchSamples_.reset();
+        raymarchSampleTotal_ = raymarchGrassPatches_ = raymarchSampledPatches_ = 0;
+        return;
+    }
+
+    // Replace the previous set (layer edits rebuild the table). The sampling
+    // itself ran on the worker; this loop only hands the ready buckets to the
+    // vegetation renderer, which queues them for the render thread. Kept for
+    // both full and scoped builds: the 74 ms publish was dominated by the
+    // table upload, and the per-bucket payloads are immutable shared blocks.
+    veg->clearAllInstances();
+    const size_t bucketCount = raymarchSamples_ ? raymarchSamples_->size() : 0;
+    size_t queued = 0;
+    if (raymarchSamples_) {
+        for (const VegetationBucket& bucket : *raymarchSamples_) {
+            if (!bucket.data || bucket.data->positions.empty()) continue;
+            veg->generateForSamples(this, bucket.nid, bucket.data->positions,
+                                    bucket.data->normals, bucket.data->brushes);
+            ++queued;
+        }
+    }
+
+    std::cout << "[veg] raymarch placement: samples=" << raymarchSampleTotal_
+              << " chunks=" << queued << "/" << bucketCount
+              << " grassPatches=" << raymarchGrassPatches_
+              << " sampledPatches=" << raymarchSampledPatches_
+              << " queued=" << veg->pendingChunkCount() << std::endl;
+}
+
+// Perf report 23 C1: rebuild the five material arrays at a new resolution.
+// Called from preRenderPass when Settings::textureArraySize changes, so the
+// frame is not yet recorded and the device can be idled for the rebuild.
+void MyApp::recreateTextureArrays(uint32_t size) {
+    if (textureArrayManager.layerAmount == 0) return;
+    if (textureArrayManager.width == size) return;
+    const uint32_t layers = textureArrayManager.layerAmount;
+    const uint32_t oldSize = textureArrayManager.width;
+    std::cout << "[MyApp] texture arrays: " << oldSize << "^2 -> " << size
+              << "^2 x " << layers << " layers (perf report 23 C1)\n";
+
+    // Major resource rebuild: the five arrays are sampled by the solid pass
+    // (graphics queue), the brush/vegetation passes and the composite, and
+    // written by the mixer. This is the AGENTS.md "major resource rebuild"
+    // case where a device idle is allowed; it also makes the deferred
+    // destroys below provably runnable through processPendingCommandBuffers().
+    vkDeviceWaitIdle(getDevice());
+    processPendingCommandBuffers();
+
+    // Swap the images underneath the manager (deferred-frees the old ones,
+    // creates the new, bumps version, notifies the allocation listeners once
+    // with the new views), then re-upload the same triples.
+    textureArrayManager.recreate(this, layers, size, size);
+    std::vector<TextureTriple> textureTripleViews;
+    textureTripleViews.reserve(textureTriples_.size());
+    for (const SceneTextureTriple& t : textureTriples_) {
+        textureTripleViews.push_back({t.albedo.c_str(), t.normal.c_str(), t.height.c_str(),
+                                      t.rough.c_str(), t.ao.c_str()});
+    }
+    loadedTextureLayers = textureArrayManager.loadTriples(this, textureTripleViews);
+    if (loadedTextureLayers != textureTriples_.size()) {
+        std::cerr << "[MyApp] texture-array rebuild loaded " << loadedTextureLayers
+                  << " of " << textureTriples_.size() << " triples (capacity "
+                  << textureArrayManager.layerAmount << " layers)\n";
+    }
+
+    // Mixer slots are GPU-evaluated definitions now; the recreated arrays only
+    // need the source triples. Refresh the (layer-count independent) mixing
+    // tables in case the library was rebuilt.
+    materialMixManager.uploadIfDirty(this, materialMixLibrary);
+
+    // Re-flag the editable placeholder layer (allocate() reset the flags).
+    // loadTriples() only returns the triple count; the mix-material slots and
+    // the paint margin follow it, so account for them explicitly.
+    const uint32_t editableLayer = static_cast<uint32_t>(textureTriples_.size() + kSceneMixerCount);
+    loadedTextureLayers = std::min(editableLayer, layers);
+    if (editableLayer < layers) {
+        textureArrayManager.setLayerInitialized(editableLayer, true);
+    }
+    // The video array has its own size/lifetime and survives the rebuild; only
+    // the conversion push constants and descriptor bindings are refreshed.
+    if (videoTextureService) videoTextureService->onArraysRecreated();
+    // The procedural generator's intermediates and per-layer storage views
+    // reference the new array images; rebuild them and regenerate slot 0 now so
+    // the Dynamic Materials terrain is valid on the next frame.
+    if (proceduralMaterials_) {
+        proceduralMaterials_->onTextureArraysRecreated(this);
+        proceduralMaterials_->regenerateAssignedNow(this);
+    }
+
+    // The old images/samplers/views are deferred; every queue is idle, so this
+    // runs the callbacks now and the transient double commitment is one call
+    // long. Must come after the mixer rebind so no bound set references a
+    // freed sampler.
+    processPendingCommandBuffers();
+
+    textureArrayManager.logMemoryUtilization("main");
+}
+
+// Implementation: setup vegetation textures
+void MyApp::setupVegetationTextures() {
+    // Bladed grass: no billboard textures. The impostor capture renders
+    // procedural blade tufts directly; the capture arrays feed the far-LOD
+    // impostor quads. Kept under the legacy name so setup() needs no change.
+    impostorService = std::make_shared<ImpostorService>();
+    // Must be set before init(): the capture pipeline shares the renderer's
+    // set=2 wind params descriptor set/layout instead of duplicating them.
+    impostorService->setVegetationRenderer(sceneRenderer->vegetationRenderer.get());
+    impostorService->init(this);
+    impostorWidget = std::make_shared<ImpostorWidget>(impostorService);
+    impostorWidget->setVegetationRenderer(sceneRenderer->vegetationRenderer.get());
+
+    // Instanced tree foliage editor. The widget edits the live
+    // Settings::foliage block and pushes draw-only values straight into the
+    // renderer; builder edits request a card rebuild on the next frame.
+    if (sceneRenderer->foliageRenderer) {
+        sceneRenderer->foliageRenderer->setSettings(settings.foliage);
+        foliageWidget = std::make_shared<FoliageWidget>(
+            sceneRenderer->foliageRenderer.get(), &settings.foliage);
+        foliageWidget->setOnChanged([this]() {
+            foliageSettingsDirty_ = true;
+        });
+    }
+    // Tree impostor preview in the same panel (read-only atlas browser).
+    if (impostorWidget && sceneRenderer->treeImpostorRenderer) {
+        impostorWidget->setTreeImpostorRenderer(
+            sceneRenderer->treeImpostorRenderer.get());
+    }
+
+    // Capture the 3 blade variants x 20 views immediately (procedural, no
+    // source textures) and wire the arrays into the vegetation renderer.
+    if (impostorService) {
+        impostorService->setSource(VK_NULL_HANDLE, VK_NULL_HANDLE,
+                                   VK_NULL_HANDLE, VK_NULL_HANDLE);
+    }
+}
+
+using namespace app::brush;
+
+// Per-frame brush preview update: stream the selected entry's SDF
+// description into the BrushSdfRenderer's UBO (consumed by the preview
+// raymarcher and by the solid shader's PAINT/REMOVE intersection test). No
+// octree and no tessellation: moving/scaling the brush is just a UBO rewrite.
+void MyApp::applyBenchCameraPath() {
+    // Hold the start pose while content is building, then advance from frame
+    // zero of the ready period. This keeps two A/B runs aligned even when
+    // their load times differ.
+    const bool frozen = !sceneContentReady() || sceneContentLoading();
+    benchCamera_.update(camera, frozen);
+}
+
+void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& sweepStart, Layer::Id targetLayer) {
+    if (!world || !sceneRenderer || useRemote) return;
+
+    // The secondary SDF is GPU-only, but its material block must be current
+    // before this application starts a raymarch-table rebuild.
+    brushMaterialSync_.sync(entry);
+
+    AddSignedDistanceOperation addOp;
+    DeleteSignedDistanceOperation deleteOp;
+    PaintSignedDistanceOperation paintOp;
+    const SignedDistanceOperation &brushOp = [&]() -> const SignedDistanceOperation & {
+        switch (entry.brushMode) {
+            case 1:  return deleteOp;
+            case 2:  return paintOp;
+            default: return addOp;
+        }
+    }();
+
+    ensureLayerHandlers();
+    if (!world->activeScene().validLayer(targetLayer)) {
+        std::cerr << "[applyBrushEventToLayer] invalid targetLayer " << static_cast<int>(targetLayer) << std::endl;
+        return;
+    }
+    Layer* targetLayerPtr = world->scene().findLayer(targetLayer);
+    Octree* octreePtr = targetLayerPtr ? targetLayerPtr->octree() : nullptr;
+    if (!octreePtr) return;
+    Octree& octree = *octreePtr;
+
+    Octree::OctreeNodeDataHandler updateHandler, deleteHandler;
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        if (targetLayer < 0 || static_cast<size_t>(targetLayer) >= collectors.size()) return;
+        updateHandler = collectors[targetLayer]->updateHandler;
+        deleteHandler = collectors[targetLayer]->deleteHandler;
+    }
+
+    Transformation model(entry.scale, entry.translate, entry.rot);
+    SimpleBrush simpleBrush(entry.materialIndex, entry.hsv);
+    std::unique_ptr<SvgBrush> svgBrush;
+    if (entry.sdfType == 10) {
+        if (std::shared_ptr<const SvgShape> shape = loadSvgShapeCached(entry.svgPath, nullptr)) {
+            svgBrush = std::make_unique<SvgBrush>(entry.materialIndex, entry.hsv);
+        }
+    }
+    // Texture Mixer brush: the painter resolves the shared mixer index and
+    // blends with an existing node composition for predictable consecutive
+    // strokes. Fallback keeps the original material/sentinel behaviour.
+    std::unique_ptr<TextureMixerBrush> mixerBrush;
+    if (entry.textureMixerId >= 0 &&
+        static_cast<size_t>(entry.textureMixerId) < materialMixLibrary.textureMixerCount()) {
+        const int mixerBrushIndex =
+            materialMixLibrary.bindTextureMixer(static_cast<uint32_t>(entry.textureMixerId));
+        if (mixerBrushIndex >= 0) {
+            mixerBrush = std::make_unique<TextureMixerBrush>(
+                materialMixLibrary, static_cast<uint32_t>(entry.textureMixerId),
+                mixerBrushIndex, entry.hsv, entry.textureMixerBlend);
+        }
+    }
+    const BrushPainter& brush =
+        mixerBrush ? static_cast<const BrushPainter&>(*mixerBrush)
+        : svgBrush  ? static_cast<const BrushPainter&>(*svgBrush)
+                    : static_cast<const BrushPainter&>(simpleBrush);
+
+    Simplifier simplifier(0.05f);
+    // The tetrahedron's sampled field needs a finer octree lattice than the
+    // widget default to represent its beveled edges; other primitives keep the
+    // user's Min Size unchanged.
+    BrushEntry sampled = entry;
+    sampled.minSize = brushSdfSampleMinSize(entry.sdfType, entry.scale, entry.minSize);
+    auto applyEntry = [&](SignedDistanceFunction& sourceFunc) {
+        if (!sampled.useInterpolation) {
+            applyBrushWithEffect(sampled, sourceFunc, octree, brushOp, model, brush, simplifier,
+                                 updateHandler, deleteHandler);
+            return;
+        }
+
+        BrushEntry target = brushEntryFromTarget(sampled.interpolationTarget);
+        target.minSize = brushSdfSampleMinSize(target.sdfType, target.scale, target.minSize);
+        const Transformation targetModel(target.scale, target.translate, target.rot);
+        const glm::vec3 targetSweepStart = target.sweepMode ? target.previousTranslate
+                                                            : target.translate;
+        bool mixedApplied = false;
+        auto applyTarget = [&](SignedDistanceFunction& targetFunc) {
+            InterpolatedDistanceFunction mixed(sourceFunc, targetFunc,
+                                               sampled.interpolationFactor, model, sampled.minSize);
+            applyBrushWithEffect(sampled, mixed, octree, brushOp, model, brush, simplifier,
+                                 updateHandler, deleteHandler);
+            mixedApplied = true;
+        };
+        forEachBrushSDF(target, targetModel, targetSweepStart, target.minSize,
+                        "[applyBrushEventToLayer:target]", applyTarget);
+        if (!mixedApplied) {
+            // Invalid target SDF (e.g. an unreadable SVG): keep the source.
+            applyBrushWithEffect(sampled, sourceFunc, octree, brushOp, model, brush, simplifier,
+                                 updateHandler, deleteHandler);
+        }
+    };
+    BoundingSphere compositeBounds;
+    if (entry.useComposite && entry.composite.hasRoot()) {
+        // Recursive composite: still uses the existing primitive SDF classes
+        // (CompositeBrushEvaluator constructs them per primitive) and the same
+        // octree apply/effect path. The GPU program is compiled from this same
+        // CPU value by brushPreview_.update().
+        if (validateCompositeBrush(entry.composite)) {
+            CompositeBrushSdf compositeFunc(entry.composite, &loadSvgShapeCached);
+            compositeBounds = compositeFunc.bounds();
+            applyBrushWithEffect(sampled, compositeFunc, octree, brushOp, model, brush,
+                                 simplifier, updateHandler, deleteHandler);
+        } else {
+            std::cerr << "[applyBrushEventToLayer] invalid composite brush, skipping"
+                      << std::endl;
+        }
+    } else {
+        forEachBrushSDF(sampled, model, sweepStart, sampled.minSize, "[applyBrushEventToLayer]", applyEntry);
+    }
+
+    // Record the edit scope for the incremental table/vegetation revision.
+    // The octree rewrites corner samples down to `minSize`; the analytic brush
+    // bounds are padded by two lattice cells so every node whose stored SDF
+    // could have changed is inside the scoped vegetation region. The table
+    // slice rebuild itself is bounded by the layer, not this AABB.
+    glm::vec3 boundsCenter(entry.translate);
+    float boundsRadius = glm::length(entry.scale);
+    computeBrushBounds(entry, sweepStart, boundsCenter, boundsRadius);
+    if (compositeBounds.radius > 0.0f) {
+        boundsCenter = compositeBounds.center;
+        boundsRadius = compositeBounds.radius;
+    }
+    markRaymarchDirtySphere(targetLayer, boundsCenter,
+                            boundsRadius + std::max(sampled.minSize, 0.0f) * 2.0f);
+
+    // A brush edit changes stored SDF corners even for chunks whose
+    // tessellation batch is not drained this frame (e.g. edits outside the
+    // current LoD/visibility window). Mark the raymarch table dirty here, at
+    // the single place every paint/undo application funnels through, so the
+    // debounced rebuild never depends on mesh-upload timing. The timer is set
+    // past the debounce: a paint stroke is interactive, so the very next
+    // refreshRaymarchTable() must rebuild instead of waiting 0.4 s.
+    raymarchDirty_ = true;
+    raymarchDirtyTime_ = 1.0f;
+}
+
+void MyApp::undoBrushLayer(Layer::Id layer, bool group) {
+    if (useRemote) {
+        std::cout << "[BrushUndo] ignored in remote mode (server owns the scene)\n";
+        return;
+    }
+    if (!world || !sceneRenderer || layer < 0 || static_cast<size_t>(layer) >= brushUndo_.size()) return;
+    app::LayerBrushHistory& history = brushUndo_.layers()[static_cast<size_t>(layer)];
+    if (!history.hasBase || history.events.empty()) {
+        std::cout << "[BrushUndo] layer " << layer << " has nothing to undo\n";
+        return;
+    }
+    if (!world->activeScene().validLayer(layer)) return;
+    Layer* layerPtr = world->scene().findLayer(layer);
+    Octree* tree = layerPtr ? layerPtr->octree() : nullptr;
+    if (!tree) return;
+
+    size_t undoCount = 1;
+    if (group) {
+        // Chain consecutive events whose gap is below 1 s, so an entire rapid
+        // stroke is undone (not just the last second of it). A pause of 1 s or
+        // more starts a new group.
+        double newer = history.events.back().timestamp;
+        while (undoCount < history.events.size()) {
+            const double older = history.events[history.events.size() - 1 - undoCount].timestamp;
+            if (newer - older >= 1.0) break;
+            ++undoCount;
+            newer = older;
+        }
+    }
+
+    // Quiesce the background tessellation, drop pending uploads destined for
+    // this layer (they reference the pre-undo node pointers), upload the other
+    // layers' outstanding work, then free this layer's GPU chunks.
+    if (sceneProcessThread.joinable()) sceneProcessThread.join();
+    {
+        std::deque<PendingMeshData> pending;
+        sceneRenderer->drainPendingMeshes(pending, std::numeric_limits<size_t>::max());
+        for (auto it = pending.begin(); it != pending.end();) {
+            if (it->layer == layer) it = pending.erase(it);
+            else ++it;
+        }
+        if (!pending.empty()) {
+            sceneRenderer->processPendingMeshes(this, pending);
+        }
+    }
+    sceneRenderer->removeAllLayerMeshes(layer);
+
+    std::vector<uint8_t> raw(history.baseRawBytes);
+    uLongf rawSize = static_cast<uLongf>(raw.size());
+    const int rc = uncompress(raw.data(), &rawSize, history.baseSnapshot.data(),
+                              static_cast<uLong>(history.baseSnapshot.size()));
+    if (rc != Z_OK || rawSize != history.baseRawBytes) {
+        std::cerr << "[BrushUndo] failed to decompress the base snapshot for layer " << layer
+                  << " (zlib " << rc << ")\n";
+        return;
+    }
+    {
+        std::unique_lock<std::shared_mutex> lock(tree->treeMutex);
+        tree->reset();
+        std::istringstream stream(std::string(reinterpret_cast<const char*>(raw.data()), raw.size()),
+                                  std::ios::binary);
+        OctreeFile file(tree, "brush-undo-base");
+        file.readFromStream(stream);
+        if (!tree->root) {
+            std::cerr << "[BrushUndo] restored base has no root for layer " << layer << "\n";
+            return;
+        }
+    }
+
+    history.events.resize(history.events.size() - undoCount);
+
+    // Restoring the base rewrites the whole layer, not just the replayed
+    // brush bounds: mark the layer's entire slice/bucket set dirty.
+    markRaymarchWholeLayerDirty(layer);
+
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        if (layer < static_cast<Layer::Id>(collectors.size()) && collectors[layer]) collectors[layer]->clear();
+    }
+
+    undoReplaying = true;
+    for (const app::BrushHistoryEvent& event : history.events) {
+        applyBrushEventToLayer(event.entry, event.sweepStart, layer);
+    }
+    undoReplaying = false;
+
+    // The restored base changes the stored SDF corners; the raymarch table must
+    // be rebuilt even when no events remain to replay (applyBrushEventToLayer
+    // would otherwise be the only place that marks it dirty).
+    raymarchDirty_ = true;
+    raymarchDirtyTime_ = 1.0f;
+
+    dispatchAllEvents();
+    // Re-emit synchronously: the restored tree has fresh node pointers, so the
+    // old tessellation dedup must be dropped and every chunk re-requested.
+    {
+        Scene& scene = world->activeScene();
+        Layer* l = scene.findLayer(layer);
+        if (l) scene.invalidateTessellationCache(*l);
+        Octree::OctreeNodeDataHandler updateHandler;
+        {
+            std::lock_guard<std::mutex> lock(layersSyncMutex_);
+            if (layer >= 0 && static_cast<size_t>(layer) < collectors.size() && collectors[layer]) {
+                updateHandler = collectors[layer]->updateHandler;
+            }
+        }
+        if (updateHandler && l) {
+            scene.reemitLayer(*l, updateHandler);
+            dispatchLayerEvents(layer);
+        }
+    }
+    std::cout << "[BrushUndo] layer " << layer << ": undid " << undoCount << " event(s), replayed "
+              << history.events.size() << " (base " << history.baseSnapshot.size() / 1048576.0
+              << " MiB compressed)\n";
+}
+
+void MyApp::pollBrushUndo() {
+    // S2: undo replays brush events into the octree; defer while content builds.
+    if (sceneContentLoading()) return;
+    GLFWwindow* glfwWindow = getWindow();
+    if (!glfwWindow) return;
+    const bool ctrl = glfwGetKey(glfwWindow, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ||
+                      glfwGetKey(glfwWindow, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS;
+    const bool shift = glfwGetKey(glfwWindow, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                       glfwGetKey(glfwWindow, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+    const bool z = glfwGetKey(glfwWindow, GLFW_KEY_Z) == GLFW_PRESS;
+    const bool combo = ctrl && z;
+    if (combo && !undoKeyWasDown) {
+        const bool uiCapture = ImGui::GetIO().WantCaptureKeyboard;
+        const bool radial = radialMenu && radialMenu->IsVisible();
+        if (!uiCapture && !radial) {
+            const BrushEntry* entry = brushManager.getSelectedEntry();
+            if (entry) undoBrushLayer(entry->targetLayer, shift);
+        }
+    }
+    undoKeyWasDown = combo;
+}
+
+void MyApp::applyBrushToScene() {
+    if (!world || !sceneRenderer) return;
+    // S2: never mutate the tree while the content worker owns it.
+    if (sceneContentLoading()) return;
+    // Brush edits target the LOCAL octrees; in remote mode there is nothing
+    // local to edit (the server owns the SDF), so refuse instead of silently
+    // building invisible local content.
+    if (useRemote) {
+        std::cout << "[MyApp::applyBrushToScene] ignored in remote mode (server owns the scene)\n";
+        return;
+    }
+
+    const BrushEntry* selectedEntry = brushManager.getSelectedEntry();
+    if (!selectedEntry) return;
+    BrushEntry entry = *selectedEntry;
+    if (entry.useInterpolation) {
+        // Use the same start placement the preview captured this frame.
+        entry.interpolationTarget.previousTranslate = cachedTargetSweepStart_;
+    }
+    const Layer::Id targetLayer = entry.targetLayer;
+    if (!world->activeScene().validLayer(targetLayer)) {
+        std::cerr << "[MyApp::applyBrushToScene] invalid targetLayer " << entry.targetLayer << std::endl;
+        return;
+    }
+
+    if (!undoReplaying) {
+        Layer* targetLayerPtr = world->scene().findLayer(targetLayer);
+        if (Octree* tree = targetLayerPtr ? targetLayerPtr->octree() : nullptr) {
+            brushUndo_.ensureBase(targetLayer, *tree);
+            app::BrushHistoryEvent event;
+            event.entry = entry;
+            event.sweepStart = cachedSweepStart;
+            event.timestamp = glfwGetTime();
+            computeBrushBounds(entry, cachedSweepStart, event.boundsCenter, event.boundsRadius);
+            // Record only after the apply succeeds? The apply has no return
+            // value; recording first preserves ordering even if the SDF is a
+            // no-op, which is what the history-based replay expects.
+            brushUndo_.record(targetLayer, event);
+        }
+    }
+
+    applyBrushEventToLayer(entry, cachedSweepStart, targetLayer);
+    dispatchAllEvents();
+
+    if (entry.sweepMode) {
+        BrushEntry* mutableEntry = brushManager.getSelectedEntry();
+        if (mutableEntry) mutableEntry->previousTranslate = mutableEntry->translate;
+    }
+    if (entry.useInterpolation && entry.interpolationTarget.sweepMode) {
+        BrushEntry* mutableEntry = brushManager.getSelectedEntry();
+        if (mutableEntry) {
+            mutableEntry->interpolationTarget.previousTranslate =
+                mutableEntry->interpolationTarget.translate;
+        }
+    }
+}
+
+// Ensure pending texture generation requests are flushed after a frame is submitted
+// so array-layer transitions happen outside of active draw command buffers.
+
+void MyApp::action() {
+    // S2: the content worker owns the octree; a re-tessellation must wait.
+    if (sceneContentLoading()) {
+        std::cout << "[MyApp::action] ignored while content is loading\n";
+        return;
+    }
+    // Remote mode has no local tessellation pass; restart live dispatch.
+    if (useRemote) {
+        stopRemoteDispatch();
+        startRemoteDispatchLoop();
+        return;
+    }
+    // Join any previous background tessellation thread
+    if (sceneProcessThread.joinable()) sceneProcessThread.join();
+
+    // The table worker reads the scene; join it before touching the tree/GPU.
+    waitForRaymarchBuild();
+    // Drain the frame slots instead of idling the whole device: every renderer
+    // write is fenced by a frame submission.
+    waitForFrameFences();
+
+    // Tessellate chunks in a background thread. Solid and water are handled on
+    // separate threads so both layers tessellate truly in parallel (water no
+    // longer waits for solid to finish).
+    startTessellationThreads("[MyApp::action] Scene chunk tessellation complete\n");
+}
+
+void MyApp::resetSceneState(bool clearOctreeContent) {
+    brushUndo_.clear();
+    // The table/vegetation worker reads the outgoing scene; the new content
+    // has no reusable slices or buckets.
+    markRaymarchWorldDirty();
+    // The manager owns the content thread and joins/finalizes it before this
+    // hook runs; only GPU-side streaming counters reset here.
+    contentStreaming_.store(false);
+    contentChunksExpected_.store(0);
+    // The Blender export walks the octree: stop it before resetting the tree.
+    blenderExport_.cancelAndJoin();
+    // Quiesce live dispatch first: its handlers are the producers that feed
+    // the scene server (pushUpsert/pushDelete), so no worker may register a
+    // node id while the in-place stream reset below clears the mapping.
+    stopRemoteDispatch();
+    if (sceneProcessThread.joinable()) sceneProcessThread.join();
+    sceneDispatchRunning_.store(false);
+    // The scene server holds references into the live scene. An in-place
+    // content rebuild (same LocalScene) keeps the transport and the agent
+    // connection alive; only the chunk-id stream is reset. A tab switch/new
+    // world is a different object and requires a full stop.
+    if (sceneServer) {
+        LocalScene* activeLocal = world
+            ? dynamic_cast<LocalScene*>(&world->activeScene()) : nullptr;
+        if (activeLocal && sceneServer->serves(*activeLocal)) {
+            sceneServer->resetStream();
+        } else {
+            sceneServer->stop();
+            sceneServer.reset();
+        }
+    }
+    waitForRaymarchBuild();
+    waitForFrameFences();
+    waitForAllPendingCommandBuffers();
+    processPendingCommandBuffers();
+
+    // S2: the previous scene's raymarch table references copied nodes that no
+    // longer exist. Clear it now (device idle) so the old isosurface does not
+    // linger while the new content builds.
+    if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
+        raymarchTable_.clear();
+        raymarchTableView_.reset();
+        raymarchSamples_.reset();
+        raymarchSampleTotal_ = raymarchGrassPatches_ = raymarchSampledPatches_ = 0;
+        // Hand-off state belongs to the old scene: its Layer::Ids may be
+        // reused by the next one.
+        impostorRealVisible_.clear();
+        for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
+            sceneRenderer->octreeRaymarchRenderer->upload(f, raymarchTable_);
+    }
+    if (sceneRenderer) {
+        if (sceneRenderer->treeImpostorRenderer)
+            sceneRenderer->treeImpostorRenderer->clearAll(this);
+        if (sceneRenderer->foliageRenderer)
+            sceneRenderer->foliageRenderer->clearInstances(this);
+        foliageAssetSignature_ = 0;
+        sceneRenderer->removeAllMeshes();
+        world->chunkManager().removeAll();
+        if (sceneRenderer->debugCubeRenderer) sceneRenderer->debugCubeRenderer->clearCubes();
+        if (sceneRenderer->debugSDFRenderer) sceneRenderer->debugSDFRenderer->clearCubes();
+        if (sceneRenderer->vegetationRenderer) {
+            sceneRenderer->vegetationRenderer->clearAllInstances();
+        }
+        if (sceneRenderer->sdfRenderer) {
+            sceneRenderer->sdfRenderer->clearLava();
+        }
+    }
+
+    // The content tree is about to change: its droplet collision table can no
+    // longer be valid. Rebuild it in finalizeContentLoad() after the build.
+    droplets_.destroy(this);
+
+    // Remote mode has no local octree content; the GPU/collector clearing
+    // above is the whole reset (all callers that rebuild octrees are guarded
+    // to local mode). Keep the live stream flowing.
+    if (useRemote) {
+        startRemoteDispatchLoop();
+        return;
+    }
+
+    if (clearOctreeContent) world->scene().resetAllLayers();
+
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        for (auto& c : collectors) c->clear();
+    }
+}
+
+void MyApp::dispatchLayerEvents(Layer::Id layer) {
+    std::shared_ptr<UniqueChangeCollector> collector;
+    Octree::OctreeNodeDataHandler onAdd, onDel;
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        if (layer < 0 || static_cast<size_t>(layer) >= collectors.size()) return;
+        if (static_cast<size_t>(layer) >= layerAddHandlers.size()) return;
+        collector = collectors[static_cast<size_t>(layer)];
+        onAdd = layerAddHandlers[static_cast<size_t>(layer)];
+        onDel = layerRemoveHandlers[static_cast<size_t>(layer)];
+    }
+    if (!collector) return;
+    // Disabled layers drop queued events (no tessellation while hidden).
+    // repopulateLayer() re-queues on re-enable.
+    if (world) {
+        const Layer* l = world->activeScene().findLayer(layer);
+        if (!l || !l->enabled()) {
+            collector->clear();
+            return;
+        }
+    }
+    // The scene server is a second consumer of the same deduped changes, so a
+    // client sees every edit the local renderer does.
+    Octree::OctreeNodeDataHandler serverAdd, serverDel;
+    if (sceneServer && sceneServer->running()) {
+        serverAdd = [this, layer](const OctreeNodeData& nd) {
+            sceneServer->pushUpsert(nd, static_cast<int>(layer));
+        };
+        serverDel = [this, layer](const OctreeNodeData& nd) {
+            sceneServer->pushDelete(nd, static_cast<int>(layer));
+        };
+    }
+    collector->dispatch(
+        [&](const OctreeNodeData& nd) {
+            if (onAdd) onAdd(nd);
+            if (serverAdd) serverAdd(nd);
+        },
+        [&](const OctreeNodeData& nd) {
+            if (onDel) onDel(nd);
+            if (serverDel) serverDel(nd);
+        });
+}
+
+void MyApp::dispatchAllEvents() {
+    // Snapshot the live layer ids; per-layer dispatch re-locks to copy.
+    std::vector<Layer::Id> ids;
+    if (world) {
+        Scene& scene = world->activeScene();
+        ids.reserve(scene.layerCount());
+        for (size_t i = 0; i < scene.layerCount(); ++i)
+            if (const Layer* l = scene.layerAt(i)) ids.push_back(l->id());
+    }
+    for (Layer::Id id : ids) dispatchLayerEvents(id);
+}
+
+void MyApp::ensureLayerHandlers() {
+    if (!world || !sceneRenderer) return;
+    std::lock_guard<std::mutex> lock(layersSyncMutex_);
+    Scene& scene = world->activeScene();
+    // Live ids (stable, never reused) and the vector size that covers them.
+    std::vector<Layer::Id> ids;
+    ids.reserve(scene.layerCount());
+    Layer::Id maxId = 1;
+    for (size_t i = 0; i < scene.layerCount(); ++i) {
+        if (const Layer* l = scene.layerAt(i)) {
+            ids.push_back(l->id());
+            maxId = std::max(maxId, l->id());
+        }
+    }
+    const size_t n = static_cast<size_t>(maxId) + 1;
+    sceneRenderer->ensureLayerStates(n);
+    if (ids == knownLayerIds_ && collectors.size() == n &&
+        layerAddHandlers.size() == n && layerRemoveHandlers.size() == n)
+        return;
+    knownLayerIds_ = ids;
+    // Per-id dispatch arrays. Holes are removed layers: keep null collector
+    // entries so a queued id can be dropped without touching another layer.
+    collectors.resize(n);
+    for (size_t i = 0; i < n; ++i)
+        if (!collectors[i]) collectors[i] = std::make_shared<UniqueChangeCollector>();
+    layerAddHandlers.assign(n, {});
+    layerRemoveHandlers.assign(n, {});
+    // Rebuild the handlers for every live layer: build() captures
+    // PublishTarget references to the layer's heap-allocated GPU state, so a
+    // removed layer's handlers must not stay reachable.
+    Scene* sceneForChanges = &world->activeScene();
+    for (Layer::Id id : ids) {
+        auto handlers = build(
+            sceneRenderer, this, sceneForChanges, id,
+            &sceneRenderer->layerGenPool(id),
+            {
+                sceneRenderer->pendingMeshQueue,
+                sceneRenderer->pendingMeshMutex,
+                sceneRenderer->layerChunks(id),
+                sceneRenderer->layerMutex(id),
+                sceneRenderer->layerPendingDeletes(id)
+            });
+        layerAddHandlers[id] = handlers.first;
+        layerRemoveHandlers[id] = handlers.second;
+    }
+    // Drop queued events for ids that no longer exist.
+    for (size_t i = 0; i < n; ++i) {
+        if (std::find(ids.begin(), ids.end(), static_cast<Layer::Id>(i)) == ids.end() && collectors[i])
+            collectors[i]->clear();
+    }
+}
+
+void MyApp::syncLayers() {
+    // S2: the content worker owns the trees and the file path can replace the
+    // layer list. Do not rebuild handlers or re-point widgets until it is done.
+    if (sceneContentLoading()) return;
+    if (!world) return;
+    Scene* active = &world->activeScene();
+    {
+        static size_t knownLayerCount = 0;
+        const size_t layerCount = active->layerCount();
+        if (layerCount != knownLayerCount) {
+            if (knownLayerCount != 0) brushUndo_.clear();
+            knownLayerCount = layerCount;
+        }
+    }
+    if (layersWidget) {
+        layersWidget->setScene(active);
+        layersWidget->setAllowStructureEdit(
+            !useRemote && !contentStreaming_.load(std::memory_order_acquire));
+    }
+    if (brush3dWidget) brush3dWidget->setScene(active);
+    if (octreeExplorerWidget) octreeExplorerWidget->setScene(active);
+    ensureLayerHandlers();
+}
+
+void MyApp::installGlobalLayers(Scene& scene) {
+    if (!globalTrees_) return;
+    if (auto* local = dynamic_cast<LocalScene*>(&scene)) {
+        local->addGlobalLayers(globalTrees_->layers());
+    }
+}
+
+namespace {
+bool isSceneForestLayerName(const std::string& name) {
+    for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
+        for (size_t generation = 0; generation < treebiome::kGenerations;
+             ++generation) {
+            if (name == treebiome::layerName(
+                    static_cast<treebiome::Family>(family), generation)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool isDesertPlantLayerName(const std::string& name) {
+    return plantbiome::plantLayerIndexForName(name.c_str()) >= 0;
+}
+} // namespace
+
+void MyApp::removeDesertPlantLayers(LocalScene& scene) {
+    for (size_t i = 0; i < scene.layerCount();) {
+        Layer* layer = scene.layerAt(i);
+        if (layer == nullptr || layer->isGlobal() ||
+            !isDesertPlantLayerName(layer->name())) {
+            ++i;
+            continue;
+        }
+        if (!scene.removeLayer(*layer)) break;
+    }
+}
+
+void MyApp::ensureDesertPlantLayers(Scene& scene) {
+    auto* local = dynamic_cast<LocalScene*>(&scene);
+    if (!local) return;
+    if (std::getenv("VULKAN_NO_PLANTS") != nullptr) return;
+    if (const char* env = std::getenv("VULKAN_PLANTS_PER_LAYER")) {
+        if (std::atoi(env) <= 0) return;
+    }
+    static_assert(plantbiome::kPlantFamilyCount == kPlantFamilyCount,
+                  "plant family count diverged from Scene constants");
+    static_assert(plantbiome::kPlantGenerations == kPlantGenerations,
+                  "plant generation count diverged from Scene constants");
+    for (size_t family = 0; family < plantbiome::kPlantFamilyCount; ++family) {
+        for (size_t generation = 0;
+             generation < plantbiome::kPlantGenerations; ++generation) {
+            const char* name = plantbiome::layerName(
+                static_cast<plantbiome::PlantFamily>(family), generation);
+            bool present = false;
+            for (size_t i = 0; i < local->layerCount(); ++i) {
+                const Layer* layer = local->layerAt(i);
+                if (layer && layer->name() == name) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) {
+                if (local->addLayerWithId(
+                        plantLayerId(family, generation), name,
+                        LayerRendererType::Solid) == nullptr) {
+                    std::cerr << "[MyApp] desert plant layer '" << name
+                              << "' could not take id "
+                              << plantLayerId(family, generation)
+                              << " (already in use)\n";
+                }
+            }
+        }
+    }
+}
+
+void MyApp::removeSceneForestLayers(LocalScene& scene) {
+    for (size_t i = 0; i < scene.layerCount();) {
+        Layer* layer = scene.layerAt(i);
+        if (layer == nullptr || layer->isGlobal() ||
+            !isSceneForestLayerName(layer->name())) {
+            ++i;
+            continue;
+        }
+        // removeLayer retires the object, so the pointer stays valid and the
+        // next layer shifts into this index.
+        if (!scene.removeLayer(*layer)) break;
+    }
+}
+
+void MyApp::installGlobalLayersForTab(scene::SceneTab& tab) {
+    const scene::SceneType* type = sceneTypes_.find(tab.typeId());
+    auto* local = dynamic_cast<LocalScene*>(&tab.world().scene());
+    const bool loadedFile = !tab.sourcePath().empty();
+    // A loaded .scene file gets the Empty type. Keep a scene-local forest saved
+    // in the bundle; a file without one keeps the historical behavior and
+    // adopts the shared global forest.
+    bool keepSceneForest = type != nullptr && (type->sceneForest ||
+        (type->id == scene::kEmptyType && loadedFile));
+    if (keepSceneForest && local) {
+        bool hasForest = false;
+        for (size_t i = 0; i < local->layerCount(); ++i) {
+            const Layer* layer = local->layerAt(i);
+            if (layer && !layer->isGlobal() &&
+                isSceneForestLayerName(layer->name())) {
+                hasForest = true;
+                break;
+            }
+        }
+        keepSceneForest = hasForest;
+    } else if (!keepSceneForest && local) {
+        removeSceneForestLayers(*local);
+    }
+    // Desert plant layers are scene-local and only belong to the Desert scene
+    // type (or a saved bundle that carries them). Drop stale ones when the
+    // same tab is regenerated as another type.
+    const bool loadedFileKeepPlants =
+        type != nullptr && type->id == scene::kEmptyType && loadedFile;
+    const bool keepPlants =
+        (type != nullptr && type->id == scene::kDesertType) ||
+        loadedFileKeepPlants;
+    if (!keepPlants && local) removeDesertPlantLayers(*local);
+    bool adoptGlobal = type == nullptr || type->globalForest;
+    if (type != nullptr && type->id == scene::kEmptyType && loadedFile &&
+        !keepSceneForest) {
+        adoptGlobal = true;
+    }
+    if (!adoptGlobal) {
+        if (local) local->removeGlobalLayers();
+        return;
+    }
+    // Switching/regenerating onto a terrain scene must drop scene-local forest
+    // layers first: they use ids 3..11 and would block the shared global layers.
+    if (local && keepSceneForest) removeSceneForestLayers(*local);
+    installGlobalLayers(tab.world().scene());
+    if (globalTrees_) {
+        globalTrees_->setVegetationContext(vegetationContext_.get());
+        globalTrees_->start(settings);
+    }
+}
+
+void MyApp::ensureSceneForestLayers(Scene& scene) {
+    auto* local = dynamic_cast<LocalScene*>(&scene);
+    if (!local) return;
+    if (std::getenv("VULKAN_NO_TREES") != nullptr) return;
+    if (const char* env = std::getenv("VULKAN_TREES_PER_FAMILY")) {
+        if (std::atol(env) == 0) return;
+    }
+    // Keep the nine forest layers at the end of the layer list: the root
+    // visibility gate trims trailing hidden roots from the shader root count.
+    bool forestSeen = false;
+    bool reorder = false;
+    for (size_t i = 0; i < local->layerCount(); ++i) {
+        const Layer* layer = local->layerAt(i);
+        if (!layer) continue;
+        if (isSceneForestLayerName(layer->name())) {
+            forestSeen = true;
+        } else if (forestSeen) {
+            reorder = true;
+            break;
+        }
+    }
+    if (reorder) removeSceneForestLayers(*local);
+    for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
+        for (size_t generation = 0; generation < treebiome::kGenerations;
+             ++generation) {
+            const char* name = treebiome::layerName(
+                static_cast<treebiome::Family>(family), generation);
+            bool present = false;
+            for (size_t i = 0; i < local->layerCount(); ++i) {
+                const Layer* layer = local->layerAt(i);
+                if (layer && layer->name() == name) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) {
+                local->addLayerWithId(
+                    treeLayerId(family, generation), name,
+                    LayerRendererType::Solid);
+            }
+        }
+    }
+}
+
+void MyApp::ensureLisbonLayers(Scene& scene) {
+    auto* local = dynamic_cast<LocalScene*>(&scene);
+    if (!local) return;
+    // Landmarks keep ids 12..16 and are appended before the scene forest so
+    // the nine forest roots are the trailing root entries. The visibility
+    // gate can then trim the root count when the camera is outside the groves.
+    constexpr LandmarkLayer kLayers[] = {
+        {12, LisbonLoader::kCristoReiLayerName},
+        {13, LisbonLoader::kBridgeLayerName},
+        {14, LisbonLoader::kCasteloLayerName},
+        {15, LisbonLoader::kAquedutoLayerName},
+        {16, LisbonLoader::kPadraoLayerName},
+    };
+    for (const LandmarkLayer& def : kLayers) {
+        bool present = false;
+        for (size_t i = 0; i < local->layerCount(); ++i) {
+            const Layer* layer = local->layerAt(i);
+            if (layer && layer->name() == def.name) {
+                present = true;
+                break;
+            }
+        }
+        if (!present) {
+            if (local->addLayerWithId(def.id, def.name,
+                                      LayerRendererType::Solid) == nullptr) {
+                std::cerr << "[MyApp] Lisbon landmark layer '" << def.name
+                          << "' could not take id " << def.id
+                          << " (already in use)\n";
+            }
+        }
+    }
+}
+
+void MyApp::tabCreated(scene::SceneTab& tab) {
+    // Only terrain scenes adopt the app-global synthetic forest. Madeira is a
+    // real-world crop, and the isolated test/music/pattern scenes keep their
+    // small raymarch tables (the nine extra roots otherwise dominate captures).
+    if (!useRemote) installGlobalLayersForTab(tab);
+}
+
+void MyApp::pollGlobalTrees() {
+    if (!globalTrees_) return;
+    if (!globalTrees_->complete()) return;
+
+    if (globalTreesPublishPending_) {
+        globalTreesPublishPending_ = false;
+        globalTreesRefreshPending_ = true;
+        globalTrees_->publish();
+        // Attaching impostors makes the hidden tree layers eligible for the
+        // raymarch table (LocalScene keeps disabled layers only when they have
+        // an impostor). Force the next table revision.
+        markRaymarchWorldDirty();
+        raymarchDirty_ = true;
+        raymarchDirtyTime_ = 1.0f;
+    }
+
+    if (!globalTreesRefreshPending_) return;
+    if (sceneContentBusy()) return;
+    if (!sceneRenderer || !sceneRenderer->treeImpostorRenderer ||
+        !sceneRenderer->foliageRenderer) {
+        return; // renderers finish later during boot
+    }
+
+    refreshTreeImpostorAssets();
+    refreshTreeFoliageAssets();
+    globalTreesRefreshPending_ = false;
+}
+
+void MyApp::repopulateLayer(Layer::Id layer) {
+    if (!world || !sceneRenderer) return;
+    // S2: re-emitting walks the octree; wait for the content build to finish.
+    if (sceneContentLoading()) return;
+    Scene& scene = world->activeScene();
+    Layer* layerPtr = scene.findLayer(layer);
+    if (!layerPtr || !layerPtr->enabled()) return;
+    // Global tree layers are rendered by the raymarch table; their octrees
+    // were stamped with no chunk collectors, so there is nothing to re-emit.
+    if (layerPtr->isGlobal()) return;
+    // Landmark layers (Cristo Rei, Ponte 25 de Abril, Castelo de São Jorge,
+    // Aqueduto das Águas Livres, Padrão dos Descobrimentos) use the same
+    // near/far raymarch+impostor path and are stamped without chunk collectors.
+    if (layerPtr->impostor()) return;
+    ensureLayerHandlers();
+    // The GPU slots were freed; the octree still holds the data but the
+    // tessellation dedup cache considers it up-to-date, so invalidate first
+    // (otherwise the re-emit below is skipped as a no-op).
+    scene.invalidateTessellationCache(*layerPtr);
+    Octree::OctreeNodeDataHandler updateHandler;
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        if (layer < 0 || static_cast<size_t>(layer) >= collectors.size() || !collectors[layer])
+            return;
+        updateHandler = collectors[layer]->updateHandler;
+    }
+    scene.reemitLayer(*layerPtr, updateHandler);
+    // Dispatch on a worker thread (same pattern as startTessellationThreads):
+    // the collector replay enqueues tessellation onto the layer's gen pool
+    // and returns quickly; the main thread uploads results progressively.
+    // Detached: dispatchLayerEvents only holds shared_ptr copies, so a
+    // concurrent add/remove cannot free anything under it.
+    std::thread([this, layer]() { dispatchLayerEvents(layer); }).detach();
+}
+
+void MyApp::applyDebugOverlaySettings() {
+    if (!world || !sceneRenderer) return;
+    // The controller suppresses the octree walk while the content worker owns
+    // the trees.
+    debugOverlay_.update(*world, *sceneRenderer, settings, sceneContentLoading());
+}
+
+// Builds (once) the GPU droplet simulation + renderer for the active scene.
+//
+// The collision table is the cropped octree SDF region: the same node layout
+// the GPU topology pass consumes (entry 0 = world root, corner samples with
+// INFINITY sentinels, children indices), so a droplet collides with the
+// identical trilinear SDF the terrain mesh is generated from. Rendering and
+// physics are independent: this table is never rebuilt because the render LoD
+// or the droplet's render settings change, only when the scene changes.
+void MyApp::ensureDroplets() {
+    if (!world) return;
+    droplets_.ensure(this, *world, settings);
+}
+
+bool MyApp::gpuBusy() const {
+    return contentStreaming_.load(std::memory_order_acquire) ||
+           sceneDispatchRunning_.load(std::memory_order_acquire);
+}
+
+void MyApp::attachTerrainListener(scene::SceneTab* tab) {
+    detachTerrainListener();
+    if (!tab || useRemote) return;
+    SceneLoaderCallback* loader = tab->loader();
+    IEventHandler* handler = loader ? loader->eventHandler() : nullptr;
+    if (!handler) return;
+
+    // The host may have rebuilt its change collectors since the loader was
+    // built (tab switch). Rebinding keeps the listener's stamped terrain
+    // feeding the live collector instead of a destroyed one.
+    std::vector<Octree::OctreeNodeDataHandler> updateHandlers;
+    std::vector<Octree::OctreeNodeDataHandler> deleteHandlers;
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        updateHandlers.reserve(collectors.size());
+        deleteHandlers.reserve(collectors.size());
+        for (const auto& collector : collectors) {
+            if (!collector) continue;
+            updateHandlers.push_back(collector->updateHandler);
+            deleteHandlers.push_back(collector->deleteHandler);
+        }
+    }
+    loader->rebindEventHandlers(updateHandlers, deleteHandlers);
+
+    terrainEventHandler_ = handler;
+    eventManager.subscribe(handler);
+    // The listener should see the current pose even if the camera has not
+    // moved since the tab was activated.
+    hasPublishedCameraPosition_ = false;
+}
+
+void MyApp::detachTerrainListener() {
+    if (terrainEventHandler_) {
+        eventManager.unsubscribe(terrainEventHandler_);
+        terrainEventHandler_ = nullptr;
+    }
+    hasPublishedCameraPosition_ = false;
+}
+
+void MyApp::publishCameraMovedEvent() {
+    if (!terrainEventHandler_) return;
+    const glm::vec3 position = camera.getPosition();
+    if (hasPublishedCameraPosition_) {
+        const glm::vec3 delta = position - lastPublishedCameraPosition_;
+        if (glm::dot(delta, delta) < 1.0e-6f) return;
+    }
+    lastPublishedCameraPosition_ = position;
+    hasPublishedCameraPosition_ = true;
+    eventManager.publish(std::make_shared<CameraMovedEvent>(position));
+}
+
+void MyApp::processTerrainListenerWork() {
+    if (!world || useRemote || sceneContentLoading()) return;
+    if (!terrainEventHandler_) return;
+    scene::SceneTab* tab = activeSceneTab();
+    SceneLoaderCallback* loader = tab ? tab->loader() : nullptr;
+    if (!loader || !loader->hasPendingEvents()) return;
+
+    // The layer list is editable. If the opaque layer the loader built into was
+    // removed, its octree is retired: never apply live terrain to it.
+    Octree* targetOctree = loader->eventLayerOctree();
+    Layer* targetLayer = world->activeScene().layerAt(0);
+    if (!targetOctree || !targetLayer || targetLayer->octree() != targetOctree) {
+        detachTerrainListener();
+        return;
+    }
+
+    const std::vector<size_t> layers = loader->processPendingEvents();
+    for (size_t index : layers) {
+        if (Layer* layer = world->activeScene().layerAt(index)) {
+            dispatchLayerEvents(layer->id());
+        }
+    }
+    if (!layers.empty()) {
+        // The SDF raymarch table walks the octree; rebuild it on the next
+        // update so the newly generated surface appears in the same frame
+        // slot that is safe to update (postSubmit runs after present). The
+        // listener has no useful bounds for the expanded map, so the affected
+        // layer is rebuilt as a whole slice (still cheaper than every layer).
+        if (world) {
+            for (size_t index : layers) {
+                if (const Layer* layer = world->activeScene().layerAt(index)) {
+                    markRaymarchWholeLayerDirty(layer->id());
+                }
+            }
+        }
+        raymarchDirty_ = true;
+        raymarchDirtyTime_ = 1.0f;
+    }
+}
+
+void MyApp::prepareContentLoad(scene::SceneTab& tab) {
+    // The loader that owns the outgoing listener is about to be replaced.
+    detachTerrainListener();
+    if (useRemote) {
+        std::cout << "[MyApp] local content load ignored in remote mode\n";
+        return;
+    }
+    world = &tab.world();
+    if (sceneRenderer) sceneRenderer->setWorld(world);
+    // The loader camera pose was applied before this hook; re-anchor an
+    // active deterministic benchmark path to the new scene.
+    benchCamera_.rebaseIfActive(camera);
+
+    const scene::SceneType* type = sceneManager_
+        ? sceneManager_->typeFor(tab) : nullptr;
+    if (labSceneActive_ && (type == nullptr ||
+                            type->id != scene::kProceduralTextureLabType)) {
+        setLabSceneActive(false);
+    }
+    materialOverrides_->configurePatterns(type != nullptr && type->musicReactive);
+    selectedTestShape_ = tab.testShape();
+    testTextConfig_ = tab.testTextConfig();
+    testMaterialBrushes_ = tab.testMaterialBrushes();
+    if (testSceneWidget) {
+        testSceneWidget->setTextConfig(testTextConfig_);
+        testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
+    }
+    installGlobalLayersForTab(tab);
+    // Lisbon landmarks go in first; the scene forest is appended last so its
+    // nine roots can be trimmed from the raymarch root count as a tail.
+    if (type != nullptr && type->id == scene::kLisbonType)
+        ensureLisbonLayers(tab.world().scene());
+    if (type != nullptr && type->id == scene::kDesertType)
+        ensureDesertPlantLayers(tab.world().scene());
+    if (type != nullptr && type->sceneForest)
+        ensureSceneForestLayers(tab.world().scene());
+
+    // Main-thread reset: joins old workers, waits the GPU, clears meshes and
+    // resets the CPU trees. Nothing below this point touches Vulkan.
+    resetSceneState();
+    ensureLayerHandlers();
+    if (layersWidget) layersWidget->setAllowStructureEdit(false);
+}
+
+void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
+    options.videoBrushIndex = videoTestMaterialIndex;
+    options.sdfGivenBrushIndex = sdfGivenMaterialIndex;
+    options.textureMixerBrushIndex = grassSandMixerBrush_;
+    options.patternMaterialBase = patternMaterialBase_;
+    options.foliage = settings.foliage;
+    options.treeCache = biomeTreeCache_;
+    options.plantCache = plantCache_;
+    // The tree editor snapshot is the UI source of truth for a Test build
+    // (the tab's copy is restored on tab switches, which keeps this in sync).
+    options.treeParams = treeParams_;
+    options.testText = testTextConfig_;
+    options.testMaterialBrushes = testMaterialBrushes_;
+
+    const scene::SceneType* type = sceneManager_ ? sceneManager_->activeType() : nullptr;
+    if (type && type->id == scene::kProceduralTextureLabType) {
+        options.labViewer = labState_.viewer;
+    }
+    if (proceduralMaterials_) {
+        if (type && type->id == scene::kProceduralTextureLabType)
+            proceduralMaterials_->requestThumbnails();
+        if (type && type->testShapePicker)
+            proceduralMaterials_->requestThumbnails();
+        if (type && type->id == scene::kDynamicMaterialsType) {
+            // Dynamic Materials uses the procedural MSB on the Land Brush: every
+            // Material Group variation must be resident in the procedural cache
+            // before the first frame samples the terrain.
+            proceduralMaterials_->ensureAllGroupMaterials(true);
+        }
+        // Any explicit procedural Test-scene material pick is warmed before the
+        // build thread starts; loaded picks keep their source layer.
+        const TestShape shape = options.testShape;
+        const int roles = testShapeMaterialRoleCount(shape);
+        for (int role = 0; role < roles && role < 2; ++role) {
+            const int brush = testMaterialBrushes_[static_cast<size_t>(role)];
+            if (isProceduralBrush(brush))
+                proceduralMaterials_->ensureBrush(brush, true);
+        }
+    }
+    // Multi-material Test shapes blend two material entries through the shared
+    // Grass/Sand Texture Mixer. Per-entry MSB flags let one entry stay loaded
+    // while the other is procedural (or both procedural).
+    if ((options.testShape == TestShape::GrassSandSphere ||
+         options.testShape == TestShape::CompositeBlend) &&
+        grassSandMixerBrush_ >= 0) {
+        const MaterialMixReference ref =
+            materialMixLibrary.resolve(static_cast<uint32_t>(
+                brushBaseIndex(grassSandMixerBrush_)));
+        if (ref.mode == MaterialMixMode::TextureMix &&
+            ref.index < materialMixLibrary.textureMixerCount()) {
+            const auto roleBrush = [&](int role, int fallback) {
+                const int chosen = testMaterialBrushes_[static_cast<size_t>(role)];
+                return chosen != kNoTestMaterialOverride ? chosen : fallback;
+            };
+            TextureMaterialMixer replacement;
+            replacement.name = "Test Scene Material Blend";
+            replacement.addMaterial(static_cast<uint32_t>(roleBrush(0, 3)), 0.5f);
+            replacement.addMaterial(static_cast<uint32_t>(roleBrush(1, 8)), 0.5f);
+            replacement.normalize();
+            TextureMaterialMixer& mixer = materialMixLibrary.textureMixer(ref.index);
+            mixer.replace(replacement);
+            materialMixLibrary.touch();
+        }
+    }
+}
+
+scene::LoadContext MyApp::makeLoadContext(scene::SceneTab& tab) {
+    scene::LoadContext context;
+    Scene& scene = tab.world().scene();
+    const size_t layerCount = scene.layerCount();
+    context.updateHandlers.reserve(layerCount);
+    context.deleteHandlers.reserve(layerCount);
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        for (size_t i = 0; i < layerCount; ++i) {
+            const Layer* layer = scene.layerAt(i);
+            const Layer::Id id = layer ? layer->id() : -1;
+            if (id >= 0 && static_cast<size_t>(id) < collectors.size() &&
+                collectors[static_cast<size_t>(id)]) {
+                context.updateHandlers.push_back(
+                    collectors[static_cast<size_t>(id)]->updateHandler);
+                context.deleteHandlers.push_back(
+                    collectors[static_cast<size_t>(id)]->deleteHandler);
+            } else {
+                // Keep the handler vector positional even for a layer whose
+                // collector is temporarily missing (e.g. a removed/readded
+                // id); the loader must never index a shorter vector.
+                context.updateHandlers.emplace_back(
+                    [](const OctreeNodeData&) {});
+                context.deleteHandlers.emplace_back(
+                    [](const OctreeNodeData&) {});
+            }
+        }
+    }
+    context.videoBrushIndex = videoTestMaterialIndex;
+    context.sdfGivenBrushIndex = sdfGivenMaterialIndex;
+    context.patternMaterialBase = patternMaterialBase_;
+    context.settings = &settings;
+    return context;
+}
+
+void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
+    // Leaving a lab tab restores the pre-lab settings/weather while the
+    // outgoing tab's WeatherSystem is still the active binding.
+    if (from.typeId() == scene::kProceduralTextureLabType &&
+        to.typeId() != scene::kProceduralTextureLabType && labSceneActive_) {
+        setLabSceneActive(false);
+    }
+    // The outgoing tab's loader-owned listener must not observe events while
+    // the renderer is being rebound to another scene.
+    detachTerrainListener();
+    if (useRemote) {
+        std::cout << "[MyApp] scene tabs are local-only in remote mode\n";
+        return;
+    }
+    // Persist the outgoing scene's live weather/environment before the GPU is
+    // torn down. The WeatherSystem itself is owned by the scene document and
+    // keeps its season/preset/time state.
+    {
+        SceneEnvironment& environment =
+            from.world().activeScene().environment();
+        if (environment.initialized) {
+            // Capture exactly what is visible. Do NOT re-apply the weather
+            // target here: that would overwrite manual Lights/Season edits made
+            // after the last transition. An in-flight transition is simply
+            // frozen and cancelled by rebindTargets() when the scene returns.
+            captureLiveEnvironment(environment);
+        }
+    }
+    if (sceneProcessThread.joinable()) sceneProcessThread.join();
+    sceneDispatchRunning_.store(false);
+    stopRemoteDispatch();
+    if (sceneServer) {
+        sceneServer->stop();
+        sceneServer.reset();
+    }
+    waitForRaymarchBuild();
+    waitForFrameFences();
+    waitForAllPendingCommandBuffers();
+    processPendingCommandBuffers();
+
+    if (sceneRenderer) {
+        {
+            // Drop queued uploads from the outgoing tab: entries carry only a
+            // Layer::Id and a node copy, so they would otherwise publish into
+            // the activated tab's slots.
+            std::lock_guard<std::mutex> lock(sceneRenderer->pendingMeshMutex);
+            sceneRenderer->pendingMeshQueue.clear();
+        }
+        if (sceneRenderer->octreeRaymarchRenderer) {
+            raymarchTable_.clear();
+            raymarchTableView_.reset();
+            impostorRealVisible_.clear();
+            for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
+                sceneRenderer->octreeRaymarchRenderer->upload(f, raymarchTable_);
+        }
+        if (sceneRenderer->treeImpostorRenderer)
+            sceneRenderer->treeImpostorRenderer->clearAll(this);
+        if (sceneRenderer->foliageRenderer)
+            sceneRenderer->foliageRenderer->clearInstances(this);
+        foliageAssetSignature_ = 0;
+        sceneRenderer->removeAllMeshes();
+        if (sceneRenderer->debugCubeRenderer) sceneRenderer->debugCubeRenderer->clearCubes();
+        if (sceneRenderer->debugSDFRenderer) sceneRenderer->debugSDFRenderer->clearCubes();
+        if (sceneRenderer->vegetationRenderer) sceneRenderer->vegetationRenderer->clearAllInstances();
+        if (sceneRenderer->sdfRenderer) sceneRenderer->sdfRenderer->clearLava();
+    }
+    from.world().chunkManager().removeAll();
+    droplets_.destroy(this);
+}
+
+// ── Multi-scene tiled window workspace ────────────────────────────────────
+// Each open pane has its own SceneViewRenderer so terrain and sky for every
+// visible scene are marched in the same frame. The tab bar stays the switcher:
+// minimizing a pane removes it from the tiled layout but keeps its SceneTab.
+
+int MyApp::sceneTabIndex(const scene::SceneTab* tab) const {
+    if (!sceneManager_ || !tab) return -1;
+    for (size_t i = 0; i < sceneManager_->tabCount(); ++i) {
+        if (sceneManager_->tabAt(i) == tab) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+scene::SceneTab* MyApp::activeSceneTab() {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return nullptr;
+    return sceneManager_->tabAt(sceneManager_->activeIndex());
+}
+
+lighting::LightCollection* MyApp::activeLightCollection() {
+    return world ? &world->activeScene().lights() : nullptr;
+}
+
+lighting::DirectionalLight* MyApp::activeDirectionalLight() {
+    lighting::LightCollection* lights = activeLightCollection();
+    return lights ? lights->firstDirectional() : nullptr;
+}
+
+TreeLightEmitter MyApp::treeLightEmitterForTab(
+    const scene::SceneTab& tab) const {
+    if (!sceneManager_) return {};
+    const scene::SceneType* type = sceneManager_->typeFor(tab);
+    if (!type || !type->testShapePicker || !isTreeShape(tab.testShape())) {
+        return {};
+    }
+    // Same model transform as TestSceneLoader/TestObjectCatalog: the tree's
+    // normalized root sits on the bottom face of the 128-unit test box.
+    const glm::vec3 treeRoot(
+        0.0f, -TestObjectCatalog::kObjectSize.y * 0.5f, 0.0f);
+    const Transformation treeModel(
+        TestObjectCatalog::kObjectSize * 0.5f, treeRoot, 0.0f, 0.0f, 0.0f);
+    return treeLightEmitter(tab.treeParams(), treeModel);
+}
+
+TreeLightEmitter MyApp::activeTreeLightEmitter() const {
+    if (!sceneManager_) return {};
+    const scene::SceneTab* tab =
+        sceneManager_->tabAt(sceneManager_->activeIndex());
+    if (!tab) return {};
+    return treeLightEmitterForTab(*tab);
+}
+
+SceneEnvironment& MyApp::activeEnvironment() {
+    return world->activeScene().environment();
+}
+
+void MyApp::captureLiveEnvironment(SceneEnvironment& environment) {
+    if (!sceneRenderer) return;
+    // If the wind renderer is absent, preserve the scene's authored block.
+    const weather::WindSettings& wind =
+        sceneRenderer->vegetationRenderer
+            ? sceneRenderer->vegetationRenderer->getWindSettings()
+            : environment.wind;
+    copyLiveToSceneEnvironment(
+        environment, sceneRenderer->getSkySettings(),
+        sceneRenderer->getCloudSettings(),
+        sceneRenderer->getAtmosphereSettings(), waterParams, wind);
+}
+
+void MyApp::uploadWaterParams() {
+    if (!sceneRenderer || !sceneRenderer->waterRenderer) return;
+    for (uint32_t i = 0; i < waterParams.size(); ++i) {
+        sceneRenderer->waterRenderer->updateGPUParamsForLayer(i, waterParams[i]);
+    }
+}
+
+void MyApp::restoreLiveEnvironment(const SceneEnvironment& environment) {
+    if (!sceneRenderer) return;
+    copySceneEnvironmentToLive(
+        environment, sceneRenderer->getSkySettings(),
+        sceneRenderer->getCloudSettings(),
+        sceneRenderer->getAtmosphereSettings(), waterParams,
+        sceneRenderer->vegetationRenderer
+            ? sceneRenderer->vegetationRenderer->getWindSettings()
+            : activeEnvironment().wind);
+    uploadWaterParams();
+}
+
+weather::WeatherSystem::Targets MyApp::makeWeatherTargets() {
+    weather::WeatherSystem::Targets targets;
+    targets.lights = activeLightCollection();
+    if (sceneRenderer) {
+        targets.sky = &sceneRenderer->getSkySettings();
+        targets.clouds = &sceneRenderer->getCloudSettings();
+        targets.atmosphere = &sceneRenderer->getAtmosphereSettings();
+        targets.water = &waterParams;
+        if (sceneRenderer->vegetationRenderer) {
+            targets.wind = &sceneRenderer->vegetationRenderer->getWindSettings();
+        }
+    }
+    targets.onWaterChanged = [this]() { uploadWaterParams(); };
+    return targets;
+}
+
+void MyApp::bindSceneLighting() {
+    lighting::LightCollection* lights = activeLightCollection();
+    lighting::DirectionalLight* sun = activeDirectionalLight();
+    activeWeather_ = world ? &activeEnvironment().weather : nullptr;
+    if (activeWeather_) {
+        // Per-scene weather states always write the live renderer blocks while
+        // the scene is active. The first bind initializes that scene's palettes.
+        activeWeather_->rebindTargets(makeWeatherTargets());
+        if (sceneRenderer && sceneRenderer->skyRenderer) {
+            sceneRenderer->skyRenderer->setSnowSettings(
+                &activeWeather_->snowSettings());
+            sceneRenderer->skyRenderer->setDustSettings(
+                &activeWeather_->dustSettings());
+        }
+    }
+    if (radialMenuHandler) radialMenuHandler->setLight(sun);
+    if (weatherWidget) weatherWidget->setActiveScene(activeWeather_, lights);
+}
+
+void MyApp::refreshPrimaryLightBinding() {
+    // Light create/delete can change which directional light is the weather
+    // and radial-menu target. Resolution is by collection (weather) / by first
+    // directional (menu), so this only refreshes the borrowed menu pointer.
+    if (radialMenuHandler) radialMenuHandler->setLight(activeDirectionalLight());
+}
+
+bool MyApp::hasEnvironmentEnvOverrides() const {
+    static const bool any = [] {
+        const char* names[] = {
+            "VULKAN_SEASON", "VULKAN_SEASON_SCROLL", "VULKAN_WEATHER",
+            "VULKAN_TIME", "VULKAN_SNOW", "VULKAN_SNOW_AMOUNT",
+            "VULKAN_SNOW_TEMP", "VULKAN_SNOW_HEIGHT", "VULKAN_SUN",
+            "VULKAN_ATMOSPHERE", "VULKAN_ATMOSPHERE_RAYS",
+            "VULKAN_ATMOSPHERE_QUALITY", "VULKAN_FOG_DENSITY",
+            "VULKAN_FOG_DISTANCE", "VULKAN_FOG_ALTITUDE", "VULKAN_FOG_FALLOFF",
+            "VULKAN_FOG_COLOR", "VULKAN_FOG_NOISE", "VULKAN_SCATTER",
+            "VULKAN_SCATTER_STRENGTH", "VULKAN_MIE_G", "VULKAN_CLOUD_SOFTNESS",
+            "VULKAN_SKY_WARMTH", "VULKAN_CLOUD_COVERAGE", "VULKAN_CLOUD_SHADOW",
+            "VULKAN_CLOUD_TIME", "VULKAN_CLOUD_DRIFT", "VULKAN_SKY_MAP",
+            "VULKAN_SKY_MAP_INTENSITY", "VULKAN_SKY_MAP_TILT",
+            "VULKAN_SKY_MAP_YAW", "VULKAN_MOON", "VULKAN_MOON_DIAMETER",
+            "VULKAN_MOON_DISTANCE", "VULKAN_MOON_BRIGHTNESS",
+            "VULKAN_MOON_EARTHSHINE", "VULKAN_MOON_OFF",
+            "VULKAN_MOON_PRESET", "VULKAN_MOON_ILLUSION",
+            "VULKAN_MOON_ILLUSION_MAX", "VULKAN_MOON_ILLUSION_HORIZON",
+            "VULKAN_MOON_ILLUSION_CURVE", "VULKAN_MOON_REFRACTION",
+            "VULKAN_MOON_COMPRESSION", "VULKAN_MOON_HALO",
+            "VULKAN_MOON_HALO_INTENSITY", "VULKAN_MOON_HALO_RADIUS",
+            "VULKAN_MOONLIGHT", "VULKAN_MOONLIGHT_INTENSITY",
+            "VULKAN_MOONLIGHT_COLOR", "VULKAN_MOONLIGHT_PHASE",
+            "VULKAN_MOONLIGHT_ATMO", "VULKAN_MOONLIGHT_SHADOWS",
+            "VULKAN_MOONLIGHT_SHADOW_SOFTNESS", "VULKAN_MOON_ORBIT_PHASE",
+            "VULKAN_CLOUDS",
+            "VULKAN_AURORA", "VULKAN_AURORA_INTENSITY", "VULKAN_AURORA_TYPE",
+            "VULKAN_DUST",
+            "VULKAN_DUST_DENSITY"};
+        for (const char* name : names) {
+            if (std::getenv(name) != nullptr) return true;
+        }
+        return false;
+    }();
+    return any;
+}
+
+void MyApp::applyPersistentEnvOverrides() {
+    if (!hasEnvironmentEnvOverrides() || !activeWeather_) return;
+    // Headless captures request one deterministic look; reassert it after a
+    // scene switch/load restored that scene's authored environment.
+    activeWeather_->applyEnvOverrides();
+    applyAtmosphereEnvOverrides();
+    applyCloudEnvOverrides();
+    applySkyEnvOverrides();
+    applySunEnvOverride();
+}
+
+MyApp::SceneViewState* MyApp::findSceneView(const scene::SceneTab* tab) {
+    for (auto& state : sceneViewStates_) {
+        if (state && state->tab == tab) return state.get();
+    }
+    return nullptr;
+}
+
+MyApp::SceneViewState* MyApp::ensureSceneView(const scene::SceneTab* tab) {
+    if (!tab) return nullptr;
+    if (SceneViewState* existing = findSceneView(tab)) return existing;
+    auto state = std::make_unique<SceneViewState>();
+    state->tab = tab;
+    sceneViewStates_.push_back(std::move(state));
+    return sceneViewStates_.back().get();
+}
+
+void MyApp::recreateSceneViewTextures(SceneViewState& view) {
+    if (!view.renderer || !ImGui::GetCurrentContext()) return;
+    std::array<ImTextureID, SceneViewRenderer::FRAMES> textures{};
+    for (uint32_t fi = 0; fi < SceneViewRenderer::FRAMES; ++fi) {
+        VkImageView image = view.renderer->finalView(fi);
+        if (image == VK_NULL_HANDLE) continue;
+        textures[fi] = reinterpret_cast<ImTextureID>(ImGui_ImplVulkan_AddTexture(
+            view.renderer->sampler(), image,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+    }
+    view.textures = textures;
+}
+
+void MyApp::destroySceneView(SceneViewState& view) {
+    // ImGui texture removal frees descriptor sets that the last scene-view
+    // command buffer may still reference; this is the pane teardown exception.
+    if (view.renderer) deviceWaitIdle();
+    if (ImGui::GetCurrentContext()) {
+        for (ImTextureID& tex : view.textures) {
+            if (tex != 0) {
+                ImGui_ImplVulkan_RemoveTexture(
+                    reinterpret_cast<VkDescriptorSet>(tex));
+                tex = 0;
+            }
+        }
+    }
+    if (view.renderer) {
+        view.renderer->cleanup(this);
+        view.renderer.reset();
+    }
+    view.targetW = view.targetH = 0;
+    view.tableReady = false;
+}
+
+void MyApp::destroyAllSceneViews() {
+    for (auto& state : sceneViewStates_) {
+        if (state) destroySceneView(*state);
+    }
+    sceneViewStates_.clear();
+    frameSceneViews_.clear();
+    sceneWindowLeaves_.clear();
+    sceneWindowHandles_.clear();
+    sceneWindowLayout_ = scene::SceneWindowLayout{};
+}
+
+void MyApp::openSceneWindow(const scene::SceneTab* tab) {
+    if (!tab) return;
+    sceneWindowLayout_.open(tab);
+    ensureSceneView(tab);
+    sceneWindowLayout_.focus(tab);
+    const int index = sceneTabIndex(tab);
+    if (index >= 0 && static_cast<size_t>(index) != sceneManager_->activeIndex())
+        sceneManager_->requestSwitch(static_cast<size_t>(index));
+}
+
+void MyApp::minimizeSceneWindow(const scene::SceneTab* tab) {
+    if (!tab) return;
+    sceneWindowLayout_.close(tab);
+    for (auto it = sceneViewStates_.begin(); it != sceneViewStates_.end(); ++it) {
+        if (*it && (*it)->tab == tab) {
+            SceneViewRenderer* renderer = (*it)->renderer.get();
+            destroySceneView(**it);
+            sceneViewStates_.erase(it);
+            if (renderer) {
+                frameSceneViews_.erase(
+                    std::remove(frameSceneViews_.begin(), frameSceneViews_.end(),
+                                renderer),
+                    frameSceneViews_.end());
+            }
+            break;
+        }
+    }
+    if (sceneWindowLayout_.empty()) {
+        frameSceneViews_.clear();
+        return;
+    }
+    const scene::SceneTab* focused = sceneWindowLayout_.focused();
+    const int index = sceneTabIndex(focused);
+    if (index >= 0 && static_cast<size_t>(index) != sceneManager_->activeIndex())
+        sceneManager_->requestSwitch(static_cast<size_t>(index));
+}
+
+void MyApp::closeAllSceneWindows() {
+    const std::vector<const scene::SceneTab*> open = sceneWindowLayout_.tabs();
+    for (const scene::SceneTab* tab : open) minimizeSceneWindow(tab);
+}
+
+void MyApp::tileAllSceneWindows() {
+    if (!sceneManager_) return;
+    std::vector<const scene::SceneTab*> tabs;
+    tabs.reserve(sceneManager_->tabCount());
+    for (size_t i = 0; i < sceneManager_->tabCount(); ++i) {
+        if (const scene::SceneTab* tab = sceneManager_->tabAt(i)) tabs.push_back(tab);
+    }
+    if (tabs.empty()) return;
+    sceneWindowLayout_.openAll(tabs);
+    for (const scene::SceneTab* tab : tabs) ensureSceneView(tab);
+    const scene::SceneTab* focused = activeSceneTab();
+    if (focused && sceneWindowLayout_.contains(focused))
+        sceneWindowLayout_.focus(focused);
+}
+
+void MyApp::pruneSceneWindows() {
+    if (!sceneManager_) {
+        destroyAllSceneViews();
+        return;
+    }
+    const auto valid = [this](const scene::SceneTab* tab) {
+        return sceneTabIndex(tab) >= 0;
+    };
+    sceneWindowLayout_.prune(valid);
+    bool removed = false;
+    for (auto it = sceneViewStates_.begin(); it != sceneViewStates_.end();) {
+        if (!*it || !valid((*it)->tab)) {
+            if (*it) destroySceneView(**it);
+            it = sceneViewStates_.erase(it);
+            removed = true;
+        } else {
+            ++it;
+        }
+    }
+    if (removed) frameSceneViews_.clear();
+    if (sceneWindowLayout_.empty()) frameSceneViews_.clear();
+}
+
+void MyApp::layoutSceneWindows() {
+    sceneWindowLeaves_.clear();
+    sceneWindowHandles_.clear();
+    if (sceneWindowLayout_.empty()) return;
+
+    const ImGuiIO& io = ImGui::GetIO();
+    scene::SceneWindowLayout::Rect area;
+    area.x = 0.0f;
+    area.y = sceneWorkspaceTop_;
+    area.w = io.DisplaySize.x;
+    area.h = std::max(0.0f, io.DisplaySize.y - sceneWorkspaceTop_);
+    if (area.w < 32.0f || area.h < 32.0f) return;
+
+    sceneWindowLayout_.layout(area, sceneWindowLeaves_, sceneWindowHandles_);
+
+    const float scaleX = static_cast<float>(getWidth()) /
+                         std::max(io.DisplaySize.x, 1.0f);
+    const float scaleY = static_cast<float>(getHeight()) /
+                         std::max(io.DisplaySize.y, 1.0f);
+    constexpr float kHeader = 24.0f;
+    const double now = glfwGetTime();
+    for (auto& [tab, rect] : sceneWindowLeaves_) {
+        SceneViewState* view = ensureSceneView(tab);
+        if (!view) continue;
+        const float contentH = std::max(0.0f, rect.h - kHeader);
+        const uint32_t wantW = static_cast<uint32_t>(std::clamp(
+            std::lround(rect.w * scaleX), 64L, 4096L));
+        const uint32_t wantH = static_cast<uint32_t>(std::clamp(
+            std::lround(contentH * scaleY), 64L, 4096L));
+        if (wantW != view->desiredW || wantH != view->desiredH) {
+            view->desiredW = wantW;
+            view->desiredH = wantH;
+            view->desiredSince = now;
+        }
+    }
+}
+
+void MyApp::updateSceneViewRenderers() {
+    if (!sceneRenderer || !sceneDescriptorLayout) return;
+
+    const uint32_t textureVersion = textureArrayManager.getVersion();
+    if (textureVersion != sceneViewTextureVersion_) {
+        sceneViewTextureVersion_ = textureVersion;
+        // Freeing/recreating the per-pane sets requires every command buffer
+        // that referenced them to be complete. The texture-array rebuild is the
+        // documented major-rebuild exception, so use the device-wide drain
+        // here; the interactive scene-view paths do not take this branch.
+        deviceWaitIdle();
+        for (auto& state : sceneViewStates_) {
+            if (state && state->renderer)
+                state->renderer->refreshSceneBindings(this);
+        }
+    }
+
+    frameSceneViews_.clear();
+    const scene::SceneTab* active = activeSceneTab();
+    const double now = glfwGetTime();
+    for (auto& statePtr : sceneViewStates_) {
+        SceneViewState& state = *statePtr;
+        if (!state.tab) continue;
+        if (!state.renderer) {
+            state.renderer = std::make_unique<SceneViewRenderer>();
+            state.renderer->init(this, sceneDescriptorLayout.get());
+        }
+        if (!state.renderer) continue;
+        const int writableIndex = sceneTabIndex(state.tab);
+        scene::SceneTab* writableTab = writableIndex >= 0
+            ? sceneManager_->tabAt(static_cast<size_t>(writableIndex)) : nullptr;
+
+        // ---- CPU node table ------------------------------------------------
+        if (writableTab && writableTab->contentReady() && !sceneContentLoading()) {
+            if (state.tab == active && raymarchTable_.version != 0 &&
+                raymarchTable_.version != state.sourceTableVersion) {
+                if (!raymarchTable_.nodes.empty() && !raymarchTable_.layerRoots.empty()) {
+                    if (!raymarchTableView_ ||
+                        raymarchTableView_->version != raymarchTable_.version) {
+                        raymarchTableView_ =
+                            std::make_shared<OctreeRaymarchTable>(raymarchTable_);
+                        std::cout << "[SceneView] sharing raymarch revision "
+                                  << raymarchTable_.version << " across "
+                                  << sceneViewStates_.size() << " pane state(s)"
+                                  << std::endl;
+                    }
+                    state.renderer->setTable(raymarchTableView_,
+                                              raymarchTable_.version);
+                    state.tableReady = true;
+                    state.sourceTableVersion = raymarchTable_.version;
+                }
+            } else if (!state.tableReady) {
+                OctreeRaymarchTable built;
+                if (writableTab->world().activeScene().buildRaymarchTable(
+                        built, state.renderer->maxNodes())) {
+                    if (!built.nodes.empty() && !built.layerRoots.empty()) {
+                        built.version = ++sceneViewTableVersion_;
+                        auto shared = std::make_shared<OctreeRaymarchTable>(
+                            std::move(built));
+                        state.renderer->setTable(shared, shared->version);
+                    }
+                    // Empty/remote scenes are final too: stop retrying the
+                    // build every frame. The view composites sky only.
+                    state.tableReady = true;
+                    state.sourceTableVersion = 0;
+                }
+            }
+        }
+
+        // ---- Target size (debounced while a splitter is dragged) -----------
+        if (state.renderer && state.desiredW >= 16 && state.desiredH >= 16) {
+            const bool initial = state.targetW == 0 || state.targetH == 0;
+            const bool changed = state.desiredW != state.targetW ||
+                                 state.desiredH != state.targetH;
+            if (changed && (initial || now - state.desiredSince >= 0.18)) {
+                // Remove ImGui descriptors while the old images still exist;
+                // resize() waits for the frame fences before destroying them.
+                if (ImGui::GetCurrentContext()) {
+                    for (ImTextureID& tex : state.textures) {
+                        if (tex != 0) {
+                            ImGui_ImplVulkan_RemoveTexture(
+                                reinterpret_cast<VkDescriptorSet>(tex));
+                            tex = 0;
+                        }
+                    }
+                }
+                state.renderer->resize(this, state.desiredW, state.desiredH);
+                state.targetW = state.renderer->width();
+                state.targetH = state.renderer->height();
+                recreateSceneViewTextures(state);
+            }
+        }
+
+        if (state.renderer && state.renderer->ready() && state.tableReady &&
+            state.textures[0] != 0)
+            frameSceneViews_.push_back(state.renderer.get());
+    }
+}
+
+void MyApp::prepareSceneViewFrame(uint32_t frameIdx) {
+    if (frameSceneViews_.empty()) return;
+    const scene::SceneTab* active = activeSceneTab();
+    for (auto& statePtr : sceneViewStates_) {
+        SceneViewState& state = *statePtr;
+        if (!state.renderer || !state.tableReady) continue;
+        if (std::find(frameSceneViews_.begin(), frameSceneViews_.end(),
+                      state.renderer.get()) == frameSceneViews_.end())
+            continue;
+        const bool isActive = state.tab == active;
+        const Camera& viewCamera = isActive ? camera : state.tab->camera();
+        const float aspect = static_cast<float>(state.renderer->width()) /
+                             std::max(1u, state.renderer->height());
+        glm::mat4 projection = glm::perspective(
+            glm::radians(60.0f), aspect, settings.nearPlane, settings.farPlane);
+        projection[1][1] *= -1.0f;
+        const glm::mat4 viewProj = projection * viewCamera.getViewMatrix();
+        // Each pane renders its own scene, so it must upload that scene's
+        // lighting, not the active tab's. The base UBO already carries the
+        // active scene; overwrite the light block from the pane's collection.
+        UniformObject paneUbo = uboStatic;
+        const TreeLightEmitter emitter =
+            treeLightEmitterForTab(*state.tab);
+        fillLightingUniform(
+            paneUbo, state.tab->world().activeScene().lights(),
+            emitter.enabled ? emitter.position : glm::vec3(0.0f),
+            emitter.enabled ? emitter.color * emitter.intensity
+                            : glm::vec3(0.0f),
+            emitter.enabled ? emitter.range : 0.0f);
+        state.renderer->writeFrameUbo(frameIdx, paneUbo, viewProj,
+                                      viewCamera.getPosition());
+        state.renderer->setProceduralShaderRequired(proceduralShaderTrace_,
+                                                    proceduralShaderShade_);
+        state.renderer->uploadTable(frameIdx);
+    }
+}
+
+void MyApp::renderSceneWindowsUi() {
+    scenePaneCameraHover_ = false;
+    if (sceneWindowLeaves_.empty()) return;
+    const uint32_t frameIdx = getCurrentFrame() % SceneViewRenderer::FRAMES;
+    constexpr float kHeader = 24.0f;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+    for (const auto& [tab, rect] : sceneWindowLeaves_) {
+        const int index = sceneTabIndex(tab);
+        if (index < 0) continue;
+        char windowId[64];
+        std::snprintf(windowId, sizeof(windowId), "###sceneWindow%d", index);
+        const ImGuiWindowFlags flags =
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse |
+            ImGuiWindowFlags_NoBringToFrontOnFocus;
+        ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y));
+        ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h));
+        ImGui::Begin(windowId, nullptr, flags);
+
+        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+            ImGui::IsMouseClicked(0)) {
+            sceneWindowLayout_.focus(tab);
+            if (static_cast<size_t>(index) != sceneManager_->activeIndex())
+                sceneManager_->requestSwitch(static_cast<size_t>(index));
+        }
+
+        char headerId[80];
+        std::snprintf(headerId, sizeof(headerId), "###sceneWindowHeader%d", index);
+        ImGui::BeginChild(headerId, ImVec2(0.0f, kHeader), false,
+                          ImGuiWindowFlags_NoScrollbar |
+                          ImGuiWindowFlags_NoScrollWithMouse);
+        const ImVec2 headerPos = ImGui::GetWindowPos();
+        const float headerWidth = ImGui::GetWindowSize().x;
+        const float buttonSize = kHeader;
+        const float controlsWidth = buttonSize * 3.0f;
+
+        // Keep the title out from under the right-aligned controls.
+        ImGui::PushClipRect(headerPos,
+                            ImVec2(headerPos.x + headerWidth - controlsWidth,
+                                   headerPos.y + kHeader),
+                            true);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(tab->name().c_str());
+        ImGui::PopClipRect();
+
+        // Vector icon controls flush against the header's right edge.
+        float nextControlX = headerPos.x + headerWidth - controlsWidth;
+        auto controlButton = [&](const char* id, int icon, const char* tooltip) {
+            ImGui::SetCursorScreenPos(ImVec2(nextControlX, headerPos.y));
+            nextControlX += buttonSize;
+            ImGui::InvisibleButton(id, ImVec2(buttonSize, buttonSize));
+            const bool clicked = ImGui::IsItemClicked();
+            const bool hovered = ImGui::IsItemHovered();
+            const bool active = ImGui::IsItemActive();
+            ImDrawList* drawList = ImGui::GetWindowDrawList();
+            const ImVec2 p0 = ImGui::GetItemRectMin();
+            const ImVec2 p1 = ImGui::GetItemRectMax();
+            const ImVec4 bg = ImGui::GetStyleColorVec4(
+                active ? ImGuiCol_ButtonActive
+                       : (hovered ? ImGuiCol_ButtonHovered : ImGuiCol_Button));
+            drawList->AddRectFilled(p0, p1, ImGui::GetColorU32(bg), 2.0f);
+            const ImU32 fg = ImGui::GetColorU32(ImGuiCol_Text);
+            const float cx = (p0.x + p1.x) * 0.5f;
+            const float cy = (p0.y + p1.y) * 0.5f;
+            const float r = 4.0f;
+            const float thickness = 1.5f;
+            if (icon == 0) {
+                // Minimize: short bottom dash.
+                drawList->AddLine(ImVec2(cx - r, cy + 3.0f),
+                                  ImVec2(cx + r, cy + 3.0f), fg, thickness);
+            } else if (icon == 1) {
+                // Maximize: window frame.
+                drawList->AddRect(ImVec2(cx - r, cy - r),
+                                  ImVec2(cx + r, cy + r), fg, 0.0f, 0,
+                                  thickness);
+            } else if (icon == 2) {
+                // Restore: two overlapping window frames.
+                drawList->AddRect(ImVec2(cx - r, cy - r + 2.0f),
+                                  ImVec2(cx + r - 2.0f, cy + r), fg, 0.0f, 0,
+                                  thickness);
+                drawList->AddRect(ImVec2(cx - r + 2.0f, cy - r),
+                                  ImVec2(cx + r, cy + r - 2.0f), fg, 0.0f, 0,
+                                  thickness);
+            } else {
+                // Close: diagonal cross.
+                drawList->AddLine(ImVec2(cx - r, cy - r),
+                                  ImVec2(cx + r, cy + r), fg, thickness);
+                drawList->AddLine(ImVec2(cx + r, cy - r),
+                                  ImVec2(cx - r, cy + r), fg, thickness);
+            }
+            if (hovered) ImGui::SetTooltip("%s", tooltip);
+            return clicked;
+        };
+
+        char minimizeId[48];
+        char maximizeId[48];
+        char closeId[48];
+        std::snprintf(minimizeId, sizeof(minimizeId), "###min%d", index);
+        std::snprintf(maximizeId, sizeof(maximizeId), "###max%d", index);
+        std::snprintf(closeId, sizeof(closeId), "###close%d", index);
+        if (controlButton(minimizeId, 0, "Minimize to the tab switcher")) {
+            ImGui::EndChild();
+            ImGui::End();
+            minimizeSceneWindow(tab);
+            ImGui::PopStyleVar(3);
+            return;
+        }
+        const bool maximized = sceneWindowLayout_.isMaximized(tab);
+        if (controlButton(maximized ? "###restore" : maximizeId,
+                          maximized ? 2 : 1,
+                          maximized ? "Restore the tiled layout"
+                                    : "Maximize this scene")) {
+            sceneWindowLayout_.maximize(maximized ? nullptr : tab);
+            if (!maximized && static_cast<size_t>(index) != sceneManager_->activeIndex())
+                sceneManager_->requestSwitch(static_cast<size_t>(index));
+        }
+        if (controlButton(closeId, 3, "Close this scene")) {
+            ImGui::EndChild();
+            ImGui::End();
+            const int closeIndex = sceneTabIndex(tab);
+            minimizeSceneWindow(tab);
+            if (closeIndex >= 0 && sceneManager_ && sceneManager_->tabCount() > 1)
+                sceneManager_->requestClose(static_cast<size_t>(closeIndex));
+            ImGui::PopStyleVar(3);
+            return;
+        }
+        ImGui::EndChild();
+
+        SceneViewState* view = findSceneView(tab);
+        const ImVec2 avail = ImGui::GetContentRegionAvail();
+        const ImVec2 imageMin = ImGui::GetCursorScreenPos();
+        const ImVec2 imageMax(imageMin.x + avail.x, imageMin.y + avail.y);
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+            mouse.x >= imageMin.x && mouse.x < imageMax.x &&
+            mouse.y >= imageMin.y && mouse.y < imageMax.y &&
+            !ImGui::IsAnyItemActive()) {
+            scenePaneCameraHover_ = true;
+        }
+        if (view && view->textures[frameIdx] != 0 && avail.x > 0.0f && avail.y > 0.0f) {
+            ImGui::Image(view->textures[frameIdx], avail);
+        } else {
+            ImGui::Dummy(avail);
+            if (avail.x > 20.0f && avail.y > 20.0f) {
+                ImGui::GetWindowDrawList()->AddText(
+                    ImGui::GetCursorScreenPos(), IM_COL32(180, 180, 180, 255),
+                    "scene view loading...");
+            }
+        }
+
+        if (sceneWindowLayout_.focused() == tab) {
+            ImGui::GetWindowDrawList()->AddRect(
+                ImVec2(rect.x, rect.y),
+                ImVec2(rect.x + rect.w, rect.y + rect.h),
+                IM_COL32(90, 170, 255, 220), 0.0f, 0, 1.5f);
+        }
+        ImGui::End();
+    }
+    ImGui::PopStyleVar(3);
+
+    // Splitter handles: tiny input-only windows, one per divider, so the rest
+    // of the pane area keeps receiving scene focuses.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
+    for (const scene::SceneWindowLayout::SplitHandle& handle : sceneWindowHandles_) {
+        char id[48];
+        std::snprintf(id, sizeof(id), "###sceneSplit%d", handle.id);
+        const ImGuiWindowFlags flags =
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoFocusOnAppearing;
+        ImGui::SetNextWindowPos(ImVec2(handle.rect.x, handle.rect.y));
+        ImGui::SetNextWindowSize(ImVec2(handle.rect.w, handle.rect.h));
+        ImGui::Begin(id, nullptr, flags);
+        ImGui::InvisibleButton("##grab", ImVec2(handle.rect.w, handle.rect.h));
+        if (ImGui::IsItemHovered())
+            ImGui::SetMouseCursor(handle.vertical ? ImGuiMouseCursor_ResizeEW
+                                                  : ImGuiMouseCursor_ResizeNS);
+        if (ImGui::IsItemActive() && ImGui::IsMouseDown(0)) {
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            sceneWindowLayout_.dragHandle(handle.id, mouse.x, mouse.y);
+        }
+        ImGui::End();
+    }
+    ImGui::PopStyleVar(2);
+}
+
+void MyApp::selectTestShape(TestShape shape) {
+    const TestShape previous = sceneManager_
+        ? sceneManager_->activeTab().testShape() : selectedTestShape_;
+    selectedTestShape_ = shape;
+    const tree::TreePreset preset = treePresetForShape(shape);
+    const bool treeShape = isTreeShape(shape);
+
+    if (treeShape && preset != tree::TreePreset::Generic &&
+        preset != tree::TreePreset::Count && shape != previous) {
+        // Entering a paper archetype seeds its tuned parameters. The widget
+        // then owns those values and can be edited freely.
+        treeParams_ = tree::treePresetParameters(preset);
+        if (treeWidget) treeWidget->setParams(treeParams_);
+    } else if (treeWidget) {
+        // The tree editor's local snapshot is the freshest source for a Test
+        // build (the tab copy is only written when an edit is applied).
+        treeParams_ = treeWidget->params();
+    }
+    if (testSceneWidget) {
+        testSceneWidget->setSelected(shape);
+        testSceneWidget->setTextConfig(testTextConfig_);
+        testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
+    }
+    if (sceneManager_)
+        sceneManager_->requestTestShape(shape, treeParams_, testTextConfig_,
+                                        testMaterialBrushes_);
+    if (treeWidget) {
+        treeWidget->setPreset(preset);
+        treeWidget->setDefaults(treeShape && preset != tree::TreePreset::Count
+                                    ? tree::treePresetParameters(preset)
+                                    : tree::TreeParameters{});
+        if (treeShape && !treeWidget->isVisible()) treeWidget->show();
+    }
+}
+
+void MyApp::onTestTextConfigChanged(const TestTextConfig& config) {
+    testTextConfig_ = config;
+    if (testSceneWidget) testSceneWidget->setTextConfig(config);
+    if (!sceneManager_) return;
+    const scene::SceneType* type = sceneManager_->activeType();
+    if (!type || !type->testShapePicker) return;
+    if (sceneManager_->activeTab().testShape() == TestShape::Text) {
+        // Regenerate only when the text glyph is the shape on screen; use the
+        // same in-place path as the tree editor so the camera is preserved.
+        sceneManager_->requestTestShape(TestShape::Text, treeParams_, config,
+                                        testMaterialBrushes_);
+    } else {
+        // Keep the inputs for the next time Text is selected.
+        sceneManager_->setActiveTestTextConfig(config);
+    }
+}
+
+void MyApp::onTestMaterialBrushesChanged(
+    const std::array<int, 2>& brushes) {
+    testMaterialBrushes_ = brushes;
+    if (testSceneWidget) testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
+    if (proceduralMaterials_) {
+        for (int brush : testMaterialBrushes_) {
+            if (isProceduralBrush(brush))
+                proceduralMaterials_->ensureBrush(brush, false);
+        }
+    }
+    if (!sceneManager_) return;
+    const scene::SceneType* type = sceneManager_->activeType();
+    if (!type || !type->testShapePicker) return;
+    const TestShape shape = sceneManager_->activeTab().testShape();
+    sceneManager_->requestTestShape(shape, treeParams_, testTextConfig_,
+                                    testMaterialBrushes_);
+}
+
+bool MyApp::activeSceneIsLab() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    return type != nullptr && type->id == scene::kProceduralTextureLabType;
+}
+
+void MyApp::setLabSceneActive(bool active) {
+    if (proceduralTextureLabWidget)
+        proceduralTextureLabWidget->setSceneActive(active);
+    if (active == labSceneActive_) {
+        if (active && proceduralTextureLabWidget)
+            proceduralTextureLabWidget->applyPreviewDebugMode();
+        return;
+    }
+    if (active) {
+        labSavedSettingsValid_ = true;
+        labSavedDebugMode_ = settings.debugMode;
+        labSavedRaycastPixelSize_ = settings.raycastPixelSize;
+        labSavedDisplacement_ = settings.displacementEnabled;
+        labSavedClouds_ = settings.cloudsEnabled;
+        labSavedDroplets_ = settings.dropletsEnabled;
+        labSavedWind_ = settings.windParticlesEnabled;
+        labSavedVegetation_ = settings.vegetationEnabled;
+        labSavedWeatherEnabled_ = activeWeather_ ? activeWeather_->enabled() : true;
+        if (sceneRenderer) {
+            captureLiveEnvironment(labSavedEnvironment_);
+            labSavedEnvironment_.initialized = true;
+        }
+        labSceneActive_ = true;
+        labRebuildPending_ = false;
+        settings.displacementEnabled = true;
+        settings.raycastPixelSize = 2;
+        settings.cloudsEnabled = false;
+        settings.dropletsEnabled = false;
+        settings.windParticlesEnabled = false;
+        settings.vegetationEnabled = false;
+        if (activeWeather_) activeWeather_->setEnabled(false);
+        labStudioHash_ = 0;
+        if (proceduralMaterials_) proceduralMaterials_->requestThumbnails();
+        if (proceduralTextureLabWidget) {
+            proceduralTextureLabWidget->setSceneActive(true);
+            proceduralTextureLabWidget->applyPreviewDebugMode();
+        }
+        syncLabCompositionTable();
+        std::cout << "[ProceduralTextureLab] scene activated: entries="
+                  << labState_.entries.size() << " maxActive="
+                  << labState_.distribution.maxActiveMaterials << std::endl;
+    } else {
+        labSceneActive_ = false;
+        labRebuildPending_ = false;
+        if (proceduralMaterials_) proceduralMaterials_->setActiveLabComposition(false, 0.0f);
+        if (labSavedSettingsValid_) {
+            settings.debugMode = labSavedDebugMode_;
+            settings.raycastPixelSize = labSavedRaycastPixelSize_;
+            settings.displacementEnabled = labSavedDisplacement_;
+            settings.cloudsEnabled = labSavedClouds_;
+            settings.dropletsEnabled = labSavedDroplets_;
+            settings.windParticlesEnabled = labSavedWind_;
+            settings.vegetationEnabled = labSavedVegetation_;
+            labSavedSettingsValid_ = false;
+        }
+        if (sceneRenderer && labSavedEnvironment_.initialized)
+            restoreLiveEnvironment(labSavedEnvironment_);
+        labSavedEnvironment_.initialized = false;
+        if (activeWeather_ && activeWeather_->enabled() != labSavedWeatherEnabled_)
+            activeWeather_->setEnabled(labSavedWeatherEnabled_);
+        labStudioHash_ = 0;
+        std::cout << "[ProceduralTextureLab] scene deactivated (cleanup complete)"
+                  << std::endl;
+    }
+}
+
+void MyApp::onLabEdited(bool geometryRebuild) {
+    if (geometryRebuild) {
+        labRebuildPending_ = true;
+        if (sceneManager_ && !sceneContentBusy() && !sceneContentLoading())
+            requestLabRebuild();
+    }
+}
+
+void MyApp::requestLabRebuild() {
+    if (!sceneManager_ || !activeSceneIsLab()) {
+        labRebuildPending_ = false;
+        return;
+    }
+    if (sceneContentBusy() || sceneContentLoading()) {
+        labRebuildPending_ = true;
+        return;
+    }
+    labRebuildPending_ = false;
+    scene::LoadOptions options;
+    options.labViewer = labState_.viewer;
+    options.keepCamera = true;
+    sceneManager_->requestGenerate(scene::kProceduralTextureLabType, options);
+    std::cout << "[ProceduralTextureLab] geometry rebuild requested shape="
+              << labShapeName(labState_.viewer.shape)
+              << " scale=" << labState_.viewer.objectScale << std::endl;
+}
+
+void MyApp::orbitLabCamera(float yawDeltaDeg, float pitchDeltaDeg) {
+    const glm::vec3 pos = camera.getPosition();
+    const float radius = glm::length(pos);
+    if (!(radius > 1.0e-4f)) return;
+    const glm::vec3 dir = pos / radius;
+    float yaw = std::atan2(dir.x, dir.z);
+    float elevation = std::asin(std::clamp(dir.y, -1.0f, 1.0f));
+    yaw += glm::radians(yawDeltaDeg);
+    elevation = std::clamp(elevation + glm::radians(pitchDeltaDeg),
+                           glm::radians(-85.0f), glm::radians(85.0f));
+    const float ce = std::cos(elevation);
+    const glm::vec3 newPos(radius * ce * std::sin(yaw),
+                           radius * std::sin(elevation),
+                           radius * ce * std::cos(yaw));
+    const glm::quat orientation =
+        glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
+        glm::angleAxis(-elevation, glm::vec3(1.0f, 0.0f, 0.0f));
+    camera.setPose(newPos, orientation);
+}
+
+void MyApp::zoomLabCamera(float factor) {
+    glm::vec3 pos = camera.getPosition();
+    const float radius = glm::length(pos);
+    if (!(radius > 1.0e-4f)) return;
+    const float next = std::clamp(radius * std::clamp(factor, 0.1f, 10.0f),
+                                  24.0f, 2400.0f);
+    camera.setPose(pos / radius * next, camera.getOrientation());
+}
+
+void MyApp::resetLabCamera() {
+    const float s = std::clamp(labState_.viewer.objectScale, 0.1f, 4.0f);
+    const SceneCameraPose pose = makeSceneCameraPose(
+        glm::vec3(120.0f, 100.0f, 150.0f) * s, 38.7f, -30.7f, 0.0f);
+    camera.setPose(pose.position, pose.orientation);
+    if (sceneManager_ && sceneManager_->tabCount() > 0) {
+        sceneManager_->activeTab().camera() = camera;
+        sceneManager_->activeTab().setInitialCamera(camera);
+    }
+}
+
+void MyApp::syncLabCompositionTable() {
+    if (!labSceneActive_ || !labGpu_ || !labGpu_->ready()) return;
+    float packMs = 0.0f, uploadMs = 0.0f;
+    const bool changed = labGpu_->uploadIfChanged(
+        this, labState_,
+        proceduralMaterials_ ? &proceduralMaterials_->quality() : nullptr,
+        &packMs, &uploadMs);
+    labLastPackMs_ = packMs;
+    labLastUploadMs_ = uploadMs;
+    if (changed && std::getenv("VULKAN_LAB_STATS") != nullptr) {
+        std::cout << "[ProceduralTextureLab] table upload active="
+                  << labGpu_->activeEntryCount()
+                  << " entriesChanged=" << labGpu_->lastChangedEntries()
+                  << " bytes=" << labGpu_->lastUploadBytes()
+                  << " packMs=" << packMs << " uploadMs=" << uploadMs
+                  << " revision=" << labGpu_->lastUploadedRevision() << std::endl;
+    }
+}
+
+void MyApp::applyLabStudioEnvironment(bool force) {
+    if (!labSceneActive_) return;
+    const LabStudioSettings& studio = labState_.studio;
+    const uint64_t hash = hashLabStudio(studio);
+    if (force || hash != labStudioHash_) {
+        if (lighting::LightCollection* lights = activeLightCollection()) {
+            lights->clear();
+            auto addLight = [&](const char* name, const LabStudioLight& l) {
+                if (!l.enabled || l.intensity <= 0.0f) return;
+                if (l.point) {
+                    lighting::PointLight* p = lights->addPoint(
+                        name, l.position, l.color, l.intensity,
+                        l.attenuation, l.range);
+                    p->setCastShadows(studio.shadows);
+                } else {
+                    lighting::DirectionalLight* d = lights->addDirectional(
+                        name, glm::vec3(0.0f, -1.0f, 0.0f), l.color,
+                        l.intensity);
+                    d->setFromHorizonSpherical(l.azimuthDeg + studio.rigRotationDeg,
+                                               l.elevationDeg);
+                    d->setCastShadows(studio.shadows);
+                }
+            };
+            addLight("Studio Key", studio.key);
+            addLight("Studio Fill", studio.fill);
+            addLight("Studio Rim", studio.rim);
+            if (studio.ambientIntensity > 0.0f) {
+                lighting::DirectionalLight* ambient = lights->addDirectional(
+                    "Studio Ambient", glm::vec3(0.0f, -1.0f, 0.0f),
+                    studio.ambientColor, studio.ambientIntensity);
+                ambient->setFromHorizonSpherical(0.0f, 89.0f);
+                ambient->setCastShadows(false);
+            }
+            if (radialMenuHandler) radialMenuHandler->setLight(lights->firstDirectional());
+        }
+        labStudioHash_ = hash;
+    }
+    if (!sceneRenderer) return;
+    if (sceneRenderer->skySettings) {
+        SkySettings& sky = *sceneRenderer->skySettings;
+        sky.mode = SkySettings::Mode::Gradient;
+        sky.horizonColor = studio.backgroundColor;
+        sky.zenithColor = studio.zenithColor;
+        sky.warmth = 0.0f;
+        sky.exponent = 1.0f;
+        sky.sunFlare = 0.0f;
+        sky.moon.enabled = false;
+        sky.stars.mapEnabled = false;
+        sky.stars.intensity = 0.0f;
+        sky.stars.mapIntensity = 0.0f;
+        sky.aurora.enabled = false;
+    }
+    if (sceneRenderer->cloudSettings) sceneRenderer->cloudSettings->enabled = false;
+    if (sceneRenderer->atmosphereSettings)
+        sceneRenderer->atmosphereSettings->enabled = false;
+    if (sceneRenderer->skyRenderer) sceneRenderer->skyRenderer->setCloudsEnabled(false);
+    settings.cloudsEnabled = false;
+}
+
+void MyApp::refreshLabWidgetProfile() {
+    if (!proceduralTextureLabWidget) return;
+    ProceduralTextureLabWidget::Profile profile;
+    if (sceneRenderer) {
+        const app::GpuProfiler::Times& t = profiler_.times();
+        profile.gpuFrameMs = t.gpuTotal();
+        profile.solidPassMs = t.solidDraw;
+        profile.traversalMs = t.octreeTraversal;
+        profile.shadingMs = t.octreeShading;
+        profile.cpuUpdateMs = t.cpuUpdate;
+    }
+    profile.uploadMs = labLastUploadMs_;
+    profile.packMs = labLastPackMs_;
+    profile.maxActive = labState_.distribution.maxActiveMaterials;
+    if (labGpu_) {
+        profile.activeEntries = labGpu_->activeEntryCount();
+        profile.uploads = labGpu_->uploadCount();
+        profile.uploadBytes = labGpu_->uploadedBytes();
+        profile.lastUploadBytes = labGpu_->lastUploadBytes();
+        profile.lastChangedEntries = labGpu_->lastChangedEntries();
+    }
+    proceduralTextureLabWidget->setProfile(profile);
+    std::string status;
+    if (useRemote) status = "remote scene";
+    else if (sceneManager_ && sceneManager_->contentLoading())
+        status = "building viewer geometry...";
+    else if (sceneManager_ && !sceneManager_->contentReady())
+        status = "loading/rebuilding";
+    else status = "ready";
+    if (labRebuildPending_) status += " (geometry rebuild queued)";
+    proceduralTextureLabWidget->setStatus(status);
+}
+
+void MyApp::finishTabSwitch(scene::SceneTab& to) {
+    world = &to.world();
+    installGlobalLayersForTab(to);
+    sceneRenderer->setWorld(world);
+    world->setActiveScene(nullptr);
+    useRemote = false;
+    // Restore this tab's independent weather/environment document into the
+    // live renderer blocks. A never-activated tab inherits the current look.
+    SceneEnvironment& environment = activeEnvironment();
+    if (environment.initialized) {
+        restoreLiveEnvironment(environment);
+    } else {
+        captureLiveEnvironment(environment);
+    }
+    // Rebind the weather system, Light widget and radial menu to this tab's
+    // independent light collection, then reassert deterministic env overrides.
+    bindSceneLighting();
+    applyPersistentEnvOverrides();
+    if (to.typeId() == scene::kProceduralTextureLabType) {
+        setLabSceneActive(true);
+        if (activeWeather_) activeWeather_->setEnabled(false);
+        if (proceduralMaterials_) proceduralMaterials_->requestThumbnails();
+        labStudioHash_ = 0;
+    } else if (labSceneActive_) {
+        setLabSceneActive(false);
+    }
+
+    // The manager already swapped the shared camera value; the material slots
+    // are app-global, so re-point them at this tab's scene type.
+    const scene::SceneType* type = sceneManager_
+        ? sceneManager_->typeFor(to) : nullptr;
+    materialOverrides_->configurePatterns(type != nullptr && type->musicReactive);
+    selectedTestShape_ = to.testShape();
+    treeParams_ = to.treeParams();
+    testTextConfig_ = to.testTextConfig();
+    const bool testScene = type != nullptr && type->testShapePicker;
+    if (testScene && proceduralMaterials_)
+        proceduralMaterials_->requestThumbnails();
+    contentChunksExpected_.store(0);
+    contentStreaming_.store(false);
+
+    // Force handler/collector rebuilds: the new scene's layer ids collide with
+    // the outgoing scene's slots.
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        knownLayerIds_.clear();
+        collectors.clear();
+        layerAddHandlers.clear();
+        layerRemoveHandlers.clear();
+        brushUndo_.clear();
+    }
+    raymarchSignaturePrimed_ = false;
+    raymarchLayerSignature_ = 0;
+    markRaymarchWorldDirty();
+    raymarchDirty_ = true;
+    raymarchDirtyTime_ = 1.0f;
+    ensureLayerHandlers();
+    syncLayers();
+    // Re-subscribe the incoming tab's loader listener only after the new
+    // collectors exist; attachTerrainListener rebinds its handler lambdas. A
+    // tab whose content is still building is attached by contentLoadFinished.
+    if (to.contentReady()) attachTerrainListener(&to);
+    else detachTerrainListener();
+    refreshTreeImpostorAssets();
+    // Switching to an already-loaded tab has no contentLoadFinished callback;
+    // rebuild the cards from the incoming tab's layer assets here.
+    refreshTreeFoliageAssets();
+    if (testSceneWidget) {
+        testSceneWidget->setSelected(selectedTestShape_);
+        testSceneWidget->setTextConfig(testTextConfig_);
+        testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
+        testSceneWidget->setSceneActive(testScene);
+        if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
+    }
+    if (treeWidget) {
+        const tree::TreePreset preset =
+            treePresetForShape(selectedTestShape_);
+        treeWidget->setParams(treeParams_);
+        treeWidget->setPreset(preset);
+        treeWidget->setDefaults(preset != tree::TreePreset::Count
+                                    ? tree::treePresetParameters(preset)
+                                    : tree::TreeParameters{});
+        treeWidget->setSceneActive(testScene);
+        treeWidget->setTreeActive(testScene && isTreeShape(selectedTestShape_));
+        if (testScene && isTreeShape(selectedTestShape_) &&
+            !treeWidget->isVisible()) {
+            treeWidget->show();
+        }
+    }
+
+    // Re-publish the tab's CPU scene into the newly freed GPU slots. Dispatch
+    // synchronously so no worker can still be reading the old world.
+    if (to.contentReady()) {
+        Scene& scene = world->activeScene();
+        for (size_t i = 0; i < scene.layerCount(); ++i) {
+            Layer* layer = scene.layerAt(i);
+            if (!layer || !layer->enabled()) continue;
+            if (layer->isGlobal()) continue; // raymarched; nothing to re-emit
+            const Layer::Id id = layer->id();
+            Octree::OctreeNodeDataHandler updateHandler;
+            {
+                std::lock_guard<std::mutex> lock(layersSyncMutex_);
+                if (id < 0 || static_cast<size_t>(id) >= collectors.size() ||
+                    !collectors[static_cast<size_t>(id)])
+                    continue;
+                updateHandler = collectors[static_cast<size_t>(id)]->updateHandler;
+            }
+            scene.invalidateTessellationCache(*layer);
+            scene.reemitLayer(*layer, updateHandler);
+            dispatchLayerEvents(id);
+        }
+        ensureDroplets();
+    }
+    startSceneServerIfEnabled();
+}
+
+void MyApp::startSceneServerIfEnabled() {
+    if (!settings.serveScene || sceneServer || !world) return;
+    if (auto* local = dynamic_cast<LocalScene*>(&world->activeScene())) {
+        sceneServer = std::make_unique<SceneServer>(
+            *local, static_cast<uint16_t>(std::clamp(settings.serveScenePort, 1024, 65535)));
+        if (agent_) agent_->installHandlers(*sceneServer);
+        try {
+            sceneServer->start();
+        } catch (const std::exception& e) {
+            std::cerr << "[MyApp] scene server failed to start: " << e.what() << std::endl;
+            sceneServer.reset();
+            settings.serveScene = false;
+        }
+    } else {
+        std::cerr << "[MyApp] scene server unavailable: the active scene is remote" << std::endl;
+        settings.serveScene = false;
+    }
+}
+
+void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
+    if (!ok) {
+        contentStreaming_.store(false);
+        std::cerr << "[MyApp] content load failed: "
+                  << (sceneManager_ ? sceneManager_->contentError() : std::string())
+                  << "\n";
+        if (layersWidget) layersWidget->setAllowStructureEdit(!useRemote);
+        return;
+    }
+
+    const scene::SceneType* loadedType = sceneManager_
+        ? sceneManager_->typeFor(tab) : nullptr;
+    if (loadedType && loadedType->testShapePicker && proceduralMaterials_)
+        proceduralMaterials_->requestThumbnails();
+
+    // A file load replaces the per-scene layer list; keep the app-global tree
+    // layers present in non-Madeira tabs.
+    installGlobalLayersForTab(tab);
+    // A V5 bundle deserialized its complete weather document off-thread. Apply
+    // it here, on the main thread after the build join, then restore the live
+    // blocks before rebinding the scene-owned WeatherSystem. V4 bundles only
+    // replace the lights (handled by LightCollection's locked load).
+    LocalScene& local = tab.world().scene();
+    SceneEnvironment loadedEnvironment;
+    if (local.takeLoadedEnvironment(loadedEnvironment)) {
+        local.environment() = std::move(loadedEnvironment);
+    }
+    SceneEnvironment& environment = local.environment();
+    if (environment.initialized) restoreLiveEnvironment(environment);
+    bindSceneLighting();
+    applyPersistentEnvOverrides();
+    if (tab.typeId() == scene::kProceduralTextureLabType) {
+        setLabSceneActive(true);
+        if (activeWeather_) activeWeather_->setEnabled(false);
+        if (proceduralMaterials_) proceduralMaterials_->requestThumbnails();
+        labStudioHash_ = 0;
+    } else if (labSceneActive_) {
+        setLabSceneActive(false);
+    }
+
+    Settings loaded;
+    if (sceneManager_ && sceneManager_->takeLoadedSettings(loaded)) {
+        // Server lifecycle is owned by the running process, not by the scene
+        // document: loading a file must never open a listener (or move it off
+        // the port an agent is connected to) because the file happened to be
+        // saved with the toggle on.
+        const bool serveScene = settings.serveScene;
+        const int serveScenePort = settings.serveScenePort;
+        settings = loaded;
+        settings.serveScene = serveScene;
+        settings.serveScenePort = serveScenePort;
+        // Explicit environment/CLI intent wins over any saved settings.
+        if (const char* env = std::getenv("VULKAN_SERVE")) {
+            if (env[0] != '0') settings.serveScene = true;
+        }
+        if (const char* env = std::getenv("VULKAN_SERVE_PORT")) {
+            settings.serveScenePort = std::clamp(std::atoi(env), 1024, 65535);
+        }
+    }
+    // Subscribe the loader's live listener only for the tab the renderer is
+    // actually displaying. The loader is kept alive by SceneTab.
+    if (sceneManager_ && sceneManager_->tabAt(sceneManager_->activeIndex()) == &tab) {
+        attachTerrainListener(&tab);
+    } else {
+        detachTerrainListener();
+    }
+
+    selectedTestShape_ = tab.testShape();
+    treeParams_ = tab.treeParams();
+    testTextConfig_ = tab.testTextConfig();
+
+    // The TestScene is the single-object material/shape showcase. Keep the
+    // deterministic view the headless captures use (VULKAN_TEST_SCENE_CLEAN):
+    // the droplet rain and wind trails are world effects that cost far more
+    // than the twenty-node test object itself, and a perforated CSG pattern
+    // (the directional swept-sphere examples) exposes the droplets that the
+    // solid sphere would otherwise occlude, roughly doubling a full-screen
+    // frame. That could push the first rendered frame past the amdgpu watchdog
+    // (device lost) even though the pattern itself now marches cheaply.
+    // The widgets can re-enable any of these after the load.
+    if (tab.typeId() == scene::kTestType) {
+        settings.dropletsEnabled = false;
+        settings.windParticlesEnabled = false;
+        settings.vegetationEnabled = false;
+        settings.cloudsEnabled = false;
+    }
+    if (tab.typeId() == scene::kProceduralTextureLabType) {
+        settings.dropletsEnabled = false;
+        settings.windParticlesEnabled = false;
+        settings.vegetationEnabled = false;
+        settings.cloudsEnabled = false;
+        settings.raycastPixelSize = 2;
+        settings.displacementEnabled = true;
+    }
+    // Headless preset intent survives scene loads/saved settings and the
+    // TestScene clean overrides above; applyGraphicsPreset also re-asserts
+    // the headless per-gate A/B overrides.
+    GraphicsQuality headlessQuality;
+    if (headlessGraphicsQuality(headlessQuality)) {
+        applyGraphicsPreset(headlessQuality);
+    }
+    if (tab.typeId() == scene::kProceduralTextureLabType) {
+        settings.dropletsEnabled = false;
+        settings.windParticlesEnabled = false;
+        settings.vegetationEnabled = false;
+        settings.cloudsEnabled = false;
+        settings.raycastPixelSize = 2;
+        settings.displacementEnabled = true;
+        if (activeWeather_) activeWeather_->setEnabled(false);
+        if (proceduralTextureLabWidget)
+            proceduralTextureLabWidget->applyPreviewDebugMode();
+        labStudioHash_ = 0;
+        std::cout << "[ProceduralTextureLab] loader ready shape="
+                  << labShapeName(labState_.viewer.shape)
+                  << " entries=" << labState_.entries.size()
+                  << " maxActive=" << labState_.distribution.maxActiveMaterials
+                  << std::endl;
+    }
+
+    // New octree content is the ONE geometry source now (terrain does not
+    // mesh), so skip the debounce: the first post-load update rebuilds and
+    // uploads the raymarch table immediately.
+    markRaymarchWorldDirty();
+    raymarchDirty_ = true;
+    raymarchDirtyTime_ = 1.0f;
+
+    size_t expected = 0;
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        for (auto& c : collectors) {
+            if (c) expected += c->size();
+        }
+    }
+    contentChunksExpected_.store(
+        static_cast<uint32_t>(std::min<size_t>(expected, UINT32_MAX)),
+        std::memory_order_relaxed);
+
+    const bool fromFile = sceneManager_ && sceneManager_->contentIsFile();
+    // The loader attached any baked layer impostors during the background
+    // build; mirror them on the GPU before the first frame that can draw.
+    // Phase 0 L7: this synchronous mirror was previously outside every timer.
+    const auto impostorUploadStart = std::chrono::steady_clock::now();
+    refreshTreeImpostorAssets();
+    const double impostorUploadMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - impostorUploadStart).count();
+    std::cout << "[load] impostor upload " << impostorUploadMs << " ms"
+              << std::endl;
+    refreshTreeFoliageAssets();
+    startSceneServerIfEnabled();
+    startTessellationThreads(fromFile
+        ? "[MyApp::loadSceneFromFile] Scene tessellation complete\n"
+        : "[MyApp::generateMap] Scene chunk tessellation complete\n");
+
+    ensureDroplets();
+    contentStreaming_.store(contentChunksExpected_.load(std::memory_order_relaxed) > 0,
+                            std::memory_order_relaxed);
+    if (layersWidget) {
+        layersWidget->setAllowStructureEdit(!useRemote &&
+                                            !contentStreaming_.load());
+    }
+
+    if (testSceneWidget) {
+        const scene::SceneType* type = sceneManager_
+            ? sceneManager_->activeType() : nullptr;
+        const bool testScene = type != nullptr && type->testShapePicker;
+        testSceneWidget->setSelected(selectedTestShape_);
+        testSceneWidget->setTextConfig(testTextConfig_);
+        testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
+        testSceneWidget->setSceneActive(testScene);
+        if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
+    }
+    if (treeWidget) {
+        const scene::SceneType* type = sceneManager_
+            ? sceneManager_->activeType() : nullptr;
+        const bool testScene = type != nullptr && type->testShapePicker;
+        const tree::TreePreset preset =
+            treePresetForShape(selectedTestShape_);
+        treeWidget->setParams(treeParams_);
+        treeWidget->setPreset(preset);
+        treeWidget->setDefaults(preset != tree::TreePreset::Count
+                                    ? tree::treePresetParameters(preset)
+                                    : tree::TreeParameters{});
+        treeWidget->setSceneActive(testScene);
+        treeWidget->setTreeActive(testScene && isTreeShape(selectedTestShape_));
+        if (testScene && isTreeShape(selectedTestShape_) &&
+            !treeWidget->isVisible()) {
+            treeWidget->show();
+        }
+    }
+
+    if (sceneRenderer) sceneRenderer->logMemoryUtilization();
+    std::cout << "[MyApp] content ready: expected chunk events="
+              << contentChunksExpected_.load(std::memory_order_relaxed)
+              << (fromFile ? " (file)" : " (generated)") << "\n";
+}
+
+void MyApp::applyMusicSceneAudio() {
+    const scene::SceneType* type = sceneManager_
+        ? sceneManager_->activeType() : nullptr;
+    if (!type || !type->musicReactive || !mp3Widget || !sceneMaterials_) return;
+
+    const AudioFeatures& af = mp3Widget->audioFeatures();
+    scene::MusicAudioFrame frame;
+    frame.playing = mp3Widget->musicPlaying() && af.valid;
+    if (frame.playing) {
+        frame.amplitude = af.amplitude;
+        frame.bass = af.bassEnergy;
+        frame.mid = af.midEnergy;
+        frame.high = af.highEnergy;
+        frame.beat = af.beatIntensity;
+    }
+    sceneMaterials_->updateMusic(frame);
+}
+
+void MyApp::loadRemoteScene() {
+    if (!useRemote || !remoteScene) return;
+    ensureLayerHandlers();
+    // The loader callback is meaningless remotely (no local octree to build);
+    // RemoteScene ignores it and replays the server snapshot instead.
+    MainSceneLoader loader;
+    std::vector<Octree::OctreeNodeDataHandler> ups, dels;
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        ups.reserve(collectors.size());
+        dels.reserve(collectors.size());
+        for (auto& c : collectors) { ups.push_back(c->updateHandler); dels.push_back(c->deleteHandler); }
+    }
+    remoteScene->loadScene(loader, ups, dels);
+    if (remoteScene->failed() || !remoteScene->isConnected()) {
+        // Fall back to LocalScene: drop partial remote events, disconnect,
+        // and generate locally instead. The renderer never saw a mix because
+        // nothing was dispatched yet (dispatch starts below, only on success).
+        std::cout << "[MyApp::loadRemoteScene] snapshot failed; falling back to LocalScene\n";
+        {
+            std::lock_guard<std::mutex> lock(layersSyncMutex_);
+            for (auto& c : collectors) c->clear();
+        }
+        remoteScene->disconnect();
+        remoteScene.reset();
+        useRemote = false;
+        if (world) world->setActiveScene(nullptr);
+        if (sceneManager_) sceneManager_->requestGenerate(scene::kMainType, {});
+        return;
+    }
+    std::cout << "[MyApp::loadRemoteScene] snapshot replayed; starting live dispatch\n";
+    startRemoteDispatchLoop();
+}
+
+void MyApp::postSubmit() {
+    // ── Scene manager pump ───────────────────────────────────────────────
+    // The manager finalizes finished builds, then consumes tab/content
+    // requests. It never runs during frame recording: postSubmit is after
+    // present, so the GPU state changes it triggers cannot split a frame.
+    if (sceneManager_) {
+        // Headless multi-tab validation (VULKAN_TAB_TEST): create, switch,
+        // load, switch back and close before the bench exits.
+        if (tabTestPhase_ >= 0) {
+            if (tabTestPhase_ == 0 && sceneManager_->activeIndex() == 0 &&
+                sceneManager_->contentReady()) {
+                tabTestPhase_ = 1;
+                sceneManager_->requestNewTab(
+                    scene::kTestType,
+                    scene::LoadOptions{selectedTestShape_}, true);
+            } else if (tabTestPhase_ == 1 &&
+                       sceneManager_->activeIndex() == 1 &&
+                       sceneManager_->contentReady() &&
+                       sceneManager_->activeType() != nullptr &&
+                       sceneManager_->activeType()->id == scene::kTestType) {
+                tabTestPhase_ = 2;
+                sceneManager_->requestClose(1);
+            } else if (tabTestPhase_ == 2 &&
+                       sceneManager_->activeIndex() == 0 &&
+                       sceneManager_->tabCount() == 1) {
+                tabTestPhase_ = 3;
+                // T9: this restarts the bench window (the ready counter goes
+                // back to 0), so the means, the percentile samples and the
+                // sample gate restart with it; otherwise a multi-phase run
+                // mixed the two scenes (mean over both, median over one).
+                benchReadyFrames_ = 0;
+                benchSampledReadyFrames_ = 0;
+                benchFrames_ = 0;
+                benchSumGpu_ = benchSumPost_ = benchSumSky_ = 0.0;
+                benchSumCpuUpdate_ = benchSumCpuRecord_ = 0.0;
+                benchSumCull_ = benchSumBrush_ = benchSumVideo_ = 0.0;
+                benchSumCards_ = benchSumImpostors_ = 0.0;
+                benchSumTraversal_ = benchSumSolid_ = benchSumVeg_ = 0.0;
+                benchSumCpuRecordCull_ = benchSumCpuRecordUbo_ = 0.0;
+                benchSumCpuRecordDesc_ = benchSumCpuRecordBarrier_ = 0.0;
+                benchGpuSamples_.clear();
+                benchCpuUpdateSamples_.clear();
+                benchCpuRecordSamples_.clear();
+                std::cout << "[MyApp] tab test complete: second tab loaded, "
+                             "switched back and closed\n";
+            }
+        }
+        sceneManager_->poll();
+        pollGlobalTrees();
+        if (sceneManager_->tabCount() == 0) {
+            uiActiveTab_ = 0;
+        } else if (uiActiveTab_ >= sceneManager_->tabCount()) {
+            uiActiveTab_ = sceneManager_->tabCount() - 1;
+        }
+        pruneSceneWindows();
+    }
+
+    // H3 (perf report 29): follow the overlay settings every frame. The widget
+    // writes settings.showSDFDebug / showBoundingBoxes directly, so this is the
+    // single place that turns them into collection gates (a toggle-on also runs
+    // the one-shot re-collection). Steady state is four relaxed atomic loads.
+    // S2: the recollect walk reads the octree; do not run it while the content
+    // worker holds the tree's write lock.
+    if (!sceneContentLoading()) applyDebugOverlaySettings();
+    pollBlenderExport();
+    // Droplet diagnostics: throttled counter readback (never in the hot path).
+    droplets_.updateStats(settings, lastFrameDelta);
+    // Lazy bring-up: toggling the master gate on after startup builds the sim.
+    // S2: never build it before the octree content exists (the old ordering
+    // built a one-node table against an empty tree and never refreshed it).
+    if (sceneContentReady() &&
+        !sceneContentLoading() &&
+        settings.dropletsEnabled && sceneRenderer && !droplets_.ready()) {
+        ensureDroplets();
+    }
+
+    // Scene server: start/stop with the settings toggle (or VULKAN_SERVE=1).
+    // Only a LocalScene can be served; a remote scene already has a server.
+    // S2: start it only after the content tree is final.
+    if (sceneContentReady() &&
+        !sceneContentLoading() &&
+        settings.serveScene && !sceneServer && world) {
+        startSceneServerIfEnabled();
+    } else if (!settings.serveScene && sceneServer) {
+        sceneServer->stop();
+        sceneServer.reset();
+    }
+    // VULKAN_STREAM_DIAG=1: periodic chunk-streaming counters (loaded/tracked
+    // per layer + the cull's visible counts) so a headless run can be checked
+    // for permanently missing regions without reading the UI overlay.
+    if (std::getenv("VULKAN_STREAM_DIAG") != nullptr && sceneRenderer) {
+        static auto lastDiag = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        static int diagTick = 0;
+        if (std::chrono::duration<double>(now - lastDiag).count() >= 20.0) {
+            lastDiag = now;
+            const size_t solidLoaded = sceneRenderer->solidRenderer
+                ? sceneRenderer->solidRenderer->getIndirectRenderer().getMeshCount() : 0;
+            const size_t waterLoaded = 0; // water is SDF-raymarched
+            const StreamStats ss = sceneRenderer->streamStats();
+            std::cout << "[stream-diag] tick=" << ++diagTick
+                      << " solidLoaded=" << solidLoaded << " waterLoaded=" << waterLoaded
+                      << " tracked=" << sceneRenderer->getRegisteredModelCount()
+                      << " opaqueVisible=" << sceneRenderer->getLastOpaqueVisible()
+                      << " transparentVisible=" << sceneRenderer->getLastTransparentVisible()
+                      << " | topoReady=" << ss.topologyReady
+                      << " topoUpToDate=" << ss.topologyUpToDate
+                      << " topoUnavailable=" << ss.topologyUnavailable
+                      << " built=" << ss.residentBuilt
+                      << " empty=" << ss.residentEmpty
+                      << " failed=" << ss.residentFailed
+                      << " cpuFallback=" << ss.cpuFallback
+                      << std::endl;
+            if (std::getenv("VULKAN_CHUNK_PROFILE") != nullptr)
+                sceneRenderer->logChunkMeshProfiles();
+        }
+    }
+    // Mixer edits (src/ui/widgets/scene setup) bump the library revision; the upload
+    // is a no-op unless a parameter actually changed.
+    materialMixManager.uploadIfDirty(this, materialMixLibrary);
+
+    // Headless validation hook: exercise the same profile/generation path the
+    // Procedural Materials widget uses once the scene is ready, without a
+    // restart or terrain rebuild. VULKAN_PROCEDURAL_STATS / TEST_EDIT are
+    // debug-only; the normal path performs no readback.
+    if (!proceduralLiveTestDone_ && proceduralMaterials_ &&
+        sceneContentReady() && !sceneContentLoading()) {
+        if (const char* edit = std::getenv("VULKAN_PROCEDURAL_TEST_EDIT")) {
+            proceduralLiveTestDone_ = true;
+            const std::string kind(edit);
+            uint32_t targetBase = 57;  // Pavement_Brick_001
+            if (kind == "brick") {
+                ProceduralTextureSettings& s = proceduralMaterials_->settings(targetBase);
+                s.primaryColor = glm::vec3(0.52f, 0.10f, 0.06f);
+                s.secondaryColor = glm::vec3(0.72f, 0.26f, 0.12f);
+                s.jointDepth = 0.95f;
+                s.mossAmount = 0.70f;
+                s.erosion = 0.75f;
+                s.roughness = 0.55f;
+                s.shininess = 0.65f;
+                proceduralMaterials_->selectPreview(targetBase);
+                proceduralMaterials_->ensureBase(targetBase, false);
+                proceduralMaterials_->notifyEdited(targetBase);
+            } else if (kind == "color") {
+                targetBase = 7;
+                ProceduralTextureSettings& s = proceduralMaterials_->settings(targetBase);
+                s.primaryColor = glm::vec3(0.42f, 0.08f, 0.06f);
+                s.secondaryColor = glm::vec3(0.72f, 0.24f, 0.10f);
+                proceduralMaterials_->selectPreview(targetBase);
+                proceduralMaterials_->ensureBase(targetBase, false);
+                proceduralMaterials_->notifyEdited(targetBase);
+            } else if (kind == "group") {
+                targetBase = 3;
+                proceduralMaterials_->selectPreview(targetBase);
+                proceduralMaterials_->ensureBrush(makeProceduralBrush(3), true);
+                ProceduralTextureSettings& s = proceduralMaterials_->settings(targetBase);
+                s.subtype = 3;  // Tall Grass
+                s.colorVariation = 0.95f;
+                proceduralMaterials_->notifyEdited(targetBase);
+            } else if (kind == "all_families") {
+                // Generate one representative of every family synchronously.
+                static const uint32_t reps[] = {1, 3, 7, 8, 70, 49, 57, 35, 53, 29, 5, 90, 4};
+                for (uint32_t b : reps)
+                    proceduralMaterials_->ensureBase(b, true);
+                targetBase = reps[0];
+            } else if (kind == "all_bases") {
+                for (uint32_t b = 0; b < proceduralMaterials_->baseCount(); ++b)
+                    proceduralMaterials_->ensureBase(b, true);
+                targetBase = 0;
+            } else if (kind == "preview") {
+                // Select an already-generated base: exercises the preview-only
+                // dispatch path (GENERAL transition, no surface/normal work).
+                targetBase = 7;
+                proceduralMaterials_->ensureBase(targetBase, true);
+                proceduralMaterials_->selectPreview(targetBase);
+            } else if (kind == "resolution") {
+                settings.textureArraySize = 512;
+            }
+            std::cout << "[ProceduralMaterials] headless live edit: " << kind
+                      << " base=" << targetBase << " (no scene rebuild)"
+                      << std::endl;
+        }
+    }
+    if (!proceduralStatsLogged_ && proceduralMaterials_ &&
+        sceneContentReady() && !sceneContentLoading() &&
+        std::getenv("VULKAN_PROCEDURAL_STATS") != nullptr) {
+        proceduralStatsLogged_ = true;
+        const int pb = proceduralMaterials_->previewBase();
+        proceduralMaterials_->logState("stats", pb >= 0 ? static_cast<uint32_t>(pb) : 0u);
+    }
+
+    // Video textures: advance playback clocks, publish decoded frames into the
+    // array layers and log diagnostics on request. This never blocks: when the
+    // requested frame is not decoded yet the layer keeps the previous frame.
+    if (videoTextureService) {
+        videoTextureService->update(std::clamp(lastFrameDelta, 0.0f, 0.25f));
+    }
+
+    if (brushApplyToScenePending && !sceneContentLoading()) {
+        brushApplyToScenePending = false;
+        applyBrushToScene();
+        // The table rebuild itself is deferred to the next update(): postSubmit
+        // runs after this frame's submission, so touching the current frame
+        // slot's descriptors here would update a set still in use by the
+        // pending command buffer (VUID-vkUpdateDescriptorSets-None-03047).
+        // update() runs after the slot fence wait, and the dirty timestamp is
+        // past the debounce so the next recorded frame already contains the
+        // stroke.
+        raymarchDirty_ = true;
+        raymarchDirtyTime_ = 1.0f;
+    }
+
+    // Loader-owned live work (Main's infinite terrain). The listener only set
+    // a pending flag during CameraMovedEvent dispatch; the octree apply happens
+    // here, after present, so its exclusive tree lock cannot split a frame.
+    processTerrainListenerWork();
+
+    // Agent brush tasks are likewise applied after present; each one replies to
+    // its waiting WebSocket/HTTP client once the octree edit has completed. The
+    // SDF raymarch table refresh follows in the next update().
+    if (agent_) agent_->processBrushTasks();
+
+    if (remoteLoadPending && !sceneContentLoading()) {
+        remoteLoadPending = false;
+        loadRemoteScene();
+        if (sceneRenderer) sceneRenderer->logMemoryUtilization();
+    }
+
+    // S2: the streaming indicator lives until every layer worker has finished
+    // dispatching and the main thread has drained the pending publish queue.
+    if (contentStreaming_.load(std::memory_order_relaxed) &&
+        !sceneDispatchRunning_.load(std::memory_order_acquire) &&
+        sceneRenderer && sceneRenderer->getPendingMeshCount() == 0) {
+        contentStreaming_.store(false, std::memory_order_relaxed);
+        if (layersWidget) layersWidget->setAllowStructureEdit(!useRemote);
+    }
+}

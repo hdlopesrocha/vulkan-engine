@@ -1,6 +1,6 @@
 # `shaders/computation/weather/`
 
-GPU fractal aurora generation for [`vulkan/renderer/sky/`](../../../vulkan/renderer/sky/). The two passes implement Inigo Quilez's IFS-fractal technique as a real accumulated density field rather than a per-pixel splat: `AuroraAccumulate.comp` plays the chaos game per thread into a density/address bin buffer, and `AuroraResolve.comp` turns the bins into the 3-layer `RGBA32F` texture array that the sky shaders sample at set 0 binding 33.
+GPU fractal aurora generation for [`src/render/passes/sky/`](../../../vulkan/renderer/sky/). The two passes implement Inigo Quilez's IFS-fractal technique as a real accumulated density field rather than a per-pixel splat: `AuroraAccumulate.comp` plays the chaos game per thread into a density/address bin buffer, and `AuroraResolve.comp` turns the bins into the 3-layer `RGBA32F` texture array that the sky shaders sample at set 0 binding 33.
 
 **API reference:** [API.md](API.md)
 
@@ -18,4 +18,4 @@ GPU fractal aurora generation for [`vulkan/renderer/sky/`](../../../vulkan/rende
 - The texture array is 256x256 `RGBA32F` with 3 layers (one per frame in flight). `frameLayer` selects the written layer; the sky shaders read it through `sky.auroraFrame`. `SkyRenderer` keeps the image in `VK_IMAGE_LAYOUT_GENERAL`; neither compute pass performs layout transitions.
 - Resolve smoothing: `raw(q)` is `density / scale`; the core density is `d = 0.4 * raw(px) + 0.6 * sum(wx * wy * raw(clamp(px + offset)))` with 3x3 weights `[1, 2, 1] / 4` per axis, then shaped as `sqrt(max(d - threshold, 0) * invCov)`. The glow blur is a 5x5 separable Gaussian (weights `[0.0625, 0.25, 0.375, 0.25, 0.0625]` per axis, 25 clamped taps) of the shaped unsmoothed `raw(q)`.
 - Neither pass uses `Perlin.glsl` directly: `AuroraIfs.glsl` pulls the PCG hash and uint-to-unit-float helpers it reuses.
-- Host dispatch, barriers and image ownership: [`vulkan/renderer/sky/`](../../../vulkan/renderer/sky/README.md) and [`../../../docs/specs/weather.md`](../../../docs/specs/weather.md).
+- Host dispatch, barriers and image ownership: [`src/render/passes/sky/`](../../../vulkan/renderer/sky/README.md) and [`../../../docs/specs/weather.md`](../../../docs/specs/weather.md).

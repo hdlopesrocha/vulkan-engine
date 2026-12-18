@@ -20,7 +20,7 @@ struct WaterParams {
     vec4 absorptionParams; // xyz = Beer-Lambert coeff, w = absorption scale
     vec4 refractionParams; // x = IOR, y = max thickness cap, z = shore fade depth, w = unused
 
-    // Shore-wave system (mirrors vulkan/ssbo/WaterParams.hpp).
+    // Shore-wave system (mirrors src/render/gpu/ssbo/WaterParams.hpp).
     vec4 waveToggles;      // x=enableWaves, y=enableFoam, z=enableVolumetric, w=unused
     vec4 waveZones;        // x=deep depth(>=), y=break depth, z=shallow depth, w=unused
     vec4 waveDirection;    // xy=shore direction (unit, world XZ), zw=unused
@@ -45,7 +45,7 @@ struct WaterParams {
     vec4 volumetricParams; // x=strength, y=density, z=Henyey-Greenstein g, w=unused
     vec4 volumetricColor;  // rgb=volumetric scatter tint, a=unused
 
-    // Depth-region tint (mirrors vulkan/ssbo/WaterParams.hpp)   // rgb = tint at the waterline (d < zoneShallow) // rgb = foam-decay-band tint (zoneShallow..zoneBreak) // rgb = breaker-line tint (around zoneBreak)   // rgb = shoaling-band tint (zoneBreak..zoneDeep)    // rgb = open-ocean tint (d >= zoneDeep)
+    // Depth-region tint (mirrors src/render/gpu/ssbo/WaterParams.hpp)   // rgb = tint at the waterline (d < zoneShallow) // rgb = foam-decay-band tint (zoneShallow..zoneBreak) // rgb = breaker-line tint (around zoneBreak)   // rgb = shoaling-band tint (zoneBreak..zoneDeep)    // rgb = open-ocean tint (d >= zoneDeep)
     vec4 regionShoreColor;   // rgb = the single water colour (one region)
     vec4 regionShallowColor; // reserved
     vec4 regionBreakerColor; // reserved
@@ -53,7 +53,7 @@ struct WaterParams {
     vec4 regionDeepColor;    // reserved
     vec4 regionTintParams;   // x=unused, y=tint shore fade depth (m), zw=unused   // x=blend softness, y=tint shore fade depth (m), zw=unused
 
-    // Music-reactive audio input (mirrors vulkan/ssbo/WaterParams.hpp):
+    // Music-reactive audio input (mirrors src/render/gpu/ssbo/WaterParams.hpp):
     // written per frame by the MusicWidget analysis pipeline.
     vec4 musicAudio1; // x=smoothed audioAmplitude 0..1, y=bassEnergy, z=midEnergy, w=highEnergy
     vec4 musicAudio2; // x=beatIntensity 0..1, y=reactive input enabled 1/0, zw=reserved

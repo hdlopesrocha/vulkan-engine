@@ -1,6 +1,6 @@
 # `shaders/computation/indirect/`
 
-Single compute pass that compacts the solid chunk draw list into indirect draw commands for the current view. Invocations cover four index ranges in one dispatch: terrain entries, SDF debug cubes, mesh bounding boxes and vegetation chunks. Each candidate is frustum-tested against planes extracted once per workgroup, terrain entries additionally pass through the hierarchical LoD gate, and survivors are appended to their own output stream. Consumed by [`vulkan/renderer/indirect/IndirectRenderer.cpp`](../../../vulkan/renderer/indirect/IndirectRenderer.cpp).
+Single compute pass that compacts the solid chunk draw list into indirect draw commands for the current view. Invocations cover four index ranges in one dispatch: terrain entries, SDF debug cubes, mesh bounding boxes and vegetation chunks. Each candidate is frustum-tested against planes extracted once per workgroup, terrain entries additionally pass through the hierarchical LoD gate, and survivors are appended to their own output stream. Consumed by [`src/render/passes/indirect/IndirectRenderer.cpp`](../../../vulkan/renderer/indirect/IndirectRenderer.cpp).
 
 **API reference:** [API.md](API.md)
 
@@ -14,5 +14,5 @@ Single compute pass that compacts the solid chunk draw list into indirect draw c
 
 - Entries with `cellSize <= 0` have no LoD data and are always kept; the parent cell of a gated entry is derived from the tree root lattice.
 - Input indices cover four ranges in one dispatch: terrain entries first, then SDF debug cubes, then mesh bounding boxes, then vegetation chunks; each writes to its own output stream so buffers with different vertex layouts never mix.
-- `VEG_BLADE_INDEX_COUNT` (36) must match `RendererUtils::kBladeIndicesPerTuft` and the blade tuft VBO/IBO used by [`vulkan/renderer/vegetation/`](../../../vulkan/renderer/vegetation/).
+- `VEG_BLADE_INDEX_COUNT` (36) must match `RendererUtils::kBladeIndicesPerTuft` and the blade tuft VBO/IBO used by [`src/render/passes/vegetation/`](../../../vulkan/renderer/vegetation/).
 - Cascade output uses `firstInstance = draw entry index`, so the shadow draw reconstructs the mesh through the same instance buffer as the main pass.

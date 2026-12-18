@@ -15,7 +15,7 @@ None of these files is a stage entry point; they are included by entry-point sha
 | `SceneBindings.glsl` | set 0 binding 10 | `layout(std140) uniform WaterRenderBlock { WaterRenderUBO waterRenderUBO; }` |
 | `BrushMap.glsl` (via `SceneBindings.glsl`) | set 0 binding 28 | `layout(std430) readonly buffer BrushMapBuffer { uvec2 brushMap[]; }` (low range = image/mixer/video sources; `brushMap[4096 + base]` = procedural cache layer) |
 | `ProceduralMaterialTable.glsl` (via `SceneBindings.glsl`) | set 0 binding 45 | `layout(std430) readonly buffer ProceduralMaterialParamsTable { ProceduralTextureParamsGpu proceduralMaterialParams[]; }` (113 profiles for live 3D SDF procedural materials) |
-| `ProceduralLabTable.glsl` (via `SceneBindings.glsl`) | set 0 binding 46 | `layout(std430) readonly buffer ProceduralLabTable { ProceduralLabGpuTable proceduralLab; }` (fixed 215632 B Procedural SDF Texture Studio table: 2672 B composition base + 113 definition graphs + 8 live entry graphs; includes `ProceduralSdfGraphGpu.glsl`) |
+| `ProceduralLabTable.glsl` (via `SceneBindings.glsl`) | set 0 binding 46 | `layout(std430) readonly buffer ProceduralLabTable { ProceduralLabGpuTable proceduralLab; }` (fixed 215776 B Procedural SDF Texture Studio table: 2816 B composition base + 113 definition graphs + 8 live entry graphs; includes `ProceduralSdfGraphGpu.glsl`) |
 | `Textures.glsl` | set 0 bindings 1, 2, 3, 12, 13 | `sampler2DArray albedoArray`, `normalArray`, `heightArray`, `roughnessArray`, `aoArray` |
 | `noise/MixNoise.glsl` | set 0 binding 14 | `layout(set = 0, binding = 14) uniform sampler2DArray mixNoiseArray;` (R8, precomputed, seamless) |
 | `solid/MaterialMixCore.glsl` | set 0 binding 15 | `layout(std430) readonly buffer MaterialGroups { MaterialGroupGpu materialGroups[]; }` |
@@ -164,7 +164,7 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 
 ### Water realism helpers (`weather/WaterFoam.glsl`, summary)
 
-Full signatures are in [`weather/API.md`](weather/API.md). Pure helpers consuming existing `WaterParamsNamed` foam/volumetric fields:
+Full signatures are in [`src/world/weather/API.md`](src/world/weather/API.md). Pure helpers consuming existing `WaterParamsNamed` foam/volumetric fields:
 
 - `float waterFoamNoise(vec3 p, float time, WaterParamsNamed wp)` — advected two-octave breakup noise.
 - `float waterCrestFoam(float crest, float slope, vec3 p, float time, float depth, WaterParamsNamed wp)` — breaking-crest whitewater from the already-evaluated Gerstner swell profile/slope.
@@ -202,7 +202,7 @@ Full signatures are in [`weather/API.md`](weather/API.md). Pure helpers consumin
 
 ### Debug view ids (`DebugModes.glsl`)
 
-`const int` values, mirroring `vulkan/includes/debug/DebugMode.hpp`:
+`const int` values, mirroring `src/render/gpu/includes/debug/DebugMode.hpp`:
 
 - 0..9: `DEBUG_MODE_NONE`, `SHADING_NORMAL`, `GEOMETRIC_NORMAL`, `FACE_NORMAL`, `ALBEDO`, `NORMAL_MAP`, `HEIGHT_MAP`, `ROUGHNESS`, `AMBIENT_OCCLUSION`, `TRIPLANAR_WEIGHTS`
 - 10..19: `MATERIAL_INDEX`, `UV`, `N_DOT_L`, `LIGHT_VECTOR`, `SHADOW`, `REFLECTION_COLOR`, `REFLECTION_VECTOR`, `FRESNEL`, `TESS_HEAT`, `SKY_REFLECTION`
@@ -218,7 +218,7 @@ Full signatures are in [`weather/API.md`](weather/API.md). Pure helpers consumin
 - 78..79: `VISIBILITY_STATE`, `VISIBILITY_OPACITY` (per-pixel visibility-map state and accumulated Q16 opacity; both run on the split solid and water shading pipelines)
 - 80..94: `SURFACE_MAPPING_CHECKERBOARD`, `SURFACE_MAPPING_UV_DENSITY`, `SURFACE_MAPPING_TANGENT`, `SURFACE_MAPPING_BITANGENT`, `SURFACE_MAPPING_NORMAL`, `SURFACE_MAPPING_SEEDS`, `SURFACE_MAPPING_CHART_ORIGINS`, `SURFACE_MAPPING_CHART_BOUNDARIES`, `SURFACE_MAPPING_CHART_OVERLAP`, `SURFACE_MAPPING_CHART_IDS`, `SURFACE_MAPPING_INVALID`, `SURFACE_MAPPING_FALLBACK`, `SURFACE_MAPPING_STEPS`, `SURFACE_MAPPING_CURVATURE`, `SURFACE_MAPPING_DISTORTION` (per-material surface texture mapping diagnostics in the solid shading path; the dominant corner's effective material mode is displayed)
 - 95..112: `SDF_COMBINED`, `SDF_LAYERS`, `SDF_COMPONENTS`, `SDF_REPETITION_CELLS`, `SDF_CELL_IDS`, `SDF_DISTANCE`, `SDF_NORMAL`, `SDF_MATERIAL_WEIGHTS`, `SDF_LAYER_THICKNESS`, `SDF_GEOMETRIC_RELIEF`, `SDF_LIPSCHITZ`, `SDF_ITERATIONS`, `SDF_EVALUATION_COUNT`, `SDF_EMPTY_SKIP`, `SDF_DETAIL_LOD`, `SDF_SHADOW_CONSISTENCY`, `SDF_WIREFRAME`, `SDF_SEAM` (SDF field/material diagnostics)
-- 113..115: `SNOW_WETNESS`, `SURFACE_WETNESS`, `VEGETATION_CLUMP` (shading-only snow melt-crust mask, combined snow/procedural-wet/puddle mask, and the world-space vegetation clump field mirrored from `utils/VegetationClump.hpp`)
+- 113..115: `SNOW_WETNESS`, `SURFACE_WETNESS`, `VEGETATION_CLUMP` (shading-only snow melt-crust mask, combined snow/procedural-wet/puddle mask, and the world-space vegetation clump field mirrored from `src/world/vegetation/VegetationClump.hpp`)
 - 116..128: `MOON_PHYSICAL_DIAMETER`, `MOON_APPARENT_DIAMETER`, `MOON_MAGNIFICATION`, `MOON_ELEVATION`, `MOON_REFRACTION`, `MOON_COMPRESSION`, `MOON_TRANSMITTANCE`, `MOON_ILLUMINATION`, `MOONLIGHT_INTENSITY`, `MOONLIGHT_DIRECTION`, `MOON_SHADOW_CONTRIBUTION`, `MOON_HALO_CONTRIBUTION`, `MOON_BOUNDARY` (derived Moon appearance/atmosphere/illumination/Moonlight/geometry diagnostics)
 - 129..133: `DEBUG_MODE_LAB_METALLIC`, `DEBUG_MODE_LAB_MATERIAL_DISTRIBUTION`, `DEBUG_MODE_LAB_SDF_GEOMETRY`, `DEBUG_MODE_LAB_NOISE_VISUALIZATION`, `DEBUG_MODE_LAB_HEIGHT_RELIEF` (Procedural Texture Lab shader-evaluated preview modes; next id 134 is the C++ `Count` sentinel)
 
@@ -226,9 +226,9 @@ Full signatures are in [`weather/API.md`](weather/API.md). Pure helpers consumin
 
 | Type | Values | Contract |
 |------|--------|----------|
-| `MaterialBlendMode` indices | 0 Normal, 1 Darken, 2 Multiply, 3 ColorBurn, 4 LinearBurn, 5 DarkerColor, 6 Lighten, 7 Screen, 8 ColorDodge, 9 LighterColor, 10 Overlay, 11 Difference, 12 Exclusion, 13 Subtract, 14 Divide, 15 Hue, 16 Saturation, 17 Color, 18 Luminosity | Mirrors `types/MaterialProperties.hpp`. |
-| `IMAGE_TYPE_*` | `IMAGE_TYPE_IMAGE 0u`, `IMAGE_TYPE_TEXTURE_MIXER 1u`, `IMAGE_TYPE_VIDEO 2u` | `brushMap[].x`; `types/ImageType.hpp`. |
-| `TEXTURE_MAPPING_*` | `TRIPLANAR 0`, `PROJECTION_X 1`, `PROJECTION_Y 2`, `PROJECTION_Z 3`, `ANGULAR 4`, `CUSTOM 5` | Per-vertex `Vertex::textureType`; `math/TextureType.hpp`. |
+| `MaterialBlendMode` indices | 0 Normal, 1 Darken, 2 Multiply, 3 ColorBurn, 4 LinearBurn, 5 DarkerColor, 6 Lighten, 7 Screen, 8 ColorDodge, 9 LighterColor, 10 Overlay, 11 Difference, 12 Exclusion, 13 Subtract, 14 Divide, 15 Hue, 16 Saturation, 17 Color, 18 Luminosity | Mirrors `src/core/types/MaterialProperties.hpp`. |
+| `IMAGE_TYPE_*` | `IMAGE_TYPE_IMAGE 0u`, `IMAGE_TYPE_TEXTURE_MIXER 1u`, `IMAGE_TYPE_VIDEO 2u` | `brushMap[].x`; `src/core/types/ImageType.hpp`. |
+| `TEXTURE_MAPPING_*` | `TRIPLANAR 0`, `PROJECTION_X 1`, `PROJECTION_Y 2`, `PROJECTION_Z 3`, `ANGULAR 4`, `CUSTOM 5` | Per-vertex `Vertex::textureType`; `src/core/math/TextureType.hpp`. |
 | `TEXTURE_AXIS_*` | `X 0`, `Y 1`, `Z 2` | Argument to `textureMappingUV()`. |
 
 ## Contracts
@@ -240,5 +240,5 @@ Full signatures are in [`weather/API.md`](weather/API.md). Pure helpers consumin
 - The decoders read the packed bytes only in `materialNamed()` / `waterParamsNamed()`; do not add a second spelling of the component letters elsewhere. `waterParamsNamed()` lives with `WaterParamsNamed` so non-scene-bound stages can use it.
 - `DebugModes.glsl`, `Locations.glsl`, the blend-mode indices and the mapping ids are GLSL halves of C++ enums. Keep both sides identical.
 - Bindings 14–18 must always be written, even before `MaterialMixManager` is ready: `SceneRenderer` binds valid fallbacks (the texture arrays and the materials buffer) at init and replaces them on the texture-refresh path. Binding 11 stays a deliberate hole (retired 360° cubemap); appending above it keeps every existing index stable.
-- Mixing is two levels only and generates no combined texture: level 1 blends one Material Group's variations, level 2 blends the group results (plus the explicit texture-mix mode). Albedo blends all resolved contributions, normals only meaningful shares, roughness/AO only the dominant one. The octree keeps one `int` brush index per vertex; its MSB marks a procedural lookup and is preserved/propagated by the mixing helpers while material-table lookups mask it with `brushBaseIndex()`. The CPU mirror is `materials/MaterialMixEvaluator`.
-- Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`brush/API.md`](brush/API.md), [`foliage/API.md`](foliage/API.md), [`noise/API.md`](noise/API.md), [`octree/API.md`](octree/API.md), [`physics/API.md`](physics/API.md), [`sdf/API.md`](sdf/API.md), [`solid/API.md`](solid/API.md), [`vegetation/API.md`](vegetation/API.md), [`weather/API.md`](weather/API.md), [`wind/API.md`](wind/API.md).
+- Mixing is two levels only and generates no combined texture: level 1 blends one Material Group's variations, level 2 blends the group results (plus the explicit texture-mix mode). Albedo blends all resolved contributions, normals only meaningful shares, roughness/AO only the dominant one. The octree keeps one `int` brush index per vertex; its MSB marks a procedural lookup and is preserved/propagated by the mixing helpers while material-table lookups mask it with `brushBaseIndex()`. The CPU mirror is `src/geometry/materials/MaterialMixEvaluator`.
+- Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`brush/API.md`](brush/API.md), [`foliage/API.md`](foliage/API.md), [`noise/API.md`](noise/API.md), [`octree/API.md`](octree/API.md), [`physics/API.md`](physics/API.md), [`src/geometry/sdf/API.md`](src/geometry/sdf/API.md), [`solid/API.md`](solid/API.md), [`src/world/vegetation/API.md`](src/world/vegetation/API.md), [`src/world/weather/API.md`](src/world/weather/API.md), [`wind/API.md`](wind/API.md).

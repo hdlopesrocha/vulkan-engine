@@ -1,5 +1,5 @@
 // Generic SDF material + volume shading functions. Type definitions live in
-// shaders/types/*.glsl (CPU twins in vulkan/types/*GPU.hpp); descriptor
+// shaders/types/*.glsl (CPU twins in src/render/gpu/types/*GPU.hpp); descriptor
 // layout is declared by the shaders themselves (SdfRenderer.vert/SdfRenderer.frag):
 //   set=0 binding=0 SolidParamsBlock (UniformObject/camera), set=1 bindings 0..8 as in
 //   SdfRenderer (0..5 scene SSBOs, 6 params UBO, 7 scene depth, 8 smoke

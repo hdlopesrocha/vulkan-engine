@@ -1,7 +1,7 @@
 #ifndef WIND_PARTICLES_U_B_O_GLSL
 #define WIND_PARTICLES_U_B_O_GLSL
 
-// Exact GLSL mirror of vulkan/ubo/WindParticlesUBO.hpp (std140 uniform block
+// Exact GLSL mirror of src/render/gpu/ubo/WindParticlesUBO.hpp (std140 uniform block
 // member). Offsets must match the C++ side 1:1:
 //   viewProjection 0, invViewProjection 64, timing 128, trail 144, color 160,
 //   spawn 176, cameraPosition 192, extra 208, total size 224 bytes.

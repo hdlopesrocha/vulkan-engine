@@ -2,7 +2,7 @@
 #define BULLET_GLSL
 
 // Canonical bullet interaction state (std430, 48 B). Single definition shared
-// with the CPU: sdf/types/Bullet.hpp — identical layout, names and
+// with the CPU: src/geometry/sdf/types/Bullet.hpp — identical layout, names and
 // offsets.
 // Offset table (verified against the C++ static_asserts):
 //   start 0, radiusStart 12, velocity 16, pathLength 28, radiusEnd 32,

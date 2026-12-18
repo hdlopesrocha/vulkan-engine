@@ -1,7 +1,7 @@
 #ifndef PROCEDURAL_SDF_GRAPH_GPU_GLSL
 #define PROCEDURAL_SDF_GRAPH_GPU_GLSL
 
-// Pure std430 GPU graph records. Mirrors vulkan/ssbo/ProceduralSdfGraphGpu.hpp.
+// Pure std430 GPU graph records. Mirrors src/render/gpu/ssbo/ProceduralSdfGraphGpu.hpp.
 struct ProceduralSdfGraphNodeGpu {
     uvec4 code;     // x op, y flags (bit0 enabled), z inputA, w inputB
     vec4 paramsA;   // op-specific primary parameters

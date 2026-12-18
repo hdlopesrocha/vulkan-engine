@@ -20,11 +20,11 @@ None. Decoders and layout helpers live in `SceneBindings.glsl` and [`../types/`]
 
 ## Types
 
-### `ProceduralTextureParamsGpu` — 288 B, std430, CPU twin `vulkan/ssbo/ProceduralTextureParamsGpu.hpp`
+### `ProceduralTextureParamsGpu` — 288 B, std430, CPU twin `src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp`
 
-Mirrored in [`../types/ProceduralTextureParamsGpu.glsl`](../types/ProceduralTextureParamsGpu.glsl). `componentB` = `(organicBlend, sdfReliefMetres, compositionTechnique, sdfEnabled)`; `componentB.z` is 0 union, 1 intersection, 2 surface shift; `surfaceA.w` is wetness (drives water film/puddles in the 3D evaluator); the appended `qualityParams` = `(geometryDetail, shadingDetail, noiseOctaves, pebbleCandidateRadius)` (offset 224), `lipParams` = `(L_q, 1/L_q, 0, 0)` (offset 240; conservative Lipschitz bound computed by `services/ProceduralSdfBounds`), `cellParams` = `(counts.xyz, flags)` (offset 256; bit0-1 bond, bit2 useWarp, bit3 valid), `cellOffset` = `(offset.xyz, 0)` (offset 272; total 288 B). The scene-wide 113-record table is bound at set 0 binding 45 (`ProceduralMaterialTable.glsl`). The 215632-byte studio composition table at set 0 binding 46 (`ProceduralLabTable.glsl`, `ProceduralLabGpuTable` in `../types/ProceduralLabGpu.glsl`) additionally embeds `ProceduralSdfGraphGpu definitionGraphs[113]` and `entryGraphs[8]` (`../types/ProceduralSdfGraphGpu.glsl`).
+Mirrored in [`../types/ProceduralTextureParamsGpu.glsl`](../types/ProceduralTextureParamsGpu.glsl). `componentB` = `(organicBlend, sdfReliefMetres, compositionTechnique, sdfEnabled)`; `componentB.z` is 0 union, 1 intersection, 2 surface shift; `surfaceA.w` is wetness (drives water film/puddles in the 3D evaluator); the appended `qualityParams` = `(geometryDetail, shadingDetail, noiseOctaves, pebbleCandidateRadius)` (offset 224), `lipParams` = `(L_q, 1/L_q, 0, 0)` (offset 240; conservative Lipschitz bound computed by `src/geometry/procedural/ProceduralSdfBounds`), `cellParams` = `(counts.xyz, flags)` (offset 256; bit0-1 bond, bit2 useWarp, bit3 valid), `cellOffset` = `(offset.xyz, 0)` (offset 272; total 288 B). The scene-wide 113-record table is bound at set 0 binding 45 (`ProceduralMaterialTable.glsl`). The 215776-byte studio composition table at set 0 binding 46 (`ProceduralLabTable.glsl`, `ProceduralLabGpuTable` in `../types/ProceduralLabGpu.glsl`) additionally embeds `ProceduralSdfGraphGpu definitionGraphs[113]` and `entryGraphs[8]` (`../types/ProceduralSdfGraphGpu.glsl`).
 
-### `Material` — 320 B, std430, CPU twin `vulkan/ssbo/Material.hpp`
+### `Material` — 320 B, std430, CPU twin `src/render/gpu/ssbo/Material.hpp`
 
 Every field is a `vec4`; offsets are `index * 16`.
 
@@ -53,7 +53,7 @@ Every field is a `vec4`; offsets are `index * 16`.
 
 Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../types/API.md)).
 
-### `WaterParams` — 672 B (42 × `vec4`), std430, CPU twin `vulkan/ssbo/WaterParams.hpp`
+### `WaterParams` — 672 B (42 × `vec4`), std430, CPU twin `src/render/gpu/ssbo/WaterParams.hpp`
 
 | Field (offset) | Components |
 |----------------|------------|
@@ -118,7 +118,7 @@ Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../
 
 `ProceduralTextureParamsGpu` (288 B) is defined binding-free in
 `shaders/types/ProceduralTextureParamsGpu.glsl` and mirrored by
-`vulkan/ssbo/ProceduralTextureParamsGpu.hpp`. Two bindings expose it:
+`src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp`. Two bindings expose it:
 
 * Generator compute pipelines: `ProceduralTextureParams.glsl` declares
   `layout(std430, set = 0, binding = 0) readonly buffer ProceduralTextureParamsBlock { ProceduralTextureParamsGpu procTex; };`.
@@ -149,11 +149,11 @@ The generator's descriptor set additionally binds storage images at 1–7 (RGBA3
 - `Material` stays at a 320 B/20-vec4 stride and `WaterParams` at a 672 B/42-vec4 stride; packing fields tighter would break the std430 array stride.
 - `DrawCmd` must keep the exact `VkDrawIndexedIndirectCommand` layout; the indirect cull pass and every indirect draw stream share this one 20 B record.
 - `MaterialKind` is 0 texture, 1 video, 2 water, 3 foliage; `MaterialBlendMode` indices are 0 normal and 1..19 for the shader blend modes in [`../includes/BlendModes.glsl`](../includes/BlendModes.glsl).
-- Procedural material layout fields are listed in `vulkan/ssbo/API.md` (`ProceduralTextureParamsGpu`). The generator compute shaders read the `procTex` binding from `ProceduralTextureParams.glsl`; scene shaders read the 113-record table at set 0 binding 45 from `ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
+- Procedural material layout fields are listed in `src/render/gpu/ssbo/API.md` (`ProceduralTextureParamsGpu`). The generator compute shaders read the `procTex` binding from `ProceduralTextureParams.glsl`; scene shaders read the 113-record table at set 0 binding 45 from `ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
 - Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../includes/API.md`](../includes/API.md).
 
 
 ### Procedural Texture Lab table (`ProceduralLabTable.glsl`)
 
 - `layout(std430, set = 0, binding = 46) readonly buffer ProceduralLabTable { ProceduralLabGpuTable proceduralLab; };`
-- `ProceduralLabGpuTable` (`shaders/types/ProceduralLabGpu.glsl`, CPU twin `vulkan/ssbo/ProceduralLabGpuTable.hpp`, 215632 B): `uvec4 header`, `vec4 background`, `vec4 backgroundResponse`, `vec4 noiseA`, `vec4 noiseB`, `vec4 mapping`, `vec4 objectInvRotation`, `ProceduralLabEntryGpu entries[8]` (each 320 B), `ProceduralSdfGraphGpu definitionGraphs[113]` (1760 B each) and `entryGraphs[8]` (1760 B each). All fields are read-only in shaders; the host updates modified header/entry slices into the persistent mapping.
+- `ProceduralLabGpuTable` (`shaders/types/ProceduralLabGpu.glsl`, CPU twin `src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp`, 215776 B): `uvec4 header`, `vec4 background`, `vec4 backgroundResponse`, `vec4 noiseA`, `vec4 noiseB`, `vec4 mapping`, `vec4 objectInvRotation`, `vec4 biome`, `ProceduralLabEntryGpu entries[8]` (each 336 B), `ProceduralSdfGraphGpu definitionGraphs[113]` (1760 B each) and `entryGraphs[8]` (1760 B each). All fields are read-only in shaders; the host updates modified header/entry slices into the persistent mapping.

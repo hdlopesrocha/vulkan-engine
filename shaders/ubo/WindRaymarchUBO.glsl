@@ -1,7 +1,7 @@
 #ifndef WIND_RAYMARCH_U_B_O_GLSL
 #define WIND_RAYMARCH_U_B_O_GLSL
 
-// Exact GLSL mirror of vulkan/ubo/WindRaymarchUBO.hpp (std140, 112 B).
+// Exact GLSL mirror of src/render/gpu/ubo/WindRaymarchUBO.hpp (std140, 112 B).
 // Offsets: invViewProjection 0, surface 64, viewport 80, cameraPosition 96.
 struct WindRaymarchUBO {
     mat4 invViewProjection; // offset  0  clip -> world

@@ -2,7 +2,7 @@
 #define SMOKE_FRAG_BULLET_GLSL
 
 // Canonical smoke state block (std430, 656 B). Single definition shared with
-// the CPU: sdf/types/SmokeFragBullet.hpp — identical layout and offsets.
+// the CPU: src/geometry/sdf/types/SmokeFragBullet.hpp — identical layout and offsets.
 // Smoke is 16-byte aligned, Bullet has a 48-byte stride and the instance
 // transform follows the bullets with std430 vec3 16-byte alignment:
 //   tuning 0, bullets 176 (stride 48), worldPos 560, worldScale 572,

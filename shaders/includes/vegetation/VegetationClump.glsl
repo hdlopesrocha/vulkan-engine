@@ -2,7 +2,7 @@
 #define VEGETATION_CLUMP_GLSL
 
 // Deterministic world-space vegetation clumping field. Mirrors
-// utils/VegetationClump.hpp (the CPU placement sampler uses the same formula)
+// src/world/vegetation/VegetationClump.hpp (the CPU placement sampler uses the same formula)
 // for the VegetationClump debug view. Range [0.55, 1.0]: 1 = dense clump,
 // 0.55 = clearing/gap; it depends only on world position so it is coherent
 // across octree chunks and LOD boundaries.

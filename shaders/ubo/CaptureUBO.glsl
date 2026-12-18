@@ -2,7 +2,7 @@
 #define CAPTURE_U_B_O_GLSL
 
 // Canonical impostor-capture camera UBO (std140, 112 B). Single definition
-// shared with the CPU: vulkan/ubo/CaptureUBO.hpp — same names, fields and
+// shared with the CPU: src/render/gpu/ubo/CaptureUBO.hpp — same names, fields and
 // offsets.
 // Offset table (verified against the C++ static_asserts):
 //   viewProjection 0, viewPosition 64, lightDirection 80, lightColor 96.

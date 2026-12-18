@@ -1,7 +1,7 @@
 #ifndef WEATHER_SNOW_GLSL
 #define WEATHER_SNOW_GLSL
 
-// ── Dynamic ground snow (weather/SnowSettings) ─────────────────────────────
+// ── Dynamic ground snow (src/world/weather/SnowSettings) ─────────────────────────────
 // Snow is procedural and never stored in the octree. The terrain raymarch
 // treats it as a field offset on top of the base surface:
 //

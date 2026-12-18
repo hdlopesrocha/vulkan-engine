@@ -1,7 +1,7 @@
 #ifndef COMPOSITE_PRIMITIVE_GPU_GLSL
 #define COMPOSITE_PRIMITIVE_GPU_GLSL
 
-// 10 x vec4 = 160 bytes, std430. Mirrors vulkan/ssbo/CompositePrimitiveGpu.hpp
+// 10 x vec4 = 160 bytes, std430. Mirrors src/geometry/sdf/gpu_types/CompositePrimitiveGpu.hpp
 // and feeds the existing brushPrimitiveAt() convention in BrushSdf.glsl.
 struct CompositePrimitiveGpu {
     vec4 translate;    // xyz = world translate

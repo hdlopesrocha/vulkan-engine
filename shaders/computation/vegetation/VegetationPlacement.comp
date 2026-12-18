@@ -5,10 +5,10 @@
 //
 // Since the octree topology pass writes the Cartesian vertices + index stream
 // straight into the solid IndirectRenderer's packed pools (OctreeTriangles.comp
-// — see services/OctreeTopologyCompute), no chunk geometry ever reaches the
+// — see src/geometry/procedural/OctreeTopologyCompute), no chunk geometry ever reaches the
 // host. This dispatch reads that chunk's pool span directly, expands the
 // grass-touching triangles into area-weighted virtual slots (the same
-// stochastic-rounding rule as utils/GrassPlacement::collectSlots, with a
+// stochastic-rounding rule as src/core/io/GrassPlacement::collectSlots, with a
 // deterministic per-triangle hash replacing the CPU mt19937), places every
 // slot (barycentric sample, dominant-vertex brush test, biome gate,
 // variant/rotation) and writes the 32-byte instance records straight into the
@@ -72,7 +72,7 @@ float randFloat(inout uint state) {
     return float(xorshift32(state) & 0x00FFFFFFu) / float(0x01000000u);
 }
 
-// Position hash — matches posHash in utils/GrassPlacement.cpp.
+// Position hash — matches posHash in src/core/io/GrassPlacement.cpp.
 uint posHash(vec3 p) {
     ivec3 qi = ivec3(round(p * 8.0));
     uint h = uint(qi.x) * 1640531513u;
@@ -81,7 +81,7 @@ uint posHash(vec3 p) {
     return h;
 }
 
-// 2D cell hash — matches cellHash in utils/GrassPlacement.cpp.
+// 2D cell hash — matches cellHash in src/core/io/GrassPlacement.cpp.
 uint cellHash(ivec2 c) {
     uint h = uint(c.x) * 1640531513u ^ uint(c.y) * 2246822519u;
     h ^= h >> 13;
@@ -90,7 +90,7 @@ uint cellHash(ivec2 c) {
     return h;
 }
 
-// Biome noise — matches biomeNoise in utils/GrassPlacement.cpp.
+// Biome noise — matches biomeNoise in src/core/io/GrassPlacement.cpp.
 float biomeNoise(vec2 xz) {
     const float kBiomeScale = 50.0;
     vec2 p = xz / kBiomeScale;

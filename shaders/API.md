@@ -8,7 +8,7 @@ The root folder has no shared declarations. It holds two entry-point families an
 
 | Folder / file | Entry points |
 |---------------|--------------|
-| `renderer/<subsystem>/` | Per-renderer stages, mirrored by [`vulkan/renderer/<subsystem>/`](../vulkan/renderer/); see [`renderer/README.md`](renderer/README.md) and the per-renderer READMEs. |
+| `renderer/<subsystem>/` | Per-renderer stages, mirrored by [`src/render/scene/<subsystem>/`](../vulkan/renderer/); see [`renderer/README.md`](renderer/README.md) and the per-renderer READMEs. |
 | `computation/<subsystem>/` | Compute passes (indirect culling, octree topology, particle physics, vegetation, video, wind, procedural generator/validation); see [`computation/README.md`](computation/README.md). |
 | `RenderTargetsWidget.vert` | Fullscreen triangle: positions `(-1,-1)`, `(3,-1)`, `(-1,3)` from `gl_VertexIndex`; writes `gl_Position` and `layout(location = VARY_UV) out vec2 uv`. No bindings. Includes [`includes/Locations.glsl`](includes/Locations.glsl). |
 | `RenderTargetsWidget.frag` | `layout(binding = 0) uniform sampler2D depthTex`; `layout(push_constant)` block with `float zNear`, `float zFar`, `float mode`; `layout(location = VARY_UV) in vec2 uv`; `layout(location = FRAG_OUT_COLOR) out vec4 outColor`. `mode >= 0.5` is passthrough, otherwise perspective linearize and divide by `zFar`. |
@@ -24,7 +24,7 @@ No shared function is declared at the shader root.
 
 ## Types
 
-None at the root. Shared types live in [`types/API.md`](types/API.md), uniform blocks in [`ubo/API.md`](ubo/API.md) and storage records in [`ssbo/API.md`](ssbo/API.md).
+None at the root. Shared types live in [`src/core/types/API.md`](src/core/types/API.md), uniform blocks in [`ubo/API.md`](ubo/API.md) and storage records in [`ssbo/API.md`](ssbo/API.md).
 
 ## Contracts
 
@@ -32,8 +32,8 @@ None at the root. Shared types live in [`types/API.md`](types/API.md), uniform b
 - Every library header has an include guard except `includes/SceneBindings.glsl`, `includes/Common.glsl`, `includes/Textures.glsl`, `includes/DebugModes.glsl` and `includes/Hsv.glsl`, which must be included exactly once per module.
 - Stage location ids come from [`includes/Locations.glsl`](includes/Locations.glsl); do not hard-code attribute/varying/output numbers.
 - Shader API subfolders:
-  - [`includes/API.md`](includes/API.md) — shared bindings and helper library, with [`brush/`](includes/brush/API.md), [`noise/`](includes/noise/API.md), [`octree/`](includes/octree/API.md), [`physics/`](includes/physics/API.md), [`sdf/`](includes/sdf/API.md) ([`effects/`](includes/sdf/effects/API.md), [`operations/`](includes/sdf/operations/API.md), [`primitives/`](includes/sdf/primitives/API.md)), [`solid/`](includes/solid/API.md), [`vegetation/`](includes/vegetation/API.md), [`weather/`](includes/weather/API.md) and [`wind/`](includes/wind/API.md).
-  - [`types/API.md`](types/API.md) — SDF/smoke/water structs and enum ids.
+  - [`includes/API.md`](includes/API.md) — shared bindings and helper library, with [`brush/`](includes/brush/API.md), [`noise/`](includes/noise/API.md), [`octree/`](includes/octree/API.md), [`physics/`](includes/physics/API.md), [`src/geometry/sdf/`](includes/sdf/API.md) ([`effects/`](includes/sdf/effects/API.md), [`operations/`](includes/sdf/operations/API.md), [`primitives/`](includes/sdf/primitives/API.md)), [`solid/`](includes/solid/API.md), [`src/world/vegetation/`](includes/vegetation/API.md), [`src/world/weather/`](includes/weather/API.md) and [`wind/`](includes/wind/API.md).
+  - [`src/core/types/API.md`](src/core/types/API.md) — SDF/smoke/water structs and enum ids.
   - [`ubo/API.md`](ubo/API.md) — std140 blocks and their CPU twins.
   - [`ssbo/API.md`](ssbo/API.md) — std430 material/water/draw records.
 - Build rules and per-variant defines (`VEG_CAPTURE`, `SDF_VARIANT`, `OCTREE_NO_PROCEDURAL_SDF`) live in the [Makefile](../Makefile); the API files do not repeat them.

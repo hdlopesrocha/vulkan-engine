@@ -2,7 +2,7 @@
 #define SDF_PRIMITIVE_TYPE_GLSL
 
 // Primitive ids encoded in SdfDefinition::meta.x.
-// CPU twin: sdf/types/SdfPrimitiveType.hpp (SdfPrimitiveType).
+// CPU twin: src/geometry/sdf/types/SdfPrimitiveType.hpp (SdfPrimitiveType).
 #define SDF_PRIM_SPHERE 0u
 #define SDF_PRIM_BOX 1u
 #define SDF_PRIM_ROUNDED_BOX 2u

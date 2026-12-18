@@ -13,7 +13,7 @@ Reusable GPU particle-physics library. It defines the canonical particle record,
 
 ## Notes
 
-- Consumer: [`computation/physics/ParticlePhysics.comp`](../../computation/physics/ParticlePhysics.comp), dispatched by [`services/ParticlePhysicsSim.cpp`](../../../services/ParticlePhysicsSim.cpp); the water droplets are one configuration of it.
+- Consumer: [`computation/physics/ParticlePhysics.comp`](../../computation/physics/ParticlePhysics.comp), dispatched by [`src/render/passes/wind/ParticlePhysicsSim.cpp`](../../../services/ParticlePhysicsSim.cpp); the water droplets are one configuration of it.
 - The particle buffer lives at set 0 binding 0 and must keep the canonical layout; the solver never declares a specific emitter or renderer.
 - `WorldSdf.glsl` is generic on purpose: it can be reused by any compute pass that binds a flattened octree region (rigid-body queries, brush/probe tools).
-- The node table layout is defined by [`../octree/RaymarchNodeRecord.glsl`](../octree/RaymarchNodeRecord.glsl) and `OctreeGpuNode` in [`services/OctreeGpuNode.hpp`](../../../services/OctreeGpuNode.hpp).
+- The node table layout is defined by [`../octree/RaymarchNodeRecord.glsl`](../octree/RaymarchNodeRecord.glsl) and `OctreeGpuNode` in [`src/geometry/octree/topology/OctreeGpuNode.hpp`](../../../services/OctreeGpuNode.hpp).

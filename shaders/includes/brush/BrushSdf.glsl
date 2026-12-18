@@ -10,7 +10,7 @@
 // ── Brush SDF (set=1 binding=0) ────────────────────────────────────────────
 // Shared by the brush preview raymarcher (BrushSdf.frag) and the solid
 // shader's PAINT/REMOVE intersection test (SolidSurface.glsl). The field is a
-// GLSL mirror of the CPU brush stack (sdf/primitives/*DistanceFunction + *DistanceEffect
+// GLSL mirror of the CPU brush stack (src/geometry/sdf/primitives/*DistanceFunction + *DistanceEffect
 // + SweepSignedDistanceFunction), with these documented approximations:
 //   * Perlin effects use the engine's classic gradient noise (Perlin.glsl)
 //     instead of stb_perlin; the fields are visually equivalent but not
@@ -24,7 +24,7 @@
 //     octree field can resolve the silhouette without stair-stepping.
 //   * SVG extrusion (sdfType 10) is CPU-only: the contour stream is not part
 //     of this UBO, so the preview uses the tapered-capsule fallback.
-// Layout must stay in sync with vulkan/ubo/BrushSdfUBO.hpp.
+// Layout must stay in sync with src/render/gpu/ubo/BrushSdfUBO.hpp.
 layout(std140, set = 1, binding = 0) uniform BrushSdfBlock {
     vec4  xTranslate;
     vec4  xScale;

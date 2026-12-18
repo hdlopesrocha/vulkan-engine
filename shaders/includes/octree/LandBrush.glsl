@@ -1,7 +1,7 @@
 #ifndef LAND_BRUSH_GLSL
 #define LAND_BRUSH_GLSL
 
-// GPU port of utils/LandBrush.cpp: classify a terrain surface point into a
+// GPU port of src/geometry/octree/terrain/LandBrush.cpp: classify a terrain surface point into a
 // material index from its world height, slope and — above the sand band — a
 // Perlin biome field. Runs per vertex in OctreeTriangles.comp (where the
 // surface position and normal are already computed) so the octree build never
@@ -12,7 +12,7 @@
 // (shaders/includes/weather/Snow.glsl), which samples the authored Snow_001
 // material directly.
 //
-// Layer layout: the indices below mirror scenes/SceneMaterialTable.cpp. Source
+// Layer layout: the indices below mirror src/world/scenes/SceneMaterialTable.cpp. Source
 // triples occupy [0, LAND_SOURCE_COUNT); generated mixer layers follow in
 // sceneMixerDescs() order. Keep both files in sync when adding textures or
 // mixers.
@@ -20,7 +20,7 @@
 #include "../BrushIndex.glsl"
 
 const int LAND_BRUSH_INDEX = 255;
-// NormalBrush sentinel (math/BrushMode.hpp NORMAL_BRUSH_INDEX). Resolved per
+// NormalBrush sentinel (src/core/math/BrushMode.hpp NORMAL_BRUSH_INDEX). Resolved per
 // node: keep only nodes facing +Y, the rest are discarded.
 const int NORMAL_BRUSH = 254;
 

@@ -1,6 +1,6 @@
 # `shaders/includes/sdf/effects/`
 
-GLSL mirrors of the CPU brush distance effects in [`sdf/effects/`](../../../../sdf/effects/). Each helper reproduces one `*DistanceEffect` evaluation so the GPU brush field matches the brush the host applies to the octree. Formulas are kept in sync with the C++ implementations.
+GLSL mirrors of the CPU brush distance effects in [`src/geometry/sdf/effects/`](../../../../sdf/effects/). Each helper reproduces one `*DistanceEffect` evaluation so the GPU brush field matches the brush the host applies to the octree. Formulas are kept in sync with the C++ implementations.
 
 **API reference:** [API.md](API.md)
 

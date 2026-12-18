@@ -1,6 +1,6 @@
 # `shaders/computation/vegetation/`
 
-Compute passes for the grass pipeline. Both passes are dispatched by [`vulkan/renderer/vegetation/VegetationRenderer.cpp`](../../../vulkan/renderer/vegetation/VegetationRenderer.cpp): placement turns the GPU-resident chunk mesh into blade-tuft instances, and the bake pass precomputes the time-independent per-instance values the vertex shaders would otherwise evaluate once per vertex per pass.
+Compute passes for the grass pipeline. Both passes are dispatched by [`src/render/passes/vegetation/VegetationRenderer.cpp`](../../../vulkan/renderer/vegetation/VegetationRenderer.cpp): placement turns the GPU-resident chunk mesh into blade-tuft instances, and the bake pass precomputes the time-independent per-instance values the vertex shaders would otherwise evaluate once per vertex per pass.
 
 **API reference:** [API.md](API.md)
 
@@ -13,7 +13,7 @@ Compute passes for the grass pipeline. Both passes are dispatched by [`vulkan/re
 
 ## Notes
 
-- `VegetationPlacement.comp` is the GPU counterpart of [`utils/GrassPlacement.hpp`](../../../utils/GrassPlacement.hpp) (`collectSlots`); it replaces the CPU `mt19937` with a deterministic hash.
+- `VegetationPlacement.comp` is the GPU counterpart of [`src/world/vegetation/GrassPlacement.hpp`](../../../utils/GrassPlacement.hpp) (`collectSlots`); it replaces the CPU `mt19937` with a deterministic hash.
 - `VegetationRendererBake.comp` uses the same `Perlin2D.glsl` source and operation order as the vertex shaders that consume the baked value, so results match up to FMA-contraction ulps.
 - The bake runs synchronously inside `consolidateChunks` before any draw can reference the data, keeping the auxiliary and concatenated instance buffers in lockstep.
 - Instance layouts and constants are shared with [`../../includes/vegetation/`](../../includes/vegetation/); the blade geometry must match `RendererUtils::kBladeCount` and `kBladeIndicesPerTuft`.

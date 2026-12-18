@@ -39,7 +39,7 @@ shrinks the card. Wind combines `foliageSwayOffset()` and
 `card.axisZCell.w` packs the atlas array layer in the low three bits
 (`FOLIAGE_CARD_CELL_MASK`) and a deterministic 0..15 rank inside the card's
 cluster above it (`FOLIAGE_CARD_RANK_SHIFT`, `FOLIAGE_CARD_RANK_COUNT`), matching
-`models/tree/foliage/FoliageLeafType.hpp`. The macros and the `foliageCardCell()` /
+`src/core/settings/FoliageLeafType.hpp`. The macros and the `foliageCardCell()` /
 `foliageCardRank()` extractors are local to `Foliage.vert` because the fragment
 stage only consumes the already-extracted cell. The vertex stage computes the
 card's projected height as

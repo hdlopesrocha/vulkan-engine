@@ -427,7 +427,7 @@ float procSdfOcclusion(float distance, float radius, float strength) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Universal SDF primitive extensions (all operate in the caller's consistent
-// world/tile units; non-exact helpers return conservative or distance-correct
+// src/render/scene/world/tile units; non-exact helpers return conservative or distance-correct
 // bounds and must be paired with procLipschitzByWarp when warped).
 // ─────────────────────────────────────────────────────────────────────────────
 

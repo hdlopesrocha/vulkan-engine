@@ -2,7 +2,7 @@
 #define SDF_OPERATION_COMBINE_GLSL
 
 // Generic SDF combinator dispatcher (operator ids live in
-// types/SdfOpType.glsl; CPU twin sdf/types/SdfOpType.hpp).
+// src/core/types/SdfOpType.glsl; CPU twin src/geometry/sdf/types/SdfOpType.hpp).
 
 #include "../../../types/SdfOpType.glsl"
 

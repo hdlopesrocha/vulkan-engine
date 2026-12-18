@@ -31,7 +31,7 @@
 const int PROC_GRAPH_MAX_NODES = 24;
 const uint PROC_GRAPH_NO_INPUT = 0xFFFFFFFFu;
 
-// Mirrors services/ProceduralSdfNodeOp.hpp.
+// Mirrors src/geometry/procedural/ProceduralSdfNodeOp.hpp.
 const uint PROC_GRAPH_OP_TRANSFORM = 0u;
 const uint PROC_GRAPH_OP_REPEAT = 1u;
 const uint PROC_GRAPH_OP_INSTANCE = 2u;

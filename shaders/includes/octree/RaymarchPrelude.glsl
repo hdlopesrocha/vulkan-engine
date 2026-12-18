@@ -27,11 +27,11 @@
 // this fullscreen pass marches the octree's stored corner SDFs for EVERY
 // terrain layer (Solid and Water) and shades the nearest isosurface hit. Solid
 // layers go through the same shadeSolidSurface() routine the raster path uses
-// (materials/mapping, LOD-locked SDF shadows); Water layers use a
+// (src/geometry/materials/mapping, LOD-locked SDF shadows); Water layers use a
 // water-surface shading branch (Snell-refracted lake bed + SDF mirror ray,
 // composed with the raster surface's Fresnel/strength mix).
 //
-// The node table (utils/OctreeRaymarchTable.hpp) stores SURFACE cells only,
+// The node table (src/geometry/octree/raymarch/OctreeRaymarchTable.hpp) stores SURFACE cells only,
 // flattened breadth-first per enabled terrain layer. Each layer contributes one
 // root entry with the root's conservative surface AABB; roots are sorted by
 // AABB entry, marched front to back and each later march is clamped to the
@@ -252,7 +252,7 @@ bool roughnessEnabled = (ubo.roughnessEnabled != 0u);
 bool aoEnabled = (ubo.ambientOcclusionEnabled != 0u);
 
 // LandBrush / NormalBrush material resolver. SdfCell was included above before
-// the mapping/TextureMapping includes so SurfaceMapping.glsl sees the same
+// the src/geometry/mapping/TextureMapping includes so SurfaceMapping.glsl sees the same
 // analytic cell normal helpers.
 #include "../../includes/octree/LandBrush.glsl"
 // Material + Lipschitz helpers shared with the once-per-revision payload pass

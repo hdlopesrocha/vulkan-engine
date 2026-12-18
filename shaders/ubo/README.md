@@ -1,6 +1,6 @@
 # `shaders/ubo/`
 
-Canonical std140 uniform-block structs. Each file mirrors one CPU struct in [`vulkan/ubo/`](../../vulkan/ubo/) with the same names, fields and offsets; the shader-side block declarations live in `SceneBindings.glsl`, the renderer shader or, for the wind field, in the sampling include.
+Canonical std140 uniform-block structs. Each file mirrors one CPU struct in [`src/render/gpu/ubo/`](../../vulkan/ubo/) with the same names, fields and offsets; the shader-side block declarations live in `SceneBindings.glsl`, the renderer shader or, for the wind field, in the sampling include.
 
 **API reference:** [API.md](API.md)
 
@@ -24,4 +24,4 @@ Canonical std140 uniform-block structs. Each file mirrors one CPU struct in [`vu
 - The headers document every component letter and the byte offsets; they are verified against the C++ `static_assert`s. Keep both sides identical when adding a field.
 - `UniformObject`, `SkyUniform` and `WaterRenderUBO` are declared with their bindings in [`../includes/SceneBindings.glsl`](../includes/SceneBindings.glsl); `WaterUBO` is declared by the post-process shader; the wind blocks are declared by their owning shaders or includes.
 - `CaptureUBO`, `WaterUBO`, `WaterRenderUBO` and the wind blocks are dedicated to a single pass or family, so a shader depends only on the data it reads.
-- `vulkan/ubo/` also contains host-side settings/constant headers (`WindFieldSettings.hpp`, `WindFieldConstants.hpp`, `TornadoSettings.hpp`, `BrushSdfUBO.hpp`) that have no separate GLSL file.
+- `src/render/gpu/ubo/` also contains host-side settings/constant headers (`WindFieldSettings.hpp`, `WindFieldConstants.hpp`, `TornadoSettings.hpp`, `BrushSdfUBO.hpp`) that have no separate GLSL file.

@@ -27,5 +27,5 @@ None. The operation selector is the canonical `SDF_OP_*` id set from [`../../../
 
 - All combinators take two distances and return a distance; smooth variants take a blend radius `k`. Keeping the result 1-Lipschitz is required for safe sphere tracing, hence the `k` clamps.
 - `sdfEulerMat()` is the only rotation convention used by `SdfModel`; do not introduce a second Euler order.
-- Operator ids mirror `sdf/types/SdfOpType.hpp`; adding an operator means updating the header, the dispatcher and the CPU side together.
+- Operator ids mirror `src/geometry/sdf/types/SdfOpType.hpp`; adding an operator means updating the header, the dispatcher and the CPU side together.
 - Consumers: [`../SdfOps.glsl`](../SdfOps.glsl), [`../SdfModel.glsl`](../SdfModel.glsl), the generic SDF renderer and the cloud shader. Related API: [`../API.md`](../API.md), [`../primitives/API.md`](../primitives/API.md), [`../../../types/API.md`](../../../types/API.md).

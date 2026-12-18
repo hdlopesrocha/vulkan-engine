@@ -24,6 +24,6 @@ None. Effects return either a `vec3` domain displacement or a `float` distance o
 
 ## Contracts
 
-- The functions mirror [`sdf/effects/`](../../../../sdf/effects/) (`PerlinDistortDistanceEffect`, `PerlinCarveDistanceEffect`, `RidgedNoiseDistortDistanceEffect`, `RidgedNoiseCarveDistanceEffect`, `SineDistortDistanceEffect`, `VoronoiCarveDistanceEffect`) but are not bit-identical where `stb_perlin` is replaced by the engine hash (Perlin/ridged effects and the Voronoi cell offsets).
+- The functions mirror [`src/geometry/sdf/effects/`](../../../../sdf/effects/) (`PerlinDistortDistanceEffect`, `PerlinCarveDistanceEffect`, `RidgedNoiseDistortDistanceEffect`, `RidgedNoiseCarveDistanceEffect`, `SineDistortDistanceEffect`, `VoronoiCarveDistanceEffect`) but are not bit-identical where `stb_perlin` is replaced by the engine hash (Perlin/ridged effects and the Voronoi cell offsets).
 - Domain-warp effects (`sdfEffectPerlinDistort`, `sdfEffectRidgedDistort`, `sdfEffectSineDisplacement`) return a displacement applied to the sample point; carve effects (`sdfEffectCarveFractal`, `sdfEffectRidgedCarveFractal`, `sdfEffectVoronoi3D`) return a distance offset. The Lipschitz divisor/bias is applied by [`../../brush/API.md`](../../brush/API.md), not here.
 - Consumer: [`../../brush/BrushSdf.glsl`](../../brush/BrushSdf.glsl). Related API: [`../API.md`](../API.md), [`../../../../docs/`](../../../../docs/).

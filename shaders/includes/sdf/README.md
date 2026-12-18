@@ -1,6 +1,6 @@
 # `shaders/includes/sdf/`
 
-Generic SDF framework shared by the SDF raymarcher, the procedural cloud shader and the brush preview. It provides the primitive and operation libraries, the model transform that maps local SDF space to world space, cheap deformation noise, material/volume shading and the smoke-bomb field. Type definitions live in [`../../types/`](../../types/); the CPU scene builder twins live in [`sdf/types/`](../../../sdf/types/).
+Generic SDF framework shared by the SDF raymarcher, the procedural cloud shader and the brush preview. It provides the primitive and operation libraries, the model transform that maps local SDF space to world space, cheap deformation noise, material/volume shading and the smoke-bomb field. Type definitions live in [`../../types/`](../../types/); the CPU scene builder twins live in [`src/geometry/sdf/types/`](../../../sdf/types/).
 
 **API reference:** [API.md](API.md)
 

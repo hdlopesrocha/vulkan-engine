@@ -29,12 +29,12 @@ const int SDF_TYPE_EMPTY = 0;
 const int SDF_TYPE_SURFACE = 1;
 const int SDF_TYPE_SOLID = 2;
 
-// CUBE_CORNERS: bit2 = x, bit1 = y, bit0 = z (math/BoundingCube.hpp).
+// CUBE_CORNERS: bit2 = x, bit1 = y, bit0 = z (src/core/math/BoundingCube.hpp).
 const vec3 SDF_CELL_CORNERS[8] = vec3[](
     vec3(0, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0), vec3(0, 1, 1),
     vec3(1, 0, 0), vec3(1, 0, 1), vec3(1, 1, 0), vec3(1, 1, 1)
 );
-// SDF_EDGES (sdf/core/SDF.hpp) — same order as the CPU edge loop.
+// SDF_EDGES (src/geometry/sdf/core/SDF.hpp) — same order as the CPU edge loop.
 const ivec2 SDF_CELL_EDGES[12] = ivec2[](
     ivec2(0, 1), ivec2(1, 3), ivec2(2, 3), ivec2(0, 2),
     ivec2(4, 5), ivec2(5, 7), ivec2(6, 7), ivec2(4, 6),

@@ -2,7 +2,7 @@
 #define SDF_PARAMS_U_B_O_GLSL
 
 // Global raymarch / debug parameters (std140, 80 B). Canonical definition
-// shared with the CPU: vulkan/ubo/SdfParamsUBO.hpp — same names, fields and
+// shared with the CPU: src/render/gpu/ubo/SdfParamsUBO.hpp — same names, fields and
 // offsets.
 // Offset table (verified against the C++ static_asserts):
 //   time 0, maxSteps 4, safety 8, minStep 12, maxStep 16, epsilon 20,
@@ -30,7 +30,7 @@ struct SdfParamsUBO {
     float sdfLodFar;   // offset 68  far LOD range (m): deform/lean skip + FD normals beyond
     float smokeSamples; // offset 72  phase-B smoke samples (M12 tier 4..12, 12 = reference)
     // H3 (perf report 28): CPU-scanned max |turbulence| over the merged
-    // materials (CPU twin: vulkan/ubo/SdfParamsUBO.hpp — same names, fields
+    // materials (CPU twin: src/render/gpu/ubo/SdfParamsUBO.hpp — same names, fields
     // and offsets). Tier-1 far reject bound: no material fetch above
     // maxStep + 0.1 + this; exact per-material skipR test follows (tier-2).
     float maxTurbulence; // offset 76  turbulence bound (refreshed on rebuilds)

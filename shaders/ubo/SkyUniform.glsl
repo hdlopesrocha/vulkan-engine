@@ -3,7 +3,7 @@
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
 // flying-dust + moon illusion/moonlight UBO (std140, 976 B), set=0 binding=6.
-// Single definition shared with the CPU: vulkan/ubo/SkyUniform.hpp — same
+// Single definition shared with the CPU: src/render/gpu/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   horizonColor 0, warmth 12, zenithColor 16, exponent 28,
@@ -35,16 +35,16 @@
 //   snowNoiseScale 452, snowTemperatureJitterC 456,
 //   snowReferenceAltitude 460, snowColor 464, snowRoughness 476,
 //   moonTexturesEnabled 480, auroraType 484, then the aurora block
-//   (weather/AuroraSettings): auroraColorLow 496, auroraIntensity 508,
+//   (src/world/weather/AuroraSettings): auroraColorLow 496, auroraIntensity 508,
 //   auroraColorHigh 512, auroraCoverage 524, auroraHeight 528, auroraSpeed
 //   532, auroraTwist 536, auroraIterations 540, auroraGlow 544, auroraTime
 //   548, auroraEnabled 552, auroraFrame 556 (488..495 is std140 padding
 //   before the first vec3),
-//   then the atmospheric-SDF block (weather/AtmosphericSdfSettings):
+//   then the atmospheric-SDF block (src/world/weather/AtmosphericSdfSettings):
 //   atmSdfMode 560, atmSdfLayout 576, atmSdfMaterial 592, atmSdfColor 608,
 //   atmSdfScale 624, atmSdfRotation 640, atmSdfPrimitive0 656,
 //   atmSdfPrimitive1 672, atmSdfExtras 688, then the ground flying-dust block
-//   (weather/DustSettings): dustMode 704, dustShape 720, dustWarp 736,
+//   (src/world/weather/DustSettings): dustMode 704, dustShape 720, dustWarp 736,
 //   dustMaterial 752, dustColor 768, dustWind 784, atmSdfMotion 800,
 //   atmSdfMask 816, atmSdfMaskParams 832, then the moon block:
 //   moonApparentDirection 848, moonApparentMagnification 860,
@@ -175,11 +175,11 @@ struct SkyUniform {
     uint starMapEnabled;         // offset 388
 
     // ── Cloud colour ──
-    // Final cloud radiance multiplier driven by the weather/season system.
+    // Final cloud radiance multiplier driven by the src/world/weather/season system.
     vec3 cloudTint;              // offset 400
     float cloudTintPadding;      // offset 412
 
-    // ── Dynamic ground snow (weather/SnowSettings) ──
+    // ── Dynamic ground snow (src/world/weather/SnowSettings) ──
     uint snowEnabled;            // offset 416
     float snowAmount;            // offset 420
     float snowTemperatureC;      // offset 424
@@ -197,12 +197,12 @@ struct SkyUniform {
 
     // 1 when the lunar albedo/normal/surface maps are bound at 30/31/32.
     uint moonTexturesEnabled;    // offset 480
-    // Aurora pattern selector (weather/AuroraType.hpp): 0 IFS, 1 ridged noise,
+    // Aurora pattern selector (src/world/weather/AuroraType.hpp): 0 IFS, 1 ridged noise,
     // 2 plasma curtain, 3 plasma vortex, 4 vertical volumetric.
     float auroraType;            // offset 484
     // 8 B std140 pad (488..495) before the next vec3.
 
-    // ── Aurora (weather/AuroraSettings) ──
+    // ── Aurora (src/world/weather/AuroraSettings) ──
     // Read by includes/weather/Aurora.glsl; the IFS compute passes also use
     // the block. auroraEnabled == 0u early-outs to black; auroraTime is the
     // global sky clock (auroraSpeed scales it); auroraFrame selects the
@@ -220,7 +220,7 @@ struct SkyUniform {
     uint auroraEnabled;          // offset 552
     float auroraFrame;           // offset 556  aurora texture layer (0..2)
 
-    // ── Atmospheric SDF (weather/AtmosphericSdfSettings) ──
+    // ── Atmospheric SDF (src/world/weather/AtmosphericSdfSettings) ──
     // Repeated brush-style SDFs ray marched in the post-process pass before
     // the atmosphere so fog applies. Packed independently of
     // atmosphereEnabled; atmSdfMode.x is the master gate.
@@ -234,7 +234,7 @@ struct SkyUniform {
     vec4 atmSdfPrimitive1;       // offset 672  brush params1 packed by sdfType
     vec4 atmSdfExtras;           // offset 688  x seed, y positionMode (0 Fibonacci, 1 blue noise, 2 Perlin FBM), z fbmFrequency, w fbmOctaves
 
-    // ── Ground flying dust (weather/DustSettings) ──
+    // ── Ground flying dust (src/world/weather/DustSettings) ──
     // Procedural volumetric dust layer ray marched in the post-process before
     // the atmosphere and driven by the shared wind field. dustMode.x is the
     // master gate; dustWind.xy is the host-integrated shared-wind drift (m).

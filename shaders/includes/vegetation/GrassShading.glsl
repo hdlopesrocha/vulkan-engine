@@ -1,7 +1,7 @@
 // Unified grass shading shared by VegetationRenderer.frag (blades) and
 // VegetationRendererImpostor.frag (captured tufts), so the LOD hand-off has
 // no brightness edge. Requires before inclusion: SceneBindings.glsl (ubo),
-// weather/SkyView.glsl (sky) and weather/Clouds.glsl (cloudShadowAt). Callers
+// src/world/weather/SkyView.glsl (sky) and src/world/weather/Clouds.glsl (cloudShadowAt). Callers
 // supply the albedo, the two-sided
 // world normal, the (flat, pre-normalized) light direction, the true surface
 // world position and the shadowPass gate.

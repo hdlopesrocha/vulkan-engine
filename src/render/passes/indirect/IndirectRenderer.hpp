@@ -1,0 +1,460 @@
+// IndirectRenderer.hpp
+#pragma once
+
+#include "src/render/scene/Renderer.hpp"
+
+#include "src/render/gpu/core/VulkanApp.hpp"
+#include "src/render/gpu/core/TrackedHandle.hpp"
+#include <glm/glm.hpp>
+#include <vector>
+#include <unordered_map>
+#include <mutex>
+#include <algorithm>
+#include <cstdint>
+
+#include <array>
+#include <functional>
+#include "src/render/scene/CommandBufferState.hpp"
+#include "src/render/gpu/includes/shader/locations.hpp"
+#include "src/render/scene/SlotAllocator.hpp"
+#include "src/render/scene/PackedSpaceAllocator.hpp"
+#include "src/render/passes/indirect/LevelData.hpp"
+#include "src/render/passes/indirect/MeshInfo.hpp"
+#include "src/render/passes/indirect/GpuMeshSpan.hpp"
+#include "src/render/passes/indirect/SdfCube.hpp"
+#include "src/render/passes/indirect/BBox.hpp"
+#include "src/render/passes/indirect/SpanReservation.hpp"
+#include "src/render/passes/indirect/MetaStageRecord.hpp"
+#include "src/render/passes/indirect/PendingSpanFree.hpp"
+
+// Manages a single large vertex/index/indirect buffer with stable per-chunk
+// draw entries ("slots"). Draws are performed via vkCmdDrawIndexedIndirect
+// (one indirect command per chunk slot).
+//
+// STABLE SLOT MODE (the only mode):
+// Call initSlots() once with the maximum expected active chunk count and the
+// TOTAL vertex/index element budgets, then use the GPU-resident span API
+// (reserveGpuMeshSpan/publishGpuMeshSpan/releaseGpuMeshSpan) and
+// removeMeshSlotted(). Each chunk gets a fixed draw-entry block (a "slot")
+// that is never compacted, while its vertex/index data is packed into the
+// shared element pools by PackedSpaceAllocator — multiple chunks share the
+// pool space ("packed slots"), so the active chunk count is bounded by total
+// geometry bytes, not by a fixed slot count. Updating a chunk only touches
+// its own block and level ranges — there is NO global rebuild. The
+// indirect/bounds buffer layout is stable, so GPU culling continues to work
+// without interruption.
+class IndirectRenderer : public Renderer {
+public:
+    static constexpr uint32_t MAX_CULL_FRAMES = 3;
+
+    IndirectRenderer();
+    ~IndirectRenderer();
+
+    void init();
+    void cleanup(VulkanApp* app) override;
+
+    // ── Slotted API (stable slots, no global rebuilds) ──
+    // Remove all meshes and reset the slot pools (scene reset path).
+    void removeAllMeshes();
+
+    // ── Stable slot-based API (no global rebuilds) ──
+    // Pre-allocate the packed element pools and the draw-entry pool and
+    // create GPU buffers sized to capacity. `maxActiveChunks` is the maximum
+    // number of concurrently active chunks (each owns one draw entry);
+    // `totalVertexBytes`/`totalIndexBytes` are the TOTAL shared element
+    // budgets (vertex + index pools) — chunks pack into them, so the element
+    // budgets are hard caps just like the slot count. Must be called once on
+    // the main thread with no pending GPU work.
+    void initSlots(VulkanApp* app,
+                   uint32_t maxActiveChunks,
+                   uint32_t totalVertexBytes,
+                   uint32_t totalIndexBytes);
+
+    void removeMeshSlotted(uint32_t slotIndex);
+
+    // ── GPU-resident spans (no host upload) ─────────────────────────────────
+    // The octree topology compute pass (src/geometry/procedural/OctreeTopologyCompute) writes
+    // a chunk's deduped vertices and chunk-local indices straight into these
+    // packed pools; the host only reserves the span and publishes the draw
+    // entry, so no vertex/index data ever crosses the bus in the upload
+    // direction. Sequence per build:
+    //   reserveGpuMeshSpan()  — pick the slot, reserve the worst-case span,
+    //                           record the previous span for deferred release;
+    //   <compute pass writes baseVertex/firstIndex .. +counts>
+    //   publishGpuMeshSpan()  — trim the span to the reported counts and stage
+    //                           the draw command + bounds;
+    //   releaseGpuMeshSpan()  — the pass was skipped (arena/span overflow or a
+    //                           device fault): free the reservation, the chunk
+    //                           stays undrawn.
+    GpuMeshSpan reserveGpuMeshSpan(uint32_t chunkId, uint32_t spanVertexCapacity,
+                                   uint32_t spanIndexCapacity,
+                                   const glm::vec3* cubeMin, const glm::vec3* cubeMax,
+                                   int level, const glm::vec3* boundsBase);
+    bool publishGpuMeshSpan(uint32_t slotIndex, uint32_t vertexCount, uint32_t indexCount);
+    void releaseGpuMeshSpan(uint32_t slotIndex);
+
+    // Maximum LoD ladder level present in the tree. Written into each entry's
+    // bounds meta as `lodMeta.z` and used by the GPU distance-band test to clamp
+    // the selected level. MUST equal the tree's real ladder depth
+    // (LocalScene::maxChunkLod) — hardcoding it (e.g. 4) permanently culls every
+    // chunk whose level exceeds it, leaving holes across the terrain.
+    void setMaxLodLevel(int l) { maxLodLevel_ = l; }
+    // Effective max level written into the per-entry lodMeta: the tree ladder
+    // depth when coarse rungs exist, otherwise 0 (the frontier rung is the
+    // coarsest drawn one, so it must draw whenever it does not recurse).
+    float metaMaxLevel() const {
+        // VULKAN_NO_LADDER=1: pretend no coarse rung exists, so the gate keeps
+        // only the frontier rung. Diagnostic for separating ladder (rung) LoD
+        // bands from topology problems in a capture.
+        if (noLadderEnv_) return 0.0f;
+        return (coarsestPublishedLevel_ > 0) ? static_cast<float>(maxLodLevel_) : 0.0f;
+    }
+    // Set once from the environment (see metaMaxLevel).
+    static bool noLadderEnv() {
+        static const bool v = std::getenv("VULKAN_NO_LADDER") != nullptr;
+        return v;
+    }
+    bool noLadderEnv_ = noLadderEnv();
+
+    // World-space min corner of the octree root. The hierarchical LoD gate
+    // (IndirectRenderer.comp lodRungIsSelected) derives each entry's parent cell from
+    // the entry cube + this dyadic lattice origin. MUST match the tree the
+    // entries were generated from (set from the same LocalScene as
+    // setMaxLodLevel) or the parent-cell parity selects the wrong cube.
+    void setLodRootMin(const glm::vec3& m) { lodRootMin_ = m; }
+
+    // Set which per-frame cull buffers to use. Must be called once per frame
+    // before prepareCull. frame idx should be in [0, MAX_CULL_FRAMES).
+    void setCullFrame(uint32_t frame);
+
+    // Re-point the core compute descriptor-set bindings (0..4: inCmds, outCmds,
+    // bounds, visibleCount, visibleLods) to the CURRENT buffer handles for frame
+    // `f`. Buffers are created once by initSlots(), but the re-point keeps the
+    // sets correct if handles ever change, so the cull never reads stale/empty
+    // data and emits zero visible draws.
+    // Called every frame from recordCull before the dispatch.
+    void updateCoreComputeDescriptors(uint32_t f);
+    
+    // Ensure GPU buffers have capacity for at least the given counts.
+    // Slotted mode: pure check (buffers are pre-allocated once by initSlots
+    // and never grown). Exceeding capacity is a sizing bug (asserts).
+    bool ensureCapacity(size_t vertexCount, size_t indexCount, size_t meshCount);
+
+public:
+
+    // Acquire vertex/index buffers from the transfer queue. Must be called once
+    // per frame before draws. Records a buffer memory barrier with no QFO
+    // (VK_QUEUE_FAMILY_IGNORED — buffers are CONCURRENT) to make transfer
+    // writes visible to vertex/index input stages.
+    void acquireBuffers(VkCommandBuffer cmd);
+
+    // Run GPU culling/compaction (must be called outside any render pass).
+    // `camPos`/`lodBias` drive the per-chunk LoD band selection.
+    void prepareCull(VkCommandBuffer cmd, const glm::mat4& viewProj,
+                     glm::vec3 camPos = glm::vec3(0.0f), float lodBias = 8.0f,
+                     int maxTargetLod = 16);
+    // ── SDF debug-cube culling (merged into the solid IndirectRenderer.comp dispatch) ──
+    // Supplies the AABBs of the SDF debug cubes. prepareCull appends them after
+    // the solid entries and frustum-culls them in the SAME IndirectRenderer.comp dispatch,
+    // writing survivors to a dedicated SDF output stream. The SDF debug renderer
+    // then draws from those buffers (see getSdfCompactBuffer / getSdfCountBuffer).
+    void setSdfCubes(const std::vector<SdfCube>& cubes);
+    // Capacity of the folded SDF command stream (sdfCompactBuf): the maximum number
+    // of SDF DrawCmds IndirectRenderer.comp can emit per frame. Used to bound maxDrawCount.
+    uint32_t getMaxSdfCommands() const { return MAX_SDF_CUBES; }
+    VkBuffer getSdfCompactBuffer(uint32_t frame) const {
+        return frame < MAX_CULL_FRAMES ? sdfCompactBuf[frame].buffer : VK_NULL_HANDLE;
+    }
+    VkBuffer getSdfCountBuffer(uint32_t frame) const {
+        return frame < MAX_CULL_FRAMES ? sdfCountBuf[frame].buffer : VK_NULL_HANDLE;
+    }
+
+    // ── Mesh bounding-box culling (merged into the solid IndirectRenderer.comp dispatch) ──
+    // Supplies the AABBs of the meshes currently uploaded to the GPU. prepareCull
+    // appends them after the solid + SDF entries and frustum-culls them in the SAME
+    // IndirectRenderer.comp dispatch, writing survivors to a dedicated bbox output stream.
+    // The bounding-box debug renderer then draws from those buffers (see
+    // getBboxCompactBuffer / getBboxCountBuffer).
+    void setBoundingBoxes(const std::vector<BBox>& boxes);
+    // Capacity of the folded bounding-box command stream (bboxCompactBuf): the max
+    // number of bbox DrawCmds IndirectRenderer.comp can emit per frame. Used to bound maxDrawCount.
+    uint32_t getMaxBboxCommands() const { return MAX_BBOX_CUBES; }
+    VkBuffer getBboxCompactBuffer(uint32_t frame) const {
+        return frame < MAX_CULL_FRAMES ? bboxCompactBuf[frame].buffer : VK_NULL_HANDLE;
+    }
+    VkBuffer getBboxCountBuffer(uint32_t frame) const {
+        return frame < MAX_CULL_FRAMES ? bboxCountBuf[frame].buffer : VK_NULL_HANDLE;
+    }
+
+    // ── Vegetation cull integration ──
+    // The solid IndirectRenderer owns the merged IndirectRenderer.comp dispatch, which
+    // emits BOTH the solid terrain commands AND (for every visible solid chunk
+    // that carries vegetation) the billboard/impostor commands. The four
+    // compact/count output buffers are OWNED by VegetationRenderer and simply
+    // (re)bound here each frame; its existing draw paths then read the merged
+    // dispatch's output. Per-frame registration:
+    //   setVegetationCullData(bbCompact, bbCount, impCompact, impCount)
+    // The per-solid-draw vegetation table (binding 9) is built internally by the
+    // IndirectRenderer from a {nid -> {instanceCount, firstInstance}} map supplied
+    // by VegetationRenderer via setVegetationChunkInfo().
+    void setVegetationCullData(const std::array<Buffer, MAX_CULL_FRAMES>& bbCompact,
+                               const std::array<Buffer, MAX_CULL_FRAMES>& bbCount,
+                               const std::array<Buffer, MAX_CULL_FRAMES>& impCompact,
+                               const std::array<Buffer, MAX_CULL_FRAMES>& impCount);
+    // Per-solid-chunk vegetation metadata, keyed by the solid mesh id (== the
+    // uint32 meshId used as the draw entry index). value = vec4(instanceCount,
+    // firstInstance, 0, 0).
+    void setVegetationChunkInfo(const std::unordered_map<uint32_t, glm::vec4>& info);
+    // Flat per-chunk vegetation table for the main-view cull (binding 24):
+    // three vec4 per chunk {aabbMin, aabbMax, {instanceCount, firstInstance}}.
+    // The terrain is raymarched and has no per-solid-draw entries, so the main
+    // vegetation cull reads this table directly. Safe to call whenever the
+    // VegetationRenderer recreates its chunk-info buffer.
+    void setMainVegChunkInfo(VkBuffer chunkInfo);
+    // Chunk count for the main-view vegetation cull (set every frame by
+    // VegetationRenderer::prepareCull).
+    void setMainVegChunkCount(uint32_t count) { lastVegChunkCount_ = count; }
+    // Rebuild the per-draw vegetation table (binding 9) from vegChunkInfoMap.
+    // Called each frame from prepareCull so it tracks the slotted renderer's
+    // incremental draw-index updates.
+    void updateVegTable();
+    // Output buffers produced by the merged dispatch (billboards / impostors),
+    // consumed by VegetationRenderer::draw. Valid after prepareCull for `frame`.
+    VkBuffer getVegBbCompact(uint32_t frame) const { return vegBbCompactBuf[frame]; }
+    VkBuffer getVegBbCount(uint32_t frame) const  { return vegBbCountBuf[frame]; }
+    VkBuffer getVegImpCompact(uint32_t frame) const { return vegImpCompactBuf[frame]; }
+    VkBuffer getVegImpCount(uint32_t frame) const  { return vegImpCountBuf[frame]; }
+    // Current cull frame index (so callers can align their draw frame with the one
+    // the merged dispatch wrote into).
+    uint32_t getCurrentCullFrame() const { return currentCullFrame; }
+    // Get the pre-allocated slot-pool capacity (fixed by initSlots).
+    // Used for sizing external compact buffers (e.g. cubemap).
+    size_t getMeshCapacity() const { return meshCapacity; }
+
+    // Get count of active meshes (memoized: recomputed under the same mutex
+    // only after a meshes mutation, so per-frame stats/sizing calls do not
+    // scan the whole map).
+    size_t getMeshCount() const {
+        std::lock_guard<std::recursive_mutex> lock(mutex);
+        return activeMeshCountLocked();
+    }
+    // Pool utilization telemetry (perf report 22 C1): used vs committed per
+    // pool, with a <25% low-utilization warning (gated on non-empty so an empty
+    // scene doesn't warn). Called after scene load; a streaming ramp may print
+    // low early values, which is itself informative.
+    void logUtilization(const char* tag) const;
+    // Host-read of the GPU-visible count. Uses a per-frame fence to avoid
+    // stalling unrelated queue work.
+    uint32_t readVisibleCount(VulkanApp* app) const;
+
+    VkBuffer getVertexBufferHandle() const { return vertexBuffer.buffer; }
+    VkBuffer getIndexBufferHandle() const { return indexBuffer.buffer; }
+
+private:
+    // Real ladder depth of the tree (set via setMaxLodLevel from
+    // LocalScene::maxChunkLod). Used as lodMeta.z in the GPU band test.
+    int maxLodLevel_ = 16;
+    // Coarsest rung level ever published into this renderer. The GPU LoD gate
+    // assumes a complete rung ladder (it selects exactly one rung per region
+    // and needs the chain to terminate at a published level). Scenes loaded
+    // from file emit only frontier chunks (level 0) - the ancestor ladder is
+    // only produced by scene generation - so for those the gate's coarsest
+    // rung must be the frontier itself; otherwise every column whose frontier
+    // rung fails the parent-distance test is culled entirely (holes in rings
+    // around the camera).
+    int coarsestPublishedLevel_ = 0;
+    // Min corner of the octree root (set via setLodRootMin); dyadic lattice
+    // origin for the hierarchical LoD gate's parent-cell derivation.
+    glm::vec3 lodRootMin_ = glm::vec3(0.0f);
+
+    mutable std::recursive_mutex mutex;
+    // Unlocked — caller must hold `mutex`. Memoized active-mesh count;
+    // recomputed (full scan) only after any meshes mutation.
+    size_t activeMeshCountLocked() const;
+    // Unlocked — caller must hold `mutex`. Number of draw commands (slots)
+    // to cull: the fixed slot pool capacity (one draw entry per chunk).
+    uint32_t getCullDispatchCountLocked() const;
+    // Lazily allocate the SDF/bounding-box debug streams on first use (perf
+    // report 22 C1). Locked internally (recursive mutex: safe from
+    // prepareCull, which is documented main-thread-only). Idempotent.
+    void ensureSdfBboxBuffers();
+
+    // Caller must hold `mutex`. Allocates the chunk's draw entry on first use,
+    // packs a new span of `neededVerts`/`neededIdxs` elements, registers the
+    // chunk's LevelData with it and moves any previous span to the old* fields
+    // for deferred release. `boundsFromCube` is false when the caller has no
+    // cube and wants the mesh AABB (NULL cubeMin/cubeMax). Returns slotIndex ==
+    // UINT32_MAX on failure (no draw block / pools exhausted).
+    SpanReservation reserveSpanLocked(uint32_t chunkId, uint32_t neededVerts,
+                                      uint32_t neededIdxs, const glm::vec3* cubeMin,
+                                      const glm::vec3* cubeMax, int level,
+                                      const glm::vec3* boundsBase);
+
+    std::unordered_map<uint32_t, MeshInfo> meshes; // chunkId -> MeshInfo
+    // Memoized active-mesh count backing getMeshCount()/dispatch-count reads.
+    // Invalidated by every mutation of `meshes` (all under `mutex`), so the
+    // cached value always equals a fresh full scan.
+    mutable bool activeMeshCountDirty_ = true;
+    mutable size_t activeMeshCount_ = 0;
+
+    // CPU-side mirror of the per-slot indirect commands, pre-sized once by
+    // initSlots(). Each chunk owns a draw-entry block (see slotAlloc); its
+    // span is tracked in MeshInfo::level_.
+    std::vector<VkDrawIndexedIndirectCommand> indirectCommands;
+
+    bool slottedMode = false;
+
+    // Draw-entry allocator: one draw entry per active chunk. allocate(1,1)/
+    // free under a capacity of 1 — the allocated index IS the "slot"
+    // (nest-level identity) and the draw entry index.
+    SlotAllocator slotAlloc;
+
+    // Packed element pools: variable-size spans of vertex/index elements
+    // shared by all chunks (a chunk's levels are independent spans).
+    PackedSpaceAllocator spaceAlloc;
+
+    // Last slot-usage high-water mark logged (DEBUG capacity tuning aid).
+    uint32_t lastPeakLogged_ = 0;
+
+    // A temporary compact indirect buffer used to upload only visible commands — per-frame to avoid cross-frame races.
+    // DEVICE_LOCAL cull output: written by the cull dispatch (binding 1), read by
+    // the indirect-count draw. Never mapped on the host.
+    std::array<Buffer, MAX_CULL_FRAMES> compactIndirectBuffers;
+    // Per-frame chosen-LoD output from the cull compute shader (uvec2 per kept
+    // entry: drawIndex, chosen level). Written by binding 4 of the cull
+    // pipeline; zeroed together with the compact buffer each prepareCull.
+    // DEVICE_LOCAL cull output: never mapped on the host.
+    std::array<Buffer, MAX_CULL_FRAMES> visibleLodBuffers;
+    // GPU-side culling resources
+    Buffer boundsBuffer; // vec4 per draw entry: min, max, meta{cellSize, level, maxLevel, unused}
+    // ── Vegetation cull integration (merged single dispatch) ──
+    // The merged IndirectRenderer.comp dispatch writes the vegetation billboard/impostor
+    // commands into the buffers OWNED by VegetationRenderer (so its existing draw
+    // paths are unchanged). We only hold the bound VkBuffer handles here, supplied
+    // via setVegetationCullData each frame. Blades use
+    // indexCount=VEG_BLADE_INDEX_COUNT (36), impostors indexCount=6.
+    std::array<VkBuffer, MAX_CULL_FRAMES> vegBbCompactBuf = {};  // binding 7
+    std::array<VkBuffer, MAX_CULL_FRAMES> vegBbCountBuf   = {};  // binding 8
+    std::array<VkBuffer, MAX_CULL_FRAMES> vegImpCompactBuf = {}; // binding 5
+    std::array<VkBuffer, MAX_CULL_FRAMES> vegImpCountBuf  = {};  // binding 6
+    // Per-solid-draw vegetation table (binding 9 input): vec4{instanceCount,
+    // firstInstance, 0, 0} indexed by the solid draw entry index s. Built by the
+    // IndirectRenderer from a {nid -> vec4} map supplied via setVegetationChunkInfo
+    // (VegetationRenderer owns the per-chunk instance counts/offsets). The AABB used
+    // for veg is the solid chunk's AABB (the shader reuses boundsBuf[s]).
+    Buffer vegTableBuffer;
+    void* vegTableMapped = nullptr;
+    uint32_t vegTableCapacity = 0;
+
+    // ── SDF debug-cube culling (folded into the solid IndirectRenderer.comp dispatch) ──
+    // Per cull-frame buffers for the SDF stream. SDF cubes are appended after the
+    // solid entries in the dispatch and written to sdfCompactBuf (binding 10) with
+    // their count in sdfCountBuf (binding 11). Inputs are sdfInCmdsBuf (binding 12)
+    // and sdfBoundsBuf (binding 13). Capacity must hold every chunkLod==1 surface
+    // cube emitted by LocalScene::requestSDFCubes (can be hundreds of thousands for a
+    // large terrain), so it is sized generously; the per-instance data lives in the
+    // DebugSDFRenderer instance buffers (grown by ensureCullCapacity to maxStorageBufferRange).
+    static constexpr uint32_t MAX_SDF_CUBES = 500000;
+    std::array<Buffer, MAX_CULL_FRAMES> sdfCompactBuf;
+    std::array<Buffer, MAX_CULL_FRAMES> sdfCountBuf;
+    std::array<Buffer, MAX_CULL_FRAMES> sdfInCmdsBuf;
+    std::array<Buffer, MAX_CULL_FRAMES> sdfBoundsBuf;
+    std::vector<SdfCube> sdfCubes_;
+
+    // ── Mesh bounding-box culling (folded into the solid IndirectRenderer.comp dispatch) ──
+    // Inputs (bboxBoundsBuf) are host-written each frame from the mesh AABBs and
+    // read by the cull; outputs (bboxCompactBuf/bboxCountBuf) are GPU-written and
+    // consumed by the bounding-box indirect draw. Capacity bounds the worst case
+    // (one box per uploaded mesh).
+    static constexpr uint32_t MAX_BBOX_CUBES = 500000;
+    std::array<Buffer, MAX_CULL_FRAMES> bboxCompactBuf;
+    std::array<Buffer, MAX_CULL_FRAMES> bboxCountBuf;
+    std::array<Buffer, MAX_CULL_FRAMES> bboxBoundsBuf;
+    std::vector<BBox> bboxCubes_;
+    std::unordered_map<uint32_t, glm::vec4> vegChunkInfoMap;
+    bool vegCullEnabled = false;
+    // Dummy bound to the veg bindings (5..9) on the solid-only dispatch — the
+    // IndirectRenderer.comp shader statically references them so they must always be
+    // valid, even when vegetation isn't being culled.
+    Buffer vegDummyBuffer;
+    // Per-frame visible count buffers (DEVICE_LOCAL cull outputs, GPU-only).
+    std::array<Buffer, MAX_CULL_FRAMES> visibleCountBuffers;
+    // Small HOST_VISIBLE readback buffers (one uint32 each). After every cull
+    // dispatch the device-local count is copied here with vkCmdCopyBuffer; the
+    // CPU stats path reads this buffer (1-frame latency, never stalls the GPU).
+    std::array<Buffer, MAX_CULL_FRAMES> visibleCountReadback;
+    // Last value observed in each readback slot (stats cache, updated by readVisibleCount).
+    mutable std::array<uint32_t, MAX_CULL_FRAMES> lastVisibleCount = {0, 0, 0};
+
+    // Compute pipeline objects for GPU culling
+    TrackedHandle<VkPipeline> computePipeline;
+    TrackedHandle<VkPipelineLayout> computePipelineLayout;
+    TrackedHandle<VkDescriptorSetLayout> computeDescriptorSetLayout;
+    TrackedHandle<VkDescriptorPool> computeDescriptorPool;
+    std::array<TrackedHandle<VkDescriptorSet>, MAX_CULL_FRAMES> computeDescriptorSets;
+
+    // Main-view flat vegetation chunk table bound to binding 24 (directional
+    // shadows are SDF-raymarched, so the main cull is the only consumer).
+    VkBuffer vegMainChunkInfoBuffer = VK_NULL_HANDLE;
+    bool vegMainChunkInfoBound = false;
+    // Dummy bound to the shader's statically-declared legacy cascade bindings
+    // (17..23) so descriptor sets stay complete even though no cascade streams
+    // are emitted (directional shadows are SDF-raymarched).
+    Buffer cascadeDummyBuffer;
+    // Vegetation chunk count remembered from setMainVegChunkCount() so the
+    // main-view cull can iterate the flat vegetation table independently of
+    // solid draw entries (terrain is raymarched and publishes no meshes).
+    uint32_t lastVegChunkCount_ = 0;
+
+    // vkCmdDrawIndexedIndirectCount is core since Vulkan 1.2 and is called
+    // directly (device creation requires drawIndirectCount).
+
+    // GPU buffers (created once by initSlots, never reallocated).
+    // All bind/draw/barrier and incremental-upload paths reference these.
+    Buffer vertexBuffer;
+    Buffer indexBuffer;
+    Buffer indirectBuffer;
+    
+    // Capacity tracking (in elements, not bytes)
+    size_t vertexCapacity = 0;
+    size_t indexCapacity = 0;
+    size_t meshCapacity = 0;
+
+    // Current slot of the per-frame cull buffers. Written once per frame by the
+    // main thread (setCullFrame) and read from worker threads when a GPU-built
+    // chunk stages its draw-entry swap, so it is atomic.
+    std::atomic<uint32_t> currentCullFrame{0};
+
+    // ── Staged meta writes ───────────────────────────────────────────────────
+    // Host-side publishes (draw command + bounds) must NEVER memcpy directly
+    // into the HOST_VISIBLE indirect/bounds buffers: an in-flight cull
+    // dispatch may be reading the same entry mid-write, tearing the 20-byte
+    // DrawCmd and producing a garbage indexCount that makes
+    // vkCmdDrawIndexedIndirectCount spin the GE (GPU hang observed on RADV /
+    // Radeon 680M — see the compact-buffer zero fills). Instead the writes are
+    // queued here and copied to the GPU buffers via vkCmdCopyBuffer at the
+    // start of the next prepareCull (main thread, same command buffer), which
+    // is queue-ordered after every in-flight frame's reads.
+    std::array<std::vector<MetaStageRecord>, MAX_CULL_FRAMES> metaStagePending_;
+    std::vector<MetaStageRecord> metaStageFlush_;
+    std::array<Buffer, MAX_CULL_FRAMES> metaStageBuffers{};
+    std::array<uint32_t, MAX_CULL_FRAMES> metaStageCapBytes{};
+    VulkanApp* app_ = nullptr;
+    // Spans replaced by a GPU-resident rebuild, released together with the
+    // staged meta write that swaps their draw entry (same frame slot as
+    // metaStagePending_): until that write is recorded, in-flight frames may
+    // still draw the old span.
+    std::array<std::vector<PendingSpanFree>, MAX_CULL_FRAMES> spanFreePending_;
+    std::vector<PendingSpanFree> spanFreeFlush_;
+    // Caller must hold `mutex`. Queues a span for release with the next staged
+    // meta flush of the same frame slot.
+    void stageSpanFree(uint32_t baseVertex, uint32_t vertexCount,
+                       uint32_t firstIndex, uint32_t indexCount);
+    // Caller must hold `mutex`. Queues a host-side write for flushStagedMetaWrites.
+    void stageMeshMetaWrite(uint32_t entryIndex, const VkDrawIndexedIndirectCommand& cmd,
+                            const glm::vec4* bounds, bool boundsValid);
+    // Copies the frame's staged writes into the GPU indirect/bounds buffers via
+    // vkCmdCopyBuffer (queue-ordered, race-free). Called at the top of
+    // prepareCull on the main thread before any acquireBuffers barrier.
+    void flushStagedMetaWrites(VkCommandBuffer cmd, uint32_t frame);
+};

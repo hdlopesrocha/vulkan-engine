@@ -12,7 +12,7 @@
 // set/binding before including this file; all samples use explicit LODs.
 
 // ── Albedo-derived bump / carving ─────────────────────────────────────────
-// Ids mirror VideoBumpExtractionMode / VideoBumpTransform in types/.
+// Ids mirror VideoBumpExtractionMode / VideoBumpTransform in src/core/types/.
 const int BUMP_EXTRACT_LUMINANCE = 0;
 const int BUMP_EXTRACT_RED = 1;
 const int BUMP_EXTRACT_GREEN = 2;

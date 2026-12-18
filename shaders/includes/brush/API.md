@@ -113,8 +113,8 @@ constructors and `CompositePrimitiveGpu::params0`:
 
 ## Contracts
 
-- Layout must stay identical to `vulkan/ubo/BrushSdfUBO.hpp` (std140, 22 × 16 B); the field comments are the offset contract.
-- The field mirrors `sdf/primitives/*DistanceFunction`, `sdf/effects/*DistanceEffect` and `SweepSignedDistanceFunction`, with documented approximations: Perlin effects use `Perlin.glsl` instead of `stb_perlin`, Voronoi cell offsets use `sdfHashU`, and SVG extrusion is not representable on the GPU.
+- Layout must stay identical to `src/render/gpu/ubo/BrushSdfUBO.hpp` (std140, 22 × 16 B); the field comments are the offset contract.
+- The field mirrors `src/geometry/sdf/primitives/*DistanceFunction`, `src/geometry/sdf/effects/*DistanceEffect` and `SweepSignedDistanceFunction`, with documented approximations: Perlin effects use `Perlin.glsl` instead of `stb_perlin`, Voronoi cell offsets use `sdfHashU`, and SVG extrusion is not representable on the GPU.
 - The generic prism (`sdfType` 12) mirrors the CPU prism exactly using the same `-pi/N` fold and local-XY/`+Z` extrusion convention, so the preview and the applied octree field agree.
 - Sweep parity holds only for uniform scale; the start/end transforms share scale and rotation.
 - Effects return a domain warp or a distance offset; the Lipschitz divisor is applied here, not by the effect.

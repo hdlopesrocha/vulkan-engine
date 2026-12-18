@@ -2,7 +2,7 @@
 #define SDF_MATERIAL_GLSL
 
 // Canonical SDF material (std430, 96 B). Single definition shared with the
-// CPU scene builder: sdf/types/SdfMaterial.hpp — identical layout, names
+// CPU scene builder: src/geometry/sdf/types/SdfMaterial.hpp — identical layout, names
 // and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   baseColor 0, roughness 16, metallic 20, opacity 24, mode 28,

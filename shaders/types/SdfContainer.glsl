@@ -2,7 +2,7 @@
 #define SDF_CONTAINER_GLSL
 
 // Canonical SDF container (std430, 48 B). Single definition shared with the
-// CPU scene builder: sdf/types/SdfContainer.hpp — identical layout, names
+// CPU scene builder: src/geometry/sdf/types/SdfContainer.hpp — identical layout, names
 // and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   boundsMin 0, boundsMax 16, resX 28, resY 32, resZ 36, cellStart 40, flags 44.

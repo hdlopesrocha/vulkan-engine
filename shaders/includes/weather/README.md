@@ -5,7 +5,7 @@ model, clouds, stars and celestial sphere, the switchable IFS/procedural aurora
 curtains, the wind field that drives clouds, vegetation and water, the Gerstner
 water surface, the procedural ground flying-dust volume, the dynamic
 ground-snow layer, and the atmospheric Moon appearance/halo helpers. The CPU authoring blocks live in
-[`weather/`](../../../weather/) and are uploaded through the canonical
+[`src/world/weather/`](../../../weather/) and are uploaded through the canonical
 `SkyUniform` block (set 0 binding 6) and the shared `WindFieldBlock` (set 0
 binding 27).
 
@@ -53,7 +53,7 @@ while types 1..4 are evaluated procedurally in
 probe place a star at the same direction; do not hash screen-space positions for
 celestial features. All sky parameters arrive in the shared `SkyUniform` block;
 the type is declared in [`../../ubo/SkyUniform.glsl`](../../ubo/SkyUniform.glsl)
-and mirrored by `vulkan/ubo/SkyUniform.hpp`. Model and parameter details:
+and mirrored by `src/render/gpu/ubo/SkyUniform.hpp`. Model and parameter details:
 [`docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex`](../../../docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) and
 [`docs/specs/celestial-sky.md`](../../../docs/specs/celestial-sky.md).
 
@@ -154,7 +154,7 @@ The entry returns alpha 0 when disabled (`sky.atmSdfMode.x < 0.5`) or on a
 miss; consumers composite `mix(finalColor, rgb, a)`.
 
 Field controls (`SkyUniform`, set 0 binding 6 / post binding 21;
-`weather/AtmosphericSdfSettings`): `atmSdfMode` (enabled, infiniteRepetition,
+`src/world/weather/AtmosphericSdfSettings`): `atmSdfMode` (enabled, infiniteRepetition,
 sdfType 0..12, steps 16..128), `atmSdfLayout` (spacing, jitter, maxDistance,
 fadeStart), `atmSdfMaterial` (fadeEnd, opacity, emission, roughness),
 `atmSdfColor` (colour, boundRadius), `atmSdfScale` (shapeScale, rotationSpeed
@@ -256,7 +256,7 @@ clock; nothing authors a separate direction. `Clouds.glsl` includes
 `WindField.glsl` itself and samples `windSVF()` for its drift, and `Gerstner.glsl`
 evaluates caller-supplied, wind-blended wave direction/amplitude. The block
 layout is documented in [`../../ubo/WindField.glsl`](../../ubo/WindField.glsl)
-and mirrored by `vulkan/ubo/WindField.hpp`.
+and mirrored by `src/render/gpu/ubo/WindField.hpp`.
 
 ## Water surface
 
@@ -268,7 +268,7 @@ amplitude; this file evaluates the resulting geometry only.
 
 - Consumer: [`octree/RaymarchPrelude.glsl`](../octree/RaymarchPrelude.glsl) for the water surface composed by the octree raymarcher; the result type is [`../../types/WaterWaveField.glsl`](../../types/WaterWaveField.glsl).
 - The train generates no foam: `foam` and `contact` are returned as 0 and the comment states that wind/pressure growth is the caller's responsibility. Do not document or use them as produced here.
-- Parameters are read through the named view of the packed water material ([`../../types/WaterParamsNamed.glsl`](../../types/WaterParamsNamed.glsl), CPU twin `vulkan/ssbo/WaterParams.hpp`); fields ending in `Scale` are 1/period and are converted at the upload boundary.
+- Parameters are read through the named view of the packed water material ([`../../types/WaterParamsNamed.glsl`](../../types/WaterParamsNamed.glsl), CPU twin `src/render/gpu/ssbo/WaterParams.hpp`); fields ending in `Scale` are 1/period and are converted at the upload boundary.
 - The normal comes from the inverse-transpose Jacobian of the Gerstner sum, not finite differences, and `waterRippleNormal()` builds its tangent frame from the undisplaced base normal so the raster and raymarched water paths match.
 - `WaterFoam.glsl` turns the existing `enableFoam`, `foamCrestThreshold`, `foamTrailPhase`, `foamDecay`, `foamNoise*`, `foamContact*`, `foamShape`, `foamColor*`, `foamMaskFloor` and `volumetric*` fields into the SDF water path's near-shore whitecap, shoreline contact foam and single-scattering response. Both crest and contact foam reuse `waterShoreFoamMask(depth, wp)` so foam is restricted to the calibrated near-shore depth band (zero when refraction depth is unavailable); whitecaps use the Gerstner `wf.swell`/`wf.swellSlope` samples already returned by `rmWaterSurface()`, and no extra depth ray is launched. Existing debug IDs 33 (`WaterContact`), 35 (`WaterFoamMask`) and 37 (`ShoreDirection`) are dispatched by the water shading body.
 

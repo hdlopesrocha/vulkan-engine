@@ -1,6 +1,6 @@
 # `shaders/computation/wind/`
 
-GPU wind-trail particle simulation for [`vulkan/renderer/wind/`](../../../vulkan/renderer/wind/). One invocation per particle samples the shared 3D fBm wind field, advances the particle with an RK2 midpoint step, appends the new position to a time-stamped trail ring and respawns particles that leave the camera frustum. The same buffers feed the trail draw, so the simulation is a single persistent state rather than a per-frame copy.
+GPU wind-trail particle simulation for [`src/render/passes/wind/`](../../../vulkan/renderer/wind/). One invocation per particle samples the shared 3D fBm wind field, advances the particle with an RK2 midpoint step, appends the new position to a time-stamped trail ring and respawns particles that leave the camera frustum. The same buffers feed the trail draw, so the simulation is a single persistent state rather than a per-frame copy.
 
 **API reference:** [API.md](API.md)
 
@@ -8,7 +8,7 @@ GPU wind-trail particle simulation for [`vulkan/renderer/wind/`](../../../vulkan
 
 | File / folder | Purpose |
 |---------------|---------|
-| `WindParticles.comp` | `local_size_x = 64`; samples `windSVF` (set 0 binding 27, the field shared with vegetation, fire, clouds and the wind isosurface renderer), integrates, writes the trail ring at the fixed `trail.y` sample interval, and respawns outside the frustum or beyond the particle far plane while clearing the trail. Dispatched by [`vulkan/renderer/wind/WindRenderer.cpp`](../../../vulkan/renderer/wind/WindRenderer.cpp). |
+| `WindParticles.comp` | `local_size_x = 64`; samples `windSVF` (set 0 binding 27, the field shared with vegetation, fire, clouds and the wind isosurface renderer), integrates, writes the trail ring at the fixed `trail.y` sample interval, and respawns outside the frustum or beyond the particle far plane while clearing the trail. Dispatched by [`src/render/passes/wind/WindRenderer.cpp`](../../../vulkan/renderer/wind/WindRenderer.cpp). |
 
 ## Notes
 

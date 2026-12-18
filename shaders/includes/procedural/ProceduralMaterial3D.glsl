@@ -1717,7 +1717,7 @@ vec4 proc3ComponentWeights(const ProceduralTextureParamsGpu p,
 #endif // OCTREE_PROCEDURAL_GEOMETRY_ONLY (shading-only weight/relief helpers)
 
 // Conservative Lipschitz bound (tile units) computed analytically by
-// services/ProceduralSdfBounds and packed into the profile record. Keeping the
+// src/geometry/procedural/ProceduralSdfBounds and packed into the profile record. Keeping the
 // derivation on the CPU avoids duplicating the branchy bound arithmetic in
 // every ray-march shader while preserving the exact same contract.
 float proc3LipschitzBound(const ProceduralTextureParamsGpu p) {

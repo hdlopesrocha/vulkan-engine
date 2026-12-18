@@ -6,7 +6,7 @@
 // (shaders/renderer/wind/WindTrail.vert). std430, 48 bytes per particle.
 //
 // Keep WIND_TRAIL_CAPACITY in sync with:
-//   WindRenderer::kTrailCapacity (vulkan/renderer/wind/WindRenderer.hpp)
+//   WindRenderer::kTrailCapacity (src/render/passes/wind/WindRenderer.hpp)
 //   shaders/ubo/WindParticlesUBO.glsl  (trail.z repeats it at dispatch time)
 #define WIND_TRAIL_CAPACITY 192
 

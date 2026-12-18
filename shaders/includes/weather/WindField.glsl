@@ -16,7 +16,7 @@
 //   vec3 tornadoVelocity(WindTornado t, vec3 p, float time) — one funnel
 //   vec3 windSVF(vec3 p, float time)                   — ambient + all active
 // UBO field semantics: see shaders/ubo/WindField.glsl (component letters)
-//   and vulkan/ubo/WindField.hpp. The block mirror is exact (std140).
+//   and src/render/gpu/ubo/WindField.hpp. The block mirror is exact (std140).
 #ifndef WIND_FIELD_GLSL
 #define WIND_FIELD_GLSL
 
@@ -88,7 +88,7 @@ vec3 windFbm3(vec3 p, float time) {
 // Wind velocity (m/s): the 3D fBm field scaled by ambientC.x. The direction is
 // whatever the local fBm vector points at — nothing is authored. The vertical
 // component is weighted by ambientC.y (1 = all three axes equal). NaN-safe:
-// inputs clamped (huge world/time coordinates lose float precision and poison
+// inputs clamped (huge src/render/scene/world/time coordinates lose float precision and poison
 // the hash otherwise).
 vec3 windAmbient(vec3 p, float time) {
     // 0 = no ambient wind at all (skips the whole fBm; the branch is uniform).

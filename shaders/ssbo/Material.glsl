@@ -4,7 +4,7 @@
 // Extracted from shaders/includes/SceneBindings.glsl (single-struct GLSL type).
 
 // Packed material data uploaded once to GPU. Matches the CPU-side Material
-// (vulkan/ssbo/Material.hpp) — canonical shared layout, std430 vec4 stride.
+// (src/render/gpu/ssbo/Material.hpp) — canonical shared layout, std430 vec4 stride.
 struct Material {
     vec4 materialFlags;    // .x = skipEnvMap (set during cubemap capture), .y = geometric Voronoi cells, .z = ambientFactor, .w = SecondarySdfOperation
     vec4 mappingParams;    // x = mappingEnabled (0/1), y = tessLevel, z = invertHeight (0/1), w = tessHeightScale

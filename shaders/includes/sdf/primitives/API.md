@@ -43,5 +43,5 @@ No structs; parameter packing per primitive:
 
 - Primitive ids are `SDF_PRIM_*` from [`../../../types/API.md`](../../../types/API.md); ids are stable and retired values (10, old rock) remain gaps.
 - Primitives never transform points themselves. The evaluator maps world → local with `SdfModel` first; all `p` inputs here are local.
-- Parameter packing must match `sdf/types/SdfDefinition.hpp` / `sdf/types/SdfScene.cpp`; unused components are ignored and degenerate parameters are clamped so the field stays usable.
+- Parameter packing must match `src/geometry/sdf/types/SdfDefinition.hpp` / `src/geometry/sdf/types/SdfScene.cpp`; unused components are ignored and degenerate parameters are clamped so the field stays usable.
 - Consumers: the generic SDF renderer and the volumetric cloud shader through [`../SdfPrimitives.glsl`](../SdfPrimitives.glsl), plus the brush stack for its brush shape. Related API: [`../API.md`](../API.md), [`../operations/API.md`](../operations/API.md), [`../../../types/API.md`](../../../types/API.md).

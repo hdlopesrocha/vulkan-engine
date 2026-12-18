@@ -1,7 +1,7 @@
 #ifndef BRUSH_MAP_GLSL
 #define BRUSH_MAP_GLSL
 
-// Per-brush image source table (types/ImageType.hpp), uploaded as one uvec2 per
+// Per-brush image source table (src/core/types/ImageType.hpp), uploaded as one uvec2 per
 // brush: x = ImageType (0 = Image, 1 = TextureMixer, 2 = Video), y = the index
 // inside that source (a texture-array layer for Image/TextureMixer, a video slot
 // for Video). It decouples the per-vertex brush index (material index) from the

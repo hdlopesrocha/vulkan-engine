@@ -38,13 +38,13 @@
 #include "../procedural/ProceduralMaterialScene.glsl"
 #endif
 
-// Secondary-SDF combination modes (mirror types/SecondarySdfOperation.hpp).
+// Secondary-SDF combination modes (mirror src/core/types/SecondarySdfOperation.hpp).
 const int RM_SECONDARY_DISPLACE = 0;
 const int RM_SECONDARY_UNION = 1;
 const int RM_SECONDARY_INTERSECTION = 2;
 const int RM_SECONDARY_SUBTRACT = 3;
 
-// Secondary-SDF pattern ids (mirror types/SecondarySdfPattern.hpp).
+// Secondary-SDF pattern ids (mirror src/core/types/SecondarySdfPattern.hpp).
 const int RM_PATTERN_TEXTURE = 0;
 const int RM_PATTERN_TRIANGLES = 1;
 const int RM_PATTERN_HEXAGONS = 2;

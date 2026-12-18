@@ -2,7 +2,7 @@
 #define WATER_U_B_O_GLSL
 
 // Canonical water composite/frame parameters (std140, 176 B). Single
-// definition shared with the CPU: vulkan/ubo/WaterUBO.hpp — same names,
+// definition shared with the CPU: src/render/gpu/ubo/WaterUBO.hpp — same names,
 // fields and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   viewProjection 0, invViewProjection 64, viewPosition 128, brushAlpha 140,

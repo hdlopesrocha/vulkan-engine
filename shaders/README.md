@@ -1,6 +1,6 @@
 # `shaders/`
 
-GLSL sources for the engine. `make shaders` compiles every `.vert`, `.frag`, `.geom`, `.comp`, `.tesc` and `.tese` into `bin/shaders/<same path>.spv`, and the application loads the modules relative to the `bin/` working directory. The tree has two entry-point families that mirror the C++ side: `renderer/<subsystem>/` mirrors `vulkan/renderer/<subsystem>/`, while `computation/<subsystem>/` mirrors the renderer or service that dispatches the pass.
+GLSL sources for the engine. `make shaders` compiles every `.vert`, `.frag`, `.geom`, `.comp`, `.tesc` and `.tese` into `bin/shaders/<same path>.spv`, and the application loads the modules relative to the `bin/` working directory. The tree has two entry-point families that mirror the C++ side: `renderer/<subsystem>/` mirrors `src/render/scene/<subsystem>/`, while `computation/<subsystem>/` mirrors the renderer or service that dispatches the pass.
 
 **API reference:** [API.md](API.md)
 
@@ -8,13 +8,13 @@ GLSL sources for the engine. `make shaders` compiles every `.vert`, `.frag`, `.g
 
 | File / folder | Purpose |
 |---------------|---------|
-| `renderer/` | Per-renderer shader stages, mirrored subsystem for subsystem by [`vulkan/renderer/`](../vulkan/renderer/); includes the shared fullscreen triangle in `renderer/Fullscreen.vert`. |
+| `renderer/` | Per-renderer shader stages, mirrored subsystem for subsystem by [`src/render/scene/`](../vulkan/renderer/); includes the shared fullscreen triangle in `renderer/Fullscreen.vert`. |
 | `computation/` | Compute passes grouped for indirect culling, octree topology, particle physics, procedural materials, vegetation, video and wind. |
 | `includes/` | Shared GLSL helpers: scene bindings, noise, SDF library, weather/sky, solid/vegetation shading and octree raymarch bodies. |
-| `ubo/` | std140 uniform-block structs, mirroring [`vulkan/ubo/`](../vulkan/ubo/). |
+| `ubo/` | std140 uniform-block structs, mirroring [`src/render/gpu/ubo/`](../vulkan/ubo/). |
 | `ssbo/` | std430 storage-buffer element structs (`DrawCmd`, `Material`, `WaterParams`) used by the indirect culling pass and the scene bindings. |
-| `types/` | Shared structs and enum ids for SDF scenes, smoke/bullets, water, materials and debug instances. |
-| `RenderTargetsWidget.vert` / `.frag` | Fullscreen triangle and depth linearize/preview used by [`widgets/RenderTargetsWidget.cpp`](../widgets/RenderTargetsWidget.cpp) (ImGui builds). |
+| `src/core/types/` | Shared structs and enum ids for SDF scenes, smoke/bullets, water, materials and debug instances. |
+| `RenderTargetsWidget.vert` / `.frag` | Fullscreen triangle and depth linearize/preview used by [`src/ui/widgets/RenderTargetsWidget.cpp`](../widgets/RenderTargetsWidget.cpp) (ImGui builds). |
 
 ## Notes
 

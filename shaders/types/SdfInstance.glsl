@@ -2,7 +2,7 @@
 #define SDF_INSTANCE_GLSL
 
 // Canonical SDF instance (std430, 96 B). Single definition shared with the
-// CPU scene builder: sdf/types/SdfInstance.hpp — identical layout, names
+// CPU scene builder: src/geometry/sdf/types/SdfInstance.hpp — identical layout, names
 // and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   position 0, scale 12, rotation 16, heightScale 28, radiusScale 32,

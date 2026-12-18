@@ -1,6 +1,6 @@
 # `shaders/computation/octree/`
 
-Compute passes that build and cache the GPU octree data. `OctreeTriangles` and `OctreeVirtualRefine` run during chunk consolidation to produce vertices and indices for the solid mesh, while `OctreeDerive` runs once per raymarch table revision to cache per-node material and Lipschitz values. The passes mirror CPU algorithms in [`space/`](../../../space/) and [`sdf/`](../../../sdf/) and are documented in [`docs/handbook/chapters/geometry/09-octree-and-meshing.tex`](../../../docs/handbook/chapters/geometry/09-octree-and-meshing.tex).
+Compute passes that build and cache the GPU octree data. `OctreeTriangles` and `OctreeVirtualRefine` run during chunk consolidation to produce vertices and indices for the solid mesh, while `OctreeDerive` runs once per raymarch table revision to cache per-node material and Lipschitz values. The passes mirror CPU algorithms in [`src/geometry/octree/`](../../../space/) and [`src/geometry/sdf/`](../../../sdf/) and are documented in [`docs/handbook/chapters/geometry/09-octree-and-meshing.tex`](../../../docs/handbook/chapters/geometry/09-octree-and-meshing.tex).
 
 **API reference:** [API.md](API.md)
 
@@ -8,9 +8,9 @@ Compute passes that build and cache the GPU octree data. `OctreeTriangles` and `
 
 | File / folder | Purpose |
 |---------------|---------|
-| `OctreeTriangles.comp` | GPU port of the adaptive Surface-Nets topology walker (`Octree::iterateTriangles`): scans cell edges, subdivides against the flattened neighbourhood, rebuilds surface polygons with the owner/dedup/rotation/winding rules and writes vertices/indices into the solid packed pools. `nodeResolvedBrush()` masks the brush base index for LAND/NORMAL sentinel checks and preserves the procedural MSB on the resolved material; `nodeTopologyAllowed()` accepts negative procedural brushes through `brushIsValid()`. Dispatched by [`services/OctreeTopologyCompute.cpp`](../../../services/OctreeTopologyCompute.cpp). |
+| `OctreeTriangles.comp` | GPU port of the adaptive Surface-Nets topology walker (`Octree::iterateTriangles`): scans cell edges, subdivides against the flattened neighbourhood, rebuilds surface polygons with the owner/dedup/rotation/winding rules and writes vertices/indices into the solid packed pools. `nodeResolvedBrush()` masks the brush base index for LAND/NORMAL sentinel checks and preserves the procedural MSB on the resolved material; `nodeTopologyAllowed()` accepts negative procedural brushes through `brushIsValid()`. Dispatched by [`src/render/passes/octree/OctreeTopologyCompute.cpp`](../../../services/OctreeTopologyCompute.cpp). |
 | `OctreeVirtualRefine.comp` | Legacy no-op refinement dispatch. It writes an invalid marker for every node so `OctreeTriangles.comp` falls through to the Surface-Nets mass point; retained only until the service dispatch is removed. |
-| `OctreeDerive.comp` | Once-per-revision node material/Lipschitz cache: classifies at the cell centre through `rmResolveMaterialAtCorners()`, stores the resolved material (procedural MSB preserved) and `1 / Lipschitz bound` in the record's dead bytes, and sets `RM_FLAG_PAYLOAD`. No cell vertex is solved. Dispatched by [`vulkan/renderer/octree/OctreeRaymarchRenderer.cpp`](../../../vulkan/renderer/octree/OctreeRaymarchRenderer.cpp). |
+| `OctreeDerive.comp` | Once-per-revision node material/Lipschitz cache: classifies at the cell centre through `rmResolveMaterialAtCorners()`, stores the resolved material (procedural MSB preserved) and `1 / Lipschitz bound` in the record's dead bytes, and sets `RM_FLAG_PAYLOAD`. No cell vertex is solved. Dispatched by [`src/render/passes/octree/OctreeRaymarchRenderer.cpp`](../../../vulkan/renderer/octree/OctreeRaymarchRenderer.cpp). |
 
 ## Notes
 

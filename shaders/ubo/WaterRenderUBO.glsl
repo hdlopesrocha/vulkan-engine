@@ -2,7 +2,7 @@
 #define WATER_RENDER_U_B_O_GLSL
 
 // Canonical water render parameters (std140, 32 B). Single definition shared
-// with the CPU: vulkan/ubo/WaterRenderUBO.hpp — same names, fields and
+// with the CPU: src/render/gpu/ubo/WaterRenderUBO.hpp — same names, fields and
 // offsets.
 // Offset table (verified against the C++ static_asserts):
 //   waterTime 0, refractionAllowed 4, reflectionAllowed 8, blurAllowed 12,

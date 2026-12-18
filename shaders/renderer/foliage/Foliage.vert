@@ -83,7 +83,7 @@ int foliageCardRank(int packed) {
 // (FoliageCardLod) is the opt-in complement. The T13 review kept both defaults
 // unchanged - the near crown is where the overdraw tail lives and this shader
 // keeps all 16 ranks there on purpose, because the only way to cut those layers
-// is to emit fewer of them (see models/tree/foliage/README.md).
+// is to emit fewer of them (see src/world/trees/foliage/README.md).
 const float kFoliageLodMidScreen = 0.010;
 const float kFoliageLodFarScreen = 0.003;
 const int kFoliageLodMidRank = 8;

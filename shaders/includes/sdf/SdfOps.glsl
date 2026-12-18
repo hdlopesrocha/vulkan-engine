@@ -1,5 +1,5 @@
 // Generic SDF combinators and space transforms (IQ-style exact/polynomial).
-// Implementations live one file per operation under sdf/operations/; this
+// Implementations live one file per operation under src/geometry/sdf/operations/; this
 // file stays as the single umbrella include used by the generic SDF renderer,
 // the cloud shader and the generic SdfModel.
 //

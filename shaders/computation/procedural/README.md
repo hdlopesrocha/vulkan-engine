@@ -3,7 +3,7 @@
 GPU per-texture procedural material generator passes. The three cache-generation
 passes use 8x8 compute workgroups and the generator's single set-0 descriptor
 layout (binding 0 parameter SSBO; bindings 1-7 storage images) owned by
-[`services/ProceduralMaterialGenerator.cpp`](../../../services/ProceduralMaterialGenerator.cpp).
+[`src/render/gpu/resources/procedural/ProceduralMaterialGenerator.cpp`](../../../services/ProceduralMaterialGenerator.cpp).
 The Test Scene thumbnail pass uses its own two-binding set-0 layout (binding 0
 array of all `ProceduralTextureParamsGpu` records; binding 1 `image2DArray`).
 Shared true-3D SDF evaluator, generator adapter and preview lighting live in

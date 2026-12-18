@@ -3,10 +3,10 @@
 
 // Pure brush primitive SDFs and transform helpers, shared by the brush UBO
 // field (BrushSdf.glsl) and the atmospheric SDF weather mode
-// (weather/AtmosphericSdf.glsl). This include deliberately has no UBO, noise,
+// (src/world/weather/AtmosphericSdf.glsl). This include deliberately has no UBO, noise,
 // effect or composite dependencies so any stage can evaluate the same
 // primitives with its own placement transform.
-// Layout/conventions mirror sdf/core/SDF.cpp, sdf/primitives/*DistanceFunction
+// Layout/conventions mirror src/geometry/sdf/core/SDF.cpp, src/geometry/sdf/primitives/*DistanceFunction
 // and SweepSignedDistanceFunction on the CPU.
 
 // ── Transform helpers (CPU parity: inverse(quat) * (p - translate)) ─────────
@@ -17,7 +17,7 @@ vec3 brushRotateInv(vec3 v, vec4 q) {
     return brushRotate(v, vec4(-q.xyz, q.w));
 }
 
-// ── Primitives (exact mirrors of sdf/core/SDF.cpp) ───────────────────────────────
+// ── Primitives (exact mirrors of src/geometry/sdf/core/SDF.cpp) ───────────────────────────────
 float brushSdBox(vec3 p, vec3 halfExtents) {
     vec3 q = abs(p) - halfExtents;
     return length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);

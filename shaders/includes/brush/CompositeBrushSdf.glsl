@@ -14,7 +14,7 @@
 #include "../sdf/operations/Combine.glsl"
 #include "BrushSdf.glsl"
 
-// Must match kMaxCompositeSlots in sdf/composition/CompositeBrushCompiler.hpp.
+// Must match kMaxCompositeSlots in src/geometry/sdf/composition/CompositeBrushCompiler.hpp.
 const uint COMPOSITE_MAX_STACK = 256u;
 const float COMPOSITE_NO_PRIMITIVE = 1.0e6;
 

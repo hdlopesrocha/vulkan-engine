@@ -39,7 +39,7 @@
 
 // Runtime state block (set=1 binding 8); type in
 // shaders/types/SmokeFragBullet.glsl, CPU twin
-// vulkan/types/SmokeFragBullet.hpp.
+// src/render/gpu/types/SmokeFragBullet.hpp.
 layout(std430, set = 1, binding = 8) readonly buffer SmokeBlock {
     SmokeFragBullet smokeGpu;
 };

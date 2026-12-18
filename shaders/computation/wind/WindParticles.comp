@@ -4,7 +4,7 @@
 //
 // One invocation per particle. Each step:
 //   1. sample the SHARED wind field (set=0 binding 27 -> windSVF, the exact
-//      function the vegetation/fire/cloud shaders use) at the particle's world
+//      function the src/world/vegetation/fire/cloud shaders use) at the particle's world
 //      position, and advance it with a midpoint (RK2) integration step;
 //   2. append the new position to the particle's time-stamped trail ring at the
 //      FIXED sample interval (WindParticlesUBO.trail.y), so trail length in
