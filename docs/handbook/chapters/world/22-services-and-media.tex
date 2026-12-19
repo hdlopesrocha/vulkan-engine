@@ -582,3 +582,58 @@ sampling; and scene renderers must drain frame slots before replacing
 persistent buffers. Textures, samplers and views registered with the resource
 manager are not destroyed a second time by hand.
 \end{pitfallbox}
+
+
+\section{Animation Studio and deterministic offline rendering}
+\label{sec:animation-studio-offline}
+
+The Animation Studio is an integrated editor and offline renderer built on the
+existing scene renderer, pass graph and post-processing composite. Its tier-0
+model lives in \fpath{src/core/animation/}: \code{AnimationClock} stores the
+frame rate as a reduced rational and derives every timestamp directly from the
+integer frame index ($t = f\cdot D/N$), avoiding accumulated floating-point
+drift; deterministic mode ignores wall-clock delta, while real-time preview
+keeps wall-clock pacing only for frame selection. Projects
+(\code{AnimationProject}) serialise as deterministic pretty JSON and hold
+multiple sequences, camera configuration, render settings, audio track metadata
+and multi-property tracks of keyframes with per-segment interpolation
+(constant, linear, smoothstep, ease in/out/in-out, cubic Bezier, Hermite and
+Catmull-Rom) plus composable seeded procedural modifiers (sine, oscillation,
+Perlin, FBM, circular, spring/damping, smooth random and deterministic random).
+Camera animation evaluates position/target splines, slerp rotation, focal
+length/FOV, roll, shake, optional automatic orientation along the spline and
+banking during turns; eight presets generate ordinary editable tracks.
+\code{AnimationStudioController} applies registered properties
+(\code{AnimationPropertyRegistry}) to the live camera, lights, environment,
+layers, procedural materials and existing renderer settings, and snapshots the
+editable engine state so preview and offline renders use a consistent snapshot
+without concurrent edits invalidating them.
+
+Offline rendering is independent of the swapchain, VSync and monitor refresh.
+\code{VulkanApp::setRenderExtentOverride()} makes \code{getWidth()/getHeight()}
+and \code{getRenderExtent()} report the output resolution;
+\code{SceneRenderer::onSwapchainResized()} recreates all scene targets at that
+resolution, and \code{MyApp::drawSceneComposite()} records the same
+\code{PostProcessRenderer} composite (and wind overlays) without ImGui.
+\code{OfflineFrameCapture} owns three per-slot offscreen color
+(\code{B8G8R8A8_SRGB}) and depth (\code{D32_SFLOAT}) targets plus host-visible
+staging buffers, records explicit Synchronization2 layout barriers and an
+image-to-buffer copy, and submits the complete scene headlessly through
+\code{VulkanApp::submitOfflineCommandBuffer()} waiting on the existing
+scene-pass timeline semaphores. Slot fences are created per submission and
+retired after signaling through deferred destruction; a staging slot is never
+reused before its fence signaled and the encoder worker released it.
+\code{OfflineEncoder} is an ordered worker thread with a bounded queue:
+backpressure pauses submission instead of dropping frames, temporal samples
+($1\ldots16$, shutter angle, disabled by default) are accumulated in
+fixed-point linear light and converted back to sRGB once, and image frames are
+written atomically before the manifest entry is marked complete. The manifest
+serialises identity hashes as exact decimal strings so resume/frame-cache
+reuse is invalidated by project, scene, settings, resolution, frame rate,
+temporal or range changes. PNG frames preserve the captured sRGB bytes; EXR
+writes linearised half-float scanlines (documented as bounded by the engine's
+8-bit sRGB targets); MP4 export uses the same optional FFmpeg libav detection
+(+ \code{libswresample}) for H.264/H.265 yuv420p BT.709 video and optional AAC
+stereo 48\,kHz audio mixed from timeline clips on the animation clock, in
+either two-stage (render sequence then encode) or streaming mode. Cancellation
+flushes already-submitted frames so the manifest stays resumable.

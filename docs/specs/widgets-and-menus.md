@@ -14,6 +14,7 @@ Every editor panel derives from `Widget` with standardized metadata:
 - Input & Controls
 - Media
 - Diagnostics
+- Animation (`Animation Studio` — the deterministic timeline, keyframe/modifier editing, camera presets and offline render/export panel)
 
 `WidgetManager` sorts panels by category/title and renders the **Panels** menu
 as `Panels > <Category> > <Widget>` submenus (with checkmarks reflecting
