@@ -450,8 +450,10 @@ node table. \textbf{Decision:} \code{GlobalTrees} owns the shared Main layers
 (ids 3--11) and starts lazily when adopted; Lisbon/Madeira use scene-local
 \code{SceneForestBuild} jobs driven by their own DEM height function and OSM
 woodland mask, and Open World/Dynamic Materials use the same late-bound
-pipeline on their shared real-world \code{OpenWorldSurface} heightmap, all on a
-32\,m cell lattice. Tree heights are realistic metres with height-scaled
+pipeline on their shared real-world terrain heightmap (Classic fBM
+\code{OpenWorldSurface}, or Fibonacci \code{FibonacciTerrainSurface} when
+chosen in Open World; Dynamic Materials stays Classic fBM), all on a 32\,m
+cell lattice. Tree heights are realistic metres with height-scaled
 forest leaves. Forest SDF detail is bounded by the 7{,}340{,}032-node table cap
 (96 bytes per node, three slots); leaf cards are shared per model; authored
 defaults (13{,}100/family for Lisbon/Madeira, 5{,}000/family for Main/Open

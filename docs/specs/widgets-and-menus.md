@@ -17,7 +17,17 @@ Every editor panel derives from `Widget` with standardized metadata:
 
 `WidgetManager` sorts panels by category/title and renders the **Panels** menu
 as `Panels > <Category> > <Widget>` submenus (with checkmarks reflecting
-visibility).
+visibility). Widgets also carry a scene/type availability flag
+(`Widget::isAvailable()` / `setAvailable()`): unavailable widgets are skipped by
+rendering and by the Panels menu entirely, independent of the user's
+open/closed state. `OpenWorldTerrainWidget` uses this to expose **Open World
+Terrain** only while the actual active scene type is `scene::kOpenWorldType`;
+all other scenes (including Dynamic Materials) do not see the panel. Its
+classic fBM / Fibonacci algorithm selector edits a local draft and queues an
+explicit main-thread **Apply / Regenerate Terrain** snapshot through the
+existing deferred `SceneManager` rebuild while preserving the camera; settings
+are owned per Open World tab (`SceneTab::openWorldTerrain()`,
+`LoadOptions::openWorldTerrain`).
 
 ## Menus
 

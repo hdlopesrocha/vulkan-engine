@@ -12,11 +12,14 @@
 #include "src/world/scenes/BiomeForestBuilder.hpp"
 #include "src/world/scenes/BiomeTreeCache.hpp"
 #include "src/world/scenes/OpenWorldTerrainConfig.hpp"
+#include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/core/types/BrushIndex.hpp"
 #include "src/core/types/BrushMode.hpp"
 
-// Terrain: the IQ fBM SDF field (src/core/math/OpenWorldSurface) clipped to the map box.
+// Terrain: the selected Open World generator (Classic IQ fBM SDF or Fibonacci
+// Curves) clipped to the map box.
+#include "src/world/terrain/FibonacciTerrainSurface.hpp"
 #include "src/world/terrain/OpenWorldSurface.hpp"
 #include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
 #include "src/geometry/octree/OctreeDifferenceFunction.hpp"
@@ -77,6 +80,17 @@ public:
         std::shared_ptr<sceneforest::BiomeTreeCache> treeCache = {})
         : forestFoliage_(foliage), forestTreeCache_(std::move(treeCache)) {
         forestLayerIndices_.fill(static_cast<size_t>(-1));
+    }
+
+    // Per-Open-World-tab terrain algorithm/parameter snapshot. Sanitized on
+    // assignment and copied by value from the thread-safe LoadOptions snapshot
+    // before the loader is created on the build thread.
+    void setTerrainSettings(const OpenWorldTerrainSettings& settings) {
+        terrainSettings_ = settings;
+        terrainSettings_.sanitize();
+    }
+    const OpenWorldTerrainSettings& terrainSettings() const {
+        return terrainSettings_;
     }
 
     ~OpenWorldLoader() override {
@@ -173,32 +187,53 @@ public:
             glm::vec3(-kHalfExtent, kMinY, -kHalfExtent),
             glm::vec3(kHalfExtent, kMaxY, kHalfExtent));
         const glm::vec3 rootMin(-kHalfExtent, kMinY, -kHalfExtent);
+
+        // Construct the selected generator before mutating the live layers:
+        // parameter validation, curve-network generation and column baking
+        // happen first, so a construction failure cannot leave a cleared or
+        // partially replaced octree behind.
+        OpenWorldTerrainSettings settings = terrainSettings_;
+        settings.sanitize();
+        const bool fibonacci = settings.algorithm ==
+            OpenWorldTerrainAlgorithm::FibonacciCurves;
+        std::shared_ptr<const HeightFunction> heightSurface;
+        std::shared_ptr<const SignedDistanceFunction> distanceSurface;
+        if (fibonacci) {
+            auto surface = std::make_shared<FibonacciTerrainSurface>(
+                settings.fibonacci, mapBox,
+                settings.fibonacci.columnSamplingResolution);
+            heightSurface = surface;
+            distanceSurface = surface;
+        } else {
+            auto surface = std::make_shared<OpenWorldSurface>(
+                settings.classicFbm, mapBox, kTileSize);
+            heightSurface = surface;
+            distanceSurface = surface;
+        }
+
         // Align terrain, water and the scene-local forest on one 8,192 m root
         // cube so the GPU rung gate and raymarch descent share a root lattice.
         opaqueLayer.setMin(rootMin);
         opaqueLayer.setLength(kMapRootSize);
         opaqueLayer.reset();
 
-        auto terrainSurface = std::make_shared<OpenWorldSurface>(
-            OpenWorldTerrainConfig::terrainParameters(), mapBox, kTileSize);
-
         {
-            std::cout << "\tOpenWorld.loadScene: landscape (IQ fBM SDF, "
-                         "8.192 km real-world map, 512 m relief, capped-cylinder "
-                         "columns, biome-gated 0 m flattening, ridged "
-                         "erosion-mimic mountains)"
+            std::cout << "\tOpenWorld.loadScene: landscape ("
+                      << (fibonacci
+                              ? "Fibonacci Curves, 8.192 km real-world map, "
+                                "Golden Angle hierarchical curve network, "
+                                "capped-cylinder columns, biome-gated 0 m "
+                                "flattening"
+                              : "IQ fBM SDF, 8.192 km real-world map, 512 m "
+                                "relief, capped-cylinder columns, biome-gated "
+                                "0 m flattening, ridged erosion-mimic "
+                                "mountains")
+                      << ")"
                       << std::endl;
-
-            // One OpenWorldTerrainConfig parameter set drives the terrain SDF,
-            // the water clip and the scene-local tree heightmap. The small
-            // flatten target lift keeps flat fields distinct from the 0 m
-            // water zero set. Bake a conservative column grid over the map
-            // bounds at tile resolution so fill queries are O(1); the map box
-            // clips the columns.
             const Transformation mapModel(mapBox.getLength() * 0.5f,
                                           mapBox.getCenter(), 0, 0, 0);
             BoxDistanceFunction mapBoundary(mapModel, kTileSize);
-            IntersectedDistanceFunction terrain(*terrainSurface, mapBoundary);
+            IntersectedDistanceFunction terrain(*distanceSurface, mapBoundary);
 
             auto stampTerrain = [&](const BrushPainter& brush) {
                 opaqueLayer.apply(AddSignedDistanceOperation(), terrain, brush,
@@ -238,9 +273,12 @@ public:
             // leaks blue water through the land.
             BoundingBox waterBox = mapBox;
             const float margin = static_cast<float>(kTileSize) * 2.0f;
+            const float waterLevel = fibonacci
+                ? settings.fibonacci.waterLevel
+                : settings.classicFbm.waterLevel;
             waterBox.setMax(mapBox.getMax() - glm::vec3(margin));
             waterBox.setMin(mapBox.getMin() + glm::vec3(margin));
-            waterBox.setMaxY(kWaterLevel);
+            waterBox.setMaxY(waterLevel);
             waterBox.setMinY(mapBox.getMinY() * 0.5f);
 
             // NormalBrush material 0 keeps the authored water material; the
@@ -254,7 +292,7 @@ public:
                                    transparentDeleteHandler);
         }
 
-        buildForest(terrainSurface, mapBox, octrees);
+        buildForest(heightSurface, mapBox, octrees);
     }
 
     SceneCameraPose cameraPose() const override {
@@ -270,7 +308,7 @@ public:
     }
 
 private:
-    void buildForest(const std::shared_ptr<const OpenWorldSurface>& surface,
+    void buildForest(const std::shared_ptr<const HeightFunction>& surface,
                      const BoundingBox& mapBox,
                      std::vector<Octree*>& octrees) {
         if (std::getenv("VULKAN_NO_TREES") != nullptr) return;
@@ -336,6 +374,7 @@ private:
     }
 
     int terrainBrushIndex_ = -1;
+    OpenWorldTerrainSettings terrainSettings_;
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};
     sceneforest::Assets forestAssets_;
     std::shared_ptr<sceneforest::SceneForestBuild> forestBuild_;

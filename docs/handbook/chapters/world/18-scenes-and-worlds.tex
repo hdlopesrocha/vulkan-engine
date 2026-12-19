@@ -173,7 +173,9 @@ authoritative list together with each loader's data source and forest policy;
 music, desert and lab scenes set it false so their raymarch tables stay small.
 \code{sceneForest} is true for Lisbon, Madeira, Open World and Dynamic
 Materials, which build their own nine layers from their own DEM/OSM mask or
-real-world OpenWorld surface heightmap.
+Open World's selected terrain heightmap (Classic fBM \code{OpenWorldSurface}
+or Fibonacci \code{FibonacciTerrainSurface}; Classic fBM for Dynamic
+Materials).
 
 \begin{longtable}{@{}L{2.15cm}L{2.0cm}L{6.4cm}L{3.2cm}@{}}
 \caption{Built-in scene types, loader data sources and forest policy.}
@@ -188,8 +190,8 @@ Scene id / display & Loader & Content and data source & Flags\\
 \endhead
 \code{empty} / Empty & none & Blank document seeded with the neutral sun preset; used for scripted construction and tests. & editable, no global forest \\
 \code{main} / Main & \code{MainSceneLoader} & Procedural heightmap island clipped to a ball, flat sea, fire, roads and shared test catalogue; camera-following \code{InfiniteTerrainListener}; global forest layers built by \code{GlobalTrees}. & editable, global forest \\
-\code{open-world} / Open World & \code{OpenWorldLoader} & Inigo Quilez fBM SDF terrain (8.192 km square, 512 m real-world metre relief, capped-cylinder columns, map box clip) with exact shoreline water clip and scene-local nine-layer forest on the same terrain heightmap. & editable, scene forest \\
-\code{dynamic-materials} / Dynamic Materials & \code{DynamicMaterialsLoader} & Thin \code{OpenWorldLoader} subclass stamping the terrain with the procedural \code{LandBrush} index (MSB plus base 255) for live material editing, sharing the Open World terrain and scene-local forest. & editable, scene forest \\
+\code{open-world} / Open World & \code{OpenWorldLoader} & Selectable Classic IQ fBM SDF or Fibonacci Curves terrain (8.192 km square, 16 m column grid, capped-cylinder columns, map box clip), exact shoreline water clip and scene-local nine-layer forest on the same selected terrain object; per-tab algorithm/parameters via the Open World Terrain panel. & editable, scene forest \\
+\code{dynamic-materials} / Dynamic Materials & \code{DynamicMaterialsLoader} & Thin \code{OpenWorldLoader} subclass keeping Classic fBM terrain and stamping it with the procedural \code{LandBrush} index (MSB plus base 255) for live material editing, sharing the Open World terrain and scene-local forest behavior. & editable, scene forest \\
 \code{lisbon} / Lisbon & \code{LisbonLoader} & Sixteen EU-DEM zips mosaicked and warped at runtime to UTM 29N at 125 m, Tagus/Atlantic slab, OSM woodland mask and inland water stamps, five named landmark layers, scene-local nine-layer forest. & editable, scene forest \\
 \code{madeira} / Madeira & \code{MadeiraLoader} & Three Copernicus GLO-30 DSM tiles warped to UTM 28N at 200 m, Atlantic slab, OSM woodland/lake/river stamps, scene-local nine-layer forest. & editable, scene forest \\
 \code{test} / Test & \code{TestSceneLoader} & One selected \code{TestShape} at the origin with per-role materials, single-glyph text and generated tree/preset support; video entries spawn no octree geometry. & chooser, editable \\
@@ -272,12 +274,94 @@ layers share an aligned 8,192 m root cube. The water clip is an octree
 difference over a two-tile-inset water box with a zero terrain-difference
 bias; a positive bias would let water leak through coarse-LOD terrain holes.
 Open World and Dynamic Materials build their nine-layer forest scene-locally
-from the same \code{OpenWorldSurface} heightmap on the unmasked 32 m eligible-
-cell lattice (5,000 trees per family requested, reduced by the shared memory
+from the same selected terrain heightmap (Classic fBM \code{OpenWorldSurface},
+or \code{FibonacciTerrainSurface} when Fibonacci Curves is chosen in Open
+World; Dynamic Materials always uses Classic fBM) on the unmasked 32 m
+eligible-cell lattice (5,000 trees per family requested, reduced by the shared memory
 guard), using realistic metre tree heights and height-scaled forest leaves, so
-trunks follow the rendered real-world terrain rather than Main's heightmap.
+trunks follow the rendered terrain rather than Main's heightmap.
 \code{DynamicMaterialsLoader} is a thin subclass that sets the terrain brush
-index to the reserved procedural Land Brush and forwards the forest inputs.
+index to the reserved procedural Land Brush and forwards the forest inputs,
+but explicitly keeps the Classic fBM terrain configuration and never exposes
+the Fibonacci selector.
+
+\subsection{Open World terrain algorithm selection: Fibonacci Curves}
+
+Open World exposes two independent terrain generators through
+\code{OpenWorldTerrainAlgorithm} and \code{OpenWorldTerrainSettings}. The
+default remains \code{ClassicFbm}: \code{OpenWorldSurface} keeps its complete
+existing public API, IQ fBM construction, \code{Sphere}/\code{CappedCylinder}
+base shapes, parameter defaults, biome-gated flat fields and ridged
+erosion-mimic mountains. The second option, \code{FibonacciCurves}, is
+implemented by \code{FibonacciTerrainSurface} around an immutable
+\code{FibonacciCurveNetwork}; it is not an extra fBM octave and never
+evaluates the fBM field. The Fibonacci block (\code{FibonacciTerrainParameters})
+is independent of \code{OpenWorldSurface::Parameters}; editing one never
+changes the other, and \code{OpenWorldTerrainSettings::sanitize()} clamps
+invalid or degenerate values before construction.
+
+The Fibonacci network starts from Golden Angle sunflower anchors with
+$\theta_g=2\pi(1-1/\phi)\approx137.508^\circ$ and area-preserving
+disk-to-rectangle mapping over the actual map dimensions. Primary curves are
+smooth analytic centerlines $C(t)=P_0+D\,L\,t+N\,A_c(\sin(\omega t+\alpha)-\sin\alpha)$
+with seeded variation in length, width, amplitude, curvature and phase. A
+hierarchy of normalized Fibonacci scale ratios $S_\ell=(F_{B-1-\ell}/F_{B-1})^\eta$
+scales branch lengths, widths and amplitudes; each parent spawns deterministic
+children from Golden Angle branch positions, tangent-relative Golden Angle
+orientations and Fibonacci-derived child scales, recursively up to the
+configured depth (default primary/secondary/tertiary). Every curve stores a
+polyline and conservative influence AABB and is inserted into a 2D uniform-bin
+spatial grid; queries reject distant curves cheaply, use segment projection and
+local Newton refinement on the analytic centerline, and never allocate during
+height evaluation. Curve contributions use Gaussian, SharpCrest or
+BroadShoulder profiles with sharpness/shoulder/cutoff windows and are combined
+with a bounded smooth maximum (zero-preserving, max added detail at most half
+the smaller contribution) so intersections cannot spike; a curve-distance
+valley carve opens lowlands between the ridge network. The generator supports
+independent general, primary, hierarchy, branching, ridge/valley, performance
+and terrain-adaptation controls, including minimum feature width rejection below
+sampling resolution. Defaults were tuned for the 8,192 m map and produce
+hundreds of metres of relief with land/ocean/flat coverage comparable to the
+existing map.
+
+Both generators share \code{TerrainColumnGrid}: parallel map-bounded column
+baking at the configured resolution (default 16 m, $513\times513$ nodes), the
+per-node conservative slope envelope over a four-cell probe disk, O(1) bilinear
+height/slope lookup and the conservative heightfield SDF
+$|y-H|\big/\sqrt{1+s_{\max}^2}$ clamped to the probe radius. The map box clips
+the infinite field through \code{IntersectedDistanceFunction}, so both
+surfaces are watertight downward columns with negative distance below and
+positive above; the result is a documented conservative lower bound, not an
+exact Euclidean SDF. \code{OpenWorldLoader::setTerrainSettings()} stores a
+sanitized per-tab snapshot and \code{loadScene()} constructs the selected
+surface before clearing layers, then uses that single object for terrain
+stamping, the zero-bias shoreline water difference clip and the scene-local
+forest height function. Materials, biomes, layers, environment and camera are
+shared unchanged.
+
+The selector lives only in the World-category \textbf{Open World Terrain}
+panel (\code{OpenWorldTerrainWidget}) and only while the active scene type is
+\code{scene::kOpenWorldType}: \code{Widget::setAvailable()} hides it from
+rendering and the Panels menu in all other scenes, including Dynamic
+Materials. The panel shows the algorithm combo, Classic fBM parameters when
+selected (noise, land shape, open-field flattening and ridged mountains) and
+grouped Fibonacci sections (General, Curve Structure, Fibonacci Hierarchy,
+Branching, Ridge and Valley, Performance, Terrain Adaptation). Edits stay in a
+local draft with a clear pending state; \textbf{Apply / Regenerate Terrain}
+snapshots the sanitized settings on the main thread, stores them on the active
+\code{SceneTab} (\code{OpenWorldTerrainSettings}, copied into
+\code{LoadOptions::openWorldTerrain}), preserves the camera
+(\code{keepCamera}) and queues the existing deferred
+\code{SceneManager::requestGenerate} build. Each Open World tab keeps its own
+algorithm/parameters across tab switches; \code{SceneManager::startLoad} uses
+the tab snapshot so menu/programmatic regeneration cannot reset it. Dynamic
+Materials always forces the Classic fBM defaults
+(\code{DynamicMaterialsLoader::defaultTerrainSettings()}) and is unaffected.
+The CPU suite \fpath{tests/fibonacci_terrain_test.cpp} (322 checks, including
+Golden Angle/Fibonacci hierarchy, spatial-bin seams, height/SDF conservative
+behavior, per-tab settings, Dynamic Materials and fBM regression) and
+\fpath{scripts/bench_fibonacci_terrain.sh} are documented with measured CPU
+results in \fpath{docs/reports/open_world_fibonacci_terrain.tex}.
 
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 
@@ -435,8 +519,9 @@ loading.
   nine layer slots inside each scene before the content build, and the loader
   starts a \code{sceneforest::SceneForestBuild} on its own height function and
   map volume (the DEM plus 100 m OSM \code{ForestMask} for Lisbon/Madeira;
-  the shared \code{OpenWorldSurface} real-world heightmap and 8,192 m root
-  cube for Open World/Dynamic Materials). The job holds shared ownership of
+  the selected Open World terrain surface (\code{OpenWorldSurface} Classic fBM
+  or \code{FibonacciTerrainSurface} Fibonacci Curves) heightmap and 8,192 m
+  root cube for Open World, with Classic fBM for Dynamic Materials). The job holds shared ownership of
   the raster, surface and mask because it outlives \code{loadScene()}. The
   loader derives from \code{sceneforest::SceneForestLateBinding} and returns
   the still-running build through \code{takePendingSceneForest()};

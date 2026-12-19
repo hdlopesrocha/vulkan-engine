@@ -8,6 +8,7 @@ OUT="${TMPDIR:-/tmp}/open_world_sdf_test"
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/open_world_sdf_test.cpp \
     src/world/terrain/OpenWorldSurface.cpp \
+    src/world/terrain/TerrainColumnGrid.cpp \
     src/world/scenes/OpenWorldTerrainConfig.cpp \
     src/geometry/sdf/core/SDF.cpp \
     src/geometry/sdf/operations/IntersectedDistanceFunction.cpp \

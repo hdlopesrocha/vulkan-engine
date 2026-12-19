@@ -7,6 +7,7 @@
 #include "src/core/math/HeightFunction.hpp"
 #include "src/core/math/geometry/BoundingBox.hpp"
 #include "src/geometry/sdf/core/SignedDistanceFunction.hpp"
+#include "src/world/terrain/TerrainColumnGrid.hpp"
 
 // Open World procedural terrain as a signed distance field, implementing
 // Inigo Quilez's "fBM SDF" construction (iquilezles.org/articles/fbmsdf):
@@ -162,10 +163,6 @@ private:
     float openFieldMask(float x, float z) const;
     float ridgedMountainHeight(float x, float z) const;
     float finalizeTopHeight(float x, float z, float rawHeight) const;
-    void bakeColumns(const BoundingBox &mapBounds, float columnStep);
-    void bakeSlopeBounds();
-    bool gridHeightAt(float x, float z, float &height) const;
-    bool gridColumnAt(float x, float z, float &height, float &slope) const;
 
     Parameters params_;
     float cellSize_ = 4096.0f;
@@ -177,14 +174,5 @@ private:
 
     // Optional baked top-surface grid for CappedCylinder (constructor with
     // map bounds). Empty when unbounded queries trace columns on demand.
-    glm::vec2 gridMin_{0.0f};
-    float gridStep_ = 0.0f;
-    int gridWidth_ = 0;
-    int gridHeight_ = 0;
-    std::vector<float> gridHeights_;
-    // Per-node upper bound on |grad H| in a neighborhood of the grid step
-    // scaled probe radius. Used to scale the vertical heightfield gap into a
-    // conservative lower bound on the 3D distance to the surface.
-    std::vector<float> gridSlopeMax_;
-    float gridProbeRadius_ = 0.0f;
+    TerrainColumnGrid grid_;
 };

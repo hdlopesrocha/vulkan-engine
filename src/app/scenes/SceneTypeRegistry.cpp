@@ -79,8 +79,10 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         kOpenWorldType,
         "Open World",
         [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<OpenWorldLoader>(options.foliage,
-                                                     options.treeCache);
+            auto loader = std::make_unique<OpenWorldLoader>(
+                options.foliage, options.treeCache);
+            loader->setTerrainSettings(options.openWorldTerrain);
+            return loader;
         },
         [](const LoadOptions&) {
             OpenWorldLoader loader;

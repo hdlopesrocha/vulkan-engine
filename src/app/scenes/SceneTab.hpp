@@ -10,6 +10,7 @@
 #include "src/core/types/TestTextConfig.hpp"
 #include "src/core/types/TestShape.hpp"
 #include "src/world/scenes/TestShapeMaterials.hpp"
+#include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/render/scene/world/World.hpp"
 
 class SceneLoaderCallback;
@@ -58,6 +59,13 @@ public:
     const std::array<int, 2>& testMaterialBrushes() const {
         return testMaterialBrushes_;
     }
+
+    const OpenWorldTerrainSettings& openWorldTerrain() const {
+        return openWorldTerrain_;
+    }
+    void setOpenWorldTerrain(const OpenWorldTerrainSettings& settings) {
+        openWorldTerrain_ = settings;
+    }
     void setTestMaterialBrushes(const std::array<int, 2>& brushes) {
         testMaterialBrushes_ = brushes;
     }
@@ -92,6 +100,7 @@ private:
     TestTextConfig testTextConfig_;
     std::array<int, 2> testMaterialBrushes_{
         kNoTestMaterialOverride, kNoTestMaterialOverride};
+    OpenWorldTerrainSettings openWorldTerrain_;
     std::unique_ptr<SceneLoaderCallback> loader_;
     std::atomic<bool> contentReady_{false};
 };

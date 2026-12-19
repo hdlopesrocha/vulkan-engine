@@ -84,6 +84,7 @@
 #include "src/world/scenes/RemoteScene.hpp"
 #include "src/ui/widgets/SettingsWidget.hpp"
 #include "src/ui/widgets/SdfCompressionWidget.hpp"
+#include "src/ui/widgets/OpenWorldTerrainWidget.hpp"
 #include "src/render/mapping/SurfaceMappingManager.hpp"
 #include "src/world/weather/AuroraType.hpp"
 #include "src/world/weather/CloudSettings.hpp"
@@ -565,6 +566,10 @@ public:
     // Generated-tree editor: live space-colonization parameters, applied as an
     // in-place TestScene rebuild with the camera kept where the user put it.
     std::shared_ptr<TreeWidget> treeWidget;
+    // Open World-only terrain selector/parameters; availability is derived
+    // from the active scene type every frame.
+    std::shared_ptr<OpenWorldTerrainWidget> openWorldTerrainWidget;
+    const scene::SceneTab* lastOpenWorldWidgetTab_ = nullptr;
     StatsOverlayData statsData_;
     std::shared_ptr<ProfilingWidget> profilingWidget;
     std::shared_ptr<StatsWidget> statsWidget;
@@ -3018,6 +3023,16 @@ public:
                 commandManager.queue(std::make_shared<SelectTestShapeCommand>(
                     testShapeForTreePreset(preset)));
             });
+        // Open World-only terrain panel. The apply callback snapshots the
+        // settings on the main thread and queues the deferred SceneManager
+        // rebuild; the widget itself is gated by active scene type in
+        // MyApp::renderImGui()/syncOpenWorldTerrainWidget().
+        openWorldTerrainWidget = std::make_shared<OpenWorldTerrainWidget>(
+            [this](const OpenWorldTerrainSettings& terrainSettings) {
+                return applyOpenWorldTerrain(terrainSettings);
+            });
+        openWorldTerrainWidget->hide();
+        openWorldTerrainWidget->setAvailable(false);
         // Generic SDF fire volume (spec §19) is the fire path; flame
         // anchors stream in from brush-4 lava chunks as they publish (see
         // SceneRenderer::processPendingMeshes ingest hook).
@@ -3075,6 +3090,7 @@ public:
         widgetManager.addWidget(grassWidget);
         widgetManager.addWidget(testSceneWidget);
         widgetManager.addWidget(treeWidget);
+        widgetManager.addWidget(openWorldTerrainWidget);
         widgetManager.addWidget(mp3Widget);
         widgetManager.addWidget(impostorWidget);
         widgetManager.addWidget(foliageWidget);
@@ -3399,6 +3415,9 @@ public:
     void selectTestShape(TestShape shape);
     // Procedural Texture Lab integration (defined in src/app/MyApp.cpp).
     bool activeSceneIsLab() const;
+    bool activeSceneIsOpenWorld() const;
+    bool applyOpenWorldTerrain(const OpenWorldTerrainSettings& terrainSettings);
+    void syncOpenWorldTerrainWidget(bool forceReload);
     void setLabSceneActive(bool active);
     void onLabEdited(bool geometryRebuild);
     void requestLabRebuild();
@@ -5938,6 +5957,10 @@ public:
             }
         }
 
+        // Keep the Open World terrain panel synchronized with the active tab
+        // and available only while the actual active scene type is Open World.
+        if (openWorldTerrainWidget) syncOpenWorldTerrainWidget(false);
+
         // VULKAN_HIDE_UI also hides the menu bar for clean scene captures.
         static const bool hideUiMenu = std::getenv("VULKAN_HIDE_UI") != nullptr;
         if (!hideUiMenu && ImGui::BeginMainMenuBar()) {
@@ -6930,7 +6953,8 @@ public:
             return;
         }
         if (auto e = std::dynamic_pointer_cast<GenerateSceneEvent>(event)) {
-            if (sceneManager_) commandManager.queue(std::make_shared<GenerateSceneCommand>(e->typeId, e->options));
+            if (sceneManager_)
+                sceneManager_->requestGenerate(e->typeId, e->options);
             return;
         }
         if (auto e = std::dynamic_pointer_cast<LoadSceneFileEvent>(event)) {
@@ -6938,7 +6962,9 @@ public:
             return;
         }
         if (auto e = std::dynamic_pointer_cast<OpenSceneTabEvent>(event)) {
-            if (sceneManager_) commandManager.queue(std::make_shared<OpenSceneTabCommand>(e->typeId, e->options, e->generate));
+            if (sceneManager_)
+                sceneManager_->requestNewTab(e->typeId, e->options,
+                                             e->generate);
             return;
         }
         if (auto e = std::dynamic_pointer_cast<SwitchSceneTabEvent>(event)) {

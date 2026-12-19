@@ -145,145 +145,8 @@ OpenWorldSurface::OpenWorldSurface(const Parameters& parameters,
                                    const BoundingBox& mapBounds,
                                    float columnStep)
     : OpenWorldSurface(parameters) {
-    bakeColumns(mapBounds, columnStep);
-}
-
-void OpenWorldSurface::bakeColumns(const BoundingBox& mapBounds,
-                                   float columnStep) {
-    if (params_.baseShape != BaseShape::CappedCylinder ||
-        columnStep <= 0.0f) {
-        return;
-    }
-    const glm::vec3 min = mapBounds.getMin();
-    const glm::vec3 max = mapBounds.getMax();
-    const float width = max.x - min.x;
-    const float depth = max.z - min.z;
-    if (!(width > 0.0f) || !(depth > 0.0f)) return;
-    gridMin_ = glm::vec2(min.x, min.z);
-    gridStep_ = columnStep;
-    gridWidth_ = static_cast<int>(std::ceil(width / columnStep)) + 1;
-    gridHeight_ = static_cast<int>(std::ceil(depth / columnStep)) + 1;
-    if (gridWidth_ < 2 || gridHeight_ < 2) return;
-
-    std::vector<float> heights(static_cast<size_t>(gridWidth_) *
-                               static_cast<size_t>(gridHeight_));
-    const int rows = gridHeight_;
-    std::atomic<int> nextRow{0};
-    const unsigned hardware = std::thread::hardware_concurrency();
-    const unsigned workerCount = std::clamp(
-        hardware == 0 ? 1u : hardware, 1u,
-        static_cast<unsigned>(rows));
-    auto work = [&]() {
-        for (;;) {
-            const int row = nextRow.fetch_add(1, std::memory_order_relaxed);
-            if (row >= rows) break;
-            const float z = gridMin_.y + static_cast<float>(row) * gridStep_;
-            const size_t base = static_cast<size_t>(row) *
-                                static_cast<size_t>(gridWidth_);
-            for (int col = 0; col < gridWidth_; ++col) {
-                const float x = gridMin_.x +
-                                static_cast<float>(col) * gridStep_;
-                heights[base + static_cast<size_t>(col)] =
-                    getHeightAt(x, z);
-            }
-        }
-    };
-    if (workerCount <= 1) {
-        work();
-    } else {
-        std::vector<std::thread> workers;
-        workers.reserve(workerCount);
-        for (unsigned i = 0; i < workerCount; ++i)
-            workers.emplace_back(work);
-        for (std::thread& worker : workers) worker.join();
-    }
-
-    gridHeights_ = std::move(heights);
-    bakeSlopeBounds();
-}
-
-void OpenWorldSurface::bakeSlopeBounds() {
-    gridSlopeMax_.clear();
-    gridProbeRadius_ = 0.0f;
-    if (gridHeights_.empty() || !(gridStep_ > 0.0f)) return;
-    const int cellsW = gridWidth_ - 1;
-    const int cellsH = gridHeight_ - 1;
-    if (cellsW < 1 || cellsH < 1) return;
-
-    const size_t cellStride = static_cast<size_t>(cellsW);
-    const size_t nodeStride = static_cast<size_t>(gridWidth_);
-    std::vector<float> cellSlope(static_cast<size_t>(cellsW) *
-                                 static_cast<size_t>(cellsH));
-    const float invStep = 1.0f / gridStep_;
-    for (int row = 0; row < cellsH; ++row) {
-        const size_t r0 = static_cast<size_t>(row) * nodeStride;
-        const size_t r1 = r0 + nodeStride;
-        for (int col = 0; col < cellsW; ++col) {
-            const float h00 = gridHeights_[r0 + static_cast<size_t>(col)];
-            const float h10 = gridHeights_[r0 + static_cast<size_t>(col) + 1];
-            const float h01 = gridHeights_[r1 + static_cast<size_t>(col)];
-            const float h11 = gridHeights_[r1 + static_cast<size_t>(col) + 1];
-            // Bilinear H has constant-x and constant-z slopes that are convex
-            // combinations of the two opposite edge differences, so the
-            // maximum gradient magnitude over the cell is bounded by these
-            // per-axis maxima.
-            const float slopeX =
-                std::max(std::abs(h10 - h00), std::abs(h11 - h01)) * invStep;
-            const float slopeZ =
-                std::max(std::abs(h01 - h00), std::abs(h11 - h10)) * invStep;
-            cellSlope[static_cast<size_t>(row) * cellStride +
-                      static_cast<size_t>(col)] =
-                std::sqrt(slopeX * slopeX + slopeZ * slopeZ);
-        }
-    }
-
-    // Any nearest-surface point within `radius` horizontally lies along a
-    // segment whose cells are inside this probe disk. Scaling the vertical
-    // gap by sqrt(1 + maxSlope^2) is then a lower bound on the 3D distance to
-    // the surface; clamping that bound to `radius` stays conservative when the
-    // nearest point is farther than the probe disk.
-    const float radius = 4.0f * gridStep_;
-    gridProbeRadius_ = radius;
-    const int pad = static_cast<int>(std::ceil(
-                        (radius + 1.41421356237f * gridStep_) / gridStep_)) + 1;
-
-    // Separable sliding-window maximum over the cell grid, evaluated at the
-    // grid nodes. Each node's bound covers the Chebyshev pad neighborhood of
-    // cells, so the bilinear interpolation of the four cell-corner node
-    // bounds is itself an upper bound over the probe disk of any point in the
-    // cell.
-    std::vector<float> rowMax(static_cast<size_t>(gridWidth_) *
-                              static_cast<size_t>(cellsH));
-    for (int row = 0; row < cellsH; ++row) {
-        const size_t cellRow = static_cast<size_t>(row) * cellStride;
-        const size_t outRow = static_cast<size_t>(row) * nodeStride;
-        for (int col = 0; col < gridWidth_; ++col) {
-            const int begin = std::max(0, col - pad);
-            const int end = std::min(cellsW - 1, col + pad);
-            float best = 0.0f;
-            for (int c = begin; c <= end; ++c) {
-                best = std::max(best,
-                                cellSlope[cellRow + static_cast<size_t>(c)]);
-            }
-            rowMax[outRow + static_cast<size_t>(col)] = best;
-        }
-    }
-    gridSlopeMax_.assign(static_cast<size_t>(gridWidth_) *
-                             static_cast<size_t>(gridHeight_),
-                         0.0f);
-    for (int row = 0; row < gridHeight_; ++row) {
-        const int begin = std::max(0, row - pad);
-        const int end = std::min(cellsH - 1, row + pad);
-        const size_t outRow = static_cast<size_t>(row) * nodeStride;
-        for (int col = 0; col < gridWidth_; ++col) {
-            float best = 0.0f;
-            for (int r = begin; r <= end; ++r) {
-                best = std::max(
-                    best, rowMax[static_cast<size_t>(r) * nodeStride +
-                                 static_cast<size_t>(col)]);
-            }
-            gridSlopeMax_[outRow + static_cast<size_t>(col)] = best;
-        }
+    if (params_.baseShape == BaseShape::CappedCylinder) {
+        grid_.bake(mapBounds, columnStep, *this);
     }
 }
 
@@ -301,7 +164,7 @@ float OpenWorldSurface::sphereFieldDistance(const glm::vec3 &p) const {
 float OpenWorldSurface::cappedCylinderDistance(const glm::vec3 &p) const {
     float height = 0.0f;
     float slope = 0.0f;
-    if (gridColumnAt(p.x, p.z, height, slope)) {
+    if (grid_.columnAt(p.x, p.z, height, slope)) {
         // Watertight heightfield: solid below y = H(x, z), air above. Near the
         // surface, the vertical gap divided by the local maximum slope bound
         // is the signed distance to the tangent plane, and the slope bound
@@ -312,7 +175,8 @@ float OpenWorldSurface::cappedCylinderDistance(const glm::vec3 &p) const {
         const float gap = p.y - height;
         const float scaled =
             std::abs(gap) / std::sqrt(1.0f + slope * slope);
-        const float magnitude = std::min(scaled, gridProbeRadius_);
+        const float magnitude =
+            std::min(scaled, grid_.probeRadius());
         return gap >= 0.0f ? magnitude : -magnitude;
     }
 
@@ -323,7 +187,7 @@ float OpenWorldSurface::cappedCylinderDistance(const glm::vec3 &p) const {
     float base = sphereFieldDistance(p);
     if (base > 0.0f) {
         float top = 0.0f;
-        if (!gridHeightAt(p.x, p.z, top)) {
+        if (!grid_.heightAt(p.x, p.z, top)) {
             top = getHeightAt(p.x, p.z);
         }
         if (p.y < top) base = -base;
@@ -522,54 +386,9 @@ float OpenWorldSurface::finalizeTopHeight(float x, float z,
 float OpenWorldSurface::getHeightAt(float x, float z) const {
     if (params_.baseShape == BaseShape::CappedCylinder) {
         float height = 0.0f;
-        if (gridHeightAt(x, z, height)) return height;
+        if (grid_.heightAt(x, z, height)) return height;
     }
     return finalizeTopHeight(x, z, rawHeightAt(x, z));
-}
-
-bool OpenWorldSurface::gridHeightAt(float x, float z, float &height) const {
-    float slope = 0.0f;
-    return gridColumnAt(x, z, height, slope);
-}
-
-bool OpenWorldSurface::gridColumnAt(float x, float z, float &height,
-                                    float &slope) const {
-    if (gridHeights_.empty() || !(gridStep_ > 0.0f)) return false;
-    const float gx = (x - gridMin_.x) / gridStep_;
-    const float gz = (z - gridMin_.y) / gridStep_;
-    const float maxX = static_cast<float>(gridWidth_ - 1);
-    const float maxZ = static_cast<float>(gridHeight_ - 1);
-    if (!(gx >= 0.0f && gx <= maxX && gz >= 0.0f && gz <= maxZ)) {
-        return false;
-    }
-    const int col0 = std::min(static_cast<int>(std::floor(gx)),
-                              gridWidth_ - 2);
-    const int row0 = std::min(static_cast<int>(std::floor(gz)),
-                              gridHeight_ - 2);
-    const size_t rowStride = static_cast<size_t>(gridWidth_);
-    const size_t i00 = static_cast<size_t>(row0) * rowStride +
-                       static_cast<size_t>(col0);
-    const float tx = std::clamp(gx - static_cast<float>(col0), 0.0f, 1.0f);
-    const float tz = std::clamp(gz - static_cast<float>(row0), 0.0f, 1.0f);
-    const float h00 = gridHeights_[i00];
-    const float h10 = gridHeights_[i00 + 1];
-    const float h01 = gridHeights_[i00 + rowStride];
-    const float h11 = gridHeights_[i00 + rowStride + 1];
-    const float hx0 = h00 + (h10 - h00) * tx;
-    const float hx1 = h01 + (h11 - h01) * tx;
-    height = hx0 + (hx1 - hx0) * tz;
-    if (!gridSlopeMax_.empty()) {
-        const float s00 = gridSlopeMax_[i00];
-        const float s10 = gridSlopeMax_[i00 + 1];
-        const float s01 = gridSlopeMax_[i00 + rowStride];
-        const float s11 = gridSlopeMax_[i00 + rowStride + 1];
-        const float sx0 = s00 + (s10 - s00) * tx;
-        const float sx1 = s01 + (s11 - s01) * tx;
-        slope = sx0 + (sx1 - sx0) * tz;
-    } else {
-        slope = 0.0f;
-    }
-    return true;
 }
 
 ContainmentType OpenWorldSurface::check(const BoundingCube &cube) const {

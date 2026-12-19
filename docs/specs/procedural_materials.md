@@ -539,10 +539,13 @@ Materials loads. Headless hooks:
 Materials**. `DynamicMaterialsLoader` derives from `OpenWorldLoader` and sets
 `terrainBrushIndex = makeProceduralBrush(LAND_BRUSH_INDEX)` (MSB | 255 =
 -2147483393; base 255). Open World still defaults to `-1`, preserving its
-original behavior exactly. Dynamic Materials reuses Open World's real-world
-terrain SDF, water volume, camera pose, far plane, light preset,
-weather/environment and scene-local forest on the same heightmap, but the Land
-Brush classification returns base materials with
+original behavior exactly; the new Open World Terrain selector is exposed only
+for the `open-world` scene type, and Dynamic Materials explicitly forces the
+Classic fBM defaults (`DynamicMaterialsLoader::defaultTerrainSettings()`).
+Dynamic Materials reuses Open World's real-world Classic fBM terrain SDF,
+water volume, camera pose, far plane, light preset, weather/environment and
+scene-local forest on the same heightmap, but the Land Brush classification
+returns base materials with
 the MSB preserved; every terrain surface then samples the procedural cache
 layer through the material-group hierarchy. `prepareLoadOptions()` calls
 `ensureAllGroupMaterials(true)` before the build so all 32 group variations are

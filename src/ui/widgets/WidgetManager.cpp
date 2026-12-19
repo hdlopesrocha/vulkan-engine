@@ -17,13 +17,14 @@ void WidgetManager::addWidget(std::shared_ptr<Widget> widget) {
 
 void WidgetManager::renderAll() {
     for (auto& widget : widgets) {
-        if (widget && widget->isVisible()) widget->render();
+        if (widget && widget->isAvailable() && widget->isVisible())
+            widget->render();
     }
 }
 
 void WidgetManager::renderAllExcept(const std::vector<Widget*>& skip) {
     for (auto& widget : widgets) {
-        if (!widget || !widget->isVisible()) continue;
+        if (!widget || !widget->isAvailable() || !widget->isVisible()) continue;
         const bool skipped = std::find(skip.begin(), skip.end(), widget.get()) != skip.end();
         if (!skipped) widget->render();
     }
@@ -34,11 +35,16 @@ void WidgetManager::renderMenuItems() {
         const WidgetCategory category = static_cast<WidgetCategory>(c);
         bool any = false;
         for (const auto& widget : widgets)
-            if (widget && widget->category() == category) { any = true; break; }
+            if (widget && widget->isAvailable() && widget->category() == category) {
+                any = true;
+                break;
+            }
         if (!any) continue;
         if (ImGui::BeginMenu(Widget::categoryLabel(category))) {
             for (auto& widget : widgets) {
-                if (!widget || widget->category() != category) continue;
+                if (!widget || !widget->isAvailable() ||
+                    widget->category() != category)
+                    continue;
                 const std::string label = widget->displayTitle();
                 bool visible = widget->isVisible();
                 if (ImGui::MenuItem(label.c_str(), nullptr, &visible)) {

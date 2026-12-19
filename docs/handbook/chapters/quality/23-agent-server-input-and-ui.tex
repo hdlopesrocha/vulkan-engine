@@ -399,7 +399,10 @@ renders all visible panels and populates the Windows menu, with
 \code{renderAllExcept()} allowing the host to skip panels while a background
 build owns the octree. A widget is a title/icon/visibility wrapper around
 \code{render()}; panels edit live state by reference or pointer and hold only
-their own UI state. \code{VULKAN_HIDE_UI=1} disables the whole editor and the
+their own UI state. Widgets also expose an availability flag
+(\code{isAvailable()}/\code{setAvailable()}) independent of user visibility;
+\code{WidgetManager} skips unavailable panels in rendering and in the Panels
+menu so scene-specific editors only appear for their owning scene type. \code{VULKAN_HIDE_UI=1} disables the whole editor and the
 GLFW backend input poll; \code{VULKAN_HIDE_WIDGETS=1} keeps the menu/tab bar
 and scene panes while hiding floating panels (including the Profiling and
 Stats widgets). The main menu bar carries the live controller status at its
@@ -472,6 +475,7 @@ Widget / folder & Content and edited state \\
 \code{ProceduralTextureLabWidget} & Full-window Procedural SDF Texture Studio: searchable library with GPU thumbnails, centre viewer with orbit/zoom/object rotation, composition/distribution/noise/mapping panels, GPU SDF Graph Studio (definition/metrics/reference maps, node list and editor, six material slots, graph reuse, validation), studio lighting and presets v2. \\
 \code{VideoTextureWidget}, \code{MusicWidget}, \code{TextWidget} & Video clip load/transport/preview and Albedo-derived bump/carving controls; music loading/FFT display and audio features; font-to-SDF text editor and glyph/atlas diagnostics. \\
 \code{TreeWidget}, \code{TestSceneWidget} & Generated-tree parameters with skeleton preview and deferred rebuild (including optional light emission); Test tab shape dropdown, per-role paginated loaded/procedural material pickers and Text glyph inputs. \\
+\code{OpenWorldTerrainWidget} & Open World-only (available only for \code{kOpenWorldType}) terrain algorithm selector (Classic fBM default / Fibonacci Curves) with classic fBM or grouped Fibonacci parameters, local draft/dirty state, Reset to Defaults and explicit Apply / Regenerate Terrain; applying snapshots settings on the main thread, keeps the camera and queues the deferred \code{SceneManager::requestGenerate} rebuild. Settings live per \code{SceneTab} and are hidden/unavailable in Dynamic Materials and all other scenes. \\
 \code{RaymarchWidget} & SDF effect controls plus terrain-octree section: screen-space hit epsilon, distance-adaptive LOD, unified ray transport checkboxes/sliders, and experimental SVSO controls (enable, shared cache, depth, nodes, cell size, strategy, stats). \\
 \code{OctreeExplorerWidget}, \code{RenderTargetsWidget}, \code{QueueTimelineWidget}, \code{VulkanResourcesManagerWidget} & Octree/layer browser; sky/solid/water/depth/brush target thumbnails; per-queue timeline; Vulkan object views and pipeline-manager diagnostics (requests, dedup, compile timings, reuse, cache/GPL/binary counters). \\
 \code{RadialMenu} family, \code{ProfilingWidget}, \code{StatsWidget} & Radial HUD rings driven by \code{RadialMenuHandler}; the former fixed top-left overlay is split into the movable/closable **Profiling** widget (GPU/CPU timings and SDF-engine counters) and **Stats** widget (loaded/visible counts, chunk-mesh utilization and GPU memory budgets), both reading \code{StatsOverlayData} and \code{StatsMemoryBudget} and registered in \code{WidgetManager}. Visibility of **Profiling** is synchronized with the GPU profiler master. \\
@@ -600,3 +604,14 @@ settings rather than scene-document fields; a loaded scene cannot change the
 port. A failed bind is reported with a clear error and the app disables the
 server toggle instead of silently continuing on another port.
 \end{pitfallbox}
+
+The World category also contains \code{OpenWorldTerrainWidget}, available only
+while the active scene type is \code{open-world}; it selects Classic fBM or
+Fibonacci Curves and owns an explicit Apply path into the existing deferred
+scene rebuild without putting the selector in global settings. The Scene
+category also contains \code{SdfCompressionWidget}, which edits the
+active scene's \code{SdfCompressionConfig} (algorithm/preset, error limits,
+algorithm parameters, optimizer weights, LOD/hysteresis/debug view) and shows
+or refreshes \code{SdfCompressionStats} for the active scene layers. Scene
+bundle V7 persistence and the Blender sidecar v2 importer carry the same
+per-scene selection.

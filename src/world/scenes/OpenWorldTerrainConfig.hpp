@@ -1,5 +1,6 @@
 #pragma once
 
+#include "src/world/terrain/FibonacciTerrainParameters.hpp"
 #include "src/world/terrain/OpenWorldSurface.hpp"
 
 // Real-world scale for the Open World map and its shared terrain/tree
@@ -40,4 +41,6 @@ struct OpenWorldTerrainConfig {
 
     // Complete OpenWorldSurface parameter block for the loader and tests.
     static OpenWorldSurface::Parameters terrainParameters();
+    // Independent Fibonacci Curves parameter block tuned for the same map.
+    static FibonacciTerrainParameters fibonacciParameters();
 };

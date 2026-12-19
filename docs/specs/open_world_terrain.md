@@ -1,0 +1,124 @@
+# Open World terrain generation
+
+This specification defines the live Open World terrain contract: the preserved
+Classic fBM generator, the independent Fibonacci Curves generator, their shared
+height/SDF pipeline and the scene-local selector/UI/regeneration ownership.
+The full geometric design and measured report is
+[`../reports/open_world_fibonacci_terrain.tex`](../reports/open_world_fibonacci_terrain.tex),
+which is a dated engineering report; the source, tests and this specification
+are authoritative for current behavior.
+
+## Generators
+
+`OpenWorldTerrainAlgorithm` (`src/world/terrain/OpenWorldTerrainAlgorithm.hpp`)
+has two values:
+
+- **`ClassicFbm` (default)** — the existing `OpenWorldSurface` class
+  (`src/world/terrain/OpenWorldSurface.*`): Inigo Quilez fBM SDF with
+  `BaseShape::CappedCylinder` map-bounded columns, IQ fBM layer controls,
+  biome-gated open-field flattening and ridged erosion-mimic mountains. Its
+  public API, mathematical construction, parameters and defaults are unchanged;
+  the default Open World configuration remains
+  `OpenWorldTerrainConfig::terrainParameters()` (8,192 m square, 16 m columns,
+  512 m nominal relief, 4,096 m base wavelength, 160 m ridges, water 0 m).
+- **`FibonacciCurves`** — `FibonacciTerrainSurface`
+  (`src/world/terrain/FibonacciTerrainSurface.*`) wrapping one immutable
+  `FibonacciCurveNetwork` (`FibonacciCurveNetwork.*`, `FibonacciTerrainCurve.*`)
+  built from `FibonacciTerrainParameters` (`FibonacciTerrainParameters.*`,
+  `FibonacciRidgeProfile.hpp`). It uses Golden Angle sunflower anchors mapped
+  to the rectangular map, Fibonacci-normalized hierarchy ratios, deterministic
+  recursive parent-child branches, a 2D uniform-bin spatial index, bounded
+  smooth-max composition of curve ridge profiles and a curve-distance valley
+  carve. It never evaluates fBM; the only shared Perlin mask is the optional
+  open-field biome flattening post-process (`biomeInfluence`, shared flattening
+  controls, defaults tuned for the same 8,192 m map). Defaults are in
+  `OpenWorldTerrainConfig::fibonacciParameters()`.
+
+Both generators implement `HeightFunction` and `SignedDistanceFunction`.
+`src/world/terrain/TerrainColumnGrid.*` is the shared bounded heightfield grid:
+parallel column sampling, a conservative per-node slope envelope over a
+four-cell probe disk, bilinear height/slope lookup and conservative SDF
+distance (`gap / sqrt(1 + slopeBound^2)`, probe-radius clamped, negative below,
+positive above). The map box clips the infinite heightfield with
+`IntersectedDistanceFunction`; this is a conservative lower bound on the true
+3D distance, not an exact Euclidean SDF.
+
+## Scene integration
+
+`OpenWorldTerrainSettings` (`src/world/scenes/OpenWorldTerrainSettings.*`) is a
+value-type snapshot with `algorithm`, an independent `classicFbm`
+(`OpenWorldSurface::Parameters`) block and an independent `fibonacci`
+(`FibonacciTerrainParameters`) block. Default construction chooses Classic fBM
+and initializes both blocks from `OpenWorldTerrainConfig`. Editing one block
+never changes the other; `sanitize()` clamps/repairs invalid values.
+
+Per-tab ownership and build flow:
+
+1. `SceneTab` owns `OpenWorldTerrainSettings` (`openWorldTerrain()`,
+   `setOpenWorldTerrain()`), independent per tab for the tab lifetime.
+2. `LoadOptions::openWorldTerrain` carries a value copy on the main thread into
+   the deferred `SceneManager` build snapshot.
+3. `SceneManager::setActiveOpenWorldTerrain()` sanitizes and stores the
+   snapshot only when the active type is exactly `scene::kOpenWorldType`;
+   `createTab()` copies `LoadOptions::openWorldTerrain`; `startLoad()` uses the
+   tab's snapshot for an Open World build so menu/programmatic regeneration
+   cannot reset it.
+4. `SceneTypeRegistry`'s `open-world` factory calls
+   `OpenWorldLoader::setTerrainSettings(options.openWorldTerrain)`.
+5. `OpenWorldLoader::loadScene()` sanitizes its stored settings and constructs
+   the selected surface over the same map box/column step **before** clearing
+   layer octrees. The same object is used for terrain stamping, the water
+   difference clip (terrain-difference bias zero, inset water box, selected
+   config water level default 0), the scene-local forest `heightFunction`, and
+   all height/SDF queries. Materials/biomes/scene-layer setup are unchanged.
+6. `DynamicMaterialsLoader` derives from `OpenWorldLoader` but explicitly uses
+   `defaultTerrainSettings()` (Classic fBM) and never exposes/consumes the
+   Fibonacci selector; SceneTypeRegistry's `dynamic-materials` factory does not
+   forward `LoadOptions::openWorldTerrain`.
+
+## Scene-specific UI and safe regeneration
+
+`OpenWorldTerrainWidget` (`src/ui/widgets/OpenWorldTerrainWidget.*`) is a
+Widget in the World category titled **Open World Terrain**. `Widget` carries an
+availability flag (`isAvailable()`/`setAvailable()`) separate from user
+visibility; `WidgetManager` skips unavailable widgets in rendering and the
+Panels menu. `MyApp::syncOpenWorldTerrainWidget()` checks the actual active
+type every frame and makes the panel available/scene-active only for
+`scene::kOpenWorldType` (and loads the active tab's settings when the tab
+changes). It is absent in Main, Test, Dynamic Materials, SDF Materials and all
+other scenes.
+
+The panel exposes **Terrain Generation Algorithm** (`Classic fBM` default,
+`Fibonacci Curves`), shows Classic fBM parameters when selected, and organized
+Fibonacci sections General, Curve Structure, Fibonacci Hierarchy, Branching,
+Ridge and Valley, Performance and Terrain Adaptation. All controls map to
+implemented parameters and are tooltipped.
+
+The widget owns a local draft; **Apply / Regenerate Terrain** is enabled only
+when dirty and the scene is not loading/streaming. Applying snapshots the
+sanitized settings on the main thread, stores them on the active Open World tab,
+sets `keepCamera = true`, and queues
+`SceneManager::requestGenerate(scene::kOpenWorldType, options)`. The existing
+deferred `SceneManager::poll()`/build-thread/host finalize path rebuilds the
+tab; render/UI code never constructs terrain or mutates octrees. **Reset to
+Defaults** resets only the draft; switching tabs preserves each tab's applied
+settings; a failed build surfaces the error and keeps the tab unready rather
+than claiming ready content. Parameter changes require Apply; no rebuild occurs
+from tab switching or mere draft edits.
+
+## Tests
+
+- `scripts/test_fibonacci_terrain.sh` (`tests/fibonacci_terrain_test.cpp`,
+  322 checks): Golden Angle/Fibonacci-scale/normalization and anchor bounds,
+  parameter validation, curve determinism/hierarchy/parent-child/scales/bounds,
+  spatial-bin coverage and seam continuity, heightfield determinism/bounds/
+  coverage/seed/depth sensitivity/transitions/concurrency, SDF signs/roots/
+  conservative Lipschitz/column continuity/map-box clipping/unbounded fallback,
+  per-tab settings/LoadOptions independence, Dynamic Materials Classic fBM
+  default and fBM regression checks.
+- `scripts/test_open_world_sdf.sh` (`tests/open_world_sdf_test.cpp`, 72
+  checks): preserved Classic fBM/BaseShape/config regression suite.
+- `scripts/bench_fibonacci_terrain.sh`
+  (`tests/fibonacci_terrain_benchmark.cpp`): CPU timings/memory for network
+  generation, spatial index, split column/slope baking, surface construction,
+  baked/raw height queries.

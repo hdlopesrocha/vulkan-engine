@@ -9,6 +9,7 @@
 #include "src/core/types/TestTextConfig.hpp"
 #include "src/core/types/TestShape.hpp"
 #include "src/world/scenes/TestShapeMaterials.hpp"
+#include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/geometry/procedural/lab/LabViewerSettings.hpp"
 
 class Settings;
@@ -60,6 +61,9 @@ struct LoadOptions {
     // Copied on the main thread; the lab loader stamps the selected shape with
     // the reserved lab brush and never touches app-global material profiles.
     LabViewerSettings labViewer;
+    // Per-tab Open World terrain algorithm and parameter snapshot. Copied on
+    // the main thread; only the Open World loader consumes it.
+    OpenWorldTerrainSettings openWorldTerrain;
     // Keep the live camera instead of applying the loader's framing pose.
     // Used by live TestShape edits (the user may already have orbited).
     bool keepCamera = false;

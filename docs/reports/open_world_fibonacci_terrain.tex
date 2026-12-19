@@ -1,0 +1,737 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathmorphing}
+\usepackage[hidelinks]{hyperref}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.5em}
+\setlist[enumerate]{leftmargin=1.8em}
+
+\title{Open World Fibonacci Curve Terrain\\
+Design, Mathematics, Integration and Verification Report}
+\author{Vulkan Engine}
+\date{18 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Scope and status}
+
+This report documents the design and implementation of a second procedural
+terrain-generation algorithm for the Open World scene. The existing Inigo
+Quilez fBM SDF terrain remains available, unchanged and selected by default.
+The new algorithm, \emph{Fibonacci Curves}, builds terrain from a
+deterministic hierarchical network of spatial curves organised by Golden Angle
+distributions and Fibonacci scale relationships. It is not a variation of fBM
+and does not add extra fBM octaves.
+
+The implementation keeps one shared Open World pipeline. Both algorithms
+produce a terrain object implementing \code{HeightFunction} and
+\code{SignedDistanceFunction}; the selected object drives opaque octree
+construction, the water difference clip, the scene-local forest heightmap,
+terrain height queries and terrain SDF evaluations. The selector and
+parameters live on the Open World scene tab and are exposed only by an
+Open World-specific panel in the World widget category. Dynamic Materials
+continues to instantiate the Classic fBM terrain unchanged.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{5.0cm}L{2.7cm}Y@{}}
+\toprule
+Component & Status & Location / note \\
+\midrule
+Classic IQ fBM terrain & Pre-existing & \fpath{src/world/terrain/OpenWorldSurface.*}, unchanged mathematics and defaults \\
+Shared column-grid heightfield/SDF helper & Implemented & \fpath{src/world/terrain/TerrainColumnGrid.*}, reused by both generators \\
+Fibonacci parameter block and validation & Implemented & \fpath{src/world/terrain/FibonacciTerrainParameters.*} \\
+Golden Angle curve network and spatial bins & Implemented & \fpath{src/world/terrain/FibonacciCurveNetwork.*}, \fpath{FibonacciTerrainCurve.hpp} \\
+Fibonacci terrain height/SDF surface & Implemented & \fpath{src/world/terrain/FibonacciTerrainSurface.*} \\
+Shared algorithm selection/settings & Implemented & \fpath{src/world/scenes/OpenWorldTerrainSettings.*}, \fpath{OpenWorldTerrainConfig.*} \\
+Open World loader integration & Implemented & \fpath{src/world/scenes/OpenWorldLoader.hpp}; terrain, water and forest share the selected surface \\
+Per-tab ownership and deferred regeneration & Implemented & \fpath{SceneTab}, \fpath{LoadOptions}, \fpath{SceneManager}, \fpath{MyApp} \\
+Open World Terrain widget & Implemented & \fpath{src/ui/widgets/OpenWorldTerrainWidget.*}, gated by \code{kOpenWorldType} \\
+Fibonacci CPU tests and benchmark & Verified & 322 checks / 0 failures in \fpath{tests/fibonacci_terrain_test.cpp}; benchmark measured (\ref{sec:measured}) \\
+Classic fBM regression & Verified & Existing 72-check \fpath{tests/open_world_sdf_test.cpp} passes; defaults unchanged \\
+Visual/GPU rendering comparison & Not measured here & CPU tests, debug build and shader build only; no claim of visual inspection \\
+\bottomrule
+\end{tabularx}
+\caption{Status of the Fibonacci terrain work.}
+\label{tab:status}
+\end{table}
+
+\section{Existing Open World architecture discovered}
+
+\subsection{Terrain surface and fBM construction}
+
+\fpath{OpenWorldSurface} derives from both \code{HeightFunction} and
+\code{SignedDistanceFunction}. Its \code{Parameters} block stores the Main
+Scene HeightMap noise constants, IQ fBM SDF layer controls
+(\code{inflation}, \code{smoothness}) and a \code{BaseShape} selector:
+\code{Sphere} (the original random-sphere lattice, which can contain detached
+overhangs) and \code{CappedCylinder} (the Open World default). The fBM field
+\code{sdBase(p)} evaluates the eight random-radius corner primitives of the
+current lattice cell, and each octave clips the scaled base field against an
+inflated host plane before smooth-unioning it with the host using IQ's scaled
+rotation matrix. Five post-processing controls coexist with that construction:
+biome-gated open-field flattening and ridged erosion-mimic mountain detail,
+plus the fixed map bounds and water plane in \fpath{OpenWorldTerrainConfig}.
+
+For the runtime Open World map, the loader constructs
+\code{OpenWorldSurface(parameters, mapBox, 16.0f)}. The bounded
+\code{CappedCylinder} constructor calls \code{bakeColumns()} to sample the
+topmost fBm crossing on a $513\times513$ column grid over the 8,192~m square
+(16~m step) using CPU worker threads. It then calls \code{bakeSlopeBounds()}.
+Each grid cell stores a conservative local upper bound on $|\nabla H|$ built
+from the maximum of its two opposite edge differences per axis:
+\begin{equation}
+  s_x = \max(|h_{10}-h_{00}|, |h_{11}-h_{01}|)/\Delta,
+  \qquad
+  s_z = \max(|h_{01}-h_{00}|, |h_{11}-h_{10}|)/\Delta,
+  \qquad
+  s_{\max} = \sqrt{s_x^2 + s_z^2}.
+  \label{eq:slope-bound}
+\end{equation}
+A separable sliding-window maximum over a probe disk of radius $4\Delta$
+produces a node-wise slope envelope; bilinear interpolation of the four
+enclosing node bounds remains an upper bound over the probe cell. For a
+horizontal query $(x,z)$ with bilinear height $\tilde H(x,z)$ and local slope
+bound $s_{\max}$, the capped-cylinder SDF is
+\begin{equation}
+  d_{\mathrm{cyl}}(x,y,z) =
+  \operatorname{sign}(y-\tilde H)\,
+  \min\!\left(
+    \frac{|y-\tilde H|}{\sqrt{1+s_{\max}^2}},
+    R_{\mathrm{probe}}
+  \right),
+  \qquad R_{\mathrm{probe}} = 4\Delta .
+  \label{eq:capped-sdf}
+\end{equation}
+The clamping term is conservative: when the nearest surface point lies beyond
+the probe disk, the returned magnitude is smaller than the true Euclidean
+distance. The sign is negative below the surface and positive above it, and
+the infinite heightfield is clipped by the map box through
+\code{IntersectedDistanceFunction}, so every column is solid downward toward
+$-Y$ with no detached flyovers or enclosed holes. The unbounded/edge fallback
+uses the base field or raw column seed and the map-box intersection bounds it.
+
+On top of the baked surface, \code{finalizeTopHeight()} applies two optional
+post-processes. An open-field biome mask built from three octaves of Perlin
+noise (frequency $1/1400$~m, threshold $0.52$, blend $0.12$) blends land above
+water toward \code{waterLevel + flattenTargetOffset} ($0.25$~m by default)
+with a 12~m vertical edge softness. A ridged multifractal adds
+domain-warped $(1-|n|)^2$ ridge octaves and thresholded drainage-like carve
+terms to the mountain-biotope complement. Both are controlled by
+\code{OpenWorldSurface::Parameters}; defaults in the raw struct leave them
+disabled, while \fpath{OpenWorldTerrainConfig::terrainParameters()} enables
+them for the Open World scene.
+
+\subsection{Water, forest and material integration}
+
+\fpath{OpenWorldLoader::loadScene()} builds the terrain octree from the
+bounded surface clipped by a box shape spanning the 8,192~m square and
+$y\in[-256,1024]$~m. The transparent water layer is a box up to $y=0$ with a
+two-tile lateral margin, subtracted from the opaque terrain octree through
+\fpath{OctreeDifferenceFunction}: water exists only where the terrain field is
+outside at the water plane, preserving the exact zero-set shoreline and the
+existing water octree semantics. The scene-local forest is launched after
+stamping through \fpath{sceneforest::SceneForestBuild}; its request receives
+\code{heightFunction = surface}, \code{heightBounds = mapBox},
+\code{heightStep = 16~m}, the same root cube and the same map volume. Thus
+forest trunks, water shoreline, terrain octree, height queries and SDF
+queries all read one terrain object. Materials are untouched: the loader
+either uses \code{LandBrush} or the explicit \code{terrainBrushIndex_}, which
+\fpath{DynamicMaterialsLoader} sets to the procedural Land Brush sentinel.
+
+\subsection{Scene ownership, UI registration and regeneration}
+
+\fpath{LoadOptions} is copied by value into \fpath{SceneManager}'s
+\fpath{PendingLoad}, then captured by value by the build thread. Per-tab
+scene-editing fields live on \fpath{SceneTab} (for example test shape, tree
+parameters and text configuration); \fpath{SceneTab} is owned by
+\fpath{SceneManager}, and the manager copies tab fields into
+\fpath{LoadOptions} before calling a loader factory. \fpath{SceneManager}
+executes requests only from \fpath{poll()} in \fpath{MyApp::postSubmit()},
+after frame presentation, and the loader runs on the build thread. The host
+prepares/quiesces the GPU in \fpath{prepareContentLoad} before the build and
+finalizes through \fpath{contentLoadFinished}. This is the deferred rebuild
+path the new widget must use; it must never construct a surface during ImGui
+rendering.
+
+Widgets derive from \code{Widget} and register with \code{WidgetManager} in
+the World/Rendering/etc.\ category. Existing scene-specific widgets gate
+rendering with \code{setSceneActive(bool)}. No Open World terrain panel
+existed before this task. The closest regeneration precedent is the
+Procedural Texture Lab, which snapshots its state into \fpath{LoadOptions},
+requests a generate on the main thread, and waits for the existing build
+thread. MyApp handles scene generation/tab events; during investigation the
+existing \code{GenerateSceneEvent}/\code{OpenSceneTabEvent} handlers were
+found to re-queue the corresponding commands, so the implementation routes
+those events directly to \code{SceneManager::requestGenerate} and
+\code{requestNewTab}.
+
+\section{Why a curve network instead of fBM}
+
+IQ fBM SDF terrain is built from repeated lattice-octave intersections of
+random spheres with a host plane. Its spatial structure is isotropic noise
+modulated by smooth union/clipping operators, then shaped by ridged
+post-processing. Fibonacci Curves replaces the generator itself with a
+sparse, explicit geometric skeleton:
+\begin{itemize}
+\item Golden Angle sampling distributes structural anchors and branch phases
+  through the map without a regular lattice.
+\item A short Fibonacci-derived scale hierarchy controls lengths, ridge widths,
+  amplitudes and branch density across generations.
+\item Explicit primary curves spawn coherent child curves; children know
+  their parent, branch parameter, tangent and inherited scale.
+\item Each query computes distance to a small, spatially indexed set of
+  curves and composes bounded smooth ridge profiles; valleys are the
+  complement/drainage regions of that same curve field.
+\end{itemize}
+No fBM octave, sphere lattice, or IQ SDF loop is used in the Fibonacci
+generator. The only Perlin noise present in the new path is the existing
+open-field biome mask carried by the shared Open World flattening convention;
+it is an independently controlled post-process (\code{biomeInfluence},
+flattening controls) and does not create the defining terrain structure.
+
+\section{Gibonacci Curves terrain synthesis}
+
+\subsection{Golden Angle and deterministic sampling}
+
+Let $\phi=(1+\sqrt5)/2$. The Golden Angle is
+\begin{equation}
+  \theta_g = 2\pi\left(1-\frac{1}{\phi}\right)
+           = \pi(3-\sqrt5)
+           \approx 2.3999632297\ \mathrm{rad}
+           \approx 137.507764^\circ ,
+\end{equation}
+with fractional turn $f_g = 1-1/\phi \approx 0.3819660113$. For $N$ primary
+structures, a deterministic Golden Angle sunflower sequence is generated in a
+unit disk:
+\begin{equation}
+  r_i = \sqrt{\frac{i+0.5}{N}},\qquad
+  \theta_i = i\,\theta_g + \theta_0 + \delta_{\mathrm{seed},i},
+  \qquad
+  P_i^{\mathrm{disk}} = (r_i\cos\theta_i,\; r_i\sin\theta_i),
+  \label{eq:sunflower}
+\end{equation}
+where $\theta_0$ is the seeded/configured initial phase and
+$\delta_{\mathrm{seed},i}$ is a small deterministic hash perturbation that
+breaks visual repetition without destroying the Golden Angle organisation.
+To fill the rectangular Open World map instead of an inscribed disk, the disk
+point is mapped to a square with the equal-area Shirley--Chiu disk-to-square
+mapping
+\begin{equation}
+  u_i = r_i\cos\theta_i
+        \sqrt{1-\tfrac12(r_i\sin\theta_i)^2},\qquad
+  v_i = r_i\sin\theta_i
+        \sqrt{1-\tfrac12(r_i\cos\theta_i)^2},
+  \label{eq:square-map}
+\end{equation}
+and then scaled by the map width/depth with a $0.88$ margin around the map
+centre (with deterministic index/angle jitter clamped inside the map). This
+preserves the Golden Angle spatial ordering and radial density while covering
+a square or rectangular map rather than creating a circular island.
+
+All random variation uses an integer hash (splitmix-style mix of seed, curve
+index, level and purpose) mapped deterministically to $[0,1)$ or $[-1,1]$.
+There is no dependency on thread scheduling, unordered iteration or standard
+library random distributions.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85]
+  \draw[->] (-1.2,0) -- (1.2,0);
+  \draw[->] (0,-1.2) -- (0,1.2);
+  \foreach \i in {0,...,34} {
+    \pgfmathsetmacro{\rr}{sqrt((\i+0.5)/35)}
+    \pgfmathsetmacro{\aa}{\i*137.507764}
+    \pgfmathsetmacro{\xx}{\rr*cos(\aa)}
+    \pgfmathsetmacro{\yy}{\rr*sin(\aa)}
+    \fill[blue!65!black] (\xx,\yy) circle (0.045);
+  }
+  \draw[gray,dashed] (0,0) circle (1);
+  \node[align=center] at (0,-1.55) {(a) Golden Angle disk sequence};
+  \begin{scope}[xshift=4.2cm]
+    \draw[thick] (-1.15,-1.15) rectangle (1.15,1.15);
+    \foreach \i in {0,...,34} {
+      \pgfmathsetmacro{\rr}{sqrt((\i+0.5)/35)}
+      \pgfmathsetmacro{\aa}{\i*137.507764}
+      \pgfmathsetmacro{\ut}{\rr*cos(\aa)*sqrt(1-0.5*(\rr*sin(\aa))*(\rr*sin(\aa)))}
+      \pgfmathsetmacro{\vt}{\rr*sin(\aa)*sqrt(1-0.5*(\rr*cos(\aa))*(\rr*cos(\aa)))}
+      \fill[red!65!black] (\ut,\vt) circle (0.045);
+    }
+    \node[align=center] at (0,-1.55) {(b) Equal-area mapped to map rectangle};
+  \end{scope}
+\end{tikzpicture}
+\caption{Golden Angle anchors on the disk and mapped to the Open World
+rectangular map with the equal-area square mapping.}
+\label{fig:golden}
+\end{figure}
+
+\subsection{Hierarchical Fibonacci scales}
+
+Use the Fibonacci sequence without the duplicate leading one,
+$F_0,\ldots,F_7 = 1,2,3,5,8,13,21,34$. The parameter
+\code{fibonacciLevels} selects how many entries are used ($2\le B\le8$).
+For hierarchy level $\ell\in\{0,\ldots,D-1\}$, let
+\begin{equation}
+  S_\ell =
+  \left(\frac{F_{\max(0,B-1-\ell)}}{F_{B-1}}\right)^{\eta},
+  \qquad \eta=\code{scaleNormalization},
+  \label{eq:fib-scale}
+\end{equation}
+so $S_0=1$ and successive generations decay by golden-ratio-like Fibonacci
+ratios (for $B=6$: $1, 8/13\approx0.615, 5/13\approx0.385, 3/13\approx0.231$).
+The ratios are dimensionless and are normalized by the map dimensions and
+base curve length; the Fibonacci integers are never interpreted directly as
+metres. For a curve at level $\ell$,
+\begin{align}
+  L_\ell &= L_0\,S_\ell\,\lambda_L^{\ell}, &
+  W_\ell &= W_0\,S_\ell\,\lambda_W^{\ell}, &
+  A_\ell &= A_0\,S_\ell\,\lambda_A^{\ell},
+\end{align}
+where $\lambda_L,\lambda_W,\lambda_A$ are the configurable hierarchy scaling
+controls (defaults $1$, so pure Fibonacci ratios apply). Branch-specific
+child scaling controls multiply these factors for recursive children, and all
+lengths/widths are clamped against the map extents and the minimum feature
+width. Density per generation decays with a deterministic hierarchy factor
+multiplied by \code{hierarchicalDensity}, \code{branchDensity} and
+\code{curveDensity}.
+
+\subsection{Parametric curves}
+
+Each curve stores its origin $P_0$, unit principal direction $D$, unit
+perpendicular $N$, length $L$, width $W$, amplitude $A$, curvature
+amplitude $A_c$, curvature angular frequency $\omega$, phase $\alpha$,
+deterministic seed, hierarchy level, parent index (or invalid), a sampled
+polyline for segment queries and conservative influence bounds. Its
+centerline is the smooth parametric curve
+\begin{equation}
+  C(t)=P_0 + D\,L\,t
+       + N\,A_c\left(\sin(\omega t+\alpha)-\sin(\alpha)\right),
+  \qquad t\in[0,1],
+  \label{eq:curve}
+\end{equation}
+with analytic derivatives
+\begin{align}
+  C'(t) &= D\,L + N\,A_c\omega\cos(\omega t+\alpha),\\
+  C''(t)&= -N\,A_c\omega^2\sin(\omega t+\alpha).
+\end{align}
+Subtracting $\sin\alpha$ makes $C(0)=P_0$, so a branch starts exactly at its
+parent's branch point. Primary curve anchors come from
+\eqref{eq:sunflower}--\eqref{eq:square-map}; a primary direction is derived
+from a seeded angle combined with a Golden Angle offset, and its curvature
+amplitude is $A_c=L\cdot\code{curvatureStrength}\cdot\code{variation}_i$
+(clamped), with $\omega=2\pi\cdot\code{curvatureFrequency}$ and phase
+$\alpha=\code{phase}+\code{seedPhase}$. Curvature, length and direction get
+independent deterministic perturbations from \code{curveVariation}, avoiding
+regular parallel lines.
+
+\subsection{Recursive branching}
+
+For each curve at level $\ell<\code{hierarchyDepth}-1$, the number of
+children is derived deterministically from the curve seed, branch density,
+hierarchical density, level decay and \code{curveDensity}; children are
+visited in a deterministic order. Branch positions along the parent are
+chosen with Golden Angle fractions
+\begin{equation}
+  t_j = \operatorname{clamp}\!\left(
+    0.14 + 0.72\cdot\operatorname{frac}\!\left(
+      \phi_{\mathrm{seed}} + j(1-1/\phi) + \varepsilon_j\right),
+    0.14, 0.86\right),
+  \label{eq:branch-param}
+\end{equation}
+then sorted along the curve for consistent parent-child traversal. At $t_j$
+the parent point $C(t_j)$ and local tangent $T=C'(t_j)$ give the branch
+origin and parent angle $\psi=\operatorname{atan2}(T_z,T_x)$. The child
+direction angle is
+\begin{equation}
+  \psi_j^{+} = \psi
+    + B_{\max}\left[(1-g)\,v_j + g\,g_j\right],
+  \qquad
+  g = \code{goldenAngleInfluence},
+  \label{eq:branch-angle}
+\end{equation}
+where $g_j$ is a Golden Angle phase mapped quasi-uniformly to $[-1,1]$ over
+successive children, $v_j$ is a seeded variation, and $B_{\max}$ is
+\code{branchAngle}. This keeps children spatially coherent and forward of the
+parent while the Golden Angle distributes branch orientations and avoids
+repeating a fixed fork angle. Child length/width/amplitude are inherited using
+the Fibonacci scale hierarchy and \code{childLengthScale},
+\code{childWidthScale}, \code{childAmplitudeScale}; child curvature gets
+seeded variation from \code{branchCurvatureVariation}. Recursion stops at the
+requested depth, when the child width would fall below the minimum feature
+width (unresolvable at map sampling resolution), or at a safety curve budget.
+Child curves are appended after their parent, so parent indices are always
+smaller than child indices.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.92,
+  curve/.style={thick},
+  primary/.style={curve,red!70!black,line width=1.6pt},
+  secondary/.style={curve,orange!80!black,line width=1.1pt},
+  tertiary/.style={curve,blue!60!black,line width=0.7pt}]
+  \draw[gray!40] (-4,-2.3) rectangle (4,2.3);
+  \draw[primary] (-3.3,-1.4) .. controls (-1.8,-0.3) and (-0.9,0.7) .. (0.1,1.3);
+  \draw[secondary] (-2.2,-0.75) .. controls (-1.2,-1.4) and (-0.2,-1.2) .. (0.6,-0.2);
+  \draw[secondary] (-1.2,0.15) .. controls (-0.2,0.4) and (0.7,0.7) .. (1.5,1.7);
+  \draw[tertiary] (-1.7,-1.1) .. controls (-1.5,-1.6) and (-1.0,-1.9) .. (-0.6,-2.2);
+  \draw[tertiary] (-0.5,-1.0) .. controls (-0.1,-0.4) and (0.3,0.1) .. (1.2,0.2);
+  \draw[tertiary] (0.2,0.95) .. controls (0.6,0.8) and (1.0,0.4) .. (1.6,0.1);
+  \foreach \p in {(-2.2,-0.75),(-1.2,0.15)} {
+    \fill[black] \p circle (1.4pt);
+  }
+  \node[font=\small,red!70!black] at (-3.0,0.8) {$\ell=0$ primary};
+  \node[font=\small,orange!80!black] at (1.7,1.25) {$\ell=1$ secondary};
+  \node[font=\small,blue!60!black] at (2.8,-0.8) {$\ell=2$ tertiary};
+  \node[align=center] at (0,-2.85)
+    {Parent--child curves share branch points, tangent-relative orientations and Fibonacci scales};
+\end{tikzpicture}
+\caption{Recursive curve hierarchy generated inside the map boundary.}
+\label{fig:branching}
+\end{figure}
+
+\subsection{Curve distance and local refinement}
+
+For query point $p=(x,z)$ the distance to a curve is
+$d_C(p)=\min_{t\in[0,1]}\|p-C(t)\|_2$. Each curve stores a fixed
+\code{curveDetailLevel}-segment polyline (default 24 segments). A coarse
+segment projection finds the closest segment and local parameter. For a
+candidate that can influence the point (coarse distance less than the curve's
+influence cutoff plus a small margin), a local Newton refinement minimizes
+$F(t)=\tfrac12\|C(t)-p\|^2$ from that initial parameter:
+\begin{equation}
+  t \leftarrow \operatorname{clamp}\!\left(
+    t - \frac{(C(t)-p)\cdot C'(t)}
+             {C'(t)\cdot C'(t) + (C(t)-p)\cdot C''(t)},
+    0,1\right)
+  \label{eq:newton}
+\end{equation}
+for a small fixed iteration count, and the refined distance is accepted only
+if it improves on the segment estimate. This combines cheap segment rejection
+with accurate smooth distance near ridge crests and avoids evaluating dense
+uniform samples. The curve network is immutable after construction, so these
+queries are read-only and safe for concurrent CPU sampling.
+
+\subsection{Ridge and valley profiles}
+
+Let the effective Gaussian/ridge width be $\sigma=\max(W,\text{minimum feature
+width})$ and cutoff radius $R_c=3\max(1+\text{shoulder},\text{core
+scale})\sigma$. For normalized distance $u=d_C/\sigma$:
+\begin{align}
+  \text{core}(u) &= \exp\!\left(-\tfrac12\left(\frac{u}{s_c}\right)^{p_c}\right),\\
+  \text{broad}(u) &= \exp\!\left(-\tfrac12\left(\frac{u}{1+1.5\,w_s}\right)^2\right),\\
+  R(d) &= \operatorname{mix}(\text{core},\text{broad},w_s)\,
+          \operatorname{window}(d/R_c),\\
+  R_c &= 3\,\sigma\max(s_c,\,1+1.5w_s), \qquad
+  \operatorname{window}(x)=(1-x^2)^2,
+\end{align}
+where $u=d/\sigma$, $w_s=\code{ridgeShoulderWidth}\in[0,1]$, and the
+(profile, sharpness) pair selects the core scale/exponent: Gaussian
+$s_c=\operatorname{lerp}(1.0,0.78,\eta)$, $p_c=\operatorname{lerp}(2.0,1.55,\eta)$;
+SharpCrest $s_c=\operatorname{lerp}(0.82,0.55,\eta)$,
+$p_c=\operatorname{lerp}(1.55,1.10,\eta)$; BroadShoulder
+$s_c=\operatorname{lerp}(1.28,1.00,\eta)$,
+$p_c=\operatorname{lerp}(2.80,2.00,\eta)$, with
+$\eta=\code{ridgeSharpness}$. The compact window forces value and slope to
+zero at the cutoff so the spatial index cannot introduce boundary
+discontinuities. Curve-specific deterministic along-curve modulation scales
+the amplitude slightly with the closest parameter $t$ (bounded around 1) to
+avoid perfectly uniform extruded tubes. The curve's contribution is
+$A_C\,R(d_C)$ times that modulation.
+
+To avoid spikes where curves intersect, contributions are combined with a
+bounded adaptive smooth maximum:
+\begin{equation}
+  \operatorname{smax}_k(a,b)=
+  \operatorname{mix}(b,a,h)+k_{\mathrm{eff}}\,h(1-h),
+  \qquad
+  h=\operatorname{clamp}\!\left(\tfrac12+\tfrac{a-b}{2k_{\mathrm{eff}}},0,1\right),
+  \qquad
+  k_{\mathrm{eff}}=\min(k,2\min(a,b)),
+  \label{eq:smax}
+\end{equation}
+where $k$ is \code{compositionSmoothing}. If either input is zero the
+operation reduces exactly to the larger input; when both are positive it
+returns $0$ for $(0,0)$ and adds at most half of the smaller contribution. Curves are combined per
+hierarchy level and then across levels with \code{compositionSmoothing} as
+the smoothing scale. Primary curves dominate because their amplitudes are
+the largest and their contributions are folded in first; secondary and
+tertiary curves fill flanks and gaps and connect to parent structures without
+overwhelming them. The result is capped by \code{maxHeightContribution} and
+the final height is clamped smoothly by \code{maxHeight}.
+
+Valleys use the same curve-distance field rather than a separate noise
+process. A broad coverage field
+\begin{equation}
+  V(p)=\max_i \exp\!\left(-\tfrac12
+        \left(\frac{d_i(p)}{\sigma_V}\right)^2\right)
+  \operatorname{window}\!\left(\frac{d_i(p)}{2.8\sigma_V}\right),
+  \qquad \sigma_V=\max(\text{valleyWidth},\text{minimumFeatureWidth}),
+\end{equation}
+gives a smooth drainage/envelope mask;
+\code{valleyDepth} subtracts a broad lowland carve proportional to
+$1-\operatorname{smoothstep}(0.10,0.80,V)$ between and around ranges. Primary broad
+shoulders lift landmass-scale regions, secondary/tertiary curves add nested
+ridges, and the valley carve keeps intervening low areas and drainage
+corridors open. The resulting raw structural height is
+\begin{equation}
+  H_{\mathrm{struct}}(p)=\operatorname{clamp}\!\left(
+    H_{\mathrm{base}} + \min(R_{\mathrm{ridge}}, R_{\mathrm{cap}})
+    - V_{\mathrm{carve}}(p),
+    H_{\mathrm{base}}-V_{\max}, H_{\max}\right),
+  \label{eq:height}
+\end{equation}
+where $R_{\mathrm{cap}}=\code{maxHeightContribution}$,
+$V_{\max}=\code{valleyDepth}\cdot\code{amplitude}$ and $H_{\max}$ is
+\code{maxHeight}; optional biome-gated open-field flattening is applied
+afterwards using the same
+\code{flattenBiomeScale}/\code{threshold}/\code{blend}/\code{edge} and
+\code{biomeInfluence} controls as the Open World convention. Defaults are
+tuned for the 8,192~m square and 512~m nominal relief; base elevation and
+valley carve leave ocean/land coverage comparable to the existing map while
+the ridge skeleton produces different mountain geometry.
+
+\subsection{Spatial acceleration and complexity}
+
+The network builds a dense 2D uniform grid over the map rectangle. The grid
+cell size is chosen from the minimum feature width and map size (typically
+256~m or larger), giving a small number of bins per axis. For each curve, its
+influence AABB (polyline AABB inflated by its profile cutoff) is mapped to
+the range of overlapped bins with a small conservative padding; the curve
+index is appended once to each bin. Queries compute the bin from
+$(x,z)$ with clamped cell indexing and iterate only that bin's curve indices.
+Because every influence AABB is inserted into all overlapped bins, a point in
+a bin can only be influenced by curves stored in that bin; a boundary test
+verifies no influence is missed across bin edges. Each candidate is rejected
+cheaply by its inflated AABB before segment projection; only candidates
+passing that test traverse the short polyline and (if needed) Newton
+refinement. No allocations occur in the query path.
+
+Let $N_c$ be the number of curves, $S$ the segments per curve, $N_b$ bins and
+$C_b$ the candidate curves in a queried bin. Curve generation is
+$O(N_c S)$ and bin construction is $O(N_c\cdot\text{overlapped bins})$.
+A height query is $O(C_b S)$ worst case in the bin (typically a handful of
+curves), with Newton refinement $O(1)$ per surviving curve. Parallel column
+baking computes the 513$\times$513 height grid once per terrain construction;
+forest and SDF queries then use the baked grid/SDF in $O(1)$ rather than
+evaluating the network per sample. Memory is the curve arrays, segment
+points, bin index lists and two height/slope grids (the shared column-grid
+storage is identical in scale to the existing Open World surface).
+
+\section{Shared heightfield/SDF architecture}
+
+\subsection{Reusable conservative column grid}
+
+\fpath{TerrainColumnGrid} owns the map-bounded sampled height grid, the
+per-node slope envelope, probe radius, bilinear height/slope lookup and the
+conservative heightfield distance \eqref{eq:capped-sdf}. Both
+\fpath{OpenWorldSurface} and \fpath{FibonacciTerrainSurface} bake and query
+through this helper. The existing fBM surface keeps its exact public API,
+parameter block, base-shape semantics and sampling behavior; extracting the
+grid/slope code changes no mathematical construction. The Fibonacci surface
+implements the same \code{HeightFunction} and \code{SignedDistanceFunction}
+contracts: negative distance below the baked surface, positive above,
+map-bounded clipping through the existing \code{IntersectedDistanceFunction},
+and finite, stable queries at and outside the baked grid (using a conservative
+global slope/probe bound fallback while the map box handles the domain edge).
+No separate render heightmap exists: the same Fibonacci surface object is
+passed to octree stamping, water's terrain difference and the forest height
+request.
+
+\subsection{Algorithm selection and parameter ownership}
+
+\code{OpenWorldTerrainAlgorithm} has two values: \code{ClassicFbm} and
+\code{FibonacciCurves}. \fpath{OpenWorldTerrainSettings} is a value-type
+snapshot containing the selected algorithm, the existing
+\code{OpenWorldSurface::Parameters} block (initialized from
+\code{OpenWorldTerrainConfig::terrainParameters()} so Classic fBM defaults are
+unchanged) and an independent \code{FibonacciTerrainParameters} block.
+Changing a Fibonacci field never writes the fBM block. Both blocks are
+sanitized before construction; invalid, non-finite or degenerate values are
+clamped and curve generation guarantees finite bounds and non-degenerate
+curves. \fpath{OpenWorldTerrainSettings} is stored per \fpath{SceneTab},
+copied into \fpath{LoadOptions} for the build thread, and consumed by
+\fpath{OpenWorldLoader}. The loader creates either the existing
+\code{OpenWorldSurface} or the new \code{FibonacciTerrainSurface} over the
+same map box and column step, then uses that single object for terrain,
+water-difference and forest. \fpath{DynamicMaterialsLoader} keeps its
+inherited Open World construction but always uses the default Classic fBM
+configuration and its procedural brush index; it neither exposes nor consumes
+the Fibonacci selector. Classic fBM stays the default for new and existing
+Open World settings.
+
+\section{Scene-specific UI and safe regeneration}
+
+\subsection{Open World Terrain widget}
+
+\fpath{OpenWorldTerrainWidget} is a \code{Widget} in the World category
+titled ``Open World Terrain''. MyApp derives its active flag every frame from
+\code{sceneManager_->activeType()->id == scene::kOpenWorldType}, sets both
+scene-active and visibility accordingly, and never activates it for Main,
+Test, Dynamic Materials, SDF catalogue or other scenes. The panel shows the
+\emph{Terrain Generation Algorithm} combo (Classic fBM / Fibonacci Curves,
+default Classic fBM). Classic fBM displays the existing Open World fBM
+parameters (noise, layer, ridged-mountain and open-field controls);
+Fibonacci Curves displays grouped General, Curve Structure, Fibonacci
+Hierarchy, Branching, Ridge and Valley, Performance and Terrain Adaptation
+controls. Every displayed control maps to an implemented parameter and has a
+tooltip with its units/range. The widget edits a local draft and displays an
+explicit ``Apply / Regenerate Terrain'' button plus pending/apply/busy/error
+status, so slider drags do not trigger repeated builds.
+
+\subsection{Per-tab state and deferred apply}
+
+On first activation, tab creation, tab switch and successful reload, MyApp
+loads the active tab's \fpath{OpenWorldTerrainSettings} into the widget.
+When the user presses Apply, MyApp snapshots the settings value on the main
+thread, updates the active tab's stored settings (only for
+\code{kOpenWorldType}), builds a \fpath{LoadOptions} copy with
+\code{keepCamera = true}, and calls the existing
+\code{SceneManager::requestGenerate(kOpenWorldType, options)}. It never
+constructs a generator or touches octrees from the render function. The tab
+identity is preserved; switching tabs keeps each Open World tab's independent
+algorithm and parameter values. \fpath{SceneManager::startLoad} uses the tab's
+Open World settings for the loader snapshot, and \fpath{SceneManager}'s
+existing deferred poll/build-thread/finalize lifecycle performs the rebuild
+only when not busy. The Apply button is disabled while loading/streaming, a
+failed build leaves the tab marked unready with the error surfaced rather than
+publishing a misleading ready scene, and the terrain surface/grid is built
+before octrees are reset so invalid/invalidated snapshot construction fails
+before mutating the live layers. Water, forest, materials and environment are
+re-created from the same loader/finalization path as the initial Open World
+load.
+
+\section{Testing and acceptance}
+
+The CPU test suite \fpath{tests/fibonacci_terrain_test.cpp} covers:
+\begin{enumerate}
+\item Golden Angle numeric value/fraction, deterministic sunflower
+  distribution, seed changes, finite coordinates within map bounds and
+  scale normalization.
+\item Curve network determinism, maximum hierarchy depth, parent-child
+  validity and branch origins on parents, finite positive lengths/widths/
+  amplitudes, finite conservative bounds, spatial-bin lookup coverage near
+  boundaries and no missing influences.
+\item Heightfield determinism, finite sampled heights over representative and
+  full-map grids, stable bounds/max height, continuity across ordinary,
+  intersection and branch-transition samples, seed sensitivity and hierarchy
+  parameter sensitivity (depth, scales, Fibonacci levels).
+\item SDF sign convention below/above the surface, near-surface root
+  consistency, conservative-distance/Lipschitz checks on sampled columns,
+  map-boundary box clipping and contiguous capped-cylinder columns with no
+  holes.
+\item Classic fBM regression: existing \fpath{tests/open_world_sdf_test.cpp}
+  still passes; default settings select Classic fBM; default fBM parameters
+  match \fpath{OpenWorldTerrainConfig}; Fibonacci parameter edits do not
+  change the fBM block; BaseShape behavior remains intact.
+\item Scene/settings integration: per-tab settings copies are independent,
+  Open World loader selects either generator, Dynamic Materials remains
+  Classic fBM, water/forest consume the selected height/SDF object, and
+  unrelated scene types do not expose the Open World widget (verified by
+  code-path/gating tests and build checks).
+\end{enumerate}
+\fpath{tests/fibonacci_terrain_benchmark.cpp} measures curve-network
+generation, curve/segment counts, spatial-bin construction, height queries,
+column-grid baking and total generation time and memory footprint. Results
+are recorded below after implementation; they are host-dependent and are not
+presented as portable timings until measured. The build is verified with
+\code{make -j8 debug}, shader compilation remains green, and both terrain
+test scripts are run. Visual rendering/camera validation is stated explicitly
+only if the actual application can be launched and inspected on the available
+Vulkan device.
+
+\section{Measured results and verification}
+\label{sec:measured}
+
+The CPU acceptance suite was run on 19 December 2026 with
+\code{bash scripts/test_fibonacci_terrain.sh} and reports
+\textbf{322 checks, 0 failures}; the existing fBM regression runner
+\code{bash scripts/test_open_world_sdf.sh} reports \textbf{72 checks,
+0 failures}. The full application was built with \code{make -j8 debug}
+(exit 0) and all shaders compiled with \code{make shaders} (exit 0). These
+measurements exercise CPU terrain construction, height/SDF queries, parameter
+validation, loader/settings plumbing and per-scene selection metadata; no GPU
+rendering or visual screenshot comparison was performed for this task.
+
+The CPU benchmark \code{bash scripts/bench_fibonacci_terrain.sh} on the
+default 8,192~m configuration produced the following host-dependent log
+values (they are measurements, not portable guarantees):
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{5.6cm}Y@{}}
+\toprule
+Metric & Measured value (default parameters, 8,192 m map) \\
+\midrule
+Generated curves / hierarchy levels & 100 curves: 24 primary, 37 secondary, 39 tertiary \\
+Polyline points / segments & 2,400 segments (24 per curve, 2,500 points) \\
+Spatial index & $32\times32$ bins, 256~m cells, 35,939 curve-bin entries \\
+Network memory & 265,048 bytes (immutable curves + points + bins) \\
+Curve-network generation & 0.41~ms \\
+Column-grid height bake & 155.2~ms (513$\times$513 nodes at 16~m) \\
+Slope-bound bake & 4.89~ms (separate timing) \\
+Total network + grid + slope & 160.5~ms \\
+Full bounded surface construction & 155.9~ms (network + grid + slope) \\
+Estimated terrain memory & 2,370,400 bytes (network + two float grids) \\
+Baked height query & 13.3~ns/query over 65,536 samples ($\sim$0.87~ms total) \\
+Raw network height query & 5,825.2~ns/query over 9,216 samples \\
+Default terrain sample & heights in $[-126, 423]$~m; land/ocean/flat coverage preserved \\
+\bottomrule
+\end{tabularx}
+\caption{Measured CPU benchmark values for the Fibonacci generator. The map
+column bake parallelizes row sampling with the host hardware threads; timings
+vary by host load.}
+\end{table}
+
+The default benchmark output confirms the acceleration strategy: the
+$513\times513$ column bake is dominated by direct network height evaluation
+(155~ms) while querying the baked grid during rendering/forest/SDF use is
+effectively O(1) (13~ns per query). The spatial index keeps the network
+compact (about 0.27~MB) and curve topology deterministic. The cost of adding
+another hierarchy level is bounded by the 4,096-curve safety cap in the
+network generator.
+
+\section{Acceptance checklist}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+Requirement & Verification \\
+\midrule
+Two independent selectable algorithms; Classic fBM default & Settings/tests/loader selection; fBM regression suite \\
+Fibonacci uses Golden Angle, Fibonacci hierarchy, recursive branching & Network tests inspect distribution, scales, parent/child relationships \\
+Curve distance/spatial acceleration & Candidate-coverage boundary tests and benchmark query timing \\
+Continuous bounded terrain, valleys and varied profiles & Heightfield range/continuity/seed/depth variation tests \\
+Conservative watertight SDF and map clip & Sign/root/Lipschitz/column-contiguity/clipped-box tests \\
+Single terrain object drives terrain, water, forest & Loader inspection and integration tests/build \\
+Per-scene UI only in Open World; per-tab settings & Widget active gating, SceneTab/LoadOptions ownership tests, Dynamic Materials check \\
+Deferred safe regeneration & Main-thread snapshot + SceneManager deferred request; regression build/run checks \\
+Documentation and code quality & Folder README/API updates, design report compilation, handbook/index updates \\
+\bottomrule
+\end{tabularx}
+\caption{Acceptance mapping for the Fibonacci Curves implementation.}
+\end{table}
+
+\end{document}

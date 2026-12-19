@@ -79,6 +79,9 @@ public:
     void setActiveTreeParams(const tree::TreeParameters& treeParams);
     // Stores the live text inputs on the active Test tab without rebuilding.
     void setActiveTestTextConfig(const TestTextConfig& testText);
+    // Stores the Open World terrain algorithm/parameter snapshot on the active
+    // tab. Ignored unless the active scene type is exactly kOpenWorldType.
+    void setActiveOpenWorldTerrain(const OpenWorldTerrainSettings& settings);
 
     // An explicit VULKAN_CAMERA pose wins over loader-provided poses.
     void setCameraPoseOverride(bool enabled) { cameraPoseOverride_ = enabled; }

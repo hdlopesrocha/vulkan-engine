@@ -197,6 +197,15 @@ void SceneManager::setActiveTestTextConfig(const TestTextConfig& testText) {
     activeTab().setTestTextConfig(testText);
 }
 
+void SceneManager::setActiveOpenWorldTerrain(
+    const OpenWorldTerrainSettings& settings) {
+    const SceneType* type = activeType();
+    if (!type || type->id != kOpenWorldType) return;
+    OpenWorldTerrainSettings sanitized = settings;
+    sanitized.sanitize();
+    activeTab().setOpenWorldTerrain(sanitized);
+}
+
 void SceneManager::queueTestShapeReload() {
     const SceneType* type = activeType();
     if (!type || !type->testShapePicker) return;
@@ -299,6 +308,7 @@ void SceneManager::createTab(const std::string& typeId,
     tab->setTreeParams(options.treeParams);
     tab->setTestTextConfig(options.testText);
     tab->setTestMaterialBrushes(options.testMaterialBrushes);
+    tab->setOpenWorldTerrain(options.openWorldTerrain);
     // A new tab starts with the preset for its type. Regenerating the same tab
     // with the same type keeps its (possibly edited) collection; switching the
     // type replaces it in startLoad().
@@ -345,6 +355,12 @@ void SceneManager::startLoad(const PendingLoad& load) {
         // the tab's stored picks.
         if (options.testMaterialBrushes[0] == kNoTestMaterialOverride)
             options.testMaterialBrushes = tab.testMaterialBrushes();
+        // The Open World tab owns its terrain algorithm/parameters; menu and
+        // programmatic regenerate requests with default options must not reset
+        // it.
+        if (type && type->id == kOpenWorldType) {
+            options.openWorldTerrain = tab.openWorldTerrain();
+        }
     }
     if (!fromFile && (!type || !type->makeLoader)) {
         contentError_ = "unknown scene type " + load.typeId;

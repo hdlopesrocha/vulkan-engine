@@ -24,6 +24,12 @@ public:
     void show();
     void hide();
 
+    // Scene/type availability. Unavailable widgets are skipped by rendering
+    // and by the Panels menu (used by scene-specific panels such as Open World
+    // Terrain). Independent of the user's open/close visibility state.
+    bool isAvailable() const { return available_; }
+    void setAvailable(bool available) { available_ = available; }
+
     // Stable metadata.
     const std::string& title() const { return title_; }
     WidgetCategory category() const { return category_; }
@@ -38,4 +44,5 @@ protected:
     std::string icon_;
     WidgetCategory category_;
     bool open_ = false;
+    bool available_ = true;
 };

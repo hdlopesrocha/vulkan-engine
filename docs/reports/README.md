@@ -10,6 +10,7 @@ must not be read as current defaults or live-feature documentation.
 
 | Path | Report / contents |
 |---|---|
+| [`open_world_fibonacci_terrain.tex`](open_world_fibonacci_terrain.tex) | **Design/implementation report (19 December 2026):** existing Open World fBM/capped-cylinder/water/forest architecture, Fibonacci Curves mathematical design (Golden Angle map distribution, Fibonacci hierarchy, recursive branches, spatial bins, ridge/valley profiles), shared conservative column-grid SDF, per-tab UI/regeneration ownership, measured CPU benchmark/test results and acceptance checklist. |
 | [`performance.md`](performance.md) | Iteration-3 performance audit archive, **reusable performance report template**, section contract, evidence rules and severity rubric. |
 | [`performance.tex`](performance.tex) | Consolidated CPU/GPU performance audit: steady matrix, load/first-interactive budgets, callgrind/RenderDoc evidence, T1–T13 repair register and final classification. |
 | [`performance_report.tex`](performance_report.tex) | Rendering performance report: techniques/effects inventory, measured Minimal/Maximum budgets, split trace/shade/water architecture, visibility overhead and exact culling/occlusion plan. |
@@ -80,7 +81,8 @@ keep capture-derived tables/figure inputs under `renderdoc/`.
 ### Building report PDFs
 
 Build from the report's directory so relative `\input`/`\includegraphics`
-paths resolve; send all outputs to `logs/reports/`:
+paths resolve; send all outputs to `logs/reports/` (the Fibonacci report uses
+`logs/reports/fibonacci/`):
 
 ```sh
 # Top-level reports (performance, performance_report, dead_code_*), from repo root

@@ -3031,6 +3031,57 @@ bool MyApp::activeSceneIsLab() const {
     return type != nullptr && type->id == scene::kProceduralTextureLabType;
 }
 
+bool MyApp::activeSceneIsOpenWorld() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    return type != nullptr && type->id == scene::kOpenWorldType;
+}
+
+bool MyApp::applyOpenWorldTerrain(
+    const OpenWorldTerrainSettings& terrainSettings) {
+    if (!sceneManager_ || !activeSceneIsOpenWorld()) return false;
+    if (sceneContentBusy() || sceneContentLoading()) return false;
+    OpenWorldTerrainSettings snapshot = terrainSettings;
+    snapshot.sanitize();
+    sceneManager_->setActiveOpenWorldTerrain(snapshot);
+    scene::LoadOptions options;
+    options.openWorldTerrain = snapshot;
+    options.keepCamera = true;
+    sceneManager_->requestGenerate(scene::kOpenWorldType, options);
+    std::cout << "[OpenWorld] terrain regeneration requested algorithm="
+              << (snapshot.algorithm ==
+                          OpenWorldTerrainAlgorithm::FibonacciCurves
+                      ? "Fibonacci Curves"
+                      : "Classic fBM")
+              << std::endl;
+    return true;
+}
+
+void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
+    if (!openWorldTerrainWidget || !sceneManager_) return;
+    const bool openWorld = activeSceneIsOpenWorld();
+    openWorldTerrainWidget->setAvailable(openWorld);
+    openWorldTerrainWidget->setSceneActive(openWorld);
+    if (!openWorld) {
+        lastOpenWorldWidgetTab_ = nullptr;
+        return;
+    }
+    scene::SceneTab* tab = activeSceneTab();
+    if (!tab) return;
+    const bool tabChanged = tab != lastOpenWorldWidgetTab_;
+    if (tabChanged) {
+        lastOpenWorldWidgetTab_ = tab;
+        openWorldTerrainWidget->loadApplied(tab->openWorldTerrain());
+        openWorldTerrainWidget->setStatus(
+            "Loaded this Open World tab's terrain settings.");
+        if (!openWorldTerrainWidget->isVisible())
+            openWorldTerrainWidget->show();
+    } else if (forceReload && !openWorldTerrainWidget->dirty()) {
+        openWorldTerrainWidget->loadApplied(tab->openWorldTerrain());
+    }
+    openWorldTerrainWidget->setBusy(sceneContentLoading() || sceneContentBusy());
+}
+
 void MyApp::setLabSceneActive(bool active) {
     if (proceduralTextureLabWidget)
         proceduralTextureLabWidget->setSceneActive(active);
@@ -3365,6 +3416,8 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
         }
     }
 
+    if (openWorldTerrainWidget) syncOpenWorldTerrainWidget(false);
+
     // Re-publish the tab's CPU scene into the newly freed GPU slots. Dispatch
     // synchronously so no worker can still be reading the old world.
     if (to.contentReady()) {
@@ -3417,6 +3470,13 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
                   << (sceneManager_ ? sceneManager_->contentError() : std::string())
                   << "\n";
         if (layersWidget) layersWidget->setAllowStructureEdit(!useRemote);
+        if (tab.typeId() == scene::kOpenWorldType && openWorldTerrainWidget) {
+            openWorldTerrainWidget->setBusy(false);
+            openWorldTerrainWidget->setStatus(
+                "Open World terrain rebuild failed: " +
+                (sceneManager_ ? sceneManager_->contentError()
+                               : std::string("unknown error")));
+        }
         return;
     }
 
@@ -3598,6 +3658,13 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
             !treeWidget->isVisible()) {
             treeWidget->show();
         }
+    }
+
+    if (tab.typeId() == scene::kOpenWorldType && openWorldTerrainWidget) {
+        if (!openWorldTerrainWidget->dirty())
+            openWorldTerrainWidget->loadApplied(tab.openWorldTerrain());
+        openWorldTerrainWidget->setStatus("Open World terrain ready.");
+        openWorldTerrainWidget->setBusy(false);
     }
 
     if (sceneRenderer) sceneRenderer->logMemoryUtilization();

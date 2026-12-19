@@ -173,7 +173,10 @@ layers at the same ids/names instead of the shared layers. They are ordinary
 per-scene layers: a saved bundle stores their branch SDF, and a reload keeps
 the geometry but not the baked impostor/leaf-card assets (the loader is not
 re-run for a file load). Open World's scene-local forest uses the same
-real-world `OpenWorldSurface` heightmap and map dimensions as its terrain.
+selected terrain heightmap and map dimensions as its terrain: the preserved
+Classic fBM `OpenWorldSurface` heightfield or the new `FibonacciTerrainSurface`
+heightfield chosen in the Open World Terrain panel (Dynamic Materials always
+keeps the Classic fBM surface and forest behavior).
 
 ## Species-driven framework
 
@@ -360,9 +363,11 @@ pipeline as `GlobalTrees` without owning layers, using the cache above.
 (`SceneType::sceneForest`), and the loader calls `sceneforest::build` (or
 `SceneForestBuild::launch` for the late-bound loaders) with the scene's own
 height function and map volume. Lisbon and Madeira use `SatelliteDistance` and
-their real DEM/OSM mask; Open World and Dynamic Materials use the shared
-`OpenWorldSurface` heightmap built from `OpenWorldTerrainConfig` (8,192 m
-square, 512 m relief, 16 m column grid), an aligned 8,192 m root cube and the
+their real DEM/OSM mask; Open World uses the selected Classic fBM
+`OpenWorldSurface` or Fibonacci `FibonacciTerrainSurface` heightmap built from
+`OpenWorldTerrainSettings` (8,192 m square, 16 m column grid), and Dynamic
+Materials keeps the shared Classic fBM `OpenWorldSurface` heightmap; both use
+an aligned 8,192 m root cube and the
 unmasked full-density 32 m eligible-cell lattice with a 5,000/family request
 reduced by the memory guard, so the realistic-metre trees sit on the rendered
 terrain instead of Main's heightmap. The builder resets each target octree to

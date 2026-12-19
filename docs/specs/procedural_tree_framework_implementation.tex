@@ -274,7 +274,7 @@ ridged/warped/gully mimic, not a physical sediment transport simulation.
 \code{OpenWorldTerrainConfig} (8,192\,m square, 512\,m nominal relief), realistic
 metre tree heights (cork 6/12/18\,m, eucalyptus 9/20/34\,m, pine 5/10/16\,m)
 with height-scaled forest leaves and a scene-local forest on the same
-\code{OpenWorldSurface} heightmap. The scene-local forest still obeys the
+selected Open World terrain heightmap (Classic fBM \code{OpenWorldSurface} or Fibonacci \code{FibonacciTerrainSurface}). The scene-local forest still obeys the
 shared memory guard (768\,KiB/tree and the measured 15,000-tree complete-render
 ceiling), so higher-memory hosts cannot exceed that ceiling and exact build
 times depend on host load and the chosen tree budget.

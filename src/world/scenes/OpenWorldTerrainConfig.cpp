@@ -23,3 +23,17 @@ OpenWorldSurface::Parameters OpenWorldTerrainConfig::terrainParameters() {
     parameters.ridgeBiomeBlend = kFlattenBiomeBlend;
     return parameters;
 }
+
+FibonacciTerrainParameters OpenWorldTerrainConfig::fibonacciParameters() {
+    FibonacciTerrainParameters parameters;
+    parameters.mapWidth = kMapSize;
+    parameters.mapDepth = kMapSize;
+    parameters.baseElevation = kTerrainOffset;
+    parameters.waterLevel = kWaterLevel;
+    parameters.flattenTargetOffset = kFlattenTargetOffset;
+    parameters.flattenBiomeScale = kFlattenBiomeScale;
+    parameters.flattenBiomeThreshold = kFlattenBiomeThreshold;
+    parameters.flattenBiomeBlend = kFlattenBiomeBlend;
+    parameters.columnSamplingResolution = kTileSize;
+    return parameters;
+}

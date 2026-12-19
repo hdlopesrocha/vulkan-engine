@@ -39,6 +39,7 @@ Documentation for the Vulkan Engine. It has three complementary areas:
 | Entry | Purpose |
 |---|---|
 | [`reports/README.md`](reports/README.md) | Archive index, evidence-class specification and report-template/build rules. |
+| [`reports/open_world_fibonacci_terrain.tex`](reports/open_world_fibonacci_terrain.tex) | Open World Fibonacci Curves terrain design/implementation report (existing architecture, Golden Angle/Fibonacci curve mathematics, shared SDF, UI/regeneration, tests and measured CPU benchmark). |
 | [`reports/performance.md`](reports/performance.md) | Iteration-3 performance audit archive, reusable performance report template, evidence rules and severity rubric. |
 | [`reports/performance.tex`](reports/performance.tex) | Consolidated CPU/GPU performance audit and T1–T13 remediation register. |
 | [`reports/performance_report.tex`](reports/performance_report.tex) | Rendering performance report: techniques inventory, measured budgets and ray-marcher culling/occlusion plan. |
@@ -64,6 +65,7 @@ All project specification notes live under [`specs/`](specs/).
 | [`specs/madeira.md`](specs/madeira.md) | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles, runtime GDAL VRT/warp, OSM woodland scatter, Atlantic water. |
 | [`specs/material_mixing.md`](specs/material_mixing.md) | Hierarchical two-level Material Groups/Terrain Group Mixers and their vegetation coupling; data model, shader flow, debug views, measurements and limits. |
 | [`specs/plants.md`](specs/plants.md) | Desert plant system: Fibonacci cactus/agave/yucca/sunflower models, Desert biome loader, plant layers, shared models, cards and impostors. |
+| [`specs/open_world_terrain.md`](specs/open_world_terrain.md) | Open World terrain contract: Classic fBM / Fibonacci Curves selection, independent parameters, shared height/SDF pipeline, per-tab settings, Open World-only UI and deferred regeneration. |
 | [`specs/procedural_materials.md`](specs/procedural_materials.md) | GPU procedural 3D SDF materials for all 113 profiles: four-component field, Union/Intersection/SurfaceShift, wetness, profile packing, brush MSB, generator, cache, UI and limitations. |
 | [`specs/procedural_sdf_studio.md`](specs/procedural_sdf_studio.md) | Procedural SDF Texture Studio: audit data, 113 graph definitions, 57 node ops, per-node materials, graph tables, authoring/reuse UI, presets, validation. |
 | [`specs/procedural_texture_analysis.md`](specs/procedural_texture_analysis.md) | Measured analysis of the 113 loaded five-map texture packs (palettes, height/normal/occlusion/roughness metrics, technique suggestions, wetness targets). |

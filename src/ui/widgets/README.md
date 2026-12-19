@@ -21,8 +21,8 @@ helpers with consistent labels, widths, IDs and tooltips).
 
 | Category | Panels |
 |---|---|
-| Scene & Objects | Camera View, Scene Layers, Test Object Selector |
-| World & Environment | Weather & Environment (with Environment menu sections), Tree Foliage Settings, Tree Generator, Grass Settings, Water Droplets |
+| Scene & Objects | Camera View, Scene Layers, Test Object Selector, SDF Compression |
+| World & Environment | Weather & Environment (with Environment menu sections), Open World Terrain (available only while the active scene type is `open-world`), Tree Foliage Settings, Tree Generator, Grass Settings, Water Droplets |
 | Rendering | Renderer Settings, Graphics Quality Presets, Render Target Viewer, Raymarch Quality, Impostor Atlas Viewer |
 | Materials & Textures | Texture & Material Editor, Procedural Material Generator, Procedural Texture Lab (default Plane test shape with left→right rock/sand/water biome bands; selected entry Biome Region drag/slider interval, Size/Center drag inputs, Intensity and Edge Softness sliders), Video Texture Manager, Texture Mixer Editor |
 | Geometry & Procedural | Octree Inspector, Text SDF Editor, Brush Editor, Composite Brush Editor |
@@ -35,3 +35,39 @@ Subfolders: `weather/` (weather page widgets and components), `textures/`
 `components/` (`InputHelpers.hpp`, `ColumnLayout.hpp`, `ColumnSection.hpp`,
 `FilePicker`, `MaterialEditor`, `PaginatedTexturePicker`,
 `SecondarySdfControls`, `WindowGuard`).
+
+## Open World Terrain panel
+
+`OpenWorldTerrainWidget` (World category, title **Open World Terrain**) edits a
+local draft copy of the active Open World tab's `OpenWorldTerrainSettings`.
+`MyApp::syncOpenWorldTerrainWidget()` derives availability from the actual
+active scene type every frame and calls `Widget::setAvailable()`/`setSceneActive()`
+so the panel is rendered and listed in `Panels > World & Environment` only in
+Open World; it is hidden/unavailable in Main, Test, Dynamic Materials, SDF
+Materials and every other scene. The panel exposes **Terrain Generation
+Algorithm** (`Classic fBM` default / `Fibonacci Curves`), shows the existing
+Classic fBM parameters when selected, and organized Fibonacci sections
+(General, Curve Structure, Fibonacci Hierarchy, Branching, Ridge and Valley,
+Performance, Terrain Adaptation) when selected. Edits stay local until
+**Apply / Regenerate Terrain**; the button is disabled while loading/streaming
+and while there are no pending changes. Applying snapshots the sanitized
+settings on the main thread, stores them on the active Open World tab
+(`SceneManager::setActiveOpenWorldTerrain`), keeps the current camera and
+queues the existing deferred `requestGenerate` path; Reset to Defaults only
+resets the draft. The widget is not a global settings panel and has no effect
+on Dynamic Materials.
+
+`Widget` also exposes an availability flag (`isAvailable()`/`setAvailable()`)
+independent of user visibility; `WidgetManager` skips unavailable widgets in
+rendering and in the Panels menu.
+
+## SDF Compression panel
+
+`SdfCompressionWidget` (Scene category) edits the active scene's
+`SdfCompressionConfig` (enabled, algorithm, quality preset, error/displacement/
+normal/RMS thresholds, sampling density/depth, per-algorithm parameters,
+optimizer weights, LOD/automatic/explicit/hysteresis/debug view) and shows
+`SdfCompressionStats` (original/compressed bytes, ratio, templates, instances,
+symbol reuse, max/RMS errors, surface displacement, normal deviation, GPU cost).
+"Analyze Active Scene Layers" runs `SdfCompressionEngine` over non-global layers
+and updates the stats on demand.

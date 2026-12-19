@@ -347,7 +347,8 @@ and \code{VULKAN_TREE_MEMORY_GUARD=0} tune it, while an explicit
 \code{VULKAN_TREES_PER_FAMILY} bypasses it for density sweeps. Main and the
 scene-local Open World forest request 5,000 trees per family through this
 guard; Main's procedural gates expose about 760 eligible cells and the default
-fills 713 trees, while Open World's real-world terrain heightmap exposes
+fills 713 trees, while Open World's selected real-world terrain heightmap (\code{OpenWorldSurface}
+Classic fBM or \code{FibonacciTerrainSurface} Fibonacci Curves) exposes
 thousands of eligible 32 m cells so the host memory guard (or the 15,000-tree
 ceiling) determines its population. Lisbon and Madeira request 13,100 trees
 per family (39,300 total) before the guard reduces the count on a given host.
