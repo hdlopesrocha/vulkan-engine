@@ -80,6 +80,9 @@
 // evaluates the same SDF field and needs the shared raymarch rootCount/mask.
 #include "../../includes/octree/SdfCell.glsl"
 #include "../../includes/octree/RaymarchTable.glsl"
+#ifdef OCTREE_SDF_COMPRESSION
+#include "../../includes/octree/SdfCompression.glsl"
+#endif
 
 layout(push_constant) uniform OctreeRaymarchPush {
     vec4 viewport;
@@ -373,6 +376,28 @@ float rmDebugShadowT = 0.0;
 // heuristics. Set by the camera march / secondary-hit shading before
 // shadeSolidSurface() runs.
 float rmInheritedLodSize = 1.0;
+#ifdef OCTREE_SDF_COMPRESSION
+float rmPixelWorldSize(float t);
+// Renderer root whose field is being sampled. Set by the primary/shadow/
+// indirect marches and by the shading root wrappers; 0xFFFFFFFF disables the
+// compressed field override so the original node table is authoritative.
+uint rmCompressedRoot = 0xFFFFFFFFu;
+// True when the bound compressed scene table supplies field values for the
+// current root/point. View 0 (OriginalOctree) deliberately keeps the exact
+// original-node field for A/B comparison.
+bool rmCompressedEvaluate(vec3 p, out float value, out float errorBound,
+                          out float lipBound, out uint instanceId) {
+    value = 1.0e30;
+    errorBound = 0.0;
+    lipBound = 1.0;
+    instanceId = 0u;
+    if (rmCompressedRoot == 0xFFFFFFFFu || !scCompressedFieldEnabled())
+        return false;
+    const float pixelWorld = rmPixelWorldSize(length(p - ubo.viewPosition));
+    return scEvaluateSceneRoot(rmCompressedRoot, p, pixelWorld, value,
+                               lipBound, errorBound, instanceId);
+}
+#endif
 // Shadow-ray diagnostics (debug views only; no effect on the visibility term).
 int rmShadowDebugMissingLod = 0;
 int rmShadowDebugLodMismatch = 0;
@@ -497,6 +522,15 @@ int rmRingMaterial(uint id) {
 
 vec3 rmNodeNormal(uint id, vec3 p) {
     rmCount(RM_COUNTER_GRADIENT_EVALS);
+#ifdef OCTREE_SDF_COMPRESSION
+    if (rmCompressedRoot != 0xFFFFFFFFu && scCompressedFieldEnabled()) {
+        vec3 compressedNormal;
+        const float pixelWorld = rmPixelWorldSize(length(p - ubo.viewPosition));
+        if (scEvaluateSceneRootNormal(rmCompressedRoot, p, pixelWorld,
+                                      compressedNormal))
+            return compressedNormal;
+    }
+#endif
     float sdf[8];
     for (int i = 0; i < 8; ++i) sdf[i] = rmNodeSdf(id, i);
     return sdfCellNormal(sdf, rmNodeMin(id), rmNodeSize(id), p);
@@ -668,17 +702,29 @@ float rmNodeNormalDerivativeBound(uint id, vec3 p) {
 float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
                        float extraBand, float extraLip,
                        out float base, out float maxDisp, out bool csgField,
-                       out float lip, out float clearance, out bool early) {
+                       out float lip, out float clearance, out bool early,
+                       out float baseError) {
     vec3 mn = rmNodeMin(id);
     float sz = rmNodeSize(id);
     float sdf[8];
     for (int i = 0; i < 8; ++i) sdf[i] = rmNodeSdf(id, i);
     base = rmTrilinearSdf(sdf, mn, sz, p);
-    const float LB = rmNodeLipBound(id);
+    float LB = rmNodeLipBound(id);
+    baseError = 0.0;
+#ifdef OCTREE_SDF_COMPRESSION
+    float compressedValue, compressedError, compressedLip;
+    uint compressedInstance;
+    if (rmCompressedEvaluate(p, compressedValue, compressedError,
+                             compressedLip, compressedInstance)) {
+        base = compressedValue;
+        baseError = max(compressedError, 0.0);
+        LB = max(LB, compressedLip);
+    }
+#endif
     maxDisp = 0.0;
     csgField = false;
     lip = LB;
-    clearance = abs(base);
+    clearance = max(abs(base) - baseError, 0.0);
     early = false;
     if (waterRoot || !brushIsValid(material) || !rmIsFinite(base)) return base;
     if (ubo.debugMode == DEBUG_MODE_ORIGINAL_SDF_SURFACE) return base;
@@ -697,7 +743,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
         const float matBand = max(reliefM, 1.0e-4);
         const float Lshift = procLabGeometryLipschitzWorld(uvS, 1.0);
         const float Lmat = LB + Lshift;
-        const float outerBand = matBand + extraBand;
+        const float outerBand = matBand + extraBand + baseError;
         const float tol = max(sz * 2.0e-3, 1.0e-4);
         maxDisp = matBand;
         if (abs(base) > outerBand + tol) {
@@ -713,7 +759,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
                                     false, shiftWorld, rawSd);
         float f = base - shiftWorld;
         lip = Lmat;
-        clearance = abs(f);
+        clearance = max(abs(f) - baseError, 0.0);
         csgField = false;
         return f;
     }
@@ -742,7 +788,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
             shift ? (1.65 * abs(matBand) * Lq / max(tileWorld, 1.0e-6))
                   : 0.0;
         const float Lmat = shift ? (LB + Lshift) : max(LB, 1.0);
-        const float outerBand = matBand + extraBand;
+        const float outerBand = matBand + extraBand + baseError;
         const float tol = max(sz * 2.0e-3, 1.0e-4);
         maxDisp = matBand;
         if (abs(base) > outerBand + tol) {
@@ -762,7 +808,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
         if (shift) {
             float f = base - shiftWorld;
             lip = Lmat;
-            clearance = abs(f);
+            clearance = max(abs(f) - baseError, 0.0);
             csgField = false;
             return f;
         }
@@ -773,7 +819,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
         float addSolid = min(base, max(materialSdf, shell));
         float carved = max(addSolid, min(materialSdf, R - abs(base)));
         lip = Lmat;
-        clearance = abs(carved);
+        clearance = max(abs(carved) - baseError, 0.0);
         return carved;
     }
 #endif
@@ -786,7 +832,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
         if (!rmIsFinite(secondary)) {
             csgField = false;
             lip = LB;
-            clearance = abs(base);
+            clearance = max(abs(base) - baseError, 0.0);
             return base;
         }
         float f;
@@ -794,7 +840,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
         else if (d.operation == RM_SECONDARY_INTERSECTION) f = max(base, secondary);
         else f = max(base, -secondary);
         lip = max(LB, Lsec);
-        clearance = abs(f);
+        clearance = max(abs(f) - baseError, 0.0);
         return f;
     }
 
@@ -814,7 +860,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
     }
     float Lmat = LB + Ldisp;
     float matBand = d.maxAbs;
-    float outerBand = matBand + extraBand;
+    float outerBand = matBand + extraBand + baseError;
     float tol = max(sz * 2.0e-3, 1.0e-4);
     maxDisp = matBand;
     if (matBand > 0.0 && abs(base) > outerBand + tol) {
@@ -832,7 +878,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
     float f = base - disp;
     lip = Lmat;
     csgField = false;
-    clearance = abs(f);
+    clearance = max(abs(f) - baseError, 0.0);
     return f;
 }
 
@@ -907,10 +953,11 @@ float rmClampToMaterialCell(int material, uint node, vec3 p, vec3 rd,
 // Legacy public signature (no Lipschitz metadata).
 float rmBaseFieldEx(uint id, vec3 p, int material, bool waterRoot,
                     out float base, out float maxDisp, out bool csgField) {
-    float lip, clearance;
+    float lip, clearance, baseError;
     bool early;
     return rmBaseFieldExLip(id, p, material, waterRoot, 0.0, 0.0,
-                            base, maxDisp, csgField, lip, clearance, early);
+                            base, maxDisp, csgField, lip, clearance, early,
+                            baseError);
 }
 
 // Public field: base material displacement/CSG plus the dynamic snow layer,
@@ -930,13 +977,13 @@ float rmFieldExLip(uint id, vec3 p, int material, bool waterRoot,
         float normalLip = rmNodeNormalDerivativeBound(id, p);
         snowL = snowHeightLipschitzWorld(normalLip);
     }
-    float lipBase, clearBase;
+    float lipBase, clearBase, baseError;
     bool early;
     float field = rmBaseFieldExLip(id, p, material, waterRoot,
                                    applySnow ? snowB : 0.0,
                                    applySnow ? snowL : 0.0,
                                    base, maxDisp, csgField,
-                                   lipBase, clearBase, early);
+                                   lipBase, clearBase, early, baseError);
     if (applySnow) maxDisp += snowB;
     if (early) {
         lip = lipBase;
@@ -955,13 +1002,14 @@ float rmFieldExLip(uint id, vec3 p, int material, bool waterRoot,
         // the base solid unchanged; for field > snowB the outer surface is
         // field - h with h in [0,snowB], so the field stays positive with
         // magnitude >= field - snowB.
-        clearance = field > 0.0 ? max(field - snowB, 0.0) : abs(field);
+        clearance = max((field > 0.0 ? max(field - snowB, 0.0)
+                                    : abs(field)) - baseError, 0.0);
         return field;
     }
     vec3 baseN = rmNodeNormal(id, p);
     if (dot(baseN, baseN) <= 1.0e-12) baseN = vec3(0.0, 1.0, 0.0);
     float sf = snowCombinedField(p, field, baseN);
-    clearance = abs(sf);
+    clearance = max(abs(sf) - baseError, 0.0);
     return sf;
 }
 
@@ -2990,8 +3038,21 @@ bool rmMarchSolidRoots(vec3 ro, vec3 rd, int stepBudget,
 const int RM_GI_MAX_STEPS = 128;
 const int RM_GI_MAX_SAMPLES = 16;
 
-// Trilinear distance of the node containing p.
-float rmIndirectDistance(uint node, vec3 p) {
+// Trilinear distance of the node containing p (compressed override when a
+// compressed scene root covers p; returns the conservative Lipschitz bound).
+float rmIndirectDistance(uint node, vec3 p, out float lipBound) {
+    lipBound = rmNodeLipBound(node);
+#ifdef OCTREE_SDF_COMPRESSION
+    if (rmCompressedRoot != 0xFFFFFFFFu) {
+        float value, errorBound, compressedLip;
+        uint instanceId;
+        if (rmCompressedEvaluate(p, value, errorBound, compressedLip,
+                                 instanceId)) {
+            lipBound = max(lipBound, compressedLip);
+            return value;
+        }
+    }
+#endif
     float sdf[8];
     for (int i = 0; i < 8; ++i) sdf[i] = rmNodeSdf(node, i);
     return rmTrilinearSdf(sdf, rmNodeMin(node), rmNodeSize(node), p);
@@ -3052,6 +3113,9 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
         }
     }
     const int marchCount = unified ? ivCount : int(rootCount);
+#ifdef OCTREE_SDF_COMPRESSION
+    const uint indirectPrevRoot = rmCompressedRoot;
+#endif
     for (int k = 0; k < marchCount; ++k) {
         uint r;
         float t0, t1;
@@ -3072,6 +3136,9 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
             if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
         }
         const bool waterRoot = rmRoots[r].kind == 1u;
+#ifdef OCTREE_SDF_COMPRESSION
+        rmCompressedRoot = r;
+#endif
         float t = max(max(t0, tStart), 0.0);
         float tEnd = min(t1, bestT);
         if (t >= tEnd) continue;
@@ -3092,13 +3159,14 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
             }
             if (node == RM_INVALID_NODE) break;
             lastNode = node;
-            float d = rmIndirectDistance(node, p);
+            float indirectLip;
+            float d = rmIndirectDistance(node, p, indirectLip);
             if (isnan(d)) d = 1.0;
             float cell = max(rmNodeSize(node), 1.0e-4);
             float eps = max(cell * 2.0e-3, 1.0e-4);
-            // Conservative trilinear step: |grad| <= rmNodeLipBound(node).
+            // Conservative trilinear step: |grad| <= declared node/compressed lip.
             float triStep = RM_STEP_ETA * abs(d) /
-                            max(rmNodeLipBound(node), 1.0e-6);
+                            max(indirectLip, 1.0e-6);
             if (d <= eps) {
                 if (outside) {
                     vec3 n = rmNodeNormal(node, p);
@@ -3136,6 +3204,9 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
             }
         }
     }
+#ifdef OCTREE_SDF_COMPRESSION
+    rmCompressedRoot = indirectPrevRoot;
+#endif
     return found;
 }
 
@@ -3786,6 +3857,9 @@ float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float rangeLimit,
     // the shader).
     const int shadowCount = ivCount + int(pc.rootCount - sortedRoots);
     rmShadowFieldPass = true;
+#ifdef OCTREE_SDF_COMPRESSION
+    const uint shadowPrevRoot = rmCompressedRoot;
+#endif
     for (int k = 0; k < shadowCount; ++k) {
         uint root;
         float t0, t1;
@@ -3803,15 +3877,24 @@ float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float rangeLimit,
             if (t1 <= 0.0 || t0 >= rayLimit) continue;
         }
         float occlT;
+#ifdef OCTREE_SDF_COMPRESSION
+        rmCompressedRoot = root;
+#endif
         if (rmShadowMarchRoot(root, ro, rd, invRd, rayLimit, lodCell,
                               bias, stepBudget, softness, occlT, visibility)) {
             rmDebugShadowT = occlT;
             rvmStatTerminated(rayClass);
             rmShadowFieldPass = false;
+#ifdef OCTREE_SDF_COMPRESSION
+            rmCompressedRoot = shadowPrevRoot;
+#endif
             return 1.0;
         }
     }
     rmShadowFieldPass = false;
+#ifdef OCTREE_SDF_COMPRESSION
+    rmCompressedRoot = shadowPrevRoot;
+#endif
     return clamp(1.0 - visibility, 0.0, 1.0);
 }
 
@@ -4083,6 +4166,9 @@ bool rmTraversePrimaryFrom(vec3 ro, vec3 rd, float tStart,
         float t;
         int brush;
         vec3 normal;
+#ifdef OCTREE_SDF_COMPRESSION
+        rmCompressedRoot = i;
+#endif
         if (rmMarchRoot(rmRoots[i].node, ro, rd, invRd, nearestT,
                         rmRootBoxIsCube(), t0, t1, tStart,
                         node, t, brush, normal, rmRoots[i].kind == 1u,
@@ -4107,6 +4193,9 @@ bool rmTraversePrimaryFrom(vec3 ro, vec3 rd, float tStart,
     // shadow ray launched while shading this surface evaluates the same octree
     // representation (rmShadowMarchRoot).
     rmInheritedLodSize = rmNodeSize(nearestNode);
+#ifdef OCTREE_SDF_COMPRESSION
+    rmCompressedRoot = nearestRoot;
+#endif
     const bool isWater = rmRoots[nearestRoot].kind == 1u;
     // rmHitAllowed() already rejected solid DISCARD_BRUSH_INDEX cells and
     // non-upward water faces. Keep the solid guard as a defensive backstop;

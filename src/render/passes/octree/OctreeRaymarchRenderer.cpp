@@ -98,29 +98,43 @@ constexpr std::array<const char*, 6> kPipelineModules = {
 // The flat modules are compiled with -DOCTREE_NO_PROCEDURAL_SDF; the
 // procedural modules are the base sources (with the trace/telemetry source
 // additionally compiled geometry-only for the march field).
-constexpr std::array<const char*, 2> kTraceModulePaths = {
+constexpr std::array<const char*, 4> kTraceModulePaths = {
     "shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv",
     "shaders/renderer/octree/OctreeRaymarchTrace.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchTraceCompressedFlat.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchTraceCompressed.frag.spv",
 };
 // Experimental SVSO trace variant (procedural geometry-only source plus the
 // VirtualSdfOctree.glsl module). Compiled lazily only when requested.
 constexpr const char* kVirtualTraceModulePath =
     "shaders/renderer/octree/OctreeRaymarchVirtualTrace.frag.spv";
-constexpr std::array<const char*, 2> kShadeModulePaths = {
+constexpr std::array<const char*, 4> kShadeModulePaths = {
     "shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv",
     "shaders/renderer/octree/OctreeRaymarchShade.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchShadeCompressedFlat.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchShadeCompressed.frag.spv",
 };
-constexpr std::array<const char*, 2> kWaterShadeModulePaths = {
+constexpr std::array<const char*, 4> kWaterShadeModulePaths = {
     "shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv",
     "shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchWaterShadeCompressedFlat.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchWaterShadeCompressed.frag.spv",
 };
-constexpr std::array<const char*, 2> kTelemetryModulePaths = {
+constexpr std::array<const char*, 4> kTelemetryModulePaths = {
     "shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv",
     "shaders/renderer/octree/OctreeRaymarchTelemetry.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchTelemetryCompressedFlat.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchTelemetryCompressed.frag.spv",
 };
 
 const char* shaderVariantName(uint32_t variant) {
-    return variant == 0u ? "flat" : "procedural";
+    switch (variant) {
+        case 0u: return "flat";
+        case 1u: return "procedural";
+        case 2u: return "compressed-flat";
+        case 3u: return "compressed-procedural";
+        default: return "unknown";
+    }
 }
 
 struct ModuleFingerprint {
@@ -581,6 +595,18 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                       << std::endl;
         }
     }
+    compressedWaterShadingEnabled_ = false;
+    if (const char* waterEnv = std::getenv("VULKAN_COMPRESSED_WATER")) {
+        compressedWaterShadingEnabled_ =
+            waterEnv[0] != '\0' && waterEnv[0] != '0';
+        if (compressedWaterShadingEnabled_) {
+            std::cout << "[OctreeRaymarchRenderer] VULKAN_COMPRESSED_WATER=1: "
+                         "enabling full compressed secondary water shading "
+                         "(large RADV cold-compile memory/time; default uses "
+                         "the flat water pipeline)"
+                      << std::endl;
+        }
+    }
     // Fresh mailbox + unique compiler task id for this renderer instance.
     proceduralAsyncState_ = std::make_shared<ProceduralAsyncState>();
     asyncInstanceId_ =
@@ -588,27 +614,56 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
 
     DescriptorAllocator descAlloc{app->getDevice(), app};
 
-    // Set=2: binding 0 = node table, binding 1 = layer roots. The node table is
+    // Set=2: binding 0 = node table, binding 1 = layer roots, binding 2 =
+    // packed compressed scene table (`SdfCompressionTable`). The node table is
     // read by the fragment march and written by the payload derive compute
-    // pass, so its stage mask spans both stages; binding 1 stays fragment-only.
-    VkDescriptorSetLayoutBinding bindings[2]{};
-    for (uint32_t b = 0; b < 2; ++b) {
+    // pass, so its stage mask spans both stages; bindings 1/2 are fragment-only.
+    // Binding 2 is always bound (real compressed revision or the zeroed-header
+    // dummy) because the same set-2 layout is shared by the compressed and
+    // non-compressed pipeline variants.
+    VkDescriptorSetLayoutBinding bindings[3]{};
+    for (uint32_t b = 0; b < 3; ++b) {
         bindings[b].binding = b;
         bindings[b].descriptorCount = 1;
         bindings[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     }
     bindings[0].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
-    setLayout_ = descAlloc.createLayout(bindings, 2, 0, nullptr,
+    setLayout_ = descAlloc.createLayout(bindings, 3, 0, nullptr,
                                         "OctreeRaymarchRenderer: set2 layout");
 
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    poolSize.descriptorCount = 2u * RAYMARCH_FRAMES;
+    poolSize.descriptorCount = 3u * RAYMARCH_FRAMES;
     VkDescriptorPool pool = descAlloc.createPool(
         &poolSize, 1, RAYMARCH_FRAMES, 0, "OctreeRaymarchRenderer: pool");
     descAlloc.allocateSets(pool, setLayout_, RAYMARCH_FRAMES, sets_.data(),
                            "OctreeRaymarchRenderer: set");
+    // Zeroed 64-byte header dummy (16 words): the compressed shader reads at
+    // most the header before rejecting magic/version/active flags, so every
+    // descriptor access stays in bounds when no compressed table is active.
+    const uint32_t dummyHeader[16] = {};
+    try {
+        compressedDummy_ = app->createDeviceLocalBuffer(
+            dummyHeader, sizeof(dummyHeader),
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    } catch (const std::exception& e) {
+        std::cerr << "[OctreeRaymarchRenderer] compressed dummy buffer "
+                     "unavailable ("
+                  << e.what() << "); compressed rendering disabled."
+                  << std::endl;
+        compressedDummy_ = {};
+    }
+    if (compressedDummy_.buffer != VK_NULL_HANDLE) {
+        for (uint32_t fi = 0; fi < RAYMARCH_FRAMES; ++fi) {
+            DescriptorWriter(app->getDevice())
+                .writeBuffer(sets_[fi], 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                             compressedDummy_.buffer, 0,
+                             app->getClampedWholeSizeRange(
+                                 compressedDummy_.buffer))
+                .flush();
+        }
+    }
 
     // The revision buffers are allocated lazily in upload(): a slot costs
     // ~64 MB at the full cap, so nothing is reserved until a table needs it.
@@ -1248,6 +1303,203 @@ bool OctreeRaymarchRenderer::enqueueProceduralWaterShadePipeline(
     return queued;
 }
 
+bool OctreeRaymarchRenderer::enqueueCompressedTracePipeline(VulkanApp* app,
+                                                            uint32_t variant) {
+    if (!app || !proceduralAsyncState_ || pipelineLayout_ == VK_NULL_HANDLE ||
+        variant < kShaderVariantCompressedFlat ||
+        variant > kShaderVariantCompressedProcedural)
+        return false;
+    auto state = proceduralAsyncState_;
+    const VkPipelineLayout layout = pipelineLayout_;
+    const std::string key = proceduralTaskKey(
+        asyncInstanceId_, variant == kShaderVariantCompressedFlat
+                              ? "compressed-trace-flat"
+                              : "compressed-trace-procedural");
+    std::cout << "[OctreeRaymarchRenderer] compressed trace pipeline queued ("
+              << shaderVariantName(variant)
+              << ", asynchronous compile); original traversal active until ready"
+              << std::endl;
+    const bool queued = app->pipelineManager().asyncCompiler().enqueue(
+        key, PipelinePriority::High,
+        [app, state, layout, variant]() -> bool {
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                if (state->cancelled) return false;
+            }
+            VkPipeline built = VK_NULL_HANDLE;
+            try {
+                built = createTracePipeline(app, layout, variant, true);
+            } catch (const std::exception& e) {
+                std::cerr << "[OctreeRaymarchRenderer] compressed trace "
+                             "pipeline asynchronous compile failed ("
+                          << e.what() << "); using the original traversal."
+                          << std::endl;
+                built = VK_NULL_HANDLE;
+            }
+            VkPipeline discard = VK_NULL_HANDLE;
+            bool failed = false;
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                if (state->cancelled) {
+                    discard = built;
+                    built = VK_NULL_HANDLE;
+                } else if (built != VK_NULL_HANDLE) {
+                    state->traceReady[variant] = built;
+                } else {
+                    state->traceFailed[variant] = true;
+                    failed = true;
+                }
+            }
+            if (discard != VK_NULL_HANDLE) app->releasePipeline(discard);
+            if (failed) {
+                std::cerr << "[OctreeRaymarchRenderer] compressed trace "
+                             "pipeline unavailable; using the original "
+                             "traversal."
+                          << std::endl;
+                return false;
+            }
+            return built != VK_NULL_HANDLE;
+        });
+    if (!queued)
+        std::cerr << "[OctreeRaymarchRenderer] failed to queue asynchronous "
+                     "compressed trace pipeline; using the original traversal."
+                  << std::endl;
+    return queued;
+}
+
+bool OctreeRaymarchRenderer::enqueueCompressedShadePipeline(VulkanApp* app,
+                                                            uint32_t variant) {
+    if (!app || !proceduralAsyncState_ || shadingLayout_ == VK_NULL_HANDLE ||
+        variant < kShaderVariantCompressedFlat ||
+        variant > kShaderVariantCompressedProcedural)
+        return false;
+    auto state = proceduralAsyncState_;
+    const VkPipelineLayout layout = shadingLayout_;
+    const VkFormat colorFormat = app->getSwapchainImageFormat();
+    const std::string key = proceduralTaskKey(
+        asyncInstanceId_, variant == kShaderVariantCompressedFlat
+                              ? "compressed-shading-flat"
+                              : "compressed-shading-procedural");
+    std::cout << "[OctreeRaymarchRenderer] compressed shading pipeline queued ("
+              << shaderVariantName(variant)
+              << ", asynchronous compile); original shading active until ready"
+              << std::endl;
+    const bool queued = app->pipelineManager().asyncCompiler().enqueue(
+        key, PipelinePriority::High,
+        [app, state, layout, colorFormat, variant]() -> bool {
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                if (state->cancelled) return false;
+            }
+            VkPipeline solid = VK_NULL_HANDLE;
+            try {
+                solid = createSolidShadePipeline(app, layout, colorFormat,
+                                                 variant, true);
+            } catch (const std::exception& e) {
+                std::cerr << "[OctreeRaymarchRenderer] compressed shading "
+                             "pipeline asynchronous compile failed ("
+                          << e.what() << "); using the original shading."
+                          << std::endl;
+                solid = VK_NULL_HANDLE;
+            }
+            VkPipeline discard = VK_NULL_HANDLE;
+            bool failed = false;
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                if (state->cancelled) {
+                    discard = solid;
+                    solid = VK_NULL_HANDLE;
+                } else if (solid != VK_NULL_HANDLE) {
+                    state->shadingReady[variant] = solid;
+                } else {
+                    state->shadingFailed[variant] = true;
+                    failed = true;
+                }
+            }
+            if (discard != VK_NULL_HANDLE) app->releasePipeline(discard);
+            if (failed) {
+                std::cerr << "[OctreeRaymarchRenderer] compressed shading "
+                             "pipeline unavailable; using the original shading."
+                          << std::endl;
+                return false;
+            }
+            return solid != VK_NULL_HANDLE;
+        });
+    if (!queued)
+        std::cerr << "[OctreeRaymarchRenderer] failed to queue asynchronous "
+                     "compressed shading pipeline; using the original shading."
+                  << std::endl;
+    return queued;
+}
+
+bool OctreeRaymarchRenderer::enqueueCompressedWaterShadePipeline(
+    VulkanApp* app, uint32_t variant) {
+    if (!app || !proceduralAsyncState_ || shadingLayout_ == VK_NULL_HANDLE ||
+        variant < kShaderVariantCompressedFlat ||
+        variant > kShaderVariantCompressedProcedural)
+        return false;
+    auto state = proceduralAsyncState_;
+    const VkPipelineLayout layout = shadingLayout_;
+    const VkFormat colorFormat = app->getSwapchainImageFormat();
+    const std::string key = proceduralTaskKey(
+        asyncInstanceId_, variant == kShaderVariantCompressedFlat
+                              ? "compressed-water-shading-flat"
+                              : "compressed-water-shading-procedural");
+    std::cout << "[OctreeRaymarchRenderer] compressed water shading pipeline "
+                 "queued ("
+              << shaderVariantName(variant)
+              << ", asynchronous low-priority compile); flat water shading "
+                 "active until ready"
+              << std::endl;
+    const bool queued = app->pipelineManager().asyncCompiler().enqueue(
+        key, PipelinePriority::Low,
+        [app, state, layout, colorFormat, variant]() -> bool {
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                if (state->cancelled) return false;
+            }
+            VkPipeline water = VK_NULL_HANDLE;
+            try {
+                water = createWaterShadePipeline(app, layout, colorFormat,
+                                                 variant, true);
+            } catch (const std::exception& e) {
+                std::cerr << "[OctreeRaymarchRenderer] compressed water "
+                             "shading pipeline asynchronous compile failed ("
+                          << e.what() << "); keeping flat water shading."
+                          << std::endl;
+                water = VK_NULL_HANDLE;
+            }
+            VkPipeline discard = VK_NULL_HANDLE;
+            bool failed = false;
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                if (state->cancelled) {
+                    discard = water;
+                    water = VK_NULL_HANDLE;
+                } else if (water != VK_NULL_HANDLE) {
+                    state->waterShadingReady[variant] = water;
+                } else {
+                    state->waterShadingFailed[variant] = true;
+                    failed = true;
+                }
+            }
+            if (discard != VK_NULL_HANDLE) app->releasePipeline(discard);
+            if (failed) {
+                std::cerr << "[OctreeRaymarchRenderer] compressed water shading "
+                             "pipeline unavailable; keeping flat water shading."
+                          << std::endl;
+                return false;
+            }
+            return water != VK_NULL_HANDLE;
+        });
+    if (!queued)
+        std::cerr << "[OctreeRaymarchRenderer] failed to queue asynchronous "
+                     "compressed water shading pipeline; keeping flat water "
+                     "shading."
+                  << std::endl;
+    return queued;
+}
+
 bool OctreeRaymarchRenderer::enqueueVirtualTracePipeline(VulkanApp* app) {
     if (!app || !proceduralAsyncState_ || virtualPipelineLayout_ == VK_NULL_HANDLE)
         return false;
@@ -1372,6 +1624,12 @@ void OctreeRaymarchRenderer::adoptProceduralPipelines() {
                 proceduralWaterShadeFailed_.store(true,
                                                   std::memory_order_release);
         }
+        if (v >= kShaderVariantCompressedFlat) {
+            const uint32_t c = v - kShaderVariantCompressedFlat;
+            if (traceFailed[v]) compressedTraceFailed_[c] = true;
+            if (shadingFailed[v]) compressedShadeFailed_[c] = true;
+            if (waterShadingFailed[v]) compressedWaterFailed_[c] = true;
+        }
     }
 }
 
@@ -1414,6 +1672,8 @@ void OctreeRaymarchRenderer::resolveShaderVariants(VulkanApp* app,
         proceduralTraceRequested_.load(std::memory_order_acquire);
     const bool shadeRequested =
         proceduralShadeRequested_.load(std::memory_order_acquire);
+    const bool compressed =
+        compressedActive_.load(std::memory_order_acquire);
     const bool debugVirtual = isVirtualSdfDebugMode(debugMode);
     const bool virtualNeeded =
         (virtualLocalEnabled_ && traceRequested) || debugVirtual;
@@ -1434,53 +1694,122 @@ void OctreeRaymarchRenderer::resolveShaderVariants(VulkanApp* app,
     const bool virtualTraceCouldServe =
         virtualNeeded && !virtualTraceFailed_.load(std::memory_order_acquire) &&
         (virtualTracePipeline_ != VK_NULL_HANDLE || virtualTraceAttempted_);
-    if (traceRequested &&
-        tracePipeline_[kShaderVariantProcedural] == VK_NULL_HANDLE &&
-        !proceduralTraceAttempted_ && !virtualTraceCouldServe) {
-        proceduralTraceAttempted_ = true;
-        enqueueProceduralTracePipeline(app);
-    }
-    if (shadeRequested) {
-        if (shadingPipeline_[kShaderVariantProcedural] == VK_NULL_HANDLE &&
-            !proceduralShadeAttempted_) {
-            proceduralShadeAttempted_ = true;
-            enqueueProceduralShadePipeline(app);
+
+    auto requestNormalVariants = [&]() {
+        if (traceRequested &&
+            tracePipeline_[kShaderVariantProcedural] == VK_NULL_HANDLE &&
+            !proceduralTraceAttempted_ && !virtualTraceCouldServe) {
+            proceduralTraceAttempted_ = true;
+            enqueueProceduralTracePipeline(app);
         }
-        if (proceduralWaterShadingEnabled_ &&
-            waterShadingPipeline_[kShaderVariantProcedural] == VK_NULL_HANDLE &&
-            !proceduralWaterShadeAttempted_) {
-            proceduralWaterShadeAttempted_ = true;
-            enqueueProceduralWaterShadePipeline(app);
+        if (shadeRequested) {
+            if (shadingPipeline_[kShaderVariantProcedural] == VK_NULL_HANDLE &&
+                !proceduralShadeAttempted_) {
+                proceduralShadeAttempted_ = true;
+                enqueueProceduralShadePipeline(app);
+            }
+            if (proceduralWaterShadingEnabled_ &&
+                waterShadingPipeline_[kShaderVariantProcedural] ==
+                    VK_NULL_HANDLE &&
+                !proceduralWaterShadeAttempted_) {
+                proceduralWaterShadeAttempted_ = true;
+                enqueueProceduralWaterShadePipeline(app);
+            }
         }
+    };
+
+    bool compressedPending = false;
+    if (compressed) {
+        const uint32_t traceCompressed = traceRequested
+            ? kShaderVariantCompressedProcedural
+            : kShaderVariantCompressedFlat;
+        const uint32_t traceSlot =
+            traceCompressed - kShaderVariantCompressedFlat;
+        if (tracePipeline_[traceCompressed] == VK_NULL_HANDLE &&
+            !compressedTraceAttempted_[traceSlot] &&
+            !compressedTraceFailed_[traceSlot]) {
+            compressedTraceAttempted_[traceSlot] = true;
+            enqueueCompressedTracePipeline(app, traceCompressed);
+        }
+        if (tracePipeline_[traceCompressed] != VK_NULL_HANDLE) {
+            activeTraceVariant_ = traceCompressed;
+        } else {
+            compressedPending = compressedPending ||
+                !compressedTraceFailed_[traceSlot];
+            // Only request the ordinary procedural variant when the compressed
+            // variant failed permanently; while it is compiling, the flat
+            // original traversal is the documented temporary fallback.
+            if (compressedTraceFailed_[traceSlot]) requestNormalVariants();
+            activeTraceVariant_ =
+                (compressedTraceFailed_[traceSlot] && traceRequested &&
+                 tracePipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE)
+                    ? kShaderVariantProcedural
+                    : kShaderVariantFlat;
+        }
+
+        const uint32_t shadeCompressed = shadeRequested
+            ? kShaderVariantCompressedProcedural
+            : kShaderVariantCompressedFlat;
+        const uint32_t shadeSlot =
+            shadeCompressed - kShaderVariantCompressedFlat;
+        if (shadingPipeline_[shadeCompressed] == VK_NULL_HANDLE &&
+            !compressedShadeAttempted_[shadeSlot] &&
+            !compressedShadeFailed_[shadeSlot]) {
+            compressedShadeAttempted_[shadeSlot] = true;
+            enqueueCompressedShadePipeline(app, shadeCompressed);
+        }
+        if (shadingPipeline_[shadeCompressed] != VK_NULL_HANDLE) {
+            activeShadeVariant_ = shadeCompressed;
+            if (compressedWaterShadingEnabled_ &&
+                waterShadingPipeline_[shadeCompressed] == VK_NULL_HANDLE &&
+                !compressedWaterAttempted_[shadeSlot] &&
+                !compressedWaterFailed_[shadeSlot]) {
+                compressedWaterAttempted_[shadeSlot] = true;
+                enqueueCompressedWaterShadePipeline(app, shadeCompressed);
+            }
+        } else {
+            compressedPending = compressedPending ||
+                !compressedShadeFailed_[shadeSlot];
+            if (compressedShadeFailed_[shadeSlot]) requestNormalVariants();
+            activeShadeVariant_ =
+                (compressedShadeFailed_[shadeSlot] && shadeRequested &&
+                 shadingPipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE)
+                    ? kShaderVariantProcedural
+                    : kShaderVariantFlat;
+        }
+    } else {
+        requestNormalVariants();
+        activeTraceVariant_ =
+            (traceRequested &&
+             tracePipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE)
+                ? kShaderVariantProcedural
+                : kShaderVariantFlat;
+        // Solid shading readiness is enough to select the procedural shading
+        // variant; drawShading() uses the flat water pipeline by default (or
+        // the opt-in procedural water pipeline once its
+        // VULKAN_PROCEDURAL_WATER job publishes).
+        activeShadeVariant_ =
+            (shadeRequested &&
+             shadingPipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE)
+                ? kShaderVariantProcedural
+                : kShaderVariantFlat;
     }
-    activeTraceVariant_ =
-        (traceRequested &&
-         tracePipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE)
-            ? kShaderVariantProcedural
-            : kShaderVariantFlat;
-    // Solid shading readiness is enough to select the procedural shading
-    // variant; drawShading() uses the flat water pipeline by default (or the
-    // opt-in procedural water pipeline once its VULKAN_PROCEDURAL_WATER job
-    // publishes).
-    activeShadeVariant_ =
-        (shadeRequested &&
-         shadingPipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE)
-            ? kShaderVariantProcedural
-            : kShaderVariantFlat;
+    compressedPipelinesPending_.store(compressedPending,
+                                      std::memory_order_release);
     logSelectedVariantOnce();
 }
 
 void OctreeRaymarchRenderer::logSelectedVariantOnce() {
-    const int key =
-        (activeTraceVariant_ == kShaderVariantProcedural ? 2 : 0) |
-        (activeShadeVariant_ == kShaderVariantProcedural ? 1 : 0);
+    const int key = static_cast<int>(activeTraceVariant_) * 8 +
+                    static_cast<int>(activeShadeVariant_);
     if (loggedVariant_ == key) return;
     loggedVariant_ = key;
     std::cout << "[OctreeRaymarchRenderer] shader variant trace="
               << shaderVariantName(activeTraceVariant_)
               << " shade=" << shaderVariantName(activeShadeVariant_)
-              << " selected (procedural variants compile asynchronously only "
-                 "for active procedural materials; loaded-only frames stay flat)"
+              << " selected (procedural/compressed variants compile "
+                 "asynchronously only when requested; loaded-only frames stay "
+                 "flat)"
               << std::endl;
 }
 
@@ -1489,6 +1818,17 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
         for (auto& revision : revisions_)
             destroyRevisionBuffers(revision);
         revisions_.clear();
+        for (auto& revision : compressedRevisions_)
+            destroyCompressedRevisionBuffers(revision);
+        compressedRevisions_.clear();
+        destroyCompressedStaging();
+        if (compressedDummy_.buffer != VK_NULL_HANDLE)
+            app->destroyBuffer(compressedDummy_);
+        compressedDummy_ = {};
+        slotCompressed_.fill(-1);
+        compressedMirror_.clear();
+        compressedMirrorValid_ = false;
+        compressedMirrorVersion_ = 0;
         // T8: the persistent staging arena is owned by this renderer. Release
         // it after the revisions (which may still reference its bytes only on
         // the host) and before app_ is cleared.
@@ -1567,6 +1907,15 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     virtualDebugPipeline_ = VK_NULL_HANDLE;
     virtualDebugPipelineAttempted_ = false;
     currentDebugMode_ = -1;
+    compressedActive_.store(false, std::memory_order_release);
+    compressedPipelinesPending_.store(false, std::memory_order_release);
+    compressedTraceAttempted_.fill(false);
+    compressedShadeAttempted_.fill(false);
+    compressedTraceFailed_.fill(false);
+    compressedShadeFailed_.fill(false);
+    compressedWaterAttempted_.fill(false);
+    compressedWaterFailed_.fill(false);
+    compressedWaterShadingEnabled_ = false;
     virtualLocalEnabled_ = false;
     virtualSharedEnabled_ = false;
     virtualStatsEnabled_ = false;
@@ -1710,6 +2059,355 @@ void OctreeRaymarchRenderer::destroyUploadStaging() {
     if (app_ && uploadStaging_.buffer.buffer != VK_NULL_HANDLE)
         app_->destroyBuffer(uploadStaging_.buffer);
     uploadStaging_ = UploadStaging{};
+}
+
+bool OctreeRaymarchRenderer::ensureCompressedStaging(VkDeviceSize bytes) {
+    if (!app_ || bytes == 0) return false;
+    if (compressedStaging_.buffer != VK_NULL_HANDLE &&
+        compressedStagingCapacity_ >= bytes &&
+        compressedStaging_.mappedData != nullptr) {
+        return true;
+    }
+    destroyCompressedStaging();
+    try {
+        compressedStaging_ = app_->createBuffer(
+            bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            /*zeroInit=*/false);
+    } catch (const std::exception& e) {
+        std::cerr << "[OctreeRaymarchRenderer] compressed staging buffer "
+                     "allocation failed ("
+                  << e.what() << ")" << std::endl;
+        compressedStaging_ = {};
+        compressedStagingCapacity_ = 0;
+        return false;
+    }
+    compressedStagingCapacity_ = bytes;
+    return compressedStaging_.mappedData != nullptr;
+}
+
+void OctreeRaymarchRenderer::destroyCompressedStaging() {
+    if (app_ && compressedStaging_.buffer != VK_NULL_HANDLE)
+        app_->destroyBuffer(compressedStaging_);
+    compressedStaging_ = {};
+    compressedStagingCapacity_ = 0;
+}
+
+void OctreeRaymarchRenderer::destroyCompressedRevisionBuffers(
+    CompressedRevision& revision) {
+    if (app_ && revision.buffer.buffer != VK_NULL_HANDLE)
+        app_->destroyBuffer(revision.buffer);
+    revision = CompressedRevision{};
+}
+
+int OctreeRaymarchRenderer::acquireCompressedRevision() {
+    for (size_t i = 0; i < compressedRevisions_.size(); ++i) {
+        if (compressedRevisions_[i].users == 0) {
+            destroyCompressedRevisionBuffers(compressedRevisions_[i]);
+            return static_cast<int>(i);
+        }
+    }
+    compressedRevisions_.emplace_back();
+    return static_cast<int>(compressedRevisions_.size() - 1);
+}
+
+bool OctreeRaymarchRenderer::bindSlotCompressed(uint32_t fi, int revision) {
+    if (!app_ || fi >= RAYMARCH_FRAMES || revision < 0 ||
+        static_cast<size_t>(revision) >= compressedRevisions_.size() ||
+        sets_[fi] == VK_NULL_HANDLE)
+        return false;
+    CompressedRevision& rev = compressedRevisions_[revision];
+    if (rev.buffer.buffer == VK_NULL_HANDLE) return false;
+    if (slotCompressed_[fi] == revision) return true;
+
+    // Same frame-thread/fence-wait contract as bindSlotRevision(): this slot's
+    // prior submission has completed, so rewriting descriptor binding 2 cannot
+    // race an in-flight read by this slot. Other slots keep their own user
+    // count; the last release destroys the immutable device buffer.
+    DescriptorWriter(app_->getDevice())
+        .writeBuffer(sets_[fi], 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                     rev.buffer.buffer, 0,
+                     app_->getClampedWholeSizeRange(rev.buffer.buffer))
+        .flush();
+
+    if (slotCompressed_[fi] >= 0 &&
+        static_cast<size_t>(slotCompressed_[fi]) < compressedRevisions_.size()) {
+        CompressedRevision& old = compressedRevisions_[slotCompressed_[fi]];
+        if (old.users > 0) --old.users;
+        if (old.users == 0) destroyCompressedRevisionBuffers(old);
+    }
+    ++rev.users;
+    slotCompressed_[fi] = revision;
+    return true;
+}
+
+void OctreeRaymarchRenderer::releaseSlotCompressed(uint32_t fi) {
+    if (fi >= RAYMARCH_FRAMES) return;
+    if (slotCompressed_[fi] >= 0 &&
+        static_cast<size_t>(slotCompressed_[fi]) < compressedRevisions_.size()) {
+        CompressedRevision& old = compressedRevisions_[slotCompressed_[fi]];
+        if (old.users > 0) --old.users;
+        if (old.users == 0) destroyCompressedRevisionBuffers(old);
+    }
+    slotCompressed_[fi] = -1;
+    if (app_ && sets_[fi] != VK_NULL_HANDLE &&
+        compressedDummy_.buffer != VK_NULL_HANDLE) {
+        DescriptorWriter(app_->getDevice())
+            .writeBuffer(sets_[fi], 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         compressedDummy_.buffer, 0,
+                         app_->getClampedWholeSizeRange(
+                             compressedDummy_.buffer))
+            .flush();
+    }
+}
+
+int OctreeRaymarchRenderer::publishCompressedRevision(
+    const std::vector<uint32_t>& words, uint64_t version) {
+    if (!app_ || words.empty()) return -1;
+    const VkDeviceSize bytes =
+        static_cast<VkDeviceSize>(words.size()) * sizeof(uint32_t);
+    if (!ensureCompressedStaging(bytes)) return -1;
+    std::memcpy(compressedStaging_.mappedData, words.data(),
+                static_cast<size_t>(bytes));
+
+    // Find the device buffer matching the host mirror as an incremental copy
+    // source. A mirror that no live revision owns degrades to a full upload.
+    int baseIndex = -1;
+    if (compressedMirrorValid_ &&
+        compressedMirror_.size() == words.size()) {
+        for (size_t i = 0; i < compressedRevisions_.size(); ++i) {
+            const CompressedRevision& candidate = compressedRevisions_[i];
+            if (candidate.version == compressedMirrorVersion_ &&
+                candidate.users > 0 &&
+                candidate.wordCount == words.size() &&
+                candidate.buffer.buffer != VK_NULL_HANDLE) {
+                baseIndex = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+
+    std::vector<UploadRange> changed;
+    bool partial = false;
+    VkDeviceSize changedBytes = 0;
+    if (baseIndex >= 0) {
+        const auto* source = reinterpret_cast<const unsigned char*>(words.data());
+        const auto* mirror =
+            reinterpret_cast<const unsigned char*>(compressedMirror_.data());
+        bool full = false;
+        for (VkDeviceSize offset = 0; offset < bytes;
+             offset += kStagingPageBytes) {
+            const VkDeviceSize size =
+                std::min(kStagingPageBytes, bytes - offset);
+            if (std::memcmp(source + offset, mirror + offset,
+                            static_cast<size_t>(size)) != 0) {
+                pushMergedRange(changed, offset, size);
+                changedBytes += size;
+            }
+            if (changed.size() > kMaxPartialRanges ||
+                static_cast<double>(changedBytes) >
+                    static_cast<double>(bytes) * kPartialByteFraction) {
+                full = true;
+                break;
+            }
+        }
+        if (full) {
+            changed.clear();
+            changed.push_back({0, bytes});
+            changedBytes = bytes;
+        } else {
+            partial = true;
+        }
+    } else {
+        changed.push_back({0, bytes});
+        changedBytes = bytes;
+    }
+    std::vector<UploadRange> copyFromBase;
+    if (partial) {
+        appendComplementRanges(changed, bytes, copyFromBase);
+    }
+    if (partial && changedBytes == bytes) partial = false;
+
+    Buffer fresh;
+    try {
+        fresh = app_->createBuffer(
+            bytes,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, /*zeroInit=*/false);
+    } catch (const std::exception& e) {
+        std::cerr << "[OctreeRaymarchRenderer] compressed table buffer "
+                     "allocation failed ("
+                  << e.what() << "); keeping the previous compressed revision"
+                  << std::endl;
+        return -1;
+    }
+    if (fresh.buffer == VK_NULL_HANDLE) return -1;
+
+    try {
+        app_->runSingleTimeCommandsOnTransfer([&](VkCommandBuffer cmd) {
+            VkMemoryBarrier2 hostToTransfer{};
+            hostToTransfer.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+            hostToTransfer.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+            hostToTransfer.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
+            hostToTransfer.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+            hostToTransfer.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+            VkDependencyInfo hostDep{};
+            hostDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+            hostDep.memoryBarrierCount = 1;
+            hostDep.pMemoryBarriers = &hostToTransfer;
+            vkCmdPipelineBarrier2(cmd, &hostDep);
+
+            if (partial && baseIndex >= 0) {
+                // Why: the unchanged compressed pages were written by the base
+                // revision's transfer upload and later read by fragment shader
+                // storage reads. This dependency orders those earlier accesses
+                // before the device copy reads the base buffer on transfer.
+                VkBufferMemoryBarrier2 baseBarrier{};
+                baseBarrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+                baseBarrier.srcStageMask =
+                    VK_PIPELINE_STAGE_2_TRANSFER_BIT |
+                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+                baseBarrier.srcAccessMask =
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT |
+                    VK_ACCESS_2_SHADER_READ_BIT |
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+                baseBarrier.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+                baseBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+                baseBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                baseBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                baseBarrier.buffer =
+                    compressedRevisions_[baseIndex].buffer.buffer;
+                baseBarrier.offset = 0;
+                baseBarrier.size = VK_WHOLE_SIZE;
+                VkDependencyInfo baseDep{};
+                baseDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                baseDep.bufferMemoryBarrierCount = 1;
+                baseDep.pBufferMemoryBarriers = &baseBarrier;
+                vkCmdPipelineBarrier2(cmd, &baseDep);
+                for (const UploadRange& range : copyFromBase) {
+                    VkBufferCopy copy{};
+                    copy.srcOffset = range.offset;
+                    copy.dstOffset = range.offset;
+                    copy.size = range.size;
+                    vkCmdCopyBuffer(
+                        cmd, compressedRevisions_[baseIndex].buffer.buffer,
+                        fresh.buffer, 1, &copy);
+                }
+                for (const UploadRange& range : changed) {
+                    VkBufferCopy copy{};
+                    copy.srcOffset = range.offset;
+                    copy.dstOffset = range.offset;
+                    copy.size = range.size;
+                    vkCmdCopyBuffer(cmd, compressedStaging_.buffer, fresh.buffer,
+                                    1, &copy);
+                }
+            } else {
+                VkBufferCopy copy{};
+                copy.srcOffset = 0;
+                copy.dstOffset = 0;
+                copy.size = bytes;
+                vkCmdCopyBuffer(cmd, compressedStaging_.buffer, fresh.buffer, 1,
+                                &copy);
+            }
+
+            // Why: the compressed table is read by fragment storage loads
+            // (field/normal/debug evaluation); publish the transfer writes to
+            // fragment/compute shader reads before any later draw uses it.
+            VkBufferMemoryBarrier2 publish{};
+            publish.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+            publish.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+            publish.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            publish.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                                   VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            publish.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT |
+                                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+            publish.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            publish.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            publish.buffer = fresh.buffer;
+            publish.offset = 0;
+            publish.size = VK_WHOLE_SIZE;
+            VkDependencyInfo dep{};
+            dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+            dep.bufferMemoryBarrierCount = 1;
+            dep.pBufferMemoryBarriers = &publish;
+            vkCmdPipelineBarrier2(cmd, &dep);
+        });
+    } catch (const std::exception& e) {
+        std::cerr << "[OctreeRaymarchRenderer] compressed table transfer failed ("
+                  << e.what() << "); keeping the previous compressed revision"
+                  << std::endl;
+        app_->destroyBuffer(fresh);
+        return -1;
+    }
+
+    int revision = -1;
+    try {
+        revision = acquireCompressedRevision();
+    } catch (const std::exception& e) {
+        std::cerr << "[OctreeRaymarchRenderer] compressed revision slot "
+                     "allocation failed ("
+                  << e.what() << "); keeping the previous compressed revision"
+                  << std::endl;
+        app_->destroyBuffer(fresh);
+        return -1;
+    }
+    CompressedRevision& rev = compressedRevisions_[revision];
+    rev.buffer = fresh;
+    rev.wordCount = static_cast<uint32_t>(words.size());
+    rev.version = version;
+    rev.users = 0;
+    compressedMirror_ = words;
+    compressedMirrorVersion_ = version;
+    compressedMirrorValid_ = true;
+    std::cout << "[OctreeRaymarchRenderer] compressed table revision " << version
+              << ": " << words.size() << " words ("
+              << (static_cast<double>(bytes) / 1024.0) << " KiB), upload="
+              << (partial ? "partial" : "full");
+    if (partial) {
+        std::cout << " (" << changed.size() << " changed range(s), "
+                  << (static_cast<double>(changedBytes) / 1024.0)
+                  << " KiB staged, "
+                  << (static_cast<double>(bytes - changedBytes) / 1024.0)
+                  << " KiB device-copied from revision "
+                  << compressedRevisions_[baseIndex].version << ")";
+    }
+    std::cout << std::endl;
+    return revision;
+}
+
+void OctreeRaymarchRenderer::uploadCompressed(
+    uint32_t frameIndex, const std::vector<uint32_t>& words, uint64_t version) {
+    if (!app_) return;
+    const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
+    if (words.empty()) {
+        const bool wasActive =
+            compressedActive_.exchange(false, std::memory_order_acq_rel);
+        releaseSlotCompressed(fi);
+        if (wasActive)
+            std::cout << "[OctreeRaymarchRenderer] compressed table cleared; "
+                         "using the original octree path" << std::endl;
+        return;
+    }
+    if (compressedDummy_.buffer == VK_NULL_HANDLE || sets_[fi] == VK_NULL_HANDLE)
+        return;
+    if (version == 0) version = 1;
+    int revision = -1;
+    for (size_t i = 0; i < compressedRevisions_.size(); ++i) {
+        const CompressedRevision& candidate = compressedRevisions_[i];
+        if (candidate.version == version &&
+            candidate.wordCount == words.size() &&
+            candidate.buffer.buffer != VK_NULL_HANDLE) {
+            revision = static_cast<int>(i);
+            break;
+        }
+    }
+    if (revision < 0) revision = publishCompressedRevision(words, version);
+    if (revision < 0) return;
+    bindSlotCompressed(fi, revision);
+    compressedActive_.store(true, std::memory_order_release);
 }
 
 void OctreeRaymarchRenderer::logBudget(uint64_t version, size_t rootCount,

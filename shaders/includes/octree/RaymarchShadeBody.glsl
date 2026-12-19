@@ -184,6 +184,9 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     // debug-enabled shadeSolidSurface(); the remaining debug-mode dispatch is
     // deliberately not duplicated here to keep cold compile memory bounded.
     rmInheritedLodSize = rmNodeSize(node);
+#ifdef OCTREE_SDF_COMPRESSION
+    rmCompressedRoot = root;
+#endif
     RmHitShading h = rmResolveHitShading(rmRoots[root].node, node,
                                          brushIsValid(brush) ? brush : 0, pos, rd, acceptedNormal);
     vec3 N = normalize(h.normal);
@@ -449,6 +452,9 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     // The effective LOD of this surface hit is the cell that produced it. Any
     // shadow ray started by this shading pass inherits that exact cell size.
     rmInheritedLodSize = rmNodeSize(node);
+#ifdef OCTREE_SDF_COMPRESSION
+    rmCompressedRoot = root;
+#endif
     RmHitShading h = rmResolveHitShading(rmRoots[root].node, node,
                                          brushIsValid(brush) ? brush : 0, pos, rd, acceptedNormal);
     rmWriteFragGlobals(pos, h);
@@ -877,6 +883,9 @@ vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
             alpha = 1.0;
         } else {
             rmInheritedLodSize = rmNodeSize(node);
+#ifdef OCTREE_SDF_COMPRESSION
+            rmCompressedRoot = root;
+#endif
             RmHitShading h = rmResolveHitShading(
                 rmRoots[root].node, node,
                 brushIsValid(brush) ? brush : 0, curPos, rd, normal);
@@ -1052,6 +1061,9 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
     // the single-pass path; the split shading pass has no traversal state, so
     // it is recomputed here from the record's node index.
     rmInheritedLodSize = rmNodeSize(nearestNode);
+#ifdef OCTREE_SDF_COMPRESSION
+    rmCompressedRoot = nearestRoot;
+#endif
     const bool isWater = rmRoots[nearestRoot].kind == 1u;
     // rmHitAllowed() already rejected solid DISCARD_BRUSH_INDEX cells and
     // non-upward water faces. Keep the solid guard as a defensive backstop;
@@ -1066,6 +1078,18 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
 #endif
 #ifdef OCTREE_WATER_ONLY_SHADE
     if (!isWater) { discard; return; }
+#endif
+#ifdef OCTREE_SDF_COMPRESSION
+    // Compressed diagnostic views (SharedTemplates, SpatialInstances, Symbol,
+    // Fourier/Wavelet/LowRank reconstruction, ResidualLayers, LOD, Error).
+    // Views 0/1 return false and continue through the normal solid/water shade.
+    vec4 compressionDebugColor;
+    if (scShadeCompressionDebug(nearestRoot, hitPos,
+                                rmPixelWorldSize(nearestT),
+                                compressionDebugColor)) {
+        outColor = compressionDebugColor;
+        return;
+    }
 #endif
 
     // Water hits use the analytic SDF normal directly: a water node is not a

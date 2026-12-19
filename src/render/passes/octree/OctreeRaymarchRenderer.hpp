@@ -300,6 +300,8 @@ public:
             !virtualTraceReady_.load(std::memory_order_acquire) &&
             !virtualTraceFailed_.load(std::memory_order_acquire))
             return true;
+        if (compressedPipelinesPending_.load(std::memory_order_acquire))
+            return true;
         return false;
     }
 
@@ -406,6 +408,20 @@ public:
     // deliberately off by default (a 2.4M-node Lisbon table is ~230 MB).
     void upload(uint32_t frameIndex, const OctreeRaymarchTable& table);
 
+    // Publish the flat packed compressed SDF scene table (set 2 binding 2)
+    // for `frameIndex`. Revisions are immutable and shared across slots like
+    // the node table; the first publish is a full upload, later revisions copy
+    // unchanged 64 KiB pages from the previous compressed device buffer and
+    // transfer only changed pages (incremental upload). Passing an empty word
+    // vector releases the slot's compressed revision and binds a zeroed header
+    // dummy so the compressed shader variant falls back to the original node
+    // field cleanly. `version` must increase whenever `words` changes.
+    void uploadCompressed(uint32_t frameIndex,
+                          const std::vector<uint32_t>& words, uint64_t version);
+    bool compressedTableActive() const {
+        return compressedActive_.load(std::memory_order_acquire);
+    }
+
     // Publish the shared revision's host-side table/root upload and, when the
     // revision has not been derived yet, run the once-per-revision payload
     // derive pass (OctreeDerive.comp) before the march. MUST be recorded OUTSIDE any
@@ -498,6 +514,13 @@ private:
         uint32_t derivedSlot = 0;
         uint64_t derivedSerial = 0;
     };
+    // One immutable compressed scene-table revision shared by frame slots.
+    struct CompressedRevision {
+        Buffer buffer;
+        uint32_t wordCount = 0;
+        uint64_t version = 0;
+        uint32_t users = 0;
+    };
     // T8 persistent host staging arena. It mirrors the most recently published
     // revision's host bytes: node records at offset 0, root entries at
     // nodeBytes. It is both the diff reference for the next revision and the
@@ -519,6 +542,15 @@ private:
     void releaseSlotRevision(uint32_t fi);
     int acquireRevision();
     void destroyRevisionBuffers(SharedRevision& revision);
+    // Compressed scene-table revisions (set 2 binding 2).
+    bool bindSlotCompressed(uint32_t fi, int revision);
+    void releaseSlotCompressed(uint32_t fi);
+    int acquireCompressedRevision();
+    void destroyCompressedRevisionBuffers(CompressedRevision& revision);
+    int publishCompressedRevision(const std::vector<uint32_t>& words,
+                                  uint64_t version);
+    bool ensureCompressedStaging(VkDeviceSize bytes);
+    void destroyCompressedStaging();
     // Creates or grows the persistent staging arena to at least `bytes`.
     // Reallocation drops the mirror (valid = false) so no stale bytes can be
     // used as a diff base. Returns false when no mapped host buffer is
@@ -549,10 +581,14 @@ private:
     // it. There is no monolithic full-shading fallback. Variant 0 = flat, 1 =
     // procedural.
     bool ensureTelemetryPipeline(VulkanApp* app, uint32_t variant);
-    // Shader variants: 0 = flat (OCTREE_NO_PROCEDURAL_SDF), 1 = procedural.
+    // Shader variants: 0 = flat (OCTREE_NO_PROCEDURAL_SDF), 1 = procedural,
+    // 2 = compressed flat, 3 = compressed procedural. Compressed variants are
+    // built lazily/asynchronously only while a compressed table is active.
     static constexpr uint32_t kShaderVariantFlat = 0;
     static constexpr uint32_t kShaderVariantProcedural = 1;
-    static constexpr uint32_t kShaderVariantCount = 2;
+    static constexpr uint32_t kShaderVariantCompressedFlat = 2;
+    static constexpr uint32_t kShaderVariantCompressedProcedural = 3;
+    static constexpr uint32_t kShaderVariantCount = 4;
     // Shared mailbox between the async pipeline compiler worker and this
     // renderer. The worker only owns a shared_ptr to this state (never the
     // renderer), so a SceneViewRenderer destroyed while a compile is running
@@ -589,6 +625,9 @@ private:
     bool enqueueProceduralTracePipeline(VulkanApp* app);
     bool enqueueProceduralShadePipeline(VulkanApp* app);
     bool enqueueProceduralWaterShadePipeline(VulkanApp* app);
+    bool enqueueCompressedTracePipeline(VulkanApp* app, uint32_t variant);
+    bool enqueueCompressedShadePipeline(VulkanApp* app, uint32_t variant);
+    bool enqueueCompressedWaterShadePipeline(VulkanApp* app, uint32_t variant);
     bool enqueueVirtualTracePipeline(VulkanApp* app);
     void readVirtualStats(VulkanApp* app);
     // Move completed async handles into tracePipeline_/shadingPipeline_/
@@ -616,6 +655,24 @@ private:
     std::array<VkDescriptorSet, RAYMARCH_FRAMES> sets_{};
     std::vector<SharedRevision> revisions_;
     std::array<int, RAYMARCH_FRAMES> slotRevision_{-1, -1, -1};
+    // Compressed scene-table state. Each slot binds either a shared immutable
+    // compressed revision or the zeroed-header dummy buffer (slotCompressed_ < 0).
+    std::vector<CompressedRevision> compressedRevisions_;
+    std::array<int, RAYMARCH_FRAMES> slotCompressed_{-1, -1, -1};
+    Buffer compressedDummy_{};
+    Buffer compressedStaging_{};
+    VkDeviceSize compressedStagingCapacity_ = 0;
+    std::vector<uint32_t> compressedMirror_;
+    uint64_t compressedMirrorVersion_ = 0;
+    bool compressedMirrorValid_ = false;
+    std::atomic<bool> compressedActive_{false};
+    std::atomic<bool> compressedPipelinesPending_{false};
+    std::array<bool, 2> compressedTraceAttempted_{};
+    std::array<bool, 2> compressedShadeAttempted_{};
+    std::array<bool, 2> compressedTraceFailed_{};
+    std::array<bool, 2> compressedShadeFailed_{};
+    std::array<bool, 2> compressedWaterAttempted_{};
+    std::array<bool, 2> compressedWaterFailed_{};
 
     // ── T7/T8 publish bookkeeping ──────────────────────────────────────────
     UploadStaging uploadStaging_;
@@ -667,6 +724,13 @@ private:
     bool proceduralShadeAttempted_ = false;
     bool proceduralWaterShadeAttempted_ = false;
     bool proceduralWaterShadingEnabled_ = false;
+    // The full compressed water-only shading module duplicates the compressed
+    // evaluator into the water secondary-ray path and is very slow to cold
+    // compile on RADV (~881 KiB SPIR-V, similar to the procedural water
+    // module). Default off like VULKAN_PROCEDURAL_WATER: the compressed trace
+    // still drives water geometry/normals and the flat water module handles
+    // secondary shading; opt in with VULKAN_COMPRESSED_WATER=1.
+    bool compressedWaterShadingEnabled_ = false;
     uint32_t activeTraceVariant_ = kShaderVariantFlat;
     uint32_t activeShadeVariant_ = kShaderVariantFlat;
     // Async procedural variant compilation (see ProceduralAsyncState above).

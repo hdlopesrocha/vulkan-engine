@@ -296,6 +296,14 @@ OUT_SPVS = \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceCompressedFlat.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeCompressedFlat.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeCompressedFlat.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryCompressedFlat.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceCompressed.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeCompressed.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeCompressed.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryCompressed.frag.spv \
 	$(OUT_DIR)/shaders/renderer/sdf/SdfRendererSurface.frag.spv \
 	$(OUT_DIR)/shaders/renderer/vegetation/ImpostorCapture.vert.spv \
 
@@ -359,6 +367,30 @@ $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv: shader
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTelemetry.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
+
+# Compressed octree SDF raymarch variants: OCTREE_SDF_COMPRESSION declares the
+# set-2 binding-2 compressed scene table and overrides field/normal sampling
+# with the packed GPU representation while the original node table remains the
+# acceleration/material/exact-fallback source. The *CompressedFlat* variants
+# add OCTREE_NO_PROCEDURAL_SDF; *Compressed* keep the live procedural paths.
+# Built lazily/asynchronously by OctreeRaymarchRenderer only when a scene has
+# compressed documents, so loaded-only runs never compile or bind them.
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceCompressedFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTrace.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_SDF_COMPRESSION=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_SDF_COMPRESSION=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeCompressedFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_SDF_COMPRESSION=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_SDF_COMPRESSION=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeCompressedFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_SDF_COMPRESSION=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_SDF_COMPRESSION=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryCompressedFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTelemetry.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_SDF_COMPRESSION=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_SDF_COMPRESSION=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchTrace.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_SDF_COMPRESSION=1,--D OCTREE_SDF_COMPRESSION=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_SDF_COMPRESSION=1,--D OCTREE_SDF_COMPRESSION=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_SDF_COMPRESSION=1,--D OCTREE_SDF_COMPRESSION=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTelemetry.frag,$@,-DOCTREE_SDF_COMPRESSION=1,--D OCTREE_SDF_COMPRESSION=1,)
 
 
 # Recursively create all object directories needed for all sources
