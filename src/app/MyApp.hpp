@@ -83,6 +83,7 @@
 #include "src/world/trees/LayerFoliage.hpp"
 #include "src/world/scenes/RemoteScene.hpp"
 #include "src/ui/widgets/SettingsWidget.hpp"
+#include "src/ui/widgets/SdfCompressionWidget.hpp"
 #include "src/render/mapping/SurfaceMappingManager.hpp"
 #include "src/world/weather/AuroraType.hpp"
 #include "src/world/weather/CloudSettings.hpp"
@@ -536,6 +537,7 @@ public:
     // from a worker thread after its command buffer begins (see below).
     std::mutex skySigMutex;
     std::shared_ptr<SettingsWidget> settingsWidget;
+    std::shared_ptr<SdfCompressionWidget> sdfCompressionWidget;
     std::unique_ptr<SurfaceMappingManager> surfaceMappingManager_;
     std::shared_ptr<WeatherWidget> weatherWidget;
     std::shared_ptr<GraphicsQualityWidget> graphicsQualityWidget;
@@ -2949,6 +2951,8 @@ public:
             settings, &sceneRenderer->getAtmosphereSettings(),
             &sceneRenderer->getCloudSettings(), &sceneRenderer->getSkySettings(),
             surfaceMappingManager_.get());
+        sdfCompressionWidget = std::make_shared<SdfCompressionWidget>(
+            [this]() -> Scene* { return world ? &world->activeScene() : nullptr; });
         // One weather window with tabs for the light/sky/stars/clouds/
         // atmosphere/water/wind blocks (their standalone windows are gone).
         // The widget is rebound to each active scene's own WeatherSystem.
@@ -3058,6 +3062,7 @@ public:
         widgetManager.addWidget(controllerParametersWidget);
         widgetManager.addWidget(gamepadWidget);
         widgetManager.addWidget(settingsWidget);
+        widgetManager.addWidget(sdfCompressionWidget);
         widgetManager.addWidget(graphicsQualityWidget);
         widgetManager.addWidget(profilingWidget);
         widgetManager.addWidget(statsWidget);

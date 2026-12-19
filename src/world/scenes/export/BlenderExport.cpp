@@ -901,7 +901,7 @@ Stats exportSceneToBlender(Scene& scene, const Options& options, const Extras& e
     // ── Sidecar JSON ────────────────────────────────────────────────────────
     std::ostringstream json;
     json << "{";
-    json << "\"format\":\"vulkan-engine-octree-blender-export\",\"version\":1";
+    json << "\"format\":\"vulkan-engine-octree-blender-export\",\"version\":2";
     json << ",\"glb\":" << jstr(outPath.filename().string());
     json << ",\"tilesDir\":" << jstr(stem + "_tiles");
     json << ",\"meshes\":{\"terrain\":\"OctreeTerrain\",\"water\":\"OctreeWater\",\"grass\":\"GrassPoints\"}";
@@ -1013,6 +1013,50 @@ Stats exportSceneToBlender(Scene& scene, const Options& options, const Extras& e
              << ",\"matIdx\":" << in.matIdx << "}";
     }
     json << "]}";
+
+    {
+        const SdfCompressionConfig& cc = scene.sdfCompression();
+        const SdfCompressionStats& cs = scene.sdfCompressionStats();
+        json << ",\"compression\":{"
+             << "\"enabled\":" << (cc.enabled ? "true" : "false")
+             << ",\"algorithm\":" << jstr(sdfCompressionAlgorithmName(cc.algorithm))
+             << ",\"preset\":" << jstr(sdfCompressionPresetName(cc.preset))
+             << ",\"maxSdfError\":" << jnum(cc.maxSdfError)
+             << ",\"maxSurfaceDisplacement\":" << jnum(cc.maxSurfaceDisplacement)
+             << ",\"maxNormalDeviationDegrees\":" << jnum(cc.maxNormalDeviationDegrees)
+             << ",\"rmsErrorThreshold\":" << jnum(cc.rmsErrorThreshold)
+             << ",\"samplingDensity\":" << cc.samplingDensity
+             << ",\"maxCompressionDepth\":" << cc.maxCompressionDepth
+             << ",\"fourierMaxFrequency\":" << cc.fourierMaxFrequency
+             << ",\"fourierMaxTerms\":" << cc.fourierMaxTerms
+             << ",\"waveletLevels\":" << cc.waveletLevels
+             << ",\"waveletThreshold\":" << jnum(cc.waveletThreshold)
+             << ",\"lowRankMaxRank\":" << cc.lowRankMaxRank
+             << ",\"lowRankTolerance\":" << jnum(cc.lowRankTolerance)
+             << ",\"symbolTolerance\":" << jnum(cc.symbolTolerance)
+             << ",\"minSavingsRatio\":" << jnum(cc.minSavingsRatio)
+             << ",\"qualityWeightLambda\":" << jnum(cc.qualityWeightLambda)
+             << ",\"performanceWeightMu\":" << jnum(cc.performanceWeightMu)
+             << ",\"lodLevels\":" << cc.lodLevels
+             << ",\"automaticLod\":" << (cc.automaticLod ? "true" : "false")
+             << ",\"maxScreenSpaceError\":" << jnum(cc.maxScreenSpaceError)
+             << ",\"lodHysteresis\":" << (cc.lodHysteresis ? "true" : "false")
+             << ",\"lodHysteresisBand\":" << jnum(cc.lodHysteresisBand)
+             << ",\"debugView\":"
+             << jstr(sdfCompressionDebugViewName(cc.debugView))
+             << ",\"stats\":{\"sourceNodes\":" << cs.sourceNodes
+             << ",\"uniqueTemplates\":" << cs.uniqueTemplates
+             << ",\"compressedInstances\":" << cs.compressedInstances
+             << ",\"originalBytes\":" << cs.originalBytes
+             << ",\"compressedBytes\":" << cs.compressedBytes
+             << ",\"compressionRatio\":" << jnum(static_cast<float>(cs.compressionRatio))
+             << ",\"symbolReuseCount\":" << cs.symbolReuseCount
+             << ",\"maxSdfError\":" << jnum(cs.maxSdfError)
+             << ",\"rmsSdfError\":" << jnum(cs.rmsSdfError)
+             << ",\"maxSurfaceDisplacement\":" << jnum(cs.maxSurfaceDisplacement)
+             << ",\"maxNormalDeviationDegrees\":" << jnum(cs.maxNormalDeviationDegrees)
+             << "}}";
+    }
 
     json << ",\"stats\":{\"layers\":" << stats.layers
          << ",\"chunks\":" << stats.chunks

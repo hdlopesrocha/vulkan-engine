@@ -6,7 +6,7 @@ Blender-side tooling for octree exports. The script rebuilds the engine's solid 
 
 | File / folder | Purpose |
 |---|---|
-| `octree_import.py` | Blender importer and material builder for the `.glb` plus `.octree.json` produced by the engine's Blender export. Creates materials, triplanar texturing, per-vertex HSV tint, grass bake and SDF proxy objects, with optional render and `.blend` save. |
+| `octree_import.py` | Blender importer and material builder for the `.glb` plus `.octree.json` produced by the engine's Blender export. Creates materials, triplanar texturing, per-vertex HSV tint, grass bake and SDF proxy objects, with optional render and `.blend` save. Validates/normalizes the sidecar v2 `"compression"` block (algorithm, preset, error/LOD limits), supports `--compression <Recursive|Symbol|Fourier|Wavelet|LowRank|Hybrid>` and `--compression-preset <...>` overrides and stores the resolved config on scene custom properties (`sdf_compression_algorithm`, `sdf_compression_preset`, `sdf_compression_enabled`, `sdf_compression_config`). |
 
 ## Notes
 

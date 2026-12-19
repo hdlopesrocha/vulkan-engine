@@ -28,3 +28,13 @@ are safe for the headless server path.
   `BlenderExportController::takeStatus()`; see
   [docs/specs/blender_export.md](../../docs/specs/blender_export.md) for the generated file
   set and the headless Blender step.
+
+## Sidecar v2 compression block
+
+`BlenderExport.cpp` writes sidecar version 2 with a `"compression"` object
+carrying the active scene's `SdfCompressionConfig` fields and measured
+`SdfCompressionStats` (enabled, algorithm, preset, quality/LOD limits, bytes,
+ratio, templates/instances, errors). `scripts/blender/octree_import.py` parses
+and validates this optional block, normalizes defaults for version-1 sidecars,
+supports `--compression` / `--compression-preset` overrides and stores the
+result on Blender scene custom properties (`sdf_compression_*`).

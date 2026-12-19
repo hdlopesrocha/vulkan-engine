@@ -18,7 +18,7 @@ document describes the workflow, the implementation and the known limitations.
    |------|----------|
    | `<name>.blend` | ready-to-render scene: imported mesh, blended materials, engine camera, sun, packed textures |
    | `<name>.glb` | tessellated octree mesh, embedded textures (intermediate; removed once the .blend exists) |
-   | `<name>.octree.json` | material table, mixer definitions, camera/light/water/grass/SDF metadata, stats |
+   | `<name>.octree.json` | material table, mixer definitions, camera/light/water/grass/SDF metadata, per-scene compression config/stats, stats (sidecar version 2; version 1 sidecars remain importable) |
    | `<name>_blender.py` | Blender 4.x importer + material builder |
    | `<name>_blender.log` | headless Blender output of the `.blend` step |
    | `<name>_README.txt` | short usage note |
@@ -35,6 +35,16 @@ document describes the workflow, the implementation and the known limitations.
 
    or open `<name>_blender.py` in the *Scripting* workspace and press
    **Run Script** (with no argument it looks for the sidecar next to it).
+
+The sidecar version 2 `"compression"` block records the active scene's
+`SdfCompressionConfig` (enabled, algorithm, preset, error/RMS/depth/sampling
+limits, Fourier/Wavelet/LowRank/Symbol parameters, optimizer weights, LOD,
+hysteresis and debug view) plus measured `SdfCompressionStats` (bytes, ratio,
+templates/instances, symbol reuse and error maxima). The Blender importer
+validates and normalizes this block, accepts `--compression` and
+`--compression-preset` overrides, and stores the resolved selection on Blender
+scene custom properties; version-1 sidecars without the block import with the
+disabled Hybrid/Balanced default.
 
 If Blender is not installed (or not on `PATH`), the `.blend` step is skipped
 with a warning and the `.glb`, sidecar and setup script remain as a manual

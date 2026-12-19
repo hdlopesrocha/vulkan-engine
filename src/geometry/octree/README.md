@@ -21,6 +21,7 @@ GPU from these nodes.
 | `IteratorHandler.*`, `ThreadPool.*`, `SmallFunction.hpp`, `OctreeSharedLock.hpp`, `UniqueChangeCollector.hpp` | Multithreaded traversal, cooperative fork-join thread pool, small-buffer task wrapper, recursive-read lock guard and deduplicated add/delete event collection. |
 | `OctreeFile.*`, `OctreeNodeFile.*`, `OctreeNodeSerialized.hpp`, `OctreeSerialized.hpp` | Binary tree serialization: whole-tree streams plus per-node/chunk files, with a packed node record for disk. |
 | `Model3DVersion.hpp` | Small `(meshId, version)` pair used to track a renderer mesh against its source node revision. |
+| `compression/` | Adaptive SDF compression subsystem: structural DAG dedup, Symbol Dictionary, Fourier/Wavelet/LowRank, progressive residuals, hybrid optimizer, error/LOD, CoW/incremental editor, validated serialization, GPU table packer and benchmark; see [`compression/README.md`](compression/README.md) and [`docs/advanced_sdf_compression.tex`](../../../docs/advanced_sdf_compression.tex). |
 
 ## Notes
 
@@ -30,4 +31,14 @@ GPU from these nodes.
 - A terminal cell promoted from an Empty/Solid centre fast path to Surface (its corner `resultSDF` crosses zero even though the shape centre test missed the surface) is a new surface of the current apply and receives the painter's material. Its paint gate uses the shape's own corner classification (`SDF::eval(r.shapeSDF)`), not the centre-overwritten `r.shapeType`, so coarse terrain/cliff cells never render with the invalid `-1` brush.
 - Workers must use their own `OctreeThreadContext`; the shape cache is generation-tagged so a new apply invalidates it without clearing storage.
 - Node addresses are recycled, so change collectors key on address and replace entries rather than comparing node versions.
-- See `docs/handbook/chapters/geometry/09-octree-and-meshing.tex` and `docs/specs/blender_export.md`.
+- See `docs/handbook/chapters/geometry/09-octree-and-meshing.tex`, `docs/specs/blender_export.md` and `docs/specs/sdf_compression.md`; the adaptive compression architecture/report lives in `docs/advanced_sdf_compression.tex`.
+
+## Adaptive compression boundary
+
+The compression subsystem under `compression/` consumes an immutable snapshot
+(`SdfSourceTree`) and keeps the original octree/raymarch table untouched as the
+exact fallback. Scene bundle V7 and the Blender sidecar v2 carry per-scene
+compression selection and optional compressed layer documents; the primary
+raymarch traversal remains the existing 96-byte node path (GPU compressed
+representation/packer and GLSL evaluation library are compiled and
+experimental; see the report limitations).

@@ -87,6 +87,8 @@ def parse_args():
         "grass": True,
         "sdf": True,
         "light": True,
+        "compression": None,
+        "compression_preset": None,
     }
     i = 0
     while i < len(args):
@@ -105,6 +107,10 @@ def parse_args():
             opts["sdf"] = False; i += 1
         elif a == "--no-light":
             opts["light"] = False; i += 1
+        elif a == "--compression" and i + 1 < len(args):
+            opts["compression"] = args[i + 1]; i += 2
+        elif a == "--compression-preset" and i + 1 < len(args):
+            opts["compression_preset"] = args[i + 1]; i += 2
         elif not a.startswith("--"):
             opts["target"] = a; i += 1
         else:
@@ -140,6 +146,77 @@ def load_config(path):
     cfg["_dir"] = os.path.dirname(os.path.abspath(path))
     cfg["_config_path"] = os.path.abspath(path)
     return cfg
+
+
+COMPRESSION_ALGORITHMS = ["Recursive", "Symbol", "Fourier", "Wavelet", "LowRank", "Hybrid"]
+COMPRESSION_PRESETS = ["Maximum Quality", "Balanced", "Maximum Compression", "Maximum Performance", "Custom"]
+
+
+def normalize_compression_config(cfg, opts):
+    """Validate/import the per-scene compression block exported by the engine.
+
+    Sidecar version 1 files had no compression block; they import with the
+    disabled Hybrid/Balanced default. Version 2 files carry the scene's chosen
+    algorithm, quality/LOD policy and measured statistics. CLI options can
+    override the algorithm/preset for downstream tooling without modifying the
+    scene sidecar.
+    """
+    raw = cfg.get("compression")
+    if raw is None:
+        raw = {"enabled": False, "algorithm": "Hybrid", "preset": "Balanced"}
+    if not isinstance(raw, dict):
+        raise SystemExit("invalid compression block in scene sidecar")
+    algorithm = str(raw.get("algorithm", "Hybrid"))
+    if algorithm not in COMPRESSION_ALGORITHMS:
+        raise SystemExit("unknown compression algorithm in sidecar: " + algorithm)
+    preset = str(raw.get("preset", "Balanced"))
+    if preset not in COMPRESSION_PRESETS:
+        raise SystemExit("unknown compression preset in sidecar: " + preset)
+    if opts.get("compression"):
+        algorithm = opts["compression"]
+        match = [a for a in COMPRESSION_ALGORITHMS if a.lower() == algorithm.lower()]
+        if not match:
+            raise SystemExit("unknown --compression algorithm: " + algorithm)
+        algorithm = match[0]
+    if opts.get("compression_preset"):
+        preset = opts["compression_preset"]
+        match = [p for p in COMPRESSION_PRESETS if p.lower() == preset.lower()]
+        if not match:
+            raise SystemExit("unknown --compression-preset: " + preset)
+        preset = match[0]
+    def number(key, default, low, high):
+        try:
+            value = float(raw.get(key, default))
+        except (TypeError, ValueError):
+            raise SystemExit("invalid compression field %s" % key)
+        if not math.isfinite(value) or value < low or value > high:
+            raise SystemExit("compression field %s out of range" % key)
+        return value
+    comp = dict(raw)
+    comp["enabled"] = bool(raw.get("enabled", False))
+    comp["algorithm"] = algorithm
+    comp["preset"] = preset
+    comp["maxSdfError"] = number("maxSdfError", 0.02, 1e-5, 2.0)
+    comp["maxSurfaceDisplacement"] = number("maxSurfaceDisplacement", 0.02, 1e-5, 2.0)
+    comp["maxNormalDeviationDegrees"] = number("maxNormalDeviationDegrees", 12.0, 0.1, 90.0)
+    comp["rmsErrorThreshold"] = number("rmsErrorThreshold", 0.01, 1e-5, 2.0)
+    comp["samplingDensity"] = int(number("samplingDensity", 8, 4, 32))
+    comp["maxCompressionDepth"] = int(number("maxCompressionDepth", 4, 0, 8))
+    comp["fourierMaxFrequency"] = int(number("fourierMaxFrequency", 4, 0, 15))
+    comp["fourierMaxTerms"] = int(number("fourierMaxTerms", 64, 1, 4096))
+    comp["waveletLevels"] = int(number("waveletLevels", 3, 1, 5))
+    comp["waveletThreshold"] = number("waveletThreshold", 0.004, 1e-6, 2.0)
+    comp["lowRankMaxRank"] = int(number("lowRankMaxRank", 4, 1, 32))
+    comp["lowRankTolerance"] = number("lowRankTolerance", 0.02, 1e-5, 2.0)
+    comp["symbolTolerance"] = number("symbolTolerance", 0.025, 1e-5, 2.0)
+    comp["minSavingsRatio"] = number("minSavingsRatio", 1.02, 0.0, 100.0)
+    comp["qualityWeightLambda"] = number("qualityWeightLambda", 2.0, 0.0, 1000.0)
+    comp["performanceWeightMu"] = number("performanceWeightMu", 0.15, 0.0, 1000.0)
+    comp["lodLevels"] = int(number("lodLevels", 4, 1, 8))
+    comp["maxScreenSpaceError"] = number("maxScreenSpaceError", 2.0, 0.01, 512.0)
+    comp["lodHysteresisBand"] = number("lodHysteresisBand", 0.15, 0.0, 1.0)
+    cfg["compression"] = comp
+    return comp
 
 
 # ---------------------------------------------------------------------------
@@ -1084,7 +1161,11 @@ def main():
     opts = parse_args()
     config_path = resolve_target(opts["target"])
     cfg = load_config(config_path)
+    compression = normalize_compression_config(cfg, opts)
     print("[octree-import] config:", config_path)
+    print("[octree-import] compression:", compression["algorithm"],
+          "preset=" + compression["preset"],
+          "enabled=" + str(compression["enabled"]).lower())
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -1150,6 +1231,10 @@ def main():
 
     scene["octree_export_config"] = config_path
     scene["octree_export_stats"] = json.dumps(cfg.get("stats", {}))
+    scene["sdf_compression_algorithm"] = compression["algorithm"]
+    scene["sdf_compression_preset"] = compression["preset"]
+    scene["sdf_compression_enabled"] = bool(compression["enabled"])
+    scene["sdf_compression_config"] = json.dumps(compression)
 
     if opts["save_blend"]:
         # Pack the extracted texture tiles into the .blend so the saved scene

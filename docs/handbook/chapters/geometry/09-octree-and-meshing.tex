@@ -872,3 +872,42 @@ after synchronization. The offline exporter never runs on the GPU and the
 runtime never reads meshes back to the host.
 \end{itemize}
 \end{invariantbox}
+
+\section{Adaptive SDF octree compression subsystem}
+
+A modular compression subsystem lives in \fpath{src/geometry/octree/compression/}.
+It keeps the original octree and the 96-byte raymarch node path as the exact
+authoritative fallback while adding a \code{SdfCompressedOctree} document made
+of placement-independent \code{SdfGeometryTemplate}s and compact
+\code{SdfSpatialInstance}s. Six strategies are implemented and selectable per
+scene: exact bottom-up recursive structural DAG deduplication, a descriptor-
+bucketed Symbol Dictionary with normalized geometry verification and reuse,
+sparse local DCT-II Fourier compression, sparse progressive 3D Haar wavelet
+compression, adaptive-rank matrix-SVD low-rank compression and a Hybrid engine
+that scores measured candidates with $J=R+\lambda D+\mu C$ (memory, geometric
+distortion, GPU evaluation cost), enforces mandatory error limits and a minimum
+savings ratio, splits regions up to \code{maxCompressionDepth}, and falls back
+to exact local original subtrees. Error evaluation measures maximum/RMS/
+surface-sensitive SDF error, normal deviation, gradient-projected surface
+displacement and Lipschitz estimates, exposing \code{conservativeStep} so
+ray stepping can subtract bounded approximation error. Progressive base plus
+quantized residual layers, screen-space LOD selection with hysteresis and a
+conservative boundary-consistency rule, Copy-on-Write template editing,
+incremental dirty-region recompression and a deterministic validated
+\code{SDFCMP01} codec complete the CPU architecture.
+
+Per-scene selection is stored on \code{Scene} (\code{sdfCompression()}), edited
+by \code{SdfCompressionWidget}, written into scene bundle V7 together with
+optional per-layer compressed documents (original octree streams remain the
+loaded fallback), and emitted as a sidecar version-2 \code{compression} block
+that \fpath{scripts/blender/octree_import.py} validates and imports. The GPU
+representation consists of a 64-byte header, 96-byte template/instance records,
+32-byte LOD descriptors and a flat payload word buffer packed in
+\fpath{src/geometry/octree/compression/gpu_types/}; the GLSL evaluation library
+and probe shader compile, but the primary raymarch traversal still dispatches
+the original node table (documented limitation, not a claimed complete GPU
+traversal). The full architecture, status taxonomy, mathematical contract,
+measured CPU benchmark (depth-2 analytic octree: LowRank/Hybrid 8.77$\times$,
+Wavelet 2.82$\times$, Symbol 3.19$\times$, 208 CPU checks passing) and remaining
+limitations are in \fpath{docs/advanced_sdf_compression.tex} and
+\fpath{docs/specs/sdf_compression.md}.

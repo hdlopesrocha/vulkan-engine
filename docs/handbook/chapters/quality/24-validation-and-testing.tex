@@ -416,3 +416,18 @@ A benchmark is only evidence after the log and harness are audited:
   device loss, stale timelines and missing captures before accepting any
   number.
 \end{itemize}
+
+\section{Adaptive SDF compression validation}
+
+\fpath{tests/sdf_compression_test.cpp} (runner
+\fpath{scripts/test_sdf_compression.sh}) adds 208 Vulkan-free checks covering
+recursive exact structural dedup, Symbol Dictionary matching, Fourier/Wavelet/
+LowRank/progressive reconstruction, hybrid optimizer error and minimum-savings
+enforcement, LOD/hysteresis, Copy-on-Write and incremental recompression,
+serialization corruption/cycle rejection, GPU table layout packing and
+per-scene config codec. The script also checks the compiled
+\code{SdfCompressionProbe.comp.spv} shader and Python compilation of the
+refactored Blender importer. \fpath{scripts/bench_sdf_compression.sh} records
+actual CPU memory/error/time measurements for all six algorithms under
+\fpath{logs/sdf-compression/benchmark.log}; the architecture report and
+limitations are in \fpath{docs/advanced_sdf_compression.tex}.

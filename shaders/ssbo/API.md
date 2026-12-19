@@ -157,3 +157,8 @@ The generator's descriptor set additionally binds storage images at 1–7 (RGBA3
 
 - `layout(std430, set = 0, binding = 46) readonly buffer ProceduralLabTable { ProceduralLabGpuTable proceduralLab; };`
 - `ProceduralLabGpuTable` (`shaders/types/ProceduralLabGpu.glsl`, CPU twin `src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp`, 215776 B): `uvec4 header`, `vec4 background`, `vec4 backgroundResponse`, `vec4 noiseA`, `vec4 noiseB`, `vec4 mapping`, `vec4 objectInvRotation`, `vec4 biome`, `ProceduralLabEntryGpu entries[8]` (each 336 B), `ProceduralSdfGraphGpu definitionGraphs[113]` (1760 B each) and `entryGraphs[8]` (1760 B each). All fields are read-only in shaders; the host updates modified header/entry slices into the persistent mapping.
+
+### `SdfCompressionTable.glsl` (set 2 binding 2)
+
+`layout(std430, set = 2, binding = 2) readonly buffer SdfCompressionTable { uint scWords[]; };`
+Flat word buffer packed by `SdfCompressedGpuPacker` (`SdfCompressedGpuTable::serializeWords()`): 64-byte header (16 words), 96-byte templates (24 words each), 96-byte instances (24 words), 32-byte LOD descriptors (8 words), then payload words at `header.payloadOffsetWords`. Mirrors `shaders/types/SdfCompressionGpu.glsl`. Experimental GPU path; the original raymarch node/root buffers remain authoritative.

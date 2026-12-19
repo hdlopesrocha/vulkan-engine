@@ -96,3 +96,13 @@ Packed pool element layout — 64 B `Vertex`, 4 x `vec4` ([`Vertex.hpp`](../../.
 - `OctreeDerive.comp` is idempotent once per table revision and needs no atomics: it writes `meta.x` (resolved material, procedural MSB preserved), `hsv1.z` (`1 / Lipschitz bound`, floor `1e-3`) and sets `meta.w |= RM_FLAG_PAYLOAD`. The 96 B node-record size is unchanged. Records that predate the pass keep the fragment-side centre classifier.
 - Brush indices may be negative procedural values (MSB set). `OctreeTriangles.comp` checks top-level participation with `brushIsValid()` (negative procedural valid, DISCARD invalid), resolves LAND/NORMAL sentinels through `brushBaseIndex()` and re-applies the procedural MSB in `nodeResolvedBrush()` / `resolveLandBrush()`; the packed vertex payload stores the full `int` brush bits unchanged.
 - Related: [`README.md`](README.md), [`../API.md`](../API.md), [`../../includes/octree/README.md`](../../includes/octree/README.md), [`../../../services/OctreeTopologyCompute.cpp`](../../../services/OctreeTopologyCompute.cpp), [`../../../docs/handbook/chapters/geometry/09-octree-and-meshing.tex`](../../../docs/handbook/chapters/geometry/09-octree-and-meshing.tex), [`../../../docs/handbook/chapters/geometry/10-octree-raymarcher.tex`](../../../docs/handbook/chapters/geometry/10-octree-raymarcher.tex).
+
+## `SdfCompressionProbe.comp`
+
+Compile-level probe for the experimental compressed-SDF GPU evaluation
+library (`shaders/includes/octree/SdfCompression.glsl`): includes the library,
+reads the flat compressed table at set 2 binding 2, evaluates one instance per
+invocation and writes `scConservativeStep(distance, header.errorBounds.x, 1.0)`
+to a probe output buffer. Its SPIR-V artifact is checked by
+`scripts/test_sdf_compression.sh`; it is not attached to the shipped raymarch
+renderer.

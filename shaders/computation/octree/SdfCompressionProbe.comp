@@ -1,0 +1,16 @@
+#version 450
+// GPU compile-level validation for the compressed SDF evaluation library.
+// Evaluates one instance and emits a conservative distance term. The real
+// raymarch integration keeps the original node path as the default; this probe
+// pins the shader contract and validates SPIR-V compilation.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+layout(std430, set = 0, binding = 0) writeonly buffer SdfCompressionProbeOut {
+    float probeValues[];
+};
+#include "octree/SdfCompression.glsl"
+void main() {
+    const uint idx = gl_GlobalInvocationID.x;
+    const float d = scEvaluateInstance(idx % max(scReadHeader().instanceCount, 1u),
+                                       vec3(0.0));
+    probeValues[idx] = scConservativeStep(d, scReadHeader().errorBounds.x, 1.0);
+}

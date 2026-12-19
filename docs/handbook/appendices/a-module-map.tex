@@ -250,3 +250,16 @@ Path & Responsibility \\
 \fpath{logs/} & Local runtime/build logs: shared \code{build.log}/\code{run.log}, commit-message archives, and one folder per task for test captures/logs/CSV; only \code{README.md} tracked. \\
 \bottomrule
 \end{longtable}
+
+\section{Adaptive SDF compression module map}
+\fpath{src/geometry/octree/compression/} owns the adaptive compression data
+model, algorithms, optimizer, error/LOD evaluator, CoW/incremental editor,
+serializer and GPU table packer; \fpath{compression/gpu_types/} mirrors the
+flat GPU records; \fpath{shaders/includes/octree/SdfCompression.glsl},
+\fpath{shaders/types/SdfCompressionGpu.glsl},
+\fpath{shaders/ssbo/SdfCompressionTable.glsl} and
+\fpath{shaders/computation/octree/SdfCompressionProbe.comp} provide the
+experimental GPU evaluation path. \fpath{src/ui/widgets/SdfCompressionWidget.*}
+exposes per-scene selection; \fpath{docs/advanced_sdf_compression.tex} is the
+architecture report and \fpath{docs/specs/sdf_compression.md} the integration
+specification.

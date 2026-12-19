@@ -208,3 +208,16 @@ None.
 - Stored `lod`/`chunkLod` are `+1` shifted (`0` = unset); `heightRootToChunk`, `isChunkNode` and the walker use that representation consistently.
 - The CPU triangle walker is the offline reference used by `src/world/scenes/export/BlenderExport.cpp`; runtime chunk vertices are written by `shaders/computation/octree/OctreeTriangles.comp` through `src/render/passes/octree/OctreeTopologyCompute`. Keep the topology rules in sync with the shader.
 - Parent API: [../math/API.md](../math/API.md) and [../math/geometry/API.md](../math/geometry/API.md). Consumers: [../services/API.md](../services/API.md), [../server/API.md](../server/API.md). Design notes: [../docs/handbook/chapters/geometry/09-octree-and-meshing.tex](../docs/handbook/chapters/geometry/09-octree-and-meshing.tex), [../docs/specs/blender_export.md](../docs/specs/blender_export.md).
+
+## Adaptive compression subsystem (`compression/`)
+
+The adaptive compression subsystem lives in `compression/` with its own
+[README](compression/README.md) and [API](compression/API.md). It snapshots an
+octree to `SdfSourceTree`, builds `SdfCompressedOctree` template/instance
+documents with exact recursive structural dedup, Symbol Dictionary, Fourier,
+Wavelet, LowRank, progressive residuals and hybrid rate-distortion selection,
+and provides error/LOD evaluation, Copy-on-Write/incremental editing, validated
+serialization and GPU table packing. The original octree and 96-byte raymarch
+node table remain the authoritative fallback; full GPU traversal dispatch of
+compressed templates is not yet enabled (see
+`docs/advanced_sdf_compression.tex`).

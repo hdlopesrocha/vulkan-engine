@@ -6,6 +6,8 @@
 #include "src/world/scenes/BiomeForestBuilder.hpp"
 #include "src/geometry/octree/raymarch/OctreeRaymarchTable.hpp"
 #include "src/geometry/octree/OctreeFile.hpp"
+#include "src/geometry/octree/compression/SdfCompressedSerializer.hpp"
+#include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
 #include "src/geometry/octree/OctreeSerialized.hpp"
 #include "src/geometry/octree/OctreeNode.hpp"
 #include "src/geometry/octree/OctreeAllocator.hpp"
@@ -61,7 +63,12 @@ constexpr uint32_t kSceneBundleVersionV5 = 5;
 // earlier Settings fields keep their byte offsets). Older bundles remain
 // readable; their shorter Settings tail is zero/default-initialized.
 constexpr uint32_t kSceneBundleVersionV6 = 6;
-constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV6;
+// V7: appends the per-scene SDF compression config block and, when enabled,
+// one serialized SdfCompressedOctree per non-global layer after the raw
+// Settings blob. The original octree streams remain the exact fallback and
+// older V1..V6 bundles stay readable.
+constexpr uint32_t kSceneBundleVersionV7 = 7;
+constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV7;
 
 bool cubeIntersectsCube(const glm::vec3& aMin, const glm::vec3& aMax, const glm::vec3& bMin, const glm::vec3& bMax) {
     for (int i = 0; i < 3; ++i) {
@@ -1884,6 +1891,68 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
         raw.write(reinterpret_cast<const char*>(settings), sizeof(Settings));
     }
 
+    // V7 per-scene compression configuration and optional compressed layer
+    // documents. Compression is opt-in per scene; when off only the config
+    // block (with zero compressed layers) is appended.
+    SdfCompressionConfig compression = sdfCompression();
+    compression.sanitize();
+    compression.write(raw);
+    SdfCompressionStats compressionSummary;
+    compressionSummary.sourceNodes = 0;
+    compressionSummary.originalBytes = 0;
+    compressionSummary.compressedBytes = 0;
+    compressionSummary.compressionRatio = 1.0;
+    std::vector<std::vector<uint8_t>> compressedLayerBytes;
+    if (compression.enabled) {
+        compressedLayerBytes.resize(layerCount);
+        for (uint32_t i = 0; i < layerCount; ++i) {
+            if (!trees[i] || !trees[i]->root) continue;
+            SdfCompressedOctree doc = SdfCompressionEngine::compress(*trees[i], compression);
+            std::string serializeError;
+            if (!SdfCompressedSerializer::serialize(doc, compressedLayerBytes[i],
+                                                    &serializeError)) {
+                std::cerr << "[LocalScene::save] compression serialize warning for layer "
+                          << i << ": " << serializeError << std::endl;
+                compressedLayerBytes[i].clear();
+                continue;
+            }
+            compressionSummary.sourceNodes += doc.stats.sourceNodes;
+            compressionSummary.surfaceSourceNodes += doc.stats.surfaceSourceNodes;
+            compressionSummary.originalBytes += doc.stats.originalBytes;
+            compressionSummary.compressedBytes += doc.stats.compressedBytes;
+            compressionSummary.uniqueTemplates += doc.stats.uniqueTemplates;
+            compressionSummary.compressedInstances += doc.stats.compressedInstances;
+            compressionSummary.maxSdfError = std::max(compressionSummary.maxSdfError,
+                                                      doc.stats.maxSdfError);
+            compressionSummary.rmsSdfError = std::max(compressionSummary.rmsSdfError,
+                                                      doc.stats.rmsSdfError);
+            compressionSummary.maxSurfaceDisplacement = std::max(
+                compressionSummary.maxSurfaceDisplacement, doc.stats.maxSurfaceDisplacement);
+            compressionSummary.maxNormalDeviationDegrees = std::max(
+                compressionSummary.maxNormalDeviationDegrees, doc.stats.maxNormalDeviationDegrees);
+        }
+        if (compressionSummary.compressedBytes > 0u) {
+            compressionSummary.compressionRatio =
+                static_cast<double>(compressionSummary.originalBytes) /
+                static_cast<double>(compressionSummary.compressedBytes);
+        }
+    }
+    setSdfCompressionStats(compressionSummary);
+    uint32_t compressedLayerCount = 0;
+    for (const auto& bytes : compressedLayerBytes)
+        if (!bytes.empty()) ++compressedLayerCount;
+    raw.write(reinterpret_cast<const char*>(&compressedLayerCount),
+              sizeof(compressedLayerCount));
+    for (uint32_t i = 0; i < compressedLayerBytes.size(); ++i) {
+        if (compressedLayerBytes[i].empty()) continue;
+        const uint64_t byteCount = compressedLayerBytes[i].size();
+        raw.write(reinterpret_cast<const char*>(&i), sizeof(i));
+        raw.write(reinterpret_cast<const char*>(&byteCount), sizeof(byteCount));
+        raw.write(reinterpret_cast<const char*>(compressedLayerBytes[i].data()),
+                  static_cast<std::streamsize>(byteCount));
+    }
+    compressedLayers_.clear();
+
     std::istringstream input(raw.str());
     gzipCompressToOfstream(input, file);
     file.close();
@@ -1899,6 +1968,7 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
     // stamp octrees that are no longer in the scene.
     stopSceneForestDrain();
     clearPendingEnvironment();
+    compressedLayers_.clear();
     std::ifstream file(filePath, std::ios::binary);
     if (!file) {
         std::cerr << "LocalScene::load() Error opening file: " << filePath << std::endl;
@@ -1918,9 +1988,17 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
         header.version != kSceneBundleVersionV3 &&
         header.version != kSceneBundleVersionV4 &&
         header.version != kSceneBundleVersionV5 &&
-        header.version != kSceneBundleVersionV6) {
+        header.version != kSceneBundleVersionV6 &&
+        header.version != kSceneBundleVersionV7) {
         std::cerr << "LocalScene::load() Unsupported bundle version " << header.version << " in " << filePath << std::endl;
         return;
+    }
+
+    if (header.version < kSceneBundleVersionV7) {
+        // Older bundles carry no compression selection: restore defaults so a
+        // per-scene compression policy never leaks across scene loads.
+        setSdfCompression(SdfCompressionConfig{});
+        setSdfCompressionStats(SdfCompressionStats{});
     }
 
     if (header.version == kSceneBundleVersionV1) {
@@ -2081,6 +2159,75 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
         raw.clear();
         if (got > 0 && settings) {
             *settings = loadedSettings;
+        }
+    }
+
+    if (header.version >= kSceneBundleVersionV7) {
+        SdfCompressionConfig loadedConfig;
+        if (!loadedConfig.read(raw)) {
+            std::cerr << "[LocalScene::load] invalid compression config block in "
+                      << filePath << "; keeping defaults/current config" << std::endl;
+        } else {
+            setSdfCompression(loadedConfig);
+        }
+        uint32_t compressedLayerCount = 0;
+        raw.read(reinterpret_cast<char*>(&compressedLayerCount),
+                 sizeof(compressedLayerCount));
+        if (!raw || compressedLayerCount > 64u) {
+            std::cerr << "[LocalScene::load] invalid compressed layer count in "
+                      << filePath << "; keeping original octrees" << std::endl;
+            raw.clear();
+        } else {
+            SdfCompressionStats summary;
+            for (uint32_t i = 0; i < compressedLayerCount; ++i) {
+                uint32_t layerIndex = 0;
+                uint64_t byteCount = 0;
+                raw.read(reinterpret_cast<char*>(&layerIndex), sizeof(layerIndex));
+                raw.read(reinterpret_cast<char*>(&byteCount), sizeof(byteCount));
+                if (!raw || byteCount > (1ull << 30u)) {
+                    std::cerr << "[LocalScene::load] truncated compressed layer block in "
+                              << filePath << "; original octrees remain authoritative"
+                              << std::endl;
+                    raw.clear();
+                    break;
+                }
+                std::vector<uint8_t> bytes(static_cast<size_t>(byteCount));
+                if (byteCount > 0)
+                    raw.read(reinterpret_cast<char*>(bytes.data()),
+                             static_cast<std::streamsize>(byteCount));
+                if (!raw) {
+                    std::cerr << "[LocalScene::load] truncated compressed layer bytes in "
+                              << filePath << std::endl;
+                    raw.clear();
+                    break;
+                }
+                SdfCompressedOctree imported;
+                std::string importError;
+                if (!SdfCompressedSerializer::deserialize(bytes.data(), bytes.size(),
+                                                          imported, &importError)) {
+                    std::cerr << "[LocalScene::load] rejected compressed layer " << i
+                              << " (layer " << layerIndex << "): " << importError
+                              << "; falling back to original octree" << std::endl;
+                    continue;
+                }
+                summary.sourceNodes += imported.stats.sourceNodes;
+                summary.surfaceSourceNodes += imported.stats.surfaceSourceNodes;
+                summary.originalBytes += imported.stats.originalBytes;
+                summary.compressedBytes += imported.stats.compressedBytes;
+                summary.uniqueTemplates += imported.stats.uniqueTemplates;
+                summary.compressedInstances += imported.stats.compressedInstances;
+                summary.maxSdfError = std::max(summary.maxSdfError,
+                                               imported.stats.maxSdfError);
+                summary.rmsSdfError = std::max(summary.rmsSdfError,
+                                               imported.stats.rmsSdfError);
+                compressedLayers_.push_back(std::move(imported));
+            }
+            if (summary.compressedBytes > 0u) {
+                summary.compressionRatio =
+                    static_cast<double>(summary.originalBytes) /
+                    static_cast<double>(summary.compressedBytes);
+                setSdfCompressionStats(summary);
+            }
         }
     }
 

@@ -225,3 +225,14 @@ Budget constants: `RM_STEP_ETA 0.98`, `RM_MAX_STEPS 1024` (default `pc.primarySt
 - Optional transport debug views 134–137: `TransportLayers` (layer-count/remaining transmittance), `TransportContribution` (termination/opacity/first rejection count), `TransportMedium` (post adaptive segment usage/extinction/flags) and `TransportTraversal` (march iterations/layer count/flags). Their per-pixel counters update only when the view is active; trace/telemetry compile diagnostics out via `OCTREE_NO_TRANSPORT_DEBUG`.
 - `rmDebugIterations` is per-invocation telemetry. The split trace is the only path that persists it (record `meta.w`); the shading pass restores it for `DEBUG_MODE_PRIMARY_MARCH_ITERATIONS`, while the telemetry-only entry point reads its own global directly (that is what `needsMarchTelemetry()` guards).
 - Related API: [`../brush/API.md`](../brush/API.md), [`../solid/API.md`](../solid/API.md), [`../weather/API.md`](../weather/API.md), [`../physics/API.md`](../physics/API.md), [`../../types/API.md`](../../types/API.md), [`../../../docs/handbook/chapters/geometry/10-octree-raymarcher.tex`](../../../docs/handbook/chapters/geometry/10-octree-raymarcher.tex), [`../../../docs/specs/raymarch-displacement.md`](../../../docs/specs/raymarch-displacement.md).
+
+## Compressed SDF evaluation (`SdfCompression.glsl`)
+
+Included by `shaders/computation/octree/SdfCompressionProbe.comp` (and ready
+for future traversal integration); requires `SdfCompressionTable.glsl`
+(set 2 binding 2) and `SdfCompressionGpu.glsl`.
+- `uint scWord(uint)`, `float scFloatWord(uint)`, `vec4 scVec4At(uint)`
+- `SdfCompressedGpuHeader scReadHeader()`, `SdfCompressedGpuTemplate scReadTemplate(uint)`, `SdfCompressedGpuInstance scReadInstance(uint)`
+- `float scDenseAt(...)`, `float scEvaluateFourier(...)`, `float scEvaluateLowRank(...)`, `float scEvaluateStructural(...)`, `float scEvaluateTemplate(uint, vec3)`, `float scEvaluateInstance(uint, vec3)`
+- `vec3 scRotateByQuat(...)`, `scWorldToLocal(...)`, `scLocalToWorld(...)`, `scConservativeWorldDistance(...)`, `scWorldNormalFromLocal(...)`
+- `float scConservativeStep(float approximateDistance, float errorBound, float lipschitzBound)` — max safe step from bounded error and Lipschitz metadata.

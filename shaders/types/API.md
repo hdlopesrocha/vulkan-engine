@@ -91,3 +91,11 @@ Canonical layout headers require no other include:
 - `ProceduralSdfGraphGpu` (1760 B): `uvec4 header` (node count, base id, version, output node), `vec4 params` (macro/medium/micro scale, flags), `ProceduralSdfGraphMaterialGpu materials[6]`, `ProceduralSdfGraphNodeGpu nodes[24]`.
 - `ProceduralLabEntryGpu` (336 B): 288 B `ProceduralTextureParamsGpu params`, `coverage` (normalized weight, mapping scale, intensity, softness), `identity` (instance id, base, variation, enabled), `region` (biome start/end/intensity/softness).
 - `ProceduralLabGpuTable` (215776 B): 128 B header+biome block, `entries[8]`, `definitionGraphs[113]`, `entryGraphs[8]` (offsets 0/128/2816/201696).
+
+## Compressed SDF GPU table (`SdfCompressionGpu.glsl`)
+
+- `SdfCompressedGpuHeader` — 64 B: `magic`, `version`, `templateCount`, `instanceCount`, `lodCount`, `payloadWordCount`, `payloadOffsetWords`, `flags`, `errorBounds`, `reserved`.
+- `SdfCompressedGpuTemplate` — 96 B: `kind`, `encoding` (0 dense, 1 structural, 2 Fourier, 3 low-rank, 4 decoded dense), payload/lod offsets, resolution, flags, error/eval/bounds vectors.
+- `SdfCompressedGpuLod` — 32 B: level/kind/payload metadata and max/RMS/surface error/gpu cost.
+- `SdfCompressedGpuInstance` — 96 B: template id, LOD level, brush/texture ids, position/scale/rotation quaternion, material data and HSV.
+- Constants `SC_HEADER_WORDS=16`, `SC_TEMPLATE_WORDS=24`, `SC_LOD_WORDS=8`, `SC_INSTANCE_WORDS=24` and encoding enums. CPU twins live in `src/geometry/octree/compression/gpu_types/` and are byte-for-byte packed into `SdfCompressionTable.glsl`.

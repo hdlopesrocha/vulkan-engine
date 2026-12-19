@@ -14,6 +14,8 @@
 #include "src/geometry/octree/topology/OctreeTopologyTypes.hpp"
 #include "src/world/lighting/LightCollection.hpp"
 #include "src/world/scenes/SceneEnvironment.hpp"
+#include "src/geometry/octree/compression/SdfCompressionConfig.hpp"
+#include "src/geometry/octree/compression/SdfCompressionStats.hpp"
 
 // Dynamic scene layers: each Scene owns a list of Layer objects, and each
 // Layer owns its octree + renderer selection (src/world/layers/Layer.hpp). Layer ids are
@@ -120,6 +122,20 @@ public:
     virtual SceneEnvironment& environment() = 0;
     virtual const SceneEnvironment& environment() const = 0;
 
+    // Per-scene SDF compression configuration and latest statistics. Persisted
+    // by LocalScene's scene bundle (V7) and exported in the Blender sidecar so
+    // each scene independently chooses its representation and error/LOD policy.
+    SdfCompressionConfig& sdfCompression() { return sdfCompressionConfig_; }
+    const SdfCompressionConfig& sdfCompression() const { return sdfCompressionConfig_; }
+    void setSdfCompression(const SdfCompressionConfig& config) {
+        sdfCompressionConfig_ = config;
+        sdfCompressionConfig_.sanitize();
+    }
+    const SdfCompressionStats& sdfCompressionStats() const { return sdfCompressionStats_; }
+    void setSdfCompressionStats(const SdfCompressionStats& stats) {
+        sdfCompressionStats_ = stats;
+    }
+
     // App-owned layers shared by every scene (the procedural tree layers).
     // They appear in the positional list as well; this accessor exposes only
     // that subset so the Layers widget can group them. Scenes without globals
@@ -210,4 +226,7 @@ public:
     virtual glm::vec3 lodRootMin(const Layer& layer) const;
     // Edge length of the layer's octree root cube (0 when there is no tree).
     virtual float lodRootSize(const Layer& layer) const;
+private:
+    SdfCompressionConfig sdfCompressionConfig_;
+    SdfCompressionStats sdfCompressionStats_;
 };

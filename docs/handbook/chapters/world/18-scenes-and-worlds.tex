@@ -501,7 +501,7 @@ through the late-binding drain.
 
 \paragraph{Scene bundles.}
 \code{LocalScene::save()} writes a versioned binary \file{.scene} bundle and
-\code{load()} reads every version from V1 through the current V6. The header
+\code{load()} reads every version from V1 through the current V7. The header
 contains a magic tag and version; after it the format appends blocks in a
 fixed order so older readers can stop at the tail they know:
 
@@ -523,6 +523,14 @@ fixed order so older readers can stop at the tail they know:
   the end of this blob; older V1--V5 tails remain readable into
   default-initialized appended fields.
 \end{enumerate}
+
+V7 appends the per-scene SDF compression config block (magic \code{SCFG}) after
+the Settings blob, followed by a compressed-layer count and, when the scene has
+compression enabled, one serialized \code{SDFCMP01} document per non-global
+layer. The original octree streams are always kept as the exact fallback;
+V1--V6 bundles reset compression to its disabled defaults. The Blender export
+sidecar version 2 carries the same per-scene compression selection and stats,
+and the Blender importer validates and imports that block.
 
 V2 bundles that still carry the nine legacy tree layers at positions 3..11
 consumed those streams and discarded them; V3 omits the legacy tree layers
