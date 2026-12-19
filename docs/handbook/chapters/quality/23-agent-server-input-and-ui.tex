@@ -510,7 +510,14 @@ rebinds the active scene's light collection, weather system, Light widget and
 radial menu on every switch. A scene tab keeps its own light and weather
 configuration across switches; \code{LocalScene} saves/loads V6 bundles with
 the light collection and complete environment document appended before the raw
-Settings blob, so older bundles remain readable.
+Settings blob, so older bundles remain readable. The scene tab strip mirrors
+the manager's active tab one-way through
+\code{ImGuiTabItemFlags_SetSelected} and only queues a
+\code{SwitchSceneTabCommand} on an actual mouse press. Because ImGui's selected
+tab lags a programmatic switch (new tab creation, menu or agent switch), using
+\code{BeginTabItem}'s return value as a switch request would echo back and
+ping-pong two tabs every frame, discarding the active raymarch table and
+restoring the other tab's camera on each switch.
 
 The scene-window workspace turns the tab bar into a tiled multi-scene
 switcher. \code{SceneWindowLayout} is a pure binary split tree with stable

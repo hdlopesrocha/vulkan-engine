@@ -6320,8 +6320,20 @@ public:
                         bool open = true;
                         const ImGuiTabItemFlags itemFlags =
                             forceSelect ? ImGuiTabItemFlags_SetSelected : 0;
-                        if (ImGui::BeginTabItem(label, &open, itemFlags)) {
+                        const bool selected =
+                            ImGui::BeginTabItem(label, &open, itemFlags);
+                        const bool clicked = ImGui::IsItemClicked();
+                        if (selected) {
                             uiActiveTab_ = i;
+                            ImGui::EndTabItem();
+                        }
+                        // Only a real mouse press may request a scene switch.
+                        // ImGui's selected tab lags SceneManager::activeIndex_
+                        // during programmatic switches (new tab, menu/agent
+                        // switch); echoing BeginTabItem's selection back as a
+                        // SwitchSceneTabCommand makes two tabs ping-pong every
+                        // frame and discards the active scene's raymarch table.
+                        if (clicked && open && i != activeTab) {
                             // In window mode the tab bar is the scene switcher:
                             // selecting a minimized scene reopens its tiled pane.
                             // Selecting an already-open pane only focuses the
@@ -6330,15 +6342,16 @@ public:
                             if (!sceneWindowLayout_.empty()) {
                                 if (sceneWindowLayout_.contains(tab)) {
                                     sceneWindowLayout_.focus(tab);
-                                    if (ImGui::IsItemClicked() && i != activeTab)
-                                        commandManager.queue(std::make_shared<SwitchSceneTabCommand>(i));
-                                } else if (ImGui::IsItemClicked()) {
+                                    commandManager.queue(std::make_shared<SwitchSceneTabCommand>(i));
+                                } else {
                                     openSceneWindow(tab);
                                 }
-                            } else if (i != activeTab) {
+                            } else {
                                 commandManager.queue(std::make_shared<SwitchSceneTabCommand>(i));
                             }
-                            ImGui::EndTabItem();
+                        } else if (selected && !sceneWindowLayout_.empty() &&
+                                   sceneWindowLayout_.contains(tab)) {
+                            sceneWindowLayout_.focus(tab);
                         }
                         if (!open) {
                             if (sceneWindowLayout_.contains(tab))

@@ -50,6 +50,14 @@ scene loading.
   [docs/specs/agent-api.md](../docs/specs/agent-api.md)).
 - `BenchCameraController` holds the start pose while content is still building
   (`update(..., frozen)`), so A/B runs align on the ready period.
+- Scene tab switching is click-driven: the tab strip queues
+  `SwitchSceneTabCommand` only for a real mouse press and uses
+  `ImGuiTabItemFlags_SetSelected` one-way to mirror `SceneManager::activeIndex_`
+  into ImGui. Never translate `BeginTabItem` returning true into a switch
+  request; the lagging ImGui selection would echo back during programmatic
+  switches and ping-pong two tabs, discarding the active raymarch table and
+  restoring the other tab's camera every frame. See
+  [docs/specs/scene-windows.md](../../docs/specs/scene-windows.md).
 - `DropletController::destroy()` drops only the simulation on a scene or tab
   change; `shutdown()` also releases the renderer. See
   [docs/specs/water_droplets.md](../docs/specs/water_droplets.md).

@@ -24,6 +24,15 @@ titles, and the tiles start directly under the menu bar. Minimized scenes stay
 alive in the scene manager; use **View > Scenes** to reopen them. When every
 pane is minimized/closed, the normal tab strip returns.
 
+The tab strip only queues `SwitchSceneTabCommand` on an actual mouse press on a
+tab. ImGui's selected tab lags `SceneManager::activeIndex_` whenever a switch is
+programmatic (new tab creation, menu/agent scene switch, content-load fallback),
+so `ImGuiTabItemFlags_SetSelected` is used one-way to synchronise the strip to
+the engine tab and never echoed back as a user switch. Treating the lagging
+selection as a switch request makes two tabs ping-pong every frame, repeatedly
+joining and discarding the active scene's raymarch build and restoring each
+tab's camera.
+
 ## Rendering
 
 The engine's `SceneRenderer` is a single-scene stack: one world, one octree
