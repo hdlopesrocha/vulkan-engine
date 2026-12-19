@@ -3,6 +3,9 @@
 #include <cstdint>
 
 // 32-byte LOD descriptor mirrored by SdfCompressedGpuLod in GLSL.
+// `kind` stores SdfCompressedGpuEncoding. Payload offsets are relative to the
+// table payload start and cover the template payload slice needed at this LOD;
+// Wavelet/Progressive LODs select `level` from their payload bands/layers.
 struct SdfCompressedGpuLod {
     uint32_t level = 0;
     uint32_t kind = 0;

@@ -38,12 +38,25 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
 
 if [ "${SDF_COMPRESSION_SKIP_GPU:-0}" != "1" ]; then
     for shader in \
-        bin/shaders/computation/octree/SdfCompressionProbe.comp.spv; do
+        bin/shaders/computation/octree/SdfCompressionProbe.comp.spv \
+        bin/shaders/computation/octree/SdfCompressionValidation.comp.spv \
+        bin/shaders/renderer/octree/OctreeRaymarchTraceCompressedFlat.frag.spv \
+        bin/shaders/renderer/octree/OctreeRaymarchShadeCompressedFlat.frag.spv \
+        bin/shaders/renderer/octree/OctreeRaymarchWaterShadeCompressedFlat.frag.spv \
+        bin/shaders/renderer/octree/OctreeRaymarchTelemetryCompressedFlat.frag.spv \
+        bin/shaders/renderer/octree/OctreeRaymarchTraceCompressed.frag.spv \
+        bin/shaders/renderer/octree/OctreeRaymarchShadeCompressed.frag.spv \
+        bin/shaders/renderer/octree/OctreeRaymarchWaterShadeCompressed.frag.spv \
+        bin/shaders/renderer/octree/OctreeRaymarchTelemetryCompressed.frag.spv; do
         if [ ! -f "$shader" ]; then
             echo "FAIL: missing compiled shader $shader (run 'make -j8 debug' or make shaders)" >&2
             exit 1
         fi
     done
+    # Actual Vulkan validation of every native encoding, LOD samples and
+    # combined scene-root dispatch (GPU skipped explicitly with
+    # SDF_COMPRESSION_SKIP_GPU=1).
+    scripts/test_sdf_compression_gpu.sh > /dev/null
 fi
 python3 -m py_compile scripts/blender/octree_import.py
 echo "sdf_compression_test: GPU shader/importers check passed"

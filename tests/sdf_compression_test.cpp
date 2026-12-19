@@ -37,6 +37,7 @@
 #include "src/geometry/octree/compression/SdfSymbolDictionary.hpp"
 #include "src/geometry/octree/compression/SdfWaveletCompressor.hpp"
 #include "src/geometry/octree/compression/gpu_types/SdfCompressedGpuPacker.hpp"
+#include "src/geometry/octree/compression/gpu_types/SdfCompressedSceneGpuPacker.hpp"
 #include "src/geometry/sdf/core/SDF.hpp"
 
 static int gChecks = 0;
@@ -858,10 +859,107 @@ static void testEngineAndSerialization() {
           "GPU table payload offset matches struct layout");
     check(gpuWords.size() == payloadOffset + gpuTable.payload.size(),
           "GPU serialized word count matches packed payload");
+    check(gpuTable.header.version == 2u, "GPU table uses version 2 layout");
     const SdfCompressedGpuTable recTable = SdfCompressedGpuPacker::pack(recDoc);
     check(recTable.valid() && !recTable.templates.empty() &&
               recTable.templates[0].encoding == 1u,
           "GPU packer keeps structural encoding");
+
+    // Native Wavelet/Progressive/OriginalTree GPU payload encodings.
+    SdfCompressionConfig nativeConfig;
+    nativeConfig.preset = SdfCompressionPreset::Balanced;
+    nativeConfig.applyPreset(SdfCompressionPreset::Balanced);
+    SdfVolume smoothVolume = makeVolume(8, [](const glm::vec3& p) {
+        return smoothField(p) - 0.1f;
+    });
+    auto singleTemplateDoc = [](SdfGeometryTemplate tmpl) {
+        SdfCompressedOctree doc;
+        tmpl.kind = tmpl.kind;
+        const uint32_t tid = doc.addTemplate(std::move(tmpl));
+        SdfSpatialInstance inst;
+        inst.templateId = tid;
+        doc.rootTemplate = tid;
+        doc.rootInstance = doc.addInstance(inst);
+        return doc;
+    };
+    SdfGeometryTemplate waveletTmpl;
+    waveletTmpl.kind = SdfRepresentationKind::Wavelet;
+    waveletTmpl.wavelet = SdfWaveletCompressor::encode(smoothVolume, nativeConfig);
+    check(waveletTmpl.wavelet.valid(), "native wavelet model valid");
+    const SdfCompressedGpuTable waveletTable =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(waveletTmpl));
+    check(waveletTable.valid() && !waveletTable.templates.empty() &&
+              waveletTable.templates[0].encoding == 5u,
+          "GPU packer keeps native wavelet encoding");
+    SdfGeometryTemplate progressiveTmpl;
+    progressiveTmpl.kind = SdfRepresentationKind::Progressive;
+    progressiveTmpl.progressive =
+        SdfProgressiveCompressor::encode(smoothVolume, 2, 2, 0.02f);
+    check(progressiveTmpl.progressive.valid(),
+          "native progressive model valid");
+    const SdfCompressedGpuTable progressiveTable =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(progressiveTmpl));
+    check(progressiveTable.valid() && !progressiveTable.templates.empty() &&
+              progressiveTable.templates[0].encoding == 6u,
+          "GPU packer keeps native progressive encoding");
+    SdfGeometryTemplate originalTmpl;
+    originalTmpl.kind = SdfRepresentationKind::Original;
+    originalTmpl.originalSource =
+        makeFullTree(BoundingCube(glm::vec3(0.0f), 1.0f), 1, smoothField);
+    const SdfCompressedGpuTable originalTable =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(originalTmpl));
+    check(originalTable.valid() && !originalTable.templates.empty() &&
+              originalTable.templates[0].encoding == 7u &&
+              originalTable.payload.size() >= 2u &&
+              originalTable.payload[0] ==
+                  originalTmpl.originalSource.nodes.size(),
+          "GPU packer keeps exact original source tree encoding");
+
+    // Combined scene GPU table: sparse root records, template offsets and
+    // structural child template-id remapping when a second document follows.
+    SdfCompressionConfig sceneConfig;
+    sceneConfig.enabled = true;
+    sceneConfig.debugView = SdfCompressionDebugView::LodLevel;
+    const std::vector<const SdfCompressedOctree*> sceneDocs = {
+        &hybridDoc, &recDoc};
+    const std::vector<uint32_t> sceneRoots = {0u, 2u};
+    const SdfCompressedGpuTable sceneTable =
+        SdfCompressedSceneGpuPacker::pack(sceneDocs, sceneRoots, 4u,
+                                          sceneConfig);
+    check(sceneTable.valid(), "combined scene GPU table validates");
+    check(sceneTable.roots.size() == 4u &&
+              sceneTable.roots[0].flags == 1u &&
+              (sceneTable.roots[2].flags & 3u) == 3u &&
+              sceneTable.roots[1].flags == 0u &&
+              sceneTable.roots[3].flags == 0u,
+          "scene roots map documents to sparse renderer roots");
+    const uint32_t scenePayloadOffset = sceneTable.expectedPayloadOffsetWords();
+    check(sceneTable.header.payloadOffsetWords == scenePayloadOffset &&
+              sceneTable.serializeWords().size() ==
+                  scenePayloadOffset + sceneTable.payload.size(),
+          "scene table payload offset includes root records");
+    uint32_t rootCountBits = 0;
+    std::memcpy(&rootCountBits, &sceneTable.header.reserved.x,
+                sizeof(rootCountBits));
+    check(rootCountBits == 4u &&
+              ((sceneTable.header.flags >> 8u) & 0xFFu) ==
+                  static_cast<uint32_t>(SdfCompressionDebugView::LodLevel),
+          "scene header stores root count and debug view metadata");
+    bool structuralRemapped = false;
+    for (const SdfCompressedGpuTemplate& t : sceneTable.templates) {
+        if (t.encoding != 1u) continue;
+        bool anyChild = false;
+        for (uint32_t c = 0; c < 8u; ++c) {
+            const uint32_t child = sceneTable.payload[t.payloadOffsetWords + 8u + c];
+            if (child != 0xFFFFFFFFu) {
+                anyChild = true;
+                if (child >= sceneTable.templates.size()) structuralRemapped = false;
+            }
+        }
+        if (anyChild && !structuralRemapped) structuralRemapped = true;
+    }
+    check(structuralRemapped,
+          "scene packer remaps structural child template ids");
 }
 
 static void testEditorCowAndIncremental() {

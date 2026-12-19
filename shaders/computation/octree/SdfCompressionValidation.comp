@@ -1,0 +1,87 @@
+#version 450
+// GPU validation/benchmark probe for the compressed SDF table. Evaluates one
+// spatial instance at a deterministic grid of local sample points (mode 0) or
+// at hashed points for timing (mode 1), writing one float per invocation.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) writeonly buffer SdfCompressionProbeOut {
+    float probeValues[];
+};
+
+layout(push_constant) uniform SdfCompressionProbePush {
+    uint instanceId;
+    uint gridN;
+    int lodLevel;
+    uint mode;
+} pc;
+
+#include "octree/SdfCompression.glsl"
+
+uint scProbeHash(uint x) {
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+vec3 probeLocalSample(uint idx) {
+    if (pc.mode == 1u) {
+        const uint a = scProbeHash(idx * 3u + 1u);
+        const uint b = scProbeHash(idx * 3u + 2u);
+        const uint c = scProbeHash(idx * 3u + 3u);
+        return vec3(float(a & 0xFFFFu), float(b & 0xFFFFu), float(c & 0xFFFFu))
+               / 65535.0;
+    }
+    const uint n = max(pc.gridN, 1u);
+    const uint x = idx % n;
+    const uint y = (idx / n) % n;
+    const uint z = idx / (n * n);
+    return (vec3(float(x), float(y), float(z)) + 0.5) / float(n);
+}
+
+void main() {
+    const uint idx = gl_GlobalInvocationID.x;
+    const SdfCompressedGpuHeader header = scReadHeader();
+    if (pc.mode == 2u) {
+        // Combined scene-root dispatch validation: pc.instanceId carries the
+        // renderer root index; sample the root's first/structural instance cube.
+        const uint rootIndex = pc.instanceId;
+        if (!scHeaderValid() || rootIndex >= scSceneRootCount(header)) {
+            probeValues[idx] = SC_INF;
+            return;
+        }
+        const uint rootBase = scSceneRootWordBase(header) + rootIndex * 4u;
+        const uint flags = scWord(rootBase + 3u);
+        if ((flags & 1u) == 0u) {
+            probeValues[idx] = SC_INF;
+            return;
+        }
+        const uint instId = (flags & 2u) != 0u ? scWord(rootBase + 2u)
+                                              : scWord(rootBase);
+        if (instId >= header.instanceCount) {
+            probeValues[idx] = SC_INF;
+            return;
+        }
+        const SdfCompressedGpuInstance inst = scReadInstance(instId);
+        const vec3 world = scLocalToWorld(inst, probeLocalSample(idx));
+        float value, lip, err;
+        uint usedInst;
+        if (!scEvaluateSceneRoot(rootIndex, world, 1.0, value, lip, err,
+                                 usedInst)) {
+            probeValues[idx] = SC_INF;
+            return;
+        }
+        probeValues[idx] = value;
+        return;
+    }
+    if (pc.instanceId >= header.instanceCount) {
+        probeValues[idx] = SC_INF;
+        return;
+    }
+    const SdfCompressedGpuInstance inst = scReadInstance(pc.instanceId);
+    const vec3 world = scLocalToWorld(inst, probeLocalSample(idx));
+    probeValues[idx] = scEvaluateInstanceAtLod(pc.instanceId, world,
+                                               pc.lodLevel);
+}

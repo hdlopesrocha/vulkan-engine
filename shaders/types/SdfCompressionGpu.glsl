@@ -19,7 +19,7 @@ struct SdfCompressedGpuHeader {
 
 struct SdfCompressedGpuTemplate {
     uint kind;
-    uint encoding; // 0 dense, 1 structural, 2 Fourier, 3 low-rank, 4 decoded dense
+    uint encoding; // SdfCompressedGpuEncoding 0..7
     uint payloadOffsetWords;
     uint payloadWordCount;
     uint lodOffset;
@@ -28,8 +28,8 @@ struct SdfCompressedGpuTemplate {
     uint flags;
     vec4 errorBounds;
     vec4 evalInfo;
-    vec4 extra;
-    vec4 localBounds;
+    vec4 extra;       // xyz = localMax, w = reserved
+    vec4 localBounds; // xyz = localMin, w = reserved
 };
 
 struct SdfCompressedGpuLod {
@@ -48,11 +48,11 @@ struct SdfCompressedGpuInstance {
     uint lodLevel;
     int brushIndex;
     int textureType;
-    vec4 position;
-    vec4 scale;
-    vec4 rotation; // w, x, y, z
-    vec4 materialData;
-    vec4 hsv;
+    vec4 position;     // xyz world min, w = sourceNode
+    vec4 scale;        // xyz edge lengths, w = hasMaterialOverride
+    vec4 rotation;     // w,x,y,z normalized quaternion
+    vec4 materialData; // data.xy, shapeScale.xy
+    vec4 hsv;          // rgb, w = shapeScale.z
 };
 
 const int SC_HEADER_WORDS = 16;
@@ -64,5 +64,8 @@ const uint SC_ENCODING_STRUCTURAL = 1u;
 const uint SC_ENCODING_FOURIER = 2u;
 const uint SC_ENCODING_LOWRANK = 3u;
 const uint SC_ENCODING_DECODED_DENSE = 4u;
+const uint SC_ENCODING_WAVELET = 5u;
+const uint SC_ENCODING_PROGRESSIVE = 6u;
+const uint SC_ENCODING_ORIGINAL_TREE = 7u;
 
 #endif // SDF_COMPRESSION_GPU_GLSL
