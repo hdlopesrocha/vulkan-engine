@@ -6,19 +6,304 @@
 #include <imgui.h>
 
 #include "src/geometry/octree/compression/SdfCompressionAlgorithm.hpp"
+#include "src/geometry/octree/compression/SdfCompressionBenchmark.hpp"
 #include "src/geometry/octree/compression/SdfCompressionConfig.hpp"
 #include "src/geometry/octree/compression/SdfCompressionDebugView.hpp"
 #include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
 #include "src/geometry/octree/compression/SdfCompressionPreset.hpp"
-#include "src/geometry/octree/compression/SdfCompressionStats.hpp"
 #include "src/ui/widgets/components/InputHelpers.hpp"
 #include "src/world/layers/Layer.hpp"
 #include "src/world/scenes/Scene.hpp"
+
+namespace {
+
+std::string formatBytes(uint64_t bytes) {
+    char buffer[64];
+    if (bytes >= (1ull << 30u)) {
+        std::snprintf(buffer, sizeof(buffer), "%.2f GiB",
+                      static_cast<double>(bytes) / static_cast<double>(1ull << 30u));
+    } else if (bytes >= (1ull << 20u)) {
+        std::snprintf(buffer, sizeof(buffer), "%.2f MiB",
+                      static_cast<double>(bytes) / static_cast<double>(1ull << 20u));
+    } else if (bytes >= (1ull << 10u)) {
+        std::snprintf(buffer, sizeof(buffer), "%.2f KiB",
+                      static_cast<double>(bytes) / static_cast<double>(1ull << 10u));
+    } else {
+        std::snprintf(buffer, sizeof(buffer), "%llu B",
+                      static_cast<unsigned long long>(bytes));
+    }
+    return std::string(buffer);
+}
+
+std::string formatBytesWithRaw(uint64_t bytes) {
+    char buffer[128];
+    std::snprintf(buffer, sizeof(buffer), "%llu B (%s)",
+                  static_cast<unsigned long long>(bytes),
+                  formatBytes(bytes).c_str());
+    return std::string(buffer);
+}
+
+void accumulateStats(SdfCompressionStats& summary, const SdfCompressionStats& doc,
+                     double& gpuCostWeighted, uint64_t& gpuCostInstances) {
+    summary.sourceNodes += doc.sourceNodes;
+    summary.surfaceSourceNodes += doc.surfaceSourceNodes;
+    summary.compressedNodes += doc.compressedNodes;
+    summary.uniqueTemplates += doc.uniqueTemplates;
+    summary.compressedInstances += doc.compressedInstances;
+    summary.symbolCount += doc.symbolCount;
+    summary.symbolReuseCount += doc.symbolReuseCount;
+    summary.originalBytes += doc.originalBytes;
+    summary.compressedBytes += doc.compressedBytes;
+    summary.templateBytes += doc.templateBytes;
+    summary.instanceBytes += doc.instanceBytes;
+    summary.coefficientBytes += doc.coefficientBytes;
+    summary.residualBytes += doc.residualBytes;
+    summary.structuralRegions += doc.structuralRegions;
+    summary.symbolRegions += doc.symbolRegions;
+    summary.fourierRegions += doc.fourierRegions;
+    summary.waveletRegions += doc.waveletRegions;
+    summary.lowRankRegions += doc.lowRankRegions;
+    summary.progressiveRegions += doc.progressiveRegions;
+    summary.originalFallbackRegions += doc.originalFallbackRegions;
+    summary.compressionTimeMs += doc.compressionTimeMs;
+    summary.hashingTimeMs += doc.hashingTimeMs;
+    summary.candidateSearchTimeMs += doc.candidateSearchTimeMs;
+    summary.symbolTimeMs += doc.symbolTimeMs;
+    summary.fourierTimeMs += doc.fourierTimeMs;
+    summary.waveletTimeMs += doc.waveletTimeMs;
+    summary.lowRankTimeMs += doc.lowRankTimeMs;
+    summary.optimizationTimeMs += doc.optimizationTimeMs;
+    summary.serializationTimeMs += doc.serializationTimeMs;
+    summary.deserializationTimeMs += doc.deserializationTimeMs;
+    summary.maxSdfError = std::max(summary.maxSdfError, doc.maxSdfError);
+    summary.rmsSdfError = std::max(summary.rmsSdfError, doc.rmsSdfError);
+    summary.maxSurfaceDisplacement = std::max(summary.maxSurfaceDisplacement,
+                                              doc.maxSurfaceDisplacement);
+    summary.maxNormalDeviationDegrees = std::max(
+        summary.maxNormalDeviationDegrees, doc.maxNormalDeviationDegrees);
+    gpuCostWeighted += static_cast<double>(doc.gpuEvalCostEstimate) *
+                       static_cast<double>(doc.compressedInstances);
+    gpuCostInstances += doc.compressedInstances;
+}
+
+} // namespace
 
 SdfCompressionWidget::SdfCompressionWidget(std::function<Scene*()> sceneProvider)
     : Widget("SDF Compression", WidgetCategory::Scene, u8"\uf1c0"),
       sceneProvider_(std::move(sceneProvider)) {
     open_ = false;
+}
+
+void SdfCompressionWidget::runBenchmark(int depth) {
+    const int clampedDepth = std::clamp(depth, 1, 3);
+    benchmarkDepth_ = clampedDepth;
+    benchmark_ = SdfCompressionBenchmark::runSynthetic(clampedDepth);
+    hasBenchmark_ = true;
+    char status[160];
+    std::snprintf(status, sizeof(status),
+                  "Measured %llu source nodes / %llu source bytes at synthetic "
+                  "octree depth %d (CPU timings are host-dependent).",
+                  static_cast<unsigned long long>(benchmark_.sourceNodes),
+                  static_cast<unsigned long long>(benchmark_.originalBytes),
+                  clampedDepth);
+    benchmarkStatus_ = status;
+}
+
+void SdfCompressionWidget::drawStatistics(const SdfCompressionStats& stats) {
+    ImGui::SeparatorText("Current Scene Compression Statistics");
+    if (stats.sourceNodes == 0u && stats.compressedBytes == 0u &&
+        stats.originalBytes == 0u) {
+        ImGui::TextDisabled(
+            "No analysis yet. Press Analyze Active Scene Layers to measure this "
+            "scene.");
+        return;
+    }
+
+    ImGui::Text("Original: %s", formatBytesWithRaw(stats.originalBytes).c_str());
+    ImGui::Text("Compressed: %s",
+                formatBytesWithRaw(stats.compressedBytes).c_str());
+    ImGui::Text("Compression ratio: %.2fx  Memory saved: %+.1f%%",
+                stats.compressionRatio,
+                100.0f * (1.0f - 1.0f / std::max(stats.compressionRatio, 1.0e-6)));
+    ImGui::Text("Source nodes: %llu  Surface source nodes: %llu  Compressed nodes: %llu",
+                static_cast<unsigned long long>(stats.sourceNodes),
+                static_cast<unsigned long long>(stats.surfaceSourceNodes),
+                static_cast<unsigned long long>(stats.compressedNodes));
+    ImGui::Text("Unique templates: %llu  Compressed instances: %llu",
+                static_cast<unsigned long long>(stats.uniqueTemplates),
+                static_cast<unsigned long long>(stats.compressedInstances));
+    ImGui::Text("Symbols: %llu  Symbol reuse: %llu",
+                static_cast<unsigned long long>(stats.symbolCount),
+                static_cast<unsigned long long>(stats.symbolReuseCount));
+    ImGui::Text("Quality: max SDF error %.5f  RMS %.5f",
+                stats.maxSdfError, stats.rmsSdfError);
+    ImGui::Text("Surface displacement: %.5f  Max normal deviation: %.2f deg",
+                stats.maxSurfaceDisplacement,
+                stats.maxNormalDeviationDegrees);
+    ImGui::Text("Estimated GPU evaluation cost: %.2f",
+                stats.gpuEvalCostEstimate);
+}
+
+void SdfCompressionWidget::drawRegionAndPayloadBreakdown(
+    const SdfCompressionStats& stats) {
+    if (!ImGui::CollapsingHeader("Payload & Region Breakdown",
+                                ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    ImGui::Text("Template bytes: %s",
+                formatBytesWithRaw(stats.templateBytes).c_str());
+    ImGui::Text("Instance bytes: %s",
+                formatBytesWithRaw(stats.instanceBytes).c_str());
+    ImGui::Text("Coefficient bytes: %s",
+                formatBytesWithRaw(stats.coefficientBytes).c_str());
+    ImGui::Text("Residual bytes: %s",
+                formatBytesWithRaw(stats.residualBytes).c_str());
+    ImGui::Text("Regions: structural %u  symbol %u  Fourier %u  Wavelet %u",
+                stats.structuralRegions, stats.symbolRegions,
+                stats.fourierRegions, stats.waveletRegions);
+    ImGui::Text("Regions: low-rank %u  progressive %u  original fallback %u",
+                stats.lowRankRegions, stats.progressiveRegions,
+                stats.originalFallbackRegions);
+}
+
+void SdfCompressionWidget::drawTimings(const SdfCompressionStats& stats) {
+    if (!ImGui::CollapsingHeader("Compression Performance / Timings",
+                                ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    ImGui::Text("Total compression time: %.3f ms", stats.compressionTimeMs);
+    ImGui::Text("Hashing: %.3f ms  Candidate search: %.3f ms",
+                stats.hashingTimeMs, stats.candidateSearchTimeMs);
+    ImGui::Text("Symbol: %.3f ms  Fourier: %.3f ms  Wavelet: %.3f ms",
+                stats.symbolTimeMs, stats.fourierTimeMs, stats.waveletTimeMs);
+    ImGui::Text("Low-rank: %.3f ms  Optimization: %.3f ms",
+                stats.lowRankTimeMs, stats.optimizationTimeMs);
+    ImGui::Text("Serialization: %.3f ms  Deserialization: %.3f ms",
+                stats.serializationTimeMs, stats.deserializationTimeMs);
+}
+
+void SdfCompressionWidget::drawLayerAnalysis() {
+    if (analyzedLayerNames_.empty() ||
+        !ImGui::CollapsingHeader("Per-Layer Analysis Results",
+                                 ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    const ImGuiTableFlags flags = ImGuiTableFlags_Borders |
+                                  ImGuiTableFlags_RowBg |
+                                  ImGuiTableFlags_SizingStretchProp |
+                                  ImGuiTableFlags_ScrollX;
+    if (ImGui::BeginTable("##sdf-compression-layer-results", 9, flags)) {
+        ImGui::TableSetupColumn("Layer");
+        ImGui::TableSetupColumn("Algorithm");
+        ImGui::TableSetupColumn("Original");
+        ImGui::TableSetupColumn("Compressed");
+        ImGui::TableSetupColumn("Ratio");
+        ImGui::TableSetupColumn("Templates");
+        ImGui::TableSetupColumn("Instances");
+        ImGui::TableSetupColumn("CPU ms");
+        ImGui::TableSetupColumn("Max error");
+        ImGui::TableHeadersRow();
+        for (size_t i = 0; i < analyzedLayerNames_.size(); ++i) {
+            const SdfCompressionStats& s = analyzedLayerStats_[i];
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted(analyzedLayerNames_[i].c_str());
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextUnformatted(
+                sdfCompressionAlgorithmName(analyzedLayerAlgorithms_[i]));
+            ImGui::TableSetColumnIndex(2);
+            ImGui::TextUnformatted(formatBytes(s.originalBytes).c_str());
+            ImGui::TableSetColumnIndex(3);
+            ImGui::TextUnformatted(formatBytes(s.compressedBytes).c_str());
+            ImGui::TableSetColumnIndex(4);
+            ImGui::Text("%.2fx", s.compressionRatio);
+            ImGui::TableSetColumnIndex(5);
+            ImGui::Text("%llu", static_cast<unsigned long long>(s.uniqueTemplates));
+            ImGui::TableSetColumnIndex(6);
+            ImGui::Text("%llu", static_cast<unsigned long long>(s.compressedInstances));
+            ImGui::TableSetColumnIndex(7);
+            ImGui::Text("%.2f", s.compressionTimeMs);
+            ImGui::TableSetColumnIndex(8);
+            ImGui::Text("%.5f", s.maxSdfError);
+        }
+        ImGui::EndTable();
+    }
+}
+
+void SdfCompressionWidget::drawBenchmark() {
+    if (!ImGui::CollapsingHeader("Algorithm Benchmark (All Six Methods)",
+                                ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    ImGui::TextWrapped(
+        "Runs the deterministic smooth analytic SDF benchmark for all six "
+        "algorithms with the same source octree and Balanced settings. CPU "
+        "times are real wall-clock measurements and vary by host; GPU cost is "
+        "the optimizer's relative estimate, not a GPU frame-time measurement.");
+    ImGuiComponents::SliderIntField(
+        "Benchmark Octree Depth", &benchmarkDepth_, 1, 3, "%d",
+        "Synthetic octree depth: 1 = 9 nodes, 2 = 73 nodes, 3 = 585 nodes. "
+        "Depth 3 is slower, especially for Fourier.");
+    if (ImGuiComponents::ButtonField(
+            "Run Synthetic Compression Benchmark", ImVec2(300.0f, 0.0f),
+            "Runs SdfCompressionBenchmark::runSynthetic for every algorithm and "
+            "shows measured memory, ratio, instances, error and CPU timing.")) {
+        runBenchmark(benchmarkDepth_);
+    }
+    if (!benchmarkStatus_.empty()) {
+        ImGui::TextWrapped("%s", benchmarkStatus_.c_str());
+    }
+    if (!hasBenchmark_) {
+        ImGui::TextDisabled("No benchmark run yet.");
+        return;
+    }
+    ImGui::Text("Source: %llu nodes, %s",
+                static_cast<unsigned long long>(benchmark_.sourceNodes),
+                formatBytesWithRaw(benchmark_.originalBytes).c_str());
+    const ImGuiTableFlags flags = ImGuiTableFlags_Borders |
+                                  ImGuiTableFlags_RowBg |
+                                  ImGuiTableFlags_SizingStretchProp |
+                                  ImGuiTableFlags_ScrollX;
+    if (ImGui::BeginTable("##sdf-compression-benchmark-results", 11, flags)) {
+        ImGui::TableSetupColumn("Algorithm");
+        ImGui::TableSetupColumn("Compressed");
+        ImGui::TableSetupColumn("Ratio");
+        ImGui::TableSetupColumn("Templates");
+        ImGui::TableSetupColumn("Instances");
+        ImGui::TableSetupColumn("Symbol reuse");
+        ImGui::TableSetupColumn("Max error");
+        ImGui::TableSetupColumn("RMS error");
+        ImGui::TableSetupColumn("Disp.");
+        ImGui::TableSetupColumn("GPU cost");
+        ImGui::TableSetupColumn("CPU ms");
+        ImGui::TableHeadersRow();
+        for (const SdfCompressionBenchmarkRow& row : benchmark_.rows) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted(sdfCompressionAlgorithmName(row.algorithm));
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextUnformatted(formatBytes(row.compressedBytes).c_str());
+            ImGui::TableSetColumnIndex(2);
+            ImGui::Text("%.2fx", row.compressionRatio);
+            ImGui::TableSetColumnIndex(3);
+            ImGui::Text("%u", row.uniqueTemplates);
+            ImGui::TableSetColumnIndex(4);
+            ImGui::Text("%u", row.instances);
+            ImGui::TableSetColumnIndex(5);
+            ImGui::Text("%u", row.symbolReuse);
+            ImGui::TableSetColumnIndex(6);
+            ImGui::Text("%.5f", row.maxSdfError);
+            ImGui::TableSetColumnIndex(7);
+            ImGui::Text("%.5f", row.rmsSdfError);
+            ImGui::TableSetColumnIndex(8);
+            ImGui::Text("%.5f", row.maxSurfaceDisplacement);
+            ImGui::TableSetColumnIndex(9);
+            ImGui::Text("%.2f", row.gpuEvalCost);
+            ImGui::TableSetColumnIndex(10);
+            ImGui::Text("%.2f", row.cpuTimeMs);
+        }
+        ImGui::EndTable();
+    }
 }
 
 void SdfCompressionWidget::render() {
@@ -33,8 +318,9 @@ void SdfCompressionWidget::render() {
     SdfCompressionConfig& config = scene->sdfCompression();
     const SdfCompressionStats& stats = scene->sdfCompressionStats();
     ImGui::TextWrapped(
-        "Per-scene adaptive SDF compression. The original octree stays the exact fallback; "
-        "compressed documents are saved in scene bundle V7 and exported in the Blender sidecar.");
+        "Per-scene adaptive SDF compression. The original octree stays the exact "
+        "fallback; compressed documents are saved in scene bundle V7 and exported "
+        "in the Blender sidecar.");
     ImGuiComponents::CheckboxField("Enabled", &config.enabled,
         "Store compressed representations for this scene when saving/exporting.");
     bool changed = false;
@@ -140,56 +426,55 @@ void SdfCompressionWidget::render() {
             "Visualization selector for original/compressed geometry, templates, instances, symbols, reconstructions, residuals, LOD and error."))
         changed = true;
     config.debugView = static_cast<SdfCompressionDebugView>(debugIndex);
-    if (changed) config.sanitize();
+    if (changed) scene->markSdfCompressionChanged();
 
-    ImGui::SeparatorText("Statistics");
-    ImGui::Text("Original bytes: %llu", static_cast<unsigned long long>(stats.originalBytes));
-    ImGui::Text("Compressed bytes: %llu", static_cast<unsigned long long>(stats.compressedBytes));
-    ImGui::Text("Compression ratio: %.2fx", stats.compressionRatio);
-    ImGui::Text("Source nodes: %llu  Compressed instances: %llu",
-                static_cast<unsigned long long>(stats.sourceNodes),
-                static_cast<unsigned long long>(stats.compressedInstances));
-    ImGui::Text("Unique templates: %llu", static_cast<unsigned long long>(stats.uniqueTemplates));
-    ImGui::Text("Symbols: %llu  reuse: %llu",
-                static_cast<unsigned long long>(stats.symbolCount),
-                static_cast<unsigned long long>(stats.symbolReuseCount));
-    ImGui::Text("Max SDF error: %.5f  RMS: %.5f", stats.maxSdfError, stats.rmsSdfError);
-    ImGui::Text("Surface displacement: %.5f  Normal deviation: %.2f deg",
-                stats.maxSurfaceDisplacement, stats.maxNormalDeviationDegrees);
-    ImGui::Text("GPU evaluation cost estimate: %.2f", stats.gpuEvalCostEstimate);
+    drawStatistics(stats);
+    drawRegionAndPayloadBreakdown(stats);
+    drawTimings(stats);
+    ImGui::SeparatorText("Scene Layer Analysis");
     if (ImGuiComponents::ButtonField("Analyze Active Scene Layers",
             ImVec2(260.0f, 0.0f),
-            "Runs the selected compression strategy over every non-global layer using the current limits and refreshes the statistics above.")) {
+            "Runs the selected compression strategy over every non-global layer using the current limits, stores per-layer results and refreshes the statistics above.")) {
         SdfCompressionStats summary;
         summary.compressionTimeMs = 0.0;
+        double gpuCostWeighted = 0.0;
+        uint64_t gpuCostInstances = 0u;
+        analyzedLayerNames_.clear();
+        analyzedLayerAlgorithms_.clear();
+        analyzedLayerStats_.clear();
+        std::vector<Layer::Id> documentIds;
+        std::vector<SdfCompressedOctree> documents;
         for (size_t i = 0; i < scene->layerCount(); ++i) {
             Layer* layer = scene->layerAt(i);
             if (!layer || layer->isGlobal() || !layer->octree() || !layer->octree()->root)
                 continue;
-            const SdfCompressedOctree doc =
+            SdfCompressedOctree doc =
                 SdfCompressionEngine::compress(*layer->octree(), config);
-            summary.sourceNodes += doc.stats.sourceNodes;
-            summary.surfaceSourceNodes += doc.stats.surfaceSourceNodes;
-            summary.uniqueTemplates += doc.stats.uniqueTemplates;
-            summary.compressedInstances += doc.stats.compressedInstances;
-            summary.originalBytes += doc.stats.originalBytes;
-            summary.compressedBytes += doc.stats.compressedBytes;
-            summary.symbolCount += doc.stats.symbolCount;
-            summary.symbolReuseCount += doc.stats.symbolReuseCount;
-            summary.maxSdfError = std::max(summary.maxSdfError, doc.stats.maxSdfError);
-            summary.rmsSdfError = std::max(summary.rmsSdfError, doc.stats.rmsSdfError);
-            summary.maxSurfaceDisplacement = std::max(summary.maxSurfaceDisplacement,
-                                                      doc.stats.maxSurfaceDisplacement);
-            summary.maxNormalDeviationDegrees = std::max(
-                summary.maxNormalDeviationDegrees, doc.stats.maxNormalDeviationDegrees);
-            summary.gpuEvalCostEstimate = std::max(summary.gpuEvalCostEstimate,
-                                                   doc.stats.gpuEvalCostEstimate);
-            summary.compressionTimeMs += doc.stats.compressionTimeMs;
+            accumulateStats(summary, doc.stats, gpuCostWeighted, gpuCostInstances);
+            analyzedLayerNames_.push_back(layer->name());
+            analyzedLayerAlgorithms_.push_back(config.algorithm);
+            analyzedLayerStats_.push_back(doc.stats);
+            if (!doc.empty()) {
+                documentIds.push_back(layer->id());
+                documents.push_back(std::move(doc));
+            }
         }
         if (summary.compressedBytes > 0u)
             summary.compressionRatio =
                 static_cast<double>(summary.originalBytes) /
                 static_cast<double>(summary.compressedBytes);
+        if (gpuCostInstances > 0u) {
+            summary.gpuEvalCostEstimate =
+                static_cast<float>(gpuCostWeighted /
+                                   static_cast<double>(gpuCostInstances));
+        }
         scene->setSdfCompressionStats(summary);
+        // Publish the analyzed documents to the active scene so the host can
+        // pack and upload the live GPU table for the renderer's compressed
+        // crossing path. The original octrees remain the exact fallback.
+        scene->setCompressedLayerDocuments(std::move(documentIds),
+                                           std::move(documents));
     }
+    drawLayerAnalysis();
+    drawBenchmark();
 }

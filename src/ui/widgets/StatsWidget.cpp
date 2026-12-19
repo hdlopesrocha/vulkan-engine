@@ -8,8 +8,11 @@
 #include "src/render/passes/solid/SolidRenderer.hpp"
 #include "src/render/passes/vegetation/VegetationRenderer.hpp"
 
-StatsWidget::StatsWidget(const StatsOverlayData* data)
-    : Widget("Performance Stats", WidgetCategory::Diagnostics, u8"\uf05a"), data_(data) {
+StatsWidget::StatsWidget(const StatsOverlayData* data,
+                         CompressionStatsProvider compressionStats)
+    : Widget("Performance Stats", WidgetCategory::Diagnostics, u8"\uf05a"),
+      data_(data),
+      compressionStats_(std::move(compressionStats)) {
     open_ = true;
 }
 
@@ -47,6 +50,33 @@ void StatsWidget::render() {
     size_t vegInstances = data.renderer && data.renderer->vegetationRenderer ? data.renderer->vegetationRenderer->getInstanceTotal() : 0;
     ImGui::Text("Vegetation Chunks: %zu", vegChunks);
     ImGui::Text("Vegetation Instances: %zu", vegInstances);
+
+    // ── SDF compression performance summary (mirrors the detailed panel) ──
+    if (compressionStats_) {
+        const SdfCompressionStats* cs = compressionStats_();
+        if (cs && (cs->sourceNodes > 0u || cs->originalBytes > 0u ||
+                   cs->compressedBytes > 0u)) {
+            ImGui::SeparatorText("SDF Compression");
+            ImGui::Text("Ratio %.2fx  Original %.1f KiB  Compressed %.1f KiB",
+                        cs->compressionRatio,
+                        static_cast<double>(cs->originalBytes) / 1024.0,
+                        static_cast<double>(cs->compressedBytes) / 1024.0);
+            ImGui::Text("Templates %llu  Instances %llu  Symbols %llu (reuse %llu)",
+                        static_cast<unsigned long long>(cs->uniqueTemplates),
+                        static_cast<unsigned long long>(cs->compressedInstances),
+                        static_cast<unsigned long long>(cs->symbolCount),
+                        static_cast<unsigned long long>(cs->symbolReuseCount));
+            ImGui::Text("CPU %.2f ms  Max err %.5f  RMS %.5f  GPU est %.2f",
+                        cs->compressionTimeMs, cs->maxSdfError,
+                        cs->rmsSdfError, cs->gpuEvalCostEstimate);
+            ImGui::TextDisabled(
+                "Detailed breakdown & all-algorithm benchmark: Panels > Scene > SDF Compression.");
+        } else if (cs) {
+            ImGui::SeparatorText("SDF Compression");
+            ImGui::TextDisabled(
+                "No compression stats yet (Panels > Scene > SDF Compression).");
+        }
+    }
 
     // ── Per-chunk GPU mesh utilization (cross-edge capacity plan) ──
     // The snapshot is versioned/cached inside SceneRenderer: ask for it only
