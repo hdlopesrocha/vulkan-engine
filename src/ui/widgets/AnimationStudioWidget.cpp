@@ -341,7 +341,7 @@ void AnimationStudioWidget::renderProjectSection(bool locked) {
         cur.transition.type = static_cast<SequenceTransition::Type>(transitionType);
     inputDouble("Transition Duration (s)", cur.transition.durationSeconds, 0.05, 0.0, 30.0, "%.2f");
     if (cur.transition.type == SequenceTransition::Type::CrossFade) {
-        ImGui::TextDisabled("CrossFade is stored for future compositing; combined export uses cuts.");
+        ImGui::TextDisabled("CrossFade overlaps the outgoing tail and incoming head; export dissolves the two rendered shots.");
     }
 
     ImGui::SeparatorText("Project File");
@@ -1066,7 +1066,7 @@ void AnimationStudioWidget::renderExportSection(bool locked) {
         rs.outputMode = static_cast<OutputMode>(mode);
     if (rs.outputMode == OutputMode::ImageSequence) {
         int fmt = static_cast<int>(rs.imageFormat);
-        const char* fmtNames[] = {"PNG (sRGB 8-bit)", "EXR (linearized half-float)"};
+        const char* fmtNames[] = {"PNG (sRGB 8-bit)", "EXR (linear half-float)"};
         if (ImGui::Combo("Image Format", &fmt, fmtNames, 2))
             rs.imageFormat = static_cast<ImageFormat>(fmt);
     } else {
@@ -1196,7 +1196,7 @@ void AnimationStudioWidget::renderExportSection(bool locked) {
     ImGui::SameLine();
     ImGui::Checkbox("Overwrite Existing", &rs.overwriteExisting);
     ImGui::Checkbox("Deterministic Frame Cache (manifest reuse)", &rs.cacheEnabled);
-    ImGui::TextDisabled("Color: PNG = sRGB; MP4 = BT.709 YUV420p; EXR = linearized half-float.");
+    ImGui::TextDisabled("Color: PNG = sRGB; MP4 = BT.709 YUV420p; EXR = linear half-float.");
     ImGui::EndDisabled();
 }
 

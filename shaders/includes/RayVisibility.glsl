@@ -34,6 +34,12 @@ layout(std430, set = 3, binding = 4) buffer RayVisibilityStatsBuffer {
     uint rvmStats[];
 };
 
+// Helper-lane shading in the split shade pass: non-owning lanes execute the
+// full shading call graph with a valid stand-in record so quad derivatives and
+// implicit texture LODs stay defined, but their visibility-map writes must be
+// suppressed so they cannot change the owning pixel's state.
+bool rvHelperInvocation = false;
+
 // PushConstant::visibilityFlags bits (mirrors OctreeRaymarchRenderer).
 const uint RV_EXEC_FLAG_VISIBILITY = 8u;  // bit 3: visibility/opacity active
 const uint RV_EXEC_FLAG_STATS      = 16u; // bit 4: GPU counters enabled
@@ -115,37 +121,37 @@ uint rvmLoadWord(uint idx) {
 }
 
 void rvmStatAdd(uint index, uint value) {
-    if (!rvmStatsEnabled()) return;
+    if (rvHelperInvocation || !rvmStatsEnabled()) return;
     if (index < RV_STAT_BUFFER_UINTS) atomicAdd(rvmStats[index], value);
 }
 
 void rvmStatStep() {
-    if (!rvmStatsEnabled()) return;
+    if (rvHelperInvocation || !rvmStatsEnabled()) return;
     atomicAdd(rvmStats[rvRayStatClass * RV_STAT_STRIDE + RV_STAT_STEPS], 1u);
 }
 
 void rvmStatGenerated(uint cls) {
-    if (!rvmStatsEnabled()) return;
+    if (rvHelperInvocation || !rvmStatsEnabled()) return;
     atomicAdd(rvmStats[cls * RV_STAT_STRIDE + RV_STAT_GENERATED], 1u);
 }
 
 void rvmStatRejected(uint cls) {
-    if (!rvmStatsEnabled()) return;
+    if (rvHelperInvocation || !rvmStatsEnabled()) return;
     atomicAdd(rvmStats[cls * RV_STAT_STRIDE + RV_STAT_REJECTED], 1u);
 }
 
 void rvmStatEntered(uint cls) {
-    if (!rvmStatsEnabled()) return;
+    if (rvHelperInvocation || !rvmStatsEnabled()) return;
     atomicAdd(rvmStats[cls * RV_STAT_STRIDE + RV_STAT_ENTERED], 1u);
 }
 
 void rvmStatTerminated(uint cls) {
-    if (!rvmStatsEnabled()) return;
+    if (rvHelperInvocation || !rvmStatsEnabled()) return;
     atomicAdd(rvmStats[cls * RV_STAT_STRIDE + RV_STAT_TERMINATED], 1u);
 }
 
 void rvmInitPixel(uint idx) {
-    if (!rvmEnabled()) return;
+    if (rvHelperInvocation || !rvmEnabled()) return;
     // Every pixel is owned by one fragment invocation in the fullscreen pass.
     // Exchange is used anyway so the write is well-defined under atomics.
     atomicExchange(rvmPixels[idx].x, RV_ZERO_DEPTH_BITS);
@@ -154,19 +160,19 @@ void rvmInitPixel(uint idx) {
 }
 
 void rvmSetPrimaryDepth(uint idx, float t) {
-    if (!rvmEnabled()) return;
+    if (rvHelperInvocation || !rvmEnabled()) return;
     if (!(t > 0.0) || isnan(t) || isinf(t)) return;
     atomicMin(rvmPixels[idx].x, floatBitsToUint(t));
 }
 
 void rvmMarkClassResolved(uint idx, uint cls) {
-    if (!rvmEnabled()) return;
+    if (rvHelperInvocation || !rvmEnabled()) return;
     if (cls >= RV_CLASS_COUNT) return;
     atomicOr(rvmPixels[idx].y, 1u << (18u + cls));
 }
 
 void rvmMarkPrimaryMiss(uint idx) {
-    if (!rvmEnabled()) return;
+    if (rvHelperInvocation || !rvmEnabled()) return;
     uint oldW;
     uint next;
     do {
@@ -180,7 +186,7 @@ void rvmMarkPrimaryMiss(uint idx) {
 }
 
 void rvmMarkTerminated(uint idx) {
-    if (!rvmEnabled()) return;
+    if (rvHelperInvocation || !rvmEnabled()) return;
     uint oldW;
     uint next;
     do {
@@ -198,6 +204,7 @@ void rvmMarkTerminated(uint idx) {
 // when the configured opacity threshold is reached. Updates are race-free via
 // atomic compare-and-swap.
 float rvmAccumulatePrimaryOpacity(uint idx, float alpha) {
+    if (rvHelperInvocation) return 1.0;
     if (!rvmEnabled()) return 1.0;
     alpha = clamp(alpha, 0.0, 1.0);
     float result = 0.0;

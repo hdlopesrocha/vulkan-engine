@@ -75,6 +75,12 @@ public:
     void setParticleShape(float radius, float mass);
     // Re-seeds all particles on the next dispatch (deterministic hash seed).
     void requestReset();
+    // Deterministic offline reset: restarts with a fixed seed so pre-roll and
+    // direct-frame renders reproduce the same particle evolution.
+    void resetDeterministic(uint32_t seed = 1u) {
+        resetSeed_ = std::max<uint32_t>(1u, seed);
+        resetPending_ = true;
+    }
 
     // Records this frame's simulation passes into `cmd` (graphics queue, before
     // any consumer of the droplet state). `dtSeconds` is the fixed substep.

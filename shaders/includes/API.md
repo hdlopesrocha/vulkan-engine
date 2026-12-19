@@ -124,6 +124,7 @@ Requires `SceneBindings.glsl` and `TextureMapping.glsl`, and the caller must dec
 - `float rvmAccumulatePrimaryOpacity(uint idx, float alpha)` — compare-and-swap fixed-point Q16 front-to-back `A += (1-A)*alpha`, resolving to OPAQUE for `alpha >= 0.9999` and TERMINATED at `pc.opacityThreshold`.
 - `bool rvmTestRay(uint idx, uint cls, float weight, bool primarySpace, float tStart)` — mandatory pre-march predicate: rejects (zero steps) when the class bit is resolved, when `rmTransportRejectWeight(weight)` holds (visibility epsilon or, with unified-transport bit 3, the lifted contribution epsilon; NaN fails safe), or for primary rays when the state is OPAQUE/TERMINATED. Secondary classes never compare against camera depth.
 - `void rvmStatStep()` / `rvmStatGenerated/Rejected/Entered/Terminated(uint cls)` / `rvmStatAdd(uint index, uint value)` — optional GPU atomics instrumentation (no-ops unless `RV_EXEC_FLAG_STATS` and visibility are enabled).
+- `bool rvHelperInvocation` — set true by split-shade helper lanes that execute the full shading call graph with a cloned neighbouring hit record; every visibility-map/stats mutator no-ops for helper lanes and `rvmAccumulatePrimaryOpacity()` returns 1.0, so helper lanes keep quad derivatives/implicit LODs defined without changing the owning pixel's visibility state.
 
 ### Blend modes (`BlendModes.glsl`)
 

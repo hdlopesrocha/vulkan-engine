@@ -41,6 +41,9 @@ public:
         uint32_t outputOrdinal = 0;    // 0-based export frame ordinal
         uint32_t sampleIndex = 0;
         uint32_t sampleCount = 1;
+        // 0 = normal frame, 1 = crossfade outgoing shot, 2 = crossfade incoming
+        // shot. The controller blends 1+2 host-side before queuing one encoder job.
+        uint32_t subpass = 0;
         double timestampSeconds = 0.0;
         double renderSeconds = 0.0;
         double readbackSeconds = 0.0;

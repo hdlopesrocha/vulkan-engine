@@ -8,6 +8,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 #include "src/core/animation/AnimationClock.hpp"
 #include "src/core/animation/AnimationStudioDiagnostics.hpp"
@@ -132,6 +133,16 @@ private:
     bool submitNextSample(const RenderPlan& plan, int outputFrameIndex,
                           double baseTime, int sampleIndex);
     void prepareSampleState(double sampleTimeSeconds, int sampleIndex, int sampleCount);
+    // Applies one sequence's tracks at its local time and refreshes the render
+    // state without advancing host simulation time (used for both shots of a
+    // crossfade dissolve).
+    void applySequenceShot(int sequenceIndex, double localTime, double sampleTime);
+    bool submitOfflineSamplePass(int outputFrameIndex, int outputOrdinal,
+                                 int sampleIndex, int sampleCount,
+                                 double timestampSeconds, uint32_t subpass,
+                                 bool* cancelled, std::string* error);
+    void markSampleSubmitted();
+    void resetCrossfadeState();
     void pollCaptureIntoEncoder();
     bool submitCompletedFrameToEncoder(const OfflineFrameCapture::CompletedFrame& frame,
                                        const std::function<bool()>& shouldCancel,
@@ -168,6 +179,7 @@ private:
     // Offline render state.
     RenderState renderState_ = RenderState::Idle;
     bool offlineSessionActive_ = false;
+    bool offlineFrameSlotPrimed_ = false;
     bool returnFrameConsumed_ = false;
     RenderPlan activePlan_{};
     std::unique_ptr<OfflineFrameCapture> capture_;
@@ -179,6 +191,22 @@ private:
     int nextExportOrdinal_ = 0;
     int nextSampleIndex_ = 0;
     bool renderCancelRequested_ = false;
+    // Crossfade dissolve state: 0 idle, 1 render outgoing shot, 2 outgoing
+    // submitted (waiting readback copy), 3 render incoming shot, 4 incoming
+    // submitted (waiting blend/queue to encoder).
+    int crossfadeStage_ = 0;
+    int crossfadeSeqA_ = 0;
+    int crossfadeSeqB_ = 0;
+    uint32_t crossfadeOutputFrameIndex_ = 0;
+    uint32_t crossfadeOutputOrdinal_ = 0;
+    uint32_t crossfadeSampleIndex_ = 0;
+    uint32_t crossfadeSampleCount_ = 1;
+    double crossfadeBaseTime_ = 0.0;
+    double crossfadeSampleTime_ = 0.0;
+    double crossfadeLocalA_ = 0.0;
+    double crossfadeLocalB_ = 0.0;
+    double crossfadeWeightB_ = 0.0;
+    std::vector<uint8_t> crossfadeFirstPixels_;
     bool baseSimPreparedForOrdinal_ = false;
     int baseSimOrdinal_ = -1;
     double lastFrameBaseTime_ = 0.0;

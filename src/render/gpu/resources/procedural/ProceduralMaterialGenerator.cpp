@@ -1609,6 +1609,7 @@ void ProceduralMaterialGenerator::update(VulkanApp* app, float deltaSeconds) {
     consider(previewBase_);
     if (chosen < 0) {
         for (uint32_t base = 0; base < baseCount_; ++base) {
+            if (base >= baseToSlot_.size() || baseToSlot_[base] < 0) continue;
             if (pending_[base]) { chosen = static_cast<int>(base); break; }
         }
     }
@@ -1618,6 +1619,14 @@ void ProceduralMaterialGenerator::update(VulkanApp* app, float deltaSeconds) {
     generateBaseNow(app, static_cast<uint32_t>(chosen));
     throttleTimer_ = minIntervalSeconds_;
     settleTimer_ = settleSeconds_;
+}
+
+void ProceduralMaterialGenerator::flushAssignedNow(VulkanApp* app) {
+    if (!initialized_ || !app) return;
+    for (uint32_t base = 0; base < baseCount_; ++base) {
+        if (base >= baseToSlot_.size() || baseToSlot_[base] < 0) continue;
+        if (isBaseDirty(base)) generateBaseNow(app, base);
+    }
 }
 
 void ProceduralMaterialGenerator::regenerateAssignedNow(VulkanApp* app) {

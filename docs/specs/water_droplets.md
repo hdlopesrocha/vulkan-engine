@@ -19,6 +19,19 @@ The region table is built once per scene (never per frame): a rigid-body
 transform is just a particle position, so nothing has to be rebuilt when a
 droplet moves.
 
+## Deterministic offline rendering
+
+`DropletController::resetForDeterministicRender()` calls
+`ParticlePhysicsSim::resetDeterministic(1)` (fixed spawn seed, resetPending),
+clears the reset timer and current radius at the start of an offline session.
+`DropletController::advanceOfflineSimulation()` performs exactly one fixed-step
+simulation update per output frame (including pre-roll frames and manifest-
+skipped frames) and is called by
+`MyApp::advanceOfflineParticleSimulation()` together with the wind-particle
+deterministic step. During frame recording `DropletController::dispatch(...,
+simulate=false)` only prepares the draw count so temporal sub-samples hold the
+output frame's particle state instead of advancing it again.
+
 ## Simulation (`services/ParticlePhysicsSim.{hpp,cpp}` + generic `shaders/computation/physics/ParticlePhysics.comp`)
 
 The physics is generic and shared, not droplet-specific:

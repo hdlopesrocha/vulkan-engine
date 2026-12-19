@@ -22,5 +22,5 @@ namespaces; one public type per header.
 | `CameraPreset.hpp`, `CameraPresetFactory.hpp/.cpp` | Eight editable camera presets (Flythrough, Orbit, Dolly, Landscape Reveal, Forest Flight, Sunrise/Sunset, Close-up, Wide Establishing) generating normal keyframes. |
 | `RenderSettings.hpp`, `OutputMode.hpp`, `ImageFormat.hpp`, `VideoCodec.hpp`, `RenderQualityPreset.hpp` | Export/quality settings and enums (PNG/EXR, H.264/H.265, streaming/two-stage, temporal sampling, custom overrides). |
 | `AudioClip.hpp`, `AudioTrack.hpp` | Timeline audio clip/track metadata (position, trim, volume, fades, waveform peak cache). |
-| `AnimationProject.hpp/.cpp` | Project document: multi-sequence combined timeline evaluation, sequence management, deterministic pretty-JSON save/load, content hash. |
+| `AnimationProject.hpp/.cpp` | Project document: multi-sequence timeline with clamped `CrossFade` overlaps (overlap/start/sample queries and blended `evaluateAtTime`), sequence management, deterministic pretty-JSON save/load, content hash. |
 | `AnimationStudioRenderState.hpp`, `AnimationStudioDiagnostics.hpp` | Shared render-job state enum and diagnostics snapshot used by the controller and UI. |

@@ -517,6 +517,145 @@ void testProjectSerializationAndSequences() {
     check(fromFile.contentHash() != loaded.contentHash(), "content hash changes on edit");
 }
 
+void testCrossfadeTimelineAndEvaluation() {
+    // Overlap clamping must never create a triple overlap: the outgoing tail
+    // of seq0 overlaps seq1 by 0.4 s, leaving seq1 with zero tail overlap for
+    // the seq1->seq2 transition (clamped to max(0, dur1 - incomingOverlap)).
+    {
+        AnimationProject project;
+        while (!project.sequences.empty()) project.sequences.pop_back();
+        AnimationSequence& a = project.addSequence("A");
+        a.durationSeconds = 1.0;
+        a.transition.type = SequenceTransition::Type::CrossFade;
+        a.transition.durationSeconds = 0.6;
+        AnimationSequence& b = project.addSequence("B");
+        b.durationSeconds = 0.4;
+        b.transition.type = SequenceTransition::Type::CrossFade;
+        b.transition.durationSeconds = 0.5;
+        AnimationSequence& c = project.addSequence("C");
+        c.durationSeconds = 0.5;
+        checkNear(static_cast<float>(project.sequenceOverlap(0)), 0.4f, 1e-6f,
+                  "crossfade overlap clamped by shorter incoming duration");
+        checkNear(static_cast<float>(project.sequenceOverlap(1)), 0.0f, 1e-6f,
+                  "crossfade overlap clamped to avoid triple overlap");
+        checkNear(static_cast<float>(project.combinedDuration()), 1.5f, 1e-6f,
+                  "combined duration shrinks by effective overlap only");
+        checkNear(static_cast<float>(project.sequenceStartTime(1)), 0.6f, 1e-6f,
+                  "incoming start time accounts for overlap");
+        checkNear(static_cast<float>(project.sequenceStartTime(2)), 1.0f, 1e-6f,
+                  "third sequence starts after clamped zero overlap");
+        check(project.sequenceSampleCountAtTime(0.8) == 2,
+              "only outgoing+incoming active inside overlap");
+        check(project.sequenceSampleCountAtTime(1.0) == 1,
+              "boundary after overlap has no triple sample");
+    }
+
+    // Two-sequence crossfade: sample count, local times, weights and value
+    // evaluation inside and at the edges of the overlap.
+    {
+        AnimationProject project;
+        while (!project.sequences.empty()) project.sequences.pop_back();
+        AnimationSequence& a = project.addSequence("Outgoing");
+        a.durationSeconds = 2.0;
+        a.transition.type = SequenceTransition::Type::CrossFade;
+        a.transition.durationSeconds = 0.5;
+        AnimationTrack& af = a.ensureTrack("camera.fov", InterpolationMode::Linear);
+        af.addKeyframe(0.0, AnimationValue::fromFloat(60.0f));
+        af.addKeyframe(2.0, AnimationValue::fromFloat(60.0f));
+        AnimationTrack& ap = a.ensureTrack("camera.position", InterpolationMode::Linear);
+        ap.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f, 0.0f, 0.0f)));
+        ap.addKeyframe(2.0, AnimationValue::fromVec3(glm::vec3(0.0f, 0.0f, 0.0f)));
+        AnimationSequence& b = project.addSequence("Incoming");
+        b.durationSeconds = 1.0;
+        b.transition.type = SequenceTransition::Type::Cut;
+        AnimationTrack& bf = b.ensureTrack("camera.fov", InterpolationMode::Linear);
+        bf.addKeyframe(0.0, AnimationValue::fromFloat(30.0f));
+        bf.addKeyframe(1.0, AnimationValue::fromFloat(30.0f));
+        AnimationTrack& bp = b.ensureTrack("camera.position", InterpolationMode::Linear);
+        bp.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(10.0f, 0.0f, 0.0f)));
+        bp.addKeyframe(1.0, AnimationValue::fromVec3(glm::vec3(10.0f, 0.0f, 0.0f)));
+
+        checkNear(static_cast<float>(project.sequenceOverlap(0)), 0.5f, 1e-6f,
+                  "two-sequence crossfade overlap");
+        checkNear(static_cast<float>(project.combinedDuration()), 2.5f, 1e-6f,
+                  "two-sequence crossfade combined duration");
+        checkNear(static_cast<float>(project.sequenceStartTime(1)), 1.5f, 1e-6f,
+                  "incoming starts at outgoing end minus overlap");
+        check(project.sequenceSampleCountAtTime(1.25) == 1,
+              "before overlap only outgoing active");
+        check(project.sequenceSampleCountAtTime(1.5) == 2,
+              "overlap start has two active samples");
+        check(project.sequenceSampleCountAtTime(1.75) == 2,
+              "overlap middle has two active samples");
+        check(project.sequenceSampleCountAtTime(2.0) == 1,
+              "after overlap only incoming active");
+
+        int seq = -1;
+        double local = 0.0, weight = 0.0;
+        check(project.sequenceSampleAtTime(1.5, 0, seq, local, weight) &&
+              seq == 0 && std::fabs(local - 1.5) < 1e-9 &&
+              std::fabs(weight - 1.0) < 1e-9,
+              "overlap start outgoing weight 1");
+        check(project.sequenceSampleAtTime(1.5, 1, seq, local, weight) &&
+              seq == 1 && std::fabs(local) < 1e-9 &&
+              std::fabs(weight) < 1e-9,
+              "overlap start incoming weight 0");
+        check(project.sequenceSampleAtTime(1.75, 0, seq, local, weight) &&
+              seq == 0 && std::fabs(local - 1.75) < 1e-9 &&
+              std::fabs(weight - 0.5) < 1e-9,
+              "overlap middle outgoing local time and half weight");
+        check(project.sequenceSampleAtTime(1.75, 1, seq, local, weight) &&
+              seq == 1 && std::fabs(local - 0.25) < 1e-9 &&
+              std::fabs(weight - 0.5) < 1e-9,
+              "overlap middle incoming local time and half weight");
+        check(!project.sequenceSampleAtTime(1.75, 2, seq, local, weight) &&
+              !project.sequenceSampleAtTime(1.75, -1, seq, local, weight),
+              "out-of-range sample indices rejected");
+        check(project.sequenceSampleAtTime(2.0, 0, seq, local, weight) &&
+              seq == 1 && std::fabs(local - 0.5) < 1e-9 &&
+              std::fabs(weight - 1.0) < 1e-9,
+              "after overlap incoming only with full weight");
+        check(project.sequenceSampleAtTime(2.75, 0, seq, local, weight) &&
+              seq == 1 && std::fabs(local - 1.0) < 1e-9 &&
+              std::fabs(weight - 1.0) < 1e-9,
+              "past end clamps to last sequence and duration");
+
+        std::unordered_map<std::string, AnimationValue> values;
+        int evalSeq = -1;
+        double evalLocal = 0.0;
+        project.evaluateAtTime(1.75, values, &evalSeq, &evalLocal);
+        check(evalSeq == 0 && std::fabs(evalLocal - 1.75) < 1e-9,
+              "evaluateAtTime reports outgoing sequence/local time inside overlap");
+        check(values.find("camera.fov") != values.end(),
+              "evaluateAtTime outputs blended track");
+        if (values.find("camera.fov") != values.end()) {
+            checkNear(values["camera.fov"].component(0), 45.0f, 1e-3f,
+                      "crossfade fov blends linearly at 50%");
+        }
+        if (values.find("camera.position") != values.end()) {
+            checkNear(values["camera.position"].component(0), 5.0f, 1e-3f,
+                      "crossfade vec3 position blends linearly at 50%");
+        }
+        project.evaluateAtTime(1.625, values);
+        check(values.find("camera.fov") != values.end(),
+              "evaluateAtTime outputs track at quarter weight");
+        if (values.find("camera.fov") != values.end()) {
+            checkNear(values["camera.fov"].component(0), 52.5f, 1e-3f,
+                      "crossfade fov blends at 25% incoming weight");
+        }
+        project.evaluateAtTime(0.25, values);
+        if (values.find("camera.fov") != values.end()) {
+            checkNear(values["camera.fov"].component(0), 60.0f, 1e-3f,
+                      "before overlap evaluates outgoing only");
+        }
+        project.evaluateAtTime(2.25, values);
+        if (values.find("camera.fov") != values.end()) {
+            checkNear(values["camera.fov"].component(0), 30.0f, 1e-3f,
+                      "after overlap evaluates incoming only");
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -526,6 +665,7 @@ int main() {
     testPropertyRegistry();
     testCameraPresets();
     testProjectSerializationAndSequences();
+    testCrossfadeTimelineAndEvaluation();
     std::printf("animation project test: %d checks, %d failure(s)\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

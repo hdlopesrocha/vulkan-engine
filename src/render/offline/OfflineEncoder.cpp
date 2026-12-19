@@ -101,7 +101,6 @@ bool writeExr(const std::string& path, uint32_t width, uint32_t height,
     // channels attribute
     appendCString(out, "channels");
     appendCString(out, "chlist");
-    appendI32(out, 0);
     {
         std::vector<uint8_t> chlist;
         const char* names[] = {"A", "B", "G", "R"};
@@ -120,7 +119,6 @@ bool writeExr(const std::string& path, uint32_t width, uint32_t height,
     // dataWindow
     appendCString(out, "dataWindow");
     appendCString(out, "box2i");
-    appendI32(out, 0);
     appendI32(out, 16);
     appendI32(out, 0); appendI32(out, 0);
     appendI32(out, static_cast<int32_t>(width - 1));
@@ -128,7 +126,6 @@ bool writeExr(const std::string& path, uint32_t width, uint32_t height,
     // displayWindow
     appendCString(out, "displayWindow");
     appendCString(out, "box2i");
-    appendI32(out, 0);
     appendI32(out, 16);
     appendI32(out, 0); appendI32(out, 0);
     appendI32(out, static_cast<int32_t>(width - 1));
@@ -136,31 +133,26 @@ bool writeExr(const std::string& path, uint32_t width, uint32_t height,
     // lineOrder
     appendCString(out, "lineOrder");
     appendCString(out, "lineOrder");
-    appendI32(out, 0);
     appendI32(out, 1);
     out.push_back(0); // increasing Y
     // pixelAspectRatio
     appendCString(out, "pixelAspectRatio");
     appendCString(out, "float");
-    appendI32(out, 0);
     appendI32(out, 4);
     appendF32(out, 1.0f);
     // screenWindowCenter
     appendCString(out, "screenWindowCenter");
     appendCString(out, "v2f");
-    appendI32(out, 0);
     appendI32(out, 8);
     appendF32(out, 0.0f); appendF32(out, 0.0f);
     // screenWindowWidth
     appendCString(out, "screenWindowWidth");
     appendCString(out, "float");
-    appendI32(out, 0);
     appendI32(out, 4);
     appendF32(out, 1.0f);
     // compression none
     appendCString(out, "compression");
     appendCString(out, "compression");
-    appendI32(out, 0);
     appendI32(out, 1);
     out.push_back(0);
     out.push_back(0); // end of header
@@ -191,7 +183,7 @@ bool writeExr(const std::string& path, uint32_t width, uint32_t height,
                 return floatToHalf(static_cast<float>(lin));
             };
             const uint16_t hs[4] = {
-                static_cast<uint16_t>((static_cast<uint32_t>(a) << 8u)),
+                floatToHalf(static_cast<float>(a) / 255.0f),
                 halfFromSrgb(b), halfFromSrgb(g), halfFromSrgb(r)};
             for (uint16_t h : hs) {
                 out.push_back(static_cast<uint8_t>(h & 0xffu));

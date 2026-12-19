@@ -200,6 +200,17 @@ struct Video {
     int uploadsInFlight = 0;
     int slotCursor = 0;
     bool slotInUse[kSlots] = {};
+    std::atomic<bool> workerBusy{false};
+
+    // Deterministic offline mode (main thread): saved state restored by
+    // endDeterministicPlayback(), plus the last requested video timestamp so
+    // unchanged target frames are not decoded/uploaded again.
+    bool detSavedValid = false;
+    double detSavedClock = 0.0;
+    bool detSavedPlaying = true;
+    bool detSavedLooping = true;
+    float detSavedRate = 1.0f;
+    int64_t detLastRequestedPts = INT64_MIN;
 
     // Unload/retire (main thread): `primePending` defers the black clear until
     // the clip's in-flight uploads retired, and `secondsSinceLoad` is the
@@ -248,6 +259,8 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     // written once by shutdown(), so it must be atomic.
     std::atomic<bool> alive{true};
     bool visible = false;  // main-thread visibility gate (R7); read by updateVideo
+    bool deterministicMode = false;
+    bool detSavedVisible = false;
 
     std::vector<std::unique_ptr<Video>> videos;
 
@@ -1114,6 +1127,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             v.st.decodePending = true;
             const double requestStart = nowMs();
             lk.unlock();
+            v.workerBusy.store(true, std::memory_order_release);
 
             bool superseded = false;
             bool published = false;
@@ -1171,6 +1185,8 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                     ++v.st.cacheHits;
                     ++v.st.requestsServed;
                     v.st.decodePending = v.hasRequest && v.requestSeq != v.servedSeq;
+                    v.workerBusy.store(false, std::memory_order_release);
+                    v.slotCv.notify_all();
                     lk.lock();
                     continue;
                 }
@@ -1181,6 +1197,8 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                     std::lock_guard<std::mutex> g(v.mutex);
                     ++v.st.requestsServed;
                     v.st.decodePending = v.hasRequest && v.requestSeq != v.servedSeq;
+                    v.workerBusy.store(false, std::memory_order_release);
+                    v.slotCv.notify_all();
                     lk.lock();
                     continue;
                 }
@@ -1249,9 +1267,13 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                     }
                 }
                 v.st.decodePending = v.hasRequest && v.requestSeq != v.servedSeq;
+                v.workerBusy.store(false, std::memory_order_release);
+                v.slotCv.notify_all();
             }
             lk.lock();
         }
+        v.workerBusy.store(false, std::memory_order_release);
+        v.slotCv.notify_all();
         lk.unlock();
     }
 
@@ -1489,7 +1511,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     // `stageSlot` is the host-visible staging buffer index of this clip. The
     // deferred callback captures the clip id (R10) so a load/unload between
     // submit and retirement can never release another clip's staging slot.
-    void submitUpload(Video& v, int stageSlot, int64_t pts) {
+    VkFence submitUpload(Video& v, int stageSlot, int64_t pts) {
         // A fence callback can retire between updateVideo()'s publication pass
         // and this call (worker-thread pumps). Publish it now so the ring
         // selection below cannot overwrite the layer the next frame will sample.
@@ -1540,7 +1562,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             // than overwrite a layer that may still be in use.
             warn("no free video ring layer for " + v.path);
             releaseFailed();
-            return;
+            return VK_NULL_HANDLE;
         }
         const uint32_t layer = v.slot * kRing + ring;
 
@@ -1549,7 +1571,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         if (cmd == VK_NULL_HANDLE) {
             warn("no command buffer for a video upload");
             releaseFailed();
-            return;
+            return VK_NULL_HANDLE;
         }
         VkCommandBufferBeginInfo beginInfo{};
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -1557,7 +1579,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         if (vkBeginCommandBuffer(cmd, &beginInfo) != VK_SUCCESS) {
             warn("vkBeginCommandBuffer failed for a video upload");
             releaseFailed();
-            return;
+            return VK_NULL_HANDLE;
         }
 
         // packed YUV image: staging -> device local
@@ -1620,7 +1642,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         if (fence == VK_NULL_HANDLE) {
             warn("video upload submit failed for " + v.path);
             releaseFailed();
-            return;
+            return VK_NULL_HANDLE;
         }
         {
             std::lock_guard<std::mutex> lk(v.mutex);
@@ -1665,6 +1687,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             }
             vp->slotCv.notify_all();
         });
+        return fence;
     }
 
     // The newest frame timeline value recorded by update() (main thread).
@@ -1702,6 +1725,224 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             std::lock_guard<std::mutex> lk(v.mutex);
             v.publishedValue = value;
         }
+    }
+
+    // Decode the software frame at or after targetPts into packed NV12/YUV
+    // bytes for deterministic offline playback. Uses an isolated single-thread
+    // decoder so async worker state cannot affect the result.
+    bool decodeFrameAtSoftware(const Video& v, int64_t targetPts,
+                               int64_t& outPts, std::vector<uint8_t>& packed) const {
+        AVFormatContext* fmt = nullptr;
+        AVCodecContext* dec = nullptr;
+        AVPacket* pkt = av_packet_alloc();
+        AVFrame* frame = av_frame_alloc();
+        AVFrame* best = av_frame_alloc();
+        AVFrame* converted = av_frame_alloc();
+        SwsContext* sws = nullptr;
+        auto cleanup = [&]() {
+            if (sws) sws_freeContext(sws);
+            if (converted) av_frame_free(&converted);
+            if (best) av_frame_free(&best);
+            if (frame) av_frame_free(&frame);
+            if (pkt) av_packet_free(&pkt);
+            if (dec) avcodec_free_context(&dec);
+            if (fmt) avformat_close_input(&fmt);
+        };
+        if (!pkt || !frame || !best || !converted) { cleanup(); return false; }
+        if (avformat_open_input(&fmt, v.path.c_str(), nullptr, nullptr) < 0 ||
+            avformat_find_stream_info(fmt, nullptr) < 0) {
+            cleanup();
+            return false;
+        }
+        const int streamIndex = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+        if (streamIndex < 0) { cleanup(); return false; }
+        const AVStream* stream = fmt->streams[streamIndex];
+        const AVCodec* codec = avcodec_find_decoder(stream->codecpar->codec_id);
+        if (!codec) { cleanup(); return false; }
+        dec = avcodec_alloc_context3(codec);
+        if (!dec || avcodec_parameters_to_context(dec, stream->codecpar) < 0 ||
+            avcodec_open2(dec, codec, nullptr) < 0) {
+            cleanup();
+            return false;
+        }
+        dec->thread_count = 1;
+        if (av_seek_frame(fmt, streamIndex, targetPts, AVSEEK_FLAG_BACKWARD) < 0)
+            av_seek_frame(fmt, streamIndex, 0, AVSEEK_FLAG_BACKWARD);
+        avcodec_flush_buffers(dec);
+        int64_t fallbackPts = 0;
+        int64_t bestPts = INT64_MIN;
+        bool flushSent = false;
+        bool eof = false;
+        while (!eof) {
+            int rc = avcodec_receive_frame(dec, frame);
+            if (rc == 0) {
+                int64_t pts = frame->best_effort_timestamp;
+                if (pts == AV_NOPTS_VALUE) {
+                    fallbackPts += frameTicks(v);
+                    pts = fallbackPts;
+                } else {
+                    fallbackPts = pts;
+                }
+                av_frame_unref(best);
+                av_frame_move_ref(best, frame);
+                bestPts = pts;
+                if (pts >= targetPts) break;
+                continue;
+            }
+            if (rc == AVERROR(EAGAIN)) {
+                if (flushSent) { eof = true; break; }
+                const int read = av_read_frame(fmt, pkt);
+                if (read < 0) {
+                    avcodec_send_packet(dec, nullptr);
+                    flushSent = true;
+                    continue;
+                }
+                if (pkt->stream_index == streamIndex) {
+                    const int sent = avcodec_send_packet(dec, pkt);
+                    av_packet_unref(pkt);
+                    if (sent < 0 && sent != AVERROR(EAGAIN)) { cleanup(); return false; }
+                } else {
+                    av_packet_unref(pkt);
+                }
+                continue;
+            }
+            if (rc == AVERROR_EOF) break;
+            cleanup();
+            return false;
+        }
+        if (best->data[0] == nullptr || best->width != v.width ||
+            best->height != v.height) {
+            cleanup();
+            return false;
+        }
+        const AVFrame* src = best;
+        if (best->format != AV_PIX_FMT_YUV420P && best->format != AV_PIX_FMT_NV12) {
+            sws = sws_getContext(best->width, best->height,
+                                 static_cast<AVPixelFormat>(best->format),
+                                 best->width, best->height, AV_PIX_FMT_YUV420P,
+                                 SWS_BILINEAR, nullptr, nullptr, nullptr);
+            if (!sws) { cleanup(); return false; }
+            converted->format = AV_PIX_FMT_YUV420P;
+            converted->width = best->width;
+            converted->height = best->height;
+            if (av_frame_get_buffer(converted, 32) < 0) { cleanup(); return false; }
+            sws_scale(sws, best->data, best->linesize, 0, best->height,
+                      converted->data, converted->linesize);
+            src = converted;
+        }
+        packed.resize(static_cast<size_t>(v.packedBytes));
+        if (!packFrame(v, src, packed.data())) { cleanup(); return false; }
+        outPts = bestPts;
+        cleanup();
+        return true;
+    }
+
+    // Synchronous deterministic per-frame pump: advance each clip's clock with
+    // the fixed animation dt, decode the target frame, upload it, wait for the
+    // upload fence and publish the resulting ring layer before frame recording.
+    void updateDeterministic(float dt) {
+        if (!initialized) return;
+        // Drain callbacks for any uploads submitted before deterministic mode
+        // (the beginDeterministicPlayback() handoff already drained the worker
+        // uploads; this only retires completed deferred callbacks).
+        if (app) app->processPendingCommandBuffers();
+        for (auto& vp : videos) {
+            if (!vp) continue;
+            Video& v = *vp;
+            {
+                std::lock_guard<std::mutex> lk(v.mutex);
+                v.secondsSinceLoad += static_cast<double>(dt);
+                if (v.st.playing) {
+                    v.st.clock += static_cast<double>(dt) * v.st.rate;
+                    const double duration = v.st.duration;
+                    if (duration > 0.0) {
+                        if (v.st.clock >= duration) {
+                            if (v.st.looping) {
+                                v.st.clock = std::fmod(v.st.clock, duration);
+                                v.forceSeek = true;
+                            } else {
+                                v.st.clock = duration;
+                                v.st.playing = false;
+                            }
+                        } else if (v.st.clock < 0.0) {
+                            if (v.st.looping) {
+                                v.st.clock = std::fmod(v.st.clock, duration) + duration;
+                                v.forceSeek = true;
+                            } else {
+                                v.st.clock = 0.0;
+                                v.st.playing = false;
+                            }
+                        }
+                    }
+                }
+            }
+            if (!visible) continue;
+            int64_t desired = 0;
+            bool needDecode = false;
+            bool skipUpload = false;
+            {
+                std::lock_guard<std::mutex> lk(v.mutex);
+                desired = secondsToPts(v, v.st.clock);
+                needDecode = (v.materializedPts == INT64_MIN) ||
+                             (desired != v.detLastRequestedPts) || v.forceSeek;
+                skipUpload = !needDecode;
+            }
+            if (skipUpload) continue;
+            std::vector<uint8_t> packed;
+            int64_t actualPts = desired;
+            if (!decodeFrameAtSoftware(v, desired, actualPts, packed)) {
+                warn("deterministic decode failed for " + v.path);
+                continue;
+            }
+            {
+                std::lock_guard<std::mutex> lk(v.mutex);
+                v.detLastRequestedPts = desired;
+                v.forceSeek = false;
+                ++v.st.framesDecoded;
+                if (v.materializedPts == actualPts) {
+                    continue;
+                }
+            }
+            int stageSlot = -1;
+            {
+                std::lock_guard<std::mutex> lk(v.mutex);
+                for (int i = 0; i < kSlots; ++i) {
+                    const int idx = (v.slotCursor + i) % kSlots;
+                    if (!v.slotInUse[idx]) {
+                        v.slotInUse[idx] = true;
+                        v.slotCursor = (idx + 1) % kSlots;
+                        stageSlot = idx;
+                        break;
+                    }
+                }
+                if (stageSlot >= 0) ++v.uploadsInFlight;
+            }
+            if (stageSlot < 0 || !v.slots[stageSlot].mappedData) {
+                if (stageSlot >= 0) {
+                    std::lock_guard<std::mutex> lk(v.mutex);
+                    v.slotInUse[stageSlot] = false;
+                    v.uploadsInFlight = std::max(0, v.uploadsInFlight - 1);
+                    v.slotCv.notify_all();
+                }
+                continue;
+            }
+            std::memcpy(v.slots[stageSlot].mappedData, packed.data(), packed.size());
+            VkFence fence = submitUpload(v, stageSlot, actualPts);
+            if (fence == VK_NULL_HANDLE) {
+                warn("deterministic video upload failed for " + v.path);
+                continue;
+            }
+            if (app) {
+                VulkanApp::waitFence(app->getDevice(), fence);
+                app->processPendingCommandBuffers();
+            }
+            publishCompleted(v);
+            {
+                std::lock_guard<std::mutex> lk(v.mutex);
+                v.st.decodePending = false;
+            }
+        }
+        pumpRetired();
     }
 
     void updateVideo(Video& v, float dt) {
@@ -2211,6 +2452,12 @@ std::vector<VideoTextureService::VideoState> VideoTextureService::states() const
 void VideoTextureService::update(float dt) {
     Impl& impl = *impl_;
     if (!impl.initialized || impl.videos.empty()) return;
+#ifdef HAVE_FFMPEG
+    if (impl.deterministicMode) {
+        impl.updateDeterministic(dt);
+        return;
+    }
+#endif
     if (impl.benchPending) {
         // Benchmark mode: runBenchmark() measures on the idle decoders and then
         // starts the playback workers. If it was never called, start them here.
@@ -2242,10 +2489,130 @@ void VideoTextureService::update(float dt) {
     }
 }
 
+void VideoTextureService::beginDeterministicPlayback() {
+#ifdef HAVE_FFMPEG
+    Impl& impl = *impl_;
+    if (!impl.initialized || impl.deterministicMode) return;
+    impl.deterministicMode = true;
+    impl.detSavedVisible = impl.visible;
+    impl.frameTimelineCount = 0;
+    if (impl.app) {
+        impl.app->deviceWaitIdle();
+        impl.app->processPendingCommandBuffers();
+    }
+    for (auto& vp : impl.videos) {
+        if (!vp) continue;
+        Video& v = *vp;
+        {
+            std::lock_guard<std::mutex> lk(v.mutex);
+            v.currentRing.store(0, std::memory_order_release);
+            v.completedRing = 0;
+            v.completedValue = 0;
+            v.publishedValue = 0;
+            for (bool& busy : v.ringBusy) busy = false;
+            if (v.slot < impl.slotCount)
+                impl.slotCurrentRing[v.slot].store(0, std::memory_order_release);
+            v.detSavedValid = true;
+            v.detSavedClock = v.st.clock;
+            v.detSavedPlaying = v.st.playing;
+            v.detSavedLooping = v.st.looping;
+            v.detSavedRate = v.st.rate;
+            v.hasRequest = false;
+            ++v.requestSeq;
+            v.servedSeq = v.requestSeq;
+            v.st.decodePending = false;
+            v.forceSeek = true;
+            v.st.clock = 0.0;
+            v.materializedPts = INT64_MIN;
+            v.detLastRequestedPts = INT64_MIN;
+            v.st.frameTime = 0.0;
+            while (!v.publishedQueue.empty()) {
+                Impl::releasePublished(v, v.publishedQueue.front());
+                v.publishedQueue.pop_front();
+            }
+            for (int i = 0; i < kSlots; ++i) v.slotInUse[i] = false;
+            v.slotCv.notify_all();
+        }
+        v.requestCv.notify_all();
+        while (v.workerBusy.load(std::memory_order_acquire))
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        {
+            std::lock_guard<std::mutex> lk(v.mutex);
+            while (!v.publishedQueue.empty()) {
+                Impl::releasePublished(v, v.publishedQueue.front());
+                v.publishedQueue.pop_front();
+            }
+        }
+    }
+    if (impl.app) {
+        impl.app->deviceWaitIdle();
+        impl.app->processPendingCommandBuffers();
+    }
+#endif
+}
+
+void VideoTextureService::endDeterministicPlayback() {
+#ifdef HAVE_FFMPEG
+    Impl& impl = *impl_;
+    if (!impl.initialized || !impl.deterministicMode) return;
+    impl.deterministicMode = false;
+    impl.visible = impl.detSavedVisible;
+    for (auto& vp : impl.videos) {
+        if (!vp) continue;
+        Video& v = *vp;
+        {
+            std::lock_guard<std::mutex> lk(v.mutex);
+            v.st.visible = impl.visible;
+            if (v.detSavedValid) {
+                v.st.clock = v.detSavedClock;
+                v.st.playing = v.detSavedPlaying;
+                v.st.looping = v.detSavedLooping;
+                v.st.rate = v.detSavedRate;
+                v.detSavedValid = false;
+            }
+            v.materializedPts = INT64_MIN;
+            v.detLastRequestedPts = INT64_MIN;
+            v.forceSeek = true;
+            v.st.decodePending = false;
+            while (!v.publishedQueue.empty()) {
+                Impl::releasePublished(v, v.publishedQueue.front());
+                v.publishedQueue.pop_front();
+            }
+            if (impl.visible) {
+                v.requestPts = impl.secondsToPts(v, v.st.clock);
+                ++v.requestSeq;
+                v.hasRequest = true;
+                v.st.decodePending = true;
+            } else {
+                ++v.requestSeq;
+                v.servedSeq = v.requestSeq;
+                v.hasRequest = false;
+            }
+        }
+        v.requestCv.notify_all();
+        v.slotCv.notify_all();
+    }
+#endif
+}
+
 void VideoTextureService::setVisible(bool visible) {
     Impl& impl = *impl_;
     if (!impl.initialized || impl.visible == visible) return;
     impl.visible = visible;
+#ifdef HAVE_FFMPEG
+    if (impl.deterministicMode) {
+        for (auto& video : impl.videos) {
+            if (!video) continue;
+            std::lock_guard<std::mutex> lk(video->mutex);
+            video->st.visible = visible;
+            while (!video->publishedQueue.empty()) {
+                Impl::releasePublished(*video, video->publishedQueue.front());
+                video->publishedQueue.pop_front();
+            }
+        }
+        return;
+    }
+#endif
     for (auto& video : impl.videos) {
         if (!video) continue;
         Video& v = *video;
@@ -2519,6 +2886,8 @@ VideoTextureService::VideoState VideoTextureService::state(size_t) const { retur
 std::vector<VideoTextureService::VideoState> VideoTextureService::states() const { return {}; }
 void VideoTextureService::update(float) {}
 void VideoTextureService::setVisible(bool) {}
+void VideoTextureService::beginDeterministicPlayback() {}
+void VideoTextureService::endDeterministicPlayback() {}
 void VideoTextureService::onArraysRecreated() {}
 void VideoTextureService::setPlaying(size_t, bool) {}
 void VideoTextureService::setPlayingAll(bool) {}

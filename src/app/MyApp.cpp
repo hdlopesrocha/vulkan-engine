@@ -4258,6 +4258,73 @@ void MyApp::startPendingAnimationAutoTest() {
         }
         return;
     }
+    if (mode == "crossfade") {
+        AnimationProject& project = animationStudio_->project();
+        project = AnimationProject{};
+        project.name = "Animation Crossfade Autotest";
+        project.sceneTitle = "Autotest Scene";
+        project.scenePath = "autotest";
+        project.setFrameRate(30.0);
+        project.durationSeconds = 0.2;
+        project.ensureDefaultSequence();
+        AnimationSequence& outgoing = project.sequences[0];
+        outgoing.name = "Outgoing";
+        outgoing.durationSeconds = 0.2;
+        RenderSettings rs;
+        rs.width = width;
+        rs.height = height;
+        rs.qualityPreset = RenderQualityPreset::Standard;
+        rs.outputDirectory = outDir;
+        rs.manifestPath = "manifest.json";
+        rs.videoPath = "autotest.mp4";
+        rs.frameRangeAll = true;
+        rs.frameStart = -1;
+        rs.frameEnd = -1;
+        rs.resume = true;
+        rs.encoderQueueCapacity = std::max(1, envInt("VULKAN_ANIMATION_QUEUE", 2));
+        rs.readbackRingSize = std::clamp(envInt("VULKAN_ANIMATION_RING", 2), 1, 3);
+        rs.outputMode = OutputMode::ImageSequence;
+        rs.imageFormat = ImageFormat::Png;
+        rs.audioEnabled = false;
+        outgoing.renderSettings = rs;
+        outgoing.transition.type = SequenceTransition::Type::CrossFade;
+        outgoing.transition.durationSeconds = 0.1;
+        AnimationSequence& incoming = project.addSequence("Incoming");
+        incoming.durationSeconds = 0.2;
+        incoming.renderSettings = rs;
+        incoming.transition.type = SequenceTransition::Type::Cut;
+        project.renderSettings = rs;
+        project.activeSequenceIndex = 0;
+        const glm::vec3 basePos = camera.getPosition();
+        const glm::vec3 target = basePos + camera.getForward() * 500.0f;
+        auto setupSequence = [&](AnimationSequence& s, float fov) {
+            s.camera.lookAtTargetActive = true;
+            AnimationTrack& pos = s.ensureTrack("camera.position", InterpolationMode::Linear);
+            pos.addKeyframe(0.0, AnimationValue::fromVec3(basePos));
+            pos.addKeyframe(s.durationSeconds, AnimationValue::fromVec3(basePos));
+            AnimationTrack& tgt = s.ensureTrack("camera.target", InterpolationMode::Linear);
+            tgt.addKeyframe(0.0, AnimationValue::fromVec3(target));
+            tgt.addKeyframe(s.durationSeconds, AnimationValue::fromVec3(target));
+            AnimationTrack& f = s.ensureTrack("camera.fov", InterpolationMode::Linear);
+            f.addKeyframe(0.0, AnimationValue::fromFloat(fov));
+            f.addKeyframe(s.durationSeconds, AnimationValue::fromFloat(fov));
+        };
+        setupSequence(outgoing, 60.0f);
+        setupSequence(incoming, 30.0f);
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::string saveErr;
+        project.saveToFile(outDir + "/animation_project.anim.json", &saveErr);
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
     AnimationProject& project = animationStudio_->project();
     project = AnimationProject{};
     project.name = "Animation Autotest";
@@ -4280,8 +4347,8 @@ void MyApp::startPendingAnimationAutoTest() {
     rs.frameStart = start;
     rs.frameEnd = start + frames - 1;
     rs.resume = true;
-    rs.encoderQueueCapacity = 2;
-    rs.readbackRingSize = 2;
+    rs.encoderQueueCapacity = std::max(1, envInt("VULKAN_ANIMATION_QUEUE", 2));
+    rs.readbackRingSize = std::clamp(envInt("VULKAN_ANIMATION_RING", 2), 1, 3);
     rs.motionBlur = mode == "motion";
     rs.temporalSamples = mode == "motion" ? std::max(2, envInt("VULKAN_ANIMATION_SAMPLES", 4)) : 1;
     if (mode == "mp4") {

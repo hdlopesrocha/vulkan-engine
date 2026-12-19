@@ -13,6 +13,130 @@
 
 namespace {
 
+struct ActiveSequenceSample {
+    int index = 0;
+    double localTime = 0.0;
+    double weight = 1.0;
+};
+
+std::vector<double> effectiveOverlaps(const AnimationProject& project) {
+    const int n = static_cast<int>(project.sequences.size());
+    std::vector<double> overlaps(n > 1 ? static_cast<size_t>(n - 1) : 0u, 0.0);
+    double previousIncoming = 0.0;
+    for (int i = 0; i + 1 < n; ++i) {
+        const AnimationSequence& outgoing = project.sequences[static_cast<size_t>(i)];
+        const AnimationSequence& incoming = project.sequences[static_cast<size_t>(i + 1)];
+        const double durOut = std::max(0.0, outgoing.durationSeconds);
+        const double durIn = std::max(0.0, incoming.durationSeconds);
+        double overlap = 0.0;
+        if (outgoing.transition.type == SequenceTransition::Type::CrossFade) {
+            overlap = std::max(0.0, outgoing.transition.durationSeconds);
+            overlap = std::min(overlap, std::max(0.0, durOut - previousIncoming));
+            overlap = std::min(overlap, durIn);
+        }
+        overlaps[static_cast<size_t>(i)] = overlap;
+        previousIncoming = overlap;
+    }
+    return overlaps;
+}
+
+std::vector<ActiveSequenceSample> collectActiveSamples(
+        const AnimationProject& project, double globalTimeSeconds) {
+    const int n = static_cast<int>(project.sequences.size());
+    std::vector<ActiveSequenceSample> active;
+    if (n == 0) return active;
+    const std::vector<double> overlaps = effectiveOverlaps(project);
+    std::vector<double> starts(static_cast<size_t>(n), 0.0);
+    for (int i = 1; i < n; ++i) {
+        const double prevDur = std::max(0.0,
+            project.sequences[static_cast<size_t>(i - 1)].durationSeconds);
+        const double ov = overlaps[static_cast<size_t>(i - 1)];
+        starts[static_cast<size_t>(i)] = starts[static_cast<size_t>(i - 1)] +
+                                         prevDur - ov;
+    }
+    const double t = std::max(0.0, globalTimeSeconds);
+    for (int i = 0; i < n; ++i) {
+        const AnimationSequence& seq = project.sequences[static_cast<size_t>(i)];
+        const double dur = std::max(0.0, seq.durationSeconds);
+        const double start = starts[static_cast<size_t>(i)];
+        const double end = start + dur;
+        const bool inRange = (dur > 0.0)
+            ? (t >= start - 1.0e-12 && t < end - 1.0e-12)
+            : (t >= start - 1.0e-12 && i == n - 1);
+        if (!inRange) continue;
+        ActiveSequenceSample s;
+        s.index = i;
+        s.localTime = std::clamp(t - start, 0.0, dur);
+        s.weight = 1.0;
+        active.push_back(s);
+    }
+    if (active.empty()) {
+        // At/after the end (or for zero-length sequences) clamp to last seq.
+        int index = n - 1;
+        while (index > 0 && std::max(0.0,
+                   project.sequences[static_cast<size_t>(index)].durationSeconds) <= 0.0)
+            --index;
+        if (t <= 0.0) {
+            index = 0;
+            while (index + 1 < n && std::max(0.0,
+                       project.sequences[static_cast<size_t>(index)].durationSeconds) <= 0.0)
+                ++index;
+        }
+        ActiveSequenceSample s;
+        s.index = index;
+        const double start = starts[static_cast<size_t>(index)];
+        const double dur = std::max(0.0,
+            project.sequences[static_cast<size_t>(index)].durationSeconds);
+        s.localTime = std::clamp(t - start, 0.0, dur);
+        s.weight = 1.0;
+        active.push_back(s);
+    }
+    if (active.size() == 2) {
+        const int outIdx = active[0].index;
+        const double ov = (outIdx >= 0 && static_cast<size_t>(outIdx) < overlaps.size())
+            ? overlaps[static_cast<size_t>(outIdx)] : 0.0;
+        const double startIn = starts[static_cast<size_t>(active[1].index)];
+        const double u = ov > 1.0e-12
+            ? std::clamp((t - startIn) / ov, 0.0, 1.0) : 1.0;
+        active[0].weight = 1.0 - u;
+        active[1].weight = u;
+    } else if (active.size() > 2) {
+        // Defensive normalization for hand-edited timelines (effective
+        // overlaps already prevent triple overlaps).
+        double total = 0.0;
+        for (ActiveSequenceSample& s : active) { s.weight = 1.0; total += 1.0; }
+        for (ActiveSequenceSample& s : active) s.weight /= total;
+    }
+    return active;
+}
+
+AnimationValue blendAnimationValue(const AnimationValue& a,
+                                   const AnimationValue& b, float t) {
+    if (a.type != b.type) return t >= 0.5f ? b : a;
+    switch (a.type) {
+        case AnimationValueType::Bool:
+            return t >= 0.5f ? b : a;
+        case AnimationValueType::Int:
+            return AnimationValue::fromInt(static_cast<int>(std::lround(
+                static_cast<double>(a.component(0)) * (1.0 - t) +
+                static_cast<double>(b.component(0)) * t)));
+        case AnimationValueType::Quat: {
+            glm::quat qa = glm::normalize(a.quat());
+            glm::quat qb = glm::normalize(b.quat());
+            return AnimationValue::fromQuat(glm::slerp(qa, qb, t));
+        }
+        default: {
+            AnimationValue out = a;
+            const int n = animationValueComponentCount(a.type);
+            for (int i = 0; i < n; ++i) {
+                out.setComponent(i, a.component(i) * (1.0f - t) + b.component(i) * t);
+            }
+            if (a.type == AnimationValueType::Quat) out = out.normalized();
+            return out;
+        }
+    }
+}
+
 // ── Serialization helpers ───────────────────────────────────────────────
 
 void writeVec4(JsonWriter& w, const glm::vec4& v, int count) {
@@ -582,47 +706,96 @@ double AnimationProject::frameRate() const {
            static_cast<double>(frameRateDenominator);
 }
 
+double AnimationProject::sequenceOverlap(int sequenceIndex) const {
+    const std::vector<double> overlaps = effectiveOverlaps(*this);
+    if (sequenceIndex < 0 || static_cast<size_t>(sequenceIndex) >= overlaps.size())
+        return 0.0;
+    return overlaps[static_cast<size_t>(sequenceIndex)];
+}
+
 double AnimationProject::combinedDuration() const {
+    const int n = static_cast<int>(sequences.size());
+    if (n <= 0) return 0.0;
     double total = 0.0;
-    for (const AnimationSequence& seq : sequences) total += std::max(0.0, seq.durationSeconds);
-    return total;
+    for (const AnimationSequence& seq : sequences)
+        total += std::max(0.0, seq.durationSeconds);
+    const std::vector<double> overlaps = effectiveOverlaps(*this);
+    for (double ov : overlaps) total -= ov;
+    return std::max(0.0, total);
 }
 
 double AnimationProject::sequenceStartTime(int sequenceIndex) const {
+    const int n = static_cast<int>(sequences.size());
+    if (n <= 0 || sequenceIndex <= 0) return 0.0;
+    const int clamped = std::min(sequenceIndex, n);
+    const std::vector<double> overlaps = effectiveOverlaps(*this);
     double t = 0.0;
-    for (int i = 0; i < sequenceIndex && i < static_cast<int>(sequences.size()); ++i)
+    for (int i = 0; i < clamped; ++i) {
         t += std::max(0.0, sequences[static_cast<size_t>(i)].durationSeconds);
+        if (static_cast<size_t>(i) < overlaps.size())
+            t -= overlaps[static_cast<size_t>(i)];
+    }
     return t;
 }
 
 int AnimationProject::sequenceAtGlobalTime(double globalTime, double* localTime) const {
-    if (sequences.empty()) {
+    const std::vector<ActiveSequenceSample> active =
+        collectActiveSamples(*this, globalTime);
+    if (active.empty()) {
         if (localTime) *localTime = 0.0;
         return -1;
     }
-    double t = std::max(0.0, globalTime);
-    for (int i = 0; i < static_cast<int>(sequences.size()); ++i) {
-        const double d = std::max(0.0, sequences[static_cast<size_t>(i)].durationSeconds);
-        if (t < d || i == static_cast<int>(sequences.size()) - 1) {
-            if (localTime) *localTime = d > 0.0 ? std::min(t, d) : 0.0;
-            return i;
-        }
-        t -= d;
-    }
-    if (localTime) *localTime = 0.0;
-    return static_cast<int>(sequences.size()) - 1;
+    if (localTime) *localTime = active.front().localTime;
+    return active.front().index;
+}
+
+int AnimationProject::sequenceSampleCountAtTime(double globalTimeSeconds) const {
+    return static_cast<int>(collectActiveSamples(*this, globalTimeSeconds).size());
+}
+
+bool AnimationProject::sequenceSampleAtTime(double globalTimeSeconds, int sampleIndex,
+                                            int& sequenceIndex, double& localTime,
+                                            double& weight) const {
+    const std::vector<ActiveSequenceSample> active =
+        collectActiveSamples(*this, globalTimeSeconds);
+    if (sampleIndex < 0 || sampleIndex >= static_cast<int>(active.size()))
+        return false;
+    const ActiveSequenceSample& s = active[static_cast<size_t>(sampleIndex)];
+    sequenceIndex = s.index;
+    localTime = s.localTime;
+    weight = s.weight;
+    return true;
 }
 
 void AnimationProject::evaluateAtTime(double globalTimeSeconds,
                                       std::unordered_map<std::string, AnimationValue>& out,
                                       int* sequenceIndex, double* localTime) const {
     out.clear();
-    double local = 0.0;
-    const int index = sequenceAtGlobalTime(globalTimeSeconds, &local);
-    if (sequenceIndex) *sequenceIndex = index;
-    if (localTime) *localTime = local;
-    if (index < 0) return;
-    sequences[static_cast<size_t>(index)].evaluate(local, out);
+    const std::vector<ActiveSequenceSample> active =
+        collectActiveSamples(*this, globalTimeSeconds);
+    if (active.empty()) {
+        if (sequenceIndex) *sequenceIndex = -1;
+        if (localTime) *localTime = 0.0;
+        return;
+    }
+    if (sequenceIndex) *sequenceIndex = active.front().index;
+    if (localTime) *localTime = active.front().localTime;
+    if (active.size() == 1 || active[0].weight >= 1.0) {
+        sequences[static_cast<size_t>(active[0].index)].evaluate(
+            active[0].localTime, out);
+        return;
+    }
+    std::unordered_map<std::string, AnimationValue> a, b;
+    sequences[static_cast<size_t>(active[0].index)].evaluate(active[0].localTime, a);
+    sequences[static_cast<size_t>(active[1].index)].evaluate(active[1].localTime, b);
+    const float w = static_cast<float>(active[1].weight);
+    for (const auto& [id, value] : a) {
+        auto it = b.find(id);
+        out[id] = (it == b.end()) ? value : blendAnimationValue(value, it->second, w);
+    }
+    for (const auto& [id, value] : b) {
+        if (a.find(id) == a.end()) out[id] = value;
+    }
 }
 
 AnimationSequence& AnimationProject::addSequence(const std::string& sequenceName) {

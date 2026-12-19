@@ -102,6 +102,49 @@ bool fileExistsNonEmpty(const std::string& path) {
            std::filesystem::file_size(path, ec) > 0;
 }
 
+double srgb8ToLinear(uint8_t value) {
+    const double s = static_cast<double>(value) / 255.0;
+    return (s <= 0.04045) ? (s / 12.92)
+                          : std::pow((s + 0.055) / 1.055, 2.4);
+}
+
+uint8_t linearToSrgb8(double linear) {
+    const double lin = std::clamp(linear, 0.0, 1.0);
+    const double s = (lin <= 0.0031308) ? (lin * 12.92)
+                                        : (1.055 * std::pow(lin, 1.0 / 2.4) - 0.055);
+    return static_cast<uint8_t>(std::lround(std::clamp(s, 0.0, 1.0) * 255.0));
+}
+
+// Linear-light cross-dissolve of two captured RGBA/BGRA8 frames.
+bool blendCapturedFrames(const std::vector<uint8_t>& outgoing,
+                         const uint8_t* incoming, size_t bytes, VkFormat format,
+                         double incomingWeight, std::vector<uint8_t>& out) {
+    if (!incoming || bytes == 0 || outgoing.size() != bytes) return false;
+    const bool bgra = (format == VK_FORMAT_B8G8R8A8_SRGB ||
+                       format == VK_FORMAT_B8G8R8A8_UNORM);
+    const bool rgba = (format == VK_FORMAT_R8G8B8A8_SRGB ||
+                       format == VK_FORMAT_R8G8B8A8_UNORM);
+    if (!bgra && !rgba) return false;
+    const double w = std::clamp(incomingWeight, 0.0, 1.0);
+    const double inv = 1.0 - w;
+    out.resize(bytes);
+    const int ro = bgra ? 2 : 0;
+    const int bo = bgra ? 0 : 2;
+    for (size_t i = 0; i + 3 < bytes; i += 4) {
+        for (int c = 0; c < 3; ++c) {
+            const int offset = (c == 0) ? ro : ((c == 2) ? bo : 1);
+            const uint8_t a = outgoing[i + static_cast<size_t>(offset)];
+            const uint8_t b = incoming[i + static_cast<size_t>(offset)];
+            const double mixed = srgb8ToLinear(a) * inv + srgb8ToLinear(b) * w;
+            out[i + static_cast<size_t>(offset)] = linearToSrgb8(mixed);
+        }
+        out[i + 3] = static_cast<uint8_t>(std::lround(
+            std::clamp(static_cast<double>(outgoing[i + 3]) * inv +
+                       static_cast<double>(incoming[i + 3]) * w, 0.0, 255.0)));
+    }
+    return true;
+}
+
 }  // namespace
 
 AnimationStudioController::AnimationStudioController() = default;
@@ -147,11 +190,14 @@ void AnimationStudioController::shutdown(bool deviceLost) {
     }
     encodeThreadRunning_.store(false);
     if (deviceLost) {
+        if (app_ && app_->videoTextureService)
+            app_->videoTextureService->endDeterministicPlayback();
         encoder_.reset();
         capture_.reset();
         renderSnapshot_.reset();
         previewSnapshot_.reset();
         offlineSessionActive_ = false;
+        offlineFrameSlotPrimed_ = false;
         renderState_ = RenderState::Idle;
         return;
     }
@@ -1243,11 +1289,6 @@ bool AnimationStudioController::startRender() {
             statusMessage_ = renderError_;
             return false;
         }
-        if (!plan.settings.streamingEncode && plan.settings.imageFormat == ImageFormat::Exr) {
-            renderError_ = "Two-stage MP4 encoding reads PNG frames; select PNG or streaming MP4 for EXR";
-            statusMessage_ = renderError_;
-            return false;
-        }
         if (!Mp4Encoder::codecAvailable(plan.settings.videoCodec)) {
             renderError_ = "FFmpeg encoder for the selected codec is unavailable";
             statusMessage_ = renderError_;
@@ -1265,6 +1306,7 @@ bool AnimationStudioController::startRender() {
     nextExportOrdinal_ = 0;
     nextSampleIndex_ = 0;
     baseSimOrdinal_ = -1;
+    resetCrossfadeState();
     activePlan_ = plan;
     lastEncodedFrames_ = 0;
     lastManifestCompleted_ = 0;
@@ -1278,6 +1320,9 @@ bool AnimationStudioController::startRender() {
     renderSnapshot_ = std::make_unique<AnimationEngineSnapshot>();
     renderSnapshot_->capture(*app_);
     if (app_->activeWeather_) app_->activeWeather_->applyImmediately();
+    app_->prepareAnimationRenderSession();
+    if (app_->videoTextureService)
+        app_->videoTextureService->beginDeterministicPlayback();
     applyRenderSettingsOverrides(plan.settings);
     if (app_->sceneRenderer)
         app_->sceneRenderer->setVegetationRenderScale(app_->settings.vegetationRenderScale);
@@ -1286,6 +1331,7 @@ bool AnimationStudioController::startRender() {
     app_->setRenderExtentOverride(plan.settings.width, plan.settings.height);
     app_->onSwapchainResized(plan.settings.width, plan.settings.height);
     offlineSessionActive_ = true;
+    offlineFrameSlotPrimed_ = false;
 
     capture_ = std::make_unique<OfflineFrameCapture>();
     OfflineFrameCapture::Config ccfg;
@@ -1368,8 +1414,9 @@ bool AnimationStudioController::prepareOutputFrame(int outputFrameIndex, double 
     if (!app_) return false;
     std::unordered_map<std::string, AnimationValue> values;
     double localTime = 0.0;
-    int seqIndex = 0;
-    project_.evaluateAtTime(baseTime, values, &seqIndex, &localTime);
+    const int seqIndex = project_.sequenceAtGlobalTime(baseTime, &localTime);
+    if (seqIndex >= 0 && seqIndex < static_cast<int>(project_.sequences.size()))
+        project_.sequences[static_cast<size_t>(seqIndex)].evaluate(localTime, values);
     evaluatedSequenceIndex_ = std::max(0, seqIndex);
     lastEvaluationTimeSeconds_ = localTime;
     applyValues(values);
@@ -1377,14 +1424,33 @@ bool AnimationStudioController::prepareOutputFrame(int outputFrameIndex, double 
     app_->animationOfflineRenderActive_ = true;
     app_->deterministicSceneTime_ = static_cast<float>(baseTime);
     app_->deterministicFrameDelta_ = static_cast<float>(activePlan_.frameDurationSeconds);
+    if (app_->videoTextureService) app_->syncVideoTextureVisibility();
     app_->update(static_cast<float>(activePlan_.frameDurationSeconds));
-    if (app_->videoTextureService)
-        app_->videoTextureService->update(static_cast<float>(activePlan_.frameDurationSeconds));
+    app_->advanceOfflineParticleSimulation(
+        baseTime, static_cast<float>(activePlan_.frameDurationSeconds));
     baseSimPreparedForOrdinal_ = true;
     baseSimOrdinal_ = outputFrameIndex;
     lastFrameBaseTime_ = baseTime;
     (void)outputFrameIndex;
     return true;
+}
+
+void AnimationStudioController::applySequenceShot(int sequenceIndex, double localTime,
+                                                  double sampleTime) {
+    if (!app_ || sequenceIndex < 0 ||
+        sequenceIndex >= static_cast<int>(project_.sequences.size()))
+        return;
+    evaluatedSequenceIndex_ = sequenceIndex;
+    lastEvaluationTimeSeconds_ = localTime;
+    std::unordered_map<std::string, AnimationValue> values;
+    project_.sequences[static_cast<size_t>(sequenceIndex)].evaluate(localTime, values);
+    applyValues(values);
+    app_->deterministicAnimationActive_ = true;
+    app_->animationOfflineRenderActive_ = true;
+    app_->deterministicSceneTime_ = static_cast<float>(sampleTime);
+    app_->deterministicFrameDelta_ = 0.0f;
+    app_->update(0.0f);
+    lastPreparedSampleTimestamp_ = sampleTime;
 }
 
 void AnimationStudioController::prepareSampleState(double sampleTimeSeconds, int sampleIndex, int sampleCount) {
@@ -1396,8 +1462,9 @@ void AnimationStudioController::prepareSampleState(double sampleTimeSeconds, int
     }
     std::unordered_map<std::string, AnimationValue> values;
     double localTime = 0.0;
-    int seqIndex = 0;
-    project_.evaluateAtTime(sampleTimeSeconds, values, &seqIndex, &localTime);
+    const int seqIndex = project_.sequenceAtGlobalTime(sampleTimeSeconds, &localTime);
+    if (seqIndex >= 0 && seqIndex < static_cast<int>(project_.sequences.size()))
+        project_.sequences[static_cast<size_t>(seqIndex)].evaluate(localTime, values);
     evaluatedSequenceIndex_ = std::max(0, seqIndex);
     lastEvaluationTimeSeconds_ = localTime;
     applyValues(values);
@@ -1409,9 +1476,170 @@ void AnimationStudioController::prepareSampleState(double sampleTimeSeconds, int
     lastPreparedSampleTimestamp_ = sampleTimeSeconds;
 }
 
+void AnimationStudioController::resetCrossfadeState() {
+    crossfadeStage_ = 0;
+    crossfadeFirstPixels_.clear();
+    crossfadeSeqA_ = crossfadeSeqB_ = 0;
+    crossfadeOutputFrameIndex_ = 0;
+    crossfadeOutputOrdinal_ = 0;
+    crossfadeSampleIndex_ = 0;
+    crossfadeSampleCount_ = 1;
+    crossfadeBaseTime_ = 0.0;
+    crossfadeSampleTime_ = 0.0;
+    crossfadeLocalA_ = crossfadeLocalB_ = 0.0;
+    crossfadeWeightB_ = 0.0;
+}
+
+void AnimationStudioController::markSampleSubmitted() {
+    nextSampleIndex_++;
+    if (nextSampleIndex_ >= activePlan_.effectiveSamples) {
+        nextSampleIndex_ = 0;
+        nextExportOrdinal_++;
+        submittedOutputFrames_++;
+        logProgressIfNeeded();
+    }
+}
+
+bool AnimationStudioController::submitOfflineSamplePass(
+        int outputFrameIndex, int outputOrdinal, int sampleIndex, int sampleCount,
+        double timestampSeconds, uint32_t subpass, bool* cancelled, std::string* error) {
+    if (cancelled) *cancelled = false;
+    if (!app_ || !capture_) {
+        if (error) *error = "offline capture is not active";
+        return false;
+    }
+    const uint32_t slot = static_cast<uint32_t>(app_->getCurrentFrame());
+    auto cancelCheck = [this]() {
+        return renderCancelRequested_ || !app_ || !app_->window ||
+               glfwGetKey(app_->window, GLFW_KEY_ESCAPE) == GLFW_PRESS;
+    };
+    if (!capture_->acquireSlot(app_, slot, cancelCheck, error)) {
+        if (cancelCheck() && cancelled) *cancelled = true;
+        if (error && error->empty()) *error = "offline capture acquire cancelled";
+        return false;
+    }
+    VkCommandBuffer cmd = capture_->beginRecord(app_, slot, error);
+    if (cmd == VK_NULL_HANDLE) {
+        if (error && error->empty()) *error = "offline command buffer begin failed";
+        return false;
+    }
+    const auto unitStart = std::chrono::steady_clock::now();
+    // preRenderPass records UBO/Wind/SDF compute work and launches the
+    // async scene pass command buffers using the offline frame slot index.
+    app_->preRenderPass(cmd);
+
+    VkClearValue clearColor{};
+    clearColor.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+    VkClearValue clearDepth{};
+    clearDepth.depthStencil = {1.0f, 0};
+    VkRenderingAttachmentInfo colorAtt{};
+    colorAtt.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    colorAtt.imageView = capture_->colorView(slot);
+    colorAtt.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colorAtt.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    colorAtt.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    colorAtt.clearValue = clearColor;
+    VkRenderingAttachmentInfo depthAtt{};
+    depthAtt.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depthAtt.imageView = capture_->depthView(slot);
+    depthAtt.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depthAtt.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depthAtt.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depthAtt.clearValue = clearDepth;
+    VkRenderingInfo ri{};
+    ri.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    ri.renderArea.offset = {0, 0};
+    ri.renderArea.extent = {activePlan_.settings.width, activePlan_.settings.height};
+    ri.layerCount = 1;
+    ri.colorAttachmentCount = 1;
+    ri.pColorAttachments = &colorAtt;
+    ri.pDepthAttachment = &depthAtt;
+    vkCmdBeginRendering(cmd, &ri);
+    app_->drawSceneComposite(cmd);
+    vkCmdEndRendering(cmd);
+    const double recordSeconds = std::chrono::duration<double>(
+        std::chrono::steady_clock::now() - unitStart).count();
+    lastRenderSeconds_ = recordSeconds;
+
+    OfflineFrameCapture::CompletedFrame meta;
+    meta.slot = slot;
+    meta.outputFrameIndex = static_cast<uint32_t>(outputFrameIndex);
+    meta.outputOrdinal = static_cast<uint32_t>(outputOrdinal);
+    meta.sampleIndex = static_cast<uint32_t>(sampleIndex);
+    meta.sampleCount = static_cast<uint32_t>(sampleCount);
+    meta.subpass = subpass;
+    meta.timestampSeconds = timestampSeconds;
+    meta.renderSeconds = recordSeconds;
+    if (!capture_->submitSlot(app_, slot, meta, recordSeconds, error)) {
+        if (error && error->empty()) *error = "offline frame submission failed";
+        return false;
+    }
+    app_->advanceOfflineFrameSlot();
+    return true;
+}
+
 bool AnimationStudioController::submitCompletedFrameToEncoder(
     const OfflineFrameCapture::CompletedFrame& frame,
     const std::function<bool()>& shouldCancel, std::string* error) {
+    if (frame.subpass == 1) {
+        if (!capture_) {
+            if (error) *error = "offline capture is not active";
+            return false;
+        }
+        const uint8_t* src = capture_->stagingData(frame.slot);
+        const size_t bytes = capture_->stagingSize(frame.slot);
+        if (!src || bytes == 0) {
+            if (error) *error = "crossfade outgoing frame readback unavailable";
+            return false;
+        }
+        crossfadeFirstPixels_.assign(src, src + bytes);
+        capture_->releaseStaging(frame.slot);
+        crossfadeStage_ = 3;
+        return true;
+    }
+    if (frame.subpass == 2) {
+        if (!capture_ || !encoder_) {
+            if (error) *error = "offline capture/encoder is not active";
+            return false;
+        }
+        const uint8_t* src = capture_->stagingData(frame.slot);
+        const size_t bytes = capture_->stagingSize(frame.slot);
+        auto blended = std::make_shared<std::vector<uint8_t>>();
+        if (!src || !blendCapturedFrames(crossfadeFirstPixels_, src, bytes,
+                                         capture_->colorFormat(),
+                                         crossfadeWeightB_, *blended)) {
+            capture_->releaseStaging(frame.slot);
+            if (error) *error = "crossfade frame blend failed";
+            return false;
+        }
+        capture_->releaseStaging(frame.slot);
+        OfflineFrameJob job;
+        job.outputFrameIndex = frame.outputFrameIndex;
+        job.outputOrdinal = frame.outputOrdinal;
+        job.timestampSeconds = frame.timestampSeconds;
+        job.sampleIndex = frame.sampleIndex;
+        job.sampleCount = frame.sampleCount;
+        job.width = capture_->width();
+        job.height = capture_->height();
+        job.format = capture_->colorFormat();
+        job.pixels = blended->data();
+        job.sizeBytes = blended->size();
+        job.renderSeconds = frame.renderSeconds;
+        job.readbackSeconds = frame.readbackSeconds;
+        job.release = [blended]() mutable { blended.reset(); };
+        lastReadbackSeconds_ = frame.readbackSeconds;
+        if (frame.sampleIndex + 1 >= frame.sampleCount)
+            completedOutputFrames_++;
+        if (!encoder_->submitFrame(std::move(job), shouldCancel, error)) {
+            crossfadeFirstPixels_.clear();
+            crossfadeStage_ = 0;
+            return false;
+        }
+        crossfadeFirstPixels_.clear();
+        crossfadeStage_ = 0;
+        markSampleSubmitted();
+        return true;
+    }
     if (!capture_ || !encoder_) {
         if (error) *error = "offline capture/encoder is not active";
         return false;
@@ -1472,6 +1700,8 @@ void AnimationStudioController::drainCaptureDiscard() {
 }
 
 void AnimationStudioController::restoreInteractiveSession() {
+    if (app_ && app_->videoTextureService)
+        app_->videoTextureService->endDeterministicPlayback();
     if (encoder_) {
         encoder_->cancel();
         encoder_.reset();
@@ -1496,12 +1726,16 @@ void AnimationStudioController::restoreInteractiveSession() {
     }
     renderSnapshot_.reset();
     offlineSessionActive_ = false;
+    offlineFrameSlotPrimed_ = false;
+    resetCrossfadeState();
     baseSimPreparedForOrdinal_ = false;
     baseSimOrdinal_ = -1;
     nextSampleIndex_ = 0;
 }
 
 void AnimationStudioController::failRender(const std::string& error) {
+    if (app_ && app_->videoTextureService)
+        app_->videoTextureService->endDeterministicPlayback();
     renderError_ = error.empty() ? "offline render failed" : error;
     statusMessage_ = "Render failed: " + renderError_;
     failedOutputFrames_++;
@@ -1530,6 +1764,8 @@ void AnimationStudioController::failRender(const std::string& error) {
     }
     renderSnapshot_.reset();
     offlineSessionActive_ = false;
+    offlineFrameSlotPrimed_ = false;
+    resetCrossfadeState();
     renderState_ = RenderState::Idle;
     renderCancelRequested_ = false;
 }
@@ -1575,7 +1811,7 @@ void AnimationStudioController::launchStage2Encode(const RenderSettings& setting
               << " output=" << cfg.outputPath << std::endl;
     encodeThread_ = std::thread([this, cfg, files]() {
         std::string err;
-        const bool ok = Mp4Encoder::encodePngFiles(
+        const bool ok = Mp4Encoder::encodeImageFiles(
             cfg, files,
             [this](int done, int /*total*/) { encodeProgress_.store(done); },
             [this]() { return encodeThreadCancel_.load(); },
@@ -1605,11 +1841,6 @@ bool AnimationStudioController::startEncodeCompletedSequence() {
     RenderSettings settings = project_.activeSequence().renderSettings;
     if (settings.width == 0) settings.width = 1280;
     if (settings.height == 0) settings.height = 720;
-    if (settings.imageFormat != ImageFormat::Png) {
-        renderError_ = "Two-stage MP4 encoding requires a PNG image sequence";
-        statusMessage_ = renderError_;
-        return false;
-    }
     RenderPlan plan = buildRenderPlan(settings);
     activePlan_ = plan;
     lastEncodedFrames_ = 0;
@@ -1663,6 +1894,9 @@ bool AnimationStudioController::startEncodeCompletedSequence() {
 }
 
 void AnimationStudioController::cancelRender() {
+    if (app_ && app_->videoTextureService &&
+        renderState_ != RenderState::Mp4Stage2)
+        app_->videoTextureService->endDeterministicPlayback();
     if (renderState_ == RenderState::Mp4Stage2) {
         encodeThreadCancel_.store(true);
         statusMessage_ = "Cancelling MP4 encoding...";
@@ -1685,6 +1919,10 @@ void AnimationStudioController::cancelRender() {
         OfflineFrameCapture::CompletedFrame frame;
         while (flushOk && capture_->hasPendingSubmission()) {
             if (capture_->pollCompleted(app_, frame)) {
+                if (frame.subpass != 0) {
+                    capture_->releaseStaging(frame.slot);
+                    continue;
+                }
                 if (!submitCompletedFrameToEncoder(frame, noCancel, &flushError)) {
                     flushOk = false;
                     break;
@@ -1727,6 +1965,8 @@ void AnimationStudioController::cancelRender() {
     }
     renderSnapshot_.reset();
     offlineSessionActive_ = false;
+    offlineFrameSlotPrimed_ = false;
+    resetCrossfadeState();
     renderState_ = RenderState::Idle;
     renderCancelRequested_ = false;
     nextSampleIndex_ = 0;
@@ -1778,6 +2018,11 @@ bool AnimationStudioController::driveOfflineFrame() {
         return true;
     }
 
+    if ((renderState_ == RenderState::Rendering ||
+         renderState_ == RenderState::Draining) && !offlineFrameSlotPrimed_) {
+        app_->resetOfflineFrameSlot();
+        offlineFrameSlotPrimed_ = true;
+    }
     if (renderState_ == RenderState::Rendering) {
         pollCaptureIntoEncoder();
         if (renderState_ != RenderState::Rendering) return true;
@@ -1790,6 +2035,10 @@ bool AnimationStudioController::driveOfflineFrame() {
             renderState_ = RenderState::Draining;
             return true;
         }
+        // Crossfade half submitted: wait for its readback/blend completion in
+        // pollCaptureIntoEncoder before doing any more GPU work.
+        if (crossfadeStage_ == 2 || crossfadeStage_ == 4)
+            return true;
         const uint32_t ringSize = capture_ ? capture_->ringSize() : 1;
         const uint32_t slot = static_cast<uint32_t>(app_->getCurrentFrame());
         if (capture_->pendingSubmissions() >= ringSize || capture_->isSlotInUse(slot)) {
@@ -1802,113 +2051,100 @@ bool AnimationStudioController::driveOfflineFrame() {
         const double baseTime = static_cast<double>(outputFrameIndex) *
             activePlan_.frameDurationSeconds;
         const int sampleCount = activePlan_.effectiveSamples;
-        const int sampleIndex = nextSampleIndex_;
 
-        // Resume/cache: skip frames already complete in the matching manifest.
-        if (sampleIndex == 0 && skipCompletedFrames_ &&
-            initialManifest_.isComplete(outputFrameIndex)) {
-            const RenderManifest::Entry* entry = initialManifest_.find(outputFrameIndex);
-            const std::string path = entry
-                ? resolvePath(activePlan_.outputDirectory, entry->filename) : std::string();
-            if (entry && entry->status == RenderManifest::Status::Complete &&
-                !entry->filename.empty() && fileExistsNonEmpty(path)) {
-                if (baseSimOrdinal_ != outputFrameIndex)
-                    prepareOutputFrame(outputFrameIndex, baseTime);
-                nextExportOrdinal_++;
-                skippedOutputFrames_++;
-                lastEncodeSeconds_ = encoder_->stats().lastEncodeSeconds;
-                logProgressIfNeeded();
+        if (crossfadeStage_ == 0) {
+            const int sampleIndex = nextSampleIndex_;
+            // Resume/cache: skip frames already complete in the matching manifest.
+            if (sampleIndex == 0 && skipCompletedFrames_ &&
+                initialManifest_.isComplete(outputFrameIndex)) {
+                const RenderManifest::Entry* entry = initialManifest_.find(outputFrameIndex);
+                const std::string path = entry
+                    ? resolvePath(activePlan_.outputDirectory, entry->filename) : std::string();
+                if (entry && entry->status == RenderManifest::Status::Complete &&
+                    !entry->filename.empty() && fileExistsNonEmpty(path)) {
+                    if (baseSimOrdinal_ != outputFrameIndex)
+                        prepareOutputFrame(outputFrameIndex, baseTime);
+                    nextExportOrdinal_++;
+                    skippedOutputFrames_++;
+                    lastEncodeSeconds_ = encoder_->stats().lastEncodeSeconds;
+                    logProgressIfNeeded();
+                    return true;
+                }
+            }
+            if (baseSimOrdinal_ != outputFrameIndex) {
+                prepareOutputFrame(outputFrameIndex, baseTime);
+                baseSimOrdinal_ = outputFrameIndex;
+                nextSampleIndex_ = 0;
+            }
+            const int curSampleIndex = nextSampleIndex_;
+            double sampleTime = baseTime;
+            if (sampleCount > 1) {
+                const double f = (static_cast<double>(curSampleIndex) + 0.5) /
+                                 sampleCount - 0.5;
+                sampleTime = std::max(0.0, baseTime + f * activePlan_.shutterSeconds);
+            }
+            if (project_.sequenceSampleCountAtTime(sampleTime) >= 2) {
+                int seqA = 0, seqB = 0;
+                double localA = 0.0, localB = 0.0, weightA = 1.0, weightB = 0.0;
+                if (!project_.sequenceSampleAtTime(sampleTime, 0, seqA, localA, weightA) ||
+                    !project_.sequenceSampleAtTime(sampleTime, 1, seqB, localB, weightB)) {
+                    failRender("crossfade sample evaluation failed");
+                    return true;
+                }
+                crossfadeStage_ = 1;
+                crossfadeSeqA_ = seqA;
+                crossfadeSeqB_ = seqB;
+                crossfadeLocalA_ = localA;
+                crossfadeLocalB_ = localB;
+                crossfadeWeightB_ = weightB;
+                crossfadeOutputFrameIndex_ = static_cast<uint32_t>(outputFrameIndex);
+                crossfadeOutputOrdinal_ = static_cast<uint32_t>(nextExportOrdinal_);
+                crossfadeSampleIndex_ = static_cast<uint32_t>(curSampleIndex);
+                crossfadeSampleCount_ = static_cast<uint32_t>(sampleCount);
+                crossfadeBaseTime_ = baseTime;
+                crossfadeSampleTime_ = sampleTime;
+                crossfadeFirstPixels_.clear();
+            } else {
+                prepareSampleState(sampleTime, curSampleIndex, sampleCount);
+                bool cancelled = false;
+                std::string err;
+                if (!submitOfflineSamplePass(outputFrameIndex, nextExportOrdinal_,
+                                             curSampleIndex, sampleCount, baseTime, 0u,
+                                             &cancelled, &err)) {
+                    if (cancelled) {
+                        cancelRender();
+                        return true;
+                    }
+                    failRender(err);
+                    return true;
+                }
+                markSampleSubmitted();
                 return true;
             }
         }
 
-        if (baseSimOrdinal_ != outputFrameIndex) {
-            prepareOutputFrame(outputFrameIndex, baseTime);
-            baseSimOrdinal_ = outputFrameIndex;
-            nextSampleIndex_ = 0;
-        }
-        const int curSampleIndex = nextSampleIndex_;
-        double sampleTime = baseTime;
-        if (sampleCount > 1) {
-            const double f = (static_cast<double>(curSampleIndex) + 0.5) / sampleCount - 0.5;
-            sampleTime = std::max(0.0, baseTime + f * activePlan_.shutterSeconds);
-        }
-        prepareSampleState(sampleTime, curSampleIndex, sampleCount);
-
-        std::string err;
-        std::string stageError;
-        auto cancelCheck = [this]() {
-            return renderCancelRequested_ || !app_ || !app_->window ||
-                   glfwGetKey(app_->window, GLFW_KEY_ESCAPE) == GLFW_PRESS;
-        };
-        if (!capture_->acquireSlot(app_, slot, cancelCheck, &err)) {
-            if (cancelCheck()) { cancelRender(); return true; }
-            failRender(err);
+        if (crossfadeStage_ == 1 || crossfadeStage_ == 3) {
+            const bool first = crossfadeStage_ == 1;
+            applySequenceShot(first ? crossfadeSeqA_ : crossfadeSeqB_,
+                              first ? crossfadeLocalA_ : crossfadeLocalB_,
+                              crossfadeSampleTime_);
+            bool cancelled = false;
+            std::string err;
+            if (!submitOfflineSamplePass(static_cast<int>(crossfadeOutputFrameIndex_),
+                                         static_cast<int>(crossfadeOutputOrdinal_),
+                                         static_cast<int>(crossfadeSampleIndex_),
+                                         static_cast<int>(crossfadeSampleCount_),
+                                         crossfadeBaseTime_, first ? 1u : 2u,
+                                         &cancelled, &err)) {
+                if (cancelled) {
+                    cancelRender();
+                    return true;
+                }
+                failRender(err);
+                return true;
+            }
+            crossfadeStage_ = first ? 2 : 4;
             return true;
-        }
-        VkCommandBuffer cmd = capture_->beginRecord(app_, slot, &err);
-        if (cmd == VK_NULL_HANDLE) {
-            failRender(err.empty() ? "offline command buffer begin failed" : err);
-            return true;
-        }
-        const auto unitStart = std::chrono::steady_clock::now();
-        // preRenderPass records UBO/Wind/SDF compute work and launches the
-        // async scene pass command buffers using the offline frame slot index.
-        app_->preRenderPass(cmd);
-
-        VkClearValue clearColor{};
-        clearColor.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
-        VkClearValue clearDepth{};
-        clearDepth.depthStencil = {1.0f, 0};
-        VkRenderingAttachmentInfo colorAtt{};
-        colorAtt.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-        colorAtt.imageView = capture_->colorView(slot);
-        colorAtt.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        colorAtt.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        colorAtt.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        colorAtt.clearValue = clearColor;
-        VkRenderingAttachmentInfo depthAtt{};
-        depthAtt.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-        depthAtt.imageView = capture_->depthView(slot);
-        depthAtt.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        depthAtt.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depthAtt.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        depthAtt.clearValue = clearDepth;
-        VkRenderingInfo ri{};
-        ri.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-        ri.renderArea.offset = {0, 0};
-        ri.renderArea.extent = {activePlan_.settings.width, activePlan_.settings.height};
-        ri.layerCount = 1;
-        ri.colorAttachmentCount = 1;
-        ri.pColorAttachments = &colorAtt;
-        ri.pDepthAttachment = &depthAtt;
-        vkCmdBeginRendering(cmd, &ri);
-        app_->drawSceneComposite(cmd);
-        vkCmdEndRendering(cmd);
-        const double recordSeconds = std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - unitStart).count();
-        lastRenderSeconds_ = recordSeconds;
-
-        OfflineFrameCapture::CompletedFrame meta;
-        meta.slot = slot;
-        meta.outputFrameIndex = static_cast<uint32_t>(outputFrameIndex);
-        meta.outputOrdinal = static_cast<uint32_t>(nextExportOrdinal_);
-        meta.sampleIndex = static_cast<uint32_t>(curSampleIndex);
-        meta.sampleCount = static_cast<uint32_t>(sampleCount);
-        meta.timestampSeconds = baseTime;
-        meta.renderSeconds = recordSeconds;
-        if (!capture_->submitSlot(app_, slot, meta, recordSeconds, &err)) {
-            failRender(err.empty() ? "offline frame submission failed" : err);
-            return true;
-        }
-        app_->advanceOfflineFrameSlot();
-
-        nextSampleIndex_++;
-        if (nextSampleIndex_ >= sampleCount) {
-            nextSampleIndex_ = 0;
-            nextExportOrdinal_++;
-            submittedOutputFrames_++;
-            logProgressIfNeeded();
         }
         return true;
     }
@@ -1943,6 +2179,8 @@ bool AnimationStudioController::driveOfflineFrame() {
 
         // Restore interactive state/targets before optional stage-2 encoding so
         // the editor is usable while MP4 packets are being encoded.
+        if (app_ && app_->videoTextureService)
+            app_->videoTextureService->endDeterministicPlayback();
         if (encoder_) { encoder_->cancel(); encoder_.reset(); }
         drainCaptureDiscard();
         if (capture_) { capture_->destroy(app_); capture_.reset(); }
@@ -1959,6 +2197,8 @@ bool AnimationStudioController::driveOfflineFrame() {
         }
         renderSnapshot_.reset();
         offlineSessionActive_ = false;
+        offlineFrameSlotPrimed_ = false;
+        resetCrossfadeState();
         baseSimOrdinal_ = -1;
 
         if (settings.outputMode == OutputMode::Mp4 && !settings.streamingEncode) {

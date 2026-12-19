@@ -33,10 +33,20 @@ public:
     void shutdown(VulkanApp* app);
 
     // Records the physics dispatch into the solid command buffer and returns
-    // the particle count to draw this frame.
+    // the particle count to draw this frame. `simulate=false` only prepares the
+    // draw count (deterministic offline renders step the simulation once per
+    // output frame through advanceOfflineSimulation()).
     uint32_t dispatch(VulkanApp* app, VkCommandBuffer cmd,
                       const Settings& settings, float frameDelta,
-                      float forcedDt, bool resetRequested);
+                      float forcedDt, bool resetRequested, bool simulate = true);
+
+    // Deterministic offline render reset: fixed spawn seed and reset timer.
+    void resetForDeterministicRender(VulkanApp* app, const Settings& settings);
+
+    // One deterministic simulation step (no draw) for offline pre-roll and
+    // skipped frames; records the compute work and waits for completion.
+    void advanceOfflineSimulation(VulkanApp* app, VkCommandBuffer cmd,
+                                  const Settings& settings, float frameDelta);
 
     // Draws the ray-marched droplets after the solid pass. No-op when empty.
     void draw(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex,

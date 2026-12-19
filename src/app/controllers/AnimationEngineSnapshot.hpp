@@ -35,6 +35,8 @@ private:
     glm::quat cameraOrientation_{1.0f, 0.0f, 0.0f, 0.0f};
     float cameraSpeed_ = 512.0f;
     float cameraAngularSpeed_ = 0.785398f;
+    glm::vec2 cloudWindDrift_{0.0f};
+    glm::vec2 dustWindDrift_{0.0f};
     SkySettings sky_;
     CloudSettings clouds_;
     AtmosphereSettings atmosphere_;

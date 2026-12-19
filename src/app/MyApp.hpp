@@ -545,6 +545,15 @@ public:
     uint32_t skySigWarmupLeft = 0;
     float skySig[SKY_SIG_SIZE] = {};     // last rendered input signature (sky + clouds + quantized time)
     bool skySigValid = false;            // skySig holds a rendered frame's values
+    // Steady-state elision counters for the bbox/SDF async passes. Their
+    // offscreen targets are recreated on resize, so the warmup counts must
+    // restart whenever the swapchain/render extent changes; otherwise an
+    // elided pass leaves freshly allocated targets undefined while the
+    // composite still samples them.
+    uint32_t bboxWarmupRuns_ = 0;
+    bool bboxPrevEnabled_ = false;
+    uint32_t sdfWarmupRuns_ = 0;
+    bool sdfPrevIdle_ = false;
     // Guards skySig/skySigValid/skyRenderRuns: the render task commits them
     // from a worker thread after its command buffer begins (see below).
     std::mutex skySigMutex;
@@ -4661,7 +4670,8 @@ public:
                 settings.windParticles, uboStatic.viewProjection, uboStatic.invViewProjection,
                 uboStatic.viewPosition, settings.farPlane,
                 glm::vec2(static_cast<float>(getWidth()), static_cast<float>(getHeight())),
-                mainTime, std::clamp(lastFrameDelta, 0.0f, 0.1f), windFieldBuffer, windEnabled);
+                mainTime, std::clamp(lastFrameDelta, 0.0f, 0.1f), windFieldBuffer, windEnabled,
+                !animationOfflineRenderActive_);
         }
 
         // Wind raymarch overlay: params UBO + host->fragment barrier must be
@@ -5301,7 +5311,8 @@ public:
                         physicsWidget && physicsWidget->resetRequested;
                     if (physicsWidget) physicsWidget->resetRequested = false;
                     droplets_.dispatch(this, solidCmd, settings, lastFrameDelta,
-                                       dropletForcedDt, resetDroplets);
+                                       dropletForcedDt, resetDroplets,
+                                       !animationOfflineRenderActive_);
                 }
 
                 // ── Terrain color pass: SDF raymarch only ──
@@ -5702,12 +5713,10 @@ public:
             const bool bboxEnabled = settings.showBoundingBoxes;
             asyncBboxFuture = asyncThreadPool.enqueue([this, frameIdx, bboxEnabled, v]() {
                 // C3: same steady-state elision as the SDF task above.
-                static bool bboxPrevEnabled = false;
-                static uint32_t bboxRuns = 0;
-                const bool bboxTransition = (bboxEnabled != bboxPrevEnabled);
-                bboxPrevEnabled = bboxEnabled;
-                if (!bboxEnabled && !bboxTransition && bboxRuns >= 3) return;
-                ++bboxRuns;
+                const bool bboxTransition = (bboxEnabled != bboxPrevEnabled_);
+                bboxPrevEnabled_ = bboxEnabled;
+                if (!bboxEnabled && !bboxTransition && bboxWarmupRuns_ >= 3) return;
+                ++bboxWarmupRuns_;
                 MyApp* app = this;
                 VkCommandBuffer bboxCmd = app->beginAsyncTask("bbox");
                 if (bboxCmd == VK_NULL_HANDLE) return;
@@ -5747,13 +5756,11 @@ public:
             const bool sdfHasContent = this->sceneRenderer && this->sceneRenderer->sdfRenderer &&
                 this->sceneRenderer->sdfRenderer->getContainerCount() > 0;
             const bool sdfIdle = !sdfEnabled && !sdfHasContent && !settings.rayMarchingEnabled;
-            static bool sdfPrevIdle = false;
-            static uint32_t sdfWarmupRuns = 0;
-            const bool sdfTransition = (sdfIdle != sdfPrevIdle);
-            sdfPrevIdle = sdfIdle;
-            const bool sdfSkipSubmit = sdfIdle && !sdfTransition && sdfWarmupRuns >= 3;
+            const bool sdfTransition = (sdfIdle != sdfPrevIdle_);
+            sdfPrevIdle_ = sdfIdle;
+            const bool sdfSkipSubmit = sdfIdle && !sdfTransition && sdfWarmupRuns_ >= 3;
             if (!sdfSkipSubmit) {
-            if (sdfWarmupRuns < 3) ++sdfWarmupRuns;
+            if (sdfWarmupRuns_ < 3) ++sdfWarmupRuns_;
             asyncSdfFuture = asyncThreadPool.enqueue([this, frameIdx, sdfEnabled, v]() {
                 // SDF fire is always on, so the task runs every frame it is
                 // enqueued (no steady-state elision inside the task: the same
@@ -6558,6 +6565,145 @@ public:
         }
     }
 
+    // Set the video texture service visibility from the active Test scene
+    // shape before deterministic offline video uploads run in update().
+    void syncVideoTextureVisibility() {
+        if (!videoTextureService) return;
+        VideoRenderer::VideoTestShapeKind kind = VideoRenderer::VideoTestShapeKind::None;
+        if (sceneManager_) {
+            const scene::SceneType* activeType = sceneManager_->activeType();
+            if (activeType && activeType->id == scene::kTestType) {
+                const TestShape shape = sceneManager_->activeTab().testShape();
+                if ((shape >= TestShape::VideoSphere1 &&
+                     shape <= TestShape::VideoSphere3) ||
+                    (shape >= TestShape::VideoCube1 &&
+                     shape <= TestShape::VideoCube3) ||
+                    (shape == TestShape::VideoCube && videoCubeMaterialIndex >= 0)) {
+                    kind = VideoRenderer::VideoTestShapeKind::Sphere;
+                }
+            }
+        }
+        videoTextureService->setVisible(kind != VideoRenderer::VideoTestShapeKind::None);
+    }
+
+    // Deterministic offline particle reset/step helpers. The simulation state
+    // is persistent GPU memory, so offline renders reset it before pre-roll and
+    // advance it exactly once per output frame (pre-roll, skipped manifest
+    // frames and rendered frames alike); preRenderPass then only draws the
+    // frame's base state for every temporal sub-sample.
+    void resetOfflineParticleState() {
+        if (sceneRenderer && sceneRenderer->windRenderer)
+            sceneRenderer->windRenderer->resetState(this);
+        droplets_.resetForDeterministicRender(this, settings);
+    }
+
+    void advanceOfflineParticleSimulation(double sceneTime, float frameDelta) {
+        if (!world || !sceneRenderer) return;
+        const uint32_t w = static_cast<uint32_t>(std::max(getWidth(), 1));
+        const uint32_t h = static_cast<uint32_t>(std::max(getHeight(), 1));
+        const float aspect = static_cast<float>(w) / static_cast<float>(h);
+        const float requestedFov = animationFovOverride_ > 0.0f
+            ? animationFovOverride_
+            : (agent_ ? agent_->fovDegrees() : 60.0f);
+        const float fov = std::clamp(requestedFov, 5.0f, 170.0f);
+        glm::mat4 proj = glm::perspective(glm::radians(fov), aspect,
+                                          settings.nearPlane, settings.farPlane);
+        proj[1][1] *= -1.0f;
+        camera.setProjection(proj);
+        const glm::mat4 viewProj = camera.getViewProjectionMatrix();
+        const glm::mat4 invViewProj = glm::inverse(viewProj);
+        const glm::vec3 camPos = camera.getPosition();
+        const VkBuffer windFieldBuffer = sceneRenderer->vegetationRenderer
+            ? sceneRenderer->vegetationRenderer->getWindFieldBuffer().buffer
+            : VK_NULL_HANDLE;
+        const bool windEnabled = sceneRenderer->vegetationRenderer
+            ? sceneRenderer->vegetationRenderer->getWindSettings().enabled
+            : true;
+        // Particle buffers are persistent single state shared by every frame
+        // slot. Wait for earlier in-flight offline captures to finish reading
+        // them before advancing the simulation for the next output frame; this
+        // serializes only GPU work when particle effects are actually enabled.
+        if (settings.dropletsEnabled || settings.windParticlesEnabled) {
+            (void)deviceWaitIdle();
+        }
+        const uint32_t frameSlot = getCurrentFrame() % VulkanApp::MAX_FRAMES_IN_FLIGHT;
+        runSingleTimeCommands([&](VkCommandBuffer cmd) {
+            droplets_.dispatch(this, cmd, settings, frameDelta, 0.0f, false, true);
+            if (sceneRenderer->windRenderer) {
+                sceneRenderer->windRenderer->dispatch(
+                    this, cmd, frameSlot, settings.windParticlesEnabled, settings.windParticles,
+                    viewProj, invViewProj, camPos, settings.farPlane,
+                    glm::vec2(static_cast<float>(w), static_cast<float>(h)),
+                    static_cast<float>(sceneTime), frameDelta,
+                    windFieldBuffer, windEnabled, true);
+            }
+        });
+    }
+
+    // Deterministic offline render prerequisites: flush lazy procedural
+    // material cache slots and wait for any in-flight surface-mapping build so
+    // frame 0 sees the same generated tables/published buffers on every run,
+    // then reset host wind drift and the per-frame ring slot so boot timing
+    // cannot leak into the captured timeline.
+    void prepareAnimationRenderSession() {
+        if (proceduralMaterials_)
+            proceduralMaterials_->flushAssignedNow(this);
+        if (surfaceMappingManager_) {
+            uint32_t mappingModes = 0u;
+            for (const MaterialProperties& m : materials) {
+                if (m.surfaceMappingMode != SurfaceMappingMode::Triplanar)
+                    mappingModes |= surfaceMappingModeBit(m.surfaceMappingMode);
+            }
+            surfaceMappingManager_->setRequestedModes(mappingModes);
+            for (int i = 0; i < 120000 && !surfaceMappingManager_->readyForCapture(); ++i) {
+                surfaceMappingManager_->update(this, camera.getPosition());
+                if (surfaceMappingManager_->buffersDirty() && sceneRenderer) {
+                    sceneRenderer->setSurfaceMappingBuffers(
+                        surfaceMappingManager_->dataBuffer(),
+                        surfaceMappingManager_->dataBufferSize(),
+                        surfaceMappingManager_->gridBuffer(),
+                        surfaceMappingManager_->gridBufferSize(),
+                        surfaceMappingManager_->statsBuffer(),
+                        surfaceMappingManager_->statsBufferSize());
+                    sceneRenderer->updateTextureDescriptorSet(this, &textureArrayManager);
+                    surfaceMappingManager_->clearBuffersDirty();
+                }
+                if (!surfaceMappingManager_->readyForCapture())
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            surfaceMappingManager_->update(this, camera.getPosition());
+            if (surfaceMappingManager_->buffersDirty() && sceneRenderer) {
+                sceneRenderer->setSurfaceMappingBuffers(
+                    surfaceMappingManager_->dataBuffer(),
+                    surfaceMappingManager_->dataBufferSize(),
+                    surfaceMappingManager_->gridBuffer(),
+                    surfaceMappingManager_->gridBufferSize(),
+                    surfaceMappingManager_->statsBuffer(),
+                    surfaceMappingManager_->statsBufferSize());
+                sceneRenderer->updateTextureDescriptorSet(this, &textureArrayManager);
+                surfaceMappingManager_->clearBuffersDirty();
+            }
+        }
+        cloudWindDrift_ = glm::vec2(0.0f);
+        dustWindDrift_ = glm::vec2(0.0f);
+        if (sceneRenderer && sceneRenderer->skyRenderer) {
+            sceneRenderer->skyRenderer->setCloudWindDrift(cloudWindDrift_);
+            sceneRenderer->skyRenderer->setDustWindDrift(dustWindDrift_);
+        }
+        resetOfflineParticleState();
+        if (sceneRenderer && sceneRenderer->skyRenderer) {
+            std::lock_guard<std::mutex> lock(skySigMutex);
+            skyRenderRuns = 0;
+            skySigValid = false;
+            skySigWarmupLeft = VulkanApp::MAX_FRAMES_IN_FLIGHT;
+        }
+        bboxWarmupRuns_ = 0;
+        bboxPrevEnabled_ = false;
+        sdfWarmupRuns_ = 0;
+        sdfPrevIdle_ = false;
+        resetOfflineFrameSlot();
+    }
+
     bool renderOfflineFrame() override;
     void checkAnimationAutoTest();
     void startPendingAnimationAutoTest();
@@ -6972,7 +7118,12 @@ public:
             std::lock_guard<std::mutex> lock(skySigMutex);
             skyRenderRuns = 0;
             skySigValid = false;
+            skySigWarmupLeft = VulkanApp::MAX_FRAMES_IN_FLIGHT;
         }
+        bboxWarmupRuns_ = 0;
+        bboxPrevEnabled_ = false;
+        sdfWarmupRuns_ = 0;
+        sdfPrevIdle_ = false;
     }
 
     void preImGuiShutdown() override {

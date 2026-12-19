@@ -11,7 +11,8 @@ Advects GPU particles through the shared wind field and draws fading time-stampe
 - `WindRenderer() = default` — constructs an inactive renderer.
 - `~WindRenderer() override` — calls `cleanup(nullptr)`.
 - `void init(VulkanApp* app)` — creates the compute and trail pipelines, descriptors, persistent particle/trail buffers and per-frame parameter UBOs.
-- `void dispatch(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIdx, bool enabled, const WindParticlesSettings& settings, const glm::mat4& viewProjection, const glm::mat4& invViewProjection, const glm::vec3& cameraPosition, float cameraFarPlane, const glm::vec2& screenSize, float timeSeconds, float deltaSeconds, VkBuffer windFieldBuffer, bool windEnabled)` — records the particle step and the compute→vertex/fragment barrier; `enabled == false` or a null field buffer records nothing and disables `render()`.
+- `void dispatch(... , VkBuffer windFieldBuffer, bool windEnabled, bool simulate = true)` — records the particle step and the compute→vertex/fragment barrier; `enabled == false` or a null field buffer records nothing and disables `render()`. `simulate=false` only prepares the draw state for deterministic offline temporal sub-samples (the base output frame has already advanced the simulation).
+- `void resetState(VulkanApp* app)` — deterministic offline reset: clears particle/trail/speed buffers (transfer fill + transfer→compute barrier), resets the seed counter to 0 and deactivates the renderer.
 - `void render(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIdx, bool enabled, const WindParticlesSettings& settings)` — records the blended trail draw; must run inside the final swapchain rendering scope after the composite.
 - `void cleanup(VulkanApp* app) override` — destroys the per-frame parameter buffers and the persistent particle/trail buffers; pipeline, layout and descriptor objects are reclaimed by `VulkanResourceManager`.
 - `static uint32_t trailSegments(float durationSeconds)` — trail segments drawn per particle for the requested duration; mirrored by `WindTrail.vert`.
@@ -25,6 +26,13 @@ Fullscreen raymarch of `|wind|` as an isosurface overlay clipped by scene depth;
 - `void prepare(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIdx, bool enabled, const WindRaymarchSettings& settings, const glm::mat4& invViewProjection, const glm::vec3& cameraPosition, VkImageView sceneDepthView, VkBuffer windFieldBuffer, float timeSeconds)` — streams the parameter UBO, refreshes the per-slot descriptors and records the host→fragment visibility barrier; must run outside any rendering scope.
 - `void render(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIdx, bool enabled)` — records the alpha-blended overlay; requires a rendering scope whose color attachment matches the swapchain format plus a `D32` depth attachment.
 - `void cleanup(VulkanApp* app) override` — destroys the per-frame parameter buffers and drops the pipeline/sampler/descriptor handles; those objects are reclaimed by `VulkanResourceManager`.
+
+### `ParticlePhysicsSim` (`ParticlePhysicsSim.hpp`)
+
+GPU water-droplet particle simulation (used through `DropletController`; state is device-local, Jacobi solver over the shared octree SDF region).
+- `static constexpr uint32_t kMaxParticles = 8192`, `kGridBuckets = 8192`, `kGridMaxPerBucket = 64`, `kMaxRegionNodes = 262144`.
+- `void init(VulkanApp*)` / `void destroy(VulkanApp*)`, `void uploadRegion(const std::vector<OctreeGpuNode>&)`, `void setParticleShape(float radius, float mass)`, `void requestReset()`, `void resetDeterministic(uint32_t seed = 1u)` — deterministic offline reset with fixed seed (default 1) and `resetPending = true` for pre-roll/direct-frame reproducibility.
+- `void dispatch(VkCommandBuffer cmd, float substepSeconds, const Config& cfg)` — records spawn/integrate/hash/contact/finalize compute passes; `float terrainHeightAt(float x, float z) const`; `Stats readStats()`; `Probe probeParticles()`; `bool ready() const`; `VkBuffer stateBuffer() const`.
 
 ## Structs and enums
 

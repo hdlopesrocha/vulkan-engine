@@ -9,6 +9,7 @@ Video-material scene layer. `VideoRenderer` draws every video shape after solid 
 | File | Purpose |
 |---|---|
 | `VideoRenderer.hpp`, `.cpp` | Owns the offscreen targets, the two analytic-SDF pipelines, the video texture array binding and the layer descriptor set; `draw()` clears the target, binds the active displaced shape and restores the layout. `hasActiveShape()` lets `MyApp` skip the whole pass when no shape is set. There is no raster mesh, no indirect cull and no base-depth fallback. |
+| `VideoTextureService.hpp`, `.cpp` | Decodes clips on per-clip workers into the dedicated upload-ring array, owns staging/ring synchronization and previews, and provides the deterministic offline playback mode (`beginDeterministicPlayback`/`endDeterministicPlayback`: synchronous software decode, upload and publish per output frame, restoring saved clocks on exit). |
 
 ## Notes
 
@@ -19,3 +20,4 @@ Video-material scene layer. `VideoRenderer` draws every video shape after solid 
 - With no `VideoTextureService`, set 1 keeps a 1x1 black dummy; an active shape then samples black instead of a clip, and an inactive layer never samples the full-resolution target at all.
 - Shaders: `../../../shaders/renderer/video/VideoTestShape.frag` and `VideoTestCube.frag` with `../../../shaders/renderer/Fullscreen.vert`. The old `VideoRenderer.frag` raster shader was removed.
 - Decoding, asset layout, bump controls and material conventions are documented in `../../../docs/specs/videos.md`.
+- Deterministic offline mode bypasses the async worker: each `update(dt)` advances the fixed clip clock, decodes at/after the requested PTS with a single-threaded fresh software decoder, uploads through the normal ring path, waits for that upload fence and publishes the layer before capture recording. `beginDeterministicPlayback()` waits for prior uploads, resets the ring/current layer to 0 and saves playback state; `endDeterministicPlayback()` restores it and wakes the async workers.

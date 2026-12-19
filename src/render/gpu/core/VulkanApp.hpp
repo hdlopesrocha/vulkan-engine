@@ -314,6 +314,10 @@ public:
         // Advance the CPU frame slot after an offline submission so per-frame
         // targets/descriptors rotate exactly like interactive frames.
         void advanceOfflineFrameSlot() { currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT; }
+        // Start an offline session at a deterministic frame slot so per-frame
+        // ring targets/state never depend on how many interactive boot frames
+        // happened to run before the render started.
+        void resetOfflineFrameSlot() { currentFrame = 0; }
         // Call `vkDeviceWaitIdle` while holding `graphicsSubmitMutex` to avoid races
         // with concurrent queue submissions.  This method is retained for
         // compatibility but should be avoided in new code; prefer

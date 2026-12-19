@@ -272,6 +272,19 @@ visibility pixel; leaving stale state from a previous frame would corrupt
 rejection decisions.
 \end{pitfallbox}
 
+\paragraph{Helper-lane shading in the split pass.}
+The split solid/water shading pipelines fetch hit records from attachments
+and shade in a second fullscreen pass. If a quad contains both hit and miss
+pixels, discarding the miss lanes before shading leaves the surviving lanes'
+implicit texture derivatives and LODs reading undefined helper-lane values,
+which shows up as rare single-pixel nondeterminism. The shading shaders
+therefore keep those helper lanes alive by cloning a neighbouring solid hit's
+record and reconstructing its camera ray (an all-miss quad discards together),
+set \code{rvHelperInvocation = true}, run the same shading call graph so
+derivatives/LODs match, and discard at the end. Every visibility-map/statistics
+mutator ignores helper invocations and \code{rvmAccumulatePrimaryOpacity()}
+returns 1.0 for them, so helper lanes cannot alter the owning pixel's state.
+
 \section{Unified ray transport policy and flags}
 
 \input{figures/tikz/ray-transport}

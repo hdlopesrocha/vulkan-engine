@@ -140,7 +140,14 @@ public:
     // Per-frame pump called from MyApp::update() before frame recording.
     // Detects edits, coalesces/throttles dispatches, refreshes the selected
     // preview and runs at most one pending profile generation per call.
+    // Only bases assigned to a cache slot are generated; pending catalogue
+    // entries that no brush/scene references stay lazy until assigned.
     void update(VulkanApp* app, float deltaSeconds);
+
+    // Synchronously generate every dirty base that currently owns a cache
+    // slot. Deterministic offline rendering calls this before frame 0 so no
+    // timed background profile generation can land between captured frames.
+    void flushAssignedNow(VulkanApp* app);
 
     // Generate/refresh one base material synchronously (also used at startup,
     // resolution rebuilds and headless validation).

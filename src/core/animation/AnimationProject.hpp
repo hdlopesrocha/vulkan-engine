@@ -45,10 +45,28 @@ public:
     void setFrameRate(double fps);
     double frameRate() const;
 
-    // Combined timeline (sequences laid end-to-end, cuts supported).
+    // Combined timeline (sequences laid end-to-end; CrossFade transitions
+    // overlap the outgoing tail and incoming head by the clamped transition
+    // duration, so the combined duration shrinks by each effective overlap).
     double combinedDuration() const;
     double sequenceStartTime(int sequenceIndex) const;
+    // Effective outgoing overlap between sequenceIndex and sequenceIndex+1
+    // (clamped by both durations and previous incoming overlap so triple
+    // overlaps cannot occur).
+    double sequenceOverlap(int sequenceIndex) const;
+    // Primary/outgoing sequence lookup (kept for single-sequence callers/UI).
     int sequenceAtGlobalTime(double globalTime, double* localTime = nullptr) const;
+    // Number of active sequence samples at globalTime (1 normally, 2 inside a
+    // CrossFade overlap). Sample 0 is the outgoing sequence, sample 1 incoming.
+    int sequenceSampleCountAtTime(double globalTimeSeconds) const;
+    bool sequenceSampleAtTime(double globalTimeSeconds, int sampleIndex,
+                              int& sequenceIndex, double& localTime,
+                              double& weight) const;
+    // Evaluates the active sequence(s) at globalTime. Inside a CrossFade
+    // overlap the two sequences' track maps are blended by the incoming weight
+    // (quaternions slerped, numeric/color values lerped, bools switched at
+    // 0.5). Offline export renders the two shots separately and dissolves
+    // their pixels instead of using this value blend.
     void evaluateAtTime(double globalTimeSeconds,
                         std::unordered_map<std::string, AnimationValue>& out,
                         int* sequenceIndex = nullptr,

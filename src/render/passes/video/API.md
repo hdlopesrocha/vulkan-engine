@@ -22,6 +22,13 @@ Draws every video shape as an analytic-SDF true-displacement surface into its ow
 - `VkImageView colorView(uint32_t frameIndex) const` / `VkImageView depthView(uint32_t frameIndex) const` — per-frame target views, `VK_NULL_HANDLE` when out of range.
 - `VkImageView dummyColorView() const` — the 1×1 black, alpha-0 layer kept in `VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL`, used for both composite video inputs while `hasActiveShape()` is false (alpha 0 decodes as "no video"). Valid after `createPipelines()`/`setVideoTexture()` created the descriptor set.
 
+### `VideoTextureService` (`VideoTextureService.hpp`)
+
+Dedicated video texture array, decode workers and upload ring (see [`../../../docs/specs/videos.md`](../../../docs/specs/videos.md)).
+- `void update(float dt)` — advances clips and pumps async requests/uploads; in deterministic mode it synchronously decodes, uploads, waits the upload fence, retires the upload command buffer and publishes the ring layer for the current fixed step.
+- `void beginDeterministicPlayback()` — stops async worker requests, waits for prior GPU work, resets every clip clock/ring to 0, saves the live clock/playing/looping/rate state and switches `update(dt)` to deterministic software decode/upload.
+- `void endDeterministicPlayback()` — restores saved playback state/clocks, clears decoded materialization state and re-arms one async request per visible clip; no-op outside deterministic mode or without FFmpeg.
+
 ## Structs and enums
 
 `VideoTestShapeKind { None, Sphere, Cube }` selects the active analytic displaced shape.

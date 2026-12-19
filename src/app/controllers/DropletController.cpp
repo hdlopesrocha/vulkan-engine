@@ -82,12 +82,67 @@ void DropletController::shutdown(VulkanApp* app) {
     }
 }
 
+void DropletController::resetForDeterministicRender(VulkanApp* app,
+                                                    const Settings& settings) {
+    (void)app;
+    resetSeconds_ = 0.0f;
+    if (!sim_ || !sim_->ready()) return;
+    sim_->setParticleShape(settings.dropletRadius, 1.0f);
+    shapeRadius_ = settings.dropletRadius;
+    sim_->resetDeterministic(1u);
+}
+
+void DropletController::advanceOfflineSimulation(VulkanApp* app, VkCommandBuffer cmd,
+                                                 const Settings& settings,
+                                                 float frameDelta) {
+    (void)app;
+    if (!settings.dropletsEnabled || !sim_ || !sim_->ready()) return;
+    if (settings.dropletResetSeconds > 0.0f) {
+        resetSeconds_ += std::max(frameDelta, 0.0f);
+        if (resetSeconds_ >= settings.dropletResetSeconds) {
+            sim_->requestReset();
+            resetSeconds_ = 0.0f;
+        }
+    }
+    if (shapeRadius_ != settings.dropletRadius) {
+        sim_->setParticleShape(settings.dropletRadius, 1.0f);
+        shapeRadius_ = settings.dropletRadius;
+    }
+    ParticlePhysicsSim::Config config;
+    config.particleCount = static_cast<uint32_t>(std::clamp(
+        settings.dropletCount, 1,
+        static_cast<int>(ParticlePhysicsSim::kMaxParticles)));
+    config.spawnRadius = settings.dropletSpawnRadius;
+    config.spawnCenter = spawnCenter_;
+    config.gravity = settings.dropletGravity;
+    config.restitution = settings.dropletRestitution;
+    config.friction = settings.dropletFriction;
+    config.damping = settings.dropletDamping;
+    config.waterLevel = 0.0f;
+    config.particleRadius = settings.dropletRadius;
+    config.solverIterations = settings.dropletSolverIterations;
+    config.substeps = settings.dropletSubsteps;
+    config.regionMin = regionMin_;
+    config.regionMax = regionMax_;
+    const float frameDt = std::clamp(frameDelta, 0.0f, 0.1f);
+    const float substep = frameDt / static_cast<float>(std::max(1, config.substeps));
+    sim_->dispatch(cmd, substep, config);
+}
+
 uint32_t DropletController::dispatch(VulkanApp* app, VkCommandBuffer cmd,
                                      const Settings& settings, float frameDelta,
-                                     float forcedDt, bool resetRequested) {
+                                     float forcedDt, bool resetRequested, bool simulate) {
     (void)app;
     drawCount_ = 0;
     if (!settings.dropletsEnabled || !sim_ || !sim_->ready()) return 0;
+
+    if (!simulate) {
+        const uint32_t count = static_cast<uint32_t>(std::clamp(
+            settings.dropletCount, 1,
+            static_cast<int>(ParticlePhysicsSim::kMaxParticles)));
+        drawCount_ = count;
+        return drawCount_;
+    }
 
     if (settings.dropletResetSeconds > 0.0f) {
         resetSeconds_ += std::max(frameDelta, 0.0f);

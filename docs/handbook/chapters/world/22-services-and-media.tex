@@ -631,9 +631,35 @@ written atomically before the manifest entry is marked complete. The manifest
 serialises identity hashes as exact decimal strings so resume/frame-cache
 reuse is invalidated by project, scene, settings, resolution, frame rate,
 temporal or range changes. PNG frames preserve the captured sRGB bytes; EXR
-writes linearised half-float scanlines (documented as bounded by the engine's
-8-bit sRGB targets); MP4 export uses the same optional FFmpeg libav detection
+writes valid uncompressed A/B/G/R half-float scanlines (linearised display
+values from the 8-bit sRGB targets, linear alpha) with header attributes,
+offset table and scanline blocks validated. Two-stage MP4 export accepts both
+PNG RGBA8 and this EXR layout and converts linear RGB back to sRGB before
+FFmpeg. MP4 export uses the same optional FFmpeg libav detection
 (+ \code{libswresample}) for H.264/H.265 yuv420p BT.709 video and optional AAC
 stereo 48\,kHz audio mixed from timeline clips on the animation clock, in
 either two-stage (render sequence then encode) or streaming mode. Cancellation
 flushes already-submitted frames so the manifest stays resumable.
+
+Multiple sequences support clamped \code{CrossFade} overlaps (the effective
+overlap never exceeds either sequence duration or the outgoing tail after the
+previous incoming overlap, so triple overlaps are impossible and the combined
+duration shrinks accordingly). \code{AnimationProject} exposes active sample
+queries (outgoing/incoming local times and incoming weight) and blends track
+maps for value evaluation; offline export renders the two shots separately and
+applies a linear-light pixel dissolve into one encoder job per output frame.
+Determinism across offline sessions includes resetting the per-frame slot to 0,
+flushing lazy procedural cache slots and pending surface-mapping builds,
+resetting cloud/dust wind drift and sky cache warmup, clearing recreated
+SDF/debug/bbox offscreen targets on creation (and resetting their elision
+warmup counters) so an elided pass never exposes undefined memory, stepping
+droplets and wind particles once per output frame from fixed-seed/zeroed state
+(with temporal sub-samples holding the output-frame state), and using
+\code{VideoTextureService::beginDeterministicPlayback()} to replace async
+video decoding with a synchronous fixed-clock software decode/upload/publish
+path that is restored by \code{endDeterministicPlayback()}. Remaining bounds
+are architectural: true HDR EXR (engine targets are 8-bit sRGB), generic
+runtime per-object transforms (geometry is baked into octree SDFs),
+per-sequence render settings in a combined export (the active sequence's
+settings apply), paused interactive presentation during capture, manifest-based
+frame caching, and rare sparse sub-pixel silhouette scheduling noise.

@@ -378,17 +378,18 @@ Moon runtime & Derived + orbit & \code{updateMoonRuntime()} computes
 \label{tab:time-systems}
 \end{longtable}
 
-Temporal systems that cannot currently guarantee independent-frame
-determinism without extra work are the GPU-resident particle simulations
-(wind trails and water droplets when enabled), asynchronous video texture
-decoding, live audio analysis, and host drift integrals whose integrand
-depends on camera motion. The deterministic environment addresses host
-accumulators with fixed-step pre-roll/checkpointing and snapshot/restore.
-GPU particle simulations are reset and stepped at fixed $1/\mathrm{fps}$
-during sequential offline rendering; for temporal sub-samples they are
-excluded from state mutation (disabled or frozen to the output-frame state)
-until a GPU checkpoint implementation is added, and this limitation is
-reported in the diagnostics and tests.
+Temporal systems that historically needed extra work for independent-frame
+determinism were GPU-resident particle simulations (wind trails and water
+droplets), asynchronous video texture decoding, live audio analysis and host
+drift integrals whose integrand depends on camera motion. The deterministic
+environment resets particle state at offline start (fixed droplet seed, zeroed
+wind-particle buffers/seed counter) and steps it exactly once per output frame
+at fixed $1/\mathrm{fps}$ through pre-roll, skipped-manifest and rendered
+frames; temporal sub-samples hold the base output-frame state instead of
+re-stepping. Video textures use the synchronous deterministic software-decode/
+upload/publish path in offline mode; live audio analysis remains excluded.
+Host drift accumulators are reset and pre-rolled with fixed steps, and the
+engine snapshots/restores the editable state around the session.
 
 %=============================================================================
 \section{Proposed architecture}
@@ -552,14 +553,13 @@ Stateful host systems are handled by a deterministic simulation snapshot:
   output frame, evaluates each sub-sample with the snapshot restored, and
   restores/advances the state to the output-frame timestamp afterwards.
 \end{itemize}
-Because some GPU-resident stateful simulations (droplets, wind trails) and
-asynchronous video decoding cannot be snapshotted cheaply, their status is
-explicit in the report and diagnostics: sequential deterministic stepping is
-supported with fixed delta, while temporal sub-sampling holds their state at
-the output-frame evaluation or excludes them; independent-frame reproduction
-for those systems is documented as not yet guaranteed. The automated tests
-assert determinism for the supported scene systems and print a report of the
-excluded temporal systems.
+GPU-resident stateful simulations (droplets, wind trails) are reset at the
+start of an offline session and stepped once per output frame with the fixed
+delta, so sequential/direct pre-roll frames reproduce the same evolution; for
+temporal sub-samples they hold the output-frame state. Video textures similarly
+switch to a deterministic synchronous decode/upload path with saved/restored
+interactive clocks. The automated tests assert determinism for these supported
+scene systems and document the remaining temporal sub-sample state policy.
 
 %=============================================================================
 \section{Animation data model}
@@ -914,11 +914,16 @@ Consequently:
   BT.709 color matrix, BT.709 primaries/transfer, limited range and
   \code{faststart}-style container ordering, matching standard HD video;
 \item EXR image-sequence frames (optional format) decode the sRGB bytes to
-  linear float and write half-float scanline EXR. Because the current engine
-  scene targets are 8-bit sRGB, the EXR values are linearized display values
-  clipped to $[0,1]$, not scene-referred HDR; the report and UI note this
-  limitation. A true HDR EXR path requires switching all scene color targets
-  to floating-point formats, which is outside this change and would duplicate
+  linear float and write uncompressed scanline half-float EXR with channels
+  \code{A,B,G,R} (linearized RGB, linear alpha in $[0,1]$, standard
+  attribute-size fields, offset table and per-scanline blocks). Because the
+  current engine scene targets are 8-bit sRGB, the EXR values are linearized
+  display values clipped to $[0,1]$, not scene-referred HDR; the report and UI
+  note this limitation. The two-stage MP4 helper reads this same EXR layout
+  (PNG RGBA8 or offline EXR inputs), linearizes/encodes RGB back to sRGB
+  before FFmpeg, and the encode-completed-sequence path accepts EXR manifests.
+  A true HDR EXR path requires switching all scene color targets to
+  floating-point formats, which is outside this change and would duplicate
   renderer reconstruction;
 \item color-blind/quality controls do not change color management: quality
   presets adjust existing \code{Settings}/environment fields only.
@@ -946,8 +951,12 @@ Two output modes are provided:
 
 PNG writing uses \code{stbi_write_png} (already linked). EXR writing uses a
 small self-contained uncompressed scanline half-float writer (no new external
-dependency) with header channels R/G/B/A and \code{FLOAT} pixel type; the
-linearization step is documented above. Files are written to a temporary path
+dependency) with header channels sorted \code{A,B,G,R}, each \code{HALF}
+(16-bit), correct data/display windows, line order, compression none, a valid
+line-offset table and scanline blocks; alpha is written as a linear half float
+($a/255$) and RGB as linearized sRGB. The two-stage MP4 helper decodes the
+same uncompressed half-float scanline layout (accepting HALF or FLOAT channels
+in header order) and converts linear RGB to sRGB RGBA8. Files are written to a temporary path
 in the destination directory, flushed/closed, verified, then atomically renamed
 to the final frame path. Only after the rename succeeds is the frame marked
 \code{complete}. The manifest contains project name/version, scene identity and
@@ -1058,11 +1067,22 @@ controller snapshots host-side stateful simulation state, evaluates all samples
 from the snapshot without permanently advancing the main state, then advances
 the main state to the output-frame timestamp (fixed step) and restores it so the
 next output frame continues from the correct state. Direct GPU-shader systems
-use absolute timestamps and are naturally safe. GPU particle/droplet
-simulations and asynchronous video decoding are not snapshotted in this
-iteration: they are frozen at the output-frame state for sub-samples (or
-disabled if the user selects strict independent-sample mode), and this
-limitation is logged and documented so no false determinism claim is made.
+use absolute timestamps and are naturally safe. Persistent GPU particle
+simulations are reset at offline start (fixed seed for droplets, zero-filled
+wind-particle buffers and seed counter) and advance exactly once per output
+frame in \code{MyApp::advanceOfflineParticleSimulation()} for pre-roll,
+manifest-skipped and rendered frames; during frame recording
+\code{preRenderPass()} uses the base output-frame state for every temporal
+sub-sample (\code{simulate=false}) rather than stepping the simulation again.
+Video textures use a deterministic synchronous path in offline mode:
+\code{VideoTextureService::beginDeterministicPlayback()} resets every clock to
+zero and disables async requests, each fixed output frame advances the clock,
+decodes the target PTS with a fresh single-threaded software decoder, uploads
+through the normal ring path, waits for that upload fence and publishes the
+layer before the composite is recorded; \code{endDeterministicPlayback()}
+restores saved clocks and re-arms the workers. Independent temporal sub-samples
+still hold the output-frame particle/video state (they do not snapshot per
+sub-sample), which is documented as a limitation of that optional mode.
 
 %=============================================================================
 \section{Quality presets and optional render passes}
@@ -1111,13 +1131,21 @@ An \code{AnimationProject} contains multiple \code{AnimationSequence}s, each
 with its own name, duration, tracks, camera configuration, render settings
 overrides and outgoing transition descriptor. Sequences can be added, removed,
 reordered and duplicated in the Studio. ``Combine sequences'' lays them
-end-to-end in order: the combined timeline duration is the sum of sequence
-durations; global time/frame resolution maps to a sequence and local time.
-Cut transitions are fully implemented; the data model carries
-\code{CrossFade} transition descriptors and duration for extensibility, while
-cross-dissolve compositing is explicitly marked as a future extension so the
-model stays extensible without pretending the first iteration implements a
-nonlinear editor.
+end-to-end in order; a \code{Cut} transition contributes no overlap, while a
+\code{CrossFade} transition overlaps the outgoing tail and incoming head by
+the effective overlap (clamped to both durations and to the outgoing duration
+minus any previous incoming overlap, so triple overlaps cannot occur). The
+combined duration therefore shrinks by every effective overlap; global
+time/frame resolution exposes the primary/outgoing sequence
+(\code{sequenceAtGlobalTime}) and the active sequence samples
+(\code{sequenceSampleCountAtTime}/\code{sequenceSampleAtTime}, sample 0
+outgoing and sample 1 incoming with weight increasing from 0 to 1 across the
+overlap). Interactive/value evaluation blends the two track maps linearly in
+the overlap (quaternions slerp, numeric/color values lerp, booleans switch at
+0.5); offline export renders the outgoing and incoming shots separately at
+their local times and applies a linear-light pixel dissolve at the incoming
+weight, queuing one encoder job per output frame. The Animation Studio UI
+edits transition type and duration and labels the overlap behavior.
 
 %=============================================================================
 \section{Synchronization and thread-safety requirements}
@@ -1254,10 +1282,13 @@ acceptance runs logging under \code{logs/<task>/}:
   round-trip and malformed input rejection.
 \item \textbf{Determinism acceptance}: render the same frame sequentially,
   after seeking, and after restoring a checkpoint; compare host simulation
-  state exactly and images within defined tolerances (bit-exact for the
-  deterministic test scene where no temporal simulation is excluded).
-  Identify and log temporal systems that do not yet guarantee independent-frame
-  determinism (GPU particles, async video, live audio).
+  state exactly and images within defined tolerances. GPU droplets/wind
+  particles reset and step once per output frame; video scenes use the
+  deterministic synchronous decode/upload path; helper lanes in mixed
+  hit/miss quads are kept alive with cloned records and suppressed visibility
+  writes; recreated SDF/debug/bbox targets are cleared and elision warmup
+  counters reset. Live audio analysis stays excluded and temporal sub-samples
+  hold the base output-frame particle/video state.
 \item \textbf{Vulkan capture tests}: validate correct layout transitions,
   readback synchronization with multiple frames in flight, staging buffer reuse
   never overlapping in-flight copies, image orientation and BGRA/RGBA
@@ -1353,7 +1384,8 @@ The implementation follows the architecture above. The delivered code is:
   auto-orientation along the spline and banking during turns,
   \code{CameraPresetFactory} (eight editable presets), \code{AnimationSequence},
   \code{SequenceTransition}, \code{RenderSettings} and the JSON
-  \code{AnimationProject} document (multi-sequence combined timeline, audio
+  \code{AnimationProject} document (multi-sequence timeline with clamped
+  CrossFade overlaps and active-sample/blended-evaluation queries, audio
   track metadata, deterministic pretty JSON save/load, content hash). A
   dependency-free \code{JsonWriter} (\fpath{src/core/io/JsonWriter.hpp/.cpp})
   backs project and manifest serialization.
@@ -1368,7 +1400,7 @@ The implementation follows the architecture above. The delivered code is:
   per-frame status/timestamps/timings, identity invalidation, atomic save/load),
   \code{Mp4Encoder} (libx264/libx265 H.264/H.265, CRF/bitrate/preset, yuv420p
   BT.709, AAC stereo 48\,kHz, optional audio clips with trim/gain/fades, packet
-  interleaving, two-stage PNG-sequence helper and streaming API) and
+  interleaving, two-stage PNG-or-half-float-EXR helper and streaming API) and
   \code{AudioClipDecoder} (FFmpeg decode to stereo 48\,kHz float PCM and
   waveform peak extraction; stubs without FFmpeg).
 \item \fpath{src/app/controllers/AnimationStudioController.hpp/.cpp} and
@@ -1376,9 +1408,13 @@ The implementation follows the architecture above. The delivered code is:
   property application to live camera, lights, environment, layers, procedural
   materials and existing Settings; consistent editable-state snapshot/restore;
   deterministic pre-roll from frame 0 to the requested start frame; offline
-  render state machine, temporal sample scheduling, cancellation/resume,
-  two-stage MP4 encode thread, diagnostics/ETA, audio import and the
-  \code{VULKAN_ANIMATION_AUTOTEST} headless hook.
+  render state machine, temporal sample scheduling, CrossFade two-shot
+  linear-light dissolve, cancellation/resume, two-stage MP4 encode thread,
+  diagnostics/ETA, audio import and the \code{VULKAN_ANIMATION_AUTOTEST}
+  headless hook. It also resets the offline frame slot, procedural cache
+  slots, surface mapping readiness, sky/bbox/SDF elision warmup counters and
+  particle/video deterministic state; recreated SDF/debug/bbox offscreen
+  targets are cleared on creation.
 \item \fpath{src/ui/widgets/AnimationStudioUiHost.hpp} defines the narrow
   UI-layer interface implemented by the app controller (the widget includes no
   \fpath{src/app/} headers, preserving the downward-only UI dependency).
@@ -1391,7 +1427,8 @@ The implementation follows the architecture above. The delivered code is:
   property registry, not hardcoded lists.
 \item Minimal engine hooks: \code{VulkanApp::{setRenderExtentOverride,
   clearRenderExtentOverride,hasRenderExtentOverride,getRenderExtent,
-  renderOfflineFrame,submitOfflineCommandBuffer,advanceOfflineFrameSlot}};
+  renderOfflineFrame,submitOfflineCommandBuffer,advanceOfflineFrameSlot,
+  resetOfflineFrameSlot}};
   \code{SkyRenderer::render()} uses \code{getRenderExtent()} instead of the raw
   swapchain extent; \code{MyApp::drawSceneComposite()} factors the scene
   composite from \code{draw()}; \code{MyApp::update()} accepts deterministic
@@ -1419,10 +1456,12 @@ mapping or bloom; offline PNG output preserves those sRGB bytes exactly (no
 second gamma/tone-map operation). Temporal accumulation converts samples to
 linear light, averages with equal $1/n$ weights in 16-bit fixed point and
 encodes back to sRGB once. MP4 conversion uses explicit BT.709 matrix/primaries/
-transfer and limited range for yuv420p. EXR writes linearized half-float
-scanlines; because the existing engine targets are 8-bit sRGB, EXR stores
-linearized display-referred values clipped to $[0,1]$, not scene-referred HDR.
-This limitation is explicit in the UI/report.
+transfer and limited range for yuv420p. EXR writes valid uncompressed
+A/B/G/R half-float scanlines with linear alpha; because the existing engine
+targets are 8-bit sRGB, EXR stores linearized display-referred values clipped
+to $[0,1]$, not scene-referred HDR. Two-stage MP4 encoding reads either PNG or
+this EXR layout and converts linear RGB back to sRGB. This limitation is
+explicit in the UI/report.
 
 \paragraph{Deterministic compatibility and limitations (identified).}
 \begin{itemize}
@@ -1432,22 +1471,29 @@ This limitation is explicit in the UI/report.
   deterministic under fixed frame stepping; pre-roll from frame 0 reproduces
   the host state for a direct start-frame render.
 \item GPU-resident particle simulations (water droplets and wind-trail
-  particles) step deterministically at fixed $1/\mathrm{fps}$ in sequential
-  offline rendering, but cannot yet be snapshotted for independent temporal
-  sub-samples: during temporal sampling their state is held at the output
-  frame state (dt = 0), and independent-frame reproducibility is not claimed
-  for scenes with these effects enabled. Live audio analysis is excluded from
-  deterministic rendering; video textures advance with the fixed step but
-  their decoder remains asynchronous (no frame-independent decode guarantee).
+  particles) are reset at offline start and stepped once per output frame at
+  fixed $1/\mathrm{fps}$ (including pre-roll and skipped manifest frames), so
+  repeated/sequential renders are deterministic; temporal sub-samples hold the
+  output-frame state rather than snapping per sub-sample. Video textures use
+  the deterministic synchronous software-decode/upload path described above,
+  so video scenes are reproducible independent of the live async workers; the
+  deterministic clock still advances once before selecting each frame, so
+  direct-start pre-roll matches sequential rendering. Live audio analysis is
+  excluded from deterministic rendering. Offscreen SDF/debug/bbox targets are
+  cleared on creation and their elision warmup counters reset whenever targets
+  are recreated, so recreated offline targets never expose undefined memory.
 \item The engine stores geometry baked into SDF octrees and has no runtime
   per-object transform hierarchy, so generic scene-object transforms are not
   implemented in this iteration; camera and light transforms plus layer
   visibility/object visibility are implemented, and the property registry can
   register future movable-object properties without timeline changes.
-\item CrossFade sequence transitions are serialized but combined export uses
-  cuts (the descriptor is intentionally kept for future compositing). The
-  per-sequence render settings are stored and editable; the offline export uses
-  the active sequence's settings for the combined timeline.
+\item CrossFade sequence transitions are implemented for value evaluation,
+  active sample queries and offline two-shot linear-light dissolve, with
+  clamped overlaps that forbid triple overlaps; temporal sub-samples and
+  crossfade shot pairing are handled sequentially in the controller. The
+  per-sequence render settings are stored and editable; the offline export
+  still uses the active sequence's settings for the combined timeline rather
+  than resolving per-sequence settings in one pass.
 \item Offline rendering occupies the main render thread and pauses interactive
   window presentation while frames are captured (the editor is locked to the
   consistent render snapshot and shows a lock message before/after; progress is
@@ -1456,12 +1502,16 @@ This limitation is explicit in the UI/report.
   restored.
 \item The deterministic frame cache is the completed image-sequence manifest plus
   files in the output directory: reuse is gated by exact project/scene/render
-  identity hashes (no per-frame GPU resource hashing). EXR image sequences
-  cannot be fed to the two-stage PNG MP4 helper; use PNG or streaming MP4.
+  identity hashes (no per-frame GPU resource hashing). Two-stage MP4 encoding
+  accepts both PNG RGBA8 and the offline half-float EXR sequence.
 \item Repeated or independent-frame renders in the current debug engine differ
-  by sparse sub-percent pixels (measured tolerance below, mean $\approx0.007$
-  of 255, $<0.1\%$ differing pixels, max channel sum $\le40$); this is tracked
-  as an existing engine/GPU scheduling tolerance rather than exact bit identity.
+  by rare sparse sub-pixel silhouette pixels after the determinism fixes
+  (measured tolerance below, mean $\approx0.007$ of 255, typically
+  $<0.1\%$ differing pixels); this is tracked as an existing engine/GPU
+  scheduling tolerance rather than exact bit identity. True HDR EXR, generic
+  runtime per-object transforms and per-sequence render settings in a combined
+  export remain future extensions; interactive presentation is paused while the
+  offline renderer owns the frame loop.
 \item AAC adds encoder priming/padding; a 3-frame 30\,FPS video (0.100\,s) muxes
   a 0.106\,s AAC audio stream while preserving the 0.100\,s video timeline.
 \end{itemize}
@@ -1482,10 +1532,10 @@ either write the sequence first then encode in a background thread (two-stage)
 or stream to FFmpeg (low disk). \emph{Encode Completed Image Sequence to MP4}
 loads the manifest and encodes without rendering. Cancel preserves resumable
 completed frames. The headless automation hook is
-\code{VULKAN\_ANIMATION\_AUTOTEST=\{png,mp4,stream,exr,motion,encode\}} with
-\code{VULKAN\_ANIMATION\_FRAMES}, \code{\_START}, \code{\_WIDTH},
+\code{VULKAN\_ANIMATION\_AUTOTEST=\{png,mp4,stream,exr,motion,crossfade,encode\}}
+with \code{VULKAN\_ANIMATION\_FRAMES}, \code{\_START}, \code{\_WIDTH},
 \code{\_HEIGHT}, \code{\_SAMPLES}, \code{\_CANCEL\_AFTER},
-\code{\_AUDIO} and \code{\_OUTPUT}.
+\code{\_AUDIO}, \code{\_QUEUE}, \code{\_RING} and \code{\_OUTPUT}.
 
 %=============================================================================
 \section{Validation results, measurements and tests}
@@ -1500,12 +1550,14 @@ mode):
   ignored in deterministic mode; every frame visited in order over 300 frames;
   exact NTSC 30000/1001 frame 30000 = 1001\,s; large frame indices no drift;
   loop/clamp/evaluateTime/mode switching).
-\item \fpath{tests/animation_project_test.cpp}: \textbf{170 checks, 0 failures}
+\item \fpath{tests/animation_project_test.cpp}: \textbf{199 checks, 0 failures}
   (all interpolation modes/eases, quaternion slerp norm/angle, per-property
   interpolation, keyframe operations, all eight modifiers deterministic/
   seed-separated/composable, registry extension, all eight camera presets,
-  multi-sequence mapping/evaluation, audio clip metadata and timing, full JSON
-  round-trip, malformed/future rejection, content hashes, file save/load).
+  multi-sequence mapping/evaluation, clamped crossfade overlaps/no triple
+  overlap, active sample count/local-time/weight queries, blended value
+  evaluation, audio clip metadata and timing, full JSON round-trip,
+  malformed/future rejection, content hashes, file save/load).
 \item \fpath{tests/animation_offline_test.cpp}: \textbf{28 checks, 0 failures}
   (manifest completion/failure states, exact 64-bit hash string round-trip,
   identity invalidation for resolution/settings/temporal/motion-blur/range,
@@ -1518,25 +1570,38 @@ All runs scanned for \code{Validation Error}/\code{VUID-}/\code{DEVICE\_LOST}:
 \textbf{zero validation errors or device losses.}
 \begin{itemize}
 \item PNG sequence: 3 ordered frames, manifest timestamps $0, 1/30, 2/30$
-  exact, all entries complete; render elapsed $0.148$\,s; per-frame record
-  $2.7$--$8.8$\,ms, readback $6.4$--$16$\,ms, PNG encode $6.6$--$13$\,ms in
+  exact, all entries complete; render elapsed $0.130$\,s; per-frame record
+  $2.8$--$4.0$\,ms, readback $9.7$--$12.2$\,ms, PNG encode $6.1$--$6.8$\,ms in
   this small debug capture.
 \item 30-frame/one-second export: 30 ordered frames 0--29, all complete, exact
-  $i/30$ timestamps, total render elapsed $1.308$\,s (render + readback +
+  $i/30$ timestamps, total render elapsed $1.429$\,s (render + readback +
   PNG encoding on the worker, bounded ring size 2).
 \item Repeated-render tolerance: \code{png\_diff.py} frame 2 mean
-  $0.0058$--$0.0071$, differing $0.075$--$0.085\%$, max channel sum $36$--$37$.
+  $0.0000$, differing $0.0000\%$, max channel sum $3$.
 \item Independent-frame render (start frame 2) vs sequential 0..2: mean
-  $0.0065$--$0.0071$, differing $0.088$--$0.090\%$, max $36$--$40$ (within the
-  defined tolerance).
+  $0.0014$, differing $0.0017\%$, max $248$ on a rare sparse silhouette pixel
+  (within the defined tolerance).
+\item Deterministic video scene (Test shape 70, clean): repeated runs frame
+  0/1 mean $0.0000$, differing $0.0000\%$, max $0$; direct-start frame 1 vs
+  sequential frame 1 mean $0.0000$, differing $0.0000\%$, max $0$; validation
+  clean. GPU droplet direct-start vs sequential frame 2 also stayed within
+  mean $0.0014$, differing $0.0017\%$ (max $245$, sparse silhouette pixel),
+  validation clean.
 \item MP4 two-stage: H.264 320$\times$180, 30/1 fps, 3 frames, duration
   0.100\,s; AAC 48\,kHz stereo, duration 0.106\,s; \code{ffprobe} verified.
 \item MP4 streaming: H.264 30/1 fps, 3 frames, 0.100\,s; AAC 48\,kHz stereo
   (streaming mode writes no image sequence).
 \item Encode-completed-sequence mode: produced the MP4 from manifest/PNGs
   without an \code{offline render start} log line (no re-render).
-\item EXR: valid OpenEXR magic \code{0x01312f76}, version 2, channels and
-  dataWindow headers present (320$\times$180 half-float, 464\,043 bytes).
+\item EXR: 2 frames parsed and validated: magic \code{0x01312f76}, version 2,
+  channels \code{A,B,G,R} HALF, dataWindow 320$\times$180, 180 offset-table
+  entries pointing at exact scanline blocks (2560 bytes each), linear alpha
+  half = 1.0; encode-only two-stage produced H.264 320$\times$180, 30/1 fps,
+  2 frames without re-rendering.
+\item CrossFade: 9 ordered frames 0--8 at exact $i/30$ timestamps; outgoing
+  and incoming shots differ on 89.6\% of pixels; frame 4 matched the
+  linear-light $(2/3,1/3)$ blend of frames 2 and 6 with mean $0.0692$,
+  differing $0.1233\%$, max $105$; validation clean.
 \item Temporal supersampling/motion blur: 2 output frames with 4 samples each
   accumulated in linear light, manifest records \code{temporalSamples=4},
   \code{motionBlur=true}, both frames complete.

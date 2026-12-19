@@ -12,10 +12,12 @@
 #   * exactly 30 frames for one second, ordered, exact i/30 timestamps
 #   * MP4 two-stage (H.264) and streaming MP4 with imported AAC audio
 #   * encoding a completed image sequence without rendering
-#   * EXR sequence magic/structure
+#   * EXR sequence structure/header/scanline + two-stage EXR->MP4 encode
 #   * interrupted render (cancel after 2 frames) + resume (skips completed)
 #   * temporal supersampling / motion blur accumulation
+#   * crossfade overlap rendering (9 frames, linear-light dissolve check)
 #   * independent-frame render (start frame 2) vs sequential frames 0..2
+#   * deterministic video-scene repeat/direct render checks
 #   * visual reproducibility between repeated renders (png_diff tolerance)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -133,6 +135,29 @@ run_autotest() {
     fi
 }
 
+run_video_autotest() {
+    local log="$1"; shift
+    (cd "$RUN_CWD" && env VULKAN_TEST_SCENE=1 VULKAN_HIDE_UI=1 \
+        VULKAN_TEST_SHAPE=70 VULKAN_TEST_SCENE_CLEAN=1 \
+        VULKAN_ANIMATION_WIDTH=320 VULKAN_ANIMATION_HEIGHT=180 \
+        "$@" timeout 900 "$APP_ABS" > "$log" 2>&1)
+    if grep -nE 'Validation Error|VUID-|DEVICE_LOST|device lost' "$log" >/dev/null; then
+        echo "FAIL: Vulkan validation/device-loss error in $log" >&2
+        grep -nE 'Validation Error|VUID-|DEVICE_LOST|device lost' "$log" | head >&2
+        exit 1
+    fi
+    if ! grep -q '\[AnimationStudioTest\] complete' "$log"; then
+        echo "FAIL: autotest did not finish in $log" >&2
+        tail -30 "$log" >&2
+        exit 1
+    fi
+    if grep -q '\[AnimationStudioTest\] complete.*failed=[1-9]' "$log"; then
+        echo "FAIL: autotest reported failed frames in $log" >&2
+        grep '\[AnimationStudioTest\] complete' "$log" | tail -2 >&2
+        exit 1
+    fi
+}
+
 echo
 echo "=== GPU: PNG sequence + manifest + validation ==="
 PNG_DIR="${LOG_DIR}/gpu_png"
@@ -204,6 +229,38 @@ PYCHECK
 echo "ok: direct frame 2 matches sequential frames 0..2 within tolerance"
 
 echo
+echo "=== GPU: deterministic video scene ==="
+VID_DIR="${LOG_DIR}/gpu_video_det"
+rm -rf "$VID_DIR"; mkdir -p "$VID_DIR"
+run_video_autotest "$VID_DIR/run1.log" VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=2 VULKAN_ANIMATION_OUTPUT="$VID_DIR"
+run_video_autotest "$VID_DIR/run2.log" VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=2 VULKAN_ANIMATION_OUTPUT="${VID_DIR}/repeat"
+python3 - "$VID_DIR" <<'PYCHECK'
+import subprocess, sys
+for f in ("frame_000000.png", "frame_000001.png"):
+    out = subprocess.check_output(["python3", "scripts/png_diff.py",
+                                   f"{sys.argv[1]}/{f}", f"{sys.argv[1]}/repeat/{f}"], text=True)
+    vals = dict(tok.split("=") for tok in out.split() if "=" in tok)
+    assert float(vals["mean"]) <= 0.05, (f, out)
+    assert float(vals["differing"]) <= 0.5, (f, out)
+print("ok: repeated video-scene renders match within tolerance")
+PYCHECK
+VID_DIRECT="${LOG_DIR}/gpu_video_direct"
+rm -rf "$VID_DIRECT"; mkdir -p "$VID_DIRECT"
+run_video_autotest "$VID_DIRECT/run.log" VULKAN_ANIMATION_AUTOTEST=png \
+    VULKAN_ANIMATION_FRAMES=1 VULKAN_ANIMATION_START=1 VULKAN_ANIMATION_OUTPUT="$VID_DIRECT"
+python3 - "$VID_DIR/frame_000001.png" "$VID_DIRECT/frame_000001.png" <<'PYCHECK'
+import subprocess, sys
+out = subprocess.check_output(["python3", "scripts/png_diff.py", sys.argv[1], sys.argv[2]], text=True)
+print(out.strip())
+vals = dict(tok.split("=") for tok in out.split() if "=" in tok)
+assert float(vals["mean"]) <= 0.05, out
+assert float(vals["differing"]) <= 0.5, out
+PYCHECK
+echo "ok: direct video frame 1 matches sequential frame 1 within tolerance"
+
+echo
 echo "=== GPU: MP4 two-stage (H.264 + AAC) ==="
 MP4_DIR="${LOG_DIR}/gpu_mp4"
 rm -rf "$MP4_DIR"; mkdir -p "$MP4_DIR"
@@ -258,19 +315,142 @@ fi
 echo "ok: completed image sequence encoded without rendering"
 
 echo
-echo "=== GPU: EXR image sequence ==="
+echo "=== GPU: EXR image sequence + header/scanline + two-stage MP4 ==="
 EXR_DIR="${LOG_DIR}/gpu_exr"
 rm -rf "$EXR_DIR"; mkdir -p "$EXR_DIR"
 run_autotest "$EXR_DIR/run.log" VULKAN_ANIMATION_AUTOTEST=exr \
-    VULKAN_ANIMATION_FRAMES=1 VULKAN_ANIMATION_OUTPUT="$EXR_DIR"
-[ -s "$EXR_DIR/frame_000000.exr" ] || { echo "FAIL: EXR frame missing" >&2; exit 1; }
+    VULKAN_ANIMATION_FRAMES=2 VULKAN_ANIMATION_OUTPUT="$EXR_DIR"
+for f in frame_000000.exr frame_000001.exr manifest.json; do
+    [ -s "$EXR_DIR/$f" ] || { echo "FAIL: missing EXR test output $f" >&2; exit 1; }
+done
 python3 - "$EXR_DIR/frame_000000.exr" <<'PYCHECK'
 import struct, sys
-d = open(sys.argv[1], "rb").read()
-assert struct.unpack("<I", d[:4])[0] == 0x01312f76, "bad EXR magic"
-assert struct.unpack("<I", d[4:8])[0] & 0xff == 2, "bad EXR version"
-assert b"dataWindow" in d[:512] and b"channels" in d[:512]
-print("ok: EXR header/structure valid")
+path = sys.argv[1]
+d = open(path, "rb").read()
+assert len(d) >= 8 and struct.unpack("<I", d[:4])[0] == 0x01312f76, "bad EXR magic"
+ver = struct.unpack("<I", d[4:8])[0]
+assert (ver & 0xff) == 2 and (ver & ~0xff) == 0, f"bad EXR version flags {ver:#x}"
+pos = 8
+attrs = {}
+def cstr(p):
+    end = d.index(b"\x00", p)
+    return d[p:end].decode("ascii"), end + 1
+while True:
+    name, pos = cstr(pos)
+    if not name:
+        break
+    typ, pos = cstr(pos)
+    size = struct.unpack("<I", d[pos:pos+4])[0]
+    pos += 4
+    attrs[name] = (typ, d[pos:pos+size])
+    pos += size
+assert attrs.get("compression", ("", b""))[1] == b"\x00", "EXR must be uncompressed"
+chtype, chdata = attrs["channels"]
+assert chtype == "chlist" and chdata.endswith(b"\x00")
+channels = []
+cp = 0
+while cp < len(chdata) and chdata[cp] != 0:
+    end = chdata.index(b"\x00", cp)
+    name = chdata[cp:end].decode("ascii")
+    cp = end + 1
+    pixel_type = struct.unpack("<i", chdata[cp:cp+4])[0]
+    xs, ys = struct.unpack("<ii", chdata[cp+8:cp+16])
+    assert pixel_type == 1 and xs == 1 and ys == 1, (name, pixel_type, xs, ys)
+    channels.append(name)
+    cp += 16
+assert channels == ["A", "B", "G", "R"], channels
+dtyp, dwin = attrs["dataWindow"]
+assert dtyp == "box2i" and len(dwin) == 16
+x0, y0, x1, y1 = struct.unpack("<iiii", dwin)
+w, h = x1 - x0 + 1, y1 - y0 + 1
+assert (x0, y0, w, h) == (0, 0, 320, 180), (x0, y0, w, h)
+table = pos
+scan_bytes = w * 4 * 2
+assert len(d) >= table + h * 8 + h * (8 + scan_bytes), "EXR truncated"
+for y in range(h):
+    off = struct.unpack("<Q", d[table + y*8:table + y*8 + 8])[0]
+    sy, ds = struct.unpack("<ii", d[off:off+8])
+    assert sy == y and ds == scan_bytes, (y, sy, ds)
+    if y == 0:
+        alpha = struct.unpack("<H", d[off+8:off+10])[0]
+        assert alpha == 0x3c00, f"EXR alpha half != 1.0: {alpha:#x}"
+last_off = struct.unpack("<Q", d[table + (h-1)*8:table + (h-1)*8 + 8])[0]
+assert len(d) == last_off + 8 + scan_bytes, "EXR trailing/short data"
+print("ok: EXR header/channels/dataWindow/offset table/scanlines and alpha half valid")
+PYCHECK
+run_autotest "$EXR_DIR/run_encode_only.log" VULKAN_ANIMATION_AUTOTEST=encode \
+    VULKAN_ANIMATION_OUTPUT="$EXR_DIR"
+[ -s "$EXR_DIR/autotest.mp4" ] || { echo "FAIL: EXR two-stage MP4 missing" >&2; exit 1; }
+if grep -q "offline render start" "$EXR_DIR/run_encode_only.log"; then
+    echo "FAIL: EXR encode-only mode rendered frames again" >&2; exit 1
+fi
+ffprobe -v error -show_entries stream=codec_name,codec_type,width,height,r_frame_rate,nb_frames -of json \
+    "$EXR_DIR/autotest.mp4" > "$EXR_DIR/probe.json"
+python3 - "$EXR_DIR/probe.json" <<'PYCHECK'
+import json, sys
+streams = json.load(open(sys.argv[1]))["streams"]
+v = [s for s in streams if s["codec_type"] == "video"][0]
+assert v["codec_name"] == "h264" and v["width"] == 320 and v["height"] == 180, v
+assert v["r_frame_rate"] == "30/1" and int(v["nb_frames"]) == 2, v
+print("ok: EXR two-stage encode produced H.264 2 frames at 30 fps")
+PYCHECK
+
+echo
+echo "=== GPU: crossfade overlap dissolve ==="
+XFADE_DIR="${LOG_DIR}/gpu_crossfade"
+rm -rf "$XFADE_DIR"; mkdir -p "$XFADE_DIR"
+run_autotest "$XFADE_DIR/run.log" VULKAN_ANIMATION_AUTOTEST=crossfade \
+    VULKAN_TEST_SCENE_CLEAN=1 VULKAN_ANIMATION_OUTPUT="$XFADE_DIR"
+python3 - "$XFADE_DIR" <<'PYCHECK'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+from png_diff import read_png
+d = Path(sys.argv[1])
+m = json.load(open(d / "manifest.json"))
+assert m["completedFrames"] == 9, m["completedFrames"]
+frames = m["frames"]
+assert [e["frame"] for e in frames] == list(range(9)), [e.get("frame") for e in frames]
+for i, e in enumerate(frames):
+    assert e["status"] == "complete", (i, e)
+    assert abs(e["timestamp"] - i / 30.0) < 1e-12, (i, e["timestamp"])
+def srgb_to_lin(c):
+    s = c / 255.0
+    return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+def lin_to_srgb(x):
+    x = max(0.0, min(1.0, x))
+    s = 12.92 * x if x <= 0.0031308 else 1.055 * (x ** (1.0 / 2.4)) - 0.055
+    return max(0, min(255, round(s * 255.0)))
+def load(idx):
+    w, h, ch, data = read_png(str(d / f"frame_{idx:06d}.png"))
+    return w, h, ch, data
+w, h, ch, out = load(2)
+_, _, _, inc = load(6)
+_, _, _, mid = load(4)
+assert (w, h) == (320, 180)
+wgt = 1.0 / 3.0
+total = 0
+differing = 0
+maxd = 0
+called = 0
+for i in range(0, w * h * ch, ch):
+    for c in range(3):
+        exp = lin_to_srgb(srgb_to_lin(out[i + c]) * (1.0 - wgt) +
+                          srgb_to_lin(inc[i + c]) * wgt)
+        diff = abs(mid[i + c] - exp)
+        total += diff
+        if diff > 6:
+            differing += 1
+        if diff > maxd:
+            maxd = diff
+    called += 1
+mean = total / (w * h * 3.0)
+print(f"ok: crossfade 9 frames; mid-frame dissolve mean={mean:.4f} differing={100.0*differing/(w*h*3):.4f}% max={maxd}")
+assert mean <= 1.5, mean
+assert differing / (w * h * 3.0) <= 0.02, differing
+shots_diff = sum(1 for i in range(0, w * h * ch, ch)
+                 if abs(out[i] - inc[i]) + abs(out[i+1] - inc[i+1]) + abs(out[i+2] - inc[i+2]) > 6)
+assert shots_diff > w * h * 0.05, f"outgoing/incoming shots too similar: {shots_diff}"
 PYCHECK
 
 echo

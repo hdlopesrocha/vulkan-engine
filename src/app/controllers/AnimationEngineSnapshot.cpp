@@ -18,6 +18,8 @@ void AnimationEngineSnapshot::capture(MyApp& app) {
     cameraOrientation_ = app.camera.getOrientation();
     cameraSpeed_ = app.camera.speed;
     cameraAngularSpeed_ = app.camera.angularSpeedRad;
+    cloudWindDrift_ = app.cloudWindDrift_;
+    dustWindDrift_ = app.dustWindDrift_;
     if (app.sceneRenderer) {
         sky_ = app.sceneRenderer->getSkySettings();
         clouds_ = app.sceneRenderer->getCloudSettings();
@@ -64,6 +66,12 @@ void AnimationEngineSnapshot::restore(MyApp& app) const {
     app.camera.setPose(cameraPosition_, cameraOrientation_);
     app.camera.speed = cameraSpeed_;
     app.camera.angularSpeedRad = cameraAngularSpeed_;
+    app.cloudWindDrift_ = cloudWindDrift_;
+    app.dustWindDrift_ = dustWindDrift_;
+    if (app.sceneRenderer && app.sceneRenderer->skyRenderer) {
+        app.sceneRenderer->skyRenderer->setCloudWindDrift(cloudWindDrift_);
+        app.sceneRenderer->skyRenderer->setDustWindDrift(dustWindDrift_);
+    }
     if (app.sceneRenderer) {
         app.sceneRenderer->getSkySettings() = sky_;
         app.sceneRenderer->getCloudSettings() = clouds_;

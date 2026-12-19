@@ -71,17 +71,23 @@ void WindRenderer::createBuffers(VulkanApp* app) {
     // Particle state: zero-initialized so flags == 0 means "not spawned yet"
     // (the compute shader seeds it on first use).
     particleBuffer_ = app->createBuffer(static_cast<VkDeviceSize>(kMaxParticles) * kParticleStride,
-                                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                         /*zeroInit*/ true);
     // Trail ring: never read before a sample is written (count >= 2 implies
     // both slots were stored after the last respawn), so no zero-fill pass.
     trailBuffer_ = app->createBuffer(static_cast<VkDeviceSize>(kMaxParticles) * kTrailCapacity * sizeof(glm::vec4),
-                                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                         VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                      /*zeroInit*/ false);
     // Per-sample wind speed (m/s) written next to each trail sample: drives the
     // speed->color ramp without re-sampling the field per vertex.
     trailSpeedBuffer_ = app->createBuffer(static_cast<VkDeviceSize>(kMaxParticles) * kTrailCapacity * sizeof(float),
-                                          VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                          VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                              VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                          VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                           /*zeroInit*/ false);
 }
 
@@ -283,12 +289,42 @@ void WindRenderer::barrierAfterDispatch(VkCommandBuffer cmd) {
     vkCmdPipelineBarrier2(cmd, &dep);
 }
 
+void WindRenderer::resetState(VulkanApp* app) {
+    active_ = false;
+    seedCounter_ = 0u;
+    if (!app) return;
+    if (particleBuffer_.buffer == VK_NULL_HANDLE ||
+        trailBuffer_.buffer == VK_NULL_HANDLE ||
+        trailSpeedBuffer_.buffer == VK_NULL_HANDLE) {
+        return;
+    }
+    app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+        vkCmdFillBuffer(cmd, particleBuffer_.buffer, 0, VK_WHOLE_SIZE, 0u);
+        vkCmdFillBuffer(cmd, trailBuffer_.buffer, 0, VK_WHOLE_SIZE, 0u);
+        vkCmdFillBuffer(cmd, trailSpeedBuffer_.buffer, 0, VK_WHOLE_SIZE, 0u);
+        VkMemoryBarrier2 mb{};
+        mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+        mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                          VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+                          VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        mb.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT |
+                           VK_ACCESS_2_SHADER_WRITE_BIT;
+        VkDependencyInfo dep{};
+        dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dep.memoryBarrierCount = 1;
+        dep.pMemoryBarriers = &mb;
+        vkCmdPipelineBarrier2(cmd, &dep);
+    });
+}
+
 void WindRenderer::dispatch(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIdx,
                             bool enabled, const WindParticlesSettings& settings,
                             const glm::mat4& viewProjection, const glm::mat4& invViewProjection,
                             const glm::vec3& cameraPosition, float cameraFarPlane,
                             const glm::vec2& screenSize, float timeSeconds, float deltaSeconds,
-                            VkBuffer windFieldBuffer, bool windEnabled) {
+                            VkBuffer windFieldBuffer, bool windEnabled, bool simulate) {
     active_ = false;
     if (app == nullptr || cmd == VK_NULL_HANDLE || !enabled) return;
     if (computePipeline_ == VK_NULL_HANDLE || computePipelineLayout_ == VK_NULL_HANDLE) return;
@@ -319,13 +355,14 @@ void WindRenderer::dispatch(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameI
     const float nearDist = std::clamp(settings.spawnNearDistance, 0.0f, farLimit);
     const float farDist = std::clamp(settings.spawnFarDistance, nearDist, farLimit);
 
+    if (simulate) ++seedCounter_;
     WindParticlesUBO params{};
     params.viewProjection = viewProjection;
     params.invViewProjection = invViewProjection;
     params.timing = glm::vec4(std::max(timeSeconds, 0.0f),
                               std::clamp(deltaSeconds, 0.0f, kMaxFrameStep),
                               static_cast<float>(count),
-                              static_cast<float>(++seedCounter_));
+                              static_cast<float>(seedCounter_));
     params.trail = glm::vec4(std::clamp(settings.trailDuration, 0.05f, 60.0f),
                              kTrailSampleInterval,
                              static_cast<float>(kTrailCapacity),
@@ -340,12 +377,12 @@ void WindRenderer::dispatch(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameI
     std::memcpy(paramsBuffers_[slot].mappedData, &params, sizeof(params));
 
     barrierBeforeDispatch(cmd);
-
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, computePipeline_);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, computePipelineLayout_,
-                            0, 1, &descriptorSet, 0, nullptr);
-    vkCmdDispatch(cmd, (count + kWorkgroupSize - 1u) / kWorkgroupSize, 1, 1);
-
+    if (simulate) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, computePipeline_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, computePipelineLayout_,
+                                0, 1, &descriptorSet, 0, nullptr);
+        vkCmdDispatch(cmd, (count + kWorkgroupSize - 1u) / kWorkgroupSize, 1, 1);
+    }
     barrierAfterDispatch(cmd);
     active_ = true;
 }

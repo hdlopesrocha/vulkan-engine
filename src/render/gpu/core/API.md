@@ -30,6 +30,7 @@ Key lifecycle and loop:
 Frame and submission:
 
 - `uint32_t getCurrentFrame() const` — CPU frame slot in `[0, MAX_FRAMES_IN_FLIGHT)`.
+- Offline frame-slot hooks: `void submitOfflineCommandBuffer(cmd, fence)` (submit a headless main command buffer with registered frame-graph waits), `void advanceOfflineFrameSlot()` (rotate the slot after an offline frame), `void resetOfflineFrameSlot()` (start an offline session at slot 0 so ring targets/state do not depend on boot frame count); extent override helpers `setRenderExtentOverride/clearRenderExtentOverride/hasRenderExtentOverride/getRenderExtent`.
 - `VkSemaphore getFrameTimelineSemaphore() const`; `uint64_t getFrameTimelineValue() const`.
 - `VkFence submitCommandBufferAsyncToQueue(VkCommandBuffer commandBuffer, VkQueue targetQueue, VkSemaphore* outSemaphore = nullptr, const std::vector<VkSemaphore>& waitSemaphores = {}, bool registerSignal = true, const std::vector<VkSemaphore>& extraSignalSemaphores = {}, const std::vector<uint64_t>& waitSemaphoreValues = {}, uint64_t signalValue = 0, const std::vector<uint64_t>& extraSignalValues = {}, bool persistentSignal = false)` — records registration of the submission fence and returns it. Output semaphores signal after all graphics, compute and transfer (copy/blit/resolve) stages of the submission.
 - `VkSemaphore createTimelineSemaphore(uint64_t initialValue = 0)`.

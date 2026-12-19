@@ -450,6 +450,25 @@ pause point is exact, and hiding/showing a paused clip never stalls the
 transition. The widget preview samples the video array, so it only animates
 while a video shape is visible.
 
+## Deterministic offline rendering
+
+`AnimationStudioController` brackets every offline render with
+`VideoTextureService::beginDeterministicPlayback()` and
+`endDeterministicPlayback()`. Beginning saves the live clock/playing/looping/
+rate state per clip, waits for the GPU/command-buffer pump to drain, resets
+each clip clock to zero and the upload ring/current layer to layer 0, and stops
+worker requests. During deterministic mode `MyApp::syncVideoTextureVisibility()`
+publishes the active Test-shape video visibility before `MyApp::update()` so
+the service sees the correct gate on the same frame; `update(dt)` advances the
+fixed clock, selects the frame at/after the requested PTS, decodes it with a
+fresh single-threaded software decoder (`decodeFrameAtSoftware`) independent of
+the async worker/backend state, uploads through the normal ring/conversion/mip
+path, waits for that upload's fence, processes pending command buffers and
+publishes the layer before the composite is recorded. Media with no video
+shape still skips decode/upload work. Ending restores clocks and wakes the
+asynchronous workers for interactive playback. This mode is what makes video
+scenes reproducible across repeated and direct-start offline renders.
+
 ## Upload ring and synchronization
 
 Each logical slot owns three physical array layers (`VideoTextureService::

@@ -57,7 +57,11 @@ public:
                   const glm::mat4& viewProjection, const glm::mat4& invViewProjection,
                   const glm::vec3& cameraPosition, float cameraFarPlane,
                   const glm::vec2& screenSize, float timeSeconds, float deltaSeconds,
-                  VkBuffer windFieldBuffer, bool windEnabled);
+                  VkBuffer windFieldBuffer, bool windEnabled, bool simulate = true);
+
+    // Deterministic offline reset: zeroes particle/trail state and restarts the
+    // per-dispatch spawn seed so pre-roll and direct renders match.
+    void resetState(VulkanApp* app);
 
     // Records the trail draw. Call inside the final swapchain rendering scope
     // (after the post-process composite, before ImGui).

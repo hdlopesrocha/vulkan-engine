@@ -7,6 +7,8 @@ Public header contracts for this module. Include the owning header directly.
 | `AgentContext.hpp` | `Brush3dManager`, `BrushEntry`, `Camera`, `MaterialMixLibrary`, `SceneRenderer`, `SceneServer`, `Settings`, `World`, `AgentRenderRequest`, `AgentRenderResult`, `TestShape`, `AgentContext` |
 | `AgentController.hpp` | `SceneServer`, `AgentRenderRequest`, `AgentRenderResult`, `AgentController`, `AgentResult`, `AgentTask`, `AgentBrushTask` |
 | `AgentJsonHelpers.hpp` | `BrushEntry`, `Layer`, `SceneRenderer` |
+| `AnimationEngineSnapshot.hpp` | `AnimationEngineSnapshot` (`capture(MyApp&)`, `restore(MyApp&)`, `valid()`) |
+| `AnimationStudioController.hpp` | `AnimationStudioController` (project/clock/registry/preview/offline render state machine; see `src/app/API.md`) |
 | `BenchCameraController.hpp` | `Camera`, `BenchCameraController`, `Path` |
 | `BlenderExportController.hpp` | `LocalScene`, `BlenderExportController` |
 | `BrushHistoryEvent.hpp` | `BrushHistoryEvent` |
@@ -15,7 +17,7 @@ Public header contracts for this module. Include the owning header directly.
 | `BrushSdfFactory.hpp` | Free functions/constants in header |
 | `BrushUndoHistory.hpp` | `Octree`, `BrushUndoHistory` |
 | `CommandLine.hpp` | `CommandLineOptions` |
-| `DropletController.hpp` | `DropletRenderer`, `ParticlePhysicsSim`, `Settings`, `VulkanApp`, `World`, `DropletController` |
+| `DropletController.hpp` | `DropletRenderer`, `ParticlePhysicsSim`, `Settings`, `VulkanApp`, `World`, `DropletController` (`dispatch(..., simulate=true)`, `resetForDeterministicRender`, `advanceOfflineSimulation`) |
 | `FoliageLayerRange.hpp` | `FoliageLayerRange` |
 | `GpuProfiler.hpp` | `VulkanApp`, `GpuProfiler`, `Times` |
 | `LayerBrushHistory.hpp` | `LayerBrushHistory` |

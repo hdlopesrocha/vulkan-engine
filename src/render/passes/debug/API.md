@@ -74,5 +74,5 @@ None.
 - **Frame matching** — `setCullFrame()` must match the frame used for the upload so the draw reads the same cull slot. The cull output layout is triple-buffered (3 slots).
 - **Collection vs draw** — `setEnabled()` gates only the per-chunk collection walk and retained records; the draw path still checks `Settings::showBoundingBoxes` / `Settings::showSDFDebug`, so toggling the gate never changes what is drawn.
 - **Registration order** — `registerBoundingBoxesToIndirect()` / `registerToIndirect()` run on the main thread outside a render pass, before the solid renderer's `prepareCull`.
-- **Targets** — offscreen color+depth pairs are per frame in flight and exposed by the getters; layouts are tracked by the setters when another pass transitions them.
+- **Targets** — offscreen color+depth pairs are per frame in flight and exposed by the getters; layouts are tracked by the setters when another pass transitions them. `createRenderTargets()` clears every slot color/depth pair to transparent black/depth 1.0 and leaves both in `SHADER_READ_ONLY_OPTIMAL`; `renderToOffscreen()`/`render()` clear their selected slot every submitted frame (including disabled clear-only frames).
 - **Related API** — [`../API.md`](../API.md), [`../indirect/API.md`](../indirect/API.md), [`../post/API.md`](../post/API.md); overview in [`README.md`](README.md).

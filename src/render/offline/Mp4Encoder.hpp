@@ -52,14 +52,24 @@ public:
     void abort();
     int framesWritten() const;
 
-    // Two-stage helper: decode a completed PNG sequence (RGBA8 files) and
-    // encode it to MP4 on the calling thread. Invoke from an encoder worker,
-    // never the render thread. `progress` receives (done, total).
+    // Two-stage helper: decode a completed image sequence (PNG RGBA8 or
+    // uncompressed half-float EXR written by the offline encoder, converted
+    // from linear light to sRGB RGBA8) and encode it to MP4 on the calling
+    // thread. Invoke from an encoder worker, never the render thread.
+    // `progress` receives (done, total).
+    static bool encodeImageFiles(const Config& config,
+                                 const std::vector<std::string>& files,
+                                 const std::function<void(int, int)>& progress,
+                                 const std::function<bool()>& cancelled,
+                                 std::string* error);
+    // Backwards-compatible alias for PNG-only callers.
     static bool encodePngFiles(const Config& config,
                                const std::vector<std::string>& files,
                                const std::function<void(int, int)>& progress,
                                const std::function<bool()>& cancelled,
-                               std::string* error);
+                               std::string* error) {
+        return encodeImageFiles(config, files, progress, cancelled, error);
+    }
 
 private:
     struct Impl;

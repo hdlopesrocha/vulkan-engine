@@ -419,6 +419,51 @@ void DebugSDFRenderer::createRenderTargets(VulkanApp* app, uint32_t width, uint3
         }
     }
 
+    // The composite samples the debug-SDF colour/depth targets every frame, even
+    // when the debug-SDF task is elided (idle/disabled). Clear freshly created
+    // targets once and leave them in SHADER_READ_ONLY so an elided first frame
+    // never samples undefined image memory.
+    app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+        for (uint32_t i = 0; i < SDF_FRAMES; ++i) {
+            if (sdfColorImages[i] == VK_NULL_HANDLE || sdfDepthImages[i] == VK_NULL_HANDLE) continue;
+            app->recordTransitionImageLayoutLayer(cmd, sdfColorImages[i],
+                app->getSwapchainImageFormat(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 1, 0, 1);
+            VkRenderingAttachmentInfo color{};
+            color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+            color.imageView = sdfColorImageViews[i];
+            color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            color.clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+            VkRenderingAttachmentInfo depth{};
+            depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+            depth.imageView = sdfDepthImageViews[i];
+            depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            depth.clearValue.depthStencil = {1.0f, 0};
+            VkRenderingInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+            info.renderArea.offset = {0, 0};
+            info.renderArea.extent = {width, height};
+            info.layerCount = 1;
+            info.colorAttachmentCount = 1;
+            info.pColorAttachments = &color;
+            info.pDepthAttachment = &depth;
+            vkCmdBeginRendering(cmd, &info);
+            vkCmdEndRendering(cmd);
+            app->recordTransitionImageLayoutLayer(cmd, sdfColorImages[i],
+                app->getSwapchainImageFormat(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
+            app->recordTransitionImageLayoutLayer(cmd, sdfDepthImages[i],
+                VK_FORMAT_D32_SFLOAT, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
+            sdfColorImageLayouts[i] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            sdfDepthImageLayouts[i] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        }
+    });
+
     std::cout << "[DebugSDFRenderer] Created offscreen render targets " << width << "x" << height << std::endl;
 }
 

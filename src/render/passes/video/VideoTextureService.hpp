@@ -241,6 +241,16 @@ public:
     // submits finished frames. Never blocks on decoding.
     void update(float dt);
 
+    // Deterministic offline playback mode. Stops async decoder requests,
+    // saves playback state, resets every clip clock to 0, and switches
+    // update(dt) to a synchronous path: each visible clip decodes the exact
+    // frame for its deterministic clock in software, uploads it, waits for the
+    // GPU upload to finish and publishes the new ring layer before the caller
+    // records the frame. endDeterministicPlayback() restores the saved clocks
+    // and wakes the async workers. No-op without FFmpeg/video service.
+    void beginDeterministicPlayback();
+    void endDeterministicPlayback();
+
     // Main-thread visibility gate (R7): MyApp calls this every frame with
     // whether a video shape is active. While invisible the clocks keep
     // advancing but no clip requests, decodes or uploads; queued frames are

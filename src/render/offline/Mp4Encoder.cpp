@@ -5,7 +5,9 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
+#include <cctype>
 
 #include "src/render/offline/AudioClipDecoder.hpp"
 
@@ -24,6 +26,236 @@ extern "C" {
 #include <stb/stb_image.h>
 
 namespace {
+
+uint16_t readU16(const uint8_t* p) {
+    return static_cast<uint16_t>(p[0]) |
+           (static_cast<uint16_t>(p[1]) << 8u);
+}
+uint32_t readU32(const uint8_t* p) {
+    return static_cast<uint32_t>(p[0]) |
+           (static_cast<uint32_t>(p[1]) << 8u) |
+           (static_cast<uint32_t>(p[2]) << 16u) |
+           (static_cast<uint32_t>(p[3]) << 24u);
+}
+int32_t readI32(const uint8_t* p) { return static_cast<int32_t>(readU32(p)); }
+uint64_t readU64(const uint8_t* p) {
+    return static_cast<uint64_t>(readU32(p)) |
+           (static_cast<uint64_t>(readU32(p + 4)) << 32u);
+}
+float halfToFloat(uint16_t h) {
+    const uint32_t sign = (static_cast<uint32_t>(h) & 0x8000u) << 16u;
+    uint32_t exp = (h >> 10u) & 0x1fu;
+    uint32_t mant = h & 0x03ffu;
+    uint32_t bits = 0;
+    if (exp == 0) {
+        if (mant == 0) {
+            bits = sign;
+        } else {
+            exp = 127u - 14u;
+            while ((mant & 0x0400u) == 0u) {
+                mant <<= 1u;
+                --exp;
+            }
+            mant &= 0x03ffu;
+            bits = sign | (exp << 23u) | (mant << 13u);
+        }
+    } else if (exp == 31u) {
+        bits = sign | 0x7f800000u | (mant << 13u);
+    } else {
+        bits = sign | ((exp + (127u - 15u)) << 23u) | (mant << 13u);
+    }
+    float out = 0.0f;
+    std::memcpy(&out, &bits, sizeof(out));
+    return out;
+}
+uint8_t linearToSrgb8(float v) {
+    if (!(v > 0.0f)) return 0;
+    const double lin = std::min(1.0, static_cast<double>(v));
+    const double s = (lin <= 0.0031308) ? (lin * 12.92)
+                                        : (1.055 * std::pow(lin, 1.0 / 2.4) - 0.055);
+    return static_cast<uint8_t>(std::lround(std::clamp(s, 0.0, 1.0) * 255.0));
+}
+
+// Reads the encoder's own minimal uncompressed scanline half-float EXR layout
+// (A/B/G/R HALF, compression none, lineOrder increasing Y) and returns sRGB
+// RGBA8 pixels. Other channel sets/orders listed in the header are accepted
+// as long as they are HALF or FLOAT scanline channels and uncompressed.
+bool loadExrFrameAsSrgb(const std::string& path, uint32_t expectedW,
+                        uint32_t expectedH, std::vector<uint8_t>& rgba,
+                        std::string* error) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        if (error) *error = "cannot open EXR frame: " + path;
+        return false;
+    }
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)),
+                              std::istreambuf_iterator<char>());
+    if (data.size() < 8 || readU32(data.data()) != 0x01312f76u ||
+        (readU32(data.data() + 4) & 0xffu) != 2u) {
+        if (error) *error = "invalid EXR header: " + path;
+        return false;
+    }
+    struct Channel {
+        std::string name;
+        int pixelType = 1; // 0 UINT, 1 HALF, 2 FLOAT
+        int32_t xSampling = 1;
+        int32_t ySampling = 1;
+    };
+    std::vector<Channel> channels;
+    int width = 0, height = 0;
+    int compression = -1;
+    int lineOrder = 0;
+    size_t pos = 8;
+    auto readCString = [&](std::string& out) -> bool {
+        const size_t start = pos;
+        while (pos < data.size() && data[pos] != 0) ++pos;
+        if (pos >= data.size()) return false;
+        out.assign(reinterpret_cast<const char*>(data.data() + start),
+                   pos - start);
+        ++pos;
+        return true;
+    };
+    bool sawDataWindow = false;
+    for (;;) {
+        std::string name, type;
+        if (!readCString(name)) {
+            if (error) *error = "truncated EXR header: " + path;
+            return false;
+        }
+        if (name.empty()) break;
+        if (!readCString(type) || pos + 4 > data.size()) {
+            if (error) *error = "truncated EXR attribute: " + path;
+            return false;
+        }
+        const int32_t size = readI32(data.data() + pos);
+        pos += 4;
+        if (size < 0 || pos + static_cast<size_t>(size) > data.size()) {
+            if (error) *error = "invalid EXR attribute size: " + path;
+            return false;
+        }
+        const size_t attrEnd = pos + static_cast<size_t>(size);
+        if (name == "channels" && type == "chlist") {
+            size_t cp = pos;
+            channels.clear();
+            while (cp < attrEnd && data[cp] != 0) {
+                Channel ch;
+                const size_t start = cp;
+                while (cp < attrEnd && data[cp] != 0) ++cp;
+                if (cp >= attrEnd) break;
+                ch.name.assign(reinterpret_cast<const char*>(data.data() + start),
+                               cp - start);
+                ++cp;
+                if (cp + 16 > attrEnd) break;
+                ch.pixelType = readI32(data.data() + cp);
+                ch.xSampling = readI32(data.data() + cp + 8);
+                ch.ySampling = readI32(data.data() + cp + 12);
+                cp += 16;
+                channels.push_back(ch);
+            }
+        } else if (name == "dataWindow" && type == "box2i" && size >= 16) {
+            int v[4] = {0, 0, 0, 0};
+            for (int i = 0; i < 4; ++i)
+                v[i] = readI32(data.data() + pos + i * 4);
+            width = v[2] - v[0] + 1;
+            height = v[3] - v[1] + 1;
+            sawDataWindow = true;
+        } else if (name == "compression" && type == "compression" && size >= 1) {
+            compression = data[pos];
+        } else if (name == "lineOrder" && type == "lineOrder" && size >= 1) {
+            lineOrder = data[pos];
+        }
+        pos = attrEnd;
+    }
+    if (!sawDataWindow || width <= 0 || height <= 0 ||
+        static_cast<uint32_t>(width) != expectedW ||
+        static_cast<uint32_t>(height) != expectedH) {
+        if (error) *error = "EXR frame size mismatch at " + path;
+        return false;
+    }
+    if (compression != 0) {
+        if (error) *error = "unsupported compressed EXR frame: " + path;
+        return false;
+    }
+    if (channels.empty()) {
+        if (error) *error = "EXR frame has no channels: " + path;
+        return false;
+    }
+    size_t bytesPerPixel = 0;
+    for (const Channel& ch : channels) {
+        if (ch.xSampling != 1 || ch.ySampling != 1 ||
+            (ch.pixelType != 1 && ch.pixelType != 2)) {
+            if (error) *error = "unsupported EXR channel layout: " + path;
+            return false;
+        }
+        bytesPerPixel += (ch.pixelType == 1) ? 2u : 4u;
+    }
+    const uint64_t offsetTablePos = pos;
+    if (offsetTablePos + static_cast<uint64_t>(height) * 8u > data.size()) {
+        if (error) *error = "truncated EXR offset table: " + path;
+        return false;
+    }
+    if (lineOrder != 0) {
+        // Increasing Y is what the encoder writes; still accept decreasing by
+        // mapping each block's stored y coordinate to the destination row.
+    }
+    rgba.assign(static_cast<size_t>(width) * height * 4u, 0);
+    const size_t scanlineBytes = static_cast<size_t>(width) * bytesPerPixel;
+    for (int y = 0; y < height; ++y) {
+        const uint64_t offset = readU64(data.data() + offsetTablePos +
+                                        static_cast<size_t>(y) * 8u);
+        if (offset + 8u + scanlineBytes > data.size()) {
+            if (error) *error = "truncated EXR scanline: " + path;
+            return false;
+        }
+        const int32_t storedY = readI32(data.data() + offset);
+        const int32_t dataSize = readI32(data.data() + offset + 4);
+        if (dataSize < 0 || static_cast<size_t>(dataSize) < scanlineBytes) {
+            if (error) *error = "invalid EXR scanline size: " + path;
+            return false;
+        }
+        const int dstY = (storedY >= 0 && storedY < height) ? storedY : y;
+        const uint8_t* row = data.data() + offset + 8;
+        for (int x = 0; x < width; ++x) {
+            float r = 0.0f, g = 0.0f, b = 0.0f, a = 1.0f;
+            bool hasR = false, hasG = false, hasB = false;
+            size_t cp = static_cast<size_t>(x) * bytesPerPixel;
+            for (const Channel& ch : channels) {
+                float v = 0.0f;
+                if (ch.pixelType == 1) {
+                    v = halfToFloat(readU16(row + cp));
+                    cp += 2;
+                } else {
+                    const uint32_t bits = readU32(row + cp);
+                    std::memcpy(&v, &bits, sizeof(v));
+                    cp += 4;
+                }
+                if (ch.name == "R") { r = v; hasR = true; }
+                else if (ch.name == "G") { g = v; hasG = true; }
+                else if (ch.name == "B") { b = v; hasB = true; }
+                else if (ch.name == "A") { a = v; }
+            }
+            if (!hasR || !hasG || !hasB) {
+                if (error) *error = "EXR frame lacks RGB channels: " + path;
+                return false;
+            }
+            const size_t di = (static_cast<size_t>(dstY) * width + x) * 4u;
+            rgba[di + 0] = linearToSrgb8(r);
+            rgba[di + 1] = linearToSrgb8(g);
+            rgba[di + 2] = linearToSrgb8(b);
+            rgba[di + 3] = static_cast<uint8_t>(std::lround(
+                std::clamp(static_cast<double>(a), 0.0, 1.0) * 255.0));
+        }
+    }
+    return true;
+}
+
+std::string lowercaseExtension(const std::string& path) {
+    const std::filesystem::path p(path);
+    std::string ext = p.extension().string();
+    for (char& c : ext)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return ext;
+}
 
 std::string ffError(int err) {
 #ifdef HAVE_FFMPEG
@@ -516,43 +748,58 @@ void Mp4Encoder::abort() {
         std::filesystem::remove(cfg.outputPath, ec);
 }
 
-bool Mp4Encoder::encodePngFiles(const Config& config,
-                                const std::vector<std::string>& files,
-                                const std::function<void(int, int)>& progress,
-                                const std::function<bool()>& cancelled,
-                                std::string* error) {
+bool Mp4Encoder::encodeImageFiles(const Config& config,
+                                  const std::vector<std::string>& files,
+                                  const std::function<void(int, int)>& progress,
+                                  const std::function<bool()>& cancelled,
+                                  std::string* error) {
     Mp4Encoder encoder;
     if (!encoder.begin(config, error)) return false;
     const int total = static_cast<int>(files.size());
+    std::vector<uint8_t> exrPixels;
     for (int i = 0; i < total; ++i) {
         if (cancelled && cancelled()) {
             encoder.abort();
             if (error) *error = "MP4 encoding cancelled";
             return false;
         }
+        const std::string& file = files[static_cast<size_t>(i)];
         int w = 0, h = 0, channels = 0;
-        unsigned char* pixels = stbi_load(files[static_cast<size_t>(i)].c_str(),
-                                          &w, &h, &channels, 4);
-        if (!pixels) {
-            encoder.abort();
-            if (error) *error = "cannot read image sequence frame: " + files[static_cast<size_t>(i)];
-            return false;
-        }
-        if (static_cast<uint32_t>(w) != config.width ||
-            static_cast<uint32_t>(h) != config.height) {
-            stbi_image_free(pixels);
-            encoder.abort();
-            if (error) *error = "image sequence frame size mismatch at " + files[static_cast<size_t>(i)];
-            return false;
+        unsigned char* stbiPixels = nullptr;
+        const uint8_t* framePixels = nullptr;
+        if (lowercaseExtension(file) == ".exr") {
+            std::string exrError;
+            if (!loadExrFrameAsSrgb(file, config.width, config.height,
+                                    exrPixels, &exrError)) {
+                encoder.abort();
+                if (error) *error = exrError;
+                return false;
+            }
+            framePixels = exrPixels.data();
+        } else {
+            stbiPixels = stbi_load(file.c_str(), &w, &h, &channels, 4);
+            if (!stbiPixels) {
+                encoder.abort();
+                if (error) *error = "cannot read image sequence frame: " + file;
+                return false;
+            }
+            if (static_cast<uint32_t>(w) != config.width ||
+                static_cast<uint32_t>(h) != config.height) {
+                stbi_image_free(stbiPixels);
+                encoder.abort();
+                if (error) *error = "image sequence frame size mismatch at " + file;
+                return false;
+            }
+            framePixels = stbiPixels;
         }
         std::string addError;
-        if (!encoder.addFrame(pixels, &addError)) {
-            stbi_image_free(pixels);
+        if (!encoder.addFrame(framePixels, &addError)) {
+            if (stbiPixels) stbi_image_free(stbiPixels);
             encoder.abort();
             if (error) *error = addError;
             return false;
         }
-        stbi_image_free(pixels);
+        if (stbiPixels) stbi_image_free(stbiPixels);
         if (progress) progress(i + 1, total);
     }
     return encoder.finish(error);
@@ -581,10 +828,10 @@ bool Mp4Encoder::finish(std::string* error) {
     return false;
 }
 void Mp4Encoder::abort() {}
-bool Mp4Encoder::encodePngFiles(const Config&,
-                                const std::vector<std::string>&,
-                                const std::function<void(int, int)>&,
-                                const std::function<bool()>&, std::string* error) {
+bool Mp4Encoder::encodeImageFiles(const Config&,
+                                  const std::vector<std::string>&,
+                                  const std::function<void(int, int)>&,
+                                  const std::function<bool()>&, std::string* error) {
     if (error) *error = "FFmpeg (libav*) is unavailable in this build; MP4 encoding is unavailable";
     return false;
 }

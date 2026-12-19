@@ -18,3 +18,4 @@ Generic GPU-driven SDF renderer, independent of the terrain octree. Each SDF con
 - GPU-layout structs live in `../../../sdf/types/` (including `SdfGlyphRecord`) and mirror `../../../shaders/types/`; the renderer uploads them without conversion.
 - Two fragment pipelines share the vertex module, descriptor layout and pipeline layout: the generic `SdfRenderer.frag` and the surface variant (`SdfRendererSurface.frag`, compiled with `-DSDF_VARIANT=1`). Surface/Transparent modes use the variant when available.
 - Shaders: `../../../shaders/renderer/sdf/SdfRenderer.vert`, `.frag`; grid and scene helpers under `../../../shaders/includes/sdf/`.
+- `createRenderTargets()` clears every new color+depth target once (transparent black, depth 1.0) and leaves both in `SHADER_READ_ONLY_OPTIMAL`; the post-process composite samples these targets even on frames where the SDF task is elided, so freshly recreated offscreen targets never contain undefined memory.

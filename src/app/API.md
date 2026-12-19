@@ -83,7 +83,9 @@ Owns the GPU droplet simulation/renderer and the per-scene SDF collision region;
 - `void ensure(VulkanApp* app, World& world, const Settings& settings)` — builds the SDF collision region and GPU simulation for the active world once.
 - `void destroy(VulkanApp* app)` — drops the simulation on a scene/tab change; renderer pipelines are kept.
 - `void shutdown(VulkanApp* app)` — full teardown, including the renderer.
-- `uint32_t dispatch(VulkanApp* app, VkCommandBuffer cmd, const Settings& settings, float frameDelta, float forcedDt, bool resetRequested)` — records the physics dispatch into the solid command buffer and returns the particle count to draw.
+- `uint32_t dispatch(VulkanApp* app, VkCommandBuffer cmd, const Settings& settings, float frameDelta, float forcedDt, bool resetRequested, bool simulate = true)` — records the physics dispatch into the solid command buffer and returns the particle count to draw; `simulate=false` only prepares the draw count (deterministic offline sub-samples hold the base frame state).
+- `void resetForDeterministicRender(VulkanApp* app, const Settings& settings)` — offline reset: fixed spawn seed (1), reset timer zero and current radius.
+- `void advanceOfflineSimulation(VulkanApp* app, VkCommandBuffer cmd, const Settings& settings, float frameDelta)` — one deterministic simulation step (no draw) for offline pre-roll/skipped/rendered frames; records the compute dispatch into `cmd`.
 - `void draw(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex, VkDescriptorSet mainSet, VkImageView skyView, const Settings& settings)` — draws the ray-marched droplets inside the solid color/depth scope after the terrain draw; no-op when empty.
 - `void updateStats(const Settings& settings, float frameDelta)` — throttled diagnostic readback (`VULKAN` droplet stats).
 - `bool ready() const` — readiness query for the owned simulation.
@@ -150,7 +152,7 @@ Exclusive cross-process application lock built on `flock(2)`; `main()` acquires 
 
 ### `AnimationStudioController` (`AnimationStudioController.hpp`)
 
-Owns the live `AnimationProject`, `AnimationClock`, `AnimationPropertyRegistry`, preview playback and deterministic offline render pipeline.
+Owns the live `AnimationProject`, `AnimationClock`, `AnimationPropertyRegistry`, preview playback and deterministic offline render pipeline, including clamped CrossFade two-shot linear-light dissolves, EXR/PNG sequence export and the deterministic preparation/drain of per-frame targets, procedural caches, video textures and GPU particle state.
 - `void initialize(MyApp*)`, `void shutdown(bool deviceLost)`
 - `AnimationProject& project()`, `AnimationClock& clock()`, `AnimationPropertyRegistry& registry()`, `refreshPropertyRegistry()`, `refreshPropertyRegistryIfNeeded()`
 - `void play()`, `pause()`, `stop()`, `stepFrame(int)`, `goToFirstFrame()`, `goToLastFrame()`, `setCurrentFrame(int64_t)`, `setLooping(bool)`, `setPreviewEnabled(bool)`, `configureClockForActiveSequence()`
@@ -165,4 +167,4 @@ Owns the live `AnimationProject`, `AnimationClock`, `AnimationPropertyRegistry`,
 
 ### `AnimationEngineSnapshot` (`AnimationEngineSnapshot.hpp`)
 
-`void capture(MyApp&)`, `void restore(MyApp&) const`, `bool valid() const`. Snapshots/restores Settings, camera pose/speeds, Sky/Cloud/Atmosphere/Wind settings, water params, light collection blob, WeatherSystem blob, per-layer enabled/impostor flags and procedural material settings.
+`void capture(MyApp&)`, `void restore(MyApp&) const`, `bool valid() const`. Snapshots/restores Settings, camera pose/speeds, cloud and dust wind drift accumulators, Sky/Cloud/Atmosphere/Wind settings, water params, light collection blob, WeatherSystem blob, per-layer enabled/impostor flags and procedural material settings.

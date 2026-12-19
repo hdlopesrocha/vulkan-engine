@@ -11,6 +11,10 @@ Application-level controllers and CPU helpers composed by `MyApp`.
 | `AgentContext.hpp` | Borrowed state for the agent controller. MyApp owns every referenced object |
 | `AgentController.cpp` | The engine is driven from tools (LLM agents, scripts) over the same web |
 | `AgentController.hpp` | Owns the agent command queues and the JSON command dispatch. Transport |
+| `AnimationEngineSnapshot.cpp` | cpp source |
+| `AnimationEngineSnapshot.hpp` | Consistent snapshot/restore of editable engine state including cloud/dust wind drift, camera pose/speeds, weather/lights/layers and procedural material profiles. |
+| `AnimationStudioController.cpp` | cpp source |
+| `AnimationStudioController.hpp` | Owns the Animation Studio project/clock/registry, preview snapshot lock and deterministic offline render/encode state machine (crossfade shot pairs, EXR sequences, two-stage encode, diagnostics). |
 | `AgentJsonHelpers.cpp` | cpp source |
 | `AgentJsonHelpers.hpp` | hpp source |
 | `BenchCameraController.cpp` | The path is defined at the nominal 60 fps benchmark cadence: one step |

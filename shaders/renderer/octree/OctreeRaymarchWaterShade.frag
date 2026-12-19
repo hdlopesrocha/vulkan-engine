@@ -24,21 +24,76 @@ layout(set = 3, binding = 2) uniform sampler2D hitRecordMeta;
 
 void main() {
     ivec2 px = ivec2(gl_FragCoord.xy);
+
+    // Read every channel before any control flow so the surviving lanes of a
+    // quad see the same values they would in the single-pass shader (the
+    // shading body differentiates fragPosWorld, which is now a fetched value).
     vec4 posT = texelFetch(hitRecordPosT, px, 0);
     vec4 normalNode = texelFetch(hitRecordNormalNode, px, 0);
     vec4 meta = texelFetch(hitRecordMeta, px, 0);
-    if (meta.z < 0.5) discard;
 
-    vec3 hitPos = posT.xyz;
-    float nearestT = posT.w;
-    vec3 nearestNormal = normalNode.xyz;
-    uint nearestNode = uint(normalNode.w + 0.5);
-    uint nearestRoot = uint(meta.x + 0.5);
-    int nearestBrush = int(meta.y);
+    // Keep the quad lanes of a water hit boundary alive by cloning a
+    // neighbouring water hit's record and camera ray: killing them before
+    // shading leaves the surviving lanes' implicit texture LODs and
+    // derivatives reading undefined helper-lane values, while an unrelated
+    // stand-in record takes different material branches and reintroduces the
+    // same undefined helper reads. An all-miss quad discards together via
+    // fwidth(ownHit).
+    const uint ownRoot = uint(meta.x + 0.5);
+    const uint maxRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
+    const uint ownKind = (meta.z >= 0.5 && ownRoot < maxRoots)
+        ? rmRoots[ownRoot].kind : 3u;
+    const bool ownHit = ownKind == 1u;
+    const float ownHitF = ownHit ? 1.0 : 0.0;
+    if (!ownHit && fwidth(ownHitF) < 0.5) discard;
 
-    rmDebugIterations = int(meta.w + 0.5);
+    vec4 selPosT = posT;
+    vec4 selNormalNode = normalNode;
+    vec4 selMeta = meta;
+    ivec2 selPx = px;
+    if (!ownHit) {
+        const ivec2 quad = px & ~ivec2(1);
+        const ivec2 vpMax = max(ivec2(pc.viewport.xy), ivec2(1)) - ivec2(1);
+        bool found = false;
+        for (int oy = 0; oy < 2 && !found; ++oy) {
+            for (int ox = 0; ox < 2 && !found; ++ox) {
+                const ivec2 np = clamp(quad + ivec2(ox, oy),
+                                       ivec2(0), vpMax);
+                if (np == px) continue;
+                const vec4 nm = texelFetch(hitRecordMeta, np, 0);
+                if (nm.z < 0.5) continue;
+                const uint nr = uint(nm.x + 0.5);
+                if (nr >= maxRoots || rmRoots[nr].kind != 1u) continue;
+                selPx = np;
+                selMeta = nm;
+                selPosT = texelFetch(hitRecordPosT, np, 0);
+                selNormalNode = texelFetch(hitRecordNormalNode, np, 0);
+                found = true;
+            }
+        }
+        if (!found) discard;
+    }
+
+    // Reconstruct the selected lane's camera ray (same formula, same
+    // push-constant extent) so hit lanes match the single-pass path and helper
+    // lanes reproduce the neighbouring hit's shading inputs exactly.
+    vec2 extent = max(pc.viewport.xy, vec2(1.0));
+    vec2 ndc = (vec2(selPx) + 0.5) / extent * 2.0 - 1.0;
+    vec4 farPoint = ubo.invViewProjection * vec4(ndc, 1.0, 1.0);
+    if (abs(farPoint.w) < 1e-8) discard;
+    vec3 ro = ubo.viewPosition;
+    vec3 rd = normalize(farPoint.xyz / farPoint.w - ro);
+
+    vec3 hitPos = selPosT.xyz;
+    float nearestT = selPosT.w;
+    vec3 nearestNormal = selNormalNode.xyz;
+    uint nearestNode = uint(selNormalNode.w + 0.5);
+    uint nearestRoot = uint(selMeta.x + 0.5);
+    int nearestBrush = int(selMeta.y);
+    rmDebugIterations = int(selMeta.w + 0.5);
 
     if (ubo.debugMode == DEBUG_MODE_PRIMARY_MARCH_ITERATIONS) {
+        if (!ownHit) discard;
         float t = clamp(float(rmDebugIterations) / 1024.0, 0.0, 1.0);
         vec3 heat = mix(vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0),
                         clamp(t * 2.0, 0.0, 1.0));
@@ -47,13 +102,9 @@ void main() {
         return;
     }
 
-    vec2 extent = max(pc.viewport.xy, vec2(1.0));
-    vec2 ndc = gl_FragCoord.xy / extent * 2.0 - 1.0;
-    vec4 farPoint = ubo.invViewProjection * vec4(ndc, 1.0, 1.0);
-    if (abs(farPoint.w) < 1e-8) discard;
-    vec3 ro = ubo.viewPosition;
-    vec3 rd = normalize(farPoint.xyz / farPoint.w - ro);
-
+    rvHelperInvocation = !ownHit;
     rmShadeResolvedHit(ro, rd, hitPos, nearestT, nearestNode, nearestRoot,
                        nearestBrush, nearestNormal);
+    rvHelperInvocation = false;
+    if (!ownHit) discard;
 }

@@ -11,4 +11,4 @@ Top-level shared entry points:
 | `mapping/SurfaceMappingManager.hpp` | GPU surface-mapping build/upload interface. |
 | `gpu/Service.hpp` | `Service` base class for GPU services (`init(VulkanApp*)`, `cleanup()`). |
 | `offline/` | See [`offline/API.md`](offline/API.md): `OfflineFrameCapture`, `OfflineEncoder`, `OfflineFrameJob`, `RenderManifest`, `Mp4Encoder`, `AudioClipDecoder`. |
-| `gpu/core/VulkanApp.hpp` offline hooks | `setRenderExtentOverride`/`clearRenderExtentOverride`/`hasRenderExtentOverride`/`getRenderExtent`, `virtual bool renderOfflineFrame()`, `submitOfflineCommandBuffer(cmd, fence)`, `advanceOfflineFrameSlot()`. |
+| `gpu/core/VulkanApp.hpp` offline hooks | `setRenderExtentOverride`/`clearRenderExtentOverride`/`hasRenderExtentOverride`/`getRenderExtent`, `virtual bool renderOfflineFrame()`, `submitOfflineCommandBuffer(cmd, fence)`, `advanceOfflineFrameSlot()`, `resetOfflineFrameSlot()`. |
