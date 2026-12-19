@@ -8,6 +8,7 @@ Tier 0 foundation modules with no project dependencies outside core: types, sett
 
 | File / folder | Purpose |
 |---|---|
+| `animation/` | Animation Studio deterministic clock, keyframes/interpolation, modifiers, property registry, camera presets, project JSON model. |
 | `audio/` | Submodule. |
 | `commands/` | CommandManager/Command/ICommandHandler framework. |
 | `events/` | Submodule. |
