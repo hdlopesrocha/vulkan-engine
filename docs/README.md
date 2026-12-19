@@ -38,6 +38,7 @@ Documentation for the Vulkan Engine. It has three complementary areas:
 
 | Entry | Purpose |
 |---|---|
+| [`animation_studio.tex`](animation_studio.tex) | Animation Studio architecture and implementation report: deterministic clock, animation data model/timeline, spline camera, Vulkan offline capture, FFmpeg/image-sequence export, temporal sampling, color management, wireless audio sync/multi-sequence design, tests, limitations and measurements. |
 | [`reports/README.md`](reports/README.md) | Archive index, evidence-class specification and report-template/build rules. |
 | [`reports/open_world_fibonacci_terrain.tex`](reports/open_world_fibonacci_terrain.tex) | Open World Fibonacci Curves terrain design/implementation report (existing architecture, Golden Angle/Fibonacci curve mathematics, shared SDF, UI/regeneration, tests and measured CPU benchmark). |
 | [`reports/performance.md`](reports/performance.md) | Iteration-3 performance audit archive, reusable performance report template, evidence rules and severity rubric. |

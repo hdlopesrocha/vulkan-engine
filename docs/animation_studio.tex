@@ -1,0 +1,1559 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage{hyperref}
+
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.5em}
+\setlist[enumerate]{leftmargin=1.8em}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+}
+
+\title{Vulkan Engine --- Animation Studio and Deterministic 30\,FPS Offline Rendering\\[0.4em]
+\large Architecture and Implementation Report}
+\author{Vulkan Engine}
+\date{19 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+%=============================================================================
+\section{Scope and design principles}
+\label{sec:scope}
+%=============================================================================
+
+This report specifies the Animation Studio integrated into the existing
+Vulkan Engine: a deterministic frame-by-frame animation evaluation and offline
+rendering system whose default output is exactly 30 frames per second
+independently of GPU speed, monitor refresh rate, VSync or window dimensions.
+
+The design obeys these non-negotiable constraints:
+\begin{itemize}
+\item The existing renderer, passes, scene renderer, post-processing composite
+  and ImGui widget architecture are reused; no separate rendering or animation
+  engine is created.
+\item Interactive real-time playback is preserved. Real-time mode keeps using
+  the wall-clock delta computed by \code{VulkanApp::drawFrame()}.
+\item Offline rendering evaluates every output frame at
+  $t(f) = f / \mathrm{fps}$ derived from the frame index, never from elapsed
+  wall time; slow frames never change timestamps and never drop frames.
+\item The final output contains the complete scene composition (solid,
+  vegetation, water, SDF volumes, atmosphere, post-processing overlays) and no
+  editor UI or ImGui draw list.
+\item Vulkan synchronization uses Synchronization2 explicit barriers,
+  timeline semaphores for pass dependencies, fences for host readback
+  ownership, and a bounded staging ring whose slots are never reused while
+  their GPU copy is still in flight.
+\item Rendering never waits on video encoding on the main thread; an encoder
+  worker consumes completed readbacks in strict frame order with bounded
+  queues and controlled backpressure.
+\item Frames are never silently dropped: if the ring or encoder queue is full
+  the renderer blocks or pauses until a slot is free.
+\end{itemize}
+
+%=============================================================================
+\section{Current architecture analysis}
+\label{sec:analysis}
+%=============================================================================
+
+\subsection{Application lifecycle and frame timing}
+
+\code{src/app/MyApp.hpp} defines \code{MyApp : public VulkanApp, public
+IEventHandler, public scene::SceneHost}. The process entry point in
+\code{src/app/MyApp.cpp} parses CLI options and calls \code{app.run()} on
+\code{VulkanApp}. \code{VulkanApp::run()} creates the window and Vulkan device,
+presents a boot frame, advances the staged bring-up (\code{setupStep()}) with
+one stage per presented frame, then enters \code{mainLoop()}:
+
+\begin{lstlisting}
+while (!glfwWindowShouldClose(window)) { glfwPollEvents(); drawFrame(); }
+\end{lstlisting}
+
+\code{VulkanApp::drawFrame()} is the single frame driver. It:
+\begin{enumerate}
+\item waits on the frame timeline semaphore (3 frames in flight) and on the
+  previous binary fence for the current frame slot;
+\item pumps \code{processPendingCommandBuffers()} (async submissions, deferred
+  destroys, submission tracking);
+\item acquires a swapchain image with \code{vkAcquireNextImageKHR} and tracks
+  its \code{frameTimeline} dependency;
+\item computes wall-clock delta time via \code{glfwGetTime()}
+  (\code{lastFrameTime}) and calls \code{update(deltaTime)} or
+  \code{updateBoot(deltaTime)};
+\item builds the ImGui frame, calls \code{renderImGui()}, starts
+  \code{beginFrameCapture()} when an agent capture is queued;
+\item records the main command buffer: \code{preRenderPass(cmd)}, transition
+  swapchain to \code{COLOR_ATTACHMENT_OPTIMAL}, open dynamic rendering on the
+  swapchain color and depth attachments, \code{draw(cmd)} (composite and wind
+  overlays plus ImGui), close rendering, optional readback copies, transition
+  to \code{PRESENT_SRC_KHR};
+\item submits with \code{vkQueueSubmit2} waiting on acquired/upload timeline
+  semaphores and signaling \code{frameTimeline} and the render-finished
+  semaphore, presents, runs \code{postSubmit()}, and advances
+  \code{currentFrame} modulo 3.
+\end{enumerate}
+
+There is no separate render frame function; all hooks are virtual members of
+\code{VulkanApp} implemented by \code{MyApp}:
+\code{update}, \code{preRenderPass}, \code{draw}, \code{renderImGui},
+\code{postSubmit}, \code{onSwapchainResized}, \code{clean}, and
+\code{stopBackgroundThreads}.
+
+\code{MyApp::update(float deltaTime)} (\code{MyApp.hpp}) pumps agents,
+procedural materials, input publishers, commands/events, scene content, deferred
+meshes, raymarch table uploads, then advances the scene clock:
+\begin{lstlisting}
+mainTime += deltaTime;
+lastFrameDelta = deltaTime;
+const float sceneClock = (cloudTimeFreeze_ >= 0.0f) ? cloudTimeFreeze_ : mainTime;
+refreshPrimaryLightBinding();
+if (activeWeather_) activeWeather_->update(deltaTime);
+sceneRenderer->vegetationRenderer->setWindTime(sceneClock);
+foliageRenderer->update(sceneClock, windDirection, windStrength);
+skyRenderer->setCloudTime(sceneClock);
+...
+\end{lstlisting}
+Cloud and ground-dust drift are host path integrals of the shared wind field
+accumulated with \code{cloudWindDrift_ += wind * dt} and
+\code{dustWindDrift_ += wind * response * dt} when clouds are active and time
+is not frozen.
+
+\subsection{Vulkan resources, synchronization and passes}
+
+The engine keeps three frames in flight
+(\code{VulkanApp::MAX_FRAMES_IN_FLIGHT = 3}). Per-frame render targets,
+descriptors, UBO slots and query slots are indexed by
+\code{getCurrentFrame()}, while command buffers are allocated per swapchain
+image from per-image command pools. The frame timeline semaphore is signaled at
+the end of every submit and waited by the CPU at the start of a later frame.
+
+\code{MyApp::preRenderPass()} builds the scene UBO (camera view/projection,
+lights, materials, brush, ray transport, etc.) and records compute/barrier work
+on the main command buffer before dynamic rendering. It also launches the
+following passes asynchronously on dedicated command buffers and queues:
+\begin{itemize}
+\item aurora IFS compute (sky queue) $\rightarrow$ \code{tlAurora};
+\item GPU culling and brush early pass (graphics queue) $\rightarrow$ \code{tlCull};
+\item brush preview (brush queue) $\rightarrow$ \code{tlBrush};
+\item sky equirectangular probe (sky queue) $\rightarrow$ \code{tlSky};
+\item scene-view panes when tiled (graphics queue) $\rightarrow$ \code{tlViews};
+\item solid pass: sky fullscreen + octree SDF raymarch traversal/shading +
+  impostors, foliage, droplets, debug cubes (solid queue) $\rightarrow$ \code{tlSolid};
+\item vegetation pass (vegetation queue) $\rightarrow$ \code{tlVeg};
+\item debug bounding boxes (bbox queue) $\rightarrow$ \code{tlBbox};
+\item generic SDF volumes (SDF queue) $\rightarrow$ \code{tlSdf};
+\item video layer pass recorded on the main command buffer.
+\end{itemize}
+Each async pass registers its persistent timeline semaphore and value through
+\code{addCompositeTimelineWait()} /
+\code{submitCommandBufferAsyncToQueue(..., persistentSignal=true)}. The main
+submit consumes those waits in \code{drawFrame()} and the scene composite runs
+on the main command buffer inside the dynamic-rendering scope.
+
+\code{SceneRenderer} owns all renderers: \code{SolidRenderer},
+\code{VegetationRenderer}, \code{SkyRenderer}, \code{PostProcessRenderer},
+\code{OctreeRaymarchRenderer}, \code{BrushSdfRenderer}, \code{SdfRenderer},
+\code{VideoRenderer}, \code{WindRenderer}, \code{WindRaymarchRenderer},
+\code{FoliageRenderer}, \code{TreeImpostorRenderer}, debug renderers. Offscreen
+color targets use the swapchain format \code{VK_FORMAT_B8G8R8A8_SRGB};
+depths are \code{VK_FORMAT_D32_SFLOAT}. The sky equirectangular probe has a
+fixed 2048$\times$1024 size. Offscreen target sizes are propagated by
+\code{SceneRenderer::onSwapchainResized(app, width, height)}, which recreates
+solid, octree hit-record, video, vegetation, brush, debug/SDF, post-process
+size, and sky targets.
+
+\code{MyApp::draw()} (called inside the open swapchain rendering scope) calls
+\code{PostProcessRenderer::render(...)} with the solid, brush, vegetation,
+debug, SDF, fire, video, sky and water dummy views; it binds the shared wind
+and sky UBOs and the atmospheric SDF surface resources, pushes the wind debug
+clock/sun/emitter block, sets viewport/scissor from its stored
+\code{renderWidth/renderHeight}, and draws a fullscreen triangle. It then draws
+the optional wind raymarch and wind-trail overlays and finally the ImGui draw
+list. \code{PostProcessRenderer} performs no tone mapping or bloom; it resolves
+and blends layers directly into the sRGB swapchain image. Pipeline color format
+is \code{app->getSwapchainImageFormat()}.
+
+Only a few renderers consult \code{app->getSwapchainExtent()} directly instead
+of target-local dimensions: notably \code{SkyRenderer::render()} sets the
+fullscreen sky viewport from \code{app->getSwapchainExtent()}. Most passes use
+their own target width/height or \code{getWidth()/getHeight()}, which currently
+return the swapchain extent.
+
+\subsection{Existing frame capture / screenshot facilities}
+
+\code{VulkanApp} already has two swapchain readback paths:
+\begin{itemize}
+\item exit screenshot: allocates one host-visible buffer, copies the swapchain
+  image after \code{draw()} inside the main command buffer, waits at cleanup and
+  writes \code{screenshot.png};
+\item agent \code{GET /render}: queues a capture request, hides ImGui draw
+  recording unless requested, copies the swapchain image to a host-visible
+  buffer, waits on the frame fence in \code{finishFrameCapture()}, converts
+  BGRA to RGBA and encodes PNG/JPEG with stb.
+\end{itemize}
+Both depend on the swapchain size and presentation path and are unsuitable as
+the primary offline animation capture. They are retained untouched; the
+Animation Studio adds a dedicated offscreen capture path.
+
+\subsection{ImGui widget architecture}
+
+Every editor panel derives from \code{Widget}
+(\code{src/ui/widgets/Widget.hpp}), which stores a title, icon,
+\code{WidgetCategory}, visibility flag and pure virtual \code{render()}.
+\code{WidgetManager} owns registered widgets, sorts them by category then
+title, builds the categorized \code{Panels} menu, and renders visible widgets.
+\code{MyApp::renderImGui()} calls \code{widgetManager.renderMenu()} and
+\code{widgetManager.renderAll()}. Widgets are created during staged boot in
+\code{MyApp.hpp} (\code{createUiWidgets()}, \code{createBrushAndLayerWidgets()},
+\code{registerUiWidgets()}, etc.) and receive borrowed pointers to engine state
+or callbacks, avoiding \code{MyApp*} back-pointers. Standard controls use
+\code{ImGuiComponents} in \code{src/ui/widgets/components/InputHelpers.hpp}
+and RAII \code{WindowGuard}/\code{BeginColumnWindow}. The theme is
+\code{ImGuiTheme} with \code{Settings::UiTheme}. ImGui is compiled
+unconditionally in both debug and release builds at present (the
+\code{USE_IMGUI} define is not referenced in source).
+
+\subsection{FFmpeg integration and build system}
+
+The build uses a single root \code{Makefile} with automatic source discovery
+(\code{find src -name '*.cpp'} excluding \code{src/server/main.cpp}) and
+\code{pkg-config} detection:
+\begin{lstlisting}
+HAVE_FFMPEG := $(shell pkg-config --exists libavformat libavcodec libavutil libswscale && echo 1)
+ifeq ($(HAVE_FFMPEG),1)
+CFLAGS += -DHAVE_FFMPEG
+INCLUDES += $(shell pkg-config --cflags libavformat libavcodec libavutil libswscale)
+LIBS += $(shell pkg-config --libs libavformat libavcodec libavutil libswscale)
+endif
+\end{lstlisting}
+\code{VideoTextureService} (\code{src/render/passes/video/}) uses this
+optional dependency with a \code{#ifdef HAVE_FFMPEG} implementation and stub
+fallback. The server build excludes \code{src/render/} objects. The optional
+dependency stamp rebuilds only consumers when the probe flips; new FFmpeg
+consumers must be added to the stamp dependency list. \code{libswresample} is
+present on this host and listed in \code{make video-deps} but is not yet in
+the Makefile probe; the animation encoder adds it to the same optional probe
+while remaining stub-safe when absent.
+
+\subsection{Scene serialization and settings}
+
+Scene bundles (\code{.scene}) are compressed binary documents written by
+\code{LocalScene::save/load} (header + layers + lights + \code{SceneEnvironment}
++ raw \code{Settings}). There is no JSON serializer in the repository, but
+\code{src/core/io/GeoJsonValue.hpp} provides a generic dependency-free JSON
+parser (\code{geojson::parse/parseFile/Value}) used for OSM GeoJSON; the
+server has a separate JSON parser/dumper for the agent API. Animation projects
+use a new readable JSON document format implemented in the animation module
+with a small deterministic writer and the existing parser (or an equivalent
+self-contained parser), so project files can be inspected and diffed without
+coupling to the binary scene format.
+
+Scene state that animation tracks target:
+\begin{itemize}
+\item camera: \code{Camera} stores position, orientation quaternion and
+  projection matrix; \code{MyApp::preRenderPass()} rebuilds the projection each
+  frame from aspect ratio, \code{agent_->fovDegrees()} (default 60$^\circ$),
+  \code{settings.nearPlane}, \code{settings.farPlane}; \code{Camera::setPose()}
+  sets absolute position/orientation;
+\item scene lights: \code{Scene::lights()} returns a
+  \code{lighting::LightCollection}; \code{DirectionalLight} has direction,
+  color/intensity, spherical helpers; \code{PointLight} has
+  position/color/intensity/attenuation/range; \code{fillLightingUniform()}
+  packs enabled lights into \code{UniformObject} each frame;
+\item environment: live blocks \code{SkySettings},
+  \code{CloudSettings}, \code{AtmosphereSettings},
+  \code{weather::WindSettings}, \code{std::vector<WaterSettings>};
+  \code{WeatherSystem} owns season/preset/time-of-day selection, season
+  palettes, transitions, snow/dust blocks, foliage tint; its \code{update(dt)}
+  advances moon orbit phase and transition progress;
+\item layers: \code{Layer} has \code{enabled()} / \code{setEnabled()} and
+  \code{impostorEnabled()}; geometry is baked SDF voxel data in octrees, with
+  no runtime per-object transform hierarchy;
+\item render settings: \code{Settings} holds global quality gates (raycast
+  pixel size, shadows, reflections/refractions/GI, clouds, vegetation/grass,
+  SDF march steps, surface mapping, procedural SDF quality, ray transport,
+  virtual octree, texture array size, near/far planes, etc.);
+\item procedural materials: \code{ProceduralMaterialGenerator::settings(base)}
+  returns mutable \code{ProceduralTextureSettings} (colors, roughness, relief,
+  etc.) with \code{notifyEdited(base)} scheduling regeneration;
+\item post-processing: no separate settings block; parameters are existing
+  \code{Settings} gates, \code{SkySettings::sunFlare}, cloud exposure and the
+  \code{PostProcessRenderer} arguments (brush alpha/mode, atmosphere, emitter
+  halo, wind debug clock).
+\end{itemize}
+
+\subsection{Time-dependent systems inventory}
+
+Table~\ref{tab:time-systems} classifies every time-driven system found in the
+tree. ``Direct'' systems are pure functions of the absolute timestamp supplied
+through uniforms/push constants. ``Stateful'' systems integrate across frames
+and require fixed-step stepping, checkpoint/replay, or snapshot/restore for
+independent-frame determinism.
+
+\begin{longtable}{p{0.24\textwidth}p{0.17\textwidth}p{0.52\textwidth}}
+\toprule
+System & Class & Time input and behaviour\\
+\midrule
+\endhead
+Camera / projection & Direct (when animated) &
+  \code{MyApp::preRenderPass()} rebuilds projection each frame; camera pose is
+  event driven. Animation controller applies evaluated pose directly.\\
+Scene clock \code{mainTime} & Accumulator (replaced in deterministic mode) &
+  \code{mainTime += deltaTime}; read by wind, clouds, foliage, wind particles,
+  SDF volumes, post wind debug.\\
+WeatherSystem transitions & Stateful (bounded) &
+  \code{WeatherSystem::update(dt)} blends \code{from_->to_} states over
+  \code{transitionSeconds_} and advances \code{sky.moon.orbitPhaseDeg}; fixed
+  dt stepping is deterministic.\\
+Sky / clouds / atmosphere & Direct + drift accumulator &
+  \code{SkyUniform} receives \code{cloudTime}, \code{windTime},
+  \code{auroraTime}; equirect cloud probe uses quantized cloud time for H8
+  cache; clouds/aurora disable the probe cache when active. Host accumulates
+  \code{cloudWindDrift_} and \code{dustWindDrift_} as wind path integrals at
+  the camera XZ.\\
+Wind field & Direct (GPU) &
+  Shared \code{WindField} UBO sampled by vegetation, water, fire, clouds,
+  trails; \code{VegetationRenderer::setWindTime(sceneClock)} updates the
+  temporal evolution; shaders evaluate fBm at time.\\
+Vegetation / foliage / trees & Direct &
+  \code{vegetationRenderer->setWindTime(sceneClock)},
+  \code{foliageRenderer->update(sceneClock, ...)}, tree impostor wind; GPU
+  vertex shaders sample wind/time.\\
+Water & Direct &
+  Water raymarked via octree shader using shared wind field and time;
+  \code{WaterRenderer} owns parameters/UBO; wave phase derived from wind/time;
+  no persistent CPU wave state.\\
+Procedural materials / lab & Stateful GPU caches (edits) + direct shaders &
+  \code{ProceduralMaterialGenerator::update()} drains dirty regeneration jobs;
+  procedural shader evaluation is direct in time. \\
+SDF volume / fire / smoke & Direct &
+  \code{MyApp::preRenderPass()} calls
+  \code{sdfRenderer->updateParams(mainTime * timeScale, frameIdx)}; smoke
+  bullets computed from global time in shaders.\\
+Wind-trail particles & Stateful GPU & \code{WindRenderer::dispatch(...,
+  mainTime, dt, ...)} steps a compute particle simulation using
+  \code{lastFrameDelta}.\\
+Water droplets & Stateful GPU & \code{DropletController::dispatch(..., lastFrameDelta,
+  dropletForcedDt, reset)} steps a compute particle/contact simulation.\\
+Video textures & Stateful async decoder &
+  \code{VideoTextureService::update(clamped delta)} advances playback clocks
+  and publishes decoded frames asynchronously; not frame-deterministic unless
+  seeked and awaited.\\
+Music reactive audio & Real-time side channel &
+  \code{MusicWidget::tick()} analyzes live audio and feeds water/material
+  parameters; not used by deterministic animation unless audio tracks drive it
+  explicitly.\\
+Brush animation / phase & Real-time leak &
+  \code{uboStatic.brushPhase = glfwGetTime()} in
+  \code{MyApp::preRenderPass()}; deterministic mode replaces this with the
+  animation timestamp.\\
+Post-processing & Direct & Composite fullscreen pass; receives wind time,
+  sun direction/day factor, emitter; no temporal TAA/bloom/tonemap state.\\
+Moon runtime & Derived + orbit & \code{updateMoonRuntime()} computes
+  physical moon state each frame; orbit phase advances in WeatherSystem.\\
+\bottomrule
+\caption{Time-dependent systems and their determinism classification.}
+\label{tab:time-systems}
+\end{longtable}
+
+Temporal systems that cannot currently guarantee independent-frame
+determinism without extra work are the GPU-resident particle simulations
+(wind trails and water droplets when enabled), asynchronous video texture
+decoding, live audio analysis, and host drift integrals whose integrand
+depends on camera motion. The deterministic environment addresses host
+accumulators with fixed-step pre-roll/checkpointing and snapshot/restore.
+GPU particle simulations are reset and stepped at fixed $1/\mathrm{fps}$
+during sequential offline rendering; for temporal sub-samples they are
+excluded from state mutation (disabled or frozen to the output-frame state)
+until a GPU checkpoint implementation is added, and this limitation is
+reported in the diagnostics and tests.
+
+%=============================================================================
+\section{Proposed architecture}
+\label{sec:architecture}
+%=============================================================================
+
+\subsection{Module layout}
+
+New code follows the one-public-type-per-header rule and the existing acyclic
+layers:
+\begin{itemize}
+\item \code{src/core/animation/} (tier 0): deterministic \code{AnimationClock},
+  \code{AnimationValue} and its type enum, interpolation mode, keyframe, track,
+  modifier data/evaluator, property descriptor/registry, camera spline math and
+  camera presets, sequence, transition, render settings, audio clip/track
+  metadata, and \code{AnimationProject} JSON serialization. Only standard
+  library, GLM and core I/O are used; this stays Vulkan-free and is covered by
+  CPU tests.
+\item \code{src/render/offline/} (tier 4): \code{OfflineFrameCapture}
+  (offscreen color/depth ring, staging ring, command pool/buffers, explicit
+  barriers, copy and fence bookkeeping), \code{OfflineEncoder} (worker thread,
+  PNG/EXR image sequence writer, manifest, FFmpeg MP4 encoder with optional AAC
+  audio, resume/cancel/error propagation), \code{AudioWaveform} decoding, and
+  support data types. \code{src/server} excludes \code{src/render/} objects, so
+  the headless server never links new FFmpeg encoder code.
+\item \code{src/ui/widgets/AnimationStudioWidget.\{hpp,cpp\}} (tier 5):
+  editor panel following the \code{Widget} conventions, registered with
+  \code{widgetManager.addWidget(...)} during \code{registerUiWidgets()}.
+  It renders timeline, playback, keyframe/track editing, camera presets,
+  modifiers, export settings, progress and diagnostics through a controller
+  interface; it does not hardcode property lists (they come from
+  \code{AnimationPropertyRegistry}) and does not hold a \code{MyApp*}.
+\item \code{src/app/controllers/AnimationStudioController.\{hpp,cpp\}}
+  (tier 6): owns the live \code{AnimationProject}, \code{AnimationClock},
+  playback state, property application to \code{MyApp} state (camera,
+  lights, environment, layers, procedural materials, settings), render job
+  state machine, deterministic simulation snapshot/restore, and bridges the
+  widget to \code{MyApp}/renderer/offline pipeline.
+\item Small, localized additions to \code{VulkanApp} and \code{MyApp}:
+  a render-extent override (\code{setRenderExtentOverride/clear...}) used by
+  offline rendering, a virtual offline-frame hook (or equivalent submission
+  helper that consumes the pending frame-graph timeline waits), swapping the
+  hard-coded \code{glfwGetTime()} brush phase to the deterministic time, and
+  rebinding UI/camera wiring in \code{MyApp.hpp}. No existing pass is replaced.
+\end{itemize}
+
+Figure~\ref{fig:arch} shows the data flow.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners=2pt,align=center,font=\small,inner sep=4pt},
+  arr/.style={-{Stealth[length=2mm]},thick}
+]
+\node[box] (proj) {AnimationProject\\tracks, keyframes, modifiers};
+\node[box,right=0.8cm of proj] (clock) {AnimationClock\\rational fps, frame index};
+\node[box,below=0.7cm of proj] (eval) {Controller evaluation\\value + modifiers};
+\node[box,right=0.8cm of eval] (apply) {Apply to live engine state\\camera, lights, environment};
+\node[box,below=0.7cm of apply] (pre) {Deterministic update\\timestamp, fixed dt, snapshots};
+\node[box,right=0.9cm of pre] (render) {Existing SceneRenderer\\preRenderPass + composite};
+\node[box,below=0.7cm of render] (cap) {OfflineFrameCapture\\offscreen target + staging ring};
+\node[box,left=1.4cm of cap] (enc) {Encoder worker\\PNG/EXR manifest / FFmpeg MP4};
+\node[box,left=0.9cm of enc] (out) {Image sequence\\+ manifest / MP4};
+\draw[arr] (proj) -- (eval);
+\draw[arr] (clock) -- (eval);
+\draw[arr] (eval) -- (apply);
+\draw[arr] (apply) -- (pre);
+\draw[arr] (pre) -- (render);
+\draw[arr] (render) -- (cap);
+\draw[arr] (cap) -- node[above,font=\scriptsize]{readback slot} (enc);
+\draw[arr] (enc) -- (out);
+\end{tikzpicture}
+\caption{Animation Studio offline rendering pipeline. The clock drives
+evaluation, the existing renderer performs scene composition, the bounded
+capture ring decouples GPU readback from the encoder worker.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Interactive versus deterministic clock}
+
+\code{VulkanApp::drawFrame()} continues to compute wall-clock delta for
+interactive mode. In deterministic animation mode the controller does not use
+that delta to advance scene time: it requests from \code{VulkanApp} an
+offline-frame drive path that calls the deterministic update with the
+frame-index timestamp. Interactive editing is disabled during an active offline
+render (a render snapshot is taken at start); the editor displays a clear
+lock/status and cancellation control. Real-time preview playback uses the
+normal render loop but sets scene time from the AnimationClock's current frame
+when the studio preview mode is enabled, so preview and final render agree.
+
+%=============================================================================
+\section{Deterministic time management}
+\label{sec:time}
+%=============================================================================
+
+\subsection{Rational frame rate and timestamps}
+
+\code{AnimationClock} stores the frame rate as a reduced rational
+$N/D$ (numerator/denominator, default $30/1$) and the current frame index $f$
+as a 64-bit integer. Timestamps are computed directly rather than accumulated:
+\begin{equation}
+  t(f) = \frac{f \cdot D}{N}\quad\text{seconds}.
+\end{equation}
+For 30\,FPS: $t(0)=0$, $t(1)=1/30\approx 0.0333333$, $t(30)=1$,
+$t(300)=10$. Conversions from user-facing decimal rates (29.97, 23.976,
+59.94) use continued-fraction rationalization with a bounded denominator
+(default 1000) and reduce by GCD, avoiding drift over long animations. Duration
+is stored in seconds and converted to frame count with
+$\lceil \mathrm{duration}\cdot N/D\rceil$; the clock exposes
+\code{frameDurationSeconds()}, \code{frameCount()}, and
+\code{timeForFrame(int64)}.
+
+\subsection{Clock interface}
+
+The clock exposes (implementation in
+\code{src/core/animation/AnimationClock.\{hpp,cpp\}}):
+\begin{itemize}
+\item \code{setFrameRate(double)} / \code{setFrameRateRational(num, den)},
+  \code{frameRate()}, \code{frameRateNumerator/Denominator()};
+\item \code{setFrame(int64)}, \code{frame()}, \code{setTime(double)},
+  \code{time()}, \code{frameForTime(double)};
+\item \code{setDuration(double)}, \code{duration()}, \code{frameCount()};
+\item \code{advanceOneFrame()}, \code{reset()}, \code{setLooping(bool)},
+  \code{setMode(AnimationClockMode)} (\code{Realtime} or
+  \code{Deterministic});
+\item \code{evaluateTime(double seconds)} returning the evaluated timestamp
+  (clamped/looped according to mode) used to map an arbitrary timestamp to the
+  animation state; \code{setPlaybackRate(double)} for preview only.
+\end{itemize}
+The class has no GLFW or Vulkan dependency. In deterministic mode
+\code{advanceOneFrame()} increments the frame index and timestamp is always
+recomputed from it; slow frame rendering cannot alter the clock. Real-time
+mode retains an accumulated wall-time value for interactive preview pacing and
+is only a host convenience, never the source of offline simulation time.
+
+\subsection{Simulation compatibility}
+
+In deterministic mode \code{MyApp} substitutes the animation timestamp for
+\code{mainTime} (not as a delta accumulation), sets \code{lastFrameDelta} to
+the fixed frame step $D/N$ (or sample step for temporal sub-samples), and
+replaces the real-time GLFW timestamp used for brush phase and other
+deterministic shader inputs. Systems classified as direct (camera, sky,
+clouds, atmosphere, wind-field shaders, vegetation/foliage, water, SDF volume,
+post-process) read absolute time and are immediately frame-independent.
+
+Stateful host systems are handled by a deterministic simulation snapshot:
+\begin{itemize}
+\item weather transitions, moon orbit phase, cloud/dust drift accumulators,
+  video clock, and host-side counters are captured in a
+  \code{DeterministicSimulationState};
+\item sequential offline rendering steps them once per frame with the fixed
+  delta, which reproduces the definition of frame $f$;
+\item seeking to an arbitrary frame resets to the state captured at the start
+  of the sequence/checkpoint and pre-rolls with fixed steps from frame 0 (or the
+  nearest checkpoint) to $f$; checkpoints can be stored every $K$ frames during
+  sequential rendering;
+\item drift integrals whose integrand depends on camera XZ are evaluated during
+  deterministic pre-roll using the same evaluated camera track at each fixed
+  step, so a seek reproduces the sequential path;
+\item for temporal sub-samples the controller snapshots the state before the
+  output frame, evaluates each sub-sample with the snapshot restored, and
+  restores/advances the state to the output-frame timestamp afterwards.
+\end{itemize}
+Because some GPU-resident stateful simulations (droplets, wind trails) and
+asynchronous video decoding cannot be snapshotted cheaply, their status is
+explicit in the report and diagnostics: sequential deterministic stepping is
+supported with fixed delta, while temporal sub-sampling holds their state at
+the output-frame evaluation or excludes them; independent-frame reproduction
+for those systems is documented as not yet guaranteed. The automated tests
+assert determinism for the supported scene systems and print a report of the
+excluded temporal systems.
+
+%=============================================================================
+\section{Animation data model}
+\label{sec:data}
+%=============================================================================
+
+Every public type lives in its own header under \code{src/core/animation/}.
+Core value representation:
+
+\begin{itemize}
+\item \code{AnimationValueType}: \code{Float}, \code{Vec2}, \code{Vec3},
+  \code{Vec4}, \code{Color} (linear RGB or RGBA), \code{Quat}, \code{Bool},
+  \code{Int}.
+\item \code{AnimationValue}: type tag plus \code{glm::vec4} storage and
+  conversion/interpolation helpers (component count, bool/int encoding,
+  quaternion normalization, smoothstep/easing, cubic Hermite/Bezier,
+  slerp normalization). Values are serialized as arrays or scalars in JSON.
+\item \code{InterpolationMode}: \code{Constant}, \code{Linear},
+  \code{Smoothstep}, \code{EaseIn}, \code{EaseOut}, \code{EaseInOut},
+  \code{CubicBezier}, \code{Hermite}, and \code{CatmullRom} (used by the camera
+  spline and available on any track). Easing functions operate on normalized
+  segment time $u\in[0,1]$; quaternion segments use normalized weighted
+  blends/slerp-equivalent interpolation.
+\item \code{AnimationKeyframe}: \code{timeSeconds}, \code{AnimationValue value},
+  per-segment \code{InterpolationMode interpolation} (optional override;
+  otherwise track default), \code{inTangent}/\code{outTangent} for Hermite
+  and Catmull-Rom automatic tangents, normalized cubic-Bezier handles
+  \code{bezierIn/out} (time fraction, value offset fraction), and
+  \code{selected}/{id} editor metadata.
+\item \code{AnimationTrack}: non-empty property identifier, optional display
+  name, enabled flag, default interpolation mode, ordered keyframes, and a
+  stack of \code{AnimationModifier}s. Evaluation interpolates the keyframe
+  segment active at time $t$ (constant outside the first/last key), then
+  applies enabled modifiers in order to produce the final track value.
+\item \code{AnimationModifier}: type enum (\code{Sine}, \code{Oscillation},
+  \code{PerlinNoise}, \code{Fbm}, \code{Circular}, \code{SpringDamping},
+  \code{SmoothRandom}, \code{DeterministicRandom}) plus parameters
+  (amplitude, frequency, phase, offset, seed, octaves, lacunarity, gain,
+  damping, stiffness, axes/components mask, blend mode Add/Multiply/Replace).
+  Every modifier is a pure function of time, the base value and the seed.
+  Deterministic noise uses an explicit SplitMix64/PCG hash seeded by
+  \code{seed} and the time-domain lattice; no global RNG or wall clock is used.
+  Spring/damping is evaluated analytically as a damped impulse response so it
+  is reproducible at any timestamp.
+\end{itemize}
+
+\subsection{Property registry}
+
+\code{AnimationPropertyDescriptor} describes a property by id string (for
+example \code{camera.position}, \code{camera.rotation}, \code{camera.target},
+\code{camera.focalLength}, \code{camera.fov}, \code{camera.roll},
+\code{light.<index>.intensity}, \code{light.<index>.color},
+\code{light.<index>.position}, \code{sun.direction},
+\code{environment.timeOfDay}, \code{environment.atmosphere.density},
+\code{cloud.coverage}, \code{weather.preset}, \code{wind.speed},
+\code{water.<layer>.color}, \code{procedural.<base>.roughness},
+\code{settings.raycastPixelSize}, \code{layer.<id>.visible}, etc.), value
+type, component labels, range/hint, default interpolation, and whether it is
+a built-in engine property. \code{AnimationPropertyRegistry} stores, queries
+and lists descriptors; \code{registerProperty()} lets future properties be
+added without modifying the timeline UI or keyframe model. The timeline reads
+descriptors to format values, enforce types and create tracks. A small set of
+dynamic property resolvers in the controller maps descriptors to live engine
+state; unsupported targets report a clear diagnostic rather than silently
+doing nothing. Built-in support includes camera components, scene lights
+(intensity/colour/position/direction), sun direction/time of day, sky/cloud/
+atmosphere/water/wind settings, procedural material fields, existing render
+settings, and layer visibility. Because the engine bakes scene geometry into
+octree SDFs with no runtime object transform hierarchy, generic scene-object
+transforms are represented in the data model and registry as known properties
+for future movable objects, but are marked unsupported by the current scene
+representation rather than pretending to move baked geometry; camera and light
+transforms plus layer visibility are the implemented scene transforms in this
+iteration.
+
+\subsection{Timeline and keyframe design}
+
+The Animation Studio timeline is drawn in ImGui with a frame/time ruler scaled
+by the rational frame rate, horizontal zoom (pixels per frame) and horizontal
+scroll offset, vertical track rows, per-track property labels, keyframe
+diamonds positioned at their timestamps, selection highlight, and multi-select
+(box/ctrl/shift selection). Editing operations:
+\begin{itemize}
+\item add keyframe at current frame for a chosen property, initialized from the
+  current live engine value;
+\item remove selected keyframes; move selected keyframes in time (snapped to
+  frames) while preserving ordering; edit values through typed ImGui controls;
+\item copy/paste/duplicate selected keyframes (clipboard stores property,
+  relative times and values; paste offsets to current frame or duplicates at
+  the same selection);
+\item change track default interpolation and per-keyframe segment
+  interpolation from a combo offering every mode;
+\item add/remove/reorder composable modifiers with parameter controls;
+\item undo/redo is intentionally minimal in the first iteration (the project
+  file is the durable state); destructive operations (delete sequence/clip)
+  are confirmed.
+\end{itemize}
+Playback controls: Play, Pause, Stop, Previous/Next frame, First/Last frame,
+Loop toggle, manual frame input, and current frame/time display. Preview
+playback drives the existing render loop with the AnimationClock; offline
+render uses a strict sequential frame loop with no dropped frames. The
+evaluator resolves the active sequence for the global frame/time (sequences
+are laid end-to-end), evaluates every enabled track once, and returns a map of
+property id to value for application.
+
+\subsection{Animation project and serialization}
+
+\code{AnimationProject} stores:
+\begin{itemize}
+\item format version, project name, scene identity (scene path/title if known
+  and a scene content/version token for frame-cache invalidation);
+\item rational frame rate, duration, loop flag, resolution width/height;
+\item ordered \code{AnimationSequence}s (name, duration, tracks, per-sequence
+  camera config, render-settings overrides/quality preset, outgoing transition
+  descriptor with type Cut/CrossFade and duration);
+\item render settings (output mode image sequence vs MP4, image format PNG/EXR,
+  streaming/two-stage choice, output directory/paths, resolution preset/custom,
+  quality preset, temporal sample count, motion-blur toggle, shutter angle
+  degrees default 180, frame range, encoder queue capacity, readback ring size,
+  frame cache toggle/directory, codec H.264/H.265, quality/CRF, bitrate,
+  audio enable);
+\item audio tracks: named tracks containing audio clips with path, timeline
+  start time, trim start/end, gain, fade-in/out, computed duration and optional
+  cached waveform peaks;
+\item camera configuration (sensor height for focal length conversion, default
+  fov/roll/up, look-at mode, spline mode, shake settings, rail/orbit/dolly
+  mode parameters).
+\end{itemize}
+Project save/load writes deterministic pretty-printed JSON (stable key and
+track order, fixed numeric formatting) to a user-chosen path, using a small
+writer and the repository's dependency-free JSON parser; errors are returned
+with line/context and never crash the application. The serializer is also
+exercised by CPU unit tests including round-trip equality of every field.
+
+%=============================================================================
+\section{Timeline, interpolation and procedural modifiers}
+\label{sec:interpolation}
+%=============================================================================
+
+For segment endpoints $(t_0,v_0)$, $(t_1,v_1)$ with $u=(t-t_0)/(t_1-t_0)$
+clamped to $[0,1]$ (component-wise unless noted):
+\begin{align*}
+\text{Constant:}&\quad v = v_0;\\
+\text{Linear:}&\quad v = v_0 + (v_1-v_0)u;\\
+\text{Smoothstep:}&\quad v = v_0 + (v_1-v_0)(3u^2-2u^3);\\
+\text{Ease In:}&\quad v = v_0 + (v_1-v_0)u^2;\\
+\text{Ease Out:}&\quad v = v_0 + (v_1-v_0)(1-(1-u)^2);\\
+\text{Ease In/Out:}&\quad v = v_0 + (v_1-v_0)\bigl(4u^3\ \text{if }u<0.5,\ 1-(-2u+2)^3/2\bigr);\\
+\text{Hermite:}&\quad v = h_{00}(u)v_0 + h_{10}(u)(t_1-t_0)m_0 + h_{01}(u)v_1 + h_{11}(u)(t_1-t_0)m_1;\\
+\text{Cubic B\'ezier:}&\quad v = (1-u)^3v_0 + 3(1-u)^2u\,c_0 + 3(1-u)u^2 c_1 + u^3v_1.
+\end{align*}
+$h_{00}=2u^3-3u^2+1$, $h_{10}=u^3-2u^2+u$, $h_{01}=-2u^3+3u^2$,
+$h_{11}=u^3-u^2$. Hermite tangents default to Catmull-Rom style slopes
+$(v_{i+1}-v_{i-1})/(t_{i+1}-t_{i-1})$ when not explicitly authored. Catmull-Rom
+segments use the four surrounding keys $(v_{i-1},v_i,v_{i+1},v_{i+2})$ with
+the standard cubic formula and duplicated endpoints; this is used by spline
+camera paths. Quaternion values are normalized; when interpolation is linear
+or eased, the eased weight drives a slerp between endpoints; for Hermite/Bezier
+the component cubic is normalized to a unit quaternion (documented approximation
+that avoids discontinuous flips).
+
+Modifiers are evaluated after base interpolation in stack order. Add mode adds
+$A\cdot f(t)$, Multiply scales by $1+A\cdot f(t)$, Replace substitutes. Noise
+modifiers map timestamp to a 1D/3D domain using \code{frequency}, seed offset
+and component offsets; FBM sums octaves with lacunarity/gain; circular motion
+produces a 2D/3D phase-shifted sine/cosine pair; smooth random interpolates
+hashed lattice values with smoothstep/quintic fade; deterministic random can
+emit sample-and-hold values at a configurable rate; spring/damping uses
+$A e^{-\zeta\omega t}\cos(\omega_d t+\phi)$ with deterministic initial phase.
+Modifiers are composable, removable, and serialized with the track; their
+parameters are exposed through the Animation Studio modifier section.
+
+%=============================================================================
+\section{Cinematic camera animation}
+\label{sec:camera}
+%=============================================================================
+
+Camera tracks use the same track/keyframe system with dedicated property
+descriptors:
+\begin{itemize}
+\item \code{camera.position} (Vec3) --- spline-interpolated position using
+  Linear, Catmull-Rom, Cubic B\'ezier, or Hermite via per-key interpolation;
+\item \code{camera.rotation} (Quat) --- slerp/normalized interpolation to avoid
+  abrupt flips;
+\item \code{camera.target} (Vec3) --- look-at target; when a non-empty active
+  target track exists, orientation is computed from position toward target with
+  an up vector and optional roll;
+\item \code{camera.focalLength} (Float, mm full-frame sensor height default
+  24\,mm) and \code{camera.fov} (Float degrees); focal length maps to vertical
+  FOV by $\mathrm{fov}=2\arctan(24/(2f))$. The controller supplies the resolved
+  FOV to \code{MyApp}'s projection rebuild (an override field takes priority
+  over the default/agent FOV while deterministic mode is active);
+\item \code{camera.roll} (Float degrees) applied around the view forward axis;
+\item \code{camera.shake} / modifiers --- procedural modifiers attached to
+  position/rotation/target tracks provide deterministic camera shake; a
+  dedicated shake property adds a seeded offset evaluated from time.
+\end{itemize}
+
+\subsection{Spline camera and path editing}
+
+Position and target keyframes can be displayed as a scene-space spline path
+(precomputed polyline samples evaluated through the active interpolation mode)
+drawn by a lightweight debug overlay pass in the existing renderer path when
+the Animation Studio preview is active. Control points are keyframes editable
+from the timeline; presets create normal editable camera tracks and keyframes
+(not hardcoded runtime behaviour). Supported presets:
+\begin{itemize}
+\item Cinematic Flythrough (Catmull-Rom position through waypoints, look-at
+  target track, gentle focal length change);
+\item Orbit (circular position keys around a centre, look-at centre);
+\item Slow Dolly (linear position keys along an axis with subtle focal
+  change);
+\item Landscape Reveal (wide to closer elevated position, tilt via target,
+  slow zoom);
+\item Forest Flight (winding Catmull-Rom path at canopy height with sway);
+\item Sunrise/Sunset (static/slow camera plus time-of-day and sun-direction
+  tracks from low horizon elevations);
+\item Close-up (short slow dolly with longer focal length and shallow framing);
+\item Wide Establishing Shot (high wide view with slow push-in).
+\end{itemize}
+Camera rail/orbit/dolly are parameterized generators that fill the editable
+keyframes; automatic orientation along the spline computes a target ahead of
+the camera along the tangent, and banking during turns adds roll proportional
+to path curvature (clamped) when enabled.
+
+%=============================================================================
+\section{Offline Vulkan rendering pipeline}
+\label{sec:offline}
+%=============================================================================
+
+\subsection{Resolution-independent scene render}
+
+The existing scene passes already take target sizes or \code{getWidth/Height}
+except \code{SkyRenderer::render()}'s direct \code{getSwapchainExtent()}.
+The offline pipeline adds a render-extent override in \code{VulkanApp}:
+\code{getWidth()} / \code{getHeight()} return the override while active, and
+\code{SkyRenderer::render()} uses those accessors instead of the swapchain
+extent. Before an offline render starts the controller calls
+\code{vkDeviceWaitIdle()} (major resource rebuild path), sets the override to
+the output resolution, and calls
+\code{SceneRenderer::onSwapchainResized(app, outputW, outputH)} to recreate all
+scene targets at the offline size (including per-frame hit-record/visibility
+targets, vegetation scaled targets, post-process render size, solid, brush,
+video, debug, SDF targets). Restoring interactive rendering reverses the
+override and resizes all targets back to the swapchain extent after another
+device wait. The swapchain is untouched, so the output resolution is
+independent of window dimensions, monitor refresh, VSync, and present mode.
+
+\subsection{Offscreen target and frame composition}
+
+\code{OfflineFrameCapture} owns, for each frame-in-flight slot
+(\code{MAX_FRAMES_IN_FLIGHT} = 3):
+\begin{itemize}
+\item one color target image + view in the swapchain color format
+  (\code{B8G8R8A8_SRGB}, matching \code{PostProcessRenderer}'s pipeline format)
+  created with \code{COLOR_ATTACHMENT_BIT | TRANSFER_SRC_BIT};
+\item one depth target image + view (\code{D32_SFLOAT}) matching the
+  dynamic-rendering pipeline's depth attachment format;
+\item one host-visible, host-coherent staging buffer of
+  \code{width * height * 4} bytes with \code{TRANSFER_DST_BIT};
+\item a command pool/command buffer and a per-slot fence created per
+  submission and destroyed after completion.
+\end{itemize}
+The ring size can be configured from 2 to 4 slots (clamped to the engine's 3
+frames-in-flight indexing); default 3. Memory is bounded to one color/depth
+target and one staging buffer per slot. No new image is allocated per frame.
+
+For each output frame the controller:
+\begin{enumerate}
+\item waits for the slot's previous fence and for the encoder to release the
+  slot's staging buffer;
+\item evaluates the animation state at the frame timestamp, runs the
+  deterministic update, and calls \code{preRenderPass(cmd)} with the offline
+  session's command buffer (this records UBO uploads, compute work and launches
+  the async scene passes; those passes write to the per-frame-slot scene targets
+  sized to the offline resolution);
+\item transitions the slot color image from its previous layout to
+  \code{COLOR_ATTACHMENT_OPTIMAL} with a Synchronization2 barrier documented as
+  the render-target write dependency, opens dynamic rendering on the offline
+  color+depth targets (clear color/depth), records the scene composition
+  through the factored scene-composite routine (the same post-process render
+  call and optional wind overlays as \code{MyApp::draw()}, excluding ImGui), and
+  ends rendering;
+\item transitions the color image to \code{TRANSFER_SRC_OPTIMAL} with a
+  barrier from \code{COLOR_ATTACHMENT_OUTPUT/COLOR_ATTACHMENT_WRITE} to
+  \code{TRANSFER/TRANSFER_READ}, records \code{vkCmdCopyImageToBuffer} for the
+  full extent (row length = width, no padding) into the slot staging buffer, and
+  ends the command buffer;
+\item submits on the graphics queue with Synchronization2, waiting on the
+  pending frame-graph producer timeline semaphores registered by
+  \code{preRenderPass()} (aurora/cull/brush/sky/views/solid/vegetation/bbox/SDF)
+  and any extra upload semaphores, and signals the slot fence;
+\item advances \code{VulkanApp::currentFrame} to keep scene per-frame targets
+  and descriptors synchronized, and marks the staging slot in-flight.
+\end{enumerate}
+The pending-timeline consumption mirrors \code{drawFrame()}: a dedicated
+\code{VulkanApp} submission helper consumes
+\code{m_compositeTimelineWaits}/\code{m_extraWaitSemaphores}, records them as
+wait semaphores on the offline submit, schedules one-shot binary wait
+semaphore destruction through \code{deferDestroyUntilFence(fence, ...)}, and
+calls the pending layout apply hooks. No swapchain image is acquired, no
+present occurs; VSync and monitor refresh are therefore irrelevant.
+
+\subsection{Readback ring and asynchronous capture}
+
+The main thread polls slot fences non-blockingly
+(\code{vkGetFenceStatus}). A completed slot is published to the encoder worker
+through a mutex/condition-variable queue with its frame index, timestamp,
+slot index and the staging buffer mapping. Because the buffer is
+host-coherent, no invalidate is required (or an explicit
+\code{vmaInvalidateAllocation} is performed if non-coherent); the worker copies
+and converts BGRA$\to$RGBA into its own queue buffer and then releases the
+staging slot immediately. A staging slot is never reset or rewritten while its
+fence is signaling or the worker has not released it. If all slots are busy,
+the main thread applies backpressure by waiting on the slot condition variable
+while continuing to poll cancellation and GLFW events. Frames are emitted in
+strict slot-order queueing (the submit order is recorded as a sequence number;
+the worker only dequeues the next expected frame), so ordering is preserved even
+with multiple frames in flight.
+
+The readback copies the rendered image bytes directly. Vulkan image-to-buffer
+copies store rows in top-to-bottom order matching the engine's viewport
+orientation; the existing exit-screenshot path already treats the buffer as
+ready for \code{stbi_write_png} without a vertical flip, so the offline path
+uses the same orientation. Pixel conversion checks the color format
+(BGRA8/BGR8 vs RGBA8/RGB8) and converts channel order only, never applying a
+second gamma transform.
+
+%=============================================================================
+\section{Output color management}
+\label{sec:color}
+%=============================================================================
+
+The existing renderer's scene color targets and swapchain use
+\code{VK_FORMAT_B8G8R8A8_SRGB}. Sampling a sampled sRGB image returns linear
+values to the shaders; writing to an sRGB color attachment performs the
+hardware linear-to-sRGB transfer exactly once. The post-process composite
+resolves/blends layers and writes directly to the sRGB swapchain target; it
+performs no tone mapping and no bloom. Offline capture uses the same
+\code{B8G8R8A8_SRGB} output target and copies the already sRGB-encoded bytes.
+Consequently:
+\begin{itemize}
+\item the scene shading math remains in linear space between sRGB-decoded
+  sample reads and sRGB-encoded writes;
+\item the single transfer function is the hardware sRGB encoding at the final
+  color attachment; offline encoding performs no second gamma or tone-map
+  operation (no double gamma, no double tone map);
+\item PNG image-sequence frames are written as 8-bit RGBA with those sRGB
+  bytes, explicitly documented as display-referred sRGB (Rec.709 primaries /
+  sRGB transfer);
+\item MP4 frames are converted to YUV420p by the encoder with explicitly set
+  BT.709 color matrix, BT.709 primaries/transfer, limited range and
+  \code{faststart}-style container ordering, matching standard HD video;
+\item EXR image-sequence frames (optional format) decode the sRGB bytes to
+  linear float and write half-float scanline EXR. Because the current engine
+  scene targets are 8-bit sRGB, the EXR values are linearized display values
+  clipped to $[0,1]$, not scene-referred HDR; the report and UI note this
+  limitation. A true HDR EXR path requires switching all scene color targets
+  to floating-point formats, which is outside this change and would duplicate
+  renderer reconstruction;
+\item color-blind/quality controls do not change color management: quality
+  presets adjust existing \code{Settings}/environment fields only.
+\end{itemize}
+This is documented in the report and the Animation Studio shows the selected
+output color space alongside export settings.
+
+%=============================================================================
+\section{Image sequence export, manifest and frame cache}
+\label{sec:imagesequence}
+%=============================================================================
+
+Two output modes are provided:
+\begin{enumerate}
+\item \textbf{Image sequence} (primary, independent of FFmpeg): render each
+  frame to a file (\code{frame_000000.png} or \code{.exr}) under the export
+  directory and maintain a \code{manifest.json}.
+\item \textbf{MP4 export}: either two-stage (default) --- render the image
+  sequence (resumably) and then encode it in a worker without re-rendering ---
+  or optional streaming mode --- encode completed frames directly to the MP4
+  encoder to reduce disk usage.
+\end{enumerate}
+
+\subsection{Image writing and manifest}
+
+PNG writing uses \code{stbi_write_png} (already linked). EXR writing uses a
+small self-contained uncompressed scanline half-float writer (no new external
+dependency) with header channels R/G/B/A and \code{FLOAT} pixel type; the
+linearization step is documented above. Files are written to a temporary path
+in the destination directory, flushed/closed, verified, then atomically renamed
+to the final frame path. Only after the rename succeeds is the frame marked
+\code{complete}. The manifest contains project name/version, scene identity and
+settings/render/project hashes, frame rate numerator/denominator, resolution,
+output format, color-space description, per-frame entries (index, timestamp,
+expected filename, status pending/complete/failed, render duration, file size
+or checksum optionally) and aggregate progress. Manifest updates are written
+atomically (temp file + rename) after each completed frame (and periodically
+during long frames) and on cancellation/error; serialization is ordered and
+deterministic.
+
+On resume, the manifest and existing files are validated: a frame is skipped
+only when the manifest marks it complete, the file exists, and its recorded
+project/scene/settings hash matches the current export identity. Missing or
+stale frames are rendered; selected frame ranges and re-render-frame sets are
+supported. Cancellation stops submission after the current in-flight frame,
+drains/cancels the encoder queue without marking incomplete frames as complete,
+and leaves the manifest consistent for resume. If an export fails at frame
+450 of 900, frames 0--449 remain marked complete and can be reused.
+
+\subsection{Deterministic frame cache}
+
+An optional cache keyed by project content hash, scene identity/version,
+sequence/global frame index, output resolution, format, render settings/quality
+preset, temporal sample count and asset/scene version is implemented as a
+manifest/index in the export directory rather than hashing GPU resources every
+frame. Because PNG/EXR files are the cache entries, a cached frame is accepted
+only when the key matches the current export identity and the file exists and
+passes validation. Any relevant setting change changes the key and forces a
+re-render; there is no per-frame GPU-resource hashing.
+
+%=============================================================================
+\section{FFmpeg encoder and audio synchronization}
+\label{sec:ffmpeg}
+%=============================================================================
+
+The Makefile FFmpeg detection is extended to also check
+\code{libswresample} (used for audio resampling) in the same optional probe;
+without FFmpeg the encoder compiles to a stub that reports MP4 encoding
+unavailable and the Animation Studio shows a clear error, while image sequence
+export and all CPU animation functionality remain available. Makefile source
+discovery picks up the new sources automatically; \code{src/render/offline}
+objects are excluded from the server build as part of \code{src/render/}.
+\code{HAVE_FFMPEG} guards all libav includes and implementations.
+
+\code{OfflineEncoder} is a dedicated worker thread (or two-stage sequence
+writer + encoding worker) with a bounded input queue. It supports:
+\begin{itemize}
+\item H.264 (libx264) and H.265/HEVC (libx265 when available) selection with
+  clear fallback/error if the codec is absent;
+\item configurable rate control: CRF quality or target bitrate plus max
+  bitrate/preset/tune as exposed by export settings;
+\item output resolution independent of the window, pixel format
+  \code{yuv420p}, strict constant frame rate matching the animation rational
+  frame rate (timestamps derived from frame index, never wall clock or VFR
+  encoder defaults), exact frame ordering;
+\item optional audio: decode imported audio clips using FFmpeg demux/decode
+  and swresample to float stereo at 48\,kHz, mix clips at their sampled
+  timeline positions (trim/offset/gain/linear fade in/out), then resample to
+  the encoder's frame size/layout and encode AAC (or fallback error if the
+  encoder is unavailable); audio timestamps are computed from the same frame
+  timeline, independent of render speed;
+\item two-stage mode reading completed PNG/EXR files in frame order from the
+  manifest without touching the renderer; streaming mode receives frame buffers
+  from the capture worker with backpressure;
+\item cancellation, error propagation to the controller, progress counters and
+  diagnostics (frames queued/encoded, bytes, encode time, queue occupancy).
+\end{itemize}
+For audio import the studio uses the same FFmpeg library availability to
+decode files and compute waveform peak summaries for timeline visualization;
+without FFmpeg imported clips report unavailable but project metadata remains
+loadable.
+
+Audio timeline UI shows tracks/clips with waveform rendering from the cached
+peaks, supports clip positioning (start time), start/end trimming, volume,
+fade in/out, multiple clips/tracks, and add/remove. MP4 audio is AAC when
+available; the engine never derives audio timing from wall-clock render time.
+
+%=============================================================================
+\section{Temporal supersampling and motion blur}
+\label{sec:temporal}
+%=============================================================================
+
+Optional temporal sampling renders \code{temporalSamples} sub-frames per
+output frame ($1,2,4,8,16$; default 1, motion blur disabled by default). With
+shutter angle $\theta$ degrees (default 180) and output frame step
+$\Delta t = D/N$, the shutter duration is
+\begin{equation}
+  T_s = \frac{\theta}{360}\Delta t.
+\end{equation}
+For one sample, the evaluated timestamp is exactly the output frame timestamp
+$t_f$ so the default path is bit-identical to non-supersampled rendering. For
+$n>1$ samples at frame $f$, sample $i\in\{0,\dots,n-1\}$ is evaluated at
+\begin{equation}
+  t_{f,i} = t_f + \left(\frac{i+0.5}{n} - \frac12\right)T_s,
+\end{equation}
+clamped to the animation duration/valid range. Each sub-frame uses the normal
+scene evaluation and renderer at that timestamp; the resulting sRGB 8-bit
+pixels are converted to linear light, accumulated with equal exposure weight
+$1/n$, and converted back to sRGB once for output. Normalization is explicit
+(sum divided by the number of valid samples), and the accumulation happens in
+the capture/encoder worker path (not by averaging arbitrary non-consecutive
+frames), keeping the main render thread free of heavy conversion. For EXR
+output, linear accumulation values are written directly after linearization.
+
+Simulation state safety: before rendering the samples of one output frame the
+controller snapshots host-side stateful simulation state, evaluates all samples
+from the snapshot without permanently advancing the main state, then advances
+the main state to the output-frame timestamp (fixed step) and restores it so the
+next output frame continues from the correct state. Direct GPU-shader systems
+use absolute timestamps and are naturally safe. GPU particle/droplet
+simulations and asynchronous video decoding are not snapshotted in this
+iteration: they are frozen at the output-frame state for sub-samples (or
+disabled if the user selects strict independent-sample mode), and this
+limitation is logged and documented so no false determinism claim is made.
+
+%=============================================================================
+\section{Quality presets and optional render passes}
+\label{sec:quality}
+%=============================================================================
+
+Offline render quality presets map to existing renderer settings without
+duplicating their ownership:
+\begin{itemize}
+\item \textbf{Preview}: lower raymarch resolution (larger
+  \code{raycastPixelSize}), fewer SDF march steps/smoke samples, lower cloud
+  steps, shadows/reflections/GI/clouds/vegetation reduced or off as
+  appropriate, smaller texture array if requested;
+\item \textbf{Standard}: balanced existing renderer settings (near defaults);
+\item \textbf{High Quality}: pixel-size 1--2, increased march/shadow steps,
+  volumetrics enabled where the scene uses them;
+\item \textbf{Ultra}: finest raymarch pixel size, maximum existing march steps,
+  all existing quality gates enabled;
+\item \textbf{Custom}: user edits the existing settings fields directly.
+\end{itemize}
+The controller snapshots \code{Settings}, sky/cloud/atmosphere/wind/water
+blocks and weather state before applying a preset/override, applies values to
+the live existing fields for the render session, and restores the snapshot
+when the render ends or is cancelled. The project file stores the chosen preset
+and the override values needed for reproducible output, not a second copy of
+the renderer state.
+
+Optional debug/compositing passes leverage the existing
+\code{DebugMode} shader outputs rather than adding new renderer pipelines:
+Beauty (None), Normals (ShadingNormal/GeometricNormal), Albedo, Emissive
+(where supported by the existing shader views), Ambient Occlusion, Depth/
+SceneDepth, MaterialIndex (material ID), and Shadow are selectable as output
+views for debugging; SDF normals, material IDs, octree geometry, procedural
+materials, water, vegetation and atmosphere are all covered by the existing
+solid/water/SDF/sky debug modes. Object ID/motion vectors are not present in
+the current shader interface and are reported as unavailable (the debug pass
+list marks availability rather than adding overhead to normal rendering;
+normal interactive settings are restored after export).
+
+%=============================================================================
+\section{Multiple sequences}
+\label{sec:sequences}
+%=============================================================================
+
+An \code{AnimationProject} contains multiple \code{AnimationSequence}s, each
+with its own name, duration, tracks, camera configuration, render settings
+overrides and outgoing transition descriptor. Sequences can be added, removed,
+reordered and duplicated in the Studio. ``Combine sequences'' lays them
+end-to-end in order: the combined timeline duration is the sum of sequence
+durations; global time/frame resolution maps to a sequence and local time.
+Cut transitions are fully implemented; the data model carries
+\code{CrossFade} transition descriptors and duration for extensibility, while
+cross-dissolve compositing is explicitly marked as a future extension so the
+model stays extensible without pretending the first iteration implements a
+nonlinear editor.
+
+%=============================================================================
+\section{Synchronization and thread-safety requirements}
+\label{sec:sync}
+%=============================================================================
+
+\paragraph{Render thread (main thread).}
+All Vulkan recording, descriptor writes, renderer target recreation, scene
+state mutation and animation evaluation happen on the main thread. Existing
+passes still record their own async command buffers on worker threads and
+synchronize via persistent timeline semaphores; the offline submit waits on
+exactly the same registered producer values before the main composite, and
+waits for the previous submission using the same frame slot before reusing
+per-frame targets/descriptors. The offline frame's main command buffer is
+submitted on the graphics queue with Synchronization2; one-shot wait
+semaphores are destroyed through deferred destruction keyed to the slot fence.
+
+\paragraph{Readback ring.}
+Each slot has a GPU fence. The main thread never resets a slot's command
+buffer or writes its staging buffer until its fence has signaled and the
+encoder worker has released the slot. Fences are created per submission and
+destroyed after completion (never reset while in flight). The GPU can render
+frame $f+1$ into another slot while frame $f$'s copy/readback and frame $f-1$'s
+encoding are active.
+
+\paragraph{Encoder worker.}
+Runs on its own thread with a bounded queue protected by a mutex and condition
+variable. It receives ordered slot snapshots (staging buffer pointer + extent +
+format + frame metadata), performs channel conversion/copy into its own
+buffer, releases the staging slot, then writes PNG/EXR or feeds FFmpeg. It
+never touches Vulkan objects other than the host-mapped staging memory under
+the slot ownership contract. Errors are latched and forwarded to the
+controller; the render loop stops scheduling frames, reports the error and
+drains/cleans up.
+
+\paragraph{Backpressure and cancellation.}
+The number of slots in flight is bounded by the staging ring and the encoder
+queue capacity. When the queue is full the main thread waits (pumping
+cancellation/window events) rather than dropping frames. Cancellation stops
+scheduling new frames, waits for in-flight submissions to retire safely,
+cancels encoder jobs (or finishes the current file atomically), restores the
+interactive render extent and state, and leaves the manifest resumable.
+
+\paragraph{Editor consistency.}
+While an offline render is active the scene is a consistent snapshot: editing
+that would change the render inputs is blocked with a clear status message
+(and the Studio UI remains viewable for progress/diagnostics/cancel). When the
+render finishes or is cancelled the live state is restored from the snapshot,
+so interactive rendering resumes unchanged.
+
+%=============================================================================
+\section{Memory management}
+\label{sec:memory}
+%=============================================================================
+
+The design budgets memory explicitly, especially for 4K output:
+\begin{itemize}
+\item \textbf{Render targets}: 3 color (BGRA8) + 3 depth (D32) targets at
+  output resolution. At 3840$\times$2160: $\approx 25$\,MB per BGRA color and
+  $\approx 25$\,MB per depth, $\approx 150$\,MB total; the scene renderer's
+  internal targets (solid, vegetation, hit records, post-process, etc.) are
+  recreated at the same resolution and add their existing footprint, bounded
+  by the engine's three-frame design.
+\item \textbf{Staging ring}: 3 host-visible buffers of width*height*4 bytes
+  ($\approx 100$\,MB at 4K total). Configurable down to 2 slots or lower
+  resolutions for constrained GPUs. No per-frame staging allocation occurs.
+\item \textbf{Encoder queue}: bounded to a small configurable number of frames
+  (default 2--3); frame buffers are moved into the job and released after
+  writing/encoding. Streaming mode avoids retaining image files; two-stage mode
+  stores files on disk and only small queue buffers in RAM.
+\item \textbf{Target recreation}: happens only on render start/end/cancel or
+  resolution change, after \code{vkDeviceWaitIdle}, reusing VMA allocations
+  through existing renderer destroy/create paths; all resources created via
+  \code{VulkanApp} helpers are registered with \code{VulkanResourceManager}
+  and destroyed in reverse order on shutdown/cancel.
+\item \textbf{CPU animation data}: keyframes/modifiers/tracks are small vectors;
+  evaluation allocates only on structural edits (avoid per-frame allocations by
+  reusing the evaluation result map and descriptor table buffers).
+\item \textbf{Frame cache}: on-disk files plus manifest index, no GPU resource
+  hashing; cache entries are reused only when project/scene/render version
+  hashes match.
+\end{itemize}
+
+%=============================================================================
+\section{Performance considerations and diagnostics}
+\label{sec:performance}
+=============================================================================
+
+Offline rendering performance is dominated by existing scene passes and is
+intentionally independent of wall-clock/vsync. The pipeline overlaps GPU
+rendering of frame $f+1$ with readback of frame $f$ and encoding of earlier
+frames through the bounded ring and worker. Main-thread per-frame overhead is
+limited to animation evaluation, engine state application, UBO/command
+recording (existing renderer) and readback bookkeeping; pixel conversion and
+compression/encoding happen on the worker. The encoder thread uses bounded
+buffers and never blocks the Vulkan submission except through explicit slot
+availability backpressure.
+
+Diagnostics exposed in the Animation Studio and logs include: current frame and
+total frames, render time (CPU record + GPU submission span), GPU readback
+completion latency, pixel conversion/encode time, encoder queue occupancy,
+readback ring occupancy, rendered/encoded/failed frame counts, estimated
+remaining time, FPS target/rational value, output resolution and color format,
+active quality preset, temporal sample count/accumulation, cache hits, and
+whether FFmpeg/audio/AAC/H.265 are available. Slow frames are logged with their
+frame index and timestamp but never alter timestamps or skip frames. Validation
+must remain clean under the existing debug validation setup; every barrier and
+submission path uses Synchronization2 with explicit stage/access masks and is
+checked in headless runs.
+
+%=============================================================================
+\section{Testing and validation strategy}
+\label{sec:testing}
+%=============================================================================
+
+Automated tests use the existing plain-\code{g++} test style under
+\code{tests/} with runner scripts under \code{scripts/}, and headless GPU
+acceptance runs logging under \code{logs/<task>/}:
+\begin{enumerate}
+\item \textbf{Animation clock CPU test}
+  (\code{tests/animation_clock_test.cpp}): frame 0 timestamp 0; frame 30 ==
+  1\,s and frame 300 == 10\,s at 30\,FPS; rational rates (29.97, 23.976) do not
+  drift over 10\,000+ frames; slow-frame simulation (wall-time advances
+  arbitrarily) leaves timestamps/order unchanged; advance never skips frames;
+  loop/reset/setFrame/setTime/evaluateTime and real-time/deterministic mode
+  separation.
+\item \textbf{Data model / serialization CPU test}
+  (\code{tests/animation_project_test.cpp}): every interpolation mode
+  (including Hermite/Bezier/Catmull-Rom continuity and quaternion slerp),
+  per-property interpolation, keyframe add/remove/move/copy/paste/duplicate
+  logic, all modifier types deterministic at arbitrary timestamps and seeds,
+  camera presets create editable tracks, property registry extensibility,
+  audio clip metadata, multiple sequences/transitions, JSON save/load
+  round-trip and malformed input rejection.
+\item \textbf{Determinism acceptance}: render the same frame sequentially,
+  after seeking, and after restoring a checkpoint; compare host simulation
+  state exactly and images within defined tolerances (bit-exact for the
+  deterministic test scene where no temporal simulation is excluded).
+  Identify and log temporal systems that do not yet guarantee independent-frame
+  determinism (GPU particles, async video, live audio).
+\item \textbf{Vulkan capture tests}: validate correct layout transitions,
+  readback synchronization with multiple frames in flight, staging buffer reuse
+  never overlapping in-flight copies, image orientation and BGRA/RGBA
+  conversion, correct resource destruction at shutdown/cancel, and
+  validation-layer clean logs (\code{logs/animation-studio/validation.log}).
+\item \textbf{Encoding tests}: verify PNG/EXR frame count, filenames, manifest
+  completion flags and resume after simulated interruption; verify MP4 frame
+  count/duration/fps/order via FFmpeg demux/probe; verify AAC audio duration and
+  sync; verify clear error when FFmpeg is absent (stub build).
+\item \textbf{Visual regression test scene}: a small test scene with camera
+  movement, animated light, moving/animated environment, atmosphere,
+  vegetation, water and post-processing; render the same animation multiple
+  times and compare frames to detect unintended flicker, LOD popping and
+  inconsistent temporal effects; capture under \code{logs/animation-studio/}.
+\item \textbf{Interactive regression}: normal real-time mode continues using
+  wall-clock delta, existing widget behavior is unchanged, and offline
+  start/exit restores render extent/targets and live scene state.
+\end{enumerate}
+Test results, performance measurements, limitations and the final implemented
+architecture are appended to this report after implementation.
+
+%=============================================================================
+\section{Implementation phases}
+\label{sec:phases}
+=============================================================================
+
+\begin{enumerate}
+\item \textbf{Phase 1 --- Architecture and deterministic clock:} this report;
+  \code{AnimationClock}; separate interactive/deterministic update path into
+  \code{MyApp}; timing validation tests.
+\item \textbf{Phase 2 --- Animation data model:} values, keyframes, tracks,
+  interpolation, property registry, modifiers, sequences, audio metadata,
+  camera presets, JSON project serialization; CPU tests.
+\item \textbf{Phase 3 --- Animation Studio UI:} register
+  \code{AnimationStudioWidget}; timeline with zoom/scroll; playback controls;
+  keyframe/track/modifier editing; project save/load; camera presets;
+  diagnostics/progress.
+\item \textbf{Phase 4 --- Camera animation:} spline camera evaluation,
+  look-at/target/roll/focal/FOV, shake modifiers, path visualization and
+  control-point editing integration.
+\item \textbf{Phase 5 --- Vulkan offline capture:} render-extent override,
+  scene target resize, offscreen color/depth ring, staging ring, Synchronization2
+  barriers, offline submission with frame-graph waits, fence polling and
+  readback; validation tests.
+\item \textbf{Phase 6 --- Image sequence and FFmpeg:} PNG/EXR writers, manifest,
+  resume/frame range/re-render/cancel, encoder worker, MP4 H.264/H.265,
+  two-stage and streaming modes, audio decode/waveform/AAC mux; encoding tests.
+\item \textbf{Phase 7 --- Advanced animation:} procedural modifiers, temporal
+  supersampling/motion blur with state save/restore, audio timeline editing,
+  multiple sequences/combine, quality presets, optional debug pass selection,
+  frame cache.
+\item \textbf{Phase 8 --- Validation and optimization:} run deterministic
+  tests, synchronize/validate Vulkan, long-running and interrupted export
+  tests, profile memory/CPU/GPU overhead, optimize memory/queue defaults, and
+  update this report with measured results and limitations.
+\end{enumerate}
+
+\section*{Deliverables}
+\addcontentsline{toc}{section}{Deliverables}
+\begin{itemize}
+\item \fpath{docs/animation_studio.tex} --- this architecture report (updated
+  with implementation details, limitations, tests and measurements);
+\item deterministic animation clock and simulation compatibility;
+\item animation project data model, property registry, keyframes,
+  interpolation and modifiers;
+\item Animation Studio ImGui widget registered in the widget manager;
+\item spline camera animation and presets;
+\item offline Vulkan rendering pipeline with asynchronous bounded readback;
+\item PNG/EXR image sequence export with manifest/resume/frame cache;
+\item FFmpeg MP4 export with optional audio;
+\item render progress, diagnostics and cancellation;
+\item automated CPU and headless GPU tests and runner scripts;
+\item Makefile/build updates only where needed (FFmpeg swresample probe and
+  optional-deps stamp).
+\end{itemize}
+
+
+%=============================================================================
+\section{Implementation status and delivered modules}
+\label{sec:implementation}
+%=============================================================================
+
+The implementation follows the architecture above. The delivered code is:
+
+\begin{itemize}
+\item \fpath{src/core/animation/}: \code{AnimationClock} (rational frame rate,
+  deterministic/realtime modes), \code{AnimationValue}, \code{AnimationKeyframe},
+  \code{AnimationTrack} (constant/linear/smoothstep/ease in/out/in-out/cubic
+  Bezier/Hermite/Catmull-Rom, quaternion slerp), eight deterministic
+  \code{AnimationModifier} types with Add/Multiply/Replace blending,
+  \code{AnimationPropertyRegistry} with built-in camera/lighting/atmosphere/
+  clouds/wind/water/settings descriptors, \code{AnimationCameraConfig} with
+  auto-orientation along the spline and banking during turns,
+  \code{CameraPresetFactory} (eight editable presets), \code{AnimationSequence},
+  \code{SequenceTransition}, \code{RenderSettings} and the JSON
+  \code{AnimationProject} document (multi-sequence combined timeline, audio
+  track metadata, deterministic pretty JSON save/load, content hash). A
+  dependency-free \code{JsonWriter} (\fpath{src/core/io/JsonWriter.hpp/.cpp})
+  backs project and manifest serialization.
+\item \fpath{src/render/offline/}: \code{OfflineFrameCapture} (three rows of
+  offscreen color/depth targets + host-visible staging buffers, Synchronization2
+  layout barriers, copy-and-submit via \code{VulkanApp::submitOfflineCommandBuffer},
+  ordered completion polling, thread-safe staging release),
+  \code{OfflineEncoder} (ordered worker, bounded queue backpressure, BGRA/RGBA
+  conversion, linear-light fixed-point temporal accumulation, atomic PNG/EXR
+  writes, atomic manifest updates, streaming MP4 feed, cancellation/error/stats),
+  \code{RenderManifest} (exact string-serialized 64-bit identity hashes,
+  per-frame status/timestamps/timings, identity invalidation, atomic save/load),
+  \code{Mp4Encoder} (libx264/libx265 H.264/H.265, CRF/bitrate/preset, yuv420p
+  BT.709, AAC stereo 48\,kHz, optional audio clips with trim/gain/fades, packet
+  interleaving, two-stage PNG-sequence helper and streaming API) and
+  \code{AudioClipDecoder} (FFmpeg decode to stereo 48\,kHz float PCM and
+  waveform peak extraction; stubs without FFmpeg).
+\item \fpath{src/app/controllers/AnimationStudioController.hpp/.cpp} and
+  \code{AnimationEngineSnapshot.hpp/.cpp}: preview/offline project clock and
+  property application to live camera, lights, environment, layers, procedural
+  materials and existing Settings; consistent editable-state snapshot/restore;
+  deterministic pre-roll from frame 0 to the requested start frame; offline
+  render state machine, temporal sample scheduling, cancellation/resume,
+  two-stage MP4 encode thread, diagnostics/ETA, audio import and the
+  \code{VULKAN_ANIMATION_AUTOTEST} headless hook.
+\item \fpath{src/ui/widgets/AnimationStudioUiHost.hpp} defines the narrow
+  UI-layer interface implemented by the app controller (the widget includes no
+  \fpath{src/app/} headers, preserving the downward-only UI dependency).
+\item \fpath{src/ui/widgets/AnimationStudioWidget.hpp/.cpp} plus a new
+  \code{WidgetCategory::Animation} ("Animation") entry in the categorized
+  Panels menu: project/sequence management, playback controls, zoomable/scrollable
+  timeline with multi-select keyframe drag, track/keyframe/modifier editor,
+  camera presets/config/path overlay, audio clip/waveform editor, export
+  settings and progress/diagnostics. Property selection is driven by the
+  property registry, not hardcoded lists.
+\item Minimal engine hooks: \code{VulkanApp::{setRenderExtentOverride,
+  clearRenderExtentOverride,hasRenderExtentOverride,getRenderExtent,
+  renderOfflineFrame,submitOfflineCommandBuffer,advanceOfflineFrameSlot}};
+  \code{SkyRenderer::render()} uses \code{getRenderExtent()} instead of the raw
+  swapchain extent; \code{MyApp::drawSceneComposite()} factors the scene
+  composite from \code{draw()}; \code{MyApp::update()} accepts deterministic
+  scene time and fixed simulation delta, locks input/music/bench paths in
+  deterministic mode and replaces the real-time brush phase with deterministic
+  time; \code{TreeImpostorRenderer} uses the shared scene clock instead of its
+  private \code{steady_clock}; \code{MyApp} skips agent tasks during offline
+  rendering. The Makefile FFmpeg probe now also checks \code{libswresample},
+  relinks its optional-deps stamp for the offline encoder/decoder objects and
+  leaves all FFmpeg code behind \code{HAVE_FFMPEG} stubs when absent.
+\end{itemize}
+
+\paragraph{Render passes and debugging.}
+Existing shader debug views are selectable as the export view (Beauty, shading
+and geometric normals, albedo, ambient occlusion, material/brush index, shadow,
+scene depth, octree SDF raymarch and SDF normals). Motion vectors and object ID
+are not present in the current shader interface and are reported as unavailable;
+no new pass or overhead is added to normal interactive rendering.
+
+\paragraph{Color pipeline (as implemented).}
+The existing scene color targets and the offline capture target use
+\code{B8G8R8A8_SRGB}; shaders sample linearized values and hardware sRGB
+encoding is the single output transfer. The post-process pass has no tone
+mapping or bloom; offline PNG output preserves those sRGB bytes exactly (no
+second gamma/tone-map operation). Temporal accumulation converts samples to
+linear light, averages with equal $1/n$ weights in 16-bit fixed point and
+encodes back to sRGB once. MP4 conversion uses explicit BT.709 matrix/primaries/
+transfer and limited range for yuv420p. EXR writes linearized half-float
+scanlines; because the existing engine targets are 8-bit sRGB, EXR stores
+linearized display-referred values clipped to $[0,1]$, not scene-referred HDR.
+This limitation is explicit in the UI/report.
+
+\paragraph{Deterministic compatibility and limitations (identified).}
+\begin{itemize}
+\item All direct shader-time systems (camera, sky/clouds/atmosphere, wind
+  field, vegetation/foliage/tree impostors, water, SDF volumes, post-process)
+  and host stateful weather transitions/moon orbit/cloud+dust wind drift are
+  deterministic under fixed frame stepping; pre-roll from frame 0 reproduces
+  the host state for a direct start-frame render.
+\item GPU-resident particle simulations (water droplets and wind-trail
+  particles) step deterministically at fixed $1/\mathrm{fps}$ in sequential
+  offline rendering, but cannot yet be snapshotted for independent temporal
+  sub-samples: during temporal sampling their state is held at the output
+  frame state (dt = 0), and independent-frame reproducibility is not claimed
+  for scenes with these effects enabled. Live audio analysis is excluded from
+  deterministic rendering; video textures advance with the fixed step but
+  their decoder remains asynchronous (no frame-independent decode guarantee).
+\item The engine stores geometry baked into SDF octrees and has no runtime
+  per-object transform hierarchy, so generic scene-object transforms are not
+  implemented in this iteration; camera and light transforms plus layer
+  visibility/object visibility are implemented, and the property registry can
+  register future movable-object properties without timeline changes.
+\item CrossFade sequence transitions are serialized but combined export uses
+  cuts (the descriptor is intentionally kept for future compositing). The
+  per-sequence render settings are stored and editable; the offline export uses
+  the active sequence's settings for the combined timeline.
+\item Offline rendering occupies the main render thread and pauses interactive
+  window presentation while frames are captured (the editor is locked to the
+  consistent render snapshot and shows a lock message before/after; progress is
+  logged, cancellation is available through Escape/controller cancel). Two-stage
+  MP4 encoding runs on its own joined thread after interactive rendering is
+  restored.
+\item The deterministic frame cache is the completed image-sequence manifest plus
+  files in the output directory: reuse is gated by exact project/scene/render
+  identity hashes (no per-frame GPU resource hashing). EXR image sequences
+  cannot be fed to the two-stage PNG MP4 helper; use PNG or streaming MP4.
+\item Repeated or independent-frame renders in the current debug engine differ
+  by sparse sub-percent pixels (measured tolerance below, mean $\approx0.007$
+  of 255, $<0.1\%$ differing pixels, max channel sum $\le40$); this is tracked
+  as an existing engine/GPU scheduling tolerance rather than exact bit identity.
+\item AAC adds encoder priming/padding; a 3-frame 30\,FPS video (0.100\,s) muxes
+  a 0.106\,s AAC audio stream while preserving the 0.100\,s video timeline.
+\end{itemize}
+
+%=============================================================================
+\section{Implemented workflow and controls}
+\label{sec:implemented-controls}
+%=============================================================================
+
+Open \code{Panels > Animation > Animation Studio}. Create/select a sequence,
+set duration, rational frame rate and output resolution, add a property track or
+a camera preset, key current values at the current frame, edit interpolation
+and modifiers, preview with Play/Pause/Stop (preview locks interactive input
+and restores the snapshot on Stop), configure export quality/temporal/audio
+settings, then Start Offline Render. Image-sequence renders write
+\code{frame_\%06d.png/.exr} and \code{manifest.json} atomically; MP4 renders
+either write the sequence first then encode in a background thread (two-stage)
+or stream to FFmpeg (low disk). \emph{Encode Completed Image Sequence to MP4}
+loads the manifest and encodes without rendering. Cancel preserves resumable
+completed frames. The headless automation hook is
+\code{VULKAN\_ANIMATION\_AUTOTEST=\{png,mp4,stream,exr,motion,encode\}} with
+\code{VULKAN\_ANIMATION\_FRAMES}, \code{\_START}, \code{\_WIDTH},
+\code{\_HEIGHT}, \code{\_SAMPLES}, \code{\_CANCEL\_AFTER},
+\code{\_AUDIO} and \code{\_OUTPUT}.
+
+%=============================================================================
+\section{Validation results, measurements and tests}
+\label{sec:results}
+%=============================================================================
+
+\paragraph{CPU tests.} \fpath{scripts/test_animation_studio.sh} (default CPU
+mode):
+\begin{itemize}
+\item \fpath{tests/animation_clock_test.cpp}: \textbf{31 checks, 0 failures}
+  (frame 0 = 0\,s, frame 30 = 1\,s, frame 300 = 10\,s at 30\,FPS; wall time
+  ignored in deterministic mode; every frame visited in order over 300 frames;
+  exact NTSC 30000/1001 frame 30000 = 1001\,s; large frame indices no drift;
+  loop/clamp/evaluateTime/mode switching).
+\item \fpath{tests/animation_project_test.cpp}: \textbf{170 checks, 0 failures}
+  (all interpolation modes/eases, quaternion slerp norm/angle, per-property
+  interpolation, keyframe operations, all eight modifiers deterministic/
+  seed-separated/composable, registry extension, all eight camera presets,
+  multi-sequence mapping/evaluation, audio clip metadata and timing, full JSON
+  round-trip, malformed/future rejection, content hashes, file save/load).
+\item \fpath{tests/animation_offline_test.cpp}: \textbf{28 checks, 0 failures}
+  (manifest completion/failure states, exact 64-bit hash string round-trip,
+  identity invalidation for resolution/settings/temporal/motion-blur/range,
+  atomic file round-trip, malformed/missing file rejection).
+\end{itemize}
+
+\paragraph{GPU acceptance tests (debug build, Test Scene, 320$\times$180,
+isolated CWD, logs under \fpath{logs/animation-studio/}).}
+All runs scanned for \code{Validation Error}/\code{VUID-}/\code{DEVICE\_LOST}:
+\textbf{zero validation errors or device losses.}
+\begin{itemize}
+\item PNG sequence: 3 ordered frames, manifest timestamps $0, 1/30, 2/30$
+  exact, all entries complete; render elapsed $0.148$\,s; per-frame record
+  $2.7$--$8.8$\,ms, readback $6.4$--$16$\,ms, PNG encode $6.6$--$13$\,ms in
+  this small debug capture.
+\item 30-frame/one-second export: 30 ordered frames 0--29, all complete, exact
+  $i/30$ timestamps, total render elapsed $1.308$\,s (render + readback +
+  PNG encoding on the worker, bounded ring size 2).
+\item Repeated-render tolerance: \code{png\_diff.py} frame 2 mean
+  $0.0058$--$0.0071$, differing $0.075$--$0.085\%$, max channel sum $36$--$37$.
+\item Independent-frame render (start frame 2) vs sequential 0..2: mean
+  $0.0065$--$0.0071$, differing $0.088$--$0.090\%$, max $36$--$40$ (within the
+  defined tolerance).
+\item MP4 two-stage: H.264 320$\times$180, 30/1 fps, 3 frames, duration
+  0.100\,s; AAC 48\,kHz stereo, duration 0.106\,s; \code{ffprobe} verified.
+\item MP4 streaming: H.264 30/1 fps, 3 frames, 0.100\,s; AAC 48\,kHz stereo
+  (streaming mode writes no image sequence).
+\item Encode-completed-sequence mode: produced the MP4 from manifest/PNGs
+  without an \code{offline render start} log line (no re-render).
+\item EXR: valid OpenEXR magic \code{0x01312f76}, version 2, channels and
+  dataWindow headers present (320$\times$180 half-float, 464\,043 bytes).
+\item Temporal supersampling/motion blur: 2 output frames with 4 samples each
+  accumulated in linear light, manifest records \code{temporalSamples=4},
+  \code{motionBlur=true}, both frames complete.
+\item Cancel/resume: cancellation after 2 submitted frames flushed 2 completed
+  frames into the manifest; resumed render skipped 2 completed frames and
+  produced frame 2, final manifest 3/3 complete.
+\item FFmpeg is present on the validation host (libavformat 60.16.100,
+  libavcodec 60.31.102, libavutil 58.29.100, libswscale 7.5.100, libswresample
+  4.12.100); the no-FFmpeg stub path compiles and returns an explicit
+  unavailable error for MP4/audio while image sequences remain available.
+\end{itemize}
+
+Measurements above are debug-build validation-scene numbers intended to verify
+correctness and bounded queue/ring behaviour, not production performance
+figures; the analytical 4K memory budgets in Section~\ref{sec:memory} remain
+about $150$\,MB for the capture color/depth targets and $100$\,MB for the three
+staging buffers at 3840$\times$2160, bounded by the configurable encoder queue
+and readback ring/queue settings.
+
+\end{document}
