@@ -25,11 +25,6 @@ namespace {
 
 constexpr float kPreviewSize = 360.0f;
 
-const char* kPreviewNames[] = {
-    "Combined (GPU)", "Albedo", "Normal", "Height", "Roughness", "AO",
-    "Loaded Albedo",
-};
-
 int previewMapIndex(int tab) {
     switch (tab) {
         case 1: return 0;  // Albedo

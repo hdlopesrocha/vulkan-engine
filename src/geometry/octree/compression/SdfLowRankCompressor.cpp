@@ -6,10 +6,6 @@
 
 namespace {
 
-size_t gridIndex(int x, int y, int z, int n) {
-    return (static_cast<size_t>(z) * n + y) * n + x;
-}
-
 void jacobiEigen(std::vector<double>& matrix, int n, std::vector<double>& eig,
                  std::vector<double>& vectors) {
     matrix.resize(static_cast<size_t>(n) * n);

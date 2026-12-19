@@ -36,7 +36,7 @@ Arbitrary AABB with an explicit max corner; inherits `AbstractBoundingBox`.
 Cube defined by a min corner and one edge length; inherits `AbstractBoundingBox`.
 - Inherited constructors via `using AbstractBoundingBox::AbstractBoundingBox`; `using AbstractBoundingBox::intersects`.
 - Protected field: `float length`.
-- `BoundingCube()`, `BoundingCube(glm::vec3 min_, float length_)`, `BoundingCube(const BoundingCube &other)`
+- `BoundingCube()`, `BoundingCube(glm::vec3 min_, float length_)`, `BoundingCube(const BoundingCube &other)`, `BoundingCube &operator=(const BoundingCube &other) = default`
 - `void setLength(float l)`
 - Overrides all `getLength*`, `getMax*` accessors.
 - `BoundingCube getChild(int i) const` — half-size child at corner `i`.

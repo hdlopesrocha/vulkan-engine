@@ -11,6 +11,7 @@ public:
     BoundingCube();
     BoundingCube(glm::vec3 min_, float length_);
     BoundingCube(const BoundingCube &other);
+    BoundingCube &operator=(const BoundingCube &other) = default;
     void setLength(float l);
 
     glm::vec3 getLength() const override;

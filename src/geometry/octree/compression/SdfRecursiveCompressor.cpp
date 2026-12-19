@@ -116,7 +116,6 @@ SdfCompressedOctree SdfRecursiveCompressor::encode(
         }
     }
     for (uint32_t indexValue : postOrder) {
-        const int32_t index = static_cast<int32_t>(indexValue);
         const SdfSourceNode& node = source.nodes[indexValue];
         int32_t childTemplate[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
         for (int slot = 0; slot < 8; ++slot) {
