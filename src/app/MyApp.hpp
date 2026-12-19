@@ -109,6 +109,7 @@
 #include "src/ui/widgets/ProceduralMaterialsWidget.hpp"
 #include "src/ui/widgets/ProceduralTextureLabWidget.hpp"
 #include "src/ui/widgets/CameraWidget.hpp"
+#include "src/ui/widgets/AnimationStudioWidget.hpp"
 #include "src/ui/input/ControllerManager.hpp"
 #include "src/ui/widgets/ControllerParametersWidget.hpp"
 #include "src/ui/widgets/GamepadWidget.hpp"
@@ -145,6 +146,7 @@
 #include "src/app/controllers/BrushSdfFactory.hpp"
 #include "src/app/controllers/BrushUndoHistory.hpp"
 #include "src/app/controllers/SceneMaterialOverrides.hpp"
+#include "src/app/controllers/AnimationStudioController.hpp"
 #include "src/app/controllers/VegetationSampler.hpp"
 #include "src/app/controllers/CommandLine.hpp"
 #include "src/app/controllers/BlenderExportController.hpp"
@@ -588,6 +590,15 @@ public:
     std::shared_ptr<RadialMenu> radialMenu;
     std::unique_ptr<RadialMenuHandler> radialMenuHandler;
     WidgetManager widgetManager;
+    std::unique_ptr<AnimationStudioController> animationStudio_;
+    std::shared_ptr<AnimationStudioWidget> animationStudioWidget_;
+    // Headless deterministic Animation Studio autotest (VULKAN_ANIMATION_AUTOTEST).
+    bool animationAutoTestParsed_ = false;
+    bool animationAutoTestEnabled_ = false;
+    bool animationAutoTestStarted_ = false;
+    bool animationAutoTestPendingStart_ = false;
+    bool animationAutoTestCancelDone_ = false;
+    int animationAutoTestCancelAfter_ = -1;
     FilePicker scenePicker_{"Scene File Picker", ".scene"};
     FilePicker blenderPicker_{"Blender Export Picker", ".blend"};
     char blenderExportBuf_[512] = "octree.blend";
@@ -703,6 +714,14 @@ public:
     float mainTime = 0.0f;
     // Last frame delta, forwarded to postSubmit for the per-frame brush rebuild
     float lastFrameDelta = 0.0f;
+    // Animation Studio deterministic mode: scene time comes from AnimationClock
+    // instead of wall-clock accumulation; brush phase and camera FOV follow the
+    // evaluated animation state.
+    bool deterministicAnimationActive_ = false;
+    bool animationOfflineRenderActive_ = false;
+    float animationFovOverride_ = -1.0f;
+    float deterministicSceneTime_ = 0.0f;
+    float deterministicFrameDelta_ = 1.0f / 30.0f;
     // Headless validation hook for the procedural material live-update path
     // (VULKAN_PROCEDURAL_TEST_EDIT=color|composition|all_disabled|slot).
     bool proceduralLiveTestDone_ = false;
@@ -3070,6 +3089,11 @@ public:
                 commandManager.queue(std::make_shared<ResetLabCameraCommand>());
             });
 
+        // Animation Studio controller + panel (integrated from the Panels menu).
+        animationStudio_ = std::make_unique<AnimationStudioController>();
+        animationStudio_->initialize(this);
+        animationStudioWidget_ = std::make_shared<AnimationStudioWidget>(animationStudio_.get());
+
         // Radial menu (input-agnostic overlay, not a Widget subclass)
         radialMenu = std::make_shared<RadialMenu>();
         radialMenuHandler = std::make_unique<RadialMenuHandler>(
@@ -3108,6 +3132,7 @@ public:
         widgetManager.addWidget(mp3Widget);
         widgetManager.addWidget(impostorWidget);
         widgetManager.addWidget(foliageWidget);
+        widgetManager.addWidget(animationStudioWidget_);
     }
 
     void setupInputAndCamera() {
@@ -3637,16 +3662,22 @@ public:
 // (setup implementation defined out-of-line below)
 
     void update(float deltaTime) override {
+        if (animationStudio_) animationStudio_->beginInteractiveFrame(deltaTime);
+        // Deterministic animation mode drives scene time from the evaluated
+        // animation timestamp and fixed frame delta; real-time mode below
+        // keeps the original wall-clock accumulation untouched.
+        const float simDelta = deterministicAnimationActive_
+            ? deterministicFrameDelta_ : deltaTime;
 
         // Agent queue first: camera/scene/layer commands must be applied
         // before input and before this frame's camera-derived state is built.
-        if (agent_) agent_->drainTasks();
+        if (agent_ && !animationOfflineRenderActive_) agent_->drainTasks();
 
         // Pump dirty procedural material slots before frame recording. The
         // generator coalesces/throttles edits and dispatches only dirty stages.
         if (proceduralMaterials_) {
             proceduralMaterials_->setQuality(settings.proceduralSdf);
-            proceduralMaterials_->update(this, deltaTime);
+            proceduralMaterials_->update(this, simDelta);
         }
         // Procedural Texture Lab: revision-gated table upload (only modified
         // entry records) and debounced structural rebuild requests.
@@ -3696,15 +3727,19 @@ public:
         // Suppress all normal input when radial menu is visible
         bool radialMenuVisible = radialMenu && radialMenu->IsVisible();
 
-        if (!radialMenuVisible) {
-            keyboardPublisher.update(getWindow(), &commandManager, camera, deltaTime, &controllerManager, &brushManager, false);
-            gamepadPublisher.update(&commandManager, camera, deltaTime, &controllerManager, &brushManager, false);
+        if (!radialMenuVisible && !deterministicAnimationActive_) {
+            keyboardPublisher.update(getWindow(), &commandManager, camera, simDelta, &controllerManager, &brushManager, false);
+            gamepadPublisher.update(&commandManager, camera, simDelta, &controllerManager, &brushManager, false);
             nunchukPublisher.update();
-            nunchukPublisher.applyControls(&commandManager, camera, deltaTime,
+            nunchukPublisher.applyControls(&commandManager, camera, simDelta,
                                            &controllerManager, &brushManager,
                                             (world && !useRemote && !sceneContentLoading() &&
                                              world->scene().findLayer(LAYER_OPAQUE))
                                                 ? world->scene().findLayer(LAYER_OPAQUE)->octree() : nullptr);
+        } else if (deterministicAnimationActive_) {
+            // Camera/brush input is locked while animation playback or an
+            // offline render owns the scene state.
+            nunchukPublisher.update();
         } else {
             // Still poll nunchuk state so Home/A button edge detection works
             nunchukPublisher.update();
@@ -3715,7 +3750,8 @@ public:
         // Mouse: suppress when radial menu is visible or ImGui captures mouse.
         // A tiled scene pane is an ImGui window, but its image area is the 3D
         // viewport: allow look/drag there while real widgets still win.
-        bool mouseSuppressed = (ImGui::GetIO().WantCaptureMouse && !scenePaneCameraHover_)
+        bool mouseSuppressed = deterministicAnimationActive_ ||
+            (ImGui::GetIO().WantCaptureMouse && !scenePaneCameraHover_)
             || radialMenuVisible;
         mousePublisher.update(&commandManager, camera, &controllerManager,
                              &brushManager, mouseSuppressed);
@@ -3725,7 +3761,7 @@ public:
         // Music analysis advances every frame, even with the UI hidden or the
         // Music widget closed: MusicScene / water read the features in
         // preRenderPass. tick() is main-thread only and never blocks.
-        if (mp3Widget) {
+        if (mp3Widget && !deterministicAnimationActive_) {
             mp3Widget->tick();
             if (sceneRenderer && sceneRenderer->waterRenderer) {
                 const AudioFeatures& af = mp3Widget->audioFeatures();
@@ -3735,7 +3771,7 @@ public:
                     af.beatIntensity, active);
             }
         }
-        applyMusicSceneAudio();
+        if (!deterministicAnimationActive_) applyMusicSceneAudio();
 
         // ── Radial menu toggle and input ──
         if (radialMenuHandler) {
@@ -3744,7 +3780,9 @@ public:
 
         // Phase 0: deterministic benchmark camera overrides any input motion
         // after the event queue has been processed.
-        applyBenchCameraPath();
+        if (!deterministicAnimationActive_) applyBenchCameraPath();
+        if (animationStudio_) animationStudio_->applyInteractiveState();
+        if (!animationOfflineRenderActive_) checkAnimationAutoTest();
 
         // Every camera path above has now run (input, agent commands, bench
         // path). Publish the resulting pose once so camera-following systems
@@ -3855,7 +3893,7 @@ public:
         if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer &&
             sceneContentReady() &&
             !sceneContentLoading()) {
-            refreshRaymarchTable(deltaTime);
+            refreshRaymarchTable(simDelta);
             const uint64_t frameIndex = getCurrentFrame();
             sceneRenderer->octreeRaymarchRenderer->upload(frameIndex, raymarchTable_);
             refreshCompressedTable(frameIndex);
@@ -3894,8 +3932,16 @@ public:
             sceneRenderer->vegetationRenderer->processPendingChunks(64);
         }
 
-        mainTime += deltaTime;
-        lastFrameDelta = deltaTime;
+        if (deterministicAnimationActive_) {
+            // Deterministic mode: scene time is the evaluated animation
+            // timestamp (derived from the frame index), never accumulated from
+            // wall-clock deltas. Stateful steps use the fixed frame delta.
+            mainTime = deterministicSceneTime_;
+            lastFrameDelta = deterministicFrameDelta_;
+        } else {
+            mainTime += deltaTime;
+            lastFrameDelta = deltaTime;
+        }
         // Frozen clock (VULKAN_CLOUD_TIME, reference scenes): every shared-wind
         // consumer (clouds, water ripples, weather dust, src/world/vegetation/foliage
         // sway) samples the same deterministic clock, so separate runs are
@@ -3907,7 +3953,7 @@ public:
         // atmosphere uploads below. The active scene owns its WeatherSystem;
         // only its primary-light widget binding is refreshed per frame.
         refreshPrimaryLightBinding();
-        if (activeWeather_) activeWeather_->update(deltaTime);
+        if (activeWeather_) activeWeather_->update(simDelta);
         if (sceneRenderer && sceneRenderer->vegetationRenderer) {
             sceneRenderer->vegetationRenderer->setWindTime(sceneClock);
             sceneRenderer->vegetationRenderer->setImpostorDistance(settings.impostorDistance);
@@ -3937,6 +3983,7 @@ public:
             // The far billboards use the same bulk wind so the hand-off
             // between cards and impostors does not change the sway direction.
             if (sceneRenderer->treeImpostorRenderer) {
+                sceneRenderer->treeImpostorRenderer->setWindTime(sceneClock);
                 sceneRenderer->treeImpostorRenderer->setWind(
                     glm::vec2(windDirection.x, windDirection.z),
                     std::min(1.0f, windStrength));
@@ -3970,7 +4017,7 @@ public:
                 fbm.seed = ws.fbmSeed;
                 fbm.speed = ws.speed;
                 fbm.octaves = ws.fbmOctaves;
-                const float dt = std::max(deltaTime, 0.0f);
+                const float dt = std::max(simDelta, 0.0f);
                 if (!cloudDriftOverride_) {
                     const glm::vec3 refPoint(camera.getPosition().x, 3000.0f,
                                              camera.getPosition().z);
@@ -4218,7 +4265,10 @@ public:
         // Rebuild projection matrix FIRST so viewProj below reflects current near/far settings
         {
             float aspectRatio = static_cast<float>(getWidth()) / static_cast<float>(getHeight());
-            const float fovDegrees = std::clamp(agent_ ? agent_->fovDegrees() : 60.0f, 10.0f, 150.0f);
+            const float requestedFov = animationFovOverride_ > 0.0f
+                ? animationFovOverride_
+                : (agent_ ? agent_->fovDegrees() : 60.0f);
+            const float fovDegrees = std::clamp(requestedFov, 5.0f, 170.0f);
             glm::mat4 proj = glm::perspective(glm::radians(fovDegrees), aspectRatio, settings.nearPlane, settings.farPlane);
             proj[1][1] *= -1; // Vulkan Y-flip
             camera.setProjection(proj);
@@ -4523,7 +4573,8 @@ public:
             }
             uboStatic.brushTextureIndex = brushTexIdx;
             uboStatic.brushMode = brushMode;
-            uboStatic.brushPhase = static_cast<float>(glfwGetTime());
+            uboStatic.brushPhase = deterministicAnimationActive_
+                ? mainTime : static_cast<float>(glfwGetTime());
             uboStatic.brushHsv = brushHSV;
         }
 
@@ -6507,38 +6558,21 @@ public:
         }
     }
 
-    void draw(VkCommandBuffer &commandBuffer) override {
-        // Only record draw commands; command buffer and render pass are already active
+    bool renderOfflineFrame() override;
+    void checkAnimationAutoTest();
+    void startPendingAnimationAutoTest();
+
+    // Records the complete scene composite (PostProcessRenderer + optional
+    // wind raymarch/trail overlays) into the currently open dynamic-rendering
+    // scope. Shared by interactive draw() and deterministic offline capture;
+    // ImGui is never part of this method.
+    void drawSceneComposite(VkCommandBuffer &commandBuffer) {
         if (commandBuffer == VK_NULL_HANDLE) {
-            std::cerr << "[MyApp::draw] Error: commandBuffer is VK_NULL_HANDLE, skipping draw." << std::endl;
+            std::cerr << "[MyApp::drawSceneComposite] commandBuffer is VK_NULL_HANDLE\n";
             return;
         }
-        if (!sceneRenderer) {
-            std::cerr << "[MyApp::draw] Error: sceneRenderer is nullptr, skipping draw." << std::endl;
-            return;
-        }
-        if (!world) {
-            std::cerr << "[MyApp::draw] Error: world is nullptr, skipping draw." << std::endl;
-            return;
-        }
-
-    
-
+        if (!sceneRenderer || !world) return;
         uint32_t frameIdx = getCurrentFrame();
-
-        // Multi-scene window mode: the scene images were rendered into their
-        // own targets before this command buffer. The tiled ImGui windows sample
-        // those images; the single-scene composite chain is bypassed.
-        if (!sceneWindowLayout_.empty()) {
-            ImDrawData* drawData = ImGui::GetDrawData();
-            if (drawData) {
-                std::lock_guard<std::mutex> qlock(
-                    getQueueSubmitMutex(getGraphicsQueue()));
-                ImGui_ImplVulkan_RenderDrawData(drawData, commandBuffer);
-            }
-            return;
-        }
-
         glm::mat4 viewProj = camera.getViewProjectionMatrix();
         glm::mat4 invViewProj = glm::inverse(viewProj);
 
@@ -6687,6 +6721,42 @@ public:
                 settings.windParticles);
         }
 
+    }
+
+    void draw(VkCommandBuffer &commandBuffer) override {
+        // Only record draw commands; command buffer and render pass are already active
+        if (commandBuffer == VK_NULL_HANDLE) {
+            std::cerr << "[MyApp::draw] Error: commandBuffer is VK_NULL_HANDLE, skipping draw." << std::endl;
+            return;
+        }
+        if (!sceneRenderer) {
+            std::cerr << "[MyApp::draw] Error: sceneRenderer is nullptr, skipping draw." << std::endl;
+            return;
+        }
+        if (!world) {
+            std::cerr << "[MyApp::draw] Error: world is nullptr, skipping draw." << std::endl;
+            return;
+        }
+
+    
+
+        // Multi-scene window mode: the scene images were rendered into their
+        // own targets before this command buffer. The tiled ImGui windows sample
+        // those images; the single-scene composite chain is bypassed.
+        if (!sceneWindowLayout_.empty()) {
+            ImDrawData* drawData = ImGui::GetDrawData();
+            if (drawData) {
+                std::lock_guard<std::mutex> qlock(
+                    getQueueSubmitMutex(getGraphicsQueue()));
+                ImGui_ImplVulkan_RenderDrawData(drawData, commandBuffer);
+            }
+            return;
+        }
+
+        // Final scene composition (post-process + optional wind overlays),
+        // shared with deterministic offline rendering.
+        drawSceneComposite(commandBuffer);
+
         // ImGui rendering
         // Agent captures are scene-only by default (the UI is still built; it
         // is just not recorded into the capture frame).
@@ -6713,6 +6783,9 @@ public:
     }
 
     void clean() override {
+    // Stop animation preview/render workers and restore live state before the
+    // renderer/scene resources are torn down.
+    if (animationStudio_) animationStudio_->shutdown(false);
     // Stop the raymarch table/vegetation worker before any scene/resource
     // teardown: it holds Scene& and reads the octrees.
     waitForRaymarchBuild();
@@ -6858,6 +6931,7 @@ public:
     }
 
     void stopBackgroundThreads() override {
+        if (animationStudio_) animationStudio_->shutdown(true);
         // Device-lost teardown path: join/stop CPU threads only, never touch
         // Vulkan (any vkDestroy* on objects still tracked in use would trip a
         // validation error). Mirrors the thread-stopping half of clean().
@@ -6937,7 +7011,6 @@ public:
         weatherWidget->show();
     }
     void beginWeatherPageMenuItem(WeatherPage page) {
-        const int index = static_cast<int>(page);
         const bool active = weatherWidget->page() == page;
         if (ImGui::MenuItem(WeatherWidget::pageName(page), nullptr, active, true))
             openWeatherPage(page);

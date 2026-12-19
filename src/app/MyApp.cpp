@@ -4167,4 +4167,243 @@ void MyApp::postSubmit() {
         contentStreaming_.store(false, std::memory_order_relaxed);
         if (layersWidget) layersWidget->setAllowStructureEdit(!useRemote);
     }
+    startPendingAnimationAutoTest();
+}
+
+
+
+// ── Headless Animation Studio autotest (VULKAN_ANIMATION_AUTOTEST) ──────────
+// Drives the real offline pipeline from a scripted camera/light/environment
+// project and exits when the render/encode finishes. Used by
+// scripts/test_animation_studio.sh and available for CI diagnostics.
+void MyApp::checkAnimationAutoTest() {
+    if (!animationStudio_) return;
+    if (!animationAutoTestParsed_) {
+        animationAutoTestParsed_ = true;
+        const char* mode = std::getenv("VULKAN_ANIMATION_AUTOTEST");
+        if (mode && *mode) {
+            animationAutoTestEnabled_ = true;
+            const std::string m(mode);
+            if (const char* c = std::getenv("VULKAN_ANIMATION_CANCEL_AFTER"))
+                animationAutoTestCancelAfter_ = std::atoi(c);
+        }
+    }
+    if (!animationAutoTestEnabled_) return;
+    const auto diag = animationStudio_->diagnostics();
+    if (!animationAutoTestStarted_ && !animationAutoTestPendingStart_) {
+        const bool raymarchReady =
+            useRemote || !sceneRenderer || !sceneRenderer->octreeRaymarchRenderer ||
+            (raymarchTable_.version != 0 && !raymarchBuildFuture_.valid());
+        if (sceneContentReady() && !sceneContentLoading() && raymarchReady) {
+            animationAutoTestPendingStart_ = true;
+        }
+        return;
+    }
+    if (animationAutoTestStarted_ && animationAutoTestCancelAfter_ >= 0 &&
+        !animationAutoTestCancelDone_ && diag.renderActive &&
+        static_cast<int>(diag.submittedFrames) >= animationAutoTestCancelAfter_) {
+        animationAutoTestCancelDone_ = true;
+        std::cout << "[AnimationStudioTest] cancelling after "
+                  << diag.submittedFrames << " submitted frames\n";
+        animationStudio_->cancelRender();
+        return;
+    }
+    if (animationAutoTestStarted_ && !animationAutoTestPendingStart_ &&
+        !diag.renderActive && !diag.mp4Encoding && !diag.offlineSessionActive &&
+        diag.state == AnimationStudioController::RenderState::Idle) {
+        std::cout << "[AnimationStudioTest] complete encoded=" << diag.encodedFrames
+                  << " submitted=" << diag.submittedFrames
+                  << " skipped=" << diag.skippedFrames
+                  << " failed=" << diag.failedFrames
+                  << " error=\"" << diag.errorMessage << "\""
+                  << " output=\"" << diag.outputDirectory << "\""
+                  << " status=\"" << diag.statusMessage << "\"" << std::endl;
+        animationAutoTestEnabled_ = false;
+        requestClose();
+    }
+}
+
+void MyApp::startPendingAnimationAutoTest() {
+    if (!animationAutoTestEnabled_ || !animationStudio_ || !animationAutoTestPendingStart_) return;
+    animationAutoTestPendingStart_ = false;
+    const char* modeEnv = std::getenv("VULKAN_ANIMATION_AUTOTEST");
+    const std::string mode = modeEnv ? modeEnv : "png";
+    auto envInt = [](const char* name, int fallback) {
+        const char* v = std::getenv(name);
+        return v && *v ? std::atoi(v) : fallback;
+    };
+    auto envStr = [](const char* name, const char* fallback) {
+        const char* v = std::getenv(name);
+        return std::string(v && *v ? v : fallback);
+    };
+    const int frames = std::max(1, envInt("VULKAN_ANIMATION_FRAMES", 3));
+    const int start = std::max(0, envInt("VULKAN_ANIMATION_START", 0));
+    const uint32_t width = static_cast<uint32_t>(std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 320)));
+    const uint32_t height = static_cast<uint32_t>(std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 180)));
+    const std::string outDir = envStr("VULKAN_ANIMATION_OUTPUT", "animation_autotest");
+    if (mode == "encode") {
+        std::string loadError;
+        if (!animationStudio_->loadProject(outDir + "/animation_project.anim.json", &loadError)) {
+            std::cout << "[AnimationStudioTest] encode load failed: " << loadError << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        animationAutoTestStarted_ = true;
+        if (!animationStudio_->startEncodeCompletedSequence()) {
+            std::cout << "[AnimationStudioTest] startEncodeCompletedSequence failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    AnimationProject& project = animationStudio_->project();
+    project = AnimationProject{};
+    project.name = "Animation Autotest";
+    project.sceneTitle = "Autotest Scene";
+    project.scenePath = "autotest";
+    project.setFrameRate(30.0);
+    project.durationSeconds = static_cast<double>(frames + 2) / 30.0;
+    project.ensureDefaultSequence();
+    AnimationSequence& seq = project.sequences[0];
+    seq.name = "Autotest";
+    seq.durationSeconds = project.durationSeconds;
+    RenderSettings& rs = seq.renderSettings;
+    rs.width = width;
+    rs.height = height;
+    rs.qualityPreset = RenderQualityPreset::Standard;
+    rs.outputDirectory = outDir;
+    rs.manifestPath = "manifest.json";
+    rs.videoPath = "autotest.mp4";
+    rs.frameRangeAll = false;
+    rs.frameStart = start;
+    rs.frameEnd = start + frames - 1;
+    rs.resume = true;
+    rs.encoderQueueCapacity = 2;
+    rs.readbackRingSize = 2;
+    rs.motionBlur = mode == "motion";
+    rs.temporalSamples = mode == "motion" ? std::max(2, envInt("VULKAN_ANIMATION_SAMPLES", 4)) : 1;
+    if (mode == "mp4") {
+        rs.outputMode = OutputMode::Mp4;
+        rs.streamingEncode = false;
+        rs.imageFormat = ImageFormat::Png;
+        rs.videoCodec = VideoCodec::H264;
+        rs.crf = 28;
+    } else if (mode == "stream") {
+        rs.outputMode = OutputMode::Mp4;
+        rs.streamingEncode = true;
+        rs.videoCodec = VideoCodec::H264;
+        rs.crf = 28;
+    } else if (mode == "exr") {
+        rs.outputMode = OutputMode::ImageSequence;
+        rs.imageFormat = ImageFormat::Exr;
+    } else {
+        rs.outputMode = OutputMode::ImageSequence;
+        rs.imageFormat = ImageFormat::Png;
+    }
+    if (mode == "mp4" || mode == "stream") {
+        rs.audioEnabled = false; // no audio clips in the default autotest scene
+    }
+    project.renderSettings = rs;
+
+    const glm::vec3 basePos = camera.getPosition();
+    const glm::vec3 fwd = camera.getForward();
+    const glm::vec3 right = camera.getRight();
+    const double dur = std::max(0.2, seq.durationSeconds);
+    AnimationTrack& pos = seq.ensureTrack("camera.position", InterpolationMode::CatmullRom);
+    pos.displayName = "Camera Position";
+    pos.defaultInterpolation = InterpolationMode::CatmullRom;
+    pos.addKeyframe(0.0, AnimationValue::fromVec3(basePos));
+    pos.addKeyframe(0.5 * dur, AnimationValue::fromVec3(basePos + right * 40.0f + fwd * 20.0f),
+                    InterpolationMode::CatmullRom);
+    pos.addKeyframe(dur, AnimationValue::fromVec3(basePos + right * 80.0f + fwd * 40.0f),
+                    InterpolationMode::CatmullRom);
+    AnimationModifier sine;
+    sine.type = AnimationModifierType::Sine;
+    sine.amplitude = glm::vec4(0.0f, 3.0f, 0.0f, 0.0f);
+    sine.frequency = 0.5f;
+    pos.modifiers.push_back(sine);
+    AnimationTrack& target = seq.ensureTrack("camera.target", InterpolationMode::Linear);
+    target.displayName = "Camera Target";
+    target.addKeyframe(0.0, AnimationValue::fromVec3(basePos + fwd * 500.0f));
+    target.addKeyframe(dur, AnimationValue::fromVec3(basePos + right * 80.0f + fwd * 540.0f));
+    seq.camera.lookAtTargetActive = true;
+    AnimationTrack& fovTrack = seq.ensureTrack("camera.fov", InterpolationMode::Linear);
+    fovTrack.displayName = "Camera FOV";
+    fovTrack.addKeyframe(0.0, AnimationValue::fromFloat(60.0f));
+    fovTrack.addKeyframe(dur, AnimationValue::fromFloat(48.0f));
+    if (lighting::LightCollection* lights = activeLightCollection()) {
+        const std::vector<lighting::Light*> all = lights->all();
+        if (!all.empty() && all[0]) {
+            const uint32_t id = all[0]->id();
+            AnimationTrack& li = seq.ensureTrack("light." + std::to_string(id) + ".intensity",
+                                                 InterpolationMode::Linear);
+            li.displayName = "Light Intensity";
+            li.addKeyframe(0.0, AnimationValue::fromFloat(1.0f));
+            li.addKeyframe(dur, AnimationValue::fromFloat(1.6f));
+        }
+    }
+    if (sceneRenderer) {
+        AnimationTrack& density = seq.ensureTrack("environment.atmosphere.density",
+                                                  InterpolationMode::Linear);
+        density.displayName = "Atmosphere Density";
+        density.addKeyframe(0.0, AnimationValue::fromFloat(sceneRenderer->getAtmosphereSettings().density));
+        density.addKeyframe(dur, AnimationValue::fromFloat(sceneRenderer->getAtmosphereSettings().density * 1.5f));
+        AnimationTrack& clouds = seq.ensureTrack("environment.clouds.coverage",
+                                                 InterpolationMode::Linear);
+        clouds.displayName = "Cloud Coverage";
+        clouds.addKeyframe(0.0, AnimationValue::fromFloat(sceneRenderer->getCloudSettings().lowCoverage));
+        clouds.addKeyframe(dur, AnimationValue::fromFloat(std::min(1.0f, sceneRenderer->getCloudSettings().lowCoverage + 0.15f)));
+    }
+    if (const char* audioPath = std::getenv("VULKAN_ANIMATION_AUDIO"); audioPath && *audioPath) {
+        std::string audioError;
+        if (!animationStudio_->importAudioFile(audioPath, &audioError)) {
+            std::cout << "[AnimationStudioTest] audio import failed: " << audioError << std::endl;
+        } else if (!project.audioTracks.empty() && !project.audioTracks[0].clips.empty()) {
+            AudioClip& clip = project.audioTracks[0].clips.back();
+            clip.startTime = 0.0;
+            clip.trimStart = 0.0;
+            clip.trimEnd = clip.duration;
+            clip.volume = 0.8f;
+            clip.fadeIn = 0.01f;
+            clip.fadeOut = 0.01f;
+            // The default autotest disabled audio for video-only checks.
+            if (mode == "mp4" || mode == "stream") {
+                rs.audioEnabled = true;
+                project.renderSettings = rs;
+                project.activeSequence().renderSettings = rs;
+            }
+        }
+    }
+    project.activeSequenceIndex = 0;
+    animationStudio_->configureClockForActiveSequence();
+    animationStudio_->clock().setFrame(start);
+    std::string saveErr;
+    animationStudio_->project().saveToFile(outDir + "/animation_project.anim.json", &saveErr);
+    animationAutoTestStarted_ = true;
+    animationAutoTestPendingStart_ = false;
+    if (!animationStudio_->startRender()) {
+        std::cout << "[AnimationStudioTest] startRender failed: "
+                  << animationStudio_->lastErrorMessage() << std::endl;
+        animationAutoTestEnabled_ = false;
+        requestClose();
+    }
+}
+
+bool MyApp::renderOfflineFrame() {
+    if (!animationStudio_) return false;
+    if (animationAutoTestEnabled_ && animationAutoTestCancelAfter_ >= 0 &&
+        !animationAutoTestCancelDone_) {
+        const auto diag = animationStudio_->diagnostics();
+        if (diag.renderActive &&
+            static_cast<int>(diag.submittedFrames) >= animationAutoTestCancelAfter_) {
+            animationAutoTestCancelDone_ = true;
+            std::cout << "[AnimationStudioTest] cancelling after "
+                      << diag.submittedFrames << " submitted frames\n";
+            animationStudio_->cancelRender();
+            return true;
+        }
+    }
+    return animationStudio_->driveOfflineFrame();
 }

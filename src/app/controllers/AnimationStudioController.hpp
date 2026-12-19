@@ -1,0 +1,219 @@
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
+
+#include "src/core/animation/AnimationClock.hpp"
+#include "src/core/animation/AnimationStudioDiagnostics.hpp"
+#include "src/core/animation/AnimationStudioRenderState.hpp"
+#include "src/core/animation/AnimationProject.hpp"
+#include "src/core/animation/AnimationPropertyRegistry.hpp"
+#include "src/app/controllers/AnimationEngineSnapshot.hpp"
+#include "src/render/offline/OfflineEncoder.hpp"
+#include "src/render/offline/OfflineFrameCapture.hpp"
+#include "src/render/offline/RenderManifest.hpp"
+#include "src/ui/widgets/AnimationStudioUiHost.hpp"
+
+class MyApp;
+
+// Owns the live Animation Studio project/clock/registry and drives both
+// interactive preview and the deterministic offline render pipeline. All
+// Vulkan work stays on the main thread; encoding runs on OfflineEncoder's
+// worker thread and two-stage MP4 conversion on a joined background thread.
+class AnimationStudioController : public AnimationStudioUiHost {
+public:
+    using RenderState = AnimationStudioRenderState;
+    using Diagnostics = AnimationStudioDiagnostics;
+
+    AnimationStudioController();
+    ~AnimationStudioController();
+
+    AnimationStudioController(const AnimationStudioController&) = delete;
+    AnimationStudioController& operator=(const AnimationStudioController&) = delete;
+
+    void initialize(MyApp* app);
+    void shutdown(bool deviceLost);
+
+    // Project / model access for the widget.
+    AnimationProject& project() { return project_; }
+    const AnimationProject& project() const { return project_; }
+    AnimationClock& clock() { return clock_; }
+    const AnimationClock& clock() const { return clock_; }
+    AnimationPropertyRegistry& registry() { return registry_; }
+    const AnimationPropertyRegistry& registry() const { return registry_; }
+    const MyApp* host() const { return app_; }
+
+    void refreshPropertyRegistry();
+    void refreshPropertyRegistryIfNeeded();
+
+    // Preview playback controls.
+    bool playing() const { return playing_; }
+    bool previewEnabled() const { return previewEnabled_; }
+    void play();
+    void pause();
+    void stop();
+    void stepFrame(int delta);
+    void goToFirstFrame();
+    void goToLastFrame();
+    void setCurrentFrame(int64_t frame);
+    void setLooping(bool looping);
+    void setPreviewEnabled(bool enabled);
+    void configureClockForActiveSequence();
+
+    // Called from MyApp::update.
+    void beginInteractiveFrame(float wallDeltaSeconds);
+    void applyInteractiveState();
+    void pollBackgroundJobs();
+
+    // Project file operations.
+    bool saveProject(const std::string& path, std::string* error);
+    bool loadProject(const std::string& path, std::string* error);
+    void newProject();
+
+    // Property/keyframe helpers used by the UI.
+    bool currentPropertyValue(const std::string& propertyId, AnimationValue& out) const;
+    int keyCurrentProperty(const std::string& propertyId, int64_t frame);
+
+    // Audio import (waveform extraction through FFmpeg when available).
+    bool importAudioFile(const std::string& path, std::string* error);
+    void refreshAudioWaveforms();
+
+    // Offline rendering / encoding.
+    bool startRender();
+    void cancelRender();
+    bool startEncodeCompletedSequence();
+    bool driveOfflineFrame();
+    bool renderActive() const;
+    bool mp4Encoding() const;
+    Diagnostics diagnostics() const;
+    const std::string& statusMessage() const { return statusMessage_; }
+    const std::string& lastErrorMessage() const { return renderError_; }
+    bool ffmpegAvailable() const;
+    bool animationCameraPose(glm::vec3& position, glm::quat& orientation) const override;
+    bool animationCameraViewProjection(glm::mat4& viewProjection) const override;
+
+    // Applies offline quality preset/overrides + debug pass to live Settings.
+    void applyRenderSettingsOverrides(const RenderSettings& rs);
+    // Exposed for deterministic unit/integration checks: evaluates and applies
+    // animation at an arbitrary timestamp (local to active sequence).
+    bool applyActiveSequenceAtTime(double localTimeSeconds, float sceneTimeSeconds);
+
+private:
+    struct RenderPlan {
+        RenderSettings settings;
+        std::string outputDirectory;
+        std::string manifestPath;
+        std::string videoPath;
+        int startFrame = 0;
+        int endFrame = -1;
+        int totalFrames = 0;
+        int effectiveSamples = 1;
+        double shutterSeconds = 0.0;
+        double frameDurationSeconds = 1.0 / 30.0;
+    };
+
+    void syncProjectSceneIdentity();
+    void applyValues(const std::unordered_map<std::string, AnimationValue>& values);
+    void applyCameraValue(const std::unordered_map<std::string, AnimationValue>& values);
+    void applyCameraFov(const std::unordered_map<std::string, AnimationValue>& values);
+    void invalidatePreviewSnapshot();
+    void restorePreviewSnapshot();
+    void ensurePreviewSnapshot();
+    RenderPlan buildRenderPlan(const RenderSettings& settings) const;
+    OfflineEncoder::Config buildEncoderConfig(const RenderPlan& plan) const;
+    uint64_t computeRenderSettingsHash(const RenderSettings& settings) const;
+    bool prepareOutputFrame(int outputFrameIndex, double baseTime);
+    bool submitNextSample(const RenderPlan& plan, int outputFrameIndex,
+                          double baseTime, int sampleIndex);
+    void prepareSampleState(double sampleTimeSeconds, int sampleIndex, int sampleCount);
+    void pollCaptureIntoEncoder();
+    bool submitCompletedFrameToEncoder(const OfflineFrameCapture::CompletedFrame& frame,
+                                       const std::function<bool()>& shouldCancel,
+                                       std::string* error);
+    void drainCaptureDiscard();
+    void restoreInteractiveSession();
+    void finishRenderSuccess(const RenderPlan& plan);
+    void failRender(const std::string& error);
+    void launchStage2Encode(const RenderSettings& settings,
+                            const std::vector<std::string>& files,
+                            double timelineStartSeconds);
+    std::vector<std::string> collectSequenceFiles(const RenderManifest& manifest,
+                                                  int startFrame, int endFrame,
+                                                  std::string* error) const;
+    void logProgressIfNeeded();
+
+    MyApp* app_ = nullptr;
+    AnimationProject project_;
+    AnimationClock clock_;
+    AnimationPropertyRegistry registry_;
+    bool playing_ = false;
+    bool previewEnabled_ = false;
+    std::unique_ptr<AnimationEngineSnapshot> previewSnapshot_;
+    int64_t lastTimeOfDayValue_ = -1;
+    int64_t lastSeasonValue_ = -1;
+    int64_t lastWeatherPresetValue_ = -1;
+
+    // Registry refresh cache.
+    const void* registryScenePtr_ = nullptr;
+    size_t registryLightCount_ = 0;
+    size_t registryLayerCount_ = 0;
+    size_t registryProceduralCount_ = 0;
+
+    // Offline render state.
+    RenderState renderState_ = RenderState::Idle;
+    bool offlineSessionActive_ = false;
+    bool returnFrameConsumed_ = false;
+    RenderPlan activePlan_{};
+    std::unique_ptr<OfflineFrameCapture> capture_;
+    std::unique_ptr<OfflineEncoder> encoder_;
+    std::unique_ptr<AnimationEngineSnapshot> renderSnapshot_;
+    RenderManifest initialManifest_;
+    bool initialManifestValid_ = false;
+    bool skipCompletedFrames_ = false;
+    int nextExportOrdinal_ = 0;
+    int nextSampleIndex_ = 0;
+    bool renderCancelRequested_ = false;
+    bool baseSimPreparedForOrdinal_ = false;
+    int baseSimOrdinal_ = -1;
+    double lastFrameBaseTime_ = 0.0;
+    double lastPreparedSampleTimestamp_ = 0.0;
+    std::string renderError_;
+    std::string statusMessage_;
+    std::string lastOutputDirectory_;
+    std::string lastManifestPath_;
+    std::string lastVideoPath_;
+    uint64_t submittedOutputFrames_ = 0;
+    uint64_t skippedOutputFrames_ = 0;
+    uint64_t completedOutputFrames_ = 0;
+    uint64_t lastEncodedFrames_ = 0;
+    uint64_t lastManifestCompleted_ = 0;
+    uint32_t lastQueueCapacity_ = 0;
+    double lastConversionSeconds_ = 0.0;
+    uint64_t failedOutputFrames_ = 0;
+    double lastRenderSeconds_ = 0.0;
+    double lastReadbackSeconds_ = 0.0;
+    double lastEncodeSeconds_ = 0.0;
+    int evaluatedSequenceIndex_ = 0;
+    double lastEvaluationTimeSeconds_ = 0.0;
+    std::chrono::steady_clock::time_point renderStartTime_{};
+    std::chrono::steady_clock::time_point encodeStartTime_{};
+    std::chrono::steady_clock::time_point lastProgressLogTime_{};
+    int lastLoggedFrame_ = -1;
+
+    // Background two-stage MP4 encode thread.
+    std::thread encodeThread_;
+    std::atomic<bool> encodeThreadRunning_{false};
+    std::atomic<bool> encodeThreadCancel_{false};
+    std::atomic<bool> encodeThreadOk_{true};
+    std::atomic<int> encodeProgress_{0};
+    std::atomic<int> encodeTotal_{0};
+    mutable std::mutex encodeErrorMutex_;
+    std::string encodeError_;
+    std::vector<std::string> encodeThreadFiles_;
+};

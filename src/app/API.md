@@ -147,3 +147,22 @@ Exclusive cross-process application lock built on `flock(2)`; `main()` acquires 
 - `bool ready() const`, `const Buffer& buffer() const`, `VkDeviceSize size() const`, `const ProceduralLabGpuTable& table() const`.
 - `bool uploadIfChanged(VulkanApp* app, const ProceduralTextureLabState& state, const ProceduralSdfSettings* quality, float* cpuPackMs = nullptr, float* uploadMs = nullptr)` — revision-gated pack + diffed persistent-mapping copy of changed header+biome/entry records, definition-graph block and per-entry graph records; returns true when bytes changed.
 - `uint32_t activeEntryCount() const`, `float maxReliefMeters() const`, `uint64_t uploadCount() const`, `uint64_t uploadedBytes() const`, `uint64_t lastUploadedRevision() const`, `uint64_t lastUploadBytes() const`, `uint64_t lastChangedEntries() const`, `double lastUploadMs() const`.
+
+### `AnimationStudioController` (`AnimationStudioController.hpp`)
+
+Owns the live `AnimationProject`, `AnimationClock`, `AnimationPropertyRegistry`, preview playback and deterministic offline render pipeline.
+- `void initialize(MyApp*)`, `void shutdown(bool deviceLost)`
+- `AnimationProject& project()`, `AnimationClock& clock()`, `AnimationPropertyRegistry& registry()`, `refreshPropertyRegistry()`, `refreshPropertyRegistryIfNeeded()`
+- `void play()`, `pause()`, `stop()`, `stepFrame(int)`, `goToFirstFrame()`, `goToLastFrame()`, `setCurrentFrame(int64_t)`, `setLooping(bool)`, `setPreviewEnabled(bool)`, `configureClockForActiveSequence()`
+- `void beginInteractiveFrame(float wallDeltaSeconds)`, `applyInteractiveState()`, `pollBackgroundJobs()`
+- `bool saveProject(path,error)`, `loadProject(path,error)`, `newProject()`
+- `bool currentPropertyValue(id, AnimationValue&)`, `int keyCurrentProperty(id, frame)`
+- `bool importAudioFile(path,error)`, `refreshAudioWaveforms()`
+- `bool startRender()`, `void cancelRender()`, `bool startEncodeCompletedSequence()`, `bool driveOfflineFrame()`, `bool renderActive()`, `bool mp4Encoding()`
+- `Diagnostics diagnostics()` (nested struct: state, counters, queue/ring occupancy, timings, ETA, paths, status/error), `bool ffmpegAvailable()`
+- `void applyRenderSettingsOverrides(const RenderSettings&)`, `bool applyActiveSequenceAtTime(double,float)`
+- Nested `RenderState { Idle, Rendering, Draining, Mp4Stage2 }`. Driven by `MyApp::renderOfflineFrame()` from `VulkanApp::drawFrame()`; start is deferred to `MyApp::postSubmit()` so no acquired swapchain frame is active during target resize.
+
+### `AnimationEngineSnapshot` (`AnimationEngineSnapshot.hpp`)
+
+`void capture(MyApp&)`, `void restore(MyApp&) const`, `bool valid() const`. Snapshots/restores Settings, camera pose/speeds, Sky/Cloud/Atmosphere/Wind settings, water params, light collection blob, WeatherSystem blob, per-layer enabled/impostor flags and procedural material settings.

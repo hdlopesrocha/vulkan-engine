@@ -240,6 +240,9 @@ protected:
     // ImGui integration state
     VkDescriptorPool imguiDescriptorPool = VK_NULL_HANDLE;
     bool imguiShowDemo = false;
+    // Render-extent override used by deterministic offline rendering.
+    uint32_t renderExtentOverrideWidth_ = 0;
+    uint32_t renderExtentOverrideHeight_ = 0;
     // frame timing for update delta calculation
     double lastFrameTime = 0.0;
     // V-Sync preference (affects present mode selection)
@@ -301,6 +304,16 @@ public:
         std::mutex& getQueueSubmitMutex(VkQueue q);
         // Submit a pre-recorded command buffer and block until it completes.
         void submitCommandBufferAndWait(VkCommandBuffer commandBuffer);
+        // Submit an offline main command buffer on the graphics queue with the
+        // pending frame-graph waits registered via addExtraWaitSemaphore()/
+        // addCompositeTimelineWait() and the supplied fence. The fence must be
+        // registered with resources.addFence() before the call so deferred
+        // semaphore destruction keyed to it only runs after it signals.
+        // Synchronization2; used by OfflineFrameCapture (no swapchain image).
+        VkResult submitOfflineCommandBuffer(VkCommandBuffer cmd, VkFence fence);
+        // Advance the CPU frame slot after an offline submission so per-frame
+        // targets/descriptors rotate exactly like interactive frames.
+        void advanceOfflineFrameSlot() { currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT; }
         // Call `vkDeviceWaitIdle` while holding `graphicsSubmitMutex` to avoid races
         // with concurrent queue submissions.  This method is retained for
         // compatibility but should be avoided in new code; prefer
@@ -698,6 +711,18 @@ public:
         VkSwapchainKHR getSwapchain() const { return swapchain; }
         VkFormat getSwapchainImageFormat() const { return swapchainImageFormat; }
         VkExtent2D getSwapchainExtent() const { return swapchainExtent; }
+        // Deterministic offline rendering may temporarily render scene passes
+        // at an output resolution independent of the window/swapchain extent.
+        // getWidth()/getHeight()/getRenderExtent() return the override while
+        // active; callers resize SceneRenderer targets via onSwapchainResized().
+        void setRenderExtentOverride(uint32_t width, uint32_t height);
+        void clearRenderExtentOverride();
+        bool hasRenderExtentOverride() const { return renderExtentOverrideWidth_ != 0 && renderExtentOverrideHeight_ != 0; }
+        VkExtent2D getRenderExtent() const;
+        // Offline frame hook: when this returns true the drawFrame() iteration
+        // was consumed by the deterministic offline renderer (no swapchain
+        // acquire/present). Default keeps normal interactive rendering.
+        virtual bool renderOfflineFrame() { return false; }
         VkDescriptorPool getDescriptorPool() const { return descriptorPool; }
         VkDescriptorPool getImGuiDescriptorPool() const { return imguiDescriptorPool; }
 

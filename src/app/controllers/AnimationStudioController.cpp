@@ -1,0 +1,2085 @@
+#include "src/app/controllers/AnimationStudioController.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+
+#include <GLFW/glfw3.h>
+
+#include "src/app/MyApp.hpp"
+#include "src/core/types/WaterSettings.hpp"
+#include "src/render/offline/AudioClipDecoder.hpp"
+#include "src/render/offline/Mp4Encoder.hpp"
+#include "src/render/passes/sky/SkyRenderer.hpp"
+#include "src/render/passes/vegetation/VegetationRenderer.hpp"
+#include "src/render/passes/water/WaterRenderer.hpp"
+#include "src/render/scene/SceneRenderer.hpp"
+#include "src/world/lighting/LightCollection.hpp"
+#include "src/world/lighting/PointLight.hpp"
+#include "src/world/scenes/Scene.hpp"
+#include "src/world/weather/WeatherSystem.hpp"
+
+namespace {
+
+uint64_t hashMix(uint64_t h, uint64_t v) {
+    h ^= v + 0x9e3779b97f4a7c15ull + (h << 6u) + (h >> 2u);
+    return h;
+}
+uint64_t hashDouble(uint64_t h, double v) {
+    uint64_t bits = 0;
+    std::memcpy(&bits, &v, sizeof(bits));
+    return hashMix(h, bits);
+}
+uint64_t hashString(uint64_t h, const std::string& s) {
+    for (unsigned char c : s) h = hashMix(h, c);
+    return hashMix(h, 0xffu);
+}
+
+std::vector<std::string> splitId(const std::string& id) {
+    std::vector<std::string> parts;
+    std::string cur;
+    for (char c : id) {
+        if (c == '.') {
+            parts.push_back(cur);
+            cur.clear();
+        } else {
+            cur.push_back(c);
+        }
+    }
+    parts.push_back(cur);
+    return parts;
+}
+
+bool parseIndex(const std::string& s, int& out) {
+    if (s.empty()) return false;
+    try {
+        size_t pos = 0;
+        const int v = std::stoi(s, &pos);
+        if (pos != s.size()) return false;
+        out = v;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+glm::quat lookAtQuat(const glm::vec3& pos, const glm::vec3& target,
+                     const glm::vec3& up) {
+    glm::vec3 f = target - pos;
+    if (glm::dot(f, f) < 1e-10f) return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    f = glm::normalize(f);
+    glm::vec3 s = glm::cross(f, up);
+    if (glm::dot(s, s) < 1e-8f) s = glm::cross(f, glm::vec3(0.0f, 0.0f, 1.0f));
+    if (glm::dot(s, s) < 1e-8f) s = glm::vec3(1.0f, 0.0f, 0.0f);
+    s = glm::normalize(s);
+    const glm::vec3 u = glm::cross(s, f);
+    const glm::mat3 m(s, u, -f);
+    return glm::normalize(glm::quat_cast(m));
+}
+
+float fovFromFocalLength(float focalMm, float sensorHeightMm) {
+    const float f = std::max(focalMm, 1e-3f);
+    const float sensor = std::max(sensorHeightMm, 1e-3f);
+    return glm::degrees(2.0f * std::atan(sensor / (2.0f * f)));
+}
+
+std::string resolvePath (const std::string& baseDir, const std::string& path) {
+    if (path.empty()) return baseDir;
+    const std::filesystem::path p(path);
+    if (p.is_absolute()) return p.string();
+    return (std::filesystem::path(baseDir) / p).string();
+}
+
+bool fileExistsNonEmpty(const std::string& path) {
+    std::error_code ec;
+    return std::filesystem::exists(path, ec) &&
+           std::filesystem::is_regular_file(path, ec) &&
+           std::filesystem::file_size(path, ec) > 0;
+}
+
+}  // namespace
+
+AnimationStudioController::AnimationStudioController() = default;
+
+AnimationStudioController::~AnimationStudioController() {
+    // Never touch Vulkan here: MyApp::clean/stopBackgroundThreads call
+    // shutdown() before teardown. Only join CPU threads safely.
+    encodeThreadCancel_.store(true);
+    if (encodeThread_.joinable()) {
+        if (encodeThread_.get_id() != std::this_thread::get_id())
+            encodeThread_.join();
+        else
+            encodeThread_.detach();
+    }
+    if (encoder_) encoder_->cancel();
+}
+
+void AnimationStudioController::initialize(MyApp* app) {
+    app_ = app;
+    registry_.clear();
+    registry_.registerBuiltins();
+    project_.name = "Untitled Animation";
+    project_.ensureDefaultSequence();
+    if (project_.sequences.size() >= 1) {
+        AnimationSequence& seq = project_.sequences[0];
+        seq.durationSeconds = project_.durationSeconds;
+        seq.renderSettings = project_.renderSettings;
+    }
+    configureClockForActiveSequence();
+    clock_.reset();
+    syncProjectSceneIdentity();
+    refreshPropertyRegistry();
+    statusMessage_ = "Idle";
+}
+
+void AnimationStudioController::shutdown(bool deviceLost) {
+    encodeThreadCancel_.store(true);
+    if (encodeThread_.joinable()) {
+        if (encodeThread_.get_id() != std::this_thread::get_id())
+            encodeThread_.join();
+        else
+            encodeThread_.detach();
+    }
+    encodeThreadRunning_.store(false);
+    if (deviceLost) {
+        encoder_.reset();
+        capture_.reset();
+        renderSnapshot_.reset();
+        previewSnapshot_.reset();
+        offlineSessionActive_ = false;
+        renderState_ = RenderState::Idle;
+        return;
+    }
+    playing_ = false;
+    if (offlineSessionActive_ || encoder_ || capture_) {
+        if (encoder_) encoder_->cancel();
+        restoreInteractiveSession();
+    }
+    if (previewEnabled_) {
+        restorePreviewSnapshot();
+    }
+    previewEnabled_ = false;
+    playing_ = false;
+    renderState_ = RenderState::Idle;
+    if (app_) {
+        app_->deterministicAnimationActive_ = false;
+        app_->animationOfflineRenderActive_ = false;
+        app_->animationFovOverride_ = -1.0f;
+    }
+}
+
+void AnimationStudioController::syncProjectSceneIdentity() {
+    if (!app_) return;
+    if (project_.scenePath.empty()) {
+        // Scene path is not tracked globally; keep existing or use a stable
+        // label derived from the active scene tab when available.
+        project_.scenePath = "active_scene";
+    }
+    if (project_.sceneTitle.empty()) {
+        project_.sceneTitle = "Active Scene";
+    }
+    project_.sceneContentVersion = app_->raymarchTable_.version;
+}
+
+void AnimationStudioController::configureClockForActiveSequence() {
+    clock_.setFrameRateRational(project_.frameRateNumerator, project_.frameRateDenominator);
+    const AnimationSequence& seq = project_.activeSequence();
+    const double duration = seq.durationSeconds > 0.0 ? seq.durationSeconds : project_.durationSeconds;
+    clock_.setDuration(duration);
+    clock_.setLooping(project_.looping);
+    if (clock_.mode() != AnimationClockMode::Realtime)
+        clock_.setMode(AnimationClockMode::Deterministic);
+}
+
+void AnimationStudioController::refreshPropertyRegistry() {
+    registry_.clear();
+    registry_.registerBuiltins();
+    if (!app_) return;
+    if (lighting::LightCollection* lights = app_->activeLightCollection()) {
+        const std::vector<lighting::Light*> all = lights->all();
+        for (const lighting::Light* light : all) {
+            if (!light) continue;
+            const std::string prefix = "light." + std::to_string(light->id()) + ".";
+            const std::string label = "Light " + std::to_string(light->id()) +
+                (light->name().empty() ? "" : " (" + light->name() + ")");
+            AnimationPropertyDescriptor d;
+            d.id = prefix + "intensity";
+            d.displayName = label + " Intensity";
+            d.category = "Lights";
+            d.type = AnimationValueType::Float;
+            d.defaultInterpolation = InterpolationMode::Linear;
+            d.hasRange = true; d.minValue = 0.0f; d.maxValue = 100.0f;
+            registry_.registerProperty(d);
+            d.id = prefix + "color";
+            d.displayName = label + " Color";
+            d.type = AnimationValueType::Color;
+            d.hasRange = false;
+            registry_.registerProperty(d);
+            if (light->type() == lighting::LightType::Directional) {
+                d.id = prefix + "direction";
+                d.displayName = label + " Direction";
+                d.type = AnimationValueType::Vec3;
+                d.hasRange = true; d.minValue = -1.0f; d.maxValue = 1.0f;
+                registry_.registerProperty(d);
+            } else if (light->type() == lighting::LightType::Point) {
+                d.id = prefix + "position";
+                d.displayName = label + " Position";
+                d.type = AnimationValueType::Vec3;
+                d.hasRange = false;
+                registry_.registerProperty(d);
+            }
+        }
+    }
+    if (app_->world) {
+        Scene& scene = app_->world->activeScene();
+        for (size_t i = 0; i < scene.layerCount(); ++i) {
+            if (const Layer* layer = scene.layerAt(i)) {
+                AnimationPropertyDescriptor d;
+                d.id = "layer." + std::to_string(layer->id()) + ".visible";
+                d.displayName = "Layer " + layer->name() + " Visible";
+                d.category = "Scene Objects";
+                d.type = AnimationValueType::Bool;
+                d.defaultInterpolation = InterpolationMode::Constant;
+                registry_.registerProperty(d);
+            }
+        }
+        registryLayerCount_ = scene.layerCount();
+    }
+    if (app_->proceduralMaterials_ && app_->proceduralMaterials_->ready()) {
+        const uint32_t count = app_->proceduralMaterials_->baseCount();
+        for (uint32_t base = 0; base < count; ++base) {
+            const std::string prefix = "procedural." + std::to_string(base) + ".";
+            const std::string label = "Procedural " + std::to_string(base);
+            AnimationPropertyDescriptor d;
+            d.id = prefix + "roughness";
+            d.displayName = label + " Roughness";
+            d.category = "Procedural Materials";
+            d.type = AnimationValueType::Float;
+            d.defaultInterpolation = InterpolationMode::Linear;
+            d.hasRange = true; d.minValue = 0.0f; d.maxValue = 1.0f;
+            registry_.registerProperty(d);
+            d.id = prefix + "metallic";
+            d.displayName = label + " Metallic";
+            d.hasRange = true; d.minValue = 0.0f; d.maxValue = 1.0f;
+            registry_.registerProperty(d);
+            d.id = prefix + "wetness";
+            d.displayName = label + " Wetness";
+            d.hasRange = true; d.minValue = 0.0f; d.maxValue = 1.0f;
+            registry_.registerProperty(d);
+            d.id = prefix + "primaryColor";
+            d.displayName = label + " Primary Color";
+            d.type = AnimationValueType::Color;
+            d.hasRange = false;
+            registry_.registerProperty(d);
+        }
+        registryProceduralCount_ = count;
+    }
+    registryScenePtr_ = app_->world ? &app_->world->activeScene() : nullptr;
+    if (lighting::LightCollection* lights = app_->activeLightCollection())
+        registryLightCount_ = lights->size();
+}
+
+void AnimationStudioController::refreshPropertyRegistryIfNeeded() {
+    if (!app_) return;
+    const void* scenePtr = app_->world ? &app_->world->activeScene() : nullptr;
+    const size_t lightCount = app_->activeLightCollection()
+        ? app_->activeLightCollection()->size() : 0;
+    size_t layerCount = 0;
+    if (app_->world) layerCount = app_->world->activeScene().layerCount();
+    size_t procCount = 0;
+    if (app_->proceduralMaterials_ && app_->proceduralMaterials_->ready())
+        procCount = app_->proceduralMaterials_->baseCount();
+    if (scenePtr != registryScenePtr_ || lightCount != registryLightCount_ ||
+        layerCount != registryLayerCount_ || procCount != registryProceduralCount_) {
+        refreshPropertyRegistry();
+    }
+}
+
+// ── Preview playback ────────────────────────────────────────────────────────
+
+void AnimationStudioController::ensurePreviewSnapshot() {
+    if (!app_ || previewSnapshot_) return;
+    previewSnapshot_ = std::make_unique<AnimationEngineSnapshot>();
+    previewSnapshot_->capture(*app_);
+    if (app_->activeWeather_) app_->activeWeather_->applyImmediately();
+    lastTimeOfDayValue_ = -1;
+    lastSeasonValue_ = -1;
+    lastWeatherPresetValue_ = -1;
+}
+
+void AnimationStudioController::restorePreviewSnapshot() {
+    playing_ = false;
+    if (previewSnapshot_ && app_) {
+        previewSnapshot_->restore(*app_);
+        app_->raymarchDirty_ = true;
+        app_->raymarchDirtyTime_ = 1.0f;
+    }
+    previewSnapshot_.reset();
+    previewEnabled_ = false;
+    clock_.setMode(AnimationClockMode::Deterministic);
+    if (app_) {
+        app_->deterministicAnimationActive_ = false;
+        app_->animationFovOverride_ = -1.0f;
+    }
+}
+
+void AnimationStudioController::invalidatePreviewSnapshot() {
+    if (previewEnabled_) restorePreviewSnapshot();
+    previewSnapshot_.reset();
+}
+
+void AnimationStudioController::play() {
+    if (!app_) return;
+    ensurePreviewSnapshot();
+    previewEnabled_ = true;
+    playing_ = true;
+    configureClockForActiveSequence();
+    clock_.setMode(AnimationClockMode::Realtime);
+    statusMessage_ = "Preview playing";
+}
+
+void AnimationStudioController::pause() {
+    playing_ = false;
+    clock_.setMode(AnimationClockMode::Deterministic);
+    statusMessage_ = "Preview paused";
+}
+
+void AnimationStudioController::stop() {
+    playing_ = false;
+    if (previewEnabled_ && previewSnapshot_) {
+        restorePreviewSnapshot();
+    } else {
+        previewEnabled_ = false;
+    }
+    clock_.setMode(AnimationClockMode::Deterministic);
+    clock_.reset();
+    configureClockForActiveSequence();
+    if (app_) {
+        app_->deterministicAnimationActive_ = false;
+        app_->animationFovOverride_ = -1.0f;
+    }
+    statusMessage_ = "Preview stopped";
+}
+
+void AnimationStudioController::stepFrame(int delta) {
+    if (!app_) return;
+    configureClockForActiveSequence();
+    ensurePreviewSnapshot();
+    previewEnabled_ = true;
+    playing_ = false;
+    clock_.setMode(AnimationClockMode::Deterministic);
+    const int64_t target = std::max<int64_t>(0, clock_.frame() + delta);
+    clock_.setFrame(target);
+    applyInteractiveState();
+}
+
+void AnimationStudioController::goToFirstFrame() { setCurrentFrame(0); }
+
+void AnimationStudioController::goToLastFrame() {
+    configureClockForActiveSequence();
+    const int64_t count = clock_.frameCount();
+    setCurrentFrame(std::max<int64_t>(0, count - 1));
+}
+
+void AnimationStudioController::setCurrentFrame(int64_t frame) {
+    if (!app_) return;
+    configureClockForActiveSequence();
+    ensurePreviewSnapshot();
+    previewEnabled_ = true;
+    playing_ = false;
+    clock_.setMode(AnimationClockMode::Deterministic);
+    clock_.setFrame(frame);
+    applyInteractiveState();
+}
+
+void AnimationStudioController::setLooping(bool looping) {
+    project_.looping = looping;
+    clock_.setLooping(looping);
+}
+
+void AnimationStudioController::setPreviewEnabled(bool enabled) {
+    if (!app_) return;
+    if (enabled == previewEnabled_) return;
+    if (enabled) {
+        configureClockForActiveSequence();
+        ensurePreviewSnapshot();
+        previewEnabled_ = true;
+        clock_.setMode(AnimationClockMode::Deterministic);
+        applyInteractiveState();
+    } else {
+        const int64_t keepFrame = clock_.frame();
+        restorePreviewSnapshot();
+        previewEnabled_ = false;
+        clock_.setFrame(keepFrame);
+    }
+}
+
+void AnimationStudioController::beginInteractiveFrame(float wallDeltaSeconds) {
+    pollBackgroundJobs();
+    if (offlineSessionActive_ || !app_) return;
+    if (!previewEnabled_) {
+        app_->deterministicAnimationActive_ = false;
+        app_->animationFovOverride_ = -1.0f;
+        return;
+    }
+    app_->deterministicAnimationActive_ = true;
+    app_->deterministicFrameDelta_ = static_cast<float>(clock_.frameDurationSeconds());
+    if (playing_) {
+        clock_.setMode(AnimationClockMode::Realtime);
+        clock_.advanceRealtime(std::max(0.0, static_cast<double>(wallDeltaSeconds)));
+        if (!project_.looping && clock_.duration() > 0.0 &&
+            clock_.time() >= clock_.duration() - 1e-6) {
+            playing_ = false;
+            clock_.setMode(AnimationClockMode::Deterministic);
+        }
+    }
+    app_->deterministicSceneTime_ = static_cast<float>(clock_.time());
+}
+
+void AnimationStudioController::applyInteractiveState() {
+    if (offlineSessionActive_ || !app_ || !previewEnabled_) return;
+    const AnimationSequence& seq = project_.activeSequence();
+    double localTime = clock_.time();
+    if (seq.durationSeconds > 0.0) localTime = std::clamp(localTime, 0.0, seq.durationSeconds);
+    evaluatedSequenceIndex_ = project_.activeSequenceIndex;
+    if (evaluatedSequenceIndex_ < 0 || evaluatedSequenceIndex_ >= static_cast<int>(project_.sequences.size()))
+        evaluatedSequenceIndex_ = 0;
+    lastEvaluationTimeSeconds_ = localTime;
+    std::unordered_map<std::string, AnimationValue> values;
+    seq.evaluate(localTime, values);
+    applyValues(values);
+    app_->deterministicAnimationActive_ = true;
+    app_->deterministicFrameDelta_ = static_cast<float>(clock_.frameDurationSeconds());
+    app_->deterministicSceneTime_ = static_cast<float>(clock_.time());
+}
+
+void AnimationStudioController::pollBackgroundJobs() {
+    if (!encodeThread_.joinable()) return;
+    if (encodeThreadRunning_.load()) return;
+    encodeThread_.join();
+    const bool ok = encodeThreadOk_.load();
+    std::string err;
+    {
+        std::lock_guard<std::mutex> lk(encodeErrorMutex_);
+        err = encodeError_;
+    }
+    if (renderState_ == RenderState::Mp4Stage2) {
+        if (ok) {
+            statusMessage_ = "MP4 encoding complete";
+            std::cout << "[AnimationStudio] MP4 encoding complete\n";
+            if (!activePlan_.settings.keepImageSequence &&
+                activePlan_.settings.outputMode == OutputMode::Mp4 &&
+                !activePlan_.settings.streamingEncode) {
+                for (const std::string& file : encodeThreadFiles_) {
+                    std::error_code ec;
+                    std::filesystem::remove(file, ec);
+                }
+                statusMessage_ = "MP4 encoding complete (image sequence removed)";
+            }
+            encodeThreadFiles_.clear();
+        } else if (encodeThreadCancel_.load()) {
+            statusMessage_ = "MP4 encoding cancelled";
+            std::cout << "[AnimationStudio] MP4 encoding cancelled\n";
+        } else {
+            renderError_ = err.empty() ? "MP4 encoding failed" : err;
+            statusMessage_ = "MP4 encoding failed: " + renderError_;
+            failedOutputFrames_++;
+            std::cerr << "[AnimationStudio] " << statusMessage_ << "\n";
+        }
+        renderState_ = RenderState::Idle;
+    }
+}
+
+// ── Project file operations ─────────────────────────────────────────────────
+
+bool AnimationStudioController::saveProject(const std::string& path, std::string* error) {
+    syncProjectSceneIdentity();
+    return project_.saveToFile(path, error);
+}
+
+bool AnimationStudioController::loadProject(const std::string& path, std::string* error) {
+    if (previewEnabled_) restorePreviewSnapshot();
+    AnimationProject loaded;
+    if (!loaded.loadFromFile(path, error)) return false;
+    project_ = std::move(loaded);
+    if (project_.sequences.empty()) project_.ensureDefaultSequence();
+    project_.activeSequenceIndex = std::clamp(project_.activeSequenceIndex, 0,
+        static_cast<int>(project_.sequences.size()) - 1);
+    configureClockForActiveSequence();
+    clock_.reset();
+    refreshAudioWaveforms();
+    refreshPropertyRegistry();
+    statusMessage_ = "Loaded project: " + path;
+    return true;
+}
+
+void AnimationStudioController::newProject() {
+    if (previewEnabled_) restorePreviewSnapshot();
+    project_ = AnimationProject{};
+    project_.name = "Untitled Animation";
+    project_.ensureDefaultSequence();
+    project_.sequences[0].durationSeconds = project_.durationSeconds;
+    project_.sequences[0].renderSettings = project_.renderSettings;
+    configureClockForActiveSequence();
+    clock_.reset();
+    syncProjectSceneIdentity();
+    refreshPropertyRegistry();
+    statusMessage_ = "New project";
+}
+
+// ── Current value capture / keyframes ───────────────────────────────────────
+
+bool AnimationStudioController::currentPropertyValue(const std::string& id, AnimationValue& out) const {
+    if (!app_) return false;
+    const AnimationPropertyDescriptor* desc = registry_.find(id);
+    auto makeColor = [](const glm::vec3& c) { return AnimationValue::fromColor(c, 1.0f); };
+    if (id == "camera.position") { out = AnimationValue::fromVec3(app_->camera.getPosition()); return true; }
+    if (id == "camera.rotation") { out = AnimationValue::fromQuat(app_->camera.getOrientation()); return true; }
+    if (id == "camera.target") {
+        out = AnimationValue::fromVec3(app_->camera.getPosition() + app_->camera.getForward() * 100.0f);
+        return true;
+    }
+    if (id == "camera.fov") {
+        out = AnimationValue::fromFloat(app_->animationFovOverride_ > 0.0f
+            ? app_->animationFovOverride_ : app_->camera.getFovYDegrees());
+        return true;
+    }
+    if (id == "camera.focalLength") {
+        const float fov = app_->animationFovOverride_ > 0.0f
+            ? app_->animationFovOverride_ : app_->camera.getFovYDegrees();
+        const float sensor = project_.activeSequence().camera.sensorHeightMm;
+        const float focal = sensor / (2.0f * std::tan(glm::radians(fov) * 0.5f));
+        out = AnimationValue::fromFloat(focal);
+        return true;
+    }
+    if (id == "camera.roll") { out = AnimationValue::fromFloat(0.0f); return true; }
+    if (id == "camera.shake") { out = AnimationValue::fromVec3(glm::vec3(0.0f)); return true; }
+    if (id == "sun.direction" || id == "light.default.direction") {
+        if (lighting::DirectionalLight* sun = app_->activeDirectionalLight()) {
+            out = AnimationValue::fromVec3(sun->getDirection());
+            return true;
+        }
+        return false;
+    }
+    if (id == "environment.timeOfDay") {
+        out = AnimationValue::fromFloat(app_->activeWeather_
+            ? static_cast<float>(static_cast<int>(app_->activeWeather_->timeOfDay())) : 3.0f);
+        return true;
+    }
+    if (id == "environment.season") {
+        out = AnimationValue::fromFloat(app_->activeWeather_
+            ? static_cast<float>(static_cast<int>(app_->activeWeather_->season())) : 1.0f);
+        return true;
+    }
+    if (id == "environment.weatherPreset") {
+        out = AnimationValue::fromFloat(app_->activeWeather_
+            ? static_cast<float>(static_cast<int>(app_->activeWeather_->preset())) : 1.0f);
+        return true;
+    }
+    if (id == "environment.sunElevation" || id == "environment.sunAzimuth") {
+        lighting::DirectionalLight* sun = app_->activeDirectionalLight();
+        if (!sun) return false;
+        float az = 0.0f, elev = 0.0f;
+        sun->getHorizonSpherical(az, elev);
+        out = AnimationValue::fromFloat(id == "environment.sunElevation" ? elev : az);
+        return true;
+    }
+    if (app_->sceneRenderer) {
+        AtmosphereSettings& atmo = app_->sceneRenderer->getAtmosphereSettings();
+        CloudSettings& clouds = app_->sceneRenderer->getCloudSettings();
+        SkySettings& sky = app_->sceneRenderer->getSkySettings();
+        if (id == "environment.atmosphere.density") { out = AnimationValue::fromFloat(atmo.density); return true; }
+        if (id == "environment.atmosphere.distanceDensity") { out = AnimationValue::fromFloat(atmo.distanceDensity); return true; }
+        if (id == "environment.atmosphere.color") { out = makeColor(atmo.color); return true; }
+        if (id == "environment.atmosphere.scattering") { out = AnimationValue::fromFloat(atmo.scatteringScale); return true; }
+        if (id == "environment.sky.warmth") { out = AnimationValue::fromFloat(sky.warmth); return true; }
+        if (id == "environment.sky.horizonColor") { out = makeColor(sky.horizonColor); return true; }
+        if (id == "environment.sky.zenithColor") { out = makeColor(sky.zenithColor); return true; }
+        if (id == "environment.clouds.coverage") { out = AnimationValue::fromFloat(clouds.lowCoverage); return true; }
+        if (id == "environment.clouds.midCoverage") { out = AnimationValue::fromFloat(clouds.midCoverage); return true; }
+        if (id == "environment.clouds.highCoverage") { out = AnimationValue::fromFloat(clouds.highCoverage); return true; }
+        if (id == "environment.clouds.timeScale") { out = AnimationValue::fromFloat(clouds.timeScale); return true; }
+        if (id == "environment.clouds.windResponse") { out = AnimationValue::fromFloat(clouds.windResponse); return true; }
+        if (id == "environment.clouds.exposure") { out = AnimationValue::fromFloat(clouds.exposure); return true; }
+    }
+    if (id.rfind("environment.wind.", 0) == 0 && app_->sceneRenderer &&
+        app_->sceneRenderer->vegetationRenderer) {
+        const weather::WindSettings& w = app_->sceneRenderer->vegetationRenderer->getWindSettings();
+        if (id == "environment.wind.speed") { out = AnimationValue::fromFloat(w.speed); return true; }
+        if (id == "environment.wind.amplitude") { out = AnimationValue::fromFloat(w.fbmAmplitude); return true; }
+    }
+    if (!app_->waterParams.empty()) {
+        if (id == "environment.water.color") { out = makeColor(app_->waterParams[0].waterColor); return true; }
+        if (id == "environment.water.waveAmplitude") { out = AnimationValue::fromFloat(app_->waterParams[0].waveAmplitude); return true; }
+        if (id == "environment.water.waveSpeed") { out = AnimationValue::fromFloat(app_->waterParams[0].waveSpeed); return true; }
+    }
+    if (id == "settings.raycastPixelSize") { out = AnimationValue::fromInt(app_->settings.raycastPixelSize); return true; }
+    if (id == "settings.sdfMaxSteps") { out = AnimationValue::fromInt(app_->settings.sdfMaxSteps); return true; }
+    if (id == "settings.sdfSmokeSamples") { out = AnimationValue::fromInt(app_->settings.sdfSmokeSamples); return true; }
+    if (id == "settings.shadows") { out = AnimationValue::fromBool(app_->settings.enableShadows); return true; }
+    if (id == "settings.reflections") { out = AnimationValue::fromBool(app_->settings.enableReflections); return true; }
+    if (id == "settings.refractions") { out = AnimationValue::fromBool(app_->settings.enableRefractions); return true; }
+    if (id == "settings.clouds") { out = AnimationValue::fromBool(app_->settings.cloudsEnabled); return true; }
+    if (id == "settings.vegetation") { out = AnimationValue::fromBool(app_->settings.grassMode == Settings::GrassMode::Bladed); return true; }
+    if (id == "settings.debugMode") { out = AnimationValue::fromInt(app_->settings.debugMode); return true; }
+    if (id == "settings.exposure" && app_->sceneRenderer) {
+        out = AnimationValue::fromFloat(app_->sceneRenderer->getCloudSettings().exposure);
+        return true;
+    }
+    const std::vector<std::string> parts = splitId(id);
+    if (parts.size() == 3 && parts[0] == "light") {
+        int lightId = 0;
+        if (!parseIndex(parts[1], lightId)) return false;
+        lighting::LightCollection* lights = app_->activeLightCollection();
+        if (!lights) return false;
+        lighting::Light* light = lights->find(static_cast<uint32_t>(lightId));
+        if (!light) return false;
+        if (parts[2] == "intensity") {
+            if (light->type() == lighting::LightType::Directional)
+                out = AnimationValue::fromFloat(static_cast<lighting::DirectionalLight*>(light)->getIntensity());
+            else
+                out = AnimationValue::fromFloat(static_cast<lighting::PointLight*>(light)->getIntensity());
+            return true;
+        }
+        if (parts[2] == "color") {
+            const glm::vec3 c = light->type() == lighting::LightType::Directional
+                ? static_cast<lighting::DirectionalLight*>(light)->getColor()
+                : static_cast<lighting::PointLight*>(light)->getColor();
+            out = makeColor(c);
+            return true;
+        }
+        if (parts[2] == "direction" && light->type() == lighting::LightType::Directional) {
+            out = AnimationValue::fromVec3(static_cast<lighting::DirectionalLight*>(light)->getDirection());
+            return true;
+        }
+        if (parts[2] == "position" && light->type() == lighting::LightType::Point) {
+            out = AnimationValue::fromVec3(static_cast<lighting::PointLight*>(light)->getPosition());
+            return true;
+        }
+    }
+    if (parts.size() == 3 && parts[0] == "layer" && parts[2] == "visible") {
+        int layerId = 0;
+        if (!parseIndex(parts[1], layerId) || !app_->world) return false;
+        if (Layer* layer = app_->world->activeScene().findLayer(layerId)) {
+            out = AnimationValue::fromBool(layer->enabled());
+            return true;
+        }
+    }
+    if (parts.size() == 3 && parts[0] == "procedural" && app_->proceduralMaterials_ &&
+        app_->proceduralMaterials_->ready()) {
+        int base = 0;
+        if (!parseIndex(parts[1], base) || base < 0 ||
+            base >= static_cast<int>(app_->proceduralMaterials_->baseCount()))
+            return false;
+        ProceduralTextureSettings& s = app_->proceduralMaterials_->settings(static_cast<uint32_t>(base));
+        if (parts[2] == "roughness") { out = AnimationValue::fromFloat(s.roughness); return true; }
+        if (parts[2] == "metallic") { out = AnimationValue::fromFloat(s.metallic); return true; }
+        if (parts[2] == "wetness") { out = AnimationValue::fromFloat(s.wetness); return true; }
+        if (parts[2] == "primaryColor") { out = makeColor(s.primaryColor); return true; }
+    }
+    (void)desc;
+    return false;
+}
+
+int AnimationStudioController::keyCurrentProperty(const std::string& propertyId, int64_t frame) {
+    if (!app_) return -1;
+    refreshPropertyRegistryIfNeeded();
+    const AnimationPropertyDescriptor* desc = registry_.find(propertyId);
+    AnimationValue current;
+    if (!currentPropertyValue(propertyId, current)) return -1;
+    if (desc && desc->type != current.type) current = current.withType(desc->type);
+    AnimationSequence& seq = project_.activeSequence();
+    AnimationTrack& track = seq.ensureTrack(propertyId,
+        desc ? desc->defaultInterpolation : InterpolationMode::Linear);
+    if (track.displayName.empty() && desc) track.displayName = desc->displayName;
+    const double t = clock_.timeForFrame(frame);
+    return track.addKeyframe(t, current);
+}
+
+// ── Applying animation values to live engine state ─────────────────────────
+
+void AnimationStudioController::applyCameraFov(const std::unordered_map<std::string, AnimationValue>& values) {
+    if (!app_) return;
+    const int seqIdx = std::clamp(evaluatedSequenceIndex_, 0,
+        std::max(0, static_cast<int>(project_.sequences.size()) - 1));
+    const AnimationCameraConfig& cfg = project_.sequences.empty()
+        ? project_.activeSequence().camera : project_.sequences[seqIdx].camera;
+    auto itFov = values.find("camera.fov");
+    auto itFocal = values.find("camera.focalLength");
+    if (itFov != values.end()) {
+        app_->animationFovOverride_ = std::clamp(itFov->second.component(0), 5.0f, 170.0f);
+    } else if (itFocal != values.end()) {
+        app_->animationFovOverride_ = std::clamp(fovFromFocalLength(itFocal->second.component(0), cfg.sensorHeightMm), 5.0f, 170.0f);
+    } else if (cfg.useFocalLength) {
+        app_->animationFovOverride_ = std::clamp(fovFromFocalLength(cfg.defaultFocalLengthMm, cfg.sensorHeightMm), 5.0f, 170.0f);
+    } else {
+        app_->animationFovOverride_ = -1.0f;
+    }
+}
+
+void AnimationStudioController::applyCameraValue(const std::unordered_map<std::string, AnimationValue>& values) {
+    if (!app_) return;
+    const int seqIdx = std::clamp(evaluatedSequenceIndex_, 0,
+        std::max(0, static_cast<int>(project_.sequences.size()) - 1));
+    const AnimationCameraConfig& cfg = project_.sequences.empty()
+        ? project_.activeSequence().camera : project_.sequences[seqIdx].camera;
+    glm::vec3 pos = app_->camera.getPosition();
+    glm::quat orient = app_->camera.getOrientation();
+    if (auto it = values.find("camera.position"); it != values.end())
+        pos = it->second.vec3();
+    auto itTarget = values.find("camera.target");
+    auto itRot = values.find("camera.rotation");
+
+    // Optional automatic orientation along the position spline.
+    const AnimationTrack* posTrack = nullptr;
+    if (!project_.sequences.empty()) {
+        const AnimationSequence& evalSeq = project_.sequences[seqIdx];
+        posTrack = evalSeq.findTrack("camera.position");
+    }
+    bool orientedAlongSpline = false;
+    glm::vec3 splineTangent(0.0f);
+    if (cfg.autoOrientAlongSpline && posTrack && posTrack->keyframes.size() >= 2) {
+        const double h = std::max(1e-3, clock_.frameDurationSeconds() * 0.5);
+        AnimationValue vp, vn;
+        if (posTrack->evaluate(lastEvaluationTimeSeconds_ - h, vp) ||
+            posTrack->evaluate(lastEvaluationTimeSeconds_ + h, vn)) {
+            if (!posTrack->evaluate(lastEvaluationTimeSeconds_ - h, vp))
+                vp = AnimationValue::fromVec3(pos);
+            if (!posTrack->evaluate(lastEvaluationTimeSeconds_ + h, vn))
+                vn = AnimationValue::fromVec3(pos);
+            splineTangent = vn.vec3() - vp.vec3();
+            const float tangentLen = glm::length(splineTangent);
+            if (tangentLen > 1e-5f) {
+                splineTangent /= tangentLen;
+                orient = lookAtQuat(pos, pos + splineTangent, cfg.up);
+                orientedAlongSpline = true;
+            }
+        }
+    }
+    if (!orientedAlongSpline) {
+        if (itTarget != values.end() && (cfg.lookAtTargetActive || itRot == values.end())) {
+            orient = lookAtQuat(pos, itTarget->second.vec3(), cfg.up);
+        } else if (itRot != values.end()) {
+            orient = glm::normalize(itRot->second.quat());
+        }
+    }
+    if (auto itRoll = values.find("camera.roll"); itRoll != values.end()) {
+        const float rollRad = glm::radians(itRoll->second.component(0));
+        const glm::vec3 fwd = glm::normalize(orient * glm::vec3(0.0f, 0.0f, -1.0f));
+        orient = glm::normalize(glm::angleAxis(rollRad, fwd) * orient);
+    }
+    // Banking during turns: signed curvature of the position path around the
+    // configured up axis rolls the camera proportionally (clamped).
+    if (cfg.bankInTurns && posTrack && posTrack->keyframes.size() >= 2 && cfg.bankStrength > 0.0f) {
+        const double h = std::max(1e-3, clock_.frameDurationSeconds() * 0.5);
+        AnimationValue vp, vc, vn;
+        const bool okP = posTrack->evaluate(lastEvaluationTimeSeconds_ - h, vp);
+        const bool okC = posTrack->evaluate(lastEvaluationTimeSeconds_, vc);
+        const bool okN = posTrack->evaluate(lastEvaluationTimeSeconds_ + h, vn);
+        if (okP && okC && okN) {
+            glm::vec3 d0 = vc.vec3() - vp.vec3();
+            glm::vec3 d1 = vn.vec3() - vc.vec3();
+            if (glm::dot(d0, d0) > 1e-8f && glm::dot(d1, d1) > 1e-8f) {
+                d0 = glm::normalize(d0);
+                d1 = glm::normalize(d1);
+                const float signedAngle = std::atan2(
+                    glm::dot(glm::cross(d0, d1), glm::normalize(cfg.up)),
+                    glm::dot(d0, d1));
+                const float bankDeg = std::clamp(
+                    glm::degrees(signedAngle) * cfg.bankStrength * 2.0f, -45.0f, 45.0f);
+                if (std::fabs(bankDeg) > 1e-4f) {
+                    const glm::vec3 fwd = glm::normalize(orient * glm::vec3(0.0f, 0.0f, -1.0f));
+                    orient = glm::normalize(glm::angleAxis(glm::radians(bankDeg), fwd) * orient);
+                }
+            }
+        }
+    }
+    if (auto itShake = values.find("camera.shake"); itShake != values.end())
+        pos += itShake->second.vec3();
+    app_->camera.setPose(pos, orient);
+    applyCameraFov(values);
+}
+
+void AnimationStudioController::applyValues(const std::unordered_map<std::string, AnimationValue>& values) {
+    if (!app_) return;
+    // Weather selection changes first (they rewrite weather-driven blocks),
+    // then explicit environment/light/camera tracks override the result.
+    if (const auto it = values.find("environment.timeOfDay"); it != values.end() && app_->activeWeather_) {
+        const int idx = std::clamp(static_cast<int>(std::lround(it->second.component(0))),
+                                   0, static_cast<int>(weather::TimeOfDay::Count) - 1);
+        const auto target = static_cast<weather::TimeOfDay>(idx);
+        if (app_->activeWeather_->timeOfDay() != target) {
+            app_->activeWeather_->setTimeOfDay(target);
+            app_->activeWeather_->applyImmediately();
+        }
+    }
+    if (const auto it = values.find("environment.season"); it != values.end() && app_->activeWeather_) {
+        const int idx = std::clamp(static_cast<int>(std::lround(it->second.component(0))),
+                                   0, static_cast<int>(weather::Season::Count) - 1);
+        const auto target = static_cast<weather::Season>(idx);
+        if (app_->activeWeather_->season() != target) {
+            app_->activeWeather_->setSeason(target);
+            app_->activeWeather_->applyImmediately();
+        }
+    }
+    if (const auto it = values.find("environment.weatherPreset"); it != values.end() && app_->activeWeather_) {
+        const int idx = std::clamp(static_cast<int>(std::lround(it->second.component(0))),
+                                   0, static_cast<int>(weather::Preset::Count) - 1);
+        const auto target = static_cast<weather::Preset>(idx);
+        if (app_->activeWeather_->preset() != target) {
+            app_->activeWeather_->setPreset(target);
+            app_->activeWeather_->applyImmediately();
+        }
+    }
+
+    bool waterChanged = false;
+    for (const auto& [id, value] : values) {
+        if (id.rfind("camera.", 0) == 0) continue;
+        if (id == "environment.timeOfDay" || id == "environment.season" ||
+            id == "environment.weatherPreset") continue;
+        if (id == "sun.direction" || id == "light.default.direction") {
+            if (lighting::DirectionalLight* sun = app_->activeDirectionalLight()) {
+                glm::vec3 d = value.vec3();
+                if (glm::dot(d, d) > 1e-10f) sun->setDirection(glm::normalize(d));
+            }
+            continue;
+        }
+        if (id == "environment.sunElevation" || id == "environment.sunAzimuth") {
+            if (lighting::DirectionalLight* sun = app_->activeDirectionalLight()) {
+                float az = 0.0f, elev = 0.0f;
+                sun->getHorizonSpherical(az, elev);
+                if (id == "environment.sunElevation") elev = value.component(0);
+                else az = value.component(0);
+                sun->setFromHorizonSpherical(az, elev);
+            }
+            continue;
+        }
+        if (app_->sceneRenderer) {
+            AtmosphereSettings& atmo = app_->sceneRenderer->getAtmosphereSettings();
+            CloudSettings& clouds = app_->sceneRenderer->getCloudSettings();
+            SkySettings& sky = app_->sceneRenderer->getSkySettings();
+            if (id == "environment.atmosphere.density") { atmo.density = value.component(0); continue; }
+            if (id == "environment.atmosphere.distanceDensity") { atmo.distanceDensity = value.component(0); continue; }
+            if (id == "environment.atmosphere.color") { atmo.color = value.vec3(); continue; }
+            if (id == "environment.atmosphere.scattering") { atmo.scatteringScale = value.component(0); continue; }
+            if (id == "environment.sky.warmth") { sky.warmth = value.component(0); continue; }
+            if (id == "environment.sky.horizonColor") { sky.horizonColor = value.vec3(); continue; }
+            if (id == "environment.sky.zenithColor") { sky.zenithColor = value.vec3(); continue; }
+            if (id == "environment.clouds.coverage") { clouds.lowCoverage = value.component(0); continue; }
+            if (id == "environment.clouds.midCoverage") { clouds.midCoverage = value.component(0); continue; }
+            if (id == "environment.clouds.highCoverage") { clouds.highCoverage = value.component(0); continue; }
+            if (id == "environment.clouds.timeScale") { clouds.timeScale = value.component(0); continue; }
+            if (id == "environment.clouds.windResponse") { clouds.windResponse = value.component(0); continue; }
+            if (id == "environment.clouds.exposure") { clouds.exposure = value.component(0); continue; }
+        }
+        if (app_->sceneRenderer && app_->sceneRenderer->vegetationRenderer) {
+            weather::WindSettings& wind = app_->sceneRenderer->vegetationRenderer->getWindSettings();
+            if (id == "environment.wind.speed") { wind.speed = value.component(0); continue; }
+            if (id == "environment.wind.amplitude") { wind.fbmAmplitude = value.component(0); continue; }
+        }
+        if (!app_->waterParams.empty()) {
+            if (id == "environment.water.color") {
+                for (WaterSettings& w : app_->waterParams) w.waterColor = value.vec3();
+                waterChanged = true; continue;
+            }
+            if (id == "environment.water.waveAmplitude") {
+                for (WaterSettings& w : app_->waterParams) w.waveAmplitude = value.component(0);
+                waterChanged = true; continue;
+            }
+            if (id == "environment.water.waveSpeed") {
+                for (WaterSettings& w : app_->waterParams) w.waveSpeed = value.component(0);
+                waterChanged = true; continue;
+            }
+        }
+        if (id == "settings.raycastPixelSize") { app_->settings.raycastPixelSize = value.intValue(); continue; }
+        if (id == "settings.sdfMaxSteps") { app_->settings.sdfMaxSteps = value.intValue(); continue; }
+        if (id == "settings.sdfSmokeSamples") { app_->settings.sdfSmokeSamples = value.intValue(); continue; }
+        if (id == "settings.shadows") { app_->settings.enableShadows = value.boolValue(); continue; }
+        if (id == "settings.reflections") { app_->settings.enableReflections = value.boolValue(); continue; }
+        if (id == "settings.refractions") { app_->settings.enableRefractions = value.boolValue(); continue; }
+        if (id == "settings.clouds") { app_->settings.cloudsEnabled = value.boolValue(); continue; }
+        if (id == "settings.vegetation") {
+            const bool on = value.boolValue();
+            app_->settings.grassMode = on ? Settings::GrassMode::Bladed : Settings::GrassMode::None;
+            app_->settings.vegetationEnabled = on;
+            continue;
+        }
+        if (id == "settings.debugMode") { app_->settings.debugMode = value.intValue(); continue; }
+        if (id == "settings.exposure" && app_->sceneRenderer) {
+            app_->sceneRenderer->getCloudSettings().exposure = value.component(0);
+            continue;
+        }
+        const std::vector<std::string> parts = splitId(id);
+        if (parts.size() == 3 && parts[0] == "light") {
+            int lightId = 0;
+            if (!parseIndex(parts[1], lightId)) continue;
+            lighting::LightCollection* lights = app_->activeLightCollection();
+            if (!lights) continue;
+            lighting::Light* light = lights->find(static_cast<uint32_t>(lightId));
+            if (!light) continue;
+            if (parts[2] == "intensity") {
+                if (light->type() == lighting::LightType::Directional)
+                    static_cast<lighting::DirectionalLight*>(light)->setIntensity(value.component(0));
+                else
+                    static_cast<lighting::PointLight*>(light)->setIntensity(value.component(0));
+            } else if (parts[2] == "color") {
+                if (light->type() == lighting::LightType::Directional)
+                    static_cast<lighting::DirectionalLight*>(light)->setColor(value.vec3());
+                else
+                    static_cast<lighting::PointLight*>(light)->setColor(value.vec3());
+            } else if (parts[2] == "direction" && light->type() == lighting::LightType::Directional) {
+                glm::vec3 d = value.vec3();
+                if (glm::dot(d, d) > 1e-10f)
+                    static_cast<lighting::DirectionalLight*>(light)->setDirection(glm::normalize(d));
+            } else if (parts[2] == "position" && light->type() == lighting::LightType::Point) {
+                static_cast<lighting::PointLight*>(light)->setPosition(value.vec3());
+            }
+            continue;
+        }
+        if (parts.size() == 3 && parts[0] == "layer" && parts[2] == "visible") {
+            int layerId = 0;
+            if (!parseIndex(parts[1], layerId) || !app_->world) continue;
+            if (Layer* layer = app_->world->activeScene().findLayer(layerId)) {
+                const bool enabled = value.boolValue();
+                if (layer->enabled() != enabled) {
+                    layer->setEnabled(enabled);
+                    app_->raymarchDirty_ = true;
+                    app_->raymarchDirtyTime_ = 1.0f;
+                }
+            }
+            continue;
+        }
+        if (parts.size() == 3 && parts[0] == "procedural" && app_->proceduralMaterials_ &&
+            app_->proceduralMaterials_->ready()) {
+            int base = 0;
+            if (!parseIndex(parts[1], base) || base < 0 ||
+                base >= static_cast<int>(app_->proceduralMaterials_->baseCount()))
+                continue;
+            ProceduralTextureSettings& s = app_->proceduralMaterials_->settings(static_cast<uint32_t>(base));
+            bool changed = false;
+            if (parts[2] == "roughness") { changed = s.roughness != value.component(0); s.roughness = value.component(0); }
+            else if (parts[2] == "metallic") { changed = s.metallic != value.component(0); s.metallic = value.component(0); }
+            else if (parts[2] == "wetness") { changed = s.wetness != value.component(0); s.wetness = value.component(0); }
+            else if (parts[2] == "primaryColor") { changed = s.primaryColor != value.vec3(); s.primaryColor = value.vec3(); }
+            if (changed) app_->proceduralMaterials_->notifyEdited(static_cast<uint32_t>(base));
+            continue;
+        }
+    }
+    if (waterChanged && app_->sceneRenderer && app_->sceneRenderer->waterRenderer) {
+        for (size_t i = 0; i < app_->waterParams.size(); ++i)
+            app_->sceneRenderer->waterRenderer->updateGPUParamsForLayer(
+                static_cast<uint32_t>(i), app_->waterParams[i]);
+    }
+    applyCameraValue(values);
+}
+
+// ── Audio ───────────────────────────────────────────────────────────────────
+
+bool AnimationStudioController::importAudioFile(const std::string& path, std::string* error) {
+    if (path.empty()) {
+        if (error) *error = "audio path is empty";
+        return false;
+    }
+    if (!AudioClipDecoder::ffmpegAvailable()) {
+        if (error) *error = "FFmpeg is unavailable in this build; audio import needs FFmpeg";
+        return false;
+    }
+    AudioClip clip;
+    clip.path = path;
+    const std::filesystem::path p(path);
+    clip.name = p.filename().string();
+    double duration = 0.0;
+    std::vector<float> peaks;
+    if (!AudioClipDecoder::extractWaveform(path, 256, peaks, duration, error))
+        return false;
+    clip.duration = duration;
+    clip.trimEnd = duration;
+    clip.waveformPeaks = std::move(peaks);
+    if (project_.audioTracks.empty()) {
+        AudioTrack track;
+        track.name = "Audio";
+        project_.audioTracks.push_back(std::move(track));
+    }
+    project_.audioTracks[0].clips.push_back(std::move(clip));
+    statusMessage_ = "Imported audio: " + path;
+    return true;
+}
+
+void AnimationStudioController::refreshAudioWaveforms() {
+    if (!AudioClipDecoder::ffmpegAvailable()) return;
+    for (AudioTrack& track : project_.audioTracks) {
+        for (AudioClip& clip : track.clips) {
+            if (!clip.waveformPeaks.empty() || clip.path.empty()) continue;
+            double duration = clip.duration;
+            std::vector<float> peaks;
+            std::string err;
+            if (AudioClipDecoder::extractWaveform(clip.path, 256, peaks, duration, &err)) {
+                clip.waveformPeaks = std::move(peaks);
+                if (clip.duration <= 0.0) clip.duration = duration;
+                if (clip.trimEnd < 0.0 || clip.trimEnd > duration) clip.trimEnd = duration;
+            }
+        }
+    }
+}
+
+// ── Render settings / quality presets ───────────────────────────────────────
+
+void AnimationStudioController::applyRenderSettingsOverrides(const RenderSettings& rs) {
+    if (!app_) return;
+    Settings& s = app_->settings;
+    switch (rs.qualityPreset) {
+        case RenderQualityPreset::Preview:
+            s.raycastPixelSize = 4;
+            s.sdfMaxSteps = 32;
+            s.sdfSmokeSamples = 6;
+            s.shadowMaxSteps = 32;
+            s.vegetationRenderScale = 0.5f;
+            break;
+        case RenderQualityPreset::Standard:
+            s.raycastPixelSize = 2;
+            s.sdfMaxSteps = 64;
+            s.sdfSmokeSamples = 8;
+            s.shadowMaxSteps = 64;
+            s.vegetationRenderScale = 1.0f;
+            break;
+        case RenderQualityPreset::HighQuality:
+            s.raycastPixelSize = 1;
+            s.sdfMaxSteps = 128;
+            s.sdfSmokeSamples = 10;
+            s.shadowMaxSteps = 128;
+            s.vegetationRenderScale = 1.0f;
+            break;
+        case RenderQualityPreset::Ultra:
+            s.raycastPixelSize = 1;
+            s.sdfMaxSteps = 256;
+            s.sdfSmokeSamples = 12;
+            s.shadowMaxSteps = 192;
+            s.vegetationRenderScale = 1.0f;
+            break;
+        case RenderQualityPreset::Custom:
+            break;
+    }
+    if (rs.overrideRaycastPixelSize > 0) s.raycastPixelSize = std::clamp(rs.overrideRaycastPixelSize, 1, 8);
+    if (rs.overrideSdfMaxSteps > 0) s.sdfMaxSteps = std::clamp(rs.overrideSdfMaxSteps, 16, 256);
+    if (rs.overrideSdfSmokeSamples > 0) s.sdfSmokeSamples = std::clamp(rs.overrideSdfSmokeSamples, 4, 12);
+    if (rs.overrideShadowMaxSteps > 0) s.shadowMaxSteps = std::clamp(rs.overrideShadowMaxSteps, 1, 256);
+    if (rs.overrideVegetationRenderScalePercent > 0)
+        s.vegetationRenderScale = std::clamp(rs.overrideVegetationRenderScalePercent / 100.0f, 0.25f, 1.0f);
+    if (rs.overrideReflections >= 0) s.enableReflections = rs.overrideReflections != 0;
+    if (rs.overrideRefractions >= 0) s.enableRefractions = rs.overrideRefractions != 0;
+    if (rs.overrideShadows >= 0) s.enableShadows = rs.overrideShadows != 0;
+    if (rs.overrideClouds >= 0) s.cloudsEnabled = rs.overrideClouds != 0;
+    if (rs.overrideVegetation >= 0) {
+        s.grassMode = rs.overrideVegetation != 0 ? Settings::GrassMode::Bladed : Settings::GrassMode::None;
+        s.vegetationEnabled = rs.overrideVegetation != 0;
+    }
+    if (rs.overrideRayMarching >= 0) s.rayMarchingEnabled = rs.overrideRayMarching != 0;
+    if (app_->sceneRenderer) {
+        CloudSettings& clouds = app_->sceneRenderer->getCloudSettings();
+        if (rs.overrideCloudRaymarchSteps > 0)
+            clouds.raymarchSteps = std::clamp(rs.overrideCloudRaymarchSteps, 4, 32);
+        else if (rs.qualityPreset == RenderQualityPreset::Preview) clouds.raymarchSteps = 6;
+        else if (rs.qualityPreset == RenderQualityPreset::Ultra) clouds.raymarchSteps = 16;
+        if (rs.overrideCloudLightSteps > 0)
+            clouds.lightSteps = std::clamp(rs.overrideCloudLightSteps, 2, 8);
+        else if (rs.qualityPreset == RenderQualityPreset::Preview) clouds.lightSteps = 2;
+        else if (rs.qualityPreset == RenderQualityPreset::Ultra) clouds.lightSteps = 5;
+        app_->sceneRenderer->setVegetationRenderScale(s.vegetationRenderScale);
+    }
+    s.debugMode = std::clamp(rs.debugPass, 0, 300);
+}
+
+// ── Offline render pipeline ─────────────────────────────────────────────────
+
+bool AnimationStudioController::ffmpegAvailable() const {
+    return Mp4Encoder::ffmpegAvailable();
+}
+
+bool AnimationStudioController::animationCameraPose(glm::vec3& position,
+                                                    glm::quat& orientation) const {
+    if (!app_) return false;
+    position = app_->camera.getPosition();
+    orientation = app_->camera.getOrientation();
+    return true;
+}
+
+bool AnimationStudioController::animationCameraViewProjection(glm::mat4& viewProjection) const {
+    if (!app_) return false;
+    viewProjection = app_->camera.getViewProjectionMatrix();
+    return true;
+}
+
+AnimationStudioController::RenderPlan
+AnimationStudioController::buildRenderPlan(const RenderSettings& settings) const {
+    RenderPlan plan;
+    plan.settings = settings;
+    plan.outputDirectory = settings.outputDirectory.empty() ? "animation_output" : settings.outputDirectory;
+    plan.manifestPath = settings.manifestPath.empty()
+        ? resolvePath(plan.outputDirectory, "manifest.json")
+        : resolvePath(plan.outputDirectory, settings.manifestPath);
+    plan.videoPath = settings.videoPath.empty()
+        ? resolvePath(plan.outputDirectory, "animation.mp4")
+        : resolvePath(plan.outputDirectory, settings.videoPath);
+    // The encoder receives the resolved absolute/relative-to-CWD video path.
+    plan.settings.videoPath = plan.videoPath;
+    plan.settings.manifestPath = plan.manifestPath;
+    const double dur = project_.combinedDuration() > 0.0
+        ? project_.combinedDuration() : project_.durationSeconds;
+    const int64_t num = project_.frameRateNumerator;
+    const int64_t den = project_.frameRateDenominator;
+    const double fps = project_.frameRate();
+    const int totalAll = std::max(0, static_cast<int>(std::ceil(dur * fps - 1e-9)));
+    int start = settings.frameStart >= 0 ? std::min(settings.frameStart, std::max(0, totalAll - 1)) : 0;
+    int end = settings.frameEnd >= 0 ? std::min(settings.frameEnd, std::max(0, totalAll - 1)) : std::max(0, totalAll - 1);
+    if (totalAll == 0) { start = 0; end = -1; }
+    if (end < start) { end = start; }
+    plan.startFrame = start;
+    plan.endFrame = end;
+    plan.totalFrames = totalAll > 0 ? (end - start + 1) : 0;
+    plan.frameDurationSeconds = static_cast<double>(den) / static_cast<double>(std::max<int64_t>(1, num));
+    plan.effectiveSamples = settings.motionBlur
+        ? std::clamp(settings.temporalSamples, 1, 16) : 1;
+    const double shutterAngle = std::clamp(settings.shutterAngleDeg, 0.0f, 360.0f);
+    plan.shutterSeconds = (shutterAngle / 360.0) * plan.frameDurationSeconds;
+    return plan;
+}
+
+uint64_t AnimationStudioController::computeRenderSettingsHash(const RenderSettings& s) const {
+    uint64_t h = 1469598103934665603ull;
+    h = hashMix(h, static_cast<uint64_t>(s.outputMode));
+    h = hashMix(h, static_cast<uint64_t>(s.imageFormat));
+    h = hashMix(h, static_cast<uint64_t>(s.videoCodec));
+    h = hashMix(h, s.streamingEncode ? 1u : 0u);
+    h = hashMix(h, static_cast<uint64_t>(s.qualityPreset));
+    h = hashMix(h, static_cast<uint64_t>(std::max(1, s.temporalSamples)));
+    h = hashMix(h, s.motionBlur ? 1u : 0u);
+    h = hashDouble(h, s.shutterAngleDeg);
+    h = hashMix(h, static_cast<uint64_t>(s.crf));
+    h = hashMix(h, static_cast<uint64_t>(s.bitrateKbps));
+    h = hashString(h, s.preset);
+    h = hashMix(h, s.audioEnabled ? 1u : 0u);
+    h = hashMix(h, static_cast<uint64_t>(s.audioBitrateKbps));
+    h = hashMix(h, static_cast<uint64_t>(s.debugPass));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideRaycastPixelSize));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideSdfMaxSteps));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideSdfSmokeSamples));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideShadowMaxSteps));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideVegetationRenderScalePercent));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideCloudRaymarchSteps));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideCloudLightSteps));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideReflections));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideRefractions));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideShadows));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideClouds));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideVegetation));
+    h = hashMix(h, static_cast<uint64_t>(s.overrideRayMarching));
+    return h;
+}
+
+OfflineEncoder::Config AnimationStudioController::buildEncoderConfig(const RenderPlan& plan) const {
+    OfflineEncoder::Config c;
+    c.settings = plan.settings;
+    c.settings.width = plan.settings.width;
+    c.settings.height = plan.settings.height;
+    c.projectName = project_.name;
+    c.sceneIdentity = project_.sceneTitle + "|" + project_.scenePath;
+    c.projectHash = project_.contentHash();
+    c.settingsHash = computeRenderSettingsHash(plan.settings);
+    c.sceneVersion = project_.sceneContentVersion;
+    c.frameRateNumerator = project_.frameRateNumerator;
+    c.frameRateDenominator = project_.frameRateDenominator;
+    c.startFrame = plan.startFrame;
+    c.endFrame = plan.endFrame;
+    c.expectedFrames = plan.totalFrames;
+    c.sequenceDirectory = plan.outputDirectory;
+    c.manifestPath = plan.manifestPath;
+    c.colorSpaceDescription = plan.settings.imageFormat == ImageFormat::Exr
+        ? "linearized sRGB (8-bit display values in half-float EXR)"
+        : "sRGB (Rec.709 primaries, sRGB transfer)";
+    c.audioTracks = project_.audioTracks;
+    c.timelineStartSeconds = static_cast<double>(plan.startFrame) * plan.frameDurationSeconds;
+    return c;
+}
+
+bool AnimationStudioController::startRender() {
+    if (!app_) return false;
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) {
+        statusMessage_ = "A render or MP4 encode is already active";
+        return false;
+    }
+    if (!app_->sceneRenderer || !app_->world) {
+        renderError_ = "Scene is not ready for offline rendering";
+        statusMessage_ = renderError_;
+        return false;
+    }
+    if (previewEnabled_) setPreviewEnabled(false);
+
+    AnimationSequence& seq = project_.activeSequence();
+    RenderSettings settings = seq.renderSettings;
+    if (project_.renderSettings.width != 0 && settings.width == 0) settings.width = project_.renderSettings.width;
+    if (project_.renderSettings.height != 0 && settings.height == 0) settings.height = project_.renderSettings.height;
+    if (settings.width == 0) settings.width = 1280;
+    if (settings.height == 0) settings.height = 720;
+
+    RenderPlan plan = buildRenderPlan(settings);
+    if (plan.totalFrames <= 0) {
+        renderError_ = "Animation duration/frame rate produces zero frames";
+        statusMessage_ = renderError_;
+        return false;
+    }
+    if (plan.settings.outputMode == OutputMode::Mp4) {
+        if (!Mp4Encoder::ffmpegAvailable()) {
+            renderError_ = "FFmpeg is unavailable in this build; MP4 encoding is unavailable. Image sequence export is still available.";
+            statusMessage_ = renderError_;
+            return false;
+        }
+        if ((plan.settings.width & 1u) != 0 || (plan.settings.height & 1u) != 0) {
+            renderError_ = "MP4 output resolution must be even (H.264/H.265 yuv420p)";
+            statusMessage_ = renderError_;
+            return false;
+        }
+        if (!plan.settings.streamingEncode && plan.settings.imageFormat == ImageFormat::Exr) {
+            renderError_ = "Two-stage MP4 encoding reads PNG frames; select PNG or streaming MP4 for EXR";
+            statusMessage_ = renderError_;
+            return false;
+        }
+        if (!Mp4Encoder::codecAvailable(plan.settings.videoCodec)) {
+            renderError_ = "FFmpeg encoder for the selected codec is unavailable";
+            statusMessage_ = renderError_;
+            return false;
+        }
+    }
+
+    syncProjectSceneIdentity();
+    renderError_.clear();
+    renderCancelRequested_ = false;
+    failedOutputFrames_ = 0;
+    submittedOutputFrames_ = 0;
+    skippedOutputFrames_ = 0;
+    completedOutputFrames_ = 0;
+    nextExportOrdinal_ = 0;
+    nextSampleIndex_ = 0;
+    baseSimOrdinal_ = -1;
+    activePlan_ = plan;
+    lastEncodedFrames_ = 0;
+    lastManifestCompleted_ = 0;
+    lastQueueCapacity_ = 0;
+    lastConversionSeconds_ = 0.0;
+    lastOutputDirectory_ = plan.outputDirectory;
+    lastManifestPath_ = plan.manifestPath;
+    lastVideoPath_ = plan.videoPath;
+    statusMessage_ = "Starting offline render...";
+
+    renderSnapshot_ = std::make_unique<AnimationEngineSnapshot>();
+    renderSnapshot_->capture(*app_);
+    if (app_->activeWeather_) app_->activeWeather_->applyImmediately();
+    applyRenderSettingsOverrides(plan.settings);
+    if (app_->sceneRenderer)
+        app_->sceneRenderer->setVegetationRenderScale(app_->settings.vegetationRenderScale);
+
+    app_->deviceWaitIdle();
+    app_->setRenderExtentOverride(plan.settings.width, plan.settings.height);
+    app_->onSwapchainResized(plan.settings.width, plan.settings.height);
+    offlineSessionActive_ = true;
+
+    capture_ = std::make_unique<OfflineFrameCapture>();
+    OfflineFrameCapture::Config ccfg;
+    ccfg.width = plan.settings.width;
+    ccfg.height = plan.settings.height;
+    ccfg.ringSize = static_cast<uint32_t>(std::clamp(plan.settings.readbackRingSize, 1, 3));
+    std::string err;
+    if (!capture_->create(app_, ccfg, &err)) {
+        failRender(err.empty() ? "offline frame capture creation failed" : err);
+        return false;
+    }
+    encoder_ = std::make_unique<OfflineEncoder>();
+    const OfflineEncoder::Config ecfg = buildEncoderConfig(plan);
+    if (!encoder_->start(ecfg, &err)) {
+        failRender(err.empty() ? "encoder start failed" : err);
+        return false;
+    }
+    initialManifest_ = encoder_->manifestSnapshot();
+    initialManifestValid_ = plan.settings.outputMode != OutputMode::Mp4 || !plan.settings.streamingEncode;
+    skipCompletedFrames_ = initialManifestValid_ &&
+        (plan.settings.resume || plan.settings.cacheEnabled);
+
+    renderState_ = RenderState::Rendering;
+    renderStartTime_ = std::chrono::steady_clock::now();
+    lastProgressLogTime_ = renderStartTime_;
+    lastLoggedFrame_ = -1;
+    app_->animationOfflineRenderActive_ = true;
+    app_->deterministicAnimationActive_ = true;
+    app_->deterministicFrameDelta_ = static_cast<float>(plan.frameDurationSeconds);
+    // Deterministic pre-roll: reproduce host-side stateful simulation state
+    // (weather transitions/moon orbit/wind drift accumulators) from frame 0 up
+    // to the requested render start so a direct range render matches the
+    // sequential render of the same frame.
+    if (plan.startFrame > 0) {
+        const int64_t savedFrame = clock_.frame();
+        for (int f = 0; f < plan.startFrame; ++f) {
+            const double t = static_cast<double>(f) * plan.frameDurationSeconds;
+            prepareOutputFrame(f, t);
+        }
+        baseSimOrdinal_ = -1;
+        clock_.setFrame(savedFrame);
+    }
+    std::cout << "[AnimationStudio] offline render start: frames=" << plan.totalFrames
+              << " range=[" << plan.startFrame << "," << plan.endFrame << "] res="
+              << plan.settings.width << "x" << plan.settings.height
+              << " fps=" << project_.frameRateNumerator << "/" << project_.frameRateDenominator
+              << " samples=" << plan.effectiveSamples
+              << " mode=" << outputModeName(plan.settings.outputMode)
+              << (plan.settings.streamingEncode ? " (streaming)" : "")
+              << " quality=" << renderQualityPresetName(plan.settings.qualityPreset)
+              << " out=" << plan.outputDirectory << std::endl;
+    statusMessage_ = "Rendering...";
+    return true;
+}
+
+std::vector<std::string> AnimationStudioController::collectSequenceFiles(
+    const RenderManifest& manifest, int startFrame, int endFrame, std::string* error) const {
+    std::vector<std::string> files;
+    if (endFrame < startFrame) {
+        if (error) *error = "empty frame range";
+        return files;
+    }
+    for (int f = startFrame; f <= endFrame; ++f) {
+        const RenderManifest::Entry* e = manifest.find(f);
+        if (!e || e->status != RenderManifest::Status::Complete || e->filename.empty()) {
+            if (error) *error = "image sequence is missing completed frame " + std::to_string(f);
+            return {};
+        }
+        const std::string path = resolvePath(activePlan_.outputDirectory, e->filename);
+        if (!fileExistsNonEmpty(path)) {
+            if (error) *error = "completed frame file is missing: " + path;
+            return {};
+        }
+        files.push_back(path);
+    }
+    return files;
+}
+
+bool AnimationStudioController::prepareOutputFrame(int outputFrameIndex, double baseTime) {
+    if (!app_) return false;
+    std::unordered_map<std::string, AnimationValue> values;
+    double localTime = 0.0;
+    int seqIndex = 0;
+    project_.evaluateAtTime(baseTime, values, &seqIndex, &localTime);
+    evaluatedSequenceIndex_ = std::max(0, seqIndex);
+    lastEvaluationTimeSeconds_ = localTime;
+    applyValues(values);
+    app_->deterministicAnimationActive_ = true;
+    app_->animationOfflineRenderActive_ = true;
+    app_->deterministicSceneTime_ = static_cast<float>(baseTime);
+    app_->deterministicFrameDelta_ = static_cast<float>(activePlan_.frameDurationSeconds);
+    app_->update(static_cast<float>(activePlan_.frameDurationSeconds));
+    if (app_->videoTextureService)
+        app_->videoTextureService->update(static_cast<float>(activePlan_.frameDurationSeconds));
+    baseSimPreparedForOrdinal_ = true;
+    baseSimOrdinal_ = outputFrameIndex;
+    lastFrameBaseTime_ = baseTime;
+    (void)outputFrameIndex;
+    return true;
+}
+
+void AnimationStudioController::prepareSampleState(double sampleTimeSeconds, int sampleIndex, int sampleCount) {
+    if (!app_) return;
+    if (sampleCount <= 1 && sampleIndex == 0) {
+        // Base simulation update already happened at the output frame time.
+        app_->deterministicSceneTime_ = static_cast<float>(sampleTimeSeconds);
+        return;
+    }
+    std::unordered_map<std::string, AnimationValue> values;
+    double localTime = 0.0;
+    int seqIndex = 0;
+    project_.evaluateAtTime(sampleTimeSeconds, values, &seqIndex, &localTime);
+    evaluatedSequenceIndex_ = std::max(0, seqIndex);
+    lastEvaluationTimeSeconds_ = localTime;
+    applyValues(values);
+    app_->deterministicAnimationActive_ = true;
+    app_->animationOfflineRenderActive_ = true;
+    app_->deterministicSceneTime_ = static_cast<float>(sampleTimeSeconds);
+    app_->deterministicFrameDelta_ = 0.0f;
+    app_->update(0.0f);
+    lastPreparedSampleTimestamp_ = sampleTimeSeconds;
+}
+
+bool AnimationStudioController::submitCompletedFrameToEncoder(
+    const OfflineFrameCapture::CompletedFrame& frame,
+    const std::function<bool()>& shouldCancel, std::string* error) {
+    if (!capture_ || !encoder_) {
+        if (error) *error = "offline capture/encoder is not active";
+        return false;
+    }
+    lastReadbackSeconds_ = frame.readbackSeconds;
+    OfflineFrameJob job;
+    job.outputFrameIndex = frame.outputFrameIndex;
+    job.outputOrdinal = frame.outputOrdinal;
+    job.timestampSeconds = frame.timestampSeconds;
+    job.sampleIndex = frame.sampleIndex;
+    job.sampleCount = frame.sampleCount;
+    job.width = capture_->width();
+    job.height = capture_->height();
+    job.format = capture_->colorFormat();
+    job.pixels = capture_->stagingData(frame.slot);
+    job.sizeBytes = capture_->stagingSize(frame.slot);
+    job.renderSeconds = frame.renderSeconds;
+    job.readbackSeconds = frame.readbackSeconds;
+    OfflineFrameCapture* cap = capture_.get();
+    const uint32_t slot = frame.slot;
+    job.release = [cap, slot]() { cap->releaseStaging(slot); };
+    if (frame.sampleIndex + 1 >= frame.sampleCount)
+        completedOutputFrames_++;
+    return encoder_->submitFrame(std::move(job), shouldCancel, error);
+}
+
+void AnimationStudioController::pollCaptureIntoEncoder() {
+    if (!capture_ || !encoder_) return;
+    OfflineFrameCapture::CompletedFrame frame;
+    while (capture_->pollCompleted(app_, frame)) {
+        std::string err;
+        auto cancelCheck = [this]() {
+            return renderCancelRequested_ || !app_ || !app_->window ||
+                   glfwGetKey(app_->window, GLFW_KEY_ESCAPE) == GLFW_PRESS;
+        };
+        if (!submitCompletedFrameToEncoder(frame, cancelCheck, &err)) {
+            if (renderCancelRequested_ || cancelCheck()) {
+                // cancellation path handled by caller
+            } else {
+                failRender(err.empty() ? "encoder queue rejected frame" : err);
+            }
+            return;
+        }
+    }
+}
+
+void AnimationStudioController::drainCaptureDiscard() {
+    if (!capture_) return;
+    capture_->waitForAllSubmissions(app_);
+    OfflineFrameCapture::CompletedFrame frame;
+    while (capture_->hasPendingSubmission()) {
+        if (capture_->pollCompleted(app_, frame)) {
+            capture_->releaseStaging(frame.slot);
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+}
+
+void AnimationStudioController::restoreInteractiveSession() {
+    if (encoder_) {
+        encoder_->cancel();
+        encoder_.reset();
+    }
+    drainCaptureDiscard();
+    if (capture_) {
+        capture_->destroy(app_);
+        capture_.reset();
+    }
+    if (app_) {
+        app_->deviceWaitIdle();
+        app_->clearRenderExtentOverride();
+        app_->onSwapchainResized(app_->swapchainExtent.width, app_->swapchainExtent.height);
+        if (renderSnapshot_) {
+            renderSnapshot_->restore(*app_);
+            app_->raymarchDirty_ = true;
+            app_->raymarchDirtyTime_ = 1.0f;
+        }
+        app_->deterministicAnimationActive_ = false;
+        app_->animationOfflineRenderActive_ = false;
+        app_->animationFovOverride_ = -1.0f;
+    }
+    renderSnapshot_.reset();
+    offlineSessionActive_ = false;
+    baseSimPreparedForOrdinal_ = false;
+    baseSimOrdinal_ = -1;
+    nextSampleIndex_ = 0;
+}
+
+void AnimationStudioController::failRender(const std::string& error) {
+    renderError_ = error.empty() ? "offline render failed" : error;
+    statusMessage_ = "Render failed: " + renderError_;
+    failedOutputFrames_++;
+    std::cerr << "[AnimationStudio] " << statusMessage_ << std::endl;
+    if (encoder_) {
+        encoder_->cancel();
+        encoder_.reset();
+    }
+    drainCaptureDiscard();
+    if (capture_) {
+        capture_->destroy(app_);
+        capture_.reset();
+    }
+    if (app_) {
+        app_->deviceWaitIdle();
+        app_->clearRenderExtentOverride();
+        app_->onSwapchainResized(app_->swapchainExtent.width, app_->swapchainExtent.height);
+        if (renderSnapshot_) {
+            renderSnapshot_->restore(*app_);
+            app_->raymarchDirty_ = true;
+            app_->raymarchDirtyTime_ = 1.0f;
+        }
+        app_->deterministicAnimationActive_ = false;
+        app_->animationOfflineRenderActive_ = false;
+        app_->animationFovOverride_ = -1.0f;
+    }
+    renderSnapshot_.reset();
+    offlineSessionActive_ = false;
+    renderState_ = RenderState::Idle;
+    renderCancelRequested_ = false;
+}
+
+void AnimationStudioController::launchStage2Encode(const RenderSettings& settings,
+                                                   const std::vector<std::string>& files,
+                                                   double timelineStartSeconds) {
+    if (encodeThread_.joinable()) {
+        if (encodeThreadRunning_.load()) return;
+        encodeThread_.join();
+    }
+    Mp4Encoder::Config cfg;
+    cfg.outputPath = lastVideoPath_.empty()
+        ? resolvePath(lastOutputDirectory_, settings.videoPath)
+        : lastVideoPath_;
+    cfg.width = settings.width;
+    cfg.height = settings.height;
+    cfg.frameRateNumerator = project_.frameRateNumerator;
+    cfg.frameRateDenominator = project_.frameRateDenominator;
+    cfg.codec = settings.videoCodec;
+    cfg.crf = settings.crf;
+    cfg.bitrateKbps = settings.bitrateKbps;
+    cfg.preset = settings.preset;
+    cfg.audioEnabled = settings.audioEnabled;
+    cfg.audioBitrateKbps = settings.audioBitrateKbps;
+    cfg.timelineStartSeconds = timelineStartSeconds;
+    cfg.audioTracks = project_.audioTracks;
+    {
+        std::lock_guard<std::mutex> lk(encodeErrorMutex_);
+        encodeError_.clear();
+    }
+    encodeThreadCancel_.store(false);
+    encodeThreadOk_.store(true);
+    encodeProgress_.store(0);
+    encodeTotal_.store(static_cast<int>(files.size()));
+    encodeThreadRunning_.store(true);
+    encodeThreadFiles_ = files;
+    encodeStartTime_ = std::chrono::steady_clock::now();
+    renderState_ = RenderState::Mp4Stage2;
+    statusMessage_ = "Encoding MP4...";
+    std::cout << "[AnimationStudio] MP4 encode start: frames=" << files.size()
+              << " codec=" << videoCodecName(settings.videoCodec)
+              << " output=" << cfg.outputPath << std::endl;
+    encodeThread_ = std::thread([this, cfg, files]() {
+        std::string err;
+        const bool ok = Mp4Encoder::encodePngFiles(
+            cfg, files,
+            [this](int done, int /*total*/) { encodeProgress_.store(done); },
+            [this]() { return encodeThreadCancel_.load(); },
+            &err);
+        encodeThreadOk_.store(ok);
+        {
+            std::lock_guard<std::mutex> lk(encodeErrorMutex_);
+            encodeError_ = err;
+        }
+        encodeThreadRunning_.store(false);
+    });
+}
+
+bool AnimationStudioController::startEncodeCompletedSequence() {
+    if (!app_) return false;
+    if (renderState_ != RenderState::Idle) {
+        renderError_ = "Another render/encode is active";
+        statusMessage_ = renderError_;
+        return false;
+    }
+    if (!Mp4Encoder::ffmpegAvailable()) {
+        renderError_ = "FFmpeg is unavailable in this build; MP4 encoding is unavailable";
+        statusMessage_ = renderError_;
+        return false;
+    }
+    syncProjectSceneIdentity();
+    RenderSettings settings = project_.activeSequence().renderSettings;
+    if (settings.width == 0) settings.width = 1280;
+    if (settings.height == 0) settings.height = 720;
+    if (settings.imageFormat != ImageFormat::Png) {
+        renderError_ = "Two-stage MP4 encoding requires a PNG image sequence";
+        statusMessage_ = renderError_;
+        return false;
+    }
+    RenderPlan plan = buildRenderPlan(settings);
+    activePlan_ = plan;
+    lastEncodedFrames_ = 0;
+    lastManifestCompleted_ = 0;
+    lastQueueCapacity_ = 0;
+    lastConversionSeconds_ = 0.0;
+    lastOutputDirectory_ = plan.outputDirectory;
+    lastManifestPath_ = plan.manifestPath;
+    lastVideoPath_ = plan.videoPath;
+    RenderManifest manifest;
+    std::string err;
+    if (!manifest.loadFromFile(plan.manifestPath, &err)) {
+        renderError_ = "Cannot load completed manifest: " + err;
+        statusMessage_ = renderError_;
+        return false;
+    }
+    const RenderManifest identity = buildEncoderConfig(plan).settingsHash == 0
+        ? RenderManifest{} : [&]() {
+            RenderManifest m;
+            m.projectHash = project_.contentHash();
+            m.settingsHash = computeRenderSettingsHash(plan.settings);
+            m.sceneVersion = project_.sceneContentVersion;
+            m.width = plan.settings.width;
+            m.height = plan.settings.height;
+            m.outputFormat = imageFormatName(plan.settings.imageFormat);
+            m.frameRateNumerator = project_.frameRateNumerator;
+            m.frameRateDenominator = project_.frameRateDenominator;
+            m.temporalSamples = plan.effectiveSamples;
+            m.motionBlur = plan.settings.motionBlur;
+            m.shutterAngleDeg = plan.settings.shutterAngleDeg;
+            m.startFrame = plan.startFrame;
+            m.endFrame = plan.endFrame;
+            m.qualityPreset = renderQualityPresetName(plan.settings.qualityPreset);
+            return m;
+        }();
+    if (!manifest.sameIdentity(identity)) {
+        renderError_ = "Completed image sequence does not match current project/render settings";
+        statusMessage_ = renderError_;
+        return false;
+    }
+    const std::vector<std::string> files = collectSequenceFiles(manifest, plan.startFrame, plan.endFrame, &err);
+    if (files.empty()) {
+        renderError_ = err.empty() ? "No completed frames found" : err;
+        statusMessage_ = renderError_;
+        return false;
+    }
+    renderError_.clear();
+    launchStage2Encode(plan.settings, files,
+        static_cast<double>(plan.startFrame) * plan.frameDurationSeconds);
+    return true;
+}
+
+void AnimationStudioController::cancelRender() {
+    if (renderState_ == RenderState::Mp4Stage2) {
+        encodeThreadCancel_.store(true);
+        statusMessage_ = "Cancelling MP4 encoding...";
+        return;
+    }
+    if (!offlineSessionActive_ && renderState_ == RenderState::Idle) return;
+    renderCancelRequested_ = true;
+    std::cout << "[AnimationStudio] cancelling offline render\n";
+    // Cancellation finishes encoding the frames already submitted/read back
+    // (so completed work is preserved in the resumable manifest) and does not
+    // submit any further frames. If the encoder failed, drop it instead.
+    if (encoder_ && capture_) {
+        std::string flushError;
+        bool flushOk = true;
+        auto noCancel = []() { return false; };
+        if (!capture_->hasPendingSubmission()) {
+            // Wait briefly for in-flight GPU readbacks, then encode them.
+        }
+        capture_->waitForAllSubmissions(app_);
+        OfflineFrameCapture::CompletedFrame frame;
+        while (flushOk && capture_->hasPendingSubmission()) {
+            if (capture_->pollCompleted(app_, frame)) {
+                if (!submitCompletedFrameToEncoder(frame, noCancel, &flushError)) {
+                    flushOk = false;
+                    break;
+                }
+            } else {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        }
+        if (flushOk) {
+            const bool finished = encoder_->finish(&flushError);
+            const OfflineEncoder::Stats st = encoder_->stats();
+            lastEncodedFrames_ = st.encodedFrames;
+            lastManifestCompleted_ = st.completedManifestFrames;
+            const RenderManifest manifest = encoder_->manifestSnapshot();
+            lastManifestCompleted_ = static_cast<uint64_t>(manifest.completedCount());
+            if (!finished)
+                std::cerr << "[AnimationStudio] cancel flush failed: " << flushError << "\n";
+        }
+    } else if (encoder_) {
+        encoder_->cancel();
+    }
+    encoder_.reset();
+    drainCaptureDiscard();
+    if (capture_) {
+        capture_->destroy(app_);
+        capture_.reset();
+    }
+    if (app_) {
+        app_->deviceWaitIdle();
+        app_->clearRenderExtentOverride();
+        app_->onSwapchainResized(app_->swapchainExtent.width, app_->swapchainExtent.height);
+        if (renderSnapshot_) {
+            renderSnapshot_->restore(*app_);
+            app_->raymarchDirty_ = true;
+            app_->raymarchDirtyTime_ = 1.0f;
+        }
+        app_->deterministicAnimationActive_ = false;
+        app_->animationOfflineRenderActive_ = false;
+        app_->animationFovOverride_ = -1.0f;
+    }
+    renderSnapshot_.reset();
+    offlineSessionActive_ = false;
+    renderState_ = RenderState::Idle;
+    renderCancelRequested_ = false;
+    nextSampleIndex_ = 0;
+    statusMessage_ = "Render cancelled";
+    std::cout << "[AnimationStudio] render cancelled (completed frames remain resumable in manifest; completed="
+              << lastManifestCompleted_ << ")\n";
+}
+
+void AnimationStudioController::logProgressIfNeeded() {
+    if (!encoder_) return;
+    const OfflineEncoder::Stats st = encoder_->stats();
+    const int frame = nextExportOrdinal_ > 0 ? activePlan_.startFrame + nextExportOrdinal_ - 1 : activePlan_.startFrame;
+    const auto now = std::chrono::steady_clock::now();
+    const double sinceLog = std::chrono::duration<double>(now - lastProgressLogTime_).count();
+    if (frame != lastLoggedFrame_ && (sinceLog >= 1.0 || frame % 30 == 0 ||
+        nextExportOrdinal_ >= activePlan_.totalFrames)) {
+        const double elapsed = std::chrono::duration<double>(now - renderStartTime_).count();
+        std::cout << "[AnimationStudio] progress frame " << (frame - activePlan_.startFrame + 1)
+                  << "/" << activePlan_.totalFrames
+                  << " submitted=" << submittedOutputFrames_
+                  << " encoded=" << st.encodedFrames
+                  << " skipped=" << skippedOutputFrames_
+                  << " queue=" << st.queueOccupancy << "/" << st.queueCapacity
+                  << " ring=" << (capture_ ? capture_->pendingSubmissions() : 0)
+                  << " lastRender=" << lastRenderSeconds_ * 1000.0 << "ms"
+                  << " lastReadback=" << lastReadbackSeconds_ * 1000.0 << "ms"
+                  << " lastEncode=" << st.lastEncodeSeconds * 1000.0 << "ms"
+                  << " elapsed=" << elapsed << "s"
+                  << std::endl;
+        lastProgressLogTime_ = now;
+        lastLoggedFrame_ = frame;
+    }
+}
+
+bool AnimationStudioController::driveOfflineFrame() {
+    if (!app_) return false;
+    if (renderState_ == RenderState::Idle) return false;
+    if (renderState_ == RenderState::Mp4Stage2) {
+        pollBackgroundJobs();
+        return false;
+    }
+    if (renderCancelRequested_) {
+        cancelRender();
+        return true;
+    }
+    if (app_->window &&
+        glfwGetKey(app_->window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
+        cancelRender();
+        return true;
+    }
+
+    if (renderState_ == RenderState::Rendering) {
+        pollCaptureIntoEncoder();
+        if (renderState_ != RenderState::Rendering) return true;
+        const OfflineEncoder::Stats st = encoder_->stats();
+        if (st.failed) {
+            failRender(st.lastError);
+            return true;
+        }
+        if (nextExportOrdinal_ >= activePlan_.totalFrames) {
+            renderState_ = RenderState::Draining;
+            return true;
+        }
+        const uint32_t ringSize = capture_ ? capture_->ringSize() : 1;
+        const uint32_t slot = static_cast<uint32_t>(app_->getCurrentFrame());
+        if (capture_->pendingSubmissions() >= ringSize || capture_->isSlotInUse(slot)) {
+            // Controlled backpressure: wait for a free ring slot / encoder
+            // queue slot; never drop frames.
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            return true;
+        }
+        const int outputFrameIndex = activePlan_.startFrame + nextExportOrdinal_;
+        const double baseTime = static_cast<double>(outputFrameIndex) *
+            activePlan_.frameDurationSeconds;
+        const int sampleCount = activePlan_.effectiveSamples;
+        const int sampleIndex = nextSampleIndex_;
+
+        // Resume/cache: skip frames already complete in the matching manifest.
+        if (sampleIndex == 0 && skipCompletedFrames_ &&
+            initialManifest_.isComplete(outputFrameIndex)) {
+            const RenderManifest::Entry* entry = initialManifest_.find(outputFrameIndex);
+            const std::string path = entry
+                ? resolvePath(activePlan_.outputDirectory, entry->filename) : std::string();
+            if (entry && entry->status == RenderManifest::Status::Complete &&
+                !entry->filename.empty() && fileExistsNonEmpty(path)) {
+                if (baseSimOrdinal_ != outputFrameIndex)
+                    prepareOutputFrame(outputFrameIndex, baseTime);
+                nextExportOrdinal_++;
+                skippedOutputFrames_++;
+                lastEncodeSeconds_ = encoder_->stats().lastEncodeSeconds;
+                logProgressIfNeeded();
+                return true;
+            }
+        }
+
+        if (baseSimOrdinal_ != outputFrameIndex) {
+            prepareOutputFrame(outputFrameIndex, baseTime);
+            baseSimOrdinal_ = outputFrameIndex;
+            nextSampleIndex_ = 0;
+        }
+        const int curSampleIndex = nextSampleIndex_;
+        double sampleTime = baseTime;
+        if (sampleCount > 1) {
+            const double f = (static_cast<double>(curSampleIndex) + 0.5) / sampleCount - 0.5;
+            sampleTime = std::max(0.0, baseTime + f * activePlan_.shutterSeconds);
+        }
+        prepareSampleState(sampleTime, curSampleIndex, sampleCount);
+
+        std::string err;
+        std::string stageError;
+        auto cancelCheck = [this]() {
+            return renderCancelRequested_ || !app_ || !app_->window ||
+                   glfwGetKey(app_->window, GLFW_KEY_ESCAPE) == GLFW_PRESS;
+        };
+        if (!capture_->acquireSlot(app_, slot, cancelCheck, &err)) {
+            if (cancelCheck()) { cancelRender(); return true; }
+            failRender(err);
+            return true;
+        }
+        VkCommandBuffer cmd = capture_->beginRecord(app_, slot, &err);
+        if (cmd == VK_NULL_HANDLE) {
+            failRender(err.empty() ? "offline command buffer begin failed" : err);
+            return true;
+        }
+        const auto unitStart = std::chrono::steady_clock::now();
+        // preRenderPass records UBO/Wind/SDF compute work and launches the
+        // async scene pass command buffers using the offline frame slot index.
+        app_->preRenderPass(cmd);
+
+        VkClearValue clearColor{};
+        clearColor.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+        VkClearValue clearDepth{};
+        clearDepth.depthStencil = {1.0f, 0};
+        VkRenderingAttachmentInfo colorAtt{};
+        colorAtt.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        colorAtt.imageView = capture_->colorView(slot);
+        colorAtt.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colorAtt.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        colorAtt.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        colorAtt.clearValue = clearColor;
+        VkRenderingAttachmentInfo depthAtt{};
+        depthAtt.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        depthAtt.imageView = capture_->depthView(slot);
+        depthAtt.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        depthAtt.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depthAtt.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depthAtt.clearValue = clearDepth;
+        VkRenderingInfo ri{};
+        ri.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+        ri.renderArea.offset = {0, 0};
+        ri.renderArea.extent = {activePlan_.settings.width, activePlan_.settings.height};
+        ri.layerCount = 1;
+        ri.colorAttachmentCount = 1;
+        ri.pColorAttachments = &colorAtt;
+        ri.pDepthAttachment = &depthAtt;
+        vkCmdBeginRendering(cmd, &ri);
+        app_->drawSceneComposite(cmd);
+        vkCmdEndRendering(cmd);
+        const double recordSeconds = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - unitStart).count();
+        lastRenderSeconds_ = recordSeconds;
+
+        OfflineFrameCapture::CompletedFrame meta;
+        meta.slot = slot;
+        meta.outputFrameIndex = static_cast<uint32_t>(outputFrameIndex);
+        meta.outputOrdinal = static_cast<uint32_t>(nextExportOrdinal_);
+        meta.sampleIndex = static_cast<uint32_t>(curSampleIndex);
+        meta.sampleCount = static_cast<uint32_t>(sampleCount);
+        meta.timestampSeconds = baseTime;
+        meta.renderSeconds = recordSeconds;
+        if (!capture_->submitSlot(app_, slot, meta, recordSeconds, &err)) {
+            failRender(err.empty() ? "offline frame submission failed" : err);
+            return true;
+        }
+        app_->advanceOfflineFrameSlot();
+
+        nextSampleIndex_++;
+        if (nextSampleIndex_ >= sampleCount) {
+            nextSampleIndex_ = 0;
+            nextExportOrdinal_++;
+            submittedOutputFrames_++;
+            logProgressIfNeeded();
+        }
+        return true;
+    }
+
+    if (renderState_ == RenderState::Draining) {
+        pollCaptureIntoEncoder();
+        if (renderState_ != RenderState::Draining) return true;
+        if (capture_->hasPendingSubmission()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            return true;
+        }
+        // All GPU readbacks have been queued to the encoder worker; drain it.
+        std::string err;
+        const bool ok = encoder_->finish(&err);
+        if (!ok) {
+            failRender(err.empty() ? "encoder failed" : err);
+            return true;
+        }
+        const OfflineEncoder::Stats st = encoder_->stats();
+        completedOutputFrames_ = st.encodedFrames;
+        lastEncodedFrames_ = st.encodedFrames;
+        lastManifestCompleted_ = st.completedManifestFrames;
+        lastEncodeSeconds_ = st.lastEncodeSeconds;
+        lastConversionSeconds_ = st.lastConversionSeconds;
+        lastQueueCapacity_ = st.queueCapacity;
+        RenderManifest manifest = encoder_->manifestSnapshot();
+        lastManifestCompleted_ = static_cast<uint64_t>(manifest.completedCount());
+        const RenderSettings settings = activePlan_.settings;
+        const RenderPlan plan = activePlan_;
+        const double elapsed = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - renderStartTime_).count();
+
+        // Restore interactive state/targets before optional stage-2 encoding so
+        // the editor is usable while MP4 packets are being encoded.
+        if (encoder_) { encoder_->cancel(); encoder_.reset(); }
+        drainCaptureDiscard();
+        if (capture_) { capture_->destroy(app_); capture_.reset(); }
+        if (app_) {
+            app_->deviceWaitIdle();
+            app_->clearRenderExtentOverride();
+            app_->onSwapchainResized(app_->swapchainExtent.width, app_->swapchainExtent.height);
+            if (renderSnapshot_) renderSnapshot_->restore(*app_);
+            app_->deterministicAnimationActive_ = false;
+            app_->animationOfflineRenderActive_ = false;
+            app_->animationFovOverride_ = -1.0f;
+            app_->raymarchDirty_ = true;
+            app_->raymarchDirtyTime_ = 1.0f;
+        }
+        renderSnapshot_.reset();
+        offlineSessionActive_ = false;
+        baseSimOrdinal_ = -1;
+
+        if (settings.outputMode == OutputMode::Mp4 && !settings.streamingEncode) {
+            std::string listError;
+            const std::vector<std::string> files = collectSequenceFiles(
+                manifest, plan.startFrame, plan.endFrame, &listError);
+            if (files.empty()) {
+                failedOutputFrames_++;
+                renderError_ = listError.empty() ? "image sequence incomplete" : listError;
+                statusMessage_ = "Render failed: " + renderError_;
+                renderState_ = RenderState::Idle;
+                return true;
+            }
+            statusMessage_ = "Image sequence complete; encoding MP4...";
+            std::cout << "[AnimationStudio] image sequence complete in " << elapsed
+                      << "s; starting MP4 encode" << std::endl;
+            launchStage2Encode(settings, files,
+                static_cast<double>(plan.startFrame) * plan.frameDurationSeconds);
+        } else {
+            renderState_ = RenderState::Idle;
+            statusMessage_ = "Render complete";
+            std::cout << "[AnimationStudio] render complete: frames=" << plan.totalFrames
+                      << " elapsed=" << elapsed << "s"
+                      << " skipped=" << skippedOutputFrames_
+                      << " output=" << plan.outputDirectory << std::endl;
+        }
+        return true;
+    }
+    return false;
+}
+
+bool AnimationStudioController::renderActive() const {
+    return renderState_ == RenderState::Rendering || renderState_ == RenderState::Draining;
+}
+
+bool AnimationStudioController::mp4Encoding() const {
+    return renderState_ == RenderState::Mp4Stage2 || encodeThreadRunning_.load();
+}
+
+bool AnimationStudioController::applyActiveSequenceAtTime(double localTimeSeconds, float sceneTimeSeconds) {
+    if (!app_) return false;
+    evaluatedSequenceIndex_ = project_.activeSequenceIndex;
+    lastEvaluationTimeSeconds_ = localTimeSeconds;
+    std::unordered_map<std::string, AnimationValue> values;
+    project_.activeSequence().evaluate(localTimeSeconds, values);
+    applyValues(values);
+    app_->deterministicSceneTime_ = sceneTimeSeconds;
+    return true;
+}
+
+AnimationStudioController::Diagnostics AnimationStudioController::diagnostics() const {
+    Diagnostics d;
+    d.state = renderState_;
+    d.renderActive = renderState_ == RenderState::Rendering || renderState_ == RenderState::Draining;
+    d.mp4Encoding = renderState_ == RenderState::Mp4Stage2;
+    d.offlineSessionActive = offlineSessionActive_;
+    d.previewEnabled = previewEnabled_;
+    d.playing = playing_;
+    d.ffmpegAvailable = Mp4Encoder::ffmpegAvailable();
+    d.currentFrame = static_cast<int>(clock_.frame());
+    d.totalFrames = activePlan_.totalFrames;
+    d.exportStartFrame = activePlan_.startFrame;
+    d.exportEndFrame = activePlan_.endFrame;
+    d.width = activePlan_.settings.width;
+    d.height = activePlan_.settings.height;
+    d.frameRateNumerator = project_.frameRateNumerator;
+    d.frameRateDenominator = project_.frameRateDenominator;
+    d.temporalSamples = activePlan_.effectiveSamples;
+    d.submittedFrames = submittedOutputFrames_;
+    d.skippedFrames = skippedOutputFrames_;
+    d.failedFrames = failedOutputFrames_;
+    d.lastRenderSeconds = lastRenderSeconds_;
+    d.lastReadbackSeconds = lastReadbackSeconds_;
+    d.lastEncodeSeconds = lastEncodeSeconds_;
+    d.outputDirectory = lastOutputDirectory_;
+    d.manifestPath = lastManifestPath_;
+    d.videoPath = lastVideoPath_;
+    d.statusMessage = statusMessage_;
+    d.errorMessage = renderError_;
+    if (encoder_) {
+        const OfflineEncoder::Stats st = encoder_->stats();
+        d.encodedFrames = st.encodedFrames;
+        d.manifestCompletedFrames = st.completedManifestFrames;
+        d.queueOccupancy = st.queueOccupancy;
+        d.queueCapacity = st.queueCapacity;
+        d.lastEncodeSeconds = st.lastEncodeSeconds;
+        d.lastConversionSeconds = st.lastConversionSeconds;
+        d.elapsedSeconds = st.elapsedSeconds;
+        if (d.encodedFrames > 0 && activePlan_.totalFrames > 0) {
+            const double rate = static_cast<double>(d.encodedFrames) / std::max(0.001, st.elapsedSeconds);
+            const double remaining = std::max(0.0, activePlan_.totalFrames - static_cast<double>(d.encodedFrames));
+            d.estimatedRemainingSeconds = rate > 1e-6 ? remaining / rate : 0.0;
+        }
+    } else {
+        d.encodedFrames = lastEncodedFrames_;
+        d.manifestCompletedFrames = lastManifestCompleted_;
+        d.queueCapacity = lastQueueCapacity_;
+        d.lastConversionSeconds = lastConversionSeconds_;
+    }
+    if (capture_) {
+        d.ringOccupancy = capture_->pendingSubmissions();
+        d.ringSize = capture_->ringSize();
+    }
+    if (renderState_ == RenderState::Mp4Stage2) {
+        d.mp4Progress = encodeProgress_.load();
+        d.mp4Total = encodeTotal_.load();
+        d.mp4EncodingThreadRunning = encodeThreadRunning_.load();
+        d.elapsedSeconds = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - encodeStartTime_).count();
+        if (d.mp4Progress > 0 && d.mp4Total > 0 && d.elapsedSeconds > 0.0) {
+            const double rate = static_cast<double>(d.mp4Progress) / d.elapsedSeconds;
+            d.estimatedRemainingSeconds = rate > 1e-6
+                ? (d.mp4Total - d.mp4Progress) / rate : 0.0;
+        }
+    }
+    if (d.renderActive && submittedOutputFrames_ > 0) {
+        const double elapsed = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - renderStartTime_).count();
+        const double rate = static_cast<double>(submittedOutputFrames_) / std::max(0.001, elapsed);
+        d.estimatedRemainingSeconds = rate > 1e-6
+            ? (activePlan_.totalFrames - submittedOutputFrames_) / rate : 0.0;
+    }
+    return d;
+}

@@ -2434,6 +2434,73 @@ void VulkanApp::submitCommandBufferAndWait(VkCommandBuffer commandBuffer) {
     destroyFence(device, fence);
 }
 
+VkResult VulkanApp::submitOfflineCommandBuffer(VkCommandBuffer cmd, VkFence fence) {
+    if (cmd == VK_NULL_HANDLE || fence == VK_NULL_HANDLE) return VK_ERROR_INITIALIZATION_FAILED;
+
+    std::vector<VkSemaphoreSubmitInfo> waitInfos;
+    std::vector<VkSemaphore> binaryWaits;
+    {
+        std::lock_guard<std::recursive_mutex> lk(m_submissionMutex);
+        waitInfos.reserve(m_extraWaitSemaphores.size() + m_compositeTimelineWaits.size());
+        for (const auto& e : m_extraWaitSemaphores) {
+            if (e.first == VK_NULL_HANDLE) continue;
+            VkSemaphoreSubmitInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+            info.semaphore = e.first;
+            info.value = 0;
+            info.stageMask = e.second;
+            info.deviceIndex = 0;
+            waitInfos.push_back(info);
+            binaryWaits.push_back(e.first);
+        }
+        m_extraWaitSemaphores.clear();
+        for (const auto& e : m_compositeTimelineWaits) {
+            if (e.first == VK_NULL_HANDLE) continue;
+            VkSemaphoreSubmitInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+            info.semaphore = e.first;
+            info.value = e.second;
+            // Composite waits on every producer timeline; all-commands covers
+            // graphics+compute stages used by the scene passes.
+            info.stageMask = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT |
+                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            info.deviceIndex = 0;
+            waitInfos.push_back(info);
+        }
+        m_compositeTimelineWaits.clear();
+    }
+    // One-shot binary wait semaphores are consumed by this submission; destroy
+    // them only after the fence signals (deferred destruction keyed to fence).
+    for (VkSemaphore s : binaryWaits) {
+        if (s == VK_NULL_HANDLE) continue;
+        deferDestroyUntilFence(fence, [this, s]() {
+            if (resources.removeSemaphore(s)) vkDestroySemaphore(device, s, nullptr);
+        });
+    }
+
+    VkCommandBufferSubmitInfo cmdInfo{};
+    cmdInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cmdInfo.commandBuffer = cmd;
+
+    VkSubmitInfo2 submitInfo{};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submitInfo.commandBufferInfoCount = 1;
+    submitInfo.pCommandBufferInfos = &cmdInfo;
+    submitInfo.waitSemaphoreInfoCount = static_cast<uint32_t>(waitInfos.size());
+    submitInfo.pWaitSemaphoreInfos = waitInfos.empty() ? nullptr : waitInfos.data();
+
+    std::lock_guard<std::mutex> qlock(getQueueSubmitMutex(graphicsQueue));
+    preApplyPendingLayoutsBeforeSubmit(cmd);
+    VkResult r = submitWithFence(graphicsQueue, 1, &submitInfo, fence);
+    if (r == VK_ERROR_DEVICE_LOST) {
+        deviceLost.store(true);
+        std::cerr << "[VulkanApp] submitOfflineCommandBuffer: vkQueueSubmit2 returned VK_ERROR_DEVICE_LOST\n";
+    } else if (r != VK_SUCCESS) {
+        std::cerr << "[VulkanApp] submitOfflineCommandBuffer: vkQueueSubmit2 failed: " << r << "\n";
+    }
+    return r;
+}
+
 // File-scope helpers shared by every image-layout transition path in this
 // translation unit (defined below, next to the recording paths): the
 // format -> aspect mapping and the (effectiveOld, newLayout) ->
@@ -4524,6 +4591,7 @@ void VulkanApp::logVmaHeapBudget() const {
 }
 
 void VulkanApp::drawFrame() {
+    if (!isLoading && renderOfflineFrame()) return;
     if (!firstFrameMilestoneLogged_.exchange(true)) {
         logStartupMilestone("first_frame_start");
     }
@@ -6625,11 +6693,29 @@ void VulkanApp::createLogicalDevice() {
 
 }
 
+void VulkanApp::setRenderExtentOverride(uint32_t width, uint32_t height) {
+    renderExtentOverrideWidth_ = width;
+    renderExtentOverrideHeight_ = height;
+}
+
+void VulkanApp::clearRenderExtentOverride() {
+    renderExtentOverrideWidth_ = 0;
+    renderExtentOverrideHeight_ = 0;
+}
+
+VkExtent2D VulkanApp::getRenderExtent() const {
+    if (hasRenderExtentOverride())
+        return VkExtent2D{renderExtentOverrideWidth_, renderExtentOverrideHeight_};
+    return swapchainExtent;
+}
+
 int VulkanApp::getWidth() {
+    if (hasRenderExtentOverride()) return static_cast<int>(renderExtentOverrideWidth_);
     return swapchainExtent.width;
 }
 
 int VulkanApp::getHeight() {
+    if (hasRenderExtentOverride()) return static_cast<int>(renderExtentOverrideHeight_);
     return swapchainExtent.height;
 }
 

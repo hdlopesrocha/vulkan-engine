@@ -587,9 +587,9 @@ void TreeImpostorRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
                             LayerImpostor::kRowPitchRadians[1],
                             LayerImpostor::kRowPitchRadians[2],
                             LayerImpostor::kRowPitchRadians[3]);
-    const float windTime = std::chrono::duration<float>(
-        std::chrono::steady_clock::now() - windEpoch_).count();
-    pc.wind = glm::vec4(windDirection_, windStrength_, windTime);
+    // Wind time comes from the shared scene clock (MyApp sets it every frame)
+    // so tree impostors match grass/foliage and deterministic offline time.
+    pc.wind = glm::vec4(windDirection_, windStrength_, windTime_);
 
     VkBuffer vertexBuffers[2] = {quadVertexBuffer_.buffer, VK_NULL_HANDLE};
     VkDeviceSize offsets[2] = {0, 0};

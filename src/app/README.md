@@ -17,6 +17,8 @@ scene loading.
 
 | File / folder | Purpose |
 |---|---|
+| `AnimationStudioController.hpp/.cpp` | Owns the Animation Studio project/clock/property registry, preview playback + engine snapshot lock, live property application, offline render job state machine (render extent override, target resize, offscreen capture, encoder queue, resume/frame range/cancel/two-stage MP4), diagnostics and scripted `VULKAN_ANIMATION_AUTOTEST` hook. |
+| `AnimationEngineSnapshot.hpp/.cpp` | Consistent snapshot/restore of editable engine state (Settings, camera pose, sky/cloud/atmosphere/wind/water, lights, weather state, layer visibility, procedural material profiles) for preview and offline render isolation. |
 | `BenchCameraController.hpp/.cpp` | Deterministic benchmark camera paths (`static`, `pan5`, `pan60`, `dolly`, `strafe`) selected with `VULKAN_CAMERA_PATH`; captures the start pose and rebases when a new scene loads. |
 | `BlenderExportController.hpp/.cpp` | Owns the background Blender export thread, its cooperative cancel flag and the progress/phase/status snapshot polled by the main thread. |
 | `DropletController.hpp/.cpp` | Owns the GPU droplet simulation, its `DropletRenderer` and the per-scene SDF collision region; dispatches physics, draws the ray-marched droplets and throttles stats readback. |

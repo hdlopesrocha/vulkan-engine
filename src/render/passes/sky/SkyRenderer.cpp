@@ -139,8 +139,9 @@ void SkyRenderer::render(VulkanApp* app, VkCommandBuffer &cmd, VkDescriptorSet d
     if (cmdState) cmdState->bindGraphicsDescriptorSets(cmd, activeLayout, 0, 1, &descriptorSet, 0, nullptr);
     else vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, activeLayout, 0, 1, &descriptorSet, 0, nullptr);
 
-    // Explicitly set viewport/scissor because this pipeline relies on dynamic state
-    VkExtent2D extent = app->getSwapchainExtent();
+    // Explicitly set viewport/scissor because this pipeline relies on dynamic state.
+    // Use the active render extent (offline render override or swapchain).
+    VkExtent2D extent = app->getRenderExtent();
     VkViewport viewport{};
     viewport.x = 0.0f;
     viewport.y = 0.0f;

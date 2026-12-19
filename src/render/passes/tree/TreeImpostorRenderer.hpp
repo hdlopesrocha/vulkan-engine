@@ -67,6 +67,9 @@ public:
     // modulates upper vertices only, so the trunk base stays planted and the
     // impostor-distance cull is unaffected. Disabled by strength = 0.
     void setWind(const glm::vec2& directionXZ, float strength);
+    // Scene clock seconds (deterministic offline rendering / shared wind clock).
+    void setWindTime(float timeSeconds) { windTime_ = timeSeconds; }
+    float windTime() const { return windTime_; }
     glm::vec2 windDirection() const { return windDirection_; }
     float windStrength() const { return windStrength_; }
 
@@ -119,8 +122,7 @@ private:
     LayerNameResolver nameResolver_;
     glm::vec2 windDirection_{0.92f, 0.39f};
     float windStrength_ = 0.35f;
-    std::chrono::steady_clock::time_point windEpoch_ =
-        std::chrono::steady_clock::now();
+    float windTime_ = 0.0f;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout descSetLayout_ = VK_NULL_HANDLE;
