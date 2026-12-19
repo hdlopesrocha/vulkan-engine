@@ -1,0 +1,531 @@
+// Automated CPU tests for the animation data model: values, interpolation,
+// modifiers, property registry, camera presets, sequences, audio metadata and
+// JSON project serialization. Build/run via scripts/test_animation_studio.sh.
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include <glm/gtc/quaternion.hpp>
+
+#include "src/core/animation/AnimationProject.hpp"
+#include "src/core/animation/AnimationPropertyRegistry.hpp"
+#include "src/core/animation/CameraPresetFactory.hpp"
+
+namespace {
+
+int gChecks = 0;
+int gFailures = 0;
+
+void check(bool condition, const char* what) {
+    ++gChecks;
+    if (!condition) {
+        ++gFailures;
+        std::fprintf(stderr, "FAIL: %s\n", what);
+    }
+}
+
+void checkNear(float actual, float expected, float eps, const char* what) {
+    ++gChecks;
+    if (!(std::fabs(actual - expected) <= eps)) {
+        ++gFailures;
+        std::fprintf(stderr, "FAIL: %s (got %.6f, expected %.6f)\n",
+                     what, actual, expected);
+    }
+}
+
+AnimationTrack makeScalarTrack(InterpolationMode mode) {
+    AnimationTrack t;
+    t.propertyId = "test.scalar";
+    t.defaultInterpolation = mode;
+    t.addKeyframe(0.0, AnimationValue::fromFloat(0.0f));
+    t.addKeyframe(1.0, AnimationValue::fromFloat(10.0f));
+    return t;
+}
+
+float evalScalar(const AnimationTrack& t, double time) {
+    AnimationValue v;
+    if (!t.evaluate(time, v)) return -9999.0f;
+    return v.component(0);
+}
+
+void testInterpolationModes() {
+    {
+        AnimationTrack c = makeScalarTrack(InterpolationMode::Constant);
+        checkNear(evalScalar(c, 0.0), 0.0f, 1e-6f, "constant start");
+        checkNear(evalScalar(c, 0.5), 0.0f, 1e-6f, "constant middle holds left value");
+        checkNear(evalScalar(c, 1.0), 10.0f, 1e-6f, "constant end key");
+    }
+    {
+        AnimationTrack l = makeScalarTrack(InterpolationMode::Linear);
+        checkNear(evalScalar(l, 0.25), 2.5f, 1e-5f, "linear 0.25");
+        checkNear(evalScalar(l, 0.5), 5.0f, 1e-5f, "linear 0.5");
+        checkNear(evalScalar(l, 0.75), 7.5f, 1e-5f, "linear 0.75");
+    }
+    {
+        AnimationTrack s = makeScalarTrack(InterpolationMode::Smoothstep);
+        checkNear(evalScalar(s, 0.5), 5.0f, 1e-5f, "smoothstep midpoint");
+        checkNear(evalScalar(s, 0.25), 1.5625f, 1e-4f, "smoothstep 0.25");
+        AnimationTrack linearRef = makeScalarTrack(InterpolationMode::Linear);
+        check(evalScalar(s, 0.1) < evalScalar(linearRef, 0.1), "smoothstep starts slower than linear");
+    }
+    {
+        AnimationTrack ei = makeScalarTrack(InterpolationMode::EaseIn);
+        AnimationTrack eo = makeScalarTrack(InterpolationMode::EaseOut);
+        AnimationTrack eio = makeScalarTrack(InterpolationMode::EaseInOut);
+        check(evalScalar(ei, 0.25) < 2.5f, "ease in starts slow");
+        check(evalScalar(eo, 0.25) > 2.5f, "ease out starts fast");
+        checkNear(evalScalar(eio, 0.5), 5.0f, 1e-4f, "ease in/out midpoint");
+        check(evalScalar(eio, 0.25) < 2.5f, "ease in/out first half slow");
+        check(evalScalar(eio, 0.75) > 7.5f, "ease in/out second half fast");
+    }
+    {
+        AnimationTrack b = makeScalarTrack(InterpolationMode::CubicBezier);
+        checkNear(evalScalar(b, 0.0), 0.0f, 1e-4f, "bezier start");
+        checkNear(evalScalar(b, 1.0), 10.0f, 1e-4f, "bezier end");
+        const float mid = evalScalar(b, 0.5);
+        check(mid > 1.0f && mid < 9.0f, "bezier midpoint interior");
+    }
+    {
+        AnimationTrack h = makeScalarTrack(InterpolationMode::Hermite);
+        h.keyframes[0].useCustomTangents = true;
+        h.keyframes[1].useCustomTangents = true;
+        h.keyframes[0].outTangent = AnimationValue::fromFloat(0.0f);
+        h.keyframes[1].inTangent = AnimationValue::fromFloat(0.0f);
+        checkNear(evalScalar(h, 0.0), 0.0f, 1e-4f, "hermite start");
+        checkNear(evalScalar(h, 1.0), 10.0f, 1e-4f, "hermite end");
+        checkNear(evalScalar(h, 0.5), 5.0f, 1e-4f, "hermite zero-slope midpoint 5");
+        check(evalScalar(h, 0.25) < 2.5f, "hermite zero slope eases in");
+    }
+    {
+        AnimationTrack cr;
+        cr.propertyId = "test.cr";
+        cr.defaultInterpolation = InterpolationMode::CatmullRom;
+        cr.addKeyframe(0.0, AnimationValue::fromFloat(0.0f));
+        cr.addKeyframe(1.0, AnimationValue::fromFloat(1.0f));
+        cr.addKeyframe(2.0, AnimationValue::fromFloat(4.0f));
+        cr.addKeyframe(3.0, AnimationValue::fromFloat(9.0f));
+        checkNear(evalScalar(cr, 0.0), 0.0f, 1e-4f, "catmull-rom key 0");
+        checkNear(evalScalar(cr, 1.0), 1.0f, 1e-4f, "catmull-rom key 1");
+        checkNear(evalScalar(cr, 2.0), 4.0f, 1e-4f, "catmull-rom key 2");
+        checkNear(evalScalar(cr, 3.0), 9.0f, 1e-4f, "catmull-rom key 3");
+        check(evalScalar(cr, 1.5) > 1.0f && evalScalar(cr, 1.5) < 4.0f,
+              "catmull-rom interpolates inside segment");
+    }
+    {
+        // Quaternion linear interpolation uses slerp and stays unit length.
+        AnimationTrack q;
+        q.propertyId = "test.quat";
+        q.defaultInterpolation = InterpolationMode::Linear;
+        q.addKeyframe(0.0, AnimationValue::fromQuat(glm::angleAxis(0.0f, glm::vec3(0, 1, 0))));
+        q.addKeyframe(1.0, AnimationValue::fromQuat(glm::angleAxis(1.5707963f, glm::vec3(0, 1, 0))));
+        AnimationValue v;
+        check(q.evaluate(0.5, v), "quat track evaluates");
+        checkNear(glm::length(v.quat()), 1.0f, 1e-5f, "quat interpolation normalized");
+        const float angle = glm::angle(v.quat());
+        checkNear(angle, 0.785398f, 1e-4f, "quat slerp midpoint half angle");
+    }
+    {
+        // Separate interpolation per property on one sequence.
+        AnimationSequence seq;
+        AnimationTrack pos;
+        pos.propertyId = "camera.position";
+        pos.defaultInterpolation = InterpolationMode::Smoothstep;
+        pos.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f)));
+        pos.addKeyframe(1.0, AnimationValue::fromVec3(glm::vec3(10.0f, 0.0f, 0.0f)));
+        AnimationTrack focal;
+        focal.propertyId = "camera.focalLength";
+        focal.defaultInterpolation = InterpolationMode::Linear;
+        focal.addKeyframe(0.0, AnimationValue::fromFloat(35.0f));
+        focal.addKeyframe(1.0, AnimationValue::fromFloat(70.0f));
+        seq.tracks.push_back(pos);
+        seq.tracks.push_back(focal);
+        std::unordered_map<std::string, AnimationValue> values;
+        seq.evaluate(0.25, values);
+        check(values.size() == 2, "two per-property tracks evaluated");
+        checkNear(values["camera.position"].component(0), 1.5625f, 1e-4f,
+                  "camera position smoothstep");
+        checkNear(values["camera.focalLength"].component(0), 43.75f, 1e-4f,
+                  "camera focal length linear");
+    }
+}
+
+void testKeyframeOperations() {
+    AnimationTrack track;
+    track.propertyId = "test.keys";
+    const int a = track.addKeyframe(1.0, AnimationValue::fromFloat(1.0f));
+    const int b = track.addKeyframe(0.0, AnimationValue::fromFloat(0.0f));
+    const int c = track.addKeyframe(2.0, AnimationValue::fromFloat(2.0f));
+    check(track.keyframes.size() == 3, "three keyframes added");
+    check(track.keyframes[0].timeSeconds == 0.0 &&
+          track.keyframes[1].timeSeconds == 1.0 &&
+          track.keyframes[2].timeSeconds == 2.0, "keyframes kept time-sorted");
+    (void)a; (void)b; (void)c;
+    // Replace existing equal time.
+    track.addKeyframe(1.0, AnimationValue::fromFloat(5.0f));
+    check(track.keyframes.size() == 3, "equal-time key replaced");
+    checkNear(track.keyframes[1].value.component(0), 5.0f, 1e-6f, "replaced value");
+    // Move and remove.
+    track.moveKeyframe(0, 0.5);
+    check(track.keyframes[0].timeSeconds == 0.5, "move keyframe time");
+    track.removeKeyframe(1);
+    check(track.keyframes.size() == 2, "remove keyframe");
+    track.setInterpolation(0, InterpolationMode::EaseIn);
+    check(track.keyframes[0].interpolation == InterpolationMode::EaseIn, "set interpolation");
+    // Copy/paste/duplicate logic: copying a keyframe and adding at an offset.
+    AnimationKeyframe copy = track.keyframes[0];
+    copy.timeSeconds += 10.0;
+    copy.value = AnimationValue::fromFloat(42.0f);
+    track.addKeyframe(copy.timeSeconds, copy.value, copy.interpolation);
+    check(track.keyframes.size() == 3, "pasted keyframe added");
+}
+
+void testModifiers() {
+    const AnimationValue base = AnimationValue::fromVec3(glm::vec3(1.0f, 2.0f, 3.0f));
+    // Sine deterministic at timestamp.
+    AnimationModifier sine;
+    sine.type = AnimationModifierType::Sine;
+    sine.amplitude = glm::vec4(2.0f);
+    sine.frequency = 1.0f;
+    sine.phase = 0.0f;
+    const AnimationValue s0 = sine.apply(base, 0.0);
+    const AnimationValue sQuarter = sine.apply(base, 0.25);
+    checkNear(s0.component(0), 1.0f, 1e-5f, "sine at t=0 adds 0");
+    checkNear(sQuarter.component(0), 3.0f, 1e-4f, "sine quarter period adds amplitude");
+    check(sine.apply(base, 0.25).nearlyEquals(sQuarter, 1e-6f), "sine deterministic repeat");
+
+    // All modifier types produce finite deterministic values and same-seed equality.
+    for (int ti = 0; ti < 8; ++ti) {
+        AnimationModifier m;
+        m.type = static_cast<AnimationModifierType>(ti);
+        m.amplitude = glm::vec4(1.0f);
+        m.frequency = 2.0f;
+        m.seed = 1234;
+        const AnimationValue a = m.apply(base, 1.234);
+        const AnimationValue b = m.apply(base, 1.234);
+        check(a.nearlyEquals(b, 1e-6f), "modifier deterministic at same time/seed");
+        bool finite = true;
+        for (int c = 0; c < 3; ++c)
+            if (!std::isfinite(a.component(c))) finite = false;
+        check(finite, "modifier output finite");
+    }
+    // Different seeds produce different random values.
+    AnimationModifier r1;
+    r1.type = AnimationModifierType::DeterministicRandom;
+    r1.seed = 1;
+    r1.frequency = 4.0f;
+    AnimationModifier r2 = r1;
+    r2.seed = 999;
+    const bool differs = !r1.apply(base, 0.3).nearlyEquals(r2.apply(base, 0.3), 1e-6f);
+    check(differs, "deterministic random differs by seed");
+    // Sample-and-hold holds value inside a bucket and changes across buckets.
+    r1.type = AnimationModifierType::DeterministicRandom;
+    r1.frequency = 1.0f;
+    check(r1.apply(base, 0.1).nearlyEquals(r1.apply(base, 0.2), 1e-6f),
+          "deterministic random holds within bucket");
+    // FBM acts like noise, circular moves XY, spring decays, multiply scales.
+    AnimationModifier circ;
+    circ.type = AnimationModifierType::Circular;
+    circ.amplitude = glm::vec4(2.0f, 2.0f, 0.0f, 0.0f);
+    circ.frequency = 1.0f;
+    const AnimationValue c0 = circ.apply(AnimationValue::fromVec3(glm::vec3(0.0f)), 0.0);
+    const AnimationValue c25 = circ.apply(AnimationValue::fromVec3(glm::vec3(0.0f)), 0.25);
+    checkNear(c0.component(0), 2.0f, 1e-4f, "circular starts at +X radius");
+    checkNear(c0.component(1), 0.0f, 1e-4f, "circular starts at Y=0");
+    checkNear(c25.component(0), 0.0f, 1e-4f, "circular quarter at X=0");
+    checkNear(c25.component(1), 2.0f, 1e-4f, "circular quarter at +Y radius");
+
+    AnimationModifier spring;
+    spring.type = AnimationModifierType::SpringDamping;
+    spring.amplitude = glm::vec4(1.0f);
+    spring.frequency = 1.0f;
+    spring.damping = 2.0f;
+    const float early = std::fabs(spring.apply(base, 0.0).component(0) - 1.0f);
+    const float late = std::fabs(spring.apply(base, 2.0).component(0) - 1.0f);
+    check(early > late, "spring damping decays over time");
+
+    AnimationModifier mult;
+    mult.type = AnimationModifierType::Sine;
+    mult.blend = AnimationModifierBlend::Multiply;
+    mult.amplitude = glm::vec4(0.0f);
+    mult.offset = glm::vec4(0.0f);
+    check(mult.apply(base, 0.0).nearlyEquals(base, 1e-4f), "multiply with zero amplitude keeps base");
+
+    // Composable stack on a track.
+    AnimationTrack track = makeScalarTrack(InterpolationMode::Linear);
+    AnimationModifier add;
+    add.type = AnimationModifierType::Sine;
+    add.amplitude = glm::vec4(1.0f);
+    add.frequency = 0.25f; // sin(pi/2 * t): at t=0 zero, at t=1 one
+    track.modifiers.push_back(add);
+    checkNear(evalScalar(track, 0.0), 0.0f, 1e-4f, "modifier stack at t=0");
+    checkNear(evalScalar(track, 1.0), 11.0f, 1e-4f, "modifier stack adds at t=1");
+    track.enabled = false;
+    AnimationValue ignored;
+    check(!track.evaluate(0.5, ignored), "disabled track does not evaluate");
+}
+
+void testPropertyRegistry() {
+    AnimationPropertyRegistry reg;
+    reg.registerBuiltins();
+    check(reg.find("camera.position") != nullptr, "registry has camera.position");
+    check(reg.find("camera.focalLength") != nullptr, "registry has camera.focalLength");
+    check(reg.find("light.default.direction") != nullptr, "registry has light direction");
+    check(reg.find("environment.clouds.coverage") != nullptr, "registry has cloud coverage");
+    check(reg.find("settings.raycastPixelSize") != nullptr, "registry has render setting");
+    check(reg.descriptors().size() >= 40, "built-in property catalogue populated");
+    const size_t before = reg.descriptors().size();
+    AnimationPropertyDescriptor custom;
+    custom.id = "custom.foo";
+    custom.displayName = "Custom Foo";
+    custom.category = "Custom";
+    custom.type = AnimationValueType::Float;
+    reg.registerProperty(custom);
+    check(reg.descriptors().size() == before + 1, "new property registered without redesign");
+    check(reg.find("custom.foo") != nullptr, "custom property findable by id");
+    // Re-registering replaces in place.
+    custom.displayName = "Renamed Foo";
+    reg.registerProperty(custom);
+    check(reg.descriptors().size() == before + 1, "re-register replaces descriptor");
+    check(reg.find("custom.foo")->displayName == "Renamed Foo", "descriptor updated");
+    reg.removeProperty("custom.foo");
+    check(reg.find("custom.foo") == nullptr, "property removed");
+}
+
+void testCameraPresets() {
+    for (int i = 0; i < static_cast<int>(CameraPreset::Count); ++i) {
+        AnimationSequence seq;
+        seq.durationSeconds = 5.0;
+        seq.name = cameraPresetName(static_cast<CameraPreset>(i));
+        CameraPresetFactory::apply(seq, static_cast<CameraPreset>(i),
+                                   glm::vec3(10.0f, 20.0f, 30.0f),
+                                   glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 5.0, true);
+        const AnimationTrack* pos = seq.findTrack("camera.position");
+        check(pos != nullptr, "camera preset creates cable position track");
+        if (pos) {
+            check(pos->keyframes.size() >= 2, "camera preset creates editable keyframes");
+            AnimationValue p;
+            check(pos->evaluate(0.0, p), "preset position track evaluates");
+        }
+        AnimationTrack* target = seq.findTrack("camera.target");
+        if (target) {
+            AnimationValue tv;
+            check(target->evaluate(0.5 * seq.durationSeconds, tv), "preset target evaluates");
+        }
+    }
+    AnimationSequence seq;
+    CameraPresetFactory::apply(seq, CameraPreset::Orbit, glm::vec3(100.0f),
+                               glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 4.0, true);
+    check(seq.durationSeconds == 4.0, "preset applies duration");
+    check(seq.camera.lookAtTargetActive, "orbit preset enables look-at target");
+    const int firstCount = static_cast<int>(seq.tracks.size());
+    CameraPresetFactory::apply(seq, CameraPreset::SlowDolly, glm::vec3(100.0f),
+                               glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 4.0, true);
+    check(seq.findTrack("camera.target") == nullptr,
+          "preset replace prunes tracks not used by the new preset");
+    CameraPresetFactory::apply(seq, CameraPreset::CloseUp, glm::vec3(100.0f),
+                               glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 4.0, false);
+    check(static_cast<int>(seq.tracks.size()) >= firstCount, "append mode does not remove tracks");
+}
+
+void testProjectSerializationAndSequences() {
+    AnimationProject project;
+    project.name = "Test Film";
+    project.scenePath = "scenes/main.scene";
+    project.sceneTitle = "Main";
+    project.sceneContentVersion = 7;
+    project.setFrameRate(30.0);
+    project.durationSeconds = 6.0;
+    project.looping = true;
+    project.renderSettings.width = 1920;
+    project.renderSettings.height = 1080;
+    project.renderSettings.outputMode = OutputMode::Mp4;
+    project.renderSettings.videoCodec = VideoCodec::H265;
+    project.renderSettings.temporalSamples = 4;
+    project.renderSettings.motionBlur = true;
+    project.renderSettings.shutterAngleDeg = 172.8f;
+    project.renderSettings.qualityPreset = RenderQualityPreset::HighQuality;
+    project.renderSettings.crf = 16;
+    project.renderSettings.bitrateKbps = 12000;
+    project.renderSettings.resume = true;
+    project.renderSettings.cacheEnabled = true;
+
+    AnimationSequence& s1 = project.addSequence("Establishing");
+    s1.durationSeconds = 2.0;
+    s1.renderSettings = project.renderSettings;
+    s1.camera.lookAtTargetActive = true;
+    AnimationTrack& pos = s1.ensureTrack("camera.position", InterpolationMode::CatmullRom);
+    pos.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(1.0f, 2.0f, 3.0f)));
+    pos.addKeyframe(2.0, AnimationValue::fromVec3(glm::vec3(4.0f, 5.0f, 6.0f)),
+                    InterpolationMode::Hermite);
+    AnimationModifier mod;
+    mod.type = AnimationModifierType::Fbm;
+    mod.seed = 42;
+    mod.amplitude = glm::vec4(0.5f);
+    pos.modifiers.push_back(mod);
+
+    AnimationSequence& s2 = project.addSequence("Close-up");
+    s2.durationSeconds = 4.0;
+    s2.transition.type = SequenceTransition::Type::CrossFade;
+    s2.transition.durationSeconds = 0.75;
+    AnimationTrack& fov = s2.ensureTrack("camera.fov");
+    fov.addKeyframe(0.0, AnimationValue::fromFloat(60.0f));
+    fov.addKeyframe(4.0, AnimationValue::fromFloat(35.0f));
+    AnimationTrack& quat = s2.ensureTrack("camera.rotation");
+    quat.addKeyframe(0.0, AnimationValue::fromQuat(glm::quat(1.0f, 0.0f, 0.0f, 0.0f)));
+    quat.addKeyframe(1.0, AnimationValue::fromQuat(glm::angleAxis(0.5f, glm::vec3(0, 1, 0))));
+
+    AudioTrack& at = project.audioTracks.emplace_back();
+    at.name = "Music";
+    at.gain = 0.8f;
+    AudioClip clip;
+    clip.name = "Theme";
+    clip.path = "assets/audio/theme.wav";
+    clip.startTime = 0.5;
+    clip.trimStart = 0.25;
+    clip.trimEnd = 4.0;
+    clip.volume = 0.7f;
+    clip.fadeIn = 0.3f;
+    clip.fadeOut = 0.5f;
+    clip.duration = 5.0;
+    at.clips.push_back(clip);
+
+    project.activeSequenceIndex = 1;
+    project.renderSettings.width = 1920;
+    project.renderSettings.height = 1080;
+
+    check(std::fabs(project.combinedDuration() - 6.0) < 1e-9, "combined duration sums sequences");
+    check(std::fabs(project.sequenceStartTime(1) - 2.0) < 1e-9, "second sequence starts at 2 s");
+    double local = 0.0;
+    check(project.sequenceAtGlobalTime(1.0, &local) == 0 && std::fabs(local - 1.0) < 1e-9,
+          "global time maps into first sequence");
+    check(project.sequenceAtGlobalTime(3.5, &local) == 1 && std::fabs(local - 1.5) < 1e-9,
+          "global time maps into second sequence");
+    std::unordered_map<std::string, AnimationValue> values;
+    project.evaluateAtTime(3.5, values);
+    check(values.find("camera.fov") != values.end(), "evaluateAtTime selects sequence tracks");
+    checkNear(values["camera.fov"].component(0), 60.0f + (35.0f - 60.0f) * (1.5f / 4.0f),
+              1e-3f, "sequence evaluation local time linear");
+
+    AnimationClock clock;
+    project.configureClock(clock);
+    check(clock.frameRateNumerator() == 30 && clock.frameRateDenominator() == 1,
+          "project configures clock rational rate");
+    check(clock.frameCount() == 180, "6 s project = 180 frames at 30 fps");
+    check(clock.looping(), "project loop flag applied");
+
+    const uint64_t hashBefore = project.contentHash();
+    const std::string json = project.serialize();
+    check(json.find("vulkan-engine-animation-project") != std::string::npos,
+          "serialized format identifier present");
+
+    AnimationProject loaded;
+    std::string error;
+    check(loaded.deserialize(json, &error), "project deserialize succeeds");
+    if (!error.empty()) std::fprintf(stderr, "deserialize error: %s\n", error.c_str());
+    check(loaded.name == project.name, "project name round-trip");
+    check(loaded.scenePath == project.scenePath, "scene path round-trip");
+    check(loaded.sceneContentVersion == 7, "scene content version round-trip");
+    check(loaded.frameRateNumerator == 30 && loaded.frameRateDenominator == 1,
+          "frame rate round-trip");
+    check(loaded.looping, "loop flag round-trip");
+    check(loaded.renderSettings.width == 1920 && loaded.renderSettings.height == 1080,
+          "resolution round-trip");
+    check(loaded.renderSettings.outputMode == OutputMode::Mp4, "output mode round-trip");
+    check(loaded.renderSettings.videoCodec == VideoCodec::H265, "codec round-trip");
+    check(loaded.renderSettings.temporalSamples == 4, "temporal samples round-trip");
+    check(loaded.renderSettings.motionBlur, "motion blur round-trip");
+    checkNear(loaded.renderSettings.shutterAngleDeg, 172.8f, 1e-3f, "shutter angle round-trip");
+    check(loaded.renderSettings.qualityPreset == RenderQualityPreset::HighQuality,
+          "quality preset round-trip");
+    check(loaded.renderSettings.crf == 16 && loaded.renderSettings.bitrateKbps == 12000,
+          "encoder settings round-trip");
+    check(loaded.renderSettings.cacheEnabled, "cache flag round-trip");
+    check(loaded.sequences.size() == 2, "sequence count round-trip");
+    check(loaded.activeSequenceIndex == 1, "active sequence round-trip");
+    if (loaded.sequences.size() == 2) {
+        const AnimationSequence& l1 = loaded.sequences[0];
+        check(l1.name == "Establishing", "sequence name round-trip");
+        check(l1.camera.lookAtTargetActive, "camera config round-trip");
+        const AnimationTrack* lp = l1.findTrack("camera.position");
+        check(lp != nullptr && lp->keyframes.size() == 2, "track/keyframe count round-trip");
+        if (lp) {
+            check(lp->defaultInterpolation == InterpolationMode::CatmullRom,
+                  "track interpolation round-trip");
+            check(lp->keyframes[1].interpolation == InterpolationMode::Hermite,
+                  "keyframe interpolation round-trip");
+            check(lp->modifiers.size() == 1 && lp->modifiers[0].type == AnimationModifierType::Fbm &&
+                  lp->modifiers[0].seed == 42, "modifier round-trip");
+            checkNear(lp->keyframes[1].value.component(2), 6.0f, 1e-4f, "keyframe value round-trip");
+        }
+        const AnimationSequence& l2 = loaded.sequences[1];
+        check(l2.transition.type == SequenceTransition::Type::CrossFade &&
+              std::fabs(l2.transition.durationSeconds - 0.75) < 1e-6,
+              "transition round-trip");
+        const AnimationTrack* lq = l2.findTrack("camera.rotation");
+        check(lq != nullptr && lq->keyframes.size() == 2, "quaternion track round-trip");
+        if (lq) {
+            AnimationValue qv;
+            lq->evaluate(1.0, qv);
+            checkNear(glm::length(qv.quat()), 1.0f, 1e-4f, "quaternion value round-trip normalized");
+        }
+    }
+    check(loaded.audioTracks.size() == 1 && loaded.audioTracks[0].clips.size() == 1,
+          "audio metadata round-trip");
+    if (!loaded.audioTracks.empty() && !loaded.audioTracks[0].clips.empty()) {
+        const AudioClip& c = loaded.audioTracks[0].clips[0];
+        check(c.path == "assets/audio/theme.wav", "audio clip path round-trip");
+        checkNear(static_cast<float>(c.startTime), 0.5f, 1e-5f, "audio clip start round-trip");
+        checkNear(static_cast<float>(c.trimStart), 0.25f, 1e-5f, "audio trim start round-trip");
+        checkNear(static_cast<float>(c.trimEnd), 4.0f, 1e-5f, "audio trim end round-trip");
+        checkNear(c.volume, 0.7f, 1e-5f, "audio volume round-trip");
+        checkNear(c.fadeIn, 0.3f, 1e-5f, "audio fade in round-trip");
+        checkNear(c.fadeOut, 0.5f, 1e-5f, "audio fade out round-trip");
+        checkNear(static_cast<float>(c.clipDuration()), 3.75f, 1e-4f, "clip duration calculation");
+    }
+    check(loaded.contentHash() == hashBefore, "content hash stable across round-trip");
+
+    // Sequence operations.
+    const size_t n = project.sequences.size();
+    project.duplicateSequence(0);
+    check(project.sequences.size() == n + 1, "duplicate sequence adds copy");
+    project.moveSequence(0, 1);
+    check(project.sequences[1].name == "Establishing", "move sequence reorders");
+    check(project.removeSequence(0) && project.sequences.size() == n, "remove sequence");
+
+    // Malformed / unsupported inputs fail cleanly.
+    AnimationProject bad;
+    std::string badError;
+    check(!bad.deserialize("{not json", &badError), "malformed JSON rejected");
+    check(!badError.empty(), "malformed JSON reports error");
+    check(!bad.deserialize("{\"format\":\"vulkan-engine-animation-project\",\"version\":999}",
+                           &badError), "future version rejected");
+    check(!bad.deserialize("{\"format\":\"other\"}", &badError), "unknown format rejected");
+
+    // Save/load file round-trip.
+    const std::string path = "logs/animation-studio/test_project_roundtrip.anim.json";
+    std::string fileError;
+    check(project.saveToFile(path, &fileError), "save project file");
+    AnimationProject fromFile;
+    check(fromFile.loadFromFile(path, &fileError), "load project file");
+    check(fromFile.name == project.name, "file round-trip name");
+
+    // Content hash changes with edits.
+    fromFile.name = "Changed";
+    check(fromFile.contentHash() != loaded.contentHash(), "content hash changes on edit");
+}
+
+}  // namespace
+
+int main() {
+    testInterpolationModes();
+    testKeyframeOperations();
+    testModifiers();
+    testPropertyRegistry();
+    testCameraPresets();
+    testProjectSerializationAndSequences();
+    std::printf("animation project test: %d checks, %d failure(s)\n", gChecks, gFailures);
+    return gFailures == 0 ? 0 : 1;
+}
