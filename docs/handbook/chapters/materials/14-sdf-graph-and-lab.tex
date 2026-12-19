@@ -39,9 +39,11 @@ and versioned presets. \\
 GPU composition table at set~0 binding~46 with revision-gated diff uploads. \\
 \fpath{src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp}, \fpath{ProceduralSdfGraphGpu.hpp}, \fpath{ProceduralLabEntryGpu.hpp} & Static-asserted std430 mirrors
 for the table, graph and entry records. \\
-\fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl} & Bounded
-sequential DAG interpreter: geometry-only structural path and full shading /
-realism / material path with a shared geometry query. \\
+\fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl} + \fpath{graph/} +
+\fpath{effects/} & Bounded sequential DAG interpreter: common op/domain/
+primitive/noise/value modules in \fpath{graph/}, one file per realism and
+structural displacement effect in \fpath{effects/}, geometry-only structural
+path and full shading/material path with a shared geometry query. \\
 \fpath{shaders/includes/procedural/ProceduralTextureLab.glsl} & Lab weight
 computation, mapping coordinate, composed geometry SDF metadata, full
 property blending and debug preview helpers. \\
@@ -65,7 +67,12 @@ node records. Every node's inputs must reference earlier indices (or the
 GPU recursion and no dynamic dispatch tables. A graph has six independent
 material slots and one explicit output node index. The 57 operators are
 mirrored one-to-one between \fpath{src/geometry/procedural/ProceduralSdfNodeOp.hpp} and the
-\code{PROC_GRAPH_OP_*} constants in the GLSL interpreter.
+\code{PROC_GRAPH_OP_*} constants in the GLSL interpreter
+(\fpath{shaders/includes/procedural/graph/ProcGraphCommon.glsl}). Each realism
+effect has its own \fpath{effects/ProcGraphEffect<Name>.glsl} body included in
+its operator branch scope; each structural displacement effect has its own
+callable \fpath{effects/ProcGraphEffect<Name>.glsl} file dispatched through
+\fpath{effects/ProcGraphDisplacement.glsl}.
 
 \begin{table}[htbp]
 \centering\small

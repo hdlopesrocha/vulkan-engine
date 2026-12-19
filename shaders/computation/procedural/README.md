@@ -7,7 +7,7 @@ layout (binding 0 parameter SSBO; bindings 1-7 storage images) owned by
 The Test Scene thumbnail pass uses its own two-binding set-0 layout (binding 0
 array of all `ProceduralTextureParamsGpu` records; binding 1 `image2DArray`).
 Shared true-3D SDF evaluator, generator adapter and preview lighting live in
-[`../../includes/procedural/`](../../includes/procedural/) (`ProceduralSdf.glsl`, `ProceduralMaterial3D.glsl`, `ProceduralTextureFields.glsl`, `ProceduralPreview.glsl`).
+[`../../includes/procedural/`](../../includes/procedural/) (`ProceduralMaterial3D.glsl` + `common/`/`materials/`, `ProceduralSdf.glsl` facade + `common/ProceduralSdf*.glsl`, `ProceduralTextureFields.glsl`, `ProceduralPreview.glsl`).
 
 **API reference:** [API.md](API.md)
 

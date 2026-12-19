@@ -4,7 +4,22 @@ Shared true-3D procedural material evaluator. `ProceduralMaterial3D.glsl` is
 binding-free and takes `ProceduralTextureParamsGpu` from
 [`../../types/ProceduralTextureParamsGpu.glsl`](../../types/ProceduralTextureParamsGpu.glsl).
 
-## 3D SDF primitive/noise library (`ProceduralSdf.glsl`)
+## Modular layout
+
+- `common/` — shared SDF/evaluator helpers. See [`common/API.md`](common/API.md)
+  (`ProceduralSdfNoise/Primitives/ExtendedPrimitives/Lipschitz/Repeat.glsl`,
+  `Proc3Types/Math/Lattice/Components/Block/Composition.glsl`).
+- `materials/` — one GLSL recipe file per material family; scope-included
+  bodies (no emitted function signatures). See [`materials/API.md`](materials/API.md).
+- `graph/` — graph op ids/domain/primitives/noise/value/material-tint. See
+  [`graph/API.md`](graph/API.md).
+- `effects/` — one file per realism effect (scope-included body) and per
+  structural displacement effect (callable), plus `ProcGraphDisplacement.glsl`.
+  See [`effects/API.md`](effects/API.md).
+- `ProceduralSdf.glsl` remains a compatibility facade over the split
+  `common/ProceduralSdf*.glsl` files (same functions/signatures below).
+
+## 3D SDF primitive/noise library (`common/ProceduralSdf*.glsl`, facade `ProceduralSdf.glsl`)
 
 - `uint procSdfHashU(uvec3 v)`, `float procSdfHash3Seeded(vec3 cell, uvec3 seedVec)`, `float procSdfHash3(vec3 cell, float seed)`, `vec3 procSdfGradientFromHash(uint h)`, `vec3 procSdfGradient3(vec3 cell, float seed)`, `float procSdfGradientCornerDot(uvec3 cellBits, uvec3 seedVec, vec3 off)`, `vec3 procSdfFade(vec3 t)`. The gradient decode is branchless scalar `OpSelect`s matching the historical 12 axis-plane gradient order: rows 0..3 are XY diagonals, 4..7 XZ, 8..11 YZ. `procSdfGradientCornerDot` hashes one prebiased corner cell with a precomputed seed vector and returns the scalar gradient dot product directly.
 - `float procTilePerlin3(vec3 p, vec3 period, float seed)` — periodic 3D gradient noise. Precomputes the wrapped lattice cells/seed vector once, evaluates the eight corners as unrolled scalar `procSdfGradientCornerDot` calls with immediate `mix` combinations, and contains no lane-divergent branches; output matches the original gradient-noise order and values.
@@ -19,7 +34,7 @@ binding-free and takes `ProceduralTextureParamsGpu` from
 - Conservative Lipschitz helper arithmetic (reference/validation): `procLipSmoothstep(e0,e1)` (`1.5/|e1-e0|`), `procLipWavePartial(freq)`/`procLipWaveScaled`/`procLipWave3`/`procLipWave1`/`procLipWaveStatic`, `procLipWarpJacobian(amount)` (`1+4*pi*amount`), `procLipschitzByWarp`, `procLipTileFbm3`, `procLipFbm3`, `procLipTileRidged3`, `procLipTileTurbulence3`, `PROC_LIP_PERLIN_TILE=17.0`, `PROC_LIP_PERLIN_3D=21.25`, `PROC_LIP_WORLEY3`, `PROC_LIP_VORONOI_EDGE`, `procLipDirectional3`, `procLipAnisoFbm3`, `procLipAnalyticRipple`, `procLipTaperedCapsule`, `procLipCurvedBlade`, `procLipRoundedPebble`, `procLipCrystal`, `procLipFracturedSolid`, `procConservativeStep`. The packed per-profile bound itself is computed by `src/geometry/procedural/ProceduralSdfBounds` and stored in `ProceduralTextureParamsGpu.lipParams`; the shader reads `p.lipParams.x/y`.
 - Analytic top-surface helpers (`procRoundBoxTop`, `procSphereTop`, `procEllipsoidTop`, `procDomeTop`, `procBarrelTop`, `procHexTop`) and cavity helpers (`procJointAO`, `procGapAO`, `procSdfOcclusion`).
 
-## True 3D evaluator (`ProceduralMaterial3D.glsl`)
+## True 3D evaluator (`ProceduralMaterial3D.glsl` dispatcher, `common/Proc3*.glsl`, `materials/Proc3Material*.glsl`)
 
 | Type | Fields |
 |---|---|
@@ -58,7 +73,14 @@ binding-free and takes `ProceduralTextureParamsGpu` from
 - `float procMaterial3DHeight(const ProceduralTextureParamsGpu p, const vec3 q)` — normalized `0.5 + 0.5 * relief` height (full/shading variants only).
 - `Proc3Sample proc3EvaluateFieldsLod(const ProceduralTextureParamsGpu p, const Proc3Fields f, const vec3 q, float qPixel)` — shading-only body shared by legacy/Lab samples: derives component weights/relief from the single `Proc3Fields` evaluation, applies fBm/wave detail-LOD noise, and composes albedo, height, roughness, metallic, AO, water/wet response and component weights. `Proc3Sample procEvaluateMaterial3DLod(const ProceduralTextureParamsGpu p, const vec3 q, float qPixel)` wraps it with `proc3FamilyFields`; `Proc3Sample procEvaluateMaterial3D(p,q)` is the full-detail wrapper (`qPixel = 0`). Compiled out under `OCTREE_PROCEDURAL_GEOMETRY_ONLY`.
 
-## GPU SDF graph (`ProceduralSdfGraph.glsl`)
+## GPU SDF graph (`ProceduralSdfGraph.glsl` + `graph/` + `effects/`)
+
+Per-effect files: 15 realism bodies in `effects/ProcGraphEffect*.glsl`
+(Weathering, Moss, Cracks, Puddles, WetFilm, Rust, Corrosion, Inclusions,
+Sediment, DirectionalWear, EdgeWear, ManufacturingDefects, CavityDirt, Lava,
+Mineral) are included in operator branch scope; 5 structural displacement
+effects (`ProcGraphEffectDisplace/Strata/Terrace/Fracture/Erosion.glsl`) are
+callable through `procGraphDisplacementDelta()` in `effects/ProcGraphDisplacement.glsl`.
 
 - Constants: `PROC_GRAPH_MAX_NODES = 24`, `PROC_GRAPH_NO_INPUT = 0xFFFFFFFFu`, op ids `PROC_GRAPH_OP_*` 0..56 matching `src/geometry/procedural/ProceduralSdfNodeOp.hpp`.
 - `struct ProcGraphDomain { vec3 offset; vec3 rotation; vec3 repeat; float scale; float warp; float jitter; float mode; float phase; float seed; }`; `ProcGraphDomain procGraphResetDomain()`, `vec3 procGraphRotateEuler(vec3 p, vec3 r)`, `vec3 procGraphLocalPoint(const ProcGraphDomain d, vec3 q, out float cellHash)` — periodic cell wrapping, staggered/hex/radial modes, per-cell hash/jitter, warp, Euler rotation and scale.
@@ -72,6 +94,14 @@ binding-free and takes `ProceduralTextureParamsGpu` from
 - `float procGraphEvaluateGeometrySdf(useEntryGraphs, graphIndex, paramsSeed, q)` — structural SD result for geometry queries in all variants without inlining the shading/realism interpreter. It evaluates the 24-node loop directly: disabled/domain nodes write `1.0`, consecutive primitive nodes reuse one cached `procGraphLocalPoint` result (the same domain until a domain node resets it), node fields are loaded on demand instead of copying the 64-byte node record, and all noise/displacement requests share one `procGraphTileNoise` call site so the NIR inliner sees one noise body.
 - `ProcGraphValue procGraphMaterialValue(useEntryGraphs, graphIndex, uint mat, float sd)` / `void procGraphBlendMaterial(inout ProcGraphValue v, useEntryGraphs, graphIndex, uint mat, float t)` — full-build material-slot initialization and blending reading the six graph material slots from the table.
 - `ProcGraphSample procGraphEvaluateStudio(useEntryGraphs, graphIndex, paramsSeed, q)` / `procGraphEvaluateStudioLod(useEntryGraphs, graphIndex, paramsSeed, q, qPixel)` — full shading sample (Lod twin applies per-sample octave filtering); invalid/empty graph returns `validity = 0` with neutral fallback metadata (full variant only; callers perform the legacy-profile fallback themselves).
+
+## Shared material-family call contract (`materials/Proc3Material*.glsl`)
+
+Each family recipe file is included into the matching branch of
+`Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q)`
+and reads the common locals `p`, `q`, `wq`, `seed`, `fam`, `sub`, `rows`,
+`aspect`, `jw`, `bevel`, `erosion`, `erg` and mutates `Proc3Fields f`. Per-family
+files: `Proc3MaterialGround/Grass/Rock/Sand/Mud/Gravel/Masonry/Tile/Wood/Bark/Metal/Coating/Organic.glsl`.
 
 ## Scene bridge (`ProceduralMaterialScene.glsl`)
 
@@ -107,7 +137,7 @@ Requires `SceneBindings.glsl` (`proceduralMaterialParams[]` at set 0 binding 45,
 - **Conservative Lipschitz contract:** every recipe contribution is covered by `src/geometry/procedural/ProceduralSdfBounds::lipschitzBoundQ()` (domain-warp Jacobian, periodic wave partials, noise/Worley/fBm bounds, cell scaling, smoothstep weak slopes, primitive bounds, smooth-CSG max-preservation and accent transition). The 1-Lipschitz normalized solid field and the shift bound are consumed by `rmFieldExLip()`; material cell faces (discontinuities of `proc3Cell` local/hash) are clamped by `proc3CellBoundaryDistanceFields()`/`proc3CellBoundaryDistance()` with per-axis warp-speed bounds and forward-face distance. Numerical validation: `tests/sdf_lipschitz_gpu_test.cpp` + `ProceduralSdfValidation.comp`.
 - **Per-sample distance LOD:** only the shading sample (`proc3EvaluateBrushSampleAndHeightLod` → `procEntrySampleLod`/`procEntrySampleAndGeoRelief` → `procEvaluateMaterial3DLod`/graph/Lab Lod) fades noise octaves by the world pixel footprint from `rmPixelWorldSize`; lattice counts, repetition positions, seeds and the marched geometry/bounds are untouched so geometry never swims with distance. `qPixel <= 0` is the full-detail path used by generator/preview/debug and all geometry-only trace variants.
 - Water is not a separate texture channel: `surfaceA.w` (wetness) drives `proc3BuildWater`. Mud, wet ground, wet pebbles/rocks, slurry/clay, wet sand, flesh and other wet profiles get standing puddle basins filling recessed joints/cracks plus a thin wet film. Shading darkens the substrate, drops roughness toward ~0.04, lifts AO in puddles and returns `Proc3Sample.water`/`wet`; `MaterialMixSample` boosts procedural reflection strength and flattens the shading normal in puddles so the existing Fresnel/sky reflection and specular response read as water.
-- `ProceduralMaterial3D.glsl`, `ProceduralTextureFields.glsl` and `ProceduralPreview.glsl` must stay free of descriptor bindings; generator single-profile binding 0 lives in `shaders/ssbo/ProceduralTextureParams.glsl` (`ProceduralTextureThumbnail.comp` declares its own 113-record array binding), scene binding 45 in `shaders/ssbo/ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
+- `ProceduralMaterial3D.glsl` (with `common/Proc3*.glsl` and `materials/*.glsl`), `ProceduralTextureFields.glsl` and `ProceduralPreview.glsl` must stay free of descriptor bindings; generator single-profile binding 0 lives in `shaders/ssbo/ProceduralTextureParams.glsl` (`ProceduralTextureThumbnail.comp` declares its own 113-record array binding), scene binding 45 in `shaders/ssbo/ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
 - Family ids/subtype counts mirror `src/geometry/procedural/ProceduralTextureFamily.hpp`; catalogue/defaults live in `services/ProceduralTextureCatalog.*` / `ProceduralTextureSettings.*`.
 - See [`../../../docs/specs/procedural_materials.md`](../../../docs/specs/procedural_materials.md).
 

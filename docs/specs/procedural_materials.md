@@ -99,8 +99,11 @@ component boundaries), `sdfRelief` (physical relief depth in metres, scaled by
 `relief * bumpAmplitude`) and `sdfEnabled` (master switch for the live 3D SDF
 path).
 
-`shaders/includes/procedural/ProceduralSdf.glsl` is the shared seamless 3D
-primitive/noise/repetition library: periodic 3D gradient noise/fBm
+`shaders/includes/procedural/ProceduralSdf.glsl` is the compatibility facade
+over the modular seamless 3D libraries under
+`shaders/includes/procedural/common/` (`ProceduralSdfNoise.glsl`,
+`ProceduralSdfPrimitives.glsl`, `ProceduralSdfExtendedPrimitives.glsl`,
+`ProceduralSdfLipschitz.glsl`, `ProceduralSdfRepeat.glsl`): periodic 3D gradient noise/fBm
 (`procTilePerlin3`, `procTileFbm3`), ridged/turbulence/Worley/directional/
 anisotropic noise, 3D Voronoi (`procTileVoronoi3`), core SDF primitives
 (`procSdRoundBox`, `procSdSphere`, `procSdEllipsoid` (conservative 1-Lipschitz
@@ -114,9 +117,13 @@ smooth CSG operators (`procOpSmoothUnion`, `procOpSmoothSubtraction`,
 hex/radial repetition, bounded 3x3x3 `procRepeatedPebble3`), conservative
 `procLip*` bound helpers and top-cap/cavity/AO helpers.
 
-`shaders/includes/procedural/ProceduralMaterial3D.glsl` is the single source of
-truth for all 13 families and every subtype. It is pure GLSL 460 with no
-bindings, taking the `ProceduralTextureParamsGpu` record by value and a
+`shaders/includes/procedural/ProceduralMaterial3D.glsl` is the pure GLSL 460
+dispatcher for all 13 families and every subtype. Shared types/math/lattice/
+components/block/composition helpers live in
+`shaders/includes/procedural/common/Proc3*.glsl`; each material family has its
+own file under `shaders/includes/procedural/materials/Proc3Material<Family>.glsl`
+(scope-included into `proc3FamilyFields()`, zero call/context overhead). The
+evaluator takes the `ProceduralTextureParamsGpu` record by value and a
 world-space tile coordinate `q = worldPos * worldUVScale`. It decodes the
 per-material composition technique (`proc3Technique`/`proc3SurfaceShift` from
 `componentB.z`), builds explicit per-component SDFs and geometric role masks
@@ -407,8 +414,9 @@ array (1.8 MiB). Set 0 bindings: 0 parameter SSBO, 1 `surfaceTex`, 2 albedo,
 uses its own two-binding set (0 all 113 profiles, 1 write-only
 `image2DArray`). All patterns use integer-frequency periodic noise/Voronoi from
 `shaders/includes/noise/ProceduralNoise.glsl` and periodic 3D noise/Voronoi/SDF
-primitives from `shaders/includes/procedural/ProceduralSdf.glsl`, keeping every
-material seamless and repeatable.
+primitives from `shaders/includes/procedural/ProceduralSdf.glsl` (modular
+`common/ProceduralSdf*.glsl` files), keeping every material seamless and
+repeatable.
 
 Every field has an effect across families: family-specific evaluators consume
 their pattern controls, and a shared final pass applies subtle global micro-

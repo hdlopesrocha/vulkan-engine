@@ -14,7 +14,8 @@ mesh, heightmap, image or texture is produced.
 Related: [procedural_texture_lab.md](procedural_texture_lab.md),
 [procedural_materials.md](procedural_materials.md),
 [procedural_texture_analysis.md](procedural_texture_analysis.md),
-[`../../shaders/includes/procedural/ProceduralSdfGraph.glsl`](../../shaders/includes/procedural/ProceduralSdfGraph.glsl).
+[`../../shaders/includes/procedural/ProceduralSdfGraph.glsl`](../../shaders/includes/procedural/ProceduralSdfGraph.glsl),
+[`../../shaders/includes/procedural/README.md`](../../shaders/includes/procedural/README.md).
 
 ## Audit baseline and source data
 
@@ -88,13 +89,16 @@ seven categories, mirrored by constants in
   `CsgIntersection`, `CsgSmoothIntersection`, `CsgSubtraction`,
   `CsgSmoothSubtraction`, `CsgMaterialUnion`.
 - **Multi-scale structural displacement (5):** `Displace`, `Strata`,
-  `Terrace`, `Fracture`, `Erosion`.
+  `Terrace`, `Fracture`, `Erosion` (`effects/ProcGraphEffect<Name>.glsl`,
+  dispatched by `effects/ProcGraphDisplacement.glsl`).
 - **Realism operators (15):** `RealismWeathering`, `RealismMoss`,
   `RealismCracks`, `RealismPuddles`, `RealismWetFilm`, `RealismRust`,
   `RealismCorrosion`, `RealismInclusions`, `RealismSediment`,
   `RealismDirectionalWear`, `RealismEdgeWear`,
   `RealismManufacturingDefects`, `RealismCavityDirt`, `RealismLava`,
-  `RealismMineral`.
+  `RealismMineral` — one `effects/ProcGraphEffect<Name>.glsl` file each,
+  scope-included in the shading operator branch (compiled out in the
+  geometry-only variant).
 - **Material assignment (1):** `MaterialTint` blends an independent material
   slot over the current result; every primitive, CSG and realism node also
   carries its own material slot.
@@ -110,7 +114,8 @@ deterministic hashing, validation/warnings/quality score and GPU packing.
 
 ### GPU evaluation
 
-`ProceduralSdfGraph.glsl` evaluates the graph selected by
+`ProceduralSdfGraph.glsl` (built from `graph/` common modules and one file per
+effect in `effects/`) evaluates the graph selected by
 `(useEntryGraphs, graphIndex)` directly from the binding-46 `proceduralLab`
 table (`entryGraphs` or `definitionGraphs`) at tile coordinate `q`, using the
 entry profile's `header.w` seed; graph evaluators take table selectors and

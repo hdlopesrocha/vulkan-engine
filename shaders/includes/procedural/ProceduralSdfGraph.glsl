@@ -6,449 +6,23 @@
 //
 // Evaluates the bounded ordered node graph packed in ProceduralSdfGraphGpu
 // (set 0 binding 46, inside ProceduralLabGpuTable.definitionGraphs/entryGraphs).
-// All operations are pure, integer-periodic and seamless in tile coordinate q:
-//   * domain nodes (Transform / Repeat / Instance / ResetDomain) configure a
-//     local cell lattice used by subsequent geometry primitives;
-//   * primitive nodes emit signed-distance solids with a material slot;
-//   * CSG nodes combine earlier nodes with union/intersection/subtraction and
-//     material-aware blending;
-//   * noise and displacement nodes add multi-scale periodic detail;
-//   * realism nodes (weathering, moss, cracks, puddles, wet film, rust,
-//     corrosion, inclusions, sediment, directional wear, edge wear,
-//     manufacturing defects, cavity dirt, lava, mineral) modify shading masks
-//     and per-node material response;
-//   * MaterialTint blends a material slot over the result.
+// Common graph primitives, noise, values and domain helpers live in graph/;
+// each realism effect and structural displacement effect lives in its own file
+// under effects/. All operations are pure, integer-periodic and seamless in q.
 //
 // The geometry-only build (OCTREE_PROCEDURAL_GEOMETRY_ONLY) compiles out the
 // material/realism branches and returns only the structural signed distance,
 // preserving the trace SPIR-V budget while keeping marsh geometry consistent.
 // ─────────────────────────────────────────────────────────────────────────────
 
-#include "../../types/ProceduralSdfGraphGpu.glsl"
-#include "../../types/ProceduralTextureParamsGpu.glsl"
-#include "ProceduralSdf.glsl"
-
-const int PROC_GRAPH_MAX_NODES = 24;
-const uint PROC_GRAPH_NO_INPUT = 0xFFFFFFFFu;
-
-// Mirrors src/geometry/procedural/ProceduralSdfNodeOp.hpp.
-const uint PROC_GRAPH_OP_TRANSFORM = 0u;
-const uint PROC_GRAPH_OP_REPEAT = 1u;
-const uint PROC_GRAPH_OP_INSTANCE = 2u;
-const uint PROC_GRAPH_OP_RESET_DOMAIN = 3u;
-const uint PROC_GRAPH_OP_SPHERE = 4u;
-const uint PROC_GRAPH_OP_ROUND_BOX = 5u;
-const uint PROC_GRAPH_OP_BOX = 6u;
-const uint PROC_GRAPH_OP_ELLIPSOID = 7u;
-const uint PROC_GRAPH_OP_CAPSULE = 8u;
-const uint PROC_GRAPH_OP_CYLINDER = 9u;
-const uint PROC_GRAPH_OP_CONE = 10u;
-const uint PROC_GRAPH_OP_TORUS = 11u;
-const uint PROC_GRAPH_OP_HEX_PRISM = 12u;
-const uint PROC_GRAPH_OP_PEBBLE = 13u;
-const uint PROC_GRAPH_OP_CRYSTAL = 14u;
-const uint PROC_GRAPH_OP_BRICK = 15u;
-const uint PROC_GRAPH_OP_PLANK = 16u;
-const uint PROC_GRAPH_OP_BLADE = 17u;
-const uint PROC_GRAPH_OP_LEAF = 18u;
-const uint PROC_GRAPH_OP_FRACTURED = 19u;
-const uint PROC_GRAPH_OP_NOISE_PERLIN = 20u;
-const uint PROC_GRAPH_OP_NOISE_FBM = 21u;
-const uint PROC_GRAPH_OP_NOISE_RIDGED = 22u;
-const uint PROC_GRAPH_OP_NOISE_TURBULENCE = 23u;
-const uint PROC_GRAPH_OP_NOISE_WORLEY = 24u;
-const uint PROC_GRAPH_OP_NOISE_VORONOI = 25u;
-const uint PROC_GRAPH_OP_NOISE_DIRECTIONAL = 26u;
-const uint PROC_GRAPH_OP_NOISE_ANISOTROPIC = 27u;
-const uint PROC_GRAPH_OP_NOISE_WAVE = 28u;
-const uint PROC_GRAPH_OP_CSG_UNION = 29u;
-const uint PROC_GRAPH_OP_CSG_SMOOTH_UNION = 30u;
-const uint PROC_GRAPH_OP_CSG_INTERSECTION = 31u;
-const uint PROC_GRAPH_OP_CSG_SMOOTH_INTERSECTION = 32u;
-const uint PROC_GRAPH_OP_CSG_SUBTRACTION = 33u;
-const uint PROC_GRAPH_OP_CSG_SMOOTH_SUBTRACTION = 34u;
-const uint PROC_GRAPH_OP_CSG_MATERIAL_UNION = 35u;
-const uint PROC_GRAPH_OP_DISPLACE = 36u;
-const uint PROC_GRAPH_OP_STRATA = 37u;
-const uint PROC_GRAPH_OP_TERRACE = 38u;
-const uint PROC_GRAPH_OP_FRACTURE = 39u;
-const uint PROC_GRAPH_OP_EROSION = 40u;
-const uint PROC_GRAPH_OP_REALISM_WEATHERING = 41u;
-const uint PROC_GRAPH_OP_REALISM_MOSS = 42u;
-const uint PROC_GRAPH_OP_REALISM_CRACKS = 43u;
-const uint PROC_GRAPH_OP_REALISM_PUDDLES = 44u;
-const uint PROC_GRAPH_OP_REALISM_WET_FILM = 45u;
-const uint PROC_GRAPH_OP_REALISM_RUST = 46u;
-const uint PROC_GRAPH_OP_REALISM_CORROSION = 47u;
-const uint PROC_GRAPH_OP_REALISM_INCLUSIONS = 48u;
-const uint PROC_GRAPH_OP_REALISM_SEDIMENT = 49u;
-const uint PROC_GRAPH_OP_REALISM_DIRECTIONAL_WEAR = 50u;
-const uint PROC_GRAPH_OP_REALISM_EDGE_WEAR = 51u;
-const uint PROC_GRAPH_OP_REALISM_MANUFACTURING = 52u;
-const uint PROC_GRAPH_OP_REALISM_CAVITY_DIRT = 53u;
-const uint PROC_GRAPH_OP_REALISM_LAVA = 54u;
-const uint PROC_GRAPH_OP_REALISM_MINERAL = 55u;
-const uint PROC_GRAPH_OP_MATERIAL_TINT = 56u;
-
-struct ProcGraphDomain {
-    vec3 offset;
-    vec3 rotation;
-    vec3 repeat;
-    float scale;
-    float warp;
-    float jitter;
-    float mode;
-    float phase;
-    float seed;
-};
-
-ProcGraphDomain procGraphResetDomain() {
-    ProcGraphDomain d;
-    d.offset = vec3(0.0);
-    d.rotation = vec3(0.0);
-    d.repeat = vec3(1.0);
-    d.scale = 1.0;
-    d.warp = 0.0;
-    d.jitter = 0.0;
-    d.mode = 0.0;
-    d.phase = 0.0;
-    d.seed = 0.0;
-    return d;
-}
-
-vec3 procGraphRotateEuler(vec3 p, vec3 r) {
-    if (abs(r.x) > 1.0e-5) {
-        const float c = cos(r.x), s = sin(r.x);
-        p.yz = vec2(c * p.y - s * p.z, s * p.y + c * p.z);
-    }
-    if (abs(r.y) > 1.0e-5) {
-        const float c = cos(r.y), s = sin(r.y);
-        p.xz = vec2(c * p.x + s * p.z, -s * p.x + c * p.z);
-    }
-    if (abs(r.z) > 1.0e-5) {
-        const float c = cos(r.z), s = sin(r.z);
-        p.xy = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
-    }
-    return p;
-}
-
-vec3 procGraphLocalPoint(const ProcGraphDomain d, vec3 q, out float cellHash) {
-    vec3 qq = q + d.offset;
-    if (d.warp > 1.0e-4) {
-        const float TAU = 6.28318530718;
-        const float s0 = mod(d.seed * 1.31, TAU);
-        const float s1 = mod(d.seed * 1.73 + 1.7, TAU);
-        qq += d.warp * 0.045 *
-              vec3(sin(mod((qq.y + qq.z) * TAU + s0, TAU)),
-                   sin(mod((qq.z + qq.x) * TAU + s1, TAU)),
-                   sin(mod((qq.x + qq.y) * TAU + s0 + 1.1, TAU)));
-    }
-    const vec3 repeat = max(floor(d.repeat + 0.5), vec3(1.0));
-    vec3 cells = qq * repeat;
-    if (d.mode > 0.5) {
-        // Staggered/brick rows (mode 1) and approximate hex rows (mode 2).
-        const float row = floor(cells.y + d.phase);
-        const float stagger = mod(row, 2.0) * 0.5;
-        cells.x += stagger;
-        if (d.mode > 1.5 && d.mode < 2.5) cells.z += stagger * 0.5;
-    }
-    const vec3 cell = floor(cells);
-    vec3 f = cells - cell;
-    const vec3 wrapped = mod(cell, repeat);
-    const uvec3 seedVec0 = procSdfSeedVector(d.seed);
-    const uvec3 seedVec1 = procSdfSeedVector(d.seed + 19.0);
-    const float h1 = procSdfHash3Seeded(
-        wrapped + vec3(3.1, 7.7, 11.3), seedVec0);
-    const float h2 = procSdfHash3Seeded(
-        wrapped + vec3(17.3, 5.1, 23.9), seedVec1);
-    cellHash = h1;
-    f -= 0.5;
-    const vec3 jitter = (vec3(h1, h2, fract(h1 * 13.7 + h2 * 7.1)) - 0.5) *
-                        (d.jitter * 0.16);
-    f -= jitter;
-    if (d.mode > 2.5) {
-        // Radial fold around Y inside the repeated cell; still periodic because
-        // the fold acts on the cell-local coordinate.
-        const float count = max(repeat.x, 1.0);
-        const float ang = atan(f.z, f.x);
-        const float sector = floor((ang / 6.2831853 + 0.5) * count);
-        const float sa = (sector / count) * 6.2831853;
-        const float cs = cos(sa), sn = sin(sa);
-        const vec2 folded = vec2(f.x * cs + f.z * sn, -f.x * sn + f.z * cs);
-        f = vec3(folded.x, f.y, folded.y);
-    }
-    f = procGraphRotateEuler(f, d.rotation);
-    f /= max(abs(d.scale), 0.05);
-    return f;
-}
-
-float procGraphPrimitive(uint op, vec3 p, vec4 a, vec4 b, float seed) {
-    if (op == PROC_GRAPH_OP_SPHERE) {
-        return procSdSphere(p, max(a.x, 0.005));
-    }
-    if (op == PROC_GRAPH_OP_ROUND_BOX || op == PROC_GRAPH_OP_BRICK ||
-        op == PROC_GRAPH_OP_PLANK) {
-        return procSdRoundBox(p, max(a.xyz, vec3(0.004)), max(a.w, 0.0));
-    }
-    if (op == PROC_GRAPH_OP_BOX) {
-        return procSdBox(p, max(a.xyz, vec3(0.004)));
-    }
-    if (op == PROC_GRAPH_OP_ELLIPSOID || op == PROC_GRAPH_OP_LEAF) {
-        return procSdEllipsoid(p, max(a.xyz, vec3(0.004)));
-    }
-    if (op == PROC_GRAPH_OP_CAPSULE) {
-        const float h = max(a.y, 0.004);
-        return procSdCapsule(p, vec3(0.0, -h, 0.0), vec3(0.0, h, 0.0),
-                             max(a.x, 0.004));
-    }
-    if (op == PROC_GRAPH_OP_CYLINDER) {
-        return procSdCylinder(p, max(a.y, 0.004), max(a.x, 0.004));
-    }
-    if (op == PROC_GRAPH_OP_CONE) {
-        return procSdTruncatedCone(p, max(a.y, 0.004), max(a.x, 0.004),
-                                   max(a.z, 0.001));
-    }
-    if (op == PROC_GRAPH_OP_TORUS) {
-        return procSdTorus(p, vec2(max(a.x, 0.004), max(a.y, 0.003)));
-    }
-    if (op == PROC_GRAPH_OP_HEX_PRISM) {
-        return procSdHexPrism(p, vec2(max(a.x, 0.004), max(a.y, 0.004)));
-    }
-    if (op == PROC_GRAPH_OP_PEBBLE) {
-        return procSdRoundedPebble(p, max(a.xyz, vec3(0.004)),
-                                   clamp(a.w, 0.0, 1.0), max(b.x, 0.0), seed);
-    }
-    if (op == PROC_GRAPH_OP_CRYSTAL) {
-        const int sides = clamp(int(a.z + 0.5), 3, 12);
-        return procSdCrystal(p, max(a.x, 0.004), max(a.y, 0.004), sides,
-                             a.w, seed);
-    }
-    if (op == PROC_GRAPH_OP_BLADE) {
-        return procSdCurvedBlade(p, vec3(0.0, -0.42, 0.0),
-                                 vec3(b.x, 0.0, b.y), max(a.y, 0.05),
-                                 max(a.x, 0.004), 0.35);
-    }
-    if (op == PROC_GRAPH_OP_FRACTURED) {
-        return procSdFracturedSolid(p, max(a.xyz, vec3(0.004)),
-                                    clamp(a.w, 0.0, 1.0), seed + b.x * 10.0);
-    }
-    return procSdRoundBox(p, vec3(0.35), 0.03);
-}
-
-float procGraphTileNoise(uint op, vec3 q, vec3 freq, float octaves,
-                         float jitter, float seed) {
-    const vec3 period = max(floor(freq + 0.5), vec3(1.0));
-    const int oct = clamp(int(octaves + 0.5), 1, 4);
-    if (op == PROC_GRAPH_OP_NOISE_WORLEY ||
-        op == PROC_GRAPH_OP_NOISE_VORONOI) {
-        const ProcVoronoi3 v = procTileVoronoi3(
-            q * period, period, clamp(jitter, 0.0, 1.0), seed);
-        const float base = (op == PROC_GRAPH_OP_NOISE_WORLEY)
-            ? clamp(v.f1, 0.0, 1.0)
-            : mix(v.hash, clamp(v.edge * 2.0, 0.0, 1.0), 0.35);
-        return clamp(base * 2.0 - 1.0, -1.0, 1.0);
-    }
-    if (op == PROC_GRAPH_OP_NOISE_DIRECTIONAL) {
-        return procTileDirectional3(q, period, vec3(0.55, 0.28, 0.17), seed);
-    }
-    if (op == PROC_GRAPH_OP_NOISE_WAVE) {
-        return proc3WaveStatic(q, period, seed);
-    }
-    // Perlin / fBm / anisotropic / ridged / turbulence (and the unknown-op
-    // fallback, which matches Perlin) share one bounded octave loop with a
-    // single Perlin call site. Previously each operator had its own static
-    // call into the noise family, duplicating the gradient-noise body per
-    // graph evaluator copy and inflating register pressure/spills.
-    const bool isFbm = (op == PROC_GRAPH_OP_NOISE_FBM ||
-                        op == PROC_GRAPH_OP_NOISE_ANISOTROPIC);
-    const bool isRidged = (op == PROC_GRAPH_OP_NOISE_RIDGED);
-    const bool isTurbulence = (op == PROC_GRAPH_OP_NOISE_TURBULENCE);
-    const bool isPerlin = !(isFbm || isRidged || isTurbulence);
-    const int octaveCount = isPerlin ? 1 : oct;
-    const float persistence = isFbm ? 0.55 : 0.5;
-    const float seedStep = isFbm ? 17.0 : (isRidged ? 19.0 : 23.0);
-    const int powerMode = isRidged ? 1 : (isTurbulence ? 2 : 0);
-    vec3 coord = q * period;
-    vec3 curFreq = period;
-    float total = 0.0;
-    float norm = 0.0;
-    float amp = 1.0;
-    for (int oi = 0; oi < 4; ++oi) {
-        if (oi >= octaveCount) break;
-        const vec3 f = max(floor(curFreq + 0.5), vec3(1.0));
-        const float octaveSeed = seed + float(oi) * seedStep;
-        const vec3 offset = isFbm
-            ? vec3(seed * 3.17 + float(oi) * 11.3,
-                   seed * 5.21 - float(oi) * 7.7,
-                   seed * 1.93 + float(oi) * 5.1)
-            : vec3(0.0);
-        const float n = procTilePerlin3(coord + offset, f, octaveSeed);
-        float term = n;
-        if (powerMode == 1) {
-            const float ridge = 1.0 - abs(n);
-            term = ridge * ridge;
-        } else if (powerMode == 2) {
-            term = abs(n);
-        }
-        total += amp * term;
-        norm += amp;
-        amp *= persistence;
-        curFreq *= 2.0;
-        coord *= 2.0;
-    }
-    float value = clamp(total / max(norm, 1.0e-5), -1.0, 1.0);
-    if (powerMode != 0) value = value * 2.0 - 1.0;
-    return value;
-}
-
-// Distance-filtered graph noise used by the full shading variant. qPixel is
-// the pixel footprint in graph q units; qPixel <= 0 keeps the historical full
-// detail. Octave-bearing fBm/ridged/turbulence fade per octave, while single
-// octave operators fade their amplitude continuously toward the Nyquist band.
-float procGraphTileNoiseLod(uint op, vec3 q, vec3 freq, float octaves,
-                            float jitter, float seed, float qPixel) {
-#ifdef OCTREE_PROCEDURAL_GEOMETRY_ONLY
-    return procGraphTileNoise(op, q, freq, octaves, jitter, seed);
-#else
-    float fallbackWeight = 1.0;
-    if (qPixel > 1.0e-7) {
-        const vec3 period = max(floor(freq + 0.5), vec3(1.0));
-        const int oct = clamp(int(octaves + 0.5), 1, 4);
-        const float baseFreq = max(period.x, max(period.y, period.z));
-        const float budget = procNoiseOctaveBudget(baseFreq, qPixel);
-        const float singleWeight = clamp(budget, 0.0, 1.0);
-        if (op == PROC_GRAPH_OP_NOISE_FBM ||
-            op == PROC_GRAPH_OP_NOISE_ANISOTROPIC) {
-            return procTileFbm3Lod(q * period, period, oct, 0.55, 2.0, seed,
-                                   budget);
-        }
-        if (op == PROC_GRAPH_OP_NOISE_RIDGED) {
-            return procTileRidged3Lod(q * period, period, oct, seed, budget) *
-                       2.0 - 1.0;
-        }
-        if (op == PROC_GRAPH_OP_NOISE_TURBULENCE) {
-            return procTileTurbulence3Lod(q * period, period, oct, seed,
-                                          budget) * 2.0 - 1.0;
-        }
-        fallbackWeight = singleWeight;
-    }
-    return procGraphTileNoise(op, q, freq, octaves, jitter, seed) *
-           fallbackWeight;
+#include "graph/ProcGraphCommon.glsl"
+#include "graph/ProcGraphPrimitives.glsl"
+#include "graph/ProcGraphNoise.glsl"
+#include "graph/ProcGraphValue.glsl"
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+#include "graph/ProcGraphMaterialTint.glsl"
 #endif
-}
-
-#ifdef OCTREE_PROCEDURAL_GEOMETRY_ONLY
-// Trace/march variants only need the structural signed distance.
-struct ProcGraphValue {
-    float sd;
-    float mask;
-};
-#else
-struct ProcGraphValue {
-    float sd;
-    float mask;
-    float height;
-    vec3 albedo;
-    float roughness;
-    float metallic;
-    float wetness;
-    float ao;
-    float water;
-    float wet;
-    vec4 weights;
-};
-
-struct ProcGraphSample {
-    float sd;
-    float validity;
-    vec3 albedo;
-    float roughness;
-    float metallic;
-    float ao;
-    float water;
-    float wet;
-    float height;
-    float primaryWeight;
-    float secondaryWeight;
-    float jointWeight;
-    float accentWeight;
-};
-
-vec4 procGraphMaterialWeights(uint mat) {
-    if (mat == 0u) return vec4(1.0, 0.0, 0.0, 0.0);
-    if (mat == 1u) return vec4(0.0, 1.0, 0.0, 0.0);
-    if (mat == 2u) return vec4(0.0, 0.0, 1.0, 0.0);
-    if (mat == 3u || mat == 5u) return vec4(0.0, 0.0, 0.0, 1.0);
-    return vec4(0.0, 0.0, 0.0, 0.0);
-}
-
-ProcGraphValue procGraphMaterialValue(bool useEntryGraphs, int graphIndex,
-                                      uint mat, float sd) {
-    const uint slot = min(mat, 5u);
-    vec4 albedo;
-    vec4 response;
-    if (useEntryGraphs) {
-        albedo = proceduralLab.entryGraphs[graphIndex].materials[slot].albedo;
-        response = proceduralLab.entryGraphs[graphIndex].materials[slot].response;
-    } else {
-        albedo = proceduralLab.definitionGraphs[graphIndex].materials[slot].albedo;
-        response = proceduralLab.definitionGraphs[graphIndex].materials[slot].response;
-    }
-    ProcGraphValue v;
-    v.sd = sd;
-    v.mask = 1.0;
-    v.height = 0.5;
-    v.albedo = albedo.rgb;
-    v.roughness = clamp(albedo.w, 0.02, 1.0);
-    v.metallic = clamp(response.x, 0.0, 1.0);
-    v.wetness = clamp(response.y, 0.0, 1.0);
-    v.ao = clamp(response.w, 0.0, 1.0);
-    v.water = 0.0;
-    v.wet = v.wetness * 0.55;
-    v.weights = procGraphMaterialWeights(slot);
-    return v;
-}
-
-void procGraphBlendMaterial(inout ProcGraphValue v, bool useEntryGraphs,
-                            int graphIndex, uint mat, float t) {
-    const float f = clamp(t, 0.0, 1.0);
-    if (f <= 1.0e-5) return;
-    const uint slot = min(mat, 5u);
-    vec4 albedo;
-    vec4 response;
-    if (useEntryGraphs) {
-        albedo = proceduralLab.entryGraphs[graphIndex].materials[slot].albedo;
-        response = proceduralLab.entryGraphs[graphIndex].materials[slot].response;
-    } else {
-        albedo = proceduralLab.definitionGraphs[graphIndex].materials[slot].albedo;
-        response = proceduralLab.definitionGraphs[graphIndex].materials[slot].response;
-    }
-    v.albedo = mix(v.albedo, albedo.rgb, f);
-    v.roughness = mix(v.roughness, clamp(albedo.w, 0.02, 1.0), f);
-    v.metallic = mix(v.metallic, clamp(response.x, 0.0, 1.0), f);
-    v.wetness = mix(v.wetness, clamp(response.y, 0.0, 1.0), f);
-    v.ao = mix(v.ao, clamp(response.w, 0.0, 1.0), f);
-    v.weights = mix(v.weights, procGraphMaterialWeights(slot), f);
-}
-
-ProcGraphValue procGraphBlendValue(ProcGraphValue a, ProcGraphValue b,
-                                   float t) {
-    const float f = clamp(t, 0.0, 1.0);
-    ProcGraphValue r;
-    r.sd = mix(a.sd, b.sd, f);
-    r.mask = mix(a.mask, b.mask, f);
-    r.height = mix(a.height, b.height, f);
-    r.albedo = mix(a.albedo, b.albedo, f);
-    r.roughness = mix(a.roughness, b.roughness, f);
-    r.metallic = mix(a.metallic, b.metallic, f);
-    r.wetness = mix(a.wetness, b.wetness, f);
-    r.ao = mix(a.ao, b.ao, f);
-    r.water = mix(a.water, b.water, f);
-    r.wet = mix(a.wet, b.wet, f);
-    r.weights = mix(a.weights, b.weights, f);
-    return r;
-}
-#endif
+#include "effects/ProcGraphDisplacement.glsl"
 
 #ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
 ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
@@ -552,7 +126,7 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
         // scheduled into one bounded loop so the inliner sees a single static
         // call site instead of one copy per operator branch. Arguments and
         // arithmetic match the original per-branch calls exactly.
-        float graphNoise[3];
+        float graphNoise[3] = float[3](0.0, 0.0, 0.0);
         int graphNoiseCount = 0;
         uint graphNoiseOp[3];
         vec3 graphNoiseFreq[3];
@@ -700,37 +274,14 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
             continue;
         }
 
-        // Structural displacement operators.
+        // Structural displacement operators (each effect lives in effects/).
         if (op >= PROC_GRAPH_OP_DISPLACE && op <= PROC_GRAPH_OP_EROSION) {
             ProcGraphValue v = (inA < uint(i)) ? vals[inA] : zero;
             const float strength = node.paramsA.x;
             const float freq = max(node.paramsA.y, 1.0);
             const float width = max(node.paramsA.z, 0.001);
-            const vec3 f3 = vec3(max(1.0, floor(freq + 0.5)),
-                                 max(1.0, floor(freq * 1.6 + 0.5)),
-                                 max(1.0, floor(freq * 0.7 + 0.5)));
-            float delta = 0.0;
-            if (op == PROC_GRAPH_OP_DISPLACE) {
-                delta = graphNoise[0] * strength * 0.05;
-            } else if (op == PROC_GRAPH_OP_STRATA) {
-                const float band = proc3WaveStatic(
-                    q, vec3(1.0, max(1.0, floor(freq + 0.5)), 1.0), nodeSeed);
-                delta = band * strength * 0.065;
-            } else if (op == PROC_GRAPH_OP_TERRACE) {
-                const float n = 0.5 + 0.5 * graphNoise[0];
-                const float terr = floor(n * 4.0) / 4.0 + 0.125;
-                delta = (terr - n) * strength * 0.10;
-            } else {
-                const ProcVoronoi3 vo = procTileVoronoi3(
-                    q * f3, f3, 0.55, nodeSeed);
-                const float crack = 1.0 - smoothstep(0.0, max(width, 0.02),
-                                                     vo.edge);
-                if (op == PROC_GRAPH_OP_FRACTURE) {
-                    delta = crack * strength * 0.075;
-                } else {
-                    delta = (0.5 - 0.5 * graphNoise[0]) * strength * 0.05;
-                }
-            }
+            const float delta = procGraphDisplacementDelta(
+                op, q, graphNoise[0], strength, freq, width, nodeSeed);
             v.sd += delta;
 #ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
             v.height = clamp(v.height + delta * 4.0, 0.0, 1.0);
@@ -750,7 +301,7 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
             continue;
         }
 #else
-        // Realism / material tint operators (shading-only).
+        // Realism effect operators (shading-only; each effect in its own file).
         if (op >= PROC_GRAPH_OP_REALISM_WEATHERING &&
             op <= PROC_GRAPH_OP_REALISM_MINERAL) {
             ProcGraphValue v = (inA < uint(i)) ? vals[inA] : zero;
@@ -763,126 +314,44 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
             const float fbm = 0.5 + 0.5 * graphNoise[0];
             const float grain = 0.5 + 0.5 * graphNoise[1];
             if (op == PROC_GRAPH_OP_REALISM_WEATHERING) {
-                const float m = strength * fbm;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m * 0.55);
-                v.albedo *= 1.0 - 0.16 * m;
-                v.roughness = clamp(v.roughness + 0.12 * m, 0.02, 1.0);
-                v.height = clamp(v.height + fbm * 0.08, 0.0, 1.0);
+#include "effects/ProcGraphEffectWeathering.glsl"
             } else if (op == PROC_GRAPH_OP_REALISM_MOSS) {
-                const float recess = clamp(1.0 - max(v.sd, 0.0) * 5.0, 0.0, 1.0);
-                const float m = smoothstep(0.38, 0.78, fbm + recess * 0.18 +
-                                                       node.paramsB.z * 0.12) * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m * 0.85);
-                v.roughness = clamp(v.roughness + 0.16 * m, 0.02, 1.0);
+#include "effects/ProcGraphEffectMoss.glsl"
             } else if (op == PROC_GRAPH_OP_REALISM_CRACKS) {
-                const ProcVoronoi3 vo = procTileVoronoi3(
-                    q * f3, f3, 0.55, nodeSeed);
-                const float line = 1.0 - smoothstep(0.0, max(width, 0.02),
-                                                    vo.edge);
-                const float m = line * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m);
-                v.albedo *= 1.0 - 0.34 * m;
-                v.roughness = clamp(v.roughness + 0.10 * m, 0.02, 1.0);
-                v.height = clamp(v.height - 0.10 * m, 0.0, 1.0);
+#include "effects/ProcGraphEffectCracks.glsl"
             } else if (op == PROC_GRAPH_OP_REALISM_PUDDLES) {
-                const float basin = smoothstep(0.0, max(width, 0.05), v.sd);
-                const float m = smoothstep(0.20, 0.62,
-                                           fbm * 0.72 + basin * 0.48) * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m);
-                v.albedo = mix(v.albedo, vec3(0.020, 0.032, 0.038), m * 0.55);
-                v.roughness = mix(v.roughness, 0.035, clamp(m * 0.95, 0.0, 1.0));
-                v.metallic *= 1.0 - 0.8 * m;
-                v.ao = mix(v.ao, 1.0, m);
-                v.water = max(v.water, clamp(m, 0.0, 1.0));
-                v.wet = max(v.wet, clamp(m * 0.6, 0.0, 1.0));
+#include "effects/ProcGraphEffectPuddles.glsl"
             } else if (op == PROC_GRAPH_OP_REALISM_WET_FILM) {
-                const float m = smoothstep(0.20, 0.78, fbm) * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m * 0.55);
-                v.albedo *= 1.0 - 0.18 * m;
-                v.roughness = mix(v.roughness, 0.09, clamp(m * 0.9, 0.0, 1.0));
-                v.ao = mix(v.ao, 1.0, m * 0.35);
-                v.wet = max(v.wet, clamp(m, 0.0, 1.0));
-                v.water = max(v.water, clamp(m * 0.55, 0.0, 1.0));
-            } else if (op == PROC_GRAPH_OP_REALISM_RUST ||
-                       op == PROC_GRAPH_OP_REALISM_CORROSION) {
-                const float mask = smoothstep(0.30, 0.75, fbm) * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, mask * 0.92);
-                v.albedo = mix(v.albedo, v.albedo * vec3(1.10, 0.72, 0.42),
-                               mask * 0.45);
-                v.roughness = clamp(v.roughness + 0.20 * mask, 0.02, 1.0);
-                v.metallic *= 1.0 - 0.65 * mask;
-                v.height = clamp(v.height - grain * 0.08 * mask, 0.0, 1.0);
+#include "effects/ProcGraphEffectWetFilm.glsl"
+            } else if (op == PROC_GRAPH_OP_REALISM_RUST) {
+#include "effects/ProcGraphEffectRust.glsl"
+            } else if (op == PROC_GRAPH_OP_REALISM_CORROSION) {
+#include "effects/ProcGraphEffectCorrosion.glsl"
             } else if (op == PROC_GRAPH_OP_REALISM_INCLUSIONS) {
-                const ProcVoronoi3 vo = procTileVoronoi3(
-                    q * f3, f3, min(0.85, node.paramsB.x + 0.25), nodeSeed);
-                const float m = smoothstep(0.72, 0.92, vo.hash) * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m * 0.9);
-                v.roughness = mix(v.roughness, 0.52, m * 0.5);
-                v.height = clamp(v.height + m * 0.06, 0.0, 1.0);
+#include "effects/ProcGraphEffectInclusions.glsl"
             } else if (op == PROC_GRAPH_OP_REALISM_SEDIMENT) {
-                const float low = clamp(0.5 + 0.5 * v.sd * 2.5, 0.0, 1.0);
-                const float m = smoothstep(0.45, 0.84, fbm * 0.7 + low * 0.4) *
-                                strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m * 0.75);
-                v.roughness = clamp(v.roughness + 0.10 * m, 0.02, 1.0);
+#include "effects/ProcGraphEffectSediment.glsl"
             } else if (op == PROC_GRAPH_OP_REALISM_DIRECTIONAL_WEAR) {
-                const float dirN = graphNoise[2];
-                const float m = (0.5 + 0.5 * dirN) * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m * 0.55);
-                v.albedo *= 0.90 + 0.18 * m;
-                v.roughness = clamp(v.roughness - 0.10 * m, 0.02, 1.0);
+#include "effects/ProcGraphEffectDirectionalWear.glsl"
             } else if (op == PROC_GRAPH_OP_REALISM_EDGE_WEAR) {
-                const float m = smoothstep(0.48, 0.82, grain) * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m * 0.75);
-                v.albedo = mix(v.albedo, clamp(v.albedo * 1.28 + 0.04, 0.0, 1.0),
-                               m * 0.55);
-                v.roughness = clamp(v.roughness - 0.08 * m, 0.02, 1.0);
+#include "effects/ProcGraphEffectEdgeWear.glsl"
             } else if (op == PROC_GRAPH_OP_REALISM_MANUFACTURING) {
-                const ProcVoronoi3 vo = procTileVoronoi3(
-                    q * f3, f3, 0.3, nodeSeed);
-                const float pit = 1.0 - smoothstep(0.0, max(width, 0.01),
-                                                   vo.edge);
-                const float m = (pit * 0.55 + grain * 0.45) * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m * 0.65);
-                v.roughness = clamp(v.roughness + 0.12 * m, 0.02, 1.0);
-                v.height = clamp(v.height - 0.06 * m, 0.0, 1.0);
+#include "effects/ProcGraphEffectManufacturingDefects.glsl"
             } else if (op == PROC_GRAPH_OP_REALISM_CAVITY_DIRT) {
-                const float cavity = clamp(0.55 - v.sd * 1.6, 0.0, 1.0);
-                const float m = smoothstep(0.30, 0.82, fbm * 0.65 +
-                                                       cavity * 0.55) * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m * 0.8);
-                v.albedo *= 1.0 - 0.20 * m;
-                v.roughness = clamp(v.roughness + 0.08 * m, 0.02, 1.0);
+#include "effects/ProcGraphEffectCavityDirt.glsl"
             } else if (op == PROC_GRAPH_OP_REALISM_LAVA) {
-                const ProcVoronoi3 vo = procTileVoronoi3(
-                    q * f3, f3, 0.55, nodeSeed);
-                const float line = 1.0 - smoothstep(0.0, max(width, 0.03),
-                                                    vo.edge);
-                const float m = line * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m);
-                v.albedo = mix(v.albedo, vec3(1.0, 0.28, 0.025), m * 0.85);
-                v.roughness = mix(v.roughness, 0.28, m * 0.7);
-                v.metallic = mix(v.metallic, 0.0, m);
-                v.height = clamp(v.height - 0.05 * m, 0.0, 1.0);
-            } else if (op == PROC_GRAPH_OP_REALISM_MINERAL) {
-                const ProcVoronoi3 vo = procTileVoronoi3(
-                    q * f3, f3, 0.5, nodeSeed);
-                const float spark = smoothstep(0.68, 0.92, vo.hash) * strength;
-                procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, spark * 0.78);
-                v.roughness = mix(v.roughness, 0.16, spark * 0.5);
-                v.metallic = mix(v.metallic, 0.25, spark * 0.3);
-                v.height = clamp(v.height + spark * 0.03, 0.0, 1.0);
+#include "effects/ProcGraphEffectLava.glsl"
+            } else {
+#include "effects/ProcGraphEffectMineral.glsl"
             }
             vals[i] = v;
             continue;
         }
         if (op == PROC_GRAPH_OP_MATERIAL_TINT) {
             ProcGraphValue v = (inA < uint(i)) ? vals[inA] : zero;
-            const vec3 tf = vec3(max(1.0, floor(node.paramsA.y + 0.5)));
-            const float tn = 0.5 + 0.5 * graphNoise[0];
-            const float m = clamp(node.paramsA.x, 0.0, 1.0) *
-                            (0.65 + 0.35 * tn);
-            procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m);
+            procGraphApplyMaterialTint(v, useEntryGraphs, graphIndex, mat,
+                                       node.paramsA.x, node.paramsA.y,
+                                       graphNoise[0]);
             vals[i] = v;
             continue;
         }
@@ -1089,30 +558,9 @@ float procGraphEvaluateGeometrySdf(bool useEntryGraphs, int graphIndex,
             continue;
         }
         if (op >= PROC_GRAPH_OP_DISPLACE && op <= PROC_GRAPH_OP_EROSION) {
-            float delta = 0.0;
-            if (op == PROC_GRAPH_OP_DISPLACE) {
-                delta = graphNoise * nodeStrength * 0.05;
-            } else if (op == PROC_GRAPH_OP_STRATA) {
-                const float band = proc3WaveStatic(
-                    q, vec3(1.0, max(1.0, floor(nodeFreq + 0.5)), 1.0),
-                    nodeSeedValue);
-                delta = band * nodeStrength * 0.065;
-            } else if (op == PROC_GRAPH_OP_TERRACE) {
-                const float n = 0.5 + 0.5 * graphNoise;
-                const float terr = floor(n * 4.0) / 4.0 + 0.125;
-                delta = (terr - n) * nodeStrength * 0.10;
-            } else if (op == PROC_GRAPH_OP_FRACTURE) {
-                const vec3 f3 = vec3(max(1.0, floor(nodeFreq + 0.5)),
-                                     max(1.0, floor(nodeFreq * 1.6 + 0.5)),
-                                     max(1.0, floor(nodeFreq * 0.7 + 0.5)));
-                const ProcVoronoi3 vo = procTileVoronoi3(
-                    q * f3, f3, 0.55, nodeSeedValue);
-                const float crack = 1.0 - smoothstep(
-                    0.0, max(max(nodeWidth, 0.001), 0.02), vo.edge);
-                delta = crack * nodeStrength * 0.075;
-            } else {
-                delta = (0.5 - 0.5 * graphNoise) * nodeStrength * 0.05;
-            }
+            const float delta = procGraphDisplacementDelta(
+                op, q, graphNoise, nodeStrength, nodeFreq, nodeWidth,
+                nodeSeedValue);
             vals[i] = ((inA < uint(i)) ? vals[inA] : 1.0) + delta;
             continue;
         }

@@ -242,3 +242,13 @@ Full signatures are in [`src/world/weather/API.md`](src/world/weather/API.md). P
 - Bindings 14–18 must always be written, even before `MaterialMixManager` is ready: `SceneRenderer` binds valid fallbacks (the texture arrays and the materials buffer) at init and replaces them on the texture-refresh path. Binding 11 stays a deliberate hole (retired 360° cubemap); appending above it keeps every existing index stable.
 - Mixing is two levels only and generates no combined texture: level 1 blends one Material Group's variations, level 2 blends the group results (plus the explicit texture-mix mode). Albedo blends all resolved contributions, normals only meaningful shares, roughness/AO only the dominant one. The octree keeps one `int` brush index per vertex; its MSB marks a procedural lookup and is preserved/propagated by the mixing helpers while material-table lookups mask it with `brushBaseIndex()`. The CPU mirror is `src/geometry/materials/MaterialMixEvaluator`.
 - Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`brush/API.md`](brush/API.md), [`foliage/API.md`](foliage/API.md), [`noise/API.md`](noise/API.md), [`octree/API.md`](octree/API.md), [`physics/API.md`](physics/API.md), [`src/geometry/sdf/API.md`](src/geometry/sdf/API.md), [`solid/API.md`](solid/API.md), [`src/world/vegetation/API.md`](src/world/vegetation/API.md), [`src/world/weather/API.md`](src/world/weather/API.md), [`wind/API.md`](wind/API.md).
+
+## Procedural shader modularization
+
+`procedural/` is split into `common/` (shared `ProceduralSdf*.glsl` and
+`Proc3*.glsl` helpers), `materials/` (one `Proc3Material<Family>.glsl` per
+material family, scope-included into `proc3FamilyFields()`), `graph/` (shared
+graph op/domain/primitive/noise/value/material-tint modules) and `effects/`
+(one `ProcGraphEffect<Name>.glsl` per realism/displacement effect). See
+[`procedural/README.md`](procedural/README.md) and
+[`procedural/API.md`](procedural/API.md).

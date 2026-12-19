@@ -54,9 +54,12 @@ SurfaceShift enumeration and names. \\
 revision counter. \\
 \fpath{src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp} & 288-byte std430 mirror,
 also mirrored in \fpath{shaders/types/ProceduralTextureParamsGpu.glsl}. \\
-\fpath{shaders/includes/procedural/} & \file{ProceduralSdf.glsl},
-\file{ProceduralMaterial3D.glsl}, \file{ProceduralMaterialScene.glsl},
-\file{ProceduralSdfGraph.glsl}, \file{ProceduralTextureLab.glsl},
+\fpath{shaders/includes/procedural/} & Dispatcher \file{ProceduralMaterial3D.glsl},
+one recipe file per material family under \file{materials/}, shared
+\file{common/Proc3*.glsl} and \file{common/ProceduralSdf*.glsl} modules
+(facade \file{ProceduralSdf.glsl}), graph \file{graph/} + \file{effects/}
+modules behind \file{ProceduralSdfGraph.glsl}, scene bridge
+\file{ProceduralMaterialScene.glsl}, \file{ProceduralTextureLab.glsl},
 \file{ProceduralTextureFields.glsl} and \file{ProceduralPreview.glsl}. \\
 \fpath{src/core/types/BrushIndex.hpp} & Bit-31 procedural flag, base masking, lab
 sentinel and cache map offset. \\
@@ -798,3 +801,22 @@ limit. The snow validator reports 0.0145 for snow height and 0.1478 for the
 combined snow shell. These ratios validate the analytic CPU derivation against
 the real shader recipes; they are not an FPS claim.
 \end{metricbox}
+
+\section{Modular shader layout}
+
+The procedural shader sources are split by ownership without changing the
+evaluated formulas or the 113-profile data model. Shared 3D SDF noise,
+primitives, extended primitives, Lipschitz arithmetic and repetition live in
+\fpath{shaders/includes/procedural/common/ProceduralSdf*.glsl};
+\fpath{ProceduralSdf.glsl} remains the compatibility facade. The 13 material
+families each have their own file under
+\fpath{shaders/includes/procedural/materials/Proc3Material<Family>.glsl}. They
+are include-guarded recipe bodies expanded inside the matching branch scope of
+\fpath{Proc3FamilyFields} in \fpath{ProceduralMaterial3D.glsl}, sharing the
+decoded profile/branch locals directly so no function/context-passing overhead
+is added and the procedural trace stays below its 600{,}000-byte SPIR-V guard.
+Common material types/math/lattice/components/block/composition live in
+\fpath{common/Proc3*.glsl}. The 113 catalogue entries remain data-driven
+family/subtype profiles selecting these recipes rather than 113 duplicated
+shader sources; the generator, raymarch geometry/shading and debug paths read
+the same evaluator files. Subfolder README/API files document every file.
