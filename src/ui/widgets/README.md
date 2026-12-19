@@ -6,7 +6,7 @@ registered with `WidgetManager`, which sorts by category and builds the
 categorized **Panels** menu (`Panels > <Category> > <Widget>`) in
 `Widget::Widget` category order: Scene & Objects, World & Environment,
 Rendering, Materials & Textures, Geometry & Procedural, Input & Controls,
-Media, Diagnostics.
+Media, Diagnostics, Animation.
 
 Tabbed panel windows were removed: Editor sections use the shared
 submenu-style `ImGuiComponents::SelectionMenuField` selector, and the main
@@ -29,6 +29,9 @@ helpers with consistent labels, widths, IDs and tooltips).
 | Input & Controls | Controller Bindings, Gamepad & Nunchuk |
 | Media | Music Player & Analyzer |
 | Diagnostics | GPU Profiling, Performance Stats, GPU Queue Timeline, Vulkan Memory & Resources |
+| Animation | Animation Studio (project/sequences, playback clock, zoomable timeline, keyframe/track/modifier editing, camera presets/path overlay, audio clips/waveforms, export settings, render progress/diagnostics) |
+
+`AnimationStudioUiHost.hpp` defines the narrow interface between the Animation Studio panel and the app controller (keeping the UI layer independent of `src/app/`).
 
 Subfolders: `weather/` (weather page widgets and components), `textures/`
 (texture/material editor sections), `mixer/` (hierarchy mixer panel) and

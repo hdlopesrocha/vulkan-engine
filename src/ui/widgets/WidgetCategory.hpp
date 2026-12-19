@@ -11,5 +11,6 @@ enum class WidgetCategory {
     Input,
     Media,
     Diagnostics,
+    Animation,
     Count
 };

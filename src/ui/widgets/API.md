@@ -7,7 +7,7 @@
 - `bool isAvailable() const`; `void setAvailable(bool available)` — scene/type availability independent of the user's open/closed visibility; unavailable widgets are skipped by `WidgetManager::renderAll()`, `renderAllExcept()` and `renderMenuItems()`.
 - `const std::string& title() const`; `WidgetCategory category() const`; `std::string displayTitle() const`
 - Protected `bool& openFlag()`.
-- `enum class WidgetCategory { Scene, World, Rendering, Materials, Geometry, Input, Media, Diagnostics, Count }`; `Widget::categoryLabel(WidgetCategory)`.
+- `enum class WidgetCategory { Scene, World, Rendering, Materials, Geometry, Input, Media, Diagnostics, Animation, Count }`; `Widget::categoryLabel(WidgetCategory)`.
 
 ### `WidgetManager` (`WidgetManager.hpp`)
 - `addWidget(std::shared_ptr<Widget>)` — sorts by category then title.
@@ -54,3 +54,10 @@
 - `void render() override` — reads the active scene's `SdfCompressionConfig`/`SdfCompressionStats`; config edits call `Scene::markSdfCompressionChanged()` (sanitize + revision bump so the host repacks/re-uploads the compressed GPU table), displays the full `SdfCompressionStats` (bytes/ratio, nodes/templates/instances/symbol reuse, max/RMS/displacement/normal errors, GPU cost estimate, payload/region breakdown, all timing fields), offers **Analyze Active Scene Layers** (runs `SdfCompressionEngine` over non-global layer octrees, updates aggregate + per-layer results and publishes the analyzed documents via `Scene::setCompressedLayerDocuments()`), and renders the **Algorithm Benchmark (All Six Methods)** section with a depth selector and measured benchmark table.
 - `void runBenchmark(int depth = 2)` — runs `SdfCompressionBenchmark::runSynthetic(clamp(depth, 1, 3))` and stores the result/status for display; CPU timings are host-dependent and run synchronously on the calling thread.
 - `bool hasBenchmark() const` / `const SdfCompressionBenchmarkResult& benchmark() const` — inspect the last in-app benchmark result.
+### `AnimationStudioWidget` (`AnimationStudioWidget.hpp`)
+Registered as `Panels > Animation > Animation Studio`.
+- `explicit AnimationStudioWidget(AnimationStudioUiHost*)` — `AnimationStudioUiHost` (`AnimationStudioUiHost.hpp`) is the UI-layer interface implemented by the app controller; the widget includes no app headers.
+- `void render() override` — project/sequence management, playback controls, zoom/scroll timeline with multi-select keyframe dragging, track/keyframe editing, modifier stack, camera presets/config/path overlay, audio clip/waveform editing, export settings (PNG/EXR, MP4 H.264/H.265, quality/temporal/motion blur, resolution/range/paths), render start/cancel/encode-sequence controls and progress/diagnostics. Property lists come from `AnimationPropertyRegistry`. Editing is disabled with a clear lock message while a render/encode snapshot is active.
+
+### `AnimationStudioUiHost` (`AnimationStudioUiHost.hpp`)
+Abstract UI-to-controller interface: project/clock/registry access, playback/preview controls, project save/load/new, property value capture/keying, audio import, render start/cancel/encode-sequence, diagnostics/status/errors, FFmpeg availability and camera pose/view-projection queries for camera presets and the path overlay. Implemented by `app::AnimationStudioController`.

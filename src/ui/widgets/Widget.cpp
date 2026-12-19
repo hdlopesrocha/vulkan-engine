@@ -10,6 +10,7 @@ const char* Widget::categoryLabel(WidgetCategory category) {
         case WidgetCategory::Input:       return "Input & Controls";
         case WidgetCategory::Media:       return "Media";
         case WidgetCategory::Diagnostics: return "Diagnostics";
+        case WidgetCategory::Animation:   return "Animation";
         default:                          return "Other";
     }
 }
