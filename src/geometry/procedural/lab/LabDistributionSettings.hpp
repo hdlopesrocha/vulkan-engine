@@ -14,14 +14,14 @@ struct LabDistributionSettings {
     LabNoiseAlgorithm noiseAlgorithm = LabNoiseAlgorithm::PerlinFbm;
     LabDistributionStyle style = LabDistributionStyle::Organic;
 
-    float noiseScale = 0.022f;          // spatial frequency (1 / world metre)
+    float noiseScale = 0.018f;          // spatial frequency (1 / world metre)
     float frequency = 3.0f;             // base lattice frequency
     int octaves = 4;                    // Perlin fBm octaves (1..6)
     float persistence = 0.5f;           // fBm octave falloff
-    float domainWarp = 0.30f;           // organic coordinate warp
+    float domainWarp = 0.80f;           // organic coordinate warp
     float cellJitter = 0.75f;           // Voronoi cell jitter
     float contrast = 1.30f;             // noise contrast around 0.5
-    float transitionSoftness = 0.35f;   // blend transition width [0..1]
+    float transitionSoftness = 0.55f;   // blend transition width [0..1]
     uint32_t seed = 1337u;              // distribution noise seed
 
     // Explicit unassigned/background coverage [0..1]. The remaining share is

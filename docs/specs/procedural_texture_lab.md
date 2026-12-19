@@ -36,7 +36,9 @@ an in-place scene rebuild.
 
 `src/world/scenes/ProceduralTextureLabLoader.hpp` rebases layer 0 to a 512 m half-extent
 root cube and stamps one viewer object at the origin with the reserved lab
-brush (`makeLabBrush()` = procedural MSB | base 253). Bases 254/255 are the
+brush (`makeLabBrush()` = procedural MSB | base 253). The unused Transparent
+and Video layers are reset to the same cube and marked `SpaceType::Empty`, so
+no stray all-INFINITY root is published in the raymarch table. Bases 254/255 are the
 existing Normal/Land brush sentinels, so 253 is reserved for the lab and
 `MyApp::setupTextures()` pads the material table to include material slot 253
 as a valid fallback record (mapped to source layer 7). No other scene stamps
@@ -49,14 +51,24 @@ Shapes (`LabShape`):
   Cube, Torus, Cone, Cylinder, Pyramid, Rock, Tetrahedron, Octahedron,
   Dodecahedron, Icosahedron, Star Icosahedron.
 - Lab-specific CPU SDF shapes: `RoundedCube`, `Plane` (the default main test
-  shape: a 128 m × 8 m × 128 m slab viewed front-on from +Z), `Extend`
-  (elongated rounded box, using `RoundedBoxDistanceFunction`) and `Sphere`.
+  shape: a 256 m × 8 m × 256 m slab from the shared `kLabPlaneHalfExtentXZ = 128`,
+  `kLabPlaneHalfThickness = 4` and `kLabPlaneCornerRadius = 2` constants, viewed
+  front-on from +Z), `Extend` (elongated rounded box, using
+  `RoundedBoxDistanceFunction`) and `Sphere`. The Plane camera distance is fitted
+  to all eight rotated slab corners for the default 16:9 aspect, 60-degree
+  vertical FOV and a 0.82 framing margin, so the whole plane fills the view
+  while staying centered horizontally.
 
 The viewer toolbar exposes shape, object scale, Euler object rotation
 (X/Y/Z), object reset, mapping scale/space, preview mode and camera reset.
 The centre viewport accepts drag-to-orbit (left), wheel zoom and right-drag
 object rotation. Orbit/zoom update the existing `Camera` directly; object
-transform edits request a scene rebuild with `keepCamera=true`.
+transform edits request a scene rebuild with `keepCamera=true`. The three
+starter `BrushEntry` records default to `renderEnabled = false` (Render Brush
+unchecked in the Brush Editor), and the preview controller publishes
+zero-radius bounds for any entry with `renderEnabled = false`, so the lab
+viewer is not covered by the brush preview overlay; enabling Render Brush or
+adding a new brush restores the preview.
 
 Lighting is an independent studio rig (`LabStudioSettings`): key/fill/rim
 directional or point lights with colour/intensity/position/range or
@@ -85,8 +97,9 @@ A composition stores up to `kLabMaxCompositionEntries = 8` entries. Each
   in [0..1]. Default Plane composition: Rough_rock_021 [0.00–0.44],
   Sand_007 [0.34–0.76] and wet Ground_Wet_003 [0.64–1.00] with overlapping
   bands so the organic noise gives warped transitions rather than hard seams;
-  `regionIntensity` scales a material inside its band and `domainWarp` /
-  `transitionSoftness` / per-entry softness drive the organic edge;
+  `regionIntensity` scales a material inside its band and the shared
+  low-frequency macro warp plus `domainWarp` / `transitionSoftness` /
+  per-entry softness drive the lobe-like organic edges;
 - a complete independent `ProceduralTextureSettings` record, including
   `seed`, `sdfEnabled`, `technique`, all pattern/imperfection/PBR fields and all
   internal component fractions (`primaryFraction`, `secondaryFraction`,
@@ -196,6 +209,13 @@ lab brush to the new lab evaluator (shading uses `procEvaluateLabSampleLod`
   library (`procTileFbm3` for Perlin fBm, `procTileVoronoi3` for Voronoi
   cells, `proc3Wave` for periodic waves) with domain warp, contrast,
   per-entry blend intensity/softness, random variation and independent seeds.
+  A shared entry-independent `procLabMacroNoise` field (55% frequency,
+  3-octave fBm, stronger domain warp) bends the biome bands into broad organic
+  lobes while each entry's noise adds independent peninsulas; `biome.y` packs
+  `clamp(0.08 + 0.20*domainWarp + 0.16*transitionSoftness, 0, 0.55)` (shader
+  clamp 0.75) and the edge feather spans 0.03..0.42. The default Plane
+  composition uses noise scale 0.018, domain warp 0.85, transition softness
+  0.58, region softness 0.56/0.50/0.58 and blend intensity 0.72/0.72/0.78.
   Styles are Smooth, Organic, Sharp and Noise-Driven. Weights are recomputed
   from the same CPU-normalized entry weights on every sample, so geometry and
   shading always agree.

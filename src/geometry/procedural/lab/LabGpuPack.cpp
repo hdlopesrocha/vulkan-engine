@@ -138,15 +138,18 @@ ProceduralLabGpuTable packProceduralLabGpuTable(
     out.mapping = glm::vec4(
         static_cast<float>(static_cast<uint32_t>(clean.viewer.mappingSpace)),
         invScale, maxBound, maxRelief);
-    // The test plane spans 128 m in base coordinates; object-space mapping
-    // divides by objectScale, world-space keeps the scaled world extent.
-    const float planeHalfSpan = clean.viewer.mappingSpace == LabMappingSpace::Object
-        ? 64.0f
-        : 64.0f * std::max(clean.viewer.objectScale, 0.01f);
+    // The test plane spans 2 * kLabPlaneHalfExtentXZ in base coordinates;
+    // object-space mapping divides by objectScale, world-space keeps the
+    // scaled world extent.
+    const float planeHalfSpan =
+        clean.viewer.mappingSpace == LabMappingSpace::Object
+            ? kLabPlaneHalfExtentXZ
+            : kLabPlaneHalfExtentXZ *
+                  std::max(clean.viewer.objectScale, 0.01f);
     const float biomeWarp = std::clamp(
-        0.03f + 0.12f * std::clamp(d.domainWarp, 0.0f, 4.0f) +
-        0.08f * std::clamp(d.transitionSoftness, 0.0f, 1.0f),
-        0.0f, 0.40f);
+        0.08f + 0.20f * std::clamp(d.domainWarp, 0.0f, 4.0f) +
+        0.16f * std::clamp(d.transitionSoftness, 0.0f, 1.0f),
+        0.0f, 0.55f);
     out.biome = glm::vec4(planeHalfSpan, biomeWarp, 0.0f, 0.0f);
     return out;
 }

@@ -458,8 +458,8 @@ int main() {
     check(close(e0->region.x, 0.05f) && close(e0->region.y, 0.42f) &&
               close(e0->region.z, 0.85f) && close(e0->region.w, 0.30f),
           "entry biome region / intensity / softness packed");
-    check(close(packed.biome.x, 64.0f) &&
-              packed.biome.y > 0.0f && packed.biome.y <= 0.40f,
+    check(close(packed.biome.x, kLabPlaneHalfExtentXZ) &&
+              packed.biome.y > 0.0f && packed.biome.y <= 0.55f,
           "test plane biome span and organic warp packed");
     check(e0->params.header.x == 7u && e0->params.header.z == 3u &&
               e0->params.header.w == 424242u,

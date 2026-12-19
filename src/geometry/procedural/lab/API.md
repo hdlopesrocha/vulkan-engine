@@ -34,6 +34,7 @@ Fields: `LabNoiseAlgorithm noiseAlgorithm`, `LabDistributionStyle style`, `float
 Fields: `uint32_t instanceId`, `uint32_t baseMaterial`, `bool enabled`, `float amount`, `float scale`, `float blendIntensity`, `float blendSoftness`, `float randomVariation`, `glm::vec2 region` (normalized left→right biome band `[start, end]`), `float regionIntensity`, `float regionSoftness`, `ProceduralTextureSettings settings`, `ProceduralSdfGraph graph`, `bool graphEdited`, `bool graphEnabled`.
 
 ### `LabViewerSettings` (`LabViewerSettings.hpp`)
+- `inline constexpr float kLabPlaneHalfExtentXZ = 128.0f`, `kLabPlaneHalfThickness = 4.0f`, `kLabPlaneCornerRadius = 2.0f` — shared Plane slab dimensions (256 m x 8 m x 256 m before object scale); the scene loader stamps the geometry and `LabGpuPack` packs the matching normalized biome half span from `kLabPlaneHalfExtentXZ`.
 Fields: `LabShape shape`, `float objectScale`, `glm::vec3 objectRotationDeg` (x = yaw, y = pitch, z = roll), `float mappingScale`, `LabMappingSpace mappingSpace`.
 
 ### `LabStudioLight` (`LabStudioLight.hpp`)
@@ -55,7 +56,7 @@ Fields: `LabStudioLight key`, `fill`, `rim`, `float rigRotationDeg`, `glm::vec3 
 - `void sanitizeLabState(ProceduralTextureLabState&)`
 
 ### GPU packing (`LabGpuPack.hpp`)
-- `ProceduralLabGpuTable packProceduralLabGpuTable(const ProceduralTextureLabState&, const ProceduralSdfSettings* quality = nullptr)` — packs the 215776-byte table: base composition header/biome/entries plus `definitionGraphs[113]` and active `entryGraphs[8]`; disabled/invalid entry graphs fall back to empty/catalogue graphs. Each 336-byte entry includes its 16-byte `region` record (`start`, `end`, intensity, softness).
+- `ProceduralLabGpuTable packProceduralLabGpuTable(const ProceduralTextureLabState&, const ProceduralSdfSettings* quality = nullptr)` — packs the 215776-byte table: base composition header/biome/entries plus `definitionGraphs[113]` and active `entryGraphs[8]`; disabled/invalid entry graphs fall back to empty/catalogue graphs. Each 336-byte entry includes its 16-byte `region` record (`start`, `end`, intensity, softness); `biome.x` is `kLabPlaneHalfExtentXZ` (times `objectScale` in world mapping) and `biome.y` is the packed organic warp amplitude `clamp(0.08 + 0.20*domainWarp + 0.16*transitionSoftness, 0, 0.55)`.
 
 ### Presets (`LabPreset.hpp`)
 - `struct LabPreset { std::string name; ProceduralTextureLabState state; bool builtIn = false; }`

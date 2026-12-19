@@ -122,6 +122,25 @@ float procLabDistributionNoise(vec3 coord, int entryIndex) {
     return n;
 }
 
+// Entry-independent broad organic field for the biome band boundaries. It is
+// evaluated at a lower frequency and a higher warp than the per-entry detail
+// noise, so bands flow into large lobes and inlets instead of straight strips.
+float procLabMacroNoise(vec3 coord, float seedOffset) {
+    const float scale = max(proceduralLab.noiseA.x, 1.0e-5);
+    const float freq = max(2.0, floor(max(proceduralLab.noiseA.y, 1.0) + 0.5));
+    const float mappingScale = max(proceduralLab.backgroundResponse.w, 1.0e-4);
+    const float seed = mod(proceduralLab.header.w + seedOffset, 100000.0);
+    const float macroFreq = max(2.0, floor(freq * 0.55 + 0.5));
+    vec3 q = coord * (scale * mappingScale) * macroFreq;
+    const float warp = clamp(proceduralLab.noiseB.x, 0.0, 4.0);
+    if (warp > 1.0e-4) q = proc3Warp(q, warp * 0.11, seed + 9.0);
+    float n = 0.5 + 0.5 * procTileFbm3(
+        q, vec3(macroFreq), 3, 0.55, 2.0, seed);
+    n = clamp((n - 0.5) * max(proceduralLab.noiseB.z, 0.01) + 0.5,
+              0.0, 1.0);
+    return n;
+}
+
 ProcLabWeights procLabComputeWeights(vec3 worldPos) {
     ProcLabWeights r;
     r.background = clamp(proceduralLab.background.w, 0.0, 1.0);
@@ -139,11 +158,13 @@ ProcLabWeights procLabComputeWeights(vec3 worldPos) {
     float sum = 0.0;
     const int style = int(proceduralLab.header.y + 0.5);
     const float halfSpan = max(proceduralLab.biome.x, 1.0e-4);
-    const float warpAmp = clamp(proceduralLab.biome.y, 0.0, 0.5);
+    const float warpAmp = clamp(proceduralLab.biome.y, 0.0, 0.75);
     // Left-to-right normalized test-plane coordinate (plane X axis). Entries
-    // carry normalized biome bands [start, end]; the organic distribution noise
-    // warps the band boundary and feathers the edge.
+    // carry normalized biome bands [start, end]; a shared low-frequency macro
+    // warp bends the bands into organic lobes while each entry's distribution
+    // noise adds independent peninsulas/islands and feathers the edge.
     const float planeU = clamp(0.5 + 0.5 * r.coord.x / halfSpan, 0.0, 1.0);
+    const float macro = procLabMacroNoise(r.coord, 0.0);
     for (int i = 0; i < count; ++i) {
         const vec4 coverage = proceduralLab.entries[i].coverage;
         const vec4 region = proceduralLab.entries[i].region;
@@ -176,8 +197,10 @@ ProcLabWeights procLabComputeWeights(vec3 worldPos) {
         const float rs = clamp(region.x, 0.0, 1.0);
         float re = clamp(region.y, 0.0, 1.0);
         if (re < rs + 0.001) re = min(1.0, rs + 0.001);
-        const float xw = clamp(planeU + (n - 0.5) * warpAmp, 0.0, 1.0);
-        const float edgeX = mix(0.015, 0.30, soft);
+        float xw = planeU + (macro - 0.5) * warpAmp * 1.65 +
+                   (n - 0.5) * warpAmp * 1.10;
+        xw = clamp(xw, -0.50, 1.50);
+        const float edgeX = mix(0.03, 0.42, soft);
         const float maskStart = rs <= 0.001 ? 1.0
             : smoothstep(rs - edgeX, rs + edgeX, xw);
         const float maskEnd = re >= 0.999 ? 1.0
@@ -237,7 +260,8 @@ float procLabGeometryLipschitzWorld(vec2 uvScale, float contributionScale) {
     const float freq = max(2.0, floor(max(proceduralLab.noiseA.y, 1.0) + 0.5));
     const float noiseFreq = max(proceduralLab.noiseA.x, 1.0e-5) *
                             globalScale * freq;
-    const float weightLip = noiseFreq * 12.0;
+    const float warpAmp = clamp(proceduralLab.biome.y, 0.0, 0.75);
+    const float weightLip = noiseFreq * (14.0 + 10.0 * warpAmp);
     return coverage * maxL + coverage * maxRelief * weightLip;
 }
 

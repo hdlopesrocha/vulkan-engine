@@ -36,15 +36,15 @@ ProceduralTextureLabState::ProceduralTextureLabState() {
     entries[0].regionIntensity = 1.0f;
     entries[1].regionIntensity = 1.0f;
     entries[2].regionIntensity = 0.92f;
-    entries[0].regionSoftness = 0.42f;
-    entries[1].regionSoftness = 0.38f;
-    entries[2].regionSoftness = 0.45f;
-    entries[0].blendIntensity = 0.65f;
-    entries[1].blendIntensity = 0.65f;
-    entries[2].blendIntensity = 0.72f;
-    entries[0].blendSoftness = 0.42f;
-    entries[1].blendSoftness = 0.38f;
-    entries[2].blendSoftness = 0.45f;
+    entries[0].regionSoftness = 0.56f;
+    entries[1].regionSoftness = 0.50f;
+    entries[2].regionSoftness = 0.58f;
+    entries[0].blendIntensity = 0.72f;
+    entries[1].blendIntensity = 0.72f;
+    entries[2].blendIntensity = 0.78f;
+    entries[0].blendSoftness = 0.46f;
+    entries[1].blendSoftness = 0.42f;
+    entries[2].blendSoftness = 0.48f;
 
     ProceduralTextureSettings& water = entries[2].settings;
     water.primaryColor = glm::vec3(0.03f, 0.15f, 0.23f);
@@ -61,9 +61,9 @@ ProceduralTextureLabState::ProceduralTextureLabState() {
     entries[2].instanceId = nextInstanceId++;
     distribution.style = LabDistributionStyle::Organic;
     distribution.noiseAlgorithm = LabNoiseAlgorithm::PerlinFbm;
-    distribution.noiseScale = 0.032f;
-    distribution.domainWarp = 0.40f;
-    distribution.transitionSoftness = 0.36f;
+    distribution.noiseScale = 0.018f;
+    distribution.domainWarp = 0.85f;
+    distribution.transitionSoftness = 0.58f;
     distribution.backgroundCoverage = 0.0f;
     distribution.maxActiveMaterials = 4u;
     viewer.shape = LabShape::Plane;

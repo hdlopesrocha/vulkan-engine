@@ -652,6 +652,7 @@ public:
     bool labSavedClouds_ = false;
     bool labSavedDroplets_ = false;
     bool labSavedWind_ = false;
+    bool labSavedWindRaymarch_ = false;
     bool labSavedVegetation_ = false;
     bool labSavedWeatherEnabled_ = true;
     // Complete live sky/cloud/atmosphere/water/wind look captured on lab

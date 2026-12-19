@@ -474,22 +474,29 @@ table regions.
 \section{Fixed Lab composition model}
 
 The Lab scene (\code{procedural-texture-lab}) rebases layer~0 to a 512~m
-half-extent root cube and stamps one viewer object at the origin with the
-reserved lab brush \code{makeLabBrush()} (procedural MSB $|$ base 253). Bases
+half-extent root cube, resets the unused Transparent/Video layers to the same
+cube as \code{SpaceType::Empty} with the discard brush (so no all-INFINITY
+surface root enters the raymarch table) and stamps one viewer object at the
+origin with the reserved lab brush \code{makeLabBrush()} (procedural MSB $|$ base 253). Bases
 254 and 255 are the existing Normal/Land Brush sentinels, so 253 is reserved
 for the Lab and the app pads material slot 253 as a valid fallback record
 (mapped to source layer 7) so loaded fallback shading has a material record.
 No other scene stamps the lab brush. Viewer shapes include reused TestShape
 geometries and Lab-specific CPU SDF shapes (rounded cube, plane, elongated
-rounded box, sphere). Shape/object transforms rebuild the scene in place while
+rounded box, sphere). The Plane is a 256~m $\times$ 8~m $\times$ 256~m slab
+from the shared \code{kLabPlaneHalfExtentXZ=128}, half-thickness 4 and corner
+radius 2 constants; its front-on camera distance is fitted to all eight rotated
+slab corners for the default 16:9 aspect, 60-degree vertical FOV and 0.82
+framing margin. Shape/object transforms rebuild the scene in place while
 keeping the camera; palette, graph, distribution, mapping-scale and lighting
 edits do not rebuild the octree. Studio lighting is an independent
 three-lamp rig (key directional, fill point, rim directional) applied to the
 active scene's existing \code{LightCollection}; the default point fill uses
 physical inverse-power attenuation $(1, 0.04, 0.001)$ at intensity $60$
 (so it stays a soft fill; a much smaller denominator overexposes the
-procedural surface), and clouds, weather transitions and open-world systems are
-disabled while the sky is a neutral gradient.
+procedural surface), and clouds, weather transitions, the wind isosurface
+raymarch, droplets, vegetation and open-world systems are disabled while the
+sky is a neutral gradient.
 
 \subsection{Entries, active selection and background}
 
@@ -528,14 +535,18 @@ organic left-to-right \textbf{Rock → Sand → Water} biome progression: base 7
 (\code{Rough_rock_021}) over region [0.00, 0.44], base 8 (\code{Sand_007})
 over [0.34, 0.76] and wet base 73 (\code{Ground_Wet_003}) over [0.64, 1.00]
 with overlapping bands, per-entry region intensities/softnesses, Organic
-distribution style, Perlin fBm algorithm, domain warp 0.40, transition
-softness 0.36, background coverage 0 and max active 4. \code{sanitizeLabState}
+distribution style, Perlin fBm algorithm, domain warp 0.85, transition
+softness 0.58, region softness 0.56/0.50/0.58, blend intensity 0.72/0.72/0.78,
+background coverage 0 and max active 4. \code{sanitizeLabState}
 clamps all numeric fields, repairs graph bounds/ops/materials and ensures an
 empty or disabled graph copies or falls back appropriately. The default
-distribution settings are: noise scale 0.022 (1/m), frequency 3.0, octaves
-4 (1..6), persistence 0.5, domain warp 0.30, cell jitter 0.75, contrast 1.30,
-transition softness 0.35, seed 1337, background colour $(0.18,0.19,0.21)$,
-background roughness 0.78, background metallic 0.0 and max active 4.
+distribution settings are: noise scale 0.018 (1/m), frequency 3.0, octaves
+4 (1..6), persistence 0.5, domain warp 0.80, cell jitter 0.75, contrast 1.30,
+transition softness 0.55, seed 1337, background colour $(0.18,0.19,0.21)$,
+background roughness 0.78, background metallic 0.0 and max active 4. The three
+starter brush entries default to \code{renderEnabled=false} (Render Brush in
+the Brush Editor), so the brush preview does not cover the lab viewer; the
+preview controller publishes zero-radius bounds for disabled entries.
 
 \subsection{Spatial distribution weights}
 
@@ -559,11 +570,17 @@ Perlin fBm (1--6 octaves, persistence from settings),
 \code{proc3Wave} (periodic analytic wave). Contrast is applied around 0.5.
 \item Left-to-right biome masking: the mapping-space X coordinate is
 normalized to $u=0.5+0.5\,x/\text{biome.x}$ (0 at the plane left edge, 1 at
-the right), warped per entry by $(n-0.5)\,\text{biome.y}$ and feathered at
-the entry's \code{region} start/end bounds by an edge width derived from the
-combined softness. The resulting mask multiplies the entry by
-\code{regionIntensity} before normalization, so overlapping bands blend
-organically and gaps fall back to the background record.
+the right). A shared entry-independent macro field
+\code{procLabMacroNoise} (55\% frequency, 3-octave fBm, stronger warp) shifts
+the boundary by $(m-0.5)\,\text{biome.y}\cdot1.65$ while each entry's noise
+adds $(n-0.5)\,\text{biome.y}\cdot1.10$; the packed warp amplitude is
+$\operatorname{clamp}(0.08+0.20\,\text{domainWarp}+
+0.16\,\text{transitionSoftness},0,0.55)$ (shader clamp 0.75). The mask is
+feathered at the entry's \code{region} start/end bounds by an edge width
+$\operatorname{mix}(0.03,0.42,\text{softness})$. The resulting mask
+multiplies the entry by \code{regionIntensity} before normalization, so
+overlapping bands blend into broad organic lobes and gaps fall back to the
+background record.
 \item Four styles shape the per-entry modulation: \textbf{Smooth}
 ($\operatorname{mix}(1,0.35+1.30n,\text{intensity})$), \textbf{Organic}
 (smoothstep edge from mixture of per-entry softness and global softness,

@@ -3304,6 +3304,7 @@ void MyApp::setLabSceneActive(bool active) {
         labSavedClouds_ = settings.cloudsEnabled;
         labSavedDroplets_ = settings.dropletsEnabled;
         labSavedWind_ = settings.windParticlesEnabled;
+        labSavedWindRaymarch_ = settings.windRaymarchEnabled;
         labSavedVegetation_ = settings.vegetationEnabled;
         labSavedWeatherEnabled_ = activeWeather_ ? activeWeather_->enabled() : true;
         if (sceneRenderer) {
@@ -3317,6 +3318,7 @@ void MyApp::setLabSceneActive(bool active) {
         settings.cloudsEnabled = false;
         settings.dropletsEnabled = false;
         settings.windParticlesEnabled = false;
+        settings.windRaymarchEnabled = false;
         settings.vegetationEnabled = false;
         if (activeWeather_) activeWeather_->setEnabled(false);
         labStudioHash_ = 0;
@@ -3340,6 +3342,7 @@ void MyApp::setLabSceneActive(bool active) {
             settings.cloudsEnabled = labSavedClouds_;
             settings.dropletsEnabled = labSavedDroplets_;
             settings.windParticlesEnabled = labSavedWind_;
+            settings.windRaymarchEnabled = labSavedWindRaymarch_;
             settings.vegetationEnabled = labSavedVegetation_;
             labSavedSettingsValid_ = false;
         }
@@ -3759,12 +3762,14 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     if (tab.typeId() == scene::kTestType) {
         settings.dropletsEnabled = false;
         settings.windParticlesEnabled = false;
+        settings.windRaymarchEnabled = false;
         settings.vegetationEnabled = false;
         settings.cloudsEnabled = false;
     }
     if (tab.typeId() == scene::kProceduralTextureLabType) {
         settings.dropletsEnabled = false;
         settings.windParticlesEnabled = false;
+        settings.windRaymarchEnabled = false;
         settings.vegetationEnabled = false;
         settings.cloudsEnabled = false;
         settings.raycastPixelSize = 2;
@@ -3780,6 +3785,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     if (tab.typeId() == scene::kProceduralTextureLabType) {
         settings.dropletsEnabled = false;
         settings.windParticlesEnabled = false;
+        settings.windRaymarchEnabled = false;
         settings.vegetationEnabled = false;
         settings.cloudsEnabled = false;
         settings.raycastPixelSize = 2;
