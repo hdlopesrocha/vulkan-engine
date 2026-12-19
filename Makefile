@@ -175,11 +175,11 @@ LIBS += $(FONT_LIBS)
 # decode as the fallback. Optional dependency: without libav* the service
 # compiles to a stub that reports itself unavailable (the rest of the engine
 # is unaffected), and the server build never needs it.
-HAVE_FFMPEG := $(shell pkg-config --exists libavformat libavcodec libavutil libswscale && echo 1)
+HAVE_FFMPEG := $(shell pkg-config --exists libavformat libavcodec libavutil libswscale libswresample && echo 1)
 ifeq ($(HAVE_FFMPEG),1)
 CFLAGS += -DHAVE_FFMPEG
-INCLUDES += $(shell pkg-config --cflags libavformat libavcodec libavutil libswscale)
-LIBS += $(shell pkg-config --libs libavformat libavcodec libavutil libswscale)
+INCLUDES += $(shell pkg-config --cflags libavformat libavcodec libavutil libswscale libswresample)
+LIBS += $(shell pkg-config --libs libavformat libavcodec libavutil libswscale libswresample)
 endif
 
 # GDAL: the satellite heightmap path reads GeoTIFF rasters through libgdal
@@ -503,6 +503,9 @@ $(OPTIONAL_DEPS_STAMP): FORCE
 	@if [ "`cat $@ 2>/dev/null`" != "$(OPTIONAL_DEPS)" ]; then echo "$(OPTIONAL_DEPS)" > $@; fi
 
 $(OBJ_DIR)/src/render/passes/video/VideoTextureService.o: $(OPTIONAL_DEPS_STAMP)
+$(OBJ_DIR)/src/render/offline/AudioClipDecoder.o: $(OPTIONAL_DEPS_STAMP)
+$(OBJ_DIR)/src/render/offline/Mp4Encoder.o: $(OPTIONAL_DEPS_STAMP)
+$(OBJ_DIR)/src/render/offline/OfflineEncoder.o: $(OPTIONAL_DEPS_STAMP)
 $(OBJ_DIR)/src/core/math/RasterHeightFunction.o: $(OPTIONAL_DEPS_STAMP)
 
 

@@ -13,6 +13,7 @@ GPU runtime and renderer stack (tier 3). Depends downward on `src/core`,
 | [`scene/`](scene/README.md) | Renderer integration: `SceneRenderer`, `SceneQueues`, `SceneDescriptorLayout`, descriptor allocators/writers, renderer utilities, `World` bridge and debug overlay. |
 | [`passes/`](passes/README.md) | Per-subsystem passes: `water/`, `solid/`, `video/`, `sdf/`, `sky/`, `tree/`, `vegetation/`, `octree/`, `debug/`, `post/`, `sceneview/`, `indirect/`, `brush/`, `wind/`, `foliage/`. |
 | [`mapping/`](mapping/README.md) | `SurfaceMappingManager` GPU upload bridge for CPU surface-mapping algorithms. |
+| [`offline/`](offline/README.md) | Deterministic offline frame capture (`OfflineFrameCapture`), bounded readback/encoder worker (`OfflineEncoder`), render manifest, FFmpeg MP4/AAC encoder and audio decoder/waveform extraction. |
 
 Shader sources stay at repository root in `shaders/renderer/<subsystem>/`,
 mirroring `src/render/passes/<subsystem>/`.
@@ -20,6 +21,7 @@ mirroring `src/render/passes/<subsystem>/`.
 ## Notes
 
 - Frames in flight are three (`VulkanApp::MAX_FRAMES_IN_FLIGHT`); per-frame images, descriptor sets and UBO slots are indexed by `getCurrentFrame()`.
+- Deterministic offline rendering overrides `VulkanApp::getRenderExtent()`/`getWidth()/getHeight()` to an output resolution independent of the swapchain, resizes `SceneRenderer` targets via `onSwapchainResized()`, and submits scene composites into `OfflineFrameCapture` offscreen targets without acquiring or presenting the swapchain.
 - Vulkan objects created through the helpers are registered with `VulkanResourceManager`; GPU-safe destruction uses `deferDestroyUntilFence()`.
 - C++ UBO/SSBO headers never include GLSL; they are kept in sync by hand and by `static_assert` offset checks.
 
