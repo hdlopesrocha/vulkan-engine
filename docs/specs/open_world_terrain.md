@@ -67,10 +67,17 @@ Per-tab ownership and build flow:
    `OpenWorldLoader::setTerrainSettings(options.openWorldTerrain)`.
 5. `OpenWorldLoader::loadScene()` sanitizes its stored settings and constructs
    the selected surface over the same map box/column step **before** clearing
-   layer octrees. The same object is used for terrain stamping, the water
-   difference clip (terrain-difference bias zero, inset water box, selected
-   config water level default 0), the scene-local forest `heightFunction`, and
-   all height/SDF queries. Materials/biomes/scene-layer setup are unchanged.
+   layer octrees. The same object is used for terrain stamping, the scene-local
+   forest `heightFunction`, and all height/SDF queries. The water layer is
+   stamped by `OpenWorldLoader::stampWater()` as a two-tile-inset sea slab
+   (top exactly at the selected config water level, default 0; bottom at half
+   the map-box `kMinY`; four-tile / 64 m leaves). Opaque terrain above the
+   plane occludes the slab naturally and supplies the shoreline and refracted
+   depth; the slab does not subtract the terrain tree, because the shallow
+   Classic fBM ocean (minimum about -15.6 m) leaves a zero-bias difference
+   field with no negative corner on the aligned 16 m lattice (zero at `y = 0`,
+   terrain-excluded positive at `y = -16`) and collapses to an empty root.
+   Materials/biomes/scene-layer setup are unchanged.
 6. `DynamicMaterialsLoader` derives from `OpenWorldLoader` but explicitly uses
    `defaultTerrainSettings()` (Classic fBM) and never exposes/consumes the
    Fibonacci selector; SceneTypeRegistry's `dynamic-materials` factory does not
@@ -116,8 +123,13 @@ from tab switching or mere draft edits.
   conservative Lipschitz/column continuity/map-box clipping/unbounded fallback,
   per-tab settings/LoadOptions independence, Dynamic Materials Classic fBM
   default and fBM regression checks.
-- `scripts/test_open_world_sdf.sh` (`tests/open_world_sdf_test.cpp`, 72
-  checks): preserved Classic fBM/BaseShape/config regression suite.
+- `scripts/test_open_world_sdf.sh` (`tests/open_world_sdf_test.cpp`, 73
+  checks): preserved Classic fBM/BaseShape/config regression suite, including
+  deep negative ocean altitudes.
+- `scripts/test_open_world_water.sh` (`tests/open_world_water_test.cpp`, 14
+  checks): tight `BoxDistanceFunction` root containment and the Open World
+  water slab on the aligned lattice (non-empty Surface root, plane signs,
+  custom water level, two-tile inset); no app or GPU.
 - `scripts/bench_fibonacci_terrain.sh`
   (`tests/fibonacci_terrain_benchmark.cpp`): CPU timings/memory for network
   generation, spatial index, split column/slope baking, surface construction,

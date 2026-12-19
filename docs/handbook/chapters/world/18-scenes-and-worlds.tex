@@ -190,7 +190,7 @@ Scene id / display & Loader & Content and data source & Flags\\
 \endhead
 \code{empty} / Empty & none & Blank document seeded with the neutral sun preset; used for scripted construction and tests. & editable, no global forest \\
 \code{main} / Main & \code{MainSceneLoader} & Procedural heightmap island clipped to a ball, flat sea, fire, roads and shared test catalogue; camera-following \code{InfiniteTerrainListener}; global forest layers built by \code{GlobalTrees}. & editable, global forest \\
-\code{open-world} / Open World & \code{OpenWorldLoader} & Selectable Classic IQ fBM SDF or Fibonacci Curves terrain (8.192 km square, 16 m column grid, capped-cylinder columns, map box clip), exact shoreline water clip and scene-local nine-layer forest on the same selected terrain object; per-tab algorithm/parameters via the Open World Terrain panel. & editable, scene forest \\
+\code{open-world} / Open World & \code{OpenWorldLoader} & Selectable Classic IQ fBM SDF or Fibonacci Curves terrain (8.192 km square, 16 m column grid, capped-cylinder columns, map box clip), coarse sea-slab water layer (64 m leaves, top at selected water level, opaque-terrain occlusion shoreline) and scene-local nine-layer forest on the same selected terrain object; per-tab algorithm/parameters via the Open World Terrain panel. & editable, scene forest \\
 \code{dynamic-materials} / Dynamic Materials & \code{DynamicMaterialsLoader} & Thin \code{OpenWorldLoader} subclass keeping Classic fBM terrain and stamping it with the procedural \code{LandBrush} index (MSB plus base 255) for live material editing, sharing the Open World terrain and scene-local forest behavior. & editable, scene forest \\
 \code{lisbon} / Lisbon & \code{LisbonLoader} & Sixteen EU-DEM zips mosaicked and warped at runtime to UTM 29N at 125 m, Tagus/Atlantic slab, OSM woodland mask and inland water stamps, five named landmark layers, scene-local nine-layer forest. & editable, scene forest \\
 \code{madeira} / Madeira & \code{MadeiraLoader} & Three Copernicus GLO-30 DSM tiles warped to UTM 28N at 200 m, Atlantic slab, OSM woodland/lake/river stamps, scene-local nine-layer forest. & editable, scene forest \\
@@ -259,9 +259,10 @@ occupancy probe at the leading edge and applied after submission.
 from \code{OpenWorldSurface} using the shared real-world
 \code{OpenWorldTerrainConfig}: a 16 m tile over 512 tiles per side, 512 m
 nominal relief with a 4,096 m base wavelength and $-16$ m offset, and 160 m
-ridged mountain detail (the sampled terrain peaks around 450 m with a few
-percent ocean below 0 m). Its default map-preserving capped-cylinder column
-shape extends columns downward to the map box, avoiding detached overhangs.
+ridged mountain detail (the sampled terrain peaks around 450 m with about a
+fifth of the map below 0 m, ocean depths down to about $-15.6$\,m). Its default
+map-preserving capped-cylinder column shape extends columns downward to the
+map box, avoiding detached overhangs.
 On top of the baked column height the loader enables two opt-in post-process
 stages (default off in \code{OpenWorldSurface::Parameters}): a low-frequency
 biome mask flattens land above the 0 m water plane in open-field regions to
@@ -270,9 +271,16 @@ beside the water; and domain-warped ridged multifractal mountains with
 thresholded high-frequency drainage-gully carving and spur detail mimic
 hydraulic erosion in the mountain biome. Ocean columns below 0\,m are left
 below the plane so the shoreline stays natural. Terrain, water and forest
-layers share an aligned 8,192 m root cube. The water clip is an octree
-difference over a two-tile-inset water box with a zero terrain-difference
-bias; a positive bias would let water leak through coarse-LOD terrain holes.
+layers share an aligned 8,192 m root cube; \code{BoxDistanceFunction}'s tight
+box containment keeps that root from expanding past the map box, and its
+two-tile-inset water slab uses four-tile (64\,m) leaves with the top face at
+the selected water level. Because the water surface is a flat plane, opaque
+terrain above it occludes water naturally and supplies the shoreline and
+refracted depth. A zero-bias terrain-difference clip cannot represent the
+shallow Classic fBM ocean on the 16\,m lattice: its water-cell corners are
+zero on the $y=0$ plane and terrain-excluded positive on the $y=-16$ plane, so
+the transparent octree collapses to an empty root and renders no water; the
+sea slab keeps a negative interior and a real surface root.
 Open World and Dynamic Materials build their nine-layer forest scene-locally
 from the same selected terrain heightmap (Classic fBM \code{OpenWorldSurface},
 or \code{FibonacciTerrainSurface} when Fibonacci Curves is chosen in Open
@@ -335,9 +343,10 @@ positive above; the result is a documented conservative lower bound, not an
 exact Euclidean SDF. \code{OpenWorldLoader::setTerrainSettings()} stores a
 sanitized per-tab snapshot and \code{loadScene()} constructs the selected
 surface before clearing layers, then uses that single object for terrain
-stamping, the zero-bias shoreline water difference clip and the scene-local
-forest height function. Materials, biomes, layers, environment and camera are
-shared unchanged.
+stamping and the scene-local forest height function, while the shared
+\code{OpenWorldLoader::stampWater()} fills the water layer with the inset sea
+slab at the selected water level. Materials, biomes, layers, environment and
+camera are shared unchanged.
 
 The selector lives only in the World-category \textbf{Open World Terrain}
 panel (\code{OpenWorldTerrainWidget}) and only while the active scene type is
@@ -359,8 +368,9 @@ Materials always forces the Classic fBM defaults
 (\code{DynamicMaterialsLoader::defaultTerrainSettings()}) and is unaffected.
 The CPU suite \fpath{tests/fibonacci_terrain_test.cpp} (322 checks, including
 Golden Angle/Fibonacci hierarchy, spatial-bin seams, height/SDF conservative
-behavior, per-tab settings, Dynamic Materials and fBM regression) and
-\fpath{scripts/bench_fibonacci_terrain.sh} are documented with measured CPU
+behavior, per-tab settings, Dynamic Materials and fBM regression), the
+14-check water-layer/slab regression \fpath{scripts/test_open_world_water.sh}
+and \fpath{scripts/bench_fibonacci_terrain.sh} are documented with measured CPU
 results in \fpath{docs/reports/open_world_fibonacci_terrain.tex}.
 
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}

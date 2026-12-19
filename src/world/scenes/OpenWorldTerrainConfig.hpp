@@ -7,7 +7,7 @@
 // heightmap. World units are metres: the map is an 8,192 m (8.192 km) square
 // tessellated at 16 m, with a 4,096 m base relief wavelength and ~450 m
 // realistic coastal-mountain peaks (512 m nominal amplitude). The loader uses
-// the same configuration for the terrain SDF, the water clip and the
+// the same configuration for the terrain SDF, the water slab and the
 // scene-local tree placement heightmap so trunks sit on the rendered surface.
 struct OpenWorldTerrainConfig {
     static constexpr float kTileSize = 16.0f;

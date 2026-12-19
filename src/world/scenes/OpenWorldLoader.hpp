@@ -22,7 +22,6 @@
 #include "src/world/terrain/FibonacciTerrainSurface.hpp"
 #include "src/world/terrain/OpenWorldSurface.hpp"
 #include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
-#include "src/geometry/octree/OctreeDifferenceFunction.hpp"
 #include "src/geometry/sdf/operations/AddSignedDistanceOperation.hpp"
 #include "src/geometry/sdf/operations/IntersectedDistanceFunction.hpp"
 
@@ -50,11 +49,13 @@
 //   OpenWorldSurface                         -> infinite terrain SDF
 //   IntersectedDistanceFunction(surface,box) -> finite map domain (prunes clip)
 //
-// Water reuses the construction from MainSceneLoader: the transparent Water
-// layer stamps a box whose top is the water plane, minus the opaque terrain
-// octree (OctreeDifferenceFunction), so water only exists wherever the terrain
-// does not reach the surface. That keeps the shoreline exact and lets the
-// water renderer compute depth from the terrain SDF.
+// Water is a coarse sea slab whose top is the water plane: the opaque terrain
+// rises above the plane wherever there is land and occludes the slab
+// naturally, while the water shader traces the terrain SDF for the refracted
+// bed/depth. A terrain-difference clip collapsed to an empty root on the
+// Classic fBM map because its ocean is shallower than one 16 m lattice cell
+// (all water-cell corners are >= 0: zero on the y = 0 plane and positive on
+// the terrain-excluded y = -16 plane).
 //
 // The biome forest is scene-local (like Lisbon/Madeira): it reads the same
 // installed OpenWorldSurface heightmap and map dimensions, requests one
@@ -154,6 +155,43 @@ public:
     std::shared_ptr<sceneforest::SceneForestBuild> takePendingSceneForest()
         override {
         return std::move(forestBuild_);
+    }
+
+    // Stamps the sea slab into an already aligned/reset transparent layer.
+    // The top face is exactly `waterLevel`; opaque terrain above it occludes
+    // the water naturally and supplies the shoreline and refracted depth.
+    // Water cells use four-tile (64 m) leaves: the surface is a flat plane, so
+    // xz resolution does not move the waterline, and the coarser lattice
+    // keeps the table small. A terrain-difference water SDF cannot represent
+    // the shallow Classic fBM ocean (< 16 m deep) on the aligned 16 m grid:
+    // its y = 0 corners are exactly zero and its y = -16 corners are already
+    // inside the terrain, leaving no negative sample anywhere.
+    static void stampWater(Octree& transparentLayer,
+                           const BoundingBox& mapBox,
+                           float waterLevel,
+                           float tileSize,
+                           Octree::OctreeNodeDataHandler& updateHandler,
+                           Octree::OctreeNodeDataHandler& deleteHandler) {
+        BoundingBox waterBox = mapBox;
+        const float margin = tileSize * 2.0f;
+        waterBox.setMax(mapBox.getMax() - glm::vec3(margin));
+        waterBox.setMin(mapBox.getMin() + glm::vec3(margin));
+        waterBox.setMaxY(waterLevel);
+        waterBox.setMinY(mapBox.getMinY() * 0.5f);
+
+        const float waterTile = tileSize * 4.0f;
+        const Transformation waterModel(waterBox.getLength() * 0.5f,
+                                         waterBox.getCenter(), 0.0f, 0.0f,
+                                         0.0f);
+        BoxDistanceFunction water(waterModel, waterTile);
+        // NormalBrush material 0 keeps the authored water material; the
+        // water renderer owns the final look per material slot.
+        NormalBrush waterBrush(0, glm::vec3(0.5f, 0.5f, 0.5f));
+        TriplanarMappingPainter painter;
+        Simplifier simplifier(0.05f);
+        transparentLayer.apply(AddSignedDistanceOperation(), water, waterBrush,
+                               painter, waterTile, simplifier, updateHandler,
+                               deleteHandler);
     }
 
     void loadScene(
@@ -263,33 +301,12 @@ public:
             transparentLayer.setLength(kMapRootSize);
             transparentLayer.reset();
 
-            // Water fills the map box up to the water plane, minus the island.
-            // The margin keeps the water clip a couple of tiles inside the
-            // terrain clip, so the two finite domains cannot leave a visible
-            // sliver at the edge. The terrain-difference bias itself is zero:
-            // water must exist only where the terrain field is outside at the
-            // water plane. A positive bias extends the water surface into the
-            // solid terrain, so any coarse-LOD terrain error near sea level
-            // leaks blue water through the land.
-            BoundingBox waterBox = mapBox;
-            const float margin = static_cast<float>(kTileSize) * 2.0f;
             const float waterLevel = fibonacci
                 ? settings.fibonacci.waterLevel
                 : settings.classicFbm.waterLevel;
-            waterBox.setMax(mapBox.getMax() - glm::vec3(margin));
-            waterBox.setMin(mapBox.getMin() + glm::vec3(margin));
-            waterBox.setMaxY(waterLevel);
-            waterBox.setMinY(mapBox.getMinY() * 0.5f);
-
-            // NormalBrush material 0 keeps the authored water material; the
-            // water renderer owns the final look per material slot.
-            NormalBrush waterBrush(0, glm::vec3(0.5f, 0.5f, 0.5f));
-            OctreeDifferenceFunction water(&opaqueLayer, waterBox, 0.0f);
-            transparentLayer.apply(AddSignedDistanceOperation(), water,
-                                   waterBrush, painter,
-                                   static_cast<float>(kTileSize), simplifier,
-                                   transparentUpdateHandler,
-                                   transparentDeleteHandler);
+            stampWater(transparentLayer, mapBox, waterLevel,
+                       static_cast<float>(kTileSize),
+                       transparentUpdateHandler, transparentDeleteHandler);
         }
 
         buildForest(heightSurface, mapBox, octrees);

@@ -533,6 +533,8 @@ int main() {
           "OpenWorld real-world relief stays in plausible metre bounds");
     check(worldLand > worldSamples / 2 && worldOcean > 0,
           "OpenWorld real-world map has land and ocean");
+    check(worldMin < -10.0f && worldOcean > worldSamples / 8,
+          "OpenWorld real-world map generates deep negative ocean altitudes");
     check(worldFlat > 0,
           "OpenWorld real-world heightmap keeps biome-gated flat fields");
     check(worldSurface.distance(glm::vec3(

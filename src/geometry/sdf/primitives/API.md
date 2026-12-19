@@ -10,6 +10,8 @@ Axis-aligned box field in local space; inherits `SignedDistanceFunction`.
 - `virtual ~BoxDistanceFunction() = default`
 - `float distance(const glm::vec3 &p) const override`
 - `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `ContainmentType check(const BoundingCube &cube) const override` — returns `Contains` when all eight cube corners lie inside the oriented box, `Disjoint` when the box's conservative world AABB misses the cube, otherwise `Intersects`.
+- `bool isContained(const BoundingCube &cube) const override` — true when all eight oriented box corners lie inside the cube. Unlike the base diagonal bounding-sphere test, this keeps `Octree::expand()` on an aligned map root instead of growing it past the box (the Open World 8,192 m root stays 8,192 m rather than 32,768 m).
 - `static float boxDistance(const glm::vec3 &p, const glm::vec3 &len)` — shared box distance used by heightmap and octree-difference clamps.
 
 ### `Box2DDistanceFunction` (`Box2DDistanceFunction.hpp`)

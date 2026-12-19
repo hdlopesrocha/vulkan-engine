@@ -183,7 +183,11 @@ Primitive family & Definition and special handling \\
 Axis-aligned box with shared \code{boxDistance} helper; rounded box shrinks
 half extents by a clamped corner radius, subtracts that radius, and adds a
 Minkowski sphere. Box evaluates in scaled local space; rounded radius is
-clamped to $0.95$ of the smallest half extent. \\
+clamped to $0.95$ of the smallest half extent. \code{BoxDistanceFunction}
+overrides \code{check}/\code{isContained} with the tight oriented box (world
+AABB disjoint test plus eight-corner containment) instead of the diagonal
+bounding sphere, so \code{Octree::expand()} keeps an aligned finite map root
+(8,192\,m in Open World) instead of doubling it to 32,768\,m. \\
 \code{SphereDistanceFunction}, \code{CapsuleDistanceFunction},
 \code{TaperedCapsuleDistanceFunction} &
 Closed-form analytic solids. Sphere and capsule multiply local distance by the
