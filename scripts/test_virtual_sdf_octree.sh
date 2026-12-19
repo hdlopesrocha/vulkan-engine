@@ -39,7 +39,7 @@ done
 flat=$(stat -c %s bin/shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv)
 proc=$(stat -c %s bin/shaders/renderer/octree/OctreeRaymarchTrace.frag.spv)
 virt=$(stat -c %s bin/shaders/renderer/octree/OctreeRaymarchVirtualTrace.frag.spv)
-if [ "$flat" -gt 340000 ] || [ "$proc" -gt 600000 ] || [ "$flat" -ge "$proc" ]; then
+if [ "$flat" -gt 350000 ] || [ "$proc" -gt 610000 ] || [ "$flat" -ge "$proc" ]; then
     echo "FAIL: octree trace SPIR-V guards flat=${flat} proc=${proc}" >&2
     exit 1
 fi

@@ -78,6 +78,7 @@ ADR-23 & \statusCurrent & A headless POSIX HTTP/WS agent server with queued rend
 ADR-24 & \statusCurrent & Folder README/API files are local truth; this definitive LaTeX handbook is the cross-cutting illustrated explanation; generated figures and AI concept art are separated by provenance. & \fpath{docs/handbook/}, \fpath{docs/README.md}, \fpath{AGENTS.md}. \\
 ADR-25 & \statusCurrent & Verification combines CPU mirrors, GPU numerical Lipschitz validation, validation-clean headless captures, deterministic cameras/frame windows and preserved logs; unmeasured claims are not reported. & \fpath{tests/}, \fpath{scripts/}, \cref{chap:validation,chap:performance}. \\
 ADR-26 & \statusCurrent & Adaptive multi-representation SDF compression (recursive structural DAG, Symbol/Fourier/Wavelet/LowRank/Progressive, Hybrid optimizer) with a v2 GPU table evaluated through a compressed field/normal override inside the original node-table traversal, live scene document publish, incremental changed-page upload and diagnostic views. & \fpath{src/geometry/octree/compression/}, \fpath{shaders/includes/octree/SdfCompression.glsl}, \fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp}, \fpath{docs/specs/sdf_compression.md}. \\
+ADR-27 & \statusCurrent & Exact octree traversal/shading optimizations are a runtime bitmask (default 483) with reference mode 0; split shading depth-rejects cleared misses with pinned viewport depth $[1,1]$ while hit depth is clamped one ULP below 1.0; hit-record clears stay; telemetry-only traversal counters; coarse-LOD child skip, budget-refund batched descent and ancestor-stack rebuild are opt-in experimental after photo-diff validation; compact records / temporal caches / alternative hierarchies deferred. & \fpath{shaders/includes/octree/RaymarchPrelude.glsl}, \fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp}, \fpath{docs/reports/rendering_optimization_2026-12-19.tex}. \\
 \bottomrule
 \end{longtable}
 
@@ -567,6 +568,34 @@ not a standalone compressed spatial acceleration structure. \textbf{Evidence:}
 \fpath{tests/sdf_compression_test.cpp} (219 checks), \fpath{tests/sdf_compression_gpu_test.cpp}
 (2808 GPU samples, max error $5.96\times10^{-7}$, failed=0),
 \fpath{docs/advanced_sdf_compression.tex}, \fpath{docs/specs/sdf_compression.md}.
+
+\paragraph{ADR-27 --- Exact traversal optimization bits and pinned-depth miss rejection (\statusCurrent).}
+\textbf{Context:} the split octree raymarcher still paid for discarded root
+slab tests, dead child-exit code, duplicate shadow root tests, coarse-LOD
+empty/solid child samples, per-descent budget iterations, dead ancestor-stack
+copies and fullscreen miss-pixel shading; a 19 December 2026 audit verified
+these against source and measured the remaining hotspots. \textbf{Decision:}
+add a runtime exact-optimization bitmask in \code{pc.flags} (root-interval
+reuse, fast child exit, exact shadow traversal with separate displacement/snow
+child bounds, CPU primary-only frustum mask and sky predicate; default 483,
+reference 0; coarse-LOD child skip, budget-refund batched descent and
+ancestor-stack rebuild each measured image differences above the same-binary
+noise floor and stay opt-in experimental), enable
+pinned-viewport \code{VK\_COMPARE\_OP\_GREATER} shading depth rejection with
+accepted-hit depth clamped one ULP below 1.0 (\code{VULKAN\_SHADE\_DEPTH\_REJECT},
+post shader restores the historical 1.0 far/sky sentinel), keep the hit-record
+clears because derivative helper lanes can read neighbouring miss texels, keep
+traversal counters compiled only into the telemetry module, hash the actual
+\code{SkyUniform} bytes for the probe cache, and deduplicate the cloud puff SDF.
+\textbf{Consequences:} all changes are individually switchable and A/B
+testable without rebuilding; trace guards rise to 350/610\,kB (measured
+347,936/607,548\,B); compact hit-record formats, \code{DONT\_CARE} clears,
+tile-based root lists, Hi-Z vegetation/tree culling, wavefront/subgroup
+traversal, temporal caches and alternative SDF hierarchies remain deferred
+pending measured benefit. \textbf{Evidence:}
+\fpath{docs/reports/rendering_optimization_2026-12-19.tex},
+\fpath{scripts/bench_rendering_optimization.sh},
+\fpath{scripts/test_rendering_optimization.sh}, \fpath{logs/rendering-optimization/}.
 
 \section{Retired and rejected approaches}
 

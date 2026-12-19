@@ -18,6 +18,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 
 namespace {
@@ -286,22 +287,25 @@ VkPipeline createVirtualTracePipeline(VulkanApp* app, VkPipelineLayout layout,
 // Build one shading pipeline of one variant. Output stays null on a missing
 // module; exceptions from buildFullscreenPipeline propagate to the caller
 // (init catches them, the async jobs catch and report them).
-RendererUtils::FullscreenPipelineOpts shadePipelineOpts(VkFormat colorFormat) {
+RendererUtils::FullscreenPipelineOpts shadePipelineOpts(VkFormat colorFormat,
+                                                        bool depthReject) {
     RendererUtils::FullscreenPipelineOpts shadeOpts{};
-    // Pass 1 already wrote the depth of every shaded pixel; a LESS test
-    // against that equal value would reject every fragment, so the shading
-    // pass neither tests nor writes depth (the scope still carries the
-    // depth attachment for the droplets/debug draws that follow).
-    shadeOpts.depthTestEnable = false;
+    // Pass 1 writes hit depth (< 1.0, see RM_MAX_HIT_DEPTH) and leaves misses
+    // cleared at 1.0. With the shading draw's viewport depth range pinned to
+    // [1,1], GREATER accepts every hit and rejects every miss before fragment
+    // shading; VULKAN_SHADE_DEPTH_REJECT=0 restores the legacy depth-disabled
+    // pipeline for an A/B run.
+    shadeOpts.depthTestEnable = depthReject;
     shadeOpts.depthWriteEnable = false;
-    shadeOpts.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+    shadeOpts.depthCompareOp = depthReject ? VK_COMPARE_OP_GREATER
+                                           : VK_COMPARE_OP_ALWAYS;
     shadeOpts.colorFormats = { colorFormat };
     return shadeOpts;
 }
 
 VkPipeline createSolidShadePipeline(VulkanApp* app, VkPipelineLayout layout,
                                     VkFormat colorFormat, uint32_t variant,
-                                    bool compileLog) {
+                                    bool compileLog, bool depthReject) {
     if (!app || static_cast<size_t>(variant) >= kShadeModulePaths.size() ||
         layout == VK_NULL_HANDLE)
         return VK_NULL_HANDLE;
@@ -325,7 +329,7 @@ VkPipeline createSolidShadePipeline(VulkanApp* app, VkPipelineLayout layout,
         return VK_NULL_HANDLE;
     }
     const RendererUtils::FullscreenPipelineOpts shadeOpts =
-        shadePipelineOpts(colorFormat);
+        shadePipelineOpts(colorFormat, depthReject);
     if (compileLog) {
         std::cout << "[OctreeRaymarchRenderer] compiling split shading pipeline ("
                   << shaderVariantName(variant) << ")..." << std::endl;
@@ -348,7 +352,7 @@ VkPipeline createSolidShadePipeline(VulkanApp* app, VkPipelineLayout layout,
 
 VkPipeline createWaterShadePipeline(VulkanApp* app, VkPipelineLayout layout,
                                     VkFormat colorFormat, uint32_t variant,
-                                    bool compileLog) {
+                                    bool compileLog, bool depthReject) {
     if (!app || static_cast<size_t>(variant) >= kWaterShadeModulePaths.size() ||
         layout == VK_NULL_HANDLE)
         return VK_NULL_HANDLE;
@@ -376,7 +380,7 @@ VkPipeline createWaterShadePipeline(VulkanApp* app, VkPipelineLayout layout,
         return VK_NULL_HANDLE;
     }
     const RendererUtils::FullscreenPipelineOpts shadeOpts =
-        shadePipelineOpts(colorFormat);
+        shadePipelineOpts(colorFormat, depthReject);
     VkPipeline water = RendererUtils::buildFullscreenPipeline(
         app->getDevice(), app, colorFormat,
         VK_FORMAT_D32_SFLOAT, layout,
@@ -398,15 +402,15 @@ VkPipeline createWaterShadePipeline(VulkanApp* app, VkPipelineLayout layout,
 // creation failure; exceptions propagate to the caller.
 void createShadePipelines(VulkanApp* app, VkPipelineLayout layout,
                           VkFormat colorFormat, uint32_t variant,
-                          bool compileLog, VkPipeline& solidOut,
-                          VkPipeline& waterOut) {
+                          bool compileLog, bool depthReject,
+                          VkPipeline& solidOut, VkPipeline& waterOut) {
     solidOut = VK_NULL_HANDLE;
     waterOut = VK_NULL_HANDLE;
     solidOut = createSolidShadePipeline(app, layout, colorFormat, variant,
-                                        compileLog);
+                                        compileLog, depthReject);
     if (solidOut == VK_NULL_HANDLE) return;
     waterOut = createWaterShadePipeline(app, layout, colorFormat, variant,
-                                        compileLog);
+                                        compileLog, depthReject);
 }
 
 } // namespace
@@ -713,6 +717,55 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                      "(VULKAN_WATER_DISTANCE_CAPS)" << std::endl;
     }
 
+    // Exact optimization switches (runtime A/B). Default enables every exact
+    // traversal/shading optimization; VULKAN_RAYMARCH_OPT=0 (or "off" /
+    // "reference") reproduces the pre-optimization traversal, and a numeric
+    // bitmask selects individual flags (see kFlags*).
+    exactOptFlags_ = kFlagsExactOptimizations;
+    if (const char* optEnv = std::getenv("VULKAN_RAYMARCH_OPT")) {
+        std::string text(optEnv);
+        for (char& c : text) c = static_cast<char>(std::tolower(
+            static_cast<unsigned char>(c)));
+        if (text == "off" || text == "reference" || text == "none") {
+            exactOptFlags_ = 0u;
+        } else if (text == "all" || text == "on") {
+            exactOptFlags_ = kFlagsExactOptimizations;
+        } else {
+            char* end = nullptr;
+            const unsigned long v = std::strtoul(text.c_str(), &end, 0);
+            if (end != text.c_str() && *end == '\0')
+                exactOptFlags_ = static_cast<uint32_t>(v) &
+                                 (kFlagsAll & ~kFlagsWaterDistanceCaps);
+            else
+                std::cerr << "[OctreeRaymarchRenderer] VULKAN_RAYMARCH_OPT=\""
+                          << optEnv << "\" invalid; keeping defaults"
+                          << std::endl;
+        }
+    }
+    shadeDepthReject_ = true;
+    if (const char* drEnv = std::getenv("VULKAN_SHADE_DEPTH_REJECT")) {
+        shadeDepthReject_ = !(drEnv[0] == '0');
+    }
+    std::cout << "[OctreeRaymarchRenderer] exact optimizations flags="
+              << exactOptFlags_ << " (rootIntervalReuse="
+              << ((exactOptFlags_ & kFlagsRootIntervalReuse) ? 1 : 0)
+              << " fastChildExit="
+              << ((exactOptFlags_ & kFlagsFastChildExit) ? 1 : 0)
+              << " coarseLodSkip="
+              << ((exactOptFlags_ & kFlagsCoarseLodChildSkip) ? 1 : 0)
+              << " batchDescent="
+              << ((exactOptFlags_ & kFlagsBatchDescent) ? 1 : 0)
+              << " shadowExact="
+              << ((exactOptFlags_ & kFlagsShadowExact) ? 1 : 0)
+              << " childDispBounds="
+              << ((exactOptFlags_ & kFlagsChildDisplacedBounds) ? 1 : 0)
+              << " primaryFrustumMask="
+              << ((exactOptFlags_ & kFlagsPrimaryFrustumMask) ? 1 : 0)
+              << " primarySkyClear="
+              << ((exactOptFlags_ & kFlagsPrimarySkyClear) ? 1 : 0)
+              << ") shadeDepthReject=" << (shadeDepthReject_ ? 1 : 0)
+              << std::endl;
+
     // Ray visibility / opacity system configuration. Defaults enable the
     // visibility map, multi-layer opacity accumulation and lightweight early
     // ray rejection. VULKAN_VISIBILITY=0 (or VULKAN_VISIBILITY_MAP=0) restores
@@ -850,7 +903,7 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
             "OctreeRaymarchRenderer: hit record sampler");
 
         visibilityStatsBuffer_ = app->createBuffer(
-            80u * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            128u * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
             true);
 
@@ -1109,7 +1162,7 @@ bool OctreeRaymarchRenderer::buildShadePipelines(VulkanApp* app, uint32_t varian
     VkPipeline solid = VK_NULL_HANDLE;
     VkPipeline water = VK_NULL_HANDLE;
     createShadePipelines(app, shadingLayout_, app->getSwapchainImageFormat(),
-                         variant, compileLog, solid, water);
+                         variant, compileLog, shadeDepthReject_, solid, water);
     shadingPipeline_[variant] = solid;
     waterShadingPipeline_[variant] = water;
     return solid != VK_NULL_HANDLE && water != VK_NULL_HANDLE;
@@ -1188,9 +1241,10 @@ bool OctreeRaymarchRenderer::enqueueProceduralShadePipeline(VulkanApp* app) {
                  "(asynchronous compile, High priority); flat shading active "
                  "until ready"
               << std::endl;
+    const bool depthReject = shadeDepthReject_;
     const bool queued = app->pipelineManager().asyncCompiler().enqueue(
         key, PipelinePriority::High,
-        [app, state, layout, colorFormat]() -> bool {
+        [app, state, layout, colorFormat, depthReject]() -> bool {
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
                 if (state->cancelled) return false;
@@ -1198,7 +1252,8 @@ bool OctreeRaymarchRenderer::enqueueProceduralShadePipeline(VulkanApp* app) {
             VkPipeline built = VK_NULL_HANDLE;
             try {
                 built = createSolidShadePipeline(
-                    app, layout, colorFormat, kShaderVariantProcedural, true);
+                    app, layout, colorFormat, kShaderVariantProcedural, true,
+                    depthReject);
             } catch (const std::exception& e) {
                 std::cerr << "[OctreeRaymarchRenderer] procedural shading "
                              "pipeline asynchronous compile failed ("
@@ -1251,9 +1306,10 @@ bool OctreeRaymarchRenderer::enqueueProceduralWaterShadePipeline(
                  "queued (asynchronous compile, High priority); flat water "
                  "shading active until ready"
               << std::endl;
+    const bool depthReject = shadeDepthReject_;
     const bool queued = app->pipelineManager().asyncCompiler().enqueue(
         key, PipelinePriority::High,
-        [app, state, layout, colorFormat]() -> bool {
+        [app, state, layout, colorFormat, depthReject]() -> bool {
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
                 if (state->cancelled) return false;
@@ -1261,7 +1317,8 @@ bool OctreeRaymarchRenderer::enqueueProceduralWaterShadePipeline(
             VkPipeline built = VK_NULL_HANDLE;
             try {
                 built = createWaterShadePipeline(
-                    app, layout, colorFormat, kShaderVariantProcedural, true);
+                    app, layout, colorFormat, kShaderVariantProcedural, true,
+                    depthReject);
             } catch (const std::exception& e) {
                 std::cerr << "[OctreeRaymarchRenderer] procedural water "
                              "shading pipeline asynchronous compile failed ("
@@ -1384,9 +1441,10 @@ bool OctreeRaymarchRenderer::enqueueCompressedShadePipeline(VulkanApp* app,
               << shaderVariantName(variant)
               << ", asynchronous compile); original shading active until ready"
               << std::endl;
+    const bool depthReject = shadeDepthReject_;
     const bool queued = app->pipelineManager().asyncCompiler().enqueue(
         key, PipelinePriority::High,
-        [app, state, layout, colorFormat, variant]() -> bool {
+        [app, state, layout, colorFormat, variant, depthReject]() -> bool {
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
                 if (state->cancelled) return false;
@@ -1394,7 +1452,7 @@ bool OctreeRaymarchRenderer::enqueueCompressedShadePipeline(VulkanApp* app,
             VkPipeline solid = VK_NULL_HANDLE;
             try {
                 solid = createSolidShadePipeline(app, layout, colorFormat,
-                                                 variant, true);
+                                                 variant, true, depthReject);
             } catch (const std::exception& e) {
                 std::cerr << "[OctreeRaymarchRenderer] compressed shading "
                              "pipeline asynchronous compile failed ("
@@ -1451,9 +1509,10 @@ bool OctreeRaymarchRenderer::enqueueCompressedWaterShadePipeline(
               << ", asynchronous low-priority compile); flat water shading "
                  "active until ready"
               << std::endl;
+    const bool depthReject = shadeDepthReject_;
     const bool queued = app->pipelineManager().asyncCompiler().enqueue(
         key, PipelinePriority::Low,
-        [app, state, layout, colorFormat, variant]() -> bool {
+        [app, state, layout, colorFormat, variant, depthReject]() -> bool {
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
                 if (state->cancelled) return false;
@@ -1461,7 +1520,7 @@ bool OctreeRaymarchRenderer::enqueueCompressedWaterShadePipeline(
             VkPipeline water = VK_NULL_HANDLE;
             try {
                 water = createWaterShadePipeline(app, layout, colorFormat,
-                                                 variant, true);
+                                                 variant, true, depthReject);
             } catch (const std::exception& e) {
                 std::cerr << "[OctreeRaymarchRenderer] compressed water "
                              "shading pipeline asynchronous compile failed ("
@@ -2533,8 +2592,23 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
             static_cast<const unsigned char*>(uploadStaging_.buffer.mappedData) +
                 nodeBytes,
             table.layerRoots.data(), static_cast<size_t>(rootBytes)) == 0;
+    // CPU copy of the root rejection geometry for the per-frame primary-only
+    // frustum/sky mask. Population is tiny (<= 32 roots) and immutable per
+    // revision. Node cubes come from the tables these root indices address.
+    std::vector<RootBounds> rootBounds;
+    rootBounds.reserve(rootCount);
+    for (const OctreeRaymarchRoot& r : table.layerRoots) {
+        RootBounds b;
+        b.surfaceMin = r.surfaceMin;
+        b.surfaceMax = r.surfaceMax;
+        if (r.nodeIndex < table.nodes.size())
+            b.cubeMinSize = table.nodes[r.nodeIndex].cubeMinSize;
+        b.kind = r.kind;
+        rootBounds.push_back(b);
+    }
     if (baseIndex >= 0 && changed.empty() && sameRoots) {
         SharedRevision& adopted = revisions_[baseIndex];
+        adopted.rootBounds = rootBounds;
         const uint64_t baseVersion = adopted.version;
         adopted.version = table.version;
         uploadStaging_.version = table.version;
@@ -2622,6 +2696,7 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
     // through the engine's createDeviceLocalBuffer() exactly as before; it
     // cannot support partial uploads and has no host mirror.
     SharedRevision fresh;
+    fresh.rootBounds = std::move(rootBounds);
     try {
         if (hostStaged) {
             fresh.node = app_->createBuffer(
@@ -2816,6 +2891,7 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
     rev.derived = false;
     rev.derivedSlot = 0;
     rev.derivedSerial = 0;
+    rev.rootBounds = std::move(fresh.rootBounds);
 
     if (hostStaged) {
         uploadStaging_.nodeBytes = nodeBytes;
@@ -3158,23 +3234,12 @@ void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,
 
     VkDescriptorSet bindSets[4] = { mainSet, brushSet, sets_[fi],
                                     hitRecordSets_[fi] };
-    PushConstants pc{};
-    pc.viewport = glm::vec4(static_cast<float>(width),
-                            static_cast<float>(height), 0.0f, 0.0f);
-    pc.rootCount = std::min(rev.rootCount, visibleRootCount_);
-    pc.tableVersion = static_cast<uint32_t>(rev.version);
-    pc.nodeCount = rev.nodeCount;
-    pc.flags = waterDistanceCaps_ ? kFlagsWaterDistanceCaps : 0u;
-    pc.hiddenRootMask = hiddenRootMask_;
-    pc.primarySteps = primarySteps_;
-    pc.opacityThreshold = opacityThreshold_;
-    pc.visibilityFlags = (visibilityEnabled_ ? kVisibilityFlagEnabled : 0u) |
-                         (visibilityStats_ ? kVisibilityFlagStats : 0u);
-    pc.opacityLayers = opacityLayers_;
-    pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
-    pc.transportFlags = transportFlags_;
-    pc.transportMediumSteps = transportMediumSteps_;
-    pc.transportContributionEpsilon = transportContributionEpsilon_;
+    uint32_t primaryMask = 0xFFFFFFFFu;
+    bool skyClear = false;
+    computePrimaryVisibility(rev, primaryMask, skyClear);
+    PushConstants pc = buildPushConstants(
+        rev, width, height, skyClear ? kFlagsPrimarySkyClear : 0u,
+        primaryMask);
 
     recordFullscreenDraw(cmd, width, height, telemetryPipeline_[telemetryVariant],
                          pipelineLayout_, 4, bindSets, pc, kBasePushSize);
@@ -3184,7 +3249,7 @@ void OctreeRaymarchRenderer::recordFullscreenDraw(
         VkCommandBuffer cmd, uint32_t width, uint32_t height,
         VkPipeline pipeline, VkPipelineLayout layout, uint32_t setCount,
         const VkDescriptorSet* sets, const PushConstants& pc,
-        VkDeviceSize pushSize) {
+        VkDeviceSize pushSize, bool pinDepthToOne) {
     if (cmd == VK_NULL_HANDLE || pipeline == VK_NULL_HANDLE ||
         layout == VK_NULL_HANDLE || setCount == 0 || sets == nullptr)
         return;
@@ -3194,13 +3259,16 @@ void OctreeRaymarchRenderer::recordFullscreenDraw(
 
     // The solid pass helper already set this, but the sky renderer between
     // them may have changed it: pin the viewport/scissor to the solid target
-    // this pass writes (the pipeline uses dynamic viewport/scissor).
+    // this pass writes (the pipeline uses dynamic viewport/scissor). The
+    // shading passes pin the depth range to [1,1] so their constant fragment
+    // depth 1.0 passes GREATER only for stored hit depths (< 1.0) and rejects
+    // cleared misses (1.0).
     VkViewport viewport{};
     viewport.x = 0.0f;
     viewport.y = 0.0f;
     viewport.width = static_cast<float>(width);
     viewport.height = static_cast<float>(height);
-    viewport.minDepth = 0.0f;
+    viewport.minDepth = pinDepthToOne ? 1.0f : 0.0f;
     viewport.maxDepth = 1.0f;
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     VkRect2D scissor{};
@@ -3366,6 +3434,30 @@ void OctreeRaymarchRenderer::readVisibilityStats(VulkanApp* app) {
               << totalTerminated << " steps=" << totalSteps
               << " avgStepsPerEnteredRay="
               << (totalEntered ? static_cast<double>(totalSteps) / totalEntered : 0.0)
+              << std::endl;
+    // Traversal attribution counters (words 80..100; opt-in with stats).
+    std::cout << "[OctreeRaymarchRenderer] traversal stats: "
+              << "maxIters=" << s[99]
+              << " rootTests=" << s[80]
+              << " rootMarches=" << s[82]
+              << " earlyRoots=" << s[81]
+              << " rays=" << s[100]
+              << " hits=" << s[89]
+              << " nodeVisits=" << s[83]
+              << " leafIters=" << s[84]
+              << " nonLeafIters=" << s[85]
+              << " fieldEvals=" << s[86]
+              << " carryHits=" << s[87]
+              << " discardSkips=" << s[88]
+              << " childSkips=" << s[98]
+              << " lodStops=" << s[97]
+              << " bisectEvals=" << s[90]
+              << " waterSecondary=" << s[91]
+              << " ringDescents=" << s[92]
+              << " ringCells=" << s[93]
+              << " ringDuplicates=" << s[94]
+              << " materialClassify=" << s[95]
+              << " gradientEvals=" << s[96]
               << std::endl;
 }
 
@@ -3731,33 +3823,13 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
     VkDescriptorSet bindSets[4] = {
         mainSet, brushSet, sets_[fi],
         useVirtualTrace ? virtualRecordSets_[fi] : hitRecordSets_[fi] };
-    PushConstants pc{};
-    pc.viewport = glm::vec4(static_cast<float>(width),
-                            static_cast<float>(height), 0.0f, 0.0f);
-    pc.rootCount = std::min(rev.rootCount, visibleRootCount_);
-    pc.tableVersion = static_cast<uint32_t>(rev.version);
-    pc.nodeCount = rev.nodeCount;
-    pc.flags = waterDistanceCaps_ ? kFlagsWaterDistanceCaps : 0u;
-    pc.hiddenRootMask = hiddenRootMask_;
-    pc.primarySteps = primarySteps_;
-    pc.opacityThreshold = opacityThreshold_;
-    pc.visibilityFlags = (visibilityEnabled_ ? kVisibilityFlagEnabled : 0u) |
-                         (visibilityStats_ ? kVisibilityFlagStats : 0u);
-    pc.opacityLayers = opacityLayers_;
-    pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
-    pc.transportFlags = transportFlags_;
-    pc.transportMediumSteps = transportMediumSteps_;
-    pc.transportContributionEpsilon = transportContributionEpsilon_;
+    uint32_t primaryMask = 0xFFFFFFFFu;
+    bool skyClear = false;
+    computePrimaryVisibility(rev, primaryMask, skyClear);
+    PushConstants pc = buildPushConstants(
+        rev, width, height, skyClear ? kFlagsPrimarySkyClear : 0u,
+        primaryMask);
     pc.virtualFlags = useVirtualTrace ? virtualFlags_ : 0u;
-    pc.virtualMaxDepth = virtualMaxDepth_;
-    pc.virtualMaxNodes = virtualMaxNodes_;
-    pc.virtualMinCellSize = virtualMinCellSize_;
-    pc.virtualStrategy = virtualStrategy_;
-    pc.virtualTableRevHi = static_cast<uint32_t>(rev.version >> 32u);
-    pc.virtualMaterialRevLo =
-        static_cast<uint32_t>(virtualMaterialRevision_ & 0xFFFFFFFFull);
-    pc.virtualMaterialRevHi =
-        static_cast<uint32_t>(virtualMaterialRevision_ >> 32u);
     recordFullscreenDraw(cmd, width, height, tracePipeline,
                          useVirtualTrace ? virtualPipelineLayout_
                                          : pipelineLayout_,
@@ -3845,7 +3917,8 @@ bool OctreeRaymarchRenderer::ensureVirtualDebugPipeline(VulkanApp* app) {
         return false;
     }
     const VkFormat colorFormat = app->getSwapchainImageFormat();
-    const RendererUtils::FullscreenPipelineOpts opts = shadePipelineOpts(colorFormat);
+    const RendererUtils::FullscreenPipelineOpts opts =
+        shadePipelineOpts(colorFormat, shadeDepthReject_);
     const auto start = std::chrono::steady_clock::now();
     try {
         virtualDebugPipeline_ = RendererUtils::buildFullscreenPipeline(
@@ -3867,19 +3940,155 @@ bool OctreeRaymarchRenderer::ensureVirtualDebugPipeline(VulkanApp* app) {
     return virtualDebugPipeline_ != VK_NULL_HANDLE;
 }
 
-void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
-                                        uint32_t frameIndex, uint32_t width,
-                                        uint32_t height, VkDescriptorSet mainSet,
-                                        VkDescriptorSet brushSet) {
+void OctreeRaymarchRenderer::setPrimaryView(
+        const glm::mat4& viewProjection, const glm::vec3& viewPosition,
+        bool displacementEnabled, bool tessellationEnabled,
+        float displacementMaxBound, bool snowActive, float snowHeightBound) {
+    primaryViewProjection_ = viewProjection;
+    primaryViewPosition_ = viewPosition;
+    primaryViewValid_ = true;
+    primaryDisplacementEnabled_ = displacementEnabled;
+    primaryTessellationEnabled_ = tessellationEnabled;
+    primaryDisplacementMaxBound_ = displacementMaxBound;
+    primarySnowActive_ = snowActive;
+    primarySnowHeightBound_ = snowHeightBound;
+}
+
+void OctreeRaymarchRenderer::computePrimaryVisibility(
+        const SharedRevision& rev, uint32_t& mask, bool& skyClear) const {
+    mask = 0xFFFFFFFFu;
+    skyClear = false;
+    const bool useMask =
+        (exactOptFlags_ & kFlagsPrimaryFrustumMask) != 0u;
+    const bool useSky = (exactOptFlags_ & kFlagsPrimarySkyClear) != 0u;
+    if (!primaryViewValid_ || rev.rootBounds.empty() || (!useMask && !useSky))
+        return;
+    const uint32_t count = std::min<uint32_t>(
+        std::min<uint32_t>(rev.rootCount, visibleRootCount_),
+        static_cast<uint32_t>(std::min<size_t>(
+            rev.rootBounds.size(), static_cast<size_t>(SHADER_MAX_ROOTS))));
+    uint32_t outMask = 0u;
+    bool allAbove = true;
+    for (uint32_t r = 0u; r < count; ++r) {
+        if ((hiddenRootMask_ & (1u << r)) != 0u) continue;
+        const RootBounds& b = rev.rootBounds[r];
+        if (!(b.cubeMinSize.w > 0.0f)) {
+            // Missing node cube: keep the root conservatively.
+            if (useMask) outMask |= (1u << r);
+            if (useSky) allAbove = false;
+            continue;
+        }
+        float bound = 0.0f;
+        const bool displacedSolid =
+            (primaryDisplacementEnabled_ || primaryTessellationEnabled_) &&
+            b.kind != 1u;
+        if (displacedSolid)
+            bound += std::max(primaryDisplacementMaxBound_, 0.0f);
+        if (b.kind != 1u && primarySnowActive_)
+            bound += std::max(primarySnowHeightBound_, 0.0f);
+        const glm::vec3 bnd(bound);
+        const glm::vec3 mn = glm::max(glm::vec3(b.surfaceMin) - bnd,
+                                      glm::vec3(b.cubeMinSize));
+        const glm::vec3 mx = glm::min(glm::vec3(b.surfaceMax) + bnd,
+            glm::vec3(b.cubeMinSize) + glm::vec3(b.cubeMinSize.w));
+        bool inside = true;
+        if (useMask) {
+            // Conservative homogeneous AABB-vs-frustum test. The box is
+            // rejected only when all eight corners satisfy one outward clip
+            // plane inequality with a small relative margin.
+            bool allOutside = false;
+            // Side/top/bottom clip planes and the behind-camera w plane. The
+            // depth-plane range depends on the GLM depth convention; omitting
+            // near/far keeps this conservative for either projection while
+            // still culling off-screen and behind-camera roots.
+            float minPlane[5] = {
+                std::numeric_limits<float>::infinity(),
+                std::numeric_limits<float>::infinity(),
+                std::numeric_limits<float>::infinity(),
+                std::numeric_limits<float>::infinity(),
+                std::numeric_limits<float>::infinity()};
+            for (int c = 0; c < 8; ++c) {
+                const glm::vec3 corner((c & 1) ? mx.x : mn.x,
+                                       (c & 2) ? mx.y : mn.y,
+                                       (c & 4) ? mx.z : mn.z);
+                const glm::vec4 p =
+                    primaryViewProjection_ * glm::vec4(corner, 1.0f);
+                const float scale =
+                    std::max(1.0f, std::fabs(p.w));
+                const float vals[5] = {
+                    (p.x - p.w) / scale, (-p.x - p.w) / scale,
+                    (p.y - p.w) / scale, (-p.y - p.w) / scale,
+                    (-p.w) / scale};
+                for (int k = 0; k < 5; ++k)
+                    minPlane[k] = std::min(minPlane[k], vals[k]);
+            }
+            for (int k = 0; k < 5; ++k) {
+                if (minPlane[k] > 1.0e-4f) { allOutside = true; break; }
+            }
+            inside = !allOutside;
+            if (inside) outMask |= (1u << r);
+        }
+        if (useSky && (!useMask || inside) &&
+            !(primaryViewPosition_.y > mx.y)) {
+            allAbove = false;
+        }
+    }
+    if (useMask) mask = outMask;
+    skyClear = useSky && allAbove;
+}
+
+OctreeRaymarchRenderer::PushConstants
+OctreeRaymarchRenderer::buildPushConstants(const SharedRevision& rev,
+                                           uint32_t width, uint32_t height,
+                                           uint32_t extraFlags,
+                                           uint32_t primaryMask) const {
+    PushConstants pc{};
+    pc.viewport = glm::vec4(static_cast<float>(width),
+                            static_cast<float>(height), 0.0f, 0.0f);
+    pc.rootCount = std::min(rev.rootCount, visibleRootCount_);
+    pc.tableVersion = static_cast<uint32_t>(rev.version);
+    pc.nodeCount = rev.nodeCount;
+    pc.flags = (exactOptFlags_ & ~(kFlagsWaterDistanceCaps |
+                                   kFlagsPrimarySkyClear)) |
+               (waterDistanceCaps_ ? kFlagsWaterDistanceCaps : 0u) |
+               extraFlags;
+    pc.hiddenRootMask = hiddenRootMask_;
+    pc.primarySteps = primarySteps_;
+    pc.opacityThreshold = opacityThreshold_;
+    pc.visibilityFlags = (visibilityEnabled_ ? kVisibilityFlagEnabled : 0u) |
+                         (visibilityStats_ ? kVisibilityFlagStats : 0u);
+    pc.opacityLayers = opacityLayers_;
+    pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
+    pc.transportFlags = transportFlags_;
+    pc.transportMediumSteps = transportMediumSteps_;
+    pc.transportContributionEpsilon = transportContributionEpsilon_;
+    pc.primaryRootMask = primaryMask;
+    pc.virtualFlags = 0u;
+    pc.virtualMaxDepth = virtualMaxDepth_;
+    pc.virtualMaxNodes = virtualMaxNodes_;
+    pc.virtualMinCellSize = virtualMinCellSize_;
+    pc.virtualStrategy = virtualStrategy_;
+    pc.virtualTableRevHi = static_cast<uint32_t>(rev.version >> 32u);
+    pc.virtualMaterialRevLo =
+        static_cast<uint32_t>(virtualMaterialRevision_ & 0xFFFFFFFFull);
+    pc.virtualMaterialRevHi =
+        static_cast<uint32_t>(virtualMaterialRevision_ >> 32u);
+    return pc;
+}
+
+void OctreeRaymarchRenderer::recordShadeDraw(
+        bool waterPipeline, VkCommandBuffer cmd, VulkanApp* app,
+        uint32_t frameIndex, uint32_t width, uint32_t height,
+        VkDescriptorSet mainSet, VkDescriptorSet brushSet) {
     const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
     if (!app || cmd == VK_NULL_HANDLE || width == 0 || height == 0 ||
         mainSet == VK_NULL_HANDLE || brushSet == VK_NULL_HANDLE)
         return;
-    // Experimental SVSO diagnostic views are displayed by a tiny dedicated
-    // passthrough pipeline over the same hit-record attachments, leaving the
-    // normal solid/water shading modules (and their pipeline cache entries)
-    // completely independent of the experiment.
+    // Experimental SVSO diagnostic views are displayed once by a tiny
+    // passthrough pipeline over the hit record, leaving the normal shading
+    // modules independent of the experiment. WaterShade is a no-op there.
     if (isVirtualSdfDebugMode(currentDebugMode_)) {
+        if (waterPipeline) return;
         if (shadingLayout_ == VK_NULL_HANDLE ||
             hitRecordSets_[fi] == VK_NULL_HANDLE ||
             sets_[fi] == VK_NULL_HANDLE || slotRevision_[fi] < 0 ||
@@ -3892,66 +4101,57 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
         pc.viewport = glm::vec4(static_cast<float>(width),
                                 static_cast<float>(height), 0.0f, 0.0f);
         recordFullscreenDraw(cmd, width, height, virtualDebugPipeline_,
-                             shadingLayout_, 4, bindSets, pc, kBasePushSize);
+                             shadingLayout_, 4, bindSets, pc, kBasePushSize,
+                             shadeDepthReject_);
         return;
     }
-    // The caller records drawShading() only when recordTraversalPass() returned
-    // true for this frame; re-check the renderer state defensively so a stale
-    // call can never sample an unbound record.
     const uint32_t shadeVariant = activeShadeVariant_;
-    const VkPipeline waterPipeline =
+    const VkPipeline waterPipe =
         shadeVariant < kShaderVariantCount &&
                 waterShadingPipeline_[shadeVariant] != VK_NULL_HANDLE
             ? waterShadingPipeline_[shadeVariant]
             : waterShadingPipeline_[kShaderVariantFlat];
     if (shadeVariant >= kShaderVariantCount ||
         shadingPipeline_[shadeVariant] == VK_NULL_HANDLE ||
-        waterPipeline == VK_NULL_HANDLE ||
-        shadingLayout_ == VK_NULL_HANDLE ||
+        waterPipe == VK_NULL_HANDLE || shadingLayout_ == VK_NULL_HANDLE ||
         hitRecordSets_[fi] == VK_NULL_HANDLE || sets_[fi] == VK_NULL_HANDLE ||
         slotRevision_[fi] < 0 ||
         static_cast<size_t>(slotRevision_[fi]) >= revisions_.size())
         return;
     const SharedRevision& rev = revisions_[slotRevision_[fi]];
+    VkDescriptorSet bindSets[4] = { mainSet, brushSet, sets_[fi],
+                                    hitRecordSets_[fi] };
+    // Shading rays never use the primary-camera frustum mask; mask all roots.
+    const PushConstants pc = buildPushConstants(rev, width, height, 0u,
+                                                0xFFFFFFFFu);
+    const VkPipeline pipeline = waterPipeline
+        ? waterPipe : shadingPipeline_[shadeVariant];
+    recordFullscreenDraw(cmd, width, height, pipeline, shadingLayout_, 4,
+                         bindSets, pc, kBasePushSize, shadeDepthReject_);
+}
 
-    VkDescriptorSet bindSets[4] = { mainSet, brushSet, sets_[fi], hitRecordSets_[fi] };
-    PushConstants pc{};
-    pc.viewport = glm::vec4(static_cast<float>(width),
-                            static_cast<float>(height), 0.0f, 0.0f);
-    pc.rootCount = std::min(rev.rootCount, visibleRootCount_);
-    pc.tableVersion = static_cast<uint32_t>(rev.version);
-    pc.nodeCount = rev.nodeCount;
-    pc.flags = waterDistanceCaps_ ? kFlagsWaterDistanceCaps : 0u;
-    pc.hiddenRootMask = hiddenRootMask_;
-    pc.primarySteps = primarySteps_;
-    pc.opacityThreshold = opacityThreshold_;
-    pc.visibilityFlags = (visibilityEnabled_ ? kVisibilityFlagEnabled : 0u) |
-                         (visibilityStats_ ? kVisibilityFlagStats : 0u);
-    pc.opacityLayers = opacityLayers_;
-    pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
-    pc.transportFlags = transportFlags_;
-    pc.transportMediumSteps = transportMediumSteps_;
-    pc.transportContributionEpsilon = transportContributionEpsilon_;
-    pc.virtualFlags = 0u;
-    pc.virtualMaxDepth = virtualMaxDepth_;
-    pc.virtualMaxNodes = virtualMaxNodes_;
-    pc.virtualMinCellSize = virtualMinCellSize_;
-    pc.virtualStrategy = virtualStrategy_;
-    pc.virtualTableRevHi = static_cast<uint32_t>(rev.version >> 32u);
-    pc.virtualMaterialRevLo =
-        static_cast<uint32_t>(virtualMaterialRevision_ & 0xFFFFFFFFull);
-    pc.virtualMaterialRevHi =
-        static_cast<uint32_t>(virtualMaterialRevision_ >> 32u);
-    // Pass 2a: primary solid shading (solid pixels only; water pixels discard).
-    recordFullscreenDraw(cmd, width, height, shadingPipeline_[shadeVariant],
-                         shadingLayout_, 4, bindSets, pc, kBasePushSize);
-    // Pass 2b: water shading (water pixels only; solid pixels discard). Both
-    // draws share the depth-disabled pipeline state, the hit record and the
-    // visibility map, and write disjoint pixels of the solid colour target.
-    // The flat water pipeline is the default (its secondary solid hits use the
-    // baked procedural texture arrays) and also the fallback until the opt-in
-    // VULKAN_PROCEDURAL_WATER pipeline is published, which keeps the live
-    // procedural solid shading usable as soon as its own job finishes.
-    recordFullscreenDraw(cmd, width, height, waterPipeline,
-                         shadingLayout_, 4, bindSets, pc, kBasePushSize);
+void OctreeRaymarchRenderer::drawSolidShading(
+        VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
+        uint32_t width, uint32_t height, VkDescriptorSet mainSet,
+        VkDescriptorSet brushSet) {
+    recordShadeDraw(false, cmd, app, frameIndex, width, height, mainSet,
+                    brushSet);
+}
+
+void OctreeRaymarchRenderer::drawWaterShading(
+        VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
+        uint32_t width, uint32_t height, VkDescriptorSet mainSet,
+        VkDescriptorSet brushSet) {
+    recordShadeDraw(true, cmd, app, frameIndex, width, height, mainSet,
+                    brushSet);
+}
+
+void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
+                                        uint32_t frameIndex, uint32_t width,
+                                        uint32_t height, VkDescriptorSet mainSet,
+                                        VkDescriptorSet brushSet) {
+    // Virtual-debug views only own the single passthrough draw; recordShadeDraw
+    // skips the water call for them.
+    drawSolidShading(cmd, app, frameIndex, width, height, mainSet, brushSet);
+    drawWaterShading(cmd, app, frameIndex, width, height, mainSet, brushSet);
 }

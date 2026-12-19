@@ -112,8 +112,58 @@ bounds the transparent continuation loop; `VULKAN_VISIBILITY_EPSILON=<0..0.1>`
 sets the contribution-weight rejection epsilon; `VULKAN_VISIBILITY_STATS=1`
 enables per-class GPU counters (generated/rejected/entered/terminated/steps
 plus global test/opacity/reject and active unified-transport counters at
-words 68–70; words 71–72 reserved) printed at shutdown. Visibility and stats buffer sizes are logged with
-the hit-record target line on init/resize.
+words 68–72) and opt-in traversal attribution counters at words 80–100
+(`rootTests`, `rootMarches`, `earlyRoots`, `nodeVisits`, leaf/non-leaf
+iterations, `fieldEvals`, `carryHits`, `discardSkips`, `childSkips`,
+`lodStops`, `bisectEvals`, `waterSecondary`, ring counters,
+`materialClassify`, `gradientEvals`, `maxIters`, `rays`, `hits`) in the
+128-word stats buffer, printed at shutdown. Traversal counters are written
+only by the telemetry module (`OCTREE_TRAVERSAL_STATS`); production
+trace/shade paths compile the calls to no-ops. Visibility and stats buffer
+sizes are logged with the hit-record target line on init/resize.
+
+## Exact traversal and shading optimization controls (19 December 2026)
+
+`init()` reads `VULKAN_RAYMARCH_OPT` into `exactOptFlags_` (default
+`kFlagsExactOptimizations = 483`: root-interval reuse, fast child exit,
+exact shadow traversal, primary sky-clear gated per draw, separated child
+displacement/snow bounds and primary-only frustum mask; `0`, `off`, `reference`
+or `none` restores the reference path for in-binary A/B; `all`/`on` selects
+483; numeric masks are accepted with `kFlagsWaterDistanceCaps` stripped).
+Three experimental bits are opt-in only and excluded from the exact default
+and `all`: bit 8 coarse-LOD child skip (measured Main mean image difference
+0.040 vs the 0.0008 same-binary floor), bit 16 budget-refund batched descent
+(displacement+snow mean 0.245 vs the 0.054 floor, fills grazing holes) and bit
+512 shading ancestor-stack rebuild (Main mean 0.0133 vs 0.0008 floor). Pass a
+numeric mask containing those bits to experiment with them. `VULKAN_SHADE_DEPTH_REJECT` defaults on; a leading
+`0` builds the legacy depth-disabled shading pipelines. The effective flags and depth-rejection
+mode are logged once. `MyApp::preRenderPass()` calls `setPrimaryView()` each
+frame with the active view-projection, camera, displacement/tessellation and
+snow bounds; `recordTraversalPass()` and `drawTelemetry()` evaluate
+`computePrimaryVisibility()` against the exact `SharedRevision` the frame
+slot binds, producing a conservative 32-bit primary-only `primaryRootMask`
+and an O(1) `skyClear` flag. Secondary rays (shadow, reflection, refraction,
+GI) keep using `hiddenRootMask` only; shading draws always push all-ones and
+no sky-clear flag.
+
+Shading pipelines use `depthTestEnable=true`, `depthWriteEnable=false`,
+`depthCompareOp=VK_COMPARE_OP_GREATER`; `recordFullscreenDraw()` accepts a
+pinned-viewport option and the solid/water shade draws set viewport depth
+range `[1,1]`, so the shader's fixed fragment depth 1.0 passes every stored hit
+and rejects the cleared miss sentinel 1.0. Accepted hit depth writes are
+clamped by `rmHitDepth()` to `RM_MAX_HIT_DEPTH` (= `0x3F7FFFFF`, one ULP
+below 1.0) so far-plane/far-water hits are still accepted; the post-process
+composite normalises `sceneDepth > 0.9999999` back to 1.0 before its
+far/sky branches. Hit-record attachments remain cleared because derivative
+helper invocations can read neighbouring miss texels; switching to
+`DONT_CARE` was investigated and deferred. The trace shader defines
+`OCTREE_NO_HIT_STACK` and `OCTREE_TRACE_ONLY`, trace/virtual-trace/telemetry
+omit the unused ancestor-stack copy, and only telemetry compiles
+`OCTREE_TRAVERSAL_STATS`. `MyApp` uses `drawSolidShading()` /
+`drawWaterShading()` so profiler slots 4/5 and 6/7 report separate
+`shade_solid` / `shade_water` means in `[Bench]`. See
+[`../../../docs/reports/rendering_optimization_2026-12-19.tex`](../../../docs/reports/rendering_optimization_2026-12-19.tex)
+for the A/B measurements and rejected alternatives.
 
 ## Unified ray transport controls
 
@@ -121,7 +171,7 @@ The 72 B `PushConstants` block appends `transportFlags` (bit 0 unified
 traversal/B, bit 1 adaptive medium/C, bit 2 interval merging/D, bit 3
 contribution-aware rejection/termination/E; settings default 12 = D|E, mode 0
 is the exact reference A), `transportMediumSteps` (clamped 2..16, default 8)
-and `transportContributionEpsilon` (clamped 0..0.05, default 0.01). `MyApp::preRenderPass()` calls `setRayTransport()` every frame from the
+and `transportContributionEpsilon` (clamped 0..0.05, default 0.01) plus `primaryRootMask` at offset 68 (formerly the reserved word; all-ones for shading/secondary draws). `MyApp::preRenderPass()` calls `setRayTransport()` every frame from the
 clamped `Settings` fields (Raymarch widget or
 `VULKAN_RAY_TRANSPORT=a|b|c|d|e|f|0..15`, `VULKAN_RAY_TRANSPORT_MEDIUM_STEPS`,
 `VULKAN_RAY_TRANSPORT_EPSILON`), mirrors the same values into
@@ -205,8 +255,8 @@ unconditional (not gated on SVSO) and bit-identical.
 - The two passes use separate dynamic-rendering scopes because the hit-record layout transition needs a pipeline barrier, which is illegal inside a rendering instance.
 - `init()` logs each raymarch pipeline compile *before* the `vkCreateGraphicsPipelines` call and the elapsed time afterwards, tagged `(flat)` or `(procedural)`. The flat trace/shade/water pipelines are created in `init()`. The procedural trace and solid shading pipelines are **queued asynchronously at High priority through `PipelineManager::asyncCompiler()` on first request** instead of compiling on the frame/recording thread: each job publishes its finished handle into a shared mailbox and `resolveShaderVariants()` adopts it on a later frame. Frames keep binding the flat variant until then. The water pass always has a valid flat water pipeline; the full procedural water-only pipeline duplicates the procedural evaluator into the water path and its cold RADV compile ballooned past the host memory budget (see below), so it is **opt-in via `VULKAN_PROCEDURAL_WATER=1`** (a separate High-priority async job whose handle is adopted when ready); by default the water pass stays on the flat module, which still samples the baked procedural texture arrays while solid shading uses the live procedural variant. This keeps a cold RADV procedural compile (minutes on the reference 680M for the ~1 MiB shaders) from blocking the UI or `asyncSolidFuture.get()`; the renderer is never a dangling pointer for a job that finishes after `cleanup()` (cancelled mailbox handles are released). The small telemetry pipeline uses the same low-priority asynchronous path on first use of one of the march-telemetry views, with the pass skipped until ready.
 - **Shader variant selection** — `MyApp::preRenderPass()` passes the published raymarch table's raw referenced brush indices (`OctreeRaymarchTable::activeBrushIndices`, collected while building the table from stored nodes) to the generator, which expands procedural brushes and explicit Texture Mixer entries with per-entry MSB into the active procedural material set. It then asks `OctreeRaymarchRenderer::setProceduralShaderRequired()` for the trace (procedural CSG geometry when displacement is enabled + active relief) and shade (live procedural 3D shading when an active procedural brush/profile is enabled) variants. The renderer logs `shader variant trace=<flat|procedural> shade=<flat|procedural> selected` once per change. Loaded-only scenes stay `trace=flat shade=flat` and never request a procedural module; a procedural request logs `procedural ... pipeline queued (asynchronous compile, High priority)` (trace and solid shading independently; water shading only when `VULKAN_PROCEDURAL_WATER=1`) and selects the procedural variant once the corresponding job's handle is published; procedural Minimal flat uses `trace=flat shade=procedural`. `proceduralPipelinesPending()` reports unresolved requested variants so headless `VULKAN_BENCH_EXIT_AFTER` captures and benchmark sampling wait for the requested variant (including opt-in water shading) instead of exiting on flat fallback frames.
-- **Flat/procedural module split and trace-size guard** — flat modules (`OctreeRaymarch*Flat.frag.spv`) compile with `OCTREE_NO_PROCEDURAL_SDF` and exclude the procedural evaluator entirely; the procedural trace/telemetry base modules compile with the trace source's `OCTREE_PROCEDURAL_GEOMETRY_ONLY` (geometry-only SDF, no shading fBm). `scripts/bench_procedural_testshape.sh` and the GPU path of `scripts/test_procedural_materials.sh` fail if `OctreeRaymarchTraceFlat.frag.spv` exceeds 340,000 B or `OctreeRaymarchTrace.frag.spv` exceeds 600,000 B (or if flat is not smaller than procedural). Current sizes after the table-direct evaluator refactor are 339,112 B flat trace, 591,352 B procedural trace, 864,808 B flat/1,284,048 B procedural solid shade, 790,368 B flat/1,183,568 B procedural water shade, 427,028 B flat/679,268 B procedural telemetry, 654,524 B virtual trace and 1,628 B virtual debug. Warm cache pipeline creation is 0–34 ms; cold RADV compiles remain expensive and are lazy/asynchronous.
-- Shipped path is two passes: `OctreeRaymarchTrace.frag` marches and writes `gl_FragDepth` plus a per-pixel hit record; `OctreeRaymarchShade.frag` (solid) and `OctreeRaymarchWaterShade.frag` (water) read that record and run the shared shading body. Both are built as flat (`OCTREE_NO_PROCEDURAL_SDF`) and procedural compile-time modules; loaded-only frames bind the flat trace/shade/water pair, procedural Minimal flat binds flat trace + procedural shading, and active procedural CSG binds procedural geometry trace + procedural shading. While a procedural job is still compiling, the pass uses the flat module(s). The water pipeline defaults to the flat water module with the baked procedural texture fallback; `VULKAN_PROCEDURAL_WATER=1` additionally queues the full procedural water-only module (`OctreeRaymarchWaterShade.frag`, ~1.18 MB SPIR-V) whose RADV cold compile ran for over 8 minutes and drove the 27 GiB reference machine into host-memory exhaustion/OOM, so it is never compiled unless requested. The 13 march-telemetry views instead use the small `OctreeRaymarchTelemetry.frag` shader, which marches the primary ray and emits only those debug views; the dormant `OctreeRaymarch.frag` monolithic fallback is not compiled or loaded.
+- **Flat/procedural module split and trace-size guard** — flat modules (`OctreeRaymarch*Flat.frag.spv`) compile with `OCTREE_NO_PROCEDURAL_SDF` and exclude the procedural evaluator entirely; the procedural trace/telemetry base modules compile with the trace source's `OCTREE_PROCEDURAL_GEOMETRY_ONLY` (geometry-only SDF, no shading fBm). `scripts/bench_procedural_testshape.sh` and the GPU path of `scripts/test_procedural_materials.sh` fail if `OctreeRaymarchTraceFlat.frag.spv` exceeds 350,000 B or `OctreeRaymarchTrace.frag.spv` exceeds 610,000 B (or if flat is not smaller than procedural). The guard was raised from 340,000/600,000 B for the 19 December exact-traversal/telemetry pass (the new flag branches, helper refactor and telemetry counters grew the modules by ~9/16 KiB). Current sizes are 347,936 B flat trace, 607,548 B procedural trace, 872,984 B flat/1,299,576 B procedural solid shade, 798,456 B flat/1,199,008 B procedural water shade, 440,196 B flat/699,808 B procedural telemetry, 670,912 B virtual trace and 1,628 B virtual debug. Warm cache pipeline creation is 0–34 ms; cold RADV compiles remain expensive and are lazy/asynchronous.
+- Shipped path is two passes: `OctreeRaymarchTrace.frag` marches and writes `gl_FragDepth` (via `rmHitDepth()`, strictly below the 1.0 miss sentinel) plus a per-pixel hit record; `OctreeRaymarchShade.frag` (solid) and `OctreeRaymarchWaterShade.frag` (water) read that record and run the shared shading body with pinned-depth `VK_COMPARE_OP_GREATER` miss rejection (depth write off; `VULKAN_SHADE_DEPTH_REJECT=0` restores the legacy depth-disabled pipelines). Both are built as flat (`OCTREE_NO_PROCEDURAL_SDF`) and procedural compile-time modules; loaded-only frames bind the flat trace/shade/water pair, procedural Minimal flat binds flat trace + procedural shading, and active procedural CSG binds procedural geometry trace + procedural shading. While a procedural job is still compiling, the pass uses the flat module(s). The water pipeline defaults to the flat water module with the baked procedural texture fallback; `VULKAN_PROCEDURAL_WATER=1` additionally queues the full procedural water-only module (`OctreeRaymarchWaterShade.frag`, ~1.2 MB SPIR-V) whose RADV cold compile ran for over 8 minutes and drove the 27 GiB reference machine into host-memory exhaustion/OOM, so it is never compiled unless requested. The 13 march-telemetry views instead use the `OctreeRaymarchTelemetry.frag` shader, which marches the primary ray, emits only those debug views, and is the only module carrying opt-in traversal attribution counters; the dormant `OctreeRaymarch.frag` monolithic fallback is not compiled or loaded.
 - **T10 shader iteration.** `init()` reports every OctreeRaymarch pipeline separately at default verbosity:
   `compiling split traversal pipeline...` → `traversal pipeline=<h> (compiled in <ms> ms)`,
   `compiling split shading pipeline...` → `shading pipeline=<h> (compiled in <ms> ms)`,

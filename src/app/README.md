@@ -22,7 +22,7 @@ scene loading.
 | `BenchCameraController.hpp/.cpp` | Deterministic benchmark camera paths (`static`, `pan5`, `pan60`, `dolly`, `strafe`) selected with `VULKAN_CAMERA_PATH`; captures the start pose and rebases when a new scene loads. |
 | `BlenderExportController.hpp/.cpp` | Owns the background Blender export thread, its cooperative cancel flag and the progress/phase/status snapshot polled by the main thread. |
 | `DropletController.hpp/.cpp` | Owns the GPU droplet simulation, its `DropletRenderer` and the per-scene SDF collision region; dispatches physics, draws the ray-marched droplets and throttles stats readback; deterministic offline reset (`resetForDeterministicRender`, fixed seed 1) and one-step-per-output-frame `advanceOfflineSimulation`, while `dispatch(..., simulate=false)` only prepares the count for temporal sub-samples. |
-| `GpuProfiler.hpp/.cpp` | GPU timestamp profiler with one query pool per frame in flight, interval markers and readback into `Times` (octree traversal/shading, sky, solid, vegetation, video, cull, brush preview, leaf cards, tree impostors, SDF, post, ImGui, CPU update/record with the cull/UBO/descriptor/barrier record sub-timers). The legacy `depthPrepass`/`water` fields stay for the Profiling widget but are no longer measured. |
+| `GpuProfiler.hpp/.cpp` | GPU timestamp profiler with one query pool per frame in flight, interval markers and readback into `Times` (octree traversal/shading, split solid/water shading `octreeSolidShade`/`octreeWaterShade` from slots 4/5 and 6/7, sky, solid, vegetation, video, cull, brush preview, leaf cards, tree impostors, SDF, post, ImGui, CPU update/record with the cull/UBO/descriptor/barrier record sub-timers). The legacy `depthPrepass`/`water` fields stay for the Profiling widget but are no longer measured. |
 | `ImGuiTheme.hpp/.cpp` | Project editor themes: the default futuristic navy/cyan style with Rajdhani body/heading fonts and the classic stock ImGui dark style/font, switchable at runtime. |
 | `SingleInstanceLock.hpp/.cpp` | Process-wide application lock: an exclusive `flock` on a fixed per-user lock file in `/tmp` (`/tmp/vulkan-engine-app-<uid>.lock`) so only one app instance runs at a time, including across copied folders, working directories and `XDG_RUNTIME_DIR` values; a second launch logs the owner PID and blocks until the first exits. |
 | `CommandLine.hpp/.cpp` | Argument and `VULKAN_*` environment parsing for `main()`; the entry point only applies the options and runs `MyApp`. |
@@ -70,13 +70,16 @@ scene loading.
   `VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT` when core synchronization2 is
   available, so a start mark waits for prior work instead of absorbing the
   previous frame's queue tail. Devices without it fall back to the legacy
-  top/bottom-of-pipe calls. Slots 4/5, 6/7 (depth) and 14/15 (water) are
-  retired, never written and never read. Live slots are 0-1 (octree
-  traversal), 2-3 (octree shading), 8-9 (sky), 10-11 (solid), 12-13
-  (vegetation), 16-17 (post), 18-19 (ImGui), 20-21 (video), 22-23 (SDF),
-  24-25 (cull), 26-27 (brush preview), 28-29 (leaf cards) and 30-31 (tree
-  impostors). Cards and impostors are recorded inside solid, so `gpuTotal()`
-  adds cull, brush and video but not cards/impostors.
+  top/bottom-of-pipe calls. Slots 4/5 (solid shading) and 6/7 (water shading)
+  are split attribution intervals recorded around `drawSolidShading()` and
+  `drawWaterShading()`; slots 14/15 (legacy raster water) are retired, never
+  written and never read. Live slots are 0-1 (octree traversal), 2-3
+  (combined octree shading), 4-5 (solid shading), 6-7 (water shading), 8-9
+  (sky), 10-11 (solid), 12-13 (vegetation), 16-17 (post), 18-19 (ImGui),
+  20-21 (video), 22-23 (SDF), 24-25 (cull), 26-27 (brush preview), 28-29
+  (leaf cards) and 30-31 (tree impostors). Cards and impostors are recorded
+  inside solid, so `gpuTotal()` adds cull, brush and video but not
+  cards/impostors.
 - The `[gpu]` line reports `total sky solid veg post imgui octreeT octreeS
   sdf cull brush video cards impostors fps`. It is a slow-frame signal: only
   frames above 40 ms print. With `VULKAN_BENCH_REPORT=1` it keeps the fixed
@@ -89,8 +92,25 @@ scene loading.
   `cpu_update_p95`, `cpu_record_median`, `cpu_record_p95` (linear-interpolation
   percentiles over the same ready frames as the means) plus the T6
   `cpu_record_cull`, `cpu_record_ubo`, `cpu_record_desc` and
-  `cpu_record_barrier` means. The frame count is tied to the update-side ready
-  counter, so `VULKAN_BENCH_EXIT_AFTER=N` reports `frames=N` (T9).
+  `cpu_record_barrier` means, then appends the split-shading attribution
+  `shade_solid` and `shade_water` means. The frame count is tied to the
+  update-side ready counter, so `VULKAN_BENCH_EXIT_AFTER=N` reports `frames=N`
+  (T9).
+- **Sky-probe cache signature (19 December 2026):** `MyApp::preRenderPass()`
+  replaced the hand-maintained sky/cloud/atmosphere field list with an FNV-1a
+  hash of the actual `SkyUniform` bytes (zeroing `invScreenSize` and
+  `auroraFrame`) plus camera position, light direction/elevation/colour and
+  debug mode. The equirect sky probe is re-rendered when that exact signature
+  changes or while an IFS aurora layer is active, so static-camera/static-clock
+  runs with volumetric clouds enabled now keep the cached 2048x1024 probe.
+- **Renderer primary-view hook (19 December 2026):** `MyApp::preRenderPass()`
+  calls `OctreeRaymarchRenderer::setPrimaryView()` every frame with the view
+  projection, camera position, displacement/tessellation state, displacement
+  bound and dynamic snow active/height bound (mirroring `Snow.glsl`), feeding
+  the renderer's per-revision CPU primary frustum mask and O(1) sky-clear
+  predicate. `VULKAN_RAYMARCH_OPT` and `VULKAN_SHADE_DEPTH_REJECT` control the
+  new exact traversal/shading switches (see
+  [`src/render/passes/octree/README.md`](../render/passes/octree/README.md)).
 - `SingleInstanceLock` is acquired by `main()` before `MyApp` is constructed
   and is held until the process exits. `flock` is released by the kernel even
   on a crash, so the lock file is never deleted (a waiter may still hold the

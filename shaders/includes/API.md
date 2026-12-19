@@ -22,7 +22,7 @@ None of these files is a stage entry point; they are included by entry-point sha
 | `solid/MaterialMixCore.glsl` | set 0 binding 16 | `layout(std430) readonly buffer TerrainMixers { TerrainMixerGpu terrainMixers[]; }` |
 | `solid/MaterialMixCore.glsl` | set 0 binding 17 | `layout(std430) readonly buffer MaterialMixRefs { MaterialMixRefGpu materialMixRefs[]; }` |
 | `RayVisibility.glsl` | set 3 binding 3 | `layout(std430) buffer RayVisibilityBuffer { uvec2 rvmPixels[]; }` (8 B/px: depth/opacity/state/class mask) |
-| `RayVisibility.glsl` | set 3 binding 4 | `layout(std430) buffer RayVisibilityStatsBuffer { uint rvmStats[]; }` (80 counters, opt-in atomics) |
+| `RayVisibility.glsl` | set 3 binding 4 | `layout(std430) buffer RayVisibilityStatsBuffer { uint rvmStats[]; }` (128 counters: per-class 0..63, globals 64..67, transport 68..72, traversal attribution 80..100, opt-in atomics) |
 
 Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.glsl`, `Common.glsl`) declare no bindings.
 `lighting/SceneLighting.glsl` declares no bindings; it only provides `float sceneLightAttenuation(vec3 coefficients, float distanceToLight)`.
@@ -115,7 +115,7 @@ Requires `SceneBindings.glsl` and `TextureMapping.glsl`, and the caller must dec
 
 ### Ray visibility / opacity (`RayVisibility.glsl`)
 
-- Constants — `RV_EXEC_FLAG_VISIBILITY` (bit 3 of `pc.visibilityFlags`), `RV_EXEC_FLAG_STATS` (bit 4), states `RV_STATE_UNRESOLVED/OPAQUE/TRANSPARENT/TERMINATED`, ray classes `RV_CLASS_PRIMARY/REFLECTION/REFRACTION/SHADOW/GI/WATER_SHADOW/SECONDARY` (8 independent mask bits), statistics layout offsets (`RV_STAT_*`, 8 counters per class at 0..63, globals at 64–67, active unified-transport counters `RV_STAT_TRANSPORT_LAYERS/TERMINATED/REJECT_W` at 68–70; slots 71–72 are reserved zero).
+- Constants — `RV_EXEC_FLAG_VISIBILITY` (bit 3 of `pc.visibilityFlags`), `RV_EXEC_FLAG_STATS` (bit 4), states `RV_STATE_UNRESOLVED/OPAQUE/TRANSPARENT/TERMINATED`, ray classes `RV_CLASS_PRIMARY/REFLECTION/REFRACTION/SHADOW/GI/WATER_SHADOW/SECONDARY` (8 independent mask bits), statistics layout offsets (`RV_STAT_*`: 8 counters per class at 0..63, globals at 64–67, unified-transport counters at 68–72, `RV_STAT_BUFFER_UINTS = 128`; traversal attribution words 80–100 are defined in `RaymarchPrelude.glsl` and written only under `OCTREE_TRAVERSAL_STATS` in the telemetry module).
 - `bool rvmEnabled()` / `bool rvmStatsEnabled()` — visibility feature and opt-in counter gates.
 - `uint rvmPixelIndex()` — packed pixel index from `gl_FragCoord` and `pc.viewport.xy`.
 - `void rvmInitPixel(uint idx)` — initialise a pixel to depth +inf, opacity 0, UNRESOLVED, empty class mask.

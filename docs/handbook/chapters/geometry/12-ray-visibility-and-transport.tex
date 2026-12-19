@@ -22,7 +22,7 @@ Each frame slot owns one visibility storage buffer of 8 bytes per pixel (an
 array of \code{uvec2}). At 1280$\times$720 that is 7.0 MiB per frame and about
 21 MiB across three slots; at 1080p it is 15.8 MiB per frame. Set 3 binding 3
 is the per-frame visibility buffer and binding 4 is an optional host-visible
-statistics buffer of 80 \code{uint} words. Both the split trace pass and the
+statistics buffer of 128 \code{uint} words. Both the split trace pass and the
 telemetry-only march bind them; the trace-to-shade barrier publishes the
 visibility writes alongside the hit-record transition, without an extra pass.
 
@@ -86,17 +86,24 @@ via atomic OR; primary depth CAS ordering guarantees a reader never sees a
 partially packed state word because the entire word is replaced atomically.
 
 \paragraph{Statistics layout.}
-The 80-word statistics buffer is enabled only when the renderer advertises both
-fragment stores and atomics and the user opts in with
+The 128-word statistics buffer is enabled only when the renderer advertises
+both fragment stores and atomics and the user opts in with
 \code{VULKAN_VISIBILITY_STATS=1}. Words 0 through 63 hold eight counters per
 class (generated, rejected, entered, terminated, steps, plus unused stride
 slots); words 64 to 67 hold global tests, opacity accumulations, weight
-rejections and state/class rejections. Words 68 to 70 hold active unified
-transport counters: accumulated layers, contribution-terminated layers/lobes
-and contribution weight rejections. Words 71 and 72 are reserved and printed as
-zero; the shader currently exposes events and medium steps through debug views
-137 and 136 instead of writing those slots. Every counter is atomic and gated
-by \code{rvmStatsEnabled()}.
+rejections and state/class rejections. Words 68 to 72 hold active unified
+transport counters (accumulated layers, contribution-terminated layers/lobes,
+contribution weight rejections, transport events and medium steps, printed by
+the renderer). Words 80 through 100 hold the opt-in traversal attribution
+counters (\code{rootTests}, \code{earlyRoots}, \code{rootMarches},
+\code{nodeVisits}, leaf/non-leaf iterations, \code{fieldEvals},
+\code{carryHits}, \code{discardSkips}, \code{childSkips}, \code{lodStops},
+\code{bisectEvals}, \code{waterSecondary}, ring descents/cells/duplicates,
+\code{materialClassify}, \code{gradientEvals}, \code{maxIters} and
+\code{rays}); they are compiled only into \code{OctreeRaymarchTelemetry.frag}
+via \code{OCTREE_TRAVERSAL_STATS}, so production trace/shade modules keep the
+call sites as zero-cost no-ops. Every counter is atomic and gated by
+\code{rvmStatsEnabled()}.
 
 \section{Pre-march visibility testing}
 
@@ -332,8 +339,10 @@ bounded contribution-aware termination/rejection. \\
 \end{longtable}
 
 The companion push constants are \code{transportMediumSteps} (offset 60,
-clamped 2..16, default 8) and \code{transportContributionEpsilon} (offset 64,
-clamped 0..0.05, default 0.01); offset 68 is reserved. The settings and
+clamped 2..16, default 8), \code{transportContributionEpsilon} (offset 64,
+clamped 0..0.05, default 0.01) and \code{primaryRootMask} (offset 68, formerly
+the reserved word; a CPU-computed primary-camera-only root mask that secondary
+rays ignore). The settings and
 post-process scene UBO carry the same values in \code{UniformObject::rayTransport}
 (flags, medium steps, reserved) and \code{rayTransportParams} (contribution
 epsilon), and the post composite reads them for the adaptive medium. Runtime
@@ -461,6 +470,79 @@ out of per-layer and per-light hot loops so runtime policy reads do not repeat
 inside the hot loops. Per-pixel debug counters for transport are updated only
 when a transport debug view is active and are compiled out of trace/telemetry
 by \code{OCTREE_NO_TRANSPORT_DEBUG}.
+
+\subsection{Exact traversal and shading pass (19 December 2026)}
+
+The 19 December optimization pass added a second runtime flag word in
+\code{pc.flags}, separate from \code{transportFlags}: root-interval reuse
+(bit 0), fast child exit (bit 1), opt-in water distance caps (bit 2),
+coarse-LOD child skip (bit 3), experimental budget-refund batched descent
+(bit 4, opt-in only), exact shadow traversal (bit 5), CPU primary sky-clear
+(bit 6), primary-only frustum mask (bit 7), separated child displacement/snow
+bounds (bit 8) and shading ancestor-stack rebuild (bit 9). The default exact
+mask is 483 (bits 0,1,5,6,7,8; bit 6 is gated per draw from the CPU
+predicate and pushed only to primary traversal; bits 2,3,4 and 9 stay off); \code{VULKAN\_RAYMARCH\_OPT=0} (or
+\code{off}/\code{reference}/\code{none}) restores the pre-pass traversal for
+in-binary A/B and numeric masks select individual flags. Notable proofs:
+
+\begin{itemize}
+\item \textbf{Root interval reuse} hands the already-sorted conservative surface
+AABB interval from \code{rmRootTestBox()} to \code{rmMarchRoot()} for every
+primary root kind instead of re-slabbing the full root cube on the
+non-displaced path.
+\item \textbf{Opt-in batched descent (not default):} refunding pure-descent
+iterations from the march budget was implemented behind bit 4 and measured on
+the displacement+snow Test scene: it fills grazing-ray holes in the displaced
+surface (turn-on vs reference mean image difference 0.245, 1{,}619 extra
+surface pixels, zero lost) because budget-exhausted rays gain extra samples.
+That changes geometry coverage rather than preserving the reference result, so
+the bit is excluded from the exact default and from \code{all}; a numeric mask
+containing 16 enables it only for experiments.
+\item \textbf{Coarse-LOD child skip (opt-in only, not default)} skips absent
+Empty/Solid child cells when the screen-space LOD gate stops descent,
+restricted to water roots or globally unbumped scenes. Main-scene validation
+measured mean image difference 0.0401 (0.155\% differing, max 350) for the
+bit alone versus the 0.0008 same-binary floor: child metadata proves absence
+at stored-cell resolution, not for the coarser parent trilinear field that is
+sampled after the LOD gate, so the bit is experimental and excluded from the
+exact default.
+\item \textbf{Ancestor-stack rebuild (opt-in only, not default)} changed
+shading/ring neighbourhoods on Main (bit 512 alone: mean 0.0133, 0.135\%
+differing, max 321 vs 0.0008 floor), so tracing compiles out dead stack copies
+for all builds while the shading-side rebuild remains a numeric-mask
+experiment until ancestor selection is bit-exact.
+\item \textbf{Exact shadow traversal} shares the displacement-only
+\code{rmShadowRootTestBox()} interval, removes the duplicate slab test, drops
+the snow gate from displacement child bounds (shadow fields skip snow), and
+uses separate displacement/snow bounds for Empty versus Solid children.
+\item \textbf{CPU primary visibility} computes a conservative 32-bit
+\code{primaryRootMask} from the bound revision's clamped root boxes using the
+five x/y/behind side planes (depth planes intentionally omitted to stay
+convention-independent) and an O(1) camera-above-all-roots sky flag. Neither
+touches \code{hiddenRootMask} or secondary rays.
+\item \textbf{Depth rejection} pins the split solid/water shading viewport depth
+range to $[1,1]$ and tests \code{GREATER}: fragment depth 1.0 accepts stored
+hits ($<1.0$) and rejects cleared misses (1.0) before fragment shading.
+Accepted-hit depth is clamped to \code{RM\_MAX\_HIT\_DEPTH} (largest float
+below 1.0) so far-plane/far-water hits survive; the post composite restores
+\code{sceneDepth > 0.9999999} to 1.0 for its far/sky branches. The hit-record
+clears are retained because derivative helper lanes may read neighbouring miss
+texels. \code{VULKAN\_SHADE\_DEPTH\_REJECT=0} restores the legacy depth-disabled
+pipelines.
+\end{itemize}
+
+The pass also deduplicated the cloud puff SDF evaluation in
+\code{raymarchClouds()} via \code{cloudSlabDensityFromSdf()}, replaced the
+hand-maintained sky-probe signature with an exact hash of the
+\code{SkyUniform} bytes plus camera/light/debug inputs, and added split
+solid/water shading timestamps (profiler slots 4/5 and 6/7) plus telemetry-only
+traversal counters. The measured A/B results, host-contention caveats and the
+list of rejected alternatives (compact hit-record formats, \code{DONT\_CARE}
+record clears, tile-based root lists, Hi-Z vegetation/tree culling,
+wavefront/subgroup traversal, temporal caching, alternative SDF hierarchies) are
+documented in the dated report
+\fpath{docs/reports/rendering_optimization_2026-12-19.tex}; the current source
+README/API files remain the authoritative contract.
 
 \section{Debug views, counters and measured results}
 
@@ -609,9 +691,10 @@ depth as an occlusion proof.
 \item Debug views 134--137 and the optional stats buffer are instrumentation;
 \code{OCTREE_NO_TRANSPORT_DEBUG} must compile their per-pixel counters out of
 the trace and telemetry modules so production shaders keep their byte-size
-budget. The last verified SPIR-V sizes after the transport pass kept the flat
-trace below its 340{,}000\,B guard and the procedural trace below its
-600{,}000\,B guard.
+budget. The 19 December exact traversal/telemetry pass raised the trace size
+guards to 350{,}000\,B flat / 610{,}000\,B procedural (measured 347{,}936\,B
+and 607{,}548\,B); the flat trace remains far smaller than the procedural
+variant.
 \item All visibility/transport changes are expected to pass validation with
 and without the map enabled, with mode 0 parity as the reference, and with the
 A--F benchmark harness regenerated rather than quoting stale report numbers.

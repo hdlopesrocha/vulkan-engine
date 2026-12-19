@@ -16,6 +16,7 @@
 #define OCTREE_PROCEDURAL_GEOMETRY_ONLY 1
 #define OCTREE_NO_TRANSPORT_DEBUG 1
 #define OCTREE_VIRTUAL_SDF_OCTREE 1
+#define OCTREE_NO_HIT_STACK 1
 
 #include "../../includes/octree/VirtualSdfDebugModes.glsl"
 #include "../../includes/octree/RaymarchPrelude.glsl"
@@ -76,7 +77,7 @@ void main() {
 
     vec3 hitPos = ro + rd * nearestT;
     vec4 clip = ubo.viewProjection * vec4(hitPos, 1.0);
-    gl_FragDepth = (clip.w > 1e-6) ? clamp(clip.z / clip.w, 0.0, 1.0) : 1.0;
+    gl_FragDepth = rmHitDepth(clip);
 
     outHitPosT = vec4(hitPos, nearestT);
     outHitNormalNode = vec4(nearestNormal, float(nearestNode));

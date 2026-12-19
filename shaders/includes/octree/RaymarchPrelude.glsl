@@ -101,7 +101,7 @@ layout(push_constant) uniform OctreeRaymarchPush {
     uint transportFlags;
     uint transportMediumSteps;
     float transportContributionEpsilon;
-    uint transportReserved;
+    uint primaryRootMask;
 #ifdef OCTREE_VIRTUAL_SDF_OCTREE
     // Shared Virtual SDF Octree runtime controls (SVSO experimental trace).
     // Only the separate virtual trace module declares these fields; the normal
@@ -172,9 +172,81 @@ bool rmRootVisible(uint root) {
     return (pc.hiddenRootMask & (1u << root)) == 0u;
 }
 
-// Instrumentation was removed with the profile shader variants; the march
-// keeps the call sites as no-ops so the traversal code stays readable.
+// Runtime optimization flags (mirrors OctreeRaymarchRenderer::kFlags*).
+const uint RM_FLAG_ROOT_INTERVAL_REUSE = 1u;
+const uint RM_FLAG_FAST_CHILD_EXIT = 2u;
+const uint RM_FLAG_WATER_DISTANCE_CAPS = 4u;
+const uint RM_FLAG_COARSE_LOD_CHILD_SKIP = 8u;
+const uint RM_FLAG_BATCH_DESCENT = 16u;
+const uint RM_FLAG_SHADOW_EXACT = 32u;
+const uint RM_FLAG_PRIMARY_SKY_CLEAR = 64u;
+const uint RM_FLAG_PRIMARY_FRUSTUM_MASK = 128u;
+const uint RM_FLAG_CHILD_DISP_BOUNDS = 256u;
+const uint RM_FLAG_ANCESTOR_STACK = 512u;
+
+// Primary-camera-only root mask: unlike hiddenRootMask (which hides roots from
+// shadows and reflections too), this only skips roots that cannot intersect
+// any primary camera ray. Shadow/reflection/water-bed loops keep using
+// rmRootVisible().
+bool rmRootPrimaryVisible(uint root) {
+    if (!rmRootVisible(root)) return false;
+    if ((pc.flags & RM_FLAG_PRIMARY_FRUSTUM_MASK) != 0u &&
+        (pc.primaryRootMask & (1u << root)) == 0u)
+        return false;
+    return true;
+}
+
+// Largest representable float below 1.0: accepted hits are clamped to this
+// value so the cleared miss depth (exactly 1.0) remains a unique sentinel for
+// the pinned-viewport depth rejection in the split shading pipelines.
+const float RM_MAX_HIT_DEPTH = 0.9999999403953552;
+float rmHitDepth(vec4 clip) {
+    return (clip.w > 1.0e-6)
+        ? min(clamp(clip.z / clip.w, 0.0, 1.0), RM_MAX_HIT_DEPTH)
+        : RM_MAX_HIT_DEPTH;
+}
+
+// Traversal attribution counters, piggybacked on the opt-in visibility stats
+// buffer (words 80..). With stats disabled the check is a uniform branch and
+// no atomics issue. Indices must stay in sync with RaymarchVisibility stats.
+const uint RM_COUNTER_ROOT_TESTS = 80u;
+const uint RM_COUNTER_EARLY_ROOTS = 81u;
+const uint RM_COUNTER_ROOT_MARCHES = 82u;
+const uint RM_COUNTER_NODE_VISITS = 83u;
+const uint RM_COUNTER_LEAF_ITERS = 84u;
+const uint RM_COUNTER_NONLEAF_ITERS = 85u;
+const uint RM_COUNTER_FIELD_EVALS = 86u;
+const uint RM_COUNTER_CARRY_HITS = 87u;
+const uint RM_COUNTER_DISCARD_SKIPS = 88u;
+const uint RM_COUNTER_HITS = 89u;
+const uint RM_COUNTER_BISECT_EVALS = 90u;
+const uint RM_COUNTER_WATER_SECONDARY = 91u;
+const uint RM_COUNTER_RING_DESCENTS = 92u;
+const uint RM_COUNTER_RING_CELLS = 93u;
+const uint RM_COUNTER_RING_DUPLICATES = 94u;
+const uint RM_COUNTER_MATERIAL_CLASSIFY = 95u;
+const uint RM_COUNTER_GRADIENT_EVALS = 96u;
+const uint RM_COUNTER_LOD_STOPS = 97u;
+const uint RM_COUNTER_CHILD_SKIPS = 98u;
+const uint RM_COUNTER_MAX_ITERS = 99u;
+const uint RM_COUNTER_RAYS = 100u;
+
+// Traversal attribution is compiled only into the telemetry diagnostics
+// module (OCTREE_TRAVERSAL_STATS): the production trace/shade paths keep the
+// original zero-cost no-op call sites and shader size.
+#ifdef OCTREE_TRAVERSAL_STATS
+void rmCount(uint idx) {
+    if (!rvmStatsEnabled()) return;
+    if (idx < RV_STAT_BUFFER_UINTS) atomicAdd(rvmStats[idx], 1u);
+}
+void rmCountMax(uint idx, uint value) {
+    if (!rvmStatsEnabled()) return;
+    if (idx < RV_STAT_BUFFER_UINTS) atomicMax(rvmStats[idx], value);
+}
+#else
 #define rmCount(idx)
+#define rmCountMax(idx, value)
+#endif
 
 // Terrain shadows are ray marched from the same node table. Declared before
 // the shared shading body, defined below once the march helpers exist.
@@ -549,6 +621,65 @@ int rmCachedBrush(uint id) {
     return rmBrushValue;
 }
 
+// Far-plane exit of the child cell already containing `pn` (the ray origin
+// nudged inside the cell). This is the cheap child-exit test used by the
+// optional pc.flags fast-exit path and by interval merging; it has the same
+// arithmetic as the far-plane half of rmRayBoxInv() when pn is inside the box.
+// Defined above the hit-time ring helpers because the traversal-only trace
+// compiles those out (OCTREE_TRACE_ONLY).
+bool rmChildExitFast(vec3 pn, vec3 childMin, float childSize, vec3 rd,
+                     vec3 invRd, out float c1) {
+    c1 = 1.0e30;
+    bool valid = true;
+    bool haveAxis = false;
+    if (abs(rd.x) > 1.0e-9) {
+        float plane = rd.x > 0.0 ? childMin.x + childSize : childMin.x;
+        float d = (plane - pn.x) * invRd.x;
+        if (!(d > 0.0)) valid = false;
+        else { c1 = min(c1, d); haveAxis = true; }
+    }
+    if (abs(rd.y) > 1.0e-9) {
+        float plane = rd.y > 0.0 ? childMin.y + childSize : childMin.y;
+        float d = (plane - pn.y) * invRd.y;
+        if (!(d > 0.0)) valid = false;
+        else { c1 = min(c1, d); haveAxis = true; }
+    }
+    if (abs(rd.z) > 1.0e-9) {
+        float plane = rd.z > 0.0 ? childMin.z + childSize : childMin.z;
+        float d = (plane - pn.z) * invRd.z;
+        if (!(d > 0.0)) valid = false;
+        else { c1 = min(c1, d); haveAxis = true; }
+    }
+    return valid && haveAxis;
+}
+
+// Child cell containing the ray at t + nudge (shared by primary/shadow descent
+// and coarse-LOD child pruning; identical arithmetic/order to the inline code).
+void rmChildCellAt(vec3 mn, float nodeSize, float t, vec3 ro, vec3 rd,
+                   out float nudge, out float tn, out vec3 pn,
+                   out float childSize, out vec3 childMin, out int slot) {
+    nudge = max(nodeSize * 1.0e-5, 1.0e-4);
+    tn = t + nudge;
+    pn = ro + rd * tn;
+    childSize = nodeSize * 0.5;
+    vec3 local = (pn - mn) / max(nodeSize, 1e-8);
+    ivec3 cell = clamp(ivec3(floor(local * 2.0)), ivec3(0), ivec3(1));
+    slot = cell.x * 4 + cell.y * 2 + cell.z;
+    childMin = mn + vec3(cell) * childSize;
+}
+
+// Shared child exit: cheap far-plane path when flagged, reference slab test
+// otherwise. Returns false on a degenerate/behind result (caller advances a
+// hair and retries, exactly like the pre-existing branches).
+bool rmChildCellExit(vec3 pn, vec3 childMin, float childSize, vec3 rd,
+                     vec3 invRd, bool fastExit, out float c1) {
+    if (fastExit)
+        return rmChildExitFast(pn, childMin, childSize, rd, invRd, c1);
+    float c0;
+    return rmRayBoxInv(childMin, childSize, pn, invRd, c0, c1) &&
+           c1 > 0.0;
+}
+
 // Conservative Empty/Solid child skip under displacement. The base surface
 // cannot cross a non-surface child when the displaced field F = base - disp
 // keeps one sign over the whole child. The eight child-corner samples of the
@@ -559,7 +690,8 @@ int rmCachedBrush(uint id) {
 // empty-space skipping for displaced/procedural materials away from the
 // surface.
 bool rmCanSkipDisplacedChild(uint node, int childType, vec3 childMin,
-                             float childSize, float dispBound) {
+                             float childSize, float dispBound,
+                             float snowBound) {
     if (childType == RM_TYPE_SURFACE) return false;
     // Read the parent corners once and evaluate the eight child-corner
     // trilinear samples through rmTrilinearMix(). This runs on every skipped
@@ -586,9 +718,17 @@ bool rmCanSkipDisplacedChild(uint node, int childType, vec3 childMin,
         lo = min(lo, v);
         hi = max(hi, v);
     }
-    const float bound = max(dispBound, 0.0) + 1.0e-5;
-    if (childType == RM_TYPE_EMPTY) return lo > bound;
-    if (childType == RM_TYPE_SOLID) return hi < -bound;
+    // Snow is a non-negative outer shell: F_snow = min(F, F - h) with
+    // h in [0, snowBound]. Empty children must clear both the material
+    // displacement and the snow shell (lo > disp + snow); Solid children need
+    // only the base field to stay negative (hi < -disp), because snow never
+    // turns negative field positive. Callers that want the old conservative
+    // shared bound pass the combined value in dispBound and zero snowBound.
+    const float d = max(dispBound, 0.0);
+    const float emptyBound = d + max(snowBound, 0.0) + 1.0e-5;
+    const float solidBound = d + 1.0e-5;
+    if (childType == RM_TYPE_EMPTY) return lo > emptyBound;
+    if (childType == RM_TYPE_SOLID) return hi < -solidBound;
     return false;
 }
 
@@ -1207,6 +1347,7 @@ vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
     return normalize(g);
 }
 
+#ifndef OCTREE_TRACE_ONLY
 // ── Hit-time brush blending (raster TCS parity) ────────────────────────────
 // The raster path compresses the triangle's up-to-three corner materials into
 // unique slots (SolidRenderer.tesc) and blends them with the barycentric
@@ -1231,6 +1372,7 @@ const uint RM_INVALID_NODE = 0xFFFFFFFFu;
 // Invocation-local, like the material cache below.
 uint rmHitStackNode[RM_MAX_STACK];
 int rmHitStackDepth = 0;
+uint rmHitStackRoot = 0xFFFFFFFFu;
 
 struct RmSurfaceBlend {
     ivec3 indices; // up to three unique material indices (unused = index 0)
@@ -1275,36 +1417,6 @@ uint rmDescendFrom(uint idx, vec3 pos, out bool nonSurfaceStop) {
     return idx;
 }
 
-// Far-plane exit of the child cell already containing `pn` (the ray origin
-// nudged inside the cell). This is the cheap child-exit test used by the
-// optional pc.flags bit 1 path and by interval merging; it has the same
-// arithmetic as the far-plane half of rmRayBoxInv() when pn is inside the box.
-bool rmChildExitFast(vec3 pn, vec3 childMin, float childSize, vec3 rd,
-                     vec3 invRd, out float c1) {
-    c1 = 1.0e30;
-    bool valid = true;
-    bool haveAxis = false;
-    if (abs(rd.x) > 1.0e-9) {
-        float plane = rd.x > 0.0 ? childMin.x + childSize : childMin.x;
-        float d = (plane - pn.x) * invRd.x;
-        if (!(d > 0.0)) valid = false;
-        else { c1 = min(c1, d); haveAxis = true; }
-    }
-    if (abs(rd.y) > 1.0e-9) {
-        float plane = rd.y > 0.0 ? childMin.y + childSize : childMin.y;
-        float d = (plane - pn.y) * invRd.y;
-        if (!(d > 0.0)) valid = false;
-        else { c1 = min(c1, d); haveAxis = true; }
-    }
-    if (abs(rd.z) > 1.0e-9) {
-        float plane = rd.z > 0.0 ? childMin.z + childSize : childMin.z;
-        float d = (plane - pn.z) * invRd.z;
-        if (!(d > 0.0)) valid = false;
-        else { c1 = min(c1, d); haveAxis = true; }
-    }
-    return valid && haveAxis;
-}
-
 bool rmNodeContains(uint id, vec3 pos) {
     vec3 mn = rmNodeMin(id);
     return all(greaterThanEqual(pos, mn)) &&
@@ -1331,12 +1443,43 @@ uint rmFindNodeAtImpl(uint root, vec3 pos, out bool nonSurfaceStop) {
 // copied ancestor chain are safe starting points when they contain `pos`: the
 // child choices below a containing node depend only on `pos`, so skipping the
 // ancestors cannot change the result. Fall back to the layer root otherwise.
+// Rebuild the ancestor chain in a shading module from the accepted hit node
+// and position. The split traversal no longer copies its stack into the dead
+// record (it is invocation-local); this descent reconstructs the same chain
+// once per hit so ring/AO/water-normal lookups start from a containing
+// ancestor. Stack entries from another layer root are rejected in
+// rmFindNodeFromStack by rmHitStackRoot.
+#ifndef OCTREE_NO_HIT_STACK
+void rmRebuildHitStack(uint rootNode, uint hitNode, vec3 pos) {
+    rmHitStackDepth = 0;
+    rmHitStackRoot = rootNode;
+    uint cur = rootNode;
+    if (cur == hitNode) return;
+    for (int i = 0; i < RM_MAX_STACK; ++i) {
+        if (rmNodeIsLeaf(cur)) break;
+        vec3 mn = rmNodeMin(cur);
+        float halfSize = rmNodeSize(cur) * 0.5;
+        int slot = (pos.x >= mn.x + halfSize ? 4 : 0)
+                 + (pos.y >= mn.y + halfSize ? 2 : 0)
+                 + (pos.z >= mn.z + halfSize ? 1 : 0);
+        int child = rmNodeChild(cur, slot);
+        if (child < 0) break;
+        rmHitStackNode[rmHitStackDepth++] = cur;
+        cur = uint(child);
+        if (cur == hitNode) break;
+    }
+}
+#endif // OCTREE_NO_HIT_STACK
+
 uint rmFindNodeFromStack(uint root, uint hitNode, vec3 pos, out bool nonSurfaceStop) {
     if (hitNode != RM_INVALID_NODE && rmNodeContainsInterior(hitNode, pos))
         return rmDescendFrom(hitNode, pos, nonSurfaceStop);
-    for (int d = rmHitStackDepth - 1; d >= 0; --d) {
-        uint n = rmHitStackNode[d];
-        if (rmNodeContainsInterior(n, pos)) return rmDescendFrom(n, pos, nonSurfaceStop);
+    if (rmHitStackRoot == root) {
+        for (int d = rmHitStackDepth - 1; d >= 0; --d) {
+            uint n = rmHitStackNode[d];
+            if (rmNodeContainsInterior(n, pos))
+                return rmDescendFrom(n, pos, nonSurfaceStop);
+        }
     }
     // Only a fallback that restarts at the layer root is a "ring descent" in
     // the counter sense; ancestor starts are the saving Phase 1 measures.
@@ -1677,6 +1820,8 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit) {
     return outBlend;
 }
 
+#endif // !OCTREE_TRACE_ONLY
+
 // ── Octree SDF debug view helpers (DEBUG_MODE_OCTREE_SDF_RAYMARCH) ─────────
 // Stable per-layer hue: Layer::Id is a stable handle, so a layer keeps its
 // colour across table rebuilds. Golden-ratio hue spacing keeps neighbouring
@@ -1999,6 +2144,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
     uint vsoPrevInsideNode = 0xFFFFFFFFu;
 #endif
 
+    int batchedDescents = 0;
     for (int iter = 0; iter < stepBudget; ++iter) {
         ++rmDebugShadowSteps; // reset by solidShadowTrace; debug telemetry only
         rvmStatStep();
@@ -2044,6 +2190,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
         const float lodCell =
             rmLodCellSize(t) * (waterRoot ? RM_WATER_LOD_SCALE : 1.0);
         bool descend = !rmNodeIsLeaf(node) && nodeSize > lodCell;
+        if (!descend) rmCount(RM_COUNTER_LOD_STOPS);
 
         // Descend into the child cell containing p. Select the cell at a small
         // forward nudge: after a cell skip/exit t lands exactly on a shared
@@ -2055,44 +2202,20 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
         // cell scale but strictly inside the cell the ray is about to enter.
         if (descend) {
             vec3 mn = rmNodeMin(node);
-            float nudge = max(nodeSize * 1.0e-5, 1.0e-4);
-            float tn = t + nudge;
-            vec3 pn = ro + rd * tn;
-            float childSize = nodeSize * 0.5;
-
-            vec3 local = (pn - mn) / max(nodeSize, 1e-8);
-            ivec3 cell = clamp(ivec3(floor(local * 2.0)), ivec3(0), ivec3(1));
-            int slot = cell.x * 4 + cell.y * 2 + cell.z;
-            vec3 childMin = mn + vec3(cell) * childSize;
-
-            if ((pc.flags & 2u) != 0u) {
-                // Phase 4 F5: only the child's far-plane exit is needed
-                // because pn is already inside the selected cell. Pick the far
-                // plane by ray direction instead of running the full slab
-                // entry test. childMin and the plane arithmetic match the
-                // slab's a/b values, so the exit is bit-identical.
-                float c1;
-                if (!rmChildExitFast(pn, childMin, childSize, rd, invRd, c1)) {
-                    // Degenerate ray/plane result: advance a hair and retry.
-                    t = min(t + nudge, nodeExit);
-                    continue;
-                }
-                cellExit = min(nodeExit, tn + c1);
-            } else {
-                // Exit of the child cell measured from the nudged point. It is
-                // strictly inside the cell, so the slab test is well defined
-                // even when the un-nudged ray sits on a face.
-                float c0, c1;
-                if (rmRayBoxInv(childMin, childSize, pn, invRd, c0, c1) && c1 > 0.0) {
-                    cellExit = min(nodeExit, tn + c1);
-                } else {
-                    // Degenerate slab result: advance a hair and re-evaluate
-                    // the cell next iteration instead of skipping to the
-                    // parent exit.
-                    t = min(t + nudge, nodeExit);
-                    continue;
-                }
+            float nudge, tn, childSize;
+            vec3 pn, childMin;
+            int slot;
+            rmChildCellAt(mn, nodeSize, t, ro, rd, nudge, tn, pn,
+                          childSize, childMin, slot);
+            float c1;
+            if (!rmChildCellExit(pn, childMin, childSize, rd, invRd,
+                                 (pc.flags & RM_FLAG_FAST_CHILD_EXIT) != 0u,
+                                 c1)) {
+                // Degenerate slab/ray-plane result: advance a hair and retry.
+                t = min(t + nudge, nodeExit);
+                continue;
             }
+            cellExit = min(nodeExit, tn + c1);
             int child = rmNodeChild(node, slot);
 
             if (child >= 0) {
@@ -2107,6 +2230,15 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                     vsoPrevInside = false;
                     vsoPrevInsideNode = 0xFFFFFFFFu;
 #endif
+                    if ((pc.flags & RM_FLAG_BATCH_DESCENT) != 0u) {
+                        // Pure hierarchy descent needs no field sample and no
+                        // budget iteration: undo the loop increment so this
+                        // descent is folded into the current iteration. The
+                        // accepted hit records the true total (iteration +
+                        // batched descents) for debug-view parity.
+                        ++batchedDescents;
+                        --iter;
+                    }
                     continue; // p is already inside the child: keep t
                 }
             } else if (!rmNodeChildPruned(node, slot) &&
@@ -2128,9 +2260,18 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 // and must not fall back to the parent field.
                 int bumpBrush = rmCachedBrush(node);
                 const int childType = rmNodeChildType(node, slot);
-                bool bumpActive = !waterRoot &&
-                    (snowActive() || (brushIsValid(bumpBrush) &&
-                                      rmDisplacementActive(bumpBrush)));
+                const bool childBoundOpt =
+                    (pc.flags & RM_FLAG_CHILD_DISP_BOUNDS) != 0u;
+                const bool matDispActive = brushIsValid(bumpBrush) &&
+                    rmDisplacementActive(bumpBrush);
+                const bool snowBump = !waterRoot && snowActive() &&
+                    (childBoundOpt ? brushIsValid(bumpBrush) : true);
+                bool bumpActive;
+                if (childBoundOpt)
+                    bumpActive = !waterRoot && (snowBump || matDispActive);
+                else
+                    bumpActive = !waterRoot &&
+                        (snowActive() || matDispActive);
                 // A confined secondary-SDF CSG (intersection/subtraction)
                 // cannot cross the primary isosurface from outside, so an
                 // all-outside child can never contain its zero set even though
@@ -2144,18 +2285,29 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 // the whole child (conservative centre/Lipschitz test).
                 bool displacedSkip = false;
                 float childDispBound = 0.0;
+                float childSnowBound = 0.0;
                 // CSG secondary fields can carve or add inside deep solid
                 // children far from the primary surface, so they keep the
                 // original suspended-skip path; offset/snow/procedural
                 // displacements are bounded by the global band and may skip.
                 if (bumpActive && !emptySkip && brushIsValid(bumpBrush) &&
                     !rmSecondaryCsgActive(bumpBrush)) {
-                    childDispBound = rmDisplacementBoundForMaterial(bumpBrush) +
-                                     (snowActive() ? snowHeightBound() : 0.0);
+                    if (childBoundOpt) {
+                        childSnowBound =
+                            snowBump ? snowHeightBound() : 0.0;
+                        childDispBound = matDispActive
+                            ? rmDisplacementBoundForMaterial(bumpBrush) : 0.0;
+                    } else {
+                        childSnowBound = 0.0;
+                        childDispBound = rmDisplacementBoundForMaterial(bumpBrush) +
+                                         (snowActive() ? snowHeightBound() : 0.0);
+                    }
                     displacedSkip = rmCanSkipDisplacedChild(
-                        node, childType, childMin, childSize, childDispBound);
+                        node, childType, childMin, childSize,
+                        childDispBound, childSnowBound);
                 }
                 if (!bumpActive || emptySkip || displacedSkip) {
+                    rmCount(RM_COUNTER_CHILD_SKIPS);
                     prevOutside = childType == RM_TYPE_EMPTY;
 #ifdef OCTREE_VIRTUAL_SDF_OCTREE
                     vsoPrevInside = false;
@@ -2194,22 +2346,19 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                                     !rmSecondaryCsgActive(bumpBrush)) {
                                     displacedSkipM = rmCanSkipDisplacedChild(
                                         node, childTypeM, childMinM, childSize,
-                                        childDispBound);
+                                        childDispBound, childSnowBound);
                                 }
                                 if (!emptySkipM && !displacedSkipM) break;
                             }
-                            float c0m;
                             float c1m;
-                            if ((pc.flags & 2u) != 0u) {
-                                if (!rmChildExitFast(pm, childMinM, childSize,
-                                                     rd, invRd, c1m)) break;
-                            } else if (!rmRayBoxInv(childMinM, childSize, pm,
-                                                    invRd, c0m, c1m) ||
-                                       !(c1m > 0.0)) {
+                            if (!rmChildCellExit(
+                                    pm, childMinM, childSize, rd, invRd,
+                                    (pc.flags & RM_FLAG_FAST_CHILD_EXIT) != 0u,
+                                    c1m))
                                 break;
-                            }
                             prevOutside = childTypeM == RM_TYPE_EMPTY;
                             t = max(min(nodeExit, tm + c1m), tm);
+                            rmCount(RM_COUNTER_CHILD_SKIPS);
                         }
                     }
                     continue;
@@ -2217,6 +2366,52 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
             }
             // Pruned surface child (also: stack exhausted): keep sampling the
             // parent field, but only up to the end of this child cell.
+        } else if ((pc.flags & RM_FLAG_COARSE_LOD_CHILD_SKIP) != 0u &&
+                   !rmNodeIsLeaf(node)) {
+#ifndef OCTREE_NO_COARSE_LOD_SKIP
+            // The distance LOD stopped descent, so the parent trilinear field
+            // is sampled below. Stored non-surface child metadata still proves
+            // that a child cell cannot contain the unbumped surface; skip that
+            // cell interval instead of sampling sign-definite field. Restricted
+            // to globally non-bumped scenes (no displacement master, no snow)
+            // or water roots (which never take the material bump) so the
+            // proof is exact; bumped fields keep the legacy sampling path.
+            const bool coarseBump = !waterRoot &&
+                (ubo.displacementEnabled != 0u ||
+                 ubo.tessellationEnabled != 0u || snowActive());
+            if (!coarseBump) {
+                const vec3 mn = rmNodeMin(node);
+                float nudge, tn, childSize;
+                vec3 pn, childMin;
+                int slot;
+                rmChildCellAt(mn, nodeSize, t, ro, rd, nudge, tn, pn,
+                              childSize, childMin, slot);
+                if (tn < nodeExit) {
+                    const int child = rmNodeChild(node, slot);
+                    if (child < 0 && !rmNodeChildPruned(node, slot)) {
+                        const int childType = rmNodeChildType(node, slot);
+                        if (childType != RM_TYPE_SURFACE &&
+                            (childType == RM_TYPE_EMPTY ||
+                             childType == RM_TYPE_SOLID)) {
+                            float c1c;
+                            if (rmChildCellExit(
+                                    pn, childMin, childSize, rd, invRd,
+                                    (pc.flags & RM_FLAG_FAST_CHILD_EXIT) != 0u,
+                                    c1c)) {
+                                rmCount(RM_COUNTER_CHILD_SKIPS);
+                                prevOutside = childType == RM_TYPE_EMPTY;
+#ifdef OCTREE_VIRTUAL_SDF_OCTREE
+                                vsoPrevInside = false;
+                                vsoPrevInsideNode = 0xFFFFFFFFu;
+#endif
+                                t = max(min(nodeExit, tn + c1c), t + nudge);
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+#endif // OCTREE_NO_COARSE_LOD_SKIP
         }
 
 #ifdef OCTREE_VIRTUAL_SDF_OCTREE
@@ -2460,15 +2655,18 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 hitT = tHit;
                 hitBrush = material;
                 hitNormal = candidateNormal;
-                rmDebugIterations = iter;
+                rmDebugIterations = iter + batchedDescents;
                 rmDebugStep = candDebugStep;
                 rmDebugResidual = candDebugResidual;
                 rmDebugRefineIters = candDebugRefineIters;
                 rmDebugDisplacement = candidateDisp;
                 rmDebugBound = maxDisp;
+#ifndef OCTREE_NO_HIT_STACK
                 rmHitStackDepth = depth;
+                rmHitStackRoot = root;
                 for (int i = 0; i < depth; ++i)
                     rmHitStackNode[i] = stackNode[i];
+#endif
                 return true;
             }
             if (hitAttempt == 0) {
@@ -2495,6 +2693,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
     return false;
 }
 
+#ifndef OCTREE_TRACE_ONLY
 // ── Hit shading payload (primary surface and underwater bed) ──────────────
 // Reconstruct the same undisplaced base point / material blend / normal the
 // raster TES + TCS produce for the triangle under a marched hit. Shared by the
@@ -2772,6 +2971,8 @@ void rmWriteFragGlobals(vec3 hitPos, RmHitShading h) {
     fragSnowCoverage = h.snowCoverage;
 }
 
+#endif // !OCTREE_TRACE_ONLY
+
 // Front-to-back root scheduling shared by the primary march and the water
 // lobes. Each entry is the root's ray interval entry parameter; sorting by
 // entry lets a root behind an already-found hit be skipped without marching
@@ -2857,6 +3058,22 @@ void rmRootTestBox(uint root, out vec3 mn, out vec3 mx) {
     mx = min(mx, cubeMax);
 }
 
+// Shadow-ray rejection box. The shadow field skips dynamic snow (see
+// rmShadowFieldPass), so the box only expands solid roots by the material
+// displacement bound and clamps to the root node cube. Using this single
+// definition in the caller's interval schedule and inside rmShadowMarchRoot
+// removes the duplicate slab test and the snow-expanded over-estimate.
+#ifndef OCTREE_TRACE_ONLY
+void rmShadowRootTestBox(uint root, out vec3 mn, out vec3 mx) {
+    const uint node = rmRoots[root].node;
+    const vec3 cubeMin = rmNodeMin(node);
+    const vec3 cubeMax = cubeMin + vec3(rmNodeSize(node));
+    const vec3 b = vec3(max(ubo.displacementMaxBound, 0.0));
+    mn = max(rmRoots[root].surfaceMin.xyz - b, cubeMin);
+    mx = min(rmRoots[root].surfaceMax.xyz + b, cubeMax);
+}
+#endif // !OCTREE_TRACE_ONLY
+
 // True when displacement/tessellation is active, so the caller's slab result
 // for the clamped conservative rejection box can be reused by rmMarchRoot
 // instead of re-testing the root cube.
@@ -2864,6 +3081,7 @@ bool rmRootBoxIsCube() {
     return ubo.displacementEnabled != 0u || ubo.tessellationEnabled != 0u;
 }
 
+#ifndef OCTREE_TRACE_ONLY
 // Nearest hit among the SOLID layer roots only. The water refraction and
 // reflection paths use it to reach the lake bed / mirror target behind the
 // water surface (the primary march stops at the water layer).
@@ -3376,23 +3594,24 @@ vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao) {
 //     root immediately.
 bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                        float lodCell, float biasDist, int stepBudget,
-                       float softness, out float occlT, inout float visibility) {
+                       float softness, bool haveRootInterval,
+                       float rootT0, float rootT1,
+                       out float occlT, inout float visibility) {
     occlT = 0.0;
 
-    // Same conservative root rejection box as the primary shadow path: the
-    // stored surface AABB expanded by the global displacement bound and clamped
-    // to the root node cube (the shadow march descends only inside that cube;
-    // an end plane beyond it would leave every child-exit test behind the ray
-    // and burn the step budget on hair-length nudges). Shadows skip snow, so
-    // no snow expansion is added here.
-    vec3 b = vec3(max(ubo.displacementMaxBound, 0.0));
-    const uint rootNode = rmRoots[root].node;
-    const vec3 cubeMin = rmNodeMin(rootNode);
-    const vec3 cubeMax = cubeMin + vec3(rmNodeSize(rootNode));
-    vec3 boxMin = max(rmRoots[root].surfaceMin.xyz - b, cubeMin);
-    vec3 boxMax = min(rmRoots[root].surfaceMax.xyz + b, cubeMax);
+    // Reuse the caller's already-computed displacement-only interval when the
+    // shadow exact-opt flag is active; otherwise re-test the local root box
+    // (reference behavior). Shadows skip snow, so no snow expansion is used.
     float t0, t1;
-    if (!rmRayBoxInv(boxMin, boxMax - boxMin, ro, invRd, t0, t1)) return false;
+    if (haveRootInterval && (pc.flags & RM_FLAG_SHADOW_EXACT) != 0u) {
+        t0 = rootT0;
+        t1 = rootT1;
+    } else {
+        vec3 boxMin, boxMax;
+        rmShadowRootTestBox(root, boxMin, boxMax);
+        if (!rmRayBoxInv(boxMin, boxMax - boxMin, ro, invRd, t0, t1))
+            return false;
+    }
     t1 = min(t1, tMax);
     float t = max(t0, 0.0);
     if (t >= t1) return false;
@@ -3453,25 +3672,15 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
         bool descend = !rmNodeIsLeaf(node) && coarser;
         if (descend) {
             vec3 mn = rmNodeMin(node);
-            float nudge = max(nodeSize * 1.0e-5, 1.0e-4);
-            float tn = t + nudge;
-            vec3 pn = ro + rd * tn;
-            float childSize = nodeSize * 0.5;
-
-            vec3 local = (pn - mn) / max(nodeSize, 1e-8);
-            ivec3 cell = clamp(ivec3(floor(local * 2.0)), ivec3(0), ivec3(1));
-            int slot = cell.x * 4 + cell.y * 2 + cell.z;
-            vec3 childMin = mn + vec3(cell) * childSize;
-
-            float c0, c1;
-            bool exitOk;
-            if ((pc.flags & 2u) != 0u) {
-                exitOk = rmChildExitFast(pn, childMin, childSize, rd, invRd, c1);
-            } else {
-                exitOk = rmRayBoxInv(childMin, childSize, pn, invRd, c0, c1) &&
-                         c1 > 0.0;
-            }
-            if (exitOk) {
+            float nudge, tn, childSize;
+            vec3 pn, childMin;
+            int slot;
+            rmChildCellAt(mn, nodeSize, t, ro, rd, nudge, tn, pn,
+                          childSize, childMin, slot);
+            float c1;
+            if (rmChildCellExit(
+                    pn, childMin, childSize, rd, invRd,
+                    (pc.flags & RM_FLAG_FAST_CHILD_EXIT) != 0u, c1)) {
                 cellExit = min(nodeExit, tn + c1);
             } else {
                 t = min(t + nudge, nodeExit);
@@ -3506,8 +3715,12 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                     int childType = rmNodeChildType(node, slot);
                     if (childType != RM_TYPE_SURFACE) {
                         int brush = rmCachedBrush(node);
-                        bool displaced = snowActive() ||
-                            (brushIsValid(brush) && rmDisplacementActive(brush));
+                        const bool shadowExact =
+                            (pc.flags & RM_FLAG_SHADOW_EXACT) != 0u;
+                        bool displaced = shadowExact
+                            ? (brushIsValid(brush) && rmDisplacementActive(brush))
+                            : (snowActive() ||
+                               (brushIsValid(brush) && rmDisplacementActive(brush)));
                         // A confined secondary-SDF CSG (intersection or
                         // subtraction) cannot cross the primary isosurface from
                         // outside: max(base, secondary) and max(base, -secondary)
@@ -3526,11 +3739,20 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                         float shadowDispBound = 0.0;
                         if (displaced && !emptySkip && brushIsValid(brush) &&
                             !rmSecondaryCsgActive(brush)) {
-                            shadowDispBound = rmDisplacementBoundForMaterial(brush) +
-                                              (snowActive() ? snowHeightBound() : 0.0);
-                            displacedSkip = rmCanSkipDisplacedChild(
-                                node, childType, childMin, childSize,
-                                shadowDispBound);
+                            if (shadowExact) {
+                                shadowDispBound =
+                                    rmDisplacementBoundForMaterial(brush);
+                                displacedSkip = rmCanSkipDisplacedChild(
+                                    node, childType, childMin, childSize,
+                                    shadowDispBound, 0.0);
+                            } else {
+                                shadowDispBound =
+                                    rmDisplacementBoundForMaterial(brush) +
+                                    (snowActive() ? snowHeightBound() : 0.0);
+                                displacedSkip = rmCanSkipDisplacedChild(
+                                    node, childType, childMin, childSize,
+                                    shadowDispBound, 0.0);
+                            }
                         }
                         if (!displaced || emptySkip || displacedSkip) {
                             if (childType == RM_TYPE_SOLID) {
@@ -3572,20 +3794,16 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                                             !rmSecondaryCsgActive(brush)) {
                                             displacedSkipM = rmCanSkipDisplacedChild(
                                                 node, childTypeM, childMinM,
-                                                childSize, shadowDispBound);
+                                                childSize, shadowDispBound, 0.0);
                                         }
                                         if (!emptySkipM && !displacedSkipM) break;
                                     }
-                                    float c0m;
                                     float c1m;
-                                    if ((pc.flags & 2u) != 0u) {
-                                        if (!rmChildExitFast(pm, childMinM, childSize,
-                                                             rd, invRd, c1m)) break;
-                                    } else if (!rmRayBoxInv(childMinM, childSize, pm,
-                                                            invRd, c0m, c1m) ||
-                                               !(c1m > 0.0)) {
+                                    if (!rmChildCellExit(
+                                            pm, childMinM, childSize, rd, invRd,
+                                            (pc.flags & RM_FLAG_FAST_CHILD_EXIT) != 0u,
+                                            c1m))
                                         break;
-                                    }
                                     t = max(min(nodeExit, tm + c1m), tm);
                                 }
                             }
@@ -3814,12 +4032,14 @@ float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float rangeLimit,
     // itself samples: the stored surface AABB, expanded by the global
     // displacement bound while displacement can move the surface outside its
     // stored cells (rmRootTestBox).
+    const bool shadowExact = (pc.flags & RM_FLAG_SHADOW_EXACT) != 0u;
     float rayEnd = 0.0;
     const uint sortedRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
     for (uint i = 0u; i < sortedRoots; ++i) {
         if (rmRoots[i].kind != 0u || !rmRootVisible(i)) continue;
         vec3 testMin, testMax;
-        rmRootTestBox(i, testMin, testMax);
+        if (shadowExact) rmShadowRootTestBox(i, testMin, testMax);
+        else rmRootTestBox(i, testMin, testMax);
         float t0, t1;
         if (!rmRayBoxInv(testMin, testMax - testMin, ro, invRd, t0, t1)) continue;
         // Roots whose interval starts beyond the distance bound are dropped
@@ -3872,7 +4092,8 @@ float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float rangeLimit,
             root = uint(k - ivCount) + sortedRoots;
             if (rmRoots[root].kind != 0u || !rmRootVisible(root)) continue;
             vec3 testMin, testMax;
-            rmRootTestBox(root, testMin, testMax);
+            if (shadowExact) rmShadowRootTestBox(root, testMin, testMax);
+            else rmRootTestBox(root, testMin, testMax);
             if (!rmRayBoxInv(testMin, testMax - testMin, ro, invRd, t0, t1)) continue;
             if (t1 <= 0.0 || t0 >= rayLimit) continue;
         }
@@ -3881,7 +4102,8 @@ float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float rangeLimit,
         rmCompressedRoot = root;
 #endif
         if (rmShadowMarchRoot(root, ro, rd, invRd, rayLimit, lodCell,
-                              bias, stepBudget, softness, occlT, visibility)) {
+                              bias, stepBudget, softness, shadowExact,
+                              t0, t1, occlT, visibility)) {
             rmDebugShadowT = occlT;
             rvmStatTerminated(rayClass);
             rmShadowFieldPass = false;
@@ -3908,6 +4130,9 @@ float solidShadowTrace(vec3 p, vec3 n, vec3 l, uint rayClass,
                                  ubo.shadowSoftness, shadowHint);
 }
 
+#endif // !OCTREE_TRACE_ONLY
+
+#ifndef OCTREE_TRACE_ONLY
 // ── Ray-marched water surface waves ───────────────────────────────────────
 // The SDF water surface is flat, so the raster water's animated swell is
 // recovered per pixel exactly like its fragment normal: the shared fBm wind
@@ -3980,6 +4205,8 @@ RmWaterSurface rmWaterSurface(WaterParamsNamed wp, vec3 p, vec3 N, float detail,
     return s;
 }
 
+#endif // !OCTREE_TRACE_ONLY
+
 // ── Primary budget LOD and sky/horizon early-out (T1) ──────────────────────
 // Distance-adaptive budget for ONE root march. `t0` is the ray-box entry of the
 // root interval (< 0 when the origin already sits inside the root box, which is
@@ -4027,8 +4254,11 @@ int rmPrimaryStepBudget(int budget, float t0) {
 bool rmPrimaryRayEscapesUpward(vec3 ro, vec3 rd) {
     if (!(rd.y > 0.0)) return false;
     if (pc.rootCount > uint(RM_MAX_ROOTS)) return false;
+    // CPU-precomputed "camera strictly above every primary-visible root box"
+    // predicate: exact O(1) replacement for the per-pixel root scan.
+    if ((pc.flags & RM_FLAG_PRIMARY_SKY_CLEAR) != 0u) return true;
     for (uint i = 0u; i < pc.rootCount; ++i) {
-        if (!rmRootVisible(i)) continue;
+        if (!rmRootPrimaryVisible(i)) continue;
         vec3 testMin, testMax;
         rmRootTestBox(i, testMin, testMax);
         if (!(ro.y > testMax.y)) return false; // this root can still be entered
@@ -4050,7 +4280,10 @@ bool rmTraversePrimaryFrom(vec3 ro, vec3 rd, float tStart,
 #ifdef OCTREE_VIRTUAL_SDF_OCTREE
     rmVsoResetRay();
 #endif
+#ifndef OCTREE_TRACE_ONLY
     rmHitStackDepth = 0;
+    rmHitStackRoot = 0xFFFFFFFFu;
+#endif
     // The out parameters are the march's accumulators: initialize them here so
     // the moved loop body preserves the original march order.
     nearestT = 1.0e30;
@@ -4099,7 +4332,7 @@ bool rmTraversePrimaryFrom(vec3 ro, vec3 rd, float tStart,
     int ivCount = 0;
     const uint sortedRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
     for (uint i = 0u; i < sortedRoots; ++i) {
-        if (!rmRootVisible(i)) continue;
+        if (!rmRootPrimaryVisible(i)) continue;
         vec3 testMin, testMax;
         rmRootTestBox(i, testMin, testMax);
         float t0, t1;
@@ -4141,7 +4374,7 @@ bool rmTraversePrimaryFrom(vec3 ro, vec3 rd, float tStart,
             }
         } else {
             i = uint(k - ivCount) + sortedRoots;
-            if (!rmRootVisible(i)) continue;
+            if (!rmRootPrimaryVisible(i)) continue;
             vec3 testMin, testMax;
             rmRootTestBox(i, testMin, testMax);
             rmCount(RM_COUNTER_ROOT_TESTS);
@@ -4169,8 +4402,11 @@ bool rmTraversePrimaryFrom(vec3 ro, vec3 rd, float tStart,
 #ifdef OCTREE_SDF_COMPRESSION
         rmCompressedRoot = i;
 #endif
+        const bool haveRootInterval =
+            ((pc.flags & RM_FLAG_ROOT_INTERVAL_REUSE) != 0u) ||
+            rmRootBoxIsCube();
         if (rmMarchRoot(rmRoots[i].node, ro, rd, invRd, nearestT,
-                        rmRootBoxIsCube(), t0, t1, tStart,
+                        haveRootInterval, t0, t1, tStart,
                         node, t, brush, normal, rmRoots[i].kind == 1u,
                         rootBudget) &&
             t < nearestT) {
@@ -4189,6 +4425,8 @@ bool rmTraversePrimaryFrom(vec3 ro, vec3 rd, float tStart,
     rvmSetPrimaryDepth(pixel, nearestT);
     rvmStatTerminated(RV_CLASS_PRIMARY);
     rmCount(RM_COUNTER_HITS);
+    rmCountMax(RM_COUNTER_MAX_ITERS,
+               uint(max(rmDebugIterations, 0)));
     // Effective primary LOD at the accepted hit. Preserved verbatim so every
     // shadow ray launched while shading this surface evaluates the same octree
     // representation (rmShadowMarchRoot).

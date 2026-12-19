@@ -27,6 +27,12 @@
 #define SURFACE_MAPPING_DISABLED 1
 #define OCTREE_PROCEDURAL_GEOMETRY_ONLY 1
 #define OCTREE_NO_TRANSPORT_DEBUG 1
+// The telemetry shelf never consumes the accepted hit's ancestor stack (its
+// debug-normal helper falls back to root descent).
+#define OCTREE_NO_HIT_STACK 1
+// Opt-in traversal attribution counters (words 80..100) live only in this
+// diagnostics module so the production trace/shade shaders pay no cost.
+#define OCTREE_TRAVERSAL_STATS 1
 
 #include "../../includes/octree/RaymarchPrelude.glsl"
 
@@ -152,6 +158,6 @@ void main() {
     }
 
     vec4 clip = ubo.viewProjection * vec4(hitPos, 1.0);
-    gl_FragDepth = (clip.w > 1e-6) ? clamp(clip.z / clip.w, 0.0, 1.0) : 1.0;
+    gl_FragDepth = rmHitDepth(clip);
     outColor = vec4(color, 1.0);
 }

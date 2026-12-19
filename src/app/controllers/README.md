@@ -36,6 +36,7 @@ Application-level controllers and CPU helpers composed by `MyApp`.
 | `DropletController.hpp` | Owns the GPU droplet simulation/renderer and the per-scene collision region. |
 | `FoliageLayerRange.hpp` | Per-layer rendered-card count in the FoliageRenderer's ordered draw ranges, |
 | `GpuProfiler.cpp` | Core vkCmdWriteTimestamp2 needs Vulkan 1.3; the engine enables the |
+| `GpuProfiler` slots | 0/1 octree traversal, 2/3 combined octree shading, 4/5 solid shading, 6/7 water shading (split attribution; subsets of shading/solid), 8/9 sky, 10/11 solid, 12/13 vegetation, 14/15 retired raster water, 16/17 post, 18/19 ImGui, 20/21 video, 22/23 SDF, 24/25 cull, 26/27 brush preview, 28/29 leaf cards, 30/31 tree impostors. `[Bench]` appends `shade_solid` and `shade_water` means from slots 4/5 and 6/7. |
 | `GpuProfiler.hpp` | GPU timestamp profiler: owns the per-frame query pools, the readback and the |
 | `LayerBrushHistory.hpp` | Compressed base octree snapshot plus the ordered brush events that replay it. |
 | `PendingRaymarchSamples.hpp` | An in-flight stage-2 sampling job: the table revision it samples, the |

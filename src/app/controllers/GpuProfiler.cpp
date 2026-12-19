@@ -230,12 +230,13 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
             ? msDiff(g[3].value, g[2].value) : 0.0f;
     }
 
-    // Octree split intervals: traversal (0/1) and shading (2/3). The sum is
-    // kept for the compact UI/log column; gpuTotal adds traversal plus the
-    // solid pass (which already contains shading, impostors and droplets).
-    QueryResult o[4] = {};
+    // Octree split intervals: traversal (0/1), combined shading (2/3),
+    // solid shading (4/5) and water shading (6/7). The sum is kept for the
+    // compact UI/log column; gpuTotal adds traversal plus the solid pass
+    // (which already contains shading, impostors and droplets).
+    QueryResult o[8] = {};
     const VkResult rO =
-        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 0, 4, sizeof(o), o,
+        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 0, 8, sizeof(o), o,
                               sizeof(o[0]),
                               VK_QUERY_RESULT_64_BIT |
                                   VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
@@ -244,6 +245,10 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
             ? msDiff(o[1].value, o[0].value) : 0.0f;
         times_.octreeShading = (o[2].availability && o[3].availability)
             ? msDiff(o[3].value, o[2].value) : 0.0f;
+        times_.octreeSolidShade = (o[4].availability && o[5].availability)
+            ? msDiff(o[5].value, o[4].value) : 0.0f;
+        times_.octreeWaterShade = (o[6].availability && o[7].availability)
+            ? msDiff(o[7].value, o[6].value) : 0.0f;
         times_.octreeMarch = times_.octreeTraversal + times_.octreeShading;
     }
 
@@ -297,12 +302,15 @@ void GpuProfiler::dumpStall(VulkanApp* app) {
         uint32_t start;
         uint32_t end;
     };
-    // Dead slots (4/5, 6/7 depth, 14/15 water) are deliberately absent: their
-    // timestamps are never written, so naming them here would report every
-    // frame as "idle" for those passes.
+    // Slots 4/5 and 6/7 are split solid/water shading attribution intervals;
+    // retired slots 14/15 (raster water) and depth are deliberately absent:
+    // their timestamps are never written, so naming them here would report
+    // every frame as "idle" for those passes.
     static constexpr Interval intervals[] = {
         {"octree-traversal", 0, 1},
         {"octree-shading", 2, 3},
+        {"octree-shade-solid", 4, 5},
+        {"octree-shade-water", 6, 7},
         {"sky", 8, 9},
         {"solid", 10, 11},
         {"vegetation", 12, 13},

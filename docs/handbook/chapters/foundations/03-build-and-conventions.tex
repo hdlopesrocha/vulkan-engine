@@ -62,11 +62,12 @@ lazily only when the experimental SVSO path is requested; normal trace modules
 do not include the SVSO code.
 \end{itemize}
 
-Compile-size guards are enforced by scripts: flat trace $\le 340{,}000$ B and
-procedural trace $\le 600{,}000$ B. Current debug build module sizes are:
-flat trace 339,112 B; procedural trace 591,352 B; flat/procedural solid shade
-864,808 / 1,284,048 B; flat/procedural water shade 790,368 / 1,183,568 B;
-flat/procedural telemetry 427,028 / 679,268 B; virtual trace 654,524 B; virtual
+Compile-size guards are enforced by scripts: flat trace $\le 350{,}000$ B and
+procedural trace $\le 610{,}000$ B (raised from 340/600\,kB for the 19 December
+exact traversal/telemetry pass). Current module sizes are: flat trace
+347,936 B; procedural trace 607,548 B; flat/procedural solid shade
+872,984 / 1,299,576 B; flat/procedural water shade 798,456 / 1,199,008 B;
+flat/procedural telemetry 440,196 / 699,808 B; virtual trace 670,912 B; virtual
 debug 1,628 B. Cold RADV compilations are expensive (minutes for the large
 procedural shaders), so the flat pipelines are built eagerly and procedural
 variants compile asynchronously on a worker; the renderer keeps the fallback

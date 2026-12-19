@@ -39,12 +39,16 @@ public:
         float brush = 0.0f;
         float cards = 0.0f;
         float impostors = 0.0f;
-        // Octree split intervals: traversal (slots 0/1) and shading (2/3).
-        // octreeMarch is their sum for the compact UI/log column; gpuTotal
-        // uses traversal plus the solid pass (which contains shading, so the
-        // shading interval is not added twice).
+        // Octree split intervals: traversal (slots 0/1) and combined shading
+        // (2/3). octreeMarch is their sum for the compact UI/log column;
+        // gpuTotal uses traversal plus the solid pass (which contains shading,
+        // so the shading interval is not added twice).
         float octreeTraversal = 0.0f;
         float octreeShading = 0.0f;
+        // Split shading attribution (slots 4/5 solid, 6/7 water); subsets of
+        // octreeShading/solidDraw and not added to gpuTotal() separately.
+        float octreeSolidShade = 0.0f;
+        float octreeWaterShade = 0.0f;
         float octreeMarch = 0.0f;
         float cpuUpdate = 0.0f;
         float cpuRecord = 0.0f;

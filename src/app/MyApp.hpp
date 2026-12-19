@@ -833,6 +833,8 @@ public:
     // flag/setter gaps between the buckets, and never exceed cpu_record.
     double benchSumCpuRecordCull_ = 0.0, benchSumCpuRecordUbo_ = 0.0;
     double benchSumCpuRecordDesc_ = 0.0, benchSumCpuRecordBarrier_ = 0.0;
+    // Split shading attribution (slots 4/5 solid, 6/7 water).
+    double benchSumShadeSolid_ = 0.0, benchSumShadeWater_ = 0.0;
     // T9: per-frame samples for median/p95 next to the means. Reserved once in
     // setupStep() so the record path never reallocates them; pushed in the
     // same block that adds the sums, so the sample count equals benchFrames_.
@@ -4250,6 +4252,8 @@ public:
             benchSumCpuRecordUbo_ += t.cpuRecordUbo;
             benchSumCpuRecordDesc_ += t.cpuRecordDesc;
             benchSumCpuRecordBarrier_ += t.cpuRecordBarrier;
+            benchSumShadeSolid_ += t.octreeSolidShade;
+            benchSumShadeWater_ += t.octreeWaterShade;
             // T9 tail samples: same population as the means above.
             benchGpuSamples_.push_back(static_cast<double>(t.gpuTotal()));
             benchCpuUpdateSamples_.push_back(static_cast<double>(t.cpuUpdate));
@@ -4498,6 +4502,28 @@ public:
         uboStatic.displacementAOEnabled =
             (settings.displacementAOEnabled && anyMaterialDisplacement) ? 1u : 0u;
         uboStatic.displacementMaxBound = maxMaterialDisplacementBound;
+        // CPU primary-only root visibility inputs (evaluated inside the
+        // renderer against the exact per-slot revision it binds). Snow bounds
+        // mirror the shader's snowActive()/snowHeightBound() definition.
+        if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
+            bool snowActive = false;
+            float snowBound = 0.0f;
+            if (activeWeather_) {
+                const weather::SnowSettings& snow =
+                    activeWeather_->snowSettings();
+                snowActive = snow.enabled && snow.amount > 0.0f &&
+                             snow.maxHeight > 0.0f;
+                if (snowActive) {
+                    snowBound = std::max(snow.amount, 0.0f) *
+                                std::max(snow.maxHeight, 0.0f) * 1.35f;
+                }
+            }
+            sceneRenderer->octreeRaymarchRenderer->setPrimaryView(
+                viewProj, uboStatic.viewPosition,
+                uboStatic.displacementEnabled != 0u,
+                uboStatic.tessellationEnabled != 0u,
+                uboStatic.displacementMaxBound, snowActive, snowBound);
+        }
         // Select the octree shader variants from the same active procedural
         // state: trace/telemetry need the procedural geometry module only when
         // a procedural SDF CSG field is active (displacement master on + active
@@ -5011,87 +5037,65 @@ public:
         // applies unchanged (cloudT collapses to 0).
         {
             const SkySettings& sky = this->sceneRenderer->getSkySettings();
-            const AtmosphereSettings& atmosphere =
-                this->sceneRenderer->getAtmosphereSettings();
-            const CloudSettings& clouds = this->sceneRenderer->getCloudSettings();
-            const glm::vec3 skyLightDir = [&]() {
-                lighting::DirectionalLight* sun = activeDirectionalLight();
-                return sun ? glm::normalize(sun->getDirection())
-                           : glm::vec3(0.0f, 1.0f, 0.0f);
-            }();
-            const glm::vec3 skyLightColor = [&]() {
-                lighting::DirectionalLight* sun = activeDirectionalLight();
-                return sun ? sun->getColor() * sun->getIntensity()
-                           : glm::vec3(0.0f);
-            }();
-            const bool cloudsActive = settings.cloudsEnabled && clouds.enabled;
-            // The aurora IFS fractal animates continuously through sky.auroraTime,
-            // so the equirect must refresh every frame while it is enabled (just
-            // like clouds); disabled aurora keeps the cloudless H8 cache.
-            const bool auroraActive = sky.aurora.enabled && sky.aurora.intensity > 0.0f;
-            // Quantize cloud time: 0.5 s steps balance drift smoothness vs cache hits.
-            const float cloudT = settings.cloudsEnabled && clouds.enabled
-                ? std::floor(mainTime * clouds.timeScale * 2.0f) / 2.0f : 0.0f;
-            std::array<float, SKY_SIG_SIZE> skySigNow = {{
-                sky.horizonColor.x, sky.horizonColor.y, sky.horizonColor.z,
-                sky.zenithColor.x, sky.zenithColor.y, sky.zenithColor.z,
-                sky.warmth, sky.exponent, sky.sunFlare,
-                sky.night.horizon.r, sky.night.horizon.g, sky.night.horizon.b,
-                sky.night.zenith.r, sky.night.zenith.g, sky.night.zenith.b,
-                sky.night.intensity, sky.stars.intensity,
-                sky.stars.mapEnabled ? 1.0f : 0.0f, sky.stars.mapIntensity,
-                sky.stars.mapTiltDeg, sky.stars.mapYawDeg,
-                sky.moon.enabled ? 1.0f : 0.0f, sky.moon.azimuthDeg, sky.moon.elevationDeg,
-                sky.moon.distanceKm, sky.moon.distanceVariationKm,
-                sky.moon.autoOrbit ? 1.0f : 0.0f,
-                std::floor(sky.moon.orbitPhaseDeg * 100.0f) * 0.01f,
-                sky.moon.orbitInclinationDeg, sky.moon.orbitSpeed,
-                sky.moon.brightness, sky.moon.earthshine,
-                skyLightDir.x, skyLightDir.y, skyLightDir.z,
-                skyLightColor.r, skyLightColor.g, skyLightColor.b,
-                settings.cloudsEnabled && clouds.enabled ? 1.0f : 0.0f,
-                clouds.lowEnabled ? 1.0f : 0.0f, clouds.midEnabled ? 1.0f : 0.0f, clouds.highEnabled ? 1.0f : 0.0f,
-                clouds.lowCoverage, clouds.midCoverage, clouds.highCoverage, cloudT,
-                clouds.lowDensity, clouds.midDensity, clouds.highDensity,
-                clouds.densityScale, clouds.windResponse, 0.0f,
-                clouds.lowScale, clouds.midScale, clouds.highScale,
-                clouds.lowBaseHeight, clouds.midBaseHeight, clouds.highBaseHeight,
-                clouds.lowThickness, clouds.midThickness, clouds.highThickness,
-                clouds.detailStrength, clouds.exposure,
-                clouds.cloudTint.r, clouds.cloudTint.g, clouds.cloudTint.b,
-                clouds.silverLining, clouds.ambientBoost, clouds.sunForwardG,
-                static_cast<float>(clouds.raymarchSteps), static_cast<float>(clouds.lightSteps),
-                sky.aurora.enabled ? 1.0f : 0.0f,
-                static_cast<float>(static_cast<int>(sky.aurora.type)),
-                sky.aurora.intensity,
-                sky.aurora.speed, sky.aurora.coverage, sky.aurora.height,
-                sky.aurora.twist, static_cast<float>(sky.aurora.iterations),
-                sky.aurora.glow,
-                sky.aurora.colorLow.x, sky.aurora.colorLow.y, sky.aurora.colorLow.z,
-                sky.aurora.colorHigh.x, sky.aurora.colorHigh.y, sky.aurora.colorHigh.z,
-                sky.moon.tint.r, sky.moon.tint.g, sky.moon.tint.b,
-                sky.moon.illusionEnabled ? 1.0f : 0.0f,
-                sky.moon.illusionMaxMagnification, sky.moon.illusionHorizonInfluence,
-                sky.moon.illusionCurve,
-                sky.moon.atmosphericRefraction ? 1.0f : 0.0f,
-                sky.moon.atmosphericCompression,
-                sky.moon.haloEnabled ? 1.0f : 0.0f,
-                sky.moon.haloIntensity, sky.moon.haloRadiusDeg,
-                sky.moon.moonlightEnabled ? 1.0f : 0.0f,
-                sky.moon.moonlightIntensity,
-                sky.moon.moonlightColor.r, sky.moon.moonlightColor.g,
-                sky.moon.moonlightColor.b,
-                sky.moon.moonlightPhaseIntensity ? 1.0f : 0.0f,
-                sky.moon.moonlightAtmosphericAttenuation ? 1.0f : 0.0f,
-                sky.moon.moonlightShadows ? 1.0f : 0.0f,
-                sky.moon.moonlightShadowSoftness,
-                atmosphere.enabled ? 1.0f : 0.0f,
-                atmosphere.scatteringScale,
-                atmosphere.rayleigh.r, atmosphere.rayleigh.g, atmosphere.rayleigh.b,
-                atmosphere.mie.r, atmosphere.mie.g, atmosphere.mie.b,
-                atmosphere.atmosphereHeight,
-                atmosphere.distanceDensity, atmosphere.density
-            }};
+            // The aurora IFS fractal animates through a GPU compute texture
+            // whose layer/frame index changes every frame; keep its previous
+            // unconditional refresh. Procedural aurora types are covered by
+            // the SkyUniform byte hash below (auroraTime/settings).
+            const bool auroraActive =
+                sky.aurora.enabled && sky.aurora.intensity > 0.0f;
+            // Exact probe input signature: hash the ACTUAL SkyUniform bytes
+            // (cloud time, wind time, wind drift, weather, moon, light, dust
+            // blocks and all sanitised settings) plus the shader's scene-UBO
+            // inputs (camera position, light direction/elevation/colour and
+            // debug mode). This replaces the manual field list and lets the
+            // cache hit whenever camera + weather + clocks are unchanged, even
+            // with volumetric clouds enabled, while live animated inputs still
+            // change every frame and re-render as before.
+            uint64_t sigHash = 1469598103934665603ull;
+            auto mixBytes = [&](const void* data, size_t size) {
+                const unsigned char* p =
+                    static_cast<const unsigned char*>(data);
+                for (size_t i = 0; i < size; ++i) {
+                    sigHash ^= p[i];
+                    sigHash *= 1099511628211ull;
+                }
+            };
+            auto mixFloat = [&](float value) {
+                mixBytes(&value, sizeof(value));
+            };
+            if (this->sceneRenderer->skyRenderer) {
+                const Buffer skyBuffer =
+                    this->sceneRenderer->skyRenderer->getSkyUniformBuffer();
+                SkyUniform skyData{};
+                if (skyBuffer.mappedData) {
+                    std::memcpy(&skyData, skyBuffer.mappedData,
+                                sizeof(SkyUniform));
+                }
+                // invScreenSize is not an equirect input; auroraFrame changes
+                // every frame by design but is only sampled by the IFS aurora
+                // module, which already forces a refresh above.
+                skyData.invScreenSize = glm::vec2(0.0f);
+                skyData.auroraFrame = 0.0f;
+                mixBytes(&skyData, sizeof(skyData));
+            }
+            mixFloat(uboStatic.viewPosition.x);
+            mixFloat(uboStatic.viewPosition.y);
+            mixFloat(uboStatic.viewPosition.z);
+            mixFloat(uboStatic.lightDirection.x);
+            mixFloat(uboStatic.lightDirection.y);
+            mixFloat(uboStatic.lightDirection.z);
+            mixFloat(uboStatic.lightElevation);
+            mixFloat(uboStatic.lightColor.r);
+            mixFloat(uboStatic.lightColor.g);
+            mixFloat(uboStatic.lightColor.b);
+            mixFloat(static_cast<float>(uboStatic.debugMode));
+            std::array<float, SKY_SIG_SIZE> skySigNow{};
+            // Encode 16-bit chunks as exactly representable floats (no NaN bit
+            // patterns) so the existing array compare/hash path stays valid.
+            for (size_t i = 0; i < 8; ++i) {
+                skySigNow[i] = static_cast<float>(
+                    (sigHash >> (16u * i)) & 0xFFFFull);
+            }
             bool skySigChanged = false;
             uint32_t skyRuns = 0;
             {
@@ -5106,15 +5110,14 @@ public:
                 skyRuns = skyRenderRuns;
             }
             if (skySigChanged) skySigWarmupLeft = VulkanApp::MAX_FRAMES_IN_FLIGHT;
-            // Clouds and the animated aurora force a re-render every frame
-            // (see comments above): continuous time and, for clouds, the
-            // camera-anchored origin. Cloudless aurora-off skies keep the H8
-            // cache (signature check only); a changed signature refreshes all
-            // ring slots over the next SKY_FRAMES frames so no frame can
-            // sample a stale equirect target.
+            // A changed exact-input signature refreshes all ring slots over
+            // the next SKY_FRAMES frames so no frame samples a stale equirect
+            // target. Live clouds/camera normally change every frame (same
+            // result as the old unconditional refresh), while a frozen clock
+            // with a static camera now keeps the cached probe.
             const bool skyNeedsRender = !this->sceneRenderer->skyRenderer
                 || skyRuns < SKY_CACHE_WARMUP || skySigWarmupLeft > 0 ||
-                cloudsActive || auroraActive;
+                skySigChanged || auroraActive;
             if (skyNeedsRender) {
                 if (skySigWarmupLeft > 0) --skySigWarmupLeft;
                 // NOTE: the signature commits only inside the task, after
@@ -5253,8 +5256,9 @@ public:
                 // clean state. Slots 12-13 belong to the vegetation CB, 16-19
                 // to the main CB, 20-21 to the video pass, 22-23 to the SDF CB,
                 // 24-25 to the cull CB and 26-27 to the brush CB; slots 4-7
-                // (depth) and 14-15 (water) are retired and never written.
-                profiler_.resetSlot(solidCmd, frameIdx, 0, 4);
+                // are split solid/water shading attribution, 14-15 (raster
+                // water) stay retired and unwritten.
+                profiler_.resetSlot(solidCmd, frameIdx, 0, 8);
                 profiler_.resetSlot(solidCmd, frameIdx, 8, 4);
                 profiler_.resetSlot(solidCmd, frameIdx, 28, 4);
 
@@ -5391,9 +5395,16 @@ public:
                     // (no monolithic full-shading fallback).
                     if (octreeSplit) {
                         profiler_.markTop(solidCmd, frameIdx, 2);
-                        octreeRenderer->drawShading(
+                        profiler_.markTop(solidCmd, frameIdx, 4);
+                        octreeRenderer->drawSolidShading(
                             solidCmd, this, frameIdx, solidW, solidH,
                             getMainDescriptorSet(), brushParamsSet);
+                        profiler_.markBottom(solidCmd, frameIdx, 5);
+                        profiler_.markTop(solidCmd, frameIdx, 6);
+                        octreeRenderer->drawWaterShading(
+                            solidCmd, this, frameIdx, solidW, solidH,
+                            getMainDescriptorSet(), brushParamsSet);
+                        profiler_.markBottom(solidCmd, frameIdx, 7);
                         profiler_.markBottom(solidCmd, frameIdx, 3);
                     } else {
                         if (octreeTelemetry && octreeRenderer) {
@@ -6968,7 +6979,7 @@ public:
         // gpu/update/record follow them, then the T6 cpu_record sub-timer
         // means. Percentiles use linear interpolation over the same
         // ready-frame samples that feed the means (percentile() sorts a copy).
-        printf("[Bench] frames=%llu gpu=%.3f post=%.3f sky=%.3f cpu_update=%.3f cpu_record=%.3f cull=%.3f brush=%.3f video=%.3f cards=%.3f impostors=%.3f traversal=%.3f solid=%.3f veg=%.3f gpu_median=%.3f gpu_p95=%.3f cpu_update_median=%.3f cpu_update_p95=%.3f cpu_record_median=%.3f cpu_record_p95=%.3f cpu_record_cull=%.3f cpu_record_ubo=%.3f cpu_record_desc=%.3f cpu_record_barrier=%.3f\n",
+        printf("[Bench] frames=%llu gpu=%.3f post=%.3f sky=%.3f cpu_update=%.3f cpu_record=%.3f cull=%.3f brush=%.3f video=%.3f cards=%.3f impostors=%.3f traversal=%.3f solid=%.3f veg=%.3f gpu_median=%.3f gpu_p95=%.3f cpu_update_median=%.3f cpu_update_p95=%.3f cpu_record_median=%.3f cpu_record_p95=%.3f cpu_record_cull=%.3f cpu_record_ubo=%.3f cpu_record_desc=%.3f cpu_record_barrier=%.3f shade_solid=%.3f shade_water=%.3f\n",
                static_cast<unsigned long long>(benchFrames_),
                benchSumGpu_ / n, benchSumPost_ / n, benchSumSky_ / n,
                benchSumCpuUpdate_ / n, benchSumCpuRecord_ / n,
@@ -6981,7 +6992,8 @@ public:
                percentile(benchCpuRecordSamples_, 50.0),
                percentile(benchCpuRecordSamples_, 95.0),
                benchSumCpuRecordCull_ / n, benchSumCpuRecordUbo_ / n,
-               benchSumCpuRecordDesc_ / n, benchSumCpuRecordBarrier_ / n);
+               benchSumCpuRecordDesc_ / n, benchSumCpuRecordBarrier_ / n,
+               benchSumShadeSolid_ / n, benchSumShadeWater_ / n);
     }
     // Ensure all GPU work is finished before tearing down any Vulkan resources.
     // Belt-and-suspenders: VulkanApp::cleanup() already calls deviceWaitIdle()

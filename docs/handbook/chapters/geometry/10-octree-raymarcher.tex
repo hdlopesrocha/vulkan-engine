@@ -115,8 +115,8 @@ a derive compute pass before them, and an optional telemetry-only pass.
     {scope transition\\record layout transition\\+ visibility memory barrier\\
      + depth handoff};
   \node[box,fill=green!8,text width=3.2cm] (solid) at (13.7,2.9)
-    {\textbf{Pass 2a: solid shade}\\\code{OctreeRaymarchShade.frag}\\depth test/
-     write disabled};
+    {\textbf{Pass 2a: solid shade}\\\code{OctreeRaymarchShade.frag}\\GREATER depth
+     reject, write disabled};
   \node[box,fill=cyan!8,text width=3.2cm] (water) at (13.7,1.2)
     {\textbf{Pass 2b: water shade}\\\code{OctreeRaymarchWaterShade.frag}\\disjoint
      water pixels};
@@ -150,9 +150,10 @@ a derive compute pass before them, and an optional telemetry-only pass.
 \caption{Hit-record, visibility and barrier data flow in the split raymarcher.
 The trace pass owns the primary ray, depth write and per-pixel visibility
 initialization; the record images are transitioned and published outside the
-rendering scope; the solid and water shading passes read the record with depth
-test and write disabled and write disjoint pixels into the solid colour target.
-The telemetry branch is a separate march-only module for thirteen debug views.}
+rendering scope; the solid and water shading passes read the record with
+pinned-depth \code{GREATER} miss rejection (depth write disabled) and write
+disjoint pixels into the solid colour target. The telemetry branch is a
+separate march-only module for thirteen debug views.}
 \label{fig:hit-record-flow}
 \end{figure}
 
@@ -197,11 +198,16 @@ float. The record is cleared to zero by load-op clear, so a miss reads flags
 
 The pass also writes \code{gl_FragDepth} from the actual hit position:
 \code{clip = viewProjection * vec4(hitPos,1)},
-\code{gl_FragDepth = clamp(clip.z/clip.w, 0, 1)}. Misses \code{discard}, so
-they write neither colour nor depth; the visibility pixel is still initialized
-and terminated as a primary miss. The trace pass defines
-\code{OCTREE_NO_DIFFUSE_GI} and the geometry-only procedural variant, so it
-never compiles shading noise or bounce rays. It is the sole depth writer.
+\code{gl_FragDepth = rmHitDepth(clip)} = \code{min(clamp(clip.z/clip.w, 0, 1),
+RM_MAX_HIT_DEPTH)}. The one-ULP-below-1.0 clamp keeps accepted far-plane hits
+strictly below the cleared 1.0 miss sentinel so the shading depth rejection
+accepts them; the post composite restores values above 0.9999999 to 1.0 for
+its far/sky branches. Misses \code{discard}, so they write neither colour nor
+depth; the visibility pixel is still initialized and terminated as a primary
+miss. The trace pass defines \code{OCTREE_NO_DIFFUSE_GI},
+\code{OCTREE_NO_HIT_STACK}, \code{OCTREE_TRACE_ONLY} and the geometry-only
+procedural variant, so it never compiles shading noise, hit-stack copies,
+bounce rays or secondary/water helpers. It is the sole depth writer.
 
 \subsection{Pass 2: shading scopes}
 
@@ -213,7 +219,11 @@ storage write-to-read/write barrier publishes the visibility map, and a depth
 memory barrier hands the trace pass's depth writes to the shading scope. The
 depth attachment remains in depth-stencil layout, so no layout change is
 needed. The record-to-shading barrier is followed by a solid+water colour scope
-with depth test and depth write disabled.
+whose shading pipelines use depth test \code{VK_COMPARE_OP_GREATER} with depth
+write disabled and viewport depth range pinned to $[1,1]$: fragment depth 1.0
+passes stored hit depth ($<1.0$) and rejects cleared misses ($1.0$) before
+shading (controlled by \code{VULKAN_SHADE_DEPTH_REJECT}, default on; leading
+0 restores the legacy depth-disabled \code{ALWAYS} pipelines).
 
 Two shading pipelines share the layout and write disjoint pixels via early
 discards. \code{OctreeRaymarchShade.frag} compiles the solid-only body: it
@@ -230,9 +240,11 @@ grew past 10 GiB of host RSS while compiling, whereas the split modules peak
 around 3.5--6 GiB and the water module was measured at 77.8--104.4 s cold on the
 reference integrated device. Warmer pipeline-cache runs load in milliseconds.
 
-The shading pass does not touch depth. If the split pair is unavailable at a
-given extent, the renderer logs once and skips terrain rather than compiling or
-binding a monolithic fallback. The flat/procedural variants are selected at
+The shading pass does not write depth (the fixed-function \code{GREATER} test
+only rejects cleared miss texels or is disabled in reference mode). If the
+split pair is unavailable at a given extent, the renderer logs once and skips
+terrain rather than compiling or binding a monolithic fallback. The
+flat/procedural variants are selected at
 runtime from the active scene's procedural brush state; procedural trace and
 solid shading pipelines compile asynchronously on High-priority jobs while the
 flat variant continues to draw, and the optional procedural water pipeline is
@@ -258,9 +270,12 @@ display pipelines; they do not change the normal split layout.
 
 \begin{invariantbox}[Hit-record and barrier contract]
 The traversal pass is the only writer of \code{gl_FragDepth}; shading passes
-read the record with depth test and depth write disabled. The hit-record
+read the record with depth write disabled and, by default, pinned-depth
+\code{GREATER} miss rejection. Accepted hit depth is clamped one ULP below 1.0
+(\code{RM_MAX_HIT_DEPTH}) and misses remain cleared at 1.0. The hit-record
 attachments are cleared to zero so a missing hit has flags bit 0 clear and is
-discarded by both shading passes. The record layout transition and visibility
+discarded by both shading passes; the clears stay because derivative helper
+lanes can read neighbouring miss texels. The record layout transition and visibility
 write publication are recorded outside any dynamic-rendering scope. Every
 record field fits exactly in full float precision (node indices below $2^{24}$,
 root/material/flags small integers, step count at most 1023). The record and
@@ -274,7 +289,10 @@ iteration count always describes the stored hit.
 \code{rmTraversePrimaryFrom(ro,rd,0,...)}; the same traversal is reused for
 primary continuation behind a transparent layer. For a new camera ray it
 initializes the visibility pixel, runs the primary class visibility test, and
-applies the sky/horizon early-out. The root array is tested against each root's
+applies the sky/horizon early-out. Primary rays only also consult the CPU-built
+\code{primaryRootMask} (conservative x/y/behind-plane AABB test over the bound
+revision's root boxes) and the CPU camera-above-all-roots flag for an O(1)
+sky early-out; secondary rays ignore both. The root array is tested against each root's
 conservative rejection box (surface AABB for water; surface AABB expanded by
 the global displacement bound plus snow bound for solid roots, then clamped to
 the root node cube) and the intersecting intervals are inserted into a stable
@@ -306,8 +324,11 @@ roots.
 
 Inside \code{rmMarchRoot}, the traversal keeps a fixed 24-entry stack of node
 and cell-exit intervals. A hit cell is the stored Surface node whose field
-produced the accepted crossing; the array is copied into an invocation-local
-hit stack for later ring reconstruction. At each iteration the ray is confined
+produced the accepted crossing. The trace does not copy the dead invocation
+stack into the record; the solid/water shading modules reconstruct the ancestor
+chain once per hit with \code{rmRebuildHitStack()} when
+\code{RM_FLAG_ANCESTOR_STACK} is set (root identity is checked before the stack
+is used, with root-descent fallback otherwise). At each iteration the ray is confined
 to the current node's cell exit so a conservative step can never jump over a
 stored child cell. The descent gate is a screen-space distance LOD:
 \code{rmLodCellSize(t)} is the world size of one pixel at distance $t$ times

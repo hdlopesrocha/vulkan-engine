@@ -42,7 +42,7 @@ void main() {
 
     vec3 hitPos = ro + rd * nearestT;
     vec4 clip = ubo.viewProjection * vec4(hitPos, 1.0);
-    gl_FragDepth = (clip.w > 1e-6) ? clamp(clip.z / clip.w, 0.0, 1.0) : 1.0;
+    gl_FragDepth = rmHitDepth(clip);
 
     rmShadeResolvedHit(ro, rd, hitPos, nearestT, nearestNode, nearestRoot,
                        nearestBrush, nearestNormal);

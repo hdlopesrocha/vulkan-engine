@@ -1064,6 +1064,13 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
 #ifdef OCTREE_SDF_COMPRESSION
     rmCompressedRoot = nearestRoot;
 #endif
+    // Reconstruct the accepted hit's ancestor chain once (the traversal no
+    // longer copies its dead stack into the trace/telemetry record). The
+    // chain lets ring/AO/water-normal lookups start from a containing ancestor
+    // instead of re-descending from the layer root; rmFindNodeFromStack checks
+    // containment and root identity, so a boundary divergence is harmless.
+    if ((pc.flags & RM_FLAG_ANCESTOR_STACK) != 0u)
+        rmRebuildHitStack(rmRoots[nearestRoot].node, nearestNode, hitPos);
     const bool isWater = rmRoots[nearestRoot].kind == 1u;
     // rmHitAllowed() already rejected solid DISCARD_BRUSH_INDEX cells and
     // non-upward water faces. Keep the solid guard as a defensive backstop;

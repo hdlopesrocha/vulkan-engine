@@ -135,7 +135,7 @@ live 3D material shading); active procedural CSG uses
 `trace=procedural shade=procedural`. The renderer builds the flat pipelines in
 `init()` and lazily builds the procedural pipelines on first request, logging
 the selected variant once. `scripts/bench_procedural_testshape.sh` guards the
-trace SPIR-V sizes (flat <=340,000 B, procedural <=600,000 B, flat smaller) and
+trace SPIR-V sizes (flat <=350,000 B, procedural <=610,000 B, flat smaller) and
 the TestShape loaded/procedural default/fullscreen flat budgets. Legacy Angular
 height displacement is pole-regularized and covered by the height bound and
 angular branch-cut clamp in the octree march.

@@ -369,7 +369,8 @@ and explicit background coverage.
   4-vertex tetrahedral normal stencil, table-direct profile reads (including
   the non-Lab branches), in-place weight accumulation and a register-based
   displaced-child skip with a vector finite check; the full Lab shader variant
-  remains guarded by the 340,000 B flat / 600,000 B procedural trace limits.
+  remains guarded by the 350,000 B flat / 610,000 B procedural trace limits
+  (raised for the 19 December exact traversal/telemetry pass).
 
 ### Environment overrides (headless/test)
 

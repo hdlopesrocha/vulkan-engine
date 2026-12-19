@@ -255,7 +255,9 @@ ridge/erosion-mimic mountain shaping, connectivity and determinism).
 \item Procedural Lab validation-enabled 320$\times$180 and 1280$\times$720 smoke
 runs completed with no \code{Validation Error}/\code{VUID-}/\code{DEVICE_LOST}
 and final SPIR-V guards hold (flat trace 339,112\,B $\le$ 340,000\,B;
-procedural trace 591,352\,B $\le$ 600,000\,B). Details are in
+procedural trace 591,352\,B $\le$ 600,000\,B, the guards current at that
+snapshot; the later 2026-12-19 pass raised them to 350,000/610,000\,B with
+measured sizes 347,936/607,548\,B). Details are in
 \code{logs/procedural-lab-crash/}.
 \item CPU Lab regression tests remain passing (2660 Lab, 158 universal SDF,
 2481 procedural material checks).

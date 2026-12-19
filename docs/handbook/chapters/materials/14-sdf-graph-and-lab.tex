@@ -812,8 +812,9 @@ deterministic packing. \code{scripts/test_procedural_texture_lab.sh} also runs
 the real app for the eight built-in compositions, loaded fallback, all ten
 preview modes, a live material edit proving table re-upload without an octree
 rebuild and shape/transform rebuilds, with validation-clean logs and SPIR-V
-size checks. The existing flat/procedural trace guards remain 340,000~B and
-600,000~B. Source reference maps remain audited JPEG packs: the Studio
+size checks. The flat/procedural trace guards are 350,000~B and 610,000~B
+(raised for the 19 December exact traversal/telemetry pass; flat 347,936~B,
+procedural 607,548~B). Source reference maps remain audited JPEG packs: the Studio
 records their paths, resolution, roles and anomaly flags but never reads back
 CPU image data for evaluation.
 

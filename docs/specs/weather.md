@@ -91,6 +91,12 @@ It is the single artist "what colour are the clouds" control: warm white for a
 sunny summer, grey-blue for rain/storm, cold blue for winter. Weather presets
 multiply it; the Clouds tab and the Season tab expose it directly.
 
+`raymarchClouds()` computes `cloudPuffSDF(pos, tier)` once for its empty-space
+skip and passes it to `cloudSlabDensityFromSdf(pos, tier, cheap, sdfW)`, so the
+density sample no longer evaluates the same puff SDF a second time; the
+standalone `cloudSlabDensity()` wrapper remains for light/shadow/reflection
+queries.
+
 ## Moon illusion, atmosphere and Moonlight
 
 `MoonSettings` (nested in `SkySettings`, per scene) keeps the physical Moon
@@ -229,12 +235,17 @@ or plasma/vortex warp. While `Ifs` is enabled the compute dispatch
 (262144 threads = 4096 groups of 64 × `iterations` steps, plus the
 16×16-group resolve with 3×3 smoothing and 5×5 glow) runs every frame before
 the sky passes; `SkyRenderer::recordAuroraCompute()` and the `MyApp` compute
-gating skip it for types 1..4. While any aurora type is enabled the
-equirectangular sky cache stays bypassed and the sky re-renders each frame
-(`MyApp`'s sky cache signature includes the type and refreshes every frame
-while enabled); IFS cost rises with `iterations` (more GPU atomics). With
-`enabled` off the compute passes are skipped and the sky is the pre-aurora
-baseline.
+gating skip it for types 1..4. The equirectangular sky-probe cache signature
+is an FNV-1a hash of the actual `SkyUniform` bytes (zeroing `invScreenSize` and
+`auroraFrame`) plus camera position, light direction/elevation/colour and debug
+mode. An enabled IFS aurora layer still forces a probe render every frame
+because its compute texture layer/frame index animates; procedural aurora types
+are covered by the hashed `SkyUniform` inputs (time/settings), and live clouds
+or a moving camera change the signature each frame. With a frozen clock and
+static camera the cached volumetric-cloud probe is reused instead of being
+re-rendered unconditionally. IFS cost rises with `iterations` (more GPU
+atomics). With `enabled` off the compute passes are skipped and the sky is the
+pre-aurora baseline.
 
 `enabled` defaults to **off**, so the default look is the pre-aurora baseline.
 The Winter palette turns it on (`enabled = true`, `intensity = 1.0`, type

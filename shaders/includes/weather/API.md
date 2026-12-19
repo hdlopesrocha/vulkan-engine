@@ -240,7 +240,8 @@ the post-process consumer. Fragment-stage only (`gl_FragCoord`).
 - `vec2 cloudWarpOffset(vec2 sp, int tier)` — animated domain warp.
 - `float cloudShapeCoverage(float n, float coverage)` — coverage remap.
 - `float cloudVerticalProfile(float h01, int tier)` — slab height profile.
-- `float cloudSlabDensity(vec3 pos, int tier, bool cheap)` — base/detail/fine density for a tier.
+- `float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW)` — base/detail/fine density for a tier using an already-evaluated puff SDF (used by `raymarchClouds()`, which computed the same `cloudPuffSDF(pos, tier)` for its empty-space skip, removing one duplicate puff evaluation per density sample).
+- `float cloudSlabDensity(vec3 pos, int tier, bool cheap)` — standalone base/detail/fine density for a tier; evaluates `cloudPuffSDF(pos, tier)` then delegates to `cloudSlabDensityFromSdf()` (kept for light/shadow/reflection callers).
 - `float cloudDensityCheapAt(vec3 pos)` — cheap density sample (shadow field).
 - `float cloudPhaseHG(float cosTheta, float g)` — Henyey-Greenstein phase.
 - `bool cloudSlabIntersect(vec3 origin, vec3 dir, float base, float thickness, out float t0, out float t1)` — slab interval.

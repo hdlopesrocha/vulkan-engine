@@ -233,10 +233,10 @@ float cloudVerticalProfile(float h01, int tier) {
     return bottom * top;
 }
 
-// Full SDF-backed density at a world-space point (0 outside every enabled
-// slab). Pipeline: SDF -> vertical profile -> coverage remap -> domain warp
-// -> base/detail/fine noise -> edge erosion -> extinction scaling.
-float cloudSlabDensity(vec3 pos, int tier, bool cheap) {
+// Full SDF-backed density at a world-space point given the already-evaluated
+// puff SDF (raymarchClouds computes it for its empty-space skip). The wrapper
+// below keeps the standalone signature for light/shadow/reflection callers.
+float cloudSlabDensityFromSdf(vec3 pos, int tier, bool cheap, float sdfW) {
     vec4 t;
     vec2 geom;
     bool enabled;
@@ -245,7 +245,6 @@ float cloudSlabDensity(vec3 pos, int tier, bool cheap) {
     float thickness = max(geom.y, 1.0);
     float h01 = (pos.y - geom.x) / thickness;
     if (h01 <= 0.0 || h01 >= 1.0) return 0.0;
-    float sdfW = cloudPuffSDF(pos, tier);
     float scale = max(t.z, 1e-7);
     float tSeed = float(tier) * 7.3;
     vec2 sp = cloudTierDomain(pos.xz, tier, t);
@@ -280,6 +279,19 @@ float cloudSlabDensity(vec3 pos, int tier, bool cheap) {
         dens *= edge;
     }
     return dens * cloudVerticalProfile(h01, tier) * max(t.y, 0.0);
+}
+
+float cloudSlabDensity(vec3 pos, int tier, bool cheap) {
+    vec4 t;
+    vec2 geom;
+    bool enabled;
+    cloudTierParams(tier, t, geom, enabled);
+    if (!enabled) return 0.0;
+    float thickness = max(geom.y, 1.0);
+    float h01 = (pos.y - geom.x) / thickness;
+    if (h01 <= 0.0 || h01 >= 1.0) return 0.0;
+    return cloudSlabDensityFromSdf(pos, tier, cheap,
+                                   cloudPuffSDF(pos, tier));
 }
 
 // Cheap density (puff SDF + reduced base noise, no warp/detail/erosion) for
@@ -395,7 +407,7 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
             // only just negative there), large across deep voids is handled
             // by the skip above; inside, scale by the local field depth.
             float dt = clamp(-sdfW * 0.5 + dtSmall, dtSmall, dtBig);
-            float dens = cloudSlabDensity(p, tier, false)
+            float dens = cloudSlabDensityFromSdf(p, tier, false, sdfW)
                        * max(sky.densityScale, 0.0);
             if (dens > 0.003) {
                 // Light march toward the sun (cheap density: puff field +

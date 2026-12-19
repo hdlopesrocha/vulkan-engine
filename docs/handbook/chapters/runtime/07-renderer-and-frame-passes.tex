@@ -232,12 +232,16 @@ prepares the buffers for the new slot; the task then signals \code{tlCull@v}.
 \code{SkyRenderer} renders an equirectangular probe into a per-frame target at
 2048x1024. The probe is view-independent only while clouds are disabled (the
 equirect shader reads the shared sky uniform and light direction, not the
-camera), so cloudless frames with aurora off are cached. A 192-float signature
-covers sky, cloud, atmosphere, moon, star, light and aurora inputs plus the
-quantized cloud clock; when it changes, the cache warms all three frame-ring
-slots over the next frame-in-flight frames so no frame samples a stale probe.
-Clouds enabled or any active aurora forces a probe render every frame because
-they are camera- and time-dependent. A cache hit still submits an empty command
+camera), so cloudless frames with aurora off are cached. The cache signature is
+an FNV-1a hash of the actual \code{SkyUniform} bytes (zeroing
+\code{invScreenSize} and \code{auroraFrame}) plus camera position, light
+direction/elevation/colour and debug mode, encoded as 8 floats in the existing
+signature slot; when it changes, the cache warms all three frame-ring slots
+over the next frame-in-flight frames so no frame samples a stale probe. An IFS
+aurora layer still forces a probe render every frame because its GPU texture
+layer/frame index animates; live clouds/camera/clock normally change every
+frame and re-render, while a frozen clock with static camera now keeps the
+cached volumetric-cloud probe. A cache hit still submits an empty command
 buffer to signal \code{tlSky@v} (a host-side signal would violate timeline
 value ordering with an in-flight previous frame). When the aurora type is
 \code{Ifs}, enabled with positive intensity and a 256x256 RGBA32F 3-layer
@@ -351,7 +355,17 @@ Inside the solid command buffer the order is fixed:
   \item open the colour+depth scope with \code{LOAD} for depth and clear for
         colour. Draw the on-screen sky, then draw the solid shading pipeline
         and the water shading pipeline (two fullscreen draws writing disjoint
-        pixels, depth test and depth write disabled), then tree impostors,
+        pixels, depth write disabled). By default the shading pipelines use
+        depth test \code{VK\_COMPARE\_OP\_GREATER} with the viewport depth range
+        pinned to $[1,1]$: fragment depth $1.0$ passes stored hits
+        ($<1.0$) and rejects the cleared miss sentinel $1.0$ before fragment
+        shading; trace accepted-hit depth is clamped to
+        \code{RM\_MAX\_HIT\_DEPTH} (one ULP below 1.0) so far-plane hits stay
+        accepted, and the post shader restores \code{sceneDepth > 0.9999999}
+        to 1.0 for its far/sky branches. \code{VULKAN\_SHADE\_DEPTH\_REJECT=0}
+        restores the legacy depth-disabled \code{ALWAYS} pipelines. The two
+        passes are timed separately by profiler slots 4/5 and 6/7
+        (\code{shade\_solid}/\code{shade\_water}); then tree impostors,
         leaf-card foliage, droplets (depth-tested against the solid depth, no
         depth write), and finally the optional octree-explorer debug-cube
         overlay;
@@ -416,7 +430,9 @@ from the record; the 13 march-local telemetry views read per-invocation state
 that is deliberately not in the record and therefore use the telemetry shader.
 
 Set 3 binding 3 holds a per-pixel ray visibility map (8 bytes per pixel), and
-binding 4 holds an optional 80-word statistics buffer. The map is shared by the
+binding 4 holds an optional 128-word statistics buffer (per-class/global/
+transport words 0--72, plus opt-in traversal attribution counters at words
+80--100 written only by the telemetry module). The map is shared by the
 trace, solid-shade and water-shade passes and by every secondary ray path
 (water reflection/refraction, directional and point shadows, water surface
 shadow, diffuse GI and secondary-hit shadows).
@@ -482,7 +498,11 @@ Normal frame, any debug view except telemetry and SVSO debug views &
 \code{OctreeRaymarchTrace}, \code{OctreeRaymarchShade} and
 \code{OctreeRaymarchWaterShade} (flat or procedural variants) &
 Two rendering scopes: trace writes depth + 3xRGBA32F record; shade reads the
-record with depth test/write off. Procedural variants are selected per active
+record with pinned-depth \code{GREATER} miss rejection (depth write off;
+\code{VULKAN\_SHADE\_DEPTH\_REJECT=0} restores the depth-disabled reference).
+The trace module defines \code{OCTREE\_NO\_HIT\_STACK} and
+\code{OCTREE\_TRACE\_ONLY} to compile out shading/hit-stack/secondary code;
+only the telemetry module defines \code{OCTREE\_TRAVERSAL\_STATS}. Procedural variants are selected per active
 material state and adopted asynchronously. \\
 13 march-telemetry views & \code{OctreeRaymarchTelemetry} (flat or procedural
 geometry-only) & One pass emits only the selected march-local displacement,

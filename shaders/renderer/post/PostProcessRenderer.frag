@@ -187,6 +187,11 @@ void main() {
 
     vec4 sceneColor = texture(sceneColorTex, uv);
     float sceneDepth = texture(sceneDepthTex, uv).r;
+    // The octree trace stores far-plane hits one ULP below 1.0
+    // (RM_MAX_HIT_DEPTH) so the split-shading pinned depth test accepts them
+    // while misses stay at 1.0. Restore the historical 1.0 sky/far sentinel
+    // for every post-process depth branch (atmosphere/occlusion) here.
+    if (sceneDepth > 0.9999999) sceneDepth = 1.0;
 
     vec2 ndc = uv * 2.0 - 1.0;
     vec4 clipPos = vec4(ndc, sceneDepth, 1.0);

@@ -37,6 +37,11 @@
 #define SURFACE_MAPPING_DISABLED 1
 #define OCTREE_PROCEDURAL_GEOMETRY_ONLY 1
 #define OCTREE_NO_TRANSPORT_DEBUG 1
+// The trace never consumes the hit-time ancestor stack; omit the dead copy.
+#define OCTREE_NO_HIT_STACK 1
+// The traversal module never shades, launches secondary rays or resolves hit
+// rings; compile those prelude sections out to keep the trace SPIR-V compact.
+#define OCTREE_TRACE_ONLY 1
 
 #include "../../includes/octree/RaymarchPrelude.glsl"
 
@@ -67,9 +72,11 @@ void main() {
 
     vec3 hitPos = ro + rd * nearestT;
     // Same depth expression and clamp as the single-pass shader: pass 2 must
-    // not touch the depth attachment, so this is the only depth write.
+    // not touch the depth attachment, so this is the only depth write. The
+    // clamp stays strictly below the cleared 1.0 miss sentinel so the pinned
+    // depth-rejection test in the shading passes accepts even far-plane hits.
     vec4 clip = ubo.viewProjection * vec4(hitPos, 1.0);
-    gl_FragDepth = (clip.w > 1e-6) ? clamp(clip.z / clip.w, 0.0, 1.0) : 1.0;
+    gl_FragDepth = rmHitDepth(clip);
 
     // float(node) is exact for every storable node index (NODE_CAP = 524288,
     // well below 2^24); root/material/flags are small integers. Storing them as

@@ -136,10 +136,39 @@ public:
     static constexpr uint32_t kPrimaryStepsMax = 1024;
     static constexpr uint32_t kPrimaryStepsDefault = 1024;
 
-    // PushConstants::flags bit for the opt-in water secondary-lobe caps
-    // (VULKAN_WATER_DISTANCE_CAPS=1). Bit 1 is the cheap child-exit test; the
-    // default is 0, so the water distance caps are off unless requested.
+    // PushConstants::flags bits (shared with RaymarchPrelude.glsl RM_FLAG_*).
+    // Exact optimizations are on by default and can be disabled together for
+    // an in-binary reference A/B with VULKAN_RAYMARCH_OPT=0 (or a numeric
+    // subset bitmask). The water distance caps stay opt-in and default off.
+    static constexpr uint32_t kFlagsRootIntervalReuse = 1u;
+    static constexpr uint32_t kFlagsFastChildExit = 2u;
     static constexpr uint32_t kFlagsWaterDistanceCaps = 4u;
+    // Opt-in experimental only: skipping stored Empty/Solid children when the
+    // coarse screen-space LOD gate stops descent changed distant terrain
+    // shading/silhouette samples on Main (mean image diff 0.040 vs the 0.0008
+    // same-binary noise floor), so it is not part of the default exact mask.
+    static constexpr uint32_t kFlagsCoarseLodChildSkip = 8u;
+    // Opt-in experimental only: refunds pure-descent iterations from the march
+    // budget, which changes budget-limited displaced/snow coverage (fills holes
+    // on grazing rays). Not part of the exact default; enable explicitly with
+    // VULKAN_RAYMARCH_OPT bit 16 for experiments only.
+    static constexpr uint32_t kFlagsBatchDescent = 16u;
+    static constexpr uint32_t kFlagsShadowExact = 32u;
+    static constexpr uint32_t kFlagsPrimarySkyClear = 64u;
+    static constexpr uint32_t kFlagsPrimaryFrustumMask = 128u;
+    static constexpr uint32_t kFlagsChildDisplacedBounds = 256u;
+    // Opt-in experimental only: reconstructing the shading ancestor stack from
+    // the hit position changed derivative/ring neighbourhoods on Main (mean
+    // image diff 0.013 vs the 0.0008 noise floor), so it is excluded from the
+    // default exact mask until the ancestor selection is made bit-exact.
+    static constexpr uint32_t kFlagsAncestorStack = 512u;
+    static constexpr uint32_t kFlagsExactOptimizations =
+        kFlagsRootIntervalReuse | kFlagsFastChildExit | kFlagsShadowExact |
+        kFlagsPrimarySkyClear | kFlagsPrimaryFrustumMask |
+        kFlagsChildDisplacedBounds;  // 483
+    static constexpr uint32_t kFlagsAll = kFlagsExactOptimizations |
+        kFlagsWaterDistanceCaps | kFlagsCoarseLodChildSkip |
+        kFlagsBatchDescent | kFlagsAncestorStack;  // 1023
 
     // PushConstants::visibilityFlags bits (mirror shaders/includes/RayVisibility.glsl).
     static constexpr uint32_t kVisibilityFlagEnabled = 8u;
@@ -180,11 +209,12 @@ public:
         uint32_t opacityLayers = kOpacityLayersDefault;
         float visibilityWeightEpsilon = kVisibilityEpsilonDefault;
         // Unified ray transport A/B controls (RayTransport.glsl): bit flags,
-        // bounded-medium segment budget, contribution epsilon, reserved.
+        // bounded-medium segment budget, contribution epsilon. The last word
+        // is the per-frame primary-camera-only root mask (was reserved).
         uint32_t transportFlags = 0;
         uint32_t transportMediumSteps = kTransportMediumStepsDefault;
         float transportContributionEpsilon = kTransportContributionEpsilonDefault;
-        uint32_t transportReserved = 0;
+        uint32_t primaryRootMask = 0xFFFFFFFFu;
         // Shared Virtual SDF Octree (SVSO) runtime controls + cache revision.
         // 104 B total, still inside the 128 B minimum push-constant budget.
         uint32_t virtualFlags = 0;
@@ -214,7 +244,7 @@ public:
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
     static_assert(offsetof(PushConstants, transportContributionEpsilon) == 64,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
-    static_assert(offsetof(PushConstants, transportReserved) == 68,
+    static_assert(offsetof(PushConstants, primaryRootMask) == 68,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
     static_assert(offsetof(PushConstants, virtualFlags) == kBasePushSize,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
@@ -469,12 +499,39 @@ public:
                              VkImageView depthView, VkDescriptorSet mainSet,
                              VkDescriptorSet brushSet, int debugMode);
 
-    // Pass 2: hit record -> final colour. Records only the fullscreen draw into
-    // the caller's already-begun solid colour+depth scope; it never touches the
-    // depth attachment (the pipeline has depth test and write disabled).
+    // Pass 2: hit record -> final colour. Records only the fullscreen draws
+    // into the caller's already-begun solid colour+depth scope; it never
+    // touches the depth attachment (depth test rejects misses, depth write is
+    // disabled). drawShading() records both specialised pipelines in order;
+    // drawSolidShading()/drawWaterShading() allow the caller to timestamp them
+    // separately (used by MyApp's profiler).
     void drawShading(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
                      uint32_t width, uint32_t height,
                      VkDescriptorSet mainSet, VkDescriptorSet brushSet);
+    void drawSolidShading(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
+                          uint32_t width, uint32_t height,
+                          VkDescriptorSet mainSet, VkDescriptorSet brushSet);
+    void drawWaterShading(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
+                          uint32_t width, uint32_t height,
+                          VkDescriptorSet mainSet, VkDescriptorSet brushSet);
+
+    // CPU primary-only root visibility inputs: recomputed once per frame by
+    // MyApp from the active camera, displacement and snow state. The renderer
+    // evaluates them against the exact revision a frame slot binds, producing
+    // a 32-bit primaryRootMask and the O(1) upward-sky flag; secondary rays
+    // (shadows, reflections, GI) still use hiddenRootMask only.
+    void setPrimaryView(const glm::mat4& viewProjection,
+                        const glm::vec3& viewPosition,
+                        bool displacementEnabled,
+                        bool tessellationEnabled,
+                        float displacementMaxBound,
+                        bool snowActive,
+                        float snowHeightBound);
+
+    // Exact optimization A/B flag word (VULKAN_RAYMARCH_OPT in init()) and
+    // depth-rejection toggle (VULKAN_SHADE_DEPTH_REJECT in init()).
+    uint32_t exactOptimizationFlags() const { return exactOptFlags_; }
+    bool shadeDepthRejectionEnabled() const { return shadeDepthReject_; }
 
     // Destroys and recreates the per-frame hit-record images for the new solid
     // target size. Called from SceneRenderer::onSwapchainResized, which is
@@ -496,9 +553,16 @@ private:
     // it. users counts the slot descriptors currently pointing here; when it
     // reaches zero the buffers are destroyed (the last user has passed its
     // fence). This is the F18 lifetime protocol.
+    struct RootBounds {
+        glm::vec4 surfaceMin{0.0f};
+        glm::vec4 surfaceMax{0.0f};
+        glm::vec4 cubeMinSize{0.0f};
+        uint32_t kind = 0;
+    };
     struct SharedRevision {
         Buffer node;
         Buffer root;
+        std::vector<RootBounds> rootBounds;
         uint64_t version = 0;
         uint32_t nodeCount = 0;
         uint32_t rootCount = 0;
@@ -647,8 +711,22 @@ private:
     void recordFullscreenDraw(VkCommandBuffer cmd, uint32_t width, uint32_t height,
                               VkPipeline pipeline, VkPipelineLayout layout,
                               uint32_t setCount, const VkDescriptorSet* sets,
-                              const PushConstants& pc, VkDeviceSize pushSize);
+                              const PushConstants& pc, VkDeviceSize pushSize,
+                              bool pinDepthToOne = false);
     bool ensureVirtualDebugPipeline(VulkanApp* app);
+    // Fills every shared push-constant field from one revision and the
+    // runtime flags. extraFlags is OR'd over exactOptFlags_ (water caps,
+    // sky-clear/time flags); primaryMask is the primary-camera root mask.
+    PushConstants buildPushConstants(const SharedRevision& rev,
+                                     uint32_t width, uint32_t height,
+                                     uint32_t extraFlags,
+                                     uint32_t primaryMask) const;
+    void computePrimaryVisibility(const SharedRevision& rev, uint32_t& mask,
+                                  bool& skyClear) const;
+    void recordShadeDraw(bool waterPipeline,
+                         VkCommandBuffer cmd, VulkanApp* app,
+                         uint32_t frameIndex, uint32_t width, uint32_t height,
+                         VkDescriptorSet mainSet, VkDescriptorSet brushSet);
 
     VulkanApp* app_ = nullptr;
     VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
@@ -755,6 +833,21 @@ private:
     // T2 opt-in: VULKAN_WATER_DISTANCE_CAPS=1 sets kFlagsWaterDistanceCaps in
     // every push. Default false keeps the pre-T2 water image.
     bool waterDistanceCaps_ = false;
+    // Exact optimization flags pushed in pc.flags (default all exact opts;
+    // VULKAN_RAYMARCH_OPT=0 restores the reference path for A/B).
+    uint32_t exactOptFlags_ = kFlagsExactOptimizations;
+    // Split-shading hardware depth rejection (pinned viewport 1.0 + GREATER).
+    bool shadeDepthReject_ = true;
+    // Primary-visibility inputs set by MyApp::preRenderPass(); evaluated per
+    // bound revision inside the render thread.
+    glm::mat4 primaryViewProjection_{1.0f};
+    glm::vec3 primaryViewPosition_{0.0f};
+    bool primaryViewValid_ = false;
+    bool primaryDisplacementEnabled_ = false;
+    bool primaryTessellationEnabled_ = false;
+    float primaryDisplacementMaxBound_ = 0.0f;
+    bool primarySnowActive_ = false;
+    float primarySnowHeightBound_ = 0.0f;
 
     // Ray visibility / opacity configuration, parsed once in init() and
     // pushed by every raymarch draw. VULKAN_VISIBILITY=0 reproduces the

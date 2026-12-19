@@ -19,7 +19,7 @@ Public header contracts for this module. Include the owning header directly.
 | `CommandLine.hpp` | `CommandLineOptions` |
 | `DropletController.hpp` | `DropletRenderer`, `ParticlePhysicsSim`, `Settings`, `VulkanApp`, `World`, `DropletController` (`dispatch(..., simulate=true)`, `resetForDeterministicRender`, `advanceOfflineSimulation`) |
 | `FoliageLayerRange.hpp` | `FoliageLayerRange` |
-| `GpuProfiler.hpp` | `VulkanApp`, `GpuProfiler`, `Times` |
+| `GpuProfiler.hpp` | `VulkanApp`, `GpuProfiler`, `Times` (split `octreeSolidShade` / `octreeWaterShade` from slots 4/5 and 6/7; slots 14/15 remain retired) |
 | `LayerBrushHistory.hpp` | `LayerBrushHistory` |
 | `PendingRaymarchSamples.hpp` | `PendingRaymarchSamples` |
 | `ProceduralTextureLabGpu.hpp` | `VulkanApp`, `ProceduralTextureLabGpu` |

@@ -593,11 +593,11 @@ Variant & Macro & Behaviour and selection \\
 \midrule
 Flat trace & \code{OCTREE_NO_PROCEDURAL_SDF} & Excludes all procedural
 includes and branches; used for loaded-only frames and until a procedural
-trace job publishes. Guard 340,000~B. \\
+trace job publishes. Guard 350,000~B. \\
 Procedural geometry-only trace & \code{OCTREE_PROCEDURAL_GEOMETRY_ONLY} &
 Keeps structural union/intersection/shift SDFs and conservative bounds;
 compiles out shading fBm, water masks, accent styling and full
-\code{Proc3Sample}. Guard 600,000~B. \\
+\code{Proc3Sample}. Guard 610,000~B. \\
 Full procedural solid shade & complete evaluator & Evaluates the single
 \code{Proc3Fields} for weights, colour, roughness, AO, wetness and Lab
 previews. \\
@@ -608,8 +608,9 @@ procedural water-only eval is opt-in because its cold RADV compile cost is
 very high and previously drove the reference machine into memory exhaustion.
 \end{tabularx}
 \caption{Octree procedural shader variants and selection policy. Current
-module sizes are checked by the test scripts against the flat 340,000~B and
-procedural 600,000~B guards.}
+module sizes are checked by the test scripts against the flat 350,000~B and
+procedural 610,000~B guards (raised for the 19 December traversal/telemetry
+pass; measured 347,936 and 607,548 B).}
 \label{tab:proc3-variants}
 \end{table}
 

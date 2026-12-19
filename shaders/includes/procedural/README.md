@@ -105,7 +105,7 @@ shared and each material/effect has its own file:
 - The 13 material-family files are GLSL include-guarded recipe bodies included
   inside the matching `if (fam == ...)` branch scope of `proc3FamilyFields()`;
   they intentionally do not emit separate SPIR-V functions/context copies, so
-  the compiled shaders stay within the 600,000 B procedural trace SPIR-V guard
+  the compiled shaders stay within the 610,000 B procedural trace SPIR-V guard
   and behave identically to the former monolithic switch.
 - Realism effect files are scope-included bodies inside the shading realism
   operator branch (full variant only); geometry-only trace/telemetry modules

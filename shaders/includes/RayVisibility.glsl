@@ -8,7 +8,7 @@
 //
 // Set 3 bindings:
 //   binding 3 = per-frame RayVisibilityPixel[] storage buffer (8 B/px)
-//   binding 4 = opt-in statistics counter buffer (fixed 80 uint words)
+//   binding 4 = opt-in statistics counter buffer (fixed 128 uint words)
 //
 // The record is deliberately compact:
 //   uvec2.x  depthBits  float bits of the nearest resolved primary hit t
@@ -81,7 +81,8 @@ const uint RV_STAT_TRANSPORT_TERMINATED = 69u;
 const uint RV_STAT_TRANSPORT_REJECT_W   = 70u;
 const uint RV_STAT_TRANSPORT_EVENTS     = 71u;
 const uint RV_STAT_TRANSPORT_MEDIUM     = 72u;
-const uint RV_STAT_BUFFER_UINTS     = 80u;
+// Traversal attribution counters live at words 80..100 (see RaymarchPrelude).
+const uint RV_STAT_BUFFER_UINTS     = 128u;
 
 // Current ray class for step/termination counters (invocation-local).
 uint rvRayStatClass = RV_CLASS_PRIMARY;
