@@ -281,7 +281,7 @@ Brush fields accepted by `brush.add`/`brush.set`/`brush.stroke`:
   fraction of an incoming mixer blended with an existing node composition (`0..1`)
 - `position` / `translate` `[x,y,z]`
 - `scale`: number or `[x,y,z]`; `radius` sets a uniform sphere radius
-- `minSize` (octree sampling size), `opacity`, `hsv:[h,s,v]`
+- `minSize` (octree sampling size), `renderEnabled` (false hides the brush preview and solid PAINT/REMOVE intersection while keeping the entry authorable/appliable; alias `render`), `opacity`, `hsv:[h,s,v]`
 - `sweepMode` for `brush.apply` (uses `previousPosition`)
 - `yaw`, `pitch`, `roll` or a quaternion in `orientation`
 - `useInterpolation` + `interpolationFactor`

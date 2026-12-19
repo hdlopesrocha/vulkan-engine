@@ -2838,6 +2838,9 @@ public:
         entries[2].translate = glm::vec3(-512.0f, 0.0f, 0.0f);
         entries[2].scale = glm::vec3(128.0f);
         entries[2].hsv = glm::vec3(240.0f, 0.7f, 1.0f);
+        // The starter entries are authoring probes; keep them hidden from the
+        // scene until the user enables Render Brush for an entry.
+        for (BrushEntry& e : entries) e.renderEnabled = false;
         // minSize = tessellation frontier (MainSceneLoader default 30); the
         // octree walk emits cells at every ladder level (chunkLod 1..5) and
         // the GPU cull keeps the level matching the camera distance.

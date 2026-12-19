@@ -127,6 +127,10 @@ struct BrushEntry {
     float secondarySdfTargetHeight = 16.0f;
     float secondarySdfTargetTopRadius = 0.0f;
 
+    // Render this entry in the scene: the SDF preview overlay and the solid
+    // PAINT/REMOVE intersection test. False keeps the entry selectable and
+    // appliable (transform/material/SDF unchanged) but hides it from rendering.
+    bool renderEnabled = true;
     // Rendering opacity (0 = fully transparent, 1 = fully opaque)
     float opacity = 0.5f;
     // Per-vertex HSV tint (H=0..360, S=0..1, V=0..1)

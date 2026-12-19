@@ -225,7 +225,13 @@ void Brush3dWidget::renderEntry(int index) {
         dirty = true;
     }
 
-    // Opacity
+    // Render toggle and opacity
+    if (ImGui::Checkbox("Render Brush", &e.renderEnabled)) {
+        dirty = true;
+    }
+    ImGuiHelpers::SetTooltipIfHovered(
+        "Draw the brush preview and evaluate the brush in PAINT/REMOVE shading.\n"
+        "Turn off to hide this brush without changing its SDF or apply behaviour.");
     if (ImGui::SliderFloat("Opacity", &e.opacity, 0.0f, 1.0f)) {
         dirty = true;
     }

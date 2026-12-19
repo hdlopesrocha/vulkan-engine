@@ -25,7 +25,7 @@ helpers with consistent labels, widths, IDs and tooltips).
 | World & Environment | Weather & Environment (with Environment menu sections), Open World Terrain (available only while the active scene type is `open-world`), Tree Foliage Settings, Tree Generator, Grass Settings, Water Droplets |
 | Rendering | Renderer Settings, Graphics Quality Presets, Render Target Viewer, Raymarch Quality, Impostor Atlas Viewer |
 | Materials & Textures | Texture & Material Editor, Procedural Material Generator, Procedural Texture Lab (default Plane test shape with left→right rock/sand/water biome bands; selected entry Biome Region drag/slider interval, Size/Center drag inputs, Intensity and Edge Softness sliders), Video Texture Manager, Texture Mixer Editor |
-| Geometry & Procedural | Octree Inspector, Text SDF Editor, Brush Editor, Composite Brush Editor |
+| Geometry & Procedural | Octree Inspector, Text SDF Editor, Brush Editor (per-entry Render Brush toggle plus Opacity), Composite Brush Editor |
 | Input & Controls | Controller Bindings, Gamepad & Nunchuk |
 | Media | Music Player & Analyzer |
 | Diagnostics | GPU Profiling, Performance Stats, GPU Queue Timeline, Vulkan Memory & Resources |

@@ -260,7 +260,9 @@ colour and front-depth targets for each frame slot, using the same
 PAINT/REMOVE intersection test. The pass runs on the brush queue, waits on
 \code{tlCull@v}, and signals \code{tlBrush@v} for the composite overlay. It is
 independent of the solid pass; zero-radius brushes disable both the preview
-and the solid intersection test. The brush application is consumed immediately
+and the solid intersection test, and \code{BrushPreviewController} publishes
+that empty description when the selected entry has \code{renderEnabled=false}
+(the starter entries default to hidden; the Brush Editor exposes Render Brush). The brush application is consumed immediately
 after the preview captures its transform so a pending stroke is present in the
 same frame's raymarch table rebuild.
 

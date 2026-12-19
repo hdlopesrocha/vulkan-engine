@@ -24,7 +24,7 @@ Application-level controllers and CPU helpers composed by `MyApp`.
 | `BrushHistoryEvent.hpp` | One brush stamp recorded for undo/replay. Stored by value so the history is |
 | `BrushMaterialSync.cpp` | cpp source |
 | `BrushMaterialSync.hpp` | Pushes the brush's GPU-only secondary-SDF fields into the authored material |
-| `BrushPreviewController.cpp` | No brush: zero-radius bounds disable both the preview and the |
+| `BrushPreviewController.cpp` | No brush or `BrushEntry::renderEnabled == false`: zero-radius bounds disable both the preview and the solid PAINT/REMOVE intersection (the sweep state still advances); otherwise streams the selected brush transform/bounds/composite program into the preview renderer. |
 | `BrushPreviewController.hpp` | Streams the selected brush (single primitive or compiled composite) into the |
 | `BrushSdfFactory.cpp` | Parsed-SVG cache for the SVG brush (sdfType 10). Keyed by the path as typed |
 | `BrushSdfFactory.hpp` | Vulkan-free helpers shared by the brush preview, the CPU apply path and the |

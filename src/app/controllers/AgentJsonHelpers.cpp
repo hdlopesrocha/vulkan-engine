@@ -165,6 +165,7 @@ agentjson::Value agentBrushJson(const BrushEntry& e, int index, bool selected) {
     out["position"] = agentVec3(e.translate);
     out["scale"] = agentVec3(e.scale);
     out["minSize"] = agentjson::Value(e.minSize);
+    out["renderEnabled"] = agentjson::Value(e.renderEnabled);
     out["opacity"] = agentjson::Value(e.opacity);
     out["hsv"] = agentVec3(e.hsv);
     out["sweepMode"] = agentjson::Value(e.sweepMode);
@@ -260,6 +261,10 @@ bool agentApplyBrushFields(const agentjson::Value& src, BrushEntry& e, std::stri
 
     if (const agentjson::Value* minSize = src.find("minSize"))
         if (minSize->isNumber()) e.minSize = std::max(0.01f, static_cast<float>(minSize->asNumber()));
+    if (const agentjson::Value* renderEnabled = src.find("renderEnabled"))
+        e.renderEnabled = agentBoolish(renderEnabled, e.renderEnabled);
+    else if (const agentjson::Value* render = src.find("render"))
+        e.renderEnabled = agentBoolish(render, e.renderEnabled);
     if (const agentjson::Value* opacity = src.find("opacity"))
         if (opacity->isNumber()) e.opacity = glm::clamp(static_cast<float>(opacity->asNumber()), 0.0f, 1.0f);
     if (const agentjson::Value* hsv = src.find("hsv")) {

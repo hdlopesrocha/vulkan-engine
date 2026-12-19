@@ -61,6 +61,23 @@ void BrushPreviewController::update(uint32_t frameIndex) {
     (*targetSweepStart_) = target.sweepMode ? target.previousTranslate : target.translate;
     const glm::vec3 targetSweepStart = (*targetSweepStart_);
 
+    if (!entry->renderEnabled) {
+        // Keep the sweep state advancing for a later re-enable/apply, but
+        // publish an empty zero-radius description so neither the preview
+        // pass nor the solid PAINT/REMOVE intersection renders this brush.
+        renderer_->brushRenderer->updateParams(frameIndex, BrushEntry{},
+                                               glm::vec3(0.0f),
+                                               glm::vec3(0.0f), 0.0f,
+                                               width(), height());
+        renderer_->brushRenderer->setCompositeProgram(frameIndex, nullptr);
+        if (entry->sweepMode) entry->previousTranslate = entry->translate;
+        if (entry->useInterpolation && entry->interpolationTarget.sweepMode) {
+            entry->interpolationTarget.previousTranslate =
+                entry->interpolationTarget.translate;
+        }
+        return;
+    }
+
     // Bounding sphere: union of the current and (for sweep mode) start
     // placements, each evaluated as a non-sweep primitive with its matching
     // model so capsule-style getSphere(model) calls see the right translate.
