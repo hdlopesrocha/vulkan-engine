@@ -400,6 +400,15 @@ public:
     // reused by the next build.
     OctreeRaymarchTable raymarchBuildTable_;
     uint64_t raymarchTableVersion_ = 0;
+    // Live compressed SDF GPU table: packed from the active scene's validated
+    // compressed layer documents + current raymarch root order, uploaded into
+    // OctreeRaymarchRenderer set 2 binding 2. The original node table remains
+    // the acceleration/material/fallback source.
+    std::vector<uint32_t> compressedGpuWords_;
+    uint64_t compressedGpuTableVersion_ = 0;
+    uint64_t compressedPackedKey_ = 0;
+    bool compressedPacked_ = false;
+    bool sdfCompressionEnvApplied_ = false;
 
     // One immutable bucket payload. Kept behind a shared_ptr so the published
     // set can be captured by a worker and merged without copying the 400k
@@ -2972,7 +2981,12 @@ public:
         // Right-aligned main-UI preset buttons (publishes SetGraphicsQualityEvent).
         graphicsQualityWidget = std::make_shared<GraphicsQualityWidget>(&commandManager);
         profilingWidget = std::make_shared<ProfilingWidget>(&statsData_);
-        statsWidget = std::make_shared<StatsWidget>(&statsData_);
+        statsWidget = std::make_shared<StatsWidget>(
+            &statsData_,
+            [this]() -> const SdfCompressionStats* {
+                return world ? &world->activeScene().sdfCompressionStats()
+                             : nullptr;
+            });
 
         renderTargetsWidget = std::make_shared<RenderTargetsWidget>(
             this,
@@ -3516,6 +3530,10 @@ public:
     // raymarchDirty_ where they happen (brush apply, scene load), never from
     // chunk-upload traffic: tessellation does not change octree SDF data.
     void refreshRaymarchTable(float deltaTime);
+    // Pack/upload the active scene's compressed GPU table when its documents,
+    // compression config/LOD/debug settings or raymarch root order change.
+    void refreshCompressedTable(uint64_t frameIndex);
+    void clearCompressedTable();
     // Join an in-flight table/vegetation worker before destroying or clearing
     // the scene it reads.
     void waitForRaymarchBuild();
@@ -3838,7 +3856,9 @@ public:
             sceneContentReady() &&
             !sceneContentLoading()) {
             refreshRaymarchTable(deltaTime);
-            sceneRenderer->octreeRaymarchRenderer->upload(getCurrentFrame(), raymarchTable_);
+            const uint64_t frameIndex = getCurrentFrame();
+            sceneRenderer->octreeRaymarchRenderer->upload(frameIndex, raymarchTable_);
+            refreshCompressedTable(frameIndex);
         }
 
 #ifdef DEBUG

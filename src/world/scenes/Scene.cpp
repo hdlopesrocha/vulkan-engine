@@ -3,6 +3,21 @@
 Scene::Scene() = default;
 Scene::~Scene() = default;
 
+void Scene::setCompressedLayerDocuments(std::vector<Layer::Id> ids,
+                                        std::vector<SdfCompressedOctree> docs) {
+    if (ids.size() != docs.size()) return;
+    compressedLayerIds_ = std::move(ids);
+    compressedLayers_ = std::move(docs);
+    ++compressedDocumentRevision_;
+}
+
+void Scene::clearCompressedLayerDocuments() {
+    if (compressedLayers_.empty() && compressedLayerIds_.empty()) return;
+    compressedLayerIds_.clear();
+    compressedLayers_.clear();
+    ++compressedDocumentRevision_;
+}
+
 bool Scene::validLayer(Layer::Id id) const {
     return findLayer(id) != nullptr;
 }

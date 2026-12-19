@@ -1,5 +1,7 @@
 #include "src/app/MyApp.hpp"
 #include <zlib.h>
+#include <algorithm>
+#include <cctype>
 #include "src/world/scenes/MainSceneLoader.hpp"
 #include "src/world/scenes/LisbonLoader.hpp"
 
@@ -7,6 +9,8 @@
 #include "src/world/trees/TreeLightEmitter.hpp"
 #include "src/world/scenes/TestObjectCatalog.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
+#include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
+#include "src/geometry/octree/compression/gpu_types/SdfCompressedSceneGpuPacker.hpp"
 
 namespace {
 uint64_t hashLabStudio(const LabStudioSettings& s) {
@@ -603,6 +607,206 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
                     std::make_shared<const OctreeRaymarchTable>(raymarchBuildTable_);
             return result;
         });
+}
+
+void MyApp::refreshCompressedTable(uint64_t frameIndex) {
+    if (!sceneRenderer || !sceneRenderer->octreeRaymarchRenderer) return;
+    OctreeRaymarchRenderer& renderer = *sceneRenderer->octreeRaymarchRenderer;
+    Scene* active = world ? &world->activeScene() : nullptr;
+    // Headless/automation hook: VULKAN_SDF_COMPRESSION=<algorithm name|1>
+    // runs the selected compression over every non-global scene layer once
+    // after the content is ready, publishes the documents to the scene and
+    // lets the normal host pack/upload path drive the renderer. Optional
+    // VULKAN_SDF_COMPRESSION_DEBUG=<view name|index> selects a diagnostic
+    // view and VULKAN_SDF_COMPRESSION_LOD=<level> forces explicit LOD.
+    if (!sdfCompressionEnvApplied_) {
+        const char* env = std::getenv("VULKAN_SDF_COMPRESSION");
+        if (env && env[0] != '\0' && std::strcmp(env, "0") != 0 &&
+            active && !useRemote && sceneContentReady() &&
+            !sceneContentLoading()) {
+            sdfCompressionEnvApplied_ = true;
+            SdfCompressionConfig& config = active->sdfCompression();
+            config.enabled = true;
+            std::string alg = env;
+            std::transform(alg.begin(), alg.end(), alg.begin(),
+                           [](unsigned char c) { return std::tolower(c); });
+            for (uint32_t i = 0; i < kSdfCompressionAlgorithmCount; ++i) {
+                std::string name =
+                    sdfCompressionAlgorithmName(
+                        static_cast<SdfCompressionAlgorithm>(i));
+                std::transform(name.begin(), name.end(), name.begin(),
+                               [](unsigned char c) { return std::tolower(c); });
+                if (alg == name) {
+                    config.algorithm =
+                        static_cast<SdfCompressionAlgorithm>(i);
+                    break;
+                }
+            }
+            if (const char* dbg = std::getenv("VULKAN_SDF_COMPRESSION_DEBUG")) {
+                bool matched = false;
+                for (uint32_t i = 0; i < kSdfCompressionDebugViewCount; ++i) {
+                    std::string name = sdfCompressionDebugViewName(
+                        static_cast<SdfCompressionDebugView>(i));
+                    std::string lower = dbg;
+                    std::transform(lower.begin(), lower.end(), lower.begin(),
+                                   [](unsigned char c) {
+                                       return std::tolower(c);
+                                   });
+                    std::transform(name.begin(), name.end(), name.begin(),
+                                   [](unsigned char c) {
+                                       return std::tolower(c);
+                                   });
+                    if (lower == name || std::to_string(i) == lower) {
+                        config.debugView =
+                            static_cast<SdfCompressionDebugView>(i);
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched)
+                    std::cerr << "[raymarch] VULKAN_SDF_COMPRESSION_DEBUG=\"" << dbg
+                              << "\" is not a compression debug view; keeping "
+                              << sdfCompressionDebugViewName(config.debugView)
+                              << std::endl;
+            }
+            if (const char* lod = std::getenv("VULKAN_SDF_COMPRESSION_LOD")) {
+                const int level = std::atoi(lod);
+                if (level >= 0) {
+                    config.explicitLod = true;
+                    config.automaticLod = false;
+                    config.explicitLodLevel = level;
+                }
+            }
+            active->markSdfCompressionChanged();
+            SdfCompressionStats summary;
+            summary.compressionRatio = 1.0;
+            std::vector<Layer::Id> docIds;
+            std::vector<SdfCompressedOctree> docs;
+            for (size_t i = 0; i < active->layerCount(); ++i) {
+                Layer* layer = active->layerAt(i);
+                if (!layer || layer->isGlobal() || !layer->octree() ||
+                    !layer->octree()->root)
+                    continue;
+                SdfCompressedOctree doc = SdfCompressionEngine::compress(
+                    *layer->octree(), config);
+                summary.sourceNodes += doc.stats.sourceNodes;
+                summary.surfaceSourceNodes += doc.stats.surfaceSourceNodes;
+                summary.originalBytes += doc.stats.originalBytes;
+                summary.compressedBytes += doc.stats.compressedBytes;
+                summary.uniqueTemplates += doc.stats.uniqueTemplates;
+                summary.compressedInstances += doc.stats.compressedInstances;
+                summary.maxSdfError = std::max(summary.maxSdfError,
+                                               doc.stats.maxSdfError);
+                summary.rmsSdfError = std::max(summary.rmsSdfError,
+                                               doc.stats.rmsSdfError);
+                if (!doc.empty()) {
+                    docIds.push_back(layer->id());
+                    docs.push_back(std::move(doc));
+                }
+            }
+            if (summary.compressedBytes > 0u) {
+                summary.compressionRatio =
+                    static_cast<double>(summary.originalBytes) /
+                    static_cast<double>(summary.compressedBytes);
+            }
+            active->setSdfCompressionStats(summary);
+            active->setCompressedLayerDocuments(std::move(docIds),
+                                                std::move(docs));
+            std::cout << "[raymarch] VULKAN_SDF_COMPRESSION=" << env
+                      << " algorithm="
+                      << sdfCompressionAlgorithmName(config.algorithm)
+                      << " layers=" << active->compressedLayers().size()
+                      << " ratio=" << summary.compressionRatio << "x"
+                      << " debug="
+                      << sdfCompressionDebugViewName(config.debugView)
+                      << std::endl;
+        }
+    }
+    const uint64_t docRevision = active ? active->compressedDocumentRevision() : 0u;
+    const uint64_t configRevision = active ? active->sdfCompressionRevision() : 0u;
+    uint64_t key = 1469598103934665603ull;
+    auto mix = [&key](uint64_t value) {
+        key ^= value;
+        key *= 1099511628211ull;
+    };
+    mix(raymarchTable_.version);
+    mix(docRevision);
+    mix(configRevision);
+    mix(useRemote ? 1u : 0u);
+    mix(static_cast<uint64_t>(raymarchTable_.layerRoots.size()));
+    for (size_t i = 0; i < raymarchTable_.layerRoots.size() && i < 32u; ++i) {
+        mix(static_cast<uint64_t>(
+            static_cast<uint32_t>(raymarchTable_.layerRoots[i].layerId)));
+    }
+    if (!compressedPacked_ || key != compressedPackedKey_) {
+        compressedPacked_ = true;
+        compressedPackedKey_ = key;
+        compressedGpuWords_.clear();
+        if (active && !useRemote) {
+            const SdfCompressionConfig& config = active->sdfCompression();
+            const auto& docs = active->compressedLayers();
+            const auto& ids = active->compressedLayerIds();
+            if (config.enabled && !docs.empty() && docs.size() == ids.size() &&
+                !raymarchTable_.layerRoots.empty()) {
+                std::vector<const SdfCompressedOctree*> docPtrs;
+                std::vector<uint32_t> rootIndices;
+                for (size_t d = 0; d < docs.size(); ++d) {
+                    if (docs[d].empty()) continue;
+                    int64_t rootIndex = -1;
+                    for (size_t r = 0; r < raymarchTable_.layerRoots.size() &&
+                                       r < 256u; ++r) {
+                        if (raymarchTable_.layerRoots[r].layerId ==
+                            static_cast<int32_t>(ids[d])) {
+                            rootIndex = static_cast<int64_t>(r);
+                            break;
+                        }
+                    }
+                    if (rootIndex >= 0) {
+                        docPtrs.push_back(&docs[d]);
+                        rootIndices.push_back(static_cast<uint32_t>(rootIndex));
+                    }
+                }
+                if (!docPtrs.empty()) {
+                    const uint32_t rootCount = static_cast<uint32_t>(
+                        std::min<size_t>(raymarchTable_.layerRoots.size(), 256u));
+                    const SdfCompressedGpuTable table =
+                        SdfCompressedSceneGpuPacker::pack(
+                            docPtrs, rootIndices, rootCount, config);
+                    if (table.valid() && !table.templates.empty() &&
+                        !table.roots.empty()) {
+                        compressedGpuWords_ = table.serializeWords();
+                        ++compressedGpuTableVersion_;
+                        std::cout << "[raymarch] compressed GPU table revision "
+                                  << compressedGpuTableVersion_
+                                  << ": roots=" << docPtrs.size() << "/"
+                                  << rootCount
+                                  << " templates=" << table.templates.size()
+                                  << " instances=" << table.instances.size()
+                                  << " words=" << compressedGpuWords_.size()
+                                  << " (" << (table.memoryBytes() / 1024u)
+                                  << " KiB) algorithm="
+                                  << sdfCompressionAlgorithmName(config.algorithm)
+                                  << " debug="
+                                  << sdfCompressionDebugViewName(config.debugView)
+                                  << std::endl;
+                    }
+                }
+            }
+        }
+    }
+    renderer.uploadCompressed(frameIndex, compressedGpuWords_,
+                              compressedGpuTableVersion_);
+}
+
+void MyApp::clearCompressedTable() {
+    compressedGpuWords_.clear();
+    compressedPacked_ = false;
+    compressedPackedKey_ = 0;
+    sdfCompressionEnvApplied_ = false;
+    if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
+        for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
+            sceneRenderer->octreeRaymarchRenderer->uploadCompressed(f, {}, 0u);
+    }
 }
 
 bool MyApp::treeFamilyEnabled(treebiome::Family family) const {
@@ -1481,6 +1685,7 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
         impostorRealVisible_.clear();
         for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
             sceneRenderer->octreeRaymarchRenderer->upload(f, raymarchTable_);
+        clearCompressedTable();
     }
     if (sceneRenderer) {
         if (sceneRenderer->treeImpostorRenderer)
@@ -2254,6 +2459,7 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
             impostorRealVisible_.clear();
             for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
                 sceneRenderer->octreeRaymarchRenderer->upload(f, raymarchTable_);
+            clearCompressedTable();
         }
         if (sceneRenderer->treeImpostorRenderer)
             sceneRenderer->treeImpostorRenderer->clearAll(this);

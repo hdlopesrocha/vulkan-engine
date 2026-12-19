@@ -1855,11 +1855,13 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
     std::vector<uint8_t> renderers;
     std::vector<uint8_t> enabled;
     std::vector<Octree*> trees;
+    std::vector<Layer::Id> savedLayerIds;
     {
         std::lock_guard<std::mutex> lock(layersMutex_);
         for (auto& l : layers_) {
             if (!l || l->isGlobal()) continue; // rebuilt at startup
             names.push_back(l->name());
+            savedLayerIds.push_back(l->id());
             renderers.push_back(static_cast<uint8_t>(l->renderer()));
             // Impostor atlases are CPU/GPU assets and are not serialized. Save
             // a layer that had one as enabled so a reloaded file shows its real
@@ -1903,6 +1905,8 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
     compressionSummary.compressedBytes = 0;
     compressionSummary.compressionRatio = 1.0;
     std::vector<std::vector<uint8_t>> compressedLayerBytes;
+    std::vector<Layer::Id> compressedDocumentIds;
+    std::vector<SdfCompressedOctree> compressedDocuments;
     if (compression.enabled) {
         compressedLayerBytes.resize(layerCount);
         for (uint32_t i = 0; i < layerCount; ++i) {
@@ -1916,6 +1920,10 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
                 compressedLayerBytes[i].clear();
                 continue;
             }
+            // Keep the same order as the non-empty serialized layer blocks
+            // written below so the live document keeps its Layer::Id.
+            compressedDocumentIds.push_back(savedLayerIds[i]);
+            compressedDocuments.push_back(doc);
             compressionSummary.sourceNodes += doc.stats.sourceNodes;
             compressionSummary.surfaceSourceNodes += doc.stats.surfaceSourceNodes;
             compressionSummary.originalBytes += doc.stats.originalBytes;
@@ -1951,7 +1959,12 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
         raw.write(reinterpret_cast<const char*>(compressedLayerBytes[i].data()),
                   static_cast<std::streamsize>(byteCount));
     }
-    compressedLayers_.clear();
+    if (compression.enabled && !compressedDocuments.empty()) {
+        setCompressedLayerDocuments(std::move(compressedDocumentIds),
+                                    std::move(compressedDocuments));
+    } else {
+        clearCompressedLayerDocuments();
+    }
 
     std::istringstream input(raw.str());
     gzipCompressToOfstream(input, file);
@@ -1968,7 +1981,7 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
     // stamp octrees that are no longer in the scene.
     stopSceneForestDrain();
     clearPendingEnvironment();
-    compressedLayers_.clear();
+    clearCompressedLayerDocuments();
     std::ifstream file(filePath, std::ios::binary);
     if (!file) {
         std::cerr << "LocalScene::load() Error opening file: " << filePath << std::endl;
@@ -2179,6 +2192,21 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
             raw.clear();
         } else {
             SdfCompressionStats summary;
+            std::vector<Layer::Id> importedIds;
+            std::vector<SdfCompressedOctree> importedDocs;
+            // savedLayerIds is scoped to the layer block above; re-derive the
+            // mapping from the live scene's non-global layer order when the
+            // layer list matches the saved stream. V7 always stores every
+            // non-global layer, so the non-global layer order is the saved
+            // index order.
+            std::vector<Layer::Id> orderedLayerIds;
+            {
+                std::lock_guard<std::mutex> lock(layersMutex_);
+                for (const auto& l : layers_) {
+                    if (!l || l->isGlobal()) continue;
+                    orderedLayerIds.push_back(l->id());
+                }
+            }
             for (uint32_t i = 0; i < compressedLayerCount; ++i) {
                 uint32_t layerIndex = 0;
                 uint64_t byteCount = 0;
@@ -2220,8 +2248,18 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
                                                imported.stats.maxSdfError);
                 summary.rmsSdfError = std::max(summary.rmsSdfError,
                                                imported.stats.rmsSdfError);
-                compressedLayers_.push_back(std::move(imported));
+                if (layerIndex >= orderedLayerIds.size()) {
+                    std::cerr << "[LocalScene::load] compressed layer " << i
+                              << " references unknown layer " << layerIndex
+                              << "; falling back to original octree" << std::endl;
+                    continue;
+                }
+                importedIds.push_back(orderedLayerIds[layerIndex]);
+                importedDocs.push_back(std::move(imported));
             }
+            if (!importedDocs.empty())
+                setCompressedLayerDocuments(std::move(importedIds),
+                                            std::move(importedDocs));
             if (summary.compressedBytes > 0u) {
                 summary.compressionRatio =
                     static_cast<double>(summary.originalBytes) /

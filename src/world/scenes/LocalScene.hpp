@@ -119,13 +119,6 @@ public:
     void loadScene(SceneLoaderCallback& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) override;
     void reemitLayer(Layer& layer, const Octree::OctreeNodeDataHandler& updateHandler) override;
     void invalidateTessellationCache(Layer& layer) override;
-    // Decoded compressed-layer documents imported from the latest V7 scene
-    // bundle (validated and retained alongside the original octrees as the
-    // exact fallback). Empty when the bundle was V6 or had compression off.
-    const std::vector<SdfCompressedOctree>& compressedLayers() const {
-        return compressedLayers_;
-    }
-
     void save(const std::string& filePath, const Settings* settings = nullptr);
     void load(const std::string& filePath, Settings* settings = nullptr);
     void load(const std::string& filePath, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers, Settings* settings = nullptr);
@@ -218,7 +211,6 @@ private:
     // when the drain finishes. stopSceneForestDrain() serializes through the
     // mutex so the content thread, the main thread and the drain cannot race.
     mutable std::mutex sceneForestMutex_;
-    std::vector<SdfCompressedOctree> compressedLayers_;
     std::shared_ptr<sceneforest::SceneForestBuild> sceneForest_;
     std::thread sceneForestThread_;
     // Bumped once when the late-bound forest batch is attached. Read by the

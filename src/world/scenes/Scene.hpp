@@ -14,6 +14,7 @@
 #include "src/geometry/octree/topology/OctreeTopologyTypes.hpp"
 #include "src/world/lighting/LightCollection.hpp"
 #include "src/world/scenes/SceneEnvironment.hpp"
+#include "src/geometry/octree/compression/SdfCompressedOctree.hpp"
 #include "src/geometry/octree/compression/SdfCompressionConfig.hpp"
 #include "src/geometry/octree/compression/SdfCompressionStats.hpp"
 
@@ -130,10 +131,36 @@ public:
     void setSdfCompression(const SdfCompressionConfig& config) {
         sdfCompressionConfig_ = config;
         sdfCompressionConfig_.sanitize();
+        ++sdfCompressionRevision_;
     }
+    // Called after mutating the mutable config reference in place (the UI
+    // widget edits it directly): sanitizes and bumps the revision so the
+    // renderer repacks/re-uploads the compressed GPU table.
+    void markSdfCompressionChanged() {
+        sdfCompressionConfig_.sanitize();
+        ++sdfCompressionRevision_;
+    }
+    uint64_t sdfCompressionRevision() const { return sdfCompressionRevision_; }
     const SdfCompressionStats& sdfCompressionStats() const { return sdfCompressionStats_; }
     void setSdfCompressionStats(const SdfCompressionStats& stats) {
         sdfCompressionStats_ = stats;
+    }
+
+    // Live compressed layer documents keyed by Layer::Id (V7 loads, UI layer
+    // analysis and save). The renderer maps them to raymarch roots; the
+    // original octrees remain the exact fallback. The document revision lets
+    // the host detect changes without scanning every document each frame.
+    void setCompressedLayerDocuments(std::vector<Layer::Id> ids,
+                                     std::vector<SdfCompressedOctree> docs);
+    void clearCompressedLayerDocuments();
+    const std::vector<SdfCompressedOctree>& compressedLayers() const {
+        return compressedLayers_;
+    }
+    const std::vector<Layer::Id>& compressedLayerIds() const {
+        return compressedLayerIds_;
+    }
+    uint64_t compressedDocumentRevision() const {
+        return compressedDocumentRevision_;
     }
 
     // App-owned layers shared by every scene (the procedural tree layers).
@@ -229,4 +256,8 @@ public:
 private:
     SdfCompressionConfig sdfCompressionConfig_;
     SdfCompressionStats sdfCompressionStats_;
+    std::vector<Layer::Id> compressedLayerIds_;
+    std::vector<SdfCompressedOctree> compressedLayers_;
+    uint64_t sdfCompressionRevision_ = 0;
+    uint64_t compressedDocumentRevision_ = 0;
 };
