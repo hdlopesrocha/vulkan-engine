@@ -896,18 +896,31 @@ conservative boundary-consistency rule, Copy-on-Write template editing,
 incremental dirty-region recompression and a deterministic validated
 \code{SDFCMP01} codec complete the CPU architecture.
 
-Per-scene selection is stored on \code{Scene} (\code{sdfCompression()}), edited
-by \code{SdfCompressionWidget}, written into scene bundle V7 together with
-optional per-layer compressed documents (original octree streams remain the
-loaded fallback), and emitted as a sidecar version-2 \code{compression} block
-that \fpath{scripts/blender/octree_import.py} validates and imports. The GPU
-representation consists of a 64-byte header, 96-byte template/instance records,
-32-byte LOD descriptors and a flat payload word buffer packed in
-\fpath{src/geometry/octree/compression/gpu_types/}; the GLSL evaluation library
-and probe shader compile, but the primary raymarch traversal still dispatches
-the original node table (documented limitation, not a claimed complete GPU
-traversal). The full architecture, status taxonomy, mathematical contract,
-measured CPU benchmark (depth-2 analytic octree: LowRank/Hybrid 8.77$\times$,
-Wavelet 2.82$\times$, Symbol 3.19$\times$, 208 CPU checks passing) and remaining
-limitations are in \fpath{docs/advanced_sdf_compression.tex} and
+Per-scene selection is stored on \code{Scene} (\code{sdfCompression()}),
+edited by \code{SdfCompressionWidget}, written into scene bundle V7 together
+with optional per-layer compressed documents (original octree streams remain
+the loaded fallback; saved layer indices are mapped to live
+\code{Layer::Id}s), and emitted as a sidecar version-2 \code{compression}
+block that \fpath{scripts/blender/octree_import.py} validates and imports.
+The GPU representation v2 consists of a 64-byte header, 96-byte
+template/instance records, 32-byte LOD descriptors, optional 16-byte scene-root
+records and a flat payload word buffer packed in
+\fpath{src/geometry/octree/compression/gpu_types/}. Native encodings cover
+Dense/Structural/Fourier/LowRank/Wavelet/Progressive/OriginalTree evaluation;
+\code{SdfCompressedSceneGpuPacker} merges per-layer documents against renderer
+root indices. \code{OctreeRaymarchRenderer} binds the table at set~2 binding~2
+and lazily compiles compressed shader variants (\code{OCTREE_SDF_COMPRESSION})
+that override field/normal evaluation in primary, shadow and indirect
+traversal with conservative error/Lipschitz bounds while retaining the original
+node table for acceleration, materials, displacement and exact fallback.
+Diagnostic debug views 2--10 colour templates/instances/symbols, native
+reconstructions, residual levels, LOD and error; compressed water secondary
+shading is opt-in via \code{VULKAN_COMPRESSED_WATER=1}. Scene documents are
+published live by V7 load, UI layer analysis and save; the host repacks and
+uploads changed 64 KiB pages incrementally. GPU validation passes 2,808 samples
+(max error $5.96\times10^{-7}$, failed=0) across all eight encodings and
+combined scene roots. The full architecture, measured CPU benchmark
+(depth-2 analytic octree: LowRank/Hybrid 8.77$\times$, Wavelet 2.82$\times$,
+Symbol 3.19$\times$, 219 CPU checks) and remaining limitations are in
+\fpath{docs/advanced_sdf_compression.tex} and
 \fpath{docs/specs/sdf_compression.md}.

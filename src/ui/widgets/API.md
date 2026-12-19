@@ -32,6 +32,13 @@
 - `Context::previewMap` — selected preview map; no tab bar.
 - `TextureViewerWidget` section list: Standard Materials, Video Materials, Water Materials, Foliage Materials, Material Groups.
 
+### `StatsWidget` (`StatsWidget.hpp`)
+
+- `using CompressionStatsProvider = std::function<const SdfCompressionStats*()>`
+- `explicit StatsWidget(const StatsOverlayData* data = nullptr, CompressionStatsProvider compressionStats = {})` — default-open Performance Stats panel; optional provider supplies the active scene's compression stats.
+- `void setData(const StatsOverlayData* data)`; `void setCompressionStatsProvider(CompressionStatsProvider provider)`.
+- `void render() override` — renders existing statistics plus a compact **SDF Compression** summary section (ratio, bytes, templates/instances/symbol/reuse, CPU time, errors, GPU cost estimate) when stats are present. `MyApp` wires the provider to `activeScene().sdfCompressionStats()`.
+
 ### `OpenWorldTerrainWidget` (`OpenWorldTerrainWidget.hpp`)
 
 - `using ApplyCallback = std::function<bool(const OpenWorldTerrainSettings&)>` — main-thread apply snapshots; returns true when the deferred rebuild was queued.
@@ -44,4 +51,6 @@
 ### `SdfCompressionWidget` (`SdfCompressionWidget.hpp`)
 
 - `explicit SdfCompressionWidget(std::function<Scene*()> sceneProvider)` — Scene-category panel bound to the currently active scene via provider callback; registered in `MyApp`.
-- `void render() override` — edits the active scene's `SdfCompressionConfig` (enabled, algorithm/preset, quality/error limits, per-algorithm parameters, optimizer weights, LOD/hysteresis/debug view), displays `SdfCompressionStats`, and offers **Analyze Active Scene Layers** which runs `SdfCompressionEngine` over non-global layer octrees and updates the scene stats.
+- `void render() override` — reads the active scene's `SdfCompressionConfig`/`SdfCompressionStats`; config edits call `Scene::markSdfCompressionChanged()` (sanitize + revision bump so the host repacks/re-uploads the compressed GPU table), displays the full `SdfCompressionStats` (bytes/ratio, nodes/templates/instances/symbol reuse, max/RMS/displacement/normal errors, GPU cost estimate, payload/region breakdown, all timing fields), offers **Analyze Active Scene Layers** (runs `SdfCompressionEngine` over non-global layer octrees, updates aggregate + per-layer results and publishes the analyzed documents via `Scene::setCompressedLayerDocuments()`), and renders the **Algorithm Benchmark (All Six Methods)** section with a depth selector and measured benchmark table.
+- `void runBenchmark(int depth = 2)` — runs `SdfCompressionBenchmark::runSynthetic(clamp(depth, 1, 3))` and stores the result/status for display; CPU timings are host-dependent and run synchronously on the calling thread.
+- `bool hasBenchmark() const` / `const SdfCompressionBenchmarkResult& benchmark() const` — inspect the last in-app benchmark result.

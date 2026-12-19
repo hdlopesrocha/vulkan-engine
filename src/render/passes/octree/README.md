@@ -1,6 +1,6 @@
 # `src/render/passes/octree/`
 
-Octree SDF raymarch terrain path and the only solid/water terrain renderer. `OctreeRaymarchRenderer` owns the set-2 node-table descriptors, the revision-shared node/root buffers and the fullscreen raymarch pipelines. The CPU builds an `OctreeRaymarchTable`; `upload()` publishes it into immutable device-local node/root buffers for a frame slot only when its revision differs, gathering only changed node ranges from a persistent host mirror and device-copying the rest, and the fragment pass marches every terrain layer, keeping the nearest solid or water hit.
+Octree SDF raymarch terrain path and the only solid/water terrain renderer. `OctreeRaymarchRenderer` owns the set-2 node-table descriptors, the revision-shared node/root buffers and the fullscreen raymarch pipelines. The CPU builds an `OctreeRaymarchTable`; `upload()` publishes it into immutable device-local node/root buffers for a frame slot only when its revision differs, gathering only changed node ranges from a persistent host mirror and device-copying the rest, and the fragment pass marches every terrain layer, keeping the nearest solid or water hit. Set-2 binding 2 also carries the packed compressed SDF scene table (`SdfCompressionTable`), uploaded separately by `uploadCompressed()`.
 
 The shaded surface consumes the active scene's light collection from the shared
 `UniformObject`: every enabled directional and point light is accumulated in
@@ -21,6 +21,50 @@ terrain instead of compiling or drawing a fallback shader or a telemetry
 image.
 
 **API reference:** [API.md](API.md)
+
+## Compressed SDF GPU table
+
+Set-2 layout has three bindings: 0 = node table (fragment + derive compute),
+1 = layer roots (fragment), 2 = packed compressed scene table (fragment storage
+buffer, `SdfCompressedGpuTable::serializeWords()`). Binding 2 is always bound
+because the layout is shared with the uncompressed pipeline variants; when no
+compressed table is active it points at a zeroed 64-byte (16-word) header
+dummy, which fails the shader's magic/version/active checks safely.
+
+`uploadCompressed(frameIndex, words, version)` publishes the flat compressed
+word table for a frame slot; `compressedTableActive()` reports whether any
+slot currently has a compressed revision bound. Revisions are immutable
+`CompressedRevision` buffers shared across frame slots like the node table.
+Publishing keeps a persistent host staging buffer and a host mirror: only
+changed 64 KiB pages are copied from staging, unchanged pages are device-copied
+from the previous compressed revision's `TRANSFER_SRC` buffer, then one
+transfer submission barriers `TRANSFER_WRITE -> FRAGMENT_SHADER|COMPUTE_SHADER`
+for the fragment storage reads. First publishes, size changes or a base with no
+live revision take the full upload path. An empty word vector releases the
+slot's compressed revision and rebinds the dummy; logs report
+`compressed table revision <v>: <words> words (<KiB>), upload=partial|full` and
+`compressed table cleared; using the original octree path`.
+
+The compressed shader variants extend the variant set to four variants per
+stage: 0 flat, 1 procedural, 2 compressed-flat, 3 compressed-procedural
+(`OctreeRaymarch{Trace,Shade,WaterShade,Telemetry}Compressed*`). They are
+compiled lazily and asynchronously through `PipelineManager::asyncCompiler()`
+only while a compressed table is active, choosing compressed-flat or
+compressed-procedural to match the requested procedural state; compressed
+solid shading publishes independently from the water module, and the full
+compressed water-only module is opt-in via `VULKAN_COMPRESSED_WATER=1` (default
+uses the flat water module because the duplicated compressed evaluator is very
+slow to cold compile on RADV; the compressed trace still drives water
+geometry/normals); while a compressed job is pending or after a failure the
+renderer falls back to the
+original modules (and `proceduralPipelinesPending()` includes pending
+compressed compiles). In compressed variants the shader overrides
+field/normal evaluation during primary, shadow and indirect traversal using the
+scene-root dispatch, native encoding evaluators, LOD selection and conservative
+structural clamping; the original node table remains the acceleration,
+material and exact-fallback source. Debug view metadata in the table header
+(flags bits 8..15) selects the compressed diagnostic views 2..10 through
+`scShadeCompressionDebug`; view 0 keeps the exact original-node field.
 
 ## Ray visibility map and opacity accumulation
 
@@ -141,7 +185,7 @@ unconditional (not gated on SVSO) and bit-identical.
 
 | File | Purpose |
 |---|---|
-| `OctreeRaymarchRenderer.hpp`, `.cpp` | Table upload and revision tracking, set-2 layout/descriptors, traversal/shading split, telemetry-only debug pass, derive compute dispatch, the raymarch draws and experimental SVSO controls/cache/statistics resources. |
+| `OctreeRaymarchRenderer.hpp`, `.cpp` | Table upload and revision tracking (node table plus revision-shared compressed scene table), set-2 layout/descriptors (binding 2 compressed table + zeroed dummy), traversal/shading split, compressed shader variant requests, telemetry-only debug pass, derive compute dispatch, the raymarch draws and experimental SVSO controls/cache/statistics resources. |
 
 ## Notes
 

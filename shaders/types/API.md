@@ -94,8 +94,15 @@ Canonical layout headers require no other include:
 
 ## Compressed SDF GPU table (`SdfCompressionGpu.glsl`)
 
-- `SdfCompressedGpuHeader` — 64 B: `magic`, `version`, `templateCount`, `instanceCount`, `lodCount`, `payloadWordCount`, `payloadOffsetWords`, `flags`, `errorBounds`, `reserved`.
-- `SdfCompressedGpuTemplate` — 96 B: `kind`, `encoding` (0 dense, 1 structural, 2 Fourier, 3 low-rank, 4 decoded dense), payload/lod offsets, resolution, flags, error/eval/bounds vectors.
-- `SdfCompressedGpuLod` — 32 B: level/kind/payload metadata and max/RMS/surface error/gpu cost.
-- `SdfCompressedGpuInstance` — 96 B: template id, LOD level, brush/texture ids, position/scale/rotation quaternion, material data and HSV.
-- Constants `SC_HEADER_WORDS=16`, `SC_TEMPLATE_WORDS=24`, `SC_LOD_WORDS=8`, `SC_INSTANCE_WORDS=24` and encoding enums. CPU twins live in `src/geometry/octree/compression/gpu_types/` and are byte-for-byte packed into `SdfCompressionTable.glsl`.
+Binding-free mirrors of the flat v2 compressed-SDF GPU table (no includes). CPU twins live in `src/geometry/octree/compression/gpu_types/`; the table buffer layout is declared in [`../ssbo/SdfCompressionTable.glsl`](../ssbo/SdfCompressionTable.glsl) and decoded by [`../includes/octree/SdfCompression.glsl`](../includes/octree/SdfCompression.glsl).
+
+| Type | Size | Fields / contract |
+|------|------|-------------------|
+| `SdfCompressedGpuHeader` | 64 B | `magic` (`0x53434750` "SCGP"), `version` (2 for scene tables), `templateCount`, `instanceCount`, `lodCount`, `payloadWordCount`, `payloadOffsetWords`, `flags` (bit 0 active, bit 1 explicit LOD, bit 2 automatic LOD, bit 3 LOD hysteresis, bits 8..15 debug view), `errorBounds` (max/rms/surface displacement/normal degrees), `reserved` (x/y = scene-root count and explicit LOD level as float bit patterns, z = max screen-space error, w = hysteresis band). |
+| `SdfCompressedGpuTemplate` | 96 B | `kind`, `encoding` (`SdfCompressedGpuEncoding` 0..7), `payloadOffsetWords` (relative to `header.payloadOffsetWords`), `payloadWordCount`, `lodOffset`, `lodCount`, `resolution`, `flags`, `errorBounds` (max/rms/surface displacement/conservative error in `w`), `evalInfo` (`x` = GPU eval cost, `y` = Lipschitz estimate), `extra` (`xyz` = localMax, `w` reserved), `localBounds` (`xyz` = localMin, `w` reserved). |
+| `SdfCompressedGpuLod` | 32 B | `level`, `kind` (`SdfCompressedGpuEncoding`), `payloadOffsetWords`, `payloadWordCount`, `maxSdfError`, `rmsSdfError`, `surfaceErrorEstimate`, `gpuEvalCost`. |
+| `SdfCompressedGpuInstance` | 96 B | `templateId`, `lodLevel`, `brushIndex`, `textureType`, `position` (`xyz` world min, `w` = sourceNode), `scale` (`xyz` world-axis extent, `w` = hasMaterialOverride 1/0), `rotation` (normalized `w,x,y,z` quaternion), `materialData` (`data.xy`, `shapeScale.xy`), `hsv` (`rgb`, `w` = `shapeScale.z`). |
+
+Constants: `SC_HEADER_WORDS = 16`, `SC_TEMPLATE_WORDS = 24`, `SC_LOD_WORDS = 8`, `SC_INSTANCE_WORDS = 24`; encodings `SC_ENCODING_DENSE = 0`, `SC_ENCODING_STRUCTURAL = 1`, `SC_ENCODING_FOURIER = 2`, `SC_ENCODING_LOWRANK = 3`, `SC_ENCODING_DECODED_DENSE = 4`, `SC_ENCODING_WAVELET = 5`, `SC_ENCODING_PROGRESSIVE = 6`, `SC_ENCODING_ORIGINAL_TREE = 7`.
+
+Flat table order: header, templates (24 words each), instances (24 words each), LODs (8 words each), optional scene-root records (4 words / 16 B each, appended after the LODs; not declared as a GLSL struct — `SdfCompression.glsl` decodes them with `scWord`), then payload at `header.payloadOffsetWords`.

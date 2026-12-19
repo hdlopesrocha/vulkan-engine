@@ -9,17 +9,17 @@ GLSL sources for the engine. `make shaders` compiles every `.vert`, `.frag`, `.g
 | File / folder | Purpose |
 |---------------|---------|
 | `renderer/` | Per-renderer shader stages, mirrored subsystem for subsystem by [`src/render/scene/`](../vulkan/renderer/); includes the shared fullscreen triangle in `renderer/Fullscreen.vert`. |
-| `computation/` | Compute passes grouped for indirect culling, octree topology, particle physics, procedural materials, vegetation, video and wind. |
-| `includes/` | Shared GLSL helpers: scene bindings, noise, SDF library, weather/sky, solid/vegetation shading and octree raymarch bodies. |
+| `computation/` | Compute passes grouped for indirect culling, octree topology, particle physics, procedural materials, vegetation, video and wind, plus headless octree compressed-SDF probe/validation shaders. |
+| `includes/` | Shared GLSL helpers: scene bindings, noise, SDF library, weather/sky, solid/vegetation shading and octree raymarch bodies (including `includes/octree/SdfCompression.glsl`). |
 | `ubo/` | std140 uniform-block structs, mirroring [`src/render/gpu/ubo/`](../vulkan/ubo/). |
-| `ssbo/` | std430 storage-buffer element structs (`DrawCmd`, `Material`, `WaterParams`) used by the indirect culling pass and the scene bindings. |
+| `ssbo/` | std430 storage-buffer element structs (`DrawCmd`, `Material`, `WaterParams`) and raw tables (`SdfCompressionTable`, `Procedural*`) used by the indirect culling pass and the scene bindings. |
 | `src/core/types/` | Shared structs and enum ids for SDF scenes, smoke/bullets, water, materials and debug instances. |
 | `RenderTargetsWidget.vert` / `.frag` | Fullscreen triangle and depth linearize/preview used by [`src/ui/widgets/RenderTargetsWidget.cpp`](../widgets/RenderTargetsWidget.cpp) (ImGui builds). |
 
 ## Notes
 
-- `make shaders` invokes `glslc --target-env=vulkan1.3 -Ishaders/includes`, falling back to `glslangValidator`; the exact rules and the per-variant defines (`VEG_CAPTURE`, `SDF_VARIANT`, `OCTREE_NO_PROCEDURAL_SDF`) live in the [Makefile](../Makefile).
+- `make shaders` invokes `glslc --target-env=vulkan1.3 -Ishaders/includes`, falling back to `glslangValidator`; the exact rules and the per-variant defines (`VEG_CAPTURE`, `SDF_VARIANT`, `OCTREE_NO_PROCEDURAL_SDF`, `OCTREE_SDF_COMPRESSION`) live in the [Makefile](../Makefile).
 - Includes are resolved relative to the including file, hence the `../../ubo/...` and `../ssbo/...` spellings. Every library file has an include guard.
 - Shared struct headers document their byte offsets and name a CPU twin; both sides must stay in lockstep (the CPU side usually asserts the offsets with `static_assert`).
-- `bin/shaders/` also receives generated variants with no same-named source, such as `renderer/sdf/SdfRendererSurface.frag` and `renderer/vegetation/ImpostorCapture.vert`.
+- `bin/shaders/` also receives generated variants with no same-named source, such as `renderer/sdf/SdfRendererSurface.frag`, `renderer/vegetation/ImpostorCapture.vert` and the octree `*Flat`/`*Compressed` variants (`renderer/octree/OctreeRaymarch*Flat.frag.spv`, `OctreeRaymarch*CompressedFlat.frag.spv`, `OctreeRaymarch*Compressed.frag.spv`). Compressed variants add `OCTREE_SDF_COMPRESSION=1`; `*CompressedFlat` also adds `OCTREE_NO_PROCEDURAL_SDF=1`.
 - Pipeline placement is documented per folder; start with [`computation/`](computation/) and [`includes/`](includes/) for the pass and helper overviews.

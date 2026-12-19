@@ -26,7 +26,7 @@
 
 \title{Advanced Adaptive SDF Octree Compression\\Architecture, Algorithms, GPU Integration and Implementation Report}
 \author{Vulkan Engine}
-\date{18 December 2026}
+\date{19 December 2026}
 
 \begin{document}
 \maketitle
@@ -40,7 +40,7 @@ feature is labelled with one of four statuses:
 \begin{itemize}
 \item \textbf{Pre-existing:} already present before this task.
 \item \textbf{Implemented during this task:} implemented and exercised by the
-  CPU test suite \fpath{tests/sdf_compression_test.cpp} (208 checks, 0 failures)
+  CPU test suite \fpath{tests/sdf_compression_test.cpp} (219 checks, 0 failures)
   or verified to compile.
 \item \textbf{Proposed:} designed here but not implemented or not wired into the
   default runtime path.
@@ -69,9 +69,10 @@ CoW editor and incremental recompression & Implemented & \fpath{SdfCompressionEd
 Compressed serialization & Implemented & \fpath{SdfCompressedSerializer.*} \\
 Per-scene config, UI, scene bundle V7 & Implemented & \fpath{SdfCompressionWidget.*}, \fpath{LocalScene.cpp} \\
 Blender sidecar v2 compression + import & Implemented & \fpath{BlenderExport.cpp}, \fpath{scripts/blender/octree_import.py} \\
-GPU packed table + GLSL evaluation library & Experimental & Table packer and shader probe compile; primary traversal still uses original octree path \\
-Full GPU raymarch dispatch of compressed roots & Proposed / limited & Original node traversal remains authoritative; see \cref{sec:gpu} and \cref{sec:limits} \\
-GPU timing benchmark & Proposed & CPU measurements only; Vulkan GPU timing not measured here \\
+GPU packed table v2 + GLSL evaluation library & Implemented & Native Dense/Structural/Fourier/LowRank/Wavelet/Progressive/OriginalTree evaluation, scene roots and LOD selection \\
+Compressed renderer integration & Implemented & Set~2 binding~2 table, lazy compressed shader variants, primary/shadow/indirect field/normal override with original node table fallback \\
+Live scene/renderer plumbing & Implemented & V7 layer-id mapping, UI analyze publish, host pack/upload, incremental changed-page compressed table transfer \\
+GPU validation and timing benchmark & Implemented & 2808 GPU samples, max error $5.96\times10^{-7}$, failed=0 on RADV Rembrandt; timestamp microbenchmark \\
 \bottomrule
 \end{tabularx}
 \caption{Status of the compression architecture. All claims of implementation
@@ -131,15 +132,21 @@ hash, geometry signature and method id. Instances contain only placement
 (position, rotation quaternion, scale), material override fields and measured
 error bounds; geometry identity never includes placement or material.
 
-The experimental GPU table \code{SdfCompressedGpuTable} flattens this document
-into one word buffer: a 64-byte header, 96-byte template records, 96-byte
-instance records, 32-byte LOD records and a payload word region
+The GPU table \code{SdfCompressedGpuTable} (version 2) flattens one document
+or a merged scene into one word buffer: a 64-byte header, 96-byte template
+records, 96-byte instance records, 32-byte LOD records, optional 16-byte scene
+root records and a payload word region
 (\fpath{src/geometry/octree/compression/gpu_types/}). Exact sizes are pinned by
 \code{static_assert} and mirrored in
 \fpath{shaders/types/SdfCompressionGpu.glsl}. The GLSL buffer declaration lives
 in \fpath{shaders/ssbo/SdfCompressionTable.glsl} (set~2 binding~2) and the
-evaluation library in \fpath{shaders/includes/octree/SdfCompression.glsl},
-compiled by \fpath{shaders/computation/octree/SdfCompressionProbe.comp}.
+evaluation library in \fpath{shaders/includes/octree/SdfCompression.glsl}.
+\code{SdfCompressedGpuEncoding} distinguishes native Dense, Structural,
+Fourier, LowRank, DecodedDense, Wavelet, Progressive and OriginalTree payloads;
+\code{SdfCompressedSceneGpuPacker} merges per-layer documents, rebases
+template/LOD/payload offsets, remaps structural child template ids and writes
+sparse root records (\code{instanceBase}, \code{instanceCount},
+\code{rootInstance}, flags bit0 present/bit1 structural).
 
 \section{Current simplification and compression methods (pre-existing)}
 
@@ -384,29 +391,73 @@ reconstructed field is an exact signed distance function.
 \section{GPU execution architecture}
 \label{sec:gpu}
 
-\textbf{Status: experimental/partial.}
-The CPU packer \code{SdfCompressedGpuPacker} packs headers, templates,
-instances, LOD descriptors and a flat payload word array. Header size 64 B,
-template 96 B, instance 96 B and LOD 32 B are \code{static_assert}-pinned and
-mirrored in \code{shaders/types/SdfCompressionGpu.glsl}. Payload encodings are:
-dense lattice (symbol/original), structural corner+child-id records, sparse
-Fourier terms and low-rank factors; Wavelet/Progressive are marked as decoded
-dense fallback.
+\textbf{Status: implemented and GPU-validated.}
+The CPU packer \code{SdfCompressedGpuPacker} validates each
+\code{SdfCompressedOctree} and packs a version-2 flat table: header 64 B,
+template 96 B, instance 96 B, LOD 32 B and payload words. Native payload
+encodings are dense lattice (Symbol/DecodedDense), structural corner+child-id
+DAG records, sparse Fourier terms, low-rank factors, sparse 3D Haar wavelet
+coefficients, progressive base lattice plus sparse quantized residual layers,
+and exact original source trees. Template local bounds are stored in
+\code{localBounds.xyz=localMin} and \code{extra.xyz=localMax}; spare instance
+channels carry source node, material-override flag and shape scale. A combined
+scene table appends 16-byte root records after the LOD array and stores root
+count/explicit LOD level/max screen-space error/hysteresis band in header
+\code{reserved}; \code{flags} carries active/explicitLod/automaticLod/hysteresis
+and the 8-bit debug-view selector.
 
-The GLSL library \fpath{shaders/includes/octree/SdfCompression.glsl} provides:
-world/local instance transforms, conservative distance scaling, normal
-transformation, dense/Fourier/low-rank/structural evaluators, representation
-dispatch, instance evaluation and \code{scConservativeStep}. It is compiled and
-layout-checked by the standalone compute probe
-\fpath{shaders/computation/octree/SdfCompressionProbe.comp}. The primary
-raymarch shaders still traverse the original 96-byte \code{RaymarchNode} table;
-binding compressed templates into the shipped traversal is intentionally not
-claimed as complete. The original octree path remains the exact fallback and
-is unchanged for all existing scenes.
+\fpath{shaders/includes/octree/SdfCompression.glsl} implements all eight native
+evaluators, world/local instance transforms, conservative minimum-scale
+distance scaling, instance error/Lipschitz bounds, finite-difference normals
+and combined scene-root dispatch with LOD selection
+(\code{scEvaluateSceneRoot}, \code{scEvaluateSceneRootNormal},
+\code{scSelectInstanceLod}). \fpath{shaders/computation/octree/SdfCompressionValidation.comp}
+runs headless GPU validation: mode 0 samples an instance grid, mode 1 samples
+hashed points for timestamp timing and mode 2 dispatches combined scene roots.
+\fpath{tests/sdf_compression_gpu_test.cpp} and
+\fpath{scripts/test_sdf_compression_gpu.sh} validate 2,808 samples across
+Structural/Dense/Fourier/Wavelet/LowRank/Progressive/OriginalTree encodings,
+multi-LOD samples and sparse combined scene roots on RADV REMBRANDT with
+maximum error $5.96046\times10^{-7}$ and zero failures.
+
+\code{OctreeRaymarchRenderer} now binds the flat table at set~2 binding~2. A
+zeroed 64-byte header dummy is bound when compression is inactive so the
+shader-side header validation rejects the dummy without out-of-bounds access.
+Phases built with \code{OCTREE\_SDF\_COMPRESSION} compile as separate lazy
+asynchronous variants (compressed-flat index~2, compressed-procedural index~3;
+trace/shade/water/telemetry) while the original flat/procedural modules remain
+unchanged and are used as the fallback while a compressed variant compiles or
+if it fails. Under that define, \code{RaymarchPrelude.glsl} includes
+\code{SdfCompression.glsl} and overrides the base scalar field and base normal
+in \code{rmBaseFieldExLip}/\code{rmNodeNormal} with the compressed root value,
+error bound and Lipschitz bound, propagating the error bound through
+displacement, CSG and snow clearance. Primary, shadow and compact indirect
+traversals set the active renderer root; the original 96-byte
+\code{RaymarchNode} table still supplies acceleration, materials, displacement
+and exact fallback (points outside every compressed region cube).
+\code{RaymarchShadeBody.glsl} sets the active root for hit resolution and
+routes diagnostic debug views 2--10 to compressed colour overlays while views
+0/1 keep exact original-node or normal compressed shading. Compressed water
+secondary shading is opt-in (\code{VULKAN\_COMPRESSED\_WATER=1}) because the
+duplicated compressed evaluator in the water-only module is very slow to cold
+compile; by default the compressed trace drives water geometry/normals and
+the flat water module handles secondary water shading.
+
+The host packs live scene documents in \code{MyApp::refreshCompressedTable()}
+against the current raymarch root order when the raymarch revision, compressed
+document revision, config revision or root layer ids change, and calls
+\code{OctreeRaymarchRenderer::uploadCompressed()} each frame. Compressed table
+revisions are immutable and shared across frame slots; uploads diff 64 KiB
+pages against the persistent host mirror and device-copy unchanged pages from
+the previous compressed revision before a transfer-to-fragment/compute barrier
+publishes the new table. \code{VULKAN\_SDF\_COMPRESSION=<algorithm|1>}
+provides the same pipeline headlessly after content is ready, with optional
+\code{VULKAN\_SDF\_COMPRESSION\_DEBUG} and
+\code{VULKAN\_SDF\_COMPRESSION\_LOD}.
 
 \section{LOD system}
 
-\textbf{Status: } Implemented during this task (CPU selector and LOD metadata).
+\textbf{Status: } Implemented during this task (CPU selector and LOD metadata; GPU explicit/automatic threshold selection).
 Each template stores \code{SdfTemplateLod} entries with level, representation
 kind, memory cost, measured max/RMS/surface error, normal deviation and GPU
 evaluation cost. \code{SdfLodSelector::projectedPixelError()} converts world
@@ -416,9 +467,14 @@ and instance scale. \code{select()} chooses the coarsest level within
 coarser detail. \code{boundaryConsistent()} conservatively raises neighboring
 regions to the finest adjacent LOD to avoid cracks at shared boundaries.
 Explicit selection is available through \code{explicitLod}/\code{explicitLodLevel};
-automatic selection is configurable. Progressive Wavelet and Progressive
-templates expose independently evaluable detail levels; full crack-free GPU
-boundary validation remains future work.
+automatic selection is configurable. The GPU table stores the same LOD
+descriptors and the shader selects explicit level or the coarsest level whose
+scaled error fits \code{maxScreenSpaceError * pixelWorldSize}; CPU hysteresis
+and boundary consistency are implemented in \code{SdfLodSelector}, while the
+GPU selection is a stateless threshold (no GPU hysteresis/boundary state).
+Wavelet and Progressive templates evaluate independent truncated detail levels
+natively on the GPU (sparse Haar basis / sparse residual layers); full
+crack-free GPU boundary validation remains future work.
 
 \section{Mathematical error guarantees}
 
@@ -459,9 +515,14 @@ once published; editing a shared instance clones its template, leaving other
 instances untouched. \code{recompressRegion()} computes a local subtree source
 view for the dirty node, removes only intersecting region instances, appends
 the newly compressed region templates/instances and retains unaffected instance
-ids and template references; stats are refreshed. Live renderer-side
-incremental upload integration is not wired into the shipped raymarch dispatch
-yet and is documented as a remaining integration step.
+ids and template references; stats are refreshed. The renderer-side compressed
+GPU table upload is incremental separately: a new table revision compares
+64 KiB pages with the persistent host mirror, copies unchanged pages from the
+previous compressed device buffer and transfers only changed pages. Live
+documents are republished from V7 loads, UI "Analyze Active Scene Layers" and
+scene saves; the CPU incremental recompression API is not automatically
+triggered per brush edit (a brush edit still rebuilds the original node table
+and can trigger a scene analyze/save to refresh compressed documents).
 
 \section{Per-scene configuration, export and import}
 
@@ -470,13 +531,25 @@ yet and is documented as a remaining integration step.
 \code{SdfCompressionStats} accessors. The \code{SdfCompressionWidget} panel
 (Scene category) exposes algorithm, preset, quality/error thresholds, algorithm
 parameters, rate-distortion weights, LOD/automatic/explicit/hysteresis controls,
-debug-view selector and numerical statistics, and can analyze active scene
-layers on demand. \code{LocalScene::save()} writes scene bundle V7: after the
+debug-view selector and in-app performance statistics: formatted original/
+compressed bytes and ratio, node/template/instance/symbol counts, max/RMS/
+displacement/normal errors, GPU cost estimate, template/instance/coefficient/
+residual payload breakdown, region counts, every timing field, and a per-layer
+results table from the last analysis. "Analyze Active Scene Layers" also
+publishes the compressed documents and layer ids onto the scene so the host
+packs/uploads the live GPU table; config changes call
+\code{markSdfCompressionChanged()} to bump the compression revision. Its \textbf{Algorithm Benchmark (All Six
+Methods)} section runs the synthetic benchmark for synthetic depth 1--3 and
+shows the measured table (compressed bytes, ratio, templates, instances, symbol
+reuse, errors, GPU cost estimate, CPU ms) for all six methods inside the panel;
+these CPU timings are host-dependent and GPU cost is still an estimate. \code{LocalScene::save()} writes scene bundle V7: after the
 raw Settings blob it writes the compression config block and either zero
 compressed layers or one serialized \code{SdfCompressedOctree} per non-global
 layer when enabled; \code{LocalScene::load()} accepts V1--V7, validates the
 compression config and imported compressed documents, exposes them through
-\code{compressedLayers()} and keeps original octrees as fallback. The Blender
+\code{scene.compressedLayers()}/\code{compressedLayerIds()} mapped from saved
+layer indices to current non-global \code{Layer::Id}s and keeps original
+octrees as fallback. The Blender
 exporter writes sidecar version 2 with a \code{"compression"} block (config +
 measured stats) and the Blender importer \fpath{scripts/blender/octree_import.py}
 was refactored to validate/normalize the block, support CLI
@@ -513,15 +586,28 @@ metadata into Blender scene custom properties.
 \item GPU table packing, header/layout offsets and structural payload encoding;
 \item benchmark execution (all six algorithm rows, finite metrics).
 \end{itemize}
-Result: \textbf{208 checks, 0 failures}. \fpath{scripts/test_sdf_compression.sh}
-also checks the compiled \code{SdfCompressionProbe.comp.spv} shader and
-Python syntax of the refactored Blender importer. The full debug build
-(\code{make -j8 debug}), shader build and handbook build (\code{make docs})
-are verified; see final task status.
+Result: \textbf{219 checks, 0 failures}. \fpath{scripts/test_sdf_compression.sh}
+also checks the compiled probe/validation and compressed renderer SPIR-V
+modules, runs \fpath{scripts/test_sdf_compression_gpu.sh} unless
+\code{SDF_COMPRESSION_SKIP_GPU=1}, and checks Python syntax of the refactored
+Blender importer. GPU validation covers all eight native encodings, multi-LOD
+samples and combined sparse scene roots: \textbf{2,808 samples, max error
+$5.96046\times10^{-7}$, failed=0} on RADV Rembrandt. The headless runtime
+integration hook (\code{VULKAN_SDF_COMPRESSION}) exercises live scene
+document packing, incremental compressed table upload and lazy compressed
+shader variants. On the Test scene (Recursive, debug view 1 Compressed
+Octree) the log shows the compressed GPU table revision, compressed-flat
+trace and shade variants selected, a saved exit screenshot and zero validation
+errors; a Hybrid run with debug view 9 (LOD Level) also rendered validation
+clean. Compressed-flat shading cold compilation measured 176{,}295\,ms on RADV
+Rembrandt in that run (trace cached/reused in later warm-cache runs), which is
+why the variants are lazy/asynchronous and the original fallback stays active
+until ready. The full debug build (\code{make -j8 debug}), shader build,
+handbook build (\code{make docs}) and compression report build are verified.
 
 \section{Benchmark methodology and measured results}
 
-\textbf{Status: } Implemented during this task (CPU benchmark); GPU benchmark proposed.
+\textbf{Status: } Implemented during this task (CPU benchmark and GPU compute microbenchmark).
 \fpath{scripts/bench_sdf_compression.sh} builds
 \fpath{tests/sdf_compression_benchmark.cpp} and writes
 \fpath{logs/sdf-compression/benchmark.log}. The input is identical for every
@@ -556,8 +642,44 @@ explicitness is enabled in the benchmark. Recursive has no repeated subtrees in
 this smooth unique field (73 unique templates, hence $0.58\times$); its exact
 sharing savings are demonstrated on repeated-structure tests and on
 repeated-subtree inputs. Memory/quality metrics are measured from actual
-reconstructed samples; GPU timing is not measured by this CPU benchmark and
-remains a documented gap.
+reconstructed samples. The same CPU measurements are available in-app from
+\code{SdfCompressionWidget}'s \textbf{Run Synthetic Compression Benchmark}
+button and all-algorithm table; the panel also displays the active scene's
+detailed memory/quality/payload/region/timing statistics after analyzing its
+layers.
+
+\subsection{GPU validation and timing microbenchmark}
+\fpath{scripts/test_sdf_compression_gpu.sh --benchmark} dispatches
+\fpath{shaders/computation/octree/SdfCompressionValidation.comp.spv} on RADV
+Rembrandt (AMD Radeon Graphics, \code{timestampPeriod=10 ns}) with 65,536
+hashed local samples per dispatch, 6 repetitions and up to 8 instances per
+document (raw log: \fpath{logs/sdf-compression/gpu_benchmark.log}). These are
+compute-kernel timestamps, not full renderer frame times; ratios are informative
+for relative representation cost, not a frame-time promise.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Algorithm & GPU ms / dispatch & GPU ns / sample eval & Evals measured \\
+\midrule
+Recursive    & 0.013 & 0.20  & 786432 \\
+Symbol       & 0.015 & 0.24  & 786432 \\
+Fourier      & 0.012 & 0.18  & 6291456 \\
+Wavelet      & 5.024 & 76.66 & 786432 \\
+LowRank      & 0.021 & 0.33  & 786432 \\
+Hybrid       & 0.021 & 0.32  & 786432 \\
+Progressive  & 0.127 & 1.94  & 786432 \\
+OriginalTree & 0.013 & 0.20  & 786432 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The native sparse Haar wavelet evaluator is the most expensive on this small
+grid because every coefficient loops over three separable axes; LowRank and
+Progressive are intermediate; structural/OriginalTree/Fourier/dense paths are
+cheap at this scale. Validation error stays at float epsilon for exact
+encodings and within the packed conservative error bound for the compacted
+representations.
 
 \section{Implementation phases and delivered files}
 
@@ -582,12 +704,20 @@ remains a documented gap.
   metadata, screen-space LOD selector with hysteresis and boundary rule.
 \item \textbf{Phase J:} GPU table layout/packer, GLSL evaluation library,
   representation dispatch and conservative stepping compiled through the probe
-  shader; full primary-traversal dispatch remains limited.
+  shader; native Wavelet/Progressive/OriginalTree evaluation and v2 table
+  layout added in Phase M.
 \item \textbf{Phase K:} Copy-on-Write editor, incremental region recompression,
   deterministic validated compressed serialization, scene bundle V7 and
   Blender sidecar/import refactor.
 \item \textbf{Phase L:} per-scene UI widget/statistics, automated CPU tests,
   repeatable CPU benchmark and report with measured results.
+\item \textbf{Phase M:} GPU table v2 native encodings + scene roots + LOD
+  dispatch; combined scene packer; set~2 binding~2 renderer integration with
+  compressed shader variants and primary/shadow/indirect field/normal
+  override; live scene document storage/V7 layer-id mapping/UI publish; host
+  packing and incremental changed-page compressed table upload; diagnostic
+  debug views; GPU validation harness and timestamp microbenchmark; headless
+  runtime hook.
 \end{itemize}
 
 \subsection{Files created}
@@ -613,24 +743,39 @@ Compression subsystem under \fpath{src/geometry/octree/compression/}:
 \code{SdfCompressionBenchmark.*}, plus
 \fpath{gpu_types/SdfCompressedGpuHeader.hpp},
 \fpath{SdfCompressedGpuTemplate.hpp}, \fpath{SdfCompressedGpuLod.hpp},
-\fpath{SdfCompressedGpuInstance.hpp}, \fpath{SdfCompressedGpuTable.*},
-\fpath{SdfCompressedGpuPacker.*}.
+\fpath{SdfCompressedGpuInstance.hpp}, \fpath{SdfCompressedGpuEncoding.hpp},
+\fpath{SdfCompressedGpuSceneRoot.hpp}, \fpath{SdfCompressedGpuTable.*},
+\fpath{SdfCompressedGpuPacker.*}, \fpath{SdfCompressedSceneGpuPacker.*}.
 New shader files: \fpath{shaders/types/SdfCompressionGpu.glsl},
 \fpath{shaders/ssbo/SdfCompressionTable.glsl},
 \fpath{shaders/includes/octree/SdfCompression.glsl},
-\fpath{shaders/computation/octree/SdfCompressionProbe.comp}.
+\fpath{shaders/computation/octree/SdfCompressionProbe.comp},
+\fpath{shaders/computation/octree/SdfCompressionValidation.comp}, plus the
+compiled compressed renderer variants
+\code{OctreeRaymarch*CompressedFlat.frag} and
+\code{OctreeRaymarch*Compressed.frag} for Trace/Shade/WaterShade/Telemetry.
 New UI widget: \fpath{src/ui/widgets/SdfCompressionWidget.hpp/.cpp}.
 Tests/scripts: \fpath{tests/sdf_compression_test.cpp},
 \fpath{tests/sdf_compression_benchmark.cpp},
+\fpath{tests/sdf_compression_gpu_test.cpp},
 \fpath{scripts/test_sdf_compression.sh},
+\fpath{scripts/test_sdf_compression_gpu.sh},
+\fpath{scripts/test_sdf_compression_runtime.sh},
 \fpath{scripts/bench_sdf_compression.sh}.
 Documentation: \fpath{docs/advanced_sdf_compression.tex},
 \fpath{docs/specs/sdf_compression.md}, folder README/API updates.
 
 \subsection{Files modified}
-\fpath{src/world/scenes/Scene.hpp} (per-scene config/stats accessors),
-\fpath{src/world/scenes/LocalScene.hpp/.cpp} (V7 bundle config/compressed layer
-save+load, compressedLayers accessor), \fpath{src/world/scenes/export/BlenderExport.cpp}
+\fpath{src/world/scenes/Scene.hpp/.cpp} (per-scene config/stats revisions and
+compressed document storage), \fpath{src/world/scenes/LocalScene.hpp/.cpp} (V7
+bundle config/compressed layer save+load layer-id mapping),
+\fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp} (set~2
+binding~2, uploadCompressed incremental revisions, compressed shader variants),
+\fpath{shaders/renderer/octree/OctreeRaymarch*.frag} and
+\fpath{shaders/includes/octree/RaymarchPrelude.glsl},
+\fpath{RaymarchShadeBody.glsl}, \fpath{src/app/MyApp.hpp/.cpp} (live pack/upload,
+headless compression hook), \fpath{Makefile} (compressed variant rules),
+\fpath{src/world/scenes/export/BlenderExport.cpp}
 (sidecar v2 compression block), \fpath{scripts/blender/octree_import.py}
 (compression config normalization/validation/CLI/scene props),
 \fpath{src/app/MyApp.hpp} (widget ownership, creation and registration) and
@@ -639,32 +784,35 @@ folder/spec/handbook documentation indexes.
 \section{Known limitations and remaining work}
 \label{sec:limits}
 \begin{itemize}
-\item \textbf{GPU traversal integration:} the compressed GPU table, packer,
-  GLSL evaluation library and probe shader are implemented and compiled, but
-  the shipped \code{OctreeRaymarchRenderer}/\code{RaymarchPrelude} primary
-  traversal has not been switched to dispatch compressed instances. The
-  original node table remains authoritative and exact; no claim of complete
-  GPU template traversal is made.
-\item \textbf{Wavelet/progressive GPU evaluation:} GPU packing reconstructs
-  dense lattices for these kinds; direct sparse Haar/residual shader evaluation
-  is not implemented.
-\item \textbf{Live runtime scene/renderer plumbing:} scene save/load V7 and
-  Blender export/import store/validate compression configs and compressed
-  documents, and the UI can analyze layers; the renderer still renders from the
-  original octrees, and incremental recompression is a tested CPU API rather
-  than a live GPU upload path.
-\item \textbf{GPU benchmarking:} only CPU memory/error/time measurements are
-  recorded here; Vulkan frame time/evaluation cost benchmarks for the new
-  representations remain to be measured.
+\item \textbf{Traversal model:} compressed GPU evaluation is a scalar
+  field/normal override inside the original node-table traversal. The node
+  table still supplies acceleration, material/UV payloads, displacement/CSG/snow
+  and exact fallback; there is no independent compressed spatial hierarchy or
+  fully material-compressed traversal.
+\item \textbf{Live recompression:} documents are rebuilt on V7 load, UI
+  analysis and save; brush edits do not automatically invoke
+  \code{SdfCompressionEditor::recompressRegion} or push a new compressed table.
+  The live compressed-table upload itself is incremental (changed 64 KiB pages
+  copied/staged, unchanged pages device-copied).
+\item \textbf{Normals and seams:} compressed normals use finite differences of
+  the reconstructed template; crack-free GPU LOD seam validation and automatic
+  GPU boundary-consistent LOD merging are not implemented (CPU selector has
+  boundary consistency/hysteresis; GPU selection is threshold-based).
+\item \textbf{Compressed water secondary shading:} opt-in via
+  \code{VULKAN\_COMPRESSED\_WATER=1}; by default water geometry/normals come
+  from the compressed trace while secondary water shading uses the flat water
+  module. Cold compilation of compressed renderer variants is expensive on
+  RADV (minutes; lazy/async with original fallback until ready).
+\item \textbf{GPU benchmarking:} the timestamp microbenchmark measures compute
+  kernel evaluation, not end-to-end frame time; CPU timings remain
+  host-dependent. Full scene frame-time A/B of compressed vs original across
+  the reference scenes is not part of the automated suite.
 \item \textbf{Surface displacement/error:} surface displacement is a sampled
   gradient-projected estimate; bidirectional Hausdorff/topology-change
   detection and exact non-uniform SDF correction are not implemented.
 \item \textbf{Symbol parameterization:} matching supports scale drift within
   tolerance and canonical symbols; arbitrary learned shape parameters are not
   implemented.
-\item \textbf{Boundary continuity:} conservative finer-LOD boundary selection
-  is implemented, but full crack-free GPU LOD seam validation is not yet
-  covered by automated GPU tests.
 \end{itemize}
 
 \end{document}

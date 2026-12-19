@@ -90,3 +90,25 @@ scene loading.
   the descriptor is `O_CLOEXEC` so spawned helpers (Blender, sound scripts)
   cannot keep it alive.
   If the lock file cannot be created the app logs a warning and starts anyway.
+- **Compressed SDF GPU table host path.** `MyApp::refreshCompressedTable(frameIndex)`
+  runs after `upload()` each ready frame. It maps the active scene's live
+  compressed layer documents (keyed by `Layer::Id`) to the current raymarch
+  root order and packs one combined table through
+  `SdfCompressedSceneGpuPacker::pack()`. It packs a new word buffer and
+  increments the compressed table version only when a change key changes:
+  raymarch table version, `compressedDocumentRevision()`,
+  `sdfCompressionRevision()`, remote flag and the raymarch root layer ids; then
+  it calls `OctreeRaymarchRenderer::uploadCompressed()` every ready frame,
+  which reuses the matching revision when unchanged. Logs
+  `[raymarch] compressed GPU table revision ...`. `clearCompressedTable()`
+  clears the host state and uploads empty words to every frame slot on scene
+  reset/tab switch.
+  Headless hook: `VULKAN_SDF_COMPRESSION=<algorithm name|1>` (with
+  `VULKAN_SDF_COMPRESSION=0`/unset disabled) compresses every non-global layer
+  once after content is ready, stores the aggregate stats, publishes the
+  documents via `Scene::setCompressedLayerDocuments()` and enables the config;
+  `1` keeps the default config algorithm (Hybrid). Optional
+  `VULKAN_SDF_COMPRESSION_DEBUG=<view name|index>` selects the debug view
+  (unknown names warn and keep the current view) and
+  `VULKAN_SDF_COMPRESSION_LOD=<level>` forces explicit LOD when `level >= 0`
+  (sets `explicitLod`, clears `automaticLod` and stores `explicitLodLevel`).

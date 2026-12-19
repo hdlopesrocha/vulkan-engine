@@ -33,17 +33,30 @@ limitations, and [`API.md`](API.md) for exact public signatures.
 | `SdfCompressionEditor.*` | Copy-on-Write template editing and incremental dirty-region recompression. |
 | `SdfCompressedSerializer.*` | Deterministic versioned `SDFCMP01` binary codec with validation. |
 | `SdfCompressionBenchmark*.*` | Repeatable CPU benchmark harness for all algorithms. |
-| `gpu_types/` | 64/96/96/32-byte GPU table mirrors and flat word packer (`SdfCompressedGpuTable`, `SdfCompressedGpuPacker`). |
+| `gpu_types/` | 64/96/96/32-byte GPU table mirrors, 16-byte scene-root records and flat word packers (`SdfCompressedGpuTable`, `SdfCompressedGpuPacker`, `SdfCompressedSceneGpuPacker`); version 2 table with native Wavelet/Progressive/OriginalTree payloads. |
 
 Shader-side counterparts: `shaders/types/SdfCompressionGpu.glsl`,
 `shaders/ssbo/SdfCompressionTable.glsl`,
-`shaders/includes/octree/SdfCompression.glsl` and the compile probe
-`shaders/computation/octree/SdfCompressionProbe.comp`.
+`shaders/includes/octree/SdfCompression.glsl`, the compile probe
+`shaders/computation/octree/SdfCompressionProbe.comp` and the validation
+compute shader `shaders/computation/octree/SdfCompressionValidation.comp`.
 
 Notes:
-- The original octree and `OctreeRaymarchNode` traversal remain the exact
-  authoritative fallback; the compressed GPU shader library is experimental and
-  not yet wired into the primary raymarch dispatch (see report limitations).
+- The compressed field/normal override is active in the compressed shader
+  variants (`OCTREE_SDF_COMPRESSION`) during primary, shadow and indirect
+  traversal; the shader library evaluates all native encodings (dense,
+  structural, Fourier, low-rank, sparse wavelet, sparse progressive residual
+  layers and exact original source trees), selects per-instance LODs and
+  dispatches combined scene roots with conservative structural clamping. The
+  original octree and `OctreeRaymarchNode` table remain the acceleration,
+  material and exact-fallback source (and are authoritative for debug view 0).
 - Per-scene selection is exposed by `SdfCompressionWidget`, persisted in scene
-  bundle V7 and exported in the Blender sidecar v2; scene loading retains the
-  original octree streams as fallback.
+  bundle V7 and exported in the Blender sidecar v2. Analyzed documents are
+  published to the active `Scene` by layer id, packed by
+  `SdfCompressedSceneGpuPacker` in raymarch root order and uploaded to
+  `OctreeRaymarchRenderer`; scene loading retains the original octree streams
+  as fallback.
+- Remaining limitations: normals come from approximate finite differences of
+  the reconstructed field, there is no automated cross-instance seam validation,
+  and the GPU timing microbenchmark measures isolated compute evaluation with
+  timestamp queries rather than end-to-end raymarch frame time.

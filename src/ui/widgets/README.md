@@ -57,6 +57,12 @@ queues the existing deferred `requestGenerate` path; Reset to Defaults only
 resets the draft. The widget is not a global settings panel and has no effect
 on Dynamic Materials.
 
+The default-open **Performance Stats** panel also shows a compact SDF
+compression summary for the active scene (ratio, original/compressed KiB,
+templates/instances/symbols/reuse, CPU ms, max/RMS error and GPU cost estimate)
+whenever analysis stats exist, with a pointer to the detailed SDF Compression
+panel.
+
 `Widget` also exposes an availability flag (`isAvailable()`/`setAvailable()`)
 independent of user visibility; `WidgetManager` skips unavailable widgets in
 rendering and in the Panels menu.
@@ -67,7 +73,22 @@ rendering and in the Panels menu.
 `SdfCompressionConfig` (enabled, algorithm, quality preset, error/displacement/
 normal/RMS thresholds, sampling density/depth, per-algorithm parameters,
 optimizer weights, LOD/automatic/explicit/hysteresis/debug view) and shows
-`SdfCompressionStats` (original/compressed bytes, ratio, templates, instances,
-symbol reuse, max/RMS errors, surface displacement, normal deviation, GPU cost).
-"Analyze Active Scene Layers" runs `SdfCompressionEngine` over non-global layers
-and updates the stats on demand.
+the full `SdfCompressionStats` performance breakdown in-app: formatted original/
+compressed bytes and ratio, source/surface/compressed node counts, templates,
+instances, symbol count/reuse, max/RMS SDF error, surface displacement, normal
+deviation, GPU cost estimate, payload bytes (templates/instances/coefficients/
+residuals), region counts, total/phase timings (hashing, candidate search,
+symbol, Fourier, wavelet, low-rank, optimization, serialization/deserialization)
+and a per-layer results table from the last scene analysis.
+"Analyze Active Scene Layers" runs `SdfCompressionEngine` over non-global layers,
+updates the aggregate/per-layer stats and publishes the analyzed documents into
+the active scene via `Scene::setCompressedLayerDocuments()` (keyed by
+`Layer::Id`) so the host packs and uploads the live compressed GPU table; the
+original octrees remain the exact fallback. Config edits call
+`Scene::markSdfCompressionChanged()`, sanitizing the config and bumping
+`sdfCompressionRevision()` so the renderer repacks/re-uploads the GPU table.
+The **Algorithm Benchmark (All Six Methods)** section runs the synthetic
+benchmark in-app for a selectable octree depth (1–3) and displays a measured
+table (compressed bytes, ratio, templates, instances, symbol reuse, max/RMS
+error, displacement, GPU cost estimate, CPU ms) for Recursive, Symbol, Fourier,
+Wavelet, LowRank and Hybrid.

@@ -77,6 +77,7 @@ ADR-22 & \statusExperimental & Shared Virtual SDF Octree (SVSO) is an opt-in, de
 ADR-23 & \statusCurrent & A headless POSIX HTTP/WS agent server with queued render-thread commands and chunk streaming; tiled scene windows give each pane an independent \code{SceneViewRenderer}. & \fpath{src/server/}, \fpath{src/app/controllers/AgentController}, \fpath{src/render/passes/sceneview/}. \\
 ADR-24 & \statusCurrent & Folder README/API files are local truth; this definitive LaTeX handbook is the cross-cutting illustrated explanation; generated figures and AI concept art are separated by provenance. & \fpath{docs/handbook/}, \fpath{docs/README.md}, \fpath{AGENTS.md}. \\
 ADR-25 & \statusCurrent & Verification combines CPU mirrors, GPU numerical Lipschitz validation, validation-clean headless captures, deterministic cameras/frame windows and preserved logs; unmeasured claims are not reported. & \fpath{tests/}, \fpath{scripts/}, \cref{chap:validation,chap:performance}. \\
+ADR-26 & \statusCurrent & Adaptive multi-representation SDF compression (recursive structural DAG, Symbol/Fourier/Wavelet/LowRank/Progressive, Hybrid optimizer) with a v2 GPU table evaluated through a compressed field/normal override inside the original node-table traversal, live scene document publish, incremental changed-page upload and diagnostic views. & \fpath{src/geometry/octree/compression/}, \fpath{shaders/includes/octree/SdfCompression.glsl}, \fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp}, \fpath{docs/specs/sdf_compression.md}. \\
 \bottomrule
 \end{longtable}
 
@@ -540,6 +541,32 @@ camera, frame window and missing cells; stale or debug-only numbers are not
 promoted as current release performance. \textbf{Evidence:}
 \fpath{tests/}, \fpath{scripts/}, \fpath{logs/README.md},
 \cref{chap:validation,chap:performance}.
+
+\paragraph{ADR-26 --- Adaptive SDF octree compression uses a GPU field override over the exact node path (\statusCurrent).}
+\textbf{Context:} repeated octree subtrees and smooth regions waste raymarch
+node and payload memory; replacing the exact node traversal outright would
+risk material/displacement/CSG parity and remove the exact fallback.
+\textbf{Decision:} keep immutable placement-independent templates plus
+spatial instances compressed by Recursive/Symbol/Fourier/Wavelet/LowRank/
+Progressive/Hybrid candidates with measured error/Lipschitz metadata; pack
+them into a v2 flat GPU table with sparse scene-root records and native
+Wavelet/Progressive/OriginalTree evaluation; compile lazy
+\code{OCTREE_SDF_COMPRESSION} shader variants that override base field and
+normal sampling in primary/shadow/indirect traversal while the original
+96-byte node table still supplies acceleration, materials, displacement/CSG/
+snow and exact fallback. Scene documents are owned by \code{Scene} keyed by
+\code{Layer::Id}, published from V7 load/UI analysis/save and uploaded as
+immutable compressed revisions with 64 KiB changed-page transfers. Original
+flat/procedural shader variants and node path stay default when compression
+is disabled. \textbf{Consequences:} compression is opt-in per scene; compressed
+normals are finite-difference approximations; GPU LOD selection is stateless
+threshold selection (CPU selector has hysteresis/boundary consistency); water
+secondary compressed shading is opt-in because of cold-compile cost; brush
+edits do not automatically recompress documents; compressed field evaluation is
+not a standalone compressed spatial acceleration structure. \textbf{Evidence:}
+\fpath{tests/sdf_compression_test.cpp} (219 checks), \fpath{tests/sdf_compression_gpu_test.cpp}
+(2808 GPU samples, max error $5.96\times10^{-7}$, failed=0),
+\fpath{docs/advanced_sdf_compression.tex}, \fpath{docs/specs/sdf_compression.md}.
 
 \section{Retired and rejected approaches}
 

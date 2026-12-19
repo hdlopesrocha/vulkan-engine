@@ -99,10 +99,51 @@ Packed pool element layout — 64 B `Vertex`, 4 x `vec4` ([`Vertex.hpp`](../../.
 
 ## `SdfCompressionProbe.comp`
 
-Compile-level probe for the experimental compressed-SDF GPU evaluation
-library (`shaders/includes/octree/SdfCompression.glsl`): includes the library,
-reads the flat compressed table at set 2 binding 2, evaluates one instance per
-invocation and writes `scConservativeStep(distance, header.errorBounds.x, 1.0)`
-to a probe output buffer. Its SPIR-V artifact is checked by
-`scripts/test_sdf_compression.sh`; it is not attached to the shipped raymarch
-renderer.
+Compile-level probe for the compressed-SDF GPU evaluation library
+(`shaders/includes/octree/SdfCompression.glsl`): local size `64 x 1 x 1`,
+set 0 binding 0 `writeonly buffer SdfCompressionProbeOut { float probeValues[]; }`
+(one float per invocation), no push constant. Includes the library (which
+reads the flat table at set 2 binding 2), evaluates one instance per
+invocation (`idx % max(instanceCount, 1)` at `vec3(0.0)`) and writes
+`scConservativeStep(distance, header.errorBounds.x, 1.0)`. Its SPIR-V artifact
+is checked by `scripts/test_sdf_compression.sh`; it is not attached to the
+shipped raymarch renderer.
+
+## `SdfCompressionValidation.comp`
+
+Headless GPU validation/benchmark probe for the packed compressed scene table
+(including combined scene-root dispatch). Local size `64 x 1 x 1`.
+
+Bindings and push constant:
+
+| Item | Declaration |
+|------|-------------|
+| Set 0 binding 0 | `layout(std430, set = 0, binding = 0) writeonly buffer SdfCompressionProbeOut { float probeValues[]; };` — one output float for `gl_GlobalInvocationID.x` |
+| Push constant (16 B) | `layout(push_constant) uniform SdfCompressionProbePush { uint instanceId; uint gridN; int lodLevel; uint mode; } pc;` (offsets 0, 4, 8, 12) |
+
+Includes `octree/SdfCompression.glsl` (which declares set 2 binding 2
+`SdfCompressionTable`; the probe itself binds only set 0 binding 0 output).
+
+Modes:
+- `pc.mode == 0`: deterministic grid samples of instance `pc.instanceId` at
+  local points `(vec3(x,y,z) + 0.5) / max(gridN,1)` (x fastest, then y, then
+  z), transformed to world via `scLocalToWorld()` and evaluated with
+  `scEvaluateInstanceAtLod(pc.instanceId, world, pc.lodLevel)`.
+- `pc.mode == 1`: hashed timing samples of the same instance at hashed
+  `[0,1]^3` local points, evaluated with `scEvaluateInstanceAtLod(..., pc.lodLevel)`.
+- `pc.mode == 2`: combined scene-root dispatch validation; `pc.instanceId`
+  carries the renderer root index. Requires valid header and
+  `rootIndex < scSceneRootCount()`; reads the root's scene-root record
+  (`scSceneRootWordBase(header) + rootIndex * 4`), requires present flag bit 0,
+  selects the structural `rootInstance` when flag bit 1 is set or
+  `instanceBase` otherwise, maps the local sample through that instance, and
+  evaluates the root via `scEvaluateSceneRoot(rootIndex, world, 1.0, value,
+  lip, err, usedInst)`. Writes the returned value.
+
+`pc.mode` 0/1 reject out-of-range `instanceId`; mode 2 rejects invalid
+headers/roots/instances; every invalid case writes `SC_INF`
+(`1.0e30`). The mode-0/1/2 outputs are compared against the CPU
+`SdfCompressedOctree::evaluateInstance` reference by
+`tests/sdf_compression_gpu_test.cpp` (run through
+`scripts/test_sdf_compression_gpu.sh`); the GPU test also drives the optional
+timestamp benchmark. The shader is not dispatched by the raymarch renderer.

@@ -47,4 +47,8 @@ Per-scene selection and quality policy fields: `enabled`, `algorithm`, `preset`,
 - `class SdfCompressionBenchmark`: `makeSyntheticSourceTree()`, `runOnSource()`, `runSynthetic()`, `formatTable()`.
 
 ## GPU packing (`gpu_types/`)
-- `struct SdfCompressedGpuHeader` (64 B), `SdfCompressedGpuTemplate` (96 B), `SdfCompressedGpuInstance` (96 B), `SdfCompressedGpuLod` (32 B), `SdfCompressedGpuTable` (`serializeWords()`, `valid()`, `memoryBytes()`), `class SdfCompressedGpuPacker` (`static pack(const SdfCompressedOctree&)`).
+- `enum class SdfCompressedGpuEncoding : uint32_t { Dense=0, Structural=1, Fourier=2, LowRank=3, DecodedDense=4, Wavelet=5, Progressive=6, OriginalTree=7, Count=8 }`; `sdfCompressedGpuEncodingName()`.
+- `struct SdfCompressedGpuHeader` (64 B), `SdfCompressedGpuTemplate` (96 B), `SdfCompressedGpuInstance` (96 B), `SdfCompressedGpuLod` (32 B), `struct SdfCompressedGpuSceneRoot` (16 B: `instanceBase`, `instanceCount`, `rootInstance`, `flags` bit 0 present / bit 1 structural root).
+- `struct SdfCompressedGpuTable`: `header`, `templates`, `instances`, `lods`, `roots`, `payload`; `expectedPayloadOffsetWords()` includes roots, `valid()` includes roots, `serializeWords()` appends roots after LODs and before payload; table version 2.
+- `class SdfCompressedGpuPacker`: `static SdfCompressedGpuTable pack(const SdfCompressedOctree&)` — native Structural/Dense/Fourier/LowRank/Wavelet/Progressive/OriginalTree payloads (DecodedDense fallback).
+- `class SdfCompressedSceneGpuPacker`: `static SdfCompressedGpuTable pack(const std::vector<const SdfCompressedOctree*>& documents, const std::vector<uint32_t>& rootIndices, uint32_t rootCount, const SdfCompressionConfig& config)` — sparse root records, template/LOD/payload offset rebasing, structural child template-id remapping, header flags (active/explicitLod/automaticLod/hysteresis/debugView) and `reserved` (rootCount, explicitLodLevel, maxScreenSpaceError, hysteresisBand) metadata.

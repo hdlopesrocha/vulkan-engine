@@ -4,6 +4,11 @@ Application-level controllers composed by `MyApp`: deterministic benchmark camer
 
 ## Classes
 
+### `MyApp` compressed-table host hooks (`MyApp.hpp`)
+
+- `void refreshCompressedTable(uint64_t frameIndex)` — after `upload()`, maps the active scene's compressed layer documents (`Scene::compressedLayers()` + `compressedLayerIds()`) to the current raymarch root order by `Layer::Id` and packs a combined `SdfCompressedGpuTable` via `SdfCompressedSceneGpuPacker::pack(docPtrs, rootIndices, min(layerRoots.size(), 256), config)`. Packs a new version only when the change key changes: `raymarchTable_.version`, `Scene::compressedDocumentRevision()`, `Scene::sdfCompressionRevision()`, remote flag and root layer ids; `OctreeRaymarchRenderer::uploadCompressed(frameIndex, words, version)` is called every ready frame and reuses the matching revision when unchanged. The one-shot headless hook `VULKAN_SDF_COMPRESSION=<algorithm name|1>` compresses every non-global layer after content is ready, records stats and publishes documents; optional `VULKAN_SDF_COMPRESSION_DEBUG=<view name|index>` and `VULKAN_SDF_COMPRESSION_LOD=<level>` select the debug view and explicit LOD. Logs `[raymarch] VULKAN_SDF_COMPRESSION=...` and `[raymarch] compressed GPU table revision ...`.
+- `void clearCompressedTable()` — clears the host packing state and uploads empty words to all `MAX_FRAMES_IN_FLIGHT` renderer slots on scene reset and tab switch.
+
 ### Extracted MyApp controllers
 
 These modules were moved out of `src/app/MyApp.cpp` to keep the entry point an
