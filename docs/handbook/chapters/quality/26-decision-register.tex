@@ -588,8 +588,9 @@ clears because derivative helper lanes can read neighbouring miss texels, keep
 traversal counters compiled only into the telemetry module, hash the actual
 \code{SkyUniform} bytes for the probe cache, and deduplicate the cloud puff SDF.
 \textbf{Consequences:} all changes are individually switchable and A/B
-testable without rebuilding; trace guards rise to 350/610\,kB (measured
-347,936/607,548\,B); compact hit-record formats, \code{DONT\_CARE} clears,
+testable without rebuilding; trace guards are 352,000/612,000\,B (measured 346,412/611,716\,B after the
+20 December per-subtype material/water-lobe split; 347,936/607,548\,B at the
+original ADR snapshot); compact hit-record formats, \code{DONT\_CARE} clears,
 tile-based root lists, Hi-Z vegetation/tree culling, wavefront/subgroup
 traversal, temporal caches and alternative SDF hierarchies remain deferred
 pending measured benefit. \textbf{Evidence:}

@@ -78,10 +78,11 @@ float videoTestField(vec3 p, in VideoBumpParams bump, int slot, float albedoLod)
 }
 
 void main() {
-    const MaterialNamed mat = materialNamed(materials[pc.params.y]);
+    const MaterialSurfaceNamed mat = materialSurfaceNamed(materials[pc.params.y]);
+    const MaterialVideoBumpNamed bumpMat = materialVideoBumpNamed(materials[pc.params.y]);
     // Material-independent bump controls are decoded and clamped once; the
     // march and the normal reconstruction below never re-read the material.
-    const VideoBumpParams bump = videoBumpParams(mat);
+    const VideoBumpParams bump = videoBumpParams(bumpMat);
     const int slot = pc.params.x;
     const float spatialScale = bump.spatialScale;
     // The geometry march samples a stable LOD averaging ~10% of the material

@@ -572,7 +572,10 @@ layers: two golden-angle showcase rings south of the origin in front of the
 default camera plus a Fibonacci-disc scatter filtered by map bounds, rock
 exclusion radii, slope (\code{normal.y >= 0.86}), height band and a 13 m
 minimum spacing. Each spot stamps one whole-plant capsule union into its
-layer's octree through \code{TreeHandler::applyToOctree()} and shares one
+layer's octree through \code{TreeHandler::applyToOctree(..., glm::vec2 uvScale)}
+(default 0.01 keeps the historical 100 m texture cycle; Open World sets
+\code{BuildSettings::treeUvScale = OpenWorldLoader::kTextureUvScale = 1.0} for a
+real-world 1 m cycle on branch SDF nodes) and shares one
 per-layer leaf-card template, layer tint and 48-byte transforms; every layer
 gets one shared twelve-by-four impostor atlas with an impostor hand-off
 distance of 65 m. \code{app::VegetationSampler} skips plant roots

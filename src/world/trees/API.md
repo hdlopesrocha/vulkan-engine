@@ -37,7 +37,7 @@ Owns one generated tree and turns its skeleton into octree geometry.
 - `const std::vector<TreeNode>& nodes() const` — generated skeleton nodes.
 - `std::vector<TreeSegment> segments() const` — one segment (parent to child) per non-root node, with both radii.
 - `TreeGeometry buildGeometry(const Transformation& model) const` — collects every non-degenerate branch segment as one tapered capsule and returns the complete tree as one multi-input union plus its single AABB. `params.meshMinSize` sets the radius floor exactly as the stamp does.
-- `void applyToOctree(Octree& octree, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, const Transformation& model, int materialIndex, const Simplifier& simplifier) const` — builds the complete `TreeGeometry` and stamps it with one `Octree::apply`; the complete tree is applied at most once. The tree SDF is branches only; leaves are instanced cards.
+- `void applyToOctree(Octree& octree, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, const Transformation& model, int materialIndex, const Simplifier& simplifier, glm::vec2 uvScale = glm::vec2(0.01f)) const` — builds the complete `TreeGeometry` and stamps it with one `Octree::apply`; the complete tree is applied at most once. `uvScale` is passed to the `TriplanarMappingPainter` for the stamped tree vertices (`0.01` keeps the historical 100 m cycle; Open World passes `1.0` for a 1 m cycle). The tree SDF is branches only; leaves are instanced cards.
 
 ### `TreeGeometry` (`TreeGeometry.hpp`)
 

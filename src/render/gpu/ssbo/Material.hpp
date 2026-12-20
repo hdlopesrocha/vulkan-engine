@@ -4,7 +4,8 @@
 
 // Packed material data (canonical shared layout; mirrors the GLSL Material in
 // shaders/ssbo/Material.glsl — same name, field order and offsets). Uploaded
-// verbatim as the materials palette; shaders read it through MaterialNamed.
+// verbatim as the materials palette; shaders read it through the split
+// MaterialMappingNamed/MaterialSurfaceNamed/MaterialDisplacementNamed/MaterialPatternNamed/MaterialVideoBumpNamed views.
 struct Material {
     glm::vec4 materialFlags;   // .x = skipEnvMap, .y = geometric Voronoi cells, .z = ambientFactor, .w = SecondarySdfOperation
     glm::vec4 mappingParams;   // x = mappingEnabled (0/1), y = tessLevel, z = invertHeight (0/1), w = tessHeightScale
@@ -40,14 +41,14 @@ struct Material {
     // x = capped-cylinder flag (0/1), y = blend-ramp world offset,
     // z = blend-ramp world length (0 = one repeat), w = CPU-precomputed
     // conservative Lipschitz bound of the scalar pattern displacement
-    // (MaterialNamed::patternDisplacementLip).
+    // (MaterialPatternNamed::patternDisplacementLip).
     glm::vec4 patternOptionsParams;
     // Smooth blend: x = target pattern id (0 = none, 5..13 = solid),
     // y = blend [0..1], z = easing [0..1], w = ramp [0..1].
     glm::vec4 patternBlendParams;
     // Target dimensions: x = radius/circumradius, y = height, z = top radius,
     // w = CPU-precomputed conservative Lipschitz bound of the raw secondary
-    // SDF field (MaterialNamed::secondaryCsgLip). World units for x..z.
+    // SDF field (MaterialPatternNamed::secondaryCsgLip). World units for x..z.
     glm::vec4 patternTargetShapeParams;
     // Albedo-derived video bump/carving (Video Textures widget). x = enabled
     // (0/1), y = VideoBumpExtractionMode, z = VideoBumpTransform,

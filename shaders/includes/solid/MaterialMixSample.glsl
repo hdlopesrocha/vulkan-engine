@@ -180,7 +180,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                         buv = bsm.uv * uvScale * bc.scale;
                 }
             }
-            const MaterialNamed bmat = materialNamed(materials[brushBaseIndex(bc.material)]);
+            const MaterialSurfaceNamed bmat = materialSurfaceNamed(materials[brushBaseIndex(bc.material)]);
             // Procedural materials use their live 3D SDF relief field as the
             // bump gate; loaded materials keep the height-array fetch. The
             // flat shader variant evaluates the baked height layer for all.
@@ -202,7 +202,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         for (int i = 0; i < mixResult.count; ++i) {
             const float d = (bumpHeights[i] - lowest) / span;
             const float t = smoothstep(region.x - region.y, region.x + region.y, d);
-            const MaterialNamed cmat = materialNamed(materials[brushBaseIndex(mixResult.contributions[i].material)]);
+            const MaterialSurfaceNamed cmat = materialSurfaceNamed(materials[brushBaseIndex(mixResult.contributions[i].material)]);
             const float ownWidth = clamp(cmat.bumpMixTransition, 0.01, 1.0);
             const float shaped = smoothstep(0.5 - ownWidth, 0.5 + ownWidth, t);
             weights[i] = mixResult.contributions[i].weight *
@@ -324,7 +324,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         result.roughnessAOParams += mat.roughnessAOParams * cw;
         result.specularParams += mat.specularParams * cw;
         result.mappingEnabled += mat.mappingParams.x * cw;
-        float reflStrength = materialNamed(mat).reflectionStrength;
+        float reflStrength = materialSurfaceNamed(mat).reflectionStrength;
         if (p3) {
             // Procedural water: puddles are near-mirror reflectors, wet films
             // add a softer Fresnel sheen. The marched CSG hit normal is the
@@ -339,7 +339,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             result.wet += clamp(procWet, 0.0, 1.0) * cw;
             result.metallic += clamp(procMetallic, 0.0, 1.0) * cw;
         }
-        if (materialNamed(mat).kind == 3) result.foliageWeight += cw;
+        if (materialSurfaceNamed(mat).kind == 3) result.foliageWeight += cw;
 
         if (cw > selectedDominantWeight) {
             selectedDominantWeight = cw;

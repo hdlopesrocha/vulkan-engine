@@ -171,7 +171,7 @@ march. A spatial blend adds `|dB - dA| * dt/ds` to the field gradient.
 (`1 + 4*repeat*(1.5*ramp/rampLength)` for the secondary field and the
 smoothstep/chain bound for the displacement mask) and packs them into the
 reserved `Material::patternTargetShapeParams.w` /
-`patternOptionsParams.w` slots, decoded as `MaterialNamed::secondaryCsgLip` /
+`patternOptionsParams.w` slots, decoded as `MaterialPatternNamed::secondaryCsgLip` /
 `patternDisplacementLip` and copied into `RmDisplacement` by
 `rmDisplacementParams()`. `rmSecondaryStepScale()` remains available as the
 legacy helper. The march now uses the same conservative
@@ -227,10 +227,10 @@ star approximation is substituted.
 - `rmBlendAmount` for easing and the spatial ramp;
 - `rmBlendPatternShape` and `rmBlendPatternDisplacement` for the Displace path;
 - a blend branch in `rmSecondarySdf` for Union/Intersection/Subtraction;
-- `rmShapeWavelength`, `rmSecondaryStepScale`, `rmSecondaryCellBoundaryDistance` and the CPU-precomputed `MaterialNamed::secondaryCsgLip` / `patternDisplacementLip` bounds (through `RmDisplacement`) for conservative bounds;
+- `rmShapeWavelength`, `rmSecondaryStepScale`, `rmSecondaryCellBoundaryDistance` and the CPU-precomputed `MaterialPatternNamed::secondaryCsgLip` / `patternDisplacementLip` bounds (through `RmDisplacement`) for conservative bounds;
 - the star constants and `rmStarIcosahedronSdf`.
 
-`shaders/types/MaterialNamed.glsl`, `shaders/ssbo/Material.glsl`,
+`shaders/types/MaterialPatternNamed.glsl` (with the other split `Material*Named` views), `shaders/ssbo/Material.glsl`,
 `src/render/gpu/ssbo/Material.hpp`, `src/render/gpu/resources/MaterialManager.cpp` and
 `shaders/includes/SceneBindings.glsl` carry the new fields. The destination id
 is `0` when blending is disabled.
@@ -421,9 +421,9 @@ primary envelope and does not exhibit that fill.
 | `src/core/types/MaterialProperties.hpp`, `src/geometry/sdf/brush/BrushEntry.hpp` | authoring fields |
 | `src/render/gpu/ssbo/Material.hpp`, `shaders/ssbo/Material.glsl` | packed material, now 320 bytes (the later video bump/carving blocks are appended) |
 | `src/render/gpu/resources/MaterialManager.cpp` | CPU -> GPU packing |
-| `shaders/types/MaterialNamed.glsl`, `shaders/includes/SceneBindings.glsl` | named material view |
+| `shaders/types/MaterialPatternNamed.glsl`, `shaders/includes/SceneBindings.glsl` | named material views (patterns/bounds) |
 | `shaders/includes/octree/DisplacementField.glsl` | shape fields, blend math, star SDF, bounds |
-| `shaders/includes/octree/RaymarchPrelude.glsl` | camera/shadow marches, CSG step and cross-node hit |
+| `shaders/includes/octree/RaymarchPrelude.glsl` + per-operation `RaymarchField/RootSchedule/Refine/HitAccept/Primary/Shadow/...` headers | camera/shadow/secondary marches, field evaluation and cross-node hit operations |
 | `shaders/includes/octree/RaymarchShadeBody.glsl` | hit shading |
 | `src/ui/widgets/components/SecondarySdfControls.hpp` | shared blend editor |
 | `src/ui/widgets/Brush3dWidget.cpp`, `src/ui/widgets/textures/MaterialsTab.cpp` | editor integration |

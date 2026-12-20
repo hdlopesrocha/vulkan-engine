@@ -369,7 +369,8 @@ Assets build(const HeightFunction& heightFunction,
                 const auto sdfStart = std::chrono::steady_clock::now();
                 treeHandler.applyToOctree(
                     treeLayer, noop, noop, treeModel,
-                    treebiome::trunkMaterial(familyId), Simplifier(0.05f));
+                    treebiome::trunkMaterial(familyId), Simplifier(0.05f),
+                    settings.treeUvScale);
                 unit.sdfSeconds += std::chrono::duration<double>(
                     std::chrono::steady_clock::now() - sdfStart).count();
                 foliageAsset->transforms.push_back(treeModel);

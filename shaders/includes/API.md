@@ -31,7 +31,7 @@ Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.
 
 ### Scene bindings
 
-- `MaterialNamed materialNamed(Material m)` — decodes the packed `Material` into the named view.
+- `MaterialMappingNamed materialMappingNamed(Material m)` / `MaterialSurfaceNamed materialSurfaceNamed(Material m)` / `MaterialDisplacementNamed materialDisplacementNamed(Material m)` / `MaterialPatternNamed materialPatternNamed(Material m)` / `MaterialVideoBumpNamed materialVideoBumpNamed(Material m)` — decode the packed `Material` into its five focused named views. Each decoder lives in its own `../types/Material*Named.glsl` header; `SceneBindings.glsl` includes all five for scene-bound consumers.
 - `WaterParamsNamed waterParamsNamed(WaterParams p)` — decodes the packed `WaterParams` into the named view; declared in [`../types/WaterParamsNamed.glsl`](../types/WaterParamsNamed.glsl), not in `SceneBindings.glsl`.
 
 ### Brush index / brush map (`BrushIndex.glsl`, `BrushMap.glsl`)
@@ -90,11 +90,11 @@ Requires `ubo` and the octree raymarch table declarations (`rmRoots`, `rmNode*`,
 - `bool mappingUsesTriplanar(in int mode)` — true for the triplanar mapping id.
 - `bool mappingUsesAngular(in int mode)` — true for the legacy Angular mapping id.
 - `vec2 textureMappingUV(in int axis, in vec3 pos, in vec3 geomN, in vec2 scale)` — world-space projection UV for X/Y/Z.
-- `vec2 textureMappingAngularUVTiled(in MaterialNamed m, in vec3 pos, in float tiling)` — spherical UV around `m.mappingOrigin` with an explicit wrap count (used by the world-unit video bump path).
-- `vec2 textureMappingAngularUV(in MaterialNamed m, in vec3 pos)` — spherical UV around `m.mappingOrigin` with the legacy material tiling.
+- `vec2 textureMappingAngularUVTiled(in MaterialMappingNamed m, in vec3 pos, in float tiling)` — spherical UV around `m.mappingOrigin` with an explicit wrap count (used by the world-unit video bump path).
+- `vec2 textureMappingAngularUV(in MaterialMappingNamed m, in vec3 pos)` — spherical UV around `m.mappingOrigin` with the legacy material tiling.
 - `TEXTURE_ANGULAR_POLE_S0 = 0.04`, `TEXTURE_ANGULAR_POLE_S1 = 0.18` — sine-latitude pole-cap bounds for angular height displacement.
-- `void textureMappingAngularDerivatives(in MaterialNamed m, in vec3 pos, out float poleWeight, out float uvGrad, out float poleW)` — pole fade weight, finite world-space spherical UV gradient bound (longitude denominator floored at the cap start) and conservative pole-weight gradient bound; used by `rmDisplacementHeightLipschitz`.
-- `float textureMappingAngularBranchCutDistance(in MaterialNamed m, in vec3 pos, in vec3 dir)` — world-ray distance to the angular `atan(d.z,d.x)` branch-cut half-plane; `rmClampToMaterialCell` clamps angular-displaced legacy marches to it.
+- `void textureMappingAngularDerivatives(in MaterialMappingNamed m, in vec3 pos, out float poleWeight, out float uvGrad, out float poleW)` — pole fade weight, finite world-space spherical UV gradient bound (longitude denominator floored at the cap start) and conservative pole-weight gradient bound; used by `rmDisplacementHeightLipschitz`.
+- `float textureMappingAngularBranchCutDistance(in MaterialMappingNamed m, in vec3 pos, in vec3 dir)` — world-ray distance to the angular `atan(d.z,d.x)` branch-cut half-plane; `rmClampToMaterialCell` clamps angular-displaced legacy marches to it.
 - `vec3 computeMappingTriplanarWeights(in vec3 geomN, in float threshold, in float exponent)` — parameterized weights (no UBO dependency).
 - `vec2 dominantMappingUV(in vec3 weights, in vec2 uvX, in vec2 uvY, in vec2 uvZ)` — UV of the largest-weight projection.
 - `void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geomN, in vec2 fragUV, in float threshold, in float exponent, out vec2 uvX, out vec2 uvY, out vec2 uvZ, out vec3 weights)` — raw per-vertex texture-coordinate technique projection (Triplanar, X/Y/Z projection, Angular, Custom). Per-material surface mapping is applied by material-aware callers through the prepared `SurfaceMapping` cache.
@@ -104,8 +104,8 @@ Requires `ubo` and the octree raymarch table declarations (`rmRoots`, `rmNode*`,
 
 Requires `SceneBindings.glsl` and `TextureMapping.glsl`, and the caller must declare its own `videoArray` sampler at the shader's set/binding before including the file (the video SDF shape shaders declare set 1 bindings 0 and 1 themselves).
 
-- `struct VideoBumpParams { bool enabled; int extraction; int transform; float power; float edge0; float edge1; float threshold; float levelsMin; float levelsMax; float contrast; float heightOffset; float strength; float worldHeightScale; float spatialScale; float invSpatialScale; }` — the packed material bump controls clamped once per fragment (the SDF march passes it to every sample instead of re-clamping `MaterialNamed` per step).
-- `VideoBumpParams videoBumpParams(MaterialNamed mat)` — decode/clamp the material once and derive the enable gate (`videoBumpEnabled && strength > 0 && |worldHeightScale| > 1e-6`).
+- `struct VideoBumpParams { bool enabled; int extraction; int transform; float power; float edge0; float edge1; float threshold; float levelsMin; float levelsMax; float contrast; float heightOffset; float strength; float worldHeightScale; float spatialScale; float invSpatialScale; }` — the packed material bump controls clamped once per fragment (the SDF march passes it to every sample instead of re-clamping `MaterialVideoBumpNamed` per step).
+- `VideoBumpParams videoBumpParams(MaterialVideoBumpNamed mat)` — decode/clamp the material once and derive the enable gate (`videoBumpEnabled && strength > 0 && |worldHeightScale| > 1e-6`).
 - `float videoBumpExtract(vec3 albedo, int mode)` — luminance, R/G/B, max/min RGB or HSV saturation.
 - `float videoBumpTransformValue(float v, in VideoBumpParams params)` / `float videoBumpContrastValue(float v, in VideoBumpParams params)` — selected transformation and the independent contrast stage.
 - `float videoBumpHeightFromAlbedo(vec3 albedo, in VideoBumpParams params)` — final height in metres from one Albedo sample.
@@ -237,8 +237,8 @@ Full signatures are in [`src/world/weather/API.md`](src/world/weather/API.md). P
 - `MoonAtmosphere.glsl` has its own include guard and reads only `sky`; `CelestialSphere.glsl` and `Atmosphere.glsl` both include it, so keep the guard.
 - `SceneBindings.glsl` and `Common.glsl` have **no include guard**: include each exactly once per module. `Textures.glsl`, `DebugModes.glsl` and `Hsv.glsl` are likewise unguarded declaration-only headers. `SceneBindings.glsl` pulls the canonical UBO/SSBO types and the named-view decoders; include it before any file that reads `materials[]`, `waterParams[]`, `ubo` or `sky`.
 - `Locations.glsl` must precede stage interface declarations; its values mirror the C++ pipeline layouts and attachment order. Geometry-stage varyings must stay at locations ≤ 15.
-- `TextureMapping.glsl` requires `materials[]` / `materialNamed()` in scope. `Common.glsl` requires `ubo`, `materials[]`, `materialNamed()`, `heightArray` and `brushLayer()`.
-- The decoders read the packed bytes only in `materialNamed()` / `waterParamsNamed()`; do not add a second spelling of the component letters elsewhere. `waterParamsNamed()` lives with `WaterParamsNamed` so non-scene-bound stages can use it.
+- `TextureMapping.glsl` requires `materials[]` / `materialMappingNamed()` in scope. `Common.glsl` requires `ubo`, `materials[]`, `materialMappingNamed()`, `heightArray` and `brushLayer()`.
+- The decoders read the packed bytes only in the five `Material*Named` builders / `waterParamsNamed()`; do not add a second spelling of the component letters elsewhere. Each `Material*Named` builder lives with its own struct; `waterParamsNamed()` lives with `WaterParamsNamed` so non-scene-bound stages can use it.
 - `DebugModes.glsl`, `Locations.glsl`, the blend-mode indices and the mapping ids are GLSL halves of C++ enums. Keep both sides identical.
 - Bindings 14–18 must always be written, even before `MaterialMixManager` is ready: `SceneRenderer` binds valid fallbacks (the texture arrays and the materials buffer) at init and replaces them on the texture-refresh path. Binding 11 stays a deliberate hole (retired 360° cubemap); appending above it keeps every existing index stable.
 - Mixing is two levels only and generates no combined texture: level 1 blends one Material Group's variations, level 2 blends the group results (plus the explicit texture-mix mode). Albedo blends all resolved contributions, normals only meaningful shares, roughness/AO only the dominant one. The octree keeps one `int` brush index per vertex; its MSB marks a procedural lookup and is preserved/propagated by the mixing helpers while material-table lookups mask it with `brushBaseIndex()`. The CPU mirror is `src/geometry/materials/MaterialMixEvaluator`.
@@ -247,8 +247,10 @@ Full signatures are in [`src/world/weather/API.md`](src/world/weather/API.md). P
 ## Procedural shader modularization
 
 `procedural/` is split into `common/` (shared `ProceduralSdf*.glsl` and
-`Proc3*.glsl` helpers), `materials/` (one `Proc3Material<Family>.glsl` per
-material family, scope-included into `proc3FamilyFields()`), `graph/` (shared
+`Proc3*.glsl` helpers), `materials/` (13 `Proc3Material<Family>.glsl` family
+dispatchers plus one `Proc3Material<Family>_<Subtype>.glsl` recipe file per
+material subtype — 108 files — scope-included into `proc3FamilyFields()`),
+`graph/` (shared
 graph op/domain/primitive/noise/value/material-tint modules) and `effects/`
 (one `ProcGraphEffect<Name>.glsl` per realism/displacement effect). See
 [`procedural/README.md`](procedural/README.md) and

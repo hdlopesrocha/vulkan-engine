@@ -30,6 +30,10 @@ struct BuildSettings {
     int treeNodeCap = 0;
     int treeClusterCap = 0;
     float treeFoliageSize = 0.0f;
+    // Per-vertex triplanar UV scale stamped onto tree SDF nodes. Default
+    // 0.01 keeps the historical 100 m texture cycle for other scenes; Open
+    // World overrides it to a real-world 1 m cycle.
+    glm::vec2 treeUvScale{0.01f, 0.01f};
     // Near-first unit ordering. When `prioritizeView` is set, the build starts
     // the family/generation unit whose nearest placement is closest to
     // `preferredCenter` first, so the layers a loader camera actually keeps

@@ -56,6 +56,17 @@ scripts enforce this by scanning each per-case log and failing the run before
 recording evidence.
 \end{invariantbox}
 
+\subsection{Maximum graphics-mode verification}
+
+Agent-run verification must explicitly enable the Maximum graphics preset
+(\code{VULKAN_GRAPHICS_QUALITY=maximum}, or select \textbf{Maximum} in the
+interactive app) for every headless test, capture, validation pass and
+benchmark. Maximum exercises SDF shadows, reflections, refractions, diffuse GI,
+clouds, true raymarched displacement/tessellation and the live procedural
+material path; a clean Minimal or default-only run does not verify those paths.
+When a focused test intentionally isolates another preset, state that
+explicitly and pair it with a Maximum-mode run covering the changed feature.
+
 \subsection{GPU-assisted validation}
 
 GPU-assisted validation instruments shaders so invalid descriptor accesses,

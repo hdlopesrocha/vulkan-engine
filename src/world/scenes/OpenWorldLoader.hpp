@@ -75,6 +75,9 @@ public:
     static constexpr float kMaxY = OpenWorldTerrainConfig::kMaxY;
     static constexpr float kWaterLevel = OpenWorldTerrainConfig::kWaterLevel;
     static constexpr float kMapRootSize = OpenWorldTerrainConfig::kMapRootSize;
+    static constexpr float kTextureCycleMeters =
+        OpenWorldTerrainConfig::kTextureCycleMeters;
+    static constexpr float kTextureUvScale = OpenWorldTerrainConfig::kTextureUvScale;
 
     explicit OpenWorldLoader(
         foliage::FoliageSettings foliage = {},
@@ -187,7 +190,7 @@ public:
         // NormalBrush material 0 keeps the authored water material; the
         // water renderer owns the final look per material slot.
         NormalBrush waterBrush(0, glm::vec3(0.5f, 0.5f, 0.5f));
-        TriplanarMappingPainter painter;
+        TriplanarMappingPainter painter{glm::vec2(kTextureUvScale)};
         Simplifier simplifier(0.05f);
         transparentLayer.apply(AddSignedDistanceOperation(), water, waterBrush,
                                painter, waterTile, simplifier, updateHandler,
@@ -219,7 +222,7 @@ public:
         if (deleteHandlers.size() > 1) transparentDeleteHandler = deleteHandlers[1];
 
         Simplifier simplifier(0.05f);
-        TriplanarMappingPainter painter;
+        TriplanarMappingPainter painter{glm::vec2(kTextureUvScale)};
 
         const BoundingBox mapBox(
             glm::vec3(-kHalfExtent, kMinY, -kHalfExtent),
@@ -352,6 +355,7 @@ private:
         sceneforest::BuildSettings settings =
             sceneforest::makeBuildSettings(forestFoliage_);
         settings.fullDensity = true;
+        settings.treeUvScale = glm::vec2(kTextureUvScale);
         if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
             std::getenv("VULKAN_NO_TREES") == nullptr) {
             settings.treesPerFamily =

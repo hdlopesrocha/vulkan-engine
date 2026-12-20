@@ -174,8 +174,8 @@ material panel shows the resolved fixed axis.
 - `src/render/gpu/ssbo/Material.hpp`, `shaders/ssbo/Material.glsl` — packed material
   layout, now 320 bytes (three primitive `vec4` blocks, two blend blocks and
   the later video bump/carving blocks).
-- `shaders/types/MaterialNamed.glsl`,
-  `shaders/includes/SceneBindings.glsl` — named material view.
+- `shaders/types/MaterialPatternNamed.glsl` (plus the split `MaterialMappingNamed`/`MaterialSurfaceNamed`/`MaterialDisplacementNamed`/`MaterialVideoBumpNamed` views),
+  `shaders/includes/SceneBindings.glsl` — named material views (CPU-precomputed bounds decode in `MaterialPatternNamed`).
 - `src/render/gpu/resources/MaterialManager.cpp` — CPU-to-GPU packing.
 - `shaders/includes/octree/DisplacementField.glsl` — shared frame, primitive
   SDFs, CSG and conservative bounds.

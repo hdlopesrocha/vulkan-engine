@@ -1,18 +1,31 @@
 #ifndef PROC3_MATERIAL_MUD_GLSL
 #define PROC3_MATERIAL_MUD_GLSL
 
-// Material family 4: Mud (plates/stones + water-filled cracks).
-// Evaluates the family-specific structural SDF and shading masks into f.
-// Included inside proc3FamilyFields() branch scope; shares the decoded
-// common parameters and Proc3Fields f directly (zero call overhead).
-
- // ── Mud (plates/stones + water-filled cracks) ─
+// Material family Mud dispatcher. Shared setup lives here; each subtype
+// recipe lives in its own Proc3MaterialMud_<Subtype>.glsl file and is
+// scope-included into this branch (zero call/context overhead).
+// ── Mud (plates/stones + water-filled cracks) ─
         float cells = max(2.0, rows);
-        if (sub == 0 || sub == 3 || sub == 4) {
+        vec4 mudParams = vec4(0.0, 0.0, 0.0, 0.0);
+        if (sub == 0) {
+#include "Proc3MaterialMud_Wet_Smooth_Mud.glsl"
+        } else if (sub == 1) {
+#include "Proc3MaterialMud_Dry_Cracked_Mud.glsl"
+        } else if (sub == 2) {
+#include "Proc3MaterialMud_Rocky_Mud.glsl"
+        } else if (sub == 3) {
+#include "Proc3MaterialMud_Clay.glsl"
+        } else if (sub == 4) {
+#include "Proc3MaterialMud_Slurry.glsl"
+        }
+        bool smoothMud = mudParams.x > 0.5;
+        bool crackedMud = mudParams.y > 0.5;
+        bool rockyMud = mudParams.z > 0.5;
+        if (smoothMud) {
             float body = proc3Wave1(wq, max(2.0, rows * 0.6), seed + 31.0);
             float det = proc3Wave1(wq, max(2.0, rows * 1.6), seed + 33.0);
             float h = -(body * 0.42 + det * 0.14 + 0.10) + f.macro * erg;
-            if (sub == 0 || sub == 3) {
+            if (crackedMud) {
                 Proc3Cell cc = proc3Cell(wq, vec3(max(2.0, cells * 0.8)),
                                          0, seed + 35.0);
                 #ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
@@ -49,7 +62,7 @@
             float hb = 0.5 - jw * 0.65 - br;
             float plate = procSdRoundBox(c.local, vec3(hb), br) * 2.0 +
                           body * 0.12 + f.macro * erg;
-            if (sub == 2) { // rocky mud: embedded stones with own colour
+            if (rockyMud) {
                 float r = 0.18 + 0.14 * c.hash;
                 vec3 off = vec3(0.06 * (c.hash - 0.5), 0.05,
                                 0.05 * (c.hash2 - 0.5));
@@ -80,6 +93,6 @@
             f.strata = clamp(0.5 + 0.5 * body, 0.0, 1.0);
 #endif
         }
-        if (sub == 0 || sub == 4) f.accentBias = 0.10;
+        f.accentBias = mudParams.w;
 
 #endif // PROC3_MATERIAL_MUD_GLSL

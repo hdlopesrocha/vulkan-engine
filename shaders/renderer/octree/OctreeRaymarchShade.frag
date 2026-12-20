@@ -25,6 +25,16 @@
 // sets 0/1/2 are the engine's existing main/brush/octree layouts, unchanged.
 
 #include "../../includes/octree/RaymarchPrelude.glsl"
+#include "../../includes/octree/RaymarchField.glsl"
+#include "../../includes/octree/RaymarchHitRing.glsl"
+#include "../../includes/octree/RaymarchDebugHelpers.glsl"
+#include "../../includes/octree/RaymarchRootSchedule.glsl"
+#include "../../includes/octree/RaymarchRefine.glsl"
+#include "../../includes/octree/RaymarchHitAccept.glsl"
+#include "../../includes/octree/RaymarchHitResolve.glsl"
+#include "../../includes/octree/RaymarchCompactTrace.glsl"
+#include "../../includes/octree/RaymarchGI.glsl"
+#include "../../includes/octree/RaymarchShadow.glsl"
 
 // Set=3: hit record produced by OctreeRaymarchTrace.frag this frame.
 layout(set = 3, binding = 0) uniform sampler2D hitRecordPosT;

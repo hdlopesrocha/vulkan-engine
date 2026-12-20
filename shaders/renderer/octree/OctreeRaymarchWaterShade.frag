@@ -14,6 +14,18 @@
 // pixels owned by the other path, so their writes are disjoint.
 
 #include "../../includes/octree/RaymarchPrelude.glsl"
+#include "../../includes/octree/RaymarchField.glsl"
+#include "../../includes/octree/RaymarchHitRing.glsl"
+#include "../../includes/octree/RaymarchDebugHelpers.glsl"
+#include "../../includes/octree/RaymarchRootSchedule.glsl"
+#include "../../includes/octree/RaymarchRefine.glsl"
+#include "../../includes/octree/RaymarchHitAccept.glsl"
+#include "../../includes/octree/RaymarchHitResolve.glsl"
+#include "../../includes/octree/RaymarchCompactTrace.glsl"
+#include "../../includes/octree/RaymarchGI.glsl"
+#include "../../includes/octree/RaymarchShadow.glsl"
+#include "../../includes/octree/RaymarchWaterSurface.glsl"
+#include "../../includes/octree/RaymarchSolidRoots.glsl"
 
 layout(set = 3, binding = 0) uniform sampler2D hitRecordPosT;
 layout(set = 3, binding = 1) uniform sampler2D hitRecordNormalNode;

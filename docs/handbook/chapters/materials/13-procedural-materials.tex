@@ -55,7 +55,8 @@ revision counter. \\
 \fpath{src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp} & 288-byte std430 mirror,
 also mirrored in \fpath{shaders/types/ProceduralTextureParamsGpu.glsl}. \\
 \fpath{shaders/includes/procedural/} & Dispatcher \file{ProceduralMaterial3D.glsl},
-one recipe file per material family under \file{materials/}, shared
+a family dispatcher plus one recipe file per material subtype (108 subtype
+files) under \file{materials/}, shared
 \file{common/Proc3*.glsl} and \file{common/ProceduralSdf*.glsl} modules
 (facade \file{ProceduralSdf.glsl}), graph \file{graph/} + \file{effects/}
 modules behind \file{ProceduralSdfGraph.glsl}, scene bridge
@@ -610,7 +611,8 @@ very high and previously drove the reference machine into memory exhaustion.
 \caption{Octree procedural shader variants and selection policy. Current
 module sizes are checked by the test scripts against the flat 352,000~B and
 procedural 612,000~B guards (raised for the 19 December traversal/telemetry
-pass; measured 347,936 and 607,548 B).}
+pass; measured 346,412 and 611,716 B after the 20 December per-subtype
+material and water-lobe split).}
 \label{tab:proc3-variants}
 \end{table}
 
@@ -811,14 +813,18 @@ evaluated formulas or the 113-profile data model. Shared 3D SDF noise,
 primitives, extended primitives, Lipschitz arithmetic and repetition live in
 \fpath{shaders/includes/procedural/common/ProceduralSdf*.glsl};
 \fpath{ProceduralSdf.glsl} remains the compatibility facade. The 13 material
-families each have their own file under
-\fpath{shaders/includes/procedural/materials/Proc3Material<Family>.glsl}. They
+families each have a thin dispatcher
+\fpath{shaders/includes/procedural/materials/Proc3Material<Family>.glsl} plus one
+scope-included file per material subtype
+\fpath{Proc3Material<Family>_<Subtype>.glsl} (108 subtype files), so every
+procedural material recipe has its own GLSL while shared family algorithms stay
+in the dispatcher without duplicating SPIR-V. They
 are include-guarded recipe bodies expanded inside the matching branch scope of
 \fpath{Proc3FamilyFields} in \fpath{ProceduralMaterial3D.glsl}, sharing the
 decoded profile/branch locals directly so no function/context-passing overhead
 is added and the procedural trace stays below its 600{,}000-byte SPIR-V guard.
 Common material types/math/lattice/components/block/composition live in
 \fpath{common/Proc3*.glsl}. The 113 catalogue entries remain data-driven
-family/subtype profiles selecting these recipes rather than 113 duplicated
+family/subtype profiles selecting their subtype recipe files rather than 113 duplicated
 shader sources; the generator, raymarch geometry/shading and debug paths read
 the same evaluator files. Subfolder README/API files document every file.

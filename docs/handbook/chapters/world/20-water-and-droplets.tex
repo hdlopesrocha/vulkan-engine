@@ -141,11 +141,14 @@ a shore-fade smoothstep over \code{tintShoreFadeDepth}), scaled by the layer
 tint and clamped to $1-\text{transparency}$. The result is
 \code{mix(bed * mediumTrans, waterColor, tintBlend)}. A refraction lobe that
 misses, is gated off, or is contribution-rejected uses
-\code{rmWaterLobeBackground(false)}: a deep-water tint mixed about 85\% toward
+\code{rmWaterRefractionBackground()}: a deep-water tint mixed about 85\% toward
 \code{waterColor}. A reflection miss uses the procedural sky gradient plus
 the cloud reflection approximation. The final colour begins as the
 refraction result and, when reflection is allowed, is mixed with the
-reflection lobe by \code{reflMix}.
+reflection lobe by \code{reflMix}. The two lobe helpers come from
+\fpath{RaymarchWaterReflection.glsl} and \fpath{RaymarchWaterRefraction.glsl};
+the layered solid-root march remains one shared call site in
+\fpath{RaymarchShadeBody.glsl}.
 
 \subsection{Surface shadow and composition factor}
 
@@ -451,9 +454,14 @@ reflection detail; the always-on reflection step LOD is the safe budget.
 \end{pitfallbox}
 
 \begin{modulebox}[: Water and droplet code map]
-\fpath{shaders/includes/octree/RaymarchPrelude.glsl} contains water surface
-wave sampling and root/march rules; \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}
-contains \code{shadeRaymarchWaterSDF()} and compact secondary solid shading;
+\fpath{shaders/includes/octree/RaymarchWaterSurface.glsl} contains water surface
+wave sampling and root/march rules live in the shared prelude/operation modules;
+\fpath{shaders/includes/octree/RaymarchShadeBody.glsl}
+contains the \code{shadeRaymarchWaterSDF()} orchestration loop and compact
+secondary solid shading, while \fpath{RaymarchWaterReflection.glsl} and
+\fpath{RaymarchWaterRefraction.glsl} own the reflection/refraction ray,
+gate/background and refraction-column math (with one shared
+\code{rmMarchSolidRoots}/\code{rmShadeSolidHit} call site);
 \fpath{shaders/includes/weather/Gerstner.glsl} and
 \fpath{shaders/includes/weather/WaterFoam.glsl} provide pure wave/foam math;
 \fpath{shaders/includes/physics/WorldSdf.glsl},

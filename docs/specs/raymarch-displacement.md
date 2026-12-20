@@ -735,8 +735,8 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 | `src/render/gpu/ssbo/Material.hpp` | Packed GPU material (+3 vec4: displacement/pattern/segment) |
 | `src/render/gpu/resources/MaterialManager.cpp` | CPU -> GPU packing |
 | `shaders/includes/octree/DisplacementField.glsl` | Shared field/material sampling/wavelength, blend math, star field |
-| `shaders/includes/octree/RaymarchPrelude.glsl` | Camera march, LOD-locked SDF shadow ray, CSG step, cross-node hit |
-| `shaders/includes/octree/RaymarchShadeBody.glsl` | Hit shading and debug views |
+| `shaders/includes/octree/RaymarchPrelude.glsl` + `RaymarchField/RootSchedule/Refine/HitAccept/Primary/AO/HitResolve/Shadow/SolidRoots/CompactTrace/GI/WaterSurface.glsl` | Shared field/traversal state and per-operation camera march, LOD-locked SDF shadow ray, CSG step, cross-node hit, AO and GFX/secondary traces |
+| `shaders/includes/octree/RaymarchShadeBody.glsl` + `RaymarchWaterReflection.glsl` / `RaymarchWaterRefraction.glsl` | Hit shading, debug views and split water reflection/refraction lobes (one shared layered SOLID-root call site) |
 | `shaders/renderer/octree/OctreeRaymarchTrace.frag`, `OctreeRaymarchShade.frag`, `OctreeRaymarchWaterShade.frag` | Split trace + solid/water shading path, built as flat (`*Flat.frag.spv`, `OCTREE_NO_PROCEDURAL_SDF`) and full procedural variants; trace/telemetry procedural modules are geometry-only |
 | `shaders/renderer/octree/OctreeRaymarchTelemetry.frag` | March-only telemetry views (13 displacement/normal/shadow/LOD diagnostics; lazy pipeline, no shading body), flat and procedural geometry-only variants. `OctreeRaymarch.frag` is dormant and not built. |
 | `shaders/includes/procedural/ProceduralMaterial3D.glsl` | True 3D composite evaluator; `OCTREE_PROCEDURAL_GEOMETRY_ONLY` compiles out shading fBm/albedo/relief helpers and styling-only bump/accent-mask work for the march-only trace/telemetry variants |

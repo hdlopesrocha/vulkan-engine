@@ -29,7 +29,7 @@ layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 #include "../solid/MaterialMixSample.glsl"
 #endif
 
-// ── Water secondary-lobe distance budget (T2) ──────────────────────────────
+// ── Water distance caps and shared shadow bound (T2) ───────────────────────
 // The water surface owns the lower half of both reference water frames, from
 // the near shore to the horizon, so the accepted primary hit distance
 // (nearestT, world metres) spans a few hundred metres to several kilometres
@@ -37,16 +37,11 @@ layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 // cost is per pixel and independent of what they find, so the hit distance is
 // the bound that makes the shading pass follow the visible water work.
 //
-// The values come from the reference cameras: Lisbon sits 450 m above the
-// Tagus (visible water from ~600 m to the far shore at ~4 km), Madeira 2.2 km
-// above the ocean (every default-frame water pixel is >= 3 km away). A
-// horizontal water plane sends the mirror ray off at the camera's depression
-// angle, so a 450 m eye at 900 m already mirrors ~27 deg above the horizon
-// (~68 deg from the Madeira eye): past RM_WATER_REFLECTION_MAX_DIST the
-// reflection lobe was marching empty sky and landing on its own procedural-sky
-// fallback anyway. The water there is open river/ocean too, so the surface sun
-// shadow past RM_WATER_SHADOW_MAX_DIST is unshadowed except where a distant
-// ridge would have silhouetted it.
+// The reflection lobe owns its distance cap and always-active step-budget LOD
+// in RaymarchWaterReflection.glsl; the refraction lobe owns the Snell ray,
+// column absorption/tint and deep-water background in
+// RaymarchWaterRefraction.glsl. The surface SDF sun shadow stays here because
+// it modulates the whole composed water colour, not just one lobe.
 //
 // Contract:
 //   * inside a cap the exact pre-T2 path runs, so the near water is identical;
@@ -69,7 +64,6 @@ layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 // band ending at the cap instead of raising it: the march cost only returns
 // inside the band.
 // RM_WATER_SHADOW_FADE_START must stay below RM_WATER_SHADOW_MAX_DIST.
-const float RM_WATER_REFLECTION_MAX_DIST = 900.0;  // metres, camera to water hit
 const float RM_WATER_SHADOW_FADE_START = 1000.0;   // metres, fade starts here
 const float RM_WATER_SHADOW_MAX_DIST = 1400.0;     // metres, no shadow past this
 // Opt-in switch (OctreeRaymarchRenderer::kFlagsWaterDistanceCaps, set from
@@ -80,76 +74,8 @@ const float RM_WATER_SHADOW_MAX_DIST = 1400.0;     // metres, no shadow past thi
 // pre-T2 image while the measured cost is one run away.
 const uint RM_WATER_DISTANCE_CAPS_FLAG = 4u;
 
-// ── Reflection march step LOD (T2, default path) ───────────────────────────
-// The distance caps above are all-or-nothing (past the cap the lobe is not
-// marched at all), which is what flattens the Tagus. This LOD is the
-// quality-preserving alternative and is always active: it never removes the
-// reflection lobe, it only bounds how many iterations the mirror march may
-// spend once the water pixel is far from the camera.
-//
-// `nearestT` is the accepted camera-ray distance to this water hit, in metres,
-// so the rule follows the visible water: a near/mid pixel keeps the full
-// RM_SECONDARY_STEPS budget and its march is bit-for-bit the pre-T2 one, while
-// a far pixel ramps down to RM_WATER_REFLECTION_LOD_MIN_STEPS (half). Half is
-// the T2 expected-gain rate (the report's "half reflection" band), and the
-// budget is an iteration ceiling rather than a step-size change, so a mirror
-// ray that lands inside the budget produces the identical hit and colour.
-// Only a ray that would have needed more iterations than the reduced budget
-// falls back to the miss path's procedural sky - which is what far water
-// reflects anyway at these eye heights: a horizontal water plane ~450 m below
-// the Lisbon eye mirrors ~27 deg above the horizon (Madeira, at 2.2 km, is far
-// steeper), i.e. empty sky rather than a silhouette.
-//
-// Refraction and the surface shadow are deliberately NOT derived from this
-// value: the lobe loop passes the budget per lobe, the refracted bed keeps
-// RM_SECONDARY_STEPS (it is the visible surface under the water) and the SDF
-// sun shadow keeps its own LOD-locked budget in solidShadowTrace().
-// Visual gate for the orchestrator: Lisbon and Madeira water screenshots at the
-// default and a close camera; the close reflection must be unchanged.
-const float RM_WATER_REFLECTION_LOD_FULL_DIST = 400.0;  // m, full budget
-const float RM_WATER_REFLECTION_LOD_FAR_DIST = 2000.0;  // m, floor reached
-const int RM_WATER_REFLECTION_LOD_MIN_STEPS = 256;      // floor (= half)
-// RM_WATER_REFLECTION_LOD_FULL_DIST must stay below
-// RM_WATER_REFLECTION_LOD_FAR_DIST.
-
-// Step budget for the reflection lobe at one water pixel. A NaN or negative
-// distance is not a proof of distance, so it keeps the full march.
-int rmWaterReflectionBudget(float cameraToHit) {
-    if (!(cameraToHit > RM_WATER_REFLECTION_LOD_FULL_DIST))
-        return RM_SECONDARY_STEPS;
-    if (cameraToHit >= RM_WATER_REFLECTION_LOD_FAR_DIST)
-        return RM_WATER_REFLECTION_LOD_MIN_STEPS;
-    const float k = (cameraToHit - RM_WATER_REFLECTION_LOD_FULL_DIST) /
-                    (RM_WATER_REFLECTION_LOD_FAR_DIST -
-                     RM_WATER_REFLECTION_LOD_FULL_DIST);
-    // ceil(): a pixel just past the near band keeps the full budget, so the LOD
-    // never shaves a single step exactly at the boundary.
-    return clamp(int(ceil(mix(float(RM_SECONDARY_STEPS),
-                              float(RM_WATER_REFLECTION_LOD_MIN_STEPS),
-                              clamp(k, 0.0, 1.0)))),
-                 RM_WATER_REFLECTION_LOD_MIN_STEPS, RM_SECONDARY_STEPS);
-}
-
-// Background radiance behind a water secondary lobe (deep-water/sky
-// fallback), used for miss paths, the remaining transmittance tail of
-// transparent secondary solid layers, and the compact primary-continuation
-// water response in the solid shading pipeline. Both shading pipelines include
-// this helper (the scene UBO/sky and water params are bound in both).
-vec3 rmWaterLobeBackground(bool isReflection, vec3 dir, vec3 toSun,
-                           WaterParamsNamed wp) {
-    if (!isReflection) {
-        vec3 deep = proceduralSkyGradient(dir, sky.horizonColor,
-                                          sky.zenithColor, sky.exponent);
-        return mix(deep, wp.waterColor, 0.85);
-    }
-    vec3 bg = proceduralSkyGradient(dir, sky.horizonColor,
-                                    sky.zenithColor, sky.exponent);
-    if (sky.cloudsEnabled != 0u) {
-        float day = smoothstep(-0.2, 0.2, -ubo.lightElevation);
-        bg += cloudApproxForReflection(dir, toSun, day);
-    }
-    return bg;
-}
+#include "RaymarchWaterReflection.glsl"
+#include "RaymarchWaterRefraction.glsl"
 
 // Moonlight water specular lobe: incident lunar radiance reflected through
 // the same wave-perturbed interface normal N, with a broadened exponent for
@@ -209,9 +135,9 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     if (w.x > 0.0) computeMaterialUVs(ttypes.x, idx.x, h.basePos, geomN, h.blend.uvScales[0], ubo.triplanarThreshold, ubo.triplanarExponent, uvX0, uvY0, uvZ0, mw0);
     if (w.y > 0.0) computeMaterialUVs(ttypes.y, idx.y, h.basePos, geomN, h.blend.uvScales[1], ubo.triplanarThreshold, ubo.triplanarExponent, uvX1, uvY1, uvZ1, mw1);
     if (w.z > 0.0) computeMaterialUVs(ttypes.z, idx.z, h.basePos, geomN, h.blend.uvScales[2], ubo.triplanarThreshold, ubo.triplanarExponent, uvX2, uvY2, uvZ2, mw2);
-    MaterialNamed matA = materialNamed(materials[brushBaseIndex(idx.x)]);
-    MaterialNamed matB = materialNamed(materials[brushBaseIndex(idx.y)]);
-    MaterialNamed matC = materialNamed(materials[brushBaseIndex(idx.z)]);
+    MaterialMappingNamed matA = materialMappingNamed(materials[brushBaseIndex(idx.x)]);
+    MaterialMappingNamed matB = materialMappingNamed(materials[brushBaseIndex(idx.y)]);
+    MaterialMappingNamed matC = materialMappingNamed(materials[brushBaseIndex(idx.z)]);
     float mapFlag = matA.mappingEnabled ? w.x : 0.0;
     mapFlag += matB.mappingEnabled ? w.y : 0.0;
     mapFlag += matC.mappingEnabled ? w.z : 0.0;
@@ -532,10 +458,8 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     // Global settings gates: when off, the matching lobe is not ray marched at
     // all (the point of the toggle is to remove the secondary cost), not just
     // mixed out. The per-layer WaterSettings toggles still apply on top.
-    const bool reflectionAllowed =
-        wp.enableReflection && ubo.reflectionsEnabled != 0u;
-    const bool refractionAllowed =
-        wp.enableRefraction && ubo.refractionsEnabled != 0u;
+    const bool reflectionAllowed = rmWaterReflectionEnabled(wp);
+    const bool refractionAllowed = rmWaterRefractionEnabled(wp);
 
     // R4: the reflection lobe is mixed into the pixel with reflMix, so a lobe
     // below the layer's skip weight can only move the result by
@@ -551,9 +475,8 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     // water keeps its marched reflection bit for bit.
     const bool waterDistanceCaps =
         (pc.flags & RM_WATER_DISTANCE_CAPS_FLAG) != 0u;
-    const bool traceReflection =
-        reflectionAllowed && reflMix >= max(wp.reflectionSkipWeight, 0.0) &&
-        (!waterDistanceCaps || nearestT <= RM_WATER_REFLECTION_MAX_DIST);
+    const bool traceReflection = rmWaterReflectionTraceAllowed(
+        wp, reflMix, waterDistanceCaps, nearestT);
 
     // SDF sun shadow on the water surface (the refracted bed carries its own).
     // The ray inherits the water hit's effective LOD; no CSM/map is sampled.
@@ -583,34 +506,23 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
 
     // ── Secondary lobes: refraction (bed) and reflection ──
     // Both lobes march the SOLID roots and shade the hit with the shared solid
-    // shading body. They run through ONE loop so this function keeps a single
+    // shading body. Their ray construction/background/column math lives in
+    // RaymarchWaterRefraction.glsl and RaymarchWaterReflection.glsl; the
+    // layered march runs through ONE loop here so this function keeps a single
     // rmMarchSolidRoots / rmShadeSolidHit call site: every extra site is a full
     // clone of the secondary march + shading graph once the driver inlines,
     // and those clones dominated the cold pipeline compile. The loop bound
     // (lobeCount) is read from the water params (runtime value), so the driver
     // keeps the loop instead of unrolling it back into two copies; the
     // per-iteration gates (R4 weight, T2 distance) only guard the march.
-    vec3 snellDir = refract(rd, Nw, 1.0 / max(wp.waterIor, 1.0));
-    if (dot(snellDir, snellDir) < 1e-6) snellDir = reflect(rd, Nw); // total internal
-    snellDir = normalize(snellDir);
-    // Refraction Strength = amount of bending (0 = straight through).
-    vec3 refrDir = normalize(mix(rd, snellDir,
-                                 clamp(wp.refractionStrength, 0.0, 1.0)));
-    if (!refractionAllowed) refrDir = rd;
-
     float thickness = max(wp.maxThickness, 0.0);
-    // The refracted ray starts just below the flat SDF surface: the swell is a
-    // shading/rotational deformation here, not a geometric displacement of the
-    // marched plane, so the origin must stay on the real interface.
-    vec3 refrOrigin = hitPos - N * 0.02; // just inside the water volume
-
-    vec3 reflDir = normalize(reflect(rd, Nw));
-    // Water is a height field: a microfacet never mirrors below the horizon,
-    // and a downward secondary ray would re-hit the lake bed.
-    reflDir = (length(reflDir.xz) > 1e-6 || reflDir.y > 1e-6)
-        ? normalize(vec3(reflDir.x, max(reflDir.y, 0.0), reflDir.z))
-        : Nw;
-    vec3 reflOrigin = shadePos + Nw * 0.05;
+    vec3 refrOrigin;
+    vec3 refrDir;
+    rmWaterRefractionRay(rd, N, Nw, hitPos, wp, refractionAllowed,
+                         refrOrigin, refrDir);
+    vec3 reflOrigin;
+    vec3 reflDir;
+    rmWaterReflectionRay(rd, Nw, shadePos, reflOrigin, reflDir);
 
     // The refraction lobe is lobe 0 and reflection is lobe 1 below, so the
     // count must keep the reflection slot when refraction is disabled.
@@ -688,24 +600,8 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
                 float alpha = rvmEnabled() ? clamp(shaded.a, 0.0, 1.0) : 1.0;
                 vec3 layerCol = shaded.rgb;
                 if (!isReflection) {
-                    thickness = min(hitT, max(wp.maxThickness, 0.0));
-                    if (refrDepth < 0.0) {
-                        // Measured normal water column depth for contact foam
-                        // and volumetric in-scatter: the refracted ray's path
-                        // length projected onto the interface normal.
-                        refrDepth = hitT * abs(dot(lobeDir, N));
-                    }
-                    vec3 mediumTrans = exp(-min(
-                        wp.absorption * max(thickness * wp.absorptionScale, 0.0),
-                        vec3(2.5)));
-                    float depthFade = 1.0 - exp(-thickness * max(wp.depthFalloff, 1e-4));
-                    if (wp.tintShoreFadeDepth > 0.001 && thickness > 1e-4) {
-                        depthFade *= smoothstep(0.0, max(wp.tintShoreFadeDepth, 1e-4),
-                                                thickness);
-                    }
-                    float tintBlend = clamp(depthFade * wp.waterTint, 0.0,
-                                            clamp(1.0 - wp.transparency, 0.0, 1.0));
-                    layerCol = mix(layerCol * mediumTrans, wp.waterColor, tintBlend);
+                    layerCol = rmWaterRefractionApplyColumn(
+                        wp, layerCol, hitT, lobeDir, N, thickness, refrDepth);
                 }
                 float wgt;
                 float nextLayerT;
@@ -734,7 +630,9 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
             }
             layerT = max(1.0 - accumA, 0.0);
             if (layerT > 1.0e-5) {
-                vec3 bg = rmWaterLobeBackground(isReflection, lobeDir, toSun, wp);
+                vec3 bg = isReflection
+                    ? rmWaterReflectionBackground(lobeDir, toSun)
+                    : rmWaterRefractionBackground(lobeDir, wp);
                 accumCol += layerT * bg;
             }
             lobeCol = accumCol;
@@ -742,7 +640,9 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
             // Authored gate disabled the lobe; record the zero-weight test and
             // resolve this ray class for the pixel.
             rvmTestRay(pixel, lobeClass, 0.0, false, 0.0);
-            lobeCol = rmWaterLobeBackground(isReflection, lobeDir, toSun, wp);
+            lobeCol = isReflection
+                ? rmWaterReflectionBackground(lobeDir, toSun)
+                : rmWaterRefractionBackground(lobeDir, wp);
         }
         rvmMarkClassResolved(pixel, lobeClass);
         if (isReflection) reflCol = lobeCol; else refrCol = lobeCol;
@@ -799,7 +699,8 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
 // refraction/reflection lobe marches and secondary solid shading), so this
 // reproduces the opaque water composition from the shared background helper:
 //   * deep-water tint + procedural sky (refraction side) and procedural sky +
-//     optional cloud reflection (reflection side) via rmWaterLobeBackground,
+//     optional cloud reflection (reflection side) via the split
+//     RaymarchWaterRefraction.glsl / RaymarchWaterReflection.glsl helpers,
 //     composed with the same authored Fresnel/strength mirror mix and gates;
 //   * the flat analytic SDF interface normal (no Gerstner swell/ripple) and
 //     the same sun specular highlight as the primary water branch.
@@ -821,15 +722,14 @@ vec3 rmShadeCompactWaterHit(vec3 rd, vec3 acceptedNormal) {
     float reflMix = wp.uniformReflection
         ? clamp(wp.reflectionStrength, 0.0, 1.0)
         : mix(fresnel, 1.0, clamp(wp.reflectionStrength, 0.0, 1.0));
-    const bool reflectionAllowed =
-        wp.enableReflection && ubo.reflectionsEnabled != 0u;
-    vec3 color = rmWaterLobeBackground(false, rd, toSun, wp);
+    const bool reflectionAllowed = rmWaterReflectionEnabled(wp);
+    vec3 color = rmWaterRefractionBackground(rd, wp);
     if (reflectionAllowed) {
         vec3 reflDir = reflect(rd, N);
         reflDir = (length(reflDir.xz) > 1e-6 || reflDir.y > 1e-6)
             ? normalize(vec3(reflDir.x, max(reflDir.y, 0.0), reflDir.z))
             : N;
-        vec3 reflCol = rmWaterLobeBackground(true, reflDir, toSun, wp);
+        vec3 reflCol = rmWaterReflectionBackground(reflDir, toSun);
         color = mix(color, reflCol, clamp(reflMix, 0.0, 1.0));
     }
     vec3 halfDir = normalize(toSun + V);

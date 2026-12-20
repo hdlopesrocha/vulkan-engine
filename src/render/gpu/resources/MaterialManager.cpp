@@ -118,7 +118,7 @@ double secondarySdfLip(const MaterialProperties& m, int pattern) {
 static Material toGPU(const MaterialProperties &m) {
     Material out;
     // .w = secondary SDF operation (SecondarySdfOperation). The shader reads
-    // it through MaterialNamed::displacementPatternOperation.
+    // it through MaterialPatternNamed::displacementPatternOperation.
     out.materialFlags = glm::vec4(0.0f, m.voronoiGeometric ? 1.0f : 0.0f,
                                   m.ambientFactor,
                                   static_cast<float>(m.displacementPatternOperation));

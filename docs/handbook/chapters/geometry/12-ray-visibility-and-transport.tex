@@ -221,8 +221,8 @@ than 1.0.
 If a continuation returns a water root behind a transparent solid layer, the
 water hit is shaded with the compact \code{rmShadeCompactWaterHit} response and
 accumulated with alpha 1, terminating the chain rather than dropping the water
-layer. The compact response uses the flat analytic water normal, the shared
-deep-water/procedural-sky/cloud background, the authored Fresnel/strength mix
+layer. The compact response uses the flat analytic water normal, the split
+refraction/reflection deep-water/procedural-sky/cloud backgrounds, the authored Fresnel/strength mix
 and the sun/Moon specular highlights; it does not trace reflection/refraction
 lobes or the surface SDF shadow, as discussed in \cref{chap:raymarcher}. The
 full primary water path remains unchanged when water is the first accepted
@@ -670,8 +670,11 @@ updated together:
 offsets and debug mode ids are defined in
 \fpath{shaders/includes/RayVisibility.glsl},
 \fpath{shaders/includes/octree/RayTransport.glsl},
-\fpath{shaders/includes/octree/RaymarchPrelude.glsl},
+\fpath{shaders/includes/octree/RaymarchPrelude.glsl} plus the per-operation
+\code{RaymarchField/RootSchedule/Refine/HitAccept/Primary/Shadow/...} headers,
 \fpath{shaders/includes/octree/RaymarchShadeBody.glsl},
+\fpath{shaders/includes/octree/RaymarchWaterReflection.glsl},
+\fpath{shaders/includes/octree/RaymarchWaterRefraction.glsl},
 \fpath{shaders/renderer/post/PostProcessRenderer.frag} and the renderer's
 \code{PushConstants} block. Changing ray class count or bit positions requires
 updating all of them plus the renderer's visibility stats printout.

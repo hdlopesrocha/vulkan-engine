@@ -59,7 +59,8 @@ public:
                        Octree::OctreeNodeDataHandler& deleteHandler,
                        const Transformation& model,
                        int materialIndex,
-                       const Simplifier& simplifier) const;
+                       const Simplifier& simplifier,
+                       glm::vec2 uvScale = glm::vec2(0.01f)) const;
 };
 
 } // namespace tree

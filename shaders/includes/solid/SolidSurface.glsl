@@ -112,9 +112,9 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
 
     // Normal mapping is enabled per material or globally. The effective flag
     // is the corner-weight blend of the participating materials' settings.
-    MaterialNamed matA = materialNamed(materials[brushBaseIndex(texIndices.x)]);
-    MaterialNamed matB = materialNamed(materials[brushBaseIndex(texIndices.y)]);
-    MaterialNamed matC = materialNamed(materials[brushBaseIndex(texIndices.z)]);
+    MaterialMappingNamed matA = materialMappingNamed(materials[brushBaseIndex(texIndices.x)]);
+    MaterialMappingNamed matB = materialMappingNamed(materials[brushBaseIndex(texIndices.y)]);
+    MaterialMappingNamed matC = materialMappingNamed(materials[brushBaseIndex(texIndices.z)]);
     float mapFlag = matA.mappingEnabled ? w.x : 0.0;
     mapFlag += matB.mappingEnabled ? w.y : 0.0;
     mapFlag += matC.mappingEnabled ? w.z : 0.0;

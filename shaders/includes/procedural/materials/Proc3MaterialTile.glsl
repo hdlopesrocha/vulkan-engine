@@ -1,12 +1,10 @@
 #ifndef PROC3_MATERIAL_TILE_GLSL
 #define PROC3_MATERIAL_TILE_GLSL
 
-// Material family 7: Tile / roof / ceramic.
-// Evaluates the family-specific structural SDF and shading masks into f.
-// Included inside proc3FamilyFields() branch scope; shares the decoded
-// common parameters and Proc3Fields f directly (zero call overhead).
-
- // ── Tile / roof / ceramic ──────────────────────
+// Material family Tile dispatcher. Shared setup lives here; each subtype
+// recipe lives in its own Proc3MaterialTile_<Subtype>.glsl file and is
+// scope-included into this branch (zero call/context overhead).
+// ── Tile / roof / ceramic ──────────────────────
         float cellY = max(1.0, rows);
         float cellX = max(1.0, floor(cellY * max(aspect, 0.5) + 0.5));
         float cellZ = max(1.0, floor(cellY * 0.5 + 0.5));
@@ -27,18 +25,42 @@
         #endif
         vec3 local = c.local;
         float br = clamp(bevel + 0.01, 0.01, 0.14);
+#include "Proc3MaterialTile_Square_Tile.glsl"
+#include "Proc3MaterialTile_Terracotta_Floor.glsl"
+#include "Proc3MaterialTile_Curved_Roof_Tile.glsl"
+#include "Proc3MaterialTile_Flat_Roof_Tile.glsl"
+#include "Proc3MaterialTile_Japanese_Roof_Tile.glsl"
+#include "Proc3MaterialTile_Wood_Roof_Shingle.glsl"
+#include "Proc3MaterialTile_Blue_Azulejo.glsl"
+#include "Proc3MaterialTile_Patterned_Azulejo.glsl"
+#include "Proc3MaterialTile_Hex_Tile.glsl"
+#include "Proc3MaterialTile_Octagon_Tile.glsl"
+#include "Proc3MaterialTile_Glazed_Quarry_Tile.glsl"
+#include "Proc3MaterialTile_Terracotta_Wall_Tile.glsl"
+#include "Proc3MaterialTile_Patchwork_Tile.glsl"
+        int shapeKind = (sub == 8) ? PROC3_TILE_HEX_TILE_SHAPE
+            : ((sub == 2 || sub == 4) ? PROC3_TILE_CURVED_ROOF_TILE_SHAPE
+            : ((sub == 9) ? PROC3_TILE_OCTAGON_TILE_SHAPE
+            : PROC3_TILE_SQUARE_TILE_SHAPE));
+        int motifKind = (sub == 6 || sub == 7) ? PROC3_TILE_BLUE_AZULEJO_MOTIF
+            : ((sub == 12) ? PROC3_TILE_PATCHWORK_TILE_MOTIF
+            : PROC3_TILE_SQUARE_TILE_MOTIF);
+        float motifScale = (sub == 12)
+            ? PROC3_TILE_PATCHWORK_TILE_MOTIF_SCALE
+            : PROC3_TILE_SQUARE_TILE_MOTIF_SCALE;
+        bool motifBump = (sub == 6 || sub == 7 || sub == 12);
         float shape;
-        if (sub == 8) { // hex tile prism
+        if (shapeKind == 1) { // hex tile prism
             shape = procSdHexPrism(vec3(local.x, local.z, local.y),
                                    vec2(0.44 - jw * 0.4,
                                         0.5 - jw * 0.5)) * 2.0;
-        } else if (sub == 2 || sub == 4) { // curved roof barrel (slab ∩ cylinder)
+        } else if (shapeKind == 2) { // curved roof barrel (slab ∩ cylinder)
             float radius = 0.46 - jw * 0.3;
             float radial = sqrt(local.x * local.x +
                                 local.z * local.z * 0.65);
             shape = max(radial - radius,
                         abs(local.y) - (0.5 - jw * 0.4)) * 2.0;
-        } else if (sub == 9) { // octagon tile: square slab intersected with diamond
+        } else if (shapeKind == 3) { // octagon tile: square slab intersected with diamond
             float slab = procSdRoundBox(local, vec3(0.5 - jw * 0.5 - br), br) * 2.0;
             float diamond = (abs(local.x) + abs(local.z) -
                              (0.96 - jw * 0.9 + br)) * 0.70710678 * 2.0;
@@ -59,7 +81,7 @@
         // the motif is a real relief modulation of the tile SDF (not just a
         // colour mask) and drives the corresponding secondary colour field.
         float motif = 0.0;
-        if (sub == 6 || sub == 7) {
+        if (motifKind == 1) {
             vec2 t = local.xz;
             float r = length(t);
             // Four petal lobes: union of four circular distance fields. This
@@ -77,21 +99,21 @@
             float corners = smoothstep(0.03, -0.02,
                 length(abs(t) - vec2(0.30)) - 0.11);
             motif = clamp(max(max(petals, ring), max(diamond, corners)), 0.0, 1.0);
-        } else if (sub == 12) { // patchwork insets / sparse coloured tiles
+        } else if (motifKind == 2) { // patchwork insets / sparse coloured tiles
             vec2 t = local.xz;
             float sq = smoothstep(0.025, -0.02,
                 max(abs(t.x), abs(t.y)) - 0.29);
             float pick = step(0.46, c.hash2);
             motif = clamp(sq * pick, 0.0, 1.0);
         }
-        f.sdSolid = shape - motif * (sub == 12 ? 0.022 : 0.030) *
+        f.sdSolid = shape - motif * motifScale *
                     clamp(p.shapeD.w, 0.0, 1.5);
 #ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
         f.motif = motif;
         f.secondaryMix = clamp(0.25 + 0.45 * c.hash + 0.25 * motif, 0.0, 1.0);
         f.jointMask = clamp(1.0 - smoothstep(jw * 0.35, jw * 0.95, c.edge),
                             0.0, 1.0);
-        if (sub == 6 || sub == 7 || sub == 12) {
+        if (motifBump) {
             f.bump = max(f.bump, clamp(-shape * 0.35, 0.0, 1.0) * 0.12);
         }
         f.strata = clamp(0.5 + 0.5 * c.local.y, 0.0, 1.0);

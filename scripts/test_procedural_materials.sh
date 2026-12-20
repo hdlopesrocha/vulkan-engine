@@ -66,7 +66,7 @@ if [ "$flat_bytes" -gt 352000 ]; then
     exit 1
 fi
 # Raised from 480000 B for the Procedural Texture Lab composition
-distribution/geometry helpers (flat variant remains under 352000 B).
+# distribution/geometry helpers (flat variant remains under 352000 B).
 if [ "$proc_bytes" -gt 612000 ]; then
     echo "FAIL: procedural octree trace SPIR-V ${proc_bytes} B exceeds 612000 B guard" >&2
     exit 1
@@ -93,7 +93,7 @@ mkdir -p "$RUN_CWD"
 for entry in bin/*; do
     name="$(basename "$entry")"
     case "$name" in
-        screenshot.png|pipeline_cache.bin) continue ;;
+        screenshot.png|pipeline_cache.bin|procedural_materials.bin) continue ;;
     esac
     ln -sfn "$(realpath "$entry")" "${RUN_CWD}/${name}"
 done
@@ -104,7 +104,7 @@ fi
 run_app() {
     local name="$1"; shift
     set +e
-    (cd "$RUN_CWD" && rm -f screenshot.png && \
+    (cd "$RUN_CWD" && rm -f screenshot.png procedural_materials.bin && \
         env VULKAN_HIDE_UI=1 VULKAN_NO_VEG=1 VULKAN_NO_TREES=1 \
             VULKAN_BENCH_EXIT_AFTER="${FRAMES:-4}" \
             "$@" timeout 300 "$APP_ABS" > "${OUT_ABS}/${name}.log" 2>&1)

@@ -33,14 +33,14 @@ struct Material {
     // x = capped-cylinder flag (0/1), y = blend-ramp world offset,
     // z = blend-ramp world length (0 = one repeat), w = CPU-precomputed
     // conservative Lipschitz bound of the scalar pattern displacement
-    // (MaterialNamed::patternDisplacementLip).
+    // (MaterialPatternNamed::patternDisplacementLip).
     vec4 patternOptionsParams;
     // Smooth blend: x = target pattern id (0 = none, 5..13 = solid),
     // y = blend [0..1], z = easing [0..1], w = ramp [0..1].
     vec4 patternBlendParams;
     // Target dimensions: x = radius/circumradius, y = height, z = top radius,
     // w = CPU-precomputed conservative Lipschitz bound of the raw secondary
-    // SDF field (MaterialNamed::secondaryCsgLip). World units for x..z.
+    // SDF field (MaterialPatternNamed::secondaryCsgLip). World units for x..z.
     vec4 patternTargetShapeParams;
     // Albedo-derived video bump/carving (Video Textures widget). x = enabled
     // (0/1), y = extraction mode, z = transformation, w = power exponent.

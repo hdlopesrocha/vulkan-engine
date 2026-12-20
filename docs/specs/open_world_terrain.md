@@ -83,6 +83,27 @@ Per-tab ownership and build flow:
    Fibonacci selector; SceneTypeRegistry's `dynamic-materials` factory does not
    forward `LoadOptions::openWorldTerrain`.
 
+## Real-world texture coordinates (1 m cycle)
+
+Open World texture coordinates use real-world metre units rather than the
+historical 0.01 painter scale (100 m cycle) used by other scenes:
+
+- `OpenWorldTerrainConfig::kTextureCycleMeters = 1.0f` and `kTextureUvScale =
+  1.0f / kTextureCycleMeters = 1.0f` (mirrored by `OpenWorldLoader` aliases).
+- `OpenWorldLoader` constructs the terrain and water `TriplanarMappingPainter`
+  with `glm::vec2(kTextureUvScale)`, so per-vertex triplanar UVs, SDF
+  surface-following mapping and 2D texture lookups span one metre per cycle in
+  X/Y/Z; height-map displacement with frequency 1 and the live 3D procedural
+  coordinate `q = worldPos * uvScale` likewise use a 1 m tile/period.
+- The scene-local forest build sets `sceneforest::BuildSettings::treeUvScale =
+  glm::vec2(kTextureUvScale)`; `BiomeForestBuilder` forwards it through
+  `TreeHandler::applyToOctree(..., glm::vec2 uvScale)`, whose default
+  `glm::vec2(0.01f)` preserves the 100 m cycle for every other scene. Tree
+  branch SDF nodes therefore also carry 1 m texture coordinates in Open World.
+- The snow overlay and other scenes' default mapping are unchanged (the snow
+  shader keeps its own fixed scale; `TriplanarMappingPainter` still defaults to
+  0.01 unless a scene overrides it).
+
 ## Scene-specific UI and safe regeneration
 
 `OpenWorldTerrainWidget` (`src/ui/widgets/OpenWorldTerrainWidget.*`) is a

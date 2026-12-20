@@ -24,6 +24,15 @@ The codebase is written in modern C++23 (`-std=c++23`) and prioritizes:
 Release builds (`make` / `make -j8 all`) belong to the user's own runs, not to
 agent verification.
 
+**Agents: always test and verify in Maximum graphics mode.** Every agent-run
+headless test, capture, validation pass or benchmark must explicitly enable the
+Maximum preset (`VULKAN_GRAPHICS_QUALITY=maximum`, or select **Maximum** in the
+interactive app) so SDF shadows, reflections, refractions, diffuse GI, clouds,
+true raymarched displacement/tessellation and the live procedural material path
+are exercised. Do not report a task as verified from Minimal/default-only runs.
+When a focused test intentionally isolates another preset, say so explicitly and
+also include a Maximum-mode run covering the changed feature.
+
 **Agents: all logs must be saved under `logs/` with one folder per task**
 (`logs/<task>/`, e.g. `logs/ray-transport/validation.log`,
 `logs/ray-transport/frame.png`), using a short kebab-case task name. Never write
@@ -499,7 +508,7 @@ When modifying Vulkan code:
 8. Prefer portability over vendor-specific optimizations.
 9. Avoid hidden performance regressions.
 10. Keep changes localized.
-11. Build and verify with `make -j8 debug` only (never release `make`/`make all` for agent checks) and do not redirect output into `logs/` yourself: `make -j8 debug` tees to `logs/build.log` and `make run` / `make run-debug` tee to `logs/run.log`. After a failed build or run, read those files before changing code.
+11. Build and verify with `make -j8 debug` only (never release `make`/`make all` for agent checks) and do not redirect output into `logs/` yourself: `make -j8 debug` tees to `logs/build.log` and `make run` / `make run-debug` tee to `logs/run.log`. After a failed build or run, read those files before changing code. Every verification run must use Maximum graphics mode (`VULKAN_GRAPHICS_QUALITY=maximum`) as required under Build & Run.
 12. Save all other agent-generated logs and captures under `logs/<task>/` with one folder per task; never write logs into the repository root, `bin/`, `/tmp`, or beside sources. See [logs/README.md](logs/README.md).
 13. Commit through `MSG="scope: subject" make commit` (never bare `git commit`) so the commit subject is announced through the configured alert backend and the message is archived in `logs/<commit_hash>.log`; stage files with `git add` first. Prefix MSG as an environment variable — make expands `$` in `make MSG=...` arguments and would silently alter the message.
 14. Update documentation with the code: edit the affected folder `README.md` (the one whose files or behaviour changed), its `API.md` for any public signature/class/struct/enum/shader-interface change, any parent/sibling index that points to it, the relevant `docs/handbook/chapters/...` chapter/figures/decision record, and any `docs/specs/` specification. Verify with `make docs`. The root `README.md` only changes when the high-level feature list, build/run flow or documentation map changes. See "Documentation" above; documentation is part of the definition of done.
@@ -528,5 +537,6 @@ Verify that:
 - No unnecessary allocations are added.
 - The solution follows modern Vulkan best practices.
 - The affected `README.md` files, `API.md` files, `docs/specs/` specifications and `docs/handbook/` chapters/figures are updated to match the code (new/removed files, changed behaviour, signatures, links), and `make docs` builds the handbook successfully.
+- The affected feature was verified in Maximum graphics mode (`VULKAN_GRAPHICS_QUALITY=maximum`), with any Minimal-preset isolation run explicitly identified and paired with a Maximum run.
 
 If multiple implementations are possible, prefer the simplest one that remains performant, maintainable, and compatible across vendors.

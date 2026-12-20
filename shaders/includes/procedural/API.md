@@ -9,8 +9,9 @@ binding-free and takes `ProceduralTextureParamsGpu` from
 - `common/` — shared SDF/evaluator helpers. See [`common/API.md`](common/API.md)
   (`ProceduralSdfNoise/Primitives/ExtendedPrimitives/Lipschitz/Repeat.glsl`,
   `Proc3Types/Math/Lattice/Components/Block/Composition.glsl`).
-- `materials/` — one GLSL recipe file per material family; scope-included
-  bodies (no emitted function signatures). See [`materials/API.md`](materials/API.md).
+- `materials/` — 13 family dispatchers plus one GLSL recipe file per material
+  subtype (108 subtype files); scope-included bodies (no emitted function
+  signatures). See [`materials/API.md`](materials/API.md).
 - `graph/` — graph op ids/domain/primitives/noise/value/material-tint. See
   [`graph/API.md`](graph/API.md).
 - `effects/` — one file per realism effect (scope-included body) and per

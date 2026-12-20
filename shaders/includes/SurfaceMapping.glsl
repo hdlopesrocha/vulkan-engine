@@ -140,7 +140,7 @@ bool surfaceMappingModeSelected(uint mode) {
 uint surfaceMappingModeForMaterial(int brush) {
     if (!brushIsValid(brush)) return 0u;
     // Only normalParams.w is needed; read it directly to avoid inlining the
-    // full MaterialNamed decode at every mapping call site.
+    // full MaterialMappingNamed decode at every mapping call site.
     const int selector =
         int(materials[brushBaseIndex(brush)].normalParams.w + 0.5);
     return uint(clamp(selector, 0, 2));

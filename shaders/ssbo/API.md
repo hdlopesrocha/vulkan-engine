@@ -12,7 +12,7 @@ No stage entry points or functions. The array declarations live in [`../includes
 | `WaterParams` | set 0 binding 7 | `readonly buffer WaterParamsBlock { WaterParams waterParams[]; }` |
 | `DrawCmd` | consumer-owned | no shared block; the indirect cull pass writes it and the draw stream reads it |
 
-`Material` is decoded by `materialNamed()` in `SceneBindings.glsl`; `WaterParams` is decoded by `waterParamsNamed()` in [`../types/WaterParamsNamed.glsl`](../types/WaterParamsNamed.glsl) (so non-scene-bound shaders can decode it without `SceneBindings.glsl`). Include those headers rather than declaring the arrays again.
+`Material` is decoded by the split `materialMappingNamed()` / `materialSurfaceNamed()` / `materialDisplacementNamed()` / `materialPatternNamed()` / `materialVideoBumpNamed()` decoders in [`../types/`](../types/) (re-exported through `SceneBindings.glsl`); `WaterParams` is decoded by `waterParamsNamed()` in [`../types/WaterParamsNamed.glsl`](../types/WaterParamsNamed.glsl) (so non-scene-bound shaders can decode it without `SceneBindings.glsl`). Include those headers rather than declaring the arrays again.
 
 ## Functions
 
@@ -43,15 +43,15 @@ Every field is a `vec4`; offsets are `index * 16`.
 | `segmentParams` (160) | xyz = world-space velocity (m/s), w = intensity [0,1] |
 | `patternShapeParams` (176) | x = radius, y = height, z = top radius, w = per-cell variation [0,1] |
 | `patternOrientationParams` (192) | xyz = axis, w = mode (0 stroke velocity, 1 fixed) |
-| `patternOptionsParams` (208) | x = capped-cylinder flag, y = blend-ramp world offset, z = blend-ramp world length, w = CPU-precomputed conservative Lipschitz bound of the scalar pattern displacement (`MaterialNamed::patternDisplacementLip`) |
+| `patternOptionsParams` (208) | x = capped-cylinder flag, y = blend-ramp world offset, z = blend-ramp world length, w = CPU-precomputed conservative Lipschitz bound of the scalar pattern displacement (`MaterialPatternNamed::patternDisplacementLip`) |
 | `patternBlendParams` (224) | x = target pattern id, y = blend [0,1], z = easing [0,1], w = ramp [0,1] |
-| `patternTargetShapeParams` (240) | x = radius/circumradius, y = height, z = top radius, w = CPU-precomputed conservative Lipschitz bound of the raw secondary SDF (`MaterialNamed::secondaryCsgLip`) |
+| `patternTargetShapeParams` (240) | x = radius/circumradius, y = height, z = top radius, w = CPU-precomputed conservative Lipschitz bound of the raw secondary SDF (`MaterialPatternNamed::secondaryCsgLip`) |
 | `videoBumpParams0` (256) | x = enabled (0/1), y = `VideoBumpExtractionMode`, z = `VideoBumpTransform`, w = power exponent |
 | `videoBumpParams1` (272) | x = smoothstep edge 0, y = smoothstep edge 1, z = threshold, w = normalized height offset |
 | `videoBumpParams2` (288) | x = levels minimum, y = levels maximum, z = contrast multiplier, w = bump strength |
 | `videoBumpParams3` (304) | x = signed world height scale (metres), y = world-space spatial scale (metres), z/w reserved |
 
-Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../types/API.md)).
+Decoded field names and booleans are in the split `Material*Named` views ([`../types/API.md`](../types/API.md)).
 
 ### `WaterParams` — 672 B (42 × `vec4`), std430, CPU twin `src/render/gpu/ssbo/WaterParams.hpp`
 

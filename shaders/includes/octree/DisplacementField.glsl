@@ -17,7 +17,7 @@
 // using the same per-vertex mapping mode / UV scale the material shading uses.
 //
 // Includers must provide:
-//   * SceneBindings.glsl (materials[], materialNamed(), brushLayer(), ubo)
+//   * SceneBindings.glsl (materials[], material*Named(), brushLayer(), ubo)
 //   * Textures.glsl      (heightArray)
 //   * Common.glsl        (legacy sampleHeight* helpers)
 //   * TextureMapping.glsl
@@ -30,7 +30,9 @@
 #include "../noise/Perlin2D.glsl"
 #include "../noise/Perlin.glsl"
 #include "../sdf/SdfNoise.glsl"
-#include "../../types/MaterialNamed.glsl"
+#include "../../types/MaterialMappingNamed.glsl"
+#include "../../types/MaterialDisplacementNamed.glsl"
+#include "../../types/MaterialPatternNamed.glsl"
 #ifndef OCTREE_NO_PROCEDURAL_SDF
 // Flat octree variant: the live 3D procedural evaluator and its profile table
 // are excluded completely (no cold function graph or branches in the hot
@@ -219,76 +221,79 @@ RmDisplacement rmDisplacementParams(int material) {
     }
 #endif
 
-    MaterialNamed m = materialNamed(materials[brushBaseIndex(material)]);
-    d.secondaryCsgLip = max(m.secondaryCsgLip, 1.0);
-    d.patternDisplacementLip = max(m.patternDisplacementLip, 1.0e-4);
+    Material mRaw = materials[brushBaseIndex(material)];
+    MaterialMappingNamed map = materialMappingNamed(mRaw);
+    MaterialDisplacementNamed disp = materialDisplacementNamed(mRaw);
+    MaterialPatternNamed pat = materialPatternNamed(mRaw);
+    d.secondaryCsgLip = max(pat.secondaryCsgLip, 1.0);
+    d.patternDisplacementLip = max(pat.patternDisplacementLip, 1.0e-4);
 
     // The new material path takes precedence when configured; otherwise keep
     // the legacy tessellation bump bit-compatible. A secondary SDF pattern is
     // an independent source (it does not need a height texture amplitude).
-    const bool textureConfigured = m.displacementStrength > 0.0 &&
-                                   m.displacementAmplitude != 0.0;
+    const bool textureConfigured = disp.displacementStrength > 0.0 &&
+                                   disp.displacementAmplitude != 0.0;
     // Primitive CSG is sized by radius/height, so it can be configured even
     // when the displacement scale (used only by the Displace mode) is zero.
     const bool primitiveConfigured =
-        rmIsPrimitivePattern(m.displacementPattern) &&
-        (m.displacementPatternRadius > 0.0 || m.displacementPatternHeight > 0.0);
+        rmIsPrimitivePattern(pat.displacementPattern) &&
+        (pat.displacementPatternRadius > 0.0 || pat.displacementPatternHeight > 0.0);
     const bool targetPrimitiveConfigured =
-        rmIsPrimitivePattern(m.displacementPatternTarget) &&
-        (m.displacementPatternTargetRadius > 0.0 ||
-         m.displacementPatternTargetHeight > 0.0);
-    const bool patternConfigured = m.displacementStrength > 0.0 &&
-                                   m.displacementPattern > 0 &&
-                                   (m.displacementPatternDisplacement != 0.0 ||
+        rmIsPrimitivePattern(pat.displacementPatternTarget) &&
+        (pat.displacementPatternTargetRadius > 0.0 ||
+         pat.displacementPatternTargetHeight > 0.0);
+    const bool patternConfigured = disp.displacementStrength > 0.0 &&
+                                   pat.displacementPattern > 0 &&
+                                   (pat.displacementPatternDisplacement != 0.0 ||
                                     primitiveConfigured ||
                                     targetPrimitiveConfigured);
     const bool newConfigured = ubo.displacementEnabled != 0u &&
                                (textureConfigured || patternConfigured);
     if (!newConfigured) {
-        if (m.mappingEnabled && ubo.tessellationEnabled != 0u) {
+        if (map.mappingEnabled && ubo.tessellationEnabled != 0u) {
             d.enabled = true;
             d.legacy = true;
-            d.amplitude = m.tessHeightScale;
+            d.amplitude = map.tessHeightScale;
             d.frequency = 1.0;
             d.offset = 0.0;
             d.strength = 1.0;
-            d.bounds = abs(m.tessHeightScale);
+            d.bounds = abs(map.tessHeightScale);
             d.textureIndex = -1;
             // h is clamped to [0,1] by the sampler, so |h - 0.5| <= 0.5.
-            d.maxAbs = 0.5 * abs(m.tessHeightScale);
+            d.maxAbs = 0.5 * abs(map.tessHeightScale);
         }
         return d;
     }
 
-    d.strength = clamp(m.displacementStrength, 0.0, 1.0);
-    d.pattern = clamp(m.displacementPattern, 0, RM_PATTERN_COUNT - 1);
-    d.operation = clamp(m.displacementPatternOperation, 0, 3);
+    d.strength = clamp(disp.displacementStrength, 0.0, 1.0);
+    d.pattern = clamp(pat.displacementPattern, 0, RM_PATTERN_COUNT - 1);
+    d.operation = clamp(pat.displacementPatternOperation, 0, 3);
     // Pattern 4 in the CSG modes is the animated 3D cell solid; the Displace
     // mode keeps the 2D cellular mask used by the audio-driven capsules.
-    d.voronoiCells = m.voronoiGeometric && d.pattern == 4 &&
+    d.voronoiCells = pat.voronoiGeometric && d.pattern == 4 &&
                      d.operation != RM_SECONDARY_DISPLACE;
-    d.patternDisplacement = m.displacementPatternDisplacement;
-    d.patternRepeat = max(m.displacementPatternRepeat, 1.0e-4);
-    d.patternTime = m.displacementSegmentTime;
-    d.patternVelocity = m.displacementSegmentVelocity;
-    d.patternIntensity = clamp(m.displacementSegmentIntensity, 0.0, 1.0);
-    d.patternRadius = max(m.displacementPatternRadius, 0.0);
-    d.patternHeight = max(m.displacementPatternHeight, 0.0);
-    d.patternTopRadius = max(m.displacementPatternTopRadius, 0.0);
-    d.patternVariation = clamp(m.displacementPatternVariation, 0.0, 1.0);
-    d.patternAxis = m.displacementPatternAxis;
-    d.patternAxisMode = m.displacementPatternAxisMode;
-    d.patternCaps = m.displacementPatternCaps;
-    d.patternTarget = clamp(m.displacementPatternTarget, 0, RM_PATTERN_COUNT - 1);
+    d.patternDisplacement = pat.displacementPatternDisplacement;
+    d.patternRepeat = max(pat.displacementPatternRepeat, 1.0e-4);
+    d.patternTime = pat.displacementSegmentTime;
+    d.patternVelocity = pat.displacementSegmentVelocity;
+    d.patternIntensity = clamp(pat.displacementSegmentIntensity, 0.0, 1.0);
+    d.patternRadius = max(pat.displacementPatternRadius, 0.0);
+    d.patternHeight = max(pat.displacementPatternHeight, 0.0);
+    d.patternTopRadius = max(pat.displacementPatternTopRadius, 0.0);
+    d.patternVariation = clamp(pat.displacementPatternVariation, 0.0, 1.0);
+    d.patternAxis = pat.displacementPatternAxis;
+    d.patternAxisMode = pat.displacementPatternAxisMode;
+    d.patternCaps = pat.displacementPatternCaps;
+    d.patternTarget = clamp(pat.displacementPatternTarget, 0, RM_PATTERN_COUNT - 1);
     if (!rmIsSolidPattern(d.patternTarget)) d.patternTarget = 0;
-    d.patternBlend = clamp(m.displacementPatternBlend, 0.0, 1.0);
-    d.patternBlendEasing = clamp(m.displacementPatternBlendEasing, 0.0, 1.0);
-    d.patternBlendRamp = clamp(m.displacementPatternBlendRamp, 0.0, 1.0);
-    d.patternBlendRampOffset = m.displacementPatternBlendRampOffset;
-    d.patternBlendRampLength = max(m.displacementPatternBlendRampLength, 0.0);
-    d.patternTargetRadius = max(m.displacementPatternTargetRadius, 0.0);
-    d.patternTargetHeight = max(m.displacementPatternTargetHeight, 0.0);
-    d.patternTargetTopRadius = max(m.displacementPatternTargetTopRadius, 0.0);
+    d.patternBlend = clamp(pat.displacementPatternBlend, 0.0, 1.0);
+    d.patternBlendEasing = clamp(pat.displacementPatternBlendEasing, 0.0, 1.0);
+    d.patternBlendRamp = clamp(pat.displacementPatternBlendRamp, 0.0, 1.0);
+    d.patternBlendRampOffset = pat.displacementPatternBlendRampOffset;
+    d.patternBlendRampLength = max(pat.displacementPatternBlendRampLength, 0.0);
+    d.patternTargetRadius = max(pat.displacementPatternTargetRadius, 0.0);
+    d.patternTargetHeight = max(pat.displacementPatternTargetHeight, 0.0);
+    d.patternTargetTopRadius = max(pat.displacementPatternTargetTopRadius, 0.0);
     if (d.pattern > 0) {
         // Primitive CSG is sized by radius/height, not the displacement scale;
         // keep the pattern active even when the latter is zero.
@@ -334,11 +339,11 @@ RmDisplacement rmDisplacementParams(int material) {
     }
 
     d.enabled = true;
-    d.amplitude = m.displacementAmplitude;
-    d.frequency = max(m.displacementFrequency, 1e-4);
-    d.offset = m.displacementOffset;
-    d.bounds = max(m.displacementBounds, 0.0);
-    d.textureIndex = m.displacementTexture;
+    d.amplitude = disp.displacementAmplitude;
+    d.frequency = max(disp.displacementFrequency, 1e-4);
+    d.offset = disp.displacementOffset;
+    d.bounds = max(disp.displacementBounds, 0.0);
+    d.textureIndex = disp.displacementTexture;
     // Normalized height range after the offset. |h - 0.5 + offset| <= nmax.
     float nmax = max(abs(-0.5 + d.offset), abs(0.5 + d.offset));
     float configured = d.bounds > 0.0 ? d.bounds : abs(d.amplitude) * d.strength;
@@ -362,7 +367,7 @@ bool rmDisplacementActive(int material) {
 // read their relief directly from the packed table: this keeps the skip tight
 // for a sub-metre procedural relief field even when unrelated scene materials
 // carry a large pattern bound, and it also avoids decoding a full
-// RmDisplacement/materialNamed record on every child-skip check (a long miss
+// RmDisplacement/Material*Named record on every child-skip check (a long miss
 // ray can visit hundreds of coarse cells). Non-procedural materials keep the
 // scene-wide ubo.displacementMaxBound bound.
 float rmDisplacementBoundForMaterial(int material) {
@@ -385,7 +390,7 @@ float rmDisplacementBoundForMaterial(int material) {
             const float relief = proc3TableReliefMeters(base);
             return relief > 1.0e-6 ? relief : 0.0;
         }
-        // componentB.w <= 0.5 falls through to MaterialNamed legacy/pattern
+        // componentB.w <= 0.5 falls through to material mapping/legacy/pattern
         // displacement in rmDisplacementParams; use the scene-wide bound.
     }
 #endif
@@ -464,7 +469,7 @@ float rmDisplacementHeightLod(vec2 uvScale, float frequency, float nodeSize) {
 // projection/sign convention as Common.glsl; the three heights are blended
 // with the geometric-normal weights so transitions stay continuous. Single
 // projection / angular / custom modes use the dominant mapped UV.
-float rmSampleDisplacementHeight(RmDisplacement d, MaterialNamed m, int texType,
+float rmSampleDisplacementHeight(RmDisplacement d, MaterialMappingNamed m, int texType,
                                  vec2 uvScale, vec3 p, vec3 n, float lod) {
     vec2 scale = uvScale * d.frequency;
     vec2 uvX, uvY, uvZ;
@@ -1391,7 +1396,7 @@ float rmSecondarySdf(RmDisplacement d, vec3 p) {
 // procedural branch so the base-field evaluator's legacy path does not inline
 // the procedural evaluators (the NIR inliner duplicates every static call
 // site).
-float rmDisplacementValueLegacy(RmDisplacement d, MaterialNamed m, int material,
+float rmDisplacementValueLegacy(RmDisplacement d, MaterialMappingNamed m, int material,
                                 int texType, vec2 uvScale, vec3 p, vec3 n,
                                 float lod) {
     if (!d.legacy && d.pattern > 0) {
@@ -1447,7 +1452,7 @@ float rmDisplacementValueLegacy(RmDisplacement d, MaterialNamed m, int material,
     return clamp(disp, -bound, bound);
 }
 
-float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
+float rmDisplacementValue(RmDisplacement d, MaterialMappingNamed m, int material,
                           int texType, vec2 uvScale, vec3 p, vec3 n, float lod) {
     if (!d.enabled) return 0.0;
     // CSG modes drive the field directly; they are not a surface offset.
@@ -1607,7 +1612,7 @@ float rmSecondaryStepScale(RmDisplacement d) {
 
 // ── Conservative Lipschitz bounds for legacy height-map displacement ───────
 // Secondary SDF/displacement bounds are precomputed on the CPU into the
-// Material record (MaterialNamed::secondaryCsgLip / patternDisplacementLip).
+// Material record (MaterialPatternNamed::secondaryCsgLip / patternDisplacementLip).
 // This helper bounds the legacy/new height-map displacement field (including
 // the procedural textureIndex == -2 Perlin2 source). `normalLip` bounds
 // ||D n||_2 of the normal passed to the projection. Height textures are
@@ -1624,7 +1629,7 @@ float rmTriplanarWeightLipschitz() {
     return 3.0 * 1.73205080757 * dmax / Smin;
 }
 
-float rmDisplacementHeightLipschitz(RmDisplacement d, MaterialNamed m,
+float rmDisplacementHeightLipschitz(RmDisplacement d, MaterialMappingNamed m,
                                     int material, int texType, vec2 uvScale,
                                     vec3 p, vec3 n, float normalLip,
                                     float lod) {

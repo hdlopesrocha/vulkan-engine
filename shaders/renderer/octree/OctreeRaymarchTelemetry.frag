@@ -35,6 +35,10 @@
 #define OCTREE_TRAVERSAL_STATS 1
 
 #include "../../includes/octree/RaymarchPrelude.glsl"
+#include "../../includes/octree/RaymarchDebugHelpers.glsl"
+#include "../../includes/octree/RaymarchPrimary.glsl"
+#include "../../includes/octree/RaymarchShadow.glsl"
+#include "../../includes/octree/RaymarchHitResolve.glsl"
 
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 

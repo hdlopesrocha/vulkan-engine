@@ -7,9 +7,11 @@
 // the field's spatial derivatives.
 //
 // Requires SceneBindings.glsl and TextureMapping.glsl to be included first:
-// these helpers read materials[] / materialNamed() and the mapping enums, and
+// these helpers read materials[] / materialVideoBumpNamed() and the mapping enums, and
 // call textureMappingUV(). The caller declares `videoArray` at its own
 // set/binding before including this file; all samples use explicit LODs.
+
+#include "../types/MaterialVideoBumpNamed.glsl"
 
 // ── Albedo-derived bump / carving ─────────────────────────────────────────
 // Ids mirror VideoBumpExtractionMode / VideoBumpTransform in src/core/types/.
@@ -31,7 +33,7 @@ const int BUMP_TRANSFORM_CONTRAST = 5;
 // ── Hoisted material parameters ───────────────────────────────────────────
 // The packed material is constant for a whole video draw, so the displaced
 // SDF shaders decode it and clamp every bump control once per fragment and
-// pass this struct through the march. The old code re-read `MaterialNamed`
+// pass this struct through the march. The old code re-read the video-bump material struct
 // and re-clamped strength/scale/transform values for every height sample.
 struct VideoBumpParams {
     bool enabled;
@@ -51,7 +53,7 @@ struct VideoBumpParams {
     float invSpatialScale; // 1 / spatialScale precomputed for every sample
 };
 
-VideoBumpParams videoBumpParams(MaterialNamed mat) {
+VideoBumpParams videoBumpParams(MaterialVideoBumpNamed mat) {
     VideoBumpParams p;
     p.extraction = mat.videoBumpExtraction;
     p.transform = mat.videoBumpTransform;

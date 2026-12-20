@@ -34,7 +34,8 @@ void TreeHandler::applyToOctree(Octree& octree,
                                 Octree::OctreeNodeDataHandler& deleteHandler,
                                 const Transformation& model,
                                 int materialIndex,
-                                const Simplifier& simplifier) const {
+                                const Simplifier& simplifier,
+                                glm::vec2 uvScale) const {
     const TreeGeometry geometry = buildGeometry(model);
     if (geometry.shapeCount() == 0) return;
     const float minSize = std::max(0.01f, params.meshMinSize);
@@ -42,7 +43,7 @@ void TreeHandler::applyToOctree(Octree& octree,
     // traversal and its distance queries, so the octree never evaluates every
     // branch at every voxel.
     octree.apply(AddSignedDistanceOperation(), geometry.sdf(),
-                 SimpleBrush(materialIndex), TriplanarMappingPainter(),
+                 SimpleBrush(materialIndex), TriplanarMappingPainter(uvScale),
                  minSize, simplifier, updateHandler, deleteHandler);
 }
 

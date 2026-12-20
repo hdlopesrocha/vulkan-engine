@@ -15,6 +15,12 @@ struct OpenWorldTerrainConfig {
     static constexpr float kMapSize = kTileSize * static_cast<float>(kTiles);
     static constexpr float kHalfExtent = 0.5f * kMapSize;
 
+    // Open World texture coordinates use real-world metre units: one texture
+    // cycle/period spans one metre in X/Y/Z (including the 3D procedural tile
+    // coordinate q = worldPos * uvScale).
+    static constexpr float kTextureCycleMeters = 1.0f;
+    static constexpr float kTextureUvScale = 1.0f / kTextureCycleMeters;
+
     // Real-world terrain relief in metres for the 8.192 km square.
     static constexpr float kPeakHeight = 512.0f;
     static constexpr float kTerrainAmplitude = 512.0f;

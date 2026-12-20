@@ -86,15 +86,15 @@ Every field is a `glm::vec4`; offsets are sequential from 0 in 16-byte steps.
 | `segmentParams` | 160 | xyz world-space velocity (m/s), w intensity [0..1]. |
 | `patternShapeParams` | 176 | x radius, y height, z top radius, w per-cell variation [0..1] (world units for x..z). |
 | `patternOrientationParams` | 192 | xyz axis, w mode (0 stroke velocity, 1 fixed). |
-| `patternOptionsParams` | 208 | x capped-cylinder flag, y blend-ramp world offset, z blend-ramp world length (0 = one repeat), w CPU-precomputed conservative Lipschitz bound of the scalar pattern displacement (`MaterialNamed::patternDisplacementLip`). |
+| `patternOptionsParams` | 208 | x capped-cylinder flag, y blend-ramp world offset, z blend-ramp world length (0 = one repeat), w CPU-precomputed conservative Lipschitz bound of the scalar pattern displacement (`MaterialPatternNamed::patternDisplacementLip`). |
 | `patternBlendParams` | 224 | x target pattern id (0 none, 5..13 solid), y blend [0..1], z easing [0..1], w ramp [0..1]. |
-| `patternTargetShapeParams` | 240 | x radius/circumradius, y height, z top radius, w CPU-precomputed conservative Lipschitz bound of the raw secondary SDF (`MaterialNamed::secondaryCsgLip`). |
+| `patternTargetShapeParams` | 240 | x radius/circumradius, y height, z top radius, w CPU-precomputed conservative Lipschitz bound of the raw secondary SDF (`MaterialPatternNamed::secondaryCsgLip`). |
 | `videoBumpParams0` | 256 | x enabled (0/1), y `VideoBumpExtractionMode`, z `VideoBumpTransform`, w power exponent. |
 | `videoBumpParams1` | 272 | x smoothstep edge 0, y smoothstep edge 1, z threshold, w normalized height offset. |
 | `videoBumpParams2` | 288 | x levels minimum, y levels maximum, z contrast multiplier, w bump strength. |
 | `videoBumpParams3` | 304 | x signed world height scale (metres), y world-space spatial scale (metres), z/w reserved. |
 
-`static_assert` pins the size to 320 bytes and every listed offset. Shaders read the struct through `MaterialNamed` (`shaders/types/MaterialNamed.glsl`). The four `videoBump*` blocks are edited by the Video Textures widget; the shader clamps them to the widget ranges.
+`static_assert` pins the size to 320 bytes and every listed offset. Shaders decode the struct through the split named views (`MaterialMappingNamed`, `MaterialSurfaceNamed`, `MaterialDisplacementNamed`, `MaterialPatternNamed`, `MaterialVideoBumpNamed` under `shaders/types/`). The four `videoBump*` blocks are edited by the Video Textures widget; the shader clamps them to the widget ranges.
 
 ### `WaterParams` (672 B)
 

@@ -1,19 +1,27 @@
 #ifndef PROC3_MATERIAL_GRAVEL_GLSL
 #define PROC3_MATERIAL_GRAVEL_GLSL
 
-// Material family 5: Gravel (repeated pebble field + filler union).
-// Evaluates the family-specific structural SDF and shading masks into f.
-// Included inside proc3FamilyFields() branch scope; shares the decoded
-// common parameters and Proc3Fields f directly (zero call overhead).
-
- // ── Gravel: repeated pebble field + filler union
+// Material family Gravel dispatcher. Shared setup lives here; each subtype
+// recipe lives in its own Proc3MaterialGravel_<Subtype>.glsl file and is
+// scope-included into this branch (zero call/context overhead).
+// ── Gravel: repeated pebble field + filler union
         float cells = max(2.0, rows);
         vec3 cnt = vec3(cells * max(1.0, aspect * 0.7), cells, cells);
         float angular = clamp(p.shapeD.y, 0.0, 1.0);
-        float pebRadius = (sub == 2 || sub == 4) ? 0.29 : 0.38;
-        vec3 flatten = (sub == 1)
-            ? vec3(0.78, 0.55, 0.82)
-            : vec3(0.86, 0.68, 0.82);
+        vec4 gravelParams = vec4(0.38, 0.86, 0.68, 0.82);
+        if (sub == 0) {
+#include "Proc3MaterialGravel_Rounded_Pebbles.glsl"
+        } else if (sub == 1) {
+#include "Proc3MaterialGravel_Angular_Gravel.glsl"
+        } else if (sub == 2) {
+#include "Proc3MaterialGravel_Wet_Pebbles.glsl"
+        } else if (sub == 3) {
+#include "Proc3MaterialGravel_Mixed_Cobble.glsl"
+        } else if (sub == 4) {
+#include "Proc3MaterialGravel_Fine_Gravel.glsl"
+        }
+        float pebRadius = gravelParams.x;
+        vec3 flatten = gravelParams.yzw;
         // Universal bounded-neighbour repeated pebble SDF (3x3x3 candidate
         // search, deterministic wrapped hashes, world-anchored periodic).
         ProcPebbleField pf = procRepeatedPebble3(

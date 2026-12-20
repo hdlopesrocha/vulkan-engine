@@ -28,11 +28,17 @@ Location & Responsibility \\
 \code{OctreeRaymarchWaterShade.frag},
 \code{OctreeRaymarchTelemetry.frag}; dormant monolithic source and
 experimental SVSO trace/debug pipelines. \\
-\fpath{shaders/includes/octree/} & \code{RaymarchPrelude.glsl} (traversal,
-field wrappers, shadow march, compact secondary trace),
-\code{RaymarchShadeBody.glsl} (post-hit shading),
-\code{RaymarchTable.glsl} and \code{RaymarchNodeRecord.glsl} (table and record
-layouts), \code{SdfCell.glsl}, \code{LandBrush.glsl},
+\fpath{shaders/includes/octree/} & \code{RaymarchPrelude.glsl} (shared
+bindings/state/field helpers) and one header per ray-march operation:
+\code{RaymarchField}, \code{RaymarchRootSchedule}, \code{RaymarchRefine},
+\code{RaymarchHitAccept}, \code{RaymarchPrimary}, \code{RaymarchHitRing},
+\code{RaymarchDebugHelpers}, \code{RaymarchAO}, \code{RaymarchHitResolve},
+\code{RaymarchSolidRoots}, \code{RaymarchCompactTrace}, \code{RaymarchGI},
+\code{RaymarchShadow}, \code{RaymarchWaterSurface}; post-hit shading in
+\code{RaymarchShadeBody.glsl} with separate
+\code{RaymarchWaterReflection.glsl} and \code{RaymarchWaterRefraction.glsl}
+lobe headers; \code{RaymarchTable.glsl} and \code{RaymarchNodeRecord.glsl}
+(table and record layouts), \code{SdfCell.glsl}, \code{LandBrush.glsl},
 \code{DisplacementField.glsl}, \code{RayTransport.glsl} and
 \code{VirtualSdfOctree.glsl}. \\
 \fpath{src/render/passes/octree/} & \code{OctreeRaymarchRenderer}: table upload
@@ -255,7 +261,9 @@ the procedural evaluator.
 
 Thirteen march-local debug views are routed to a separate, lazily compiled
 \code{OctreeRaymarchTelemetry.frag} pipeline. It includes
-\code{RaymarchPrelude.glsl} only, runs the primary march and emits only those
+\code{RaymarchPrelude.glsl} plus the needed operation headers
+(\code{RaymarchDebugHelpers}, \code{RaymarchPrimary}, \code{RaymarchShadow},
+\code{RaymarchHitResolve}), runs the primary march and emits only those
 views; it does not include the shading body, full solid/water shading or
 diffuse GI, and discards misses, water hits and any other debug mode. The
 thirteen views are: Original SDF Surface, Displacement Magnitude, Displacement
@@ -625,19 +633,22 @@ keeps its analytic SDF normal; curved water (for example the transparent
 spheres) blends the local cell-ring normals before the wind perturbation.
 
 \code{shadeRaymarchWaterSDF} computes Fresnel from the view angle and the
-authored reflection strength/uniform-reflection mix. The refracted ray is
-built with Snell's law (falling back to reflection on total internal
-reflection) and mixed with the straight-through direction by the refraction
-strength; the reflection ray is mirrored about the wave normal and clamped
-above the horizon so a microfacet does not point into the lake bed. Refraction
-and reflection share one lobe loop so the heavy solid-root march and secondary
-solid shading are compiled once; the loop bound is runtime so the driver does
-not unroll two copies. Both lobes march solid roots only
+authored reflection strength/uniform-reflection mix. The lobe-specific math is
+split by file: \code{RaymarchWaterRefraction.glsl} owns the Snell-bent ray
+(falling back to reflection on total internal reflection, mixed with the
+straight-through direction by the refraction strength), the deep-water/sky
+background and the per-layer absorption/tint column; \code{RaymarchWaterReflection
+.glsl} owns the mirror ray (clamped above the horizon so a microfacet does not
+point into the lake bed), the reflection gate/distance cap/step-budget LOD and
+the procedural-sky-plus-clouds background. Refraction and reflection still
+share one lobe loop in \code{RaymarchShadeBody.glsl} so the heavy solid-root
+march and secondary solid shading are compiled once; the loop bound is runtime
+so the driver does not unroll two copies. Both lobes march solid roots only
 (\code{rmMarchSolidRoots}) with the reflection and refraction visibility
 classes and front-to-back layered solid accumulation (the layering and
 visibility rules are in \cref{chap:visibility-transport}). A missed or gated
-lobe takes the shared \code{rmWaterLobeBackground}: deep water/procedural sky
-for refraction, procedural sky plus optional cloud reflection for reflection.
+lobe takes \code{rmWaterRefractionBackground} or
+\code{rmWaterReflectionBackground} as appropriate.
 The surface sun shadow is an SDF shadow trace from the water hit using the
 water-shadow class. Foam uses the already-sampled crest profile/slope for
 whitecaps and the refracted bed distance projected on the interface normal for
@@ -650,7 +661,7 @@ A second water path exists for compact secondary shading. When a transparent
 solid layer is followed by a water root during primary continuation, or in the
 water-only pipeline's compact secondary shading, \code{rmShadeCompactWaterHit}
 returns an opaque water response using the Fresnel/strength mirror mix over
-\code{rmWaterLobeBackground}, sun and Moon specular highlights and the flat
+\code{rmWaterRefractionBackground}/\code{rmWaterReflectionBackground}, sun and Moon specular highlights and the flat
 analytic normal. It deliberately does not launch reflection/refraction lobe
 marches, wind swell/ripples, refracted-bed tracing or a surface SDF shadow; that
 bounded subset keeps the water pipeline's compile memory under control while

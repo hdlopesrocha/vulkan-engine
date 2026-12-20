@@ -19,6 +19,19 @@
 #define OCTREE_NO_DIFFUSE_GI 1
 
 #include "../../includes/octree/RaymarchPrelude.glsl"
+#include "../../includes/octree/RaymarchField.glsl"
+#include "../../includes/octree/RaymarchHitRing.glsl"
+#include "../../includes/octree/RaymarchDebugHelpers.glsl"
+#include "../../includes/octree/RaymarchRootSchedule.glsl"
+#include "../../includes/octree/RaymarchRefine.glsl"
+#include "../../includes/octree/RaymarchHitAccept.glsl"
+#include "../../includes/octree/RaymarchHitResolve.glsl"
+#include "../../includes/octree/RaymarchCompactTrace.glsl"
+#include "../../includes/octree/RaymarchGI.glsl"
+#include "../../includes/octree/RaymarchShadow.glsl"
+#include "../../includes/octree/RaymarchWaterSurface.glsl"
+#include "../../includes/octree/RaymarchSolidRoots.glsl"
+#include "../../includes/octree/RaymarchPrimary.glsl"
 #include "../../includes/octree/RaymarchShadeBody.glsl"
 
 void main() {

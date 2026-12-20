@@ -35,9 +35,10 @@
 // supplies the ProceduralTextureParamsGpu record (by value).
 //
 // Layout: common/ holds shared types/math/lattice/component/composition
-// helpers; materials/ holds one recipe file per material family (included in
-// the branch scope of proc3FamilyFields below so no call/context overhead is
-// emitted in SPIR-V); this file owns the shared setup, dispatch and teardown.
+// helpers; materials/ holds one family dispatcher and one recipe file per
+// material subtype (included in the branch scope of proc3FamilyFields below so
+// no call/context overhead is emitted in SPIR-V); this file owns the shared
+// setup, dispatch and teardown.
 // ─────────────────────────────────────────────────────────────────────────────
 
 #include "../../types/ProceduralTextureParamsGpu.glsl"

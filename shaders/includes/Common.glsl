@@ -1,12 +1,14 @@
 // Common helper functions
 
+#include "../types/MaterialMappingNamed.glsl"
+
 // Sample height helper that respects per-material height interpretation
 float sampleHeight(vec2 texCoords, int brushIndex) {
     vec2 tc = texCoords;
-    if (materialNamed(materials[brushBaseIndex(brushIndex)]).invertHeight) {
+    if (materialMappingNamed(materials[brushBaseIndex(brushIndex)]).invertHeight) {
         tc.y = 1.0 - tc.y;
     }
-    if (materialNamed(materials[brushBaseIndex(brushIndex)]).invertWidth) {
+    if (materialMappingNamed(materials[brushBaseIndex(brushIndex)]).invertWidth) {
         tc.x = 1.0 - tc.x;
     }
     float h = texture(heightArray, vec3(tc, float(brushLayer(brushIndex)))).r;
@@ -18,10 +20,10 @@ float sampleHeight(vec2 texCoords, int brushIndex) {
 // texture() has undefined derivatives; LOD 0 keeps the bump texel-exact.
 float sampleHeightLod(vec2 texCoords, int brushIndex, float lod) {
     vec2 tc = texCoords;
-    if (materialNamed(materials[brushBaseIndex(brushIndex)]).invertHeight) {
+    if (materialMappingNamed(materials[brushBaseIndex(brushIndex)]).invertHeight) {
         tc.y = 1.0 - tc.y;
     }
-    if (materialNamed(materials[brushBaseIndex(brushIndex)]).invertWidth) {
+    if (materialMappingNamed(materials[brushBaseIndex(brushIndex)]).invertWidth) {
         tc.x = 1.0 - tc.x;
     }
     float h = textureLod(heightArray, vec3(tc, float(brushLayer(brushIndex))), lod).r;
@@ -46,10 +48,10 @@ vec3 computeTriplanarWeights(vec3 normal) {
 // used only for projection sign selection). `scale` is the per-vertex UV scale
 // (Vertex::texCoord, painted by the scene's TextureCoordPainter).
 float sampleHeightTriplanarW(vec3 worldPos, vec3 normal, vec3 w, int brushIndex, vec2 scale) {
-    if (materialNamed(materials[brushBaseIndex(brushIndex)]).invertHeight) {
+    if (materialMappingNamed(materials[brushBaseIndex(brushIndex)]).invertHeight) {
         scale.y = -scale.y;
     }
-    if (materialNamed(materials[brushBaseIndex(brushIndex)]).invertWidth) {
+    if (materialMappingNamed(materials[brushBaseIndex(brushIndex)]).invertWidth) {
         scale.x = -scale.x;
     }
 
@@ -87,10 +89,10 @@ float sampleHeightTriplanar(vec3 worldPos, vec3 normal, int brushIndex, vec2 sca
 // (the octree raymarch bump). Identical UV math and weight blend; only the
 // texture fetch differs.
 float sampleHeightTriplanarWLod(vec3 worldPos, vec3 normal, vec3 w, int brushIndex, vec2 scale, float lod) {
-    if (materialNamed(materials[brushBaseIndex(brushIndex)]).invertHeight) {
+    if (materialMappingNamed(materials[brushBaseIndex(brushIndex)]).invertHeight) {
         scale.y = -scale.y;
     }
-    if (materialNamed(materials[brushBaseIndex(brushIndex)]).invertWidth) {
+    if (materialMappingNamed(materials[brushBaseIndex(brushIndex)]).invertWidth) {
         scale.x = -scale.x;
     }
 

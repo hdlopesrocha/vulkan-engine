@@ -257,7 +257,10 @@ occupancy probe at the leading edge and applied after submission.
 
 \code{OpenWorldLoader} builds an 8,192 m square terrain directly as an SDF
 from \code{OpenWorldSurface} using the shared real-world
-\code{OpenWorldTerrainConfig}: a 16 m tile over 512 tiles per side, 512 m
+\code{OpenWorldTerrainConfig} (including \code{kTextureCycleMeters = 1.0} and
+\code{kTextureUvScale = 1.0}, so Open World terrain, water and tree texture
+coordinates use a real-world 1 m cycle/width/height/period instead of the
+historical 100 m painter scale): a 16 m tile over 512 tiles per side, 512 m
 nominal relief with a 4,096 m base wavelength and $-16$ m offset, and 160 m
 ridged mountain detail (the sampled terrain peaks around 450 m with about a
 fifth of the map below 0 m, ocean depths down to about $-15.6$\,m). Its default

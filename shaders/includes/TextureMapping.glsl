@@ -6,10 +6,10 @@
 // the TexturePositionPainter) that mirrors TextureType in src/core/math/TextureType.hpp:
 //   0 = triplanar, 1/2/3 = Projection X/Y/Z, 4 = Angular, 5 = Custom (UV).
 //
-// Requires the caller to have declared materials[] / materialNamed()
+// Requires the caller to have declared materials[] / materialMappingNamed()
 // (SceneBindings.glsl) before including this file.
 
-#include "../types/MaterialNamed.glsl"
+#include "../types/MaterialMappingNamed.glsl"
 #include "SurfaceMapping.glsl"
 
 // Mapping modes (keep in sync with TextureType in src/core/math/TextureType.hpp).
@@ -46,7 +46,7 @@ bool mappingUsesAngular(in int mode) {
 // Shared angular derivative metadata: pole weight, UV gradient bound and the
 // gradient bound of the pole weight itself. The longitude denominator is
 // floored at the cap start so every value stays finite at the pole.
-void textureMappingAngularDerivatives(in MaterialNamed m, in vec3 pos,
+void textureMappingAngularDerivatives(in MaterialMappingNamed m, in vec3 pos,
                                       out float poleWeight, out float uvGrad,
                                       out float poleW) {
     const vec3 d = pos - m.mappingOrigin.xyz;
@@ -70,7 +70,7 @@ void textureMappingAngularDerivatives(in MaterialNamed m, in vec3 pos,
 // World-ray distance to the Angular UV atan(d.z, d.x) branch cut
 // (d.z = 0 with d.x <= 0). Returns 0 on the cut and 1e30 when the ray never
 // reaches the negative half-plane.
-float textureMappingAngularBranchCutDistance(in MaterialNamed m, in vec3 pos,
+float textureMappingAngularBranchCutDistance(in MaterialMappingNamed m, in vec3 pos,
                                               in vec3 dir) {
     const vec3 d = pos - m.mappingOrigin.xyz;
     if (abs(dir.z) > 1.0e-9) {
@@ -105,7 +105,7 @@ vec2 textureMappingUV(in int axis, in vec3 pos, in vec3 geomN, in vec2 scale) {
 // an explicit tiling. Callers that need world-unit control (the video bump
 // path) pass the number of wraps directly; the volume radius version below
 // keeps the legacy material tiling.
-vec2 textureMappingAngularUVTiled(in MaterialNamed m, in vec3 pos, in float tiling) {
+vec2 textureMappingAngularUVTiled(in MaterialMappingNamed m, in vec3 pos, in float tiling) {
     vec3 d = pos - m.mappingOrigin.xyz;
     float r = max(length(d), 1e-5);
     vec2 uv = vec2(0.5 + atan(d.z, d.x) / 6.28318530718,
@@ -116,7 +116,7 @@ vec2 textureMappingAngularUVTiled(in MaterialNamed m, in vec3 pos, in float tili
 // Angular mode: spherical coordinates around the material's mapping origin. The
 // volume radius (mappingOrigin.w) sets the tiling; a zero radius falls back to a
 // single wrap around the sphere so the UV never collapses to a single texel.
-vec2 textureMappingAngularUV(in MaterialNamed m, in vec3 pos) {
+vec2 textureMappingAngularUV(in MaterialMappingNamed m, in vec3 pos) {
     float tiling = (m.mappingOrigin.w > 0.0) ? m.mappingOrigin.w * 0.01 : 1.0;
     return textureMappingAngularUVTiled(m, pos, tiling);
 }
@@ -157,7 +157,7 @@ void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geo
     // SurfaceMapping cache; this function returns the raw per-vertex technique
     // projection (which also remains the Triplanar fallback when a mapping
     // patch is missing or a material selects Triplanar).
-    MaterialNamed m = materialNamed(materials[brushBaseIndex(brushIndex)]);
+    MaterialMappingNamed m = materialMappingNamed(materials[brushBaseIndex(brushIndex)]);
     uvX = vec2(0.0);
     uvY = vec2(0.0);
     uvZ = vec2(0.0);
@@ -198,7 +198,7 @@ void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geo
 // Per-material mapping mode resolution lives in SurfaceMapping.glsl
 // (surfaceMappingModeForMaterial) and the per-hit cache (surfaceMappingGetFor*).
 vec2 mappingHeightUV(in vec2 uv, in int brushIndex) {
-    MaterialNamed m = materialNamed(materials[brushBaseIndex(brushIndex)]);
+    MaterialMappingNamed m = materialMappingNamed(materials[brushBaseIndex(brushIndex)]);
     vec2 tc = uv;
     if (m.invertHeight) tc.y = 1.0 - tc.y;
     if (m.invertWidth) tc.x = 1.0 - tc.x;

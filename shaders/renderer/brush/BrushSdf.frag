@@ -75,7 +75,7 @@ vec3 shadeBrushSurface(vec3 P, vec3 geomN) {
     // UV scale; there is no vertex here to read it from.
     computeTriplanarUVs(P, geomN, vec2(0.01), uvX, uvY, uvZ);
 
-    MaterialNamed mn = materialNamed(materials[miBase]);
+    MaterialMappingNamed mn = materialMappingNamed(materials[miBase]);
     // The preview paints terrain, whose vertices are Triplanar (the coordinate
     // technique is per vertex now); no per-material flag exists to branch on.
     bool triplanar = true;

@@ -44,6 +44,7 @@
 #define OCTREE_TRACE_ONLY 1
 
 #include "../../includes/octree/RaymarchPrelude.glsl"
+#include "../../includes/octree/RaymarchPrimary.glsl"
 
 layout(location = 0) out vec4 outHitPosT;      // xyz = world position, w = t
 layout(location = 1) out vec4 outHitNormalNode; // xyz = geometric normal, w = node index
