@@ -437,33 +437,30 @@ web:
 		cd src/server/web && (test -d node_modules || npm ci) && npm run build; \
 	fi
 
-.PHONY: server
-server: $(SERVER_OBJS) web
-	@mkdir -p $(OUT_DIR)
-	@$(CC) $(CFLAGS) $(SERVER_INCLUDES) src/server/main.cpp $(SERVER_OBJS) -o $(OUT_DIR)/server $(SERVER_LIBS) $(LDFLAGS)
-	@if [ -d src/server/web/dist ]; then mkdir -p $(OUT_DIR)/web && cp -a src/server/web/dist/. $(OUT_DIR)/web/ || true; fi
-	@if [ -d scripts ]; then mkdir -p $(OUT_DIR)/scripts && cp -a scripts/. $(OUT_DIR)/scripts/ || true; fi
-	@mkdir -p $(OUT_DIR)/assets
-	@for d in models fonts osm svg textures; do \
-		if [ -d assets/$$d ]; then cp -a assets/$$d $(OUT_DIR)/assets/ || true; fi; \
-	done
-	@if [ -f assets/README.md ]; then cp -a assets/README.md $(OUT_DIR)/assets/ || true; fi
-	@if [ -f assets/videos/README.md ]; then mkdir -p $(OUT_DIR)/assets/videos && cp -a assets/videos/README.md $(OUT_DIR)/assets/videos/ || true; fi
-
-$(OUT): $(BUILD_MODE_STAMP) $(OBJS)
-	@echo "Linking: $(OUT)"
-	@$(CC) $(CFLAGS) $(INCLUDES) $(OBJS) -o $(OUT) $(LIBS) $(LDFLAGS)
-
+.PHONY: runtime-resources
+# Shared runtime staging step for both binaries. Keeping it in one target stops
+# the app and server recipes from racing on the same destination files under
+# `make -j8` (parallel `cp -a` into bin/assets failed with "File exists").
+runtime-resources:
 	@echo "Copying runtime resources to $(OUT_DIR)/"
-	@mkdir -p $(OUT_DIR)/shaders
-	@mkdir -p $(OUT_DIR)/assets
+	@mkdir -p $(OUT_DIR)/shaders $(OUT_DIR)/assets $(OUT_DIR)/assets/videos
+	@if [ -d src/server/web/dist ]; then mkdir -p $(OUT_DIR)/web && cp -a src/server/web/dist/. $(OUT_DIR)/web/ || true; fi
 	@for d in models fonts osm svg textures; do \
 		if [ -d assets/$$d ]; then cp -a assets/$$d $(OUT_DIR)/assets/ || true; fi; \
 	done
 	@if [ -f assets/README.md ]; then cp -a assets/README.md $(OUT_DIR)/assets/ || true; fi
-	@if [ -f assets/videos/README.md ]; then mkdir -p $(OUT_DIR)/assets/videos && cp -a assets/videos/README.md $(OUT_DIR)/assets/videos/ || true; fi
+	@if [ -f assets/videos/README.md ]; then cp -a assets/videos/README.md $(OUT_DIR)/assets/videos/ || true; fi
 	@if [ -d scripts ]; then mkdir -p $(OUT_DIR)/scripts && cp -a scripts/. $(OUT_DIR)/scripts/ || true; fi
 	@if [ -f imgui.ini ]; then cp imgui.ini $(OUT_DIR)/ || true; fi
+
+.PHONY: server
+server: $(SERVER_OBJS) web runtime-resources
+	@mkdir -p $(OUT_DIR)
+	@$(CC) $(CFLAGS) $(SERVER_INCLUDES) src/server/main.cpp $(SERVER_OBJS) -o $(OUT_DIR)/server $(SERVER_LIBS) $(LDFLAGS)
+
+$(OUT): $(BUILD_MODE_STAMP) $(OBJS) runtime-resources
+	@echo "Linking: $(OUT)"
+	@$(CC) $(CFLAGS) $(INCLUDES) $(OBJS) -o $(OUT) $(LIBS) $(LDFLAGS)
 	@date "+%Y-%m-%d %H:%M:%S" > $(OUT_DIR)/build_timestamp.txt
 
 # Pattern rule: compile each .cpp into an object under $(OBJ_DIR), preserving subdirs
