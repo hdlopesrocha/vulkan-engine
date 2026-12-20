@@ -64,6 +64,17 @@ SdfErrorBounds SdfErrorEvaluator::evaluate(const SdfVolume& original,
                                          static_cast<float>(z) / (on - 1));
                 }
             }
+    // Deterministic interior hash probes catch localized adaptive/quantization
+    // errors between the regular grid planes without random test flakiness.
+    uint32_t hashState = 0x9E3779B9u;
+    auto nextUnit = [&hashState]() {
+        hashState ^= hashState << 13u;
+        hashState ^= hashState >> 17u;
+        hashState ^= hashState << 5u;
+        return static_cast<float>(hashState & 0xFFFFu) / 65535.0f;
+    };
+    for (int i = 0; i < 64; ++i)
+        samples.emplace_back(nextUnit(), nextUnit(), nextUnit());
 
     float maxError = 0.0f;
     float surfaceError = 0.0f;
@@ -115,13 +126,24 @@ SdfErrorBounds SdfErrorEvaluator::evaluate(const SdfVolume& original,
     bounds.normalDeviationDegrees = haveNormal ? maxNormalDeviation : 0.0f;
     bounds.lipschitzEstimate = std::max(estimateLipschitz(original, characteristicScale),
                                         estimateLipschitz(reconstructed, characteristicScale));
-    bounds.conservativeError = maxError;
+    bounds.lipschitzEstimate = std::max(bounds.lipschitzEstimate, 1.0f);
+    if (!std::isfinite(bounds.lipschitzEstimate)) bounds.lipschitzEstimate = 1.0f;
+    bounds.conservativeError = std::max(maxError, bounds.surfaceDisplacement);
     return bounds;
 }
 
 bool SdfErrorEvaluator::withinTolerance(const SdfErrorBounds& bounds,
                                         const SdfCompressionConfig& config) {
-    return !std::isnan(bounds.maxSdfError) &&
+    return std::isfinite(bounds.maxSdfError) && bounds.maxSdfError >= 0.0f &&
+           std::isfinite(bounds.rmsSdfError) && bounds.rmsSdfError >= 0.0f &&
+           std::isfinite(bounds.surfaceDisplacement) &&
+           bounds.surfaceDisplacement >= 0.0f &&
+           std::isfinite(bounds.normalDeviationDegrees) &&
+           bounds.normalDeviationDegrees >= 0.0f &&
+           std::isfinite(bounds.lipschitzEstimate) &&
+           bounds.lipschitzEstimate >= 1.0f &&
+           std::isfinite(bounds.conservativeError) &&
+           bounds.conservativeError >= bounds.maxSdfError - 1.0e-6f &&
            bounds.maxSdfError <= config.maxSdfError &&
            bounds.rmsSdfError <= config.rmsErrorThreshold &&
            bounds.surfaceDisplacement <= config.maxSurfaceDisplacement &&

@@ -144,22 +144,6 @@ SdfVolume reconstructFromTerms(int n, const std::vector<uint16_t>& freqs,
     return out;
 }
 
-void compareVolumes(const SdfVolume& a, const SdfVolume& b, float& maxError,
-                    float& rmsError) {
-    maxError = 0.0f;
-    double sum = 0.0;
-    size_t count = 0;
-    for (size_t i = 0; i < a.sampleCount() && i < b.sampleCount(); ++i) {
-        const float va = a.samples()[i];
-        const float vb = b.samples()[i];
-        if (!std::isfinite(va) || !std::isfinite(vb)) continue;
-        const float d = va - vb;
-        maxError = std::max(maxError, std::abs(d));
-        sum += static_cast<double>(d) * d;
-        ++count;
-    }
-    rmsError = count > 0 ? static_cast<float>(std::sqrt(sum / static_cast<double>(count))) : 0.0f;
-}
 
 } // namespace
 
@@ -199,22 +183,69 @@ SdfFourierModel SdfFourierCompressor::encode(const SdfVolume& volume,
     const float rmsTarget = std::max(config.rmsErrorThreshold, 1.0e-6f);
     int selectedCount = 0;
     float bestMax = 1.0e30f, bestRms = 1.0e30f;
-    for (int k = 1; k <= maxTerms; ++k) {
-        std::vector<uint16_t> freqs;
-        std::vector<float> values;
-        freqs.reserve(static_cast<size_t>(k));
-        values.reserve(static_cast<size_t>(k));
-        for (int t = 0; t < k; ++t) {
-            freqs.push_back(candidates[static_cast<size_t>(t)].freq);
-            values.push_back(candidates[static_cast<size_t>(t)].value);
+    if (maxTerms > 0) {
+        // Incremental separable basis accumulation: adding one term updates
+        // the spatial reconstruction in O(n^3) instead of running a full
+        // inverse DCT per candidate prefix. The selected prefix is identical
+        // to the reference full-reconstruction search (the basis is
+        // orthonormal and each term contribution is evaluated independently).
+        std::vector<double> reconstruction(static_cast<size_t>(n) * n * n, 0.0);
+        std::vector<double> cosTable;
+        buildCosTable(n, cosTable);
+        std::vector<double> cosAxis[3];
+        for (int a = 0; a < 3; ++a) cosAxis[a].resize(n);
+        for (int k = 1; k <= maxTerms; ++k) {
+            const int t = k - 1;
+            const uint16_t f = candidates[static_cast<size_t>(t)].freq;
+            const float coeff = candidates[static_cast<size_t>(t)].value;
+            const int kx = f & 63;
+            const int ky = (f >> 6) & 63;
+            const int kz = (f >> 12) & 63;
+            const double ax = alpha(kx, n, true);
+            const double ay = alpha(ky, n, true);
+            const double az = alpha(kz, n, true);
+            for (int i = 0; i < n; ++i) {
+                cosAxis[0][static_cast<size_t>(i)] =
+                    ax * cosTable[static_cast<size_t>(kx) * n + i];
+                cosAxis[1][static_cast<size_t>(i)] =
+                    ay * cosTable[static_cast<size_t>(ky) * n + i];
+                cosAxis[2][static_cast<size_t>(i)] =
+                    az * cosTable[static_cast<size_t>(kz) * n + i];
+            }
+            const double c = static_cast<double>(coeff);
+            for (int z = 0; z < n; ++z) {
+                const double wz = c * cosAxis[2][static_cast<size_t>(z)];
+                for (int y = 0; y < n; ++y) {
+                    const double wyz = wz * cosAxis[1][static_cast<size_t>(y)];
+                    for (int x = 0; x < n; ++x) {
+                        reconstruction[gridIndex(x, y, z, n)] +=
+                            wyz * cosAxis[0][static_cast<size_t>(x)];
+                    }
+                }
+            }
+            float maxErr = 0.0f;
+            double sumSq = 0.0;
+            size_t count = 0;
+            for (int z = 0; z < n; ++z)
+                for (int y = 0; y < n; ++y)
+                    for (int x = 0; x < n; ++x) {
+                        const float orig = volume.at(x, y, z);
+                        if (!std::isfinite(orig)) continue;
+                        const float rec = static_cast<float>(
+                            reconstruction[gridIndex(x, y, z, n)]);
+                        const float d = orig - rec;
+                        maxErr = std::max(maxErr, std::abs(d));
+                        sumSq += static_cast<double>(d) * d;
+                        ++count;
+                    }
+            const float rmsErr = count > 0
+                ? static_cast<float>(std::sqrt(sumSq / static_cast<double>(count)))
+                : 0.0f;
+            selectedCount = k;
+            bestMax = maxErr;
+            bestRms = rmsErr;
+            if (maxErr <= errorTarget && rmsErr <= rmsTarget) break;
         }
-        const SdfVolume rec = reconstructFromTerms(n, freqs, values);
-        float maxErr = 0.0f, rmsErr = 0.0f;
-        compareVolumes(volume, rec, maxErr, rmsErr);
-        selectedCount = k;
-        bestMax = maxErr;
-        bestRms = rmsErr;
-        if (maxErr <= errorTarget && rmsErr <= rmsTarget) break;
     }
     if (selectedCount > 0) {
         model.frequencies.reserve(static_cast<size_t>(selectedCount));

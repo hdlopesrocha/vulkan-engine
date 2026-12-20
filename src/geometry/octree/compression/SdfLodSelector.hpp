@@ -21,4 +21,16 @@ public:
                            bool hysteresis, float hysteresisBand);
     static uint32_t boundaryConsistent(uint32_t wantedLod,
                                        const std::vector<uint32_t>& adjacentLods);
+    // Cost-aware selection: among LODs satisfying maxScreenSpaceError, pick
+    // the minimum projected error plus costWeight * gpuEvalCost (ties prefer
+    // the coarser level). costWeight == 0 reproduces select()'s first-passing
+    // coarsest behavior.
+    static uint32_t selectCostAware(const std::vector<SdfTemplateLod>& lods,
+                                    float cameraDistance, float screenHeight,
+                                    float fovYDegrees, float instanceScale,
+                                    float maxScreenSpaceError,
+                                    float costWeight,
+                                    uint32_t currentLod = 0u,
+                                    bool hysteresis = false,
+                                    float hysteresisBand = 0.15f);
 };

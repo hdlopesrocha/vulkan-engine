@@ -11,7 +11,7 @@
 // is rejected on load.
 class SdfCompressedSerializer {
 public:
-    static constexpr uint32_t kVersion = 1u;
+    static constexpr uint32_t kVersion = 2u;
     static const char* magic() { return "SDFCMP01"; }
 
     static bool serialize(const SdfCompressedOctree& document,

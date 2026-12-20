@@ -23,7 +23,12 @@ struct SdfCompressionStats {
     uint32_t waveletRegions = 0;
     uint32_t lowRankRegions = 0;
     uint32_t progressiveRegions = 0;
+    uint32_t lorenzoRegions = 0;
+    uint32_t blockFloatRegions = 0;
+    uint32_t adaptiveQuantRegions = 0;
     uint32_t originalFallbackRegions = 0;
+    uint32_t runtimeDirectTemplates = 0;
+    uint32_t runtimePredecodedTemplates = 0;
     double compressionRatio = 1.0;
     double compressionTimeMs = 0.0;
     double hashingTimeMs = 0.0;
@@ -32,6 +37,9 @@ struct SdfCompressionStats {
     double fourierTimeMs = 0.0;
     double waveletTimeMs = 0.0;
     double lowRankTimeMs = 0.0;
+    double lorenzoTimeMs = 0.0;
+    double blockFloatTimeMs = 0.0;
+    double adaptiveQuantTimeMs = 0.0;
     double optimizationTimeMs = 0.0;
     double serializationTimeMs = 0.0;
     double deserializationTimeMs = 0.0;

@@ -10,7 +10,10 @@ enum class SdfCompressionAlgorithm : uint32_t {
     Wavelet = 3,
     LowRank = 4,
     Hybrid = 5,
-    Count = 6
+    Lorenzo = 6,
+    BlockFloat = 7,
+    AdaptiveQuant = 8,
+    Count = 9
 };
 
 inline constexpr uint32_t kSdfCompressionAlgorithmCount =

@@ -19,6 +19,9 @@ public:
     static float normalizedDistortion(const SdfErrorBounds& bounds,
                                       const SdfCompressionConfig& config);
     static float evaluationCost(SdfRepresentationKind kind);
+    // Relative memory-access pressure per evaluated sample (cache lines /
+    // payload words touched). Used with config.memoryAccessWeight in score().
+    static float memoryAccessCost(SdfRepresentationKind kind);
     static float score(const SdfCompressionCandidate& candidate,
                        const SdfCompressionConfig& config,
                        uint64_t originalBytes);

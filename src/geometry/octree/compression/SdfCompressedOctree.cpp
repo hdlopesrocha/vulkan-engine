@@ -45,13 +45,71 @@ bool SdfCompressedOctree::validate(std::string* error) const {
     };
     if (templates.size() > 1u << 20u) return fail("template count out of range");
     if (instances.size() > 1u << 24u) return fail("instance count out of range");
+    auto finiteNonNegative = [](float v) {
+        return std::isfinite(v) && v >= 0.0f;
+    };
     for (size_t i = 0; i < templates.size(); ++i) {
         const SdfGeometryTemplate& t = templates[i];
         if (!t.valid()) return fail("invalid template " + std::to_string(i));
+        if (!std::isfinite(t.localMin.x) || !std::isfinite(t.localMin.y) ||
+            !std::isfinite(t.localMin.z) || !std::isfinite(t.localMax.x) ||
+            !std::isfinite(t.localMax.y) || !std::isfinite(t.localMax.z) ||
+            t.localMax.x <= t.localMin.x || t.localMax.y <= t.localMin.y ||
+            t.localMax.z <= t.localMin.z)
+            return fail("invalid template local bounds");
+        if (!finiteNonNegative(t.errorBounds.maxSdfError) ||
+            !finiteNonNegative(t.errorBounds.rmsSdfError) ||
+            !finiteNonNegative(t.errorBounds.normalizedError) ||
+            !finiteNonNegative(t.errorBounds.surfaceSensitiveError) ||
+            !finiteNonNegative(t.errorBounds.surfaceDisplacement) ||
+            !finiteNonNegative(t.errorBounds.normalDeviationDegrees) ||
+            !std::isfinite(t.errorBounds.lipschitzEstimate) ||
+            t.errorBounds.lipschitzEstimate < 1.0f ||
+            !finiteNonNegative(t.errorBounds.conservativeError) ||
+            t.errorBounds.conservativeError + 1.0e-6f < t.errorBounds.maxSdfError)
+            return fail("invalid template error bounds");
+        if (!std::isfinite(t.gpuEvalCost) || t.gpuEvalCost <= 0.0f)
+            return fail("invalid template GPU cost");
         if (t.structural.valid) {
             for (int32_t child : t.structural.children)
                 if (child >= 0 && static_cast<size_t>(child) >= templates.size())
                     return fail("template child reference out of range");
+        }
+        if (t.kind == SdfRepresentationKind::Fourier) {
+            if (!t.fourier.valid()) return fail("invalid Fourier payload");
+            const int n = t.fourier.gridResolution;
+            for (size_t k = 0; k < t.fourier.frequencies.size(); ++k) {
+                const uint16_t f = t.fourier.frequencies[k];
+                if ((f & 63u) >= static_cast<uint32_t>(n) ||
+                    ((f >> 6u) & 63u) >= static_cast<uint32_t>(n) ||
+                    ((f >> 12u) & 63u) >= static_cast<uint32_t>(n) ||
+                    !std::isfinite(t.fourier.coefficients[k]))
+                    return fail("invalid Fourier term");
+            }
+        } else if (t.kind == SdfRepresentationKind::Wavelet) {
+            if (!t.wavelet.valid()) return fail("invalid wavelet payload");
+            if (t.wavelet.levelOffsets.front() != 0u ||
+                t.wavelet.levelOffsets.back() != t.wavelet.positions.size())
+                return fail("invalid wavelet level offsets");
+            const uint64_t samples = static_cast<uint64_t>(t.wavelet.gridResolution) *
+                                     t.wavelet.gridResolution *
+                                     t.wavelet.gridResolution;
+            for (uint32_t p : t.wavelet.positions)
+                if (p >= samples) return fail("invalid wavelet position");
+            for (float c : t.wavelet.coefficients)
+                if (!std::isfinite(c)) return fail("non-finite wavelet coefficient");
+        } else if (t.kind == SdfRepresentationKind::LowRank) {
+            if (!t.lowRank.valid()) return fail("invalid low-rank payload");
+            for (float v : t.lowRank.left)
+                if (!std::isfinite(v)) return fail("non-finite low-rank factor");
+            for (float v : t.lowRank.right)
+                if (!std::isfinite(v)) return fail("non-finite low-rank factor");
+        } else if (t.kind == SdfRepresentationKind::Lorenzo) {
+            if (!t.lorenzo.valid()) return fail("invalid Lorenzo payload");
+        } else if (t.kind == SdfRepresentationKind::BlockFloat) {
+            if (!t.blockFloat.valid()) return fail("invalid BlockFloat payload");
+        } else if (t.kind == SdfRepresentationKind::AdaptiveQuant) {
+            if (!t.adaptiveQuant.valid()) return fail("invalid AdaptiveQuant payload");
         }
     }
     std::vector<uint8_t> state(templates.size(), 0);
@@ -67,6 +125,13 @@ bool SdfCompressedOctree::validate(std::string* error) const {
         if (!std::isfinite(instance.position.x) || !std::isfinite(instance.position.y) ||
             !std::isfinite(instance.position.z))
             return fail("invalid instance position");
+        if (!std::isfinite(instance.errorBounds.maxSdfError) ||
+            instance.errorBounds.maxSdfError < 0.0f ||
+            !std::isfinite(instance.errorBounds.rmsSdfError) ||
+            instance.errorBounds.rmsSdfError < 0.0f ||
+            !std::isfinite(instance.errorBounds.conservativeError) ||
+            instance.errorBounds.conservativeError < 0.0f)
+            return fail("invalid instance error bounds");
     }
     return true;
 }

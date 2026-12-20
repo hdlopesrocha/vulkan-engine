@@ -1,5 +1,6 @@
 #include "src/geometry/octree/compression/SdfCompressedSerializer.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -173,6 +174,76 @@ bool readErrorBounds(ByteReader& r, SdfErrorBounds& b) {
            readPod(r, b.lipschitzEstimate) && readPod(r, b.conservativeError);
 }
 
+void writeLorenzo(ByteWriter& w, const SdfLorenzoModel& m) {
+    writePod(w, static_cast<int32_t>(m.gridResolution));
+    writePod(w, m.base);
+    writePod(w, m.quantum);
+    writePod(w, static_cast<uint64_t>(m.residuals.size()));
+    for (int16_t v : m.residuals) writePod(w, v);
+}
+bool readLorenzo(ByteReader& r, SdfLorenzoModel& m) {
+    int32_t n = 0;
+    uint64_t count = 0;
+    if (!readPod(r, n) || !readPod(r, m.base) || !readPod(r, m.quantum) ||
+        !readPod(r, count)) return false;
+    if (n < 0 || n > 64 || count > 1u << 20u) return false;
+    if (count != static_cast<uint64_t>(n) * static_cast<uint64_t>(n) *
+                       static_cast<uint64_t>(n)) return false;
+    m.gridResolution = n;
+    m.residuals.resize(static_cast<size_t>(count));
+    for (int16_t& v : m.residuals) if (!readPod(r, v)) return false;
+    return true;
+}
+void writeBlockFloat(ByteWriter& w, const SdfBlockFloatingPointModel& m) {
+    writePod(w, static_cast<int32_t>(m.gridResolution));
+    writePod(w, static_cast<int32_t>(m.blockSize));
+    writePod(w, static_cast<int32_t>(m.mantissaBits));
+    writePod(w, static_cast<uint64_t>(m.blockScales.size()));
+    for (float v : m.blockScales) writePod(w, v);
+    writePod(w, static_cast<uint64_t>(m.mantissa8.size()));
+    for (uint8_t v : m.mantissa8) writePod(w, v);
+    writePod(w, static_cast<uint64_t>(m.mantissa16.size()));
+    for (int16_t v : m.mantissa16) writePod(w, v);
+}
+bool readBlockFloat(ByteReader& r, SdfBlockFloatingPointModel& m) {
+    int32_t n = 0, bs = 0, bits = 0;
+    uint64_t count = 0;
+    if (!readPod(r, n) || !readPod(r, bs) || !readPod(r, bits) ||
+        !readPod(r, count) || n < 0 || n > 64 || count > 1u << 20u) return false;
+    m.gridResolution = n;
+    m.blockSize = bs;
+    m.mantissaBits = bits;
+    m.blockScales.resize(static_cast<size_t>(count));
+    for (float& v : m.blockScales) if (!readPod(r, v)) return false;
+    if (!readPod(r, count) || count > 1u << 20u) return false;
+    m.mantissa8.resize(static_cast<size_t>(count));
+    for (uint8_t& v : m.mantissa8) if (!readPod(r, v)) return false;
+    if (!readPod(r, count) || count > 1u << 20u) return false;
+    m.mantissa16.resize(static_cast<size_t>(count));
+    for (int16_t& v : m.mantissa16) if (!readPod(r, v)) return false;
+    return true;
+}
+void writeAdaptiveQuant(ByteWriter& w, const SdfAdaptiveQuantizedModel& m) {
+    writePod(w, static_cast<int32_t>(m.gridResolution));
+    writePod(w, static_cast<int32_t>(m.bits));
+    writePod(w, m.minValue);
+    writePod(w, m.step);
+    writePod(w, static_cast<uint64_t>(m.packed.size()));
+    if (!m.packed.empty()) w.raw(m.packed.data(), m.packed.size());
+}
+bool readAdaptiveQuant(ByteReader& r, SdfAdaptiveQuantizedModel& m) {
+    int32_t n = 0, bits = 0;
+    uint64_t count = 0;
+    if (!readPod(r, n) || !readPod(r, bits) || !readPod(r, m.minValue) ||
+        !readPod(r, m.step) || !readPod(r, count) || n < 0 || n > 64 ||
+        count > 1u << 20u) return false;
+    m.gridResolution = n;
+    m.bits = bits;
+    m.packed.resize(static_cast<size_t>(count));
+    if (count > 0 && !r.raw(m.packed.data(), static_cast<size_t>(count))) return false;
+    return true;
+}
+
 void writeTemplate(ByteWriter& w, const SdfGeometryTemplate& t) {
     writePod(w, t.id); writePod(w, t.version);
     writePod(w, static_cast<uint32_t>(t.kind));
@@ -203,6 +274,7 @@ void writeTemplate(ByteWriter& w, const SdfGeometryTemplate& t) {
     for (float v : t.lowRank.left) writePod(w, v);
     writePod(w, static_cast<uint64_t>(t.lowRank.right.size()));
     for (float v : t.lowRank.right) writePod(w, v);
+    writePod(w, static_cast<int32_t>(t.lowRank.axis));
     writePod(w, static_cast<int32_t>(t.progressive.targetResolution));
     writePod(w, static_cast<int32_t>(t.progressive.levels));
     writeVolume(w, t.progressive.base);
@@ -227,9 +299,12 @@ void writeTemplate(ByteWriter& w, const SdfGeometryTemplate& t) {
     writeDescriptor(w, t.descriptor);
     writePod(w, t.structuralHash); writePod(w, t.geometrySignature);
     writePod(w, t.methodId); writePod(w, t.gpuEvalCost); writePod(w, t.encodedBytes);
+    writeLorenzo(w, t.lorenzo);
+    writeBlockFloat(w, t.blockFloat);
+    writeAdaptiveQuant(w, t.adaptiveQuant);
 }
 
-bool readTemplate(ByteReader& r, SdfGeometryTemplate& t) {
+bool readTemplate(ByteReader& r, SdfGeometryTemplate& t, uint32_t version) {
     uint32_t kind = 0u;
     if (!readPod(r, t.id) || !readPod(r, t.version) || !readPod(r, kind))
         return false;
@@ -275,6 +350,12 @@ bool readTemplate(ByteReader& r, SdfGeometryTemplate& t) {
     if (!readPod(r, count) || count > 1u << 24u) return false;
     t.lowRank.right.resize(static_cast<size_t>(count));
     for (float& v : t.lowRank.right) if (!readPod(r, v)) return false;
+    t.lowRank.axis = 0;
+    if (version >= 2u) {
+        int32_t axis = 0;
+        if (!readPod(r, axis)) return false;
+        t.lowRank.axis = std::clamp(axis, 0, 2);
+    }
     if (!readPod(r, i32a) || !readPod(r, i32b) || !readVolume(r, t.progressive.base) ||
         !readPod(r, count) || count > 32u) return false;
     t.progressive.targetResolution = i32a;
@@ -309,6 +390,11 @@ bool readTemplate(ByteReader& r, SdfGeometryTemplate& t) {
         !readPod(r, t.structuralHash) || !readPod(r, t.geometrySignature) ||
         !readPod(r, t.methodId) || !readPod(r, t.gpuEvalCost) ||
         !readPod(r, t.encodedBytes)) return false;
+    if (version >= 2u) {
+        if (!readLorenzo(r, t.lorenzo) || !readBlockFloat(r, t.blockFloat) ||
+            !readAdaptiveQuant(r, t.adaptiveQuant))
+            return false;
+    }
     return true;
 }
 
@@ -370,7 +456,7 @@ bool SdfCompressedSerializer::deserialize(const uint8_t* data, size_t size,
     char magicBuffer[8];
     if (!r.raw(magicBuffer, 8)) return fail("truncated magic");
     uint32_t version = 0;
-    if (!readPod(r, version) || version != kVersion)
+    if (!readPod(r, version) || version < 1u || version > kVersion)
         return fail("unsupported compressed document version");
     SdfCompressedOctree doc;
     if (!readPod(r, doc.formatVersion) || !readPod(r, doc.rootTemplate) ||
@@ -392,7 +478,7 @@ bool SdfCompressedSerializer::deserialize(const uint8_t* data, size_t size,
         return fail("invalid template count");
     doc.templates.resize(static_cast<size_t>(templateCount));
     for (SdfGeometryTemplate& t : doc.templates)
-        if (!readTemplate(r, t)) return fail("truncated or invalid template");
+        if (!readTemplate(r, t, version)) return fail("truncated or invalid template");
     uint64_t instanceCount = 0;
     if (!readPod(r, instanceCount) || instanceCount > 1u << 24u)
         return fail("invalid instance count");

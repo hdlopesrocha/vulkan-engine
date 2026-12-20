@@ -9,6 +9,9 @@ const char* sdfRepresentationKindName(SdfRepresentationKind kind) {
         case SdfRepresentationKind::Wavelet: return "Wavelet";
         case SdfRepresentationKind::LowRank: return "LowRank";
         case SdfRepresentationKind::Progressive: return "Progressive";
+        case SdfRepresentationKind::Lorenzo: return "Lorenzo";
+        case SdfRepresentationKind::BlockFloat: return "BlockFloat";
+        case SdfRepresentationKind::AdaptiveQuant: return "AdaptiveQuant";
         default: return "Unknown";
     }
 }

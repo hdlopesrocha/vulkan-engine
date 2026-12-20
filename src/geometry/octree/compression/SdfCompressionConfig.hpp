@@ -6,6 +6,7 @@
 #include "src/geometry/octree/compression/SdfCompressionAlgorithm.hpp"
 #include "src/geometry/octree/compression/SdfCompressionDebugView.hpp"
 #include "src/geometry/octree/compression/SdfCompressionPreset.hpp"
+#include "src/geometry/octree/compression/SdfGpuRuntimeStrategy.hpp"
 
 // Per-scene compression configuration. It is stored in scene bundles (V7) and
 // exported to the Blender sidecar so both the runtime importer and the Blender
@@ -30,13 +31,27 @@ public:
     int lowRankMaxRank = 4;
     float lowRankTolerance = 0.02f;
     float symbolTolerance = 0.025f;
+    int adaptiveQuantBits = 0; // 0 = auto (4..16), else explicit 4..16
+    int bfpBlockSize = 4;
+    int bfpMantissaBits = 0; // 0 = auto (8 then 16), 8, or 16
+    bool enableLorenzo = true;
+    bool enableBlockFloat = true;
+    bool enableAdaptiveQuant = true;
+    bool waveletPruneRedundant = true;
+    bool lowRankOrientationSearch = true;
 
     float minSavingsRatio = 1.02f;
     float qualityWeightLambda = 2.0f;
     float performanceWeightMu = 0.15f;
+    float memoryAccessWeight = 0.25f;
     float gpuCostNormalization = 1.0f;
     bool allowExplicitMethodNoSavings = true;
     bool keepOriginalFallback = true;
+
+    SdfGpuRuntimeStrategy gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Auto;
+    int predecodeResolution = 8;
+    bool compactStructuralTopology = true;
+    bool mortonDenseLayout = false;
 
     int lodLevels = 4;
     bool automaticLod = true;

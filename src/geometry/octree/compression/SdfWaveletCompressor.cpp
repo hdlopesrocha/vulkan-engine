@@ -241,6 +241,40 @@ SdfWaveletModel SdfWaveletCompressor::encode(const SdfVolume& volume,
         }
     }
     if (added % 8u != 0u) current = buildModel(selected);
+    // Redundant-detail pruning: the threshold pass can retain more weak
+    // details than the actual error budget requires. Binary-search the count
+    // of weakest selected details that can be dropped while preserving both
+    // max and RMS limits.
+    if (config.waveletPruneRedundant) {
+        std::vector<size_t> weakest;
+        for (size_t i = details.size(); i > 0; --i)
+            if (selected[i - 1]) weakest.push_back(i - 1);
+        if (!weakest.empty()) {
+            auto passes = [&](const std::vector<uint8_t>& flags) {
+                SdfWaveletModel candidate = buildModel(flags);
+                float eMax = 0.0f, eRms = 0.0f;
+                maxErrorOf(candidate, eMax, eRms);
+                return eMax <= maxTarget && eRms <= rmsTarget;
+            };
+            size_t lo = 0u, hi = weakest.size();
+            std::vector<uint8_t> best = selected;
+            while (lo < hi) {
+                const size_t mid = (lo + hi + 1u) / 2u;
+                std::vector<uint8_t> trial = selected;
+                for (size_t i = 0; i < mid; ++i) trial[weakest[i]] = 0u;
+                if (passes(trial)) {
+                    best = std::move(trial);
+                    lo = mid;
+                } else {
+                    hi = mid - 1u;
+                }
+            }
+            if (lo > 0u) {
+                selected = std::move(best);
+                current = buildModel(selected);
+            }
+        }
+    }
     return current;
 }
 

@@ -19,6 +19,7 @@ struct SdfCompressionCandidate {
     uint64_t coefficientBytes = 0;
     uint64_t residualBytes = 0;
     float gpuEvalCost = 1.0f;
+    float memoryAccessCost = 1.0f;
     float cpuCostMs = 0.0f;
     SdfErrorBounds errorBounds;
 };

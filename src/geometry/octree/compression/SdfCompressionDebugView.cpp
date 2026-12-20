@@ -13,6 +13,8 @@ const char* sdfCompressionDebugViewName(SdfCompressionDebugView view) {
         case SdfCompressionDebugView::ResidualLayers: return "Residual Layers";
         case SdfCompressionDebugView::LodLevel: return "LOD Level";
         case SdfCompressionDebugView::ApproximationError: return "Approximation Error";
+        case SdfCompressionDebugView::RuntimeStrategy: return "Runtime Strategy";
+        case SdfCompressionDebugView::QuantizationResidual: return "Quantization Residual";
         default: return "Unknown";
     }
 }

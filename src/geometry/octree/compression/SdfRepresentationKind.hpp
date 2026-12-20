@@ -11,7 +11,10 @@ enum class SdfRepresentationKind : uint32_t {
     Wavelet = 4,
     LowRank = 5,
     Progressive = 6,
-    Count = 7
+    Lorenzo = 7,
+    BlockFloat = 8,
+    AdaptiveQuant = 9,
+    Count = 10
 };
 
 inline constexpr uint32_t kSdfRepresentationKindCount =

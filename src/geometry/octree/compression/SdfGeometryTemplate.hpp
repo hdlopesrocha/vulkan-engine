@@ -5,7 +5,10 @@
 #include <vector>
 
 #include "src/geometry/octree/compression/SdfErrorBounds.hpp"
+#include "src/geometry/octree/compression/SdfAdaptiveQuantizedModel.hpp"
+#include "src/geometry/octree/compression/SdfBlockFloatingPointModel.hpp"
 #include "src/geometry/octree/compression/SdfFourierModel.hpp"
+#include "src/geometry/octree/compression/SdfLorenzoModel.hpp"
 #include "src/geometry/octree/compression/SdfGeometryDescriptor.hpp"
 #include "src/geometry/octree/compression/SdfLowRankModel.hpp"
 #include "src/geometry/octree/compression/SdfProgressiveModel.hpp"
@@ -34,6 +37,9 @@ public:
     SdfWaveletModel wavelet;
     SdfLowRankModel lowRank;
     SdfProgressiveModel progressive;
+    SdfLorenzoModel lorenzo;
+    SdfBlockFloatingPointModel blockFloat;
+    SdfAdaptiveQuantizedModel adaptiveQuant;
 
     std::vector<SdfTemplateLod> lods;
     SdfErrorBounds errorBounds;

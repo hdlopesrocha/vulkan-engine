@@ -11,10 +11,14 @@
 #include <utility>
 #include <vector>
 
+#include "src/geometry/octree/compression/SdfAdaptiveQuantizedCompressor.hpp"
+#include "src/geometry/octree/compression/SdfBlockFloatingPointCompressor.hpp"
 #include "src/geometry/octree/compression/SdfCompressionCandidate.hpp"
+#include "src/geometry/octree/compression/SdfLorenzoCompressor.hpp"
 #include "src/geometry/octree/compression/SdfErrorEvaluator.hpp"
 #include "src/geometry/octree/compression/SdfFourierCompressor.hpp"
 #include "src/geometry/octree/compression/SdfGeometryDescriptor.hpp"
+#include "src/geometry/octree/compression/SdfGpuRuntimeSelector.hpp"
 #include "src/geometry/octree/compression/SdfLowRankCompressor.hpp"
 #include "src/geometry/octree/compression/SdfProgressiveCompressor.hpp"
 #include "src/geometry/octree/compression/SdfRateDistortionOptimizer.hpp"
@@ -143,7 +147,12 @@ void finalizeStats(SdfCompressedOctree& doc, const SdfSourceTree& source,
     stats.waveletRegions = 0u;
     stats.lowRankRegions = 0u;
     stats.progressiveRegions = 0u;
+    stats.lorenzoRegions = 0u;
+    stats.blockFloatRegions = 0u;
+    stats.adaptiveQuantRegions = 0u;
     stats.originalFallbackRegions = 0u;
+    stats.runtimeDirectTemplates = 0u;
+    stats.runtimePredecodedTemplates = 0u;
     stats.symbolCount = 0u;
     uint64_t symbolInstances = 0u;
     for (SdfGeometryTemplate& t : doc.templates) {
@@ -152,6 +161,10 @@ void finalizeStats(SdfCompressedOctree& doc, const SdfSourceTree& source,
         stats.coefficientBytes += t.fourier.memoryBytes() + t.wavelet.memoryBytes() +
                                   t.lowRank.memoryBytes();
         stats.residualBytes += t.progressive.memoryBytes();
+        const SdfGpuRuntimeDecision runtime =
+            SdfGpuRuntimeSelector::decide(t, config);
+        if (runtime.predecoded) ++stats.runtimePredecodedTemplates;
+        else ++stats.runtimeDirectTemplates;
         switch (t.kind) {
             case SdfRepresentationKind::Structural: ++stats.structuralRegions; break;
             case SdfRepresentationKind::Symbol: ++stats.symbolRegions; ++stats.symbolCount; break;
@@ -159,6 +172,9 @@ void finalizeStats(SdfCompressedOctree& doc, const SdfSourceTree& source,
             case SdfRepresentationKind::Wavelet: ++stats.waveletRegions; break;
             case SdfRepresentationKind::LowRank: ++stats.lowRankRegions; break;
             case SdfRepresentationKind::Progressive: ++stats.progressiveRegions; break;
+            case SdfRepresentationKind::Lorenzo: ++stats.lorenzoRegions; break;
+            case SdfRepresentationKind::BlockFloat: ++stats.blockFloatRegions; break;
+            case SdfRepresentationKind::AdaptiveQuant: ++stats.adaptiveQuantRegions; break;
             case SdfRepresentationKind::Original: ++stats.originalFallbackRegions; break;
             default: break;
         }
@@ -219,13 +235,22 @@ SdfCompressionStats SdfCompressionEngine::summarize(const SdfCompressedOctree& d
     copy.stats.waveletRegions = 0u;
     copy.stats.lowRankRegions = 0u;
     copy.stats.progressiveRegions = 0u;
+    copy.stats.lorenzoRegions = 0u;
+    copy.stats.blockFloatRegions = 0u;
+    copy.stats.adaptiveQuantRegions = 0u;
     copy.stats.originalFallbackRegions = 0u;
+    copy.stats.runtimeDirectTemplates = 0u;
+    copy.stats.runtimePredecodedTemplates = 0u;
     copy.stats.symbolCount = 0u;
     for (const SdfGeometryTemplate& t : copy.templates) {
         copy.stats.templateBytes += t.payloadBytes();
         copy.stats.coefficientBytes += t.fourier.memoryBytes() + t.wavelet.memoryBytes() +
                                        t.lowRank.memoryBytes();
         copy.stats.residualBytes += t.progressive.memoryBytes();
+        const SdfGpuRuntimeDecision runtime =
+            SdfGpuRuntimeSelector::decide(t, copy.config);
+        if (runtime.predecoded) ++copy.stats.runtimePredecodedTemplates;
+        else ++copy.stats.runtimeDirectTemplates;
         switch (t.kind) {
             case SdfRepresentationKind::Structural: ++copy.stats.structuralRegions; break;
             case SdfRepresentationKind::Symbol: ++copy.stats.symbolRegions; ++copy.stats.symbolCount; break;
@@ -233,6 +258,9 @@ SdfCompressionStats SdfCompressionEngine::summarize(const SdfCompressedOctree& d
             case SdfRepresentationKind::Wavelet: ++copy.stats.waveletRegions; break;
             case SdfRepresentationKind::LowRank: ++copy.stats.lowRankRegions; break;
             case SdfRepresentationKind::Progressive: ++copy.stats.progressiveRegions; break;
+            case SdfRepresentationKind::Lorenzo: ++copy.stats.lorenzoRegions; break;
+            case SdfRepresentationKind::BlockFloat: ++copy.stats.blockFloatRegions; break;
+            case SdfRepresentationKind::AdaptiveQuant: ++copy.stats.adaptiveQuantRegions; break;
             case SdfRepresentationKind::Original: ++copy.stats.originalFallbackRegions; break;
             default: break;
         }
@@ -353,6 +381,8 @@ SdfCompressedOctree SdfCompressionEngine::compress(const SdfSourceTree& source,
             const SdfGeometryDescriptor desc = SdfGeometryDescriptor::compute(sourceVolume);
             std::vector<PendingCandidate> pending;
             auto addPending = [&](PendingCandidate pc) {
+                pc.candidate.memoryAccessCost =
+                    SdfRateDistortionOptimizer::memoryAccessCost(pc.candidate.kind);
                 pending.push_back(std::move(pc));
             };
             auto evaluateCandidate = [&](const SdfVolume& reconstructed) {
@@ -548,6 +578,105 @@ SdfCompressedOctree SdfCompressionEngine::compress(const SdfSourceTree& source,
                     addPending(std::move(pc));
                 }
                 timing.lowRankTimeMs += timer.mark();
+            }
+
+            // 3D Lorenzo predictive lattice candidate.
+            if ((!explicitMode || mode == SdfCompressionAlgorithm::Lorenzo) &&
+                config.enableLorenzo) {
+                ElapsedMs timer;
+                SdfGeometryTemplate tmpl;
+                tmpl.kind = SdfRepresentationKind::Lorenzo;
+                tmpl.lorenzo = SdfLorenzoCompressor::encode(sourceVolume, config);
+                if (tmpl.lorenzo.valid()) {
+                    const SdfVolume recon = SdfLorenzoCompressor::reconstruct(tmpl.lorenzo);
+                    const SdfErrorBounds err = evaluateCandidate(recon);
+                    tmpl = makeSingleLodTemplate(std::move(tmpl), desc,
+                                                 static_cast<uint32_t>(SdfCompressionAlgorithm::Lorenzo),
+                                                 SdfRateDistortionOptimizer::evaluationCost(
+                                                     SdfRepresentationKind::Lorenzo),
+                                                 err);
+                    PendingCandidate pc;
+                    pc.candidate.kind = SdfRepresentationKind::Lorenzo;
+                    pc.candidate.valid = true;
+                    pc.candidate.templateBytes = tmpl.payloadBytes();
+                    pc.candidate.instanceBytes = instanceBytes;
+                    pc.candidate.totalBytes = pc.candidate.templateBytes + instanceBytes;
+                    pc.candidate.coefficientBytes = tmpl.lorenzo.memoryBytes();
+                    pc.candidate.gpuEvalCost = tmpl.gpuEvalCost;
+                    pc.candidate.errorBounds = err;
+                    pc.candidate.cpuCostMs = timer.mark();
+                    pc.hasNewTemplate = true;
+                    pc.tmpl = std::move(tmpl);
+                    addPending(std::move(pc));
+                }
+                timing.lorenzoTimeMs += timer.mark();
+            }
+
+            // Block Floating Point lattice candidate.
+            if ((!explicitMode || mode == SdfCompressionAlgorithm::BlockFloat) &&
+                config.enableBlockFloat) {
+                ElapsedMs timer;
+                SdfGeometryTemplate tmpl;
+                tmpl.kind = SdfRepresentationKind::BlockFloat;
+                tmpl.blockFloat = SdfBlockFloatingPointCompressor::encode(sourceVolume, config);
+                if (tmpl.blockFloat.valid()) {
+                    const SdfVolume recon =
+                        SdfBlockFloatingPointCompressor::reconstruct(tmpl.blockFloat);
+                    const SdfErrorBounds err = evaluateCandidate(recon);
+                    tmpl = makeSingleLodTemplate(std::move(tmpl), desc,
+                                                 static_cast<uint32_t>(SdfCompressionAlgorithm::BlockFloat),
+                                                 SdfRateDistortionOptimizer::evaluationCost(
+                                                     SdfRepresentationKind::BlockFloat),
+                                                 err);
+                    PendingCandidate pc;
+                    pc.candidate.kind = SdfRepresentationKind::BlockFloat;
+                    pc.candidate.valid = true;
+                    pc.candidate.templateBytes = tmpl.payloadBytes();
+                    pc.candidate.instanceBytes = instanceBytes;
+                    pc.candidate.totalBytes = pc.candidate.templateBytes + instanceBytes;
+                    pc.candidate.coefficientBytes = tmpl.blockFloat.memoryBytes();
+                    pc.candidate.gpuEvalCost = tmpl.gpuEvalCost;
+                    pc.candidate.errorBounds = err;
+                    pc.candidate.cpuCostMs = timer.mark();
+                    pc.hasNewTemplate = true;
+                    pc.tmpl = std::move(tmpl);
+                    addPending(std::move(pc));
+                }
+                timing.blockFloatTimeMs += timer.mark();
+            }
+
+            // Adaptive uniform quantization candidate.
+            if ((!explicitMode || mode == SdfCompressionAlgorithm::AdaptiveQuant) &&
+                config.enableAdaptiveQuant) {
+                ElapsedMs timer;
+                SdfGeometryTemplate tmpl;
+                tmpl.kind = SdfRepresentationKind::AdaptiveQuant;
+                tmpl.adaptiveQuant =
+                    SdfAdaptiveQuantizedCompressor::encode(sourceVolume, config);
+                if (tmpl.adaptiveQuant.valid()) {
+                    const SdfVolume recon =
+                        SdfAdaptiveQuantizedCompressor::reconstruct(tmpl.adaptiveQuant);
+                    const SdfErrorBounds err = evaluateCandidate(recon);
+                    tmpl = makeSingleLodTemplate(std::move(tmpl), desc,
+                                                 static_cast<uint32_t>(SdfCompressionAlgorithm::AdaptiveQuant),
+                                                 SdfRateDistortionOptimizer::evaluationCost(
+                                                     SdfRepresentationKind::AdaptiveQuant),
+                                                 err);
+                    PendingCandidate pc;
+                    pc.candidate.kind = SdfRepresentationKind::AdaptiveQuant;
+                    pc.candidate.valid = true;
+                    pc.candidate.templateBytes = tmpl.payloadBytes();
+                    pc.candidate.instanceBytes = instanceBytes;
+                    pc.candidate.totalBytes = pc.candidate.templateBytes + instanceBytes;
+                    pc.candidate.coefficientBytes = tmpl.adaptiveQuant.memoryBytes();
+                    pc.candidate.gpuEvalCost = tmpl.gpuEvalCost;
+                    pc.candidate.errorBounds = err;
+                    pc.candidate.cpuCostMs = timer.mark();
+                    pc.hasNewTemplate = true;
+                    pc.tmpl = std::move(tmpl);
+                    addPending(std::move(pc));
+                }
+                timing.adaptiveQuantTimeMs += timer.mark();
             }
 
             // Progressive adaptive SDF candidate (Hybrid experimentation).

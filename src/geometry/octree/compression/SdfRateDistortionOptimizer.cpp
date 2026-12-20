@@ -44,11 +44,30 @@ float SdfRateDistortionOptimizer::evaluationCost(SdfRepresentationKind kind) {
         case SdfRepresentationKind::Original: return 1.0f;
         case SdfRepresentationKind::Structural: return 1.0f;
         case SdfRepresentationKind::Symbol: return 1.1f;
-        case SdfRepresentationKind::Wavelet: return 1.6f;
+        case SdfRepresentationKind::Wavelet: return 1.55f;
         case SdfRepresentationKind::Fourier: return 2.0f;
         case SdfRepresentationKind::LowRank: return 2.4f;
         case SdfRepresentationKind::Progressive: return 2.2f;
+        case SdfRepresentationKind::Lorenzo: return 2.6f;
+        case SdfRepresentationKind::BlockFloat: return 1.25f;
+        case SdfRepresentationKind::AdaptiveQuant: return 1.3f;
         default: return 2.0f;
+    }
+}
+
+float SdfRateDistortionOptimizer::memoryAccessCost(SdfRepresentationKind kind) {
+    switch (kind) {
+        case SdfRepresentationKind::Original: return 1.0f;
+        case SdfRepresentationKind::Structural: return 1.0f;
+        case SdfRepresentationKind::Symbol: return 1.0f;
+        case SdfRepresentationKind::Wavelet: return 1.7f;
+        case SdfRepresentationKind::Fourier: return 2.2f;
+        case SdfRepresentationKind::LowRank: return 2.0f;
+        case SdfRepresentationKind::Progressive: return 2.0f;
+        case SdfRepresentationKind::Lorenzo: return 2.8f;
+        case SdfRepresentationKind::BlockFloat: return 1.2f;
+        case SdfRepresentationKind::AdaptiveQuant: return 1.1f;
+        default: return 1.5f;
     }
 }
 
@@ -59,7 +78,10 @@ float SdfRateDistortionOptimizer::score(const SdfCompressionCandidate& candidate
     const float R = static_cast<float>(candidate.totalBytes) /
                     static_cast<float>(std::max<uint64_t>(1u, originalBytes));
     const float D = normalizedDistortion(candidate.errorBounds, config);
-    const float C = candidate.gpuEvalCost /
+    const float access = candidate.memoryAccessCost > 0.0f
+        ? candidate.memoryAccessCost : 1.0f;
+    const float C = (candidate.gpuEvalCost +
+                     config.memoryAccessWeight * access) /
                     std::max(config.gpuCostNormalization, 1.0e-4f);
     return R + config.qualityWeightLambda * D +
            config.performanceWeightMu * C;

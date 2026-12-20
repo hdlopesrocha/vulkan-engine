@@ -5,7 +5,10 @@
 
 #include "src/geometry/sdf/core/SDF.hpp"
 
+#include "src/geometry/octree/compression/SdfAdaptiveQuantizedCompressor.hpp"
+#include "src/geometry/octree/compression/SdfBlockFloatingPointCompressor.hpp"
 #include "src/geometry/octree/compression/SdfFourierCompressor.hpp"
+#include "src/geometry/octree/compression/SdfLorenzoCompressor.hpp"
 #include "src/geometry/octree/compression/SdfLowRankCompressor.hpp"
 #include "src/geometry/octree/compression/SdfProgressiveCompressor.hpp"
 #include "src/geometry/octree/compression/SdfWaveletCompressor.hpp"
@@ -28,6 +31,9 @@ bool SdfGeometryTemplate::valid() const {
         case SdfRepresentationKind::Wavelet: return wavelet.valid();
         case SdfRepresentationKind::LowRank: return lowRank.valid();
         case SdfRepresentationKind::Progressive: return progressive.valid();
+        case SdfRepresentationKind::Lorenzo: return lorenzo.valid();
+        case SdfRepresentationKind::BlockFloat: return blockFloat.valid();
+        case SdfRepresentationKind::AdaptiveQuant: return adaptiveQuant.valid();
         case SdfRepresentationKind::Original:
             return !originalSource.empty() || canonicalVolume.valid();
         default: return false;
@@ -54,6 +60,15 @@ uint64_t SdfGeometryTemplate::payloadBytes() const {
             break;
         case SdfRepresentationKind::Progressive:
             result += progressive.memoryBytes();
+            break;
+        case SdfRepresentationKind::Lorenzo:
+            result += lorenzo.memoryBytes();
+            break;
+        case SdfRepresentationKind::BlockFloat:
+            result += blockFloat.memoryBytes();
+            break;
+        case SdfRepresentationKind::AdaptiveQuant:
+            result += adaptiveQuant.memoryBytes();
             break;
         case SdfRepresentationKind::Original:
             result += originalSource.nodes.size() * sizeof(SdfSourceNode);
@@ -94,6 +109,12 @@ float SdfGeometryTemplate::evaluateLocal(const glm::vec3& local, int lodLevel) c
                 : std::clamp(lodLevel, 0, progressive.levels);
             return SdfProgressiveCompressor::evaluate(progressive, u, level);
         }
+        case SdfRepresentationKind::Lorenzo:
+            return SdfLorenzoCompressor::evaluate(lorenzo, u);
+        case SdfRepresentationKind::BlockFloat:
+            return SdfBlockFloatingPointCompressor::evaluate(blockFloat, u);
+        case SdfRepresentationKind::AdaptiveQuant:
+            return SdfAdaptiveQuantizedCompressor::evaluate(adaptiveQuant, u);
         case SdfRepresentationKind::Original:
             if (!originalSource.empty())
                 return evaluateOriginalTree(originalSource, u);
@@ -129,6 +150,17 @@ SdfVolume SdfGeometryTemplate::reconstructVolume(int resolution, int lodLevel) c
                 return SdfProgressiveCompressor::reconstruct(
                     progressive, lodLevel < 0 ? progressive.levels
                                               : std::clamp(lodLevel, 0, progressive.levels));
+            break;
+        case SdfRepresentationKind::Lorenzo:
+            if (lorenzo.valid()) return SdfLorenzoCompressor::reconstruct(lorenzo);
+            break;
+        case SdfRepresentationKind::BlockFloat:
+            if (blockFloat.valid())
+                return SdfBlockFloatingPointCompressor::reconstruct(blockFloat);
+            break;
+        case SdfRepresentationKind::AdaptiveQuant:
+            if (adaptiveQuant.valid())
+                return SdfAdaptiveQuantizedCompressor::reconstruct(adaptiveQuant);
             break;
         default:
             break;

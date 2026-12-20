@@ -8,6 +8,9 @@ const char* sdfCompressionAlgorithmName(SdfCompressionAlgorithm algorithm) {
         case SdfCompressionAlgorithm::Wavelet: return "Wavelet";
         case SdfCompressionAlgorithm::LowRank: return "LowRank";
         case SdfCompressionAlgorithm::Hybrid: return "Hybrid";
+        case SdfCompressionAlgorithm::Lorenzo: return "Lorenzo";
+        case SdfCompressionAlgorithm::BlockFloat: return "BlockFloat";
+        case SdfCompressionAlgorithm::AdaptiveQuant: return "AdaptiveQuant";
         default: return "Unknown";
     }
 }

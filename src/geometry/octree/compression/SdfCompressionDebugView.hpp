@@ -14,6 +14,8 @@ enum class SdfCompressionDebugView : uint32_t {
     ResidualLayers,
     LodLevel,
     ApproximationError,
+    RuntimeStrategy,
+    QuantizationResidual,
     Count
 };
 

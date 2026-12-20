@@ -9,7 +9,7 @@
 
 namespace {
 constexpr uint32_t kConfigBlockMagic = 0x53434647u; // "SCFG"
-constexpr uint32_t kConfigBlockVersion = 1u;
+constexpr uint32_t kConfigBlockVersion = 2u;
 
 template <typename T>
 void writeValue(std::ostream& out, const T& value) {
@@ -34,9 +34,14 @@ void SdfCompressionConfig::applyPreset(SdfCompressionPreset value) {
             waveletThreshold = 0.001f;
             lowRankTolerance = 0.005f;
             symbolTolerance = 0.01f;
+            adaptiveQuantBits = 0;
+            bfpMantissaBits = 0;
             minSavingsRatio = 1.0f;
             qualityWeightLambda = 4.0f;
             performanceWeightMu = 0.15f;
+            memoryAccessWeight = 0.15f;
+            gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Auto;
+            predecodeResolution = 16;
             lodLevels = 6;
             maxScreenSpaceError = 0.75f;
             break;
@@ -49,9 +54,14 @@ void SdfCompressionConfig::applyPreset(SdfCompressionPreset value) {
             waveletThreshold = 0.01f;
             lowRankTolerance = 0.04f;
             symbolTolerance = 0.05f;
+            adaptiveQuantBits = 0;
+            bfpMantissaBits = 0;
             minSavingsRatio = 1.15f;
             qualityWeightLambda = 1.0f;
             performanceWeightMu = 0.30f;
+            memoryAccessWeight = 0.20f;
+            gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Auto;
+            predecodeResolution = 8;
             lodLevels = 3;
             maxScreenSpaceError = 4.0f;
             break;
@@ -64,9 +74,14 @@ void SdfCompressionConfig::applyPreset(SdfCompressionPreset value) {
             waveletThreshold = 0.004f;
             lowRankTolerance = 0.025f;
             symbolTolerance = 0.03f;
+            adaptiveQuantBits = 0;
+            bfpMantissaBits = 0;
             minSavingsRatio = 1.05f;
             qualityWeightLambda = 1.5f;
             performanceWeightMu = 1.0f;
+            memoryAccessWeight = 0.75f;
+            gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Auto;
+            predecodeResolution = 8;
             lodLevels = 2;
             maxScreenSpaceError = 3.0f;
             break;
@@ -86,10 +101,18 @@ void SdfCompressionConfig::applyPreset(SdfCompressionPreset value) {
             lowRankMaxRank = 4;
             lowRankTolerance = 0.02f;
             symbolTolerance = 0.025f;
+            adaptiveQuantBits = 0;
+            bfpBlockSize = 4;
+            bfpMantissaBits = 0;
             minSavingsRatio = 1.02f;
             qualityWeightLambda = 2.0f;
             performanceWeightMu = 0.15f;
+            memoryAccessWeight = 0.25f;
             gpuCostNormalization = 1.0f;
+            gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Auto;
+            predecodeResolution = 8;
+            compactStructuralTopology = true;
+            mortonDenseLayout = false;
             lodLevels = 4;
             maxScreenSpaceError = 2.0f;
             break;
@@ -103,6 +126,8 @@ void SdfCompressionConfig::sanitize() {
         preset = SdfCompressionPreset::Balanced;
     if (static_cast<uint32_t>(debugView) >= kSdfCompressionDebugViewCount)
         debugView = SdfCompressionDebugView::OriginalOctree;
+    if (static_cast<uint32_t>(gpuRuntimeStrategy) >= kSdfGpuRuntimeStrategyCount)
+        gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Auto;
     auto finite = [](float v, float fallback) {
         return std::isfinite(v) ? v : fallback;
     };
@@ -121,10 +146,17 @@ void SdfCompressionConfig::sanitize() {
     lowRankMaxRank = std::clamp(lowRankMaxRank, 1, 32);
     lowRankTolerance = std::clamp(finite(lowRankTolerance, 0.02f), 1.0e-5f, 2.0f);
     symbolTolerance = std::clamp(finite(symbolTolerance, 0.025f), 1.0e-5f, 2.0f);
+    adaptiveQuantBits = std::clamp(adaptiveQuantBits, 0, 16);
+    if (adaptiveQuantBits > 0 && adaptiveQuantBits < 4) adaptiveQuantBits = 4;
+    bfpBlockSize = std::clamp(bfpBlockSize, 2, 8);
+    if (bfpMantissaBits != 0 && bfpMantissaBits != 8 && bfpMantissaBits != 16)
+        bfpMantissaBits = 0;
     minSavingsRatio = std::clamp(finite(minSavingsRatio, 1.02f), 0.0f, 100.0f);
     qualityWeightLambda = std::clamp(finite(qualityWeightLambda, 2.0f), 0.0f, 1000.0f);
     performanceWeightMu = std::clamp(finite(performanceWeightMu, 0.15f), 0.0f, 1000.0f);
+    memoryAccessWeight = std::clamp(finite(memoryAccessWeight, 0.25f), 0.0f, 1000.0f);
     gpuCostNormalization = std::clamp(finite(gpuCostNormalization, 1.0f), 1.0e-3f, 1.0e6f);
+    predecodeResolution = std::clamp(predecodeResolution, 2, 16);
     lodLevels = std::clamp(lodLevels, 1, 8);
     maxScreenSpaceError = std::clamp(finite(maxScreenSpaceError, 2.0f), 0.01f, 512.0f);
     lodHysteresisBand = std::clamp(finite(lodHysteresisBand, 0.15f), 0.0f, 1.0f);
@@ -135,12 +167,17 @@ bool SdfCompressionConfig::valid() const {
     return static_cast<uint32_t>(algorithm) < kSdfCompressionAlgorithmCount &&
            static_cast<uint32_t>(preset) < kSdfCompressionPresetCount &&
            static_cast<uint32_t>(debugView) < kSdfCompressionDebugViewCount &&
+           static_cast<uint32_t>(gpuRuntimeStrategy) < kSdfGpuRuntimeStrategyCount &&
            std::isfinite(maxSdfError) && maxSdfError > 0.0f &&
            std::isfinite(maxSurfaceDisplacement) && maxSurfaceDisplacement > 0.0f &&
            std::isfinite(maxNormalDeviationDegrees) && maxNormalDeviationDegrees > 0.0f &&
            samplingDensity >= 4 && samplingDensity <= 32 &&
            maxCompressionDepth >= 0 && maxCompressionDepth <= 8 &&
-           lodLevels >= 1 && lodLevels <= 8;
+           lodLevels >= 1 && lodLevels <= 8 &&
+           predecodeResolution >= 2 && predecodeResolution <= 16 &&
+           adaptiveQuantBits >= 0 && adaptiveQuantBits <= 16 &&
+           bfpBlockSize >= 2 && bfpBlockSize <= 8 &&
+           (bfpMantissaBits == 0 || bfpMantissaBits == 8 || bfpMantissaBits == 16);
 }
 
 bool SdfCompressionConfig::operator==(const SdfCompressionConfig& other) const {
@@ -158,12 +195,25 @@ bool SdfCompressionConfig::operator==(const SdfCompressionConfig& other) const {
            lowRankMaxRank == other.lowRankMaxRank &&
            lowRankTolerance == other.lowRankTolerance &&
            symbolTolerance == other.symbolTolerance &&
+           adaptiveQuantBits == other.adaptiveQuantBits &&
+           bfpBlockSize == other.bfpBlockSize &&
+           bfpMantissaBits == other.bfpMantissaBits &&
+           enableLorenzo == other.enableLorenzo &&
+           enableBlockFloat == other.enableBlockFloat &&
+           enableAdaptiveQuant == other.enableAdaptiveQuant &&
+           waveletPruneRedundant == other.waveletPruneRedundant &&
+           lowRankOrientationSearch == other.lowRankOrientationSearch &&
            minSavingsRatio == other.minSavingsRatio &&
            qualityWeightLambda == other.qualityWeightLambda &&
            performanceWeightMu == other.performanceWeightMu &&
+           memoryAccessWeight == other.memoryAccessWeight &&
            gpuCostNormalization == other.gpuCostNormalization &&
            allowExplicitMethodNoSavings == other.allowExplicitMethodNoSavings &&
            keepOriginalFallback == other.keepOriginalFallback &&
+           gpuRuntimeStrategy == other.gpuRuntimeStrategy &&
+           predecodeResolution == other.predecodeResolution &&
+           compactStructuralTopology == other.compactStructuralTopology &&
+           mortonDenseLayout == other.mortonDenseLayout &&
            lodLevels == other.lodLevels && automaticLod == other.automaticLod &&
            maxScreenSpaceError == other.maxScreenSpaceError &&
            lodHysteresis == other.lodHysteresis &&
@@ -205,12 +255,27 @@ void SdfCompressionConfig::write(std::ostream& out) const {
     writeValue(out, static_cast<uint8_t>(explicitLod ? 1u : 0u));
     writeValue(out, static_cast<int32_t>(explicitLodLevel));
     writeValue(out, static_cast<uint32_t>(debugView));
+    // Version 2 additions. Older v1 blocks end above and read defaults.
+    writeValue(out, static_cast<int32_t>(adaptiveQuantBits));
+    writeValue(out, static_cast<int32_t>(bfpBlockSize));
+    writeValue(out, static_cast<int32_t>(bfpMantissaBits));
+    writeValue(out, static_cast<uint8_t>(enableLorenzo ? 1u : 0u));
+    writeValue(out, static_cast<uint8_t>(enableBlockFloat ? 1u : 0u));
+    writeValue(out, static_cast<uint8_t>(enableAdaptiveQuant ? 1u : 0u));
+    writeValue(out, static_cast<uint8_t>(waveletPruneRedundant ? 1u : 0u));
+    writeValue(out, static_cast<uint8_t>(lowRankOrientationSearch ? 1u : 0u));
+    writeValue(out, memoryAccessWeight);
+    writeValue(out, static_cast<uint32_t>(gpuRuntimeStrategy));
+    writeValue(out, static_cast<int32_t>(predecodeResolution));
+    writeValue(out, static_cast<uint8_t>(compactStructuralTopology ? 1u : 0u));
+    writeValue(out, static_cast<uint8_t>(mortonDenseLayout ? 1u : 0u));
 }
 
 bool SdfCompressionConfig::read(std::istream& in) {
     uint32_t magic = 0u, version = 0u;
     if (!readValue(in, magic) || magic != kConfigBlockMagic) return false;
-    if (!readValue(in, version) || version != kConfigBlockVersion) return false;
+    if (!readValue(in, version) || version < 1u || version > kConfigBlockVersion)
+        return false;
     uint8_t enabledByte = 0, allowByte = 0, keepByte = 0, autoLodByte = 0;
     uint8_t hystByte = 0, explicitByte = 0;
     uint32_t algorithmValue = 0, presetValue = 0, debugValue = 0;
@@ -251,9 +316,54 @@ bool SdfCompressionConfig::read(std::istream& in) {
     explicitLod = explicitByte != 0;
     explicitLodLevel = explicitLevel;
     debugView = static_cast<SdfCompressionDebugView>(debugValue);
+    if (version < 2u) {
+        adaptiveQuantBits = 0;
+        bfpBlockSize = 4;
+        bfpMantissaBits = 0;
+        enableLorenzo = true;
+        enableBlockFloat = true;
+        enableAdaptiveQuant = true;
+        waveletPruneRedundant = true;
+        lowRankOrientationSearch = true;
+        memoryAccessWeight = 0.25f;
+        gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Auto;
+        predecodeResolution = 8;
+        compactStructuralTopology = true;
+        mortonDenseLayout = false;
+    }
+    if (version >= 2u) {
+        int32_t quantBits = 0, bfpSize = 4, bfpBits = 0;
+        uint8_t lorenzoByte = 1, bfpByte = 1, quantByte = 1;
+        uint8_t waveletPruneByte = 1, lowRankOrientByte = 1;
+        uint32_t runtimeValue = 0;
+        int32_t predecode = 8;
+        uint8_t compactByte = 1, mortonByte = 0;
+        if (!readValue(in, quantBits) || !readValue(in, bfpSize) ||
+            !readValue(in, bfpBits) || !readValue(in, lorenzoByte) ||
+            !readValue(in, bfpByte) || !readValue(in, quantByte) ||
+            !readValue(in, waveletPruneByte) ||
+            !readValue(in, lowRankOrientByte) ||
+            !readValue(in, memoryAccessWeight) ||
+            !readValue(in, runtimeValue) || !readValue(in, predecode) ||
+            !readValue(in, compactByte) || !readValue(in, mortonByte))
+            return false;
+        adaptiveQuantBits = quantBits;
+        bfpBlockSize = bfpSize;
+        bfpMantissaBits = bfpBits;
+        enableLorenzo = lorenzoByte != 0;
+        enableBlockFloat = bfpByte != 0;
+        enableAdaptiveQuant = quantByte != 0;
+        waveletPruneRedundant = waveletPruneByte != 0;
+        lowRankOrientationSearch = lowRankOrientByte != 0;
+        gpuRuntimeStrategy = static_cast<SdfGpuRuntimeStrategy>(runtimeValue);
+        predecodeResolution = predecode;
+        compactStructuralTopology = compactByte != 0;
+        mortonDenseLayout = mortonByte != 0;
+    }
     if (static_cast<uint32_t>(algorithm) >= kSdfCompressionAlgorithmCount ||
         static_cast<uint32_t>(preset) >= kSdfCompressionPresetCount ||
-        static_cast<uint32_t>(debugView) >= kSdfCompressionDebugViewCount)
+        static_cast<uint32_t>(debugView) >= kSdfCompressionDebugViewCount ||
+        static_cast<uint32_t>(gpuRuntimeStrategy) >= kSdfGpuRuntimeStrategyCount)
         return false;
     sanitize();
     return true;
