@@ -24,6 +24,12 @@
 
 #include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
 #include "src/geometry/octree/compression/SdfCompressionBenchmark.hpp"
+#include "src/geometry/octree/compression/SdfAdaptiveQuantizedCompressor.hpp"
+#include "src/geometry/octree/compression/SdfBlockFloatingPointCompressor.hpp"
+#include "src/geometry/octree/compression/SdfLorenzoCompressor.hpp"
+#include "src/geometry/octree/compression/SdfWaveletCompressor.hpp"
+#include "src/geometry/octree/compression/SdfFourierCompressor.hpp"
+#include "src/geometry/octree/compression/SdfGpuRuntimeStrategy.hpp"
 #include "src/geometry/octree/compression/SdfCompressedOctree.hpp"
 #include "src/geometry/octree/compression/SdfGeometryTemplate.hpp"
 #include "src/geometry/octree/compression/SdfProgressiveCompressor.hpp"
@@ -155,6 +161,7 @@ SdfCompressedOctree makeProgressiveDoc(const SdfSourceTree& source) {
     config.applyPreset(SdfCompressionPreset::Balanced);
     config.enabled = true;
     config.algorithm = SdfCompressionAlgorithm::Hybrid;
+    config.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::DirectCompressed;
     doc.config = config;
     SdfGeometryTemplate tmpl;
     tmpl.kind = SdfRepresentationKind::Progressive;
@@ -220,6 +227,51 @@ SdfCompressedOctree makeOriginalTreeDoc(const SdfSourceTree& source) {
     return doc;
 }
 
+SdfCompressedOctree makeSingleTemplateDoc(SdfGeometryTemplate tmpl,
+                                          const SdfCompressionConfig& config) {
+    SdfCompressedOctree doc;
+    doc.config = config;
+    SdfTemplateLod lod;
+    lod.level = 0;
+    lod.kind = tmpl.kind;
+    lod.maxSdfError = tmpl.errorBounds.maxSdfError;
+    lod.rmsSdfError = tmpl.errorBounds.rmsSdfError;
+    lod.surfaceErrorEstimate = tmpl.errorBounds.surfaceDisplacement;
+    lod.gpuEvalCost = tmpl.gpuEvalCost;
+    if (tmpl.lods.empty()) tmpl.lods.push_back(lod);
+    if (tmpl.localMax.x <= tmpl.localMin.x) {
+        tmpl.localMin = glm::vec3(0.0f);
+        tmpl.localMax = glm::vec3(1.0f);
+    }
+    tmpl.errorBounds.lipschitzEstimate =
+        std::max(tmpl.errorBounds.lipschitzEstimate, 1.0f);
+    tmpl.errorBounds.conservativeError =
+        std::max(tmpl.errorBounds.maxSdfError,
+                 tmpl.errorBounds.conservativeError);
+    const uint32_t tid = doc.addTemplate(std::move(tmpl));
+    SdfSpatialInstance inst;
+    inst.templateId = tid;
+    inst.position = glm::vec3(-1.0f);
+    inst.scale = glm::vec3(2.0f);
+    inst.sourceNode = 0;
+    doc.rootTemplate = tid;
+    doc.rootInstance = doc.addInstance(inst);
+    doc.stats.originalBytes = 0;
+    doc.stats.sourceNodes = 1;
+    doc.stats.compressedBytes = doc.templates[0].payloadBytes() +
+                                sizeof(SdfSpatialInstance);
+    doc.stats.compressionRatio = 1.0;
+    return doc;
+}
+
+SdfVolume normalizedRootVolume(const SdfSourceTree& source, int resolution) {
+    SdfVolume volume = source.extractVolumeInCube(source.rootCube, resolution);
+    const float cubeLength = std::max(source.rootCube.getLengthX(), 1.0e-6f);
+    for (float& v : volume.samples())
+        if (std::isfinite(v)) v /= cubeLength;
+    return volume;
+}
+
 std::string quotedName(const std::string& s) { return s; }
 
 } // namespace
@@ -251,6 +303,9 @@ int main(int argc, char** argv) {
         config.maxNormalDeviationDegrees = 25.0f;
         config.samplingDensity = 8;
         config.maxCompressionDepth = 1;
+        config.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::DirectCompressed;
+        config.compactStructuralTopology = true;
+        config.mortonDenseLayout = false;
         SdfCompressedOctree doc = SdfCompressionEngine::compress(tree, config);
         if (doc.validate()) docs.emplace_back(name, std::move(doc));
     };
@@ -267,6 +322,84 @@ int main(int argc, char** argv) {
     {
         SdfCompressedOctree doc = makeOriginalTreeDoc(source);
         if (doc.validate()) docs.emplace_back("OriginalTree", std::move(doc));
+    }
+    {
+        SdfCompressionConfig config;
+        config.applyPreset(SdfCompressionPreset::Balanced);
+        config.enabled = true;
+        config.maxSdfError = 0.03f;
+        config.rmsErrorThreshold = 0.02f;
+        config.maxSurfaceDisplacement = 0.03f;
+        config.maxNormalDeviationDegrees = 25.0f;
+        config.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::DirectCompressed;
+        config.compactStructuralTopology = true;
+        config.bfpBlockSize = 4;
+        config.bfpMantissaBits = 0;
+        config.adaptiveQuantBits = 0;
+        const SdfVolume volume = normalizedRootVolume(source, 8);
+        SdfGeometryTemplate lor;
+        lor.kind = SdfRepresentationKind::Lorenzo;
+        lor.lorenzo = SdfLorenzoCompressor::encode(volume, config);
+        if (lor.lorenzo.valid()) {
+            SdfCompressedOctree doc = makeSingleTemplateDoc(lor, config);
+            if (doc.validate()) docs.emplace_back("Lorenzo", std::move(doc));
+        }
+        SdfGeometryTemplate bf;
+        bf.kind = SdfRepresentationKind::BlockFloat;
+        bf.blockFloat = SdfBlockFloatingPointCompressor::encode(volume, config);
+        if (bf.blockFloat.valid()) {
+            SdfCompressedOctree doc = makeSingleTemplateDoc(bf, config);
+            if (doc.validate()) docs.emplace_back("BlockFloat", std::move(doc));
+        }
+        SdfGeometryTemplate aq;
+        aq.kind = SdfRepresentationKind::AdaptiveQuant;
+        aq.adaptiveQuant = SdfAdaptiveQuantizedCompressor::encode(volume, config);
+        if (aq.adaptiveQuant.valid()) {
+            SdfCompressedOctree doc = makeSingleTemplateDoc(aq, config);
+            if (doc.validate()) docs.emplace_back("AdaptiveQuant", std::move(doc));
+        }
+        SdfGeometryTemplate dense;
+        dense.kind = SdfRepresentationKind::Symbol;
+        dense.canonicalVolume = volume;
+        SdfCompressionConfig mortonConfig = config;
+        mortonConfig.mortonDenseLayout = true;
+        SdfCompressedOctree mortonDoc = makeSingleTemplateDoc(dense, mortonConfig);
+        if (mortonDoc.validate()) docs.emplace_back("MortonDense", std::move(mortonDoc));
+        SdfGeometryTemplate fourier;
+        fourier.kind = SdfRepresentationKind::Fourier;
+        fourier.fourier = SdfFourierCompressor::encode(volume, config);
+        if (fourier.fourier.valid()) {
+            SdfCompressionConfig fourierConfig = config;
+            fourierConfig.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::DirectCompressed;
+            SdfCompressedOctree doc =
+                makeSingleTemplateDoc(fourier, fourierConfig);
+            if (doc.validate()) docs.emplace_back("FourierDirect", std::move(doc));
+        }
+        SdfGeometryTemplate pre;
+        pre.kind = SdfRepresentationKind::Wavelet;
+        pre.wavelet = SdfWaveletCompressor::encode(volume, config);
+        if (pre.wavelet.valid()) {
+            SdfCompressionConfig preConfig = config;
+            preConfig.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Predecoded;
+            preConfig.predecodeResolution = 8;
+            SdfCompressedOctree doc = makeSingleTemplateDoc(pre, preConfig);
+            if (doc.validate()) docs.emplace_back("Predecoded", std::move(doc));
+        }
+        SdfGeometryTemplate compact;
+        compact.kind = SdfRepresentationKind::Structural;
+        compact.structural.valid = true;
+        for (int i = 0; i < 8; ++i) {
+            compact.structural.sdf[i] = static_cast<float>(i) * 0.1f - 0.35f;
+            compact.structural.children[i] = -1;
+        }
+        compact.structural.childMask = 0u;
+        SdfCompressionConfig compactConfig = config;
+        compactConfig.compactStructuralTopology = true;
+        SdfCompressedOctree compactDoc =
+            makeSingleTemplateDoc(compact, compactConfig);
+        if (compactDoc.validate()) {
+            docs.emplace_back("CompactStruct", std::move(compactDoc));
+        }
     }
     if (docs.empty()) {
         std::fprintf(stderr, "No compressed documents generated\n");
@@ -391,10 +524,11 @@ int main(int argc, char** argv) {
 
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    poolSize.descriptorCount = 64;
+    poolSize.descriptorCount = 512;
     VkDescriptorPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    poolInfo.maxSets = 64;
+    poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    poolInfo.maxSets = 512;
     poolInfo.poolSizeCount = 1;
     poolInfo.pPoolSizes = &poolSize;
     VkDescriptorPool pool = VK_NULL_HANDLE;
@@ -554,9 +688,13 @@ int main(int argc, char** argv) {
                 }
             }
         }
-        std::printf("validated %-12s templates=%zu instances=%zu words=%zu\n",
+        const uint32_t firstEncoding = table.templates.empty()
+            ? 99u : table.templates.front().encoding;
+        std::printf("validated %-12s templates=%zu instances=%zu words=%zu encoding=%s\n",
                     entry.first.c_str(), table.templates.size(),
-                    table.instances.size(), table.serializeWords().size());
+                    table.instances.size(), table.serializeWords().size(),
+                    sdfCompressedGpuEncodingName(
+                        static_cast<SdfCompressedGpuEncoding>(firstEncoding)));
     }
     // ── Combined scene-root dispatch validation (two docs, sparse roots) ──
     {
@@ -628,10 +766,47 @@ int main(int argc, char** argv) {
         std::printf("GPU compression benchmark: %u samples x %u reps (mode 1 hashed local samples, timestampPeriod=%.3f ns)\n",
                     kBenchCount, kReps,
                     static_cast<double>(props.limits.timestampPeriod));
-        std::printf("algorithm    gpu_ms_per_dispatch  gpu_ns_per_eval  evals\n");
+        std::printf("variant             encoding           tableKiB    gpu_ms_per_dispatch  gpu_ns_per_eval  evals\n");
+        struct BenchCase {
+            std::string label;
+            const SdfCompressedOctree* doc;
+            SdfCompressionConfig config;
+        };
+        std::vector<BenchCase> cases;
         for (const auto& entry : docs) {
+            SdfCompressionConfig autoCfg = entry.second.config;
+            autoCfg.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Auto;
+            SdfCompressionConfig directCfg = entry.second.config;
+            directCfg.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::DirectCompressed;
+            SdfCompressionConfig preCfg = entry.second.config;
+            preCfg.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Predecoded;
+            preCfg.predecodeResolution = 8;
+            const bool structural = !entry.second.templates.empty() &&
+                entry.second.templates.front().kind == SdfRepresentationKind::Structural;
+            if (entry.first == "MortonDense") {
+                SdfCompressionConfig linearCfg = directCfg;
+                linearCfg.mortonDenseLayout = false;
+                cases.push_back({entry.first + "/linear", &entry.second, linearCfg});
+                cases.push_back({entry.first + "/morton", &entry.second, directCfg});
+                continue;
+            }
+            if (structural) {
+                cases.push_back({entry.first + "/direct", &entry.second, directCfg});
+                continue;
+            }
+            if (entry.first == "Symbol" || entry.first == "OriginalTree") {
+                cases.push_back({entry.first + "/direct", &entry.second, directCfg});
+                continue;
+            }
+            cases.push_back({entry.first + "/direct", &entry.second, directCfg});
+            cases.push_back({entry.first + "/predecoded", &entry.second, preCfg});
+            if (entry.first == "Hybrid" || entry.first == "Wavelet") {
+                cases.push_back({entry.first + "/auto", &entry.second, autoCfg});
+            }
+        }
+        for (const BenchCase& bc : cases) {
             const SdfCompressedGpuTable table =
-                SdfCompressedGpuPacker::pack(entry.second);
+                SdfCompressedGpuPacker::pack(*bc.doc, bc.config);
             if (!table.valid() || table.instances.empty()) continue;
             const std::vector<uint32_t> words = table.serializeWords();
             Buffer tableBuf = makeBuffer(
@@ -721,9 +896,14 @@ int main(int argc, char** argv) {
             const double calls = static_cast<double>(kReps * instanceCount);
             const double nsPerDispatch = ns / std::max(calls, 1.0);
             const double nsPerEval = ns / std::max(static_cast<double>(totalEvals), 1.0);
-            std::printf("%-12s %20.3f %18.2f %12u\n",
-                        entry.first.c_str(), nsPerDispatch / 1.0e6,
-                        nsPerEval, totalEvals);
+            const char* encodingName = table.templates.empty() ? "Unknown"
+                : sdfCompressedGpuEncodingName(static_cast<SdfCompressedGpuEncoding>(
+                      table.templates.front().encoding));
+            const double tableKiB =
+                static_cast<double>(table.memoryBytes()) / 1024.0;
+            std::printf("%-19s %-18s %10.3f %20.3f %18.2f %12u\n",
+                        bc.label.c_str(), encodingName, tableKiB,
+                        nsPerDispatch / 1.0e6, nsPerEval, totalEvals);
             vkDestroyBuffer(dev, benchOut.buffer, nullptr);
             vkFreeMemory(dev, benchOut.memory, nullptr);
             vkDestroyBuffer(dev, tableBuf.buffer, nullptr);

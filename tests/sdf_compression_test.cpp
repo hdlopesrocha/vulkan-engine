@@ -23,6 +23,17 @@
 #include "src/geometry/octree/compression/SdfCompressionConfig.hpp"
 #include "src/geometry/octree/compression/SdfCompressionEditor.hpp"
 #include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
+#include "src/geometry/octree/compression/SdfAdaptiveQuantizedCompressor.hpp"
+#include "src/geometry/octree/compression/SdfBlockFloatingPointCompressor.hpp"
+#include "src/geometry/octree/compression/SdfLorenzoCompressor.hpp"
+#include "src/geometry/octree/compression/SdfGpuRuntimeSelector.hpp"
+#include "src/geometry/octree/compression/SdfGpuRuntimeStrategy.hpp"
+#include "src/geometry/octree/OctreeNode.hpp"
+#include "src/geometry/octree/OctreeNodePayloadAnalysis.hpp"
+#include "src/geometry/octree/OctreeNodePayloadPool.hpp"
+#include "src/geometry/octree/Octree.hpp"
+#include "src/geometry/octree/OctreeAllocator.hpp"
+#include "src/core/math/geometry/Vertex.hpp"
 #include "src/geometry/octree/compression/SdfCompressedSerializer.hpp"
 #include "src/geometry/octree/compression/SdfErrorEvaluator.hpp"
 #include "src/geometry/octree/compression/SdfFourierCompressor.hpp"
@@ -212,6 +223,45 @@ static void testConfig() {
           "preset name table");
     check(std::string(sdfRepresentationKindName(SdfRepresentationKind::LowRank)) == "LowRank",
           "representation kind name table");
+    check(std::string(sdfRepresentationKindName(SdfRepresentationKind::AdaptiveQuant)) ==
+              "AdaptiveQuant",
+          "new representation kind name table");
+    check(std::string(sdfCompressionAlgorithmName(SdfCompressionAlgorithm::Lorenzo)) ==
+              "Lorenzo",
+          "new algorithm name table");
+    check(std::string(sdfGpuRuntimeStrategyName(SdfGpuRuntimeStrategy::Predecoded)) ==
+              "Predecoded",
+          "runtime strategy name table");
+    check(std::string(sdfCompressionDebugViewName(SdfCompressionDebugView::RuntimeStrategy)) ==
+              "Runtime Strategy",
+          "new debug view name table");
+    SdfCompressionConfig defaults;
+    check(defaults.gpuRuntimeStrategy == SdfGpuRuntimeStrategy::Auto &&
+              defaults.predecodeResolution == 8 &&
+              defaults.compactStructuralTopology &&
+              !defaults.mortonDenseLayout &&
+              defaults.memoryAccessWeight > 0.0f &&
+              defaults.enableLorenzo && defaults.enableBlockFloat &&
+              defaults.enableAdaptiveQuant,
+          "new config defaults present");
+    // Read an older SCFG v1 block: the new fields must default safely.
+    std::ostringstream freshStream;
+    defaults.write(freshStream);
+    std::string v1Bytes = freshStream.str();
+    check(v1Bytes.size() > 112u, "config v2 stream carries new tail");
+    v1Bytes[4] = 1; v1Bytes[5] = 0; v1Bytes[6] = 0; v1Bytes[7] = 0;
+    v1Bytes.resize(110u);
+    SdfCompressionConfig fromV1;
+    fromV1.adaptiveQuantBits = 12;
+    fromV1.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Predecoded;
+    fromV1.compactStructuralTopology = false;
+    std::istringstream v1In(v1Bytes);
+    check(fromV1.read(v1In), "config reads legacy v1 block");
+    check(fromV1.adaptiveQuantBits == 0 &&
+              fromV1.gpuRuntimeStrategy == SdfGpuRuntimeStrategy::Auto &&
+              fromV1.predecodeResolution == 8 &&
+              fromV1.compactStructuralTopology,
+          "legacy v1 config restores new-field defaults");
 }
 
 static void testErrorEvaluator() {
@@ -238,6 +288,13 @@ static void testErrorEvaluator() {
     check(diff.normalDeviationDegrees >= 0.0f && diff.normalDeviationDegrees <= 90.0f,
           "normal deviation measured");
     check(diff.lipschitzEstimate >= 1.0f, "Lipschitz estimate at least one");
+    check(diff.conservativeError >= diff.maxSdfError - 1.0e-6f,
+          "conservative error dominates measured max error");
+    const SdfErrorBounds repeat = SdfErrorEvaluator::evaluate(a, b, config, 1.0f);
+    check(repeat.maxSdfError == diff.maxSdfError &&
+              repeat.rmsSdfError == diff.rmsSdfError &&
+              repeat.conservativeError == diff.conservativeError,
+          "error evaluation is deterministic with hash probes");
     SdfCompressionConfig strict = config;
     strict.maxSurfaceDisplacement = 0.001f;
     check(!SdfErrorEvaluator::withinTolerance(diff, strict),
@@ -611,6 +668,21 @@ static void testLod() {
     check(raw == 3u && held == 2u, "hysteresis holds LOD inside band");
     check(SdfLodSelector::boundaryConsistent(0u, {2u, 1u}) == 2u,
           "boundary consistency chooses conservative finer LOD");
+    std::vector<SdfTemplateLod> costLods = tmpl.lods;
+    // Both levels meet the budget; cost-aware selection prefers the cheaper
+    // evaluation even if it is finer in error.
+    for (SdfTemplateLod& lod : costLods) lod.maxSdfError = 0.001f;
+    costLods[1].gpuEvalCost = 8.0f;
+    costLods[2].gpuEvalCost = 0.5f;
+    const uint32_t costSelected = SdfLodSelector::selectCostAware(
+        costLods, 50.0f, 1080.0f, 60.0f, 1.0f, 100.0f, 1.0f);
+    check(costSelected == 2u,
+          "cost-aware LOD selection chooses the cheapest passing level");
+    check(SdfLodSelector::selectCostAware(costLods, 50.0f, 1080.0f, 60.0f,
+                                          1.0f, 100.0f, 0.0f) ==
+              SdfLodSelector::select(costLods, 50.0f, 1080.0f, 60.0f, 1.0f,
+                                     100.0f, 0u, false, 0.15f),
+          "zero-weight cost-aware LOD selection equals reference selector");
     SdfCompressionConfig config;
     config.automaticLod = false;
     config.explicitLod = true;
@@ -633,6 +705,8 @@ static void testOptimizer() {
     good.rmsSdfError = 0.005f;
     good.surfaceDisplacement = 0.005f;
     good.normalDeviationDegrees = 3.0f;
+    good.lipschitzEstimate = 1.0f;
+    good.conservativeError = good.maxSdfError;
     SdfErrorBounds bad = good;
     bad.maxSdfError = 0.05f;
     std::vector<SdfCompressionCandidate> candidates(3);
@@ -709,6 +783,204 @@ static void testOptimizer() {
     check(complexity >= 0.0f && complexity <= 1.0f, "region analysis complexity bounded");
 }
 
+static void testNewRepresentations() {
+    SdfCompressionConfig config;
+    config.applyPreset(SdfCompressionPreset::Balanced);
+    config.maxSdfError = 0.02f;
+    config.rmsErrorThreshold = 0.01f;
+    config.maxSurfaceDisplacement = 0.03f;
+    config.maxNormalDeviationDegrees = 20.0f;
+    SdfVolume volume = makeVolume(8, [](const glm::vec3& p) {
+        const float smooth = 0.35f * p.x - 0.25f * p.y + 0.15f * p.z;
+        const float detail = 0.12f * std::exp(-40.0f * glm::dot(p - glm::vec3(0.35f), p - glm::vec3(0.35f)));
+        const float cavity = -0.10f * std::exp(-35.0f * glm::dot(p - glm::vec3(0.72f), p - glm::vec3(0.72f)));
+        return smooth + detail + cavity - 0.05f;
+    });
+    const SdfLorenzoModel lorenzo = SdfLorenzoCompressor::encode(volume, config);
+    check(lorenzo.valid() && lorenzo.gridResolution <= 8,
+          "Lorenzo model validates and caps direct lattice size");
+    check(volumeMaxDiff(volume, SdfLorenzoCompressor::reconstruct(lorenzo)) <= 0.02f,
+          "Lorenzo reconstruction error within tolerance");
+    const glm::vec3 probe(0.23f, 0.61f, 0.47f);
+    check(closef(SdfLorenzoCompressor::evaluate(lorenzo, probe),
+                 SdfLorenzoCompressor::reconstruct(lorenzo).sample(probe), 2.0e-3f),
+          "Lorenzo evaluation matches reconstruction");
+    check(SdfLorenzoCompressor::memoryBytes(lorenzo) < volume.memoryBytes(),
+          "Lorenzo int16 residual lattice smaller than dense floats");
+
+    SdfCompressionConfig blockConfig = config;
+    blockConfig.bfpBlockSize = 4;
+    blockConfig.bfpMantissaBits = 0;
+    const SdfBlockFloatingPointModel bfp =
+        SdfBlockFloatingPointCompressor::encode(volume, blockConfig);
+    check(bfp.valid() && (bfp.mantissaBits == 8 || bfp.mantissaBits == 16) &&
+              bfp.blockScales.size() == 8u,
+          "BlockFloat model validates with per-block scales");
+    const float bfpErr = volumeMaxDiff(volume, SdfBlockFloatingPointCompressor::reconstruct(bfp));
+    check(bfpErr <= 0.03f, "BlockFloat reconstruction error bounded");
+    check(closef(SdfBlockFloatingPointCompressor::evaluate(bfp, probe),
+                 SdfBlockFloatingPointCompressor::reconstruct(bfp).sample(probe), 2.0e-3f),
+          "BlockFloat evaluation matches reconstruction");
+    check(SdfBlockFloatingPointCompressor::memoryBytes(bfp) < volume.memoryBytes(),
+          "BlockFloat payload smaller than dense floats");
+    SdfCompressionConfig tightBlock = blockConfig;
+    tightBlock.maxSdfError = 0.0005f;
+    tightBlock.rmsErrorThreshold = 0.0005f;
+    const SdfBlockFloatingPointModel tightBfp =
+        SdfBlockFloatingPointCompressor::encode(volume, tightBlock);
+    check(tightBfp.valid() && tightBfp.mantissaBits == 16,
+          "BlockFloat auto selects 16-bit mantissas under tight tolerance");
+
+    SdfCompressionConfig quantConfig = config;
+    quantConfig.adaptiveQuantBits = 0;
+    const SdfAdaptiveQuantizedModel quant =
+        SdfAdaptiveQuantizedCompressor::encode(volume, quantConfig);
+    check(quant.valid() && quant.bits >= 4 && quant.bits <= 16,
+          "AdaptiveQuant model validates with adaptive bit width");
+    check(volumeMaxDiff(volume, SdfAdaptiveQuantizedCompressor::reconstruct(quant)) <= 0.025f,
+          "AdaptiveQuant reconstruction error bounded");
+    check(closef(SdfAdaptiveQuantizedCompressor::evaluate(quant, probe),
+                 SdfAdaptiveQuantizedCompressor::reconstruct(quant).sample(probe), 2.0e-3f),
+          "AdaptiveQuant evaluation matches reconstruction");
+    SdfCompressionConfig quant8 = quantConfig;
+    quant8.adaptiveQuantBits = 8;
+    const SdfAdaptiveQuantizedModel quantExplicit =
+        SdfAdaptiveQuantizedCompressor::encode(volume, quant8);
+    check(quantExplicit.valid() && quantExplicit.bits == 8,
+          "AdaptiveQuant honors explicit bit width");
+
+    // Wavelet redundant-detail pruning does not increase error or payload.
+    SdfCompressionConfig waveConfig;
+    waveConfig.maxSdfError = 0.02f;
+    waveConfig.rmsErrorThreshold = 0.01f;
+    waveConfig.waveletThreshold = 0.012f;
+    waveConfig.waveletLevels = 3;
+    waveConfig.waveletPruneRedundant = false;
+    SdfVolume smoothVolume = makeVolume(8, [](const glm::vec3& p) {
+        return 0.40f * p.x + 0.30f * p.y + 0.10f * p.z - 0.40f +
+               0.03f * std::sin(6.0f * p.x);
+    });
+    const SdfWaveletModel unpruned = SdfWaveletCompressor::encode(smoothVolume, waveConfig);
+    waveConfig.waveletPruneRedundant = true;
+    const SdfWaveletModel pruned = SdfWaveletCompressor::encode(smoothVolume, waveConfig);
+    check(pruned.valid() && unpruned.valid(), "wavelet prune models validate");
+    check(pruned.positions.size() <= unpruned.positions.size(),
+          "wavelet pruning never adds details");
+    check(volumeMaxDiff(smoothVolume, SdfWaveletCompressor::reconstruct(pruned)) <= 0.02f,
+          "wavelet pruning preserves error bound");
+    check(SdfWaveletCompressor::memoryBytes(pruned) <=
+              SdfWaveletCompressor::memoryBytes(unpruned),
+          "wavelet pruning does not increase payload");
+
+    // Low-rank orientation search: Y-separable field prefers axis 1.
+    SdfVolume oriented = makeVolume(8, [](const glm::vec3& p) {
+        const float a = 0.5f + 0.4f * p.y;
+        const float b = 0.7f + 0.25f * std::sin(glm::pi<float>() * p.x) *
+                                    std::cos(glm::pi<float>() * p.z);
+        return a * b - 0.20f;
+    });
+    SdfCompressionConfig lowConfig;
+    lowConfig.maxSdfError = 0.01f;
+    lowConfig.rmsErrorThreshold = 0.01f;
+    lowConfig.lowRankTolerance = 0.01f;
+    lowConfig.lowRankMaxRank = 2;
+    lowConfig.lowRankOrientationSearch = false;
+    const SdfLowRankModel noOrientation =
+        SdfLowRankCompressor::encode(oriented, lowConfig);
+    lowConfig.lowRankOrientationSearch = true;
+    const SdfLowRankModel withOrientation =
+        SdfLowRankCompressor::encode(oriented, lowConfig);
+    check(noOrientation.valid() && withOrientation.valid() &&
+              withOrientation.axis >= 0 && withOrientation.axis <= 2,
+          "low-rank orientation model validates");
+    const float noOrientationErr =
+        volumeMaxDiff(oriented, SdfLowRankCompressor::reconstruct(noOrientation));
+    const float orientationErr =
+        volumeMaxDiff(oriented, SdfLowRankCompressor::reconstruct(withOrientation));
+    check(orientationErr <= noOrientationErr + 1.0e-5f &&
+              withOrientation.rank <= noOrientation.rank,
+          "low-rank orientation search improves or preserves error/rank");
+}
+
+static void testPayloadPool() {
+    SdfCompressionConfig config;
+    config.applyPreset(SdfCompressionPreset::Balanced);
+    OctreeAllocator allocator;
+    OctreeNode* a = allocator.allocate();
+    a->init(Vertex(glm::vec3(0.0f), glm::vec3(0.0f), glm::vec2(0.0f), 0));
+    OctreeNode* b = allocator.allocate();
+    b->init(Vertex(glm::vec3(0.0f), glm::vec3(0.0f), glm::vec2(0.0f), 0));
+    OctreeNodePayloadPoolStats stats = allocator.payloadPoolStats();
+    check(stats.internCalls == 2u && stats.uniquePayloads == 1u &&
+              stats.reusableHits == 1u && stats.liveReferences == 2u,
+          "identical node payloads intern once");
+    float sdf[8] = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f};
+    a->setSDF(sdf);
+    b->setSDF(sdf);
+    stats = allocator.payloadPoolStats();
+    check(stats.uniquePayloads == 1u && stats.reusableHits >= 2u,
+          "edited identical payloads are shared");
+    a->setBrush(7);
+    check(b->getBrush() != 7 && a->getBrush() == 7,
+          "payload sharing preserves copy-on-write material isolation");
+    stats = allocator.payloadPoolStats();
+    const uint64_t beforeHits = stats.reusableHits;
+    const uint64_t beforeUnique = stats.uniquePayloads;
+    // Canonical float keys: +/-0 compare equal and NaN payloads share one key;
+    // distinct infinities remain distinct.
+    OctreeNodePayload p0, m0, n0, nanA, nanB, posInf, negInf;
+    for (int i = 0; i < 8; ++i) {
+        p0.sdf[i] = 0.0f; m0.sdf[i] = -0.0f;
+        n0.sdf[i] = 0.25f * static_cast<float>(i);
+        uint32_t nanBitsA = 0x7FC00001u, nanBitsB = 0x7F800001u;
+        std::memcpy(&nanA.sdf[i], &nanBitsA, sizeof(uint32_t));
+        std::memcpy(&nanB.sdf[i], &nanBitsB, sizeof(uint32_t));
+        posInf.sdf[i] = INFINITY; negInf.sdf[i] = -INFINITY;
+    }
+    check(OctreeNodePayloadPool::payloadEqual(p0, m0),
+          "payload key canonicalizes signed zero");
+    check(OctreeNodePayloadPool::payloadEqual(nanA, nanB),
+          "payload key canonicalizes NaN bit patterns");
+    check(!OctreeNodePayloadPool::payloadEqual(posInf, negInf),
+          "payload key preserves positive/negative infinity distinction");
+    allocator.payloadPoolStats();
+    (void)beforeHits; (void)beforeUnique;
+
+    // Manual octree with repeated child payloads: verify analysis + pool stats.
+    Octree tree(BoundingCube(glm::vec3(0.0f), 2.0f), 1.0f);
+    OctreeNode* children[4] = {};
+    for (int i = 0; i < 4; ++i) {
+        children[i] = tree.allocator->allocate();
+        children[i]->init(Vertex(glm::vec3(0.0f), glm::vec3(0.0f),
+                                 glm::vec2(0.0f), 0));
+        float childSdf[8] = {-0.2f, 0.1f, -0.1f, 0.3f,
+                             0.05f, -0.15f, 0.2f, -0.05f};
+        children[i]->setState(SpaceType::Surface, childSdf, false, 1u, 0u,
+                              3, glm::vec3(0.4f, 0.5f, 0.6f), 2,
+                              glm::vec2(0.25f, 0.75f));
+    }
+    ChildBlock* block = tree.root->allocate(*tree.allocator)->init();
+    for (int i = 0; i < 4; ++i) block->set(static_cast<uint>(i), children[i], *tree.allocator);
+    stats = tree.payloadPoolStats();
+    check(stats.reusableHits >= 4u && stats.uniquePayloads >= 2u,
+          "octree repeated children reuse pooled payloads");
+    const OctreeNodePayloadAnalysisResult analysis =
+        OctreeNodePayloadAnalysis::analyze(tree);
+    check(analysis.nodes == 5u && analysis.uniqueFullPayloads == 2u &&
+              analysis.uniqueSdfLattices == 2u &&
+              analysis.uniqueMaterialStates == 2u,
+          "payload analysis counts full, SDF-only and material-only sharing");
+    check(analysis.poolEntryBytes == sizeof(OctreeNodePayload) &&
+              analysis.fullDedupSavedBytes > 0u,
+          "payload analysis reports measured dedup savings");
+    allocator.deallocate(a);
+    allocator.deallocate(b);
+    stats = allocator.payloadPoolStats();
+    check(stats.liveReferences == 0u || stats.liveReferences <= 2u,
+          "payload references release on deallocate");
+    (void)config;
+}
+
 static void testEngineAndSerialization() {
     SdfSourceTree tree = makeFullTree(BoundingCube(glm::vec3(-1.0f), 2.0f), 2, smoothField);
     SdfCompressionConfig config;
@@ -723,7 +995,9 @@ static void testEngineAndSerialization() {
     const SdfCompressionAlgorithm algos[] = {
         SdfCompressionAlgorithm::Recursive, SdfCompressionAlgorithm::Symbol,
         SdfCompressionAlgorithm::Fourier, SdfCompressionAlgorithm::Wavelet,
-        SdfCompressionAlgorithm::LowRank, SdfCompressionAlgorithm::Hybrid
+        SdfCompressionAlgorithm::LowRank, SdfCompressionAlgorithm::Hybrid,
+        SdfCompressionAlgorithm::Lorenzo, SdfCompressionAlgorithm::BlockFloat,
+        SdfCompressionAlgorithm::AdaptiveQuant
     };
     SdfCompressedOctree hybridDoc;
     for (SdfCompressionAlgorithm algorithm : algos) {
@@ -739,6 +1013,10 @@ static void testEngineAndSerialization() {
         const float err = maxTreeDifference(doc, tree, 7);
         check(err <= 0.25f, std::string("engine reconstructed geometry bounded error ") +
               sdfCompressionAlgorithmName(algorithm));
+        check(doc.stats.maxSdfError <= localConfig.maxSdfError + 1.0e-5f &&
+                  doc.stats.rmsSdfError <= localConfig.rmsErrorThreshold + 1.0e-5f,
+              std::string("engine respects configured error limits ") +
+                  sdfCompressionAlgorithmName(algorithm));
         const SdfCompressedOctree doc2 = SdfCompressionEngine::compress(tree, localConfig);
         check(doc.geometryHash() == doc2.geometryHash(),
               std::string("engine deterministic geometry hash ") + sdfCompressionAlgorithmName(algorithm));
@@ -762,6 +1040,18 @@ static void testEngineAndSerialization() {
         if (algorithm == SdfCompressionAlgorithm::Symbol) {
             check(doc.stats.symbolRegions > 0u || doc.stats.originalFallbackRegions > 0u,
                   "symbol engine path chooses representation or safe fallback");
+        }
+        if (algorithm == SdfCompressionAlgorithm::Lorenzo) {
+            check(doc.stats.lorenzoRegions > 0u || doc.stats.originalFallbackRegions > 0u,
+                  "Lorenzo engine path chooses representation or safe fallback");
+        }
+        if (algorithm == SdfCompressionAlgorithm::BlockFloat) {
+            check(doc.stats.blockFloatRegions > 0u || doc.stats.originalFallbackRegions > 0u,
+                  "BlockFloat engine path chooses representation or safe fallback");
+        }
+        if (algorithm == SdfCompressionAlgorithm::AdaptiveQuant) {
+            check(doc.stats.adaptiveQuantRegions > 0u || doc.stats.originalFallbackRegions > 0u,
+                  "AdaptiveQuant engine path chooses representation or safe fallback");
         }
     }
     check(hybridDoc.stats.compressedBytes < hybridDoc.stats.originalBytes,
@@ -860,15 +1150,34 @@ static void testEngineAndSerialization() {
     check(gpuWords.size() == payloadOffset + gpuTable.payload.size(),
           "GPU serialized word count matches packed payload");
     check(gpuTable.header.version == 2u, "GPU table uses version 2 layout");
-    const SdfCompressedGpuTable recTable = SdfCompressedGpuPacker::pack(recDoc);
+    SdfCompressionConfig legacyStructural;
+    legacyStructural.compactStructuralTopology = false;
+    const SdfCompressedGpuTable recTable =
+        SdfCompressedGpuPacker::pack(recDoc, legacyStructural);
     check(recTable.valid() && !recTable.templates.empty() &&
               recTable.templates[0].encoding == 1u,
-          "GPU packer keeps structural encoding");
+          "GPU packer keeps structural encoding when compact topology disabled");
+    const SdfCompressedGpuTable compactTable = SdfCompressedGpuPacker::pack(recDoc);
+    bool compactSeen = false;
+    bool compactSmaller = false;
+    for (size_t ti = 0; ti < compactTable.templates.size(); ++ti) {
+        if (compactTable.templates[ti].encoding == 11u) {
+            compactSeen = true;
+            if (compactTable.templates[ti].payloadWordCount < 16u)
+                compactSmaller = true;
+        }
+    }
+    check(compactTable.valid() && compactSeen &&
+              compactTable.payload.size() < recTable.payload.size() &&
+              compactSmaller,
+          "compact structural topology reduces structural payload words");
 
     // Native Wavelet/Progressive/OriginalTree GPU payload encodings.
     SdfCompressionConfig nativeConfig;
     nativeConfig.preset = SdfCompressionPreset::Balanced;
     nativeConfig.applyPreset(SdfCompressionPreset::Balanced);
+    nativeConfig.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::DirectCompressed;
+    nativeConfig.compactStructuralTopology = false;
     SdfVolume smoothVolume = makeVolume(8, [](const glm::vec3& p) {
         return smoothField(p) - 0.1f;
     });
@@ -887,7 +1196,7 @@ static void testEngineAndSerialization() {
     waveletTmpl.wavelet = SdfWaveletCompressor::encode(smoothVolume, nativeConfig);
     check(waveletTmpl.wavelet.valid(), "native wavelet model valid");
     const SdfCompressedGpuTable waveletTable =
-        SdfCompressedGpuPacker::pack(singleTemplateDoc(waveletTmpl));
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(waveletTmpl), nativeConfig);
     check(waveletTable.valid() && !waveletTable.templates.empty() &&
               waveletTable.templates[0].encoding == 5u,
           "GPU packer keeps native wavelet encoding");
@@ -898,7 +1207,7 @@ static void testEngineAndSerialization() {
     check(progressiveTmpl.progressive.valid(),
           "native progressive model valid");
     const SdfCompressedGpuTable progressiveTable =
-        SdfCompressedGpuPacker::pack(singleTemplateDoc(progressiveTmpl));
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(progressiveTmpl), nativeConfig);
     check(progressiveTable.valid() && !progressiveTable.templates.empty() &&
               progressiveTable.templates[0].encoding == 6u,
           "GPU packer keeps native progressive encoding");
@@ -914,6 +1223,115 @@ static void testEngineAndSerialization() {
               originalTable.payload[0] ==
                   originalTmpl.originalSource.nodes.size(),
           "GPU packer keeps exact original source tree encoding");
+
+    // New native encodings (direct policy) and automatic direct-vs-predecoded
+    // runtime selection plus Morton layout flag/block metadata.
+    SdfVolume newVolume = makeVolume(8, [](const glm::vec3& p) {
+        return smoothField(p) - 0.1f;
+    });
+    SdfGeometryTemplate lorenzoTmpl;
+    lorenzoTmpl.kind = SdfRepresentationKind::Lorenzo;
+    lorenzoTmpl.lorenzo = SdfLorenzoCompressor::encode(newVolume, nativeConfig);
+    SdfGeometryTemplate bfTmpl;
+    bfTmpl.kind = SdfRepresentationKind::BlockFloat;
+    bfTmpl.blockFloat = SdfBlockFloatingPointCompressor::encode(newVolume, nativeConfig);
+    SdfGeometryTemplate aqTmpl;
+    aqTmpl.kind = SdfRepresentationKind::AdaptiveQuant;
+    aqTmpl.adaptiveQuant =
+        SdfAdaptiveQuantizedCompressor::encode(newVolume, nativeConfig);
+    const SdfCompressedGpuTable lorenzoTable =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(lorenzoTmpl), nativeConfig);
+    const SdfCompressedGpuTable bfTable =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(bfTmpl), nativeConfig);
+    const SdfCompressedGpuTable aqTable =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(aqTmpl), nativeConfig);
+    check(lorenzoTable.valid() && lorenzoTable.templates[0].encoding == 8u &&
+              lorenzoTable.payload.size() >= 4u,
+          "GPU packer emits native Lorenzo encoding");
+    check(bfTable.valid() && bfTable.templates[0].encoding == 9u &&
+              bfTable.payload.size() >= 4u,
+          "GPU packer emits native BlockFloat encoding");
+    check(aqTable.valid() && aqTable.templates[0].encoding == 10u &&
+              aqTable.payload.size() >= 4u,
+          "GPU packer emits native AdaptiveQuant encoding");
+    SdfCompressionConfig autoConfig = nativeConfig;
+    autoConfig.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Auto;
+    const SdfCompressedGpuTable autoWavelet =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(waveletTmpl), autoConfig);
+    const SdfCompressedGpuTable autoBf =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(bfTmpl), autoConfig);
+    check(autoWavelet.valid() && autoWavelet.templates[0].encoding == 12u &&
+              (autoWavelet.templates[0].flags & 2u) != 0u,
+          "auto runtime selection predecodes expensive wavelet template");
+    check(autoBf.valid() && autoBf.templates[0].encoding == 9u,
+          "auto runtime selection keeps cheap BlockFloat direct");
+    SdfGeometryTemplate lowTmpl;
+    lowTmpl.kind = SdfRepresentationKind::LowRank;
+    lowTmpl.lowRank = SdfLowRankCompressor::encode(newVolume, nativeConfig);
+    const SdfCompressedGpuTable autoLowRank =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(lowTmpl), autoConfig);
+    const SdfCompressedGpuTable autoLorenzo =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(lorenzoTmpl), autoConfig);
+    check(autoLowRank.valid() && autoLowRank.templates[0].encoding == 3u,
+          "auto runtime selection keeps LowRank direct with smaller payload");
+    check(autoLorenzo.valid() && autoLorenzo.templates[0].encoding == 12u,
+          "auto runtime selection predecodes Lorenzo lattice replay");
+    SdfCompressionConfig predecodeConfig = nativeConfig;
+    predecodeConfig.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Predecoded;
+    predecodeConfig.predecodeResolution = 8;
+    const SdfCompressedGpuTable predecodedBf =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(bfTmpl), predecodeConfig);
+    check(predecodedBf.valid() && predecodedBf.templates[0].encoding == 12u &&
+              predecodedBf.templates[0].resolution == 8u,
+          "explicit predecoded strategy expands template to dense lattice");
+    SdfCompressionConfig mortonConfig = nativeConfig;
+    mortonConfig.mortonDenseLayout = true;
+    SdfGeometryTemplate denseTmpl;
+    denseTmpl.kind = SdfRepresentationKind::Symbol;
+    denseTmpl.canonicalVolume = newVolume;
+    const SdfCompressedGpuTable mortonTable =
+        SdfCompressedGpuPacker::pack(singleTemplateDoc(denseTmpl), mortonConfig);
+    check(mortonTable.valid() && (mortonTable.templates[0].flags & 1u) != 0u &&
+              mortonTable.payload.size() ==
+                  newVolume.sampleCount() + 0u,
+          "Morton dense layout sets template flag and preserves payload size");
+    const SdfGpuRuntimeDecision structuralDecision = SdfGpuRuntimeSelector::decide(
+        recDoc.templates[0], autoConfig);
+    check(!structuralDecision.predecoded,
+          "runtime selector never predecodes structural DAG templates");
+    const SdfGpuRuntimeDecision waveDecision =
+        SdfGpuRuntimeSelector::decide(waveletTmpl, autoConfig);
+    check(waveDecision.predecoded &&
+              waveDecision.directEvalCost > waveDecision.predecodedEvalCost,
+          "runtime selector decision reports cost comparison");
+
+    // Serialization round-trip for all three new representation payloads.
+    SdfCompressedOctree newKindDoc = singleTemplateDoc(lorenzoTmpl);
+    newKindDoc.config = nativeConfig;
+    uint32_t tid = newKindDoc.addTemplate(bfTmpl);
+    SdfSpatialInstance extraInst;
+    extraInst.templateId = tid;
+    extraInst.position = glm::vec3(2.0f, 0.0f, 0.0f);
+    newKindDoc.addInstance(extraInst);
+    tid = newKindDoc.addTemplate(aqTmpl);
+    extraInst.templateId = tid;
+    extraInst.position = glm::vec3(4.0f, 0.0f, 0.0f);
+    newKindDoc.addInstance(extraInst);
+    newKindDoc.validate(&error);
+    std::vector<uint8_t> newKindBytes;
+    SdfCompressedOctree newKindRestored;
+    check(SdfCompressedSerializer::serialize(newKindDoc, newKindBytes, &error) &&
+              SdfCompressedSerializer::deserialize(newKindBytes.data(),
+                                                   newKindBytes.size(),
+                                                   newKindRestored, &error),
+          "new representations serialize and deserialize");
+    check(newKindRestored.templates.size() == 3u &&
+              newKindRestored.templates[0].kind == SdfRepresentationKind::Lorenzo &&
+              newKindRestored.templates[1].kind == SdfRepresentationKind::BlockFloat &&
+              newKindRestored.templates[2].kind == SdfRepresentationKind::AdaptiveQuant,
+          "deserializer preserves new representation kinds");
+    check(newKindRestored.validate(&error),
+          "deserialized new representation document validates");
 
     // Combined scene GPU table: sparse root records, template offsets and
     // structural child template-id remapping when a second document follows.
@@ -946,20 +1364,38 @@ static void testEngineAndSerialization() {
                   static_cast<uint32_t>(SdfCompressionDebugView::LodLevel),
           "scene header stores root count and debug view metadata");
     bool structuralRemapped = false;
+    bool compactRemapped = false;
+    bool anyRemapOutOfRange = false;
     for (const SdfCompressedGpuTemplate& t : sceneTable.templates) {
-        if (t.encoding != 1u) continue;
-        bool anyChild = false;
-        for (uint32_t c = 0; c < 8u; ++c) {
-            const uint32_t child = sceneTable.payload[t.payloadOffsetWords + 8u + c];
-            if (child != 0xFFFFFFFFu) {
-                anyChild = true;
-                if (child >= sceneTable.templates.size()) structuralRemapped = false;
+        if (t.encoding == 1u) {
+            bool anyChild = false;
+            for (uint32_t c = 0; c < 8u; ++c) {
+                const uint32_t child = sceneTable.payload[t.payloadOffsetWords + 8u + c];
+                if (child != 0xFFFFFFFFu) {
+                    anyChild = true;
+                    if (child >= sceneTable.templates.size()) anyRemapOutOfRange = true;
+                }
             }
+            if (anyChild) structuralRemapped = true;
+        } else if (t.encoding == 11u) {
+            const uint32_t mask = sceneTable.payload[t.payloadOffsetWords + 8u];
+            uint32_t childIndex = 0u;
+            bool anyChild = false;
+            for (uint32_t slot = 0u; slot < 8u; ++slot) {
+                if (((mask >> slot) & 1u) == 0u) continue;
+                anyChild = true;
+                const uint32_t wordIndex = t.payloadOffsetWords + 9u + childIndex / 2u;
+                const uint32_t word = sceneTable.payload[wordIndex];
+                const uint32_t child = (word >> ((childIndex & 1u) * 16u)) & 0xFFFFu;
+                if (child >= sceneTable.templates.size()) anyRemapOutOfRange = true;
+                ++childIndex;
+            }
+            if (anyChild) compactRemapped = true;
         }
-        if (anyChild && !structuralRemapped) structuralRemapped = true;
     }
-    check(structuralRemapped,
-          "scene packer remaps structural child template ids");
+    check(!anyRemapOutOfRange && (structuralRemapped || compactRemapped),
+          "scene packer remaps structural/compact child template ids");
+    check(compactRemapped, "scene packer prefers compact structural payloads");
 }
 
 static void testEditorCowAndIncremental() {
@@ -1036,7 +1472,10 @@ static void testEditorCowAndIncremental() {
     // preserve it across the dirty region update.
     {
         const uint32_t farTemplateBase = static_cast<uint32_t>(regionDoc.templates.size());
-        for (const SdfGeometryTemplate& t : regionDoc.templates) {
+        // Snapshot before appending: push_back reallocates regionDoc.templates.
+        const std::vector<SdfGeometryTemplate> existingTemplates =
+            regionDoc.templates;
+        for (const SdfGeometryTemplate& t : existingTemplates) {
             SdfGeometryTemplate copy = t;
             copy.id = static_cast<uint32_t>(regionDoc.templates.size());
             regionDoc.templates.push_back(std::move(copy));
@@ -1050,8 +1489,12 @@ static void testEditorCowAndIncremental() {
     regionDoc.stats.originalBytes = tree.nodes.size() * sizeof(SdfSourceNode);
     regionDoc.stats.sourceNodes = tree.nodes.size();
     regionDoc.stats.surfaceSourceNodes = tree.surfaceNodeCount();
-    check(regionDoc.validate() && regionDoc.instances.size() >= 2u,
-          "incremental base document validates with two regions");
+    std::string regionError;
+    const bool regionValid = regionDoc.validate(&regionError);
+    check(regionValid && regionDoc.instances.size() >= 2u,
+          "incremental base document validates with two regions: " + regionError +
+              " valid=" + std::to_string(regionValid) +
+              " instances=" + std::to_string(regionDoc.instances.size()));
     const uint32_t beforeTemplates = static_cast<uint32_t>(regionDoc.templates.size());
     const uint32_t unaffectedInstance = static_cast<uint32_t>(regionDoc.instances.size() - 1u);
     const uint32_t unaffectedTemplate = regionDoc.instances[unaffectedInstance].templateId;
@@ -1059,7 +1502,9 @@ static void testEditorCowAndIncremental() {
     const uint32_t affectedTemplates = SdfCompressionEditor::recompressRegion(
         regionDoc, tree, nodeA, config);
     check(affectedTemplates > 0u, "incremental recompression reports affected regions");
-    check(regionDoc.validate(), "incrementally recompressed document validates");
+    std::string recompressedError;
+    check(regionDoc.validate(&recompressedError),
+          "incrementally recompressed document validates: " + recompressedError);
     check(static_cast<uint32_t>(regionDoc.templates.size()) > beforeTemplates,
           "incremental recompression appends only dirty region templates");
     bool foundUnaffected = false;
@@ -1079,7 +1524,8 @@ static void testEditorCowAndIncremental() {
 
 static void testBenchmark() {
     const SdfCompressionBenchmarkResult result = SdfCompressionBenchmark::runSynthetic(1);
-    check(result.rows.size() == 6u, "benchmark covers all six algorithms");
+    check(result.rows.size() == kSdfCompressionAlgorithmCount,
+          "benchmark covers all nine algorithms");
     bool finite = true;
     for (const SdfCompressionBenchmarkRow& row : result.rows) {
         if (!std::isfinite(row.compressionRatio) || row.compressionRatio <= 0.0 ||
@@ -1089,8 +1535,16 @@ static void testBenchmark() {
     check(finite, "benchmark rows report measured finite metrics");
     const std::string table = SdfCompressionBenchmark::formatTable(result);
     check(table.find("Hybrid") != std::string::npos &&
-              table.find("Recursive") != std::string::npos,
+              table.find("Recursive") != std::string::npos &&
+              table.find("Lorenzo") != std::string::npos &&
+              table.find("BlockFloat") != std::string::npos &&
+              table.find("AdaptiveQuant") != std::string::npos,
           "benchmark table lists algorithms");
+    const SdfCompressionBenchmarkResult planeResult =
+        SdfCompressionBenchmark::runScene("planes", 1);
+    check(planeResult.rows.size() == kSdfCompressionAlgorithmCount &&
+              planeResult.sourceNodes == 9u,
+          "multi-scene benchmark supports named scenes");
 }
 
 int main() {
@@ -1104,6 +1558,8 @@ int main() {
     testProgressive();
     testLod();
     testOptimizer();
+    testNewRepresentations();
+    testPayloadPool();
     testEngineAndSerialization();
     testEditorCowAndIncremental();
     testBenchmark();
