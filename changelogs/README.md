@@ -173,6 +173,7 @@ curl -sL "https://api.github.com/repos/hdlopesrocha/vulkan-engine/releases?per_p
 
 | Release | Date | Repository | Description |
 |---------|------|------------|-------------|
+| [v0.5.0](v0.5.0.md) | 2026-12-20 | vulkan-engine | [description](v0.5.0-description.md) |
 | [v0.4.1](v0.4.1.md) | 2026-12-15 | vulkan-engine | [description](v0.4.1-description.md) |
 | [v0.4.0](v0.4.0.md) | 2026-12-07 | vulkan-engine | [description](v0.4.0-description.md) |
 | [v0.3.6](v0.3.6.md) | 2026-12-03 | vulkan-engine | [description](v0.3.6-description.md) |
