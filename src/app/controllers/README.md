@@ -14,7 +14,8 @@ Application-level controllers and CPU helpers composed by `MyApp`.
 | `AnimationEngineSnapshot.cpp` | cpp source |
 | `AnimationEngineSnapshot.hpp` | Consistent snapshot/restore of editable engine state including cloud/dust wind drift, camera pose/speeds, weather/lights/layers and procedural material profiles. |
 | `AnimationStudioController.cpp` | cpp source |
-| `AnimationStudioController.hpp` | Owns the Animation Studio project/clock/registry, preview snapshot lock and deterministic offline render/encode state machine (crossfade shot pairs, EXR sequences, two-stage encode, diagnostics). |
+| `AnimationAppSceneHost.hpp/.cpp` | `AnimationSceneHost` adapter for `MyApp`: reconstructs/clears recipe layers and applies command log operations (scene/layer/object/material/stable-id brush snapshots, environment/weather/light/sky/clouds/wind/water/snow/fog, camera, render overrides, seeded simulation state) into the live engine and existing octree brush helper; never reads the selected UI brush at replay time. |
+| `AnimationStudioController.hpp` | Owns the Animation Studio project/clock/registry, `AnimationCommandRuntime` + confirmed `AnimationAppSceneHost`, preview snapshot lock, deterministic seek/rebuild/validate/portable export and offline render/encode state machine (recipe/command/simulation reconstruction per render, crossfade shot pairs, EXR sequences, two-stage encode, diagnostics). |
 | `AgentJsonHelpers.cpp` | cpp source |
 | `AgentJsonHelpers.hpp` | hpp source |
 | `BenchCameraController.cpp` | The path is defined at the nominal 60 fps benchmark cadence: one step |

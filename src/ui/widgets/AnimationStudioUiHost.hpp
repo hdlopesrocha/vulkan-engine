@@ -1,11 +1,15 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include "src/core/animation/AnimationClock.hpp"
+#include "src/core/animation/AnimationCommand.hpp"
+#include "src/core/animation/AnimationRecordingMode.hpp"
 #include "src/core/animation/AnimationProject.hpp"
 #include "src/core/animation/AnimationPropertyRegistry.hpp"
 #include "src/core/animation/AnimationStudioDiagnostics.hpp"
@@ -43,6 +47,24 @@ public:
     virtual bool saveProject(const std::string& path, std::string* error) = 0;
     virtual bool loadProject(const std::string& path, std::string* error) = 0;
     virtual void newProject() = 0;
+    virtual bool validateProject(std::string* error = nullptr,
+                                 std::vector<std::string>* warnings = nullptr) const = 0;
+    virtual bool rebuildFromRecipe(std::string* error = nullptr) = 0;
+    virtual bool exportPortableProject(const std::string& directory,
+                                       std::string* error = nullptr) = 0;
+    virtual bool submitAnimationCommand(AnimationCommand command,
+                                        std::string* error = nullptr) = 0;
+    virtual bool executeAnimationCommand(AnimationCommand command,
+                                         std::string* error = nullptr) = 0;
+    virtual bool seekToFrameDeterministic(int64_t frame,
+                                          std::string* error = nullptr) = 0;
+    virtual bool undoRuntimeCommand(std::string* error = nullptr) = 0;
+    virtual bool redoRuntimeCommand(std::string* error = nullptr) = 0;
+    virtual std::string runtimeStatus() const = 0;
+    virtual void setRecordingMode(AnimationRecordingMode mode) = 0;
+    virtual AnimationRecordingMode recordingMode() const = 0;
+    virtual bool renderCurrentFrame() = 0;
+    virtual bool renderFrameRange(int startFrame, int endFrame) = 0;
     virtual bool currentPropertyValue(const std::string& propertyId,
                                       AnimationValue& out) const = 0;
     virtual int keyCurrentProperty(const std::string& propertyId, int64_t frame) = 0;

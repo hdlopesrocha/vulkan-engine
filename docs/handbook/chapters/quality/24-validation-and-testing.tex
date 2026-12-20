@@ -467,7 +467,7 @@ and limitations are in \fpath{docs/advanced_sdf_compression.tex}.
 \section{Animation Studio deterministic clock and offline pipeline tests}
 \label{sec:animation-studio-tests}
 
-\fpath{scripts/test_animation_studio.sh} runs three standalone CPU contracts:
+\fpath{scripts/test_animation_studio.sh} runs standalone CPU contracts:
 \code{animation_clock_test.cpp} (31 checks: rational frame timestamps, wall
 time ignored in deterministic mode, one-frame stepping without skips, exact
 NTSC rational timestamps and mode separation), \code{animation_project_test.cpp}
@@ -475,7 +475,18 @@ NTSC rational timestamps and mode separation), \code{animation_project_test.cpp}
 extensibility, camera presets, multi-sequence evaluation, clamped CrossFade
 overlaps without triple overlap, active sample count/local-time/weight queries
 and blended value evaluation, audio metadata and JSON round-trip/error
-handling) and \code{animation_offline_test.cpp} (28 checks: manifest
+handling), \code{animation_command_test.cpp} (367 checks: command
+serialization/validation/registry/migration, log ordering and dependencies,
+runtime lifecycle/once-only execution/seek/undo/redo/failure/recording/
+idempotent CommandManager bridge/seeds, complete BrushEntry JSON snapshots and
+immutable ApplyBrush replay, track extrapolation/constraints, fixed-step
+simulation determinism, project v2/v1 migration, referenced/portable asset
+export, unknown-field preservation, unsupported command/version errors and
+explicit no-octree/no-topology/no-GPU-payload JSON inspection plus repeated
+end-to-end export/reset/import/rebuild equivalence), \code{animation_weather_test.cpp}
+(15 checks: WeatherSystem fixed-step transition determinism, step-slicing
+independence and seeded weather/wind/water/cloud/fog/snow/day-night channels)
+and \code{animation_offline_test.cpp} (28 checks: manifest
 completion/failure status, exact 64-bit hash strings, identity invalidation,
 atomic file round-trip). With \code{--gpu} the runner drives the real
 application through \code{VULKAN_ANIMATION_AUTOTEST} in an isolated CWD: PNG
@@ -489,7 +500,13 @@ scanline/alpha validation plus two-stage EXR-to-MP4 encoding, 4-sample motion
 blur accumulation, a 9-frame crossfade dissolve check against the linear-light
 blend of the outgoing/incoming frames, deterministic video-scene repeat and
 direct-start comparisons (shape 70), and cancel-after-2-frames plus resume
-skipping completed frames. Every GPU log is scanned for validation errors/VUIDs/
-device loss, and evidence is stored under \fpath{logs/animation-studio/}. The
-architecture report with implementation details, limitations and measurements
-is \fpath{docs/animation_studio.tex}.
+skipping completed frames, plus the v2 \code{vkanim} acceptance mode that
+loads a recipe/command/simulation `.vkanim` project into a clean process,
+rebuilds the scene, renders a 3-frame H.264 MP4 twice in Maximum graphics mode
+and compares decoded frames within tolerance while proving the document has no
+octree/topology/GPU payload. Every GPU log is scanned for validation errors/
+VUIDs/device loss, and evidence is stored under \fpath{logs/animation-studio/}.
+The Animation Studio architecture report is \fpath{docs/animation_studio.tex};
+the v2 command-driven reconstruction, deterministic replay, brush command and
+asset-export design report is \fpath{docs/animation_lab_command_architecture.tex}
+with specification \fpath{docs/specs/animation-project.md}.

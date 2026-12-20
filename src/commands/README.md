@@ -14,3 +14,4 @@ Application command catalog (tier 3 contract layer). Commands are typed intents 
 - `world/` — light angles, season/time-of-day/weather preset/enabled, layer add/remove/rename/select/visibility/renderer/repopulate
 - `lab/` — procedural texture lab entries and preview mode
 - `export/` — Blender export start/cancel
+- `animation/` — first-class serializable `AnimationCommand` builders (including complete-`BrushEntry` brush commands) and the `SubmitAnimationCommand` bridge into `CommandManager`/`CommandRouter`

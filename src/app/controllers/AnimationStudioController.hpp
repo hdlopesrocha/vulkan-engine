@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -13,6 +14,7 @@
 #include "src/core/animation/AnimationClock.hpp"
 #include "src/core/animation/AnimationStudioDiagnostics.hpp"
 #include "src/core/animation/AnimationStudioRenderState.hpp"
+#include "src/core/animation/AnimationCommandRuntime.hpp"
 #include "src/core/animation/AnimationProject.hpp"
 #include "src/core/animation/AnimationPropertyRegistry.hpp"
 #include "src/app/controllers/AnimationEngineSnapshot.hpp"
@@ -22,6 +24,8 @@
 #include "src/ui/widgets/AnimationStudioUiHost.hpp"
 
 class MyApp;
+class AnimationAppSceneHost;
+struct BrushEntry;
 
 // Owns the live Animation Studio project/clock/registry and drives both
 // interactive preview and the deterministic offline render pipeline. All
@@ -49,6 +53,30 @@ public:
     AnimationPropertyRegistry& registry() { return registry_; }
     const AnimationPropertyRegistry& registry() const { return registry_; }
     const MyApp* host() const { return app_; }
+
+    // Command runtime / scene reconstruction (version 2 layers).
+    AnimationCommandRuntime& commandRuntime() { return commandRuntime_; }
+    const AnimationCommandRuntime& commandRuntime() const { return commandRuntime_; }
+    AnimationAppSceneHost* sceneHost() { return appHost_.get(); }
+    bool submitAnimationCommand(AnimationCommand command, std::string* error = nullptr);
+    bool recordExternalAnimationCommand(AnimationCommand command, std::string* error = nullptr);
+    bool executeAnimationCommand(AnimationCommand command, std::string* error = nullptr);
+    bool executeAnimationCommandNow(AnimationCommand command, std::string* error = nullptr);
+    bool applyLiveBrushCommand(const BrushEntry& entry, const glm::vec3& sweepStart,
+                               int uiBrushIndex, std::string* error = nullptr);
+    bool recordingEnabled() const;
+    void setRecordingMode(AnimationRecordingMode mode);
+    AnimationRecordingMode recordingMode() const { return commandRuntime_.recordingMode(); }
+    bool validateProject(std::string* error = nullptr,
+                         std::vector<std::string>* warnings = nullptr) const;
+    bool rebuildFromRecipe(std::string* error = nullptr);
+    bool exportPortableProject(const std::string& directory, std::string* error = nullptr);
+    bool seekToFrameDeterministic(int64_t frame, std::string* error = nullptr);
+    bool undoRuntimeCommand(std::string* error = nullptr);
+    bool redoRuntimeCommand(std::string* error = nullptr);
+    std::string runtimeStatus() const;
+    bool renderCurrentFrame();
+    bool renderFrameRange(int startFrame, int endFrame);
 
     void refreshPropertyRegistry();
     void refreshPropertyRegistryIfNeeded();
@@ -120,6 +148,9 @@ private:
     };
 
     void syncProjectSceneIdentity();
+    void configureRuntimeFromProject();
+    bool ensureRuntimeConfigured(bool resetIfNeeded, std::string* error = nullptr);
+    void ensureDefaultRecipeIsReferenced();
     void applyValues(const std::unordered_map<std::string, AnimationValue>& values);
     void applyCameraValue(const std::unordered_map<std::string, AnimationValue>& values);
     void applyCameraFov(const std::unordered_map<std::string, AnimationValue>& values);
@@ -161,6 +192,14 @@ private:
 
     MyApp* app_ = nullptr;
     AnimationProject project_;
+    std::unique_ptr<AnimationAppSceneHost> appHost_;
+    AnimationCommandRuntime commandRuntime_;
+    bool runtimeWasReset_ = false;
+    std::string projectBaseDirectory_;
+    uint64_t nextLiveBrushNumber_ = 1;
+    std::map<int, std::string> liveBrushIds_;
+    std::map<std::string, std::string> recordedBrushJson_;
+    bool runtimeRebuilding_ = false;
     AnimationClock clock_;
     AnimationPropertyRegistry registry_;
     bool playing_ = false;

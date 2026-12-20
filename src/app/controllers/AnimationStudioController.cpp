@@ -12,7 +12,11 @@
 #include <GLFW/glfw3.h>
 
 #include "src/app/MyApp.hpp"
+#include "src/app/controllers/AnimationAppSceneHost.hpp"
+#include "src/core/animation/AnimationJson.hpp"
 #include "src/core/types/WaterSettings.hpp"
+#include "src/commands/animation/AnimationCommandFactory.hpp"
+#include "src/geometry/sdf/composition/BrushEntryJson.hpp"
 #include "src/render/offline/AudioClipDecoder.hpp"
 #include "src/render/offline/Mp4Encoder.hpp"
 #include "src/render/passes/sky/SkyRenderer.hpp"
@@ -173,9 +177,13 @@ void AnimationStudioController::initialize(MyApp* app) {
         seq.durationSeconds = project_.durationSeconds;
         seq.renderSettings = project_.renderSettings;
     }
+    appHost_ = std::make_unique<AnimationAppSceneHost>(app_);
+    project_.sceneRecipe.sceneType = "referenced";
     configureClockForActiveSequence();
     clock_.reset();
     syncProjectSceneIdentity();
+    configureRuntimeFromProject();
+    runtimeWasReset_ = false;
     refreshPropertyRegistry();
     statusMessage_ = "Idle";
 }
@@ -219,17 +227,69 @@ void AnimationStudioController::shutdown(bool deviceLost) {
     }
 }
 
+void AnimationStudioController::ensureDefaultRecipeIsReferenced() {
+    AnimationSceneRecipe& r = project_.sceneRecipe;
+    const bool defaultLike = r.sceneType == "empty" &&
+        r.sceneConfiguration.object.empty() && r.terrainConfiguration.object.empty() &&
+        r.initialEnvironment.object.empty() && r.proceduralSeeds.object.empty() &&
+        r.materials.object.empty() && r.dependencyVersions.object.empty() &&
+        r.dynamicLayers.empty() && r.objects.empty() && r.assets.assets.empty() &&
+        r.requiredFeatures.empty() && !project_.scenePath.empty();
+    if (defaultLike) r.sceneType = "referenced";
+}
+
 void AnimationStudioController::syncProjectSceneIdentity() {
     if (!app_) return;
     if (project_.scenePath.empty()) {
-        // Scene path is not tracked globally; keep existing or use a stable
-        // label derived from the active scene tab when available.
         project_.scenePath = "active_scene";
     }
     if (project_.sceneTitle.empty()) {
         project_.sceneTitle = "Active Scene";
     }
     project_.sceneContentVersion = app_->raymarchTable_.version;
+    ensureDefaultRecipeIsReferenced();
+    if (project_.sceneRecipe.sceneType == "referenced") {
+        if (project_.sceneRecipe.sceneName.empty() || project_.sceneRecipe.sceneName == "Scene")
+            project_.sceneRecipe.sceneName = project_.sceneTitle;
+        geojson::Value source = geojson::Value{};
+        source.type = geojson::Value::Type::Object;
+        auto setStr = [&](const char* key, const std::string& value) {
+            geojson::Value v;
+            v.type = geojson::Value::Type::String;
+            v.string = value;
+            animationJsonSetMember(source, key, std::move(v));
+        };
+        setStr("path", project_.scenePath);
+        setStr("title", project_.sceneTitle);
+        setStr("contentVersion", std::to_string(project_.sceneContentVersion));
+        animationJsonSetMember(project_.sceneRecipe.sceneConfiguration, "sourceScene", std::move(source));
+    }
+}
+
+void AnimationStudioController::configureRuntimeFromProject() {
+    if (!appHost_) appHost_ = std::make_unique<AnimationAppSceneHost>(app_);
+    const double duration = project_.combinedDuration() > 0.0
+        ? project_.combinedDuration() : project_.durationSeconds;
+    commandRuntime_.configure(appHost_.get(), project_.sceneRecipe, &project_.commandLog,
+                              project_.simulation, project_.frameRate(), duration);
+}
+
+bool AnimationStudioController::ensureRuntimeConfigured(bool resetIfNeeded,
+                                                       std::string* error) {
+    if (!appHost_) appHost_ = std::make_unique<AnimationAppSceneHost>(app_);
+    if (!commandRuntime_.isConfigured()) configureRuntimeFromProject();
+    if (resetIfNeeded && !runtimeWasReset_) {
+        configureRuntimeFromProject();
+        std::string err;
+        if (!commandRuntime_.reset(&err)) {
+            if (error) *error = err;
+            renderError_ = "scene reconstruction failed: " + err;
+            statusMessage_ = renderError_;
+            return false;
+        }
+        runtimeWasReset_ = true;
+    }
+    return true;
 }
 
 void AnimationStudioController::configureClockForActiveSequence() {
@@ -367,6 +427,7 @@ void AnimationStudioController::restorePreviewSnapshot() {
     }
     previewSnapshot_.reset();
     previewEnabled_ = false;
+    runtimeWasReset_ = false;
     clock_.setMode(AnimationClockMode::Deterministic);
     if (app_) {
         app_->deterministicAnimationActive_ = false;
@@ -415,13 +476,8 @@ void AnimationStudioController::stop() {
 void AnimationStudioController::stepFrame(int delta) {
     if (!app_) return;
     configureClockForActiveSequence();
-    ensurePreviewSnapshot();
-    previewEnabled_ = true;
-    playing_ = false;
-    clock_.setMode(AnimationClockMode::Deterministic);
     const int64_t target = std::max<int64_t>(0, clock_.frame() + delta);
-    clock_.setFrame(target);
-    applyInteractiveState();
+    setCurrentFrame(target);
 }
 
 void AnimationStudioController::goToFirstFrame() { setCurrentFrame(0); }
@@ -439,7 +495,16 @@ void AnimationStudioController::setCurrentFrame(int64_t frame) {
     previewEnabled_ = true;
     playing_ = false;
     clock_.setMode(AnimationClockMode::Deterministic);
-    clock_.setFrame(frame);
+    const int64_t clamped = std::max<int64_t>(0, frame);
+    clock_.setFrame(clamped);
+    std::string runtimeError;
+    if (!ensureRuntimeConfigured(true, &runtimeError)) {
+        renderError_ = runtimeError;
+        statusMessage_ = "Seek failed: " + runtimeError;
+    } else if (!commandRuntime_.seekTo(clock_.time(), clamped, &runtimeError)) {
+        renderError_ = runtimeError;
+        statusMessage_ = "Seek failed: " + runtimeError;
+    }
     applyInteractiveState();
 }
 
@@ -485,10 +550,23 @@ void AnimationStudioController::beginInteractiveFrame(float wallDeltaSeconds) {
         }
     }
     app_->deterministicSceneTime_ = static_cast<float>(clock_.time());
+    std::string runtimeError;
+    if (ensureRuntimeConfigured(true, &runtimeError) &&
+        !commandRuntime_.advanceTo(clock_.time(), clock_.frame(), &runtimeError)) {
+        renderError_ = runtimeError;
+        statusMessage_ = "Playback command failure: " + runtimeError;
+        playing_ = false;
+    }
 }
 
 void AnimationStudioController::applyInteractiveState() {
     if (offlineSessionActive_ || !app_ || !previewEnabled_) return;
+    std::string runtimeError;
+    if (ensureRuntimeConfigured(true, &runtimeError) &&
+        !commandRuntime_.advanceTo(clock_.time(), clock_.frame(), &runtimeError)) {
+        renderError_ = runtimeError;
+        statusMessage_ = "Playback command failure: " + runtimeError;
+    }
     const AnimationSequence& seq = project_.activeSequence();
     double localTime = clock_.time();
     if (seq.durationSeconds > 0.0) localTime = std::clamp(localTime, 0.0, seq.durationSeconds);
@@ -545,7 +623,10 @@ void AnimationStudioController::pollBackgroundJobs() {
 
 bool AnimationStudioController::saveProject(const std::string& path, std::string* error) {
     syncProjectSceneIdentity();
-    return project_.saveToFile(path, error);
+    if (!project_.saveToFile(path, error)) return false;
+    const std::filesystem::path parent = std::filesystem::path(path).parent_path();
+    projectBaseDirectory_ = parent.empty() ? std::string() : parent.string();
+    return true;
 }
 
 bool AnimationStudioController::loadProject(const std::string& path, std::string* error) {
@@ -553,14 +634,29 @@ bool AnimationStudioController::loadProject(const std::string& path, std::string
     AnimationProject loaded;
     if (!loaded.loadFromFile(path, error)) return false;
     project_ = std::move(loaded);
+    {
+        const std::filesystem::path parent = std::filesystem::path(path).parent_path();
+        projectBaseDirectory_ = parent.empty() ? std::string() : parent.string();
+    }
     if (project_.sequences.empty()) project_.ensureDefaultSequence();
     project_.activeSequenceIndex = std::clamp(project_.activeSequenceIndex, 0,
         static_cast<int>(project_.sequences.size()) - 1);
+    ensureDefaultRecipeIsReferenced();
     configureClockForActiveSequence();
     clock_.reset();
     refreshAudioWaveforms();
     refreshPropertyRegistry();
-    statusMessage_ = "Loaded project: " + path;
+    runtimeWasReset_ = false;
+    liveBrushIds_.clear();
+    recordedBrushJson_.clear();
+    configureRuntimeFromProject();
+    std::string rebuildError;
+    if (!rebuildFromRecipe(&rebuildError)) {
+        if (error) *error = rebuildError;
+        statusMessage_ = "Loaded project model; scene rebuild failed: " + rebuildError;
+        return true; // model remains inspectable; rebuild reports its diagnostic
+    }
+    statusMessage_ = "Loaded and rebuilt project: " + path;
     return true;
 }
 
@@ -571,11 +667,308 @@ void AnimationStudioController::newProject() {
     project_.ensureDefaultSequence();
     project_.sequences[0].durationSeconds = project_.durationSeconds;
     project_.sequences[0].renderSettings = project_.renderSettings;
+    project_.sceneRecipe.sceneType = "referenced";
     configureClockForActiveSequence();
     clock_.reset();
     syncProjectSceneIdentity();
+    runtimeWasReset_ = false;
+    projectBaseDirectory_.clear();
+    liveBrushIds_.clear();
+    recordedBrushJson_.clear();
+    configureRuntimeFromProject();
     refreshPropertyRegistry();
     statusMessage_ = "New project";
+}
+
+// ── Command runtime / reconstruction / project v2 controls ──────────────────
+
+bool AnimationStudioController::recordingEnabled() const {
+    return commandRuntime_.recordingMode() != AnimationRecordingMode::Disabled;
+}
+
+void AnimationStudioController::setRecordingMode(AnimationRecordingMode mode) {
+    commandRuntime_.setRecordingMode(mode);
+}
+
+bool AnimationStudioController::validateProject(std::string* error,
+                                                std::vector<std::string>* warnings) const {
+    std::string validationError;
+    if (!project_.validate(&validationError, warnings)) {
+        if (error) *error = validationError;
+        return false;
+    }
+    if (!project_.validateAssetAvailability("", &validationError, warnings) &&
+        (projectBaseDirectory_.empty() ||
+         !project_.validateAssetAvailability(projectBaseDirectory_, &validationError, warnings))) {
+        if (error) *error = validationError;
+        return false;
+    }
+    return true;
+}
+
+bool AnimationStudioController::rebuildFromRecipe(std::string* error) {
+    if (!app_) {
+        if (error) *error = "MyApp is unavailable";
+        return false;
+    }
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) {
+        if (error) *error = "cannot rebuild scene while a render/encode is active";
+        return false;
+    }
+    std::string validationError;
+    if (!validateProject(&validationError, nullptr)) {
+        if (error) *error = validationError;
+        renderError_ = "project validation failed: " + validationError;
+        statusMessage_ = renderError_;
+        return false;
+    }
+    if (runtimeRebuilding_) {
+        if (error) *error = "scene rebuild already active";
+        return false;
+    }
+    runtimeRebuilding_ = true;
+    configureRuntimeFromProject();
+    std::string resetError;
+    const bool ok = commandRuntime_.reset(&resetError);
+    runtimeRebuilding_ = false;
+    runtimeWasReset_ = ok;
+    liveBrushIds_.clear();
+    recordedBrushJson_.clear();
+    if (!ok) {
+        renderError_ = "scene reconstruction failed: " + resetError;
+        statusMessage_ = renderError_;
+        if (error) *error = renderError_;
+        return false;
+    }
+    renderError_.clear();
+    statusMessage_ = "Scene rebuilt from recipe and command log";
+    return true;
+}
+
+bool AnimationStudioController::exportPortableProject(const std::string& directory,
+                                                      std::string* error) {
+    syncProjectSceneIdentity();
+    std::string projectPath;
+    if (!project_.exportPortable(directory, "", &projectPath, error)) return false;
+    statusMessage_ = "Exported portable project: " + projectPath;
+    return true;
+}
+
+bool AnimationStudioController::submitAnimationCommand(AnimationCommand command,
+                                                       std::string* error) {
+    std::string runtimeError;
+    if (!ensureRuntimeConfigured(true, &runtimeError)) {
+        if (error) *error = runtimeError;
+        return false;
+    }
+    if (!commandRuntime_.submit(std::move(command), &runtimeError)) {
+        if (error) *error = runtimeError;
+        renderError_ = runtimeError;
+        statusMessage_ = "Command failed: " + runtimeError;
+        return false;
+    }
+    runtimeWasReset_ = true;
+    statusMessage_ = "Command recorded/executed";
+    return true;
+}
+
+bool AnimationStudioController::recordExternalAnimationCommand(AnimationCommand command,
+                                                                  std::string* error) {
+    if (!appHost_) appHost_ = std::make_unique<AnimationAppSceneHost>(app_);
+    // Keep the runtime pointed at the current project log without forcing a
+    // scene reset: the operation already executed through the normal event
+    // path and is only being recorded once at this boundary.
+    if (!commandRuntime_.isConfigured()) configureRuntimeFromProject();
+    std::string runtimeError;
+    if (!commandRuntime_.recordExternal(std::move(command), true, &runtimeError)) {
+        if (error) *error = runtimeError;
+        return false;
+    }
+    return true;
+}
+
+bool AnimationStudioController::executeAnimationCommand(AnimationCommand command,
+                                                        std::string* error) {
+    return executeAnimationCommandNow(std::move(command), error);
+}
+
+bool AnimationStudioController::executeAnimationCommandNow(AnimationCommand command,
+                                                           std::string* error) {
+    std::string runtimeError;
+    if (!ensureRuntimeConfigured(true, &runtimeError)) {
+        if (error) *error = runtimeError;
+        return false;
+    }
+    if (!commandRuntime_.submitImmediate(std::move(command), &runtimeError)) {
+        if (error) *error = runtimeError;
+        renderError_ = runtimeError;
+        statusMessage_ = "Command failed: " + runtimeError;
+        return false;
+    }
+    runtimeWasReset_ = true;
+    statusMessage_ = "Command executed";
+    return true;
+}
+
+bool AnimationStudioController::applyLiveBrushCommand(const BrushEntry& entry,
+                                                      const glm::vec3& sweepStart,
+                                                      int uiBrushIndex,
+                                                      std::string* error) {
+    if (!recordingEnabled()) return false;
+    std::string runtimeError;
+    if (!ensureRuntimeConfigured(true, &runtimeError)) {
+        if (error) *error = runtimeError;
+        return false;
+    }
+    auto idIt = liveBrushIds_.find(uiBrushIndex);
+    if (idIt == liveBrushIds_.end()) {
+        std::string id;
+        do {
+            char buf[32];
+            std::snprintf(buf, sizeof(buf), "brush_%03llu",
+                          static_cast<unsigned long long>(nextLiveBrushNumber_++));
+            id = buf;
+        } while (project_.commandLog.contains(id));
+        idIt = liveBrushIds_.emplace(uiBrushIndex, id).first;
+    }
+    const std::string& brushId = idIt->second;
+    const double t = clock_.time();
+    const int64_t frame = clock_.frame();
+    const std::string snapshotJson = animationJsonString(brushEntryToJson(entry));
+    auto recordedIt = recordedBrushJson_.find(brushId);
+    if (recordedIt == recordedBrushJson_.end()) {
+        AnimationCommand create = AnimationCommandFactory::createBrush(brushId, entry, t, frame);
+        if (!commandRuntime_.submitImmediate(std::move(create), &runtimeError)) {
+            if (error) *error = runtimeError;
+            renderError_ = runtimeError;
+            return false;
+        }
+        recordedBrushJson_[brushId] = snapshotJson;
+    } else if (recordedIt->second != snapshotJson) {
+        AnimationCommand edit = AnimationCommandFactory::editBrush(brushId, entry, t, frame);
+        if (!commandRuntime_.submitImmediate(std::move(edit), &runtimeError)) {
+            if (error) *error = runtimeError;
+            renderError_ = runtimeError;
+            return false;
+        }
+        recordedIt->second = snapshotJson;
+    }
+    uint64_t seed = 1469598103934665603ull;
+    for (unsigned char c : brushId) { seed ^= c; seed *= 1099511628211ull; }
+    seed ^= static_cast<uint64_t>(std::max<int64_t>(0, frame) + 1) * 0x9e3779b97f4a7c15ull;
+    seed ^= static_cast<uint64_t>(entry.targetLayer + 1) * 0xbf58476d1ce4e5b9ull;
+    AnimationCommand apply = AnimationCommandFactory::applyBrush(
+        brushId, entry, sweepStart, t, frame, 0, seed);
+    if (!commandRuntime_.submitImmediate(std::move(apply), &runtimeError)) {
+        if (error) *error = runtimeError;
+        renderError_ = runtimeError;
+        statusMessage_ = "Brush command failed: " + runtimeError;
+        return false;
+    }
+    runtimeWasReset_ = true;
+    statusMessage_ = "Recorded and applied " + brushId;
+    return true;
+}
+
+bool AnimationStudioController::seekToFrameDeterministic(int64_t frame,
+                                                         std::string* error) {
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) {
+        if (error) *error = "cannot seek while render/encode is active";
+        return false;
+    }
+    if (!app_) return false;
+    configureClockForActiveSequence();
+    const int64_t clamped = std::max<int64_t>(0, frame);
+    const double t = clock_.timeForFrame(clamped);
+    std::string runtimeError;
+    if (!ensureRuntimeConfigured(true, &runtimeError)) {
+        if (error) *error = runtimeError;
+        return false;
+    }
+    if (!commandRuntime_.seekTo(t, clamped, &runtimeError)) {
+        if (error) *error = runtimeError;
+        renderError_ = runtimeError;
+        statusMessage_ = "Seek failed: " + runtimeError;
+        return false;
+    }
+    clock_.setFrame(clamped);
+    statusMessage_ = "Seeked to frame " + std::to_string(clamped) +
+        " (" + std::to_string(commandRuntime_.executedCommandCount()) + " command(s))";
+    return true;
+}
+
+bool AnimationStudioController::undoRuntimeCommand(std::string* error) {
+    std::string runtimeError;
+    if (!ensureRuntimeConfigured(true, &runtimeError) ||
+        !commandRuntime_.undo(&runtimeError)) {
+        if (error) *error = runtimeError;
+        statusMessage_ = "Undo failed: " + runtimeError;
+        return false;
+    }
+    statusMessage_ = "Undid last command";
+    return true;
+}
+
+bool AnimationStudioController::redoRuntimeCommand(std::string* error) {
+    std::string runtimeError;
+    if (!ensureRuntimeConfigured(true, &runtimeError) ||
+        !commandRuntime_.redo(&runtimeError)) {
+        if (error) *error = runtimeError;
+        statusMessage_ = "Redo failed: " + runtimeError;
+        return false;
+    }
+    statusMessage_ = "Redid command";
+    return true;
+}
+
+std::string AnimationStudioController::runtimeStatus() const {
+    const auto& rt = commandRuntime_;
+    int pending = 0, validated = 0, executing = 0, completed = 0, failed = 0, cancelled = 0, skipped = 0;
+    for (const AnimationCommand& c : project_.commandLog.commands) {
+        switch (c.status) {
+            case AnimationCommandStatus::Pending: ++pending; break;
+            case AnimationCommandStatus::Validated: ++validated; break;
+            case AnimationCommandStatus::Executing: ++executing; break;
+            case AnimationCommandStatus::Completed: ++completed; break;
+            case AnimationCommandStatus::Failed: ++failed; break;
+            case AnimationCommandStatus::Cancelled: ++cancelled; break;
+            case AnimationCommandStatus::Skipped: ++skipped; break;
+        }
+    }
+    std::ostringstream ss;
+    ss << "Runtime: time=" << rt.currentTime() << "s frame=" << rt.currentFrame()
+       << " executed=" << rt.executedCommandCount()
+       << " pending=" << pending << " completed=" << completed
+       << " failed=" << failed << " skipped=" << skipped
+       << " cancelled=" << cancelled
+       << " simStep=" << rt.simulation().stepCount()
+       << " recording=" << animationRecordingModeName(rt.recordingMode());
+    if (!rt.lastError().empty()) ss << " error=\"" << rt.lastError() << "\"";
+    return ss.str();
+}
+
+bool AnimationStudioController::renderCurrentFrame() {
+    RenderSettings& rs = project_.activeSequence().renderSettings;
+    const int64_t frame = std::max<int64_t>(0, clock_.frame());
+    rs.frameRangeAll = false;
+    rs.frameStart = static_cast<int>(frame);
+    rs.frameEnd = static_cast<int>(frame);
+    return startRender();
+}
+
+bool AnimationStudioController::renderFrameRange(int startFrame, int endFrame) {
+    if (startFrame < 0 || endFrame < 0) {
+        renderError_ = "render frame range must be non-negative";
+        statusMessage_ = renderError_;
+        return false;
+    }
+    const int start = std::min(startFrame, endFrame);
+    const int end = std::max(startFrame, endFrame);
+    RenderSettings& rs = project_.activeSequence().renderSettings;
+    rs.frameRangeAll = false;
+    rs.frameStart = start;
+    rs.frameEnd = end;
+    return startRender();
 }
 
 // ── Current value capture / keyframes ───────────────────────────────────────
@@ -1264,6 +1657,18 @@ bool AnimationStudioController::startRender() {
         return false;
     }
     if (previewEnabled_) setPreviewEnabled(false);
+    syncProjectSceneIdentity();
+    {
+        std::string validationError;
+        std::vector<std::string> warnings;
+        if (!validateProject(&validationError, &warnings)) {
+            renderError_ = "project validation failed: " + validationError;
+            statusMessage_ = renderError_;
+            return false;
+        }
+        for (const std::string& warning : warnings)
+            std::cout << "[AnimationStudio] validation warning: " << warning << std::endl;
+    }
 
     AnimationSequence& seq = project_.activeSequence();
     RenderSettings settings = seq.renderSettings;
@@ -1319,6 +1724,15 @@ bool AnimationStudioController::startRender() {
 
     renderSnapshot_ = std::make_unique<AnimationEngineSnapshot>();
     renderSnapshot_->capture(*app_);
+    configureRuntimeFromProject();
+    {
+        std::string runtimeError;
+        if (!commandRuntime_.reset(&runtimeError)) {
+            failRender("scene reconstruction failed: " + runtimeError);
+            return false;
+        }
+        runtimeWasReset_ = true;
+    }
     if (app_->activeWeather_) app_->activeWeather_->applyImmediately();
     app_->prepareAnimationRenderSession();
     if (app_->videoTextureService)
@@ -1369,7 +1783,11 @@ bool AnimationStudioController::startRender() {
         const int64_t savedFrame = clock_.frame();
         for (int f = 0; f < plan.startFrame; ++f) {
             const double t = static_cast<double>(f) * plan.frameDurationSeconds;
-            prepareOutputFrame(f, t);
+            if (!prepareOutputFrame(f, t)) {
+                failRender("pre-roll reconstruction failed at frame " + std::to_string(f) +
+                           ": " + renderError_);
+                return false;
+            }
         }
         baseSimOrdinal_ = -1;
         clock_.setFrame(savedFrame);
@@ -1412,6 +1830,18 @@ std::vector<std::string> AnimationStudioController::collectSequenceFiles(
 
 bool AnimationStudioController::prepareOutputFrame(int outputFrameIndex, double baseTime) {
     if (!app_) return false;
+    if (commandRuntime_.isConfigured()) {
+        std::string runtimeError;
+        if (!commandRuntime_.advanceTo(baseTime, outputFrameIndex, &runtimeError)) {
+            renderError_ = "frame " + std::to_string(outputFrameIndex) +
+                " (time " + std::to_string(baseTime) + "s) command " +
+                (commandRuntime_.lastFailureCommandId().empty()
+                    ? std::string("<simulation>")
+                    : commandRuntime_.lastFailureCommandId()) +
+                ": " + runtimeError;
+            return false;
+        }
+    }
     std::unordered_map<std::string, AnimationValue> values;
     double localTime = 0.0;
     const int seqIndex = project_.sequenceAtGlobalTime(baseTime, &localTime);
@@ -1725,6 +2155,7 @@ void AnimationStudioController::restoreInteractiveSession() {
         app_->animationFovOverride_ = -1.0f;
     }
     renderSnapshot_.reset();
+    runtimeWasReset_ = false;
     offlineSessionActive_ = false;
     offlineFrameSlotPrimed_ = false;
     resetCrossfadeState();
@@ -1763,6 +2194,7 @@ void AnimationStudioController::failRender(const std::string& error) {
         app_->animationFovOverride_ = -1.0f;
     }
     renderSnapshot_.reset();
+    runtimeWasReset_ = false;
     offlineSessionActive_ = false;
     offlineFrameSlotPrimed_ = false;
     resetCrossfadeState();
@@ -2062,8 +2494,14 @@ bool AnimationStudioController::driveOfflineFrame() {
                     ? resolvePath(activePlan_.outputDirectory, entry->filename) : std::string();
                 if (entry && entry->status == RenderManifest::Status::Complete &&
                     !entry->filename.empty() && fileExistsNonEmpty(path)) {
-                    if (baseSimOrdinal_ != outputFrameIndex)
-                        prepareOutputFrame(outputFrameIndex, baseTime);
+                    if (baseSimOrdinal_ != outputFrameIndex) {
+                        if (!prepareOutputFrame(outputFrameIndex, baseTime)) {
+                            failRender(renderError_.empty()
+                                ? ("prepareOutputFrame failed at frame " + std::to_string(outputFrameIndex))
+                                : renderError_);
+                            return true;
+                        }
+                    }
                     nextExportOrdinal_++;
                     skippedOutputFrames_++;
                     lastEncodeSeconds_ = encoder_->stats().lastEncodeSeconds;
@@ -2072,7 +2510,12 @@ bool AnimationStudioController::driveOfflineFrame() {
                 }
             }
             if (baseSimOrdinal_ != outputFrameIndex) {
-                prepareOutputFrame(outputFrameIndex, baseTime);
+                if (!prepareOutputFrame(outputFrameIndex, baseTime)) {
+                    failRender(renderError_.empty()
+                        ? ("prepareOutputFrame failed at frame " + std::to_string(outputFrameIndex))
+                        : renderError_);
+                    return true;
+                }
                 baseSimOrdinal_ = outputFrameIndex;
                 nextSampleIndex_ = 0;
             }

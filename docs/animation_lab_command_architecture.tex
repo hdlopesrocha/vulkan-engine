@@ -1,0 +1,582 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+
+\title{Vulkan Engine Command-Driven Animation Lab\\Architecture, Deterministic Replay and Scene Reconstruction Report}
+\author{Vulkan Engine}
+\date{20 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope and central invariant}
+
+The Animation Lab is being extended from a keyframe/camera/environment
+preview editor into a deterministic, command-driven scene construction and
+animation environment. The central architectural invariant is:
+
+\begin{quote}
+\textbf{An exported animation project is an executable, deterministic sequence
+of scene-building commands, simulation events and animated property changes;
+it describes how to construct the scene and must never contain serialized
+octree nodes, allocations, child blocks, generated SDF arrays, runtime GPU
+buffers or cached geometry.}
+\end{quote}
+
+The existing raymarch renderer, complete octree fallback, scene bundle V7 and
+offline frame/video pipeline are preserved. The original scene bundle remains
+the exact scene cache for interactive sessions; the new \code{.vkanim} project
+is a reconstruction document whose execution rebuilds a scene from an empty
+starting state using recipe data, commands, tracks, simulation configuration
+and asset references.
+
+\section{Audit of the existing architecture}
+
+\subsection{Animation model and controller}
+
+\fpath{src/core/animation/AnimationProject.hpp} stores project timing, scene
+identity (\code{scenePath}, \code{sceneTitle}, \code{sceneContentVersion}),
+sequences, camera configuration, render settings, audio metadata and
+keyframe/modifier tracks. \fpath{src/core/animation/AnimationPropertyRegistry}
+owns a metadata catalogue of built-in properties (camera, sun, environment,
+weather, water, wind, settings) and is refreshed each frame by
+\fpath{src/app/controllers/AnimationStudioController.cpp}, which adds dynamic
+light/layer/procedural property descriptors.
+
+The controller owns \code{AnimationProject}, \code{AnimationClock} and
+\code{AnimationPropertyRegistry}. Interactive preview evaluates the active
+sequence tracks into an \code{AnimationValue} map and writes live engine state
+directly in \code{applyValues()}: camera pose/fov, directional light,
+atmosphere, clouds, sky, wind, water, settings, weather selection, layers and
+procedural material fields. \code{AnimationEngineSnapshot} captures and
+restores live render-sensitive blocks for preview locks and offline render
+sessions; it is a restoration cache, not a scene-construction document.
+\code{AnimationClock} is already deterministic (rational frame rate,
+\code{t = frame * den / num}, no accumulated drift), and
+\code{AnimationTrack} supports constant/linear/smooth/ease/Bezier/Hermite/
+Catmull-Rom interpolation and deterministic modifiers including quaternion
+slerp.
+
+\subsection{Offline rendering}
+
+\fpath{src/app/controllers/AnimationStudioController.cpp} already provides a
+two-stage or streaming image/MP4 offline pipeline through
+\fpath{src/render/offline/OfflineEncoder}, \fpath{OfflineFrameCapture} and
+\fpath{Mp4Encoder}. It renders exact frame timestamps, supports motion-blur
+temporal samples, crossfade dissolution, resume/cancel, render manifests and
+two-stage MP4 encoding. In deterministic mode \code{MyApp::update()} uses
+\fpath{deterministicSceneTime_} and fixed \fpath{deterministicFrameDelta_}
+rather than wall-clock time, so weather, wind, water, cloud drift and
+particles consume deterministic time during offline rendering. The missing
+piece is that the scene itself is expected to exist already and is not
+reconstructed from the animation project.
+
+\subsection{Command and event infrastructure}
+
+\fpath{src/core/commands/CommandManager} is a typed command bus with
+immediate \code{publish()} and queued \code{processQueued()} delivery to
+\code{ICommandHandler}. \fpath{src/app/commands/CommandRouter} translates each
+built-in command to an event queued on \fpath{src/core/events/EventManager};
+\code{MyApp} and other handlers execute the event on the main-thread drain.
+This is a clean single-intent path for existing UI/menu/input operations, but
+commands are mostly empty or single-field C++ classes with no serializable
+representation, schema version, dependency graph, execution status or replay
+capability. In particular \code{ApplyBrushCommand} carries no parameters:
+\code{MyApp::applyBrushToScene()} reads the currently selected
+\code{BrushEntry} from the UI brush manager, so the same command object cannot
+reconstruct a brush operation outside the live UI session.
+
+\subsection{Brush operations and undo}
+
+\code{BrushEntry} (\fpath{src/geometry/sdf/composition/BrushEntry.hpp}) is a
+complete value description of a brush: primitive type, operation mode, target
+layer, material/texture/mixer fields, transform, min size, optional effect,
+shape-specific parameters, sweep, secondary-SDF displacement, HSV, render
+opacity, SVG settings, two-SDF interpolation target and recursive composite
+brush. \code{MyApp::applyBrushEventToLayer()} currently constructs the
+primitive/effect through \code{BuildBrushSdf} helpers and calls
+\code{Octree::apply()}. The existing undo path
+(\code{BrushUndoHistory}, \code{LayerBrushHistory}) stores a compressed octree
+base snapshot plus a list of \code{BrushHistoryEvent} records and replays
+brush events. It is a separate undo system, does not record non-brush scene
+operations, and the base snapshot is serialized octree state (useful
+interactively but deliberately forbidden in the animation recipe).
+
+\subsection{Scene construction, environment and simulation}
+
+\code{SceneManager} owns procedural \code{SceneTab}s; scene types create a
+loader through \code{SceneTypeRegistry}, and \code{LocalScene} owns layers,
+scene lights and \code{SceneEnvironment} (sky, clouds, atmosphere, water,
+wind and \code{WeatherSystem}). Existing commands such as
+\code{OpenSceneTabCommand}, \code{GenerateSceneCommand}, \code{AddLayerCommand},
+\code{SetWeatherPresetCommand}, \code{SetTimeOfDayCommand} and
+\code{SetSeasonCommand} cover parts of scene selection/environment, but many
+scene and environment edits are performed directly by widgets mutating
+\code{Settings}, renderer blocks, \code{WeatherSystem}, lights or layer state.
+\code{LocalScene::save()} writes the octree-bearing scene bundle, and
+\code{AnimationProject} v1 only refers to that scene by path/title/version.
+\code{WeatherSystem} transitions use a blend timer advanced by simulation
+delta; it is deterministic under offline fixed delta but does not itself own a
+serialized animation seed/step contract. Scene loaders use procedural content
+and seeds in settings but those inputs are not yet captured as a persistent
+scene recipe.
+
+\subsection{Identified limitations}
+
+\begin{enumerate}
+\item \textbf{Non-reconstructible project:} an animation project v1 cannot
+  rebuild a scene in a fresh session without the original scene bundle and
+  octree.
+\item \textbf{Unserializable commands:} existing commands are runtime C++
+  classes, not first-class versioned data; brush application is
+  parameterless and depends on live UI state.
+\item \textbf{No unified Action Log:} brush history, keyframe edits, camera
+  edits, weather changes and scene generation are recorded in different (or
+  no) structures; UI actions can bypass a common execution boundary.
+\item \textbf{Direct mutations:} Animation track application writes live
+  engine blocks directly; many environment/widget edits do not pass through
+  commands or a recording boundary.
+\item \textbf{No deterministic seek/checkpoint contract:} preview seeking
+  evaluates tracks at the new time but cannot replay/dispose discrete scene
+  commands or restore in-progress procedural/simulation state because there
+  is no command log or recipe.
+\item \textbf{Render identity depends on scene cache:} manifest hashes and
+  frame caches use scene content version; a reconstructed project needs the
+  project/recipe/command/track/simulation hash instead.
+\item \textbf{No asset manifest or schema migration:} v1 project loading
+  rejects newer versions but has no versioned command/schema migration path
+  and no declared asset dependency list or portable project packaging.
+\item \textbf{Weather/wind/water simulation controls are implicit:} weather
+  selection is trackable, but fixed-step simulation configuration, seeds,
+  transition/dynamic parameters and deterministic replay diagnostics are not
+  first-class project data.
+\end{enumerate}
+
+\section{Proposed five-layer architecture}
+
+The design separates five layers that compose into one \code{.vkanim}
+document but have distinct responsibilities and evaluators:
+
+\begin{enumerate}
+\item \textbf{Scene Recipe} (\code{AnimationSceneRecipe}): initial scene
+  configuration, world bounds, chunk size, terrain generator settings and
+  seed, initial environment/weather/lighting/water/wind state, dynamic layer
+  declarations, material/object/vegetation declarations, asset references,
+  required engine features and dependency versions. It contains no octree
+  nodes or generated topology.
+\item \textbf{Command Log} (\code{AnimationCommandLog}): ordered discrete
+  operations with stable IDs, type, schema version, animation time, frame,
+  sequence, target, parameters, dependencies, random seed, description,
+  enabled/recording status, validation info, execution status and error text.
+  Commands execute exactly once in deterministic order.
+\item \textbf{Animation Tracks} (existing \code{AnimationTrack} in
+  \code{AnimationSequence}): continuous property changes over time. The
+  existing registry is extended with stable target identifiers, value type,
+  extrapolation behavior, constraints and enabled state; interpolation stays
+  deterministic (step, linear, smooth, cubic/Bézier/Hermite/Catmull-Rom and
+  quaternion slerp).
+\item \textbf{Simulation Timeline} (\code{AnimationSimulationConfig}):
+  fixed simulation timestep, weather/wind/water/particle deterministic
+  settings, seed, transition parameters and simulation clock policy. Dynamic
+  systems are sampled from animation time/fixed steps, never interactive frame
+  rate.
+\item \textbf{Render Configuration}: existing \code{RenderSettings} plus
+  offline frame range/sampling/output/encoding, now exported and validated as
+  part of the project; rendering consumes the reconstructed scene/timeline
+  but remains separate from project export.
+\end{enumerate}
+
+\section{Command infrastructure}
+
+\subsection{First-class command data}
+
+\code{AnimationCommand} is a serializable value with no pointers, lambdas or
+runtime objects:
+
+\begin{lstlisting}[language={}]
+struct AnimationCommand {
+  std::string id;
+  std::string type;
+  uint32_t schemaVersion = 1;
+  double timeSeconds = 0.0;
+  int64_t frameIndex = 0;
+  uint64_t sequence = 0;
+  std::string target;
+  geojson::Value parameters;       // canonical typed JSON object
+  std::vector<std::string> dependencies;
+  uint64_t randomSeed = 0;
+  std::string description;
+  std::string metadataJson;
+  bool enabled = true;
+  bool recorded = true;
+  AnimationCommandStatus status = Pending; // Pending/Validated/Executing/
+                                            // Completed/Failed/Cancelled/Skipped
+  std::string error;
+};
+\end{lstlisting}
+
+\code{AnimationCommandLog} owns the ordered command vector, stable ID lookup,
+sequence numbering normalization, sorted chronological/dependency ordering,
+insert/delete/duplicate/move/edit/enable-disable/group operations, status
+diagnostics and invalidated-derived-state tracking. Ordering is strictly
+\code{(timeSeconds, sequence, id)}---never unordered iteration or thread
+arrival order. Multiple commands at the same timestamp keep explicit sequence
+numbers.
+
+\subsection{Command registry, lifecycle and host}
+
+\code{AnimationCommandRegistry} is a data-driven registry keyed by command
+type. Each entry records schema version, category, display name, a parameter
+validator, a migration hook and an execution function. The registry separates
+command data from execution implementation. The core runtime invokes a host
+interface (\code{AnimationSceneHost}) so the same command implementations can
+drive the real \code{MyApp} engine adapter, a CPU deterministic scene model in
+tests and automated/imported script execution. The existing \code{CommandManager}
+is bridged to the same log/runtime boundary.
+
+The lifecycle is explicit: \code{Pending} $\rightarrow$ \code{Validated}
+$\rightarrow$ \code{Executing} $\rightarrow$ \code{Completed} or \code{Failed};
+disabled commands become \code{Skipped}, cancellation becomes \code{Cancelled}.
+Every command validates parameters and dependencies before execution. A failed
+command records a diagnostic error and stops/branches according to replay
+policy rather than silently continuing as successful. Reversible commands
+provide undo/redo through the runtime host; non-reversible commands rebuild
+from the previous valid recipe/command state.
+
+\subsection{Authoritative recording point}
+
+Recording happens \textbf{once}, at the validated command execution boundary.
+UI widgets create typed command data and submit it to the Animation Lab
+runtime; the runtime validates, assigns/keeps ID/sequence/time/frame, records
+it into the log (in recording mode) and executes it through the registry.
+Existing keyboard/UI commands routed through \code{CommandManager} are
+observed/translated at the same boundary using the command's resulting
+execution identity so an event published after command execution is never
+recorded a second time. Mouse motion, ImGui state and non-scene widget actions
+are not recorded. Recording modes include disabled, record user scene
+operations, record all scene-changing operations, playback, replay-from-start,
+step forward/backward, pause and stop.
+
+\section{Command catalogue and brush integration}
+
+The registry registers scene construction commands
+(\code{CreateScene}, \code{ConfigureScene}, \code{GenerateTerrain},
+\code{AddLayer}, \code{RemoveLayer}, \code{ConfigureLayer},
+\code{CreateObject}, \code{TransformObject}, \code{SetObjectMaterial},
+\code{SetObjectVisibility}, \code{DeleteObject}, \code{AddVegetation},
+\code{AddWaterBody}, \code{AddRoad}, \code{AddProceduralStructure},
+\code{ConfigureMaterial}), brush commands (\code{CreateBrush},
+\code{EditBrush}, \code{MoveBrush}, \code{RotateBrush}, \code{ScaleBrush},
+\code{SetBrushOperation}, \code{SetBrushFalloff}, \code{SetBrushMaterial},
+\code{ApplyBrush}, \code{RemoveBrush}), environment/weather commands
+(\code{ConfigureLight}, \code{ConfigureSun}, \code{ConfigureMoon},
+\code{ConfigureSky}, \code{ConfigureAtmosphere}, \code{ConfigureClouds},
+\code{ConfigureWind}, \code{ConfigureWeather}, \code{ConfigureWater},
+\code{SetWeatherPreset}, \code{SetWeatherEnabled}, \code{SetTimeOfDay},
+\code{SetSeason}), render/camera commands (\code{ConfigureRenderSettings},
+\code{SetCameraPose}) and generic property commands where applicable.
+
+Brush commands use stable string brush IDs (\code{brush_001}) rather than UI
+indices or pointers. \code{CreateBrush} records the complete initial
+\code{BrushEntry} configuration (all SDF primitive/shape, operation, transform,
+min size, effect, material/HSV/paint mode, target layer, SVG/two-SDF/composite
+and seed fields). \code{EditBrush}/\code{MoveBrush}/\code{RotateBrush}/
+\code{ScaleBrush}/\code{SetBrush*} mutate the named brush record only and
+never apply geometry. \code{ApplyBrush} snapshots the complete effective brush
+configuration and sweep start into its parameters at apply time, plus
+operation, strength/falloff/smoothness compatibility fields, target layer and
+seed, so replay does not depend on later brush edits. \code{RemoveBrush}
+removes the named brush without undoing earlier applications. The app
+\code{MyApp} brush path is refactored so UI buttons, keyboard commands,
+Animation Lab commands and scripts converge on the command runtime's brush
+executor, which calls the existing octree apply helper.
+
+\section{Scene Recipe, deterministic construction and assets}
+
+The recipe is validated to reject octree/GPU fields (no \code{nodes},
+\code{children}, \code{octree}, \code{sdf[]} topology dumps, buffers or
+snapshots). Reconstruction starts from an empty scene and applies, in order:
+recipe scene configuration/bounds/layers, deterministic terrain/object/
+environment initialization with recorded seeds, then command log entries up to
+the requested time, then property tracks and fixed-step simulation. Procedural
+generators record generator id, parameters and random seed; engine/plugin
+dependency versions are stored and mismatches are reported as warnings/errors
+rather than silently accepted.
+
+The asset manifest lists stable logical keys, type (model/texture/material/
+audio/font/SVG/procedural config), relative path, optional hash/size and
+required flag. Two export modes are supported: \emph{referenced} (stores paths
+and reports missing dependencies) and \emph{portable} (copies required assets
+into a project package directory/manifest). Generated octree state is never a
+portable asset.
+
+\section{Timeline, simulation and deterministic replay}
+
+\subsection{Playback and seeking}
+
+Normal forward playback reconstructs the recipe once, executes each command
+exactly once when its time/frame is crossed, evaluates tracks at the current
+animation time, advances simulation by fixed deterministic steps and renders.
+The runtime never re-applies a brush every rendered frame.
+
+Seeking to an arbitrary frame uses deterministic replay: the runtime resets
+the scene to the recipe, executes enabled commands with
+\code{(time, sequence)} up to the target time, re-evaluates all property
+tracks at the target time and restores simulation state by resetting and
+stepping the deterministic simulation clock from zero (or from a logical
+checkpoint). Backward seeking and seek-forward-then-back therefore never
+duplicate brush operations. Checkpoints store only logical reconstruction
+metadata: command sequence already executed, source time/frame, simulation
+step/state cursor, property evaluation time and procedural generator state;
+they never contain octree nodes or generated GPU data. Checkpoints can be
+disabled to force full replay.
+
+\subsection{Simulation}
+
+\code{AnimationSimulationConfig} records fixed timestep (default exact
+\code{frameDuration}), simulation seed, weather/wind/water/cloud/snow
+parameters and deterministic transition settings. Weather presets/time-of-day/
+season changes are discrete commands; rain/snow/cloud/wind/fog/water
+intensity and time-of-day transitions are property tracks and/or fixed-step
+simulation fields. The engine's existing \code{WeatherSystem} transition and
+wind/cloud drift are driven by fixed simulation steps during deterministic
+playback/offline render; no rendering frame rate or wall-clock delta changes
+the result. Multiple repeated runs from the same project produce equivalent
+state within explicit numeric tolerances.
+
+\section{Project format (.vkanim) and compatibility}
+
+\code{AnimationProject} format version 2 uses pretty deterministic JSON with
+extension \code{.vkanim}. The format identifier accepts both the new
+\code{vulkan-animation} identifier and the legacy
+\code{vulkan-engine-animation-project} v1 identifier. A v2 document contains:
+
+\begin{lstlisting}[language={}]
+{
+  "format": "vulkan-animation",
+  "version": 2,
+  "metadata": { "name": ..., "description": ..., "engineVersion": ...,
+                "createdUtc": ... },
+  "timeline": { "frameRate": {numerator, denominator}, "duration": ...,
+                "looping": ... },
+  "scene": { legacy identity fields, optional for recipe-only projects },
+  "sceneRecipe": { "sceneConfiguration": {...}, "terrainConfiguration": {...},
+                   "initialEnvironment": {...}, "proceduralSeeds": {...},
+                   "dynamicLayers": [...], "assets": [...],
+                   "requiredFeatures": [...], "dependencyVersions": {...} },
+  "commandLog": { "nextSequence": N, "commands": [ ... ] },
+  "sequences": [ { camera, tracks, renderSettings, transition } ],
+  "audioTracks": [...],
+  "simulation": { "fixedTimeStep": ..., "seed": ...,
+                  "weather": {...}, "wind": {...}, "water": {...} },
+  "renderSettings": {...}
+}
+\end{lstlisting}
+
+On import, validation checks format/version, command types and schema versions,
+required parameters, dependencies, timeline/frame consistency, property
+identifiers/types, recipe contents (including absence of octree state),
+simulation values, render settings and asset availability. Unsupported
+commands/versions produce explicit errors. A migration table upgrades v1
+projects (missing recipe/log/simulation are initialized safely; original scene
+identity is retained as metadata) and future version handlers preserve unknown
+fields where they cannot be migrated. v1 \code{.anim.json} files remain
+loadable.
+
+\section{Animation Lab UI and offline rendering}
+
+The existing \code{AnimationStudioWidget} is extended with: (A) Scene Recipe
+summary/editor; (B) Action Log with chronological command rows, category/
+search filters, multi-selection, grouping, reorder/duplicate/delete/disable/
+edit, dependency/status/error inspection and jump-to-time; (C) existing
+property timeline; (D) Simulation Timeline showing fixed step/seed/weather/
+wind/water parameters; (E) playback controls (play/pause/stop/restart/prev/
+next/scrub/speed/frame/time/duration); (F) project controls (new/load/save/
+save-as/export portable/validate/rebuild scene/render animation). The widget
+talks only to the narrow \code{AnimationStudioUiHost}/\code{AnimationStudioController}
+interface; command creation/execution/recording lives in the command runtime,
+not widget code.
+
+Offline rendering continues to use exact frame timestamps and existing
+capture/encoder/resume/manifest infrastructure. Before a render the controller
+validates/rebuilds the scene from the recipe and seeks deterministically for
+each frame; commands execute only at their boundary, tracks evaluate at exact
+frame timestamps and simulation steps are fixed. Rendering supports current
+frame, selected range and entire animation; failures report frame index plus
+command/simulation context. Project content hash includes recipe, command log,
+tracks, simulation and render configuration so deterministic caching does not
+depend on an external scene bundle.
+
+\section{Performance and thread ownership}
+
+A command dependency graph records explicit dependencies; ready independent
+recipe/asset loads may batch or run asynchronously while dependent commands
+remain ordered. Replay reports progress and can be cancelled. The UI thread
+never blocks on long reconstruction; the app adapter schedules heavy terrain/
+brush work on the existing main-thread-safe boundaries (octree apply/GPU
+uploads keep their existing ownership rules). Logical checkpoints accelerate
+seeking without serializing octree state. Cached asset loading and deterministic
+procedural seeds are used where safe; determinism is never traded for
+parallelism.
+
+\section{Testing and acceptance strategy}
+
+Automated CPU tests cover command serialization/deserialization, validation,
+ordering/dependencies/failures, undo/redo, seed preservation and version
+migration; Scene Recipe reconstruction from an empty scene and export/reset/
+import/rebuild equivalence; brush create/configure/apply/edit/replay/undo/redo
+and complete parameter preservation; timeline forward/pause/restart/seek/back/
+multi-command same timestamp/property interpolation/fixed-step simulation;
+weather preset/rain/wind/cloud/fog/day-night deterministic repeated simulation;
+project import/export, missing-asset and unsupported-command reporting; and an
+explicit inspection proving the exported JSON contains no octree node/topology/
+generated-buffer payload. The GPU acceptance path extends the existing
+\code{VULKAN_ANIMATION_AUTOTEST} workflow in Maximum graphics quality to load a
+recipe/command project into a clean session, rebuild the scene, run playback and
+render deterministic frames/video, comparing repeated renders within tolerance.
+
+\section{Implementation plan}
+
+\begin{enumerate}
+\item Add command data/log/serialization/registry/runtime and deterministic
+  scene host model in \code{src/core/animation/}; write unit-visible API and
+  extend \code{AnimationProject} to v2 with recipe/command/simulation fields and
+  v1 migration.
+\item Add \code{src/commands/animation/} command value/schema helpers and bridge
+  existing \code{CommandManager}/\code{EventManager} via an app recording
+  facade, keeping one authoritative recording point.
+\item Implement Scene Recipe validation/reconstruction and the app host adapter
+  covering scene configuration, terrain generation/brush stamps, layers,
+  objects/vegetation/water, environment/weather/lighting, materials, camera and
+  render settings.
+\item Refactor brush UI/keyboard/Animation Lab paths through serializable brush
+  commands with full \code{BrushEntry} snapshots and stable IDs; provide
+  reversible apply/edit/remove through the runtime and command log.
+\item Add property track target/extrapolation/constraint support, deterministic
+  playback/seek/step/checkpoint runtime and fixed-step simulation integration.
+\item Integrate \code{AnimationStudioController} project save/load/export/
+  rebuild/render with the runtime, asset manifest, portable mode and offline
+  frame stepping.
+\item Extend \code{AnimationStudioWidget} with Scene Recipe, Action Log,
+  Simulation Timeline, playback and project controls while preserving existing
+  timeline/camera/audio/export UI.
+\item Add automated CPU tests, update \code{scripts/test_animation_studio.sh},
+  run Maximum-mode GPU acceptance capture, update README/API/spec/handbook
+  documentation and commit through the repository commit target.
+\end{enumerate}
+
+
+\section{Implementation status and verification}
+
+The architecture described above was implemented in the following locations
+without changing the renderer, octree fallback, scene bundle format or
+Animation Studio v1 input compatibility:
+
+\begin{longtable}{@{}L{4.4cm}L{11.0cm}@{}}
+\toprule
+Area & Implementation \\
+\midrule
+Core five-layer model & \fpath{src/core/animation/}: \code{AnimationCommand},
+\code{AnimationCommandLog}, \code{AnimationCommandRegistry},
+\code{AnimationCommandRuntime}, \code{AnimationSceneHost},
+\code{AnimationCpuSceneHost}, \code{AnimationSceneRecipe},
+\code{AnimationSimulationConfig/State/Runtime},
+\code{AnimationLogicalCheckpoint}, \code{AnimationAsset/Manifest},
+\code{AnimationTrackConstraint}, extrapolation modes and v2
+\code{AnimationProject}. No new code depends upward on geometry/render/app. \\
+Brush snapshots & \fpath{src/geometry/sdf/composition/BrushEntryJson.hpp/.cpp}
+encodes the complete effective \code{BrushEntry}, secondary-SDF, two-SDF
+target and recursive composite brush. \code{ApplyBrush} commands embed the
+snapshot plus sweep start/target/operation/seed; edits never reapply it. \\
+Command bridge & \fpath{src/commands/animation/AnimationCommandFactory} builds
+all catalogue commands and brush commands; \code{SubmitAnimationCommand}
+travels through \code{CommandRouter} as \code{AnimationCommandSubmittedEvent}
+to \code{MyApp::onEvent} and is recorded once/idempotently by the runtime.
+\code{MyApp::applyBrushToScene()} now submits Create/Edit and ApplyBrush
+commands for live UI/keyboard brush operations, while direct weather/season/
+time/layer/camera-pose event handlers translate their handled operation into a
+single already-executed command via
+\code{AnimationStudioController::recordExternalAnimationCommand()}. \\
+MyApp host & \fpath{src/app/controllers/AnimationAppSceneHost} reconstructs
+non-referenced recipes by clearing non-global octrees safely without frame
+fence waits, applies layers/objects/materials, environment/weather/light/sky/
+cloud/wind/water/snow/weather preset/time/season, camera/render overrides and
+deterministic simulation state to live engine blocks, and executes brushes
+through the existing octree apply helper using stable brush IDs. Legacy
+``referenced'' recipes preserve the active scene identity. \\
+Controller / offline & \fpath{src/app/controllers/AnimationStudioController}
+owns the command runtime and scene host, validates/rebuilds/export-portable/
+undoes/redoes/seeks deterministically, and reconstructs the recipe/log/
+simulation at exact frame timestamps for current-frame, range and full
+offline renders with frame/command failure context. \\
+UI & \fpath{src/ui/widgets/AnimationStudioWidget} adds Scene Recipe and
+Simulation Timeline editors, Action Log with filters/multi-select/group/
+reorder/duplicate/delete/enable/disable/edit/inspect/execute/jump and
+submit-command form, deterministic scrub/speed/restart controls, project
+controls (validate/rebuild/portable export/render current frame/render
+animation) and track extrapolation/constraints editing, all through the
+extended \code{AnimationStudioUiHost}. \\
+Tests & \fpath{tests/animation_command_test.cpp} (367 checks),
+\fpath{tests/animation_weather_test.cpp} (15 checks), extended
+\fpath{scripts/test_animation_studio.sh} and a Maximum graphics-mode
+\code{VULKAN_ANIMATION_AUTOTEST=vkanim} clean-process \
+\code{.vkanim} rebuild and repeated MP4 acceptance path. \\
+\bottomrule
+\end{longtable}
+
+\subsection*{Measured verification}
+
+\begin{itemize}
+\item \code{make -j8 debug}: succeeds.
+\item CPU contract suite: \code{animation_clock_test} 31/31,
+\code{animation_project_test} 199/199, \code{animation_command_test} 367/367,
+\code{animation_weather_test} 15/15, \code{animation_offline_test} 28/28.
+\item Maximum graphics-mode GPU suite (\code{VULKAN_GRAPHICS_QUALITY=maximum}):
+existing PNG/EXR/MP4/crossfade/motion/resume checks plus the new v2
+\code{vkanim} acceptance (clean process load, recipe/command rebuild, 3-frame
+H.264 MP4 rendered twice with decoded-frame tolerance comparison) pass with no
+validation errors or device loss; the final rebuilt binary's repeated v2
+renders produced decoded frames with mean difference 0.0 and 0.0\% differing
+pixels (evidence under \fpath{logs/animation-command-lab/} and
+\fpath{logs/animation-studio/}).
+\item Exported v2 \code{.vkanim}, recipes, checkpoints and logical CPU/app
+state contain no octree nodes, topology, generated SDF arrays, GPU buffers or
+cached geometry; forbidden-key injection is rejected by recipe and checkpoint
+deserialization.
+\end{itemize}
+
+\subsection*{Scope notes}
+
+The live \code{MyApp} host applies the logical terrain/procedural seed and
+terrain/object declarations as recipe/logical sidecar records while existing
+scene loaders continue to own full terrain mesh generation; the deterministic
+CPU \code{AnimationCpuSceneHost} exercises all logical scene/object/material/
+brush/environment/simulation reconstruction contracts. Recipe-only live
+reconstruction clears non-global octree layers and relies on the command log
+(notably complete-snapshot brush commands) to rebuild geometry, while legacy
+\code{referenced} recipes retain the active scene bundle for v1 compatibility.
+
+\end{document}

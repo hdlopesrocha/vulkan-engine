@@ -1591,6 +1591,28 @@ void MyApp::pollBrushUndo() {
     undoKeyWasDown = combo;
 }
 
+void MyApp::recordAnimationEventCommand(const char* type, const std::string& target,
+                                        geojson::Value parameters) {
+    if (!animationStudio_ || !animationStudio_->recordingEnabled() ||
+        animationStudio_->commandRuntime().playing()) return;
+    const AnimationClock& clock = animationStudio_->clock();
+    AnimationCommand cmd;
+    cmd.type = type ? type : "";
+    cmd.target = target;
+    cmd.parameters = std::move(parameters);
+    cmd.timeSeconds = clock.time();
+    cmd.frameIndex = clock.frame();
+    uint64_t seed = 1469598103934665603ull;
+    for (unsigned char c : cmd.type) { seed ^= c; seed *= 1099511628211ull; }
+    seed ^= static_cast<uint64_t>(cmd.frameIndex + 1) * 0x9e3779b97f4a7c15ull;
+    cmd.randomSeed = seed;
+    std::string error;
+    if (!animationStudio_->recordExternalAnimationCommand(std::move(cmd), &error) &&
+        !error.empty()) {
+        std::cerr << "[AnimationCommand] record failed: " << error << std::endl;
+    }
+}
+
 void MyApp::applyBrushToScene() {
     if (!world || !sceneRenderer) return;
     // S2: never mutate the tree while the content worker owns it.
@@ -1616,24 +1638,46 @@ void MyApp::applyBrushToScene() {
         return;
     }
 
-    if (!undoReplaying) {
+    const bool recordHistory = !undoReplaying;
+    if (recordHistory) {
         Layer* targetLayerPtr = world->scene().findLayer(targetLayer);
-        if (Octree* tree = targetLayerPtr ? targetLayerPtr->octree() : nullptr) {
+        if (Octree* tree = targetLayerPtr ? targetLayerPtr->octree() : nullptr)
             brushUndo_.ensureBase(targetLayer, *tree);
+    }
+
+    // Authoritative command path: live brush apply submits Create/Edit (when
+    // the brush record changed) plus a complete-snapshot ApplyBrush command to
+    // the Animation Lab runtime, whose MyApp host calls the same octree helper.
+    if (animationStudio_ && animationStudio_->recordingEnabled() &&
+        !animationStudio_->commandRuntime().playing()) {
+        std::string commandError;
+        if (!animationStudio_->applyLiveBrushCommand(entry, cachedSweepStart,
+                                                     brushManager.selectedIndex,
+                                                     &commandError)) {
+            std::cerr << "[MyApp::applyBrushToScene] command failed: "
+                      << commandError << std::endl;
+            return;
+        }
+        if (recordHistory) {
             app::BrushHistoryEvent event;
             event.entry = entry;
             event.sweepStart = cachedSweepStart;
             event.timestamp = glfwGetTime();
             computeBrushBounds(entry, cachedSweepStart, event.boundsCenter, event.boundsRadius);
-            // Record only after the apply succeeds? The apply has no return
-            // value; recording first preserves ordering even if the SDF is a
-            // no-op, which is what the history-based replay expects.
             brushUndo_.record(targetLayer, event);
         }
+    } else {
+        if (recordHistory) {
+            app::BrushHistoryEvent event;
+            event.entry = entry;
+            event.sweepStart = cachedSweepStart;
+            event.timestamp = glfwGetTime();
+            computeBrushBounds(entry, cachedSweepStart, event.boundsCenter, event.boundsRadius);
+            brushUndo_.record(targetLayer, event);
+        }
+        applyBrushEventToLayer(entry, cachedSweepStart, targetLayer);
+        dispatchAllEvents();
     }
-
-    applyBrushEventToLayer(entry, cachedSweepStart, targetLayer);
-    dispatchAllEvents();
 
     if (entry.sweepMode) {
         BrushEntry* mutableEntry = brushManager.getSelectedEntry();
@@ -4300,6 +4344,67 @@ void MyApp::startPendingAnimationAutoTest() {
         animationAutoTestStarted_ = true;
         if (!animationStudio_->startEncodeCompletedSequence()) {
             std::cout << "[AnimationStudioTest] startEncodeCompletedSequence failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    if (mode == "vkanim") {
+        const std::string projectPath = envStr("VULKAN_ANIMATION_PROJECT", "");
+        std::string loadError;
+        std::cout << "[AnimationStudioTest] vkanim load: " << projectPath << std::endl;
+        if (projectPath.empty() ||
+            !animationStudio_->loadProject(projectPath, &loadError)) {
+            std::cout << "[AnimationStudioTest] vkanim load failed: "
+                      << (projectPath.empty() ? "VULKAN_ANIMATION_PROJECT not set" : loadError)
+                      << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::cout << "[AnimationStudioTest] vkanim load complete, starting render" << std::endl;
+        AnimationProject& project = animationStudio_->project();
+        RenderSettings& rs = project.activeSequence().renderSettings;
+        rs.width = width;
+        rs.height = height;
+        rs.outputDirectory = outDir;
+        rs.manifestPath = "manifest.json";
+        rs.videoPath = "autotest.mp4";
+        rs.outputMode = OutputMode::Mp4;
+        rs.streamingEncode = false;
+        rs.imageFormat = ImageFormat::Png;
+        rs.videoCodec = VideoCodec::H264;
+        rs.crf = 28;
+        rs.audioEnabled = false;
+        rs.frameRangeAll = true;
+        rs.frameStart = -1;
+        rs.frameEnd = -1;
+        rs.resume = false;
+        rs.overwriteExisting = true;
+        // Keep the caller's explicit graphics quality preset (maximum via
+        // VULKAN_GRAPHICS_QUALITY) instead of overriding with Standard.
+        rs.qualityPreset = RenderQualityPreset::Custom;
+        rs.overrideRaycastPixelSize = -1;
+        rs.overrideSdfMaxSteps = -1;
+        rs.overrideSdfSmokeSamples = -1;
+        rs.overrideShadowMaxSteps = -1;
+        rs.overrideVegetationRenderScalePercent = -1;
+        rs.overrideCloudRaymarchSteps = -1;
+        rs.overrideCloudLightSteps = -1;
+        rs.overrideReflections = -1;
+        rs.overrideRefractions = -1;
+        rs.overrideShadows = -1;
+        rs.overrideClouds = -1;
+        rs.overrideVegetation = -1;
+        rs.overrideRayMarching = -1;
+        project.renderSettings = rs;
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] vkanim startRender failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
             animationAutoTestEnabled_ = false;
             requestClose();

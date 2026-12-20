@@ -199,6 +199,8 @@
 #include "src/core/events/CloseWindowEvent.hpp"
 #include "src/core/events/ToggleFullscreenEvent.hpp"
 #include "src/core/events/ApplyBrushToSceneEvent.hpp"
+#include "src/events/animation/AnimationCommandSubmittedEvent.hpp"
+#include "src/core/animation/AnimationJson.hpp"
 #include "src/ui/input/SetBrushTextureEvent.hpp"
 #include "src/ui/input/SetBrushControlEvent.hpp"
 #include "src/ui/input/SetBrushPaintModeEvent.hpp"
@@ -7196,7 +7198,18 @@ public:
             openWeatherPage(page);
     }
 
+    void recordAnimationEventCommand(const char* type, const std::string& target,
+                                     geojson::Value parameters);
     void onEvent(const EventPtr &event) override {
+        if (auto e = std::dynamic_pointer_cast<AnimationCommandSubmittedEvent>(event)) {
+            if (animationStudio_) {
+                std::string error;
+                if (!animationStudio_->submitAnimationCommand(e->command, &error)) {
+                    std::cerr << "[AnimationCommand] submit failed: " << error << std::endl;
+                }
+            }
+            return;
+        }
         if (auto e = std::dynamic_pointer_cast<UiThemeChangedEvent>(event)) {
             settings.uiTheme = e->theme;
             ImGuiTheme::apply(settings.uiTheme);
@@ -7206,6 +7219,17 @@ public:
             camera.setPose(e->position, e->orientation);
             if (sceneManager_ && sceneManager_->tabCount() > 0)
                 sceneManager_->activeTab().camera() = camera;
+            geojson::Value p = geojson::Value{};
+            p.type = geojson::Value::Type::Object;
+            geojson::Value pos; pos.type = geojson::Value::Type::Array;
+            for (int i = 0; i < 3; ++i) { geojson::Value n; n.type = geojson::Value::Type::Number; n.number = e->position[i]; pos.array.push_back(n); }
+            geojson::Value ori; ori.type = geojson::Value::Type::Array;
+            for (int i = 0; i < 4; ++i) { geojson::Value n; n.type = geojson::Value::Type::Number;
+                const float vals[4] = {e->orientation.w, e->orientation.x, e->orientation.y, e->orientation.z};
+                n.number = vals[i]; ori.array.push_back(n); }
+            animationJsonSetMember(p, "position", std::move(pos));
+            animationJsonSetMember(p, "orientation", std::move(ori));
+            recordAnimationEventCommand("SetCameraPose", "camera", std::move(p));
             return;
         }
         if (auto e = std::dynamic_pointer_cast<CameraMotionChangedEvent>(event)) {
@@ -7215,6 +7239,18 @@ public:
         }
         if (auto e = std::dynamic_pointer_cast<CameraOrbitEvent>(event)) {
             orbitLabCamera(e->yawDeltaDeg, e->pitchDeltaDeg);
+            {
+                geojson::Value p = geojson::Value{}; p.type = geojson::Value::Type::Object;
+                const glm::vec3 pos = camera.getPosition();
+                const glm::quat q = camera.getOrientation();
+                geojson::Value pv; pv.type = geojson::Value::Type::Array;
+                for (int i = 0; i < 3; ++i) { geojson::Value n; n.type = geojson::Value::Type::Number; n.number = pos[i]; pv.array.push_back(n); }
+                geojson::Value qv; qv.type = geojson::Value::Type::Array;
+                for (float v : {q.w, q.x, q.y, q.z}) { geojson::Value n; n.type = geojson::Value::Type::Number; n.number = v; qv.array.push_back(n); }
+                animationJsonSetMember(p, "position", std::move(pv));
+                animationJsonSetMember(p, "orientation", std::move(qv));
+                recordAnimationEventCommand("SetCameraPose", "camera", std::move(p));
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<CameraZoomEvent>(event)) {
@@ -7223,6 +7259,18 @@ public:
         }
         if (auto e = std::dynamic_pointer_cast<LabCameraResetEvent>(event)) {
             resetLabCamera();
+            {
+                geojson::Value p = geojson::Value{}; p.type = geojson::Value::Type::Object;
+                const glm::vec3 pos = camera.getPosition();
+                const glm::quat q = camera.getOrientation();
+                geojson::Value pv; pv.type = geojson::Value::Type::Array;
+                for (int i = 0; i < 3; ++i) { geojson::Value n; n.type = geojson::Value::Type::Number; n.number = pos[i]; pv.array.push_back(n); }
+                geojson::Value qv; qv.type = geojson::Value::Type::Array;
+                for (float v : {q.w, q.x, q.y, q.z}) { geojson::Value n; n.type = geojson::Value::Type::Number; n.number = v; qv.array.push_back(n); }
+                animationJsonSetMember(p, "position", std::move(pv));
+                animationJsonSetMember(p, "orientation", std::move(qv));
+                recordAnimationEventCommand("SetCameraPose", "camera", std::move(p));
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<GenerateSceneEvent>(event)) {
@@ -7367,18 +7415,48 @@ public:
         }
         if (auto e = std::dynamic_pointer_cast<SeasonChangedEvent>(event)) {
             if (activeWeather_) activeWeather_->setSeason(e->season);
+            {
+                static const char* names[] = {"Spring", "Summer", "Autumn", "Winter"};
+                geojson::Value p = geojson::Value{}; p.type = geojson::Value::Type::Object;
+                geojson::Value v; v.type = geojson::Value::Type::String;
+                v.string = names[std::clamp(static_cast<int>(e->season), 0, 3)];
+                animationJsonSetMember(p, "season", std::move(v));
+                recordAnimationEventCommand("SetSeason", "season", std::move(p));
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<TimeOfDayChangedEvent>(event)) {
             if (activeWeather_) activeWeather_->setTimeOfDay(e->timeOfDay);
+            {
+                static const char* names[] = {"Dawn", "Morning", "Noon", "Afternoon", "Sunset", "Night"};
+                geojson::Value p = geojson::Value{}; p.type = geojson::Value::Type::Object;
+                geojson::Value v; v.type = geojson::Value::Type::String;
+                v.string = names[std::clamp(static_cast<int>(e->timeOfDay), 0, 5)];
+                animationJsonSetMember(p, "timeOfDay", std::move(v));
+                recordAnimationEventCommand("SetTimeOfDay", "weather", std::move(p));
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<WeatherPresetChangedEvent>(event)) {
             if (activeWeather_) activeWeather_->setPreset(e->preset);
+            {
+                static const char* names[] = {"Clear", "PartlyCloudy", "Overcast", "Rain", "Storm", "Fog", "Snow"};
+                geojson::Value p = geojson::Value{}; p.type = geojson::Value::Type::Object;
+                geojson::Value v; v.type = geojson::Value::Type::String;
+                v.string = names[std::clamp(static_cast<int>(e->preset), 0, 6)];
+                animationJsonSetMember(p, "preset", std::move(v));
+                recordAnimationEventCommand("SetWeatherPreset", "weather", std::move(p));
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<WeatherEnabledChangedEvent>(event)) {
             if (activeWeather_) activeWeather_->setEnabled(e->enabled);
+            {
+                geojson::Value p = geojson::Value{}; p.type = geojson::Value::Type::Object;
+                geojson::Value v; v.type = geojson::Value::Type::Bool; v.boolean = e->enabled;
+                animationJsonSetMember(p, "enabled", std::move(v));
+                recordAnimationEventCommand("SetWeatherEnabled", "weather", std::move(p));
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<LayerVisibilityChangedEvent>(event)) {
@@ -7389,6 +7467,14 @@ public:
             layer->setEnabled(e->renderEnabled);
             layer->setImpostorEnabled(e->impostorEnabled);
             if (wasEnabled != e->renderEnabled) repopulateLayer(layer->id());
+            {
+                geojson::Value p = geojson::Value{}; p.type = geojson::Value::Type::Object;
+                auto setS = [&](const char* k, const std::string& v) { geojson::Value n; n.type = geojson::Value::Type::String; n.string = v; animationJsonSetMember(p, k, std::move(n)); };
+                geojson::Value b; b.type = geojson::Value::Type::Bool; b.boolean = e->renderEnabled;
+                setS("layerId", std::to_string(e->layerId));
+                animationJsonSetMember(p, "enabled", std::move(b));
+                recordAnimationEventCommand("ConfigureLayer", std::to_string(e->layerId), std::move(p));
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<LayerRendererChangedEvent>(event)) {
@@ -7397,6 +7483,14 @@ public:
             if (!layer || layer->isGlobal()) return;
             layer->setRenderer(e->renderer);
             repopulateLayer(layer->id());
+            {
+                geojson::Value p = geojson::Value{}; p.type = geojson::Value::Type::Object;
+                auto setS = [&](const char* k, const std::string& v) { geojson::Value n; n.type = geojson::Value::Type::String; n.string = v; animationJsonSetMember(p, k, std::move(n)); };
+                setS("layerId", std::to_string(e->layerId));
+                setS("renderer", e->renderer == LayerRendererType::Water ? "Water" :
+                                 e->renderer == LayerRendererType::Video ? "Video" : "Solid");
+                recordAnimationEventCommand("ConfigureLayer", std::to_string(e->layerId), std::move(p));
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<LayerAddedEvent>(event)) {
@@ -7405,6 +7499,15 @@ public:
             if (sceneRenderer && added)
                 sceneRenderer->ensureLayerStates(static_cast<size_t>(added->id()) + 1);
             syncLayers();
+            if (added) {
+                geojson::Value p = geojson::Value{}; p.type = geojson::Value::Type::Object;
+                auto setS = [&](const char* k, const std::string& v) { geojson::Value n; n.type = geojson::Value::Type::String; n.string = v; animationJsonSetMember(p, k, std::move(n)); };
+                setS("layerId", std::to_string(added->id()));
+                setS("name", e->layerName);
+                setS("renderer", e->renderer == LayerRendererType::Water ? "Water" :
+                                 e->renderer == LayerRendererType::Video ? "Video" : "Solid");
+                recordAnimationEventCommand("AddLayer", std::to_string(added->id()), std::move(p));
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<LayerRemovedEvent>(event)) {
@@ -7414,12 +7517,24 @@ public:
             if (sceneRenderer) sceneRenderer->removeAllLayerMeshes(layer->id());
             world->activeScene().removeLayer(*layer);
             syncLayers();
+            {
+                geojson::Value p = geojson::Value{}; p.type = geojson::Value::Type::Object;
+                geojson::Value n; n.type = geojson::Value::Type::String; n.string = std::to_string(e->layerId);
+                animationJsonSetMember(p, "layerId", std::move(n));
+                recordAnimationEventCommand("RemoveLayer", std::to_string(e->layerId), std::move(p));
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<LayerRenamedEvent>(event)) {
             if (!world) return;
             Layer* layer = world->activeScene().findLayer(static_cast<Layer::Id>(e->layerId));
             if (layer) layer->setName(e->layerName);
+            {
+                geojson::Value p = geojson::Value{}; p.type = geojson::Value::Type::Object;
+                auto setS = [&](const char* k, const std::string& v) { geojson::Value n; n.type = geojson::Value::Type::String; n.string = v; animationJsonSetMember(p, k, std::move(n)); };
+                setS("layerId", std::to_string(e->layerId)); setS("name", e->layerName);
+                recordAnimationEventCommand("ConfigureLayer", std::to_string(e->layerId), std::move(p));
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<LayerSelectedEvent>(event)) {

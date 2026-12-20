@@ -607,7 +607,23 @@ banking during turns; eight presets generate ordinary editable tracks.
 (\code{AnimationPropertyRegistry}) to the live camera, lights, environment,
 layers, procedural materials and existing renderer settings, and snapshots the
 editable engine state so preview and offline renders use a consistent snapshot
-without concurrent edits invalidating them.
+without concurrent edits invalidating them. Project version 2
+(\code{vulkan-animation}, \code{.vkanim}) adds the command-driven five layers:
+Scene Recipe, ordered Command Log with dependency/lifecycle/seed diagnostics,
+continuous tracks with extrapolation/constraints, deterministic fixed-step
+Simulation Timeline and Render Configuration. \code{AnimationCommandRuntime}
+executes recorded commands once at their validated boundary through
+\code{AnimationCommandRegistry} and an \code{AnimationSceneHost}
+(\code{AnimationCpuSceneHost} for deterministic tests or
+\code{AnimationAppSceneHost} for the live MyApp scene/settings/octree brush
+path), resets/replays for backward/forward seeks, rebuilds for undo/redo and
+stores logical-only checkpoints. Brush commands use stable string IDs and
+complete \code{BrushEntry} JSON snapshots so edits never reapply an earlier
+stamp. Offline renders validate the project and assets, reconstruct the recipe,
+log and fixed-step simulation at exact frame timestamps, and report frame plus
+command/simulation failure context. See
+\fpath{docs/animation_lab_command_architecture.tex} and
+\fpath{docs/specs/animation-project.md}.
 
 Offline rendering is independent of the swapchain, VSync and monitor refresh.
 \code{VulkanApp::setRenderExtentOverride()} makes \code{getWidth()/getHeight()}

@@ -8,7 +8,8 @@ Public header contracts for this module. Include the owning header directly.
 | `AgentController.hpp` | `SceneServer`, `AgentRenderRequest`, `AgentRenderResult`, `AgentController`, `AgentResult`, `AgentTask`, `AgentBrushTask` |
 | `AgentJsonHelpers.hpp` | `BrushEntry`, `Layer`, `SceneRenderer` |
 | `AnimationEngineSnapshot.hpp` | `AnimationEngineSnapshot` (`capture(MyApp&)`, `restore(MyApp&)`, `valid()`) |
-| `AnimationStudioController.hpp` | `AnimationStudioController` (project/clock/registry/preview/offline render state machine; see `src/app/API.md`) |
+| `AnimationAppSceneHost.hpp` | `AnimationAppSceneHost` (`AnimationSceneHost` adapter over `MyApp`; stable-id brush records, live environment/camera/render/simulation application, logical hash/sidecar) |
+| `AnimationStudioController.hpp` | `AnimationStudioController` (project/clock/registry, command runtime + scene host, deterministic rebuild/seek/undo/redo/validate/portable export, preview/offline render state machine; see `src/app/API.md`) |
 | `BenchCameraController.hpp` | `Camera`, `BenchCameraController`, `Path` |
 | `BlenderExportController.hpp` | `LocalScene`, `BlenderExportController` |
 | `BrushHistoryEvent.hpp` | `BrushHistoryEvent` |

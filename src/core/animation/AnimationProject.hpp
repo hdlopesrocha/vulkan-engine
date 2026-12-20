@@ -6,21 +6,32 @@
 #include <vector>
 
 #include "src/core/animation/AnimationClock.hpp"
+#include "src/core/animation/AnimationCommandLog.hpp"
+#include "src/core/animation/AnimationSceneRecipe.hpp"
 #include "src/core/animation/AnimationSequence.hpp"
+#include "src/core/animation/AnimationSimulationConfig.hpp"
 #include "src/core/animation/AudioTrack.hpp"
 #include "src/core/animation/RenderSettings.hpp"
 
-// Serializable Animation Studio project document: frame rate/duration,
-// multiple sequences with tracks/render settings/camera config/transitions,
-// audio tracks and render defaults. Saved as deterministic pretty JSON.
+// Serializable Animation Studio project document (version 2, .vkanim):
+// five layers sharing one deterministic document: Scene Recipe, Command Log,
+// continuous Animation Tracks, Simulation Timeline and Render Configuration.
+// Legacy version 1 projects (vulkan-engine-animation-project) are migrated on
+// load. Serialized documents never contain octree/GPU state.
 class AnimationProject {
 public:
-    static constexpr int kFormatVersion = 1;
+    static constexpr int kFormatVersion = 2;
+    static constexpr const char* kFormatIdentifier = "vulkan-animation";
+    static constexpr const char* kLegacyFormatIdentifier =
+        "vulkan-engine-animation-project";
 
     std::string name = "Untitled Animation";
+    std::string description;
+    std::string engineVersion = "0.1.0";
+    std::string createdUtc;
     int formatVersion = kFormatVersion;
 
-    // Scene identity for snapshots/cache keys.
+    // Legacy scene identity for snapshots/cache keys and v1 migration.
     std::string scenePath;
     std::string sceneTitle;
     uint64_t sceneContentVersion = 0;
@@ -38,8 +49,19 @@ public:
     int activeSequenceIndex = 0;
     std::vector<AudioTrack> audioTracks;
 
+    // Version 2 layer data.
+    AnimationSceneRecipe sceneRecipe;
+    AnimationCommandLog commandLog;
+    AnimationSimulationConfig simulation;
+
+    // Unknown v2 fields preserved on round-trip when they cannot be migrated.
+    geojson::Value extraFields;
+
     AnimationSequence& activeSequence();
     const AnimationSequence& activeSequence() const;
+
+    AnimationAssetManifest& assetManifest() { return sceneRecipe.assets; }
+    const AnimationAssetManifest& assetManifest() const { return sceneRecipe.assets; }
 
     void configureClock(AnimationClock& clock) const;
     void setFrameRate(double fps);
@@ -79,16 +101,40 @@ public:
     void duplicateSequence(int index);
     void ensureDefaultSequence();
 
-    // Deterministic JSON serialization.
+    // Validation over all five layers (command registry, dependencies,
+    // timeline/frame consistency, recipe no-octree policy, simulation, tracks,
+    // render settings, asset basic shape). Asset file availability is checked
+    // separately via validateAssetAvailability().
+    bool validate(std::string* error = nullptr,
+                  std::vector<std::string>* warnings = nullptr) const;
+    bool validateAssetAvailability(const std::string& assetBaseDirectory,
+                                   std::string* error = nullptr,
+                                   std::vector<std::string>* warnings = nullptr) const;
+
+    // Deterministic JSON serialization (v2 format; legacy v1 accepted on read).
     std::string serialize() const;
     bool deserialize(const std::string& json, std::string* error = nullptr);
     bool saveToFile(const std::string& path, std::string* error = nullptr) const;
     bool loadFromFile(const std::string& path, std::string* error = nullptr);
 
+    // Referenced export validates required assets and writes the project.
+    bool exportReferenced(const std::string& path,
+                          const std::string& assetBaseDirectory,
+                          std::string* error = nullptr) const;
+    // Portable export copies referenced assets into `directory/assets/...`,
+    // rewrites manifest paths relative to the package and writes
+    // `directory/<project.vkanim>`; projectFilePathOut receives the file path.
+    bool exportPortable(const std::string& directory,
+                        const std::string& assetBaseDirectory,
+                        std::string* projectFilePathOut = nullptr,
+                        std::string* error = nullptr) const;
+
     // Stable project-content hash for render identity / frame cache keys
-    // (includes scene identity, timing, render settings, tracks and modifiers).
+    // (includes scene identity, recipe, commands, tracks, simulation and
+    // render configuration).
     uint64_t contentHash() const;
 
 private:
     void normalize();
+    bool migrateLegacy();
 };

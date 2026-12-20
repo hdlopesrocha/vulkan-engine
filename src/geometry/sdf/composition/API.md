@@ -115,3 +115,22 @@ append the prism fields (`prismSides`, `prismRadius`, `prismHalfDepth`) after
 slots before emitting child subtrees, and appends instructions in post-order.
 An empty/invalid input yields `valid == false`. Only
 `isUpToDateWith()`-mismatching programs need recompilation.
+
+## Complete BrushEntry JSON snapshots
+
+```cpp
+// BrushEntryJson.hpp
+geojson::Value brushEntryToJson(const BrushEntry& entry);
+bool brushEntryFromJson(const geojson::Value& node, BrushEntry& out,
+                        std::string* error = nullptr);
+```
+
+Serializes every effective brush field (shape/operation/target layer/material,
+transform, effect/falloff, secondary-SDF type/operation/segment/blend fields,
+two-SDF interpolation target, SVG settings and recursive composite
+primitives/operations/root) into a deterministic JSON object with a
+`schemaVersion` field. Composite JSON omits derived revision/compiled data
+and rebuilds the CPU value on decode; `brushEntryToJson()` round-trips exactly
+for finite values. Animation brush commands use this codec so `CreateBrush`
+and every `ApplyBrush` snapshot are self-contained and independent of later UI
+edits.

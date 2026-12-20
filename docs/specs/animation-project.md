@@ -1,0 +1,131 @@
+# Command-driven Animation Project (`.vkanim` v2)
+
+The Animation Studio project document is an executable, deterministic recipe.
+It describes scene construction, discrete commands, continuous property
+tracks, simulation and render configuration; it never serializes octree nodes,
+topology, generated SDF arrays, GPU buffers or cached geometry.
+
+## Five layers
+
+1. **Scene Recipe** (`AnimationSceneRecipe`) — scene type/name, world bounds,
+   chunk size, seed, JSON configuration blocks (`sceneConfiguration`,
+   `terrainConfiguration`, `initialEnvironment`, `proceduralSeeds`,
+   `materials`, `dependencyVersions`), `dynamicLayers`, `objects`,
+   `requiredFeatures` and the `assets` manifest. `validate()` and
+   `containsForbiddenState()` reject octree/nodes/children/topology/SDF-array/
+   GPU-buffer/cache keys. A legacy v1 project migrates to sceneType
+   `referenced` with its original path/title/contentVersion retained in
+   `sceneConfiguration.sourceScene`.
+2. **Command Log** (`AnimationCommandLog`) — ordered first-class commands with
+   `id`, `type`, `schemaVersion`, `time`, `frame`, `sequence`, `target`,
+   `parameters` (typed JSON object), `dependencies`, `randomSeed`,
+   `description`, `group`, `metadata`, `enabled`, `recorded`, `status`
+   (`pending/validated/executing/completed/failed/cancelled/skipped`), `error`
+   and `validation` text. Ordering is strictly `(time, sequence, id)`; same-time
+   commands keep explicit sequence order. Dependencies form a DAG checked by
+   `executionOrder()`. Commands are catalogue-driven through
+   `AnimationCommandRegistry`; unknown types and unsupported schema versions
+   fail with explicit diagnostics. Recording happens once at the validated
+   execution boundary (`AnimationCommandRuntime::submit/submitImmediate`), and
+   `recordExternal()` is idempotent by command id for the
+   `CommandManager -> CommandRouter -> AnimationCommandSubmittedEvent` bridge.
+3. **Animation Tracks** (`AnimationSequence`/`AnimationTrack`) — continuous
+   property tracks with stable `targetId` (fallback `propertyId`), `valueType`,
+   keyframes, deterministic interpolation (constant/linear/smoothstep/ease/
+   cubic Bézier/Hermite/Catmull-Rom and quaternion slerp), `enabled`,
+   extrapolation (`hold/linear/loop/ping_pong`) and deterministic post
+   constraints (`clamp/min_max/limit/range`, `wrap`, `quantize/step/snap`,
+   `normalize`). Discrete structural changes remain commands.
+4. **Simulation Timeline** (`AnimationSimulationConfig`) — fixed timestep
+   (`fixedTimeStep`, 0 = exact frame duration), `seed`, `deterministic`,
+   `checkpointsEnabled` and JSON blocks `weather`, `wind`, `water`, `clouds`,
+   `fog`, `snow`, `dayNight`, `particles`. `AnimationSimulationRuntime` is a
+   pure function of fixed-step index and seed: `seekTo(t)` computes the exact
+   step count from zero, independent of wall clock and render frame rate.
+   `AnimationSimulationState` records simulation time/step/seed, preset/season/
+   time-of-day, rain/snow/fog/cloud/wind/water/temperature/daylight/sun
+   channels and extra channels; repeated runs with the same seed are identical.
+   The live `MyApp` host applies this deterministic state to the scene's
+   `WeatherSystem`-owned sky/cloud/atmosphere/wind/water/snow/sun blocks.
+5. **Render Configuration** (`RenderSettings`) — resolution, output mode/
+   format/codec, quality preset/overrides, temporal sampling/motion blur,
+   shutter angle, frame range, output/manifest/video paths, queue/ring/resume/
+   cache and encoder options; validated with the rest of the project.
+
+## `.vkanim` v2 JSON and compatibility
+
+Top-level v2 fields: `format: "vulkan-animation"`, `version: 2`,
+`compatibilityFormat: "vulkan-engine-animation-project"`, `metadata`
+(name/description/engineVersion/createdUtc), legacy `name`/`scene`/`timeline`/
+`frameRate`/`duration`/`looping`/`resolution`/`renderSettings`/
+`activeSequence`/`sequences`/`audioTracks`, plus `sceneRecipe`, `commandLog`
+and `simulation`. Unknown v2 top-level fields are preserved in
+`extraFields` on re-export. Version 1 documents using
+`vulkan-engine-animation-project` remain loadable and migrate recipe/log/
+simulation defaults safely. Future project versions, unsupported command types
+or schema versions, malformed commands/dependencies/frame-time mismatches,
+invalid simulation/render settings and forbidden recipe payloads are rejected
+with non-empty errors. Serialization is deterministic human-readable pretty
+JSON; the content hash covers all five layers plus asset metadata.
+
+## Assets
+
+`AnimationAssetManifest` lists logical key, type, relative path, optional hash/
+size and required flag. `validate(baseDir)` reports missing required assets as
+errors and missing optional assets as warnings. `exportReferenced()` validates
+and saves path references. `exportPortable(directory, baseDir)` copies
+file-backed assets under `assets/<key>/<file>`, rewrites manifest paths,
+writes `project.vkanim` and returns that path. Asset types representing
+generated octree/topology/GPU data are rejected.
+
+## Deterministic replay, checkpoints and rendering
+
+`AnimationCommandRuntime` resets the host to the recipe, executes each enabled
+command once at its boundary, advances fixed-step simulation, and reports
+`pending/validated/executing/completed/failed/cancelled/skipped` lifecycles.
+Seeking forward advances; seeking backward resets to the recipe and replays the
+prefix; repeated seeks never duplicate brush stamps or other effects. A
+failing command records its error and stops with command id/type/time/frame
+context (dependents fail with dependency diagnostics). Undo/redo rebuilds from
+logic (recipe + command prefix) rather than octree snapshots. Logical
+checkpoints store only time/frame, executed command cursor/IDs, log hash,
+simulation step/state hash, property evaluation time, procedural seed metadata
+and host logical state hash; forbidden octree/GPU/topology keys are rejected on
+serialization/restore.
+
+Brush commands use stable string IDs. `CreateBrush`/`EditBrush`/`MoveBrush`/
+`RotateBrush`/`ScaleBrush`/`SetBrushOperation`/`SetBrushFalloff`/
+`SetBrushMaterial` mutate the named brush record only; they never apply
+geometry. `ApplyBrush` embeds a complete effective `BrushEntry` JSON snapshot
+(including effect, secondary-SDF, two-SDF interpolation target and recursive
+composite brush) plus sweep start, target layer, operation and seed. Later
+edits cannot change an earlier application; `RemoveBrush` deletes only the
+named record. `BrushEntryJson` is the canonical codec.
+
+Offline rendering validates/reconstructs the recipe/command/simulation state
+at the exact frame timestamps before capture; current-frame, selected-range and
+full-range renders are supported. Failures report frame index and command/
+simulation context. The CPU `AnimationCpuSceneHost` mirrors the same logical
+contract in tests; the `AnimationAppSceneHost` maps commands to the live scene
+and existing octree brush apply helper without reading the selected UI brush.
+
+## Tests
+
+`scripts/test_animation_studio.sh` runs:
+
+- `animation_clock_test`, `animation_project_test`, `animation_offline_test`
+  (existing contracts preserved);
+- `animation_command_test` (367 checks): command serialization/validation/
+  registry/migration, log ordering/dependencies, runtime lifecycle/once-only/
+  seek/undo/redo/failure/recording/bridge idempotency/seeds, complete brush
+  snapshots and replay, track extrapolation/constraints, simulation
+  determinism, project v2/v1 migration/assets/portable export/unknown fields/
+  unsupported versions/commands/no-octree inspection, repeated CPU acceptance
+  sampling, CommandManager bridge;
+- `animation_weather_test` (15 checks): `WeatherSystem` fixed-step transition
+  determinism, slicing independence and seeded simulation channels;
+- with `--gpu` in Maximum graphics mode: existing PNG/EXR/MP4/crossfade/motion/
+  resume tests plus the `vkanim` acceptance mode loading a `.vkanim` recipe/
+  command project into a clean process, rebuilding, rendering a 3-frame H.264
+  MP4 twice and comparing decoded frames within tolerance, with logs/captures
+  under `logs/animation-studio/`.

@@ -4,6 +4,8 @@
 #include <cmath>
 #include <limits>
 
+#include "src/core/animation/AnimationJson.hpp"
+
 namespace {
 
 constexpr double kTimeEpsilon = 1e-9;
@@ -199,6 +201,7 @@ void AnimationTrack::sortKeyframes() {
 
 int AnimationTrack::addKeyframe(double timeSeconds, const AnimationValue& value,
                                 InterpolationMode interpolation, bool replaceEqual) {
+    if (keyframes.empty()) valueType = value.type;
     timeSeconds = std::max(0.0, timeSeconds);
     if (replaceEqual) {
         for (size_t i = 0; i < keyframes.size(); ++i) {
@@ -243,20 +246,169 @@ void AnimationTrack::setInterpolation(int index, InterpolationMode mode) {
     keyframes[index].interpolation = mode;
 }
 
+void AnimationTrack::inferValueType() {
+    if (!keyframes.empty()) valueType = keyframes.front().value.type;
+}
+
+bool AnimationTrack::validate(std::string* error) const {
+    auto fail = [&](const std::string& message) {
+        if (error) *error = message;
+        return false;
+    };
+    if (propertyId.empty()) return fail("track propertyId is empty");
+    for (size_t i = 0; i < keyframes.size(); ++i) {
+        const AnimationKeyframe& key = keyframes[i];
+        if (!std::isfinite(key.timeSeconds) || key.timeSeconds < 0.0)
+            return fail("track keyframe time must be finite and non-negative");
+        if (i > 0 && key.timeSeconds + kTimeEpsilon < keyframes[i - 1].timeSeconds)
+            return fail("track keyframes are not time sorted");
+    }
+    for (const AnimationTrackConstraint& c : constraints) {
+        if (c.type.empty()) return fail("track constraint type is empty");
+        if (!c.parameters.isObject()) return fail("track constraint parameters must be an object");
+    }
+    return true;
+}
+
+namespace {
+
+AnimationValue extrapolateLinear(const std::vector<AnimationKeyframe>& keys,
+                                 double timeSeconds, bool before) {
+    AnimationValue result = before ? keys.front().value : keys.back().value;
+    if (result.type == AnimationValueType::Bool ||
+        result.type == AnimationValueType::Int ||
+        result.type == AnimationValueType::Quat)
+        return result;
+    const AnimationKeyframe& a = before ? keys[0] : keys[keys.size() - 2];
+    const AnimationKeyframe& b = before ? keys[1] : keys[keys.size() - 1];
+    const InterpolationMode mode = a.interpolation == InterpolationMode::Inherit
+        ? InterpolationMode::Linear : a.interpolation;
+    if (mode == InterpolationMode::Constant) return result;
+    const double span = b.timeSeconds - a.timeSeconds;
+    if (span <= kTimeEpsilon) return result;
+    const double dt = before ? (timeSeconds - a.timeSeconds) : (timeSeconds - b.timeSeconds);
+    const int n = result.componentCount();
+    for (int i = 0; i < n; ++i) {
+        const double slope = (static_cast<double>(b.value.component(i)) -
+                              static_cast<double>(a.value.component(i))) / span;
+        result.setComponent(i, static_cast<float>(static_cast<double>(result.component(i)) + slope * dt));
+    }
+    return result;
+}
+
+bool readConstraintValue(const geojson::Value& obj, const char* key, int component,
+                         float& out) {
+    const geojson::Value* v = animationJsonMember(obj, key);
+    if (!v) return false;
+    if (animationJsonIsFiniteNumber(*v)) {
+        out = static_cast<float>(v->number);
+        return true;
+    }
+    if (v->isArray() && !v->array.empty()) {
+        const size_t index = std::min(static_cast<size_t>(component), v->array.size() - 1);
+        if (animationJsonIsFiniteNumber(v->array[index])) {
+            out = static_cast<float>(v->array[index].number);
+            return true;
+        }
+    }
+    return false;
+}
+
+void applyConstraint(const AnimationTrackConstraint& constraint, AnimationValue& value) {
+    if (!constraint.enabled) return;
+    std::string type = constraint.type;
+    for (char& ch : type) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    const int n = value.componentCount();
+    if (type == "clamp" || type == "min_max" || type == "minmax" ||
+        type == "limit" || type == "range") {
+        for (int i = 0; i < n; ++i) {
+            float lo = 0.0f, hi = 0.0f;
+            const bool hasLo = readConstraintValue(constraint.parameters, "min", i, lo);
+            const bool hasHi = readConstraintValue(constraint.parameters, "max", i, hi);
+            float c = value.component(i);
+            if (hasLo && c < lo) c = lo;
+            if (hasHi && c > hi) c = hi;
+            value.setComponent(i, c);
+        }
+        return;
+    }
+    if (type == "wrap") {
+        for (int i = 0; i < n; ++i) {
+            float lo = 0.0f, period = 0.0f;
+            const bool hasLo = readConstraintValue(constraint.parameters, "min", i, lo);
+            const bool hasPeriod = readConstraintValue(constraint.parameters, "period", i, period);
+            if (!hasPeriod) readConstraintValue(constraint.parameters, "range", i, period);
+            if (!hasPeriod || period <= 0.0f) continue;
+            float c = value.component(i) - (hasLo ? lo : 0.0f);
+            c = std::fmod(c, period);
+            if (c < 0.0f) c += period;
+            value.setComponent(i, c + (hasLo ? lo : 0.0f));
+        }
+        return;
+    }
+    if (type == "quantize" || type == "step" || type == "snap") {
+        for (int i = 0; i < n; ++i) {
+            float step = 0.0f;
+            if (!readConstraintValue(constraint.parameters, "step", i, step) || step <= 0.0f)
+                continue;
+            value.setComponent(i, std::round(value.component(i) / step) * step);
+        }
+        return;
+    }
+    if (type == "normalize" && value.type == AnimationValueType::Quat) {
+        value = value.normalized();
+    }
+}
+
+AnimationValue applyConstraints(const std::vector<AnimationTrackConstraint>& constraints,
+                                AnimationValue value) {
+    for (const AnimationTrackConstraint& constraint : constraints)
+        applyConstraint(constraint, value);
+    return value;
+}
+
+} // namespace
+
 bool AnimationTrack::evaluateBase(double timeSeconds, AnimationValue& out) const {
     if (keyframes.empty()) return false;
     if (keyframes.size() == 1) {
         out = keyframes.front().value;
         return true;
     }
-    if (timeSeconds <= keyframes.front().timeSeconds) {
+    const double first = keyframes.front().timeSeconds;
+    const double last = keyframes.back().timeSeconds;
+    const double span = last - first;
+    double localTime = timeSeconds;
+    if (span > kTimeEpsilon) {
+        if (extrapolation == AnimationExtrapolationMode::Loop) {
+            double wrapped = std::fmod(timeSeconds - first, span);
+            if (wrapped < 0.0) wrapped += span;
+            localTime = first + wrapped;
+        } else if (extrapolation == AnimationExtrapolationMode::PingPong) {
+            const double period = 2.0 * span;
+            double p = std::fmod(timeSeconds - first, period);
+            if (p < 0.0) p += period;
+            const double folded = p <= span ? p : period - p;
+            localTime = first + folded;
+        }
+    }
+    if (localTime < first) {
+        if (extrapolation == AnimationExtrapolationMode::Linear) {
+            out = extrapolateLinear(keyframes, localTime, true);
+            return true;
+        }
         out = keyframes.front().value;
         return true;
     }
-    if (timeSeconds >= keyframes.back().timeSeconds) {
+    if (localTime > last) {
+        if (extrapolation == AnimationExtrapolationMode::Linear) {
+            out = extrapolateLinear(keyframes, localTime, false);
+            return true;
+        }
         out = keyframes.back().value;
         return true;
     }
+    timeSeconds = localTime;
     // Find the last key with time <= timeSeconds.
     int leftIndex = 0;
     for (size_t i = 1; i < keyframes.size(); ++i) {
@@ -281,6 +433,6 @@ bool AnimationTrack::evaluate(double timeSeconds, AnimationValue& out) const {
     for (const AnimationModifier& modifier : modifiers) {
         base = modifier.apply(base, timeSeconds);
     }
-    out = base;
+    out = applyConstraints(constraints, base);
     return true;
 }

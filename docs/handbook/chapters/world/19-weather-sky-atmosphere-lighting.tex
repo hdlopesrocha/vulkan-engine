@@ -575,6 +575,33 @@ traversal stays almost constant and CPU uniform packing remains around
 this APU, reduced to a few milliseconds by the persistent pipeline cache.
 \end{metricbox}
 
+\section{Deterministic fixed-step animation simulation}
+
+Animation projects can drive weather, wind, water, cloud, fog, snow and
+day-night state from the Simulation Timeline. \code{AnimationSimulationConfig}
+records a fixed timestep (or \code{0} for the exact project frame duration), a
+seed, deterministic/checkpoint flags and JSON blocks for each weather domain.
+\code{AnimationSimulationRuntime} computes the state as a pure function of the
+fixed-step index and seed: \code{seekTo(t)} resets to zero and computes the
+exact step count, while \code{advanceTo(t)} steps forward; wall-clock deltas
+and render frame rate never enter the result. The state records simulation
+time, step count, seed, preset/season/time-of-day, rain/snow/fog/cloud/wind/
+water/temperature/daylight/sun channels and extra deterministic channels.
+Repeated runs, backward/forward seeks and renders at different frame rates with
+the same fixed timestep produce identical state.
+
+Discrete weather preset/season/time-of-day switches are animation commands;
+the runtime updates the simulation overrides and forwards the deterministic
+state to the host. \code{AnimationAppSceneHost::hostApplySimulation()} applies
+it to the live \code{WeatherSystem}-owned sky/cloud/atmosphere/wind/water/
+snow blocks and directional sun before track evaluation, so offline frames and
+interactive seeks use the same state. The existing \code{WeatherSystem}
+transition blend itself advances only from the supplied delta, so driving it
+with fixed steps is deterministic and slicing-independent within numeric
+tolerance; \code{tests/animation_weather_test.cpp} checks both the transition
+blend and seeded simulation channels. See
+\fpath{docs/specs/animation-project.md} and \fpath{docs/specs/weather.md}.
+
 \section{Debug views, overrides and validation}
 
 The debug-mode list contains dedicated views for clouds (SDF sign, base

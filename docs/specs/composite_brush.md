@@ -131,6 +131,16 @@ trailing bytes. Deserialization rebuilds the recursive CPU model; the GPU
 program is then recompiled from it. Primitive ids and effect fields map 1:1 to
 `BrushEntry`, so existing primitive parameters survive unchanged.
 
+## JSON snapshot codec
+
+`BrushEntryJson.hpp/.cpp` serializes the complete effective `BrushEntry` —
+including secondary-SDF, two-SDF interpolation target and the recursive
+composite primitives/operations/root — as deterministic JSON for Animation Lab
+`CreateBrush`/`EditBrush`/`ApplyBrush` command snapshots. Decoding rebuilds the
+CPU `CompositeBrush`; derived revision/GPU programs are never serialized.
+`tests/animation_command_test.cpp` asserts exact JSON round-trip and immutable
+application snapshots after later brush edits.
+
 ## Tests and limitations
 
 `scripts/test_composite_brush.sh` runs `tests/composite_brush_test.cpp` (60+

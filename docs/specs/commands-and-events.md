@@ -41,6 +41,26 @@ EventManager (src/core/events/)
   commands. `MyApp` menus, scene/tree/test/lab callbacks and boot quit/escape
   also queue commands.
 
+## Animation Lab authoritative boundary
+
+`AnimationCommand` (`src/core/animation/AnimationCommand.hpp`) is the
+first-class serializable command value; `AnimationCommandRuntime` executes it
+through `AnimationCommandRegistry` and an `AnimationSceneHost` (CPU logical
+host or `AnimationAppSceneHost` over `MyApp`). The `CommandManager` bridge uses
+`SubmitAnimationCommand` → `AnimationCommandSubmittedEvent` → `MyApp::onEvent`
+→ `AnimationStudioController::submitAnimationCommand`; recording occurs once
+at the validated runtime boundary and `recordExternal()`/runtime submission are
+idempotent by command id, so events published after execution never record a
+second time. Live brush apply in `MyApp::applyBrushToScene()` submits
+Create/Edit (when the brush record changed) plus a complete-snapshot
+`ApplyBrush` command through the same runtime; normal keyboard/event paths
+converge on it. Other scene-changing `MyApp::onEvent` handlers (camera/pose,
+weather preset/enabled, season, time-of-day and layer add/remove/rename/
+visibility/renderer events) translate the handled operation into one already-
+executed serializable command via `AnimationStudioController::recordExternalAnimationCommand()`;
+`recordExternal()` is idempotent by id, so the event phase never records a
+second time. See [`animation-project.md`](animation-project.md).
+
 ## Verification
 
 `make -j8 debug` compiles the command/event bus and translation layer. The

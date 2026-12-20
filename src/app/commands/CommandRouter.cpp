@@ -5,6 +5,7 @@
 #include "src/commands/app/CloseWindowCommand.hpp"
 #include "src/commands/app/SetUiThemeCommand.hpp"
 #include "src/commands/app/ToggleFullscreenCommand.hpp"
+#include "src/commands/animation/SubmitAnimationCommand.hpp"
 #include "src/commands/brush/ApplyBrushCommand.hpp"
 #include "src/commands/brush/SelectBrushCommand.hpp"
 #include "src/commands/brush/SetBrushControlModeCommand.hpp"
@@ -73,6 +74,7 @@
 #include "src/commands/world/SetWeatherEnabledCommand.hpp"
 #include "src/commands/world/SetWeatherPresetCommand.hpp"
 #include "src/core/events/ApplyBrushToSceneEvent.hpp"
+#include "src/events/animation/AnimationCommandSubmittedEvent.hpp"
 #include "src/core/events/CloseWindowEvent.hpp"
 #include "src/core/events/RotateCameraEvent.hpp"
 #include "src/core/events/SetGraphicsQualityEvent.hpp"
@@ -227,6 +229,10 @@ void CommandRouter::onCommand(const CommandPtr& command) {
     }
     if (auto c = std::dynamic_pointer_cast<ResetActiveCameraCommand>(command)) {
         eventManager_->queue(std::make_shared<ResetActiveCameraEvent>());
+        return;
+    }
+    if (auto c = std::dynamic_pointer_cast<SubmitAnimationCommand>(command)) {
+        eventManager_->queue(std::make_shared<AnimationCommandSubmittedEvent>(c->command));
         return;
     }
     if (auto c = std::dynamic_pointer_cast<ApplyBrushCommand>(command)) {

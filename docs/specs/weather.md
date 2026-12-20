@@ -662,3 +662,31 @@ exercise the SDF snow layer, the aurora (including its selectable type via
 dust volume without opening the UI. The final `[Weather]` log line reports
 `aurora=<0|1>`, `auroraIntensity=<...>`, `auroraType=<display name>` (after
 `auroraIntensity`), `dust=<0|1>` and `dustDensity=<...>`.
+
+
+## Deterministic fixed-step animation simulation
+
+Animation projects own an `AnimationSimulationConfig` (fixed timestep, seed,
+deterministic/checkpoint flags and weather/wind/water/cloud/fog/snow/day-night
+JSON blocks) and an `AnimationSimulationRuntime`
+(`src/core/animation/`). The runtime is a pure function of the exact fixed-step
+index and recorded seed — never wall-clock time or render frame delta:
+`seekTo(t)` computes `floor((t + eps)/dt)` steps from zero and
+`advanceTo(t)` steps forward; repeated runs, backward/forward seeks and
+different render frame rates with the same fixed timestep produce identical
+`AnimationSimulationState` (`simulationTime`, `stepCount`, seeded
+rain/snow/fog/cloud/wind/water/temperature/daylight/sun channels). Weather
+preset/season/time-of-day changes are discrete animation commands that update
+both the host and the simulation state; climate property tracks remain
+continuous tracks.
+
+`AnimationAppSceneHost::hostApplySimulation()` applies the deterministic state
+to the live `WeatherSystem`-owned sky/cloud/atmosphere/wind/water/snow blocks
+and directional sun (preset/season/time selections, cloud coverage, fog
+density, wind speed/amplitude, water wave amplitude, snow amount and sun
+horizon angles). Offline rendering advances the runtime at exact frame
+timestamps and applies this state before track evaluation, so repeated renders
+of the same project produce equivalent state/pixels within documented numeric
+tolerance. `tests/animation_weather_test.cpp` additionally verifies the
+existing `WeatherSystem` transition blend advances deterministically from fixed
+step counts and agrees across step slicing within explicit tolerance.

@@ -14,7 +14,7 @@ Every editor panel derives from `Widget` with standardized metadata:
 - Input & Controls
 - Media
 - Diagnostics
-- Animation (`Animation Studio` — the deterministic timeline, keyframe/modifier editing, camera presets and offline render/export panel)
+- Animation (`Animation Studio` — project controls, Scene Recipe editor, Action Log with filters/multi-select/group/reorder/duplicate/delete/disable/edit/inspect/jump/execute, deterministic playback/scrub/speed, Simulation Timeline fixed-step/seed editor, property timeline with stable targets/extrapolation/constraints, keyframe/modifier editing, camera presets and offline render/export panel)
 
 `WidgetManager` sorts panels by category/title and renders the **Panels** menu
 as `Panels > <Category> > <Widget>` submenus (with checkmarks reflecting

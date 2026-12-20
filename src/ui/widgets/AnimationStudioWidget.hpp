@@ -34,7 +34,10 @@ private:
     };
 
     void renderProjectSection(bool locked);
+    void renderSceneRecipeSection(bool locked);
+    void renderActionLogSection(bool locked);
     void renderPlaybackSection(bool locked);
+    void renderSimulationSection(bool locked);
     void renderTimelineSection(bool locked);
     void renderTrackInspectorSection(bool locked);
     void renderModifiersSection(bool locked);
@@ -57,6 +60,34 @@ private:
     AnimationStudioUiHost* controller_ = nullptr;
 
     std::string projectPath_ = "animation_project.anim.json";
+    std::string saveAsPath_ = "animation_project.vkanim";
+    std::string portableDirectory_ = "portable_project";
+    std::string actionSearch_;
+    std::string actionTargetFilter_;
+    std::string actionGroupFilter_;
+    int actionTypeFilter_ = 0;
+    int actionCategoryFilter_ = 0;
+    std::vector<std::string> selectedActionIds_;
+    std::string actionInspectId_;
+    std::string actionEditBuffer_;
+    std::string actionEditId_;
+    bool actionEditLoaded_ = false;
+    bool actionEditDirty_ = false;
+    std::string actionGroupValue_ = "group";
+    std::string newCommandType_ = "SetWeatherPreset";
+    std::string newCommandTarget_;
+    std::string newCommandParams_ = "{\"preset\": \"Rain\"}";
+    double newCommandTime_ = 0.0;
+    double newCommandFrame_ = 0.0;
+    double scrubTime_ = 0.0;
+    int recipeBlockIndex_ = 0;
+    std::string recipeBlockBuffer_;
+    bool recipeBufferLoaded_ = false;
+    std::string featuresBuffer_;
+    bool featuresLoaded_ = false;
+    int simulationBlockIndex_ = 0;
+    std::string simulationBlockBuffer_;
+    bool simulationBufferLoaded_ = false;
     std::string audioPath_;
     std::string propertyFilter_;
     std::string selectedPropertyId_;

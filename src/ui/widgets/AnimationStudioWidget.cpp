@@ -7,6 +7,8 @@
 
 #include <imgui.h>
 
+#include "src/core/animation/AnimationCommandRegistry.hpp"
+#include "src/core/animation/AnimationJson.hpp"
 #include "src/core/animation/CameraPresetFactory.hpp"
 #include "src/ui/widgets/components/ImGuiHelpers.hpp"
 #include "src/ui/widgets/components/WindowGuard.hpp"
@@ -269,7 +271,10 @@ void AnimationStudioWidget::render() {
 
     // Project/sequence editing (disabled during render).
     renderProjectSection(locked);
+    renderSceneRecipeSection(locked);
+    renderActionLogSection(locked);
     renderPlaybackSection(locked);
+    renderSimulationSection(locked);
     renderTimelineSection(locked);
     renderTrackInspectorSection(locked);
     renderModifiersSection(locked);
@@ -362,6 +367,12 @@ void AnimationStudioWidget::renderProjectSection(bool locked) {
         if (controller_->loadProject(projectPath_, &err)) {
             localStatus_ = "Loaded project from " + projectPath_;
             localStatusError_ = false;
+            featuresLoaded_ = false;
+            recipeBufferLoaded_ = false;
+            simulationBufferLoaded_ = false;
+            actionEditLoaded_ = false;
+            selectedActionIds_.clear();
+            actionInspectId_.clear();
         } else {
             localStatus_ = "Load failed: " + err;
             localStatusError_ = true;
@@ -372,10 +383,491 @@ void AnimationStudioWidget::renderProjectSection(bool locked) {
         controller_->newProject();
         localStatus_ = "New project created";
         localStatusError_ = false;
+        featuresLoaded_ = false;
+        recipeBufferLoaded_ = false;
+        simulationBufferLoaded_ = false;
+        actionEditLoaded_ = false;
+        selectedActionIds_.clear();
+        actionInspectId_.clear();
     }
+    inputString("Save As (.vkanim)", saveAsPath_);
+    if (ImGui::Button("Save As")) {
+        std::string err;
+        if (controller_->saveProject(saveAsPath_, &err)) {
+            projectPath_ = saveAsPath_;
+            localStatus_ = "Saved project as " + saveAsPath_;
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Save As failed: " + err;
+            localStatusError_ = true;
+        }
+    }
+    ImGui::SameLine();
+    inputString("Portable Directory", portableDirectory_);
+    if (ImGui::Button("Export Portable")) {
+        std::string err;
+        if (controller_->exportPortableProject(portableDirectory_, &err)) {
+            localStatus_ = "Portable project exported to " + portableDirectory_;
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Portable export failed: " + err;
+            localStatusError_ = true;
+        }
+    }
+    if (ImGui::Button("Validate Project")) {
+        std::string err;
+        std::vector<std::string> warnings;
+        if (controller_->validateProject(&err, &warnings)) {
+            localStatus_ = "Project valid" + (warnings.empty() ? std::string() : " (" + std::to_string(warnings.size()) + " warning(s))");
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Validation failed: " + err;
+            localStatusError_ = true;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Rebuild Scene")) {
+        std::string err;
+        if (controller_->rebuildFromRecipe(&err)) {
+            localStatus_ = "Scene rebuilt from recipe + command log";
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Rebuild failed: " + err;
+            localStatusError_ = true;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Undo Command")) {
+        std::string err;
+        if (controller_->undoRuntimeCommand(&err)) { localStatus_ = "Command undone"; localStatusError_ = false; }
+        else { localStatus_ = "Undo failed: " + err; localStatusError_ = true; }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Redo Command")) {
+        std::string err;
+        if (controller_->redoRuntimeCommand(&err)) { localStatus_ = "Command redone"; localStatusError_ = false; }
+        else { localStatus_ = "Redo failed: " + err; localStatusError_ = true; }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Render Animation")) {
+        if (controller_->startRender()) { localStatus_ = "Offline render started"; localStatusError_ = false; }
+        else { localStatus_ = "Render failed: " + controller_->lastErrorMessage(); localStatusError_ = true; }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Render Current Frame")) {
+        if (controller_->renderCurrentFrame()) { localStatus_ = "Current frame render started"; localStatusError_ = false; }
+        else { localStatus_ = "Render failed: " + controller_->lastErrorMessage(); localStatusError_ = true; }
+    }
+    ImGui::TextDisabled("%s", controller_->runtimeStatus().c_str());
     ImGui::SeparatorText("Scene Identity");
     inputString("Scene Title", project.sceneTitle);
     inputString("Scene Path", project.scenePath);
+    ImGui::EndDisabled();
+}
+
+void AnimationStudioWidget::renderSceneRecipeSection(bool locked) {
+    if (!ImGui::CollapsingHeader("Scene Recipe", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    AnimationProject& project = controller_->project();
+    AnimationSceneRecipe& recipe = project.sceneRecipe;
+    ImGui::BeginDisabled(locked);
+    inputString("Recipe Scene Type", recipe.sceneType, 64);
+    inputString("Recipe Scene Name", recipe.sceneName, 128);
+    ImGui::DragFloat("World Size", &recipe.worldSize, 1.0f, 1.0f, 1000000.0f, "%.2f");
+    ImGui::DragFloat("Chunk Size", &recipe.chunkSize, 1.0f, 0.125f, 1000000.0f, "%.2f");
+    std::string seedText = std::to_string(recipe.seed);
+    if (inputString("Recipe Seed", seedText, 32)) {
+        try { recipe.seed = std::stoull(seedText); } catch (...) {}
+    }
+    ImGui::TextDisabled("Layers: %zu | Objects: %zu | Assets: %zu | Required features: %zu",
+                        recipe.dynamicLayers.size(), recipe.objects.size(),
+                        recipe.assets.assets.size(), recipe.requiredFeatures.size());
+    if (!featuresLoaded_) {
+        featuresBuffer_.clear();
+        for (size_t i = 0; i < recipe.requiredFeatures.size(); ++i) {
+            if (i) featuresBuffer_ += ", ";
+            featuresBuffer_ += recipe.requiredFeatures[i];
+        }
+        featuresLoaded_ = true;
+    }
+    if (inputString("Required Features (comma separated)", featuresBuffer_, 512)) {
+        recipe.requiredFeatures.clear();
+        size_t start = 0;
+        while (start <= featuresBuffer_.size()) {
+            size_t comma = featuresBuffer_.find(',', start);
+            std::string item = featuresBuffer_.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+            const size_t first = item.find_first_not_of(" \t");
+            const size_t last = item.find_last_not_of(" \t");
+            if (first != std::string::npos)
+                recipe.requiredFeatures.push_back(item.substr(first, last - first + 1));
+            if (comma == std::string::npos) break;
+            start = comma + 1;
+        }
+    }
+    const char* blockNames[] = {"sceneConfiguration", "terrainConfiguration", "initialEnvironment",
+                                "proceduralSeeds", "materials", "dependencyVersions"};
+    if (ImGui::Combo("Recipe Block", &recipeBlockIndex_, blockNames, 6)) {
+        recipeBufferLoaded_ = false;
+    }
+    auto blockAt = [&]() -> geojson::Value& {
+        switch (recipeBlockIndex_) {
+            case 0: return recipe.sceneConfiguration;
+            case 1: return recipe.terrainConfiguration;
+            case 2: return recipe.initialEnvironment;
+            case 3: return recipe.proceduralSeeds;
+            case 4: return recipe.materials;
+            default: return recipe.dependencyVersions;
+        }
+    };
+    if (!recipeBufferLoaded_) {
+        recipeBlockBuffer_ = animationJsonString(blockAt());
+        recipeBufferLoaded_ = true;
+    }
+    std::vector<char> buf(std::max<size_t>(4096, recipeBlockBuffer_.size() + 256), 0);
+    std::memcpy(buf.data(), recipeBlockBuffer_.data(),
+                std::min(recipeBlockBuffer_.size(), buf.size() - 1));
+    if (ImGui::InputTextMultiline("Recipe Block JSON", buf.data(), buf.size(), ImVec2(-1.0f, 110.0f))) {
+        recipeBlockBuffer_ = buf.data();
+    }
+    if (ImGui::Button("Apply Recipe Block JSON")) {
+        geojson::Value parsed = animationJsonParseOrNull(recipeBlockBuffer_);
+        if (!parsed.isObject()) {
+            localStatus_ = "Recipe block JSON must be an object";
+            localStatusError_ = true;
+        } else {
+            blockAt() = parsed;
+            localStatus_ = "Updated scene recipe block";
+            localStatusError_ = false;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Validate Recipe")) {
+        std::string err;
+        if (recipe.validate(&err)) {
+            localStatus_ = "Scene recipe valid (no octree/GPU payload)";
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Recipe invalid: " + err;
+            localStatusError_ = true;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Rebuild From Recipe")) {
+        std::string err;
+        if (controller_->rebuildFromRecipe(&err)) {
+            localStatus_ = "Rebuilt scene from recipe";
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Rebuild failed: " + err;
+            localStatusError_ = true;
+        }
+    }
+    if (!recipe.assets.assets.empty()) {
+        ImGui::SeparatorText("Asset Manifest");
+        for (const AnimationAsset& asset : recipe.assets.assets) {
+            ImGui::BulletText("%s  [%s]  %s%s", asset.key.c_str(), asset.type.c_str(),
+                              asset.path.empty() ? "(procedural)" : asset.path.c_str(),
+                              asset.required ? "  *required" : "");
+        }
+    }
+    ImGui::EndDisabled();
+}
+
+void AnimationStudioWidget::renderActionLogSection(bool locked) {
+    if (!ImGui::CollapsingHeader("Action Log (Commands)", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    AnimationProject& project = controller_->project();
+    AnimationCommandLog& log = project.commandLog;
+    static const AnimationCommandRegistry registry = AnimationCommandRegistry::withBuiltins();
+    ImGui::BeginDisabled(locked);
+
+    int recMode = static_cast<int>(controller_->recordingMode());
+    const char* recNames[] = {"disabled", "user_operations", "all_scene_operations"};
+    if (ImGui::Combo("Recording Mode", &recMode, recNames, 3))
+        controller_->setRecordingMode(static_cast<AnimationRecordingMode>(recMode));
+    ImGui::TextDisabled("%s", controller_->runtimeStatus().c_str());
+
+    inputString("Search Actions", actionSearch_, 128);
+    ImGui::SameLine();
+    inputString("Target Filter", actionTargetFilter_, 96);
+    ImGui::SameLine();
+    inputString("Group Filter", actionGroupFilter_, 96);
+    const std::vector<std::string> types = registry.types();
+    std::vector<const char*> typeItems;
+    typeItems.push_back("All Types");
+    for (const std::string& t : types) typeItems.push_back(t.c_str());
+    actionTypeFilter_ = std::clamp(actionTypeFilter_, 0, static_cast<int>(types.size()));
+    ImGui::Combo("Type Filter", &actionTypeFilter_, typeItems.data(), static_cast<int>(typeItems.size()));
+    const std::vector<std::string> categories = registry.categories();
+    std::vector<const char*> categoryItems;
+    categoryItems.push_back("All Categories");
+    for (const std::string& category : categories) categoryItems.push_back(category.c_str());
+    actionCategoryFilter_ = std::clamp(actionCategoryFilter_, 0, static_cast<int>(categories.size()));
+    ImGui::Combo("Category Filter", &actionCategoryFilter_, categoryItems.data(),
+                 static_cast<int>(categoryItems.size()));
+
+    auto lower = [](std::string v) {
+        std::transform(v.begin(), v.end(), v.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return v;
+    };
+    const std::string needle = lower(actionSearch_);
+    auto matches = [&](const AnimationCommand& c) {
+        if (actionTypeFilter_ > 0 && c.type != types[static_cast<size_t>(actionTypeFilter_ - 1)]) return false;
+        if (actionCategoryFilter_ > 0) {
+            const auto* entry = registry.find(c.type);
+            if (!entry || entry->category != categories[static_cast<size_t>(actionCategoryFilter_ - 1)])
+                return false;
+        }
+        if (!actionTargetFilter_.empty() && c.target.find(actionTargetFilter_) == std::string::npos) return false;
+        if (!actionGroupFilter_.empty() && c.group.find(actionGroupFilter_) == std::string::npos) return false;
+        if (!needle.empty()) {
+            const std::string hay = lower(c.id + " " + c.type + " " + c.target + " " +
+                                          c.description + " " + c.group);
+            if (hay.find(needle) == std::string::npos) return false;
+        }
+        return true;
+    };
+    auto isSelected = [&](const std::string& id) {
+        return std::find(selectedActionIds_.begin(), selectedActionIds_.end(), id) != selectedActionIds_.end();
+    };
+    auto toggleSelected = [&](const std::string& id, bool additive) {
+        auto it = std::find(selectedActionIds_.begin(), selectedActionIds_.end(), id);
+        if (it != selectedActionIds_.end()) {
+            selectedActionIds_.erase(it);
+            return;
+        }
+        if (!additive) selectedActionIds_.clear();
+        selectedActionIds_.push_back(id);
+        actionInspectId_ = id;
+        actionEditLoaded_ = false;
+    };
+    auto rebuildAndSeek = [&]() -> bool {
+        const int64_t frame = controller_->clock().frame();
+        std::string err;
+        if (!controller_->rebuildFromRecipe(&err)) {
+            localStatus_ = "Rebuild failed: " + err;
+            localStatusError_ = true;
+            return false;
+        }
+        if (!controller_->seekToFrameDeterministic(frame, &err)) {
+            localStatus_ = "Seek failed: " + err;
+            localStatusError_ = true;
+            return false;
+        }
+        controller_->setCurrentFrame(frame);
+        localStatus_ = "Action log updated and rebuilt";
+        localStatusError_ = false;
+        return true;
+    };
+
+    // Structural actions on multi-selection.
+    if (ImGui::Button("Select All Visible")) {
+        for (const AnimationCommand& c : log.commands)
+            if (matches(c) && !isSelected(c.id)) selectedActionIds_.push_back(c.id);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear Selection")) selectedActionIds_.clear();
+    ImGui::SameLine();
+    if (ImGui::Button("Duplicate") && !selectedActionIds_.empty()) {
+        for (const std::string& id : selectedActionIds_) {
+            std::string newId, err;
+            if (!log.duplicate(id, &newId, &err)) {
+                localStatus_ = "Duplicate failed: " + err;
+                localStatusError_ = true;
+                break;
+            }
+        }
+        selectedActionIds_.clear();
+        rebuildAndSeek();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Delete Selected") && !selectedActionIds_.empty()) {
+        for (const std::string& id : selectedActionIds_) log.remove(id);
+        selectedActionIds_.clear();
+        rebuildAndSeek();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Enable") && !selectedActionIds_.empty()) {
+        for (const std::string& id : selectedActionIds_) log.setEnabled(id, true);
+        rebuildAndSeek();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Disable") && !selectedActionIds_.empty()) {
+        for (const std::string& id : selectedActionIds_) log.setEnabled(id, false);
+        rebuildAndSeek();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Move Up")) {
+        for (const std::string& id : selectedActionIds_) {
+            const int idx = log.indexOf(id);
+            if (idx > 0 && log.commands[static_cast<size_t>(idx)].timeSeconds ==
+                          log.commands[static_cast<size_t>(idx - 1)].timeSeconds)
+                log.moveToIndex(id, idx - 1);
+        }
+        rebuildAndSeek();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Move Down")) {
+        const std::vector<std::string> ordered = log.idsInOrder();
+        for (auto it = ordered.rbegin(); it != ordered.rend(); ++it) {
+            if (!isSelected(*it)) continue;
+            const int idx = log.indexOf(*it);
+            if (idx >= 0 && idx + 1 < static_cast<int>(log.commands.size()) &&
+                log.commands[static_cast<size_t>(idx)].timeSeconds ==
+                log.commands[static_cast<size_t>(idx + 1)].timeSeconds)
+                log.moveToIndex(*it, idx + 1);
+        }
+        rebuildAndSeek();
+    }
+    inputString("Group To Set", actionGroupValue_, 64);
+    ImGui::SameLine();
+    if (ImGui::Button("Set Group") && !selectedActionIds_.empty()) {
+        for (const std::string& id : selectedActionIds_)
+            if (AnimationCommand* c = log.find(id)) c->group = actionGroupValue_;
+        rebuildAndSeek();
+    }
+
+    ImGui::SeparatorText("Commands (chronological: time, sequence, id)");
+    if (ImGui::BeginChild("ActionLogList", ImVec2(0.0f, 210.0f), ImGuiChildFlags_Borders)) {
+        for (size_t i = 0; i < log.commands.size(); ++i) {
+            AnimationCommand& c = log.commands[i];
+            if (!matches(c)) continue;
+            ImGui::PushID(static_cast<int>(i));
+            bool selected = isSelected(c.id);
+            if (ImGui::Checkbox("##sel", &selected)) {
+                if (selected) { if (!isSelected(c.id)) selectedActionIds_.push_back(c.id); actionInspectId_ = c.id; actionEditLoaded_ = false; }
+                else selectedActionIds_.erase(std::remove(selectedActionIds_.begin(), selectedActionIds_.end(), c.id), selectedActionIds_.end());
+            }
+            ImGui::SameLine();
+            ImGui::Text("%s  %7.3fs/f%-4lld  %-22s  %-18s  [%s]%s%s",
+                        c.enabled ? "ON " : "off", c.timeSeconds,
+                        static_cast<long long>(c.frameIndex), c.type.c_str(),
+                        c.target.c_str(), animationCommandStatusName(c.status),
+                        c.group.empty() ? "" : "  {", c.group.empty() ? "" : (c.group + "}").c_str());
+            if (ImGui::IsItemClicked()) toggleSelected(c.id, ImGui::GetIO().KeyCtrl);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Inspect")) {
+                actionInspectId_ = c.id;
+                actionEditLoaded_ = false;
+                if (!isSelected(c.id)) { selectedActionIds_.clear(); selectedActionIds_.push_back(c.id); }
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Jump")) {
+                const int64_t frame = c.frameIndex;
+                controller_->setCurrentFrame(frame);
+                localStatus_ = "Jumped to frame " + std::to_string(frame) + " (" + c.id + ")";
+                localStatusError_ = false;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Execute")) {
+                const AnimationCommand copy = c;
+                std::string err;
+                if (controller_->executeAnimationCommand(copy, &err)) {
+                    localStatus_ = "Executed " + copy.id;
+                    localStatusError_ = false;
+                } else {
+                    localStatus_ = "Execute failed: " + err;
+                    localStatusError_ = true;
+                }
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+
+    if (!actionInspectId_.empty()) {
+        if (const AnimationCommand* c = log.find(actionInspectId_)) {
+            ImGui::SeparatorText("Inspect / Edit Command");
+            ImGui::Text("ID: %s | Type: %s | Schema: v%u", c->id.c_str(), c->type.c_str(), c->schemaVersion);
+            ImGui::Text("Time: %.6f s | Frame: %lld | Sequence: %llu | Seed: %llu",
+                        c->timeSeconds, static_cast<long long>(c->frameIndex),
+                        static_cast<unsigned long long>(c->sequence),
+                        static_cast<unsigned long long>(c->randomSeed));
+            ImGui::Text("Target: %s | Group: %s | Recorded: %s | Enabled: %s",
+                        c->target.c_str(), c->group.c_str(), c->recorded ? "yes" : "no",
+                        c->enabled ? "yes" : "no");
+            ImGui::Text("Status: %s", animationCommandStatusName(c->status));
+            if (!c->description.empty()) ImGui::Text("Description: %s", c->description.c_str());
+            if (!c->dependencies.empty()) {
+                std::string deps;
+                for (const std::string& d : c->dependencies) { if (!deps.empty()) deps += ", "; deps += d; }
+                ImGui::Text("Dependencies: %s", deps.c_str());
+            }
+            if (!c->validationInfo.empty()) ImGui::TextDisabled("Validation: %s", c->validationInfo.c_str());
+            if (!c->error.empty())
+                ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Error: %s", c->error.c_str());
+            if (!actionEditLoaded_ || actionEditId_ != c->id) {
+                actionEditBuffer_ = animationJsonString(c->parameters);
+                actionEditId_ = c->id;
+                actionEditLoaded_ = true;
+            }
+            std::vector<char> editBuf(std::max<size_t>(2048, actionEditBuffer_.size() + 128), 0);
+            std::memcpy(editBuf.data(), actionEditBuffer_.data(),
+                        std::min(actionEditBuffer_.size(), editBuf.size() - 1));
+            if (ImGui::InputTextMultiline("Parameters JSON##action", editBuf.data(), editBuf.size(),
+                                          ImVec2(-1.0f, 90.0f))) {
+                actionEditBuffer_ = editBuf.data();
+            }
+            if (ImGui::Button("Apply Command Edit")) {
+                geojson::Value parsed = animationJsonParseOrNull(actionEditBuffer_);
+                if (!parsed.isObject()) {
+                    localStatus_ = "Command parameters JSON must be an object";
+                    localStatusError_ = true;
+                } else {
+                    AnimationCommand updated = *c;
+                    updated.parameters = parsed;
+                    updated.status = AnimationCommandStatus::Pending;
+                    updated.error.clear();
+                    std::string err;
+                    if (!log.edit(updated.id, updated, &err)) {
+                        localStatus_ = "Edit failed: " + err;
+                        localStatusError_ = true;
+                    } else {
+                        rebuildAndSeek();
+                    }
+                }
+            }
+        }
+    }
+
+    ImGui::SeparatorText("Submit New Command");
+    const char* newTypeItems[256];
+    const int typeCount = std::min<int>(static_cast<int>(types.size()), 256);
+    for (int i = 0; i < typeCount; ++i) newTypeItems[i] = types[static_cast<size_t>(i)].c_str();
+    int newTypeIdx = 0;
+    for (int i = 0; i < typeCount; ++i) if (newCommandType_ == types[static_cast<size_t>(i)]) newTypeIdx = i;
+    if (ImGui::BeginCombo("New Command Type", newCommandType_.c_str())) {
+        for (int i = 0; i < typeCount; ++i) {
+            if (ImGui::Selectable(newTypeItems[i], i == newTypeIdx))
+                newCommandType_ = types[static_cast<size_t>(i)];
+        }
+        ImGui::EndCombo();
+    }
+    inputString("Command Target", newCommandTarget_, 96);
+    inputDouble("Command Time (s)", newCommandTime_, 0.05, 0.0, 100000.0, "%.3f");
+    inputDouble("Command Frame", newCommandFrame_, 1.0, 0.0, 1000000.0, "%.0f");
+    inputString("Command Parameters JSON", newCommandParams_, 512);
+    if (ImGui::Button("Submit Command")) {
+        geojson::Value params = animationJsonParseOrNull(newCommandParams_);
+        if (!params.isObject()) {
+            localStatus_ = "Command parameters must be a JSON object";
+            localStatusError_ = true;
+        } else {
+            AnimationCommand cmd;
+            cmd.type = newCommandType_;
+            cmd.target = newCommandTarget_;
+            cmd.timeSeconds = newCommandTime_;
+            cmd.frameIndex = static_cast<int64_t>(std::llround(newCommandFrame_));
+            cmd.parameters = params;
+            std::string err;
+            if (controller_->submitAnimationCommand(std::move(cmd), &err)) {
+                localStatus_ = "Submitted command " + newCommandType_;
+                localStatusError_ = false;
+            } else {
+                localStatus_ = "Submit failed: " + err;
+                localStatusError_ = true;
+            }
+        }
+    }
     ImGui::EndDisabled();
 }
 
@@ -407,6 +899,23 @@ void AnimationStudioWidget::renderPlaybackSection(bool locked) {
                 clock.duration(), static_cast<long long>(frameCount),
                 controller_->previewEnabled() ? "Preview (deterministic time)" : "Real-time setup");
 
+    double speed = clock.playbackRate();
+    if (inputDouble("Playback Speed", speed, 0.1, 0.05, 16.0, "%.2f"))
+        clock.setPlaybackRate(speed);
+    ImGui::SameLine();
+    ImGui::Text("Scrub (frame/time)");
+    ImGui::SameLine();
+    int scrub = frameInt;
+    if (ImGui::SliderInt("Scrub##frame", &scrub, 0, maxFrame))
+        controller_->setCurrentFrame(scrub);
+    if (inputDouble("Go To Time (s)", scrubTime_, 0.05, 0.0,
+                    std::max(0.0, clock.duration()), "%.3f")) {
+        const int64_t targetFrame = clock.frameForTime(scrubTime_);
+        controller_->setCurrentFrame(targetFrame);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Restart")) { controller_->stop(); controller_->setCurrentFrame(0); }
+    ImGui::SameLine();
     if (ImGui::Button("|< First")) controller_->goToFirstFrame();
     ImGui::SameLine();
     if (ImGui::Button("< Prev")) controller_->stepFrame(-1);
@@ -423,6 +932,76 @@ void AnimationStudioWidget::renderPlaybackSection(bool locked) {
     bool preview = controller_->previewEnabled();
     if (ImGui::Checkbox("Preview Animation (locks interactive editing)", &preview))
         controller_->setPreviewEnabled(preview);
+    ImGui::EndDisabled();
+}
+
+void AnimationStudioWidget::renderSimulationSection(bool locked) {
+    if (!ImGui::CollapsingHeader("Simulation Timeline", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    AnimationProject& project = controller_->project();
+    AnimationSimulationConfig& sim = project.simulation;
+    ImGui::BeginDisabled(locked);
+    inputDouble("Fixed Time Step (s, 0 = frame duration)", sim.fixedTimeStep, 0.001, 0.0, 1.0, "%.5f");
+    const double frameDuration = static_cast<double>(project.frameRateDenominator) /
+                                 static_cast<double>(std::max<int64_t>(1, project.frameRateNumerator));
+    ImGui::TextDisabled("Effective fixed step: %.6f s | seed: %llu",
+                        sim.effectiveFixedTimeStep(frameDuration),
+                        static_cast<unsigned long long>(sim.seed));
+    std::string seedText = std::to_string(sim.seed);
+    if (inputString("Simulation Seed", seedText, 32)) {
+        try { sim.seed = std::stoull(seedText); } catch (...) {}
+    }
+    ImGui::Checkbox("Deterministic Fixed Step", &sim.deterministic);
+    ImGui::SameLine();
+    ImGui::Checkbox("Enable Logical Checkpoints", &sim.checkpointsEnabled);
+    const char* blockNames[] = {"weather", "wind", "water", "clouds", "fog", "snow", "dayNight", "particles"};
+    if (ImGui::Combo("Simulation Block", &simulationBlockIndex_, blockNames, 8))
+        simulationBufferLoaded_ = false;
+    auto blockAt = [&]() -> geojson::Value& {
+        switch (simulationBlockIndex_) {
+            case 0: return sim.weather;
+            case 1: return sim.wind;
+            case 2: return sim.water;
+            case 3: return sim.clouds;
+            case 4: return sim.fog;
+            case 5: return sim.snow;
+            case 6: return sim.dayNight;
+            default: return sim.particles;
+        }
+    };
+    if (!simulationBufferLoaded_) {
+        simulationBlockBuffer_ = animationJsonString(blockAt());
+        simulationBufferLoaded_ = true;
+    }
+    std::vector<char> buf(std::max<size_t>(2048, simulationBlockBuffer_.size() + 128), 0);
+    std::memcpy(buf.data(), simulationBlockBuffer_.data(),
+                std::min(simulationBlockBuffer_.size(), buf.size() - 1));
+    if (ImGui::InputTextMultiline("Simulation Block JSON", buf.data(), buf.size(), ImVec2(-1.0f, 90.0f)))
+        simulationBlockBuffer_ = buf.data();
+    if (ImGui::Button("Apply Simulation Block JSON")) {
+        geojson::Value parsed = animationJsonParseOrNull(simulationBlockBuffer_);
+        if (!parsed.isObject()) {
+            localStatus_ = "Simulation block JSON must be an object";
+            localStatusError_ = true;
+        } else {
+            blockAt() = parsed;
+            localStatus_ = "Updated simulation block";
+            localStatusError_ = false;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Validate Simulation")) {
+        std::string err;
+        if (sim.validate(&err)) { localStatus_ = "Simulation config valid"; localStatusError_ = false; }
+        else { localStatus_ = "Simulation invalid: " + err; localStatusError_ = true; }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Restart Simulation Timeline")) {
+        controller_->stop();
+        controller_->setCurrentFrame(0);
+        localStatus_ = "Simulation timeline restarted";
+        localStatusError_ = false;
+    }
+    ImGui::TextDisabled("Weather/wind/water/cloud/fog/snow/day-night advance only by fixed steps and recorded seed.");
     ImGui::EndDisabled();
 }
 
@@ -812,6 +1391,39 @@ void AnimationStudioWidget::renderTrackInspectorSection(bool locked) {
             if (sel) ImGui::SetItemDefaultFocus();
         }
         ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(locked);
+    if (track.targetId.empty()) track.targetId = track.propertyId;
+    inputString("Stable Target ID", track.targetId, 128);
+    ImGui::TextDisabled("Value type: %s | Effective target: %s",
+                        animationValueTypeName(track.valueType), track.effectiveTarget().c_str());
+    int extrap = static_cast<int>(track.extrapolation);
+    const char* extrapNames[] = {"Hold", "Linear", "Loop", "Ping-Pong"};
+    if (ImGui::Combo("Extrapolation", &extrap, extrapNames, 4))
+        track.extrapolation = static_cast<AnimationExtrapolationMode>(std::clamp(extrap, 0, 3));
+    if (ImGui::Button("Add Clamp Constraint [0,1]")) {
+        AnimationTrackConstraint c;
+        c.type = "clamp";
+        geojson::Value minV; minV.type = geojson::Value::Type::Number; minV.number = 0.0;
+        geojson::Value maxV; maxV.type = geojson::Value::Type::Number; maxV.number = 1.0;
+        animationJsonSetMember(c.parameters, "min", minV);
+        animationJsonSetMember(c.parameters, "max", maxV);
+        track.constraints.push_back(std::move(c));
+    }
+    for (int ci = 0; ci < static_cast<int>(track.constraints.size()); ++ci) {
+        ImGui::PushID(ci);
+        AnimationTrackConstraint& c = track.constraints[static_cast<size_t>(ci)];
+        ImGui::Checkbox("Enabled##constraint", &c.enabled);
+        ImGui::SameLine();
+        ImGui::Text("%s  %s", c.type.c_str(), animationJsonString(c.parameters).c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Remove##constraint")) {
+            track.constraints.erase(track.constraints.begin() + ci);
+            ImGui::PopID();
+            break;
+        }
+        ImGui::PopID();
     }
     ImGui::EndDisabled();
 

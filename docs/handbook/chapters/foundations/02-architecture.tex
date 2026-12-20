@@ -114,6 +114,35 @@ LaTeX handbook, reports and project markdown specifications; \fpath{logs/} holds
 \bottomrule
 \end{longtable}
 
+\section{Command-driven Animation Lab}
+
+The Animation Studio project is a deterministic executable document rather
+than a scene cache. Its five layers are separated in Vulkan-free tier-0
+\fpath{src/core/animation/}: the \emph{Scene Recipe} describes initial scene
+configuration, bounds, terrain/procedural seeds, environment, layers/objects/
+materials, required features, dependency versions and assets without any
+octree/topology/GPU payload; the \emph{Command Log} stores first-class
+serializable commands ordered by $(t,\text{sequence},id)$ with validation,
+dependency DAG, lifecycle and seeds; \emph{Animation Tracks} hold continuous
+properties with stable targets, interpolation, extrapolation and constraints;
+the \emph{Simulation Timeline} advances fixed deterministic weather/wind/water/
+cloud/fog/snow/day-night state from a recorded seed; and existing
+\code{RenderSettings} provides \emph{Render Configuration}.
+
+\code{AnimationCommandRegistry} maps command types to validation, migration
+and execution through the \code{AnimationSceneHost} interface.
+\code{AnimationCpuSceneHost} is the deterministic logical host used by tests
+and headless replay; \code{AnimationAppSceneHost} maps commands to \code{MyApp}
+live settings, stable-id brush records and the existing octree brush apply
+helper. \code{AnimationCommandRuntime} executes each command once at its
+boundary, resets/replays deterministically for backward/forward seeks, advances
+fixed-step simulation, rebuilds for undo/redo and captures logical-only
+checkpoints. Project format 2 (\code{.vkanim}, \code{vulkan-animation})
+preserves version-1 \code{vulkan-engine-animation-project} reads through
+migration and supports referenced and portable asset export. The architecture
+report is \fpath{docs/animation_lab_command_architecture.tex}; the
+specification is \fpath{docs/specs/animation-project.md}.
+
 \section{Ownership and invariants}
 
 The architecture is built from four kinds of objects:

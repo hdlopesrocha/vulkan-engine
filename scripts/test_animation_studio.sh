@@ -31,7 +31,7 @@ for arg in "$@"; do
     esac
 done
 
-mkdir -p logs/animation-studio
+mkdir -p logs/animation-studio logs/animation-command-lab
 OUT_DIR="${TMPDIR:-/tmp}"
 CORE_SRCS=(
     src/core/io/JsonWriter.cpp
@@ -44,6 +44,30 @@ CORE_SRCS=(
     src/core/animation/AnimationSequence.cpp
     src/core/animation/CameraPresetFactory.cpp
     src/core/animation/AnimationProject.cpp
+    src/core/animation/AnimationJson.cpp
+    src/core/animation/AnimationCommandStatus.cpp
+    src/core/animation/AnimationRecordingMode.cpp
+    src/core/animation/AnimationExtrapolationMode.cpp
+    src/core/animation/AnimationCommand.cpp
+    src/core/animation/AnimationAsset.cpp
+    src/core/animation/AnimationAssetManifest.cpp
+    src/core/animation/AnimationSceneRecipe.cpp
+    src/core/animation/AnimationSimulationConfig.cpp
+    src/core/animation/AnimationSimulationState.cpp
+    src/core/animation/AnimationSimulationRuntime.cpp
+    src/core/animation/AnimationCommandLog.cpp
+    src/core/animation/AnimationCommandRegistry.cpp
+    src/core/animation/AnimationCpuSceneHost.cpp
+    src/core/animation/AnimationLogicalCheckpoint.cpp
+    src/core/animation/AnimationCommandRuntime.cpp
+)
+COMMAND_SRCS=(
+    src/geometry/sdf/composition/BrushEntryJson.cpp
+    src/geometry/sdf/composition/CompositeBrush.cpp
+    src/commands/animation/AnimationCommandFactory.cpp
+    src/core/commands/CommandManager.cpp
+    src/core/events/EventManager.cpp
+    src/app/commands/CommandRouter.cpp
 )
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
@@ -56,7 +80,39 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/animation_project_test.cpp \
     "${CORE_SRCS[@]}" \
     -o "$OUT_DIR/animation_project_test"
-"$OUT_DIR/animation_project_test" | tee logs/animation-studio/animation_project_test.log
+"$OUT_DIR/animation_project_test" | tee logs/animation-command-lab/animation_project_test.log
+
+g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. -Ithird_party \
+    tests/animation_command_test.cpp \
+    "${CORE_SRCS[@]}" "${COMMAND_SRCS[@]}" \
+    -o "$OUT_DIR/animation_command_test"
+"$OUT_DIR/animation_command_test" | tee logs/animation-command-lab/animation_command_test.log
+
+g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+    tests/animation_weather_test.cpp \
+    src/world/weather/WeatherSystem.cpp \
+    src/world/weather/WeatherState.cpp \
+    src/world/weather/WeatherPreset.cpp \
+    src/world/weather/WeatherSeason.cpp \
+    src/world/weather/WeatherTimeOfDay.cpp \
+    src/world/weather/SnowSettings.cpp \
+    src/world/weather/DustSettings.cpp \
+    src/world/weather/StarSettings.cpp \
+    src/world/weather/NightSettings.cpp \
+    src/world/weather/MoonSettings.cpp \
+    src/world/weather/AuroraSettings.cpp \
+    src/world/lighting/LightCollection.cpp \
+    src/world/lighting/Light.cpp \
+    src/world/lighting/DirectionalLight.cpp \
+    src/world/lighting/PointLight.cpp \
+    src/core/io/JsonWriter.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/animation/AnimationJson.cpp \
+    src/core/animation/AnimationSimulationConfig.cpp \
+    src/core/animation/AnimationSimulationState.cpp \
+    src/core/animation/AnimationSimulationRuntime.cpp \
+    -o "$OUT_DIR/animation_weather_test"
+"$OUT_DIR/animation_weather_test" | tee logs/animation-command-lab/animation_weather_test.log
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/animation_offline_test.cpp \
@@ -112,6 +168,7 @@ PY
 
 common_env() {
     env VULKAN_TEST_SCENE=1 VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 \
+        VULKAN_GRAPHICS_QUALITY=maximum \
         VULKAN_ANIMATION_WIDTH=320 VULKAN_ANIMATION_HEIGHT=180 "$@"
 }
 
@@ -138,6 +195,7 @@ run_autotest() {
 run_video_autotest() {
     local log="$1"; shift
     (cd "$RUN_CWD" && env VULKAN_TEST_SCENE=1 VULKAN_HIDE_UI=1 \
+        VULKAN_GRAPHICS_QUALITY=maximum \
         VULKAN_TEST_SHAPE=70 VULKAN_TEST_SCENE_CLEAN=1 \
         VULKAN_ANIMATION_WIDTH=320 VULKAN_ANIMATION_HEIGHT=180 \
         "$@" timeout 900 "$APP_ABS" > "$log" 2>&1)
@@ -488,6 +546,230 @@ m = json.load(open(sys.argv[1]))
 assert m["completedFrames"] == 3, m
 assert sorted(e["frame"] for e in m["frames"]) == [0, 1, 2], m
 print("ok: resume skipped completed frames and finished all 3")
+PYCHECK
+
+echo
+echo "=== GPU: recipe/command .vkanim rebuild + repeated deterministic MP4 (Maximum) ==="
+VKANIM_DIR="${LOG_DIR}/gpu_vkanim"
+rm -rf "$VKANIM_DIR"; mkdir -p "$VKANIM_DIR"
+python3 - "$VKANIM_DIR/acceptance.vkanim" <<'PYGEN'
+import json, sys
+target = {
+    "sdfType": 6, "scale": [300, 100, 300], "translate": [0, 0, 0],
+    "yaw": 0, "pitch": 0, "roll": 0, "rot": [1, 0, 0, 0], "minSize": 16,
+    "capsuleA": [0, -1, 0], "capsuleB": [0, 1, 0], "capsuleRadius": 0.5,
+    "torusRadii": [0.5, 0.25], "taperedCylinderRadii": [0.25, 0.5],
+    "taperedCapsuleRadii": [0.5, 0.25], "prismSides": 6, "prismRadius": 1,
+    "prismHalfDepth": 1, "sweepMode": False, "previousTranslate": [0, 0, 0],
+    "svgPath": "assets/svg/test_logo.svg", "svgTintFromFill": True,
+}
+entry = {
+    "schemaVersion": 1, "sdfType": 0, "brushMode": 0, "targetLayer": 0,
+    "materialIndex": 0, "textureMixerId": -1, "textureMixerBrush": -1,
+    "textureMixerBlend": 0.5, "scale": [120, 120, 120],
+    "translate": [0, 0, 0], "yaw": 0, "pitch": 0, "roll": 0,
+    "rot": [1, 0, 0, 0], "snapTranslation": [0, 0, 0],
+    "surfaceNormal": [0, 1, 0], "minSize": 16, "useEffect": True,
+    "effectType": 2, "effectAmplitude": 12, "effectFrequency": 0.01,
+    "effectThreshold": 0.1, "effectCellSize": 64, "effectBrightness": 0,
+    "effectContrast": 1, "capsuleA": [0, -1, 0], "capsuleB": [0, 1, 0],
+    "capsuleRadius": 0.5, "torusRadii": [0.5, 0.25],
+    "taperedCylinderRadii": [0.25, 0.5], "taperedCapsuleRadii": [0.5, 0.25],
+    "prismSides": 6, "prismRadius": 1, "prismHalfDepth": 1,
+    "sweepMode": False, "previousTranslate": [0, 0, 0],
+    "useSecondarySdf": True, "secondarySdfType": 2,
+    "secondarySdfOperation": "displace", "secondarySdfDisplacement": 4,
+    "secondarySdfRepeat": 32, "secondarySdfSegmentTime": 0,
+    "secondarySdfVelocity": [0, 1, 0], "secondarySdfIntensity": 1,
+    "secondarySdfRadius": 8, "secondarySdfHeight": 16,
+    "secondarySdfTopRadius": 0, "secondarySdfVariation": 0,
+    "secondarySdfAxis": [0, 1, 0], "secondarySdfAxisMode": 0,
+    "secondarySdfCaps": True, "secondarySdfTargetType": 0,
+    "secondarySdfBlend": 0, "secondarySdfBlendEasing": 1,
+    "secondarySdfBlendRamp": 0, "secondarySdfBlendRampOffset": 0,
+    "secondarySdfBlendRampLength": 0, "secondarySdfTargetRadius": 8,
+    "secondarySdfTargetHeight": 16, "secondarySdfTargetTopRadius": 0,
+    "renderEnabled": True, "opacity": 0.5, "hsv": [30, 0.7, 0.85],
+    "svgPath": "assets/svg/test_logo.svg", "svgTintFromFill": True,
+    "useInterpolation": False, "interpolationFactor": 0.5,
+    "interpolationTarget": target, "useComposite": False,
+    "composite": {"primitives": [], "operations": [],
+                  "root": {"index": 0, "isOperation": False}, "hasRoot": False},
+}
+def cmd(cid, typ, time, frame, seq, target_id, params, deps=(), desc="", group="Scene"):
+    return {"id": cid, "type": typ, "schemaVersion": 1, "time": time,
+            "frame": frame, "sequence": seq, "target": target_id,
+            "parameters": params, "dependencies": list(deps),
+            "randomSeed": "424242", "description": desc, "group": group,
+            "metadata": None, "enabled": True, "recorded": True,
+            "status": "pending", "error": "", "validation": ""}
+rs = {
+    "outputMode": "mp4", "imageFormat": "png", "videoCodec": "h264",
+    "streamingEncode": False, "keepImageSequence": True, "width": 320,
+    "height": 180, "qualityPreset": "Custom", "temporalSamples": 1,
+    "motionBlur": False, "shutterAngleDeg": 180.0, "frameRangeAll": True,
+    "frameStart": -1, "frameEnd": -1, "outputDirectory": "out",
+    "videoPath": "autotest.mp4", "manifestPath": "manifest.json",
+    "encoderQueueCapacity": 2, "readbackRingSize": 2, "resume": False,
+    "overwriteExisting": True, "cacheEnabled": False, "crf": 28,
+    "bitrateKbps": 0, "preset": "medium", "audioEnabled": False,
+    "audioBitrateKbps": 192, "debugPass": 0,
+    "overrideRaycastPixelSize": -1, "overrideSdfMaxSteps": -1,
+    "overrideSdfSmokeSamples": -1, "overrideShadowMaxSteps": -1,
+    "overrideVegetationRenderScalePercent": -1,
+    "overrideCloudRaymarchSteps": -1, "overrideCloudLightSteps": -1,
+    "overrideReflections": -1, "overrideRefractions": -1,
+    "overrideShadows": -1, "overrideClouds": -1, "overrideVegetation": -1,
+    "overrideRayMarching": -1,
+}
+key0 = {"time": 0.0, "value": {"type": "float", "components": [64], "raw": [64, 0, 0, 0]},
+        "interpolation": "inherit", "useCustomTangents": False,
+        "bezierIn": [0.333333, 0.333333], "bezierOut": [0.333333, 0.333333]}
+key1 = {"time": 0.1, "value": {"type": "float", "components": [50], "raw": [50, 0, 0, 0]},
+        "interpolation": "inherit", "useCustomTangents": False,
+        "bezierIn": [0.333333, 0.333333], "bezierOut": [0.333333, 0.333333]}
+proj = {
+    "format": "vulkan-animation",
+    "compatibilityFormat": "vulkan-engine-animation-project",
+    "version": 2,
+    "metadata": {"name": "Command Acceptance", "description": "repeatable vkanim",
+                 "engineVersion": "0.1.0", "createdUtc": ""},
+    "name": "Command Acceptance",
+    "scene": {"path": "", "title": "Command Recipe", "contentVersion": "0"},
+    "timeline": {"frameRate": {"numerator": 30, "denominator": 1, "value": 30.0},
+                 "duration": 0.1, "looping": False},
+    "frameRate": {"numerator": 30, "denominator": 1, "value": 30.0},
+    "duration": 0.1, "looping": False,
+    "resolution": {"width": 320, "height": 180},
+    "renderSettings": rs, "activeSequence": 0,
+    "sceneRecipe": {
+        "sceneType": "empty", "sceneName": "Command Recipe",
+        "worldSize": 512, "chunkSize": 64, "seed": "424242",
+        "sceneConfiguration": {"description": "headless acceptance recipe"},
+        "terrainConfiguration": {"generator": "deterministic", "seed": 424242},
+        "initialEnvironment": {
+            "sky": {"warmth": 0.35, "horizonColor": [0.55, 0.65, 0.85],
+                    "zenithColor": [0.06, 0.16, 0.4]},
+            "clouds": {"lowCoverage": 0.65, "cloudTint": [0.9, 0.92, 1.0]},
+            "atmosphere": {"density": 0.00007, "distanceDensity": 0.000004},
+            "wind": {"speed": 0.9, "amplitude": 18},
+            "weather": {"preset": "PartlyCloudy", "season": "Summer",
+                        "timeOfDay": "Afternoon", "enabled": True},
+        },
+        "proceduralSeeds": {"terrain": 424242, "forest": 7},
+        "materials": {"sphere_mat": {"roughness": 0.4}},
+        "dynamicLayers": [{"layerId": "3", "name": "Details",
+                           "renderer": "Solid", "enabled": True}],
+        "objects": [], "assets": [],
+        "requiredFeatures": ["vulkan1.3", "dynamicRendering"],
+        "dependencyVersions": {"engine": "0.1.0"},
+    },
+    "commandLog": {
+        "schemaVersion": 1, "nextSequence": "5",
+        "commands": [
+            cmd("cmd_000001", "CreateBrush", 0.0, 0, 1, "brush_001",
+                {"brushId": "brush_001", "entry": entry}, desc="Create sphere brush", group="Brush"),
+            cmd("cmd_000002", "ApplyBrush", 0.0, 0, 2, "brush_001",
+                {"brushId": "brush_001", "entry": entry, "sweepStart": [0, 0, 0],
+                 "targetLayer": 0, "operation": 0, "seed": "777"},
+                deps=["cmd_000001"], desc="Stamp sphere once", group="Brush"),
+            cmd("cmd_000003", "ConfigureSky", 0.033333333333, 1, 3, "sky",
+                {"warmth": 0.5}, desc="Warm sky", group="Environment"),
+            cmd("cmd_000004", "SetWeatherPreset", 0.066666666666, 2, 4, "weather",
+                {"preset": "Overcast"}, desc="Overcast weather", group="Environment"),
+        ],
+    },
+    "simulation": {
+        "fixedTimeStep": 0.016666666666666666, "seed": "424242",
+        "deterministic": True, "checkpointsEnabled": True,
+        "weather": {"preset": "PartlyCloudy", "season": "Summer",
+                    "timeOfDay": "Afternoon", "variation": 0.04},
+        "wind": {"speed": 0.9, "amplitude": 18},
+        "water": {"waveAmplitude": 1.2}, "clouds": {"coverage": 0.55},
+        "fog": {"density": 0.00007}, "snow": {"amount": 0.0},
+        "dayNight": {"enabled": False, "secondsPerDay": 0.0}, "particles": {},
+    },
+    "sequences": [{
+        "name": "Acceptance", "duration": 0.1,
+        "camera": {"up": [0, 1, 0], "sensorHeightMm": 24,
+                   "defaultFocalLengthMm": 50, "defaultFovDegrees": 60,
+                   "useFocalLength": False, "lookAtTargetActive": False,
+                   "autoOrientAlongSpline": False, "bankInTurns": False,
+                   "bankStrength": 0, "showPath": False},
+        "renderSettings": rs, "transition": {"type": "cut", "duration": 0.0},
+        "tracks": [{"propertyId": "camera.fov", "targetId": "camera.fov",
+                    "displayName": "Camera FOV", "enabled": True,
+                    "valueType": "float", "defaultInterpolation": "linear",
+                    "extrapolation": "hold", "keyframes": [key0, key1],
+                    "modifiers": [], "constraints": []}],
+    }],
+    "audioTracks": [],
+}
+assert "octree" not in json.dumps(proj).lower()
+assert "topology" not in json.dumps(proj).lower()
+open(sys.argv[1], "w").write(json.dumps(proj, indent=2))
+PYGEN
+run_vkanim() {
+    local log="$1"; shift
+    (cd "$RUN_CWD" && env VULKAN_TEST_SCENE=1 VULKAN_HIDE_UI=1 \
+        VULKAN_GRAPHICS_QUALITY=maximum VULKAN_TEST_SHAPE=70 \
+        VULKAN_TEST_SCENE_CLEAN=1 VULKAN_ANIMATION_WIDTH=320 \
+        VULKAN_ANIMATION_HEIGHT=180 VULKAN_ANIMATION_AUTOTEST=vkanim \
+        VULKAN_ANIMATION_PROJECT="$VKANIM_DIR/acceptance.vkanim" \
+        "$@" timeout 900 "$APP_ABS" > "$log" 2>&1)
+    if grep -nE 'Validation Error|VUID-|DEVICE_LOST|device lost' "$log" >/dev/null; then
+        echo "FAIL: Vulkan validation/device-loss error in $log" >&2
+        grep -nE 'Validation Error|VUID-|DEVICE_LOST|device lost' "$log" | head >&2
+        exit 1
+    fi
+    if ! grep -q '\[AnimationStudioTest\] complete' "$log"; then
+        echo "FAIL: vkanim autotest did not finish in $log" >&2
+        tail -40 "$log" >&2
+        exit 1
+    fi
+    if grep -q '\[AnimationStudioTest\] complete.*failed=[1-9]' "$log"; then
+        echo "FAIL: vkanim autotest reported failed frames in $log" >&2
+        grep '\[AnimationStudioTest\] complete' "$log" | tail -2 >&2
+        exit 1
+    fi
+}
+run_vkanim "$VKANIM_DIR/run1.log" VULKAN_ANIMATION_OUTPUT="$VKANIM_DIR/run1"
+run_vkanim "$VKANIM_DIR/run2.log" VULKAN_ANIMATION_OUTPUT="$VKANIM_DIR/run2"
+[ -s "$VKANIM_DIR/run1/autotest.mp4" ] || { echo "FAIL: vkanim run1 MP4 missing" >&2; exit 1; }
+[ -s "$VKANIM_DIR/run2/autotest.mp4" ] || { echo "FAIL: vkanim run2 MP4 missing" >&2; exit 1; }
+ffprobe -v error -show_entries stream=codec_name,codec_type,width,height,r_frame_rate,nb_frames -of json "$VKANIM_DIR/run1/autotest.mp4" > "$VKANIM_DIR/probe.json"
+python3 - "$VKANIM_DIR/probe.json" "$VKANIM_DIR/run1/autotest.mp4" "$VKANIM_DIR/run2/autotest.mp4" "$VKANIM_DIR" <<'PYCHECK'
+import json, subprocess, sys
+streams = json.load(open(sys.argv[1]))["streams"]
+v = [s for s in streams if s["codec_type"] == "video"][0]
+assert v["codec_name"] == "h264" and v["width"] == 320 and v["height"] == 180, v
+assert v["r_frame_rate"] == "30/1" and int(v["nb_frames"]) == 3, v
+# Decode both repeated renders and compare frames within tolerance.
+import pathlib
+root = pathlib.Path(sys.argv[4])
+for run in ("run1", "run2"):
+    for frame in range(3):
+        out = root / run / f"decoded_{frame}.png"
+        subprocess.check_call(["ffmpeg", "-y", "-v", "error", "-i", sys.argv[2 if run == "run1" else 3],
+                               "-vf", f"select=eq(n\\,{frame})", "-vframes", "1", str(out)])
+for frame in range(3):
+    out = subprocess.check_output(["python3", "scripts/png_diff.py",
+                                   str(root / "run1" / f"decoded_{frame}.png"),
+                                   str(root / "run2" / f"decoded_{frame}.png")], text=True)
+    vals = dict(tok.split("=") for tok in out.split() if "=" in tok)
+    assert float(vals["mean"]) <= 0.05, (frame, out)
+    assert float(vals["differing"]) <= 0.5, (frame, out)
+print("ok: repeated .vkanim rebuild/render MP4 frames match within tolerance")
+PYCHECK
+python3 - "$VKANIM_DIR/acceptance.vkanim" <<'PYCHECK'
+import json, sys
+text = open(sys.argv[1]).read()
+doc = json.loads(text)
+assert doc["format"] == "vulkan-animation" and doc["version"] == 2
+for bad in ("octree", "topology", "childBlocks", "gpuBuffer"):
+    assert bad not in text, bad
+assert len(doc["commandLog"]["commands"]) == 4
+print("ok: acceptance .vkanim has recipe/log/simulation and no octree payload")
 PYCHECK
 
 echo

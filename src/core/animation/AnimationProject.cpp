@@ -8,6 +8,8 @@
 #include <numeric>
 #include <sstream>
 
+#include "src/core/animation/AnimationCommandRegistry.hpp"
+#include "src/core/animation/AnimationJson.hpp"
 #include "src/core/io/GeoJsonValue.hpp"
 #include "src/core/io/JsonWriter.hpp"
 
@@ -417,12 +419,35 @@ bool readModifier(const geojson::Value& node, AnimationModifier& m) {
     return true;
 }
 
+void writeConstraint(JsonWriter& w, const AnimationTrackConstraint& c) {
+    w.beginObject();
+    w.key("type"); w.string(c.type);
+    w.key("enabled"); w.boolean(c.enabled);
+    w.key("parameters");
+    animationWriteJson(w, c.parameters);
+    w.endObject();
+}
+
+bool readConstraint(const geojson::Value& node, AnimationTrackConstraint& out) {
+    if (!node.isObject()) return false;
+    if (const auto* v = node.find("type"); v && v->type == geojson::Value::Type::String)
+        out.type = v->string;
+    if (const auto* v = node.find("enabled"); v && v->type == geojson::Value::Type::Bool)
+        out.enabled = v->boolean;
+    if (const auto* v = node.find("parameters"); v && v->isObject())
+        out.parameters = *v;
+    return !out.type.empty();
+}
+
 void writeTrack(JsonWriter& w, const AnimationTrack& track) {
     w.beginObject();
     w.key("propertyId"); w.string(track.propertyId);
+    w.key("targetId"); w.string(track.effectiveTarget());
     w.key("displayName"); w.string(track.displayName);
     w.key("enabled"); w.boolean(track.enabled);
+    w.key("valueType"); w.string(animationValueTypeName(track.valueType));
     w.key("defaultInterpolation"); w.string(interpolationModeName(track.defaultInterpolation));
+    w.key("extrapolation"); w.string(animationExtrapolationModeName(track.extrapolation));
     w.key("keyframes");
     w.beginArray();
     for (const AnimationKeyframe& key : track.keyframes) writeKeyframe(w, key);
@@ -430,6 +455,10 @@ void writeTrack(JsonWriter& w, const AnimationTrack& track) {
     w.key("modifiers");
     w.beginArray();
     for (const AnimationModifier& modifier : track.modifiers) writeModifier(w, modifier);
+    w.endArray();
+    w.key("constraints");
+    w.beginArray();
+    for (const AnimationTrackConstraint& c : track.constraints) writeConstraint(w, c);
     w.endArray();
     w.endObject();
 }
@@ -445,10 +474,26 @@ bool readTrack(const geojson::Value& node, AnimationTrack& track, std::string* e
         if (error) *error = "track missing propertyId";
         return false;
     }
+    if (const auto* v = node.find("targetId"); v && v->type == geojson::Value::Type::String)
+        track.targetId = v->string;
     if (const auto* v = node.find("displayName"); v && v->type == geojson::Value::Type::String)
         track.displayName = v->string;
     if (const auto* v = node.find("enabled"); v && v->type == geojson::Value::Type::Bool)
         track.enabled = v->boolean;
+    if (const auto* v = node.find("valueType"); v && v->type == geojson::Value::Type::String) {
+        if (!parseValueType(v->string, track.valueType)) {
+            if (error) *error = "unknown track valueType: " + v->string;
+            return false;
+        }
+    }
+    if (const auto* v = node.find("extrapolation"); v && v->type == geojson::Value::Type::String) {
+        AnimationExtrapolationMode mode = AnimationExtrapolationMode::Hold;
+        if (!animationExtrapolationModeFromName(v->string.c_str(), mode)) {
+            if (error) *error = "unknown track extrapolation: " + v->string;
+            return false;
+        }
+        track.extrapolation = mode;
+    }
     if (const auto* v = node.find("defaultInterpolation");
         v && v->type == geojson::Value::Type::String) {
         InterpolationMode mode = InterpolationMode::Linear;
@@ -479,6 +524,19 @@ bool readTrack(const geojson::Value& node, AnimationTrack& track, std::string* e
             track.modifiers.push_back(modifier);
         }
     }
+    if (const auto* arr = node.find("constraints"); arr && arr->isArray()) {
+        for (const geojson::Value& cn : arr->array) {
+            AnimationTrackConstraint constraint;
+            if (!readConstraint(cn, constraint)) {
+                if (error) *error = "invalid track constraint";
+                return false;
+            }
+            track.constraints.push_back(std::move(constraint));
+        }
+    }
+    // Older v1 tracks lack valueType/targetId; infer from keyframes/id.
+    if (!node.find("valueType") && !track.keyframes.empty())
+        track.inferValueType();
     return true;
 }
 
@@ -668,25 +726,6 @@ const AnimationSequence& AnimationProject::activeSequence() const {
     return sequences[static_cast<size_t>(index)];
 }
 
-void AnimationProject::normalize() {
-    if (frameRateNumerator <= 0 || frameRateDenominator <= 0) {
-        frameRateNumerator = 30;
-        frameRateDenominator = 1;
-    }
-    const int64_t g = std::gcd(frameRateNumerator, frameRateDenominator);
-    frameRateNumerator /= g;
-    frameRateDenominator /= g;
-    if (!(durationSeconds > 0.0)) durationSeconds = 0.0;
-    for (AnimationSequence& seq : sequences) {
-        if (seq.name.empty()) seq.name = "Sequence";
-        if (!(seq.durationSeconds > 0.0)) seq.durationSeconds = 0.0;
-        for (AnimationTrack& track : seq.tracks) {
-            track.sortKeyframes();
-        }
-    }
-    if (sequences.empty()) ensureDefaultSequence();
-    activeSequenceIndex = std::clamp(activeSequenceIndex, 0, static_cast<int>(sequences.size()) - 1);
-}
 
 void AnimationProject::configureClock(AnimationClock& clock) const {
     clock.setFrameRateRational(frameRateNumerator, frameRateDenominator);
@@ -843,11 +882,169 @@ void AnimationProject::ensureDefaultSequence() {
     activeSequenceIndex = 0;
 }
 
+
+namespace {
+
+bool validateRenderSettings(const RenderSettings& s, std::string* error) {
+    auto fail = [&](const std::string& message) {
+        if (error) *error = message;
+        return false;
+    };
+    if (s.width == 0 || s.width > 16384 || s.height == 0 || s.height > 16384)
+        return fail("render settings resolution out of range");
+    if (s.temporalSamples < 1 || s.temporalSamples > 16)
+        return fail("render settings temporalSamples out of range (1..16)");
+    if (!std::isfinite(s.shutterAngleDeg) || s.shutterAngleDeg < 0.0f ||
+        s.shutterAngleDeg > 360.0f)
+        return fail("render settings shutter angle out of range (0..360)");
+    if (s.frameStart < -1 || s.frameEnd < -1)
+        return fail("render settings frame range invalid");
+    if (s.frameStart >= 0 && s.frameEnd >= 0 && s.frameEnd < s.frameStart)
+        return fail("render settings frameEnd precedes frameStart");
+    if (s.encoderQueueCapacity < 1 || s.readbackRingSize < 1 || s.readbackRingSize > 3)
+        return fail("render settings queue/ring capacity out of range");
+    if (s.crf < 0 || s.crf > 51 || s.bitrateKbps < 0)
+        return fail("render settings encoder quality out of range");
+    return true;
+}
+
+bool knownTopLevelKey(const std::string& key) {
+    static const char* keys[] = {
+        "format", "compatibilityFormat", "version", "metadata", "name",
+        "description", "engineVersion", "createdUtc", "scene", "timeline",
+        "frameRate", "duration", "looping", "resolution", "renderSettings",
+        "activeSequence", "sequences", "audioTracks", "sceneRecipe",
+        "commandLog", "simulation"
+    };
+    for (const char* known : keys) if (key == known) return true;
+    return false;
+}
+
+} // namespace
+
+void AnimationProject::normalize() {
+    if (frameRateNumerator <= 0 || frameRateDenominator <= 0) {
+        frameRateNumerator = 30;
+        frameRateDenominator = 1;
+    }
+    const int64_t g = std::gcd(frameRateNumerator, frameRateDenominator);
+    frameRateNumerator /= g;
+    frameRateDenominator /= g;
+    if (!(durationSeconds > 0.0)) durationSeconds = 0.0;
+    for (AnimationSequence& seq : sequences) {
+        if (seq.name.empty()) seq.name = "Sequence";
+        if (!(seq.durationSeconds > 0.0)) seq.durationSeconds = 0.0;
+        for (AnimationTrack& track : seq.tracks) {
+            track.sortKeyframes();
+            if (!track.keyframes.empty()) track.inferValueType();
+        }
+    }
+    if (sequences.empty()) ensureDefaultSequence();
+    activeSequenceIndex = std::clamp(activeSequenceIndex, 0, static_cast<int>(sequences.size()) - 1);
+    commandLog.normalizeSequences();
+    sceneRecipe.assets.normalize();
+}
+
+bool AnimationProject::migrateLegacy() {
+    sceneRecipe = AnimationSceneRecipe{};
+    sceneRecipe.sceneType = "referenced";
+    sceneRecipe.sceneName = sceneTitle.empty() ? (name.empty() ? "Scene" : name) : sceneTitle;
+    sceneRecipe.seed = sceneContentVersion;
+    geojson::Value source = geojson::Value{};
+    source.type = geojson::Value::Type::Object;
+    auto setStr = [&](const char* key, const std::string& value) {
+        geojson::Value v;
+        v.type = geojson::Value::Type::String;
+        v.string = value;
+        animationJsonSetMember(source, key, std::move(v));
+    };
+    setStr("path", scenePath);
+    setStr("title", sceneTitle);
+    setStr("contentVersion", std::to_string(sceneContentVersion));
+    animationJsonSetMember(sceneRecipe.sceneConfiguration, "sourceScene", std::move(source));
+    commandLog = AnimationCommandLog{};
+    simulation = AnimationSimulationConfig{};
+    simulation.seed = sceneContentVersion;
+    formatVersion = kFormatVersion;
+    return true;
+}
+
+bool AnimationProject::validate(std::string* error,
+                                std::vector<std::string>* warnings) const {
+    auto fail = [&](const std::string& message) {
+        if (error) *error = message;
+        return false;
+    };
+    if (frameRateNumerator <= 0 || frameRateDenominator <= 0)
+        return fail("project frame rate must be positive");
+    if (!std::isfinite(durationSeconds) || durationSeconds < 0.0)
+        return fail("project duration must be finite and non-negative");
+    if (sequences.empty()) return fail("project has no sequences");
+    if (activeSequenceIndex < 0 ||
+        activeSequenceIndex >= static_cast<int>(sequences.size()))
+        return fail("activeSequenceIndex out of range");
+    if (!validateRenderSettings(renderSettings, error)) return false;
+    for (size_t si = 0; si < sequences.size(); ++si) {
+        const AnimationSequence& seq = sequences[si];
+        if (seq.name.empty()) return fail("sequence " + std::to_string(si) + " has empty name");
+        if (!std::isfinite(seq.durationSeconds) || seq.durationSeconds < 0.0)
+            return fail("sequence '" + seq.name + "' duration invalid");
+        if (!std::isfinite(seq.transition.durationSeconds) ||
+            seq.transition.durationSeconds < 0.0)
+            return fail("sequence '" + seq.name + "' transition duration invalid");
+        if (!validateRenderSettings(seq.renderSettings, error)) return false;
+        for (const AnimationTrack& track : seq.tracks) {
+            std::string trackError;
+            if (!track.validate(&trackError))
+                return fail("sequence '" + seq.name + "' track '" + track.propertyId +
+                            "': " + trackError);
+            for (const AnimationKeyframe& key : track.keyframes) {
+                if (key.value.type != track.valueType &&
+                    !track.keyframes.empty()) {
+                    return fail("sequence '" + seq.name + "' track '" + track.propertyId +
+                                "' keyframe value type does not match track valueType");
+                }
+            }
+            if (!track.displayName.empty() && track.constraints.size() > 128)
+                return fail("sequence '" + seq.name + "' track '" + track.propertyId +
+                            "' has too many constraints");
+        }
+    }
+    std::string recipeError;
+    if (!sceneRecipe.validate(&recipeError))
+        return fail("sceneRecipe: " + recipeError);
+    std::string simError;
+    if (!simulation.validate(&simError))
+        return fail("simulation: " + simError);
+    if (commandLog.commands.size() > 1000000)
+        return fail("command log exceeds maximum supported command count");
+    const AnimationCommandRegistry registry = AnimationCommandRegistry::withBuiltins();
+    std::string commandError;
+    if (!commandLog.validate(registry, frameRate(), durationSeconds,
+                             &commandError, warnings))
+        return fail("commandLog: " + commandError);
+    return true;
+}
+
+bool AnimationProject::validateAssetAvailability(const std::string& assetBaseDirectory,
+                                                 std::string* error,
+                                                 std::vector<std::string>* warnings) const {
+    return sceneRecipe.assets.validate(assetBaseDirectory, error, warnings);
+}
+
 std::string AnimationProject::serialize() const {
     JsonWriter w;
     w.beginObject();
-    w.key("format"); w.string("vulkan-engine-animation-project");
-    w.key("version"); w.integer(formatVersion);
+    w.key("format"); w.string(kFormatIdentifier);
+    w.key("compatibilityFormat"); w.string(kLegacyFormatIdentifier);
+    w.key("version"); w.integer(kFormatVersion);
+    w.key("metadata");
+    w.beginObject();
+    w.key("name"); w.string(name);
+    w.key("description"); w.string(description);
+    w.key("engineVersion"); w.string(engineVersion);
+    w.key("createdUtc"); w.string(createdUtc);
+    w.endObject();
     w.key("name"); w.string(name);
     w.key("scene");
     w.beginObject();
@@ -855,6 +1052,18 @@ std::string AnimationProject::serialize() const {
     w.key("title"); w.string(sceneTitle);
     w.key("contentVersion"); w.string(std::to_string(sceneContentVersion));
     w.endObject();
+    w.key("timeline");
+    w.beginObject();
+    w.key("frameRate");
+    w.beginObject();
+    w.key("numerator"); w.integer(static_cast<long long>(frameRateNumerator));
+    w.key("denominator"); w.integer(static_cast<long long>(frameRateDenominator));
+    w.key("value"); w.number(frameRate());
+    w.endObject();
+    w.key("duration"); w.number(durationSeconds);
+    w.key("looping"); w.boolean(looping);
+    w.endObject();
+    // Legacy mirrored top-level timing fields keep older readers happy.
     w.key("frameRate");
     w.beginObject();
     w.key("numerator"); w.integer(static_cast<long long>(frameRateNumerator));
@@ -870,6 +1079,9 @@ std::string AnimationProject::serialize() const {
     w.endObject();
     w.key("renderSettings"); writeRenderSettings(w, renderSettings);
     w.key("activeSequence"); w.integer(activeSequenceIndex);
+    w.key("sceneRecipe"); sceneRecipe.writeJson(w);
+    w.key("commandLog"); commandLog.writeJson(w);
+    w.key("simulation"); simulation.writeJson(w);
     w.key("sequences");
     w.beginArray();
     for (const AnimationSequence& seq : sequences) writeSequence(w, seq);
@@ -878,6 +1090,13 @@ std::string AnimationProject::serialize() const {
     w.beginArray();
     for (const AudioTrack& track : audioTracks) writeAudioTrack(w, track);
     w.endArray();
+    if (extraFields.isObject()) {
+        for (const auto& [key, value] : extraFields.object) {
+            if (knownTopLevelKey(key)) continue;
+            w.key(key);
+            animationWriteJson(w, value);
+        }
+    }
     w.endObject();
     return w.str();
 }
@@ -893,18 +1112,38 @@ bool AnimationProject::deserialize(const std::string& json, std::string* error) 
         if (error) *error = "project root must be a JSON object";
         return false;
     }
-    if (const auto* fmt = root.find("format");
-        fmt && fmt->type == geojson::Value::Type::String &&
-        fmt->string != "vulkan-engine-animation-project") {
+    const auto* fmt = root.find("format");
+    if (!fmt || fmt->type != geojson::Value::Type::String) {
+        if (error) *error = "project format identifier is missing";
+        return false;
+    }
+    const bool legacyFormat = fmt->string == kLegacyFormatIdentifier;
+    if (!legacyFormat && fmt->string != kFormatIdentifier) {
         if (error) *error = "unrecognized project format: " + fmt->string;
         return false;
     }
     AnimationProject loaded;
-    if (const auto* v = root.find("version"); v && v->type == geojson::Value::Type::Number)
-        loaded.formatVersion = static_cast<int>(std::llround(v->number));
-    if (loaded.formatVersion > kFormatVersion) {
-        if (error) *error = "project version is newer than supported";
+    int sourceVersion = legacyFormat ? 1 : kFormatVersion;
+    if (const auto* v = root.find("version")) {
+        if (!animationJsonIsFiniteNumber(*v) || v->number < 1.0)
+            return (error ? (*error = "project version is invalid", false) : false);
+        sourceVersion = static_cast<int>(std::llround(v->number));
+    }
+    if (sourceVersion > kFormatVersion) {
+        if (error) *error = "project version " + std::to_string(sourceVersion) +
+            " is newer than supported (max " + std::to_string(kFormatVersion) + ")";
         return false;
+    }
+    loaded.formatVersion = sourceVersion;
+    if (const auto* meta = root.find("metadata"); meta && meta->isObject()) {
+        if (const auto* v = meta->find("name"); v && v->type == geojson::Value::Type::String)
+            loaded.name = v->string;
+        if (const auto* v = meta->find("description"); v && v->type == geojson::Value::Type::String)
+            loaded.description = v->string;
+        if (const auto* v = meta->find("engineVersion"); v && v->type == geojson::Value::Type::String)
+            loaded.engineVersion = v->string;
+        if (const auto* v = meta->find("createdUtc"); v && v->type == geojson::Value::Type::String)
+            loaded.createdUtc = v->string;
     }
     if (const auto* v = root.find("name"); v && v->type == geojson::Value::Type::String)
         loaded.name = v->string;
@@ -922,20 +1161,29 @@ bool AnimationProject::deserialize(const std::string& json, std::string* error) 
             }
         }
     }
-    if (const auto* fr = root.find("frameRate"); fr && fr->isObject()) {
-        if (const auto* v = fr->find("numerator"); v && v->type == geojson::Value::Type::Number)
-            loaded.frameRateNumerator = std::llround(v->number);
-        if (const auto* v = fr->find("denominator"); v && v->type == geojson::Value::Type::Number)
-            loaded.frameRateDenominator = std::llround(v->number);
-        if (loaded.frameRateNumerator <= 0 || loaded.frameRateDenominator <= 0) {
-            if (const auto* v = fr->find("value"); v && v->type == geojson::Value::Type::Number)
-                loaded.setFrameRate(v->number);
+    auto readTiming = [&](const geojson::Value& node) {
+        if (const auto* fr = node.find("frameRate"); fr && fr->isObject()) {
+            if (const auto* v = fr->find("numerator"); v && v->type == geojson::Value::Type::Number)
+                loaded.frameRateNumerator = std::llround(v->number);
+            if (const auto* v = fr->find("denominator"); v && v->type == geojson::Value::Type::Number)
+                loaded.frameRateDenominator = std::llround(v->number);
+            if (loaded.frameRateNumerator <= 0 || loaded.frameRateDenominator <= 0) {
+                if (const auto* v = fr->find("value"); v && v->type == geojson::Value::Type::Number)
+                    loaded.setFrameRate(v->number);
+            }
         }
+        if (const auto* v = node.find("duration"); v && v->type == geojson::Value::Type::Number)
+            loaded.durationSeconds = std::max(0.0, v->number);
+        if (const auto* v = node.find("looping"); v && v->type == geojson::Value::Type::Bool)
+            loaded.looping = v->boolean;
+    };
+    if (const auto* timeline = root.find("timeline"); timeline && timeline->isObject())
+        readTiming(*timeline);
+    readTiming(root);
+    if (loaded.frameRateNumerator <= 0 || loaded.frameRateDenominator <= 0) {
+        loaded.frameRateNumerator = 30;
+        loaded.frameRateDenominator = 1;
     }
-    if (const auto* v = root.find("duration"); v && v->type == geojson::Value::Type::Number)
-        loaded.durationSeconds = std::max(0.0, v->number);
-    if (const auto* v = root.find("looping"); v && v->type == geojson::Value::Type::Bool)
-        loaded.looping = v->boolean;
     if (const auto* rs = root.find("renderSettings")) {
         if (!readRenderSettings(rs, loaded.renderSettings, error)) return false;
     }
@@ -964,7 +1212,40 @@ bool AnimationProject::deserialize(const std::string& json, std::string* error) 
             loaded.audioTracks.push_back(std::move(track));
         }
     }
+    bool hasRecipe = false;
+    if (const auto* recipe = root.find("sceneRecipe")) {
+        if (!AnimationSceneRecipe::readJson(*recipe, loaded.sceneRecipe, error)) return false;
+        hasRecipe = true;
+    }
+    if (const auto* log = root.find("commandLog")) {
+        if (!AnimationCommandLog::readJson(*log, loaded.commandLog, error)) return false;
+    }
+    if (const auto* sim = root.find("simulation")) {
+        if (!AnimationSimulationConfig::readJson(*sim, loaded.simulation, error)) return false;
+    }
+    if (sourceVersion <= 1 || (legacyFormat && !hasRecipe)) {
+        if (!loaded.migrateLegacy()) {
+            if (error) *error = "legacy project migration failed";
+            return false;
+        }
+    } else {
+        if (!hasRecipe) loaded.sceneRecipe = AnimationSceneRecipe{};
+        loaded.formatVersion = kFormatVersion;
+    }
+    // Preserve unknown v2 fields deterministically.
+    geojson::Value extras;
+    extras.type = geojson::Value::Type::Object;
+    for (const auto& [key, value] : root.object) {
+        if (knownTopLevelKey(key)) continue;
+        animationJsonSetMember(extras, key, value);
+    }
+    loaded.extraFields = std::move(extras);
     loaded.normalize();
+    std::string validationError;
+    if (!loaded.validate(&validationError, nullptr)) {
+        if (error) *error = "project validation failed: " + validationError;
+        return false;
+    }
     *this = std::move(loaded);
     return true;
 }
@@ -1014,7 +1295,72 @@ bool AnimationProject::loadFromFile(const std::string& path, std::string* error)
     }
     std::ostringstream ss;
     ss << in.rdbuf();
-    return deserialize(ss.str(), error);
+    AnimationProject loaded;
+    std::string parseError;
+    if (!loaded.deserialize(ss.str(), &parseError)) {
+        if (error) *error = parseError;
+        return false;
+    }
+    // Asset availability checks path references relative to CWD (referenced
+    // projects) or the project package directory (portable projects).
+    std::string availableError;
+    std::vector<std::string> warnings;
+    if (!loaded.validateAssetAvailability("", &availableError, &warnings)) {
+        const std::filesystem::path parent = std::filesystem::path(path).parent_path();
+        if (parent.empty() ||
+            !loaded.validateAssetAvailability(parent.string(), &availableError, &warnings)) {
+            if (error) *error = "asset validation failed: " + availableError;
+            return false;
+        }
+    }
+    *this = std::move(loaded);
+    return true;
+}
+
+bool AnimationProject::exportReferenced(const std::string& path,
+                                        const std::string& assetBaseDirectory,
+                                        std::string* error) const {
+    std::string validationError;
+    if (!validate(&validationError, nullptr)) {
+        if (error) *error = validationError;
+        return false;
+    }
+    if (!validateAssetAvailability(assetBaseDirectory, error, nullptr)) return false;
+    return saveToFile(path, error);
+}
+
+bool AnimationProject::exportPortable(const std::string& directory,
+                                      const std::string& assetBaseDirectory,
+                                      std::string* projectFilePathOut,
+                                      std::string* error) const {
+    std::string validationError;
+    if (!validate(&validationError, nullptr)) {
+        if (error) *error = validationError;
+        return false;
+    }
+    namespace fs = std::filesystem;
+    try {
+        std::error_code ec;
+        fs::create_directories(directory, ec);
+        if (ec) {
+            if (error) *error = "cannot create portable package directory: " + ec.message();
+            return false;
+        }
+        AnimationProject portable = *this;
+        AnimationAssetManifest rewritten;
+        if (!sceneRecipe.assets.copyPortable(assetBaseDirectory,
+                                             (fs::path(directory) / "assets").string(),
+                                             rewritten, error))
+            return false;
+        portable.sceneRecipe.assets = std::move(rewritten);
+        const std::string projectPath = (fs::path(directory) / "project.vkanim").string();
+        if (!portable.saveToFile(projectPath, error)) return false;
+        if (projectFilePathOut) *projectFilePathOut = projectPath;
+        return true;
+    } catch (const std::exception& e) {
+        if (error) *error = e.what();
+        return false;
+    }
 }
 
 uint64_t AnimationProject::contentHash() const {

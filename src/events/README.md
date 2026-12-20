@@ -6,4 +6,4 @@ Application event catalog (tier 3 contract layer). Events are facts/requests pub
 
 ## Domains
 
-- `app/`, `camera/`, `scene/`, `brush/`, `render/`, `world/`, `lab/`, `export/`
+- `app/`, `camera/`, `scene/`, `brush/`, `render/`, `world/`, `lab/`, `export/`, `animation/` (see [`animation/README.md`](animation/README.md))
