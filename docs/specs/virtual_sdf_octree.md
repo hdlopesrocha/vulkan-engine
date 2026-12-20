@@ -22,7 +22,7 @@ The implementation lives in these files:
 The normal flat/procedural trace and telemetry modules do not include the SVSO
 module and their SPIR-V modules stay within the existing 350,000 B / 610,000 B
 guards (raised for the 2026-12-19 traversal/telemetry pass; current trace
-sizes 347,936 B flat / 607,548 B procedural, virtual trace 670,912 B). SVSO is compiled lazily as a separate pipeline only when requested; the
+sizes 349,800 B flat / 609,412 B procedural, virtual trace 672,776 B). SVSO is compiled lazily as a separate pipeline only when requested; the
 normal trace remains the fallback until it is ready. The shared procedural
 geometry bridge (`procProceduralBrushGeometry`/`procEntryGeometrySd`) and the
 `procGraphEvaluateGeometrySdf` interpreter read the binding-46 studio table

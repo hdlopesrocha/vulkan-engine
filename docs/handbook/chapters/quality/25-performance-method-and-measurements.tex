@@ -576,19 +576,19 @@ stays bound.
   enlarge y limits=0.08,
 ]
 \addplot[fill=accent!65,draw=accent!85!black] coordinates {
-  (347.936,TF) (607.548,TP) (872.984,SF) (1299.576,SP)
-  (798.456,WF) (1199.008,WP) (440.196,MF) (699.808,MP)
-  (670.912,VT) (1.628,VD)
+  (349.800,TF) (609.412,TP) (875.772,SF) (1302.364,SP)
+  (801.344,WF) (1201.896,WP) (442.552,MF) (702.164,MP)
+  (672.776,VT) (1.628,VD)
 };
 \end{axis}
 \end{tikzpicture}%
 }
 \caption{Current SPIR-V sizes for the octree trace, shade, water shade,
 telemetry and experimental virtual-SVSO modules in kilobytes (1000 bytes)
-after the 19 December traversal/telemetry pass. Exact bytes are 347{,}936 flat
-trace; 607{,}548 procedural trace; 872{,}984 flat and 1{,}299{,}576 procedural
-solid shade; 798{,}456 flat and 1{,}199{,}008 procedural water shade;
-440{,}196 flat and 699{,}808 procedural telemetry; 670{,}912 virtual trace;
+after the 20 December shadow/LOD fix. Exact bytes are 349{,}800 flat
+trace; 609{,}412 procedural trace; 875{,}772 flat and 1{,}302{,}364 procedural
+solid shade; 801{,}344 flat and 1{,}201{,}896 procedural water shade;
+442{,}552 flat and 702{,}164 procedural telemetry; 672{,}776 virtual trace;
 and 1{,}628 virtual debug passthrough. Data from the compiled modules and the
 raised 350/610\,kB guards.}
 \label{fig:shader-module-sizes}

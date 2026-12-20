@@ -384,7 +384,15 @@ sources and the outside-band surrogate). Every step uses
 then clamps to the current child cell exit and to the next material-cell
 discontinuity plane or branch cut (\code{rmClampToMaterialCell} for procedural
 cell lattices and secondary cell frames, plus the legacy angular branch cut).
-The step never leaves the cell or crosses a known discontinuity in one bound.
+The height-map displacement term in $\mathrm{lip}$ uses the same cell-scale
+integer mip LOD as its texture sample (\code{rmDisplacementHeightLod}), scaling
+the texture derivative bound to $N_{\mathrm{eff}}=\max(N/2^{\mathrm{lod}},1)$.
+That filters sub-cell height texture detail consistently with the octree cell
+instead of letting full-resolution height slope collapse the conservative step
+in the displacement band; the primary field, shadow/secondary samples and
+displaced normals all use the same LOD (the normal reuses the preceding field
+sample's cached \code{rmFieldDisplacementLod}). The step never leaves the cell or
+crosses a known discontinuity in one bound.
 For confined secondary CSG (\code{max(base, secondary)} or
 \code{max(base, -secondary)} with \code{base > 0}), the march may take the
 better of the field step and $\eta\,\mathrm{base}/L_{\mathrm{base}}$, because
@@ -543,9 +551,20 @@ uses the same displacement/CSG/snow-prone field wrapper but sets
 \code{rmShadowFieldPass} so the shadow ray evaluates the base terrain field
 without the dynamic snow offset. That avoids a thin snow shell producing
 cell-shaped false self-shadowing; large-scale terrain shadows still come from
-the base field. Inside a cell, an inside sample ($d\le0$) occludes unless it is
-within $1.5\cdot\mathrm{bias}$ of the origin, where the ray skips the owning
-cell to clear residual trilinear negative pockets. Positive steps reuse the
+the base field. Inside a cell, an inside sample ($d\le0$) or a next-sample
+sign change occludes unless it is within $1.5\cdot\mathrm{bias}$ of the origin,
+where the ray skips the owning cell to clear residual trilinear negative
+pockets. Because conservative stepping
+($\Delta t=\eta\,\mathrm{clearance}/L<d/|\mathrm{slope}|$) approaches a smooth
+zero set asymptotically, the march also records whether a positive sample
+beyond the near-origin band sits inside the cell-scaled acceptance band
+($\varepsilon=\max(2\cdot10^{-3}\,\mathrm{nodeSize},10^{-4})$): if the next
+conservative sample keeps decreasing ($d_{\mathrm{next}}<d$), the ray is
+converging on a front crossing and occludes; if the field increases it is
+leaving the receiver or grazing away. This uses field values only, so base,
+displaced, procedural and secondary CSG fields share the test, and it avoids
+both the missed occluders of a sign-only march and the cell-shaped self-shadow
+blocks of a bare positive epsilon band. Positive steps reuse the
 exact previous sample when the node and parameter are unchanged (the shadow
 carry-forward cache), which removes a redundant field evaluation per step while
 remaining bit-identical. Optional softness accumulates a penumbra factor

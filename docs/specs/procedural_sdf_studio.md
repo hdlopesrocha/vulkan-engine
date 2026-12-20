@@ -279,9 +279,9 @@ material colors.
   copying the 288-byte `ProceduralTextureParamsGpu` by value.
 - SPIR-V size guards for the graph interpreter:
   flat trace <= 350,000 B, procedural trace <= 610,000 B (current sizes after
-  the 2026-12-19 exact traversal/telemetry pass: flat trace 347,936 B,
-  procedural trace 607,548 B, procedural solid shade 1,299,576 B, procedural
-  water shade 1,199,008 B). Flat trace remains far below procedural trace and
+  the 2026-12-20 shadow/LOD fix: flat trace 349,800 B,
+  procedural trace 609,412 B, procedural solid shade 1,302,364 B, procedural
+  water shade 1,201,896 B). Flat trace remains far below procedural trace and
   loaded-only frames still bind flat variants.
 
 ## Limitations and notes

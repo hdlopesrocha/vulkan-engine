@@ -49,6 +49,16 @@ is enabled independently per material by a non-zero
 `displacementStrength`/`displacementAmplitude` and the global
 `Settings::displacementEnabled` flag.
 
+Height textures are sampled with an explicit integer mip LOD selected from the
+owning octree cell edge (`rmDisplacementHeightLod`):
+`floor(log2(max(N * maxScale * nodeSize, 1)))`, so one mip texel spans roughly
+one cell and sub-cell height texture noise is filtered like a texture mip
+chain. The primary field, shadow/secondary samples and the displaced normal use
+the same LOD (the hit normal reuses the field sample's invocation-local
+`rmFieldDisplacementLod`); `rmDisplacementHeightLipschitz` scales the texture
+derivative bound to `N_eff = max(N / 2^lod, 1)` so the conservative step matches
+the sampled mip.
+
 **Graphics presets (Minimal marches the flat base surface).** The
 `GraphicsSettingsCommand` presets control the displacement masters together
 with the other render gates. **Minimal** (the boot default) sets
@@ -148,7 +158,7 @@ angular branch-cut clamp in the octree march.
 |---|---|---|
 | Enable | `displacementStrength > 0` | 0 disables; 1 applies the full amplitude |
 | Amplitude | `displacementAmplitude` | Signed world units at the height extremes (negative inverts peaks/pits) |
-| Frequency | `displacementFrequency` | UV multiplier on top of the per-vertex texture scale; also the declared feature wavelength for the march |
+| Frequency | `displacementFrequency` | UV multiplier on top of the per-vertex texture scale; also the declared feature wavelength for diagnostics and precomputed pattern bounds |
 | Strength | `displacementStrength` | Blend between undisplaced (0) and full amplitude (1) |
 | Offset | `displacementOffset` | Normalized height bias (+0.5 raises the neutral surface by half the amplitude) |
 | Bounds | `displacementBounds` | Optional clamp on `|h|` in world units (0 = `|amplitude| * strength`) |
@@ -209,36 +219,25 @@ classical 0.5 factor. This region cannot skip a crossing.
 
 ### Inside the displacement band
 
-Inside the band the field is not a distance field. The implementation uses
+Inside the band the field is not a distance field. `rmFieldExLip` returns a
+conservative world-space Lipschitz bound `L_F` and guaranteed clearance
+`max(|F| - errorBound, 0)`; every march advances by
 
 ```
-L_F <= L_base + L_h
-L_h ~= 2*pi*maxAbs / wavelength
-step = |F| / L_F
+step = eta * clearance / max(L_F, 1e-6),   eta = 0.98
 ```
 
-`wavelength` is the material's declared world-space feature size:
-
-* new path: `1 / max(|uvScale| * frequency)`,
-* legacy path: `nodeSize / (tessLevel * 16)` (the raster vertex spacing),
-
-floored by sixteen pixels at the sample distance. The step is clamped to
-`[feature/8, feature/2]`, so the march samples at least twice per declared
-feature and never degenerates into micro-steps near the crossing. The sixteen
-pixel floor keeps an in-band step at 2–8 pixels instead of dozens of sub-pixel
-samples; the latter was fast enough to trip the GPU watchdog on the integrated
-target. Displaced primary rays also use a 512-step hard budget (instead of the
-base 1024); unresolved rays discard rather than risking a device-lost.
-Every step is additionally clamped to the current child-cell exit, so entering
-a stored Surface child is never skipped.
-
-The declared frequency is the band limit. Displacement detail finer than that
-(and finer than a pixel) is treated as filtered detail, in the same sense a
-texture mip chain filters sub-pixel texels. The report calls this out under
-limitations: if a height map contains a one-texel spike far narrower than the
-declared wavelength, the march can miss it, exactly as a rasterizer would miss
-sub-pixel geometry. The material frequency control is the contract that lets a
-scene author keep the displacement band-limited.
+`L_F` is built from the active terms: the trilinear base bound `L_B`, the
+height-map displacement bound (texture term using the cell-scale mip
+`N_eff = max(N / 2^lod, 1)` plus triplanar-weight/angular derivative terms), the
+CPU-precomputed secondary pattern/CSG bounds, procedural profile bounds and the
+snow shell bound. The step is additionally clamped to the next child-cell exit
+and to a material-cell discontinuity face or angular branch cut, so an entering
+Surface child is never skipped. There is no wavelength or pixel floor:
+sub-cell height texture detail is band-limited by the cell-scale mip LOD and
+the conservative bound matches that sampled mip. Displaced primary rays stay
+under the `RM_DISPLACEMENT_STEPS=512` cap; shadow rays use their inherited-LOD
+budget; unresolved rays discard rather than risking device loss.
 
 ### Intersection refinement
 
@@ -268,9 +267,10 @@ spatial interval. The displacement band does two things:
   whole child (multilinear interpolation range), and the child is skipped only
   when the base field stays beyond the resolved node material's own displacement
   bound plus snow (otherwise the parent field is sampled through the child);
-* the in-band step is clamped to the material feature wavelength, which can be
-  much finer than the cell, so detail finer than the octree resolution is
-  resolved analytically inside the cell ("virtual" refinement).
+* height displacement is evaluated analytically per sample (with the cell-scale
+  mip LOD filtering texture detail below the cell), while secondary SDF patterns
+  and procedural CSG are evaluated directly inside coarse cells ("virtual"
+  refinement) with the conservative Lipschitz step.
 
 The distance-adaptive octree LOD gate is unchanged; details that are below the
 screen-space target are already sub-pixel and do not need extra node descent.
@@ -289,10 +289,11 @@ Displacement uses the same mapping modes as the material:
 The per-vertex UV scale (`OctreeNode::data`, painted by the
 `TextureCoordPainter`) is used, multiplied by the material frequency. Negative
 world coordinates are handled by the existing mirrored projection convention.
-Changing the vertex scale changes the world-space feature wavelength used by
-the march, so the sampling density follows the texture density. The field only
-depends on world position + material, not on the camera, so camera and shadow
-rays see the same surface.
+Height textures are sampled at the cell-scale integer mip LOD returned by
+`rmDisplacementHeightLod()`, and the displaced normal uses the same LOD so
+geometry and normals agree; texture detail finer than the owning octree cell is
+filtered. The field only depends on world position + material + owning cell LOD,
+not on the camera, so camera and shadow rays see the same surface.
 
 `displacementTexture` selects another material's height layer through the brush
 map; the owner material's invert-U/V flags are still applied. The special value
@@ -499,9 +500,10 @@ stipple on the directional Perlin/Voronoi test scenes).
 The ray starts at the displaced hit, lifted along the displaced normal by
 
 ```
-bias = max(4 * lodCell * 2e-3, 1e-4, displacementBound * 0.05,
-           csg ? patternRepeat * 0.10 * 0.025 : 0)
-        + 0.05 * bias * lightDir
+eps  = max(lodCell * 2e-3, 1e-4)
+bias = max(4 * eps, displacementBound * 0.05, fragShadowBias)
+bias = max(bias, 0.05 * lodCell)
+origin = hit + normal * bias + 0.05 * bias * lightDir
 ```
 
 so a peak cannot shadow its own surface, while the bias scales with the
@@ -509,17 +511,30 @@ inherited cell size and material amplitude instead of a fixed world constant.
 The factor 4 clears the camera march's accepted hit band: `rmHitEpsilon()`
 can accept a hit up to one cell-epsilon OUTSIDE the trilinear zero set (or
 marginally inside it after refinement), so a one-epsilon lift left the shadow
-origin in the same residual band.
+origin in the same residual band. The `0.05 * lodCell` floor clears the broad
+negative trilinear pockets around coarse inherited cells.
 The CSG term is needed because a secondary-SDF field is not a distance field:
 its hit-epsilon shell can be several node-epsilon widths wide in world units,
 and without the pattern-feature bias the shadow ray starts inside that shell
 and false-self-shadows pixel by pixel (shallow Perlin/Voronoi/platonic fields).
-The shadow march tests occlusion by sign (or a sign change), not by a
-field-magnitude epsilon. `|d| <= eps` is only a world-space contact test when
-the field has unit gradient; the trilinear terrain reconstruction does not
-(the interpolated gradient varies cell by cell), so treating a positive
-epsilon band as an occluder made coarse terrain cells shadow themselves while
-their cell seams stayed lit.
+
+Occlusion is proven by an inside sample (`d <= 0`), a sign change at the next
+conservative sample, or a **converging acceptance band**. Conservative stepping
+`dt <= eta * d / L < d / |slope|` guarantees that a ray entering a smooth solid
+approaches the zero set asymptotically without ever sampling a negative value,
+so a sign-only test silently misses smooth cast shadows. Conversely, treating
+every positive sample with `|d| <= eps` as contact made coarse terrain cells
+self-shadow while seams stayed lit (the field magnitude is not a world distance
+when the interpolated gradient drops below one). `rmShadowMarchRoot()`
+therefore remembers whether the current sample lies inside the cell-scaled
+acceptance band (`d <= eps`) and looks at the next conservative sample: if the
+field strictly decreases (`dNext < d`) the ray is converging on a front
+crossing and occludes; if it increases the ray is leaving the receiver or
+grazing away. The test uses only field values, so base, displaced, procedural
+and secondary CSG fields follow the same rule. After an inside sample,
+samples within `1.5 * bias` of the origin still skip the owning cell to clear
+residual trilinear pockets on the receiver itself; the converging acceptance
+band is also disabled inside that near-origin band.
 
 Soft shadows use the standard SDF penumbra estimate
 `visibility = min(visibility, k * fieldDistance / rayDistance)`; the shader
@@ -575,7 +590,7 @@ clamping and node payload cache. New costs are:
 
 * one or two displacement texture taps per field evaluation (only when the
   material disables legacy mode; legacy was already sampling height maps),
-* in-band steps clamped to the material feature wavelength,
+* cell-scale height mip LOD and matching conservative clearance/lip steps,
 * four extra displacement samples at each accepted solid hit for the true
   normal,
 * four field probes at each accepted solid hit when AO + displacement are on,
@@ -642,11 +657,13 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 * The base field is a trilinear reconstruction, not the exact analytic scene
   SDF. Displacement is added to that reconstruction; a cell with one unknown
   corner (INFINITY sentinel) interpolates over its finite corners, as before.
-* The material frequency is a declared band limit. Detail finer than
-  `1 / (uvScale * frequency)` and finer than a pixel can be missed by the
-  conservative step. The engine cannot prove a bound for arbitrary
-  unbounded-height texel content without a per-texel max-slope preprocess;
-  the material frequency control is the explicit authoring contract.
+* Height textures are sampled at a cell-scale integer mip LOD
+  (`rmDisplacementHeightLod`, one mip texel about one octree cell edge), so
+  sub-cell height texture detail is filtered rather than marched; a one-texel
+  spike below the cell scale is missed, exactly as a rasterizer misses
+  sub-pixel geometry. The conservative height bound `N_eff = max(N / 2^lod, 1)`
+  matches the sampled mip. The material frequency control remains the
+  tiling/authoring contract for the texture coordinate scale.
 * Node material changes are cell-quantized during the march. The shading
   blend and the hit-time ring reconstruct the raster per-vertex material
   transition, but two adjacent cells with very different displacement
@@ -698,9 +715,9 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 
 ## 11. Future improvements
 
-* Precompute a per-layer maximum height slope (or a mip-pyramid slope bound)
-  on the CPU/GPU upload path and feed it into `L_h` for a fully data-derived
-  conservative bound instead of the declared-frequency contract.
+* Precompute a per-layer maximum height slope on the CPU/GPU upload path and
+  feed it into `L_h` for a data-derived bound independent of the cell-scale
+  mip resolution.
 * Add a per-material displacement LOD / max step clamp to trade precision for
   fill rate on lower-end GPUs.
 * Use a shared hierarchical empty-space skip that is displacement-aware (the
@@ -733,5 +750,6 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 | `src/world/scenes/BlendTestLoader.hpp`, `src/app/scenes/SceneTypeRegistry.cpp` | Five-value blend-test scene |
 | `docs/specs/secondary_sdf_blending.md` | Blend/star technical report |
 | `scripts/test_raymarch_displacement.sh` | Headless A/B + secondary-SDF/blend validation test |
+| `scripts/test_shadow_march.sh` | Directional SDF shadow-march regression (hard/soft shadows ON vs OFF) |
 | `scripts/bench_raymarch_displacement.sh` | Timing A/B |
 | `scripts/bench_procedural_testshape.sh` | Loaded/procedural TestShape Cube default/fullscreen Minimal-flat and displacement benchmark + trace SPIR-V size guard and variant-binding assertions |

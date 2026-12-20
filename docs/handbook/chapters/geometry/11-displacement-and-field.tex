@@ -121,10 +121,18 @@ frame, requiring no height texture. The signed offset is
 where the clamp bound $B$ is the configured \code{displacementBounds} or
 $|\mathrm{amplitude}|\cdot\mathrm{strength}$ when unset. Texture samples use
 explicit \code{textureLod} fetches so the divergent raymarch loop and shadow
-caster never take implicit derivatives. The material's own height layer is
-used when \code{displacementTexture} is negative; another brush layer can be
-selected through the brush map. \code{displacementFrequency} multiplies the UV
-scale and participates in the height-field Lipschitz bound.
+caster never take implicit derivatives. Each fetch requests an integer mip LOD
+chosen from the owning octree cell edge (\code{rmDisplacementHeightLod}): with
+texture resolution $N$, effective UV scale
+$\max(|uvScale\cdot frequency|)$ and cell edge $s$,
+$\mathrm{lod}=\lfloor\log_2\max(N\cdot\mathrm{maxScale}\cdot s,1)\rfloor$,
+so one mip texel spans about one cell and sub-cell height texture noise is
+filtered like a mip chain. The primary field, shadow/secondary samples and the
+displaced normal all use this LOD (the normal reuses the preceding field
+sample's cached value). The material's own height layer is used when
+\code{displacementTexture} is negative; another brush layer can be selected
+through the brush map. \code{displacementFrequency} multiplies the UV scale and
+participates in the height-field Lipschitz bound.
 
 The legacy mode is bit-compatible with the previous tessellation bump: when the
 new path is not configured and mapping plus global tessellation are enabled,
@@ -421,16 +429,21 @@ $F>0? \max(F-\mathrm{snowBound},0):|F|$. Otherwise evaluate
 \subsection{Height and pattern Lipschitz terms}
 
 The scalar height-map bound in \code{rmDisplacementHeightLipschitz} contains
-the factors that can change the field's gradient. For a texture height layer it
-bounds the image resolution derivative: with texture resolution $N$ and
-effective UV scale $\max(|uvScale\cdot frequency|)$, the direct sample
-derivative is at most $\sqrt{2}\,N\,\mathrm{maxScale}$, and an additional
-triplanar weight term adds the projection weight derivative times the
-conservative bound on $\|Dn\|$ of the normalized trilinear normal
+the factors that can change the field's gradient. For a texture height layer
+sampled at integer mip \code{lod}, the bilinear value changes by at most 1 over
+one mip texel, so its per-UV derivative is bounded by
+$N_{\mathrm{eff}}=\max(N/2^{\mathrm{lod}},1)$; with effective UV scale
+$\max(|uvScale\cdot frequency|)$ the direct sample derivative is at most
+$\sqrt{2}\,N_{\mathrm{eff}}\,\mathrm{maxScale}$. An additional triplanar weight
+term adds the projection weight derivative times the conservative bound on
+$\|Dn\|$ of the normalized trilinear normal
 (\code{rmNodeNormalDerivativeBound} bounds it from the cell Hessian's Frobenius
 norm divided by gradient length, returning a huge value for degenerate
-gradients). The angular branch uses the spherical-coordinate derivative bound
-and the pole-fade derivative. The procedural 2D Perlin source uses a fixed
+gradients). The same cell-scale mip LOD is used by the height fetch and its
+bound, so sub-cell height detail is filtered rather than collapsing the
+conservative step in the displacement band. The angular branch uses the
+spherical-coordinate derivative bound and the pole-fade derivative with the
+same $N_{\mathrm{eff}}$. The procedural 2D Perlin source uses a fixed
 conservative $8.92\cdot\mathrm{maxScale}$ direct bound. For pattern
 displacement, the CPU-precomputed \code{patternDisplacementLip} bound is copied
 into \code{RmDisplacement}; for secondary CSG the precomputed

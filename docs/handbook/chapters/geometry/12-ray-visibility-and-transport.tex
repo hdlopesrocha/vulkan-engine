@@ -692,9 +692,9 @@ depth as an occlusion proof.
 \code{OCTREE_NO_TRANSPORT_DEBUG} must compile their per-pixel counters out of
 the trace and telemetry modules so production shaders keep their byte-size
 budget. The 19 December exact traversal/telemetry pass raised the trace size
-guards to 350{,}000\,B flat / 610{,}000\,B procedural (measured 347{,}936\,B
-and 607{,}548\,B); the flat trace remains far smaller than the procedural
-variant.
+guards to 350{,}000\,B flat / 610{,}000\,B procedural (current measured
+349{,}800\,B and 609{,}412\,B after the 20 December shadow/LOD fix); the flat
+trace remains far smaller than the procedural variant.
 \item All visibility/transport changes are expected to pass validation with
 and without the map enabled, with mode 0 parity as the reference, and with the
 A--F benchmark harness regenerated rather than quoting stale report numbers.
