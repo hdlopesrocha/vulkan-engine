@@ -346,8 +346,8 @@ memory warning only when it lowers the request; \code{VULKAN_TREE_MEMORY_BUDGET_
 and \code{VULKAN_TREE_MEMORY_GUARD=0} tune it, while an explicit
 \code{VULKAN_TREES_PER_FAMILY} bypasses it for density sweeps. Main and the
 scene-local Open World forest request 5,000 trees per family through this
-guard; Main's procedural gates expose about 760 eligible cells and the default
-fills 713 trees, while Open World's selected real-world terrain heightmap (\code{OpenWorldSurface}
+guard; Main's procedural gates expose about 1,100 eligible cells across the
+three families and the grove thresholds/spacing fill 275 trees, while Open World's selected real-world terrain heightmap (\code{OpenWorldSurface}
 Classic fBM or \code{FibonacciTerrainSurface} Fibonacci Curves) exposes
 thousands of eligible 32 m cells so the host memory guard (or the 15,000-tree
 ceiling) determines its population. Lisbon and Madeira request 13,100 trees
@@ -387,7 +387,7 @@ Generation and stamp & Placement 1.16--1.30 s; stamp 407.9 s (7,200), 930.2 s (1
 Raymarch nodes & Cap 7,340,032 nodes of 96 B each. Terrain alone 5,358,286; 7,200 stores 1,981,739 forest nodes and prunes 8,137,261 surface children (19.6\% stored); 15,000 stores the same 1.98M and prunes 13,962,124 (12.4\% stored). \\
 Memory and frames & Pre-sharing: 7,200 trees used about 10.78M cards, 7.25 GiB CPU RSS and 7,086 MB VRAM at 3.22 FPS; 15,000 used 22.45M cards, 12.10 GiB RSS and 7,977 MB VRAM at 3.00 FPS; the 18,000 run reached 8,319 of 8,621 MB VRAM before the table rebuild. \\
 Shared-card change & After uploading one local-space card set per model, nine sets hold 13,472 shared cards (1.03 MiB); 15,000 tree transforms add 0.69 MiB, while rendered instances remain 22,453,296 cards. Post-sharing runs completed 15,000 and 18,000 at 6,264 MB VRAM with 10.50/11.68 GiB CPU RSS and 3.06/2.83 FPS. \\
-Main default & Shared global forest fills 713 trees from Main's eligible cells, nine shared card sets and 1,066,688 rendered cards, with 2.9 GiB peak RSS. \\
+Main default & Shared global forest fills 275 trees from Main's eligible cells, nine shared card sets and 392,880 rendered cards. \\
 \bottomrule
 \end{tabularx}
 \caption{Measured forest scaling limits and the shared-card change.}

@@ -250,7 +250,8 @@ and a round shoreline. It stamps terrain, water, fire, roads, triangle strips
 and the shared test catalogue into layers 0, 1 and 2, logging one phase
 timing line per stage. The biome trees are not part of the loader; the
 app-global \code{GlobalTrees} repeats the same height function, map sphere and
-tile size independently so the shared forest lines up with the terrain. The
+16\,m terrain tile/gradient step independently so the shared forest lines up
+with the terrain. The
 loader's persistent listener expands the same height field in a horizontal
 radius around the camera in one smooth volume per update, guarded by an
 occupancy probe at the leading edge and applied after submission.

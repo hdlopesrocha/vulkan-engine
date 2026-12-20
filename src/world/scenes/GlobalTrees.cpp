@@ -99,12 +99,13 @@ void GlobalTrees::start(const Settings &settings) {
 
 void GlobalTrees::run(sceneforest::BuildSettings settings, bool progressive) {
     try {
-        constexpr int kMainTileSize = 32;
+        constexpr int kMainTileSize = 16;
         constexpr int kMainTerrainHeight = 2048;
         constexpr float kMainMapRadius = 4096.0f;
 
         // The global trees line up with MainSceneLoader's terrain. Both use
-        // the same GradientPerlinSurface parameters and map sphere.
+        // the same GradientPerlinSurface parameters and map sphere (the Main
+        // terrain stamps 16 m heightmap leaves).
         GradientPerlinSurface heightFunction(
             kMainTerrainHeight, 1.0f / (256.0f * kMainTileSize), -64);
         const BoundingSphere mapVolume(glm::vec3(0.0f), kMainMapRadius);

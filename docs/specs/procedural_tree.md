@@ -316,8 +316,8 @@ World/Dynamic Materials/Test tabs never build it. A loaded `.scene` file that
 already contains scene-local forest layers keeps them; a legacy file without
 them adopts the shared layers, preserving the pre-scene-forest behavior. The
 CPU build matches the Main terrain inputs exactly
-(`GradientPerlinSurface(2048, 1/(256*32), -64)`, map sphere radius 4096, height
-tile 32) and never touches a scene or the GPU. A background `std::thread`
+(`GradientPerlinSurface(2048, 1/(256*16), -64)`, map sphere radius 4096, height
+tile 16) and never touches a scene or the GPU. A background `std::thread`
 resolves the shared tree-model cache, finds the biome groves, then stamps each
 unit's complete tree union into its own octree and builds its leaf cards in a
 parallel phase. `MyApp::pollGlobalTrees` publishes the result
