@@ -18,6 +18,6 @@ struct OctreeNodeFrame {
     glm::vec3 hsv;
     BoundingCube chunkCube;
     OctreeNodeFrame(const OctreeNodeFrame &t);
-    OctreeNodeFrame(OctreeNode* node, OctreeNode* iteratedNode, const BoundingCube &cube, SpaceType type, uint level, float * sdf, int brushIndex, const BoundingCube &chunkCube);
+    OctreeNodeFrame(OctreeNode* node, OctreeNode* iteratedNode, const BoundingCube &cube, SpaceType type, uint level, const float * sdf, int brushIndex, const BoundingCube &chunkCube);
 };
 

@@ -72,11 +72,11 @@ SdfSourceTree SdfSourceTree::fromOctree(const Octree& tree) {
         const int32_t index = static_cast<int32_t>(out.nodes.size());
         ids.emplace(node, index);
         SdfSourceNode snapshot;
-        for (int i = 0; i < 8; ++i) snapshot.sdf[i] = node->sdf[i];
-        snapshot.brushIndex = node->brushIndex;
-        snapshot.textureType = node->textureType;
-        snapshot.data = node->data;
-        snapshot.hsv = node->hsv;
+        for (int i = 0; i < 8; ++i) snapshot.sdf[i] = node->sdfData()[i];
+        snapshot.brushIndex = node->getBrush();
+        snapshot.textureType = node->getTextureType();
+        snapshot.data = node->getData();
+        snapshot.hsv = node->getHSV();
         snapshot.bits = node->bits;
         snapshot.lod = node->lod;
         snapshot.chunkLod = node->chunkLod;

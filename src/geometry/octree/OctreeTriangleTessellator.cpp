@@ -207,8 +207,8 @@ struct OctreeTriangleTessellator::Walk {
         // not borrow the anchor chunk's brush (that resurrected unpainted cells
         // as geometry with a borrowed material). Same rule as the GPU
         // emitTriangle and the ring gate in EdgeCell::isSurface.
-        if(!isValidBrush(a.brushIndex) || !isValidBrush(b.brushIndex)
-            || !isValidBrush(c.brushIndex)) return;
+        if(!isValidBrush(a.getBrush()) || !isValidBrush(b.getBrush())
+            || !isValidBrush(c.getBrush())) return;
 
         func.handle(a, b, c, va, vb, vc);
     }
@@ -254,8 +254,8 @@ struct OctreeTriangleTessellator::Walk {
 
         glm::vec3 p0 = edge.point(start);
         glm::vec3 p1 = edge.point(end);
-        float d0 = SDF::interpolate(owner.node->sdf, p0, owner.cube);
-        float d1 = SDF::interpolate(owner.node->sdf, p1, owner.cube);
+        float d0 = SDF::interpolate(owner.node->sdfData(), p0, owner.cube);
+        float d1 = SDF::interpolate(owner.node->sdfData(), p1, owner.cube);
         // The owner's field may carry INFINITY sentinels (an interpolated surface
         // from an ancestor, or a node whose corners were never materialized), so
         // trilinear interpolation returns INFINITY at the endpoints. INFINITY < 0.0f
@@ -393,8 +393,9 @@ struct OctreeTriangleTessellator::Walk {
     void scanCell(OctreeNode *cellNode, const BoundingCube &cellCube) {
         for(int edgeIndex = 0; edgeIndex < 12; ++edgeIndex) {
             glm::ivec2 edgeCorners = SDF_EDGES[edgeIndex];
-            bool sign0 = cellNode->sdf[edgeCorners.x] < 0.0f;
-            bool sign1 = cellNode->sdf[edgeCorners.y] < 0.0f;
+            const float* cellSdf = cellNode->sdfData();
+            bool sign0 = cellSdf[edgeCorners.x] < 0.0f;
+            bool sign1 = cellSdf[edgeCorners.y] < 0.0f;
 
             if(sign0 == sign1) {
                 continue;
@@ -434,7 +435,7 @@ struct OctreeTriangleTessellator::Walk {
         if(lod == targetLod) {
             // A discard-brush cell was never painted: do not even scan it.
             // Mirrors the GPU scan-list filter in GpuTopologyBuilder::collectCells.
-            if(isValidBrush(node->brushIndex)) {
+            if(isValidBrush(node->getBrush())) {
                 scanCell(node, cube);
             }
         }

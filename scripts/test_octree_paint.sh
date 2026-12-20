@@ -15,6 +15,9 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/geometry/octree/ChildBlock.cpp \
     src/geometry/octree/NodeOperationResult.cpp \
     src/geometry/octree/OctreeNode.cpp \
+    src/geometry/octree/OctreeNodePayload.cpp \
+    src/geometry/octree/OctreeNodePayloadPool.cpp \
+    src/geometry/octree/OctreeNodePayloadAnalysis.cpp \
     src/geometry/octree/OctreeNodeData.cpp \
     src/geometry/octree/OctreeNodeFrame.cpp \
     src/geometry/octree/ShapeArgs.cpp \

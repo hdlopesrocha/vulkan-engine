@@ -2,6 +2,7 @@
 #include "src/geometry/octree/Allocator.hpp"
 #include "src/geometry/octree/OctreeNode.hpp"
 #include "src/geometry/octree/ChildBlock.hpp"
+#include "src/geometry/octree/OctreeNodePayloadPool.hpp"
 
 class OctreeAllocator {
 public:
@@ -15,6 +16,12 @@ public:
     OctreeNode * get(uint index);
     OctreeNode * deallocate(OctreeNode * node);
     uint getIndex(OctreeNode * node);
-};
 
- 
+    void reset();
+    OctreeNodePayloadPoolStats payloadPoolStats() const {
+        return payloadPool_.stats();
+    }
+
+private:
+    OctreeNodePayloadPool payloadPool_;
+};

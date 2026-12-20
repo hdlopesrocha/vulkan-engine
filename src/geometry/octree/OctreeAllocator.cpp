@@ -1,9 +1,9 @@
 #include "src/geometry/octree/OctreeAllocator.hpp"
 #include "src/geometry/octree/Allocator.hpp"
 
-
 OctreeNode * OctreeAllocator::allocate(){
     OctreeNode * result = nodeAllocator.allocate();
+    result->bindPayloadPool(&payloadPool_);
     return result;
 }
 
@@ -18,10 +18,17 @@ OctreeNode * OctreeAllocator::get(uint index){
 }
 
 OctreeNode * OctreeAllocator::deallocate(OctreeNode * node){
+    if (node) node->releasePayload();
     nodeAllocator.deallocate(node);
     return NULL;
 }
 
 uint OctreeAllocator::getIndex(OctreeNode * node){
     return nodeAllocator.getIndex(node);
+}
+
+void OctreeAllocator::reset() {
+    childAllocator.reset();
+    nodeAllocator.reset();
+    payloadPool_.reset();
 }

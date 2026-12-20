@@ -25,7 +25,7 @@ chunkproto::ChunkRecord makeRecord(ChunkIdRegistry& ids, const OctreeNodeData& n
         r.spaceType = static_cast<uint8_t>(n->getType());
         r.version = n->version;
         r.brushIndex = n->getBrush();
-        for (int i = 0; i < 8; ++i) r.sdf[i] = n->sdf[i];
+        for (int i = 0; i < 8; ++i) r.sdf[i] = n->sdfData()[i];
     }
     return r;
 }

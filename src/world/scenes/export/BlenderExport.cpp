@@ -347,7 +347,7 @@ void collectChunks(const Octree& tree, std::vector<ChunkRef>& out) {
 static CellVertex exportCellVertex(OctreeNode* node, const BoundingCube& cube) {
     CellVertex v;
     float sdf[8];
-    std::memcpy(sdf, node->sdf, sizeof(sdf));
+    std::memcpy(sdf, node->sdfData(), sizeof(sdf));
     v.position = SDF::getPosition(sdf, cube);
     v.normal = SDF::getNormalFromPosition(sdf, cube, v.position);
     return v;

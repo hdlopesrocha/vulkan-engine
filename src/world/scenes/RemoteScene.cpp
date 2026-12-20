@@ -513,7 +513,7 @@ void RemoteScene::requestSDFCubes(Layer& layer, OctreeNodeData& data,
     // One debug cube per chunk (chunk-level attributes) instead of the local
     // per-node lod==1 walk; the debug SDF renderer consumes them unchanged.
     std::array<float, 8> sdf;
-    for (int i = 0; i < 8; ++i) sdf[i] = stub->node.sdf[i];
+    for (int i = 0; i < 8; ++i) sdf[i] = stub->node.sdfData()[i];
     callback(stub->cube, sdf, 1u, stub->node.version,
              reinterpret_cast<uintptr_t>(&stub->node),
              static_cast<uint32_t>(stub->node.getBrush()));

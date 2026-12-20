@@ -92,7 +92,7 @@ bool cubeIntersectsCube(const glm::vec3& aMin, const glm::vec3& aMax, const glm:
 static uint32_t countCrossEdges(const OctreeNode* n) {
     uint32_t count = 0;
     for (const glm::ivec2& edge : SDF_EDGES) {
-        if ((n->sdf[edge.x] < 0.0f) != (n->sdf[edge.y] < 0.0f)) ++count;
+        if ((n->sdfData()[edge.x] < 0.0f) != (n->sdfData()[edge.y] < 0.0f)) ++count;
     }
     return count;
 }
@@ -126,16 +126,16 @@ struct GpuTopologyBuilder {
         auto it = ids.find(n);
         if (it != ids.end()) return it->second;
         OctreeGpuNode rec{};
-        for (int i = 0; i < 8; ++i) rec.sdf[i] = n->sdf[i];
+        for (int i = 0; i < 8; ++i) rec.sdf[i] = n->sdfData()[i];
         rec.cubeMin = cube.getMin();
         rec.cubeSize = cube.getLengthX();
         rec.lod = static_cast<int32_t>(n->getLod());
         rec.type = static_cast<int32_t>(n->getType());
-        rec.brushIndex = n->brushIndex;
-        rec.textureType = n->textureType;
-        rec.data = n->data;
+        rec.brushIndex = n->getBrush();
+        rec.textureType = n->getTextureType();
+        rec.data = n->getData();
         rec.flags = n->isLeaf() ? 1 : 0;
-        rec.hsv = n->hsv;
+        rec.hsv = n->getHSV();
         for (int i = 0; i < 8; ++i) rec.children[i] = -1;
         const uint32_t id = static_cast<uint32_t>(out.nodes.size());
         out.nodes.push_back(rec);
@@ -170,7 +170,7 @@ struct GpuTopologyBuilder {
             // (tessellated), matching the CPU walker's EdgeCell gate and the
             // shader's isSurfaceCell. It stays in the node table when a
             // neighbour samples it, but it can never start a segment.
-            if (!isValidBrush(n->brushIndex)) return;
+            if (!isValidBrush(n->getBrush())) return;
             const uint32_t crossings = countCrossEdges(n);
             if (crossings != 0) {
                 out.cells.push_back(addNode(n, cube));
@@ -238,7 +238,7 @@ bool buildGpuTopologyInput(const Octree& tree, OctreeNode* chunk, const Bounding
         }
     }
     out.fromId = builder.addNode(startNode, startCube);
-    out.fromBrush = chunk->brushIndex;
+    out.fromBrush = chunk->getBrush();
     out.rootMin = tree.getMin();
     out.rootSize = tree.getLengthX();
     out.crossEdgeCount = builder.crossEdgeCount;
@@ -378,8 +378,8 @@ struct LayerSliceStats {
 
 OctreeRaymarchNode makeRaymarchRecord(OctreeNode* node, const BoundingCube& cube) {
     OctreeRaymarchNode rec{};
-    for (int i = 0; i < 4; ++i) rec.sdf0[i] = node->sdf[i];
-    for (int i = 0; i < 4; ++i) rec.sdf1[i] = node->sdf[i + 4];
+    for (int i = 0; i < 4; ++i) rec.sdf0[i] = node->sdfData()[i];
+    for (int i = 0; i < 4; ++i) rec.sdf1[i] = node->sdfData()[i + 4];
     rec.cubeMinSize = glm::vec4(cube.getMin(), cube.getLengthX());
     // meta.y is the child base, not a SpaceType: every stored node is
     // Surface and setChild() fills in the contiguous child range. hsv1.w
@@ -387,10 +387,10 @@ OctreeRaymarchNode makeRaymarchRecord(OctreeNode* node, const BoundingCube& cube
     rec.meta = glm::ivec4(
         static_cast<int32_t>(node->getLod()),
         0,
-        node->brushIndex,
+        node->getBrush(),
         node->isLeaf() ? static_cast<int32_t>(OctreeRaymarchTable::FLAG_LEAF) : 0);
-    rec.hsv0 = glm::vec4(node->hsv, static_cast<float>(node->textureType));
-    rec.hsv1 = glm::vec4(node->data, 0.0f, 0.0f);
+    rec.hsv0 = glm::vec4(node->getHSV(), static_cast<float>(node->getTextureType()));
+    rec.hsv1 = glm::vec4(node->getData(), 0.0f, 0.0f);
     return rec;
 }
 
@@ -454,7 +454,7 @@ bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
     const uint32_t rootIndex = static_cast<uint32_t>(layerStart);
     nodes.push_back(makeRaymarchRecord(root, rootCube));
     noteBrushIndices(stats.proceduralBrushMask, stats.loadedBrushMask,
-                     root->brushIndex);
+                     root->getBrush());
     // kind: 0 = Solid (material shading), 1 = Water (water surface
     // shading). The march treats both roots identically; only the hit
     // shading differs.
@@ -476,7 +476,7 @@ bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
     {
         bool anyInf = false;
         for (int c = 0; c < 8; ++c)
-            anyInf = anyInf || !std::isfinite(root->sdf[c]);
+            anyInf = anyInf || !std::isfinite(root->sdfData()[c]);
         stats.storedInfNodes += anyInf ? 1u : 0u;
     }
 
@@ -526,7 +526,7 @@ bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
                 // field and ignores the child slots entirely.
                 if (!nodeIsLeaf) {
                     float childSDF[8];
-                    SDF::getChildSDF(cur.node->sdf, static_cast<unsigned>(i), childSDF);
+                    SDF::getChildSDF(cur.node->sdfData(), static_cast<unsigned>(i), childSDF);
                     if (SDF::eval(childSDF) == SpaceType::Surface) {
                         ++stats.missingSurfaceChildren;
                     }
@@ -541,7 +541,7 @@ bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
                 // Solid is a shape-pass classification bug; the raymarch
                 // table has to skip the whole subtree, so surface it here
                 // for the build log.
-                if (SDF::eval(child->sdf) == SpaceType::Surface) {
+                if (SDF::eval(child->sdfData()) == SpaceType::Surface) {
                     ++stats.typeSdfMismatches;
                 }
                 // Leaf that cannot contain the isosurface: the shader
@@ -567,7 +567,7 @@ bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
                 static_cast<uint32_t>(layerStart + childVectorIndex);
             nodes.push_back(makeRaymarchRecord(child, childCube));
             noteBrushIndices(stats.proceduralBrushMask, stats.loadedBrushMask,
-                             child->brushIndex);
+                             child->getBrush());
             octree_raymarch::setChild(nodes, cur.vectorIndex, i,
                                       static_cast<int32_t>(childAbsoluteIndex));
             addSurfaceCube(childCube);
@@ -576,7 +576,7 @@ bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
             {
                 bool anyInf = false;
                 for (int c = 0; c < 8; ++c)
-                    anyInf = anyInf || !std::isfinite(child->sdf[c]);
+                    anyInf = anyInf || !std::isfinite(child->sdfData()[c]);
                 stats.storedInfNodes += anyInf ? 1u : 0u;
             }
             queue.push_back(PendingNode{child, childCube, childVectorIndex,
@@ -995,14 +995,14 @@ bool LocalScene::buildSdfRegionTable(Layer& layer, const glm::vec3& min, const g
 
         const int32_t id = static_cast<int32_t>(out.size());
         OctreeGpuNode rec{};
-        for (int i = 0; i < 8; ++i) rec.sdf[i] = node->sdf[i];
+        for (int i = 0; i < 8; ++i) rec.sdf[i] = node->sdfData()[i];
         rec.cubeMin = cMin;
         rec.cubeSize = cube.getLengthX();
         rec.lod = static_cast<int32_t>(node->getLod());
         rec.type = static_cast<int32_t>(node->getType());
-        rec.brushIndex = node->brushIndex;
+        rec.brushIndex = node->getBrush();
         rec.flags = node->isLeaf() ? 1 : 0;
-        rec.hsv = node->hsv;
+        rec.hsv = node->getHSV();
         for (int i = 0; i < 8; ++i) rec.children[i] = -1;
         out.push_back(rec);
 
@@ -1491,10 +1491,10 @@ void LocalScene::requestSDFCubes(Layer& layer, OctreeNodeData &data, const SdfCu
             // the right cells within this chunk's subtree.
             if (params.node->getLod() == 1u) {
                 std::array<float, 8> sdf;
-                for (size_t i = 0; i < 8; ++i) sdf[i] = params.node->sdf[i];
+                for (size_t i = 0; i < 8; ++i) sdf[i] = params.node->sdfData()[i];
                 callback(params.cube, sdf, 1u, params.node->version,
                          reinterpret_cast<uintptr_t>(params.node),
-                         static_cast<uint32_t>(params.node->brushIndex));
+                         static_cast<uint32_t>(params.node->getBrush()));
             }
             // Keep descending so finer SDF nodes (also at lod==1 in deeper chunks)
             // are visited; the lod==1 filter above selects exactly the right cells.

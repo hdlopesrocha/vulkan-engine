@@ -11,7 +11,8 @@ Root `BoundingCube` plus `chunkSize`; owns nodes, the allocator, the thread pool
 - `Octree(const BoundingCube &minCube, float chunkSize)`, `Octree()`, `~Octree()`
 - `void expand(const ShapeArgs &args)` — grows the root around the shape; no-op for infinite fields.
 - `void apply(const SignedDistanceOperation &operation, const SignedDistanceFunction &function, const BrushPainter &painter, const TextureCoordPainter &coordPainter, float minSize, const Simplifier &simplifier, OctreeNodeDataHandler &updateHandler, OctreeNodeDataHandler &deleteHandler)` — takes the exclusive tree lock, expands, configures the shape cache and runs `shape`.
-- `void reset()` — when a root exists, recycles every node/block and reinitializes the root.
+- `void reset()` — when a root exists, recycles every node/block, clears the shared payload pool and reinitializes the root.
+- `OctreeNodePayloadPoolStats payloadPoolStats() const` — copies the allocator's persistent payload pool counters (intern calls, reusable hits, unique payloads, live references, entry/saved bytes).
 - `void shape(NodeOperationResult &r, OctreeNodeFrame frame, const ShapeArgs &args, OctreeThreadContext *threadContext, OctreeNodeDataHandler &updateHandler, OctreeNodeDataHandler &deleteHandler)` — recursive build entry (also callable from the traversal).
 - `bool intersect(const Ray& ray, glm::vec3& outPos) const` — nearest surface-cell hit; takes the shared lock.
 - `float getSdfAt(const glm::vec3 &pos) const` — trilinearly interpolated stored field (finite-corner reconstruction for cells with unknown corners); `INFINITY` outside the root.
@@ -20,22 +21,14 @@ Root `BoundingCube` plus `chunkSize`; owns nodes, the allocator, the thread pool
 - `bool isChunkNode(float nodeLength) const` — `chunkSize/2 < nodeLength <= chunkSize`.
 - `bool isThreadNode(float nodeLength, float minSize, int threadSize) const` — whether a node falls in the fork band `(minSize*threadSize/4, minSize*threadSize]`.
 
-### `OctreeNode` (`OctreeNode.hpp`)
-One lattice node: eight SDF corners, material state and child-block index.
-- Public fields: `int brushIndex`, `int textureType`, `glm::vec2 data`, `glm::vec3 hsv`, `uint blockId`, `uint8_t bits`, `uint8_t lod`, `uint8_t chunkLod`, `float sdf[8]`, `uint version`.
-- `OctreeNode()`, `~OctreeNode()`
-- `OctreeNode * init(Vertex vert)` — resets SDF corners, type, brush, mapping state and versions.
-- `ChildBlock * clear(OctreeAllocator &allocator, ChildBlock * block)` — frees child nodes and the block.
-- `ChildBlock * getBlock(OctreeAllocator &allocator) const`, `ChildBlock * allocate(OctreeAllocator &allocator)`
-- `void getChildren(OctreeAllocator &allocator, OctreeNode * childNodes[8]) const`, `void setChildren(OctreeAllocator &allocator, OctreeNode * children[8])`
-- `void setType(SpaceType type)`, `SpaceType getType() const`
-- `uint8_t getLod() const`, `void setLod(uint8_t value)` — stored values are `+1` shifted; `0` means unset.
-- `uint8_t getChunkLod() const`, `void setChunkLod(uint8_t value)`
-- `bool isChunk() const`, `void setChunk(bool value)`
-- `bool isLeaf() const` — true when no child block is allocated.
-- `void setBrush(int brushIndex)`, `int getBrush() const`
-- `void setHSV(glm::vec3 value)`, `void setTextureType(int value)`, `void setData(glm::vec2 value)`
-- `void setSDF(float value[8])`
+### `OctreeNode` (`OctreeNode.hpp`) / `OctreeNodePayload` / `OctreeNodePayloadPool`
+One lattice node control record plus an immutable shared `OctreeNodePayload` (SDF corners + brush/texture/UV/HSV) interned in `OctreeNodePayloadPool`.
+- Public control fields: `uint blockId`, `uint8_t bits`, `uint8_t lod`, `uint8_t chunkLod`, `uint version`. Geometry/material values are accessed through methods: `int getBrush() const`, `void setBrush(int)`, `int getTextureType() const`, `void setTextureType(int)`, `glm::vec2 getData() const`, `void setData(glm::vec2)`, `glm::vec3 getHSV() const`, `void setHSV(glm::vec3)`, `const float* sdfData() const`, `void copySdf(float out[8]) const`, `void setSDF(float value[8])`, `void setState(SpaceType, const float[8], bool chunk, uint8_t lod, uint8_t chunkLod, int brush, glm::vec3 hsv, int textureType, glm::vec2 data)`.
+- `OctreeNode()`, `~OctreeNode()`, copy/move constructors and assignments (reference-counted payload retain/release), `OctreeNode * init(Vertex vert)`, `void bindPayloadPool(OctreeNodePayloadPool*)`, `void releasePayload()`.
+- Existing geometry/children methods: `ChildBlock * clear(OctreeAllocator&, ChildBlock*)`, `getBlock()`, `allocate()`, `getChildren()`, `setChildren()`, `setType()`, `getType()`, `getLod()/setLod()`, `getChunkLod()/setChunkLod()`, `isChunk()/setChunk()`, `isLeaf()`.
+- `struct OctreeNodePayload` (`OctreeNodePayload.hpp`): `mutable std::atomic<uint32_t> references`, `int32_t brushIndex`, `textureType`, `glm::vec2 data`, `glm::vec3 hsv`, `float sdf[8]`; copy constructor/assignment copy values with a fresh reference count.
+- `class OctreeNodePayloadPool` (`OctreeNodePayloadPool.hpp`): 16-shard mutex-protected `intern(const OctreeNodePayload&)`, `retain(const OctreeNodePayload*)`, `release(const OctreeNodePayload*)`, `reset()`, `stats()`; `static hashPayload()`/`payloadEqual()` canonicalize `-0` to `+0` and NaNs to one quiet NaN while keeping `+Inf/-Inf` distinct. `struct OctreeNodePayloadPoolStats` has `internCalls`, `reusableHits`, `uniquePayloads`, `liveReferences`, `payloadEntryBytes`, `sharedBytesSaved`.
+- `class OctreeNodePayloadAnalysis`: `static OctreeNodePayloadAnalysisResult analyze(const Octree&)` traverses read-only and reports `nodes`, `uniqueFullPayloads`, `uniqueSdfLattices`, `uniqueMaterialStates`, `inlineNodeBytes`, `dedupNodeBytes`, `poolEntryBytes`, `uniqueInlinePayloadBytes`, `separateSdfBytes`, `separateMaterialBytes`, `fullDedupSavedBytes`, `separateDedupSavedBytes` and `fullDedupRatio()`.
 
 ### `ChildBlock` (`ChildBlock.hpp`)
 Eight child node indices (`UINT_MAX` = absent).

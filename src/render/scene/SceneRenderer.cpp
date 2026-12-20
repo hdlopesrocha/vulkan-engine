@@ -2252,8 +2252,8 @@ bool SceneRenderer::buildChunkResident(Layer::Id layer, NodeID nid,
     lm.gpuIndexCount = res.indexCount;
     lm.gpuBaseVertex = res.baseVertex;
     lm.gpuFirstIndex = res.firstIndex;
-    lm.brushIndex = nodeData.node ? nodeData.node->brushIndex : 0;
-    lm.textureType = nodeData.node ? nodeData.node->textureType : 0;
+    lm.brushIndex = nodeData.node ? nodeData.node->getBrush() : 0;
+    lm.textureType = nodeData.node ? nodeData.node->getTextureType() : 0;
     if (sdfRenderer)
         collectLavaAnchors(topoInput, nid, lm.lavaAnchors);
     onGeometry(layer, nid, lm);
@@ -2301,7 +2301,7 @@ void SceneRenderer::processNodeLayer(Scene& scene, Layer::Id layer, NodeID nid, 
     // contain a drawable triangle, only an empty mesh plus a node table of
     // unusable ring candidates. Do not propagate it to the GPU. Counted as
     // empty so the stream telemetry stays accurate.
-    if (!isValidBrush(nodeData.node->brushIndex)) {
+    if (!isValidBrush(nodeData.node->getBrush())) {
         streamStats_.residentEmpty.fetch_add(1, std::memory_order_relaxed);
         return;
     }

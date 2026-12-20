@@ -29,9 +29,9 @@ BrushTally Simplifier::tallyBrushes(const NodeOperationResult * children) {
         // this last-writer-wins selection instead of turning it into a majority
         // vote, which would change the parent's material and therefore its mesh.
         tally.brush = childBrush;
-        tally.hsv = childNode->hsv;
-        tally.textureType = childNode->textureType;
-        tally.data = childNode->data;
+        tally.hsv = childNode->getHSV();
+        tally.textureType = childNode->getTextureType();
+        tally.data = childNode->getData();
     }
     return tally;
 }

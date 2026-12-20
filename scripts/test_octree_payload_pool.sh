@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# CPU validation + measured benchmark for persistent octree node payload
+# sharing (OctreeNodePayloadPool) and shared-lattice/material analysis.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p logs/sdf-compression
+OUT="${TMPDIR:-/tmp}/octree_payload_pool_test"
+g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+    tests/octree_payload_pool_test.cpp \
+    src/geometry/sdf/primitives/BoxDistanceFunction.cpp \
+    src/geometry/sdf/operations/MultiUnionDistanceFunction.cpp \
+    src/geometry/sdf/core/SDF.cpp \
+    src/geometry/octree/Octree.cpp \
+    src/geometry/octree/OctreeAllocator.cpp \
+    src/geometry/octree/ChildBlock.cpp \
+    src/geometry/octree/NodeOperationResult.cpp \
+    src/geometry/octree/OctreeNode.cpp \
+    src/geometry/octree/OctreeNodePayload.cpp \
+    src/geometry/octree/OctreeNodePayloadPool.cpp \
+    src/geometry/octree/OctreeNodePayloadAnalysis.cpp \
+    src/geometry/octree/OctreeNodeData.cpp \
+    src/geometry/octree/OctreeNodeFrame.cpp \
+    src/geometry/octree/ShapeArgs.cpp \
+    src/geometry/octree/Simplifier.cpp \
+    src/geometry/octree/ThreadPool.cpp \
+    src/core/math/BrushPainter.cpp \
+    src/core/math/TextureCoordPainter.cpp \
+    src/core/math/Math.cpp \
+    src/core/math/geometry/AbstractBoundingBox.cpp \
+    src/core/math/geometry/BoundingBox.cpp \
+    src/core/math/geometry/BoundingCube.cpp \
+    src/core/math/geometry/BoundingSphere.cpp \
+    src/core/math/geometry/Geometry.cpp \
+    src/core/math/geometry/Ray.cpp \
+    src/core/math/geometry/Transformation.cpp \
+    src/geometry/brushes/brush/SimpleBrush.cpp \
+    src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.cpp \
+    -pthread -lstb -lz \
+    -o "$OUT"
+"$OUT" | tee logs/sdf-compression/octree_payload_pool.log

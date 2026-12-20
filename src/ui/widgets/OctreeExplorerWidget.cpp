@@ -289,7 +289,7 @@ void OctreeExplorerWidget::renderSdfInline(const OctreeNode* node) {
     int farCount = 0;
     int negCount = 0;
     for (int i = 0; i < 8; ++i) {
-        const float v = node->sdf[i];
+        const float v = node->sdfData()[i];
         if (v == INFINITY || !std::isfinite(v)) {
             ++farCount;
             continue;
@@ -316,9 +316,9 @@ void OctreeExplorerWidget::renderSdfInline(const OctreeNode* node) {
         ImGui::BeginTooltip();
         for (int i = 0; i < 8; i += 2) {
             auto fmt = [&](int c) {
-                if (node->sdf[c] == INFINITY) return std::string("FAR");
-                if (!std::isfinite(node->sdf[c])) return std::string("NaN");
-                return std::to_string(node->sdf[c]);
+                if (node->sdfData()[c] == INFINITY) return std::string("FAR");
+                if (!std::isfinite(node->sdfData()[c])) return std::string("NaN");
+                return std::to_string(node->sdfData()[c]);
             };
             ImGui::Text("c%d=%s  c%d=%s", i, fmt(i).c_str(), i + 1, fmt(i + 1).c_str());
         }

@@ -156,7 +156,7 @@ float Octree::getSdfAt(const glm::vec3 &pos) const {
     }
 
     if(node) {
-        return SDF::interpolate(node->sdf, pos, nodeCube);
+        return SDF::interpolate(node->sdfData(), pos, nodeCube);
     }
     return INFINITY;
 }
@@ -178,7 +178,7 @@ bool Octree::getSdfAndGradient(const glm::vec3 &pos, float &value,
     }
     if (!node) return false;
     float sdf[8];
-    for (int i = 0; i < 8; ++i) sdf[i] = node->sdf[i];
+    for (int i = 0; i < 8; ++i) sdf[i] = node->sdfData()[i];
     value = SDF::interpolate(sdf, pos, nodeCube);
     if (!std::isfinite(value)) return false;
 
@@ -441,7 +441,7 @@ void Octree::apply(
     // origin, leaf length and packed index range) is final then.
     configureShapeCache(args);
 
-    OctreeNodeFrame frame = OctreeNodeFrame(root, NULL, *this, root ? root->getType() : SpaceType::Empty, 0, root ? root->sdf : nullptr, DISCARD_BRUSH_INDEX, *this);
+    OctreeNodeFrame frame = OctreeNodeFrame(root, NULL, *this, root ? root->getType() : SpaceType::Empty, 0, root ? root->sdfData() : nullptr, DISCARD_BRUSH_INDEX, *this);
     OctreeThreadContext localChunkContext;
     NodeOperationResult r = NodeOperationResult();
     shape(r, frame, args, &localChunkContext, updateHandler, deleteHandler);
@@ -493,11 +493,11 @@ void Octree::shapeChildren(
         node->getChildren(*allocator, children);
     }
 
-    int brushIndex = node ? node->brushIndex : frame.brushIndex;
+    int brushIndex = node ? node->getBrush() : frame.brushIndex;
     if(brushIndex == DISCARD_BRUSH_INDEX) {
         brushIndex = frame.brushIndex;
     }
-    glm::vec3 hsv = node ? node->hsv : frame.hsv;
+    glm::vec3 hsv = node ? node->getHSV() : frame.hsv;
 
     // Threaded children write into a shared result block owned by the tasks:
     // if an enqueue fails the parent may unwind while already-enqueued tasks
@@ -549,14 +549,14 @@ void Octree::shapeChildren(
         OctreeNode * child = children[i];
 
         float childSDF[8] = {INFINITY,INFINITY,INFINITY,INFINITY,INFINITY,INFINITY,INFINITY,INFINITY};
-        int childBrushIndex = child ? child->brushIndex : brushIndex;
+        int childBrushIndex = child ? child->getBrush() : brushIndex;
         if(childBrushIndex == DISCARD_BRUSH_INDEX) {
             childBrushIndex = brushIndex;
         }
-        glm::vec3 childHsv = child ? child->hsv : hsv;
+        glm::vec3 childHsv = child ? child->getHSV() : hsv;
 
         if(child != NULL) {
-            SDF::copySDF(child->sdf, childSDF);
+            SDF::copySDF(child->sdfData(), childSDF);
         } else {
             SDF::getChildSDF(frame.sdf, i, childSDF);
         }
@@ -628,13 +628,13 @@ void Octree::shape(
     const float nodeLength = frame.cube.getLengthX();
     const bool isShapeLeaf = nodeLength <= args.minSize;
     const bool isNodeLeaf = r.node == NULL || r.node->isLeaf();
-    r.brushIndex = r.node ? r.node->brushIndex : frame.brushIndex;
-    r.brushHsv = r.node ? r.node->hsv : frame.hsv;
+    r.brushIndex = r.node ? r.node->getBrush() : frame.brushIndex;
+    r.brushHsv = r.node ? r.node->getHSV() : frame.hsv;
     // Mapping state: start from the node's existing values so an untouched node
     // keeps what an earlier apply painted. A subdivided node then overwrites
     // these with its dominant painted child below (same rule as the brush).
-    r.textureType = r.node ? r.node->textureType : 0;
-    r.data = r.node ? r.node->data : glm::vec2(0.0f);
+    r.textureType = r.node ? r.node->getTextureType() : 0;
+    r.data = r.node ? r.node->getData() : glm::vec2(0.0f);
     bool isChunk = isChunkNode(nodeLength);
     bool isLeaf = isShapeLeaf && isNodeLeaf;
     r.selectedLod = isLeaf ? 1u : 0u;
@@ -1050,8 +1050,7 @@ void Octree::reset() {
     // scene resets join the tessellation thread first). apply() joins all of
     // its fork tasks before returning, so none can be using the allocator.
     if(root != NULL) {
-        allocator->childAllocator.reset();
-        allocator->nodeAllocator.reset();
+        allocator->reset();
         this->root = allocator->allocate()->init(glm::vec3(getCenter()));
     }
 }

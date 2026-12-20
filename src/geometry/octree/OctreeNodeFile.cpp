@@ -19,12 +19,12 @@ std::string getChunkName(const BoundingCube &cube) {
 
 OctreeNodeSerialized packNode(OctreeNode * node) {
     OctreeNodeSerialized n = OctreeNodeSerialized();
-    n.brushIndex = node->brushIndex;
-    n.textureType = node->textureType;
-    n.data = node->data;
-    n.hsv = node->hsv;
+    n.brushIndex = node->getBrush();
+    n.textureType = node->getTextureType();
+    n.data = node->getData();
+    n.hsv = node->getHSV();
     n.bits = node->bits;
-    SDF::copySDF(node->sdf, n.sdf);
+    SDF::copySDF(node->sdfData(), n.sdf);
     n.lod = node->getLod();
     n.chunkLod = node->getChunkLod();
     return n;

@@ -12,9 +12,9 @@ Tesselator::Tesselator(long * count_): OctreeNodeTriangleHandler(count_), geomet
 
 void Tesselator::handle(OctreeNode &o0, OctreeNode &o1, OctreeNode &o2,
                         const CellVertex &v0, const CellVertex &v1, const CellVertex &v2) {
-    if(isValidBrush(o0.brushIndex) &&
-        isValidBrush(o1.brushIndex) &&
-        isValidBrush(o2.brushIndex)) {
+    if(isValidBrush(o0.getBrush()) &&
+        isValidBrush(o1.getBrush()) &&
+        isValidBrush(o2.getBrush())) {
 
         // The corner point/normal of each node was already resolved by the
         // walk (the Blender exporter's SDF solver) — nothing is solved here.
@@ -30,21 +30,21 @@ void Tesselator::handle(OctreeNode &o0, OctreeNode &o1, OctreeNode &o2,
         // Land/Normal sentinels are classified from the solved point/normal,
         // exactly like OctreeTriangles.comp's nodeResolvedBrush(), so the
         // material space matches the GPU vertex payload.
-        const int brush0 = landbrush::resolveVertexMaterial(o0.brushIndex, v0.position, v0.normal);
-        const int brush1 = landbrush::resolveVertexMaterial(o1.brushIndex, v1.position, v1.normal);
-        const int brush2 = landbrush::resolveVertexMaterial(o2.brushIndex, v2.position, v2.normal);
+        const int brush0 = landbrush::resolveVertexMaterial(o0.getBrush(), v0.position, v0.normal);
+        const int brush1 = landbrush::resolveVertexMaterial(o1.getBrush(), v1.position, v1.normal);
+        const int brush2 = landbrush::resolveVertexMaterial(o2.getBrush(), v2.position, v2.normal);
 
-        Vertex a(v0.position, v0.normal, o0.data, brush0);
-        a.textureType = o0.textureType;
-        a.hsv = o0.hsv;
+        Vertex a(v0.position, v0.normal, o0.getData(), brush0);
+        a.textureType = o0.getTextureType();
+        a.hsv = o0.getHSV();
 
-        Vertex b(v1.position, v1.normal, o1.data, brush1);
-        b.textureType = o1.textureType;
-        b.hsv = o1.hsv;
+        Vertex b(v1.position, v1.normal, o1.getData(), brush1);
+        b.textureType = o1.getTextureType();
+        b.hsv = o1.getHSV();
 
-        Vertex c(v2.position, v2.normal, o2.data, brush2);
-        c.textureType = o2.textureType;
-        c.hsv = o2.hsv;
+        Vertex c(v2.position, v2.normal, o2.getData(), brush2);
+        c.textureType = o2.getTextureType();
+        c.hsv = o2.getHSV();
 
         geometry.addTriangle(a, b, c);
         ++(*count);

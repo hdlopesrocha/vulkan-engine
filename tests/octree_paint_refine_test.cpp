@@ -80,7 +80,7 @@ FoundNode findNode(Octree& tree, const glm::vec3& min, float size) {
 }
 
 bool cornerCrossesSurface(const OctreeNode* node) {
-    return SDF::eval(node->sdf) == SpaceType::Surface;
+    return SDF::eval(node->sdfData()) == SpaceType::Surface;
 }
 
 
@@ -133,7 +133,7 @@ int main() {
         check(coarseBefore.isLeaf, "coarse box node is a leaf");
         check(coarseBefore.type == SpaceType::Surface,
               "coarse box leaf is Surface");
-        check(coarseBefore.node->brushIndex == 0,
+        check(coarseBefore.node->getBrush() == 0,
               "coarse box leaf carries material 0");
     }
 
@@ -162,9 +162,9 @@ int main() {
               "interpolated terminal child is Surface");
         check(cornerCrossesSurface(interpolated.node),
               "interpolated terminal child's corners cross the surface");
-        check(isValidBrush(interpolated.node->brushIndex),
+        check(isValidBrush(interpolated.node->getBrush()),
               "interpolated terminal child keeps a valid brush");
-        check(interpolated.node->brushIndex == 0,
+        check(interpolated.node->getBrush() == 0,
               "interpolated terminal child inherits material 0");
     }
 
@@ -176,7 +176,7 @@ int main() {
         check(painted.isLeaf, "painted 15 m node is a leaf");
         check(painted.type == SpaceType::Surface,
               "painted 15 m leaf is Surface");
-        check(painted.node->brushIndex == 1,
+        check(painted.node->getBrush() == 1,
               "painted 15 m leaf carries material 1");
     }
 
@@ -197,7 +197,7 @@ int main() {
                   "promoted coarse cell is Surface");
             check(cornerCrossesSurface(root),
                   "promoted coarse cell corners cross the surface");
-            check(root->brushIndex == 3,
+            check(root->getBrush() == 3,
                   "promoted coarse surface cell takes the painter material");
         }
     }

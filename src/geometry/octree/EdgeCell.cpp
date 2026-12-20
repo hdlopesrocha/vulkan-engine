@@ -19,8 +19,8 @@ bool EdgeCell::isSurface() const {
     // This mirrors the shader's isSurfaceCell and the GPU scan-list filter.
     return node != NULL
         && node->getType() == SpaceType::Surface
-        && SDF::eval(node->sdf) == SpaceType::Surface
-        && isValidBrush(node->brushIndex);
+        && SDF::eval(node->sdfData()) == SpaceType::Surface
+        && isValidBrush(node->getBrush());
 }
 
 bool EdgeCell::ownerLess(const EdgeCell &a, const EdgeCell &b) {

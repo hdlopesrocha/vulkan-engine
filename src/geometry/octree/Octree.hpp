@@ -3,6 +3,7 @@
 #include "src/geometry/octree/OctreeThreadContext.hpp"
 #include "src/geometry/octree/OctreeNodeFrame.hpp"
 #include "src/geometry/octree/OctreeAllocator.hpp"
+#include "src/geometry/octree/OctreeNodePayloadPoolStats.hpp"
 #include <functional>
 #include "src/geometry/octree/NodeID.hpp"
 #include "src/geometry/octree/ShapeArgs.hpp"
@@ -51,6 +52,10 @@ class Octree: public BoundingCube {
         OctreeNodeDataHandler &deleteHandler
     );
     void reset();
+    OctreeNodePayloadPoolStats payloadPoolStats() const {
+        return allocator ? allocator->payloadPoolStats()
+                         : OctreeNodePayloadPoolStats{};
+    }
     void shape(
         NodeOperationResult &r,
         OctreeNodeFrame frame, 
