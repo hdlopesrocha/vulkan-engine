@@ -229,7 +229,10 @@ whose shading pipelines use depth test \code{VK_COMPARE_OP_GREATER} with depth
 write disabled and viewport depth range pinned to $[1,1]$: fragment depth 1.0
 passes stored hit depth ($<1.0$) and rejects cleared misses ($1.0$) before
 shading (controlled by \code{VULKAN_SHADE_DEPTH_REJECT}, default on; leading
-0 restores the legacy depth-disabled \code{ALWAYS} pipelines).
+0 restores the legacy depth-disabled \code{ALWAYS} pipelines). Each pinned shade
+draw restores the viewport depth range to $[0,1]$ after the draw so the tree
+impostor, leaf-card, droplet and debug-overlay raster passes that follow in the
+same solid command buffer keep normal depth tests.
 
 Two shading pipelines share the layout and write disjoint pixels via early
 discards. \code{OctreeRaymarchShade.frag} compiles the solid-only body: it

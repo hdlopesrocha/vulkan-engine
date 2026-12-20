@@ -154,7 +154,10 @@ and rejects the cleared miss sentinel 1.0. Accepted hit depth writes are
 clamped by `rmHitDepth()` to `RM_MAX_HIT_DEPTH` (= `0x3F7FFFFF`, one ULP
 below 1.0) so far-plane/far-water hits are still accepted; the post-process
 composite normalises `sceneDepth > 0.9999999` back to 1.0 before its
-far/sky branches. Hit-record attachments remain cleared because derivative
+far/sky branches. Each pinned shade draw restores the viewport depth range to
+`[0,1]` afterwards, so the later raster passes in the solid command buffer
+(tree impostors, leaf cards, droplets and debug overlays) keep normal depth
+tests. Hit-record attachments remain cleared because derivative
 helper invocations can read neighbouring miss texels; switching to
 `DONT_CARE` was investigated and deferred. The trace shader defines
 `OCTREE_NO_HIT_STACK` and `OCTREE_TRACE_ONLY`, trace/virtual-trace/telemetry

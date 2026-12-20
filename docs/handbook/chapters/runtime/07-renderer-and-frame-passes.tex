@@ -370,7 +370,9 @@ Inside the solid command buffer the order is fixed:
         \code{RM\_MAX\_HIT\_DEPTH} (one ULP below 1.0) so far-plane hits stay
         accepted, and the post shader restores \code{sceneDepth > 0.9999999}
         to 1.0 for its far/sky branches. \code{VULKAN\_SHADE\_DEPTH\_REJECT=0}
-        restores the legacy depth-disabled \code{ALWAYS} pipelines. The two
+        restores the legacy depth-disabled \code{ALWAYS} pipelines. Each shade draw
+        restores the viewport depth range to $[0,1]$ afterwards so the later
+        raster passes in this scope keep normal depth tests. The two
         passes are timed separately by profiler slots 4/5 and 6/7
         (\code{shade\_solid}/\code{shade\_water}); then tree impostors,
         leaf-card foliage, droplets (depth-tested against the solid depth, no

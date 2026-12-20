@@ -528,7 +528,10 @@ below 1.0) so far-plane/far-water hits survive; the post composite restores
 \code{sceneDepth > 0.9999999} to 1.0 for its far/sky branches. The hit-record
 clears are retained because derivative helper lanes may read neighbouring miss
 texels. \code{VULKAN\_SHADE\_DEPTH\_REJECT=0} restores the legacy depth-disabled
-pipelines.
+pipelines. After the pinned fullscreen draw, the renderer restores the dynamic
+viewport depth range to $[0,1]$ so the raster passes that share the solid
+command buffer (tree impostors, leaf cards, droplets, debug overlays) are not
+collapsed to depth 1.0.
 \end{itemize}
 
 The pass also deduplicated the cloud puff SDF evaluation in

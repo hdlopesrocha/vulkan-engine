@@ -3319,6 +3319,17 @@ void OctreeRaymarchRenderer::recordFullscreenDraw(
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        static_cast<uint32_t>(pushSize), &pc);
     vkCmdDraw(cmd, 3, 1, 0, 0);
+
+    // Restore the standard depth range: the solid command buffer keeps
+    // recording raster passes (tree impostors, leaf cards, droplets, debug
+    // overlays) whose pipelines share dynamic viewport state. Leaving the
+    // shading range pinned to [1,1] would collapse their depth to 1.0 and
+    // fail the LESS depth test against the cleared far plane.
+    if (pinDepthToOne) {
+        viewport.minDepth = 0.0f;
+        viewport.maxDepth = 1.0f;
+        vkCmdSetViewport(cmd, 0, 1, &viewport);
+    }
 }
 
 // ── R1: split traversal from shading ────────────────────────────────────────
