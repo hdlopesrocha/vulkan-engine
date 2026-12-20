@@ -448,6 +448,12 @@ float rmDebugShadowT = 0.0;
 // heuristics. Set by the camera march / secondary-hit shading before
 // shadeSolidSurface() runs.
 float rmInheritedLodSize = 1.0;
+// Height-texture mip level of the most recent rmBaseFieldExLip() sample.
+// Invocation-local: rmHitAllowed() -> rmDisplacedNormal() runs immediately
+// after a field sample of the same node and reuses this level so the hit
+// normal evaluates the identical cell-scale height mip as the marched field
+// without repeating the texture-size/log computation.
+float rmFieldDisplacementLod = 0.0;
 #ifdef OCTREE_SDF_COMPRESSION
 float rmPixelWorldSize(float t);
 // Renderer root whose field is being sampled. Set by the primary/shadow/
@@ -751,7 +757,11 @@ float rmDisplacementN(uint id, int material, vec3 p, vec3 n) {
     MaterialNamed m = materialNamed(materials[brushBaseIndex(material)]);
     int texType = int(rmNodes[id].hsv0.w + 0.5);
     vec2 uvScale = rmNodes[id].hsv1.xy;
-    return rmDisplacementValue(d, m, material, texType, uvScale, p, n, 0.0);
+    float dispLod = (d.pattern == 0)
+        ? rmDisplacementHeightLod(uvScale, d.frequency, rmNodeSize(id))
+        : 0.0;
+    return rmDisplacementValue(d, m, material, texType, uvScale, p, n,
+                               dispLod);
 }
 
 // Small wrappers keep the march readable; the actual settings/sampling live in
@@ -989,6 +999,10 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
     // |F| >= |base| - band.
     MaterialNamed mat = materialNamed(materials[brushBaseIndex(material)]);
     float Ldisp = 1.0;
+    float dispLod = (d.pattern == 0)
+        ? rmDisplacementHeightLod(rmNodes[id].hsv1.xy, d.frequency, sz)
+        : 0.0;
+    rmFieldDisplacementLod = dispLod;
     if (!d.legacy && d.pattern > 0) {
         Ldisp = max(d.patternDisplacementLip, 1.0e-4);
     } else {
@@ -996,7 +1010,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
         float normalLip = rmNodeNormalDerivativeBound(id, p);
         Ldisp = rmDisplacementHeightLipschitz(
             d, mat, material, hTexType, rmNodes[id].hsv1.xy, p,
-            sdfCellNormal(sdf, mn, sz, p), normalLip);
+            sdfCellNormal(sdf, mn, sz, p), normalLip, dispLod);
     }
     float Lmat = LB + Ldisp;
     float matBand = d.maxAbs;
@@ -1014,7 +1028,7 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
     vec2 uvScale = rmNodes[id].hsv1.xy;
     float disp = rmDisplacementValueLegacy(d, mat, material, texType, uvScale,
                                            p, sdfCellNormal(sdf, mn, sz, p),
-                                           0.0);
+                                           dispLod);
     float f = base - disp;
     lip = Lmat;
     csgField = false;
@@ -1304,6 +1318,7 @@ vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
     MaterialNamed m = materialNamed(materials[brushBaseIndex(material)]);
     int texType = int(rmNodes[id].hsv0.w + 0.5);
     vec2 uvScale = rmNodes[id].hsv1.xy;
+    float dispLod = rmFieldDisplacementLod;
 
     const vec3 kTetra[4] = vec3[4](
         vec3( 0.57735026919,  0.57735026919,  0.57735026919),
@@ -1334,7 +1349,7 @@ vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
         // follow the real surface orientation instead of freezing the hit
         // basis (the field itself does the same during the march).
         vec3 nq = rmNodeNormal(id, q);
-        float fi = rmDisplacementValue(d, m, material, texType, uvScale, q, nq, 0.0);
+        float fi = rmDisplacementValue(d, m, material, texType, uvScale, q, nq, dispLod);
         dispSum += fi;
         gradDisp += fi * kTetra[i];
     }
@@ -3839,6 +3854,7 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
         float eps = max(nodeSize * 2.0e-3, 1.0e-4);
         float fieldT = t;
         bool outerContinue = false;
+        float nearField = -1.0;
         // One rmFieldExLip() call site covers both the current sample and the
         // next step sample. The NIR inliner expands a callee per static site,
         // so the previous two sites duplicated the complete field evaluator.
@@ -3887,8 +3903,18 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                     occlT = t;
                     return true;
                 }
-                // Occlusion is proven only by the field sign: an inside sample
-                // above, or a sign change at the next sample below.
+                // Conservative stepping approaches a smooth zero set
+                // asymptotically (dt = eta * d / L < d / |slope|), so a shadow
+                // ray that truly enters a solid approaches the surface without
+                // ever sampling a negative value. A sample in the cell-scaled
+                // acceptance band is therefore tested by the next step: if
+                // the field keeps decreasing the ray is converging on a front
+                // crossing (occluded); if it increases the ray is leaving the
+                // surface (receiver or grazing miss). This uses only the field
+                // values, so displaced/CSG fields behave like the base field.
+                nearField = (d <= eps && t > biasDist * 1.5) ? d : -1.0;
+                // Occlusion is proven by the field sign above, the converging
+                // acceptance band below, or a sign change at the next sample.
                 // Soft-shadow penumbra estimate (IQ-style): the closest
                 // approach of the ray to the field bounds the visibility.
                 if (softness > 0.0 &&
@@ -3943,6 +3969,13 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                         outerContinue = true;
                         break;
                     }
+                    occlT = fieldT;
+                    return true;
+                }
+                // Converging acceptance band: the sample was already within
+                // the primary hit epsilon and the field decreased over the
+                // conservative step, so the ray is entering the front face.
+                if (nearField >= 0.0 && d < nearField) {
                     occlT = fieldT;
                     return true;
                 }

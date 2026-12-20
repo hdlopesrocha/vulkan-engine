@@ -446,6 +446,20 @@ float rmHeightSampleLod(vec2 uv, int layer, bool invertHeight, bool invertWidth,
     return clamp(textureLod(heightArray, vec3(tc, float(layer)), lod).r, 0.0, 1.0);
 }
 
+// Height-texture mip level appropriate for an octree cell of edge `nodeSize`.
+// Only height detail resolved by the cell's scale is sampled: one mip texel is
+// about one cell wide, so sub-cell height texture noise does not turn the
+// conservative distance bound into thousands of sub-cell steps on large
+// terrains. The same integer LOD scales the bound in
+// rmDisplacementHeightLipschitz(), where the sampled mip's per-UV derivative is
+// bounded by N / 2^lod.
+float rmDisplacementHeightLod(vec2 uvScale, float frequency, float nodeSize) {
+    ivec3 ts = textureSize(heightArray, 0);
+    float N = float(max(ts.x, ts.y));
+    float maxScale = max(abs(uvScale.x), abs(uvScale.y)) * abs(frequency);
+    return floor(log2(max(N * maxScale * nodeSize, 1.0)));
+}
+
 // Sampled height for the new path. Triplanar uses the same world-space
 // projection/sign convention as Common.glsl; the three heights are blended
 // with the geometric-normal weights so transitions stay continuous. Single
@@ -1612,7 +1626,8 @@ float rmTriplanarWeightLipschitz() {
 
 float rmDisplacementHeightLipschitz(RmDisplacement d, MaterialNamed m,
                                     int material, int texType, vec2 uvScale,
-                                    vec3 p, vec3 n, float normalLip) {
+                                    vec3 p, vec3 n, float normalLip,
+                                    float lod) {
     if (!d.enabled) return 0.0;
     if (!d.legacy && d.pattern > 0 && d.operation != RM_SECONDARY_DISPLACE)
         return 0.0;
@@ -1623,6 +1638,10 @@ float rmDisplacementHeightLipschitz(RmDisplacement d, MaterialNamed m,
     const bool triplanar = mappingUsesTriplanar(texType);
     const ivec3 ts = textureSize(heightArray, 0);
     const float N = float(max(max(ts.x, 1), max(ts.y, 1)));
+    // The field samples height textures at integer mip `lod`; a mip's
+    // bilinear value changes by at most 1 over one of its texels, so its
+    // per-UV derivative is bounded by N / 2^lod (never below one texel).
+    const float Neff = max(N / exp2(lod), 1.0);
     if (mappingUsesAngular(texType)) {
         // Legacy Angular UV: spherical-coordinate derivative bound times the
         // pole fade weight, plus the fade's own derivative where h-0.5+offset
@@ -1631,7 +1650,7 @@ float rmDisplacementHeightLipschitz(RmDisplacement d, MaterialNamed m,
         textureMappingAngularDerivatives(m, p, poleW, uvGrad, wGrad);
         if (poleW <= 0.0) return 0.0;
         const float normBound = 0.5 + abs(d.offset);
-        const float direct = (d.textureIndex == -2) ? 4.46 : 1.41421356 * N;
+        const float direct = (d.textureIndex == -2) ? 4.46 : 1.41421356 * Neff;
         return amp * (poleW * direct * uvGrad + normBound * wGrad);
     }
     if (d.textureIndex == -2) {
@@ -1643,7 +1662,7 @@ float rmDisplacementHeightLipschitz(RmDisplacement d, MaterialNamed m,
         }
         return amp * 0.5 * direct;
     }
-    const float direct = 1.41421356 * N * maxScale;
+    const float direct = 1.41421356 * Neff * maxScale;
     if (triplanar) {
         const float weightTerm = rmTriplanarWeightLipschitz() *
                                  max(normalLip, 0.0);
