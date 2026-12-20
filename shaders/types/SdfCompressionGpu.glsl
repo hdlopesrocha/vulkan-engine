@@ -19,13 +19,13 @@ struct SdfCompressedGpuHeader {
 
 struct SdfCompressedGpuTemplate {
     uint kind;
-    uint encoding; // SdfCompressedGpuEncoding 0..7
+    uint encoding; // SdfCompressedGpuEncoding 0..12
     uint payloadOffsetWords;
     uint payloadWordCount;
     uint lodOffset;
     uint lodCount;
     uint resolution;
-    uint flags;
+    uint flags; // bit0 = Morton dense order, bit1 = predecoded dense
     vec4 errorBounds;
     vec4 evalInfo;
     vec4 extra;       // xyz = localMax, w = reserved
@@ -67,5 +67,12 @@ const uint SC_ENCODING_DECODED_DENSE = 4u;
 const uint SC_ENCODING_WAVELET = 5u;
 const uint SC_ENCODING_PROGRESSIVE = 6u;
 const uint SC_ENCODING_ORIGINAL_TREE = 7u;
+const uint SC_ENCODING_LORENZO = 8u;
+const uint SC_ENCODING_BLOCK_FLOAT = 9u;
+const uint SC_ENCODING_ADAPTIVE_QUANT = 10u;
+const uint SC_ENCODING_COMPACT_STRUCTURAL = 11u;
+const uint SC_ENCODING_PREDECODED_DENSE = 12u;
+const uint SC_TEMPLATE_FLAG_MORTON = 1u;
+const uint SC_TEMPLATE_FLAG_PREDECODED = 2u;
 
 #endif // SDF_COMPRESSION_GPU_GLSL

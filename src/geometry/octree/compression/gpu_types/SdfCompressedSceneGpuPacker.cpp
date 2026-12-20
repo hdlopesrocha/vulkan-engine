@@ -40,7 +40,8 @@ SdfCompressedGpuTable SdfCompressedSceneGpuPacker::pack(
         const SdfCompressedOctree* doc = documents[input];
         const uint32_t rootIndex = rootIndices[input];
         if (!doc || doc->empty() || rootIndex >= rootCount) continue;
-        const SdfCompressedGpuTable sub = SdfCompressedGpuPacker::pack(*doc);
+        const SdfCompressedGpuTable sub =
+            SdfCompressedGpuPacker::pack(*doc, config);
         if (!sub.valid() || sub.templates.empty() || sub.instances.empty())
             continue;
 
@@ -67,6 +68,26 @@ SdfCompressedGpuTable SdfCompressedSceneGpuPacker::pack(
                     const uint32_t child = scene.payload[childWord + c];
                     if (child != 0xFFFFFFFFu) {
                         scene.payload[childWord + c] = child + templateBase;
+                    }
+                }
+            } else if (t.encoding == static_cast<uint32_t>(
+                           SdfCompressedGpuEncoding::CompactStructural)) {
+                const uint32_t maskWord = t.payloadOffsetWords + 8u;
+                if (maskWord < scene.payload.size()) {
+                    const uint32_t mask = scene.payload[maskWord];
+                    uint32_t childIndex = 0u;
+                    for (uint32_t slot = 0u; slot < 8u; ++slot) {
+                        if ((mask & (1u << slot)) == 0u) continue;
+                        const uint32_t wordIndex = maskWord + 1u + childIndex / 2u;
+                        if (wordIndex >= scene.payload.size()) break;
+                        uint32_t word = scene.payload[wordIndex];
+                        const uint32_t shift = (childIndex & 1u) * 16u;
+                        const uint32_t child = (word >> shift) & 0xFFFFu;
+                        const uint32_t remapped = child + templateBase;
+                        word = (word & ~(0xFFFFu << shift)) |
+                               ((remapped & 0xFFFFu) << shift);
+                        scene.payload[wordIndex] = word;
+                        ++childIndex;
                     }
                 }
             }

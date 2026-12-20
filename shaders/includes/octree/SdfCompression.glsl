@@ -121,8 +121,47 @@ float scPayloadFloat(uint templateId, uint localIndex) {
     return uintBitsToFloat(scPayloadWord(templateId, localIndex));
 }
 
-// ── Dense lattice ─────────────────────────────────────────────────────────
-float scDenseAtPayload(uint payloadBase, uint resolution, vec3 local) {
+// ── Dense lattice (linear or Morton index order) ──────────────────────────
+uint scCompactMorton(uint value) {
+    value &= 0x3FFu;
+    value = (value | (value << 16u)) & 0x030000FFu;
+    value = (value | (value << 8u)) & 0x0300F00Fu;
+    value = (value | (value << 4u)) & 0x030C30C3u;
+    value = (value | (value << 2u)) & 0x09249249u;
+    return value;
+}
+
+uint scMortonIndex(ivec3 q) {
+    const uint x = scCompactMorton(uint(q.x));
+    const uint y = scCompactMorton(uint(q.y));
+    const uint z = scCompactMorton(uint(q.z));
+    return x | (y << 1u) | (z << 2u);
+}
+
+float scTrilinearGrid(float g[512], int n, vec3 local) {
+    if (n < 2) return SC_INF;
+    const vec3 c = clamp(local, vec3(0.0), vec3(1.0)) * float(n - 1);
+    const ivec3 i0 = clamp(ivec3(floor(c)), ivec3(0), ivec3(n - 1));
+    const ivec3 i1 = min(i0 + ivec3(1), ivec3(n - 1));
+    const vec3 f = c - vec3(i0);
+    const float wx[2] = float[2](1.0 - f.x, f.x);
+    const float wy[2] = float[2](1.0 - f.y, f.y);
+    const float wz[2] = float[2](1.0 - f.z, f.z);
+    float acc = 0.0;
+    for (int k = 0; k < 2; ++k)
+        for (int j = 0; j < 2; ++j)
+            for (int i = 0; i < 2; ++i) {
+                const ivec3 q = ivec3((i == 0) ? i0.x : i1.x,
+                                      (j == 0) ? i0.y : i1.y,
+                                      (k == 0) ? i0.z : i1.z);
+                acc += wx[i] * wy[j] * wz[k] *
+                       g[(q.z * n + q.y) * n + q.x];
+            }
+    return acc;
+}
+
+float scDenseAtPayload(uint payloadBase, uint resolution, vec3 local,
+                       bool morton) {
     if (resolution < 2u) return SC_INF;
     const int n = int(resolution);
     const vec3 c = clamp(local, vec3(0.0), vec3(1.0)) * float(n - 1);
@@ -140,7 +179,9 @@ float scDenseAtPayload(uint payloadBase, uint resolution, vec3 local) {
                 const ivec3 q = ivec3(i == 0 ? i0.x : i1.x,
                                       j == 0 ? i0.y : i1.y,
                                       k == 0 ? i0.z : i1.z);
-                const uint idx = uint((q.z * n + q.y) * n + q.x);
+                const uint idx = morton
+                    ? scMortonIndex(q)
+                    : uint((q.z * n + q.y) * n + q.x);
                 const float v = scRawFloat(payloadBase, idx);
                 if (!scFinite(v)) continue;
                 const float w = wx[i] * wy[j] * wz[k];
@@ -150,9 +191,14 @@ float scDenseAtPayload(uint payloadBase, uint resolution, vec3 local) {
     return wsum > 1.0e-8 ? acc / wsum : SC_INF;
 }
 
+float scDenseAtPayload(uint payloadBase, uint resolution, vec3 local) {
+    return scDenseAtPayload(payloadBase, resolution, local, false);
+}
+
 float scDenseAt(SdfCompressedGpuTemplate t, uint templateId, vec3 local) {
     const SdfCompressedGpuHeader h = scReadHeader();
-    return scDenseAtPayload(scTemplatePayloadBase(h, t), t.resolution, local);
+    return scDenseAtPayload(scTemplatePayloadBase(h, t), t.resolution, local,
+                            (t.flags & SC_TEMPLATE_FLAG_MORTON) != 0u);
 }
 
 // ── Fourier (sparse DCT-II) ───────────────────────────────────────────────
@@ -195,8 +241,9 @@ float scEvaluateLowRankAtPayload(uint payloadBase, vec3 local) {
     const uint rank = scRawWord(payloadBase, 0u);
     const uint rows = scRawWord(payloadBase, 1u);
     const uint cols = scRawWord(payloadBase, 2u);
+    const uint axis = min(scRawWord(payloadBase, 3u), 2u);
     if (rank == 0u || rows < 2u || cols != rows * rows) return SC_INF;
-    const uint leftBase = payloadBase + 3u;
+    const uint leftBase = payloadBase + 4u;
     const uint rightBase = leftBase + rows * rank;
     const float n = float(rows);
     const vec3 c = clamp(local, vec3(0.0), vec3(1.0)) * (n - 1.0);
@@ -210,9 +257,20 @@ float scEvaluateLowRankAtPayload(uint payloadBase, vec3 local) {
     for (int k = 0; k < 2; ++k)
         for (int j = 0; j < 2; ++j)
             for (int i = 0; i < 2; ++i) {
-                const uint row = uint(i == 0 ? i0.x : i1.x);
-                const uint col = uint((j == 0 ? i0.y : i1.y) * int(rows) +
-                                      (k == 0 ? i0.z : i1.z));
+                const int qx = (i == 0) ? i0.x : i1.x;
+                const int qy = (j == 0) ? i0.y : i1.y;
+                const int qz = (k == 0) ? i0.z : i1.z;
+                uint row, col;
+                if (axis == 0u) {
+                    row = uint(qx);
+                    col = uint(qy * int(rows) + qz);
+                } else if (axis == 1u) {
+                    row = uint(qy);
+                    col = uint(qx * int(rows) + qz);
+                } else {
+                    row = uint(qz);
+                    col = uint(qy * int(rows) + qx);
+                }
                 float value = 0.0;
                 for (uint r = 0u; r < rank; ++r) {
                     const float lv = scRawFloat(leftBase, row * rank + r);
@@ -227,6 +285,136 @@ float scEvaluateLowRankAtPayload(uint payloadBase, vec3 local) {
 float scEvaluateLowRank(SdfCompressedGpuTemplate t, uint templateId, vec3 local) {
     const SdfCompressedGpuHeader h = scReadHeader();
     return scEvaluateLowRankAtPayload(scTemplatePayloadBase(h, t), local);
+}
+
+// ── 3D Lorenzo predictive lattice ─────────────────────────────────────────
+float scLorenzoPredict(float g[512], int n, int x, int y, int z) {
+    // Out-of-bounds terms are defined as zero (zero-extended lattice), matching
+    // SdfLorenzoCompressor::decodeLattice.
+    float s = 0.0;
+    if (x > 0) s += g[(z * n + y) * n + (x - 1)];
+    if (y > 0) s += g[(z * n + (y - 1)) * n + x];
+    if (z > 0) s += g[((z - 1) * n + y) * n + x];
+    if (x > 0 && y > 0) s -= g[(z * n + (y - 1)) * n + (x - 1)];
+    if (x > 0 && z > 0) s -= g[((z - 1) * n + y) * n + (x - 1)];
+    if (y > 0 && z > 0) s -= g[((z - 1) * n + (y - 1)) * n + x];
+    if (x > 0 && y > 0 && z > 0)
+        s += g[((z - 1) * n + (y - 1)) * n + (x - 1)];
+    return s;
+}
+
+float scEvaluateLorenzoAtPayload(uint payloadBase, vec3 local) {
+    const float base = scRawFloat(payloadBase, 0u);
+    const float quantum = scRawFloat(payloadBase, 1u);
+    const int n = int(scRawWord(payloadBase, 2u));
+    if (n < 2 || n > 8) return SC_INF;
+    float g[512];
+    const uint residualBase = payloadBase + 4u;
+    for (int z = 0; z < n; ++z)
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) {
+                const int idx = (z * n + y) * n + x;
+                if (idx == 0) {
+                    g[0] = base;
+                    continue;
+                }
+                const uint packed = scRawWord(residualBase, uint(idx >> 1));
+                const uint shift = (uint(idx) & 1u) * 16u;
+                int q = int((packed >> shift) & 0xFFFFu);
+                if (q >= 32768) q -= 65536;
+                g[idx] = scLorenzoPredict(g, n, x, y, z) + float(q) * quantum;
+            }
+    return scTrilinearGrid(g, n, local);
+}
+
+// ── Block Floating Point lattice ──────────────────────────────────────────
+float scBfpCell(uint payloadBase, int n, int bs, int bits, ivec3 q) {
+    const int nb = (n + bs - 1) / bs;
+    const int block = ((q.z / bs) * nb + (q.y / bs)) * nb + (q.x / bs);
+    const uint blockCount = uint(nb * nb * nb);
+    const float scale = scRawFloat(payloadBase + 4u, uint(block));
+    const int cell = (q.z * n + q.y) * n + q.x;
+    int mantissa = 0;
+    if (bits == 8) {
+        const uint word = scRawWord(payloadBase + 4u + blockCount,
+                                    uint(cell >> 2));
+        mantissa = int((word >> ((uint(cell) & 3u) * 8u)) & 0xFFu);
+        if (mantissa >= 128) mantissa -= 256;
+    } else {
+        const uint word = scRawWord(payloadBase + 4u + blockCount,
+                                    uint(cell >> 1));
+        const uint shift = (uint(cell) & 1u) * 16u;
+        mantissa = int((word >> shift) & 0xFFFFu);
+        if (mantissa >= 32768) mantissa -= 65536;
+    }
+    return float(mantissa) * scale;
+}
+
+float scEvaluateBfpAtPayload(uint payloadBase, vec3 local) {
+    const int n = int(scRawWord(payloadBase, 0u));
+    const int bs = int(scRawWord(payloadBase, 1u));
+    const int bits = int(scRawWord(payloadBase, 2u));
+    if (n < 2 || bs < 1 || (bits != 8 && bits != 16)) return SC_INF;
+    const vec3 c = clamp(local, vec3(0.0), vec3(1.0)) * float(n - 1);
+    const ivec3 i0 = clamp(ivec3(floor(c)), ivec3(0), ivec3(n - 1));
+    const ivec3 i1 = min(i0 + ivec3(1), ivec3(n - 1));
+    const vec3 f = c - vec3(i0);
+    float acc = 0.0;
+    for (int k = 0; k < 2; ++k)
+        for (int j = 0; j < 2; ++j)
+            for (int i = 0; i < 2; ++i) {
+                const ivec3 q = ivec3((i == 0) ? i0.x : i1.x,
+                                      (j == 0) ? i0.y : i1.y,
+                                      (k == 0) ? i0.z : i1.z);
+                const float w = ((i == 0) ? 1.0 - f.x : f.x) *
+                                ((j == 0) ? 1.0 - f.y : f.y) *
+                                ((k == 0) ? 1.0 - f.z : f.z);
+                acc += w * scBfpCell(payloadBase, n, bs, bits, q);
+            }
+    return acc;
+}
+
+// ── Adaptive uniform quantization ─────────────────────────────────────────
+float scAdaptiveCell(uint payloadBase, int n, int bits, vec3 params,
+                     ivec3 q) {
+    const uint cell = uint((q.z * n + q.y) * n + q.x);
+    const uint bitPos = cell * uint(bits);
+    const uint wordIndex = bitPos >> 5u;
+    const uint offset = bitPos & 31u;
+    const uint packedBase = payloadBase + 4u;
+    const uint mask = (1u << uint(bits)) - 1u;
+    const uint w0 = scRawWord(packedBase, wordIndex);
+    uint code = (w0 >> offset) & mask;
+    if (offset + uint(bits) > 32u) {
+        const uint w1 = scRawWord(packedBase, wordIndex + 1u);
+        code = ((w0 >> offset) | (w1 << (32u - offset))) & mask;
+    }
+    return params.x + float(code) * params.y;
+}
+
+float scEvaluateAdaptiveAtPayload(uint payloadBase, vec3 local) {
+    const int n = int(scRawWord(payloadBase, 0u));
+    const int bits = int(scRawWord(payloadBase, 1u));
+    if (n < 2 || bits < 4 || bits > 16) return SC_INF;
+    const vec3 params = vec3(scRawFloat(payloadBase, 2u),
+                             scRawFloat(payloadBase, 3u), 0.0);
+    const vec3 c = clamp(local, vec3(0.0), vec3(1.0)) * float(n - 1);
+    const ivec3 i0 = clamp(ivec3(floor(c)), ivec3(0), ivec3(n - 1));
+    const ivec3 i1 = min(i0 + ivec3(1), ivec3(n - 1));
+    const vec3 f = c - vec3(i0);
+    float acc = 0.0;
+    for (int k = 0; k < 2; ++k)
+        for (int j = 0; j < 2; ++j)
+            for (int i = 0; i < 2; ++i) {
+                const ivec3 q = ivec3((i == 0) ? i0.x : i1.x,
+                                      (j == 0) ? i0.y : i1.y,
+                                      (k == 0) ? i0.z : i1.z);
+                const float w = ((i == 0) ? 1.0 - f.x : f.x) *
+                                ((j == 0) ? 1.0 - f.y : f.y) *
+                                ((k == 0) ? 1.0 - f.z : f.z);
+                acc += w * scAdaptiveCell(payloadBase, n, bits, params, q);
+            }
+    return acc;
 }
 
 // ── Structural DAG (raw source SDF units) ─────────────────────────────────
@@ -273,6 +461,44 @@ float scEvaluateStructural(uint templateId, vec3 local, out float outLipschitz) 
         const int slot = (p.x >= 0.5 ? 4 : 0) + (p.y >= 0.5 ? 2 : 0) +
                          (p.z >= 0.5 ? 1 : 0);
         const int child = scRawInt(base, 8u + uint(slot));
+        if (child >= 0) {
+            p = p * 2.0 - vec3((slot & 4) != 0 ? 1.0 : 0.0,
+                               (slot & 2) != 0 ? 1.0 : 0.0,
+                               (slot & 1) != 0 ? 1.0 : 0.0);
+            id = uint(child);
+            continue;
+        }
+        return scInterpolateCorners(base, p);
+    }
+    return SC_INF;
+}
+
+int scCompactStructuralChild(uint base, int slot) {
+    const uint mask = scRawWord(base, 8u);
+    if (((mask >> uint(slot)) & 1u) == 0u) return -1;
+    uint rank = 0u;
+    for (int s = 0; s < slot; ++s)
+        if (((mask >> uint(s)) & 1u) != 0u) ++rank;
+    const uint word = scRawWord(base, 9u + (rank >> 1u));
+    const uint child = (word >> ((rank & 1u) * 16u)) & 0xFFFFu;
+    return int(child);
+}
+
+float scEvaluateCompactStructural(uint templateId, vec3 local,
+                                  out float outLipschitz) {
+    outLipschitz = 1.0;
+    const SdfCompressedGpuHeader h = scReadHeader();
+    uint id = templateId;
+    vec3 p = local;
+    for (uint depth = 0u; depth < 64u; ++depth) {
+        if (id >= h.templateCount) return SC_INF;
+        const SdfCompressedGpuTemplate t = scReadTemplate(id);
+        if (t.encoding != SC_ENCODING_COMPACT_STRUCTURAL) return SC_INF;
+        const uint base = scTemplatePayloadBase(h, t);
+        p = clamp(p, vec3(0.0), vec3(1.0));
+        const int slot = (p.x >= 0.5 ? 4 : 0) + (p.y >= 0.5 ? 2 : 0) +
+                         (p.z >= 0.5 ? 1 : 0);
+        const int child = scCompactStructuralChild(base, slot);
         if (child >= 0) {
             p = p * 2.0 - vec3((slot & 4) != 0 ? 1.0 : 0.0,
                                (slot & 2) != 0 ? 1.0 : 0.0,
@@ -456,12 +682,18 @@ float scEvaluateTemplateAtLod(uint templateId, vec3 local, int lodLevel) {
         float lip = 1.0;
         return scEvaluateStructural(templateId, local, lip);
     }
+    if (t.encoding == SC_ENCODING_COMPACT_STRUCTURAL) {
+        float lip = 1.0;
+        return scEvaluateCompactStructural(templateId, local, lip);
+    }
     const vec3 range = t.extra.xyz - t.localBounds.xyz;
     const vec3 u = (local - t.localBounds.xyz) /
                    max(range, vec3(1.0e-8));
     if (t.encoding == SC_ENCODING_DENSE ||
-        t.encoding == SC_ENCODING_DECODED_DENSE) {
-        return scDenseAtPayload(base, t.resolution, u);
+        t.encoding == SC_ENCODING_DECODED_DENSE ||
+        t.encoding == SC_ENCODING_PREDECODED_DENSE) {
+        return scDenseAtPayload(base, t.resolution, u,
+                                (t.flags & SC_TEMPLATE_FLAG_MORTON) != 0u);
     }
     if (t.encoding == SC_ENCODING_FOURIER) {
         return scEvaluateFourierAtPayload(base, t.payloadWordCount,
@@ -478,6 +710,15 @@ float scEvaluateTemplateAtLod(uint templateId, vec3 local, int lodLevel) {
     }
     if (t.encoding == SC_ENCODING_ORIGINAL_TREE) {
         return scEvaluateOriginalTreeAtPayload(base, u);
+    }
+    if (t.encoding == SC_ENCODING_LORENZO) {
+        return scEvaluateLorenzoAtPayload(base, u);
+    }
+    if (t.encoding == SC_ENCODING_BLOCK_FLOAT) {
+        return scEvaluateBfpAtPayload(base, u);
+    }
+    if (t.encoding == SC_ENCODING_ADAPTIVE_QUANT) {
+        return scEvaluateAdaptiveAtPayload(base, u);
     }
     return SC_INF;
 }
@@ -547,7 +788,8 @@ float scEvaluateInstanceAtLod(uint instanceId, vec3 world, int lodLevel) {
     if (inst.templateId >= h.templateCount) return SC_INF;
     const SdfCompressedGpuTemplate t = scReadTemplate(inst.templateId);
     const vec3 local = scWorldToLocal(inst, world);
-    const bool structural = t.encoding == SC_ENCODING_STRUCTURAL;
+    const bool structural = t.encoding == SC_ENCODING_STRUCTURAL ||
+                            t.encoding == SC_ENCODING_COMPACT_STRUCTURAL;
     if (!structural &&
         (any(lessThan(local, vec3(-1.0e-4))) ||
          any(greaterThan(local, vec3(1.0001))))) {
@@ -713,7 +955,8 @@ bool scEvaluateSceneRoot(uint rootIndex, vec3 world, float pixelWorldSize,
     if (inst.templateId >= h.templateCount) return false;
     const SdfCompressedGpuTemplate t = scReadTemplate(inst.templateId);
     const bool structural = (rootFlags & 2u) != 0u ||
-                            t.encoding == SC_ENCODING_STRUCTURAL;
+                            t.encoding == SC_ENCODING_STRUCTURAL ||
+                            t.encoding == SC_ENCODING_COMPACT_STRUCTURAL;
     int lod = -1;
     if (!structural)
         lod = scSelectInstanceLod(inst.templateId, instanceId, pixelWorldSize);
@@ -743,7 +986,8 @@ bool scEvaluateSceneRootNormal(uint rootIndex, vec3 world, float pixelWorldSize,
     const SdfCompressedGpuInstance inst = scReadInstance(instanceId);
     if (inst.templateId >= h.templateCount) return false;
     const SdfCompressedGpuTemplate t = scReadTemplate(inst.templateId);
-    const bool structural = t.encoding == SC_ENCODING_STRUCTURAL;
+    const bool structural = t.encoding == SC_ENCODING_STRUCTURAL ||
+                            t.encoding == SC_ENCODING_COMPACT_STRUCTURAL;
     const int lod = structural ? -1
         : scSelectInstanceLod(inst.templateId, instanceId, pixelWorldSize);
     return scEvaluateInstanceNormalAtLod(instanceId, world, lod, normal);
@@ -783,7 +1027,8 @@ bool scShadeCompressionDebug(uint rootIndex, vec3 world, float pixelWorldSize,
     const SdfCompressedGpuInstance inst = scReadInstance(instanceId);
     if (inst.templateId >= h.templateCount) return false;
     const SdfCompressedGpuTemplate t = scReadTemplate(inst.templateId);
-    const bool structural = t.encoding == SC_ENCODING_STRUCTURAL;
+    const bool structural = t.encoding == SC_ENCODING_STRUCTURAL ||
+                            t.encoding == SC_ENCODING_COMPACT_STRUCTURAL;
     const int lod = structural ? -1
         : scSelectInstanceLod(inst.templateId, instanceId, pixelWorldSize);
     const float localErr = t.errorBounds.w;
@@ -832,10 +1077,30 @@ bool scShadeCompressionDebug(uint rootIndex, vec3 world, float pixelWorldSize,
                 ? clamp(float(lod) / float(t.lodCount - 1u), 0.0, 1.0) : 0.0;
             color = vec4(mix(vec3(0.1, 0.8, 0.3), vec3(0.95, 0.2, 0.15), f), 1.0);
         }
-    } else { // 10 ApproximationError
+    } else if (view == 10u) { // ApproximationError
         if (structural) color = vec4(0.15, 0.35, 0.95, 1.0);
         else color = vec4(mix(vec3(0.1, 0.85, 0.25), vec3(0.95, 0.1, 0.08),
                               err01), 1.0);
+    } else if (view == 11u) { // RuntimeStrategy
+        const bool predecoded = t.encoding == SC_ENCODING_PREDECODED_DENSE ||
+                                t.encoding == SC_ENCODING_DECODED_DENSE;
+        vec3 c = predecoded ? vec3(0.95, 0.55, 0.10)
+                            : vec3(0.15, 0.65, 0.95);
+        if (t.encoding == SC_ENCODING_LORENZO ||
+            t.encoding == SC_ENCODING_BLOCK_FLOAT ||
+            t.encoding == SC_ENCODING_ADAPTIVE_QUANT)
+            c = predecoded ? vec3(0.95, 0.40, 0.55) : vec3(0.25, 0.85, 0.65);
+        if (structural) c = vec3(0.55, 0.55, 0.95);
+        color = vec4(c * (0.65 + 0.35 * (1.0 - err01)), 1.0);
+    } else { // 12 QuantizationResidual
+        if (t.encoding == SC_ENCODING_LORENZO)
+            color = vec4(0.20, 0.85, 0.90, 1.0);
+        else if (t.encoding == SC_ENCODING_BLOCK_FLOAT)
+            color = vec4(0.85, 0.80, 0.20, 1.0);
+        else if (t.encoding == SC_ENCODING_ADAPTIVE_QUANT)
+            color = vec4(0.90, 0.35, 0.70, 1.0);
+        else
+            color = vec4(0.25, 0.25, 0.25, 1.0);
     }
     return true;
 }

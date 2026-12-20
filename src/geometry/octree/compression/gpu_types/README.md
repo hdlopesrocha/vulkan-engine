@@ -6,22 +6,23 @@ binding 2 of the octree raymarch renderer (see
 
 | File | Role |
 |---|---|
-| `SdfCompressedGpuEncoding.hpp` | Payload encoding tag enum/names (`Dense=0`, `Structural=1`, `Fourier=2`, `LowRank=3`, `DecodedDense=4`, `Wavelet=5`, `Progressive=6`, `OriginalTree=7`). |
+| `SdfCompressedGpuEncoding.hpp` | Payload encoding tag enum/names (`Dense=0`, `Structural=1`, `Fourier=2`, `LowRank=3`, `DecodedDense=4`, `Wavelet=5`, `Progressive=6`, `OriginalTree=7`, `Lorenzo=8`, `BlockFloat=9`, `AdaptiveQuant=10`, `CompactStructural=11`, `PredecodedDense=12`). |
 | `SdfCompressedGpuHeader.hpp` | 64-byte table header (magic, version 2, counts, payload offset, error bounds, flags and `reserved` runtime LOD metadata). |
-| `SdfCompressedGpuTemplate.hpp` | 96-byte template record (kind, encoding, payload/lod offsets, resolution, bounds `localMin`/`localMax` in xyz of `localBounds`/`extra`). |
+| `SdfCompressedGpuTemplate.hpp` | 96-byte template record (kind, encoding, payload/lod offsets, resolution, flags, bounds `localMin`/`localMax` in xyz of `localBounds`/`extra`). |
 | `SdfCompressedGpuLod.hpp` | 32-byte LOD descriptor record (level, encoding kind, payload slice, errors, GPU cost). |
 | `SdfCompressedGpuInstance.hpp` | 96-byte spatial instance (template id, transform, material override, LOD, source metadata in spare `w` channels). |
 | `SdfCompressedGpuSceneRoot.hpp` | 16-byte per-renderer-root scene record (`instanceBase`, `instanceCount`, `rootInstance`, `flags`: bit 0 compressed data present, bit 1 structural root). |
 | `SdfCompressedGpuTable.hpp/.cpp` | Host table vectors (header, templates, instances, LODs, scene roots, payload), `expectedPayloadOffsetWords()`, `valid()` and deterministic flat word-buffer serializer. |
-| `SdfCompressedGpuPacker.hpp/.cpp` | CPU document -> flat GPU payload encoder with native Structural/Dense/Fourier/LowRank/Wavelet/Progressive/OriginalTree encodings (DecodedDense fallback). |
-| `SdfCompressedSceneGpuPacker.hpp/.cpp` | Merges per-layer documents into one scene table: sparse root records in renderer root order, template/LOD/payload offset rebasing, structural child template-id remapping and header LOD/debug metadata. |
+| `SdfCompressedGpuPacker.hpp/.cpp` | CPU document -> flat GPU payload encoder with native Structural/CompactStructural/Dense/Fourier/LowRank/Wavelet/Progressive/OriginalTree/Lorenzo/BlockFloat/AdaptiveQuant/PredecodedDense encodings (DecodedDense fallback), runtime strategy selection, compact topology and Morton dense layout flag. |
+| `SdfCompressedSceneGpuPacker.hpp/.cpp` | Merges per-layer documents into one scene table: sparse root records in renderer root order, template/LOD/payload offset rebasing, structural/compact-structural child template-id remapping and header LOD/debug metadata. |
 
 Layout and metadata: the flat word buffer is header, templates, instances, LODs,
 scene roots, then payload. Header flags bits 0/1/2/3 are active, explicit LOD,
 automatic LOD and hysteresis; bits 8..15 carry the debug view selector.
-`reserved.x` holds the root count as uint bits, `reserved.y` the explicit LOD
-level as uint bits, `reserved.z` `maxScreenSpaceError` and `reserved.w`
-`lodHysteresisBand`.
+Template flags bit 0 marks Morton-ordered dense payloads, bit 1 marks
+predecoded dense payloads. `reserved.x` holds the root count as uint bits,
+`reserved.y` the explicit LOD level as uint bits, `reserved.z`
+`maxScreenSpaceError` and `reserved.w` `lodHysteresisBand`.
 
 Mirrors: `shaders/types/SdfCompressionGpu.glsl`,
 `shaders/ssbo/SdfCompressionTable.glsl`,
