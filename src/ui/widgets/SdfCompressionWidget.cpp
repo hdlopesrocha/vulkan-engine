@@ -10,6 +10,7 @@
 #include "src/geometry/octree/compression/SdfCompressionConfig.hpp"
 #include "src/geometry/octree/compression/SdfCompressionDebugView.hpp"
 #include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
+#include "src/geometry/octree/compression/SdfGpuRuntimeStrategy.hpp"
 #include "src/geometry/octree/compression/SdfCompressionPreset.hpp"
 #include "src/ui/widgets/components/InputHelpers.hpp"
 #include "src/world/layers/Layer.hpp"
@@ -64,7 +65,12 @@ void accumulateStats(SdfCompressionStats& summary, const SdfCompressionStats& do
     summary.waveletRegions += doc.waveletRegions;
     summary.lowRankRegions += doc.lowRankRegions;
     summary.progressiveRegions += doc.progressiveRegions;
+    summary.lorenzoRegions += doc.lorenzoRegions;
+    summary.blockFloatRegions += doc.blockFloatRegions;
+    summary.adaptiveQuantRegions += doc.adaptiveQuantRegions;
     summary.originalFallbackRegions += doc.originalFallbackRegions;
+    summary.runtimeDirectTemplates += doc.runtimeDirectTemplates;
+    summary.runtimePredecodedTemplates += doc.runtimePredecodedTemplates;
     summary.compressionTimeMs += doc.compressionTimeMs;
     summary.hashingTimeMs += doc.hashingTimeMs;
     summary.candidateSearchTimeMs += doc.candidateSearchTimeMs;
@@ -72,6 +78,9 @@ void accumulateStats(SdfCompressionStats& summary, const SdfCompressionStats& do
     summary.fourierTimeMs += doc.fourierTimeMs;
     summary.waveletTimeMs += doc.waveletTimeMs;
     summary.lowRankTimeMs += doc.lowRankTimeMs;
+    summary.lorenzoTimeMs += doc.lorenzoTimeMs;
+    summary.blockFloatTimeMs += doc.blockFloatTimeMs;
+    summary.adaptiveQuantTimeMs += doc.adaptiveQuantTimeMs;
     summary.optimizationTimeMs += doc.optimizationTimeMs;
     summary.serializationTimeMs += doc.serializationTimeMs;
     summary.deserializationTimeMs += doc.deserializationTimeMs;
@@ -142,6 +151,8 @@ void SdfCompressionWidget::drawStatistics(const SdfCompressionStats& stats) {
                 stats.maxNormalDeviationDegrees);
     ImGui::Text("Estimated GPU evaluation cost: %.2f",
                 stats.gpuEvalCostEstimate);
+    ImGui::Text("GPU runtime plan: %u direct templates, %u predecoded templates",
+                stats.runtimeDirectTemplates, stats.runtimePredecodedTemplates);
 }
 
 void SdfCompressionWidget::drawRegionAndPayloadBreakdown(
@@ -164,6 +175,9 @@ void SdfCompressionWidget::drawRegionAndPayloadBreakdown(
     ImGui::Text("Regions: low-rank %u  progressive %u  original fallback %u",
                 stats.lowRankRegions, stats.progressiveRegions,
                 stats.originalFallbackRegions);
+    ImGui::Text("Regions: Lorenzo %u  BlockFloat %u  AdaptiveQuant %u",
+                stats.lorenzoRegions, stats.blockFloatRegions,
+                stats.adaptiveQuantRegions);
 }
 
 void SdfCompressionWidget::drawTimings(const SdfCompressionStats& stats) {
@@ -178,6 +192,9 @@ void SdfCompressionWidget::drawTimings(const SdfCompressionStats& stats) {
                 stats.symbolTimeMs, stats.fourierTimeMs, stats.waveletTimeMs);
     ImGui::Text("Low-rank: %.3f ms  Optimization: %.3f ms",
                 stats.lowRankTimeMs, stats.optimizationTimeMs);
+    ImGui::Text("Lorenzo: %.3f ms  BlockFloat: %.3f ms  AdaptiveQuant: %.3f ms",
+                stats.lorenzoTimeMs, stats.blockFloatTimeMs,
+                stats.adaptiveQuantTimeMs);
     ImGui::Text("Serialization: %.3f ms  Deserialization: %.3f ms",
                 stats.serializationTimeMs, stats.deserializationTimeMs);
 }
@@ -231,12 +248,12 @@ void SdfCompressionWidget::drawLayerAnalysis() {
 }
 
 void SdfCompressionWidget::drawBenchmark() {
-    if (!ImGui::CollapsingHeader("Algorithm Benchmark (All Six Methods)",
+    if (!ImGui::CollapsingHeader("Algorithm Benchmark (All Nine Methods)",
                                 ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     ImGui::TextWrapped(
-        "Runs the deterministic smooth analytic SDF benchmark for all six "
+        "Runs the deterministic smooth analytic SDF benchmark for all nine "
         "algorithms with the same source octree and Balanced settings. CPU "
         "times are real wall-clock measurements and vary by host; GPU cost is "
         "the optimizer's relative estimate, not a GPU frame-time measurement.");
@@ -331,7 +348,7 @@ void SdfCompressionWidget::render() {
     int algorithmIndex = static_cast<int>(config.algorithm);
     if (ImGuiComponents::ComboField("Algorithm", &algorithmIndex, algorithmNames,
                                     static_cast<int>(kSdfCompressionAlgorithmCount),
-            "Recursive exact structural dedup, Symbol Dictionary, Fourier, Wavelet, LowRank or adaptive Hybrid.")) {
+            "Recursive exact structural dedup, Symbol Dictionary, Fourier, Wavelet, LowRank, Lorenzo, BlockFloat, AdaptiveQuant or adaptive Hybrid.")) {
         config.algorithm = static_cast<SdfCompressionAlgorithm>(algorithmIndex);
         changed = true;
     }
@@ -389,18 +406,67 @@ void SdfCompressionWidget::render() {
                                                      &config.lowRankTolerance, 0.001f, 0.5f, "%.4f");
         changed |= ImGuiComponents::SliderFloatField("Symbol Tolerance",
                                                      &config.symbolTolerance, 0.001f, 0.5f, "%.4f");
+        changed |= ImGuiComponents::SliderIntField("Adaptive Quant Bits (0 = auto)",
+                                                   &config.adaptiveQuantBits, 0, 16, "%d");
+        changed |= ImGuiComponents::SliderIntField("BlockFloat Block Size",
+                                                   &config.bfpBlockSize, 2, 8, "%d");
+        static const int bfpBits[] = {0, 8, 16};
+        static const char* bfpBitNames[] = {"Auto", "8-bit", "16-bit"};
+        int bfpIndex = config.bfpMantissaBits == 8 ? 1
+            : (config.bfpMantissaBits == 16 ? 2 : 0);
+        if (ImGuiComponents::ComboField("BlockFloat Mantissa Bits", &bfpIndex,
+                                        bfpBitNames, 3,
+                "Auto tries 8-bit mantissas first and falls back to 16-bit when the requested error bound requires it.")) {
+            config.bfpMantissaBits = bfpBits[bfpIndex];
+            changed = true;
+        }
+        changed |= ImGuiComponents::CheckboxField("Enable Lorenzo Predictive",
+                                                  &config.enableLorenzo);
+        changed |= ImGuiComponents::CheckboxField("Enable Block Floating Point",
+                                                  &config.enableBlockFloat);
+        changed |= ImGuiComponents::CheckboxField("Enable Adaptive Quantization",
+                                                  &config.enableAdaptiveQuant);
+        changed |= ImGuiComponents::CheckboxField("Prune Redundant Wavelet Details",
+                                                  &config.waveletPruneRedundant);
+        changed |= ImGuiComponents::CheckboxField("Low-Rank Orientation Search",
+                                                  &config.lowRankOrientationSearch);
     }
     if (ImGui::CollapsingHeader("Rate-Distortion Optimizer", ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= ImGuiComponents::SliderFloatField("Quality Weight (lambda)",
                                                      &config.qualityWeightLambda, 0.0f, 20.0f, "%.2f");
         changed |= ImGuiComponents::SliderFloatField("Performance Weight (mu)",
                                                      &config.performanceWeightMu, 0.0f, 5.0f, "%.2f");
+        changed |= ImGuiComponents::SliderFloatField("Memory Access Weight",
+                                                     &config.memoryAccessWeight, 0.0f, 5.0f, "%.2f");
         changed |= ImGuiComponents::SliderFloatField("GPU Cost Normalization",
                                                      &config.gpuCostNormalization, 0.1f, 10.0f, "%.2f");
         changed |= ImGuiComponents::CheckboxField("Allow Explicit Method Without Savings",
                                                   &config.allowExplicitMethodNoSavings);
         changed |= ImGuiComponents::CheckboxField("Keep Original Fallback",
                                                   &config.keepOriginalFallback);
+    }
+    if (ImGui::CollapsingHeader("GPU Runtime Representation", ImGuiTreeNodeFlags_DefaultOpen)) {
+        const char* strategyNames[kSdfGpuRuntimeStrategyCount];
+        for (uint32_t i = 0; i < kSdfGpuRuntimeStrategyCount; ++i)
+            strategyNames[i] = sdfGpuRuntimeStrategyName(
+                static_cast<SdfGpuRuntimeStrategy>(i));
+        int strategyIndex = static_cast<int>(config.gpuRuntimeStrategy);
+        if (ImGuiComponents::ComboField("Runtime Strategy", &strategyIndex,
+                                        strategyNames,
+                                        static_cast<int>(kSdfGpuRuntimeStrategyCount),
+                "Auto selects direct compressed evaluation or predecoded dense lattices per template from the cost model.")) {
+            config.gpuRuntimeStrategy =
+                static_cast<SdfGpuRuntimeStrategy>(strategyIndex);
+            changed = true;
+        }
+        changed |= ImGuiComponents::SliderIntField("Predecode Resolution",
+                                                   &config.predecodeResolution, 2, 16, "%d");
+        changed |= ImGuiComponents::CheckboxField("Compact Structural Topology",
+                    &config.compactStructuralTopology,
+                    "Pack structural child ids and masks into compact payloads.");
+        changed |= ImGuiComponents::CheckboxField("Morton Dense Layout (experiment)",
+                    &config.mortonDenseLayout,
+                    "Reorder dense lattice payloads in Morton order; measured as an A/B layout option.");
     }
     if (ImGui::CollapsingHeader("LOD", ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= ImGuiComponents::SliderIntField("LOD Levels", &config.lodLevels, 1, 8, "%d");

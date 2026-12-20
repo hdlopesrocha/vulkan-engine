@@ -10,6 +10,7 @@
 #include "src/world/scenes/TestObjectCatalog.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
 #include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
+#include "src/geometry/octree/compression/gpu_types/SdfCompressedGpuEncoding.hpp"
 #include "src/geometry/octree/compression/gpu_types/SdfCompressedSceneGpuPacker.hpp"
 
 namespace {
@@ -677,6 +678,24 @@ void MyApp::refreshCompressedTable(uint64_t frameIndex) {
                     config.explicitLodLevel = level;
                 }
             }
+            if (const char* runtime = std::getenv("VULKAN_SDF_COMPRESSION_RUNTIME")) {
+                std::string value = runtime;
+                std::transform(value.begin(), value.end(), value.begin(),
+                               [](unsigned char c) { return std::tolower(c); });
+                if (value == "direct" || value == "directcompressed")
+                    config.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::DirectCompressed;
+                else if (value == "predecoded" || value == "predecode")
+                    config.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Predecoded;
+                else
+                    config.gpuRuntimeStrategy = SdfGpuRuntimeStrategy::Auto;
+            }
+            if (const char* predecode = std::getenv("VULKAN_SDF_COMPRESSION_PREDECODE")) {
+                const int resolution = std::atoi(predecode);
+                if (resolution >= 2) config.predecodeResolution = resolution;
+            }
+            if (const char* morton = std::getenv("VULKAN_SDF_COMPRESSION_MORTON")) {
+                config.mortonDenseLayout = std::atoi(morton) != 0;
+            }
             active->markSdfCompressionChanged();
             SdfCompressionStats summary;
             summary.compressionRatio = 1.0;
@@ -719,6 +738,9 @@ void MyApp::refreshCompressedTable(uint64_t frameIndex) {
                       << " ratio=" << summary.compressionRatio << "x"
                       << " debug="
                       << sdfCompressionDebugViewName(config.debugView)
+                      << " runtime="
+                      << sdfGpuRuntimeStrategyName(config.gpuRuntimeStrategy)
+                      << " predecode=" << config.predecodeResolution
                       << std::endl;
         }
     }
@@ -776,6 +798,23 @@ void MyApp::refreshCompressedTable(uint64_t frameIndex) {
                         !table.roots.empty()) {
                         compressedGpuWords_ = table.serializeWords();
                         ++compressedGpuTableVersion_;
+                        uint32_t encodingCounts[static_cast<uint32_t>(
+                            SdfCompressedGpuEncoding::Count)] = {};
+                        std::string encodingSummary;
+                        for (const SdfCompressedGpuTemplate& gt : table.templates) {
+                            if (gt.encoding < static_cast<uint32_t>(
+                                    SdfCompressedGpuEncoding::Count))
+                                ++encodingCounts[gt.encoding];
+                        }
+                        for (uint32_t e = 0u; e < static_cast<uint32_t>(
+                                 SdfCompressedGpuEncoding::Count); ++e) {
+                            if (encodingCounts[e] == 0u) continue;
+                            if (!encodingSummary.empty()) encodingSummary += ",";
+                            encodingSummary += sdfCompressedGpuEncodingName(
+                                static_cast<SdfCompressedGpuEncoding>(e));
+                            encodingSummary += ":" +
+                                std::to_string(encodingCounts[e]);
+                        }
                         std::cout << "[raymarch] compressed GPU table revision "
                                   << compressedGpuTableVersion_
                                   << ": roots=" << docPtrs.size() << "/"
@@ -788,6 +827,9 @@ void MyApp::refreshCompressedTable(uint64_t frameIndex) {
                                   << sdfCompressionAlgorithmName(config.algorithm)
                                   << " debug="
                                   << sdfCompressionDebugViewName(config.debugView)
+                                  << " runtime="
+                                  << sdfGpuRuntimeStrategyName(config.gpuRuntimeStrategy)
+                                  << " encodings=" << encodingSummary
                                   << std::endl;
                     }
                 }

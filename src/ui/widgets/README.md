@@ -73,9 +73,12 @@ rendering and in the Panels menu.
 ## SDF Compression panel
 
 `SdfCompressionWidget` (Scene category) edits the active scene's
-`SdfCompressionConfig` (enabled, algorithm, quality preset, error/displacement/
-normal/RMS thresholds, sampling density/depth, per-algorithm parameters,
-optimizer weights, LOD/automatic/explicit/hysteresis/debug view) and shows
+`SdfCompressionConfig` (enabled, all nine algorithms, quality preset,
+error/displacement/normal/RMS thresholds, sampling density/depth, Fourier/
+wavelet/low-rank/symbol/Lorenzo/BlockFloat/AdaptiveQuant parameters, optimizer
+weights including memory-access weight, GPU runtime strategy, predecode
+resolution, compact topology, Morton experiment, LOD/automatic/explicit/
+hysteresis/debug view 0..12) and shows
 the full `SdfCompressionStats` performance breakdown in-app: formatted original/
 compressed bytes and ratio, source/surface/compressed node counts, templates,
 instances, symbol count/reuse, max/RMS SDF error, surface displacement, normal
@@ -90,7 +93,7 @@ the active scene via `Scene::setCompressedLayerDocuments()` (keyed by
 original octrees remain the exact fallback. Config edits call
 `Scene::markSdfCompressionChanged()`, sanitizing the config and bumping
 `sdfCompressionRevision()` so the renderer repacks/re-uploads the GPU table.
-The **Algorithm Benchmark (All Six Methods)** section runs the synthetic
+The **Algorithm Benchmark (All Nine Methods)** section runs the synthetic
 benchmark in-app for a selectable octree depth (1–3) and displays a measured
 table (compressed bytes, ratio, templates, instances, symbol reuse, max/RMS
 error, displacement, GPU cost estimate, CPU ms) for Recursive, Symbol, Fourier,

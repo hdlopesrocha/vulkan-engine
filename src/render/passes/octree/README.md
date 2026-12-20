@@ -63,7 +63,7 @@ field/normal evaluation during primary, shadow and indirect traversal using the
 scene-root dispatch, native encoding evaluators, LOD selection and conservative
 structural clamping; the original node table remains the acceleration,
 material and exact-fallback source. Debug view metadata in the table header
-(flags bits 8..15) selects the compressed diagnostic views 2..10 through
+(flags bits 8..15) selects the compressed diagnostic views 2..12 through
 `scShadeCompressionDebug`; view 0 keeps the exact original-node field.
 
 ## Ray visibility map and opacity accumulation

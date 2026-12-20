@@ -1037,6 +1037,20 @@ Stats exportSceneToBlender(Scene& scene, const Options& options, const Extras& e
              << ",\"minSavingsRatio\":" << jnum(cc.minSavingsRatio)
              << ",\"qualityWeightLambda\":" << jnum(cc.qualityWeightLambda)
              << ",\"performanceWeightMu\":" << jnum(cc.performanceWeightMu)
+             << ",\"memoryAccessWeight\":" << jnum(cc.memoryAccessWeight)
+             << ",\"adaptiveQuantBits\":" << cc.adaptiveQuantBits
+             << ",\"bfpBlockSize\":" << cc.bfpBlockSize
+             << ",\"bfpMantissaBits\":" << cc.bfpMantissaBits
+             << ",\"enableLorenzo\":" << (cc.enableLorenzo ? "true" : "false")
+             << ",\"enableBlockFloat\":" << (cc.enableBlockFloat ? "true" : "false")
+             << ",\"enableAdaptiveQuant\":" << (cc.enableAdaptiveQuant ? "true" : "false")
+             << ",\"gpuRuntimeStrategy\":"
+             << jstr(sdfGpuRuntimeStrategyName(cc.gpuRuntimeStrategy))
+             << ",\"predecodeResolution\":" << cc.predecodeResolution
+             << ",\"compactStructuralTopology\":"
+             << (cc.compactStructuralTopology ? "true" : "false")
+             << ",\"mortonDenseLayout\":"
+             << (cc.mortonDenseLayout ? "true" : "false")
              << ",\"lodLevels\":" << cc.lodLevels
              << ",\"automaticLod\":" << (cc.automaticLod ? "true" : "false")
              << ",\"maxScreenSpaceError\":" << jnum(cc.maxScreenSpaceError)
@@ -1051,6 +1065,8 @@ Stats exportSceneToBlender(Scene& scene, const Options& options, const Extras& e
              << ",\"compressedBytes\":" << cs.compressedBytes
              << ",\"compressionRatio\":" << jnum(static_cast<float>(cs.compressionRatio))
              << ",\"symbolReuseCount\":" << cs.symbolReuseCount
+             << ",\"runtimeDirectTemplates\":" << cs.runtimeDirectTemplates
+             << ",\"runtimePredecodedTemplates\":" << cs.runtimePredecodedTemplates
              << ",\"maxSdfError\":" << jnum(cs.maxSdfError)
              << ",\"rmsSdfError\":" << jnum(cs.rmsSdfError)
              << ",\"maxSurfaceDisplacement\":" << jnum(cs.maxSurfaceDisplacement)

@@ -30,6 +30,9 @@ constexpr size_t kRootBytes = sizeof(OctreeRaymarchRoot);
 // of pages, while an index-shifting splice turns most tail pages different and
 // is promoted to the full host upload instead of hundreds of copy regions.
 constexpr VkDeviceSize kStagingPageBytes = 64 * 1024;
+// Compressed scene tables are much smaller than node tables; a 16 KiB page
+// granularity stages fewer bytes for incremental compressor/config edits.
+constexpr VkDeviceSize kCompressedPageBytes = 16 * 1024;
 // More scattered ranges than this are cheaper as one full staging gather +
 // one buffer copy than as many vkCmdCopyBuffer regions.
 constexpr size_t kMaxPartialRanges = 256;
@@ -2221,12 +2224,42 @@ void OctreeRaymarchRenderer::releaseSlotCompressed(uint32_t fi) {
     }
 }
 
+namespace {
+bool compressedWordsEqual(const std::vector<uint32_t>& a,
+                          const std::vector<uint32_t>& b) {
+    return a.size() == b.size() &&
+           std::memcmp(a.data(), b.data(), a.size() * sizeof(uint32_t)) == 0;
+}
+} // namespace
+
 int OctreeRaymarchRenderer::publishCompressedRevision(
     const std::vector<uint32_t>& words, uint64_t version) {
     if (!app_ || words.empty()) return -1;
     const VkDeviceSize bytes =
         static_cast<VkDeviceSize>(words.size()) * sizeof(uint32_t);
     if (!ensureCompressedStaging(bytes)) return -1;
+    const bool identicalContent =
+        compressedMirrorValid_ && compressedMirror_.size() == words.size() &&
+        compressedWordsEqual(compressedMirror_, words);
+    if (identicalContent) {
+        for (size_t i = 0; i < compressedRevisions_.size(); ++i) {
+            CompressedRevision& candidate = compressedRevisions_[i];
+            if (candidate.version == compressedMirrorVersion_ &&
+                candidate.users > 0 &&
+                candidate.wordCount == words.size() &&
+                candidate.buffer.buffer != VK_NULL_HANDLE) {
+                // Re-key identical bytes to the new revision version without a
+                // transfer; the immutable buffer serves the same content.
+                candidate.version = version;
+                compressedMirrorVersion_ = version;
+                std::cout << "[OctreeRaymarchRenderer] compressed table revision "
+                          << version << ": adopted unchanged " << words.size()
+                          << " words (" << (static_cast<double>(bytes) / 1024.0)
+                          << " KiB, zero staged bytes)" << std::endl;
+                return static_cast<int>(i);
+            }
+        }
+    }
     std::memcpy(compressedStaging_.mappedData, words.data(),
                 static_cast<size_t>(bytes));
 
@@ -2256,9 +2289,9 @@ int OctreeRaymarchRenderer::publishCompressedRevision(
             reinterpret_cast<const unsigned char*>(compressedMirror_.data());
         bool full = false;
         for (VkDeviceSize offset = 0; offset < bytes;
-             offset += kStagingPageBytes) {
+             offset += kCompressedPageBytes) {
             const VkDeviceSize size =
-                std::min(kStagingPageBytes, bytes - offset);
+                std::min(kCompressedPageBytes, bytes - offset);
             if (std::memcmp(source + offset, mirror + offset,
                             static_cast<size_t>(size)) != 0) {
                 pushMergedRange(changed, offset, size);

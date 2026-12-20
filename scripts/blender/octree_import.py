@@ -148,7 +148,8 @@ def load_config(path):
     return cfg
 
 
-COMPRESSION_ALGORITHMS = ["Recursive", "Symbol", "Fourier", "Wavelet", "LowRank", "Hybrid"]
+COMPRESSION_ALGORITHMS = ["Recursive", "Symbol", "Fourier", "Wavelet", "LowRank", "Hybrid", "Lorenzo", "BlockFloat", "AdaptiveQuant"]
+COMPRESSION_RUNTIME_STRATEGIES = ["Auto", "Direct Compressed", "Predecoded"]
 COMPRESSION_PRESETS = ["Maximum Quality", "Balanced", "Maximum Compression", "Maximum Performance", "Custom"]
 
 
@@ -212,6 +213,23 @@ def normalize_compression_config(cfg, opts):
     comp["minSavingsRatio"] = number("minSavingsRatio", 1.02, 0.0, 100.0)
     comp["qualityWeightLambda"] = number("qualityWeightLambda", 2.0, 0.0, 1000.0)
     comp["performanceWeightMu"] = number("performanceWeightMu", 0.15, 0.0, 1000.0)
+    comp["memoryAccessWeight"] = number("memoryAccessWeight", 0.25, 0.0, 1000.0)
+    comp["adaptiveQuantBits"] = int(number("adaptiveQuantBits", 0, 0, 16))
+    comp["bfpBlockSize"] = int(number("bfpBlockSize", 4, 2, 8))
+    bfp_bits = int(number("bfpMantissaBits", 0, 0, 16))
+    if bfp_bits not in (0, 8, 16):
+        raise SystemExit("invalid compression field bfpMantissaBits")
+    comp["bfpMantissaBits"] = bfp_bits
+    comp["enableLorenzo"] = bool(raw.get("enableLorenzo", True))
+    comp["enableBlockFloat"] = bool(raw.get("enableBlockFloat", True))
+    comp["enableAdaptiveQuant"] = bool(raw.get("enableAdaptiveQuant", True))
+    runtime = str(raw.get("gpuRuntimeStrategy", "Auto"))
+    if runtime not in COMPRESSION_RUNTIME_STRATEGIES:
+        raise SystemExit("unknown compression runtime strategy in sidecar: " + runtime)
+    comp["gpuRuntimeStrategy"] = runtime
+    comp["predecodeResolution"] = int(number("predecodeResolution", 8, 2, 16))
+    comp["compactStructuralTopology"] = bool(raw.get("compactStructuralTopology", True))
+    comp["mortonDenseLayout"] = bool(raw.get("mortonDenseLayout", False))
     comp["lodLevels"] = int(number("lodLevels", 4, 1, 8))
     comp["maxScreenSpaceError"] = number("maxScreenSpaceError", 2.0, 0.01, 512.0)
     comp["lodHysteresisBand"] = number("lodHysteresisBand", 0.15, 0.0, 1.0)
