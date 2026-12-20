@@ -184,6 +184,11 @@ public:
     // degrees applied about the smoke center in object space.
     void setSmokeShape(int shape);
     void setSmokeRotation(float yawDeg, float pitchDeg, float rollDeg);
+    // Apply a complete smoke + bullet configuration through the clamped
+    // setters (scene rebuilds + smoke SSBO refresh). Used by Animation Studio
+    // effect tracks and snapshot restore so Main defaults stay smoke-free.
+    void applySmokeEffectConfig(const SdfSmokeConfig& smoke,
+                                const SdfBulletConfig& bullet);
     // Bullet defaults (stamped into slots on fire; slot 0 = auto-loop template).
     // radiusStart = launch radius, radiusEnd = radius at the head; loopDuration
     // is the per-bullet cycle (s). Matches the Bullet ABI.

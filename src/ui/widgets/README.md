@@ -29,7 +29,7 @@ helpers with consistent labels, widths, IDs and tooltips).
 | Input & Controls | Controller Bindings, Gamepad & Nunchuk |
 | Media | Music Player & Analyzer |
 | Diagnostics | GPU Profiling, Performance Stats, GPU Queue Timeline, Vulkan Memory & Resources |
-| Animation | Animation Studio (project/sequences + project controls, Scene Recipe editor, Action Log with filters/grouping/multi-select/edit/inspect/jump, playback clock/scrubbing/speed, Simulation Timeline fixed-step/seed editor, zoomable property timeline with extrapolation/constraints, keyframe/track/modifier editing, camera presets/path overlay, audio clips/waveforms, export settings, render progress/diagnostics) |
+| Animation | Animation Studio (project/sequences + project controls, Bullet Animation / Particle Physics effect presets, per-sequence and batch MP4 render controls, Scene Recipe editor, Action Log with filters/grouping/multi-select/edit/inspect/jump, playback clock/scrubbing/speed, Simulation Timeline fixed-step/seed editor, zoomable property timeline with extrapolation/constraints, keyframe/track/modifier editing, camera presets/path overlay, audio clips/waveforms, export settings, render progress/diagnostics) |
 
 `AnimationStudioUiHost.hpp` defines the narrow interface between the Animation Studio panel and the app controller (keeping the UI layer independent of `src/app/`).
 

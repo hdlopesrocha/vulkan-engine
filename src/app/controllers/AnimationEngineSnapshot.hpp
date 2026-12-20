@@ -14,6 +14,8 @@
 #include "src/world/weather/CloudSettings.hpp"
 #include "src/world/weather/SkySettings.hpp"
 #include "src/world/weather/WindSettings.hpp"
+#include "src/geometry/sdf/types/SdfBulletConfig.hpp"
+#include "src/geometry/sdf/types/SdfSmokeConfig.hpp"
 
 class MyApp;
 
@@ -47,4 +49,6 @@ private:
     std::vector<std::pair<int, bool>> layerEnabled_;
     std::vector<std::pair<int, bool>> layerImpostor_;
     std::vector<ProceduralTextureSettings> procedural_;
+    SdfSmokeConfig smokeEffects_;
+    SdfBulletConfig bulletEffects_;
 };

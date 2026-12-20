@@ -16,6 +16,7 @@
 #include "src/core/animation/AnimationStudioRenderState.hpp"
 #include "src/core/animation/AnimationCommandRuntime.hpp"
 #include "src/core/animation/AnimationProject.hpp"
+#include "src/geometry/sdf/types/SdfEffectConfig.hpp"
 #include "src/core/animation/AnimationPropertyRegistry.hpp"
 #include "src/app/controllers/AnimationEngineSnapshot.hpp"
 #include "src/render/offline/OfflineEncoder.hpp"
@@ -115,8 +116,18 @@ public:
 
     // Offline rendering / encoding.
     bool startRender();
+    // Per-animation MP4 rendering: render one named sequence (local timeline,
+    // own effect tracks/settings/output paths) or queue every sequence into
+    // its own MP4. forceMp4 overrides the sequence output mode to MP4.
+    bool startRenderSequence(int sequenceIndex, bool forceMp4 = true);
+    bool startRenderAllSequences(bool forceMp4 = true);
+    bool batchRenderActive() const { return batchRenderActive_; }
     void cancelRender();
     bool startEncodeCompletedSequence();
+    // Animation Studio effect presets (bullet/smoke cloud and particle physics)
+    // create editable sequences with camera/effect tracks and MP4 output settings.
+    bool addBulletAnimationSequence(std::string* error = nullptr);
+    bool addParticlePhysicsSequence(std::string* error = nullptr);
     bool driveOfflineFrame();
     bool renderActive() const;
     bool mp4Encoding() const;
@@ -145,6 +156,9 @@ private:
         int effectiveSamples = 1;
         double shutterSeconds = 0.0;
         double frameDurationSeconds = 1.0 / 30.0;
+        // -1 = combined project timeline; >=0 = one sequence rendered on its
+        // own local timeline for per-animation MP4 export.
+        int sequenceIndex = -1;
     };
 
     void syncProjectSceneIdentity();
@@ -152,12 +166,17 @@ private:
     bool ensureRuntimeConfigured(bool resetIfNeeded, std::string* error = nullptr);
     void ensureDefaultRecipeIsReferenced();
     void applyValues(const std::unordered_map<std::string, AnimationValue>& values);
+    void applyAnimationEffects(const std::unordered_map<std::string, AnimationValue>& values);
+    RenderSettings sequenceMp4Settings(int sequenceIndex, bool forceMp4) const;
+    bool startRenderPlan(int sequenceIndex, RenderSettings settings);
+    void continueBatchRenderIfIdle();
     void applyCameraValue(const std::unordered_map<std::string, AnimationValue>& values);
     void applyCameraFov(const std::unordered_map<std::string, AnimationValue>& values);
     void invalidatePreviewSnapshot();
     void restorePreviewSnapshot();
     void ensurePreviewSnapshot();
-    RenderPlan buildRenderPlan(const RenderSettings& settings) const;
+    RenderPlan buildRenderPlan(const RenderSettings& settings,
+                               int sequenceIndex = -1) const;
     OfflineEncoder::Config buildEncoderConfig(const RenderPlan& plan) const;
     uint64_t computeRenderSettingsHash(const RenderSettings& settings) const;
     bool prepareOutputFrame(int outputFrameIndex, double baseTime);
@@ -189,6 +208,10 @@ private:
                                                   int startFrame, int endFrame,
                                                   std::string* error) const;
     void logProgressIfNeeded();
+    void addConstEffectTrack(AnimationSequence& seq, const std::string& id,
+                             const std::string& displayName,
+                             const AnimationValue& value);
+    std::string uniqueSequenceName(const std::string& baseName) const;
 
     MyApp* app_ = nullptr;
     AnimationProject project_;
@@ -230,6 +253,12 @@ private:
     int nextExportOrdinal_ = 0;
     int nextSampleIndex_ = 0;
     bool renderCancelRequested_ = false;
+    bool effectConfigApplied_ = false;
+    SdfSmokeConfig appliedSmoke_{};
+    SdfBulletConfig appliedBullet_{};
+    std::vector<int> batchSequenceQueue_;
+    bool batchForceMp4_ = true;
+    bool batchRenderActive_ = false;
     // Crossfade dissolve state: 0 idle, 1 render outgoing shot, 2 outgoing
     // submitted (waiting readback copy), 3 render incoming shot, 4 incoming
     // submitted (waiting blend/queue to encoder).

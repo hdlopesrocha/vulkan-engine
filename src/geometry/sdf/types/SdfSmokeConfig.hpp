@@ -8,7 +8,10 @@
 #include <cstdint>
 
 struct SdfSmokeConfig {
-    bool enabled = true;
+    // Main scene default: disabled. Animation Studio bullet/smoke animations
+    // enable and configure the effect through registered effects.* tracks;
+    // the Raymarch widget remains an explicit manual override.
+    bool enabled = false;
     glm::vec3 pos = glm::vec3(0.0f, 2048.0f, 0.0f); // translation
     float scale = 128.0f;      // master scale: growth size / shape size (m)
     // Volume shape (reference rig): Cloud keeps the billowy sphere domain,

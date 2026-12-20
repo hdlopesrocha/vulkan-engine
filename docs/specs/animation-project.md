@@ -52,6 +52,30 @@ topology, generated SDF arrays, GPU buffers or cached geometry.
    shutter angle, frame range, output/manifest/video paths, queue/ring/resume/
    cache and encoder options; validated with the rest of the project.
 
+## Animation Studio effects and per-sequence MP4 export
+
+The Main scene no longer auto-enables the smoke/bullet cloud or GPU droplet
+particle physics. `SdfSmokeConfig::enabled` and
+`SdfBulletConfig::autoFire` default to false, Maximum keeps
+`Settings::dropletsEnabled=false`, and the Raymarch/Physics widgets plus
+`VULKAN_DROPLETS` remain explicit manual diagnostics. Animation Studio owns
+these effects per sequence through registered `effects.smoke.*`,
+`effects.bullet.*` and `effects.particles.*` tracks. Preset builders
+`addBulletAnimationSequence()` and `addParticlePhysicsSequence()` create
+editable camera + constant effect tracks (and MP4 render settings), and
+`AnimationEngineSnapshot` saves/restores the full SDF smoke/bullet config on
+preview and render exit.
+
+Every sequence exports to MP4 independently of the combined timeline:
+`startRenderSequence(index, forceMp4=true)` evaluates camera/effect tracks at
+local 0-based sequence time over the sequence duration, clamps frames to the
+sequence render settings, uses unique output paths
+`<outputDirectory>/<sequence-slug>/<video>` (disambiguating duplicate slugs)
+and keeps the project soundtrack aligned via the sequence start offset.
+`startRenderAllSequences(forceMp4=true)` queues every sequence; each completed
+render/encode starts the next only when the controller is idle. The existing
+`startRender()` combined timeline export remains available.
+
 ## `.vkanim` v2 JSON and compatibility
 
 Top-level v2 fields: `format: "vulkan-animation"`, `version: 2`,
@@ -125,7 +149,10 @@ and existing octree brush apply helper without reading the selected UI brush.
 - `animation_weather_test` (15 checks): `WeatherSystem` fixed-step transition
   determinism, slicing independence and seeded simulation channels;
 - with `--gpu` in Maximum graphics mode: existing PNG/EXR/MP4/crossfade/motion/
-  resume tests plus the `vkanim` acceptance mode loading a `.vkanim` recipe/
-  command project into a clean process, rebuilding, rendering a 3-frame H.264
-  MP4 twice and comparing decoded frames within tolerance, with logs/captures
-  under `logs/animation-studio/`.
+  resume tests plus a default-Main assertion that smoke/bullet/droplets stay off,
+  the `sequences` acceptance mode creating Bullet Animation + Particle Physics
+  preset sequences and batch-rendering distinct local-timeline MP4s, and the
+  `vkanim` acceptance mode loading a `.vkanim` recipe/command project into a
+  clean process, rebuilding, rendering a 3-frame H.264 MP4 twice and comparing
+  decoded frames within tolerance, with logs/captures under
+  `logs/animation-studio/`.

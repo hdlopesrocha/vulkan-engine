@@ -71,8 +71,12 @@ public:
     virtual bool importAudioFile(const std::string& path, std::string* error) = 0;
 
     virtual bool startRender() = 0;
+    virtual bool startRenderSequence(int sequenceIndex, bool forceMp4 = true) = 0;
+    virtual bool startRenderAllSequences(bool forceMp4 = true) = 0;
     virtual void cancelRender() = 0;
     virtual bool startEncodeCompletedSequence() = 0;
+    virtual bool addBulletAnimationSequence(std::string* error = nullptr) = 0;
+    virtual bool addParticlePhysicsSequence(std::string* error = nullptr) = 0;
     virtual AnimationStudioDiagnostics diagnostics() const = 0;
     virtual const std::string& statusMessage() const = 0;
     virtual const std::string& lastErrorMessage() const = 0;

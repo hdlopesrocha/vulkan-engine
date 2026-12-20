@@ -622,7 +622,13 @@ is the nested runtime block carrying the smoke tuning, eight bullets, local
 world transform, tracer state and sphere. \code{SdfSmokeConfig},
 \code{SdfBulletConfig}, \code{SdfLavaConfig} and \code{SdfEffectConfig} are
 CPU authoring/tuning aggregates that the renderer packs into those runtime
-blocks and scene factories, not uploaded scene records themselves.
+blocks and scene factories, not uploaded scene records themselves. Main-scene
+defaults keep \code{SdfSmokeConfig::enabled} and
+\code{SdfBulletConfig::autoFire} false; Animation Studio sequences own smoke
+and bullet effects through \code{effects.smoke.*}/\code{effects.bullet.*}
+tracks and the \emph{Add Bullet Animation} preset, with
+\code{SdfRenderer::applySmokeEffectConfig()} applying the full state and
+snapshot restore preserving the pre-preview configuration.
 \code{SdfStats} and the six-uint \code{SdfProfileCounters} block provide CPU
 and optional GPU diagnostics.
 

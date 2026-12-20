@@ -16,8 +16,8 @@ digraph G {
   "app" -> "commands" [penwidth="2.09", label="140"];
   "app" -> "core" [penwidth="1.94", label="70"];
   "app" -> "events" [penwidth="2.04", label="112"];
-  "app" -> "geometry" [penwidth="1.96", label="76"];
-  "app" -> "render" [penwidth="1.96", label="77"];
+  "app" -> "geometry" [penwidth="1.96", label="79"];
+  "app" -> "render" [penwidth="1.96", label="78"];
   "app" -> "server" [penwidth="1.51", label="9"];
   "app" -> "ui" [penwidth="1.90", label="59"];
   "app" -> "world" [penwidth="2.02", label="100"];

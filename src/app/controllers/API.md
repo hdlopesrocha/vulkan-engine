@@ -7,9 +7,9 @@ Public header contracts for this module. Include the owning header directly.
 | `AgentContext.hpp` | `Brush3dManager`, `BrushEntry`, `Camera`, `MaterialMixLibrary`, `SceneRenderer`, `SceneServer`, `Settings`, `World`, `AgentRenderRequest`, `AgentRenderResult`, `TestShape`, `AgentContext` |
 | `AgentController.hpp` | `SceneServer`, `AgentRenderRequest`, `AgentRenderResult`, `AgentController`, `AgentResult`, `AgentTask`, `AgentBrushTask` |
 | `AgentJsonHelpers.hpp` | `BrushEntry`, `Layer`, `SceneRenderer` |
-| `AnimationEngineSnapshot.hpp` | `AnimationEngineSnapshot` (`capture(MyApp&)`, `restore(MyApp&)`, `valid()`) |
+| `AnimationEngineSnapshot.hpp` | `AnimationEngineSnapshot` (`capture(MyApp&)`, `restore(MyApp&)`, `valid()`; includes SDF smoke/bullet effect config) |
 | `AnimationAppSceneHost.hpp` | `AnimationAppSceneHost` (`AnimationSceneHost` adapter over `MyApp`; stable-id brush records, live environment/camera/render/simulation application, logical hash/sidecar) |
-| `AnimationStudioController.hpp` | `AnimationStudioController` (project/clock/registry, command runtime + scene host, deterministic rebuild/seek/undo/redo/validate/portable export, preview/offline render state machine; see `src/app/API.md`) |
+| `AnimationStudioController.hpp` | `AnimationStudioController` (project/clock/registry, command runtime + scene host, deterministic rebuild/seek/undo/redo/validate/portable export, preview/offline render state machine, per-sequence MP4 export/batch and Bullet/Particle effect presets; see `src/app/API.md`) |
 | `BenchCameraController.hpp` | `Camera`, `BenchCameraController`, `Path` |
 | `BlenderExportController.hpp` | `LocalScene`, `BlenderExportController` |
 | `BrushHistoryEvent.hpp` | `BrushHistoryEvent` |
@@ -18,7 +18,7 @@ Public header contracts for this module. Include the owning header directly.
 | `BrushSdfFactory.hpp` | Free functions/constants in header |
 | `BrushUndoHistory.hpp` | `Octree`, `BrushUndoHistory` |
 | `CommandLine.hpp` | `CommandLineOptions` |
-| `DropletController.hpp` | `DropletRenderer`, `ParticlePhysicsSim`, `Settings`, `VulkanApp`, `World`, `DropletController` (`dispatch(..., simulate=true)`, `resetForDeterministicRender`, `advanceOfflineSimulation`) |
+| `DropletController.hpp` | `DropletRenderer`, `ParticlePhysicsSim`, `Settings`, `VulkanApp`, `World`, `DropletController` (`dispatch(..., simulate=true)`, `resetForDeterministicRender`, `advanceOfflineSimulation`, `spawnCenter()`) |
 | `FoliageLayerRange.hpp` | `FoliageLayerRange` |
 | `GpuProfiler.hpp` | `VulkanApp`, `GpuProfiler`, `Times` (split `octreeSolidShade` / `octreeWaterShade` from slots 4/5 and 6/7; slots 14/15 remain retired) |
 | `LayerBrushHistory.hpp` | `LayerBrushHistory` |

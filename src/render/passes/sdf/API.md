@@ -47,6 +47,7 @@ per-slot glyph atlas and the offscreen color/depth targets.
 - `void setSmokeColor(const glm::vec3& rgb)` — smoke tint; streams through the smoke SSBO, no scene rebuild.
 - `void setSmokeShape(int shape)` — 0 = cloud, 1 = sphere, 2 = cube; streams through the smoke SSBO.
 - `void setSmokeRotation(float yawDeg, float pitchDeg, float rollDeg)`
+- `void applySmokeEffectConfig(const SdfSmokeConfig& smoke, const SdfBulletConfig& bullet)` — apply a complete smoke+bullet configuration through the clamped setters (scene rebuilds + smoke SSBO refresh); used by Animation Studio effect tracks and `AnimationEngineSnapshot::restore()` so Main defaults stay smoke-free.
 - `void setBulletDefaults(float radiusStart, float radiusEnd, float speed, float length, float angleDeg, float loopDuration)`
 - `void setAutoFire(bool on)`
 - `void setBulletGold(const glm::vec3& deep, const glm::vec3& bright, float specPower, float specStrength, float fresnelBoost, float warmFloor, float patternScale, float normalDistort)`
@@ -86,6 +87,7 @@ None. GPU-layout structs (`SdfScene`, `SdfDefinition`, `SdfInstance`,
 
 ## Contracts
 
+- **Effect defaults and ownership** — `SdfSmokeConfig::enabled` and `SdfBulletConfig::autoFire` default to false, so the Main scene renders without smoke/bullet effects. Animation Studio sequences opt in through `effects.smoke.*`/`effects.bullet.*` tracks (or the Bullet Animation preset); `applySmokeEffectConfig()` applies/restores the full effect state.
 - **Frame-slot isolation** — scene vectors exist twice per slot (staging source plus device-local march twin), so rewriting frame N cannot race a draw still reading N-1/N-2. Large arrays are staged and copied; only the tiny params/smoke blocks are written directly.
 - **Descriptor discipline** — each slot's set is rewritten only when one of its buffers is (re)allocated or the scene-depth view changes, never blindly per frame. `refreshFrameBindings()` must run before any command buffer binds the set for that frame (`vkUpdateDescriptorSets` is illegal while a pending CB references it).
 - **Recording order** — `prepareCull()` outside a render pass, before `render()`; `render()` ends the targets `SHADER_READ_ONLY_OPTIMAL` for `PostProcessRenderer`.

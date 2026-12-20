@@ -77,7 +77,7 @@ captured from `VulkanApp::initImGui`.
 
 ### `DropletController` (`DropletController.hpp`)
 
-Owns the GPU droplet simulation/renderer and the per-scene SDF collision region; copy-disabled.
+Owns the GPU droplet simulation/renderer and the per-scene SDF collision region; copy-disabled. Main-scene/Maximum defaults leave `Settings::dropletsEnabled=false`; `MyApp::ensureDroplets()` only builds when enabled, and Animation Studio `effects.particles.*` tracks / Particle Physics preset enable and deterministically reset it per sequence.
 - `DropletController()` / `~DropletController()` — construction/teardown.
 - `DropletController(const DropletController&) = delete` / `DropletController& operator=(const DropletController&) = delete` — no copying.
 - `void ensure(VulkanApp* app, World& world, const Settings& settings)` — builds the SDF collision region and GPU simulation for the active world once.
@@ -88,6 +88,7 @@ Owns the GPU droplet simulation/renderer and the per-scene SDF collision region;
 - `void advanceOfflineSimulation(VulkanApp* app, VkCommandBuffer cmd, const Settings& settings, float frameDelta)` — one deterministic simulation step (no draw) for offline pre-roll/skipped/rendered frames; records the compute dispatch into `cmd`.
 - `void draw(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex, VkDescriptorSet mainSet, VkImageView skyView, const Settings& settings)` — draws the ray-marched droplets inside the solid color/depth scope after the terrain draw; no-op when empty.
 - `void updateStats(const Settings& settings, float frameDelta)` — throttled diagnostic readback (`VULKAN` droplet stats).
+- `glm::vec3 spawnCenter() const` — spawn centre computed when the simulation is built (terrain height + `dropletSpawnHeight`), used by Animation Studio preset framing.
 - `bool ready() const` — readiness query for the owned simulation.
 
 ### `GpuProfiler` (`GpuProfiler.hpp`)
@@ -160,12 +161,12 @@ Owns the live `AnimationProject`, `AnimationClock`, `AnimationPropertyRegistry`,
 - `bool saveProject(path,error)`, `loadProject(path,error)`, `newProject()`
 - `bool currentPropertyValue(id, AnimationValue&)`, `int keyCurrentProperty(id, frame)`
 - `bool importAudioFile(path,error)`, `refreshAudioWaveforms()`
-- `bool startRender()`, `void cancelRender()`, `bool startEncodeCompletedSequence()`, `bool driveOfflineFrame()`, `bool renderActive()`, `bool mp4Encoding()`
+- `bool startRender()` (combined project timeline using the active sequence's render settings), `bool startRenderSequence(int sequenceIndex, bool forceMp4 = true)` (one sequence on its local timeline into `<outputDirectory>/<slug>/<video>`), `bool startRenderAllSequences(bool forceMp4 = true)` + `bool batchRenderActive() const` (queued per-sequence MP4 exports), `bool addBulletAnimationSequence(std::string* error = nullptr)`, `bool addParticlePhysicsSequence(std::string* error = nullptr)`, `void cancelRender()`, `bool startEncodeCompletedSequence()`, `bool driveOfflineFrame()`, `bool renderActive()`, `bool mp4Encoding()`
 - `Diagnostics diagnostics()` (nested struct: state, counters, queue/ring occupancy, timings, ETA, paths, status/error), `bool ffmpegAvailable()`
 - `void applyRenderSettingsOverrides(const RenderSettings&)`, `bool applyActiveSequenceAtTime(double,float)`
 - Command-driven v2 layer: `AnimationCommandRuntime& commandRuntime()`, `AnimationAppSceneHost* sceneHost()`, `bool submitAnimationCommand(AnimationCommand,error)`, `bool executeAnimationCommand(AnimationCommand,error)`, `bool executeAnimationCommandNow(AnimationCommand,error)`, `bool applyLiveBrushCommand(const BrushEntry&, sweepStart, uiBrushIndex, error)`, `bool recordingEnabled()`, `void setRecordingMode(AnimationRecordingMode)`, `AnimationRecordingMode recordingMode()`, `bool validateProject(error,warnings)`, `bool rebuildFromRecipe(error)`, `bool exportPortableProject(directory,error)`, `bool seekToFrameDeterministic(frame,error)`, `bool undoRuntimeCommand(error)`, `bool redoRuntimeCommand(error)`, `std::string runtimeStatus()`, `bool renderCurrentFrame()`, `bool renderFrameRange(start,end)`.
 - Version 2 start-render path validates the project/assets, reconstructs the Scene Recipe and replays the command log/simulation at exact frame timestamps (`configureRuntimeFromProject`/`commandRuntime_.reset` then `advanceTo` per output frame), reports frame/command failure context, and supports current-frame/range/full renders. `play()/stepFrame()/setCurrentFrame()/beginInteractiveFrame()/applyInteractiveState()` advance/seek the runtime deterministically and execute discrete recorded commands once.
-- Nested `RenderState { Idle, Rendering, Draining, Mp4Stage2 }`. Driven by `MyApp::renderOfflineFrame()` from `VulkanApp::drawFrame()`; start is deferred to `MyApp::postSubmit()` so no acquired swapchain frame is active during target resize.
+- Nested `RenderState { Idle, Rendering, Draining, Mp4Stage2 }`. Driven by `MyApp::renderOfflineFrame()` from `VulkanApp::drawFrame()`; start is deferred to `MyApp::postSubmit()` so no acquired swapchain frame is active during target resize. Per-sequence renders evaluate `AnimationSequence` tracks at local 0-based time, apply/deterministically reset effect tracks before pre-roll, force unique output directories/slugs, and continue a batch only after each sequence's render/MP4 encode returns to Idle (the host returns from `driveOfflineFrame` for the transition frame so no interactive frame is recorded into the new offline session).
 
 ### `AnimationAppSceneHost` (`AnimationAppSceneHost.hpp`)
 
@@ -175,4 +176,4 @@ Implements `AnimationSceneHost` over `MyApp`:
 
 ### `AnimationEngineSnapshot` (`AnimationEngineSnapshot.hpp`)
 
-`void capture(MyApp&)`, `void restore(MyApp&) const`, `bool valid() const`. Snapshots/restores Settings, camera pose/speeds, cloud and dust wind drift accumulators, Sky/Cloud/Atmosphere/Wind settings, water params, light collection blob, WeatherSystem blob, per-layer enabled/impostor flags and procedural material settings.
+`void capture(MyApp&)`, `void restore(MyApp&) const`, `bool valid() const`. Snapshots/restores Settings, camera pose/speeds, cloud and dust wind drift accumulators, Sky/Cloud/Atmosphere/Wind settings, water params, SDF smoke/bullet effect config, light collection blob, WeatherSystem blob, per-layer enabled/impostor flags and procedural material settings.

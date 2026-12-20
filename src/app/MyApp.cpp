@@ -2247,6 +2247,8 @@ void MyApp::applyDebugOverlaySettings() {
 // or the droplet's render settings change, only when the scene changes.
 void MyApp::ensureDroplets() {
     if (!world) return;
+    if (!settings.dropletsEnabled) return;
+    if (droplets_.ready()) return;
     droplets_.ensure(this, *world, settings);
 }
 
@@ -3734,7 +3736,7 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
             scene.reemitLayer(*layer, updateHandler);
             dispatchLayerEvents(id);
         }
-        ensureDroplets();
+        if (settings.dropletsEnabled) ensureDroplets();
     }
     startSceneServerIfEnabled();
 }
@@ -3921,7 +3923,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         ? "[MyApp::loadSceneFromFile] Scene tessellation complete\n"
         : "[MyApp::generateMap] Scene chunk tessellation complete\n");
 
-    ensureDroplets();
+    if (settings.dropletsEnabled) ensureDroplets();
     contentStreaming_.store(contentChunksExpected_.load(std::memory_order_relaxed) > 0,
                             std::memory_order_relaxed);
     if (layersWidget) {
@@ -4344,6 +4346,76 @@ void MyApp::startPendingAnimationAutoTest() {
         animationAutoTestStarted_ = true;
         if (!animationStudio_->startEncodeCompletedSequence()) {
             std::cout << "[AnimationStudioTest] startEncodeCompletedSequence failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    if (mode == "sequences") {
+        AnimationProject& project = animationStudio_->project();
+        project = AnimationProject{};
+        project.name = "Animation Sequence Autotest";
+        project.sceneTitle = "Autotest Scene";
+        project.scenePath = "autotest";
+        project.setFrameRate(30.0);
+        project.durationSeconds = 0.1;
+        project.sequences.clear();
+        project.activeSequenceIndex = 0;
+        std::string addError;
+        if (!animationStudio_->addBulletAnimationSequence(&addError) ||
+            !animationStudio_->addParticlePhysicsSequence(&addError)) {
+            std::cout << "[AnimationStudioTest] sequence preset creation failed: "
+                      << addError << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        RenderSettings base;
+        base.width = width;
+        base.height = height;
+        base.outputDirectory = outDir;
+        base.outputMode = OutputMode::Mp4;
+        base.streamingEncode = false;
+        base.imageFormat = ImageFormat::Png;
+        base.videoCodec = VideoCodec::H264;
+        base.crf = 28;
+        base.audioEnabled = false;
+        base.frameRangeAll = true;
+        base.frameStart = -1;
+        base.frameEnd = -1;
+        base.resume = false;
+        base.overwriteExisting = true;
+        base.qualityPreset = RenderQualityPreset::Custom;
+        base.overrideRaycastPixelSize = -1;
+        base.overrideSdfMaxSteps = -1;
+        base.overrideSdfSmokeSamples = -1;
+        base.overrideShadowMaxSteps = -1;
+        base.overrideVegetationRenderScalePercent = -1;
+        base.overrideCloudRaymarchSteps = -1;
+        base.overrideCloudLightSteps = -1;
+        base.overrideReflections = -1;
+        base.overrideRefractions = -1;
+        base.overrideShadows = -1;
+        base.overrideClouds = -1;
+        base.overrideVegetation = -1;
+        base.overrideRayMarching = -1;
+        project.renderSettings = base;
+        for (size_t i = 0; i < project.sequences.size(); ++i) {
+            AnimationSequence& seq = project.sequences[i];
+            seq.renderSettings = base;
+            seq.renderSettings.videoPath = (i == 0 ? "bullet_animation.mp4"
+                                                   : "particle_physics.mp4");
+            seq.durationSeconds = (i == 0) ? (3.0 / 30.0) : (5.0 / 30.0);
+        }
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::string saveErr;
+        project.saveToFile(outDir + "/animation_project.anim.json", &saveErr);
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRenderAllSequences(true)) {
+            std::cout << "[AnimationStudioTest] startRenderAllSequences failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
             animationAutoTestEnabled_ = false;
             requestClose();

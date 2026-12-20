@@ -29,7 +29,9 @@ struct SdfBulletConfig {
     // covers the full window without the round stalling at the path end.
     float length = 2560.0f;      // path length (m)
     float angleDeg = 0.0f;      // XZ plane, 0 = +X
-    bool autoFire = true;       // re-fire from defaults every smoke loop
+    // Animation Studio bullet animations set this on; the Main scene leaves
+    // the automatic round disabled by default.
+    bool autoFire = false;      // re-fire from defaults every smoke loop
 
     // ── Bullet carve / wake / pressure / turbulence ──
     float tunnelStrength = 0.9f;

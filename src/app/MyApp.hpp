@@ -6676,6 +6676,10 @@ public:
     // then reset host wind drift and the per-frame ring slot so boot timing
     // cannot leak into the captured timeline.
     void prepareAnimationRenderSession() {
+        // Animation Studio effect tracks may have enabled particle physics in
+        // settings just before this session starts; build the simulation
+        // before resetting it to its deterministic seed.
+        if (settings.dropletsEnabled) ensureDroplets();
         if (proceduralMaterials_)
             proceduralMaterials_->flushAssignedNow(this);
         if (surfaceMappingManager_) {

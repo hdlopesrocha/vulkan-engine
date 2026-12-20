@@ -1,6 +1,7 @@
 #include "src/app/controllers/AnimationStudioController.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -19,6 +20,7 @@
 #include "src/geometry/sdf/composition/BrushEntryJson.hpp"
 #include "src/render/offline/AudioClipDecoder.hpp"
 #include "src/render/offline/Mp4Encoder.hpp"
+#include "src/render/passes/sdf/SdfRenderer.hpp"
 #include "src/render/passes/sky/SkyRenderer.hpp"
 #include "src/render/passes/vegetation/VegetationRenderer.hpp"
 #include "src/render/passes/water/WaterRenderer.hpp"
@@ -147,6 +149,52 @@ bool blendCapturedFrames(const std::vector<uint8_t>& outgoing,
                        static_cast<double>(incoming[i + 3]) * w, 0.0, 255.0)));
     }
     return true;
+}
+
+bool smokeEffectEqual(const SdfSmokeConfig& a, const SdfSmokeConfig& b) {
+    return a.enabled == b.enabled && a.pos == b.pos && a.scale == b.scale &&
+           a.shape == b.shape && a.yawDeg == b.yawDeg && a.pitchDeg == b.pitchDeg &&
+           a.rollDeg == b.rollDeg && a.seed == b.seed && a.density == b.density &&
+           a.absorption == b.absorption && a.scattering == b.scattering &&
+           a.growthDuration == b.growthDuration && a.loopDuration == b.loopDuration &&
+           a.dissipation == b.dissipation && a.noiseScale == b.noiseScale &&
+           a.noiseStrength == b.noiseStrength && a.noiseWarp == b.noiseWarp &&
+           a.windSpeed == b.windSpeed && a.windAngleDeg == b.windAngleDeg &&
+           a.densityScale == b.densityScale && a.shadowSamples == b.shadowSamples &&
+           a.shadowStrength == b.shadowStrength && a.heatStrength == b.heatStrength &&
+           a.smokeColor == b.smokeColor && a.debugView == b.debugView;
+}
+bool bulletEffectEqual(const SdfBulletConfig& a, const SdfBulletConfig& b) {
+    return a.radius == b.radius && a.finalRadius == b.finalRadius &&
+           a.loopDuration == b.loopDuration && a.speed == b.speed &&
+           a.length == b.length && a.angleDeg == b.angleDeg &&
+           a.autoFire == b.autoFire && a.tunnelStrength == b.tunnelStrength &&
+           a.tunnelFalloff == b.tunnelFalloff && a.wakeStrength == b.wakeStrength &&
+           a.wakeRadius == b.wakeRadius && a.wakeExpansion == b.wakeExpansion &&
+           a.wakeLength == b.wakeLength && a.wakeDissipation == b.wakeDissipation &&
+           a.pressureRadius == b.pressureRadius &&
+           a.pressureStrength == b.pressureStrength && a.rippleAmp == b.rippleAmp &&
+           a.rippleFreq == b.rippleFreq && a.turbScale == b.turbScale &&
+           a.turbStrength == b.turbStrength && a.turbSpeed == b.turbSpeed &&
+           a.goldDeep == b.goldDeep && a.goldBright == b.goldBright &&
+           a.goldSpecPower == b.goldSpecPower &&
+           a.goldSpecStrength == b.goldSpecStrength &&
+           a.goldFresnelBoost == b.goldFresnelBoost &&
+           a.goldWarmFloor == b.goldWarmFloor &&
+           a.goldPatternScale == b.goldPatternScale &&
+           a.goldNormalDistort == b.goldNormalDistort;
+}
+
+std::string sanitizedSlug(const std::string& name, int index) {
+    std::string out;
+    for (char c : name) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (std::isalnum(u)) out.push_back(static_cast<char>(std::tolower(u)));
+        else if (!out.empty() && out.back() != '_') out.push_back('_');
+    }
+    while (!out.empty() && out.back() == '_') out.pop_back();
+    if (out.empty()) out = "animation_" + std::to_string(index + 1);
+    return out;
 }
 
 }  // namespace
@@ -428,6 +476,7 @@ void AnimationStudioController::restorePreviewSnapshot() {
     previewSnapshot_.reset();
     previewEnabled_ = false;
     runtimeWasReset_ = false;
+    effectConfigApplied_ = false;
     clock_.setMode(AnimationClockMode::Deterministic);
     if (app_) {
         app_->deterministicAnimationActive_ = false;
@@ -616,6 +665,12 @@ void AnimationStudioController::pollBackgroundJobs() {
             std::cerr << "[AnimationStudio] " << statusMessage_ << "\n";
         }
         renderState_ = RenderState::Idle;
+        if (ok && !encodeThreadCancel_.load()) {
+            continueBatchRenderIfIdle();
+        } else {
+            batchRenderActive_ = false;
+            batchSequenceQueue_.clear();
+        }
     }
 }
 
@@ -1057,6 +1112,42 @@ bool AnimationStudioController::currentPropertyValue(const std::string& id, Anim
         if (id == "environment.water.waveAmplitude") { out = AnimationValue::fromFloat(app_->waterParams[0].waveAmplitude); return true; }
         if (id == "environment.water.waveSpeed") { out = AnimationValue::fromFloat(app_->waterParams[0].waveSpeed); return true; }
     }
+    if (id.rfind("effects.", 0) == 0) {
+        if (id.rfind("effects.smoke.", 0) == 0 || id.rfind("effects.bullet.", 0) == 0) {
+            if (!app_->sceneRenderer || !app_->sceneRenderer->sdfRenderer) return false;
+            const SdfEffectConfig& cfg = app_->sceneRenderer->sdfRenderer->config();
+            if (id == "effects.smoke.enabled") { out = AnimationValue::fromBool(cfg.smoke.enabled); return true; }
+            if (id == "effects.smoke.loopDuration") { out = AnimationValue::fromFloat(cfg.smoke.loopDuration); return true; }
+            if (id == "effects.smoke.growthDuration") { out = AnimationValue::fromFloat(cfg.smoke.growthDuration); return true; }
+            if (id == "effects.smoke.scale") { out = AnimationValue::fromFloat(cfg.smoke.scale); return true; }
+            if (id == "effects.smoke.density") { out = AnimationValue::fromFloat(cfg.smoke.density); return true; }
+            if (id == "effects.bullet.enabled") { out = AnimationValue::fromBool(cfg.bullet.autoFire); return true; }
+            if (id == "effects.bullet.radius") { out = AnimationValue::fromFloat(cfg.bullet.radius); return true; }
+            if (id == "effects.bullet.speed") { out = AnimationValue::fromFloat(cfg.bullet.speed); return true; }
+            if (id == "effects.bullet.length") { out = AnimationValue::fromFloat(cfg.bullet.length); return true; }
+            if (id == "effects.bullet.angle") { out = AnimationValue::fromFloat(cfg.bullet.angleDeg); return true; }
+            if (id == "effects.bullet.loopDuration") { out = AnimationValue::fromFloat(cfg.bullet.loopDuration); return true; }
+            return false;
+        }
+        if (id.rfind("effects.particles.", 0) == 0) {
+            const Settings& s = app_->settings;
+            if (id == "effects.particles.enabled") { out = AnimationValue::fromBool(s.dropletsEnabled); return true; }
+            if (id == "effects.particles.count") { out = AnimationValue::fromInt(s.dropletCount); return true; }
+            if (id == "effects.particles.spawnRadius") { out = AnimationValue::fromFloat(s.dropletSpawnRadius); return true; }
+            if (id == "effects.particles.spawnHeight") { out = AnimationValue::fromFloat(s.dropletSpawnHeight); return true; }
+            if (id == "effects.particles.radius") { out = AnimationValue::fromFloat(s.dropletRadius); return true; }
+            if (id == "effects.particles.resetSeconds") { out = AnimationValue::fromFloat(s.dropletResetSeconds); return true; }
+            if (id == "effects.particles.gravity") { out = AnimationValue::fromFloat(s.dropletGravity); return true; }
+            if (id == "effects.particles.restitution") { out = AnimationValue::fromFloat(s.dropletRestitution); return true; }
+            if (id == "effects.particles.friction") { out = AnimationValue::fromFloat(s.dropletFriction); return true; }
+            if (id == "effects.particles.damping") { out = AnimationValue::fromFloat(s.dropletDamping); return true; }
+            if (id == "effects.particles.ior") { out = AnimationValue::fromFloat(s.dropletIor); return true; }
+            if (id == "effects.particles.solverIterations") { out = AnimationValue::fromInt(s.dropletSolverIterations); return true; }
+            if (id == "effects.particles.substeps") { out = AnimationValue::fromInt(s.dropletSubsteps); return true; }
+            return false;
+        }
+        return false;
+    }
     if (id == "settings.raycastPixelSize") { out = AnimationValue::fromInt(app_->settings.raycastPixelSize); return true; }
     if (id == "settings.sdfMaxSteps") { out = AnimationValue::fromInt(app_->settings.sdfMaxSteps); return true; }
     if (id == "settings.sdfSmokeSamples") { out = AnimationValue::fromInt(app_->settings.sdfSmokeSamples); return true; }
@@ -1141,6 +1232,284 @@ int AnimationStudioController::keyCurrentProperty(const std::string& propertyId,
 }
 
 // ── Applying animation values to live engine state ─────────────────────────
+
+void AnimationStudioController::applyAnimationEffects(
+        const std::unordered_map<std::string, AnimationValue>& values) {
+    if (!app_) return;
+    SdfSmokeConfig smoke;   // default Main baseline: disabled smoke cloud
+    SdfBulletConfig bullet; // default: auto bullet off
+    auto fval = [&](const char* id, float& out) {
+        if (auto it = values.find(id); it != values.end()) out = it->second.component(0);
+    };
+    auto ival = [&](const char* id, int& out) {
+        if (auto it = values.find(id); it != values.end()) out = it->second.intValue();
+    };
+    auto bval = [&](const char* id, bool& out) {
+        if (auto it = values.find(id); it != values.end()) out = it->second.boolValue();
+    };
+    bval("effects.smoke.enabled", smoke.enabled);
+    fval("effects.smoke.loopDuration", smoke.loopDuration);
+    fval("effects.smoke.growthDuration", smoke.growthDuration);
+    fval("effects.smoke.scale", smoke.scale);
+    fval("effects.smoke.density", smoke.density);
+    bval("effects.bullet.enabled", bullet.autoFire);
+    fval("effects.bullet.radius", bullet.radius);
+    bullet.finalRadius = bullet.radius;
+    fval("effects.bullet.speed", bullet.speed);
+    fval("effects.bullet.length", bullet.length);
+    fval("effects.bullet.angle", bullet.angleDeg);
+    fval("effects.bullet.loopDuration", bullet.loopDuration);
+
+    if (app_->sceneRenderer && app_->sceneRenderer->sdfRenderer) {
+        SdfRenderer* sdf = app_->sceneRenderer->sdfRenderer.get();
+        if (!effectConfigApplied_ || !smokeEffectEqual(appliedSmoke_, smoke) ||
+            !bulletEffectEqual(appliedBullet_, bullet)) {
+            sdf->applySmokeEffectConfig(smoke, bullet);
+            appliedSmoke_ = smoke;
+            appliedBullet_ = bullet;
+            effectConfigApplied_ = true;
+        }
+    }
+
+    // Particle physics defaults; a sequence opts in through its effects tracks.
+    static const Settings defaults{};
+    Settings& s = app_->settings;
+    bool particlesEnabled = defaults.dropletsEnabled;
+    int particleCount = defaults.dropletCount;
+    float spawnRadius = defaults.dropletSpawnRadius;
+    float spawnHeight = defaults.dropletSpawnHeight;
+    float particleRadius = defaults.dropletRadius;
+    float resetSeconds = defaults.dropletResetSeconds;
+    float gravity = defaults.dropletGravity;
+    float restitution = defaults.dropletRestitution;
+    float friction = defaults.dropletFriction;
+    float damping = defaults.dropletDamping;
+    float ior = defaults.dropletIor;
+    int solverIterations = defaults.dropletSolverIterations;
+    int substeps = defaults.dropletSubsteps;
+    bval("effects.particles.enabled", particlesEnabled);
+    ival("effects.particles.count", particleCount);
+    fval("effects.particles.spawnRadius", spawnRadius);
+    fval("effects.particles.spawnHeight", spawnHeight);
+    fval("effects.particles.radius", particleRadius);
+    fval("effects.particles.resetSeconds", resetSeconds);
+    fval("effects.particles.gravity", gravity);
+    fval("effects.particles.restitution", restitution);
+    fval("effects.particles.friction", friction);
+    fval("effects.particles.damping", damping);
+    fval("effects.particles.ior", ior);
+    ival("effects.particles.solverIterations", solverIterations);
+    ival("effects.particles.substeps", substeps);
+    s.dropletsEnabled = particlesEnabled;
+    s.dropletCount = std::clamp(particleCount, 1, 8192);
+    s.dropletSpawnRadius = std::clamp(spawnRadius, 16.0f, 512.0f);
+    s.dropletSpawnHeight = std::clamp(spawnHeight, 5.0f, 2000.0f);
+    s.dropletRadius = std::clamp(particleRadius, 0.2f, 8.0f);
+    s.dropletResetSeconds = std::clamp(resetSeconds, 5.0f, 300.0f);
+    s.dropletGravity = std::clamp(gravity, 0.0f, 30.0f);
+    s.dropletRestitution = std::clamp(restitution, 0.0f, 1.0f);
+    s.dropletFriction = std::clamp(friction, 0.0f, 1.0f);
+    s.dropletDamping = std::clamp(damping, 0.0f, 1.0f);
+    s.dropletIor = std::clamp(ior, 1.0f, 2.0f);
+    s.dropletSolverIterations = std::clamp(solverIterations, 1, 8);
+    s.dropletSubsteps = std::clamp(substeps, 1, 8);
+}
+
+void AnimationStudioController::addConstEffectTrack(AnimationSequence& seq,
+                                                   const std::string& id,
+                                                   const std::string& displayName,
+                                                   const AnimationValue& value) {
+    AnimationTrack& track = seq.ensureTrack(id, InterpolationMode::Constant);
+    if (track.displayName.empty()) track.displayName = displayName;
+    track.valueType = value.type;
+    track.addKeyframe(0.0, value, InterpolationMode::Constant);
+    if (seq.durationSeconds > 0.0)
+        track.addKeyframe(seq.durationSeconds, value, InterpolationMode::Constant);
+}
+
+std::string AnimationStudioController::uniqueSequenceName(const std::string& baseName) const {
+    auto exists = [&](const std::string& candidate) {
+        for (const AnimationSequence& seq : project_.sequences)
+            if (seq.name == candidate) return true;
+        return false;
+    };
+    if (!exists(baseName)) return baseName;
+    for (int suffix = 2; suffix < 10000; ++suffix) {
+        const std::string candidate = baseName + " " + std::to_string(suffix);
+        if (!exists(candidate)) return candidate;
+    }
+    return baseName + " Copy";
+}
+
+bool AnimationStudioController::addBulletAnimationSequence(std::string* error) {
+    if (!app_) {
+        if (error) *error = "Application is unavailable";
+        return false;
+    }
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) {
+        if (error) *error = "Cannot add a sequence while a render/encode is active";
+        return false;
+    }
+    if (previewEnabled_) setPreviewEnabled(false);
+    const std::string name = uniqueSequenceName("Bullet Animation");
+    project_.addSequence(name);
+    project_.activeSequenceIndex = static_cast<int>(project_.sequences.size()) - 1;
+    AnimationSequence& seq = project_.sequences[static_cast<size_t>(project_.activeSequenceIndex)];
+    seq.name = name;
+    seq.durationSeconds = 6.0;
+    // The preset owns its copy of render settings (MP4 by default); per-sequence
+    // export gives it a unique directory and slug-named video file.
+    RenderSettings rs = project_.renderSettings;
+    if (rs.width == 0) rs.width = 1280;
+    if (rs.height == 0) rs.height = 720;
+    rs.outputMode = OutputMode::Mp4;
+    rs.videoPath = sanitizedSlug(name, project_.activeSequenceIndex) + ".mp4";
+    rs.manifestPath = "manifest.json";
+    seq.renderSettings = rs;
+
+    const SdfSmokeConfig smokeDefaults{};
+    const SdfBulletConfig bulletDefaults{};
+    const glm::vec3 smokePos = smokeDefaults.pos;
+    addConstEffectTrack(seq, "effects.smoke.enabled", "Smoke Cloud Enabled",
+                        AnimationValue::fromBool(true));
+    addConstEffectTrack(seq, "effects.smoke.loopDuration", "Smoke Cycle Duration (s)",
+                        AnimationValue::fromFloat(seq.durationSeconds));
+    addConstEffectTrack(seq, "effects.smoke.growthDuration", "Smoke Expansion (s)",
+                        AnimationValue::fromFloat(1.0f));
+    addConstEffectTrack(seq, "effects.smoke.scale", "Smoke Scale (m)",
+                        AnimationValue::fromFloat(smokeDefaults.scale));
+    addConstEffectTrack(seq, "effects.smoke.density", "Smoke Density",
+                        AnimationValue::fromFloat(smokeDefaults.density));
+    addConstEffectTrack(seq, "effects.bullet.enabled", "Auto Bullet Enabled",
+                        AnimationValue::fromBool(true));
+    addConstEffectTrack(seq, "effects.bullet.radius", "Bullet Radius (m)",
+                        AnimationValue::fromFloat(bulletDefaults.radius));
+    addConstEffectTrack(seq, "effects.bullet.speed", "Bullet Speed (m/s)",
+                        AnimationValue::fromFloat(140.0f));
+    addConstEffectTrack(seq, "effects.bullet.length", "Bullet Path Length (m)",
+                        AnimationValue::fromFloat(700.0f));
+    addConstEffectTrack(seq, "effects.bullet.angle", "Bullet Launch Angle (deg)",
+                        AnimationValue::fromFloat(bulletDefaults.angleDeg));
+    addConstEffectTrack(seq, "effects.bullet.loopDuration", "Bullet Cycle Duration (s)",
+                        AnimationValue::fromFloat(seq.durationSeconds));
+
+    const glm::vec3 pos0 = smokePos + glm::vec3(-120.0f, 120.0f, -560.0f);
+    const glm::vec3 pos1 = smokePos + glm::vec3(360.0f, 80.0f, -680.0f);
+    const glm::vec3 target = smokePos + glm::vec3(220.0f, 0.0f, 0.0f);
+    AnimationTrack& camPos = seq.ensureTrack("camera.position", InterpolationMode::Linear);
+    camPos.displayName = "Camera Position";
+    camPos.addKeyframe(0.0, AnimationValue::fromVec3(pos0), InterpolationMode::Linear);
+    camPos.addKeyframe(seq.durationSeconds, AnimationValue::fromVec3(pos1), InterpolationMode::Linear);
+    AnimationTrack& camTarget = seq.ensureTrack("camera.target", InterpolationMode::Linear);
+    camTarget.displayName = "Camera Look-At Target";
+    camTarget.addKeyframe(0.0, AnimationValue::fromVec3(target), InterpolationMode::Linear);
+    camTarget.addKeyframe(seq.durationSeconds, AnimationValue::fromVec3(target), InterpolationMode::Linear);
+    AnimationTrack& fov = seq.ensureTrack("camera.fov", InterpolationMode::Linear);
+    fov.displayName = "Camera Field of View (deg)";
+    fov.addKeyframe(0.0, AnimationValue::fromFloat(58.0f), InterpolationMode::Linear);
+    fov.addKeyframe(seq.durationSeconds, AnimationValue::fromFloat(48.0f), InterpolationMode::Linear);
+    seq.camera.lookAtTargetActive = true;
+    seq.camera.showPath = true;
+    configureClockForActiveSequence();
+    clock_.reset();
+    statusMessage_ = "Added Bullet Animation sequence with editable effect/camera tracks";
+    return true;
+}
+
+bool AnimationStudioController::addParticlePhysicsSequence(std::string* error) {
+    if (!app_) {
+        if (error) *error = "Application is unavailable";
+        return false;
+    }
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) {
+        if (error) *error = "Cannot add a sequence while a render/encode is active";
+        return false;
+    }
+    if (previewEnabled_) setPreviewEnabled(false);
+    const std::string name = uniqueSequenceName("Particle Physics");
+    project_.addSequence(name);
+    project_.activeSequenceIndex = static_cast<int>(project_.sequences.size()) - 1;
+    AnimationSequence& seq = project_.sequences[static_cast<size_t>(project_.activeSequenceIndex)];
+    seq.name = name;
+    seq.durationSeconds = 6.0;
+    RenderSettings rs = project_.renderSettings;
+    if (rs.width == 0) rs.width = 1280;
+    if (rs.height == 0) rs.height = 720;
+    rs.outputMode = OutputMode::Mp4;
+    rs.videoPath = sanitizedSlug(name, project_.activeSequenceIndex) + ".mp4";
+    rs.manifestPath = "manifest.json";
+    seq.renderSettings = rs;
+
+    const Settings& live = app_->settings;
+    const int count = std::clamp(live.dropletCount, 1, 8192);
+    const float spawnRadius = std::clamp(live.dropletSpawnRadius, 16.0f, 512.0f);
+    const float spawnHeight = std::clamp(live.dropletSpawnHeight, 5.0f, 2000.0f);
+    const float particleRadius = std::clamp(live.dropletRadius, 0.2f, 8.0f);
+    const float resetSeconds = std::clamp(live.dropletResetSeconds, 5.0f, 300.0f);
+    const float gravity = std::clamp(live.dropletGravity, 0.0f, 30.0f);
+    const float restitution = std::clamp(live.dropletRestitution, 0.0f, 1.0f);
+    const float friction = std::clamp(live.dropletFriction, 0.0f, 1.0f);
+    const float damping = std::clamp(live.dropletDamping, 0.0f, 1.0f);
+    const float ior = std::clamp(live.dropletIor, 1.0f, 2.0f);
+    const int solver = std::clamp(live.dropletSolverIterations, 1, 8);
+    const int substeps = std::clamp(live.dropletSubsteps, 1, 8);
+
+    addConstEffectTrack(seq, "effects.particles.enabled", "Particle Physics Enabled",
+                        AnimationValue::fromBool(true));
+    addConstEffectTrack(seq, "effects.particles.count", "Particle Count",
+                        AnimationValue::fromInt(count));
+    addConstEffectTrack(seq, "effects.particles.spawnRadius", "Spawn Radius (m)",
+                        AnimationValue::fromFloat(spawnRadius));
+    addConstEffectTrack(seq, "effects.particles.spawnHeight", "Spawn Height (m)",
+                        AnimationValue::fromFloat(spawnHeight));
+    addConstEffectTrack(seq, "effects.particles.radius", "Particle Radius (m)",
+                        AnimationValue::fromFloat(particleRadius));
+    addConstEffectTrack(seq, "effects.particles.resetSeconds", "Reseed Interval (s)",
+                        AnimationValue::fromFloat(resetSeconds));
+    addConstEffectTrack(seq, "effects.particles.gravity", "Gravity (m/s^2)",
+                        AnimationValue::fromFloat(gravity));
+    addConstEffectTrack(seq, "effects.particles.restitution", "Restitution",
+                        AnimationValue::fromFloat(restitution));
+    addConstEffectTrack(seq, "effects.particles.friction", "Friction",
+                        AnimationValue::fromFloat(friction));
+    addConstEffectTrack(seq, "effects.particles.damping", "Damping",
+                        AnimationValue::fromFloat(damping));
+    addConstEffectTrack(seq, "effects.particles.ior", "Index of Refraction",
+                        AnimationValue::fromFloat(ior));
+    addConstEffectTrack(seq, "effects.particles.solverIterations", "Solver Iterations",
+                        AnimationValue::fromInt(solver));
+    addConstEffectTrack(seq, "effects.particles.substeps", "Simulation Substeps",
+                        AnimationValue::fromInt(substeps));
+    addConstEffectTrack(seq, "effects.smoke.enabled", "Smoke Cloud Enabled",
+                        AnimationValue::fromBool(false));
+    addConstEffectTrack(seq, "effects.bullet.enabled", "Auto Bullet Enabled",
+                        AnimationValue::fromBool(false));
+
+    glm::vec3 spawnCenter(0.0f, spawnHeight, 0.0f);
+    if (app_->droplets_.ready()) spawnCenter = app_->droplets_.spawnCenter();
+    const glm::vec3 pos0 = spawnCenter + glm::vec3(260.0f, 100.0f, -460.0f);
+    const glm::vec3 pos1 = spawnCenter + glm::vec3(120.0f, -60.0f, -300.0f);
+    const glm::vec3 target0 = spawnCenter + glm::vec3(0.0f, -0.30f * spawnHeight, 0.0f);
+    const glm::vec3 target1 = spawnCenter + glm::vec3(0.0f, -0.45f * spawnHeight, 0.0f);
+    AnimationTrack& camPos = seq.ensureTrack("camera.position", InterpolationMode::Linear);
+    camPos.displayName = "Camera Position";
+    camPos.addKeyframe(0.0, AnimationValue::fromVec3(pos0), InterpolationMode::Linear);
+    camPos.addKeyframe(seq.durationSeconds, AnimationValue::fromVec3(pos1), InterpolationMode::Linear);
+    AnimationTrack& camTarget = seq.ensureTrack("camera.target", InterpolationMode::Linear);
+    camTarget.displayName = "Camera Look-At Target";
+    camTarget.addKeyframe(0.0, AnimationValue::fromVec3(target0), InterpolationMode::Linear);
+    camTarget.addKeyframe(seq.durationSeconds, AnimationValue::fromVec3(target1), InterpolationMode::Linear);
+    AnimationTrack& fov = seq.ensureTrack("camera.fov", InterpolationMode::Linear);
+    fov.displayName = "Camera Field of View (deg)";
+    fov.addKeyframe(0.0, AnimationValue::fromFloat(56.0f), InterpolationMode::Linear);
+    fov.addKeyframe(seq.durationSeconds, AnimationValue::fromFloat(46.0f), InterpolationMode::Linear);
+    seq.camera.lookAtTargetActive = true;
+    seq.camera.showPath = true;
+    configureClockForActiveSequence();
+    clock_.reset();
+    statusMessage_ = "Added Particle Physics sequence with editable effect/camera tracks";
+    return true;
+}
 
 void AnimationStudioController::applyCameraFov(const std::unordered_map<std::string, AnimationValue>& values) {
     if (!app_) return;
@@ -1246,6 +1615,7 @@ void AnimationStudioController::applyCameraValue(const std::unordered_map<std::s
 
 void AnimationStudioController::applyValues(const std::unordered_map<std::string, AnimationValue>& values) {
     if (!app_) return;
+    applyAnimationEffects(values);
     // Weather selection changes first (they rewrite weather-driven blocks),
     // then explicit environment/light/camera tracks override the result.
     if (const auto it = values.find("environment.timeOfDay"); it != values.end() && app_->activeWeather_) {
@@ -1279,6 +1649,7 @@ void AnimationStudioController::applyValues(const std::unordered_map<std::string
     bool waterChanged = false;
     for (const auto& [id, value] : values) {
         if (id.rfind("camera.", 0) == 0) continue;
+        if (id.rfind("effects.", 0) == 0) continue;
         if (id == "environment.timeOfDay" || id == "environment.season" ||
             id == "environment.weatherPreset") continue;
         if (id == "sun.direction" || id == "light.default.direction") {
@@ -1554,7 +1925,8 @@ bool AnimationStudioController::animationCameraViewProjection(glm::mat4& viewPro
 }
 
 AnimationStudioController::RenderPlan
-AnimationStudioController::buildRenderPlan(const RenderSettings& settings) const {
+AnimationStudioController::buildRenderPlan(const RenderSettings& settings,
+                                           int sequenceIndex) const {
     RenderPlan plan;
     plan.settings = settings;
     plan.outputDirectory = settings.outputDirectory.empty() ? "animation_output" : settings.outputDirectory;
@@ -1567,8 +1939,17 @@ AnimationStudioController::buildRenderPlan(const RenderSettings& settings) const
     // The encoder receives the resolved absolute/relative-to-CWD video path.
     plan.settings.videoPath = plan.videoPath;
     plan.settings.manifestPath = plan.manifestPath;
-    const double dur = project_.combinedDuration() > 0.0
-        ? project_.combinedDuration() : project_.durationSeconds;
+    const bool localSequence = sequenceIndex >= 0 &&
+        sequenceIndex < static_cast<int>(project_.sequences.size());
+    plan.sequenceIndex = localSequence ? sequenceIndex : -1;
+    double dur = 0.0;
+    if (localSequence) {
+        const AnimationSequence& seq = project_.sequences[static_cast<size_t>(sequenceIndex)];
+        dur = seq.durationSeconds;
+    } else {
+        dur = project_.combinedDuration() > 0.0
+            ? project_.combinedDuration() : project_.durationSeconds;
+    }
     const int64_t num = project_.frameRateNumerator;
     const int64_t den = project_.frameRateDenominator;
     const double fps = project_.frameRate();
@@ -1642,10 +2023,142 @@ OfflineEncoder::Config AnimationStudioController::buildEncoderConfig(const Rende
         : "sRGB (Rec.709 primaries, sRGB transfer)";
     c.audioTracks = project_.audioTracks;
     c.timelineStartSeconds = static_cast<double>(plan.startFrame) * plan.frameDurationSeconds;
+    if (plan.sequenceIndex >= 0 &&
+        plan.sequenceIndex < static_cast<int>(project_.sequences.size())) {
+        // Standalone sequence renders evaluate a local 0-based visual/effect
+        // timeline, but keep the sequence's slice of the project soundtrack
+        // aligned by offsetting the encoder's audio timeline.
+        c.timelineStartSeconds += project_.sequenceStartTime(plan.sequenceIndex);
+    }
     return c;
 }
 
+RenderSettings AnimationStudioController::sequenceMp4Settings(int sequenceIndex,
+                                                               bool forceMp4) const {
+    RenderSettings settings;
+    if (sequenceIndex >= 0 && sequenceIndex < static_cast<int>(project_.sequences.size())) {
+        settings = project_.sequences[static_cast<size_t>(sequenceIndex)].renderSettings;
+    } else if (!project_.sequences.empty()) {
+        settings = project_.activeSequence().renderSettings;
+    } else {
+        settings = project_.renderSettings;
+    }
+    if (project_.renderSettings.width != 0 && settings.width == 0)
+        settings.width = project_.renderSettings.width;
+    if (project_.renderSettings.height != 0 && settings.height == 0)
+        settings.height = project_.renderSettings.height;
+    if (settings.width == 0) settings.width = 1280;
+    if (settings.height == 0) settings.height = 720;
+    if (forceMp4) settings.outputMode = OutputMode::Mp4;
+
+    const AnimationSequence& seq = sequenceIndex >= 0 &&
+            sequenceIndex < static_cast<int>(project_.sequences.size())
+        ? project_.sequences[static_cast<size_t>(sequenceIndex)]
+        : project_.activeSequence();
+    std::string slug = sanitizedSlug(seq.name, std::max(0, sequenceIndex));
+    int duplicateOrdinal = 1;
+    for (int i = 0; i < sequenceIndex && i < static_cast<int>(project_.sequences.size()); ++i) {
+        if (sanitizedSlug(project_.sequences[static_cast<size_t>(i)].name, i) == slug)
+            ++duplicateOrdinal;
+    }
+    if (duplicateOrdinal > 1)
+        slug += "_" + std::to_string(duplicateOrdinal);
+
+    // Every sequence owns a distinct directory/file pair even when sequences
+    // were duplicated with default settings: image-sequence frames, manifest
+    // and MP4 output can therefore never overwrite another sequence's export.
+    const std::string baseDir = settings.outputDirectory.empty()
+        ? "animation_output" : settings.outputDirectory;
+    settings.outputDirectory = (std::filesystem::path(baseDir) / slug).generic_string();
+    if (settings.videoPath.empty() || settings.videoPath == "animation.mp4")
+        settings.videoPath = slug + ".mp4";
+    if (settings.manifestPath.empty())
+        settings.manifestPath = "manifest.json";
+    return settings;
+}
+
 bool AnimationStudioController::startRender() {
+    if (!app_) return false;
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) {
+        statusMessage_ = "A render or MP4 encode is already active";
+        return false;
+    }
+    if (previewEnabled_) setPreviewEnabled(false);
+    syncProjectSceneIdentity();
+    RenderSettings settings = project_.activeSequence().renderSettings;
+    if (project_.renderSettings.width != 0 && settings.width == 0) settings.width = project_.renderSettings.width;
+    if (project_.renderSettings.height != 0 && settings.height == 0) settings.height = project_.renderSettings.height;
+    if (settings.width == 0) settings.width = 1280;
+    if (settings.height == 0) settings.height = 720;
+    return startRenderPlan(-1, settings);
+}
+
+bool AnimationStudioController::startRenderSequence(int sequenceIndex, bool forceMp4) {
+    if (!app_) return false;
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) {
+        statusMessage_ = "A render or MP4 encode is already active";
+        return false;
+    }
+    if (sequenceIndex < 0 || sequenceIndex >= static_cast<int>(project_.sequences.size())) {
+        renderError_ = "Sequence index out of range";
+        statusMessage_ = renderError_;
+        return false;
+    }
+    if (previewEnabled_) setPreviewEnabled(false);
+    syncProjectSceneIdentity();
+    const RenderSettings settings = sequenceMp4Settings(sequenceIndex, forceMp4);
+    return startRenderPlan(sequenceIndex, settings);
+}
+
+bool AnimationStudioController::startRenderAllSequences(bool forceMp4) {
+    if (!app_) return false;
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) {
+        statusMessage_ = "A render or MP4 encode is already active";
+        return false;
+    }
+    if (project_.sequences.empty()) {
+        renderError_ = "Project has no sequences to render";
+        statusMessage_ = renderError_;
+        return false;
+    }
+    std::string validationError;
+    std::vector<std::string> warnings;
+    if (!validateProject(&validationError, &warnings)) {
+        renderError_ = "project validation failed: " + validationError;
+        statusMessage_ = renderError_;
+        return false;
+    }
+    for (const std::string& warning : warnings)
+        std::cout << "[AnimationStudio] validation warning: " << warning << std::endl;
+    batchSequenceQueue_.clear();
+    for (int i = 0; i < static_cast<int>(project_.sequences.size()); ++i)
+        batchSequenceQueue_.push_back(i);
+    batchForceMp4_ = forceMp4;
+    batchRenderActive_ = true;
+    renderError_.clear();
+    continueBatchRenderIfIdle();
+    if (!batchRenderActive_)
+        return false;
+    return renderActive() || mp4Encoding() || offlineSessionActive_;
+}
+
+void AnimationStudioController::continueBatchRenderIfIdle() {
+    if (!batchRenderActive_ || !app_) return;
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) return;
+    if (batchSequenceQueue_.empty()) {
+        batchRenderActive_ = false;
+        statusMessage_ = "All sequence renders complete";
+        return;
+    }
+    const int sequenceIndex = batchSequenceQueue_.front();
+    batchSequenceQueue_.erase(batchSequenceQueue_.begin());
+    if (!startRenderSequence(sequenceIndex, batchForceMp4_)) {
+        batchRenderActive_ = false;
+        batchSequenceQueue_.clear();
+    }
+}
+
+bool AnimationStudioController::startRenderPlan(int sequenceIndex, RenderSettings settings) {
     if (!app_) return false;
     if (renderState_ != RenderState::Idle || offlineSessionActive_) {
         statusMessage_ = "A render or MP4 encode is already active";
@@ -1670,14 +2183,7 @@ bool AnimationStudioController::startRender() {
             std::cout << "[AnimationStudio] validation warning: " << warning << std::endl;
     }
 
-    AnimationSequence& seq = project_.activeSequence();
-    RenderSettings settings = seq.renderSettings;
-    if (project_.renderSettings.width != 0 && settings.width == 0) settings.width = project_.renderSettings.width;
-    if (project_.renderSettings.height != 0 && settings.height == 0) settings.height = project_.renderSettings.height;
-    if (settings.width == 0) settings.width = 1280;
-    if (settings.height == 0) settings.height = 720;
-
-    RenderPlan plan = buildRenderPlan(settings);
+    RenderPlan plan = buildRenderPlan(settings, sequenceIndex);
     if (plan.totalFrames <= 0) {
         renderError_ = "Animation duration/frame rate produces zero frames";
         statusMessage_ = renderError_;
@@ -1702,6 +2208,10 @@ bool AnimationStudioController::startRender() {
     }
 
     syncProjectSceneIdentity();
+    // Interactive rendering may still have a frame in flight when a batch
+    // advances directly from MP4 encoding to the next sequence. Drain it
+    // before building droplet/physics descriptors or rebuilding runtime state.
+    app_->deviceWaitIdle();
     renderError_.clear();
     renderCancelRequested_ = false;
     failedOutputFrames_ = 0;
@@ -1734,6 +2244,26 @@ bool AnimationStudioController::startRender() {
         runtimeWasReset_ = true;
     }
     if (app_->activeWeather_) app_->activeWeather_->applyImmediately();
+    // Apply the first frame's effect tracks before the deterministic render
+    // session resets particle state: a sequence that enables droplets needs
+    // the simulation GPU resources created before resetOfflineParticleState().
+    {
+        std::unordered_map<std::string, AnimationValue> initialValues;
+        int initialSequence = -1;
+        double initialLocalTime = 0.0;
+        if (plan.sequenceIndex >= 0 &&
+            plan.sequenceIndex < static_cast<int>(project_.sequences.size())) {
+            initialSequence = plan.sequenceIndex;
+            project_.sequences[static_cast<size_t>(plan.sequenceIndex)].evaluate(0.0, initialValues);
+        } else {
+            initialSequence = project_.sequenceAtGlobalTime(0.0, &initialLocalTime);
+            if (initialSequence >= 0 && initialSequence < static_cast<int>(project_.sequences.size()))
+                project_.sequences[static_cast<size_t>(initialSequence)].evaluate(initialLocalTime, initialValues);
+        }
+        evaluatedSequenceIndex_ = std::max(0, initialSequence);
+        lastEvaluationTimeSeconds_ = initialLocalTime;
+        applyValues(initialValues);
+    }
     app_->prepareAnimationRenderSession();
     if (app_->videoTextureService)
         app_->videoTextureService->beginDeterministicPlayback();
@@ -1800,7 +2330,11 @@ bool AnimationStudioController::startRender() {
               << " mode=" << outputModeName(plan.settings.outputMode)
               << (plan.settings.streamingEncode ? " (streaming)" : "")
               << " quality=" << renderQualityPresetName(plan.settings.qualityPreset)
-              << " out=" << plan.outputDirectory << std::endl;
+              << " out=" << plan.outputDirectory
+              << (plan.sequenceIndex >= 0
+                      ? " sequence=" + std::to_string(plan.sequenceIndex)
+                      : std::string())
+              << std::endl;
     statusMessage_ = "Rendering...";
     return true;
 }
@@ -1844,12 +2378,24 @@ bool AnimationStudioController::prepareOutputFrame(int outputFrameIndex, double 
     }
     std::unordered_map<std::string, AnimationValue> values;
     double localTime = 0.0;
-    const int seqIndex = project_.sequenceAtGlobalTime(baseTime, &localTime);
-    if (seqIndex >= 0 && seqIndex < static_cast<int>(project_.sequences.size()))
+    int seqIndex = -1;
+    if (activePlan_.sequenceIndex >= 0 &&
+        activePlan_.sequenceIndex < static_cast<int>(project_.sequences.size())) {
+        seqIndex = activePlan_.sequenceIndex;
+        localTime = baseTime;
         project_.sequences[static_cast<size_t>(seqIndex)].evaluate(localTime, values);
+    } else {
+        seqIndex = project_.sequenceAtGlobalTime(baseTime, &localTime);
+        if (seqIndex >= 0 && seqIndex < static_cast<int>(project_.sequences.size()))
+            project_.sequences[static_cast<size_t>(seqIndex)].evaluate(localTime, values);
+    }
     evaluatedSequenceIndex_ = std::max(0, seqIndex);
     lastEvaluationTimeSeconds_ = localTime;
     applyValues(values);
+    if (app_->settings.dropletsEnabled && !app_->droplets_.ready()) {
+        app_->deviceWaitIdle();
+        app_->ensureDroplets();
+    }
     app_->deterministicAnimationActive_ = true;
     app_->animationOfflineRenderActive_ = true;
     app_->deterministicSceneTime_ = static_cast<float>(baseTime);
@@ -1892,9 +2438,17 @@ void AnimationStudioController::prepareSampleState(double sampleTimeSeconds, int
     }
     std::unordered_map<std::string, AnimationValue> values;
     double localTime = 0.0;
-    const int seqIndex = project_.sequenceAtGlobalTime(sampleTimeSeconds, &localTime);
-    if (seqIndex >= 0 && seqIndex < static_cast<int>(project_.sequences.size()))
+    int seqIndex = -1;
+    if (activePlan_.sequenceIndex >= 0 &&
+        activePlan_.sequenceIndex < static_cast<int>(project_.sequences.size())) {
+        seqIndex = activePlan_.sequenceIndex;
+        localTime = sampleTimeSeconds;
         project_.sequences[static_cast<size_t>(seqIndex)].evaluate(localTime, values);
+    } else {
+        seqIndex = project_.sequenceAtGlobalTime(sampleTimeSeconds, &localTime);
+        if (seqIndex >= 0 && seqIndex < static_cast<int>(project_.sequences.size()))
+            project_.sequences[static_cast<size_t>(seqIndex)].evaluate(localTime, values);
+    }
     evaluatedSequenceIndex_ = std::max(0, seqIndex);
     lastEvaluationTimeSeconds_ = localTime;
     applyValues(values);
@@ -2158,6 +2712,7 @@ void AnimationStudioController::restoreInteractiveSession() {
     runtimeWasReset_ = false;
     offlineSessionActive_ = false;
     offlineFrameSlotPrimed_ = false;
+    effectConfigApplied_ = false;
     resetCrossfadeState();
     baseSimPreparedForOrdinal_ = false;
     baseSimOrdinal_ = -1;
@@ -2197,9 +2752,12 @@ void AnimationStudioController::failRender(const std::string& error) {
     runtimeWasReset_ = false;
     offlineSessionActive_ = false;
     offlineFrameSlotPrimed_ = false;
+    effectConfigApplied_ = false;
     resetCrossfadeState();
     renderState_ = RenderState::Idle;
     renderCancelRequested_ = false;
+    batchRenderActive_ = false;
+    batchSequenceQueue_.clear();
 }
 
 void AnimationStudioController::launchStage2Encode(const RenderSettings& settings,
@@ -2326,6 +2884,8 @@ bool AnimationStudioController::startEncodeCompletedSequence() {
 }
 
 void AnimationStudioController::cancelRender() {
+    batchRenderActive_ = false;
+    batchSequenceQueue_.clear();
     if (app_ && app_->videoTextureService &&
         renderState_ != RenderState::Mp4Stage2)
         app_->videoTextureService->endDeterministicPlayback();
@@ -2398,6 +2958,7 @@ void AnimationStudioController::cancelRender() {
     renderSnapshot_.reset();
     offlineSessionActive_ = false;
     offlineFrameSlotPrimed_ = false;
+    effectConfigApplied_ = false;
     resetCrossfadeState();
     renderState_ = RenderState::Idle;
     renderCancelRequested_ = false;
@@ -2438,7 +2999,11 @@ bool AnimationStudioController::driveOfflineFrame() {
     if (renderState_ == RenderState::Idle) return false;
     if (renderState_ == RenderState::Mp4Stage2) {
         pollBackgroundJobs();
-        return false;
+        // Finishing a batch encode can immediately start the next sequence's
+        // offline render. Report that transition as handled so the host
+        // drawFrame returns before recording an interactive frame into the
+        // newly started offline session's frame slots.
+        return renderState_ != RenderState::Idle;
     }
     if (renderCancelRequested_) {
         cancelRender();
@@ -2452,6 +3017,11 @@ bool AnimationStudioController::driveOfflineFrame() {
 
     if ((renderState_ == RenderState::Rendering ||
          renderState_ == RenderState::Draining) && !offlineFrameSlotPrimed_) {
+        // A UI-triggered start can still be followed by the current interactive
+        // frame recording into slot 0 after the render session reset the slot.
+        // Drain all queues once before beginning the offline slot's descriptor
+        // updates/readbacks so that frame can never be referenced by a pending CB.
+        app_->deviceWaitIdle();
         app_->resetOfflineFrameSlot();
         offlineFrameSlotPrimed_ = true;
     }
@@ -2526,7 +3096,9 @@ bool AnimationStudioController::driveOfflineFrame() {
                                  sampleCount - 0.5;
                 sampleTime = std::max(0.0, baseTime + f * activePlan_.shutterSeconds);
             }
-            if (project_.sequenceSampleCountAtTime(sampleTime) >= 2) {
+            const bool localSequencePlan = activePlan_.sequenceIndex >= 0 &&
+                activePlan_.sequenceIndex < static_cast<int>(project_.sequences.size());
+            if (!localSequencePlan && project_.sequenceSampleCountAtTime(sampleTime) >= 2) {
                 int seqA = 0, seqB = 0;
                 double localA = 0.0, localB = 0.0, weightA = 1.0, weightB = 0.0;
                 if (!project_.sequenceSampleAtTime(sampleTime, 0, seqA, localA, weightA) ||
@@ -2641,6 +3213,7 @@ bool AnimationStudioController::driveOfflineFrame() {
         renderSnapshot_.reset();
         offlineSessionActive_ = false;
         offlineFrameSlotPrimed_ = false;
+        effectConfigApplied_ = false;
         resetCrossfadeState();
         baseSimOrdinal_ = -1;
 
@@ -2658,8 +3231,11 @@ bool AnimationStudioController::driveOfflineFrame() {
             statusMessage_ = "Image sequence complete; encoding MP4...";
             std::cout << "[AnimationStudio] image sequence complete in " << elapsed
                       << "s; starting MP4 encode" << std::endl;
-            launchStage2Encode(settings, files,
-                static_cast<double>(plan.startFrame) * plan.frameDurationSeconds);
+            double timelineStart = static_cast<double>(plan.startFrame) * plan.frameDurationSeconds;
+            if (plan.sequenceIndex >= 0 &&
+                plan.sequenceIndex < static_cast<int>(project_.sequences.size()))
+                timelineStart += project_.sequenceStartTime(plan.sequenceIndex);
+            launchStage2Encode(settings, files, timelineStart);
         } else {
             renderState_ = RenderState::Idle;
             statusMessage_ = "Render complete";
@@ -2667,6 +3243,7 @@ bool AnimationStudioController::driveOfflineFrame() {
                       << " elapsed=" << elapsed << "s"
                       << " skipped=" << skippedOutputFrames_
                       << " output=" << plan.outputDirectory << std::endl;
+            continueBatchRenderIfIdle();
         }
         return true;
     }

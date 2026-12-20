@@ -16,7 +16,10 @@
 //   - sky volumetric-cloud raymarch        (cloudsEnabled)
 //   - generic SDF raymarch (fire/smoke)    (rayMarchingEnabled)
 //   - wind-velocity isosurface march       (windRaymarchEnabled)
-//   - ray-marched droplets                 (dropletsEnabled)
+// Ray-marched droplets (particle physics) are an Animation Studio effect:
+// Maximum leaves the main-scene particle simulation off; Animation Studio
+// `effects.particles.*` tracks enable it per sequence and the explicit
+// VULKAN_DROPLETS override remains available for diagnostics.
 // Grass is off (GrassMode::None); the tree families and their layers stay
 // enabled. The primary march intersects the flat base octree SDF: both
 // tessellation displacement and the true-displacement/3D procedural SDF CSG
@@ -72,7 +75,9 @@ private:
         settings.cloudsEnabled = true;
         settings.rayMarchingEnabled = true;
         settings.windRaymarchEnabled = true;
-        settings.dropletsEnabled = true;
+        // Particle physics moved to Animation Studio: never auto-enable the
+        // droplet simulation for the main scene under Maximum.
+        settings.dropletsEnabled = false;
         // SDF march tiers (perf report 25 M12): Maximum keeps the reference
         // budgets (64 steps, 2x2 raycast, 12 smoke samples). Streams through
         // the SdfParamsUBO setters (no idle, no rebuild), so unlike

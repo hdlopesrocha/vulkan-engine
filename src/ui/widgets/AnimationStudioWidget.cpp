@@ -333,6 +333,30 @@ void AnimationStudioWidget::renderProjectSection(bool locked) {
         project.moveSequence(project.activeSequenceIndex, project.activeSequenceIndex + 1);
         controller_->configureClockForActiveSequence();
     }
+    ImGui::SeparatorText("Effect Animation Presets");
+    if (ImGui::Button("Add Bullet Animation")) {
+        std::string err;
+        if (controller_->addBulletAnimationSequence(&err)) {
+            localStatus_ = "Added Bullet Animation sequence";
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Add failed: " + err;
+            localStatusError_ = true;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Add Particle Physics")) {
+        std::string err;
+        if (controller_->addParticlePhysicsSequence(&err)) {
+            localStatus_ = "Added Particle Physics sequence";
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Add failed: " + err;
+            localStatusError_ = true;
+        }
+    }
+    ImGui::TextDisabled("Presets add editable camera + effect tracks owned by the sequence (no main-scene effects).");
+    ImGui::TextDisabled("Per-sequence MP4 export writes under <output directory>/<sequence-slug>/ for unique paths.");
 
     AnimationSequence& cur = project.activeSequence();
     inputString("Sequence Name", cur.name);
@@ -457,6 +481,26 @@ void AnimationStudioWidget::renderProjectSection(bool locked) {
     if (ImGui::Button("Render Current Frame")) {
         if (controller_->renderCurrentFrame()) { localStatus_ = "Current frame render started"; localStatusError_ = false; }
         else { localStatus_ = "Render failed: " + controller_->lastErrorMessage(); localStatusError_ = true; }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Render Active Sequence MP4")) {
+        if (controller_->startRenderSequence(project.activeSequenceIndex, true)) {
+            localStatus_ = "Active sequence MP4 render started";
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Render failed: " + controller_->lastErrorMessage();
+            localStatusError_ = true;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Render All Sequences MP4")) {
+        if (controller_->startRenderAllSequences(true)) {
+            localStatus_ = "All sequences MP4 render queued";
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Render failed: " + controller_->lastErrorMessage();
+            localStatusError_ = true;
+        }
     }
     ImGui::TextDisabled("%s", controller_->runtimeStatus().c_str());
     ImGui::SeparatorText("Scene Identity");
@@ -1827,6 +1871,29 @@ void AnimationStudioWidget::renderRenderSection() {
             localStatusError_ = true;
         } else {
             localStatus_ = "Offline render started";
+            localStatusError_ = false;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Render Active Sequence MP4##progress")) {
+        if (!controller_->startRenderSequence(
+                controller_->project().activeSequenceIndex, true)) {
+            localStatus_ = controller_->lastErrorMessage().empty()
+                ? "Failed to start sequence render" : controller_->lastErrorMessage();
+            localStatusError_ = true;
+        } else {
+            localStatus_ = "Active sequence MP4 render started";
+            localStatusError_ = false;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Render All Sequences MP4##progress")) {
+        if (!controller_->startRenderAllSequences(true)) {
+            localStatus_ = controller_->lastErrorMessage().empty()
+                ? "Failed to start sequence batch render" : controller_->lastErrorMessage();
+            localStatusError_ = true;
+        } else {
+            localStatus_ = "All sequences MP4 render queued";
             localStatusError_ = false;
         }
     }

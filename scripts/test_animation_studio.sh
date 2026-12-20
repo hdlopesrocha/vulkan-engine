@@ -11,6 +11,8 @@
 #   * PNG image sequence + manifest (3 frames) and validation-clean log
 #   * exactly 30 frames for one second, ordered, exact i/30 timestamps
 #   * MP4 two-stage (H.264) and streaming MP4 with imported AAC audio
+#   * per-sequence effect animations (bullet/smoke + particle physics) rendered
+#     to distinct MP4 files on their own local timelines
 #   * encoding a completed image sequence without rendering
 #   * EXR sequence structure/header/scanline + two-stage EXR->MP4 encode
 #   * interrupted render (cancel after 2 frames) + resume (skips completed)
@@ -225,6 +227,16 @@ run_autotest "$PNG_DIR/run.log" VULKAN_ANIMATION_AUTOTEST=png \
 for f in frame_000000.png frame_000001.png frame_000002.png manifest.json animation_project.anim.json; do
     [ -s "$PNG_DIR/$f" ] || { echo "FAIL: missing PNG test output $f" >&2; exit 1; }
 done
+if grep -q "\[Droplets\] simulation ready" "$PNG_DIR/run.log"; then
+    echo "FAIL: Main/default render unexpectedly built the droplet simulation" >&2; exit 1
+fi
+if grep -q "\[SdfRenderer\] scene: smoke instances" "$PNG_DIR/run.log"; then
+    echo "FAIL: Main/default render unexpectedly enabled the smoke/bullet scene" >&2; exit 1
+fi
+grep -q "\[SdfRenderer\] scene: smoke DISABLED/empty" "$PNG_DIR/run.log" || {
+    echo "FAIL: expected Main/default SDF smoke scene to be disabled" >&2; exit 1
+}
+echo "ok: Main/default render leaves smoke, bullet and droplet effects disabled"
 python3 - "$PNG_DIR/manifest.json" <<'PYCHECK'
 import json, sys
 m = json.load(open(sys.argv[1]))
@@ -546,6 +558,40 @@ m = json.load(open(sys.argv[1]))
 assert m["completedFrames"] == 3, m
 assert sorted(e["frame"] for e in m["frames"]) == [0, 1, 2], m
 print("ok: resume skipped completed frames and finished all 3")
+PYCHECK
+
+echo
+echo "=== GPU: per-sequence effect animations rendered to MP4 (Maximum) ==="
+SEQ_DIR="${LOG_DIR}/gpu_sequences"
+rm -rf "$SEQ_DIR"; mkdir -p "$SEQ_DIR"
+run_autotest "$SEQ_DIR/run.log" VULKAN_ANIMATION_AUTOTEST=sequences \
+    VULKAN_TEST_SCENE_CLEAN=1 VULKAN_ANIMATION_OUTPUT="$SEQ_DIR"
+[ -s "$SEQ_DIR/bullet_animation/bullet_animation.mp4" ] || {
+    echo "FAIL: bullet animation sequence MP4 missing" >&2; exit 1;
+}
+[ -s "$SEQ_DIR/particle_physics/particle_physics.mp4" ] || {
+    echo "FAIL: particle physics sequence MP4 missing" >&2; exit 1;
+}
+grep -q "\[Droplets\] simulation ready" "$SEQ_DIR/run.log" || {
+    echo "FAIL: particle physics sequence did not initialize droplets" >&2; exit 1;
+}
+grep -q "sequence=0" "$SEQ_DIR/run.log" && grep -q "sequence=1" "$SEQ_DIR/run.log" || {
+    echo "FAIL: batch render did not log both sequence-local timelines" >&2; exit 1;
+}
+ffprobe -v error -show_entries stream=codec_name,codec_type,width,height,r_frame_rate,nb_frames -of json \
+    "$SEQ_DIR/bullet_animation/bullet_animation.mp4" > "$SEQ_DIR/bullet_probe.json"
+ffprobe -v error -show_entries stream=codec_name,codec_type,width,height,r_frame_rate,nb_frames -of json \
+    "$SEQ_DIR/particle_physics/particle_physics.mp4" > "$SEQ_DIR/particle_probe.json"
+python3 - "$SEQ_DIR" <<'PYCHECK'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+for name, frames in (("bullet_probe.json", 3), ("particle_probe.json", 5)):
+    streams = json.load(open(root / name))["streams"]
+    v = [s for s in streams if s["codec_type"] == "video"][0]
+    assert v["codec_name"] == "h264" and v["width"] == 320 and v["height"] == 180, v
+    assert v["r_frame_rate"] == "30/1" and int(v["nb_frames"]) == frames, (name, v)
+print("ok: distinct per-sequence MP4s use local durations (3 and 5 frames at 30 fps)")
 PYCHECK
 
 echo

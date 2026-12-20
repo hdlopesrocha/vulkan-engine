@@ -12,10 +12,10 @@ Application-level controllers and CPU helpers composed by `MyApp`.
 | `AgentController.cpp` | The engine is driven from tools (LLM agents, scripts) over the same web |
 | `AgentController.hpp` | Owns the agent command queues and the JSON command dispatch. Transport |
 | `AnimationEngineSnapshot.cpp` | cpp source |
-| `AnimationEngineSnapshot.hpp` | Consistent snapshot/restore of editable engine state including cloud/dust wind drift, camera pose/speeds, weather/lights/layers and procedural material profiles. |
+| `AnimationEngineSnapshot.hpp` | Consistent snapshot/restore of editable engine state including cloud/dust wind drift, camera pose/speeds, weather/lights/layers, SDF smoke/bullet effect config and procedural material profiles. |
 | `AnimationStudioController.cpp` | cpp source |
 | `AnimationAppSceneHost.hpp/.cpp` | `AnimationSceneHost` adapter for `MyApp`: reconstructs/clears recipe layers and applies command log operations (scene/layer/object/material/stable-id brush snapshots, environment/weather/light/sky/clouds/wind/water/snow/fog, camera, render overrides, seeded simulation state) into the live engine and existing octree brush helper; never reads the selected UI brush at replay time. |
-| `AnimationStudioController.hpp` | Owns the Animation Studio project/clock/registry, `AnimationCommandRuntime` + confirmed `AnimationAppSceneHost`, preview snapshot lock, deterministic seek/rebuild/validate/portable export and offline render/encode state machine (recipe/command/simulation reconstruction per render, crossfade shot pairs, EXR sequences, two-stage encode, diagnostics). |
+| `AnimationStudioController.hpp` | Owns the Animation Studio project/clock/registry, `AnimationCommandRuntime` + confirmed `AnimationAppSceneHost`, preview snapshot lock, deterministic seek/rebuild/validate/portable export and offline render/encode state machine (recipe/command/simulation reconstruction per render, crossfade shot pairs, EXR sequences, two-stage encode, per-sequence local-timeline MP4 rendering + batch queue, effect-track/preset ownership of smoke/bullet/particles, diagnostics). |
 | `AgentJsonHelpers.cpp` | cpp source |
 | `AgentJsonHelpers.hpp` | hpp source |
 | `BenchCameraController.cpp` | The path is defined at the nominal 60 fps benchmark cadence: one step |

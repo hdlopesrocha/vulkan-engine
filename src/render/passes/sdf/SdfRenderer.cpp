@@ -1312,6 +1312,47 @@ void SdfRenderer::setSmokeRotation(float yawDeg, float pitchDeg, float rollDeg) 
 
 
 
+void SdfRenderer::applySmokeEffectConfig(const SdfSmokeConfig& smoke,
+                                         const SdfBulletConfig& bullet) {
+    // Scene-affecting smoke shape/transform first (while still disabled or
+    // rebuilding each change), then tuning, bullet template and finally the
+    // enable gate so a disabled main scene stays empty and an enabled
+    // Animation Studio sequence gets one final consistent scene rebuild.
+    setSmokeShape(smoke.shape);
+    setSmokePosition(smoke.pos);
+    setSmokeScale(smoke.scale);
+    setSmokeRotation(smoke.yawDeg, smoke.pitchDeg, smoke.rollDeg);
+    setSmokeDensity(smoke.density);
+    setSmokeAbsorption(smoke.absorption);
+    setSmokeScattering(smoke.scattering);
+    setSmokeLoopDuration(smoke.loopDuration);
+    setSmokeGrowthDuration(smoke.growthDuration);
+    setSmokeDissipation(smoke.dissipation);
+    setSmokeNoiseScale(smoke.noiseScale);
+    setSmokeNoiseStrength(smoke.noiseStrength);
+    setSmokeNoiseWarp(smoke.noiseWarp);
+    setSmokeWind(smoke.windSpeed, smoke.windAngleDeg);
+    setSmokeDensityScale(smoke.densityScale);
+    setSmokeTunnel(bullet.tunnelStrength, bullet.tunnelFalloff);
+    setSmokeWake(bullet.wakeStrength, bullet.wakeRadius, bullet.wakeExpansion,
+                 bullet.wakeLength, bullet.wakeDissipation);
+    setSmokeShock(bullet.pressureRadius, bullet.pressureStrength, bullet.rippleAmp,
+                  bullet.rippleFreq);
+    setSmokeTurbulence(bullet.turbScale, bullet.turbStrength, bullet.turbSpeed);
+    setSmokeShadow(smoke.shadowSamples, smoke.shadowStrength);
+    setSmokeHeatStrength(smoke.heatStrength);
+    setSmokeColor(smoke.smokeColor);
+    setSmokeDebug(static_cast<uint32_t>(smoke.debugView));
+    setBulletDefaults(bullet.radius, bullet.finalRadius, bullet.speed,
+                      bullet.length, bullet.angleDeg, bullet.loopDuration);
+    setBulletGold(bullet.goldDeep, bullet.goldBright, bullet.goldSpecPower,
+                  bullet.goldSpecStrength, bullet.goldFresnelBoost,
+                  bullet.goldWarmFloor, bullet.goldPatternScale,
+                  bullet.goldNormalDistort);
+    setAutoFire(bullet.autoFire);
+    setSmokeEnabled(smoke.enabled);
+}
+
 void SdfRenderer::setSmokeShadow(int samples, float strength) {
     std::lock_guard<std::mutex> lock(sceneMutex);
     config_.smoke.shadowSamples = std::clamp(samples, 1, 8);

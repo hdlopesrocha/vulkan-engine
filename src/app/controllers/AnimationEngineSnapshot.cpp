@@ -26,6 +26,10 @@ void AnimationEngineSnapshot::capture(MyApp& app) {
         atmosphere_ = app.sceneRenderer->getAtmosphereSettings();
         if (app.sceneRenderer->vegetationRenderer)
             wind_ = app.sceneRenderer->vegetationRenderer->getWindSettings();
+        if (app.sceneRenderer->sdfRenderer) {
+            smokeEffects_ = app.sceneRenderer->sdfRenderer->config().smoke;
+            bulletEffects_ = app.sceneRenderer->sdfRenderer->config().bullet;
+        }
     }
     water_ = app.waterParams;
 
@@ -78,6 +82,9 @@ void AnimationEngineSnapshot::restore(MyApp& app) const {
         app.sceneRenderer->getAtmosphereSettings() = atmosphere_;
         if (app.sceneRenderer->vegetationRenderer)
             app.sceneRenderer->vegetationRenderer->getWindSettings() = wind_;
+        if (app.sceneRenderer->sdfRenderer)
+            app.sceneRenderer->sdfRenderer->applySmokeEffectConfig(smokeEffects_,
+                                                                   bulletEffects_);
         if (app.sceneRenderer->waterRenderer) {
             for (size_t i = 0; i < app.waterParams.size() && i < water_.size(); ++i)
                 app.sceneRenderer->waterRenderer->updateGPUParamsForLayer(

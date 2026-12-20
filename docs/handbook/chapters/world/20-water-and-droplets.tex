@@ -407,13 +407,18 @@ simulation, the renderer and the active scene's collision region: it builds
 the region once on scene ensure, dispatches the physics into the solid
 command buffer before draw, forwards draw calls and performs throttled stats
 readback; scene/tab changes destroy the simulation while keeping pipelines.
-The master switch and tuning live in \code{Settings} and the Droplets widget
+The master switch and tuning live in \code{Settings} and the Physics widget
 (toggle, count, spawn radius/height, radius, reseed interval, gravity,
 restitution, friction, damping, IOR, solver iterations, substeps, stats).
 Headless overrides include \code{VULKAN_DROPLETS}, \code{VULKAN_DROPLET_COUNT},
 \code{VULKAN_DROPLET_RADIUS}, \code{VULKAN_DROPLET_DT} and
-\code{VULKAN_NO_DROPLETS}; Maximum enables droplets without stats while the
-Minimal preset leaves them off.
+\code{VULKAN_NO_DROPLETS}. The Main scene leaves droplets disabled under both
+graphics presets: Animation Studio owns particle physics per sequence through
+the registered \code{effects.particles.*} tracks and the \emph{Add Particle
+Physics} preset (editable camera/effect tracks with MP4 output settings), and
+per-sequence renders reset the deterministic particle state before pre-roll and
+step it once per output frame. Choosing the Physics widget or
+\code{VULKAN_DROPLETS=1} remains an explicit manual/diagnostic override.
 
 \begin{invariantbox}[: One radius, one field]
 Collision and rendering both read the same droplet radius setting, and the

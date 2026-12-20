@@ -605,9 +605,19 @@ length/FOV, roll, shake, optional automatic orientation along the spline and
 banking during turns; eight presets generate ordinary editable tracks.
 \code{AnimationStudioController} applies registered properties
 (\code{AnimationPropertyRegistry}) to the live camera, lights, environment,
-layers, procedural materials and existing renderer settings, and snapshots the
-editable engine state so preview and offline renders use a consistent snapshot
-without concurrent edits invalidating them. Project version 2
+layers, procedural materials, existing renderer settings and Animation Studio
+effect tracks (\code{effects.smoke.*}, \code{effects.bullet.*} and
+\code{effects.particles.*}), and snapshots the editable engine state (including
+the SDF smoke/bullet configuration) so preview and offline renders use a
+consistent snapshot without concurrent edits invalidating them. The Main scene
+no longer auto-enables the smoke/bullet cloud or GPU droplet particle physics:
+the SDF effect defaults are disabled, Maximum leaves particle physics off, and
+the Raymarch/Physics widgets or \code{VULKAN_DROPLETS} remain explicit
+diagnostics. \emph{Add Bullet Animation} and \emph{Add Particle Physics}
+create editable camera/effect tracks and MP4 render settings, while per-sequence
+renders evaluate tracks on a local 0-based timeline into unique
+\code{<outputDirectory>/<slug>/} outputs; a batch queue renders every sequence
+to MP4 and advances only when the controller is idle. Project version 2
 (\code{vulkan-animation}, \code{.vkanim}) adds the command-driven five layers:
 Scene Recipe, ordered Command Log with dependency/lifecycle/seed diagnostics,
 continuous tracks with extrapolation/constraints, deterministic fixed-step
@@ -675,7 +685,8 @@ droplets and wind particles once per output frame from fixed-seed/zeroed state
 video decoding with a synchronous fixed-clock software decode/upload/publish
 path that is restored by \code{endDeterministicPlayback()}. Remaining bounds
 are architectural: true HDR EXR (engine targets are 8-bit sRGB), generic
-runtime per-object transforms (geometry is baked into octree SDFs),
-per-sequence render settings in a combined export (the active sequence's
-settings apply), paused interactive presentation during capture, manifest-based
-frame caching, and rare sparse sub-pixel silhouette scheduling noise.
+runtime per-object transforms (geometry is baked into octree SDFs), combined
+timeline export still uses the active sequence's render settings while
+individual sequences export through their own local-timeline MP4 path, paused
+interactive presentation during capture, manifest-based frame caching, and rare
+sparse sub-pixel silhouette scheduling noise.

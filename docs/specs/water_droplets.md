@@ -91,16 +91,24 @@ One compute pipeline, six passes selected by a push-constant id:
 ## Configuration
 
 `Settings` (see `src/core/settings/Settings.hpp`) + the *Droplets* widget
-(`widgets/DropletsWidget.{hpp,cpp}`): master toggle, count, spawn radius/height,
+(`widgets/PhysicsWidget.{hpp,cpp}`): master toggle, count, spawn radius/height,
 particle radius, reset interval, gravity, restitution, friction, damping, IOR,
 solver iterations, substeps, stats readback, "Reset now".
+
+The Main scene leaves droplets disabled under both graphics presets. Animation
+Studio owns particle physics per sequence through the registered
+`effects.particles.*` tracks and the **Add Particle Physics** preset; the preset
+adds editable camera and effect tracks plus MP4 output settings. Per-sequence
+renders reset the deterministic particle state before pre-roll and step it once
+per output frame. The Physics widget and `VULKAN_DROPLETS=1` remain explicit
+manual/diagnostic overrides.
 
 Headless / diagnostics environment variables:
 
 | Variable | Effect |
 |---|---|
 | `VULKAN_DROPLETS=0\|1` | enable (1) or disable (0) droplets; enabling also turns on stats (same state as the widget) |
-| `VULKAN_GRAPHICS_QUALITY=maximum\|minimal` | select the boot graphics preset (Maximum enables droplets without stats); `VULKAN_NO_DROPLETS` overrides it |
+| `VULKAN_GRAPHICS_QUALITY=maximum\|minimal` | select the boot graphics preset (both leave auto-enabled droplets off; use Animation Studio presets/tracks or `VULKAN_DROPLETS=1`); `VULKAN_NO_DROPLETS` overrides it |
 | `VULKAN_DROPLET_COUNT=N` | particle count (1..8192) |
 | `VULKAN_DROPLET_RADIUS=R` | particle radius in metres |
 | `VULKAN_DROPLET_DT=dt` | force a fixed per-frame simulation delta (slow software rasterizers) |

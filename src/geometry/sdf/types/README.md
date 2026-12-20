@@ -15,7 +15,7 @@ without a conversion pass.
 | `SdfGlyphRecord.hpp`, `SdfGlyphAtlas.hpp` | Font-to-SDF text records: per-unique-glyph atlas rectangle/local bounds/range/tight outline extents, and the R16_UNORM glyph atlas pixels uploaded to set=1 binding=12. |
 | `SdfPrimitiveType.hpp`, `SdfOpType.hpp`, `SdfMaterialType.hpp`, `SdfDeformFlags.hpp` | Enums for primitive id, CSG/blend operator, shading mode and deformation bits; values mirror the GLSL `SDF_*` constants. |
 | `Smoke.hpp`, `Bullet.hpp`, `SmokeFragBullet.hpp` | Smoke-bomb state block: tuning, the eight bullet slots, the smoke-local world transform and the compacted tracer sphere. |
-| `SdfSmokeConfig.hpp`, `SdfBulletConfig.hpp`, `SdfLavaConfig.hpp`, `SdfEffectConfig.hpp` | CPU-only tuning aggregates for smoke, bullets, lava-anchored fire and the whole effect module. |
+| `SdfSmokeConfig.hpp`, `SdfBulletConfig.hpp`, `SdfLavaConfig.hpp`, `SdfEffectConfig.hpp` | CPU-only tuning aggregates for smoke, bullets, lava-anchored fire and the whole effect module. Main-scene defaults keep smoke and auto bullets disabled; Animation Studio owns them through `effects.*` tracks and snapshots/restores the whole config. |
 | `SdfFlameAnchor.hpp`, `SdfFlameShape.hpp` | CPU authoring input for fire: per-anchor transform/seed and the tapered flame profile packed into a definition. |
 | `SdfScene.hpp` / `SdfScene.cpp` | CPU scene builder (`sdf_gpu::SdfScene`): definitions, materials, glyph records/atlas, containers, instances, cell/index grids, world-AABB rebuild, scene merge with glyph-index remap, smoke-bomb and fire-scene factories. |
 | `SdfStats.hpp`, `SdfProfileCounters.hpp` | CPU diagnostics (`SdfStats`) and the six-uint GPU march counter block consumed by the SDF fragment shader. |

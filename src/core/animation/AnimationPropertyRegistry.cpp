@@ -156,4 +156,54 @@ void AnimationPropertyRegistry::registerBuiltins() {
         AnimationValueType::Int, InterpolationMode::Constant, true, 0.0f, 200.0f);
     add("settings.exposure", "Cloud Exposure", "Post-processing",
         AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f);
+
+    // ── Animation Studio effects (bullet/smoke + particle physics) ──────
+    add("effects.smoke.enabled", "Smoke/Bullet Cloud Enabled", "Effects",
+        AnimationValueType::Bool, InterpolationMode::Constant);
+    add("effects.smoke.loopDuration", "Smoke Cycle Duration (s)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 2.0f, 120.0f);
+    add("effects.smoke.growthDuration", "Smoke Expansion (s)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 0.5f, 60.0f);
+    add("effects.smoke.scale", "Smoke Scale (m)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 8.0f, 1024.0f);
+    add("effects.smoke.density", "Smoke Density", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 0.05f, 2.0f);
+    add("effects.bullet.enabled", "Auto Bullet Animation Enabled", "Effects",
+        AnimationValueType::Bool, InterpolationMode::Constant);
+    add("effects.bullet.radius", "Bullet Radius (m)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 0.5f, 100.0f);
+    add("effects.bullet.speed", "Bullet Speed (m/s)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 1.0f, 1000.0f);
+    add("effects.bullet.length", "Bullet Path Length (m)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 10.0f, 2000.0f);
+    add("effects.bullet.angle", "Bullet Launch Angle (deg)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 0.0f, 360.0f);
+    add("effects.bullet.loopDuration", "Bullet Cycle Duration (s)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 1.0f, 60.0f);
+    add("effects.particles.enabled", "Particle Physics Enabled", "Effects",
+        AnimationValueType::Bool, InterpolationMode::Constant);
+    add("effects.particles.count", "Particle Count", "Effects",
+        AnimationValueType::Int, InterpolationMode::Constant, true, 1.0f, 8192.0f);
+    add("effects.particles.spawnRadius", "Spawn Radius (m)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 16.0f, 512.0f);
+    add("effects.particles.spawnHeight", "Spawn Height (m)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 5.0f, 2000.0f);
+    add("effects.particles.radius", "Particle Radius (m)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 0.2f, 8.0f);
+    add("effects.particles.resetSeconds", "Reseed Interval (s)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 5.0f, 300.0f);
+    add("effects.particles.gravity", "Gravity (m/s^2)", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 0.0f, 30.0f);
+    add("effects.particles.restitution", "Restitution", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 0.0f, 1.0f);
+    add("effects.particles.friction", "Friction", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 0.0f, 1.0f);
+    add("effects.particles.damping", "Damping", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 0.0f, 1.0f);
+    add("effects.particles.ior", "Index of Refraction", "Effects",
+        AnimationValueType::Float, InterpolationMode::Constant, true, 1.0f, 2.0f);
+    add("effects.particles.solverIterations", "Solver Iterations", "Effects",
+        AnimationValueType::Int, InterpolationMode::Constant, true, 1.0f, 8.0f);
+    add("effects.particles.substeps", "Simulation Substeps", "Effects",
+        AnimationValueType::Int, InterpolationMode::Constant, true, 1.0f, 8.0f);
 }

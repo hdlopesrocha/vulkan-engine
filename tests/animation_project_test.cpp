@@ -275,7 +275,11 @@ void testPropertyRegistry() {
     check(reg.find("light.default.direction") != nullptr, "registry has light direction");
     check(reg.find("environment.clouds.coverage") != nullptr, "registry has cloud coverage");
     check(reg.find("settings.raycastPixelSize") != nullptr, "registry has render setting");
-    check(reg.descriptors().size() >= 40, "built-in property catalogue populated");
+    check(reg.find("effects.smoke.enabled") != nullptr, "registry has smoke effect toggle");
+    check(reg.find("effects.bullet.enabled") != nullptr, "registry has bullet effect toggle");
+    check(reg.find("effects.particles.enabled") != nullptr, "registry has particle effect toggle");
+    check(reg.find("effects.particles.ior") != nullptr, "registry has particle physics parameter");
+    check(reg.descriptors().size() >= 60, "built-in property catalogue populated");
     const size_t before = reg.descriptors().size();
     AnimationPropertyDescriptor custom;
     custom.id = "custom.foo";

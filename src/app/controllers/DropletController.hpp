@@ -57,6 +57,8 @@ public:
     void updateStats(const Settings& settings, float frameDelta);
 
     bool ready() const;
+    // Spawn centre computed when the simulation is built (terrain + spawn height).
+    glm::vec3 spawnCenter() const { return spawnCenter_; }
 
 private:
     std::shared_ptr<ParticlePhysicsSim> sim_;
