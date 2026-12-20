@@ -879,22 +879,42 @@ A modular compression subsystem lives in \fpath{src/geometry/octree/compression/
 It keeps the original octree and the 96-byte raymarch node path as the exact
 authoritative fallback while adding a \code{SdfCompressedOctree} document made
 of placement-independent \code{SdfGeometryTemplate}s and compact
-\code{SdfSpatialInstance}s. Six strategies are implemented and selectable per
+\code{SdfSpatialInstance}s. Nine strategies are implemented and selectable per
 scene: exact bottom-up recursive structural DAG deduplication, a descriptor-
 bucketed Symbol Dictionary with normalized geometry verification and reuse,
-sparse local DCT-II Fourier compression, sparse progressive 3D Haar wavelet
-compression, adaptive-rank matrix-SVD low-rank compression and a Hybrid engine
-that scores measured candidates with $J=R+\lambda D+\mu C$ (memory, geometric
-distortion, GPU evaluation cost), enforces mandatory error limits and a minimum
-savings ratio, splits regions up to \code{maxCompressionDepth}, and falls back
-to exact local original subtrees. Error evaluation measures maximum/RMS/
-surface-sensitive SDF error, normal deviation, gradient-projected surface
-displacement and Lipschitz estimates, exposing \code{conservativeStep} so
-ray stepping can subtract bounded approximation error. Progressive base plus
-quantized residual layers, screen-space LOD selection with hysteresis and a
-conservative boundary-consistency rule, Copy-on-Write template editing,
-incremental dirty-region recompression and a deterministic validated
-\code{SDFCMP01} codec complete the CPU architecture.
+sparse local DCT-II Fourier compression with incremental spatial-basis
+selection, sparse progressive 3D Haar wavelet compression with redundant-detail
+pruning, adaptive-rank matrix-SVD low-rank compression with X/Y/Z unfolding
+orientation search, 3D Lorenzo predictive int16 lattice coding, Block Floating
+Point (per-block scales with 8/16-bit mantissas), adaptive uniform scalar
+quantization (4--16-bit bit-packed lattice) and a Hybrid engine. The optimizer
+scores measured candidates with
+$J=R+\lambda D+\mu C$, $C=(\text{gpuEvalCost}+\text{memoryAccessWeight}\cdot
+\text{memoryAccessCost})/\text{gpuCostNormalization}$, enforces finite
+conservative error limits and a minimum savings ratio, splits regions up to
+\code{maxCompressionDepth}, and falls back to exact local original subtrees.
+Error evaluation measures maximum/RMS/surface-sensitive SDF error, normal
+deviation, gradient-projected surface displacement and Lipschitz bounds over a
+grid, adaptive probes and 64 deterministic hash probes; \code{validate()}
+rejects malformed model payloads, non-finite/negative bounds, invalid local
+bounds and conservative error below measured max error. Progressive residuals,
+screen-space LOD selection (hysteresis, boundary consistency and a cost-aware
+selector), Copy-on-Write template editing, incremental dirty-region
+recompression, a deterministic validated \code{SDFCMP01} v2 codec (reads v1)
+and SCFG v2 config codec (reads v1) complete the CPU architecture.
+
+Persistent CPU node-payload sharing is independent of \code{ShapeSdfCache}:
+\code{OctreeNode} keeps only control fields plus an immutable reference-counted
+\code{OctreeNodePayload} (SDF corners and material/UV state) interned in the
+16-shard thread-safe \code{OctreeNodePayloadPool} owned by
+\code{OctreeAllocator}. Float keys canonicalize signed zero and NaN patterns
+while preserving $\pm\infty$; editing setters are copy-on-write and the
+existing \code{OctreeNodeFile} codec is unchanged. On a 1,737-node repeated-box
+octree the measured pool reduced 125,064 inline bytes to 102,304 pooled
+node-plus-payload bytes (1.22$\times$; 730 unique full payloads, 493 unique
+lattice states and 6 material states); the separate-lattice analysis estimates
+where finer-grained dedup could save more but is not enabled in the shipped
+path (\fpath{logs/sdf-compression/octree_payload_pool.log}).
 
 Per-scene selection is stored on \code{Scene} (\code{sdfCompression()}),
 edited by \code{SdfCompressionWidget}, written into scene bundle V7 together
@@ -906,21 +926,34 @@ The GPU representation v2 consists of a 64-byte header, 96-byte
 template/instance records, 32-byte LOD descriptors, optional 16-byte scene-root
 records and a flat payload word buffer packed in
 \fpath{src/geometry/octree/compression/gpu_types/}. Native encodings cover
-Dense/Structural/Fourier/LowRank/Wavelet/Progressive/OriginalTree evaluation;
+Dense (linear or Morton-ordered)/Structural/CompactStructural/Fourier/
+LowRank (with unfolding axis)/Wavelet/Progressive/OriginalTree/Lorenzo/
+BlockFloat/AdaptiveQuant/PredecodedDense evaluation. Template flags mark Morton
+bit~0 and predecoded bit~1; \code{SdfGpuRuntimeSelector} chooses direct
+compressed evaluation or a predecoded dense lattice per template from the cost
+model (Auto requires a 75\% direct-cost margin; Structural stays direct), and
 \code{SdfCompressedSceneGpuPacker} merges per-layer documents against renderer
-root indices. \code{OctreeRaymarchRenderer} binds the table at set~2 binding~2
-and lazily compiles compressed shader variants (\code{OCTREE_SDF_COMPRESSION})
-that override field/normal evaluation in primary, shadow and indirect
-traversal with conservative error/Lipschitz bounds while retaining the original
-node table for acceleration, materials, displacement and exact fallback.
-Diagnostic debug views 2--10 colour templates/instances/symbols, native
-reconstructions, residual levels, LOD and error; compressed water secondary
-shading is opt-in via \code{VULKAN_COMPRESSED_WATER=1}. Scene documents are
-published live by V7 load, UI layer analysis and save; the host repacks and
-uploads changed 64 KiB pages incrementally. GPU validation passes 2,808 samples
-(max error $5.96\times10^{-7}$, failed=0) across all eight encodings and
-combined scene roots. The full architecture, measured CPU benchmark
-(depth-2 analytic octree: LowRank/Hybrid 8.77$\times$, Wavelet 2.82$\times$,
-Symbol 3.19$\times$, 219 CPU checks) and remaining limitations are in
-\fpath{docs/advanced_sdf_compression.tex} and
+root indices with structural/compact child remapping.
+\code{OctreeRaymarchRenderer} binds the table at set~2 binding~2 and lazily
+compiles compressed shader variants (\code{OCTREE_SDF_COMPRESSION}) that
+override field/normal evaluation in primary, shadow and indirect traversal
+with conservative error/Lipschitz bounds while retaining the original node
+table for acceleration, materials, displacement and exact fallback.
+Diagnostic debug views 2--12 colour templates/instances/symbols, native
+reconstructions, residual levels, LOD, error, runtime strategy and quantization
+encoding; compressed water secondary shading is opt-in via
+\code{VULKAN_COMPRESSED_WATER=1}. Scene documents are published live by V7
+load, UI layer analysis and save; the host repacks and uploads changed 16 KiB
+pages incrementally and adopts unchanged-content revisions with zero staged
+bytes. GPU validation passes 4,320 samples (max error $8.94\times10^{-7}$,
+failed=0) across all 13 encodings and combined scene roots; the timestamp
+benchmark measured wavelet direct $42.13$ vs predecoded $0.19$\,ns/eval,
+Lorenzo $115.10$ vs $0.19$\,ns/eval, Fourier direct $0.19$ vs $0.19$\,ns/eval
+with a 6.8$\times$ smaller table, and Morton dense $0.26$ vs linear
+$0.19$\,ns/eval (hence Morton remains opt-in/off). The full architecture,
+measured CPU benchmark (depth-2 smooth scene: BlockFloat 9.12$\times$,
+LowRank 8.77$\times$, Lorenzo 5.70$\times$, Wavelet pruned 3.40$\times$ vs
+2.82$\times$ baseline, Symbol 3.19$\times$; Fourier encode 3.73$\times$ faster
+through incremental basis accumulation; 307 CPU checks) and remaining
+limitations are in \fpath{docs/advanced_sdf_compression.tex} and
 \fpath{docs/specs/sdf_compression.md}.

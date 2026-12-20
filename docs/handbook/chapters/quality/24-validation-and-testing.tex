@@ -436,27 +436,34 @@ A benchmark is only evidence after the log and harness are audited:
 \section{Adaptive SDF compression validation}
 
 \fpath{tests/sdf_compression_test.cpp} (runner
-\fpath{scripts/test_sdf_compression.sh}) adds 219 Vulkan-free checks covering
+\fpath{scripts/test_sdf_compression.sh}) adds 307 Vulkan-free checks covering
 recursive exact structural dedup, Symbol Dictionary matching, Fourier/Wavelet/
-LowRank/progressive reconstruction, hybrid optimizer error and minimum-savings
-enforcement, LOD/hysteresis, Copy-on-Write and incremental recompression,
-serialization corruption/cycle rejection, GPU table v2 layout/native encodings
-(Wavelet/Progressive/OriginalTree), combined scene-root/structural-id packing
-and per-scene config codec. The script also checks the compiled probe,
-validation and compressed renderer SPIR-V modules, runs
-\fpath{scripts/test_sdf_compression_gpu.sh} unless
+LowRank/progressive reconstruction and improvements (Wavelet pruning, LowRank
+orientation), new Lorenzo/BlockFloat/AdaptiveQuant models, hybrid optimizer
+memory-access terms and conservative-error enforcement, LOD/hysteresis and
+cost-aware selection, Copy-on-Write and incremental recompression,
+SDFCMP01 v2 serialization corruption/cycle rejection and new-model round-trip,
+SCFG v1 config compatibility, GPU table v2 layout/encodings
+(compact structural, all new encodings, runtime Auto/Predecoded selection,
+Morton flags, combined scene-root/structural-id packing), persistent octree
+payload pooling/CoW/canonical keys/analysis and benchmark rows. The script
+also checks the compiled probe, validation and compressed renderer SPIR-V
+modules, runs \fpath{scripts/test_sdf_compression_gpu.sh} unless
 \code{SDF_COMPRESSION_SKIP_GPU=1}, and checks Python compilation of the
 refactored Blender importer. GPU validation (\fpath{tests/sdf_compression_gpu_test.cpp},
-\code{SdfCompressionValidation.comp.spv}) checks 2,808 samples across all eight
-encodings, multi-LOD samples and combined sparse scene roots: max error
-$5.96\times10^{-7}$, failed=0 on RADV Rembrandt. With
-\code{--benchmark} the GPU script records timestamp microbenchmark results for
-every encoding under \fpath{logs/sdf-compression/gpu_benchmark.log} (compute
-kernel timing, not frame time). \fpath{scripts/bench_sdf_compression.sh} records
-actual CPU memory/error/time measurements for all six algorithms under
-\fpath{logs/sdf-compression/benchmark.log}; the architecture report and
-limitations are in \fpath{docs/advanced_sdf_compression.tex}.
-
+\code{SdfCompressionValidation.comp.spv}) checks 4,320 samples across all 13
+encodings (including direct/predecoded and Morton dense), multi-LOD samples
+and combined sparse scene roots: max error $8.94\times10^{-7}$, failed=0 on
+RADV Rembrandt. With \code{--benchmark} the GPU script records timestamp
+microbenchmark results for direct vs predecoded, Morton and compact-structural
+variants under \fpath{logs/sdf-compression/gpu_benchmark.log} (compute-kernel
+timing, not frame time). \fpath{scripts/bench_sdf_compression.sh} records
+actual CPU memory/error/time measurements for all nine algorithms on nine
+scene families plus LowRank-orientation and Wavelet-pruning A/B rows under
+\fpath{logs/sdf-compression/benchmark.log}; \fpath{scripts/test_octree_payload_pool.sh}
+records the CPU shared-payload measurements under
+\fpath{logs/sdf-compression/octree_payload_pool.log}. The architecture report
+and limitations are in \fpath{docs/advanced_sdf_compression.tex}.
 \section{Animation Studio deterministic clock and offline pipeline tests}
 \label{sec:animation-studio-tests}
 

@@ -549,9 +549,12 @@ node and payload memory; replacing the exact node traversal outright would
 risk material/displacement/CSG parity and remove the exact fallback.
 \textbf{Decision:} keep immutable placement-independent templates plus
 spatial instances compressed by Recursive/Symbol/Fourier/Wavelet/LowRank/
-Progressive/Hybrid candidates with measured error/Lipschitz metadata; pack
-them into a v2 flat GPU table with sparse scene-root records and native
-Wavelet/Progressive/OriginalTree evaluation; compile lazy
+Progressive/Lorenzo/BlockFloat/AdaptiveQuant/Hybrid candidates with measured
+error/Lipschitz metadata and memory-access-aware optimizer cost; add persistent
+\code{OctreeNodePayloadPool} CPU sharing separately from \code{ShapeSdfCache};
+pack into a v2 flat GPU table with sparse scene-root records, native
+evaluation for every encoding, compact structural topology and per-template
+direct-vs-predecoded runtime selection; compile lazy
 \code{OCTREE_SDF_COMPRESSION} shader variants that override base field and
 normal sampling in primary/shadow/indirect traversal while the original
 96-byte node table still supplies acceleration, materials, displacement/CSG/
@@ -565,8 +568,8 @@ threshold selection (CPU selector has hysteresis/boundary consistency); water
 secondary compressed shading is opt-in because of cold-compile cost; brush
 edits do not automatically recompress documents; compressed field evaluation is
 not a standalone compressed spatial acceleration structure. \textbf{Evidence:}
-\fpath{tests/sdf_compression_test.cpp} (219 checks), \fpath{tests/sdf_compression_gpu_test.cpp}
-(2808 GPU samples, max error $5.96\times10^{-7}$, failed=0),
+\fpath{tests/sdf_compression_test.cpp} (307 checks), \fpath{tests/sdf_compression_gpu_test.cpp}
+(4320 GPU samples, max error $8.94\times10^{-7}$, failed=0),
 \fpath{docs/advanced_sdf_compression.tex}, \fpath{docs/specs/sdf_compression.md}.
 
 \paragraph{ADR-27 --- Exact traversal optimization bits and pinned-depth miss rejection (\statusCurrent).}
@@ -627,5 +630,6 @@ R-07 & \statusRetired & Pre-studio material generator/table counts and the older
 R-08 & \statusRetired & Legacy grass billboard quads and SDF-raymarched grass representation. & Replaced by bladed triangle tufts plus Fibonacci-captured impostors (the only live grass path) or grass disabled; Minimal selects off, Maximum restores bladed grass. \fpath{src/core/settings/Settings.hpp}, \fpath{src/render/passes/vegetation/README.md}. \\
 R-09 & \statusRetired & Hardware ray tracing acceleration structures, ray-query pipelines and RT renderer paths. & No acceleration structures, ray queries or RT pipelines exist in the renderer; terrain/water visibility and shadows are SDF ray marching. Debug names mentioning CSM/RT are retained legacy labels for stable IDs, not hardware-RT features. \fpath{src/render/gpu/core/VulkanApp.cpp} comment, \fpath{src/render/gpu/includes/debug/DebugMode.hpp}. \\
 R-10 & \statusRetired & Standalone baked-texture \code{TextureMixerWidget} editor and the old two-SDF interpolation window. & Baked texture mixing was replaced by \code{MaterialMixLibrary}/\code{TextureMaterialMixer} edited through \fpath{src/ui/widgets/mixer/}; compositional SDF editing moved to \code{CompositeBrushWidget} and the recursive composite brush model. \fpath{src/ui/widgets/README.md}. \\
+R-11 & \statusRetired & Default Morton-ordered dense payloads and unconditional wavelet/Lorenzo predecoding. & Timestamp A/B measured Morton $0.26$ vs linear $0.19$\,ns/eval at equal table size (kept opt-in/off), while wavelet direct $42.13$ and Lorenzo $115.10$\,ns/eval justify automatic predecoding to $0.19$\,ns/eval for those encodings; cheap Fourier/LowRank/BlockFloat/AdaptiveQuant keep their smaller direct payloads through the cost selector. \\
 \bottomrule
 \end{longtable}

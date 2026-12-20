@@ -617,16 +617,20 @@ while the active scene type is \code{open-world}; it selects Classic fBM or
 Fibonacci Curves and owns an explicit Apply path into the existing deferred
 scene rebuild without putting the selector in global settings. The Scene
 category also contains \code{SdfCompressionWidget}, which edits the
-active scene's \code{SdfCompressionConfig} (algorithm/preset, error limits,
-algorithm parameters, optimizer weights, LOD/hysteresis/debug view), shows the
-detailed statistics/payload/timings and all-six-algorithm benchmark, and
-refreshes \code{SdfCompressionStats} for the active scene layers. "Analyze
+active scene's \code{SdfCompressionConfig} (all nine algorithms/preset, error
+limits, algorithm and quantization parameters, memory-access optimizer weights,
+GPU runtime strategy/predecode/compact/Morton controls, LOD/hysteresis/debug
+view), shows detailed statistics/payload/timings including runtime direct vs
+predecoded template counts and the all-nine-algorithm benchmark, and refreshes
+\code{SdfCompressionStats} for the active scene layers. "Analyze
 Active Scene Layers" compresses every non-global layer and publishes the
 compressed documents and layer ids onto the scene; config edits call
 \code{markSdfCompressionChanged()} so the host packs and incrementally uploads
 the live GPU table. The debug-view selector drives compressed renderer
-diagnostic views 2--10 (template/instance/symbol/reconstruction/residual/LOD/
-error colouring). Scene bundle V7 persistence and the Blender sidecar v2
+diagnostic views 2--12 (template/instance/symbol/reconstruction/residual/LOD/
+error/runtime-strategy/quantization colouring). Scene bundle V7 persistence and the Blender sidecar v2
 importer carry the same per-scene selection. Headless runs can use
 \code{VULKAN_SDF_COMPRESSION=<algorithm|1>} with optional
-\code{VULKAN_SDF_COMPRESSION_DEBUG} and \code{VULKAN_SDF_COMPRESSION_LOD}.
+\code{VULKAN_SDF_COMPRESSION_DEBUG}, \code{VULKAN_SDF_COMPRESSION_LOD},
+\code{VULKAN_SDF_COMPRESSION_RUNTIME}, \code{VULKAN_SDF_COMPRESSION_PREDECODE}
+and \code{VULKAN_SDF_COMPRESSION_MORTON}.
