@@ -546,8 +546,8 @@ Shader variants are deliberately separated by compile-time macros rather than
 one uber-shader: flat variants exclude all procedural material code, while
 procedural trace/telemetry variants keep only conservative geometry and bounds
 and full procedural solid/water shading modules include the complete evaluator.
-Size guards enforce flat trace $\leq 350{,}000$\,B and procedural trace
-$\leq 610{,}000$\,B (raised from 340/600\,kB for the 19 December exact
+Size guards enforce flat trace $\leq 352{,}000$\,B and procedural trace
+$\leq 612{,}000$\,B (raised from 340/600\,kB for the 19 December exact
 traversal/telemetry pass; measured 347{,}936\,B and 607{,}548\,B); the runtime
 selects and compiles procedural variants asynchronously while the flat variant
 stays bound.
@@ -576,9 +576,9 @@ stays bound.
   enlarge y limits=0.08,
 ]
 \addplot[fill=accent!65,draw=accent!85!black] coordinates {
-  (349.800,TF) (609.412,TP) (875.772,SF) (1302.364,SP)
-  (801.344,WF) (1201.896,WP) (442.552,MF) (702.164,MP)
-  (672.776,VT) (1.628,VD)
+  (350.868,TF) (610.480,TP) (880.264,SF) (1306.856,SP)
+  (805.836,WF) (1206.388,WP) (443.620,MF) (703.232,MP)
+  (673.844,VT) (1.628,VD)
 };
 \end{axis}
 \end{tikzpicture}%

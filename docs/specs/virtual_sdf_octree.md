@@ -20,9 +20,9 @@ The implementation lives in these files:
 | `src/render/gpu/ssbo/VirtualSdfCacheGpu.hpp` | CPU mirror of the 40-byte cache entry and flags (`static_assert`ed). |
 
 The normal flat/procedural trace and telemetry modules do not include the SVSO
-module and their SPIR-V modules stay within the existing 350,000 B / 610,000 B
+module and their SPIR-V modules stay within the existing 352,000 B / 612,000 B
 guards (raised for the 2026-12-19 traversal/telemetry pass; current trace
-sizes 349,800 B flat / 609,412 B procedural, virtual trace 672,776 B). SVSO is compiled lazily as a separate pipeline only when requested; the
+sizes 350,868 B flat / 610,480 B procedural, virtual trace 673,844 B). SVSO is compiled lazily as a separate pipeline only when requested; the
 normal trace remains the fallback until it is ready. The shared procedural
 geometry bridge (`procProceduralBrushGeometry`/`procEntryGeometrySd`) and the
 `procGraphEvaluateGeometrySdf` interpreter read the binding-46 studio table

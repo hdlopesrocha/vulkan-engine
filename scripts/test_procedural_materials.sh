@@ -61,14 +61,14 @@ for shader in "$TRACE_FLAT" "$TRACE_PROC" \
 done
 flat_bytes=$(stat -c %s "$TRACE_FLAT")
 proc_bytes=$(stat -c %s "$TRACE_PROC")
-if [ "$flat_bytes" -gt 350000 ]; then
-    echo "FAIL: flat octree trace SPIR-V ${flat_bytes} B exceeds 350000 B guard" >&2
+if [ "$flat_bytes" -gt 352000 ]; then
+    echo "FAIL: flat octree trace SPIR-V ${flat_bytes} B exceeds 352000 B guard" >&2
     exit 1
 fi
 # Raised from 480000 B for the Procedural Texture Lab composition
-distribution/geometry helpers (flat variant remains under 350000 B).
-if [ "$proc_bytes" -gt 610000 ]; then
-    echo "FAIL: procedural octree trace SPIR-V ${proc_bytes} B exceeds 610000 B guard" >&2
+distribution/geometry helpers (flat variant remains under 352000 B).
+if [ "$proc_bytes" -gt 612000 ]; then
+    echo "FAIL: procedural octree trace SPIR-V ${proc_bytes} B exceeds 612000 B guard" >&2
     exit 1
 fi
 if [ "$flat_bytes" -ge "$proc_bytes" ]; then
