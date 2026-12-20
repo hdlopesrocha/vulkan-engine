@@ -62,6 +62,7 @@ CORE_SRCS=(
     src/core/animation/AnimationCpuSceneHost.cpp
     src/core/animation/AnimationLogicalCheckpoint.cpp
     src/core/animation/AnimationCommandRuntime.cpp
+    src/core/settings/SdfWallDestructionSettings.cpp
 )
 COMMAND_SRCS=(
     src/geometry/sdf/composition/BrushEntryJson.cpp

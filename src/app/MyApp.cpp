@@ -1772,6 +1772,10 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
         for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
             sceneRenderer->octreeRaymarchRenderer->upload(f, raymarchTable_);
         clearCompressedTable();
+        sceneRenderer->octreeRaymarchRenderer->setDynamicSdfSimulation(nullptr);
+        for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
+            sceneRenderer->octreeRaymarchRenderer->uploadDynamicSdf(f);
+        wallDestructionRenderActive_ = false;
     }
     if (sceneRenderer) {
         if (sceneRenderer->treeImpostorRenderer)
@@ -4283,6 +4287,21 @@ void MyApp::checkAnimationAutoTest() {
         }
     }
     if (!animationAutoTestEnabled_) return;
+    // The wall-destruction autotest owns a dedicated scene type; request its
+    // load through SceneManager before waiting for content/raymarch readiness.
+    if (!animationAutoTestStarted_ && !animationAutoTestWallSceneRequested_) {
+        const char* modeEnv = std::getenv("VULKAN_ANIMATION_AUTOTEST");
+        if (modeEnv && std::string(modeEnv) == "wall_destruction") {
+            animationAutoTestWallSceneRequested_ = true;
+            const scene::SceneType* activeType =
+                sceneManager_ ? sceneManager_->activeType() : nullptr;
+            if (sceneManager_ && (!activeType ||
+                activeType->id != scene::kWallDestructionType)) {
+                sceneManager_->requestGenerate(scene::kWallDestructionType, {});
+                return;
+            }
+        }
+    }
     const auto diag = animationStudio_->diagnostics();
     if (!animationAutoTestStarted_ && !animationAutoTestPendingStart_) {
         const bool raymarchReady =
@@ -4319,9 +4338,9 @@ void MyApp::checkAnimationAutoTest() {
 
 void MyApp::startPendingAnimationAutoTest() {
     if (!animationAutoTestEnabled_ || !animationStudio_ || !animationAutoTestPendingStart_) return;
-    animationAutoTestPendingStart_ = false;
     const char* modeEnv = std::getenv("VULKAN_ANIMATION_AUTOTEST");
     const std::string mode = modeEnv ? modeEnv : "png";
+    animationAutoTestPendingStart_ = false;
     auto envInt = [](const char* name, int fallback) {
         const char* v = std::getenv(name);
         return v && *v ? std::atoi(v) : fallback;
@@ -4334,7 +4353,8 @@ void MyApp::startPendingAnimationAutoTest() {
     const int start = std::max(0, envInt("VULKAN_ANIMATION_START", 0));
     const uint32_t width = static_cast<uint32_t>(std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 320)));
     const uint32_t height = static_cast<uint32_t>(std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 180)));
-    const std::string outDir = envStr("VULKAN_ANIMATION_OUTPUT", "animation_autotest");
+    const std::string outDir = envStr("VULKAN_ANIMATION_OUTPUT",
+        mode == "wall_destruction" ? "output/animations" : "animation_autotest");
     if (mode == "encode") {
         std::string loadError;
         if (!animationStudio_->loadProject(outDir + "/animation_project.anim.json", &loadError)) {
@@ -4477,6 +4497,109 @@ void MyApp::startPendingAnimationAutoTest() {
         animationAutoTestPendingStart_ = false;
         if (!animationStudio_->startRender()) {
             std::cout << "[AnimationStudioTest] vkanim startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    if (mode == "wall_destruction") {
+        AnimationProject& project = animationStudio_->project();
+        project = AnimationProject{};
+        project.name = "SDF Brick Wall Destruction";
+        project.description =
+            "Deterministic 4 s SDF rigid-body Voronoi wall destruction movie "
+            "(120 frames at 30 FPS, 480 fixed 120 Hz steps).";
+        project.scenePath = "wall-destruction";
+        project.sceneTitle = "Wall Destruction";
+        project.sceneRecipe.sceneType = "referenced";
+        project.sceneRecipe.sceneName = "Wall Destruction";
+        project.sceneRecipe.requiredFeatures = {"sdf", "raymarch", "dynamic-sdf"};
+        project.setFrameRate(30.0);
+        project.durationSeconds = 4.0;
+        project.ensureDefaultSequence();
+        AnimationSequence& seq = project.sequences[0];
+        seq.name = "Brick Wall Destruction";
+        seq.durationSeconds = 4.0;
+        seq.transition.type = SequenceTransition::Type::Cut;
+        seq.wallDestruction.enabled = true;
+        seq.wallDestruction.clamp();
+        const uint32_t wallW = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1920)));
+        const uint32_t wallH = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 1080)));
+        RenderSettings rs;
+        rs.width = wallW;
+        rs.height = wallH;
+        rs.outputDirectory = outDir;
+        rs.manifestPath = "manifest.json";
+        rs.videoPath = "brick_wall_destruction.mp4";
+        rs.outputMode = OutputMode::Mp4;
+        rs.streamingEncode = false;
+        rs.keepImageSequence = false;
+        rs.imageFormat = ImageFormat::Png;
+        rs.videoCodec = VideoCodec::H264;
+        rs.crf = 18;
+        rs.audioEnabled = false;
+        rs.frameRangeAll = true;
+        rs.frameStart = -1;
+        rs.frameEnd = -1;
+        rs.resume = false;
+        rs.overwriteExisting = true;
+        rs.motionBlur = false;
+        rs.temporalSamples = 1;
+        // Custom with -1 override sentinels preserves the caller's Maximum
+        // graphics quality environment settings (SDF shadows, reflections,
+        // refractions, diffuse GI, clouds, procedural materials, etc.).
+        rs.qualityPreset = RenderQualityPreset::Custom;
+        rs.overrideRaycastPixelSize = -1;
+        rs.overrideSdfMaxSteps = -1;
+        rs.overrideSdfSmokeSamples = -1;
+        rs.overrideShadowMaxSteps = -1;
+        rs.overrideVegetationRenderScalePercent = -1;
+        rs.overrideCloudRaymarchSteps = -1;
+        rs.overrideCloudLightSteps = -1;
+        rs.overrideReflections = -1;
+        rs.overrideRefractions = -1;
+        rs.overrideShadows = -1;
+        rs.overrideClouds = -1;
+        rs.overrideVegetation = -1;
+        rs.overrideRayMarching = -1;
+        seq.renderSettings = rs;
+        project.renderSettings = rs;
+        // Cinematic push-in on the 4 x 3 m wall: read the impact, then widen
+        // the framing slightly to follow the falling fragments and debris.
+        seq.camera.lookAtTargetActive = true;
+        AnimationTrack& posTrack = seq.ensureTrack("camera.position",
+                                                   InterpolationMode::CatmullRom);
+        posTrack.displayName = "Camera Position";
+        posTrack.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(2.95f, 2.20f, 6.55f)),
+                             InterpolationMode::CatmullRom);
+        posTrack.addKeyframe(1.0, AnimationValue::fromVec3(glm::vec3(2.45f, 1.98f, 5.85f)),
+                             InterpolationMode::CatmullRom);
+        posTrack.addKeyframe(4.0, AnimationValue::fromVec3(glm::vec3(1.88f, 1.80f, 5.35f)),
+                             InterpolationMode::CatmullRom);
+        AnimationTrack& targetTrack = seq.ensureTrack("camera.target",
+                                                      InterpolationMode::Linear);
+        targetTrack.displayName = "Camera Target";
+        targetTrack.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f, 1.50f, 0.0f)));
+        targetTrack.addKeyframe(4.0, AnimationValue::fromVec3(glm::vec3(0.05f, 1.18f, 0.15f)));
+        AnimationTrack& fovTrack = seq.ensureTrack("camera.fov",
+                                                   InterpolationMode::Linear);
+        fovTrack.displayName = "Camera FOV";
+        fovTrack.addKeyframe(0.0, AnimationValue::fromFloat(43.0f));
+        fovTrack.addKeyframe(4.0, AnimationValue::fromFloat(40.0f));
+        project.activeSequenceIndex = 0;
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        project.saveToFile(outDir + "/brick_wall_destruction.vkanim", &saveErr);
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] wall_destruction startRender failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
             animationAutoTestEnabled_ = false;
             requestClose();

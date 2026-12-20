@@ -66,6 +66,7 @@
 #include "src/world/vegetation/GrassPlacement.hpp"
 #include "src/geometry/octree/terrain/LandBrush.hpp"
 #include "src/geometry/sdf/core/SDF.hpp"
+#include "src/geometry/physics/SdfWallDestructionSimulation.hpp"
 #include "src/core/math/geometry/BoundingCube.hpp"
 #include "src/geometry/brushes/brush/SvgBrush.hpp"
 #include "src/geometry/sdf/primitives/SvgPolygonDistanceFunction.hpp"
@@ -609,6 +610,7 @@ public:
     bool animationAutoTestStarted_ = false;
     bool animationAutoTestPendingStart_ = false;
     bool animationAutoTestCancelDone_ = false;
+    bool animationAutoTestWallSceneRequested_ = false;
     int animationAutoTestCancelAfter_ = -1;
     FilePicker scenePicker_{"Scene File Picker", ".scene"};
     FilePicker blenderPicker_{"Blender Export Picker", ".blend"};
@@ -734,6 +736,14 @@ public:
     float animationFovOverride_ = -1.0f;
     float deterministicSceneTime_ = 0.0f;
     float deterministicFrameDelta_ = 1.0f / 30.0f;
+    // SDF brick-wall destruction simulation (reusable SDF rigid-body world).
+    // The active AnimationSequence owns the serialized settings; the
+    // controller synchronizes this instance to the exact local sequence time
+    // (fixed 120 Hz steps, checkpoint seek) and update() publishes its dynamic
+    // SDF snapshot to the raymarch renderer.
+    SdfWallDestructionSimulation wallDestructionSimulation_;
+    SdfWallDestructionSettings wallDestructionActiveSettings_{};
+    bool wallDestructionRenderActive_ = false;
     // Headless validation hook for the procedural material live-update path
     // (VULKAN_PROCEDURAL_TEST_EDIT=color|composition|all_disabled|slot).
     bool proceduralLiveTestDone_ = false;
@@ -3378,6 +3388,9 @@ public:
         } else if (std::getenv("VULKAN_REALISM_TEST") != nullptr) {
             sceneManager_->requestGenerate(scene::kRealismTestType, {});
             std::cout << "[MyApp::setup] Realism test scene selected\n";
+        } else if (std::getenv("VULKAN_WALL_DESTRUCTION_SCENE") != nullptr) {
+            sceneManager_->requestGenerate(scene::kWallDestructionType, {});
+            std::cout << "[MyApp::setup] Wall Destruction scene selected\n";
         } else if (std::getenv("VULKAN_SDF_MATERIALS_TEST") != nullptr ||
                    std::getenv("VULKAN_SDF_MATERIAL_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kSdfMaterialTestType, {});
@@ -3914,6 +3927,12 @@ public:
             const uint64_t frameIndex = getCurrentFrame();
             sceneRenderer->octreeRaymarchRenderer->upload(frameIndex, raymarchTable_);
             refreshCompressedTable(frameIndex);
+        }
+        if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
+            OctreeRaymarchRenderer* r = sceneRenderer->octreeRaymarchRenderer.get();
+            r->setDynamicSdfSimulation(wallDestructionRenderActive_
+                ? &wallDestructionSimulation_ : nullptr);
+            r->uploadDynamicSdf(static_cast<uint32_t>(getCurrentFrame()));
         }
 
 #ifdef DEBUG
@@ -4539,11 +4558,22 @@ public:
         // heavy procedural solid/water shading modules.
         const bool virtualDebugView =
             isVirtualSdfDebugMode(settings.debugMode);
+        // The SDF wall-destruction scene renders its procedural brush floor
+        // through the generated procedural texture cache layers (BrushMap
+        // MSB remap) on the flat octree variant. Its dynamic SDF module is
+        // linked into the solid shader, and forcing the huge live procedural
+        // variant there has a >3 minute cold compile and multi-second frames;
+        // keep the flattened texture path for this scene instead.
+        const bool wallSceneActive =
+            wallDestructionRenderActive_ ||
+            (sceneManager_ && sceneManager_->activeType() &&
+             sceneManager_->activeType()->id == scene::kWallDestructionType);
         const bool proceduralShadeNeeded =
-            activeProceduralMaterial && !virtualDebugView;
+            activeProceduralMaterial && !virtualDebugView && !wallSceneActive;
         if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
             sceneRenderer->octreeRaymarchRenderer->setProceduralShaderRequired(
-                activeProceduralSdf && uboStatic.displacementEnabled != 0u,
+                activeProceduralSdf && uboStatic.displacementEnabled != 0u &&
+                    !wallSceneActive,
                 proceduralShadeNeeded);
             // SVSO material/table revision: bump only when the packed profile
             // table or the lab composition/transform table actually changed.
@@ -4574,7 +4604,8 @@ public:
                 isVirtualSdfDebugMode(settings.debugMode));
         }
         proceduralShaderTrace_ =
-            activeProceduralSdf && uboStatic.displacementEnabled != 0u;
+            activeProceduralSdf && uboStatic.displacementEnabled != 0u &&
+            !wallSceneActive;
         proceduralShaderShade_ = proceduralShadeNeeded;
         uboStatic.nearPlane = settings.nearPlane;
         uboStatic.farPlane = settings.farPlane;
@@ -6621,6 +6652,44 @@ public:
     // advance it exactly once per output frame (pre-roll, skipped manifest
     // frames and rendered frames alike); preRenderPass then only draws the
     // frame's base state for every temporal sub-sample.
+    // Synchronizes the wall-destruction simulation to the active sequence's
+    // serialized settings and exact local sequence time. Configuration changes
+    // reset the deterministic world; time changes seek via fixed 120 Hz steps
+    // and checkpoints (no wall-clock or dropped-step dependence).
+    void syncWallDestruction(const SdfWallDestructionSettings& destructionSettings,
+                             double localTimeSeconds) {
+        SdfWallDestructionSettings clamped = destructionSettings;
+        clamped.clamp();
+        const uint64_t hash = clamped.contentHash();
+        if (clamped.enabled) {
+            if (!wallDestructionRenderActive_ ||
+                wallDestructionActiveSettings_.contentHash() != hash) {
+                wallDestructionSimulation_.reset(clamped);
+                wallDestructionActiveSettings_ = clamped;
+                wallDestructionRenderActive_ = true;
+                std::cout << "[WallDestruction] configured seeds="
+                          << clamped.fracture.seedCount << " freq="
+                          << clamped.physics.simulationFrequency
+                          << " substeps=" << clamped.physics.substeps
+                          << " hash=" << hash << std::endl;
+            } else {
+                wallDestructionActiveSettings_ = clamped;
+            }
+            wallDestructionSimulation_.advanceToTime(localTimeSeconds);
+        } else {
+            if (wallDestructionRenderActive_) {
+                wallDestructionSimulation_.reset(clamped);
+                wallDestructionActiveSettings_ = clamped;
+            }
+            wallDestructionRenderActive_ = false;
+            wallDestructionActiveSettings_.enabled = false;
+        }
+    }
+    bool wallDestructionRenderActive() const { return wallDestructionRenderActive_; }
+    const SdfWallDestructionSimulation& wallDestructionSimulation() const {
+        return wallDestructionSimulation_;
+    }
+
     void resetOfflineParticleState() {
         if (sceneRenderer && sceneRenderer->windRenderer)
             sceneRenderer->windRenderer->resetState(this);
@@ -6725,6 +6794,8 @@ public:
             sceneRenderer->skyRenderer->setDustWindDrift(dustWindDrift_);
         }
         resetOfflineParticleState();
+        if (wallDestructionRenderActive_)
+            wallDestructionSimulation_.reset(wallDestructionActiveSettings_);
         if (sceneRenderer && sceneRenderer->skyRenderer) {
             std::lock_guard<std::mutex> lock(skySigMutex);
             skyRenderRuns = 0;

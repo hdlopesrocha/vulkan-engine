@@ -585,6 +585,15 @@ void AnimationStudioController::beginInteractiveFrame(float wallDeltaSeconds) {
     if (!previewEnabled_) {
         app_->deterministicAnimationActive_ = false;
         app_->animationFovOverride_ = -1.0f;
+        // Keep an enabled destruction sequence stepped even outside preview
+        // playback so scrubbing/editing shows the exact local sequence time.
+        if (app_->wallDestructionRenderActive() ||
+            project_.activeSequence().wallDestruction.enabled) {
+            std::unordered_map<std::string, AnimationValue> values;
+            project_.activeSequence().evaluate(clock_.time(), values);
+            syncWallDestructionRuntime(project_.activeSequenceIndex,
+                                       clock_.time(), values);
+        }
         return;
     }
     app_->deterministicAnimationActive_ = true;
@@ -626,6 +635,7 @@ void AnimationStudioController::applyInteractiveState() {
     std::unordered_map<std::string, AnimationValue> values;
     seq.evaluate(localTime, values);
     applyValues(values);
+    syncWallDestructionRuntime(project_.activeSequenceIndex, localTime, values);
     app_->deterministicAnimationActive_ = true;
     app_->deterministicFrameDelta_ = static_cast<float>(clock_.frameDurationSeconds());
     app_->deterministicSceneTime_ = static_cast<float>(clock_.time());
@@ -1112,6 +1122,25 @@ bool AnimationStudioController::currentPropertyValue(const std::string& id, Anim
         if (id == "environment.water.waveAmplitude") { out = AnimationValue::fromFloat(app_->waterParams[0].waveAmplitude); return true; }
         if (id == "environment.water.waveSpeed") { out = AnimationValue::fromFloat(app_->waterParams[0].waveSpeed); return true; }
     }
+    if (id.rfind("destruction.", 0) == 0) {
+        SdfWallDestructionSettings s = project_.activeSequence().wallDestruction;
+        if (id == "destruction.enabled") { out = AnimationValue::fromBool(s.enabled); return true; }
+        if (id == "destruction.gravity") { out = AnimationValue::fromFloat(s.physics.gravity); return true; }
+        if (id == "destruction.solverIterations") { out = AnimationValue::fromInt(s.physics.solverIterations); return true; }
+        if (id == "destruction.restitution") { out = AnimationValue::fromFloat(s.physics.restitution); return true; }
+        if (id == "destruction.staticFriction") { out = AnimationValue::fromFloat(s.physics.staticFriction); return true; }
+        if (id == "destruction.dynamicFriction") { out = AnimationValue::fromFloat(s.physics.dynamicFriction); return true; }
+        if (id == "destruction.seedCount") { out = AnimationValue::fromInt(s.fracture.seedCount); return true; }
+        if (id == "destruction.randomSeed") { out = AnimationValue::fromInt(static_cast<int>(s.fracture.randomSeed)); return true; }
+        if (id == "destruction.impactFraction") { out = AnimationValue::fromFloat(s.fracture.impactImpulseFraction); return true; }
+        if (id == "destruction.affectedWidth") { out = AnimationValue::fromFloat(s.fracture.affectedWidth); return true; }
+        if (id == "destruction.affectedHeight") { out = AnimationValue::fromFloat(s.fracture.affectedHeight); return true; }
+        if (id == "destruction.dustIntensity") { out = AnimationValue::fromFloat(s.visual.dustIntensity); return true; }
+        if (id == "destruction.debrisAmount") { out = AnimationValue::fromFloat(s.visual.secondaryDebris); return true; }
+        if (id == "destruction.sphereRadius") { out = AnimationValue::fromFloat(s.sphere.radius); return true; }
+        if (id == "destruction.sphereSpeed") { out = AnimationValue::fromFloat(s.sphere.initialVelocity.z); return true; }
+        return false;
+    }
     if (id.rfind("effects.", 0) == 0) {
         if (id.rfind("effects.smoke.", 0) == 0 || id.rfind("effects.bullet.", 0) == 0) {
             if (!app_->sceneRenderer || !app_->sceneRenderer->sdfRenderer) return false;
@@ -1313,6 +1342,116 @@ void AnimationStudioController::applyAnimationEffects(
     s.dropletIor = std::clamp(ior, 1.0f, 2.0f);
     s.dropletSolverIterations = std::clamp(solverIterations, 1, 8);
     s.dropletSubsteps = std::clamp(substeps, 1, 8);
+}
+
+bool AnimationStudioController::addWallDestructionSequence(std::string* error) {
+    if (!app_) {
+        if (error) *error = "Application is unavailable";
+        return false;
+    }
+    if (renderState_ != RenderState::Idle || offlineSessionActive_) {
+        if (error) *error = "Cannot add a sequence while a render/encode is active";
+        return false;
+    }
+    if (previewEnabled_) setPreviewEnabled(false);
+    const std::string name = uniqueSequenceName("Wall Destruction");
+    project_.addSequence(name);
+    project_.activeSequenceIndex = static_cast<int>(project_.sequences.size()) - 1;
+    AnimationSequence& seq =
+        project_.sequences[static_cast<size_t>(project_.activeSequenceIndex)];
+    seq.name = name;
+    seq.durationSeconds = 4.0;
+    RenderSettings rs = project_.renderSettings;
+    if (rs.width == 0) rs.width = 1920;
+    if (rs.height == 0) rs.height = 1080;
+    rs.outputMode = OutputMode::Mp4;
+    rs.videoPath = sanitizedSlug(name, project_.activeSequenceIndex) + ".mp4";
+    rs.manifestPath = "manifest.json";
+    seq.renderSettings = rs;
+    seq.wallDestruction = SdfWallDestructionSettings{};
+    seq.wallDestruction.enabled = true;
+    seq.wallDestruction.clamp();
+    seq.camera.lookAtTargetActive = true;
+    AnimationTrack& pos = seq.ensureTrack("camera.position",
+                                          InterpolationMode::CatmullRom);
+    pos.displayName = "Camera Position";
+    pos.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(2.95f, 2.20f, 6.55f)),
+                    InterpolationMode::CatmullRom);
+    pos.addKeyframe(seq.durationSeconds,
+                    AnimationValue::fromVec3(glm::vec3(1.88f, 1.80f, 5.35f)),
+                    InterpolationMode::CatmullRom);
+    AnimationTrack& tgt = seq.ensureTrack("camera.target",
+                                          InterpolationMode::Linear);
+    tgt.displayName = "Camera Target";
+    tgt.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f, 1.50f, 0.0f)));
+    tgt.addKeyframe(seq.durationSeconds,
+                    AnimationValue::fromVec3(glm::vec3(0.05f, 1.18f, 0.15f)));
+    AnimationTrack& fov = seq.ensureTrack("camera.fov", InterpolationMode::Linear);
+    fov.displayName = "Camera FOV";
+    fov.addKeyframe(0.0, AnimationValue::fromFloat(43.0f));
+    fov.addKeyframe(seq.durationSeconds, AnimationValue::fromFloat(40.0f));
+    configureClockForActiveSequence();
+    refreshPropertyRegistry();
+    app_->syncWallDestruction(seq.wallDestruction, 0.0);
+    statusMessage_ = "Added SDF Wall Destruction sequence (120 frames @ 30 FPS)";
+    return true;
+}
+
+void AnimationStudioController::applyDestructionOverrides(
+        SdfWallDestructionSettings& s,
+        const std::unordered_map<std::string, AnimationValue>& values) {
+    auto fval = [&](const char* id, float& out) {
+        if (auto it = values.find(id); it != values.end())
+            out = it->second.component(0);
+    };
+    auto ival = [&](const char* id, int& out) {
+        if (auto it = values.find(id); it != values.end())
+            out = it->second.intValue();
+    };
+    auto bval = [&](const char* id, bool& out) {
+        if (auto it = values.find(id); it != values.end())
+            out = it->second.boolValue();
+    };
+    bval("destruction.enabled", s.enabled);
+    fval("destruction.gravity", s.physics.gravity);
+    ival("destruction.solverIterations", s.physics.solverIterations);
+    fval("destruction.restitution", s.physics.restitution);
+    fval("destruction.staticFriction", s.physics.staticFriction);
+    fval("destruction.dynamicFriction", s.physics.dynamicFriction);
+    ival("destruction.seedCount", s.fracture.seedCount);
+    if (auto it = values.find("destruction.randomSeed"); it != values.end()) {
+        const float v = it->second.component(0);
+        if (std::isfinite(v) && v >= 0.0f)
+            s.fracture.randomSeed = static_cast<uint32_t>(std::llround(v));
+    }
+    fval("destruction.impactFraction", s.fracture.impactImpulseFraction);
+    fval("destruction.affectedWidth", s.fracture.affectedWidth);
+    fval("destruction.affectedHeight", s.fracture.affectedHeight);
+    fval("destruction.dustIntensity", s.visual.dustIntensity);
+    fval("destruction.debrisAmount", s.visual.secondaryDebris);
+    fval("destruction.sphereRadius", s.sphere.radius);
+    float speedZ = s.sphere.initialVelocity.z;
+    if (auto it = values.find("destruction.sphereSpeed"); it != values.end()) {
+        // Preserve the vertical/lateral launch components; only the forward
+        // (world +Z, wall normal) speed is driven by this property.
+        speedZ = it->second.component(0);
+        s.sphere.initialVelocity.z = speedZ;
+    }
+    s.clamp();
+}
+
+void AnimationStudioController::syncWallDestructionRuntime(
+        int sequenceIndex, double localTimeSeconds,
+        const std::unordered_map<std::string, AnimationValue>& values) {
+    if (!app_) return;
+    int idx = sequenceIndex;
+    if (idx < 0 || idx >= static_cast<int>(project_.sequences.size()))
+        idx = project_.activeSequenceIndex;
+    if (idx < 0 || idx >= static_cast<int>(project_.sequences.size())) return;
+    SdfWallDestructionSettings settings =
+        project_.sequences[static_cast<size_t>(idx)].wallDestruction;
+    applyDestructionOverrides(settings, values);
+    app_->syncWallDestruction(settings, localTimeSeconds);
 }
 
 void AnimationStudioController::addConstEffectTrack(AnimationSequence& seq,
@@ -1650,6 +1789,7 @@ void AnimationStudioController::applyValues(const std::unordered_map<std::string
     for (const auto& [id, value] : values) {
         if (id.rfind("camera.", 0) == 0) continue;
         if (id.rfind("effects.", 0) == 0) continue;
+        if (id.rfind("destruction.", 0) == 0) continue;
         if (id == "environment.timeOfDay" || id == "environment.season" ||
             id == "environment.weatherPreset") continue;
         if (id == "sun.direction" || id == "light.default.direction") {
@@ -2263,6 +2403,8 @@ bool AnimationStudioController::startRenderPlan(int sequenceIndex, RenderSetting
         evaluatedSequenceIndex_ = std::max(0, initialSequence);
         lastEvaluationTimeSeconds_ = initialLocalTime;
         applyValues(initialValues);
+        syncWallDestructionRuntime(initialSequence, initialLocalTime,
+                                   initialValues);
     }
     app_->prepareAnimationRenderSession();
     if (app_->videoTextureService)
@@ -2392,6 +2534,7 @@ bool AnimationStudioController::prepareOutputFrame(int outputFrameIndex, double 
     evaluatedSequenceIndex_ = std::max(0, seqIndex);
     lastEvaluationTimeSeconds_ = localTime;
     applyValues(values);
+    syncWallDestructionRuntime(seqIndex, localTime, values);
     if (app_->settings.dropletsEnabled && !app_->droplets_.ready()) {
         app_->deviceWaitIdle();
         app_->ensureDroplets();
@@ -2421,6 +2564,7 @@ void AnimationStudioController::applySequenceShot(int sequenceIndex, double loca
     std::unordered_map<std::string, AnimationValue> values;
     project_.sequences[static_cast<size_t>(sequenceIndex)].evaluate(localTime, values);
     applyValues(values);
+    syncWallDestructionRuntime(sequenceIndex, localTime, values);
     app_->deterministicAnimationActive_ = true;
     app_->animationOfflineRenderActive_ = true;
     app_->deterministicSceneTime_ = static_cast<float>(sampleTime);
@@ -3265,6 +3409,7 @@ bool AnimationStudioController::applyActiveSequenceAtTime(double localTimeSecond
     std::unordered_map<std::string, AnimationValue> values;
     project_.activeSequence().evaluate(localTimeSeconds, values);
     applyValues(values);
+    syncWallDestructionRuntime(project_.activeSequenceIndex, localTimeSeconds, values);
     app_->deterministicSceneTime_ = sceneTimeSeconds;
     return true;
 }

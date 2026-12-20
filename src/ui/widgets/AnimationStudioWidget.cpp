@@ -275,6 +275,7 @@ void AnimationStudioWidget::render() {
     renderActionLogSection(locked);
     renderPlaybackSection(locked);
     renderSimulationSection(locked);
+    renderDestructionSection(locked);
     renderTimelineSection(locked);
     renderTrackInspectorSection(locked);
     renderModifiersSection(locked);
@@ -349,6 +350,16 @@ void AnimationStudioWidget::renderProjectSection(bool locked) {
         std::string err;
         if (controller_->addParticlePhysicsSequence(&err)) {
             localStatus_ = "Added Particle Physics sequence";
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Add failed: " + err;
+            localStatusError_ = true;
+        }
+    }
+    if (ImGui::Button("Add Wall Destruction")) {
+        std::string err;
+        if (controller_->addWallDestructionSequence(&err)) {
+            localStatus_ = "Added SDF Wall Destruction sequence";
             localStatusError_ = false;
         } else {
             localStatus_ = "Add failed: " + err;
@@ -1046,6 +1057,84 @@ void AnimationStudioWidget::renderSimulationSection(bool locked) {
         localStatusError_ = false;
     }
     ImGui::TextDisabled("Weather/wind/water/cloud/fog/snow/day-night advance only by fixed steps and recorded seed.");
+    ImGui::EndDisabled();
+}
+
+void AnimationStudioWidget::renderDestructionSection(bool locked) {
+    if (!ImGui::CollapsingHeader("SDF Wall Destruction")) return;
+    AnimationSequence& seq = controller_->project().activeSequence();
+    SdfWallDestructionSettings& w = seq.wallDestruction;
+    ImGui::BeginDisabled(locked);
+    ImGui::Checkbox("Enable Wall Destruction", &w.enabled);
+    ImGui::TextDisabled("Per-sequence settings (saved in the .vkanim). Use the Wall Destruction scene for the dedicated brick floor.");
+    if (ImGui::CollapsingHeader("Wall & Projectile")) {
+        ImGui::DragFloat("Wall Width", &w.wall.width, 0.05f, 0.5f, 20.0f, "%.2f m");
+        ImGui::DragFloat("Wall Height", &w.wall.height, 0.05f, 0.4f, 12.0f, "%.2f m");
+        ImGui::DragFloat("Wall Thickness", &w.wall.thickness, 0.01f, 0.18f, 1.5f, "%.2f m");
+        ImGui::DragFloat("Brick Width", &w.wall.brickWidth, 0.01f, 0.08f, 1.5f, "%.2f m");
+        ImGui::DragFloat("Brick Height", &w.wall.brickHeight, 0.005f, 0.05f, 0.8f, "%.2f m");
+        ImGui::DragFloat("Mortar", &w.wall.mortar, 0.001f, 0.001f, 0.06f, "%.3f m");
+        ImGui::DragFloat("Mortar Recess", &w.wall.mortarRecess, 0.001f, 0.0f, 0.05f, "%.3f m");
+        ImGui::DragFloat("Brick Density", &w.wall.brickDensity, 5.0f, 200.0f, 8000.0f, "%.0f kg/m3");
+        ImGui::DragFloat("Mortar Density", &w.wall.mortarDensity, 5.0f, 200.0f, 8000.0f, "%.0f kg/m3");
+        ImGui::DragFloat("Wall Irregularity", &w.wall.irregularity, 0.01f, 0.0f, 1.0f);
+        int wallSeed = static_cast<int>(w.wall.seed);
+        if (ImGui::InputInt("Wall Seed", &wallSeed))
+            w.wall.seed = static_cast<uint32_t>(std::max(0, wallSeed));
+        ImGui::SeparatorText("Projectile Sphere");
+        ImGui::DragFloat("Sphere Radius", &w.sphere.radius, 0.005f, 0.03f, 1.0f, "%.3f m");
+        ImGui::DragFloat("Sphere Density", &w.sphere.density, 10.0f, 250.0f, 20000.0f, "%.0f kg/m3");
+        ImGui::DragFloat3("Start Position", &w.sphere.startPosition.x, 0.05f, -20.0f, 20.0f);
+        ImGui::DragFloat3("Initial Velocity", &w.sphere.initialVelocity.x, 0.05f, -60.0f, 60.0f);
+    }
+    if (ImGui::CollapsingHeader("Voronoi Fracture")) {
+        ImGui::SliderInt("Seeds", &w.fracture.seedCount, 4, 128);
+        ImGui::SliderInt("Mass Grid Resolution", &w.fracture.resolution, 8, 64);
+        int fractureSeed = static_cast<int>(w.fracture.randomSeed);
+        if (ImGui::InputInt("Fracture Seed", &fractureSeed))
+            w.fracture.randomSeed = static_cast<uint32_t>(std::max(0, fractureSeed));
+        ImGui::SliderFloat("Cell Irregularity", &w.fracture.irregularity, 0.0f, 1.0f);
+        ImGui::SliderFloat("Material-Aware Strength", &w.fracture.materialAwareStrength, 0.0f, 1.0f);
+        ImGui::DragFloat("Affected Width", &w.fracture.affectedWidth, 0.05f, 0.2f, w.wall.width, "%.2f m");
+        ImGui::DragFloat("Affected Height", &w.fracture.affectedHeight, 0.05f, 0.2f, w.wall.height, "%.2f m");
+        ImGui::SliderFloat("Impact Momentum Transfer", &w.fracture.impactImpulseFraction, 0.0f, 2.0f);
+    }
+    if (ImGui::CollapsingHeader("Physics")) {
+        ImGui::DragFloat("Gravity", &w.physics.gravity, 0.05f, 0.0f, 50.0f, "%.2f m/s2");
+        ImGui::SliderFloat("Fixed Frequency", &w.physics.simulationFrequency, 30.0f, 240.0f, "%.0f Hz");
+        ImGui::SliderInt("Substeps", &w.physics.substeps, 1, 8);
+        ImGui::SliderInt("Solver Iterations", &w.physics.solverIterations, 1, 32);
+        ImGui::SliderFloat("Restitution", &w.physics.restitution, 0.0f, 1.0f);
+        ImGui::SliderFloat("Static Friction", &w.physics.staticFriction, 0.0f, 1.5f);
+        ImGui::SliderFloat("Dynamic Friction", &w.physics.dynamicFriction, 0.0f, 1.5f);
+        ImGui::DragFloat("Contact Tolerance", &w.physics.contactTolerance, 0.0001f, 0.0001f, 0.02f, "%.4f m");
+        ImGui::DragFloat("Sleep Linear Threshold", &w.physics.sleepingLinearThreshold, 0.005f, 0.001f, 1.0f);
+        ImGui::DragFloat("Sleep Angular Threshold", &w.physics.sleepingAngularThreshold, 0.005f, 0.001f, 2.0f);
+        ImGui::DragFloat("Sleep Time", &w.physics.sleepTime, 0.01f, 0.05f, 5.0f, "%.2f s");
+        ImGui::Checkbox("Continuous Collision (sphere CCD)", &w.physics.continuousCollision);
+    }
+    if (ImGui::CollapsingHeader("Visual")) {
+        ImGui::SliderFloat("Fragment Detail", &w.visual.fragmentDetail, 0.25f, 2.0f);
+        ImGui::SliderFloat("Dust Intensity", &w.visual.dustIntensity, 0.0f, 2.0f);
+        ImGui::SliderFloat("Secondary Debris", &w.visual.secondaryDebris, 0.0f, 2.0f);
+        ImGui::SliderFloat("Shadow Quality", &w.visual.shadowQuality, 0.0f, 1.0f);
+        ImGui::Checkbox("Dust Enabled", &w.visual.dustEnabled);
+        ImGui::Checkbox("Debris Enabled", &w.visual.debrisEnabled);
+        ImGui::Checkbox("Shadows Enabled", &w.visual.shadowsEnabled);
+    }
+    if (ImGui::Button("Validate Destruction Settings")) {
+        w.clamp();
+        std::string err;
+        if (w.validate(&err)) {
+            localStatus_ = "SDF destruction settings valid";
+            localStatusError_ = false;
+        } else {
+            localStatus_ = "Invalid: " + err;
+            localStatusError_ = true;
+        }
+    }
+    ImGui::TextDisabled("Fixed timestep: %.2f Hz x %d substep(s). Trigger fires only when the whole sphere is inside the wall SDF.",
+                        w.physics.simulationFrequency, w.physics.substeps);
     ImGui::EndDisabled();
 }
 

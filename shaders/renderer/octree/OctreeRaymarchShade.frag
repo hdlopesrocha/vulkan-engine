@@ -35,6 +35,7 @@
 #include "../../includes/octree/RaymarchCompactTrace.glsl"
 #include "../../includes/octree/RaymarchGI.glsl"
 #include "../../includes/octree/RaymarchShadow.glsl"
+#include "../../includes/octree/RaymarchDynamicShade.glsl"
 
 // Set=3: hit record produced by OctreeRaymarchTrace.frag this frame.
 layout(set = 3, binding = 0) uniform sampler2D hitRecordPosT;
@@ -63,9 +64,10 @@ void main() {
     // fwidth(ownHit).
     const uint ownRoot = uint(meta.x + 0.5);
     const uint maxRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
-    const uint ownKind = (meta.z >= 0.5 && ownRoot < maxRoots)
+    const bool ownDynamic = meta.z >= 2.5;
+    const uint ownKind = (!ownDynamic && meta.z >= 0.5 && ownRoot < maxRoots)
         ? rmRoots[ownRoot].kind : 3u;
-    const bool ownHit = ownKind == 0u;
+    const bool ownHit = ownDynamic || ownKind == 0u;
     const float ownHitF = ownHit ? 1.0 : 0.0;
     if (!ownHit && fwidth(ownHitF) < 0.5) discard;
 
@@ -84,8 +86,10 @@ void main() {
                 if (np == px) continue;
                 const vec4 nm = texelFetch(hitRecordMeta, np, 0);
                 if (nm.z < 0.5) continue;
+                const bool ndyn = nm.z >= 2.5;
                 const uint nr = uint(nm.x + 0.5);
-                if (nr >= maxRoots || rmRoots[nr].kind != 0u) continue;
+                if (!ndyn && (nr >= maxRoots || rmRoots[nr].kind != 0u))
+                    continue;
                 selPx = np;
                 selMeta = nm;
                 selPosT = texelFetch(hitRecordPosT, np, 0);
@@ -124,6 +128,16 @@ void main() {
         return;
     }
 
+    if (selMeta.z >= 2.5) {
+        rvHelperInvocation = !ownHit;
+        const uint dynBody = uint(selNormalNode.w + 0.5);
+        const vec3 dynColor = rmShadeDynamicHit(hitPos, nearestNormal,
+                                                dynBody, nearestBrush, rd);
+        outColor = vec4(dynColor, 1.0);
+        rvHelperInvocation = false;
+        if (!ownHit) discard;
+        return;
+    }
     rvHelperInvocation = !ownHit;
     rmShadeResolvedHit(ro, rd, hitPos, nearestT, nearestNode, nearestRoot,
                        nearestBrush, nearestNormal);

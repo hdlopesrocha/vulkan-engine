@@ -209,6 +209,16 @@ void applySceneLightPreset(lighting::LightCollection& lights,
         return;
     }
 
+    if (typeId == kWallDestructionType) {
+        // Low golden-hour key raking across the brick faces plus a cool sky
+        // fill so mortar recesses and fragment silhouettes read clearly.
+        addSun(lights, "Wall Key", 238.0f, 27.0f,
+               glm::vec3(1.0f, 0.93f, 0.82f), 1.25f);
+        addPoint(lights, "Wall Rim", glm::vec3(-260.0f, 190.0f, -220.0f),
+                 glm::vec3(0.72f, 0.84f, 1.0f), 180.0f,
+                 glm::vec3(1.0f, 0.05f, 0.002f), 1400.0f);
+        return;
+    }
     if (typeId == kProceduralTextureLabType) {
         // Independent neutral studio rig; MyApp also re-applies the live
         // studio settings from the lab document every frame.

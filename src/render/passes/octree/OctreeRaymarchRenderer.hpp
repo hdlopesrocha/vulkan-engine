@@ -4,6 +4,7 @@
 #include "src/render/gpu/core/VulkanApp.hpp"
 #include "src/render/gpu/ssbo/VirtualSdfCacheGpu.hpp"
 #include "src/geometry/octree/raymarch/OctreeRaymarchTable.hpp"
+#include "src/render/passes/octree/DynamicSdfRecord.hpp"
 
 #include <algorithm>
 #include <array>
@@ -61,6 +62,8 @@
 // to the fragment march and the derive compute pass. A slot that first uses a
 // revision records OctreeDerive.comp and barriers its writes to that slot's
 // march (see recordDerive()).
+class SdfWallDestructionSimulation;
+
 class OctreeRaymarchRenderer : public Renderer {
 public:
     static constexpr uint32_t RAYMARCH_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT;
@@ -452,6 +455,19 @@ public:
         return compressedActive_.load(std::memory_order_acquire);
     }
 
+    // Dynamic SDF scene layer (set=2 bindings 3/4/5): analytic SDF bodies
+    // outside the static octree (the brick wall, projectile, Voronoi fragments
+    // and debris). `uploadDynamicSdf` copies the current simulation snapshot
+    // into the frame slot's host-visible buffers after that slot's fence wait;
+    // recordTraversalPass publishes the host writes with a HOST_WRITE ->
+    // FRAGMENT_SHADER barrier. Passing nullptr clears the dynamic list.
+    void setDynamicSdfSimulation(const SdfWallDestructionSimulation* simulation) {
+        dynamicSdfSimulation_ = simulation;
+    }
+    void uploadDynamicSdf(uint32_t frameIndex);
+    uint32_t dynamicSdfBodyCount(uint32_t frameIndex) const;
+    uint32_t dynamicSdfPlaneCount(uint32_t frameIndex) const;
+
     // Publish the shared revision's host-side table/root upload and, when the
     // revision has not been derived yet, run the once-per-revision payload
     // derive pass (OctreeDerive.comp) before the march. MUST be recorded OUTSIDE any
@@ -578,6 +594,16 @@ private:
         uint32_t derivedSlot = 0;
         uint64_t derivedSerial = 0;
     };
+    struct DynamicSdfSlot {
+        Buffer bodies;
+        Buffer planes;
+        Buffer params;
+        uint32_t bodyCount = 0u;
+        uint32_t planeCount = 0u;
+    };
+    bool createDynamicSdfBuffers(VulkanApp* app);
+    void destroyDynamicSdfBuffers(VulkanApp* app);
+
     // One immutable compressed scene-table revision shared by frame slots.
     struct CompressedRevision {
         Buffer buffer;
@@ -739,6 +765,8 @@ private:
     std::array<int, RAYMARCH_FRAMES> slotCompressed_{-1, -1, -1};
     Buffer compressedDummy_{};
     Buffer compressedStaging_{};
+    const SdfWallDestructionSimulation* dynamicSdfSimulation_ = nullptr;
+    std::array<DynamicSdfSlot, RAYMARCH_FRAMES> dynamicSdfSlots_{};
     VkDeviceSize compressedStagingCapacity_ = 0;
     std::vector<uint32_t> compressedMirror_;
     uint64_t compressedMirrorVersion_ = 0;

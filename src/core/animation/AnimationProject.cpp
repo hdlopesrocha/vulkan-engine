@@ -593,6 +593,8 @@ void writeSequence(JsonWriter& w, const AnimationSequence& s) {
     w.key("type"); w.string(sequenceTransitionTypeName(s.transition.type));
     w.key("duration"); w.number(s.transition.durationSeconds);
     w.endObject();
+    w.key("wallDestruction");
+    s.wallDestruction.writeJson(w);
     w.key("tracks");
     w.beginArray();
     for (const AnimationTrack& track : s.tracks) writeTrack(w, track);
@@ -620,6 +622,12 @@ bool readSequence(const geojson::Value& node, AnimationSequence& s, std::string*
         }
         if (const auto* v = tr->find("duration"); v && v->type == geojson::Value::Type::Number)
             s.transition.durationSeconds = std::max(0.0, v->number);
+    }
+    if (const auto* wd = node.find("wallDestruction")) {
+        std::string destructionError;
+        if (!SdfWallDestructionSettings::readJson(*wd, s.wallDestruction,
+                                                  &destructionError))
+            return false;
     }
     if (const auto* arr = node.find("tracks"); arr && arr->isArray()) {
         for (const geojson::Value& tn : arr->array) {
@@ -993,6 +1001,14 @@ bool AnimationProject::validate(std::string* error,
             seq.transition.durationSeconds < 0.0)
             return fail("sequence '" + seq.name + "' transition duration invalid");
         if (!validateRenderSettings(seq.renderSettings, error)) return false;
+        {
+            std::string destructionError;
+            if (!seq.wallDestruction.validate(&destructionError)) {
+                if (error) *error = "sequence '" + seq.name +
+                    "' wall destruction invalid: " + destructionError;
+                return false;
+            }
+        }
         for (const AnimationTrack& track : seq.tracks) {
             std::string trackError;
             if (!track.validate(&trackError))

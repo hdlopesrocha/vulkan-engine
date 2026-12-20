@@ -83,6 +83,7 @@
 #ifdef OCTREE_SDF_COMPRESSION
 #include "../../includes/octree/SdfCompression.glsl"
 #endif
+#include "../../includes/octree/RaymarchDynamicSdf.glsl"
 
 layout(push_constant) uniform OctreeRaymarchPush {
     vec4 viewport;

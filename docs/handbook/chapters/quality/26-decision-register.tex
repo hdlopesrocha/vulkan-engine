@@ -601,6 +601,20 @@ pending measured benefit. \textbf{Evidence:}
 \fpath{scripts/bench_rendering_optimization.sh},
 \fpath{scripts/test_rendering_optimization.sh}, \fpath{logs/rendering-optimization/}.
 
+\paragraph{SDF wall destruction (20 December 2026).}
+\textbf{Decision:} implement destruction as a Vulkan-free reusable SDF
+rigid-body module (\fpath{src/geometry/physics/}) with analytic SDF wall,
+fragments and sphere, deterministic 120\,Hz fixed stepping, containment-only
+trigger, Voronoi half-space cells, grid-integrated mass/inertia and full
+checkpoints; keep the static octree untouched and render dynamic bodies from a
+separate set-2 dynamic SDF buffer list (bindings 3/4/5) queried by the existing
+split octree raymarcher in primary, shadow, GI, water-secondary and metal
+reflection paths. The wall-destruction scene keeps the flat octree variant and
+samples its procedural floor through the generated procedural texture cache
+layer, avoiding the very slow live-procedural dynamic-SDF hybrid compile.
+\textbf{Evidence:} \fpath{docs/sdf_wall_destruction.tex},
+\fpath{scripts/test_wall_destruction.sh}, \fpath{logs/sdf-wall-destruction/}.
+
 \section{Retired and rejected approaches}
 
 \begin{retiredbox}[History only]

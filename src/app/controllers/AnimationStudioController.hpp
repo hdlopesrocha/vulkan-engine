@@ -128,6 +128,7 @@ public:
     // create editable sequences with camera/effect tracks and MP4 output settings.
     bool addBulletAnimationSequence(std::string* error = nullptr);
     bool addParticlePhysicsSequence(std::string* error = nullptr);
+    bool addWallDestructionSequence(std::string* error = nullptr);
     bool driveOfflineFrame();
     bool renderActive() const;
     bool mp4Encoding() const;
@@ -167,6 +168,10 @@ private:
     void ensureDefaultRecipeIsReferenced();
     void applyValues(const std::unordered_map<std::string, AnimationValue>& values);
     void applyAnimationEffects(const std::unordered_map<std::string, AnimationValue>& values);
+    void syncWallDestructionRuntime(int sequenceIndex, double localTimeSeconds,
+        const std::unordered_map<std::string, AnimationValue>& values);
+    static void applyDestructionOverrides(SdfWallDestructionSettings& settings,
+        const std::unordered_map<std::string, AnimationValue>& values);
     RenderSettings sequenceMp4Settings(int sequenceIndex, bool forceMp4) const;
     bool startRenderPlan(int sequenceIndex, RenderSettings settings);
     void continueBatchRenderIfIdle();

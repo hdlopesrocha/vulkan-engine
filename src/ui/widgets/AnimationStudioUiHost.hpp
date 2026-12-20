@@ -77,6 +77,7 @@ public:
     virtual bool startEncodeCompletedSequence() = 0;
     virtual bool addBulletAnimationSequence(std::string* error = nullptr) = 0;
     virtual bool addParticlePhysicsSequence(std::string* error = nullptr) = 0;
+    virtual bool addWallDestructionSequence(std::string* error = nullptr) = 0;
     virtual AnimationStudioDiagnostics diagnostics() const = 0;
     virtual const std::string& statusMessage() const = 0;
     virtual const std::string& lastErrorMessage() const = 0;

@@ -15,6 +15,7 @@ Bindings declared here:
 | `RaymarchTable.glsl` | set 2 binding 0 | `readonly buffer RaymarchNodes { RaymarchNode rmNodes[]; }` |
 | `RaymarchTable.glsl` | set 2 binding 1 | `readonly buffer RaymarchRoots { RaymarchRoot rmRoots[]; }` |
 | `SdfCompression.glsl` (under `OCTREE_SDF_COMPRESSION`, included by `RaymarchPrelude.glsl`) | set 2 binding 2 | `readonly buffer SdfCompressionTable { uint scWords[]; }` (shared set 2 with `RaymarchTable` bindings 0/1) |
+| `RaymarchDynamicSdf.glsl` (included by `RaymarchPrelude.glsl`) | set 2 bindings 3/4/5 | `DynamicSdfBody` `rmDynBodies[]` (192 B, 12 vec4/uvec4: transform, AABB, shape, wall0/wall1, home, carveCenter, cutMin, cutMax, meta), `vec4 rmDynPlanes[]`, `uvec4 rmDynParams` (x bodies, y planes) |
 | `../procedural/ProceduralMaterialScene.glsl` (via `SceneBindings.glsl`) | set 0 binding 45 | `readonly buffer ProceduralMaterialParamsTable { ProceduralTextureParamsGpu proceduralMaterialParams[]; }` |
 | `RaymarchPrelude.glsl` | set 0 binding 19 | `sampler2D ssrColorTex` |
 | `RaymarchPrelude.glsl` | set 0 binding 20 | `sampler2D ssrDepthTex` |
@@ -314,3 +315,17 @@ Diagnostics and stepping:
 - `float rmNodeNormal(uint id, vec3 p)` — under `OCTREE_SDF_COMPRESSION` returns `scEvaluateSceneRootNormal(rmCompressedRoot, p, rmPixelWorldSize(distance), normal)` when it succeeds, otherwise the original trilinear node gradient.
 - `float rmIndirectDistance(uint node, vec3 p, out float lipBound)` — under `OCTREE_SDF_COMPRESSION` samples `rmCompressedEvaluate()`, returns its value and max of original/compressed Lipschitz; otherwise trilinear node distance with `lipBound = rmNodeLipBound(node)`.
 - `float scConservativeStep(float approximateDistance, float errorBound, float lipschitzBound)` — `max(0, |f| - max(errorBound,0)) / max(lipschitzBound, 1e-4)`: max safe step from bounded error and Lipschitz metadata.
+
+### Dynamic SDF layer (`RaymarchDynamicSdf.glsl`, `RaymarchDynamicShade.glsl`)
+
+Types/constants (GLSL std430 mirror of `src/render/passes/octree/DynamicSdfRecord.hpp`): `struct DynamicSdfBody { vec4 posType; vec4 rot; vec4 boundsMin; vec4 boundsMax; vec4 shape; vec4 wall0; vec4 wall1; vec4 home; vec4 carveCenter; vec4 cutMin; vec4 cutMax; uvec4 meta; }`; `RM_DYN_SPHERE=0`, `RM_DYN_BOX=1`, `RM_DYN_BRICK_WALL=2`, `RM_DYN_BRICK_FRAGMENT=3`, `RM_DYN_CHIP=4`, `RM_DYN_DUST=5`; global `uint rmDynamicShadowSkipBody = 0xFFFFFFFFu`.
+
+- `float rmDynSdBox(vec3, vec3)`, `rmDynSdRoundBox(vec3, vec3, float)`, `vec3 rmDynRotateInv(vec4 qIn, vec3 v)` (conjugate quaternion rotation), `uint rmDynHashCell(int col, int row, uint seed)`, `float rmDynUnitHash(uint)`.
+- `struct RmDynWallSample { float distance; float variation; uint material; }`; `RmDynWallSample rmDynWallSample(vec3 p, DynamicSdfBody b)` — shared CPU/GLSL analytic running-bond brick wall SDF (jittered bricks, chips/bump, recessed mortar slab, outer rounded box, material 0 none/1 brick/2 mortar).
+- `vec3 rmDynBodyLocal(uint idx, vec3 worldPos)`, `float rmDynBodySdfLocal(uint idx, vec3 local, out uint material)`, `float rmDynBodySdfWorld(uint idx, vec3 worldPos, out uint material)` — sphere/box, intact/cut brick wall (`cutMin.w > 0.5`), fragment = max(wall SDF at `local + home.xyz`, retained local planes, `-cavity` cylindrical tunnel `length(pWall.xy - carveCenter.xy) - home.w`); chip/dust spheres use `shape.x`.
+- `vec3 rmDynBodyGradient(uint idx, vec3 worldPos)` (central differences, conservative epsilon from AABB size), `int rmDynBodyMaterial(int idx, vec3 worldPos)`.
+- `bool rmDynRayBox(ro, rd, mn, mx, tMax, out t0, out t1)`.
+- `struct RmDynHit { bool hit; float t; vec3 normal; uint body; vec3 local; int material; }`; `RmDynHit rmDynamicIntersect(vec3 ro, vec3 rd, float tMin, float tMax, int maxSteps, bool includeDebris)` — nearest hit across up to 512 dynamic bodies, AABB reject + sphere trace (`step = max(d*0.72, eps*0.5)`, `eps = max(0.00035, t*1e-5)`); debris types >= 4 skipped unless `includeDebris`.
+- `bool rmDynamicOccluded(vec3 ro, vec3 rd, float tMax, uint skipBody)` — 36-step shadow test over non-debris bodies, skipping `skipBody`.
+- `vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos)` — brick/mortar/metal/chip/dust base albedo for GI, water secondary lobes and shortcut shading.
+- `RaymarchDynamicShade.glsl`: `vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material, vec3 rd)` — dynamic surface shading with scene UBO lights, SDF shadows (`solidShadowTraceRange` + dynamic occlusion via `rmDynamicShadowSkipBody`), brick mortar/grain colour, metallic sphere secondary `rmDynamicIntersect` reflection with procedural-sky fallback and chip/dust treatment.

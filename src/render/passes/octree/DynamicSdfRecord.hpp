@@ -1,0 +1,44 @@
+#pragma once
+
+#include <cstdint>
+
+#include <glm/glm.hpp>
+
+// GPU mirror of one simulation SDF body (set=2 binding=3). The record is a
+// pure std430-friendly vec4/uvec4 stream (12 * 16 B = 192 B) so the GLSL
+// mirror in shaders/includes/octree/RaymarchDynamicSdf.glsl has no padding
+// ambiguity. It references the analytic local SDF (sphere, box, intact/cut
+// brick wall or Voronoi brick-wall fragment) by transform and parameters; no
+// triangle mesh or convex hull is ever uploaded.
+struct DynamicSdfBodyGpu {
+    static constexpr uint32_t kSphere = 0u;
+    static constexpr uint32_t kBox = 1u;
+    static constexpr uint32_t kBrickWall = 2u;
+    static constexpr uint32_t kBrickWallFragment = 3u;
+    static constexpr uint32_t kChip = 4u;
+    static constexpr uint32_t kDust = 5u;
+
+    glm::vec4 posType{0.0f};      // xyz body position, w unused
+    glm::vec4 rot{0.0f, 0.0f, 0.0f, 1.0f}; // xyzw world <- local quaternion
+    glm::vec4 boundsMin{0.0f};    // xyz conservative world AABB min
+    glm::vec4 boundsMax{0.0f};    // xyz conservative world AABB max
+    glm::vec4 shape{0.0f};        // x radius; yzw box half extents
+    glm::vec4 wall0{0.0f};        // width, height, thickness, brickWidth
+    glm::vec4 wall1{0.0f};        // brickHeight, mortar, mortarRecess, irregularity
+    glm::vec4 home{0.0f};         // xyz fragment wall-local COM, w carve radius
+    glm::vec4 carveCenter{0.0f};  // xyz wall-local carve centre, w enabled
+    glm::vec4 cutMin{0.0f};       // xyz cut min wall-local, w enabled
+    glm::vec4 cutMax{0.0f};       // xyz cut max wall-local
+    glm::uvec4 meta{0u};          // x seed, y plane start, z plane count, w type
+};
+static_assert(sizeof(DynamicSdfBodyGpu) == 192,
+              "DynamicSdfBodyGpu must match the GLSL std430 layout");
+
+struct DynamicSdfParamsGpu {
+    glm::uvec4 counts{0u}; // x body count, y plane count, zw reserved
+};
+static_assert(sizeof(DynamicSdfParamsGpu) == 16,
+              "DynamicSdfParamsGpu must match the GLSL std430 layout");
+
+inline constexpr uint32_t kDynamicSdfMaxBodies = 512u;
+inline constexpr uint32_t kDynamicSdfMaxPlanes = 8192u;

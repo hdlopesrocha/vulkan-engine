@@ -471,7 +471,7 @@ and limitations are in \fpath{docs/advanced_sdf_compression.tex}.
 \code{animation_clock_test.cpp} (31 checks: rational frame timestamps, wall
 time ignored in deterministic mode, one-frame stepping without skips, exact
 NTSC rational timestamps and mode separation), \code{animation_project_test.cpp}
-(199 checks: interpolation modes, quaternion slerp, modifiers, registry
+(210 checks: per-sequence \code{wallDestruction} settings round-trip, plus interpolation modes, quaternion slerp, modifiers, registry
 extensibility, camera presets, multi-sequence evaluation, clamped CrossFade
 overlaps without triple overlap, active sample count/local-time/weight queries
 and blended value evaluation, audio metadata and JSON round-trip/error
@@ -506,6 +506,25 @@ rebuilds the scene, renders a 3-frame H.264 MP4 twice in Maximum graphics mode
 and compares decoded frames within tolerance while proving the document has no
 octree/topology/GPU payload. Every GPU log is scanned for validation errors/
 VUIDs/device loss, and evidence is stored under \fpath{logs/animation-studio/}.
+\paragraph{SDF rigid-body physics and wall destruction tests.}
+\fpath{scripts/test_sdf_wall_destruction.sh} compiles/runs
+\fpath{tests/sdf_wall_destruction_test.cpp} (952 checks) with the Vulkan-free
+physics/settings/JSON sources: procedural brick wall SDF brick/mortar
+classification, SDF-derived mass/inertia, rigid-body world contacts/friction/
+raycast/sleeping, geometric containment-only fracture trigger, Voronoi
+seeds/planes/volume conservation, fragment/cut-wall SDF checks, dust/chip
+spawning and expiry, 476 fixed steps at frame 119 (480 steps for 4\,s), no floor
+tunneling, settling/sleeping, checkpoint backward-seek and repeated-reset
+deterministic state hashes. \fpath{scripts/test_wall_destruction.sh} adds the
+headless GPU acceptance run (\code{VULKAN_ANIMATION_AUTOTEST=wall_destruction})
+in Maximum graphics quality, checking validation-clean logs, the dedicated
+\code{wall-destruction} scene and procedural brick floor table, saved
+per-sequence \code{wallDestruction} settings, 120 encoded frames, \code{ffprobe}
+resolution/30\,FPS/4.0\,s/120 frames and frame-0 vs frame-110 image difference.
+The final 1920$\times$1080 Maximum film and its measured perf/test evidence are
+documented in \fpath{docs/sdf_wall_destruction.tex} and stored under
+\fpath{logs/sdf-wall-destruction/}.
+
 The Animation Studio architecture report is \fpath{docs/animation_studio.tex};
 the v2 command-driven reconstruction, deterministic replay, brush command and
 asset-export design report is \fpath{docs/animation_lab_command_architecture.tex}

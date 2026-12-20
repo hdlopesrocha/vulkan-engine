@@ -8,6 +8,7 @@
 #include "src/core/animation/AnimationTrack.hpp"
 #include "src/core/animation/RenderSettings.hpp"
 #include "src/core/animation/SequenceTransition.hpp"
+#include "src/core/settings/SdfWallDestructionSettings.hpp"
 
 // One named sequence (shot) of an animation project with its own duration,
 // camera configuration, render settings, transition and multi-track data.
@@ -18,6 +19,9 @@ public:
     AnimationCameraConfig camera;
     RenderSettings renderSettings;
     SequenceTransition transition;
+    // Per-sequence SDF brick-wall destruction controls (disabled by default;
+    // owned and serialized with this sequence, never global to the app).
+    SdfWallDestructionSettings wallDestruction;
     std::vector<AnimationTrack> tracks;
 
     AnimationTrack* findTrack(const std::string& propertyId);

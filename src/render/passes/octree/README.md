@@ -22,6 +22,12 @@ image.
 
 **API reference:** [API.md](API.md)
 
+## Dynamic SDF scene layer
+
+Set-2 binding 3/4/5 carry a separate dynamic SDF scene layer built from `DynamicSdfRecord.hpp`: binding 3 is an array of `DynamicSdfBodyGpu` (192 B = 12 `vec4`/`uvec4` records: recomputed analytic body transform, world AABB, shape/radius, brick-wall parameters, fragment home centre/carve radius, cylindrical carve centre, cut box, seed/plane range/type), binding 4 is a flat `vec4` half-space plane array (capacity 8192) and binding 5 is a 16 B `DynamicSdfParamsGpu` count record (capacity 512 bodies). Three host-visible coherent buffer sets (one per frame in flight) are created in `init()`, bound to every set-2 descriptor and default to zero counts. `setDynamicSdfSimulation(const SdfWallDestructionSimulation*)` + `uploadDynamicSdf(frameIndex)` copy the current simulation snapshot (intact/cut wall, dense projectile sphere, Voronoi fragments, fine dust/chip visual spheres; the simulation floor is skipped because the static octree renders the brick floor) into the current slot after its fence wait; an inactive/disabled simulation uploads zero counts. `recordTraversalPass()` publishes the host writes with a `HOST_WRITE -> FRAGMENT_SHADER STORAGE_READ` memory barrier before the traversal scope. The renderer never uploads triangle meshes or convex hulls. `SdfWallDestructionSimulation` is queried directly by the renderer only to build these compact records.
+
+The trace shader runs the static octree march and then `rmDynamicIntersect()` over the dynamic body list, keeps the nearest hit and records dynamic hits with `meta.z = 3.0` (HIT | DYNAMIC) and the body index in `normalNode.w`. The solid shading pass branches on `meta.z >= 2.5` to `rmShadeDynamicHit()`, and the water pass explicitly ignores dynamic hits even when table root 0 is a water root. Dynamic bodies participate in directional/point lighting, SDF shadows (`rmDynamicOccluded()` added to `solidShadowTraceRange()`), one-bounce diffuse GI, water reflection/refraction secondary lobes and the metallic sphere's dynamic-SDF reflection ray. The dedicated wall-destruction scene keeps the flat octree variant: its procedural brush 57 floor still samples the generated procedural texture cache layer through the BrushMap MSB remap, while avoiding the large live-procedural shader variant that mixes with the dynamic-SDF module.
+
 ## Compressed SDF GPU table
 
 Set-2 layout has three bindings: 0 = node table (fragment + derive compute),

@@ -596,7 +596,13 @@ float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float rangeLimit,
 #ifdef OCTREE_SDF_COMPRESSION
     rmCompressedRoot = shadowPrevRoot;
 #endif
-    return clamp(1.0 - visibility, 0.0, 1.0);
+    float staticOccl = clamp(1.0 - visibility, 0.0, 1.0);
+    // Dynamic SDF scene layer: analytic wall/fragments/sphere cast shadows on
+    // the static octree and receive them; skip the shaded body itself.
+    float dynamicOccl = rmDynamicOccluded(
+        p + n * bias + toSun * (bias * 0.05), toSun, maxT,
+        rmDynamicShadowSkipBody) ? 1.0 : 0.0;
+    return max(staticOccl, dynamicOccl);
 }
 
 // Directional-sun wrapper: same march bounded by the scene shadow distance.

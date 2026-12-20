@@ -585,6 +585,28 @@ manager are not destroyed a second time by hand.
 
 
 \section{Animation Studio and deterministic offline rendering}
+
+\paragraph{Per-sequence SDF wall destruction.}
+\code{AnimationSequence} owns a serializable \code{SdfWallDestructionSettings}
+block (wall/brick/mortar, sphere, Voronoi fracture, physics/sleeping and visual
+controls) and the registry exposes corresponding \code{destruction.*}
+properties. The controller merges evaluated track overrides over the active
+sequence settings and calls \code{MyApp::syncWallDestruction(settings,
+localTime)}, which resets on content-hash change and advances a deterministic
+120\,Hz fixed-step SDF rigid-body simulation via whole steps/checkpoints to the
+exact local sequence time. The reusable Vulkan-free physics service lives under
+\fpath{src/geometry/physics/} (analytic wall/fragment SDFs, SDF-derived
+mass/inertia, uniform-grid broad phase, surface-sample manifolds,
+sequential-impulse solver, sphere CCD, sleeping, containment-only trigger,
+Voronoi fracture, cylindrical impact tunnel, dust/chip particles and full
+state checkpoints). Fragments are uploaded as dynamic SDF records to
+\code{OctreeRaymarchRenderer}; no triangle meshes or convex hulls are used. The
+Animation Studio widget adds an **Add Wall Destruction** preset and an editable
+SDF Wall Destruction section. \code{VULKAN_ANIMATION_AUTOTEST=wall_destruction}
+renders 120 frames at 30\,FPS (4\,s) in Maximum graphics quality into
+\code{brick_wall_destruction.mp4}; temporal sub-samples never advance physics.
+The full design, measurements and limitations are in
+\fpath{docs/sdf_wall_destruction.tex}.
 \label{sec:animation-studio-offline}
 
 The Animation Studio is an integrated editor and offline renderer built on the

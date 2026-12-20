@@ -670,6 +670,47 @@ marches, wind swell/ripples, refracted-bed tracing or a surface SDF shadow; that
 bounded subset keeps the water pipeline's compile memory under control while
 the full primary water path remains unchanged.
 
+\section{Dynamic SDF scene layer}
+
+The static octree remains the single static-geometry authority, but rigid
+bodies removed from it (the SDF brick wall, the dense projectile sphere,
+Voronoi fragments and fine dust/chip motes) are published through a separate
+dynamic SDF list on set-2 bindings 3/4/5: an array of 192-byte
+\code{DynamicSdfBodyGpu} records (transform quaternion, world AABB, shape
+parameters, brick-wall settings, fragment home/carve data, cut box, seed/plane
+range/type), a flat \code{vec4} half-space plane array and a count record.
+Three host-visible coherent buffer sets are bound for the three frames in
+flight; \code{OctreeRaymarchRenderer::uploadDynamicSdf()} fills the current
+slot after its fence wait and \code{recordTraversalPass()} emits a
+\code{HOST_WRITE -> FRAGMENT_SHADER} barrier before the trace.
+
+\code{OctreeRaymarchTrace.frag} first runs the static octree march and then
+\code{rmDynamicIntersect()} over the dynamic bodies, rejecting each body by
+world AABB before a bounded sphere trace of the analytic local SDF
+(\code{max(wallSDF, half-spaces, -carve)} for fragments). The nearest hit
+wins; dynamic hits write \code{meta.z = 3.0} (HIT|DYNAMIC) and store the body
+index in \code{normalNode.w}. The solid shading pass branches on
+\code{meta.z >= 2.5} to \code{rmShadeDynamicHit()}; the water pass explicitly
+ignores dynamic hits even when table root 0 is a water layer. Dynamic bodies
+receive the scene light loop, SDF shadow occlusion
+(\code{rmDynamicOccluded()} added to \code{solidShadowTraceRange()}), diffuse
+GI bounce tests, water reflection/refraction secondary lobes and a secondary
+dynamic-SDF reflection on the metallic projectile. Brick/mortar colour and
+grain derive from the same analytic wall SDF used by CPU physics; the CPU/GLSL
+wall algorithm, brick hash and chip/mortar formulas are kept in sync in
+\fpath{src/geometry/physics/SdfBrickWallSdf.cpp} and
+\fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl}.
+
+The dedicated \code{wall-destruction} scene stamps a procedural brick floor
+(procedural brush 57, 2 m leaf cells, top at y=0) into the static opaque
+octree and leaves the wall/sphere/fragments to the dynamic SDF list. It keeps
+the flat octree shader variant: the procedural floor still samples its
+generated procedural texture cache layer through the BrushMap MSB remap, while
+the huge live-procedural shading variant is avoided because combining it with
+the dynamic-SDF module caused multi-minute cold compilation and watchdog-risk
+frames. See \fpath{docs/sdf_wall_destruction.tex} for the physics, fracture
+and 120-frame film report.
+
 \section{Debug views and telemetry}
 
 The raymarch path exposes a large debug catalogue. The thirteen march-local

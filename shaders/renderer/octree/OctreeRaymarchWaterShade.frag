@@ -53,7 +53,10 @@ void main() {
     // fwidth(ownHit).
     const uint ownRoot = uint(meta.x + 0.5);
     const uint maxRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
-    const uint ownKind = (meta.z >= 0.5 && ownRoot < maxRoots)
+    // Dynamic SDF hits are solid geometry owned by the solid shading pipeline;
+    // never let the water pass claim them even when root 0 is a water layer.
+    const bool ownDynamic = meta.z >= 2.5;
+    const uint ownKind = (!ownDynamic && meta.z >= 0.5 && ownRoot < maxRoots)
         ? rmRoots[ownRoot].kind : 3u;
     const bool ownHit = ownKind == 1u;
     const float ownHitF = ownHit ? 1.0 : 0.0;
@@ -73,7 +76,7 @@ void main() {
                                        ivec2(0), vpMax);
                 if (np == px) continue;
                 const vec4 nm = texelFetch(hitRecordMeta, np, 0);
-                if (nm.z < 0.5) continue;
+                if (nm.z < 0.5 || nm.z >= 2.5) continue;
                 const uint nr = uint(nm.x + 0.5);
                 if (nr >= maxRoots || rmRoots[nr].kind != 1u) continue;
                 selPx = np;

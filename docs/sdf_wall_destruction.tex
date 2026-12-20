@@ -1,0 +1,525 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+
+\title{Vulkan Engine --- SDF Rigid-Body Physics, Voronoi Wall Destruction and Deterministic Four-Second Animation}
+\author{Vulkan Engine}
+\date{20 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope and central invariants (implemented)}
+
+This is the implementation report for the SDF-native wall destruction feature
+integrated into the existing Vulkan Engine and Animation Studio. It is not a
+separate application, renderer, animation player or physics library. The
+feature reuses the engine's octree/SDF stack, procedural materials, Animation
+Studio project model, fixed-timestep offline renderer, Synchronization2
+capture path, ordered encoder worker and FFmpeg integration.
+
+The delivered film is \fpath{output/animations/brick_wall_destruction.mp4}:
+H.264 High, yuv420p, 1920$\times$1080, 30/1 FPS, exactly 120 frames, 4.000\,s,
+9{,}510{,}562 bytes (19.02\,Mb/s), rendered in Maximum graphics quality through
+the existing offline pipeline. The per-sequence project document
+\fpath{output/animations/brick_wall_destruction.vkanim} stores the complete
+\code{SdfWallDestructionSettings} block.
+
+Implemented invariants:
+\begin{itemize}
+\item All collision and rendered geometry for the wall, sphere and fracture
+  fragments is an SDF. No triangle meshes, convex hulls or vertex/index buffers
+  are created for rigid bodies or fragments.
+\item The static octree is preserved. The procedural brick floor is a static
+  octree layer; the wall, projectile, fragments and dust/chips are a separate
+  dynamic SDF list. Only compact transforms, bounds, parameters and plane lists
+  are uploaded per frame.
+\item Physics runs at a fixed 120\,Hz step (1 substep) independent of wall
+  clock and render performance. Frame $f$ at 30\,FPS maps to $t=f/30$ and
+  exactly $4f$ fixed steps; 4\,s is 480 fixed steps. The final movie renders
+  frames 0--119 (steps 0--476).
+\item Destruction triggers only when the whole sphere lies inside the intact
+  wall's solid SDF region: the sphere centre, six axis points and a
+  64-direction Fibonacci surface cloud are all strictly negative in the wall
+  SDF. No timestamp trigger exists; an identical off-world sphere never
+  fractures.
+\item Simulation state is deterministic and checkpointed (every 4 fixed
+  steps): geometry library, rigid bodies, manifold warm-start cache, RNG,
+  fracture/debris state and IDs. Arbitrary backward seeks restore the nearest
+  preceding checkpoint and advance whole fixed steps, reproducing identical
+  state hashes.
+\item The final film is rendered by the existing Animation Studio offline
+  pipeline in Maximum graphics quality at 30\,FPS for exactly 120 frames, with
+  the scene's procedural brick floor sampled from generated procedural texture
+  cache layers.
+\end{itemize}
+
+\section{Existing architecture inspected}
+
+\subsection{Animation Studio and offline rendering}
+\fpath{src/core/animation/AnimationProject.cpp} serializes projects and
+sequences (\code{writeSequence}/\code{readSequence}); each
+\code{AnimationSequence} owns its duration, camera configuration,
+\code{RenderSettings}, transition, tracks and now a serialized
+\code{SdfWallDestructionSettings wallDestruction} block.
+\code{AnimationStudioController} applies evaluated tracks to the live scene,
+drives preview and owns the offline state machine
+(\code{OfflineFrameCapture}, \code{OfflineEncoder}, \code{Mp4Encoder}). Its
+per-sequence MP4 path and combined render path were reused unchanged. The
+controller now creates a Wall Destruction preset, synchronizes the simulation
+at the exact local sequence time, and exposes a headless
+\code{VULKAN_ANIMATION_AUTOTEST=wall_destruction} mode.
+
+\subsection{Octree SDF raymarching and scene types}
+\fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp} owns the set-2
+descriptor layout (bindings 0 node table, 1 layer roots, 2 compressed scene
+table), split trace/shade/water pipelines and the per-frame hit-record images.
+\code{OctreeRaymarchTrace.frag} and \code{OctreeRaymarchShade.frag} run the
+static octree path. Scene types are registered in
+\code{SceneTypeRegistry::builtins()}; \code{WallDestructionLoader} adds the
+dedicated \fpath{wall-destruction} scene (procedural brick floor + framing
+camera, light preset).
+
+\subsection{SDF composition, materials and existing particle simulation}
+\fpath{src/geometry/sdf/} supplies analytic primitives, CSG and octree
+stamping. \code{makeProceduralBrush(57)} (running-bond masonry) is stamped
+into the floor octree with \code{SimpleBrush} and sampled at render time via
+the existing procedural material/brush map pipeline. The existing GPU droplet
+simulation (\code{ParticlePhysicsSim}) remains a point-particle water system;
+the new destruction rigid bodies use a separate reusable CPU SDF rigid-body
+service supporting orientation, angular inertia, multi-point contacts and
+sleeping.
+
+\section{Gaps addressed by the implementation}
+
+The engine previously lacked: rigid-body orientation/inertia/angular velocity
+and sleeping; a reusable deterministic CPU SDF rigid-body world; dynamic
+broad-phase indexing separate from the static octree; multi-point SDF contact
+manifolds with warm starting, Coulomb friction and restitution; continuous
+sphere-vs-static collision; a procedural running-bond brick wall SDF with
+brick/mortar classification; geometric sphere-in-wall containment; Voronoi
+half-space fracture with SDF fragments; SDF-derived mass, centre of mass and
+inertia; dynamic SDF records consumed by the octree raymarcher; exact
+deterministic checkpoints/seek; and Animation Studio controls/serialization for
+wall, sphere, fracture, physics and visual parameters.
+
+\section{Implemented SDF rigid-body architecture}
+
+The Vulkan-free C++23 module lives under \fpath{src/geometry/physics/}:
+\begin{itemize}
+\item \code{SdfBrickWallSdf} (\fpath{SdfBrickWallSdf.hpp/.cpp}) --- analytic
+  running-bond wall SDF shared with GLSL. It evaluates jittered rounded bricks,
+  deterministic per-brick variation, corner chips, shallow face wear,
+  recessed mortar mortar slab and the outer rounded box, returning brick/mortar
+  classification.
+\item \code{SdfLocalGeometry} --- immutable local SDF definition referenced by
+  ID: sphere, box, intact/cut brick wall, or Voronoi brick-wall fragment
+  (wall parameters, wall-local home offset, retained local half-space planes,
+  static-wall cut box, cylindrical impact-tunnel carve, surface sample cloud).
+\item \code{SdfGeometryLibrary} --- immutable geometry ownership, world/local
+  SDF evaluation and gradients, conservative bounds, surface-sample rebuilds,
+  analytic sphere/box mass/inertia and numerical SDF volume/mass/centre/inertia
+  integration for walls and fragments.
+\item \code{SdfRigidBody} --- unique ID, geometry ID, position, quaternion
+  orientation, linear/angular velocity, mass/inverse mass, centre of mass,
+  local/world inertia and inverse, density, friction/restitution, world AABB,
+  static/kinematic/dynamic state, sleeping timer, collision groups/masks,
+  impulse/force/integration helpers.
+\item \code{SdfBroadPhase} --- deterministic uniform spatial grid over body
+  world AABBs; static and dynamic entries share the grid; queries return
+  sorted unique IDs and \code{computePairs()} returns sorted unique
+  non-static-static candidate pairs.
+\item \code{SdfContactPoint}/\code{SdfContactManifold} --- contact position,
+  normal, penetration, accumulated normal/tangent impulses, warm-start flag,
+  per-pair combined friction/restitution.
+\item \code{SdfCollisionDetector} --- AABB reject, analytic sphere-sphere,
+  sphere-vs-SDF (surface-sample path for cut brick walls), multi-point sample
+  manifolds for non-sphere pairs, conservative-advancement sphere-vs-static
+  cast, geometric sphere-fully-inside test, CPU ray casts and closest point.
+\item \code{SdfContactSolver} --- deterministic sequential-impulse solver with
+  warm-started accumulated impulses, restitution threshold, per-pair Coulomb
+  friction with static/kinetic ratio, angular response and bounded positional
+  correction.
+\item \code{SdfRigidBodyWorld} --- owns geometry library, bodies, broad phase,
+  persistent manifold cache, fixed stepping, sphere-vs-static CCD, solver and
+  sleeping statistics.
+\item \code{SdfWallDestructionSimulation} --- high-level destruction
+  simulation: static wall, floor, dense sphere, containment-only fracture
+  trigger, Voronoi half-space fracture, SDF-derived fragment mass/inertia,
+  impact-momentum transfer, crushed cylindrical impact cavity, static wall cut
+  replacement, dust/chip particles, checkpoints, exact seeking and state hash.
+\end{itemize}
+No mutable globals exist in the physics module; all state is owned by the
+simulation/world objects.
+
+\section{Rigid-body motion and integration}
+
+Each fixed step uses semi-implicit Euler with $\Delta t = 1/120$\,s:
+\begin{align}
+\mathbf{v} &\leftarrow \mathbf{v} + \Delta t\left(\mathbf{g} +
+  \mathbf{F}_{\mathrm{ext}}/m\right),\\
+\boldsymbol{\omega} &\leftarrow \boldsymbol{\omega} + \Delta t\,
+  \mathbf{I}_{w}^{-1}\left(\boldsymbol{\tau}_{\mathrm{ext}} -
+  \boldsymbol{\omega}\times(\mathbf{I}_{w}\boldsymbol{\omega})\right),\\
+\mathbf{x} &\leftarrow \mathbf{x} + \Delta t\,\mathbf{v},\\
+\mathbf{q} &\leftarrow \mathrm{normalize}\!\left(
+  \mathrm{angleAxis}(\|\boldsymbol{\omega}\|\Delta t,
+  \boldsymbol{\omega}/\|\boldsymbol{\omega}\|)\otimes\mathbf{q}\right).
+\end{align}
+World inertia is $\mathbf{I}_w=\mathbf{R}\mathbf{I}_l\mathbf{R}^{T}$ and inverse
+inertia is rotated the same way. Light free-flight damping (0.015/s linear,
+0.035/s angular) removes numerical drift; ground/contact friction and
+restitution provide physical dissipation. Weaker CCD bounce restitution applies
+only above a 0.5\,m/s approach threshold so resting spheres settle instead of
+micro-bouncing. Sleeping bodies skip integration until woken by a moving
+contact neighbour or an explicit impulse.
+
+\section{Mass, centre of mass and inertia from SDF geometry}
+
+For a local SDF solid $\Omega=\{\mathbf{p}:d(\mathbf{p})\le 0\}$ with density
+$\rho$, sphere and box properties are analytic (\code{SdfGeometryLibrary::computeMassProperties});
+for the brick wall and fragments, properties are integrated over a uniform
+deterministic voxel grid (resolution along the longest local bound axis):
+\begin{align}
+V &= \sum_{\mathbf{p}:d(\mathbf{p})\le 0} \Delta V, &
+m &= \rho V, &
+\mathbf{c} &= \frac{1}{V}\sum_{\mathbf{p}:d(\mathbf{p})\le 0}\mathbf{p}\,\Delta V,\\
+\mathbf{I}_c &= \sum_{\mathbf{p}:d(\mathbf{p})\le 0}
+  \left(\|\mathbf{r}\|^2\mathbf{I} -
+  \mathbf{r}\mathbf{r}^{T}\right)\Delta m, &
+\mathbf{r} &= \mathbf{p}-\mathbf{c}.
+\end{align}
+The fragment local frame is moved to its centre of mass, its home centre is
+stored in wall-local coordinates for the shared wall SDF, and its inertia
+tensor is inverted once. Sphere inertia is $\tfrac{2}{5}mr^2$. Fragments
+therefore have shape-dependent COM/inertia rather than point-sphere
+approximations.
+
+\section{Voronoi fracture mathematics}
+
+At the containment-triggered fracture step, the affected wall region is a box
+$\mathcal{B}$ around the impact, clamped to the wall extents:
+\begin{equation}
+\mathcal{B}=[\text{center}-\mathbf{h},\text{center}+\mathbf{h}]
+\quad\text{with}\quad
+h_x=\tfrac12\text{affectedWidth},\ h_y=\tfrac12\text{affectedHeight},\
+h_z=\tfrac12\text{thickness}+0.01.
+\end{equation}
+Deterministic seeds are generated from a per-sequence PRNG seeded by the wall
+and fracture seeds; with probability \code{materialAwareStrength} a seed is
+placed inside a running-bond brick cell (walking rows/columns including the
+running-bond row shift) with deterministic jitter, otherwise uniformly in
+$\mathcal{B}$, and seeds whose centre is not inside the wall solid
+($d_{\mathrm{wall}}(\mathbf{s}) > -1$\,mm) are resampled/rejected. Seed
+positions must also be at least 2\,cm apart. For seeds
+$\mathbf{s}_i,\mathbf{s}_j$ the Voronoi bisector half-space is
+\begin{equation}
+\mathbf{n}_{ij}=\frac{\mathbf{s}_j-\mathbf{s}_i}{\|\mathbf{s}_j-\mathbf{s}_i\|},
+\qquad
+\mathbf{n}_{ij}\cdot\mathbf{p}\le
+\frac{\|\mathbf{s}_j\|^2-\|\mathbf{s}_i\|^2}{2\|\mathbf{s}_j-\mathbf{s}_i\|}.
+\end{equation}
+Each cell retains the six fracture-box planes plus every bisector plane that
+cuts at least one box corner; 24 seeds produced 696 retained planes in the
+default run. A seam gap of 0.6\,mm is subtracted from every cell plane so
+freshly created neighbours do not start in overlapping contact.
+The fragment local SDF is
+\begin{equation}
+d_i(\mathbf{p}) = \max\!\left(
+  d_{\mathrm{wall}}(\mathbf{p}+\mathbf{h}_i),\
+  \max_{k}\left(\mathbf{n}_{ik}\cdot\mathbf{p}-w_{ik}\right),\
+  -\left(\|(\mathbf{p}+\mathbf{h}_i)_{xy}-\mathbf{c}_{xy}\| -
+  r_{\mathrm{tunnel}}\right)\right),
+\end{equation}
+where $\mathbf{h}_i$ is the home centre in wall-local coordinates and the
+last term is the cylindrical wall-normal crushed impact tunnel of radius
+$r_{\mathrm{tunnel}}=1.45\,r_\mathrm{sphere}$
+through the wall thickness. The static wall is replaced by the same wall SDF
+clipped to the complement of $\mathcal{B}$; fragments and remaining wall
+therefore partition the affected wall solid outside the crushed tunnel
+without overlap. Volume integration excludes the same tunnel, and the test
+checks fragment volume summation against the affected solid volume.
+Material-aware brick/mortar classification is preserved on fragment faces and
+in procedural shading; brick variation continues through the shared wall
+function.
+
+\section{SDF-native collision detection}
+
+\subsection{Broad phase}
+\code{SdfBroadPhase} is a deterministic uniform grid over world AABBs (static
+and dynamic bodies share the cell map; broad-phase candidate generation
+ignores static-static pairs). Every step updates changed bounds and produces
+sorted, deduplicated candidate pairs. Last-step pair counts are recorded in
+\code{StepStats}/\code{Stats}.
+
+\subsection{Narrow phase and manifolds}
+\code{SdfCollisionDetector::detectPair} rejects by AABB, then:
+\begin{itemize}
+\item sphere-sphere: analytic distance, one contact;
+\item sphere vs SDF: SDF value and central-difference gradient at the sphere
+  centre; for a cut brick wall, where the CSG complement SDF is not an
+  exterior distance near the open aperture, a 64-direction Fibonacci sphere
+  surface cloud is tested against the actual cut solid so the sphere can pass
+  through the aperture and still collide with the sill/edges;
+\item non-sphere pairs (fragments, cut wall, floor): surface sample clouds from
+  both bodies are evaluated against the other SDF; inside samples produce
+  contact points with world gradient normals and penetration depth; points are
+  spatially deduplicated (up to 6 contacts within 0.025--0.03\,m) and persisted
+  manifold points supply warm-start normal/tangent impulses.
+\end{itemize}
+SDF gradients use central differences in world/local space with a conservative
+step and normal fallback.
+
+\subsection{Continuous collision detection}
+Dynamic spheres perform conservative advancement against static non-wall SDF
+bodies (principally the floor) each fixed step: the SDF separation bounds a
+safe travel distance before contact; the TOI is bisected and the normal
+velocity is cancelled/reflected with restitution only above 0.5\,m/s. The cut
+brick-wall aperture is excluded from this cast and uses the accurate
+surface-sample discrete contacts above. Non-sphere fragments rely on
+multi-point discrete contacts at 120\,Hz.
+
+\section{Rigid-body contact solver}
+
+\code{SdfContactSolver::solve} runs deterministic sequential impulses with
+\code{solverIterations} iterations (default 8). For each contact:
+\begin{enumerate}
+\item normal effective mass includes linear inverse mass and angular terms
+  through $\mathbf{I}^{-1}_w$;
+\item relative velocity at the contact includes body angular velocity;
+  normal impulses accumulate, are clamped non-negative, and warm-start
+  impulses from the previous manifold are applied first;
+\item Baumgarte bias $\beta=0.12$ stabilizes penetration beyond
+  $\text{slop}=0.5\,\text{contactTolerance}$ (default 0.00075\,m), capped at
+  2.5\,m/s; restitution applies when normal approach speed exceeds 0.65\,m/s;
+\item two tangent directions use accumulated impulses clamped by the Coulomb
+  cone $\mu j_n$; per-pair friction is
+  $\sqrt{\mu_{\mathrm{material}A}\mu_{\mathrm{material}B}}$ and the global
+  dynamic/static ratio selects kinetic friction when slip exceeds 0.12\,m/s;
+\item bounded positional correction moves penetrating bodies by 22\% of excess
+  penetration per contact (max 5\,cm per solve) after velocity iterations.
+\end{enumerate}
+Bodies sleep when linear speed $<0.04$\,m/s and angular speed $<0.08$\,rad/s
+continuously for 0.45\,s; sleeping bodies are woken when a neighbouring active
+contact has meaningful approach speed or penetration. Impulses do not
+implicitly reset sleep timers (solver impulses must not prevent sleeping).
+
+\section{Dynamic spatial indexing and static/dynamic integration}
+
+Static geometry is split into:
+\begin{itemize}
+\item the existing static octree/floor rendered by \code{OctreeRaymarchRenderer};
+\item a static SDF wall body in \code{SdfRigidBodyWorld}, intact before
+  fracture and replaced at fracture by the same brick wall with the affected
+  box subtracted (same body ID, cut SDF geometry).
+\end{itemize}
+Dynamic bodies (sphere, Voronoi fragments) live in the rigid-body world and
+\code{SdfBroadPhase}. For rendering, \code{OctreeRaymarchRenderer} keeps a
+separate dynamic SDF list in set-2 bindings 3/4/5:
+\begin{itemize}
+\item binding 3: up to 512 \code{DynamicSdfBodyGpu} records, 192\,B each
+  (12 vec4/uvec4: position/rotation quaternion, world AABB, shape/radius,
+  wall/brick parameters, fragment home/carve, cylindrical carve centre, cut
+  box, seed/plane range/type);
+\item binding 4: up to 8192 local fragment \code{vec4} half-space planes;
+\item binding 5: \code{DynamicSdfParamsGpu} counts (body/plane count).
+\end{itemize}
+One host-visible coherent buffer set per frame in flight is uploaded after the
+slot fence wait by \code{uploadDynamicSdf(frameIndex)}; the trace pass emits a
+\code{HOST_WRITE -> FRAGMENT_SHADER STORAGE_READ} barrier before use. The
+simulation's physics floor box is skipped because the static octree floor
+renders it; intact/cut wall, sphere, fragments and visual dust/chip spheres are
+included. Immutable SDF definitions remain CPU-side parametric; no triangle or
+convex-hull payload is uploaded.
+
+\section{Ray queries and rendering architecture}
+
+\subsection{Primary ray query}
+\code{OctreeRaymarchTrace.frag} runs the existing static octree march, then
+\code{rmDynamicIntersect(ro, rd, 0, staticT, 96, true)} iterates the dynamic
+list: world AABB reject, conservative sphere trace of the local SDF (with
+fragment planes and cylindrical carve), world gradient normal and material
+classification; nearest of static and dynamic wins. The hit record stores
+dynamic hits with \code{meta.z = 3.0} (HIT | DYNAMIC), the dynamic body index
+in the node slot and material code in the brush slot. The trace writes
+\code{gl\_FragDepth} from the combined nearest distance, so depth
+composition with the static scene matches.
+
+\subsection{Shading and secondary rays}
+\code{OctreeRaymarchShade.frag} treats \code{meta.z >= 2.5} as a solid dynamic
+hit and branches to \code{rmShadeDynamicHit()} in
+\fpath{shaders/includes/octree/RaymarchDynamicShade.glsl}; the water pass
+explicitly ignores dynamic records even when the table root 0 is a water
+layer. Dynamic shading evaluates the procedural brick/mortar colours with
+deterministic grain and roughness, a metallic sphere with secondary
+dynamic-SDF reflection plus procedural-sky fallback, and small chip/dust
+shading. It uses the scene light loop (directional/point/Moon), SDF shadows
+through \code{solidShadowTraceRange()} augmented with
+\code{rmDynamicOccluded()} (skipping the shaded body), ambient sky and
+environment reflection. Dynamic bodies are also tested in the one-bounce
+diffuse GI trace (\code{RaymarchGI.glsl}) and the water reflection/refraction
+secondary lobes (\code{RaymarchShadeBody.glsl}); the metal sphere traces a
+secondary dynamic-SDF reflection. Dynamic hits are opaque. The dedicated
+wall-destruction scene keeps the flat octree shader variant: the procedural
+floor still samples generated procedural texture cache layers through the
+BrushMap MSB remap, while avoiding the very slow live-procedural plus
+dynamic-SDF hybrid shader compile (measured at minutes with multi-second
+frames and watchdog risk).
+
+\subsection{Ground, sky, dust and debris}
+\code{WallDestructionLoader} stamps a $30\times3\times30$\,m brick floor slab
+(top at $y=0$, 2\,m leaf cells, brush 57) into the opaque octree layer and
+returns the three-quarter camera pose $(2.7,2.15,6.2)$ yaw $23.5^\circ$,
+pitch $-6.8^\circ$. Sky/atmosphere/post-process are the existing pipeline.
+The simulation emits deterministic fine dust motes (default $64\times
+\text{dustIntensity}=51$ at $0.8$) and secondary chips (28 at
+\text{secondaryDebris}=1.0); the renderer encodes them as small analytic SDF
+spheres (types Dust/Chip) so they are visible in primary rays without a second
+particle renderer. They expire after their deterministic lifetimes and do not
+enter physics contacts or shadow rays. The preset's \code{Wall Key}/%
+\code{Wall Rim} lights are registered, while the per-scene WeatherSystem's
+afternoon time-of-day writes the live sun direction/colour (the final film
+therefore uses the standard afternoon sun lighting over the wall/floor).
+
+\section{Deterministic animation, checkpoints and recording}
+
+\code{SdfWallDestructionSettings} is stored per sequence and serialized as
+\code{"wallDestruction"}; \code{AnimationProject::validate()} validates it.
+\code{AnimationPropertyRegistry::registerBuiltins()} adds the
+\code{SDF Destruction} \code{destruction.*} descriptors. The controller's
+\code{syncWallDestructionRuntime(sequenceIndex, localTime, values)} merges any
+evaluated \code{destruction.*} track overrides over the sequence settings and
+calls \code{MyApp::syncWallDestruction(settings, localTime)} after applying
+tracks in offline frame preparation, interactive preview/apply, sequence
+shots and active-sequence seek. Configuration changes reset the deterministic
+world; time changes seek via whole 120\,Hz fixed steps and checkpoints.
+Temporal sub-samples (\code{prepareSampleState}) never advance physics.
+\code{AnimationStudioWidget} adds the \textbf{Add Wall Destruction} preset
+(4\,s sequence with enabled defaults and push-in camera tracks) and an editable
+SDF Wall Destruction section for wall/sphere/fracture/physics/visual fields.
+Checkpoints every 4 steps capture geometry library, bodies, manifolds, RNG,
+fracture/debris state and IDs; backward seek restores the nearest preceding
+checkpoint and advances. \code{prepareAnimationRenderSession()} resets the
+simulation before every offline render; \code{MyApp::update()} uploads the
+current dynamic SDF snapshot each output frame. No second encoder or animation
+system was introduced.
+
+\section{Performance strategy and measured results}
+
+\begin{itemize}
+\item Static octree table updates remain event-driven; only small dynamic
+  records/planes are uploaded per frame into per-slot mapped buffers.
+\item Broad-phase grid candidate pairs reduce narrow-phase SDF work; sleeping
+  bodies skip integration/contact generation until woken.
+\item GPU ray tests AABB-reject dynamic bodies before local SDF traces and use
+  bounded sphere-trace steps and compact half-space lists.
+\item Geometry is shared/parametric: no per-fragment octrees or per-frame
+  geometry rebuilds.
+\item Offline rendering uses the existing bounded readback ring and encoder
+  worker queue; all 120 frames were captured without drops.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{5.2cm}Y@{}}
+\toprule
+Measurement & Result (default settings on the reference Radeon 680M host) \\
+\midrule
+Timeline & 120 frames at 30/1 FPS = 4.000\,s; 480 fixed 120\,Hz steps (frame 119 = step 476) \\
+Default wall/sphere/fracture & 4$\times$3$\times$0.55\,m wall, brick $0.42\times0.19$, mortar 15\,mm; sphere $r=0.16$\,m, density 11340\,kg/m$^3$, mass 194.6\,kg; 24 seeds, 24 fragments, 696 retained planes; impact fraction 1.0 \\
+Trigger & step 50 (0.4167\,s), after full geometric containment; fracture build 4.7\,ms \\
+Affected / fragment volume & 0.8884\,m$^3$ affected solid (excluding crushed tunnel) / 0.8884\,m$^3$ fragment sum; 1657.0\,kg fragment mass \\
+CPU simulation & 476 fixed steps in 1248.1\,ms (avg 2.621\,ms/step, 381 steps/s); reset 2.92\,ms; 2{,}313{,}190 SDF evals; 34{,}074 contact points; 3{,}408 solver iterations; 325 continuous hits; last-step 56 broad-phase pairs \\
+Settling & 21 of 24 fragments grounded ($y<0.65$\,m), 16 sleeping; sphere rests visible on floor at $(0.34,0.16,1.41)$\,m in front of the wall pile; deterministic state hash \code{aac3222627dd1133} \\
+Rendering path & Maximum graphics quality; flat octree trace/shade with generated procedural texture cache layers for the brick floor; dynamic SDF primary/shadow/GI/water-secondary/metal-reflection paths; 1 sample per output frame \\
+Final offline render & 120 frames 1920$\times$1080 encoded in 156.9\,s render loop (3\,m\,26\,s wall including startup); H.264 High yuv420p, 19.02\,Mb/s, 9{,}510{,}562\,B; validation-clean log \\
+\bottomrule
+\end{tabularx}
+\caption{Measured performance and output facts for the delivered film.}
+\end{table}
+
+\section{Testing and validation}
+
+\code{tests/sdf\_wall\_destruction\_test.cpp} (runner
+\fpath{scripts/test_sdf_wall_destruction.sh}) reports \textbf{952 checks, 0
+failures}: procedural wall SDF sampling/material classification; sphere/box
+mass/inertia and wall numerical integration; isolated rigid-body world
+contact/friction/raycast/closest-point/sleeping; no timestamp fracture (idle
+sphere never fractures); containment-gated fracture; fragment/cut-wall SDF
+checks; Voronoi seeds/planes/volume conservation; derived fragment mass/inertia;
+dust/chip spawning/expiry; 476 steps at frame 119; no floor tunneling;
+fragment settling/sleeping; checkpoint backward seek and replay hash equality
+at 2\,s/3\,s/4\,s; independent reset hash equality; settings validation/content
+hash change/reset.
+
+\code{scripts/test\_wall\_destruction.sh} runs the CPU test then the headless
+GPU Maximum-quality acceptance autotest at 320$\times$180
+(\code{WALL\_DESTRUCTION\_WIDTH/HEIGHT} override): requires validation-clean
+logs, the dedicated Wall Destruction scene, the two-layer procedural brick
+floor octree table, configured simulation, per-sequence
+\code{wallDestruction} JSON, 120 encoded frames, \code{ffprobe}
+resolution/30\,FPS/120 frames/4.0\,s, and differing frame-0 vs frame-110 PNGs.
+It passed at 320$\times$180 and 640$\times$360. The final 1920$\times$1080
+Maximum render passed the same output checks (validation-clean, 120 frames,
+4.000\,s, 30/1 FPS) and produced the film above.
+
+\code{scripts/test\_animation\_studio.sh --cpu} passes with 31 clock checks,
+210 animation-project/model checks (including per-sequence
+\code{wallDestruction} JSON round-trip), 367 command/runtime checks, 15 weather
+checks and 28 offline-manifest checks. The shader build compiles all flat,
+procedural, compressed-flat and compressed variants for trace/shade/water/%
+telemetry; \fpath{make docs} builds the handbook.
+
+\section{Implementation status and limitations}
+
+\begin{enumerate}
+\item \textbf{Delivered:} reusable Vulkan-free SDF rigid-body service, wall/
+  sphere/fragment/dust SDFs, broad phase, SDF contacts, solver, sphere CCD,
+  sleeping, containment fracture, Voronoi cells, SDF-derived mass/inertia,
+  static wall cut, impact-momentum velocities, debris particles, checkpoints,
+  exact seeking and deterministic state hashes.
+\item \textbf{Delivered:} dynamic SDF GPU record/plane/count buffers in the
+  existing octree raymarcher set-2 layout, primary trace/shade, shadows, diffuse
+  GI, water secondary lobes, metal reflection, dedicated Wall Destruction
+  scene/light/camera, Animation Studio per-sequence serialization, properties,
+  widget section/preset and offline render integration.
+\item \textbf{Delivered:} 4.000\,s / 120-frame / 30\,FPS 1920$\times$1080 MP4
+  in Maximum graphics quality at \fpath{output/animations/brick_wall_destruction.mp4},
+  with per-sequence settings in \fpath{output/animations/brick_wall_destruction.vkanim}.
+\item \textbf{Limitations:} the wall-destruction film uses the flat octree
+  shader variant to sample generated procedural floor texture layers rather
+  than the live procedural 3D evaluator (the live procedural + dynamic-SDF
+  hybrid shader compiled too slowly and risked GPU watchdog timeouts); dust
+  and chips are small opaque analytic SDF spheres rather than volumetric
+  translucent particles because the octree primary path is opaque; CCD covers
+  dynamic spheres (fragments use high-rate multi-point discrete contacts);
+  the wall cut leaves a rectangular aperture and a few fragments can rest on
+  its sill; the final film used 1 temporal sample (slight geometric edge
+  aliasing); and the fixed scene's WeatherSystem afternoon palette overrides
+  the Wall Key light direction while retaining the authored light collection.
+\end{enumerate}
+
+\end{document}

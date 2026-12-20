@@ -9,6 +9,7 @@
 #include "src/render/gpu/pipeline/ShaderStage.hpp"
 #include "src/render/gpu/pipeline/PipelinePriority.hpp"
 #include "src/render/gpu/includes/debug/DebugMode.hpp"
+#include "src/geometry/physics/SdfWallDestructionSimulation.hpp"
 
 #include <algorithm>
 #include <array>
@@ -622,26 +623,28 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     DescriptorAllocator descAlloc{app->getDevice(), app};
 
     // Set=2: binding 0 = node table, binding 1 = layer roots, binding 2 =
-    // packed compressed scene table (`SdfCompressionTable`). The node table is
-    // read by the fragment march and written by the payload derive compute
-    // pass, so its stage mask spans both stages; bindings 1/2 are fragment-only.
-    // Binding 2 is always bound (real compressed revision or the zeroed-header
-    // dummy) because the same set-2 layout is shared by the compressed and
-    // non-compressed pipeline variants.
-    VkDescriptorSetLayoutBinding bindings[3]{};
-    for (uint32_t b = 0; b < 3; ++b) {
+    // packed compressed scene table (`SdfCompressionTable`), binding 3 =
+    // dynamic SDF bodies (DynamicSdfBodyGpu), binding 4 = dynamic SDF
+    // fragment half-space planes, binding 5 = dynamic SDF counts. The node
+    // table is read by the fragment march and written by the payload derive
+    // compute pass, so its stage mask spans both stages; the other bindings are
+    // fragment-only. Every binding is always valid (zero-count/host-visible
+    // buffers for the dynamic scene layer) because all pipeline variants share
+    // this layout.
+    VkDescriptorSetLayoutBinding bindings[6]{};
+    for (uint32_t b = 0; b < 6; ++b) {
         bindings[b].binding = b;
         bindings[b].descriptorCount = 1;
         bindings[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     }
     bindings[0].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
-    setLayout_ = descAlloc.createLayout(bindings, 3, 0, nullptr,
+    setLayout_ = descAlloc.createLayout(bindings, 6, 0, nullptr,
                                         "OctreeRaymarchRenderer: set2 layout");
 
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    poolSize.descriptorCount = 3u * RAYMARCH_FRAMES;
+    poolSize.descriptorCount = 6u * RAYMARCH_FRAMES;
     VkDescriptorPool pool = descAlloc.createPool(
         &poolSize, 1, RAYMARCH_FRAMES, 0, "OctreeRaymarchRenderer: pool");
     descAlloc.allocateSets(pool, setLayout_, RAYMARCH_FRAMES, sets_.data(),
@@ -668,6 +671,46 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                              compressedDummy_.buffer, 0,
                              app->getClampedWholeSizeRange(
                                  compressedDummy_.buffer))
+                .flush();
+        }
+    }
+    // Dynamic SDF scene layer buffers: one host-visible coherent slot set per
+    // frame-in-flight (written in update() after that slot's fence wait, then
+    // published by recordTraversalPass's HOST_WRITE -> FRAGMENT barrier). A
+    // zero-count params record makes an inactive layer cost nothing beyond
+    // one bounds test in the shader.
+    createDynamicSdfBuffers(app);
+    for (uint32_t fi = 0; fi < RAYMARCH_FRAMES; ++fi) {
+        const DynamicSdfSlot& slot = dynamicSdfSlots_[fi];
+        if (sets_[fi] != VK_NULL_HANDLE &&
+            slot.bodies.buffer != VK_NULL_HANDLE &&
+            slot.planes.buffer != VK_NULL_HANDLE &&
+            slot.params.buffer != VK_NULL_HANDLE) {
+            DescriptorWriter(app->getDevice())
+                .writeBuffer(sets_[fi], 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                             slot.bodies.buffer, 0,
+                             app->getClampedWholeSizeRange(slot.bodies.buffer))
+                .writeBuffer(sets_[fi], 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                             slot.planes.buffer, 0,
+                             app->getClampedWholeSizeRange(slot.planes.buffer))
+                .writeBuffer(sets_[fi], 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                             slot.params.buffer, 0,
+                             app->getClampedWholeSizeRange(slot.params.buffer))
+                .flush();
+        } else if (sets_[fi] != VK_NULL_HANDLE &&
+                   compressedDummy_.buffer != VK_NULL_HANDLE) {
+            // Degraded fallback: bind the zeroed dummy so descriptors stay
+            // valid; the zero counts prevent any body/plane read.
+            DescriptorWriter(app->getDevice())
+                .writeBuffer(sets_[fi], 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                             compressedDummy_.buffer, 0,
+                             app->getClampedWholeSizeRange(compressedDummy_.buffer))
+                .writeBuffer(sets_[fi], 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                             compressedDummy_.buffer, 0,
+                             app->getClampedWholeSizeRange(compressedDummy_.buffer))
+                .writeBuffer(sets_[fi], 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                             compressedDummy_.buffer, 0,
+                             app->getClampedWholeSizeRange(compressedDummy_.buffer))
                 .flush();
         }
     }
@@ -1884,6 +1927,7 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
             destroyCompressedRevisionBuffers(revision);
         compressedRevisions_.clear();
         destroyCompressedStaging();
+        destroyDynamicSdfBuffers(app);
         if (compressedDummy_.buffer != VK_NULL_HANDLE)
             app->destroyBuffer(compressedDummy_);
         compressedDummy_ = {};
@@ -1934,6 +1978,7 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
         }
     }
     proceduralAsyncState_.reset();
+    dynamicSdfSimulation_ = nullptr;
     asyncInstanceId_ = 0;
     derivePipeline_ = VK_NULL_HANDLE;
     deriveLayout_ = VK_NULL_HANDLE;
@@ -2978,6 +3023,163 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
     return revision;
 }
 
+bool OctreeRaymarchRenderer::createDynamicSdfBuffers(VulkanApp* app) {
+    if (!app) return false;
+    const VkDeviceSize bodyBytes =
+        static_cast<VkDeviceSize>(kDynamicSdfMaxBodies) * sizeof(DynamicSdfBodyGpu);
+    const VkDeviceSize planeBytes =
+        static_cast<VkDeviceSize>(kDynamicSdfMaxPlanes) * sizeof(glm::vec4);
+    const VkDeviceSize paramBytes = sizeof(DynamicSdfParamsGpu);
+    const VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                       VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    bool ok = true;
+    for (uint32_t fi = 0; fi < RAYMARCH_FRAMES; ++fi) {
+        try {
+            DynamicSdfSlot& slot = dynamicSdfSlots_[fi];
+            slot.bodies = app->createBuffer(bodyBytes,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host, true);
+            slot.planes = app->createBuffer(planeBytes,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host, true);
+            slot.params = app->createBuffer(paramBytes,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host, true);
+            if (slot.bodies.buffer == VK_NULL_HANDLE ||
+                slot.planes.buffer == VK_NULL_HANDLE ||
+                slot.params.buffer == VK_NULL_HANDLE ||
+                slot.bodies.mappedData == nullptr ||
+                slot.planes.mappedData == nullptr ||
+                slot.params.mappedData == nullptr) {
+                ok = false;
+                break;
+            }
+        } catch (const std::exception& e) {
+            std::cerr << "[OctreeRaymarchRenderer] dynamic SDF buffer allocation "
+                         "failed: " << e.what() << std::endl;
+            ok = false;
+            break;
+        }
+    }
+    if (!ok) destroyDynamicSdfBuffers(app);
+    return ok;
+}
+
+void OctreeRaymarchRenderer::destroyDynamicSdfBuffers(VulkanApp* app) {
+    if (!app) return;
+    for (DynamicSdfSlot& slot : dynamicSdfSlots_) {
+        if (slot.bodies.buffer != VK_NULL_HANDLE) app->destroyBuffer(slot.bodies);
+        if (slot.planes.buffer != VK_NULL_HANDLE) app->destroyBuffer(slot.planes);
+        if (slot.params.buffer != VK_NULL_HANDLE) app->destroyBuffer(slot.params);
+        slot = DynamicSdfSlot{};
+    }
+}
+
+uint32_t OctreeRaymarchRenderer::dynamicSdfBodyCount(uint32_t frameIndex) const {
+    return dynamicSdfSlots_[frameIndex % RAYMARCH_FRAMES].bodyCount;
+}
+
+uint32_t OctreeRaymarchRenderer::dynamicSdfPlaneCount(uint32_t frameIndex) const {
+    return dynamicSdfSlots_[frameIndex % RAYMARCH_FRAMES].planeCount;
+}
+
+void OctreeRaymarchRenderer::uploadDynamicSdf(uint32_t frameIndex) {
+    if (!app_) return;
+    DynamicSdfSlot& slot = dynamicSdfSlots_[frameIndex % RAYMARCH_FRAMES];
+    if (slot.params.mappedData == nullptr ||
+        slot.bodies.mappedData == nullptr ||
+        slot.planes.mappedData == nullptr) {
+        return;
+    }
+    slot.bodyCount = 0u;
+    slot.planeCount = 0u;
+    DynamicSdfParamsGpu params{};
+    const SdfWallDestructionSimulation* sim = dynamicSdfSimulation_;
+    if (sim && sim->settings().enabled && !sim->world().bodies().empty()) {
+        auto* bodies = static_cast<DynamicSdfBodyGpu*>(slot.bodies.mappedData);
+        auto* planes = static_cast<glm::vec4*>(slot.planes.mappedData);
+        const SdfRigidBodyWorld& world = sim->world();
+        const SdfGeometryLibrary& lib = world.geometryLibrary();
+        uint32_t bodyCount = 0u;
+        uint32_t planeCount = 0u;
+        for (const SdfRigidBody& body : world.bodies()) {
+            if (bodyCount >= kDynamicSdfMaxBodies) break;
+            if (body.id == sim->groundBodyId()) continue; // octree floor renders static ground
+            const SdfLocalGeometry& g = lib.get(body.geometryId);
+            DynamicSdfBodyGpu rec{};
+            rec.posType = glm::vec4(body.position, 0.0f);
+            const glm::quat q = glm::normalize(body.orientation);
+            rec.rot = glm::vec4(q.x, q.y, q.z, q.w);
+            rec.boundsMin = glm::vec4(body.worldBoundsMin, 0.0f);
+            rec.boundsMax = glm::vec4(body.worldBoundsMax, 0.0f);
+            uint32_t type = DynamicSdfBodyGpu::kSphere;
+            if (g.type == SdfLocalShapeType::Sphere) {
+                type = DynamicSdfBodyGpu::kSphere;
+                rec.shape.x = g.radius;
+            } else if (g.type == SdfLocalShapeType::Box) {
+                type = DynamicSdfBodyGpu::kBox;
+                rec.shape = glm::vec4(0.0f, g.halfExtents.x, g.halfExtents.y,
+                                      g.halfExtents.z);
+            } else {
+                type = g.type == SdfLocalShapeType::BrickWall
+                    ? DynamicSdfBodyGpu::kBrickWall
+                    : DynamicSdfBodyGpu::kBrickWallFragment;
+                const SdfWallDestructionSettings::Wall& wall = g.wall;
+                rec.wall0 = glm::vec4(wall.width, wall.height, wall.thickness,
+                                      wall.brickWidth);
+                rec.wall1 = glm::vec4(wall.brickHeight, wall.mortar,
+                                      wall.mortarRecess, wall.irregularity);
+                rec.home = glm::vec4(g.homeCenter,
+                                     g.carveEnabled ? g.carveRadius : 0.0f);
+                rec.carveCenter = glm::vec4(g.carveCenterWall,
+                                            g.carveEnabled ? 1.0f : 0.0f);
+                rec.cutMin = glm::vec4(g.cutMin, g.cutEnabled ? 1.0f : 0.0f);
+                rec.cutMax = glm::vec4(g.cutMax, 0.0f);
+                uint32_t planeStart = 0u;
+                uint32_t planeCountForBody = 0u;
+                if (g.type == SdfLocalShapeType::BrickWallFragment &&
+                    !g.planes.empty() && planeCount < kDynamicSdfMaxPlanes) {
+                    planeStart = planeCount;
+                    const uint32_t room = kDynamicSdfMaxPlanes - planeCount;
+                    planeCountForBody = static_cast<uint32_t>(
+                        std::min<size_t>(g.planes.size(), room));
+                    for (uint32_t p = 0; p < planeCountForBody; ++p)
+                        planes[planeCount++] = g.planes[p];
+                }
+                rec.meta = glm::uvec4(wall.seed, planeStart, planeCountForBody,
+                                      type);
+            }
+            if (g.type == SdfLocalShapeType::Sphere ||
+                g.type == SdfLocalShapeType::Box) {
+                rec.meta = glm::uvec4(0u, 0u, 0u, type);
+            }
+            bodies[bodyCount++] = rec;
+        }
+        // Debris particles rendered as small analytic SDF spheres (chips are
+        // type 4 stone, dust puffs type 5). They are visual-only dynamic SDF
+        // records, never part of the physics contact world.
+        for (const SdfDebrisParticle& p : sim->debrisParticles()) {
+            if (!p.active || bodyCount >= kDynamicSdfMaxBodies) continue;
+            if (!sim->settings().visual.debrisEnabled && p.kind == 1u) continue;
+            if (!sim->settings().visual.dustEnabled && p.kind == 0u) continue;
+            DynamicSdfBodyGpu rec{};
+            rec.posType = glm::vec4(p.position, 0.0f);
+            rec.rot = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+            const glm::vec3 r(p.radius * 1.05f);
+            rec.boundsMin = glm::vec4(p.position - r, 0.0f);
+            rec.boundsMax = glm::vec4(p.position + r, 0.0f);
+            rec.shape = glm::vec4(p.radius, 0.0f, 0.0f, 0.0f);
+            uint32_t seedBits = 0u;
+            std::memcpy(&seedBits, &p.seed, sizeof(seedBits));
+            rec.meta = glm::uvec4(seedBits, 0u, 0u,
+                p.kind == 0u ? DynamicSdfBodyGpu::kDust
+                             : DynamicSdfBodyGpu::kChip);
+            bodies[bodyCount++] = rec;
+        }
+        slot.bodyCount = bodyCount;
+        slot.planeCount = planeCount;
+        params.counts = glm::uvec4(bodyCount, planeCount, 0u, 0u);
+    }
+    std::memcpy(slot.params.mappedData, &params, sizeof(params));
+}
+
 void OctreeRaymarchRenderer::upload(uint32_t frameIndex, const OctreeRaymarchTable& table) {
     if (!app_) return;
     const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
@@ -3811,6 +4013,22 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
         cacheClearDep.memoryBarrierCount = 1;
         cacheClearDep.pMemoryBarriers = &cacheClearBarrier;
         vkCmdPipelineBarrier2(cmd, &cacheClearDep);
+    }
+
+    // Publish this slot's dynamic SDF host-visible buffer writes (written
+    // in MyApp::update after the slot fence wait) before the fragment trace.
+    {
+        VkMemoryBarrier2 hostBarrier{};
+        hostBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        hostBarrier.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+        hostBarrier.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
+        hostBarrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        hostBarrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+        VkDependencyInfo hostDep{};
+        hostDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        hostDep.memoryBarrierCount = 1;
+        hostDep.pMemoryBarriers = &hostBarrier;
+        vkCmdPipelineBarrier2(cmd, &hostDep);
     }
 
     // ── 1. Hit-record images into attachment layout ──

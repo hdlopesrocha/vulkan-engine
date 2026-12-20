@@ -107,11 +107,27 @@ vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao) {
         uint hitNode;
         vec3 hitNormal;
         uint hitRootDummy = 0u;
-        if (!rmMarchIndirectRay(origin, dir, distance, steps, giWeight,
-                                RV_CLASS_GI, 0.0, true, false,
-                                hitPos, hitNode, hitRootDummy, hitNormal)) {
+        const bool staticHit = rmMarchIndirectRay(
+            origin, dir, distance, steps, giWeight, RV_CLASS_GI, 0.0, true,
+            false, hitPos, hitNode, hitRootDummy, hitNormal);
+        const float staticT = staticHit ? dot(hitPos - origin, dir) : distance;
+        const RmDynHit dynGi = rmDynamicIntersect(
+            origin, dir, 0.0, staticT, 48, false);
+        if (dynGi.hit && dynGi.t < staticT) {
+            vec3 dn = normalize(dynGi.normal);
+            if (dot(dn, dir) > 0.0) dn = -dn;
+            vec3 dynAlb = rmDynamicAlbedoAt(dynGi.body,
+                                            origin + dir * dynGi.t);
+            float dNdl = max(dot(dn, toSun), 0.0);
+            sum += dynAlb * (ubo.lightColor * dNdl + vec3(0.12, 0.12, 0.12));
+            if (ubo.moonLight.directionEnabled.w > 0.5) {
+                vec3 toMoon = -normalize(ubo.moonLight.directionEnabled.xyz);
+                sum += dynAlb * ubo.moonLight.colorShadow.rgb *
+                       max(dot(dn, toMoon), 0.0);
+            }
             continue;
         }
+        if (!staticHit) continue;
         int hitBrush = rmCachedBrush(hitNode);
         if (!brushIsValid(hitBrush)) continue;
 

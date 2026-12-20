@@ -51,6 +51,7 @@ layout(location = 1) out vec4 outHitNormalNode; // xyz = geometric normal, w = n
 layout(location = 2) out vec4 outHitMeta;      // x = root, y = material, z = flags, w = march iterations
 
 const float RM_HIT_RECORD_FLAG_HIT = 1.0;
+const float RM_HIT_RECORD_FLAG_DYNAMIC_HIT = 3.0;
 
 void main() {
     vec2 extent = max(pc.viewport.xy, vec2(1.0));
@@ -62,14 +63,31 @@ void main() {
     vec3 ro = ubo.viewPosition;
     vec3 rd = normalize(farPoint.xyz / farPoint.w - ro);
 
-    float nearestT;
-    uint nearestNode;
-    uint nearestRoot;
-    int nearestBrush;
-    vec3 nearestNormal;
-    if (!rmTraversePrimary(ro, rd, nearestT, nearestNode, nearestRoot,
-                           nearestBrush, nearestNormal))
+    float nearestT = 1.0e30;
+    uint nearestNode = 0u;
+    uint nearestRoot = 0u;
+    int nearestBrush = RAYMARCH_DISCARD_BRUSH;
+    vec3 nearestNormal = vec3(0.0);
+    const bool staticHit = rmTraversePrimary(ro, rd, nearestT, nearestNode,
+                                             nearestRoot, nearestBrush,
+                                             nearestNormal);
+    // Dynamic SDF scene layer: query the separate analytic SDF body list for
+    // any closer hit; the nearest of static octree + dynamic wins.
+    const RmDynHit dynHit = rmDynamicIntersect(
+        ro, rd, 0.0, staticHit ? nearestT : 1.0e30, 96, true);
+    const bool dynamicHit = dynHit.hit && (!staticHit || dynHit.t < nearestT);
+    if (!staticHit && !dynamicHit)
         discard;
+    float recordFlags = RM_HIT_RECORD_FLAG_HIT;
+    if (dynamicHit) {
+        nearestT = dynHit.t;
+        nearestNode = dynHit.body;
+        nearestRoot = 0u;
+        nearestBrush = dynHit.material;
+        nearestNormal = dynHit.normal;
+        recordFlags = RM_HIT_RECORD_FLAG_DYNAMIC_HIT;
+        rmDebugIterations = 0;
+    }
 
     vec3 hitPos = ro + rd * nearestT;
     // Same depth expression and clamp as the single-pass shader: pass 2 must
@@ -91,5 +109,5 @@ void main() {
     outHitPosT = vec4(hitPos, nearestT);
     outHitNormalNode = vec4(nearestNormal, float(nearestNode));
     outHitMeta = vec4(float(nearestRoot), float(nearestBrush),
-                      RM_HIT_RECORD_FLAG_HIT, float(rmDebugIterations));
+                      recordFlags, float(rmDebugIterations));
 }

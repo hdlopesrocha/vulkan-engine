@@ -590,13 +590,37 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
                 bool lobeHit = rmMarchSolidRoots(
                     lobeOrigin, lobeDir, lobeBudget, lobeClass, trialWeight,
                     tStart, hitRoot, hitNode, hitT, hitBrush, hitNormal);
-                if (!lobeHit) break;
-                vec3 lobePos = lobeOrigin + lobeDir * hitT;
-                // The compact secondary shading uses the same contribution
-                // inputs as the full solid body for its shadow-ray weight.
-                rmLayerRemainingT = trialWeight;
-                vec4 shaded = rmShadeSolidHit(hitRoot, hitNode, hitBrush,
-                                              lobePos, lobeDir, hitNormal);
+                // Secondary dynamic SDF layer: the water reflection/refraction
+                // lobes see the same dynamic bodies as the primary ray (nearest
+                // of static octree + dynamic SDF wins).
+                const RmDynHit lobeDyn = rmDynamicIntersect(
+                    lobeOrigin, lobeDir, 0.0, lobeHit ? hitT : 1.0e30, 48,
+                    false);
+                const bool useDyn = lobeDyn.hit &&
+                                    (!lobeHit || lobeDyn.t < hitT);
+                if (!lobeHit && !useDyn) break;
+                vec3 lobePos;
+                vec4 shaded;
+                if (useDyn) {
+                    hitT = lobeDyn.t;
+                    lobePos = lobeOrigin + lobeDir * hitT;
+                    vec3 dn = normalize(lobeDyn.normal);
+                    if (dot(dn, lobeDir) > 0.0) dn = -dn;
+                    vec3 dynAlbedo = rmDynamicAlbedoAt(
+                        lobeDyn.body, lobePos);
+                    float ndlDyn = max(dot(dn, toSun), 0.0);
+                    vec3 dynCol = dynAlbedo *
+                        (ubo.lightColor * ndlDyn * 0.82 +
+                         vec3(0.14, 0.13, 0.12));
+                    shaded = vec4(dynCol, 1.0);
+                } else {
+                    lobePos = lobeOrigin + lobeDir * hitT;
+                    // The compact secondary shading uses the same contribution
+                    // inputs as the full solid body for its shadow-ray weight.
+                    rmLayerRemainingT = trialWeight;
+                    shaded = rmShadeSolidHit(hitRoot, hitNode, hitBrush,
+                                             lobePos, lobeDir, hitNormal);
+                }
                 float alpha = rvmEnabled() ? clamp(shaded.a, 0.0, 1.0) : 1.0;
                 vec3 layerCol = shaded.rgb;
                 if (!isReflection) {

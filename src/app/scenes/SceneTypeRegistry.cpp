@@ -21,6 +21,7 @@
 #include "src/world/scenes/SdfMaterialTestLoader.hpp"
 #include "src/world/scenes/RealismTestLoader.hpp"
 #include "src/world/scenes/ProceduralTextureLabLoader.hpp"
+#include "src/world/scenes/WallDestructionLoader.hpp"
 
 namespace scene {
 
@@ -339,6 +340,23 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         },
         [](const LoadOptions&) {
             RealismTestLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+        false,
+        false,
+    });
+
+    registry.add(SceneType{
+        kWallDestructionType,
+        "Wall Destruction",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<WallDestructionLoader>();
+        },
+        [](const LoadOptions&) {
+            WallDestructionLoader loader;
             return loader.cameraPose();
         },
         false,

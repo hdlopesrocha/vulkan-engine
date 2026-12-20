@@ -372,6 +372,14 @@ void testProjectSerializationAndSequences() {
 
     AnimationSequence& s2 = project.addSequence("Close-up");
     s2.durationSeconds = 4.0;
+    s2.wallDestruction.enabled = true;
+    s2.wallDestruction.wall.width = 4.5f;
+    s2.wallDestruction.wall.seed = 77u;
+    s2.wallDestruction.sphere.radius = 0.17f;
+    s2.wallDestruction.fracture.seedCount = 19;
+    s2.wallDestruction.fracture.randomSeed = 1234u;
+    s2.wallDestruction.physics.solverIterations = 11;
+    s2.wallDestruction.visual.dustIntensity = 0.65f;
     s2.transition.type = SequenceTransition::Type::CrossFade;
     s2.transition.durationSeconds = 0.75;
     AnimationTrack& fov = s2.ensureTrack("camera.fov");
@@ -448,6 +456,22 @@ void testProjectSerializationAndSequences() {
           "encoder settings round-trip");
     check(loaded.renderSettings.cacheEnabled, "cache flag round-trip");
     check(loaded.sequences.size() == 2, "sequence count round-trip");
+    check(!loaded.sequences[0].wallDestruction.enabled,
+          "per-sequence wall destruction defaults disabled");
+    check(loaded.sequences[1].wallDestruction.enabled,
+          "per-sequence wall destruction enabled flag round-trip");
+    checkNear(loaded.sequences[1].wallDestruction.wall.width, 4.5f, 1e-4f,
+              "per-sequence wall width round-trip");
+    check(loaded.sequences[1].wallDestruction.wall.seed == 77u,
+          "per-sequence wall brick seed round-trip");
+    checkNear(loaded.sequences[1].wallDestruction.sphere.radius, 0.17f, 1e-5f,
+              "per-sequence sphere radius round-trip");
+    check(loaded.sequences[1].wallDestruction.fracture.seedCount == 19 &&
+          loaded.sequences[1].wallDestruction.fracture.randomSeed == 1234u,
+          "per-sequence Voronoi fracture controls round-trip");
+    check(loaded.sequences[1].wallDestruction.physics.solverIterations == 11 &&
+          std::fabs(loaded.sequences[1].wallDestruction.visual.dustIntensity - 0.65f) < 1e-4f,
+          "per-sequence physics/visual destruction controls round-trip");
     check(loaded.activeSequenceIndex == 1, "active sequence round-trip");
     if (loaded.sequences.size() == 2) {
         const AnimationSequence& l1 = loaded.sequences[0];

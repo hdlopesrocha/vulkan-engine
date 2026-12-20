@@ -206,4 +206,36 @@ void AnimationPropertyRegistry::registerBuiltins() {
         AnimationValueType::Int, InterpolationMode::Constant, true, 1.0f, 8.0f);
     add("effects.particles.substeps", "Simulation Substeps", "Effects",
         AnimationValueType::Int, InterpolationMode::Constant, true, 1.0f, 8.0f);
+
+    // ── SDF wall destruction (per-sequence physics/fracture controls) ───
+    add("destruction.enabled", "Wall Destruction Enabled", "SDF Destruction",
+        AnimationValueType::Bool, InterpolationMode::Constant);
+    add("destruction.gravity", "Gravity (m/s^2)", "SDF Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 50.0f);
+    add("destruction.solverIterations", "Solver Iterations", "SDF Destruction",
+        AnimationValueType::Int, InterpolationMode::Constant, true, 1.0f, 32.0f);
+    add("destruction.restitution", "Restitution", "SDF Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("destruction.staticFriction", "Static Friction", "SDF Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.5f);
+    add("destruction.dynamicFriction", "Dynamic Friction", "SDF Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.5f);
+    add("destruction.seedCount", "Voronoi Seed Count", "SDF Destruction",
+        AnimationValueType::Int, InterpolationMode::Constant, true, 4.0f, 128.0f);
+    add("destruction.randomSeed", "Fracture Random Seed", "SDF Destruction",
+        AnimationValueType::Int, InterpolationMode::Constant, true, 0.0f, 4294967295.0f);
+    add("destruction.impactFraction", "Impact Momentum Transfer", "SDF Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 2.0f);
+    add("destruction.affectedWidth", "Fracture Width (m)", "SDF Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.2f, 20.0f);
+    add("destruction.affectedHeight", "Fracture Height (m)", "SDF Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.2f, 12.0f);
+    add("destruction.dustIntensity", "Dust Intensity", "SDF Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 2.0f);
+    add("destruction.debrisAmount", "Secondary Debris", "SDF Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 2.0f);
+    add("destruction.sphereRadius", "Projectile Radius (m)", "SDF Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.03f, 1.0f);
+    add("destruction.sphereSpeed", "Projectile Forward Speed (m/s)", "SDF Destruction",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 60.0f);
 }
