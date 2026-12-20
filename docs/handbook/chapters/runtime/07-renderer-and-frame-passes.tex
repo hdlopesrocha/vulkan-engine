@@ -232,7 +232,14 @@ prepares the buffers for the new slot; the task then signals \code{tlCull@v}.
 \code{SkyRenderer} renders an equirectangular probe into a per-frame target at
 2048x1024. The probe is view-independent only while clouds are disabled (the
 equirect shader reads the shared sky uniform and light direction, not the
-camera), so cloudless frames with aurora off are cached. The cache signature is
+camera), so cloudless frames with aurora off are cached. The probe reads the
+frame's scene \code{UniformObject} (set 0 binding 0) read-only and never
+uploads a sky-specific copy into the shared per-frame
+\code{mainUniformBuffers[]} slot: the probe is recorded asynchronously on the
+sky queue while the main pass shades the same frame, so such an upload races
+the main pass (a sky copy that zeroed \code{farPlane}, \code{nearPlane} and
+\code{tessellationEnabled} intermittently collapsed the SDF shadow range to
+1~m and dropped cast shadows and terrain displacement). The cache signature is
 an FNV-1a hash of the actual \code{SkyUniform} bytes (zeroing
 \code{invScreenSize} and \code{auroraFrame}) plus camera position, light
 direction/elevation/colour and debug mode, encoded as 8 floats in the existing

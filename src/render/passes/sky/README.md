@@ -32,7 +32,13 @@ Sky, cloud and atmosphere pass. `SkyRenderer` draws a procedural sky with volume
 - The composite uses the probe as the background and the water/solid shading
   samples it as the environment fallback for reflection misses.
 - The on-screen sky is a fullscreen draw inside the solid color pass; the probe
-  is recorded on the sky queue in parallel with the solid pass.
+  is recorded on the sky queue in parallel with the solid pass. The equirect
+  shader reads the frame's scene UBO (set 0 binding 0) read-only; `renderOffscreen()`
+  never uploads a sky-specific copy into the shared per-frame
+  `mainUniformBuffers[]` slot. That UBO is live in the main pass at the same
+  time, and an upload from the async sky task raced it (clearing `farPlane` and
+  `tessellationEnabled`, which intermittently collapsed the SDF shadow distance
+  to 1 m and disabled terrain displacement).
 - Sky, cloud and atmosphere parameters share the `SkyUniform` block at set 0
   binding 6; the all-sky photograph is binding 29, the lunar
   albedo/normal/packed-surface maps are bindings 30/31/32 and the 3-layer

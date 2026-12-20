@@ -70,8 +70,7 @@ public:
 
     // Render the sky to its own offscreen color attachment
     void renderOffscreen(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex,
-                         VkDescriptorSet descriptorSet, Buffer &uniformBuffer,
-                         const UniformObject &ubo);
+                         VkDescriptorSet descriptorSet);
 
     // Access offscreen sky color view for sampling
     VkImageView getSkyView(uint32_t frameIndex) const {

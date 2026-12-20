@@ -162,7 +162,12 @@ sphere mesh. The on-screen sky is recorded into the solid colour/depth scope,
 while an equirectangular probe is rendered on the sky queue into a
 2048 by 1024 colour target per frame in flight. The probe is used as the
 composite background and as the environment fallback for water and solid
-reflection misses, so reflections and the visible sky share one model.
+reflection misses, so reflections and the visible sky share one model. The
+probe reads the frame's scene \code{UniformObject} read-only while the main
+pass shades the same frame and never uploads a sky-specific copy into the
+shared per-frame main UBO; overwriting it from the async sky task races the
+main pass and clears fields such as \code{farPlane} and
+\code{tessellationEnabled}.
 
 The probe is cached by a sky input signature (192 floats covering Sun,
 appearance/illusion/refraction/halo/Moonlight, atmosphere, clouds, stars and

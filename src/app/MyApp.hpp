@@ -5144,7 +5144,7 @@ public:
                     this->sceneRenderer->setCmdState(&taskState);
                     if (this->sceneRenderer->skyRenderer)
                         this->sceneRenderer->skyRenderer->renderOffscreen(this, skyCmd, frameIdx,
-                            getMainDescriptorSet(), this->sceneRenderer->mainUniformBuffers[frameIdx], this->uboStatic);
+                            getMainDescriptorSet());
                     this->sceneRenderer->setCmdState(&this->sceneRenderer->frameCmdState);
                     // Wait for this frame's aurora compute (tlAurora@v) before
                     // the equirect sky probe samples the aurora texture array.

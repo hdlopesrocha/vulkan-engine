@@ -1086,19 +1086,20 @@ void SkyRenderer::destroyOffscreenTargets(VulkanApp* app) {
 }
 
 void SkyRenderer::renderOffscreen(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex,
-                                   VkDescriptorSet descriptorSet, Buffer &uniformBuffer,
-                                   const UniformObject &ubo) {
+                                   VkDescriptorSet descriptorSet) {
     if (frameIndex >= skyColorImages.size() || skyColorImageViews[frameIndex] == VK_NULL_HANDLE)
         return;
     if (skyEquirectPipeline == VK_NULL_HANDLE || skyEquirectPipelineLayout == VK_NULL_HANDLE)
         return;
 
-    // Update UBO so sky reads current lightDir, skyParams, etc.
-    UniformObject skyUbo = ubo;
-    skyUbo.tessellationEnabled = 0u;
-    skyUbo.nearPlane = 0.0f;
-    skyUbo.farPlane = 0.0f;
-    app->updateUniformBuffer(uniformBuffer, &skyUbo, sizeof(UniformObject));
+    // The equirect shader reads only lightDirection, lightElevation,
+    // lightColor, viewPosition and debugMode from the bound scene UBO (set 0
+    // binding 0). It runs asynchronously on the sky queue while the main
+    // command buffer shades the same frame, so it must read that UBO
+    // read-only: never overwrite the shared per-frame mainUniformBuffer with a
+    // sky-specific copy here. Doing so raced the main pass and clobbered
+    // farPlane/nearPlane/tessellationEnabled mid-frame (farPlane=0 collapsed
+    // the SDF shadow ray bound to 1 m, dropping cast shadows).
 
     // Guard against invalid image handles (pre-existing RADV issue)
     if (skyColorImages[frameIndex] == VK_NULL_HANDLE) return;

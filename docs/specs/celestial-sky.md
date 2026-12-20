@@ -200,6 +200,13 @@ of them re-renders the environment map. Because the probe is a ring of
 over the next frames (never just one slot), so post-process fog and reflections
 always sample a map that matches the current frame's sky state.
 
+The probe records asynchronously on the sky queue while the main pass shades the
+same frame. It reads the frame's scene `UniformObject` (set 0 binding 0)
+read-only and must not upload a sky-specific copy into the shared per-frame
+main UBO: doing so races the main pass and can zero `farPlane`, `nearPlane` and
+`tessellationEnabled` mid-frame (collapsing the SDF shadow range and terrain
+displacement).
+
 ## Tests
 
 * `scripts/test_sky_celestial.sh` captures day/night frames and asserts the
