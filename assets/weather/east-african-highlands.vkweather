@@ -1,0 +1,1456 @@
+{
+  "format": "vulkan-weather",
+  "version": 1,
+  "metadata": {
+    "id": "east-african-highlands",
+    "name": "East African Highlands Climate",
+    "description": "Mild tropical highland climate with two rainy seasons, moderate temperatures and highland humidity.",
+    "classification": {
+      "system": "Koppen-Geiger",
+      "codes": [
+        "Cwb"
+      ],
+      "regions": [
+        "Ethiopian Highlands",
+        "Kenya Highlands",
+        "Rwanda",
+        "Northern Tanzania"
+      ]
+    },
+    "latitudeDeg": -1.3,
+    "longitudeDeg": 36.8,
+    "elevationMeters": 1750.0,
+    "hemisphere": "Southern",
+    "annualTemperatureRangeC": {
+      "min": 16.0,
+      "max": 22.0
+    },
+    "annualPrecipitationMm": {
+      "min": 700,
+      "max": 1500
+    },
+    "humidityCharacteristics": "Mild humid highland air with two wet seasons and cooler nights.",
+    "characteristics": "East African highlands; mild temperatures year-round, bimodal rainy seasons, morning fog and low aurora suitability."
+  },
+  "climate": {
+    "monthly": [
+      {
+        "month": 1,
+        "averageTemperatureC": 18.5,
+        "minTemperatureC": 14.0,
+        "maxTemperatureC": 26.0,
+        "precipitationMm": 45,
+        "rainyDays": 6,
+        "relativeHumidity": 0.68,
+        "cloudCoverage": 0.48,
+        "windSpeedMps": 3.8,
+        "windDirectionDeg": 85.0,
+        "stormProbability": 0.1,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 13
+      },
+      {
+        "month": 2,
+        "averageTemperatureC": 19.5,
+        "minTemperatureC": 15.0,
+        "maxTemperatureC": 27.0,
+        "precipitationMm": 50,
+        "rainyDays": 6,
+        "relativeHumidity": 0.66,
+        "cloudCoverage": 0.46,
+        "windSpeedMps": 3.8,
+        "windDirectionDeg": 85.0,
+        "stormProbability": 0.1,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 13
+      },
+      {
+        "month": 3,
+        "averageTemperatureC": 20.0,
+        "minTemperatureC": 15.5,
+        "maxTemperatureC": 27.5,
+        "precipitationMm": 105,
+        "rainyDays": 10,
+        "relativeHumidity": 0.7,
+        "cloudCoverage": 0.54,
+        "windSpeedMps": 3.8,
+        "windDirectionDeg": 90.0,
+        "stormProbability": 0.14,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 12
+      },
+      {
+        "month": 4,
+        "averageTemperatureC": 19.5,
+        "minTemperatureC": 15.0,
+        "maxTemperatureC": 27.0,
+        "precipitationMm": 180,
+        "rainyDays": 16,
+        "relativeHumidity": 0.76,
+        "cloudCoverage": 0.66,
+        "windSpeedMps": 3.5,
+        "windDirectionDeg": 95.0,
+        "stormProbability": 0.18,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 10
+      },
+      {
+        "month": 5,
+        "averageTemperatureC": 18.5,
+        "minTemperatureC": 14.0,
+        "maxTemperatureC": 26.0,
+        "precipitationMm": 140,
+        "rainyDays": 12,
+        "relativeHumidity": 0.76,
+        "cloudCoverage": 0.64,
+        "windSpeedMps": 3.4,
+        "windDirectionDeg": 100.0,
+        "stormProbability": 0.16,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 10
+      },
+      {
+        "month": 6,
+        "averageTemperatureC": 17.5,
+        "minTemperatureC": 13.0,
+        "maxTemperatureC": 25.0,
+        "precipitationMm": 35,
+        "rainyDays": 4,
+        "relativeHumidity": 0.68,
+        "cloudCoverage": 0.48,
+        "windSpeedMps": 3.6,
+        "windDirectionDeg": 110.0,
+        "stormProbability": 0.08,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 12
+      },
+      {
+        "month": 7,
+        "averageTemperatureC": 16.5,
+        "minTemperatureC": 12.0,
+        "maxTemperatureC": 24.0,
+        "precipitationMm": 15,
+        "rainyDays": 2,
+        "relativeHumidity": 0.64,
+        "cloudCoverage": 0.4,
+        "windSpeedMps": 4.0,
+        "windDirectionDeg": 120.0,
+        "stormProbability": 0.06,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 14
+      },
+      {
+        "month": 8,
+        "averageTemperatureC": 17.0,
+        "minTemperatureC": 12.5,
+        "maxTemperatureC": 24.5,
+        "precipitationMm": 20,
+        "rainyDays": 3,
+        "relativeHumidity": 0.64,
+        "cloudCoverage": 0.4,
+        "windSpeedMps": 4.2,
+        "windDirectionDeg": 120.0,
+        "stormProbability": 0.06,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 14
+      },
+      {
+        "month": 9,
+        "averageTemperatureC": 18.5,
+        "minTemperatureC": 14.0,
+        "maxTemperatureC": 26.0,
+        "precipitationMm": 35,
+        "rainyDays": 4,
+        "relativeHumidity": 0.66,
+        "cloudCoverage": 0.44,
+        "windSpeedMps": 4.2,
+        "windDirectionDeg": 115.0,
+        "stormProbability": 0.08,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 13
+      },
+      {
+        "month": 10,
+        "averageTemperatureC": 19.5,
+        "minTemperatureC": 15.0,
+        "maxTemperatureC": 27.0,
+        "precipitationMm": 120,
+        "rainyDays": 12,
+        "relativeHumidity": 0.72,
+        "cloudCoverage": 0.56,
+        "windSpeedMps": 4.0,
+        "windDirectionDeg": 100.0,
+        "stormProbability": 0.14,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 12
+      },
+      {
+        "month": 11,
+        "averageTemperatureC": 18.5,
+        "minTemperatureC": 14.0,
+        "maxTemperatureC": 26.0,
+        "precipitationMm": 170,
+        "rainyDays": 16,
+        "relativeHumidity": 0.76,
+        "cloudCoverage": 0.66,
+        "windSpeedMps": 3.8,
+        "windDirectionDeg": 90.0,
+        "stormProbability": 0.16,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 11
+      },
+      {
+        "month": 12,
+        "averageTemperatureC": 18.0,
+        "minTemperatureC": 13.5,
+        "maxTemperatureC": 25.5,
+        "precipitationMm": 70,
+        "rainyDays": 8,
+        "relativeHumidity": 0.72,
+        "cloudCoverage": 0.58,
+        "windSpeedMps": 3.8,
+        "windDirectionDeg": 85.0,
+        "stormProbability": 0.12,
+        "snowProbability": 0.0,
+        "frostProbability": 0.0,
+        "visibilityKm": 12
+      }
+    ]
+  },
+  "calendar": {
+    "defaultYear": 2026,
+    "defaultMonth": 6,
+    "defaultDay": 21,
+    "defaultHour": 12.0,
+    "seasonalPhases": [
+      {
+        "name": "Long Dry Season",
+        "type": "Dry",
+        "startMonth": 12,
+        "startDay": 1,
+        "endMonth": 2,
+        "endDay": 28,
+        "palette": "Long Dry Season",
+        "temperatureOffsetC": 0.0,
+        "precipitationMultiplier": 0.7,
+        "humidityOffset": -0.05,
+        "cloudOffset": -0.08,
+        "windScale": 1.0,
+        "phaseTransitionDays": 10.0,
+        "eventProbabilityScale": 0.9,
+        "weatherDistribution": {
+          "presets": {
+            "Clear": 0.4,
+            "Partly Cloudy": 0.34,
+            "Overcast": 0.14,
+            "Rain": 0.06,
+            "Storm": 0.01,
+            "Fog": 0.04,
+            "Snow": 0.01
+          },
+          "minDurationMinutes": 40,
+          "maxDurationMinutes": 220,
+          "changeProbability": 0.72,
+          "transitionSeconds": 2.0,
+          "rainIntensityRange": [
+            0.15,
+            0.9
+          ],
+          "snowIntensityRange": [
+            0.1,
+            0.4
+          ],
+          "windGustStrength": 0.9,
+          "humidityChange": 0.08,
+          "temperatureVariationC": 1.8
+        }
+      },
+      {
+        "name": "Long Rains",
+        "type": "Wet",
+        "startMonth": 3,
+        "startDay": 1,
+        "endMonth": 5,
+        "endDay": 31,
+        "palette": "Long Rains",
+        "temperatureOffsetC": 0.0,
+        "precipitationMultiplier": 1.25,
+        "humidityOffset": 0.05,
+        "cloudOffset": 0.06,
+        "windScale": 1.0,
+        "phaseTransitionDays": 10.0,
+        "eventProbabilityScale": 1.0,
+        "weatherDistribution": {
+          "presets": {
+            "Clear": 0.12,
+            "Partly Cloudy": 0.24,
+            "Overcast": 0.22,
+            "Rain": 0.3,
+            "Storm": 0.03,
+            "Fog": 0.085,
+            "Snow": 0.005
+          },
+          "minDurationMinutes": 25,
+          "maxDurationMinutes": 165,
+          "changeProbability": 0.54,
+          "transitionSeconds": 2.0,
+          "rainIntensityRange": [
+            0.25,
+            1.2
+          ],
+          "snowIntensityRange": [
+            0.1,
+            0.4
+          ],
+          "windGustStrength": 0.95,
+          "humidityChange": 0.1,
+          "temperatureVariationC": 1.8
+        }
+      },
+      {
+        "name": "Cool Dry Season",
+        "type": "Dry",
+        "startMonth": 6,
+        "startDay": 1,
+        "endMonth": 8,
+        "endDay": 31,
+        "palette": "Cool Dry Season",
+        "temperatureOffsetC": 0.0,
+        "precipitationMultiplier": 0.55,
+        "humidityOffset": -0.04,
+        "cloudOffset": -0.08,
+        "windScale": 1.05,
+        "phaseTransitionDays": 10.0,
+        "eventProbabilityScale": 0.9,
+        "weatherDistribution": {
+          "presets": {
+            "Clear": 0.4,
+            "Partly Cloudy": 0.34,
+            "Overcast": 0.14,
+            "Rain": 0.05,
+            "Storm": 0.01,
+            "Fog": 0.05,
+            "Snow": 0.01
+          },
+          "minDurationMinutes": 40,
+          "maxDurationMinutes": 220,
+          "changeProbability": 0.72,
+          "transitionSeconds": 2.0,
+          "rainIntensityRange": [
+            0.15,
+            0.9
+          ],
+          "snowIntensityRange": [
+            0.1,
+            0.4
+          ],
+          "windGustStrength": 1.0,
+          "humidityChange": 0.08,
+          "temperatureVariationC": 1.8
+        }
+      },
+      {
+        "name": "Short Rains",
+        "type": "Wet",
+        "startMonth": 9,
+        "startDay": 1,
+        "endMonth": 11,
+        "endDay": 30,
+        "palette": "Short Rains",
+        "temperatureOffsetC": 0.0,
+        "precipitationMultiplier": 1.2,
+        "humidityOffset": 0.04,
+        "cloudOffset": 0.05,
+        "windScale": 1.0,
+        "phaseTransitionDays": 10.0,
+        "eventProbabilityScale": 1.0,
+        "weatherDistribution": {
+          "presets": {
+            "Clear": 0.16,
+            "Partly Cloudy": 0.26,
+            "Overcast": 0.22,
+            "Rain": 0.26,
+            "Storm": 0.025,
+            "Fog": 0.07,
+            "Snow": 0.005
+          },
+          "minDurationMinutes": 25,
+          "maxDurationMinutes": 165,
+          "changeProbability": 0.56,
+          "transitionSeconds": 2.0,
+          "rainIntensityRange": [
+            0.25,
+            1.2
+          ],
+          "snowIntensityRange": [
+            0.1,
+            0.4
+          ],
+          "windGustStrength": 0.95,
+          "humidityChange": 0.1,
+          "temperatureVariationC": 1.8
+        }
+      }
+    ]
+  },
+  "seasonalPalettes": {
+    "Long Dry Season": {
+      "sun": {
+        "color": [
+          1.0,
+          0.96,
+          0.88
+        ],
+        "intensity": 1.02,
+        "azimuthDeg": 225.0,
+        "elevationDeg": 35.0
+      },
+      "sky": {
+        "horizon": [
+          0.64,
+          0.76,
+          0.9
+        ],
+        "zenith": [
+          0.08,
+          0.24,
+          0.54
+        ],
+        "warmth": 0.05,
+        "exponent": 1.0,
+        "sunFlare": 1.0
+      },
+      "night": {
+        "horizon": [
+          0.02,
+          0.03,
+          0.06
+        ],
+        "zenith": [
+          0.0,
+          0.02,
+          0.08
+        ],
+        "intensity": 1.0
+      },
+      "stars": {
+        "intensity": 0.5,
+        "mapEnabled": true,
+        "mapIntensity": 1.0,
+        "mapTiltDeg": 62.6,
+        "mapYawDeg": 0.0
+      },
+      "moon": {
+        "enabled": true,
+        "azimuthDeg": 135.0,
+        "elevationDeg": 22.0,
+        "distanceKm": 384400.0,
+        "distanceVariationKm": 0.0,
+        "autoOrbit": true,
+        "orbitPhaseDeg": 0.0,
+        "orbitInclinationDeg": 5.145,
+        "orbitSpeed": 1.0,
+        "brightness": 1.1,
+        "earthshine": 0.02,
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "illusionEnabled": true,
+        "illusionMaxMagnification": 1.35,
+        "illusionHorizonInfluence": 0.5,
+        "illusionCurve": 2.2,
+        "atmosphericRefraction": true,
+        "atmosphericCompression": 0.6,
+        "haloEnabled": true,
+        "haloIntensity": 0.25,
+        "haloRadiusDeg": 4.0,
+        "moonlightEnabled": true,
+        "moonlightIntensity": 1.0,
+        "moonlightColor": [
+          0.88,
+          0.92,
+          1.0
+        ],
+        "moonlightPhaseIntensity": true,
+        "moonlightAtmosphericAttenuation": true,
+        "moonlightShadows": true,
+        "moonlightShadowSoftness": 16.0
+      },
+      "aurora": {
+        "enabled": false,
+        "type": "ifs",
+        "intensity": 1.0,
+        "speed": 1.0,
+        "coverage": 0.65,
+        "height": 0.75,
+        "twist": 0.4,
+        "iterations": 32,
+        "glow": 0.35,
+        "colorLow": [
+          0.16,
+          1.0,
+          0.45
+        ],
+        "colorHigh": [
+          0.45,
+          0.25,
+          0.95
+        ]
+      },
+      "clouds": {
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "exposure": 1.0,
+        "densityScale": 1.0,
+        "lowCoverage": 0.36,
+        "midCoverage": 0.28,
+        "highCoverage": 0.22,
+        "lowDensity": 1.0,
+        "midDensity": 0.8,
+        "highDensity": 0.5,
+        "shadowStrength": 0.75,
+        "silverLining": 0.6,
+        "ambientBoost": 0.35,
+        "sunForwardG": 0.55
+      },
+      "fog": {
+        "color": [
+          0.66,
+          0.74,
+          0.82
+        ],
+        "density": 6e-05,
+        "distanceDensity": 2.8e-06,
+        "scatteringScale": 1.0,
+        "sunScattering": 0.25,
+        "ambientTinting": 0.6
+      },
+      "water": {
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "causticTint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "reflectionScale": 1.0
+      },
+      "wind": {
+        "amplitude": 16.0,
+        "speed": 0.75
+      },
+      "foliage": {
+        "tint": [
+          0.36,
+          0.42,
+          0.18
+        ],
+        "strength": 0.45
+      },
+      "snow": {
+        "enabled": false,
+        "amount": 0.0,
+        "temperatureC": 16.0,
+        "lapseRateCPerKm": 6.5,
+        "referenceAltitude": 1700.0,
+        "maxHeight": 1.5,
+        "meltTempC": 2.0,
+        "freezeTempC": -2.0,
+        "slopeStart": 0.35,
+        "slopeFull": 0.6,
+        "temperatureJitterC": 3.0,
+        "noiseScale": 0.008,
+        "color": [
+          0.93,
+          0.95,
+          1.0
+        ],
+        "roughness": 0.9
+      },
+      "dust": {
+        "enabled": false,
+        "density": 0.35,
+        "coverage": 0.5,
+        "height": 45.0,
+        "baseHeight": 0.0,
+        "noiseScale": 0.018,
+        "octaves": 3,
+        "turbulence": 0.55,
+        "domainWarp": 0.65,
+        "windResponse": 1.0,
+        "speed": 1.0,
+        "steps": 20,
+        "maxDistance": 350.0,
+        "brightness": 1.0,
+        "color": [
+          0.72,
+          0.62,
+          0.46
+        ]
+      }
+    },
+    "Long Rains": {
+      "sun": {
+        "color": [
+          1.0,
+          0.96,
+          0.88
+        ],
+        "intensity": 1.02,
+        "azimuthDeg": 225.0,
+        "elevationDeg": 35.0
+      },
+      "sky": {
+        "horizon": [
+          0.64,
+          0.76,
+          0.9
+        ],
+        "zenith": [
+          0.08,
+          0.24,
+          0.54
+        ],
+        "warmth": 0.05,
+        "exponent": 1.0,
+        "sunFlare": 1.0
+      },
+      "night": {
+        "horizon": [
+          0.02,
+          0.03,
+          0.06
+        ],
+        "zenith": [
+          0.0,
+          0.02,
+          0.08
+        ],
+        "intensity": 1.0
+      },
+      "stars": {
+        "intensity": 0.5,
+        "mapEnabled": true,
+        "mapIntensity": 1.0,
+        "mapTiltDeg": 62.6,
+        "mapYawDeg": 0.0
+      },
+      "moon": {
+        "enabled": true,
+        "azimuthDeg": 135.0,
+        "elevationDeg": 22.0,
+        "distanceKm": 384400.0,
+        "distanceVariationKm": 0.0,
+        "autoOrbit": true,
+        "orbitPhaseDeg": 0.0,
+        "orbitInclinationDeg": 5.145,
+        "orbitSpeed": 1.0,
+        "brightness": 1.1,
+        "earthshine": 0.02,
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "illusionEnabled": true,
+        "illusionMaxMagnification": 1.35,
+        "illusionHorizonInfluence": 0.5,
+        "illusionCurve": 2.2,
+        "atmosphericRefraction": true,
+        "atmosphericCompression": 0.6,
+        "haloEnabled": true,
+        "haloIntensity": 0.25,
+        "haloRadiusDeg": 4.0,
+        "moonlightEnabled": true,
+        "moonlightIntensity": 1.0,
+        "moonlightColor": [
+          0.88,
+          0.92,
+          1.0
+        ],
+        "moonlightPhaseIntensity": true,
+        "moonlightAtmosphericAttenuation": true,
+        "moonlightShadows": true,
+        "moonlightShadowSoftness": 16.0
+      },
+      "aurora": {
+        "enabled": false,
+        "type": "ifs",
+        "intensity": 1.0,
+        "speed": 1.0,
+        "coverage": 0.65,
+        "height": 0.75,
+        "twist": 0.4,
+        "iterations": 32,
+        "glow": 0.35,
+        "colorLow": [
+          0.16,
+          1.0,
+          0.45
+        ],
+        "colorHigh": [
+          0.45,
+          0.25,
+          0.95
+        ]
+      },
+      "clouds": {
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "exposure": 1.0,
+        "densityScale": 1.0,
+        "lowCoverage": 0.72,
+        "midCoverage": 0.6,
+        "highCoverage": 0.48,
+        "lowDensity": 1.0,
+        "midDensity": 0.8,
+        "highDensity": 0.5,
+        "shadowStrength": 0.75,
+        "silverLining": 0.6,
+        "ambientBoost": 0.35,
+        "sunForwardG": 0.55,
+        "cloudTint": [
+          0.9,
+          0.93,
+          0.96
+        ]
+      },
+      "fog": {
+        "color": [
+          0.64,
+          0.74,
+          0.8
+        ],
+        "density": 0.0001,
+        "distanceDensity": 4e-06,
+        "scatteringScale": 1.0,
+        "sunScattering": 0.25,
+        "ambientTinting": 0.6
+      },
+      "water": {
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "causticTint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "reflectionScale": 1.0
+      },
+      "wind": {
+        "amplitude": 16.0,
+        "speed": 0.75
+      },
+      "foliage": {
+        "tint": [
+          0.18,
+          0.55,
+          0.18
+        ],
+        "strength": 0.75
+      },
+      "snow": {
+        "enabled": false,
+        "amount": 0.0,
+        "temperatureC": 16.0,
+        "lapseRateCPerKm": 6.5,
+        "referenceAltitude": 1700.0,
+        "maxHeight": 1.5,
+        "meltTempC": 2.0,
+        "freezeTempC": -2.0,
+        "slopeStart": 0.35,
+        "slopeFull": 0.6,
+        "temperatureJitterC": 3.0,
+        "noiseScale": 0.008,
+        "color": [
+          0.93,
+          0.95,
+          1.0
+        ],
+        "roughness": 0.9
+      },
+      "dust": {
+        "enabled": false,
+        "density": 0.35,
+        "coverage": 0.5,
+        "height": 45.0,
+        "baseHeight": 0.0,
+        "noiseScale": 0.018,
+        "octaves": 3,
+        "turbulence": 0.55,
+        "domainWarp": 0.65,
+        "windResponse": 1.0,
+        "speed": 1.0,
+        "steps": 20,
+        "maxDistance": 350.0,
+        "brightness": 1.0,
+        "color": [
+          0.72,
+          0.62,
+          0.46
+        ]
+      }
+    },
+    "Cool Dry Season": {
+      "sun": {
+        "color": [
+          1.0,
+          0.96,
+          0.88
+        ],
+        "intensity": 1.02,
+        "azimuthDeg": 225.0,
+        "elevationDeg": 35.0
+      },
+      "sky": {
+        "horizon": [
+          0.64,
+          0.76,
+          0.9
+        ],
+        "zenith": [
+          0.08,
+          0.24,
+          0.54
+        ],
+        "warmth": 0.05,
+        "exponent": 1.0,
+        "sunFlare": 1.0
+      },
+      "night": {
+        "horizon": [
+          0.02,
+          0.03,
+          0.06
+        ],
+        "zenith": [
+          0.0,
+          0.02,
+          0.08
+        ],
+        "intensity": 1.0
+      },
+      "stars": {
+        "intensity": 0.5,
+        "mapEnabled": true,
+        "mapIntensity": 1.0,
+        "mapTiltDeg": 62.6,
+        "mapYawDeg": 0.0
+      },
+      "moon": {
+        "enabled": true,
+        "azimuthDeg": 135.0,
+        "elevationDeg": 22.0,
+        "distanceKm": 384400.0,
+        "distanceVariationKm": 0.0,
+        "autoOrbit": true,
+        "orbitPhaseDeg": 0.0,
+        "orbitInclinationDeg": 5.145,
+        "orbitSpeed": 1.0,
+        "brightness": 1.1,
+        "earthshine": 0.02,
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "illusionEnabled": true,
+        "illusionMaxMagnification": 1.35,
+        "illusionHorizonInfluence": 0.5,
+        "illusionCurve": 2.2,
+        "atmosphericRefraction": true,
+        "atmosphericCompression": 0.6,
+        "haloEnabled": true,
+        "haloIntensity": 0.25,
+        "haloRadiusDeg": 4.0,
+        "moonlightEnabled": true,
+        "moonlightIntensity": 1.0,
+        "moonlightColor": [
+          0.88,
+          0.92,
+          1.0
+        ],
+        "moonlightPhaseIntensity": true,
+        "moonlightAtmosphericAttenuation": true,
+        "moonlightShadows": true,
+        "moonlightShadowSoftness": 16.0
+      },
+      "aurora": {
+        "enabled": false,
+        "type": "ifs",
+        "intensity": 1.0,
+        "speed": 1.0,
+        "coverage": 0.65,
+        "height": 0.75,
+        "twist": 0.4,
+        "iterations": 32,
+        "glow": 0.35,
+        "colorLow": [
+          0.16,
+          1.0,
+          0.45
+        ],
+        "colorHigh": [
+          0.45,
+          0.25,
+          0.95
+        ]
+      },
+      "clouds": {
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "exposure": 1.0,
+        "densityScale": 1.0,
+        "lowCoverage": 0.36,
+        "midCoverage": 0.28,
+        "highCoverage": 0.22,
+        "lowDensity": 1.0,
+        "midDensity": 0.8,
+        "highDensity": 0.5,
+        "shadowStrength": 0.75,
+        "silverLining": 0.6,
+        "ambientBoost": 0.35,
+        "sunForwardG": 0.55
+      },
+      "fog": {
+        "color": [
+          0.66,
+          0.74,
+          0.82
+        ],
+        "density": 6e-05,
+        "distanceDensity": 2.8e-06,
+        "scatteringScale": 1.0,
+        "sunScattering": 0.25,
+        "ambientTinting": 0.6
+      },
+      "water": {
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "causticTint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "reflectionScale": 1.0
+      },
+      "wind": {
+        "amplitude": 16.0,
+        "speed": 0.75
+      },
+      "foliage": {
+        "tint": [
+          0.36,
+          0.42,
+          0.18
+        ],
+        "strength": 0.45
+      },
+      "snow": {
+        "enabled": false,
+        "amount": 0.0,
+        "temperatureC": 16.0,
+        "lapseRateCPerKm": 6.5,
+        "referenceAltitude": 1700.0,
+        "maxHeight": 1.5,
+        "meltTempC": 2.0,
+        "freezeTempC": -2.0,
+        "slopeStart": 0.35,
+        "slopeFull": 0.6,
+        "temperatureJitterC": 3.0,
+        "noiseScale": 0.008,
+        "color": [
+          0.93,
+          0.95,
+          1.0
+        ],
+        "roughness": 0.9
+      },
+      "dust": {
+        "enabled": false,
+        "density": 0.35,
+        "coverage": 0.5,
+        "height": 45.0,
+        "baseHeight": 0.0,
+        "noiseScale": 0.018,
+        "octaves": 3,
+        "turbulence": 0.55,
+        "domainWarp": 0.65,
+        "windResponse": 1.0,
+        "speed": 1.0,
+        "steps": 20,
+        "maxDistance": 350.0,
+        "brightness": 1.0,
+        "color": [
+          0.72,
+          0.62,
+          0.46
+        ]
+      }
+    },
+    "Short Rains": {
+      "sun": {
+        "color": [
+          1.0,
+          0.96,
+          0.88
+        ],
+        "intensity": 1.02,
+        "azimuthDeg": 225.0,
+        "elevationDeg": 35.0
+      },
+      "sky": {
+        "horizon": [
+          0.64,
+          0.76,
+          0.9
+        ],
+        "zenith": [
+          0.08,
+          0.24,
+          0.54
+        ],
+        "warmth": 0.05,
+        "exponent": 1.0,
+        "sunFlare": 1.0
+      },
+      "night": {
+        "horizon": [
+          0.02,
+          0.03,
+          0.06
+        ],
+        "zenith": [
+          0.0,
+          0.02,
+          0.08
+        ],
+        "intensity": 1.0
+      },
+      "stars": {
+        "intensity": 0.5,
+        "mapEnabled": true,
+        "mapIntensity": 1.0,
+        "mapTiltDeg": 62.6,
+        "mapYawDeg": 0.0
+      },
+      "moon": {
+        "enabled": true,
+        "azimuthDeg": 135.0,
+        "elevationDeg": 22.0,
+        "distanceKm": 384400.0,
+        "distanceVariationKm": 0.0,
+        "autoOrbit": true,
+        "orbitPhaseDeg": 0.0,
+        "orbitInclinationDeg": 5.145,
+        "orbitSpeed": 1.0,
+        "brightness": 1.1,
+        "earthshine": 0.02,
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "illusionEnabled": true,
+        "illusionMaxMagnification": 1.35,
+        "illusionHorizonInfluence": 0.5,
+        "illusionCurve": 2.2,
+        "atmosphericRefraction": true,
+        "atmosphericCompression": 0.6,
+        "haloEnabled": true,
+        "haloIntensity": 0.25,
+        "haloRadiusDeg": 4.0,
+        "moonlightEnabled": true,
+        "moonlightIntensity": 1.0,
+        "moonlightColor": [
+          0.88,
+          0.92,
+          1.0
+        ],
+        "moonlightPhaseIntensity": true,
+        "moonlightAtmosphericAttenuation": true,
+        "moonlightShadows": true,
+        "moonlightShadowSoftness": 16.0
+      },
+      "aurora": {
+        "enabled": false,
+        "type": "ifs",
+        "intensity": 1.0,
+        "speed": 1.0,
+        "coverage": 0.65,
+        "height": 0.75,
+        "twist": 0.4,
+        "iterations": 32,
+        "glow": 0.35,
+        "colorLow": [
+          0.16,
+          1.0,
+          0.45
+        ],
+        "colorHigh": [
+          0.45,
+          0.25,
+          0.95
+        ]
+      },
+      "clouds": {
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "exposure": 1.0,
+        "densityScale": 1.0,
+        "lowCoverage": 0.72,
+        "midCoverage": 0.6,
+        "highCoverage": 0.48,
+        "lowDensity": 1.0,
+        "midDensity": 0.8,
+        "highDensity": 0.5,
+        "shadowStrength": 0.75,
+        "silverLining": 0.6,
+        "ambientBoost": 0.35,
+        "sunForwardG": 0.55,
+        "cloudTint": [
+          0.9,
+          0.93,
+          0.96
+        ]
+      },
+      "fog": {
+        "color": [
+          0.64,
+          0.74,
+          0.8
+        ],
+        "density": 0.0001,
+        "distanceDensity": 4e-06,
+        "scatteringScale": 1.0,
+        "sunScattering": 0.25,
+        "ambientTinting": 0.6
+      },
+      "water": {
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "causticTint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "reflectionScale": 1.0
+      },
+      "wind": {
+        "amplitude": 16.0,
+        "speed": 0.75
+      },
+      "foliage": {
+        "tint": [
+          0.18,
+          0.55,
+          0.18
+        ],
+        "strength": 0.75
+      },
+      "snow": {
+        "enabled": false,
+        "amount": 0.0,
+        "temperatureC": 16.0,
+        "lapseRateCPerKm": 6.5,
+        "referenceAltitude": 1700.0,
+        "maxHeight": 1.5,
+        "meltTempC": 2.0,
+        "freezeTempC": -2.0,
+        "slopeStart": 0.35,
+        "slopeFull": 0.6,
+        "temperatureJitterC": 3.0,
+        "noiseScale": 0.008,
+        "color": [
+          0.93,
+          0.95,
+          1.0
+        ],
+        "roughness": 0.9
+      },
+      "dust": {
+        "enabled": false,
+        "density": 0.35,
+        "coverage": 0.5,
+        "height": 45.0,
+        "baseHeight": 0.0,
+        "noiseScale": 0.018,
+        "octaves": 3,
+        "turbulence": 0.55,
+        "domainWarp": 0.65,
+        "windResponse": 1.0,
+        "speed": 1.0,
+        "steps": 20,
+        "maxDistance": 350.0,
+        "brightness": 1.0,
+        "color": [
+          0.72,
+          0.62,
+          0.46
+        ]
+      }
+    }
+  },
+  "weatherDistribution": {
+    "presets": {
+      "Clear": 0.26,
+      "Partly Cloudy": 0.32,
+      "Overcast": 0.18,
+      "Rain": 0.16,
+      "Storm": 0.015,
+      "Fog": 0.045,
+      "Snow": 0.02
+    },
+    "minDurationMinutes": 30,
+    "maxDurationMinutes": 180,
+    "changeProbability": 0.62,
+    "transitionSeconds": 2.0,
+    "rainIntensityRange": [
+      0.2,
+      1.1
+    ],
+    "snowIntensityRange": [
+      0.1,
+      0.4
+    ],
+    "windGustStrength": 0.95,
+    "humidityChange": 0.09,
+    "temperatureVariationC": 1.8
+  },
+  "weatherEvents": [
+    {
+      "type": "Thunderstorm",
+      "enabled": true,
+      "probability": 0.18,
+      "minDurationHours": 1,
+      "maxDurationHours": 4,
+      "temperatureOffsetC": 0.0,
+      "humidityOffset": 0.14,
+      "windScale": 1.4,
+      "precipitationScale": 2.4,
+      "cloudOffset": 0.18,
+      "dustAmount": 0.0,
+      "snowScale": 1.0,
+      "lightning": true,
+      "description": "Highland convective storm"
+    },
+    {
+      "type": "HeavyFog",
+      "enabled": true,
+      "probability": 0.1,
+      "minDurationHours": 1,
+      "maxDurationHours": 6,
+      "temperatureOffsetC": -1.0,
+      "humidityOffset": 0.15,
+      "windScale": 0.25,
+      "precipitationScale": 0.8,
+      "cloudOffset": 0.18,
+      "dustAmount": 0.0,
+      "snowScale": 1.0,
+      "lightning": false,
+      "description": "Highland morning fog"
+    },
+    {
+      "type": "Drought",
+      "enabled": true,
+      "probability": 0.06,
+      "minDurationHours": 24,
+      "maxDurationHours": 180,
+      "temperatureOffsetC": 3.0,
+      "humidityOffset": -0.15,
+      "windScale": 0.9,
+      "precipitationScale": 0.3,
+      "cloudOffset": -0.12,
+      "dustAmount": 0.1,
+      "snowScale": 1.0,
+      "lightning": false,
+      "description": "Dry-season moisture deficit"
+    },
+    {
+      "type": "Heatwave",
+      "enabled": true,
+      "probability": 0.04,
+      "minDurationHours": 4,
+      "maxDurationHours": 24,
+      "temperatureOffsetC": 4.0,
+      "humidityOffset": -0.05,
+      "windScale": 0.9,
+      "precipitationScale": 0.6,
+      "cloudOffset": -0.04,
+      "dustAmount": 0.0,
+      "snowScale": 1.0,
+      "lightning": false,
+      "description": "Warm highland anomaly"
+    }
+  ],
+  "dailyCycle": [
+    {
+      "phase": "Night",
+      "hour": 0.0,
+      "temperatureOffsetC": -3.0,
+      "humidityOffset": 0.08,
+      "windSpeedScale": 0.8,
+      "cloudOffset": -0.02,
+      "precipitationScale": 0.6
+    },
+    {
+      "phase": "Dawn",
+      "hour": 5.5,
+      "temperatureOffsetC": -2.0,
+      "humidityOffset": 0.06,
+      "windSpeedScale": 0.8,
+      "cloudOffset": -0.01,
+      "precipitationScale": 0.6
+    },
+    {
+      "phase": "Early Morning",
+      "hour": 7.0,
+      "temperatureOffsetC": -1.0,
+      "humidityOffset": 0.02,
+      "windSpeedScale": 0.9,
+      "cloudOffset": 0.0,
+      "precipitationScale": 0.7
+    },
+    {
+      "phase": "Morning",
+      "hour": 9.5,
+      "temperatureOffsetC": 1.0,
+      "humidityOffset": -0.02,
+      "windSpeedScale": 1.0,
+      "cloudOffset": 0.1,
+      "precipitationScale": 0.85
+    },
+    {
+      "phase": "Noon",
+      "hour": 12.5,
+      "temperatureOffsetC": 3.0,
+      "humidityOffset": -0.06,
+      "windSpeedScale": 1.1,
+      "cloudOffset": 0.0,
+      "precipitationScale": 1.0
+    },
+    {
+      "phase": "Afternoon",
+      "hour": 15.5,
+      "temperatureOffsetC": 4.0,
+      "humidityOffset": -0.08,
+      "windSpeedScale": 1.15,
+      "cloudOffset": 0.0,
+      "precipitationScale": 1.05
+    },
+    {
+      "phase": "Sunset",
+      "hour": 19.0,
+      "temperatureOffsetC": 0.0,
+      "humidityOffset": 0.02,
+      "windSpeedScale": 0.9,
+      "cloudOffset": -0.01,
+      "precipitationScale": 0.8
+    },
+    {
+      "phase": "Evening",
+      "hour": 21.5,
+      "temperatureOffsetC": -2.0,
+      "humidityOffset": 0.05,
+      "windSpeedScale": 0.85,
+      "cloudOffset": -0.02,
+      "precipitationScale": 0.65
+    }
+  ],
+  "astronomy": {
+    "latitudeDeg": -1.3,
+    "longitudeDeg": 36.8,
+    "elevationMeters": 1750.0,
+    "hemisphere": "Southern",
+    "atmosphericRefractionDeg": 0.833,
+    "civilTwilightDeg": -6.0,
+    "nauticalTwilightDeg": -12.0,
+    "astronomicalTwilightDeg": -18.0,
+    "artisticOverride": {
+      "enabled": false,
+      "daylightHours": 12.0
+    }
+  },
+  "aurora": {
+    "enabled": true,
+    "propensity": 0.004,
+    "geomagneticLatitudeDeg": 10.0,
+    "minimumSunElevationDeg": -8.0,
+    "activity": {
+      "baseLevel": 0.05,
+      "maximumLevel": 0.35,
+      "eventProbability": 0.005,
+      "minimumDurationMinutes": 5,
+      "maximumDurationMinutes": 30
+    },
+    "visibility": {
+      "cloudAttenuation": true,
+      "atmosphericAttenuation": true,
+      "minimumDarkness": 0.7
+    },
+    "appearance": {
+      "type": "ifs",
+      "intensity": 0.5,
+      "speed": 0.3,
+      "coverage": 0.3,
+      "height": 0.5,
+      "twist": 0.3,
+      "iterations": 32,
+      "glow": 0.3,
+      "colorLow": [
+        0.16,
+        1.0,
+        0.45
+      ],
+      "colorHigh": [
+        0.45,
+        0.25,
+        0.95
+      ]
+    }
+  },
+  "simulation": {
+    "fixedStepSeconds": 60.0,
+    "transitionSeconds": 2.0,
+    "defaultSeed": 12345,
+    "weatherAuto": true,
+    "astronomyAuto": true
+  }
+}

@@ -246,6 +246,11 @@ bool WeatherDocument::deserialize(const std::string& json, std::string* error) {
     }
     WeatherDocument loaded;
     loaded.formatVersion = kFormatVersion;
+    // Reset default sample collections before parsing the authored arrays.
+    loaded.seasonalPhases.clear();
+    loaded.seasonalPalettes.clear();
+    loaded.weatherEvents.clear();
+    loaded.dailyCycle.clear();
     if (const geojson::Value* meta = sceneJsonMember(root, "metadata")) {
         if (!WeatherDocumentMetadata::fromJson(*meta, loaded.metadata, error))
             return false;
