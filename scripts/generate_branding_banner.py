@@ -4,15 +4,16 @@
 The 4 s, 1280x720, 30 FPS clip is a seamless procedural loop on a pure #00FF00
 chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
 
-* **3D octree + SDF logo** - a smooth-union/morphing SDF blob (ellipsoid lobes)
+* **3D octree + SDF logo** - a smooth-union wobbly SDF blob (breathing
+  ellipsoid plus heavily smooth-blended lobes, inspired by the original logo)
   is sphere-traced with normals, lighting, contour lines and a Voronoi facet
-  network. A tunnel aligned with the laser axis is smoothly carved out of the
-  blob by the ray and heals over the loop (amber-heated tunnel walls, raised
-  cosine carve progress). Around it an adaptive octree is rebuilt every frame
-  from the carved SDF corner signs: cells that touch the zero level set
-  subdivide, corner nodes deform along the SDF gradient, interior-solid cells
-  are skipped, and nodes along the laser tunnel shrink/retract or disappear as
-  the ray removes material.
+  network. A wide, smoothly blended tunnel aligned with the active laser ray is
+  carved out of the blob by the ray and heals over the loop (amber-heated
+  smooth tunnel walls, raised cosine carve progress). Around it an adaptive
+  octree is rebuilt every frame from the carved SDF corner signs: cells that
+  touch the zero level set subdivide, corner nodes deform along the SDF
+  gradient, interior-solid cells are skipped, and nodes along the laser tunnel
+  shrink/retract or disappear as the ray removes material.
 * **Real smoothed 3D SDF wordmark with procedural volumetric material and
   octree cubes** - "developed by:" and "hdlopesrocha" use the smooth rounded
   Russo One font (no drop shadow, no dark keyline, no stacked slices). Each
@@ -24,12 +25,14 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
   filaments integrated through the glyph depth with a soft glow bloom.
   Adaptive cube lattices rebuilt from the warped text SDF deform along its
   gradient and surround/overlay the glyphs with the logo's octree cube style.
-* **Ray animation** - an amber raymarch laser from the top-right front casts a
-  camera-view ray through a smoothly noise-displaced screen point, raymarches
-  the visible outer SDF surface and aims at that real hit point. Its direction
-  therefore cycles in a smooth noise pattern around the view vector and looks
-  like the beam crosses a visible surface; the hit spark, moving beads,
-  laser-aligned carved tunnel and retracting octree nodes all follow it.
+* **Ray animation** - an amber raymarch laser originates at the beginning
+  (left edge) of the "hdlopesrocha" wordmark with a bright emitter flare, then
+  casts a camera-view ray through a smoothly noise-displaced screen point on
+  the blob, raymarches the visible outer SDF surface and aims at that real hit
+  point. Its direction therefore cycles in a smooth noise pattern around the
+  view vector and looks like the beam crosses a visible surface; the hit
+  spark, moving beads, wide smooth laser-carved tunnel and retracting octree
+  nodes all follow it.
 
 Animation Studio's Video overlay layer composites this clip over final frames
 with chroma-key enabled, removing the green backdrop in exported animations.
@@ -93,9 +96,10 @@ RIGHT = normalize(np.cross(CAM_DIR, [0.0, 1.0, 0.0]))
 UP = np.cross(RIGHT, CAM_DIR)
 LIGHT_DIR = normalize([-0.25, 0.55, 0.8])
 
-# Ray laser source fixed at the top-right of the banner in front of the blob.
-RAY_ORIGIN = (992.0, 26.0)
-RAY_CAMERA_DEPTH = 24.0  # world units toward the camera: strong view-vector bias
+# Ray laser source anchored at the beginning (left edge) of the "hdlopesrocha"
+# wordmark, in front of the blob; it fires left into the octree/SDF logo.
+RAY_ORIGIN = (338.0, 262.0)
+RAY_CAMERA_DEPTH = 5.5  # world units toward the camera: ray direction stays near view vector
 
 
 def loop_noise(ph: float, seed: float) -> tuple[float, float]:
@@ -124,7 +128,7 @@ def carve_progress(ph: float) -> float:
 
 
 def tunnel_radius(carve: float) -> float:
-    return 0.30 * (carve ** 0.85) + 0.006
+    return 0.38 * (carve ** 0.82) + 0.006
 
 
 def point_segment_distance(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -150,35 +154,35 @@ def sd_ellipsoid(p, r):
 
 
 def sdf_blob_base(p, ph):
-    """Morphing smooth-union SDF blob before the laser tunnel is carved."""
+    """Smooth wobbly smooth-union SDF blob (original-logo organic form)."""
     p = np.asarray(p, dtype=np.float32)
     rad = np.array(
         [
-            0.88 + 0.07 * math.sin(ph),
-            0.72 + 0.06 * math.sin(2.0 * ph + 0.7),
-            0.78 + 0.07 * math.cos(ph),
+            0.86 + 0.06 * math.sin(ph),
+            0.78 + 0.055 * math.sin(2.0 * ph + 0.6),
+            0.82 + 0.06 * math.cos(ph),
         ],
         dtype=np.float32,
     )
     d = sd_ellipsoid(p, rad)
 
     c2 = np.array(
-        [-0.46 + 0.10 * math.sin(ph + 0.4), 0.24 + 0.08 * math.cos(ph), 0.06 + 0.12 * math.sin(2.0 * ph)],
+        [-0.42 + 0.09 * math.sin(ph + 0.5), 0.16 + 0.07 * math.cos(ph + 0.2), 0.04 + 0.10 * math.sin(2.0 * ph)],
         dtype=np.float32,
     )
-    d = smin(d, np.linalg.norm(p - c2, axis=-1) - (0.48 + 0.05 * math.sin(2.0 * ph + 0.3)), 0.30)
+    d = smin(d, np.linalg.norm(p - c2, axis=-1) - (0.46 + 0.045 * math.sin(2.0 * ph + 0.5)), 0.50)
 
     c3 = np.array(
-        [0.12 + 0.08 * math.cos(ph + 0.5), -0.50 + 0.10 * math.sin(ph + 1.0), 0.14 + 0.08 * math.cos(2.0 * ph)],
+        [0.20 + 0.08 * math.cos(ph + 0.4), -0.42 + 0.09 * math.sin(ph + 0.9), 0.10 + 0.07 * math.cos(2.0 * ph + 0.3)],
         dtype=np.float32,
     )
-    d = smin(d, np.linalg.norm(p - c3, axis=-1) - (0.43 + 0.05 * math.sin(ph + 1.2)), 0.32)
+    d = smin(d, np.linalg.norm(p - c3, axis=-1) - (0.44 + 0.045 * math.sin(ph + 1.1)), 0.52)
 
     c4 = np.array(
-        [0.46 + 0.06 * math.sin(2.0 * ph), 0.30 + 0.07 * math.cos(ph + 0.4), -0.10 + 0.07 * math.cos(ph)],
+        [0.34 + 0.06 * math.sin(2.0 * ph + 0.2), 0.36 + 0.06 * math.cos(ph + 0.5), 0.02 + 0.05 * math.sin(ph + 0.8)],
         dtype=np.float32,
     )
-    d = smin(d, np.linalg.norm(p - c4, axis=-1) - (0.36 + 0.045 * math.cos(ph + 0.3)), 0.26)
+    d = smin(d, np.linalg.norm(p - c4, axis=-1) - (0.36 + 0.035 * math.cos(ph + 0.4)), 0.45)
     return d
 
 
@@ -199,8 +203,8 @@ def ray_state(ph_key: float) -> dict:
     nx2, ny2 = loop_noise(ph, 9.1)
     # Noise-displaced view-ray target in logo pixels: wanders over the visible
     # front surface of the SDF blob.
-    px = LOGO_CX + 4.0 + 40.0 * nx + 8.0 * nx2
-    py = LOGO_CY - 4.0 + 32.0 * ny + 7.0 * ny2
+    px = LOGO_CX + 2.0 + 30.0 * nx + 6.0 * nx2
+    py = LOGO_CY - 2.0 + 24.0 * ny + 5.0 * ny2
 
     sx = (px - LOGO_CX) / LOGO_SCALE
     sy = -(py - LOGO_CY) / LOGO_SCALE
@@ -222,7 +226,7 @@ def ray_state(ph_key: float) -> dict:
         sy = 0.0
         hit_world = CAM_DIR * 0.8
 
-    origin_screen = (RAY_ORIGIN[0] + 24.0 * nx2, RAY_ORIGIN[1] + 12.0 * ny2)
+    origin_screen = (RAY_ORIGIN[0] + 4.0 * nx2, RAY_ORIGIN[1] + 3.0 * ny2)
     ray_origin_world = (
         -CAM_DIR * RAY_CAMERA_DEPTH
         + RIGHT * ((origin_screen[0] - LOGO_CX) / LOGO_SCALE)
@@ -232,8 +236,8 @@ def ray_state(ph_key: float) -> dict:
     hit_sx, hit_sy, _ = project_points(hit_world[None, :])
     carve = carve_progress(ph)
     # Carve along the active laser ray from the visible surface entry inward.
-    tunnel_front = (hit_world - ray_dir * 0.45).astype(np.float32)
-    tunnel_back = (hit_world + ray_dir * 2.35).astype(np.float32)
+    tunnel_front = (hit_world - ray_dir * 0.60).astype(np.float32)
+    tunnel_back = (hit_world + ray_dir * 2.50).astype(np.float32)
     return {
         "origin_screen": origin_screen,
         "hit_screen": (float(hit_sx[0]), float(hit_sy[0])),
@@ -260,7 +264,7 @@ def sdf_blob(p, ph):
         p = np.asarray(p, dtype=np.float32)
         dist = point_segment_distance(p, state["tunnel_front"], state["tunnel_back"])
         dh = dist - state["radius"]
-        carved = smax(d, -dh, 0.10)
+        carved = smax(d, -dh, 0.16)
         d = np.where(carve > 1.0e-4, carved, d)
     return d
 
@@ -1220,7 +1224,7 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
 
     # Moving sphere-tracing beads along the beam toward the octree hit point.
     dots_a = np.zeros_like(dist)
-    steps = 6
+    steps = 5
     flow = (t * 1.0) % 1.0
     for j in range(steps):
         uu = ((j + 0.5) / steps + flow) % 1.0
@@ -1230,6 +1234,15 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
         fade = math.sin(math.pi * uu) ** 0.55
         dots_a += np.exp(-(r / 4.4) ** 2) * 1.05 * fade + np.exp(-(r / 11.0) ** 2) * 0.34 * fade
     canvas.over(WARM_WHITE, np.clip(dots_a, 0.0, 1.0).astype(np.float32))
+
+    # Emitter flare at the beginning of the "hdlopesrocha" wordmark.
+    sx0 = X - ox
+    sy0 = Y - oy
+    sr = np.hypot(sx0, sy0)
+    emit_p = 0.9 + 0.1 * math.sin(ph * 3.0)
+    emit_a = np.clip(np.exp(-(sr / (4.2 * emit_p)) ** 2) + 0.55 * np.exp(-(sr / (13.0 * emit_p)) ** 2), 0.0, 1.0)
+    emit_rgb = ICE[None, None, :] * 0.45 + AMBER[None, None, :] * 0.55
+    canvas.over(emit_rgb.astype(np.float32), emit_a.astype(np.float32))
 
     # Hit spark on the octree SDF surface.
     hx = X - tx
