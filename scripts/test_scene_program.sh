@@ -28,6 +28,33 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/scenes/document/SceneDocumentLight.cpp \
     src/world/scenes/document/SceneDocumentLayer.cpp \
     src/world/scenes/document/SceneDocument.cpp \
+    src/world/weather/document/ClimateHemisphere.cpp \
+    src/world/weather/document/DailyCyclePhase.cpp \
+    src/world/weather/document/DailyCycleSample.cpp \
+    src/world/weather/document/MonthlyClimateSample.cpp \
+    src/world/weather/document/WeatherAstronomyConfig.cpp \
+    src/world/weather/document/WeatherAuroraConfig.cpp \
+    src/world/weather/document/WeatherDistribution.cpp \
+    src/world/weather/document/WeatherDocument.cpp \
+    src/world/weather/document/WeatherDocumentLibrary.cpp \
+    src/world/weather/document/WeatherDocumentMetadata.cpp \
+    src/world/weather/document/WeatherEventDefinition.cpp \
+    src/world/weather/document/WeatherEventType.cpp \
+    src/world/weather/document/WeatherProfileReference.cpp \
+    src/world/weather/document/WeatherSeasonPhaseType.cpp \
+    src/world/weather/document/WeatherSeasonalPhase.cpp \
+    src/world/weather/document/WeatherSimulationConfig.cpp \
+    src/world/weather/document/WeatherSimulationProfile.cpp \
+    src/world/weather/document/WeatherStateJson.cpp \
+    src/world/weather/WeatherState.cpp \
+    src/world/weather/WeatherSeason.cpp \
+    src/world/weather/WeatherPreset.cpp \
+    src/world/weather/NightSettings.cpp \
+    src/world/weather/StarSettings.cpp \
+    src/world/weather/MoonSettings.cpp \
+    src/world/weather/AuroraSettings.cpp \
+    src/world/weather/SnowSettings.cpp \
+    src/world/weather/DustSettings.cpp \
     src/world/layers/SdfModelImpostor.cpp \
     src/geometry/text/FontFace.cpp \
     src/geometry/text/GlyphAtlas.cpp \

@@ -48,6 +48,26 @@ g++ -std=c++20 -O2 -Wall -Wextra -I. \
     src/world/weather/WeatherState.cpp \
     src/world/weather/WeatherSystem.cpp \
     src/world/weather/WeatherTimeOfDay.cpp \
+    src/world/weather/WeatherSimulation.cpp \
+    src/world/weather/SolarCalculator.cpp \
+    src/world/weather/document/ClimateHemisphere.cpp \
+    src/world/weather/document/DailyCyclePhase.cpp \
+    src/world/weather/document/DailyCycleSample.cpp \
+    src/world/weather/document/MonthlyClimateSample.cpp \
+    src/world/weather/document/WeatherAstronomyConfig.cpp \
+    src/world/weather/document/WeatherAuroraConfig.cpp \
+    src/world/weather/document/WeatherDistribution.cpp \
+    src/world/weather/document/WeatherDocument.cpp \
+    src/world/weather/document/WeatherDocumentLibrary.cpp \
+    src/world/weather/document/WeatherDocumentMetadata.cpp \
+    src/world/weather/document/WeatherEventDefinition.cpp \
+    src/world/weather/document/WeatherEventType.cpp \
+    src/world/weather/document/WeatherProfileReference.cpp \
+    src/world/weather/document/WeatherSeasonPhaseType.cpp \
+    src/world/weather/document/WeatherSeasonalPhase.cpp \
+    src/world/weather/document/WeatherSimulationConfig.cpp \
+    src/world/weather/document/WeatherSimulationProfile.cpp \
+    src/world/weather/document/WeatherStateJson.cpp \
     -lz \
     -o "$OUT"
 "$OUT"
