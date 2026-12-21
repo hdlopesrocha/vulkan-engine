@@ -1,6 +1,7 @@
 # `docs/`
 
-Documentation for the Vulkan Engine. It has three complementary areas:
+Documentation for the Vulkan Engine. It has three complementary documentation
+areas plus committed README media:
 
 1. **The definitive handbook** in [`handbook/`](handbook/README.md) — a
    structured, figure-rich, multi-file LaTeX book covering every subsystem,
@@ -16,6 +17,9 @@ Documentation for the Vulkan Engine. It has three complementary areas:
    evidence, not current truth; the handbook and source/tests are authoritative
    for live behaviour. Retired or rejected mechanisms are recorded as decision
    records in the handbook.
+4. **README demo media** in [`media/`](media/README.md) — committed landing-page
+   animations (GIF) with their source and regeneration commands; full-quality
+   MP4 exports remain under `output/animations/`.
 
 ## Handbook
 

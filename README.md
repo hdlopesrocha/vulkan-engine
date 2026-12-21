@@ -4,7 +4,7 @@
 
 # Vulkan Engine
 
-![Screenshot](screenshot.png)
+[![v0.5.0 brick-text cinematic scene — click to play the MP4](docs/media/brick-text-cinematic.gif)](output/animations/brick_text_v050.mp4)
 
 A real-time 3D terrain and scene engine built with **C++23** and modern
 **Vulkan** (1.4 when available, 1.3 through runtime feature detection).
