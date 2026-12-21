@@ -2,14 +2,15 @@
 
 Binary assets that are not compiled into the engine. Runtime subdirectories
 are staged to `bin/assets/`, so runtime paths are `assets/<kind>/...` relative
-to the app's working directory (`bin/`). Branding artwork is staged too because
-Animation Studio's default 2D overlay layer composites `assets/branding/logo.png`
-over exported animation frames.
+to the app's working directory (`bin/`). Branding media is staged too because
+Animation Studio's default 2D overlay layer composites the green-keyed animated
+video banner `assets/branding/developed-by-banner.mp4` over exported animation
+frames (`logo.png` remains available for image overlay layers).
 
 ```text
 assets/
 ├── animations/  # tracked `.vkanim` Animation Studio projects (reference assets/scenes)
-├── branding/    # project logo artwork (README/social + Animation Studio overlay)
+├── branding/    # logo, README art and animated green-screen overlay banner
 ├── fonts/       # ImGui fonts (fa-solid-900.ttf, Rajdhani Medium/SemiBold)
 ├── models/      # optional meshes (bunny.obj is not committed)
 ├── osm/         # real-world geodata: heightmaps/, forest/, water/
@@ -22,15 +23,15 @@ assets/
 The build stages `models/`, `fonts/`, `osm/`, `svg/`, `textures/`, `scenes/`,
 `branding/` and `animations/` into `bin/assets/`. Converted videos are staged by `videos-stage` into
 `bin/assets/videos/{base,extra}`; the ignored `videos/raw/` masters are never
-copied. `branding/logo.png` is referenced at runtime by the Animation Studio
-default overlay layer.
+copied. `branding/developed-by-banner.mp4` is referenced at runtime by the
+Animation Studio default video overlay layer; `branding/logo.png` stays
+available for image layers and static branding.
 
 Each subdirectory has its own README with loading/staging details:
 [`animations/`](animations/README.md), [`branding/`](branding/README.md),
-[`textures/`](textures/README.md),
-[`osm/`](osm/README.md), [`scenes/`](scenes/README.md),
-[`svg/`](svg/README.md), [`fonts/`](fonts/README.md),
-[`videos/`](videos/README.md).
+[`textures/`](textures/README.md), [`osm/`](osm/README.md),
+[`scenes/`](scenes/README.md), [`svg/`](svg/README.md),
+[`fonts/`](fonts/README.md), [`videos/`](videos/README.md).
 
 `ObjDistanceFunction` loads meshes relative to the runtime working directory
 (`bin/`), so the tracked path is `assets/models/<file>`. C++ 3D model

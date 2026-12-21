@@ -131,19 +131,27 @@ JSON; the content hash covers all five layers plus asset metadata and per-sequen
 ## 2D overlay layers
 
 Each `AnimationSequence` carries `overlayLayers`: an ordered array of editable
-image and text layers composited by `OverlayCompositor` over the final exported
-frames (PNG/EXR/MP4, including preview-frame stills) with per-layer opacity.
-Coordinates use bottom-left output pixels (`x` from left, `y` bottom edge,
-`width`/`height` in pixels; image `0` keeps intrinsic aspect). Image layers
-reference `imagePath`; text layers carry `text`, `fontPath`, `fontSize`,
-`lineHeight`, `color` and optional `shadow`. New sequences and older documents
-without the field get `OverlayLayer::brandingDefaults()`: a 128x128
-`assets/branding/logo.png` layer at bottom-left (16 px margins) followed by
-`developed by:\nhdlopesrocha` at 32 px per line (two lines = 64 px block,
-vertically centred on the logo, 12 px gap). An explicit empty `overlayLayers`
-array stays empty. Layers remain editable per sequence in the Animation Studio
-**2D Overlays (Image / Text)** section; the field is validated and included in
-the deterministic JSON/content hash.
+image, video and text layers composited by `OverlayCompositor` over the final
+exported frames (PNG/EXR/MP4, including preview-frame stills) with per-layer
+opacity at the frame's timeline time. Coordinates use bottom-left output pixels
+(`x` from left, `y` bottom edge, `width`/`height` in pixels; image/video `0`
+keeps intrinsic aspect). Image layers reference `imagePath`; video layers carry
+`videoPath`, `videoLoop` and `videoStartSeconds` and are decoded sequentially
+through `OverlayVideoDecoder` on the optional FFmpeg dependency (`HAVE_FFMPEG`);
+text layers carry `text`,
+`fontPath`, `fontSize`, `lineHeight`, `color` and optional `shadow`. Image and
+video layers optionally enable a dominant-channel chroma key (`chromaKey`,
+`chromaKeyColor` default green `[0,1,0]`, `chromaKeySimilarity` default `0.60`,
+`chromaKeySmoothness` default `0.20`) that converts key-coloured pixels to
+alpha, un-premultiplies partially keyed edge pixels and suppresses key-colour
+spill, so green-screen assets disappear in final exports. New sequences and
+older documents without the field get `OverlayLayer::brandingDefaults()`: one
+enabled looping `branding-banner` video layer at `(0,0)` with intrinsic
+1280x720 size, `assets/branding/developed-by-banner.mp4`, green chroma key and
+the defaults above. An explicit empty `overlayLayers` array stays empty. Layers
+remain editable per sequence in the Animation Studio **2D Overlays (Image /
+Video / Text)** section; the field is validated and included in the
+deterministic JSON/content hash.
 
 ## Assets
 
@@ -203,12 +211,13 @@ command registry validators) remains authoritative for save/render gating.
 
 `scripts/test_animation_studio.sh` runs:
 
-- `animation_clock_test`, `animation_project_test` (279 checks, including
-  branding overlay defaults/validation/round-trip/hash, canonical `.vkscene`
-  scene-reference/sourceScene sync and `assets/animations` project paths), `animation_offline_test`
-  (existing contracts preserved) and `animation_overlay_test` (20 checks:
-  logo compositing, 32 px two-line credit, opacity blending, custom text and
-  layer ordering);
+- `animation_clock_test`, `animation_project_test` (282 checks, including
+  video-banner overlay defaults/chroma-key validation/round-trip/hash,
+  canonical `.vkscene` scene-reference/sourceScene sync and `assets/animations`
+  project paths), `animation_offline_test` (existing contracts preserved) and
+  `animation_overlay_test` (36 checks with FFmpeg, 20 without: green-keyed
+  animated video banner, chroma-key removal/spill suppression, 4 s loop wrap,
+  logo/text compositing, opacity blending and layer ordering);
 - `animation_command_test` (367 checks): command serialization/validation/
   registry/migration, log ordering/dependencies, runtime lifecycle/once-only/
   seek/undo/redo/failure/recording/bridge idempotency/seeds, complete brush

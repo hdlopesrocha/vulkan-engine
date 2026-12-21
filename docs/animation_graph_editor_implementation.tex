@@ -102,8 +102,8 @@ Path & Purpose \\
 \fpath{src/server/web/src/graph.css} & Dark editor workspace styling scoped to \code{graphed-*} classes. \\
 \fpath{src/server/web/index.html} & Updated page title; entry module unchanged. \\
 \fpath{scripts/test_animation_graph_editor.sh} & CPU/JS Animation Graph Editor test runner (\code{--cpu} default, \code{--build} also runs Vite build). \\
-\fpath{tests/animation_editor_api_test.cpp} & Server bridge CPU test (487 checks). \\
-\fpath{tests/web_animation_graph_test.mjs} & Pure JS module test suite (12 tests). \\
+\fpath{tests/animation_editor_api_test.cpp} & Server bridge CPU test (511 checks). \\
+\fpath{tests/web_animation_graph_test.mjs} & Pure JS module test suite (13 tests). \\
 \fpath{docs/animation_graph_editor_architecture.tex} & Architecture and repository-audit report produced before implementation. \\
 \fpath{docs/animation_graph_editor_implementation.tex} & This implementation and verification report. \\
 \fpath{docs/specs/animation-graph-editor.md} & Workspace, server command and HTTP video route contract. \\
@@ -283,13 +283,13 @@ with \code{VULKAN_GRAPHICS_QUALITY=maximum} and all evidence was written under
   and server.
 \item \code{scripts/test_animation_graph_editor.sh --build}: passed.
   \begin{itemize}
-  \item \fpath{tests/animation_editor_api_test.cpp}: \textbf{487 checks, 0
+  \item \fpath{tests/animation_editor_api_test.cpp}: \textbf{511 checks, 0
     failures}. Covers registry metadata coverage/default validation against
     the real 44-command registry, project new/save/load and unknown-field
     round-trip, structured engine validation/command errors, invalid save/render
     rejection, MP4 job overrides, status snapshots, confirmed video gating,
     cancel flag and CPU-only rejection.
-  \item \fpath{tests/web_animation_graph_test.mjs}: \textbf{12 tests, 0
+  \item \fpath{tests/web_animation_graph_test.mjs}: \textbf{13 tests, 0
     failures}. Covers graph nodes/edges/group-materialization/brush lifecycle,
     all five organization modes, layout/history separation, rational-FPS
     command drag preserving identity/dependencies, dependency cycle rules,

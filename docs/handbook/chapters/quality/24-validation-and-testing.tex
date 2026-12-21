@@ -188,7 +188,7 @@ Test source & Checks & Scope and runner \\
 \code{sdf_lipschitz_gpu_test.cpp} & GPU & Headless Vulkan compute validation: dispatches \code{ProceduralSdfValidation.comp} over 113 profiles $\times$ 512 samples and \code{SnowValidation.comp} for snow height/shell gradients; fails above ratio 1.03. Sky uniform size is pinned to \code{sizeof(SkyUniform)} (976\,B). Runner \code{test_universal_sdf.sh}. \\
 \code{texture_mixer_test.cpp} & runtime summary & Reusable explicit-weight Texture Mixers: single/two/three-material blends, normalization, invalid ids/duplicates, dedup and mixer budget, consecutive-stroke blending, weighted vegetation density and CPU/GPU layout parity. Runner \code{test_texture_mixer.sh}. \\
 \code{material_mix_test.cpp} & 3{,}847 & Hierarchical material mixing and vegetation distribution: seamless/deterministic noise slices, six SSBO record sizes, single-\code{int} brush contract, scene-library validation, level-1/level-2 normalization, direct-material passthrough, variation, group-to-vegetation densities, four forest archetypes and deterministic candidate rejection including the full transition matrix. Runner \code{test_material_mix.sh}. \\
-\code{animation_editor_api_test.cpp} & 511 & Animation Graph Editor server bridge: registry metadata covers exactly the real 44-type registry with validating defaults, project new/save/load/unknown-field round-trip, tracked \fpath{assets/animations} listing and \file{.vkscene} scene-reference checks, isolated assets-first/legacy-fallback library fixture, structured engine validation errors/`commandErrors` for invalid type/frame-time/missing dependency/cycles, invalid save/render rejection, job MP4 output overrides, status snapshot publishing and confirmed video GET availability gating. Runner \code{test_animation_graph_editor.sh} (also runs Node test suite \code{web_animation_graph_test.mjs}, 12 tests). \\
+\code{animation_editor_api_test.cpp} & 511 & Animation Graph Editor server bridge: registry metadata covers exactly the real 44-type registry with validating defaults, project new/save/load/unknown-field round-trip, tracked \fpath{assets/animations} listing and \file{.vkscene} scene-reference checks, isolated assets-first/legacy-fallback library fixture, structured engine validation errors/`commandErrors` for invalid type/frame-time/missing dependency/cycles, invalid save/render rejection, job MP4 output overrides, status snapshot publishing and confirmed video GET availability gating. Runner \code{test_animation_graph_editor.sh} (also runs Node test suite \code{web_animation_graph_test.mjs}, 13 tests). \\
 \code{scene_document_test.cpp} & 299 & \file{.vkscene} scene document format and built-in library: all 23 \fpath{assets/scenes/*.vkscene} documents (including the data-driven \code{football-stadium} program document) load/validate; presentation/camera/lights/layer declarations/terrain configuration; deterministic canonical serialization and content hash; unknown-field preservation; future-version/malformed/missing-field rejection; forbidden octree/topology/SDF-array/GPU/cache keys and asset types; light/layer/camera/strict-seed validation; referenced/portable export with asset copying, nested configuration asset-path rewrites and missing required/optional handling; Open World \code{terrainConfiguration} codec round-trip. Runner \code{test_scene_documents.sh}. \\
 \code{scene_program_test.cpp} & 176 & Scene-program expression core and JSON runner (\fpath{src/core/expr/} + \fpath{src/world/scenes/program/}): expression parsing/evaluation (numbers/vectors/swizzles/arrays/records/strings, built-in math/hash/noise/quaternion functions, short-circuiting, bounded parse/eval/call budgets, error paths, hash parity with the historical stadium helpers), user expression/statement functions with loops/conditionals/returns/action stamps, generic shapes/composites, finite repetition and impostor atlas/instances, layer reset semantics, \code{VULKAN_SCENE_LOADED_MATERIALS} loaded/procedural override, determinism, \file{.vkscene} \code{sceneConfiguration.program} integration and structured errors. Runner \code{test_scene_program.sh}. \\
 \code{football_stadium_sdf_test.cpp} & 168 & Stadium SDF fields (bowl, terraced stand, finite repetition, goal net, roof), the eight composite brush graphs parsed directly from \code{sceneConfiguration.program.brushes} through \code{BrushEntryJson} (validation/compile/CPU evaluation/binary serializer/JSON round-trips; no C++ brush catalog), and the generic \code{bakeSdfModelImpostorAtlas} (layout, mips, solid mask, determinism). Runner \code{test_football_stadium_sdf.sh}. \\
@@ -484,7 +484,7 @@ The Animation Graph Editor has its own CPU runner:
 \fpath{scripts/test_animation_graph_editor.sh} compiles/runs
 \fpath{tests/animation_editor_api_test.cpp} (511 checks) and executes
 \fpath{tests/web_animation_graph_test.mjs} through Node's built-in test runner
-(12 tests covering graph node/edge/group/brush-lifecycle derivation,
+(13 tests covering graph node/edge/group/brush-lifecycle derivation,
 organization modes, layout-only isolation, rational frame/time command drag,
 dependency cycle rules, keyframe drag/value preservation, command edit/
 duplicate/delete safety, sequence/track/modifier edits, serialization
@@ -513,7 +513,7 @@ device-loss entries.
 \code{animation_clock_test.cpp} (31 checks: rational frame timestamps, wall
 time ignored in deterministic mode, one-frame stepping without skips, exact
 NTSC rational timestamps and mode separation), \code{animation_project_test.cpp}
-(279 checks: per-sequence \code{wallDestruction} settings round-trip, branding overlay defaults/validation/JSON round-trip/content hash, canonical \file{.vkscene} scene-reference/sourceScene sync and \fpath{assets/animations} project-library path helpers, plus interpolation modes, quaternion slerp, modifiers, registry
+(282 checks: per-sequence \code{wallDestruction} settings round-trip, video-banner overlay defaults/chroma-key validation/JSON round-trip/content hash, canonical \file{.vkscene} scene-reference/sourceScene sync and \fpath{assets/animations} project-library path helpers, plus interpolation modes, quaternion slerp, modifiers, registry
 extensibility, camera presets, multi-sequence evaluation, clamped CrossFade
 overlaps without triple overlap, active sample count/local-time/weight queries
 and blended value evaluation, audio metadata and JSON round-trip/error
@@ -528,8 +528,9 @@ explicit no-octree/no-topology/no-GPU-payload JSON inspection plus repeated
 end-to-end export/reset/import/rebuild equivalence), \code{animation_weather_test.cpp}
 (15 checks: WeatherSystem fixed-step transition determinism, step-slicing
 independence and seeded weather/wind/water/cloud/fog/snow/day-night channels)
-\code{animation_overlay_test.cpp} (20 checks: logo/text compositing, 32 px
-lines, opacity/order) and \code{animation_offline_test.cpp} (28 checks: manifest
+\code{animation_overlay_test.cpp} (36 checks with FFmpeg, 20 without:
+green-keyed animated video banner, chroma-key removal/spill suppression,
+4\,s loop wrap, logo/text compositing, 32 px lines, opacity/order) and \code{animation_offline_test.cpp} (28 checks: manifest
 completion/failure status, exact 64-bit hash strings, identity invalidation,
 atomic file round-trip). With \code{--gpu} the runner drives the real
 application through \code{VULKAN_ANIMATION_AUTOTEST} in an isolated CWD: PNG

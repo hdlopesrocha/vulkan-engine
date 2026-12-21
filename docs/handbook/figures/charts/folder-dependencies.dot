@@ -37,7 +37,7 @@ digraph G {
   "tests" -> "commands" [penwidth="1.30", label="3"];
   "tests" -> "core" [penwidth="2.02", label="101"];
   "tests" -> "geometry" [penwidth="2.17", label="207"];
-  "tests" -> "render" [penwidth="1.77", label="32"];
+  "tests" -> "render" [penwidth="1.78", label="33"];
   "tests" -> "server" [penwidth="1.30", label="3"];
   "tests" -> "world" [penwidth="1.99", label="90"];
   "ui" -> "commands" [penwidth="1.70", label="23"];

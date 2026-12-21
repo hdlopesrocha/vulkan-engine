@@ -688,15 +688,28 @@ backpressure pauses submission instead of dropping frames, temporal samples
 fixed-point linear light and converted back to sRGB once, and image frames are
 written atomically before the manifest entry is marked complete. Before a frame
 is emitted, \code{OverlayCompositor} composites the sequence's editable 2D
-\code{overlayLayers} (\code{stb\_image} PNG layers and \code{stb\_truetype} multiline text,
-bottom-left pixel coordinates, per-layer opacity, optional drop shadow) over
-the final sRGB frame. Every sequence defaults to the branding overlay
-\code{brandingDefaults()}: a 128$\times$128 bottom-left \code{logo.png} and
-the 32 px two-line credit ``developed by:'' / ``hdlopesrocha'' (64 px block)
-next to it; layers can be added, edited, reordered, hidden, cleared or reset
-per animation in the Animation Studio **2D Overlays (Image / Text)** panel.
-Older projects without \code{overlayLayers} receive the branding defaults on
-load, while an explicit empty array remains empty. The manifest
+\code{overlayLayers} (\code{stb\_image} PNG layers, Video layers decoded per
+frame timestamp through \code{OverlayVideoDecoder} on the optional FFmpeg
+dependency, and \code{stb\_truetype} multiline text; bottom-left pixel
+coordinates, per-layer opacity, optional drop shadow) over the final sRGB
+frame. Image and video layers may apply a dominant-channel chroma key
+(\code{chromaKey}, key colour, similarity and smoothness) that turns keyed
+pixels transparent, un-premultiplies partially keyed edges against the key
+colour and suppresses spill, removing green-screen backdrops in final exports.
+Every sequence defaults to the branding overlay \code{brandingDefaults()}: a
+looping 1280$\times$720 green-screen \code{Video} layer
+\code{assets/branding/developed-by-banner.mp4} anchored at the bottom-left
+origin with the green key enabled. The banner itself is a procedurally
+rendered 3D octree/SDF logo and smooth rounded Russo One SDF/3D
+blob-animated ``developed by:'' / ``hdlopesrocha'' wordmark with adaptive
+octree cubes on the text, an amber raymarch laser from the top-right front
+pointing at the SDF blob, and a laser-carved tunnel that is smoothly removed
+and healed while the octree nodes retract around it; layers can be added
+(image/video/text), edited,
+reordered, hidden, cleared or reset per animation in the Animation Studio
+**2D Overlays (Image / Video / Text)** panel. Older projects without
+\code{overlayLayers} receive the branding defaults on load, while an explicit
+empty array remains empty. The manifest
 serialises identity hashes as exact decimal strings so resume/frame-cache
 reuse is invalidated by project, scene, settings, resolution, frame rate,
 temporal or range changes. PNG frames preserve the captured sRGB bytes; EXR

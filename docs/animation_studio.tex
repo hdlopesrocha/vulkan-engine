@@ -1550,7 +1550,7 @@ mode):
   ignored in deterministic mode; every frame visited in order over 300 frames;
   exact NTSC 30000/1001 frame 30000 = 1001\,s; large frame indices no drift;
   loop/clamp/evaluateTime/mode switching).
-\item \fpath{tests/animation_project_test.cpp}: \textbf{243 checks, 0 failures} (includes per-sequence overlay layers/branding defaults)
+\item \fpath{tests/animation_project_test.cpp}: \textbf{282 checks, 0 failures} (includes video-banner overlay defaults, chroma-key/JSON round-trip, canonical \code{.vkscene} scene-reference helpers and tracked \code{.vkanim} paths)
   (all interpolation modes/eases, quaternion slerp norm/angle, per-property
   interpolation, keyframe operations, all eight modifiers deterministic/
   seed-separated/composable, registry extension, all eight camera presets,
@@ -1558,7 +1558,7 @@ mode):
   overlap, active sample count/local-time/weight queries, blended value
   evaluation, audio clip metadata and timing, full JSON round-trip,
   malformed/future rejection, content hashes, file save/load).
-\item \fpath{tests/animation_overlay_test.cpp}: \textbf{20 checks, 0 failures} (default 128\,px logo + two 32\,px credit lines, opacity blending, editable text, layer order)
+\item \fpath{tests/animation_overlay_test.cpp}: \textbf{36 checks with FFmpeg, 20 without, 0 failures} (default green-keyed animated video banner layer, chroma-key removal/spill suppression, 4\,s loop wrap, opacity blending, editable image/text layers and layer order)
 \item \fpath{tests/animation_offline_test.cpp}: \textbf{28 checks, 0 failures}
   (manifest completion/failure states, exact 64-bit hash string round-trip,
   identity invalidation for resolution/settings/temporal/motion-blur/range,
