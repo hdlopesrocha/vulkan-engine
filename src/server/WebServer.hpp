@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -51,6 +52,15 @@ public:
     using RenderHandler = std::function<bool(const AgentRenderRequest&,
                                              AgentRenderResult&,
                                              std::string& error)>;
+    // Optional animation-editor video retrieval handler: maps GET
+    // /animation/video?query to an already-produced MP4 file on disk. The
+    // transport streams it with byte-range support; no video encoding occurs
+    // here.
+    using AnimationVideoHandler = std::function<bool(const std::string& query,
+                                                     std::string& filePath,
+                                                     std::string& contentType,
+                                                     std::string& error,
+                                                     int& status)>;
 
     explicit WebServer(uint16_t port = 8080);
     ~WebServer();
@@ -69,7 +79,10 @@ public:
     // the binary chunk protocol keeps working.
     void setTextHandler(TextHandler fn) { textHandler_ = std::move(fn); }
     void setRenderHandler(RenderHandler fn) { renderHandler_ = std::move(fn); }
+    void setAnimationTextHandler(TextHandler fn) { animationTextHandler_ = std::move(fn); }
+    void setAnimationVideoHandler(AnimationVideoHandler fn) { animationVideoHandler_ = std::move(fn); }
     bool hasAgentApi() const { return static_cast<bool>(textHandler_ || renderHandler_); }
+    bool hasAnimationApi() const { return static_cast<bool>(animationTextHandler_ || animationVideoHandler_); }
     // Server-pushed JSON event (e.g. scene/layer change notifications). Safe
     // from any thread; broadcast to every connected WS client.
     void broadcastText(const std::string& json);
@@ -145,6 +158,8 @@ private:
     //   format=png|jpg, ui=0|1, pos=x,y,z, quat=x,y,z,w, target=x,y,z,
     //   up=x,y,z, fov=<degrees>, width=<px>, height=<px>
     void sendAgentRender(int fd, const std::string& query);
+    void sendAnimationVideo(int fd, const std::string& query,
+                            const std::map<std::string, std::string>& headers);
 
     // --- state ---
     mutable std::mutex clientsMutex_;
@@ -167,6 +182,8 @@ private:
     // Agent API handlers (installed before start(); never mutated after).
     TextHandler textHandler_;
     RenderHandler renderHandler_;
+    TextHandler animationTextHandler_;
+    AnimationVideoHandler animationVideoHandler_;
 
     std::thread acceptThread_;
     std::thread flusherThread_;

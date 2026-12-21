@@ -61,7 +61,12 @@ public:
     // host must marshal scene access onto its render thread itself.
     void setTextHandler(WebServer::TextHandler fn) { web_->setTextHandler(std::move(fn)); }
     void setRenderHandler(WebServer::RenderHandler fn) { web_->setRenderHandler(std::move(fn)); }
+    void setAnimationTextHandler(WebServer::TextHandler fn) { web_->setAnimationTextHandler(std::move(fn)); }
+    void setAnimationVideoHandler(WebServer::AnimationVideoHandler fn) {
+        web_->setAnimationVideoHandler(std::move(fn));
+    }
     bool hasAgentApi() const { return web_->hasAgentApi(); }
+    bool hasAnimationApi() const { return web_->hasAnimationApi(); }
     void broadcastText(const std::string& json) { web_->broadcastText(json); }
 
     uint16_t port() const { return web_->port(); }

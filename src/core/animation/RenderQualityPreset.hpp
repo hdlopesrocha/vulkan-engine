@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <string_view>
 
 enum class RenderQualityPreset {
@@ -23,10 +24,16 @@ inline const char* renderQualityPresetName(RenderQualityPreset preset) {
 
 inline bool renderQualityPresetFromName(const char* name, RenderQualityPreset& out) {
     if (!name) return false;
-    if (std::string_view(name) == "preview") { out = RenderQualityPreset::Preview; return true; }
-    if (std::string_view(name) == "standard") { out = RenderQualityPreset::Standard; return true; }
-    if (std::string_view(name) == "high_quality") { out = RenderQualityPreset::HighQuality; return true; }
-    if (std::string_view(name) == "ultra") { out = RenderQualityPreset::Ultra; return true; }
-    if (std::string_view(name) == "custom") { out = RenderQualityPreset::Custom; return true; }
+    std::string key;
+    for (const char* p = name; *p; ++p) {
+        const unsigned char c = static_cast<unsigned char>(*p);
+        if (c == ' ' || c == '-') key.push_back('_');
+        else key.push_back(static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c));
+    }
+    if (key == "preview") { out = RenderQualityPreset::Preview; return true; }
+    if (key == "standard") { out = RenderQualityPreset::Standard; return true; }
+    if (key == "high_quality" || key == "highquality") { out = RenderQualityPreset::HighQuality; return true; }
+    if (key == "ultra") { out = RenderQualityPreset::Ultra; return true; }
+    if (key == "custom") { out = RenderQualityPreset::Custom; return true; }
     return false;
 }

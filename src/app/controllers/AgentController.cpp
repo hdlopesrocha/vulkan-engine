@@ -11,6 +11,7 @@
 #include <GLFW/glfw3.h>
 
 #include "src/server/AgentApi.hpp"
+#include "src/server/AnimationEditorApi.hpp"
 #include "src/server/AgentRenderRequest.hpp"
 #include "src/server/AgentRenderResult.hpp"
 #include "src/server/SceneServer.hpp"
@@ -48,6 +49,16 @@ void AgentController::installHandlers(SceneServer& server) {
                                    AgentRenderResult& out, std::string& error) {
         return render(request, out, error);
     });
+    server.setAnimationVideoHandler(
+        [this](const std::string& query, std::string& filePath,
+               std::string& contentType, std::string& error, int& status) {
+            if (!ctx_.animationEditor) {
+                status = 503;
+                error = "animation editor API unavailable";
+                return false;
+            }
+            return ctx_.animationEditor->resolveVideo(query, filePath, contentType, error, status);
+        });
 }
 
 // The engine is driven from tools (LLM agents, scripts) over the same web
@@ -174,6 +185,29 @@ std::string AgentController::text(const std::string& payload) {
     const agentjson::Value command = agentjson::parse(payload, parseError);
     if (!parseError.empty() || !command.isObject())
         return agentErrorJson(parseError.empty() ? "command must be a JSON object" : parseError);
+
+    // Animation Graph Editor transport bridge. Project/registry/validation
+    // commands are pure CPU and can answer directly on this transport thread;
+    // render status/cancel use the mutex-protected snapshot in
+    // AnimationEditorApi so polling keeps working while the offline render
+    // loop bypasses update()/drainTasks(). Only render.start is marshalled onto
+    // the render thread (it calls AnimationStudioController).
+    {
+        const std::string animCmd = command.getString("cmd");
+        if (animCmd.rfind("animation.", 0) == 0) {
+            if (!ctx_.animationEditor) {
+                return agentErrorJson("animation editor API unavailable (start the app with --serve)");
+            }
+            if (animCmd == "animation.render.start") {
+                if (ctx_.animationEditor->isRenderBusy())
+                    return agentErrorJson("a render is already in progress");
+                std::string response;
+                if (!enqueue(payload, response)) return response;
+                return response;
+            }
+            return ctx_.animationEditor->handleText(payload);
+        }
+    }
 
     if (command.getString("cmd") == "render") {
         // The render-thread half applies the camera override (if any); the
@@ -343,6 +377,10 @@ std::string AgentController::execute(const std::string& payload,
 
     const std::string name = command.getString("cmd");
     if (name.empty()) return agentErrorJson("missing cmd");
+    if (name.rfind("animation.", 0) == 0) {
+        if (!ctx_.animationEditor) return agentErrorJson("animation editor API unavailable");
+        return ctx_.animationEditor->handleText(payload);
+    }
     auto error = [&](const std::string& message) {
         return agentjson::dump(agentErrorResult(command, message));
     };

@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "src/server/AnimationEditorApi.hpp"
 #include "src/server/ChunkIdRegistry.hpp"
 #include "src/server/ChunkMesh.hpp"
 #include "src/server/ChunkSnapshot.hpp"
@@ -258,6 +259,20 @@ int main(int argc, char** argv) {
     // The server class owns the transport + providers; the handlers below feed
     // it live octree edits while the scene is built or edited.
     SceneServer server(mainScene, port, /*verbose=*/true);
+    // Animation Graph Editor transport bridge: project editing/validation is
+    // CPU-only and works here; rendering requires bin/app --serve (the API
+    // reports that clearly). The video route is harmless when no job exists.
+    AnimationEditorApi animationEditor;
+    if (!exportMode) {
+        server.setAnimationTextHandler([&animationEditor](const std::string& payload) {
+            return animationEditor.handleText(payload);
+        });
+        server.setAnimationVideoHandler(
+            [&animationEditor](const std::string& query, std::string& filePath,
+                               std::string& contentType, std::string& error, int& status) {
+                return animationEditor.resolveVideo(query, filePath, contentType, error, status);
+            });
+    }
 
     std::atomic<uint64_t> nSolid{0}, nSolidDel{0}, nLiquid{0}, nLiquidDel{0};
     auto makeUpsert = [&](Layer::Id layer) -> Octree::OctreeNodeDataHandler {

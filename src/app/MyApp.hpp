@@ -349,6 +349,7 @@
 #include "src/render/scene/DescriptorWriter.hpp"
 #include "src/render/passes/octree/OctreeTopologyCompute.hpp"
 #include "src/render/passes/wind/ParticlePhysicsSim.hpp"
+#include "src/server/AnimationEditorApi.hpp"
 #include "src/server/SceneServer.hpp"
 #include "src/server/AgentApi.hpp"
 #include "src/render/passes/water/DropletRenderer.hpp"
@@ -729,6 +730,9 @@ public:
     // Agent command queues and JSON dispatch (src/app/AgentController): transport
     // threads park work there; update/updateBoot and postSubmit pump it.
     std::unique_ptr<app::AgentController> agent_;
+    // Animation Graph Editor transport bridge. Wraps the existing project
+    // model/validation and AnimationStudioController offline renderer.
+    std::unique_ptr<AnimationEditorApi> animationEditor_;
     std::vector<MaterialProperties> materials;
     // Per-material ordered SurfaceEffectStacks (persisted versioned JSON and
     // uploaded to the screenshot-safe GPU sidecar binding 47/48).
@@ -2769,6 +2773,32 @@ public:
         camera = sceneManager_->activeCamera();
         sceneRenderer->setWorld(world);
 
+        // Animation Graph Editor bridge (pure transport/adapters; render
+        // callbacks are resolved lazily because animationStudio_ is created
+        // later in createUiWidgets()).
+        if (!animationEditor_) {
+            animationEditor_ = std::make_unique<AnimationEditorApi>();
+            AnimationEditorApi::RenderCallbacks callbacks;
+            callbacks.start = [this](const std::string& projectPath, std::string* error) -> bool {
+                if (!animationStudio_) {
+                    if (error) *error = "animation studio is not initialized";
+                    return false;
+                }
+                if (!sceneContentReady() || sceneContentLoading()) {
+                    if (error) *error = "scene content is not ready for animation rendering";
+                    return false;
+                }
+                if (!animationStudio_->loadProject(projectPath, error)) return false;
+                if (!animationStudio_->startRender()) {
+                    if (error) *error = animationStudio_->lastErrorMessage();
+                    return false;
+                }
+                publishAnimationEditorRenderStatus();
+                return true;
+            };
+            animationEditor_->setRenderCallbacks(std::move(callbacks));
+        }
+
         // Agent API: the controller borrows the live app state and calls back
         // for render-thread operations that belong to MyApp/VulkanApp.
         if (!agent_) {
@@ -2814,6 +2844,7 @@ public:
                 .surfaceEffectStoreDocument = [this] {
                     return surfaceEffectStore.toJsonString();
                 },
+                .animationEditor = animationEditor_.get(),
             };
             agent_ = std::make_unique<app::AgentController>(std::move(ctx));
         }
@@ -4047,6 +4078,7 @@ public:
         if (!deterministicAnimationActive_) applyBenchCameraPath();
         if (animationStudio_) animationStudio_->applyInteractiveState();
         if (!animationOfflineRenderActive_) checkAnimationAutoTest();
+        publishAnimationEditorRenderStatus();
 
         // Every camera path above has now run (input, agent commands, bench
         // path). Publish the resulting pose once so camera-following systems
@@ -7097,6 +7129,7 @@ public:
     }
 
     bool renderOfflineFrame() override;
+    void publishAnimationEditorRenderStatus();
     void checkAnimationAutoTest();
     void startPendingAnimationAutoTest();
 

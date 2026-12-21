@@ -1,3 +1,5 @@
+#include <filesystem>
+#include "src/server/AnimationEditorApi.hpp"
 #include "src/app/MyApp.hpp"
 #include <zlib.h>
 #include <algorithm>
@@ -5499,8 +5501,56 @@ void MyApp::startPendingAnimationAutoTest() {
     }
 }
 
+void MyApp::publishAnimationEditorRenderStatus() {
+    if (!animationEditor_ || !animationStudio_) return;
+    const AnimationStudioController::Diagnostics d = animationStudio_->diagnostics();
+    AnimationEditorRenderStatus status;
+    status.currentFrame = d.currentFrame;
+    status.totalFrames = d.totalFrames;
+    status.submittedFrames = d.submittedFrames;
+    status.encodedFrames = d.encodedFrames;
+    status.failedFrames = d.failedFrames;
+    status.mp4Progress = d.mp4Progress;
+    status.mp4Total = d.mp4Total;
+    status.elapsedSeconds = d.elapsedSeconds;
+    status.estimatedRemainingSeconds = d.estimatedRemainingSeconds;
+    status.outputDirectory = d.outputDirectory;
+    status.statusMessage = d.statusMessage;
+    status.error = d.errorMessage;
+    if (!d.videoPath.empty()) {
+        std::error_code ec;
+        const std::filesystem::path p = std::filesystem::absolute(d.videoPath, ec);
+        status.videoPath = ec ? d.videoPath : p.lexically_normal().string();
+    }
+    if (d.state == AnimationStudioRenderState::Mp4Stage2) {
+        status.state = "encoding";
+        status.active = true;
+    } else if (d.renderActive || d.offlineSessionActive) {
+        status.state = "rendering";
+        status.active = true;
+    } else if (!d.errorMessage.empty()) {
+        status.state = "failed";
+        status.active = false;
+    } else if (!status.videoPath.empty()) {
+        std::error_code ec;
+        const bool exists = std::filesystem::is_regular_file(status.videoPath, ec) &&
+                            std::filesystem::file_size(status.videoPath, ec) > 0;
+        status.state = exists ? "completed" : "idle";
+        status.active = !exists && d.renderActive;
+    } else {
+        status.state = "idle";
+        status.active = false;
+    }
+    animationEditor_->updateRenderStatus(status);
+}
+
 bool MyApp::renderOfflineFrame() {
     if (!animationStudio_) return false;
+    if (animationEditor_ && animationEditor_->consumeCancelRequest()) {
+        animationStudio_->cancelRender();
+        publishAnimationEditorRenderStatus();
+        return false;
+    }
     if (animationAutoTestEnabled_ && animationAutoTestCancelAfter_ >= 0 &&
         !animationAutoTestCancelDone_) {
         const auto diag = animationStudio_->diagnostics();
@@ -5510,8 +5560,11 @@ bool MyApp::renderOfflineFrame() {
             std::cout << "[AnimationStudioTest] cancelling after "
                       << diag.submittedFrames << " submitted frames\n";
             animationStudio_->cancelRender();
+            publishAnimationEditorRenderStatus();
             return true;
         }
     }
-    return animationStudio_->driveOfflineFrame();
+    const bool active = animationStudio_->driveOfflineFrame();
+    publishAnimationEditorRenderStatus();
+    return active;
 }

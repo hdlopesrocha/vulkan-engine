@@ -23,6 +23,7 @@ struct AgentRenderResult;
 
 namespace app { class BrushUndoHistory; }
 namespace scene { class SceneManager; class SceneTypeRegistry; }
+class AnimationEditorApi;
 
 enum class TestShape : int;
 
@@ -60,6 +61,8 @@ struct AgentContext {
     // Serializes the app-owned SurfaceEffectStore into the V8 scene bundle
     // before LocalScene::save().
     std::function<std::string()> surfaceEffectStoreDocument;
+    // Thin Animation Graph Editor transport bridge (owned by MyApp).
+    AnimationEditorApi* animationEditor = nullptr;
 };
 
 } // namespace app

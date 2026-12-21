@@ -252,14 +252,21 @@ bool WebServer::loadWebAsset(const std::string& rel, std::string& out, std::stri
         return canon.string().size() >= n &&
             canon.string().compare(canon.string().size() - n, n, suf) == 0;
     };
-    if (endsWith(".js")) contentType = "src/geometry/text/javascript; charset=utf-8";
-    else if (endsWith(".css")) contentType = "src/geometry/text/css; charset=utf-8";
-    else if (endsWith(".html")) contentType = "src/geometry/text/html; charset=utf-8";
+    if (endsWith(".js")) contentType = "text/javascript; charset=utf-8";
+    else if (endsWith(".css")) contentType = "text/css; charset=utf-8";
+    else if (endsWith(".html")) contentType = "text/html; charset=utf-8";
     else if (endsWith(".json") || endsWith(".map")) contentType = "application/json";
     else if (endsWith(".svg")) contentType = "image/svg+xml";
     else if (endsWith(".png")) contentType = "image/png";
     else if (endsWith(".ico")) contentType = "image/x-icon";
     else if (endsWith(".wasm")) contentType = "application/wasm";
+    else if (endsWith(".mp4")) contentType = "video/mp4";
+    else if (endsWith(".webm")) contentType = "video/webm";
+    else if (endsWith(".woff2")) contentType = "font/woff2";
+    else if (endsWith(".woff")) contentType = "font/woff";
+    else if (endsWith(".ttf")) contentType = "font/ttf";
+    else if (endsWith(".jpg") || endsWith(".jpeg")) contentType = "image/jpeg";
+    else if (endsWith(".webp")) contentType = "image/webp";
     else contentType = "application/octet-stream";
     return true;
 }
@@ -588,7 +595,7 @@ bool WebServer::handleHttpOrWs(int fd) {
         std::string body = "method not allowed\n";
         std::ostringstream rs;
         rs << "HTTP/1.1 405 Method Not Allowed\r\n"
-           << "Content-Type: src/geometry/text/plain\r\n"
+           << "Content-Type: text/plain; charset=utf-8\r\n"
            << "Content-Length: " << body.size() << "\r\n"
            << "Connection: close\r\n\r\n";
         sendAll(fd, rs.str());
@@ -604,17 +611,21 @@ bool WebServer::handleHttpOrWs(int fd) {
         sendAgentRender(fd, query);
         return true;
     }
+    if (path == "/animation/video") {
+        sendAnimationVideo(fd, query, headers);
+        return true;
+    }
 
-    std::string body, ctype = "src/geometry/text/plain";
+    std::string body, ctype = "text/plain; charset=utf-8";
     int code = 200;
     std::string codeText = "OK";
     if (path == "/" || path == "/index.html") {
         body = loadIndexHtml();
-        ctype = "src/geometry/text/html; charset=utf-8";
+        ctype = "text/html; charset=utf-8";
         if (body.empty()) {
             code = 500; codeText = "Internal Server Error";
             body = "index.html not found on server\n";
-            ctype = "src/geometry/text/plain";
+            ctype = "text/plain; charset=utf-8";
         }
     } else if (path == "/health") {
         std::ostringstream ss;
@@ -622,7 +633,8 @@ bool WebServer::handleHttpOrWs(int fd) {
            << ",\"upserts\":" << upsertsSent() << ",\"deletes\":" << deletesSent()
            << ",\"meshes\":" << meshesSent()
            << ",\"agent\":" << (hasAgentApi() ? "true" : "false")
-           << ",\"render\":" << (renderHandler_ ? "true" : "false") << "}\n";
+           << ",\"render\":" << (renderHandler_ ? "true" : "false")
+           << ",\"animation\":" << (hasAnimationApi() ? "true" : "false") << "}\n";
         body = ss.str();
         ctype = "application/json";
     } else if (path == "/textures" || path == "/textures/") {
@@ -875,6 +887,140 @@ void WebServer::sendAgentRender(int fd, const std::string& query) {
     ::close(fd);
 }
 
+void WebServer::sendAnimationVideo(int fd, const std::string& query,
+                                   const std::map<std::string, std::string>& headers) {
+    auto sendError = [&](int code, const char* codeText, const std::string& message) {
+        const std::string body =
+            std::string("{\"ok\":false,\"error\":\"") + jsonEscape(message) + "\"}\n";
+        std::ostringstream rs;
+        rs << "HTTP/1.1 " << code << " " << codeText << "\r\n"
+           << "Content-Type: application/json\r\n"
+           << "Content-Length: " << body.size() << "\r\n"
+           << "Cache-Control: no-store\r\n"
+           << "Access-Control-Allow-Origin: *\r\n"
+           << "Connection: close\r\n\r\n";
+        sendAll(fd, rs.str());
+        sendAll(fd, body);
+        ::close(fd);
+    };
+
+    if (!animationVideoHandler_) {
+        sendError(503, "Service Unavailable",
+                  "animation video retrieval is unavailable on this server");
+        return;
+    }
+    std::string filePath, contentType, error;
+    int status = 200;
+    bool ok = false;
+    try {
+        ok = animationVideoHandler_(query, filePath, contentType, error, status);
+    } catch (const std::exception& e) {
+        error = e.what();
+    } catch (...) {
+        error = "unknown animation video error";
+    }
+    if (!ok) {
+        if (status == 404) sendError(404, "Not Found", error.empty() ? "not found" : error);
+        else if (status == 409) sendError(409, "Conflict", error.empty() ? "video not ready" : error);
+        else if (status == 400) sendError(400, "Bad Request", error.empty() ? "bad request" : error);
+        else sendError(500, "Internal Server Error", error.empty() ? "video unavailable" : error);
+        return;
+    }
+    std::error_code ec;
+    if (filePath.empty() || !std::filesystem::is_regular_file(filePath, ec)) {
+        sendError(404, "Not Found", "rendered video file is missing");
+        return;
+    }
+    const uint64_t totalSize = std::filesystem::file_size(filePath, ec);
+    if (ec) {
+        sendError(500, "Internal Server Error", "cannot stat rendered video");
+        return;
+    }
+    if (contentType.empty()) contentType = "video/mp4";
+
+    uint64_t rangeStart = 0;
+    uint64_t rangeEnd = totalSize > 0 ? totalSize - 1 : 0;
+    bool partial = false;
+    if (const auto it = headers.find("range"); it != headers.end() && totalSize > 0) {
+        const std::string& raw = it->second;
+        if (raw.rfind("bytes=", 0) == 0) {
+            const std::string spec = raw.substr(6);
+            const size_t dash = spec.find('-');
+            if (dash != std::string::npos) {
+                const std::string a = trim(spec.substr(0, dash));
+                const std::string b = trim(spec.substr(dash + 1));
+                try {
+                    if (a.empty() && !b.empty()) {
+                        const uint64_t suffix = std::stoull(b);
+                        rangeStart = suffix >= totalSize ? 0 : totalSize - suffix;
+                        rangeEnd = totalSize - 1;
+                        partial = true;
+                    } else if (!a.empty()) {
+                        rangeStart = std::stoull(a);
+                        if (!b.empty()) rangeEnd = std::stoull(b);
+                        if (rangeEnd >= totalSize) rangeEnd = totalSize - 1;
+                        partial = true;
+                    }
+                } catch (...) {
+                    rangeStart = 0;
+                    rangeEnd = totalSize - 1;
+                    partial = false;
+                }
+                if (partial && (rangeStart > rangeEnd || rangeStart >= totalSize)) {
+                    std::ostringstream rs;
+                    rs << "HTTP/1.1 416 Range Not Satisfiable\r\n"
+                       << "Content-Range: bytes */" << totalSize << "\r\n"
+                       << "Content-Length: 0\r\n"
+                       << "Cache-Control: no-store\r\n"
+                       << "Access-Control-Allow-Origin: *\r\n"
+                       << "Connection: close\r\n\r\n";
+                    sendAll(fd, rs.str());
+                    ::close(fd);
+                    return;
+                }
+            }
+        }
+    }
+
+    std::ifstream in(filePath, std::ios::binary);
+    if (!in) {
+        sendError(500, "Internal Server Error", "cannot open rendered video");
+        return;
+    }
+    const uint64_t length = totalSize == 0 ? 0 : rangeEnd - rangeStart + 1;
+    std::string filename = std::filesystem::path(filePath).filename().string();
+    for (char& c : filename) {
+        if (c == '"' || c == '\r' || c == '\n') c = '_';
+    }
+    std::ostringstream rs;
+    rs << "HTTP/1.1 " << (partial ? "206 Partial Content" : "200 OK") << "\r\n"
+       << "Content-Type: " << contentType << "\r\n"
+       << "Content-Length: " << length << "\r\n"
+       << "Accept-Ranges: bytes\r\n";
+    if (partial)
+        rs << "Content-Range: bytes " << rangeStart << "-" << rangeEnd << "/" << totalSize << "\r\n";
+    rs << "Content-Disposition: inline; filename=\"" << filename << "\"\r\n"
+       << "Cache-Control: no-store\r\n"
+       << "Access-Control-Allow-Origin: *\r\n"
+       << "Connection: close\r\n\r\n";
+    if (!sendAll(fd, rs.str())) { ::close(fd); return; }
+    if (length > 0) {
+        in.seekg(static_cast<std::streamoff>(rangeStart), std::ios::beg);
+        std::vector<char> buffer(64 * 1024);
+        uint64_t remaining = length;
+        while (remaining > 0 && in) {
+            const size_t chunk = static_cast<size_t>(std::min<uint64_t>(remaining, buffer.size()));
+            in.read(buffer.data(), static_cast<std::streamsize>(chunk));
+            const std::streamsize got = in.gcount();
+            if (got <= 0) break;
+            if (!sendAll(fd, reinterpret_cast<const uint8_t*>(buffer.data()),
+                         static_cast<size_t>(got))) break;
+            remaining -= static_cast<uint64_t>(got);
+        }
+    }
+    ::close(fd);
+}
+
 void WebServer::sendSnapshotTo(int fd) {
     if (!snapshotProvider_) {
         auto end = chunkproto::buildSnapshotEnd();
@@ -1058,6 +1204,14 @@ void WebServer::wsLoop(int fd) {
                     response = std::string("{\"ok\":false,\"error\":\"") + e.what() + "\"}";
                 } catch (...) {
                     response = "{\"ok\":false,\"error\":\"unknown agent error\"}";
+                }
+            } else if (animationTextHandler_) {
+                try {
+                    response = animationTextHandler_(std::string(payload.begin(), payload.end()));
+                } catch (const std::exception& e) {
+                    response = std::string("{\"ok\":false,\"error\":\"") + jsonEscape(e.what()) + "\"}";
+                } catch (...) {
+                    response = "{\"ok\":false,\"error\":\"unknown animation error\"}";
                 }
             } else {
                 response = "{\"ok\":false,\"error\":\"agent API unavailable\"}";
