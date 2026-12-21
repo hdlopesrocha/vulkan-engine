@@ -112,6 +112,18 @@ per occurrence; only the template payload is stored once. Facial, hand and eye
 quality policies are independent of body LOD. Internal organs and hidden tissue
 layers are not evaluated or uploaded unless their visibility mode is enabled.
 
+\paragraph{Testing workflow requested for weak GPUs.} Because the development
+GPU may be slow, the specification proposes (but does not implement in this
+phase) a persistent server endpoint that accepts character parameters and a
+camera/pose in one request, renders one frame, returns PNG/JPEG synchronously,
+and keeps the application alive for further parameter sweeps without restarting
+Vulkan. It also specifies reuse and extension of the existing confirmed
+\code{GET /animation/video?job=<id>} download route for character animation
+jobs. Section~\ref{sec:server-workflow} documents this workflow and the final
+acceptance demo (an average Portuguese male, age 30, walking for four seconds)
+as implementation-phase deliverables; no animation is generated during this
+architecture-only phase.
+
 %=============================================================================
 \section{Scope, working rules and evidence conventions}
 \label{sec:scope}
@@ -2961,8 +2973,8 @@ Preview vs committed state supports cancel/revert/apply; selection/highlights
 use stable IDs; no overlapping uncontrolled full-character rebuilds from slider
 drag. Structural edits create new immutable versions/COW assets as above; undo/
 redo integrates with Animation command/editor state where applicable. A
-single-frame preview mode can compare variants without rebuilding/restarting
-the app.
+single-frame parameter-render preview mode (Section~\ref{sec:server-workflow})
+allows comparing variants without rebuilding/restarting the app.
 
 %=============================================================================
 \section{Animation Studio integration}
@@ -3206,6 +3218,165 @@ template. Character duplication copies instance stable ID to a new ID, shares
 assets/templates/refcounts, and copies authored per-instance overrides.
 Deterministic canonical JSON/order and content hashes support caching/render
 identity.
+
+%=============================================================================
+\section{Server-driven parameter tests, animation download and demo target}
+\label{sec:server-workflow}
+%=============================================================================
+
+This section addresses the requested low-GPU testing workflow. Because this
+phase is documentation-only (Part~1/26), the endpoints/workflow below are
+\proposed{} and were not implemented; current verified endpoints are described
+in Section~\ref{sec:audit}.
+
+\subsection{One-request, persistent-server single-frame parameter render}
+
+\paragraph{Goal.} Instead of restarting the Vulkan app for every anatomical/
+facial/muscle/pose variant, run the app server once and send a complete
+parameter variant in one request; the server renders one frame, returns image
+bytes synchronously, and remains alive for the next variant. This is ideal for
+weak development GPUs and for automated comparison of changes.
+
+\paragraph{Proposed endpoint and request.} Add a POST endpoint (the current
+\code{WebServer} handles GET/WS only; POST body parsing is a proposed transport
+extension) such as \code{POST /character/render} with
+\code{Content-Type: application/json}; response is binary image or JSON error.
+A WS command alternative (\code{character.render} returning base64 image) can
+reuse the existing JSON socket for small previews, but HTTP POST avoids base64
+for larger comparisons. Proposed request fields:
+\begin{longtable}{L{3.0cm}L{5.2cm}L{6.7cm}}
+\toprule
+Field & Type & Behaviour \\
+\midrule
+\endfirsthead
+\toprule
+Field & Type & Behaviour \\
+\endhead
+\code{baseCharacter} & instance/asset ID/key (optional) & Existing loaded
+  character or asset to instantiate temporarily; defaults to active/selected
+  character. \\
+\code{overrides} & JSON object & Temporary anatomical parameter/fat/face/
+  muscle activation/expression/gaze/blink/material/hair/visibility overrides;
+  applied non-destructively, not persisted unless explicit save flag. \\
+\code{pose} & JSON object & Joint rotations/translations or pose-library ID +
+  blend, optional spine/muscle/facial controls. \\
+\code{frame}/\code{time} & rational frame or seconds (optional) & Deterministic
+  evaluation of character animation/pose at requested time without affecting
+  interactive timeline state; defaults to current state. \\
+\code{camera} & preset or position/target/up/fov/projection & Front/side/rear/
+  top/face/eye/hand/foot/perspective view. \\
+\code{width}/\code{height} & integers & Requested offscreen output resolution
+  (implemented via offscreen capture, unlike current native-only GET /render). \\
+\code{format} & png/jpg/jpeg & Output encoding; validation/limits. \\
+\code{quality}/\code{lod}/\code{debug} & strings/ints & Quality preset/LOD/
+  anatomy visibility/debug view/bounds/Lipschitz/activation visualization. \\
+\code{background} & optional scene/camera/background mode & Keep current scene
+  or neutral/transparent/solid background for clean comparisons. \\
+\code{requestId} & optional string & Correlates response/logs. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Response.} On success: HTTP 200 with requested image bytes and
+headers \code{X-Render-Width}, \code{X-Render-Height}, \code{X-Character-Hash},
+\code{X-Template-Revision} and optionally timing/fallback diagnostics; on error:
+structured JSON with 400/409/503/500 semantics. The server process remains
+alive; only the temporary override snapshot is restored. The existing
+\code{GET /render} remains unchanged.
+
+\paragraph{Execution and safety.} Transport thread parses/validates JSON (size/
+counts/ranges) and enqueues a single render request; render thread serializes
+requests (one capture at a time), saves current character/scene/override state,
+applies a draft override layer (no mutation of shared immutable templates),
+updates pose/deformation/bounds/BVH/GPU slot state, evaluates deterministic
+time/pose, renders one frame at requested extent using the existing offscreen
+capture path (e.g. a reusable \code{OfflineFrameCapture} slot or a persistent
+preview target; requested dimensions differ from the swapchain, so extend the
+existing capture pipeline rather than the native-only swapchain readback),
+encodes PNG/JPEG, restores prior state and returns bytes or error to the
+waiting request. On disconnect/timeout/cancel, the render cancels/rolls back
+safely. No file/asset mutation unless a separate explicit save action is
+requested. This keeps startup/scene load/shader warm-up amortized across many
+variants.
+
+\paragraph{Parameter-sweep workflow to document and test.} Proposed script
+starts the Vulkan app server once in Maximum quality with a character scene,
+then issues one \code{POST /character/render} per variant (e.g. neutral, face
+fat high/low, nose/chin/ear variants, smile/frown, muscle activations, hand/
+foot poses, front/side close-ups), saves each response under
+\fpath{logs/human-character/<task>/}, computes image diffs/SSIM-like metrics
+with existing \fpath{scripts/png_diff.py} or an extension, checks headers/
+bounds/fallback diagnostics, and verifies server health before/after and no
+restart. This is the required new testing method for weak GPUs and is a
+first-class acceptance workflow in Phases 1--9.
+
+\subsection{Animation rendering and download}
+
+\paragraph{Reuse verified job/video transport.} The existing verified
+\code{animation.render.start/status/cancel} + \code{GET /animation/video?job=}
+pattern already supports asynchronous offline rendering, responsive status,
+confirmed availability and byte-range MP4 download. Character animation
+should reuse and extend it rather than adding a separate encoder/download
+service:
+\begin{enumerate}
+\item Character commands/tracks/properties are registered in the existing
+  Animation system; a four-second walk project is a normal \code{.vkanim}
+  project with character recipe/assets/commands/tracks and render settings.
+\item \code{animation.render.start} (or an optional extension accepting a
+  character project/recipe + overrides) validates assets/templates/project,
+  creates the job under \code{logs/animation-graph/jobs/}, configures output
+  (MP4, resolution, frame range, codec, deterministic fps) and invokes existing
+  \code{AnimationStudioController::loadProject/startRender}. It renders with
+  the same \code{OfflineFrameCapture}/\code{OfflineEncoder}/FFmpeg path; status
+  polling uses the existing thread-safe snapshot; no new encoder/worker.
+\item \code{GET /animation/video?job=<id>} streams/downloads the confirmed MP4
+  with existing range support; the web/editor Render panel/video player and a
+  CLI \code{curl -o output.mp4} download use the same URL after completion.
+  Optional \code{?download=1} or \code{Content-Disposition: attachment}
+  preference can be added for direct downloads while preserving inline
+  byte-range playback. Error gating stays: unavailable/incomplete job returns
+  409, unknown 404, missing job 400.
+\item CPU-only \code{bin/server} still validates/edits projects but reports
+  Vulkan-app requirement for rendering; \code{bin/app --serve} is required for
+  GPU frames/MP4.
+\end{enumerate}
+Resource/asset paths/portable character assets must resolve for the temporary
+job project; output verification checks file existence/nonzero size, MP4
+duration/frame count/codec via ffprobe and success status.
+
+\subsection{Final demonstration acceptance: age-30 average Portuguese male walk}
+
+The implementation phase's end-to-end acceptance target is a main character
+identified as an average Portuguese male, age 30, walking for four seconds
+(120 frames at 30\,fps, or project rational FPS meeting exactly 4.0\,s), with
+output downloadable as MP4. Anthropometric values for ``average Portuguese
+male, 30'' must come from an explicit, versioned verified reference dataset
+(not fabricated in this report); the preset metadata records dataset/version/
+provenance, with provisional defaults clearly marked until that data is
+supplied. The character uses complete body skin/soft tissue, skeleton,
+musculature, face with eyes/eyelids/brows/lashes, hair/beard according to the
+preset, hands/feet and neutral/physiological proportions. The four-second walk
+uses deterministic pose/gait tracks + foot contact/ground constraints, stable
+planted feet, continuous joint/skin transitions, spine/pelvis/arm swing,
+breathing/soft-tissue secondary motion (bounded), and no obvious intersections
+or gaps. Acceptance workflow:
+\begin{enumerate}
+\item Load/create the verified character asset; run CPU/GPU validation, template
+  reuse/reference tests, skeleton/joint/expression/hand/foot tests.
+\item Start the Maximum-quality Vulkan server once; run one-request single-frame
+  parameter sweep (at least neutral/frontal, face close-up, expression/muscle
+  variant, hand/foot variant) via \code{POST /character/render}; compare images
+  and diagnostics without restart; server remains healthy.
+\item Submit the four-second walk project through the existing animation job
+  endpoint, poll to completion, verify status/MP4 (H.264, 120 frames, 4.0\,s,
+  requested resolution, no validation/device-loss errors, no page/JS errors if
+  viewed), download via \code{GET /animation/video?job=...} (full 200 + range
+  206), and save the MP4/project under \code{output/animations/} (for example
+  \code{portuguese_male_walk_4s.vkanim}/\code{.mp4}) with evidence logs under
+  \code{logs/human-character/demo/}.
+\end{enumerate}
+This demonstration is \emph{not} generated during the architecture-only phase;
+it is the primary implementation acceptance scenario for Phase 8/overall
+completion.
 
 %=============================================================================
 \section{Validation and testing strategy}
