@@ -1,4 +1,5 @@
 // Automated CPU tests for the animation data model: values, interpolation,
+#include <algorithm>
 // modifiers, property registry, camera presets, sequences, audio metadata and
 // JSON project serialization. Build/run via scripts/test_animation_studio.sh.
 #include <cmath>
@@ -10,6 +11,7 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include "src/core/animation/AnimationJson.hpp"
 #include "src/core/animation/AnimationProject.hpp"
 #include "src/core/animation/AnimationPropertyRegistry.hpp"
 #include "src/core/animation/CameraPresetFactory.hpp"
@@ -684,6 +686,118 @@ void testCrossfadeTimelineAndEvaluation() {
     }
 }
 
+void testOverlayLayers() {
+    const auto defaults = OverlayLayer::brandingDefaults();
+    check(defaults.size() == 2, "branding overlay has logo + credit layers");
+    if (defaults.size() == 2) {
+        const OverlayLayer& logo = defaults[0];
+        const OverlayLayer& credit = defaults[1];
+        check(logo.type == OverlayLayerType::Image && logo.enabled &&
+              !logo.imagePath.empty(), "branding logo is an enabled image layer");
+        checkNear(logo.width, 128.0f, 1e-5f, "branding logo width 128 px");
+        checkNear(logo.height, 128.0f, 1e-5f, "branding logo height 128 px");
+        checkNear(logo.x, 16.0f, 1e-5f, "branding logo left margin 16 px");
+        checkNear(logo.y, 16.0f, 1e-5f, "branding logo bottom margin 16 px");
+        checkNear(logo.opacity, 1.0f, 1e-5f, "branding logo opacity 1");
+        check(credit.type == OverlayLayerType::Text &&
+              credit.text == "developed by:\nhdlopesrocha",
+              "branding credit has exact two-line text");
+        checkNear(credit.fontSize, 32.0f, 1e-5f, "branding credit 32 px font");
+        checkNear(credit.lineHeight, 32.0f, 1e-5f, "branding credit 32 px line height");
+        checkNear(credit.fontSize * 2.0f, 64.0f, 1e-5f, "branding credit 64 px total height");
+        checkNear(credit.x, 156.0f, 1e-5f, "branding credit follows logo with 12 px gap");
+        checkNear(credit.y, 48.0f, 1e-5f, "branding credit vertically centred on logo");
+        check(logo.validate(nullptr) && credit.validate(nullptr),
+              "branding overlay layers validate");
+    }
+    AnimationSequence seq;
+    check(seq.overlayLayers.size() == 2, "new sequence receives branding overlays");
+    OverlayLayer bad = defaults.empty() ? OverlayLayer{} : defaults[0];
+    bad.opacity = 1.5f;
+    std::string err;
+    check(!bad.validate(&err), "overlay opacity > 1 rejected");
+    bad = defaults.empty() ? OverlayLayer{} : defaults[0];
+    bad.imagePath.clear();
+    check(!bad.validate(&err), "image overlay without path rejected");
+    OverlayLayer badText = defaults.size() > 1 ? defaults[1] : OverlayLayer{};
+    badText.fontSize = 0.0f;
+    check(!badText.validate(&err), "text overlay zero font size rejected");
+
+    AnimationProject project;
+    project.addSequence("Overlay Test");
+    AnimationSequence& active = project.activeSequence();
+    active.overlayLayers = defaults;
+    active.overlayLayers[0].opacity = 0.5f;
+    active.overlayLayers[1].text = "line one\nline two";
+    const std::string json = project.serialize();
+    check(json.find("\"overlayLayers\"") != std::string::npos,
+          "overlayLayers serialized into project JSON");
+    check(json.find("\"image\":") != std::string::npos ||
+          json.find("\"type\": \"image\"") != std::string::npos,
+          "image overlay type serialized");
+    AnimationProject round;
+    check(round.deserialize(json, &err), "overlay project deserializes");
+    check(round.activeSequence().overlayLayers.size() == 2,
+          "overlay layers round-trip count");
+    if (round.activeSequence().overlayLayers.size() == 2) {
+        checkNear(round.activeSequence().overlayLayers[0].opacity, 0.5f, 1e-5f,
+                  "overlay opacity round-trips");
+        check(round.activeSequence().overlayLayers[1].text == "line one\nline two",
+              "overlay text round-trips");
+        checkNear(round.activeSequence().overlayLayers[1].lineHeight, 32.0f, 1e-5f,
+                  "overlay font metrics round-trip");
+        checkNear(round.activeSequence().overlayLayers[0].width, 128.0f, 1e-5f,
+                  "overlay image size round-trips");
+    }
+    const uint64_t hashBefore = project.contentHash();
+    project.activeSequence().overlayLayers[0].opacity = 0.25f;
+    check(project.contentHash() != hashBefore,
+          "overlay edits change project content hash");
+
+    // Older documents without overlayLayers keep the branding defaults; an
+    // explicit empty array stays empty (editable/deletable per sequence).
+    geojson::Value doc = animationJsonParseOrNull(json);
+    geojson::Value legacyDoc = doc;
+    geojson::Value* seqs = animationJsonMutableMember(legacyDoc, "sequences");
+    check(seqs && seqs->isArray() && !seqs->array.empty(), "sequences present in JSON");
+    if (seqs && seqs->isArray() && !seqs->array.empty()) {
+        auto& obj = seqs->array[0].object;
+        obj.erase(std::remove_if(obj.begin(), obj.end(),
+                                 [](const auto& kv) { return kv.first == "overlayLayers"; }),
+                  obj.end());
+        AnimationProject legacy;
+        check(legacy.deserialize(animationJsonString(legacyDoc), &err),
+              "legacy project without overlayLayers loads");
+        check(legacy.activeSequence().overlayLayers.size() == 2,
+              "legacy project receives default branding overlays");
+        geojson::Value clearedDoc = doc;
+        geojson::Value* cseqs = animationJsonMutableMember(clearedDoc, "sequences");
+        if (cseqs && cseqs->isArray() && !cseqs->array.empty()) {
+            auto& cobj = cseqs->array[0].object;
+            for (auto& kv : cobj) {
+                if (kv.first == "overlayLayers") {
+                    kv.second.type = geojson::Value::Type::Array;
+                    kv.second.array.clear();
+                }
+            }
+        }
+        AnimationProject cleared;
+        check(cleared.deserialize(animationJsonString(clearedDoc), &err),
+              "project with empty overlayLayers loads");
+        check(cleared.activeSequence().overlayLayers.empty(),
+              "explicit empty overlayLayers array is preserved");
+    }
+    std::string badJson = json;
+    const size_t typePos = badJson.find("\"type\": \"image\"");
+    if (typePos != std::string::npos) {
+        badJson.replace(typePos, std::string("\"type\": \"image\"").size(),
+                        "\"type\": \"bogus\"");
+        AnimationProject badDoc;
+        check(!badDoc.deserialize(badJson, &err),
+              "invalid overlay layer type rejected");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -694,6 +808,7 @@ int main() {
     testCameraPresets();
     testProjectSerializationAndSequences();
     testCrossfadeTimelineAndEvaluation();
+    testOverlayLayers();
     std::printf("animation project test: %d checks, %d failure(s)\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

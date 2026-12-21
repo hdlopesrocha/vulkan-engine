@@ -43,6 +43,7 @@ private:
     void renderTrackInspectorSection(bool locked);
     void renderModifiersSection(bool locked);
     void renderCameraSection(bool locked);
+    void renderOverlaysSection(bool locked);
     void renderAudioSection(bool locked);
     void renderExportSection(bool locked);
     void renderRenderSection();
@@ -94,6 +95,7 @@ private:
     std::string selectedPropertyId_;
     int categoryFilter_ = 0;
     int selectedTrack_ = 0;
+    int selectedOverlay_ = 0;
     int selectedPreset_ = 0;
     int selectedModifierType_ = 0;
     float pixelsPerFrame_ = 8.0f;

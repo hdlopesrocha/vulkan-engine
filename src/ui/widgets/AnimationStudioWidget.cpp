@@ -10,6 +10,7 @@
 #include "src/core/animation/AnimationCommandRegistry.hpp"
 #include "src/core/animation/AnimationJson.hpp"
 #include "src/core/animation/CameraPresetFactory.hpp"
+#include "src/core/animation/OverlayLayer.hpp"
 #include "src/ui/widgets/components/ImGuiHelpers.hpp"
 #include "src/ui/widgets/components/WindowGuard.hpp"
 
@@ -280,6 +281,7 @@ void AnimationStudioWidget::render() {
     renderTrackInspectorSection(locked);
     renderModifiersSection(locked);
     renderCameraSection(locked);
+    renderOverlaysSection(locked);
     renderAudioSection(locked);
     renderExportSection(locked);
     renderRenderSection();
@@ -1732,6 +1734,161 @@ void AnimationStudioWidget::renderCameraSection(bool locked) {
     ImGui::DragFloat("Bank Strength", &c.bankStrength, 0.02f, 0.0f, 2.0f);
     ImGui::Checkbox("Show Camera Path In Scene", &c.showPath);
     ImGui::TextDisabled("Camera properties use camera.position/rotation/target/focalLength/fov/roll/shake tracks.");
+    ImGui::EndDisabled();
+}
+
+void AnimationStudioWidget::renderOverlaysSection(bool locked) {
+    if (!ImGui::CollapsingHeader("2D Overlays (Image / Text)", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    AnimationProject& project = controller_->project();
+    AnimationSequence& seq = project.activeSequence();
+    ImGui::BeginDisabled(locked);
+    ImGui::TextDisabled("Composite layers rendered on top of every exported frame of this animation.");
+    ImGui::TextDisabled("Coordinates are pixels from the LEFT and BOTTOM frame edges; opacity blends each layer over the scene.");
+
+    auto uniqueId = [&](const char* prefix) {
+        std::string candidate = prefix;
+        int suffix = 1;
+        auto exists = [&](const std::string& id) {
+            for (const OverlayLayer& layer : seq.overlayLayers)
+                if (layer.id == id) return true;
+            return false;
+        };
+        if (!exists(candidate)) return candidate;
+        for (;;) {
+            candidate = std::string(prefix) + "-" + std::to_string(suffix++);
+            if (!exists(candidate)) return candidate;
+        }
+    };
+
+    if (ImGui::Button("Add Image Layer")) {
+        OverlayLayer layer;
+        layer.id = uniqueId("image");
+        layer.name = "Image";
+        layer.type = OverlayLayerType::Image;
+        layer.imagePath = "assets/branding/logo.png";
+        layer.x = 32.0f;
+        layer.y = 32.0f;
+        layer.width = 128.0f;
+        layer.height = 128.0f;
+        layer.opacity = 1.0f;
+        seq.overlayLayers.push_back(std::move(layer));
+        selectedOverlay_ = static_cast<int>(seq.overlayLayers.size()) - 1;
+        localStatus_ = "Added image overlay layer";
+        localStatusError_ = false;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Add Text Layer")) {
+        OverlayLayer layer;
+        layer.id = uniqueId("text");
+        layer.name = "Text";
+        layer.type = OverlayLayerType::Text;
+        layer.text = "New text";
+        layer.fontPath = "assets/fonts/Rajdhani-SemiBold.ttf";
+        layer.fontSize = 32.0f;
+        layer.lineHeight = 32.0f;
+        layer.x = 32.0f;
+        layer.y = 32.0f;
+        layer.opacity = 1.0f;
+        seq.overlayLayers.push_back(std::move(layer));
+        selectedOverlay_ = static_cast<int>(seq.overlayLayers.size()) - 1;
+        localStatus_ = "Added text overlay layer";
+        localStatusError_ = false;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset Branding Layers")) {
+        seq.overlayLayers = OverlayLayer::brandingDefaults();
+        selectedOverlay_ = 0;
+        localStatus_ = "Restored default logo + developed-by overlay";
+        localStatusError_ = false;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear Overlays")) {
+        seq.overlayLayers.clear();
+        selectedOverlay_ = 0;
+        localStatus_ = "Cleared overlay layers for this animation";
+        localStatusError_ = false;
+    }
+
+    if (seq.overlayLayers.empty()) {
+        ImGui::TextDisabled("Sequence '%s' has no overlay layers.", seq.name.c_str());
+        ImGui::EndDisabled();
+        return;
+    }
+    selectedOverlay_ = std::clamp(selectedOverlay_, 0,
+                                  static_cast<int>(seq.overlayLayers.size()) - 1);
+    ImGui::SeparatorText("Overlay Layers");
+    for (int i = 0; i < static_cast<int>(seq.overlayLayers.size()); ++i) {
+        OverlayLayer& layer = seq.overlayLayers[static_cast<size_t>(i)];
+        ImGui::PushID(i);
+        if (ImGui::Checkbox("##enabled", &layer.enabled)) {}
+        ImGui::SameLine();
+        const char* typeName = layer.type == OverlayLayerType::Image ? "Image" : "Text";
+        const std::string label = (layer.name.empty() ? layer.id : layer.name) +
+            "  [" + typeName + "]  opacity " +
+            std::to_string(static_cast<int>(layer.opacity * 100.0f + 0.5f)) + "%###overlay-row";
+        if (ImGui::Selectable(label.c_str(), selectedOverlay_ == i))
+            selectedOverlay_ = i;
+        ImGui::PopID();
+    }
+
+    ImGui::SeparatorText("Selected Layer");
+    int selected = selectedOverlay_;
+    ImGui::PushID(selected);
+    OverlayLayer& layer = seq.overlayLayers[static_cast<size_t>(selected)];
+    inputString("Layer Name", layer.name, 128);
+    int typeIndex = static_cast<int>(layer.type);
+    const char* typeItems[] = {"Image", "Text"};
+    if (ImGui::Combo("Layer Type", &typeIndex, typeItems, 2))
+        layer.type = typeIndex == 1 ? OverlayLayerType::Text : OverlayLayerType::Image;
+    ImGui::Checkbox("Visible", &layer.enabled);
+    ImGui::SameLine();
+    if (ImGui::Button("Move Up") && selected > 0) {
+        std::swap(seq.overlayLayers[static_cast<size_t>(selected)],
+                  seq.overlayLayers[static_cast<size_t>(selected - 1)]);
+        selectedOverlay_ = selected - 1;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Move Down") &&
+        selected + 1 < static_cast<int>(seq.overlayLayers.size())) {
+        std::swap(seq.overlayLayers[static_cast<size_t>(selected)],
+                  seq.overlayLayers[static_cast<size_t>(selected + 1)]);
+        selectedOverlay_ = selected + 1;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Remove Layer")) {
+        seq.overlayLayers.erase(seq.overlayLayers.begin() + selected);
+        selectedOverlay_ = std::max(0, selected - 1);
+        ImGui::PopID();
+        ImGui::EndDisabled();
+        return;
+    }
+    ImGui::DragFloat("Opacity", &layer.opacity, 0.01f, 0.0f, 1.0f, "%.2f");
+    ImGui::DragFloat("X (px from left)", &layer.x, 0.5f, -16384.0f, 16384.0f, "%.1f");
+    ImGui::DragFloat("Y (px from bottom)", &layer.y, 0.5f, -16384.0f, 16384.0f, "%.1f");
+    if (layer.type == OverlayLayerType::Image) {
+        inputString("Image Path", layer.imagePath, 512);
+        ImGui::DragFloat("Width (px, 0=auto)", &layer.width, 0.5f, 0.0f, 16384.0f, "%.1f");
+        ImGui::DragFloat("Height (px, 0=auto)", &layer.height, 0.5f, 0.0f, 16384.0f, "%.1f");
+        ImGui::TextDisabled("PNG/RGBA path, relative to the working directory (e.g. assets/branding/logo.png).");
+    } else {
+        std::vector<char> textBuf(std::max<size_t>(256, layer.text.size() + 256), 0);
+        std::memcpy(textBuf.data(), layer.text.data(),
+                    std::min(layer.text.size(), textBuf.size() - 1));
+        if (ImGui::InputTextMultiline("Text", textBuf.data(), textBuf.size(),
+                                      ImVec2(-1.0f, 72.0f))) {
+            layer.text = textBuf.data();
+        }
+        inputString("Font Path", layer.fontPath, 512);
+        ImGui::DragFloat("Font Size (px)", &layer.fontSize, 0.5f, 1.0f, 512.0f, "%.1f");
+        ImGui::DragFloat("Line Height (px)", &layer.lineHeight, 0.5f, 1.0f, 512.0f, "%.1f");
+        float color[4] = {layer.color.x, layer.color.y, layer.color.z, layer.color.w};
+        if (ImGui::ColorEdit4("Color", color)) {
+            layer.color = glm::vec4(color[0], color[1], color[2], color[3]);
+        }
+        ImGui::Checkbox("Drop Shadow", &layer.shadow);
+        ImGui::TextDisabled("Multiline text uses \n between lines; line height sets each line's pixel box.");
+    }
+    ImGui::PopID();
     ImGui::EndDisabled();
 }
 

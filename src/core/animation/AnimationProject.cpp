@@ -582,6 +582,85 @@ void readCameraConfig(const geojson::Value* node, AnimationCameraConfig& c) {
     getB("showPath", c.showPath);
 }
 
+void writeOverlayLayers(JsonWriter& w, const std::vector<OverlayLayer>& layers) {
+    w.beginArray();
+    for (const OverlayLayer& layer : layers) {
+        w.beginObject();
+        w.key("id"); w.string(layer.id);
+        w.key("name"); w.string(layer.name);
+        w.key("type"); w.string(overlayLayerTypeName(layer.type));
+        w.key("enabled"); w.boolean(layer.enabled);
+        w.key("opacity"); w.number(layer.opacity);
+        w.key("x"); w.number(layer.x);
+        w.key("y"); w.number(layer.y);
+        w.key("width"); w.number(layer.width);
+        w.key("height"); w.number(layer.height);
+        w.key("imagePath"); w.string(layer.imagePath);
+        w.key("text"); w.string(layer.text);
+        w.key("fontPath"); w.string(layer.fontPath);
+        w.key("fontSize"); w.number(layer.fontSize);
+        w.key("lineHeight"); w.number(layer.lineHeight);
+        w.key("color"); writeVec4(w, layer.color, 4);
+        w.key("shadow"); w.boolean(layer.shadow);
+        w.endObject();
+    }
+    w.endArray();
+}
+
+bool readOverlayLayers(const geojson::Value* node, std::vector<OverlayLayer>& out,
+                       std::string* error) {
+    if (!node || !node->isArray()) {
+        if (error) *error = "overlayLayers must be an array";
+        return false;
+    }
+    out.clear();
+    for (const geojson::Value& ln : node->array) {
+        if (!ln.isObject()) {
+            if (error) *error = "overlay layer must be an object";
+            return false;
+        }
+        OverlayLayer layer;
+        layer.id.clear();
+        layer.name.clear();
+        auto getStr = [&](const char* key, std::string& dst) {
+            if (const auto* v = ln.find(key); v && v->type == geojson::Value::Type::String)
+                dst = v->string;
+        };
+        auto getBool = [&](const char* key, bool& dst) {
+            if (const auto* v = ln.find(key); v && v->type == geojson::Value::Type::Bool)
+                dst = v->boolean;
+        };
+        auto getFloat = [&](const char* key, float& dst) {
+            if (const auto* v = ln.find(key); v && v->type == geojson::Value::Type::Number)
+                dst = static_cast<float>(v->number);
+        };
+        getStr("id", layer.id);
+        getStr("name", layer.name);
+        if (const auto* v = ln.find("type")) {
+            if (v->type != geojson::Value::Type::String ||
+                !overlayLayerTypeFromName(v->string, layer.type)) {
+                if (error) *error = "overlay layer type must be 'image' or 'text'";
+                return false;
+            }
+        }
+        getBool("enabled", layer.enabled);
+        getFloat("opacity", layer.opacity);
+        getFloat("x", layer.x);
+        getFloat("y", layer.y);
+        getFloat("width", layer.width);
+        getFloat("height", layer.height);
+        getStr("imagePath", layer.imagePath);
+        getStr("text", layer.text);
+        getStr("fontPath", layer.fontPath);
+        getFloat("fontSize", layer.fontSize);
+        getFloat("lineHeight", layer.lineHeight);
+        layer.color = readVec4(ln.find("color"), 4, layer.color);
+        getBool("shadow", layer.shadow);
+        out.push_back(std::move(layer));
+    }
+    return true;
+}
+
 void writeSequence(JsonWriter& w, const AnimationSequence& s) {
     w.beginObject();
     w.key("name"); w.string(s.name);
@@ -595,6 +674,8 @@ void writeSequence(JsonWriter& w, const AnimationSequence& s) {
     w.endObject();
     w.key("wallDestruction");
     s.wallDestruction.writeJson(w);
+    w.key("overlayLayers");
+    writeOverlayLayers(w, s.overlayLayers);
     w.key("tracks");
     w.beginArray();
     for (const AnimationTrack& track : s.tracks) writeTrack(w, track);
@@ -628,6 +709,13 @@ bool readSequence(const geojson::Value& node, AnimationSequence& s, std::string*
         if (!SdfWallDestructionSettings::readJson(*wd, s.wallDestruction,
                                                   &destructionError))
             return false;
+    }
+    // Older documents have no overlayLayers member: keep the constructor's
+    // default branding overlay so every animation gets the logo + credit.
+    // A present (possibly empty) array is authoritative so users can delete
+    // layers per sequence.
+    if (const auto* overlays = node.find("overlayLayers")) {
+        if (!readOverlayLayers(overlays, s.overlayLayers, error)) return false;
     }
     if (const auto* arr = node.find("tracks"); arr && arr->isArray()) {
         for (const geojson::Value& tn : arr->array) {
@@ -1008,6 +1096,12 @@ bool AnimationProject::validate(std::string* error,
                     "' wall destruction invalid: " + destructionError;
                 return false;
             }
+        }
+        for (size_t li = 0; li < seq.overlayLayers.size(); ++li) {
+            std::string overlayError;
+            if (!seq.overlayLayers[li].validate(&overlayError))
+                return fail("sequence '" + seq.name + "' overlay " +
+                            std::to_string(li) + ": " + overlayError);
         }
         for (const AnimationTrack& track : seq.tracks) {
             std::string trackError;

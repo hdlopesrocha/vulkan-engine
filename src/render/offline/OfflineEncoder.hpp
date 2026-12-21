@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "src/core/animation/AnimationProject.hpp"
+#include "src/core/animation/OverlayLayer.hpp"
 #include "src/core/animation/AudioTrack.hpp"
 #include "src/core/animation/RenderSettings.hpp"
 #include "src/render/offline/OfflineFrameJob.hpp"
@@ -21,6 +22,8 @@
 // thread (bounded queue + backpressure, never dropping frames), performs
 // channel conversion/temporal accumulation on its own thread, and writes the
 // PNG/EXR image sequence + manifest or feeds the streaming FFmpeg MP4 encoder.
+class OverlayCompositor;
+
 class OfflineEncoder {
 public:
     struct Config {
@@ -40,6 +43,8 @@ public:
         std::string colorSpaceDescription = "sRGB";
         std::vector<AudioTrack> audioTracks;
         double timelineStartSeconds = 0.0;
+        // 2D overlay layers composited over each final output frame.
+        std::vector<OverlayLayer> overlayLayers;
     };
 
     struct Stats {
@@ -127,4 +132,5 @@ private:
 
     struct Mp4StreamState;
     std::unique_ptr<Mp4StreamState> mp4Stream_;
+    std::unique_ptr<OverlayCompositor> overlayCompositor_;
 };

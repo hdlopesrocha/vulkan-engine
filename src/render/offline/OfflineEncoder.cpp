@@ -12,6 +12,7 @@
 #include <stb/stb_image_write.h>
 
 #include "src/render/offline/Mp4Encoder.hpp"
+#include "src/render/offline/OverlayCompositor.hpp"
 
 namespace {
 
@@ -240,6 +241,12 @@ bool OfflineEncoder::start(const Config& config, std::string* error) {
     accumReadbackSeconds_ = 0.0;
     accumLinear_.clear();
     startTimeSeconds_ = nowSeconds();
+
+    overlayCompositor_ = std::make_unique<OverlayCompositor>(config_.overlayLayers);
+    if (!overlayCompositor_->prepare(error)) {
+        overlayCompositor_.reset();
+        return false;
+    }
 
     const RenderSettings& rs = config_.settings;
     if (rs.outputMode == OutputMode::Mp4 && rs.streamingEncode) {
@@ -510,6 +517,12 @@ bool OfflineEncoder::processFrame(OfflineFrameJob& job, std::string& error) {
             std::memcpy(rgba.data(), job.pixels, rgba.size());
         }
         if (job.release) job.release();
+        std::string overlayError;
+        if (overlayCompositor_ &&
+            !overlayCompositor_->composite(rgba, job.width, job.height, &overlayError)) {
+            error = overlayError.empty() ? "overlay compositing failed" : overlayError;
+            return false;
+        }
         const double convSeconds = nowSeconds() - convStart;
         {
             std::lock_guard<std::mutex> lk(mutex_);
@@ -572,6 +585,12 @@ bool OfflineEncoder::processFrame(OfflineFrameJob& job, std::string& error) {
     accumReceived_ = 0;
     accumSampleCount_ = 0;
     accumLinear_.clear();
+    std::string overlayError;
+    if (overlayCompositor_ &&
+        !overlayCompositor_->composite(rgba, job.width, job.height, &overlayError)) {
+        error = overlayError.empty() ? "overlay compositing failed" : overlayError;
+        return false;
+    }
     return emitOutputFrame(frameIndex, timestamp, rgba, renderAvg, readbackAvg, error);
 }
 

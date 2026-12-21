@@ -44,6 +44,8 @@ CORE_SRCS=(
     src/core/animation/AnimationTrack.cpp
     src/core/animation/AnimationPropertyRegistry.cpp
     src/core/animation/AnimationSequence.cpp
+    src/core/animation/OverlayLayer.cpp
+    src/core/animation/OverlayLayerType.cpp
     src/core/animation/CameraPresetFactory.cpp
     src/core/animation/AnimationProject.cpp
     src/core/animation/AnimationJson.cpp
@@ -124,6 +126,14 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/core/io/GeoJsonValue.cpp \
     -o "$OUT_DIR/animation_offline_test"
 "$OUT_DIR/animation_offline_test" | tee logs/animation-studio/animation_offline_test.log
+
+g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+    tests/animation_overlay_test.cpp \
+    src/render/offline/OverlayCompositor.cpp \
+    src/core/animation/OverlayLayer.cpp \
+    src/core/animation/OverlayLayerType.cpp \
+    -o "$OUT_DIR/animation_overlay_test"
+"$OUT_DIR/animation_overlay_test" | tee logs/animation-studio/animation_overlay_test.log
 
 if [ "$RUN_GPU" != "1" ]; then
     echo "Animation Studio CPU tests passed (run with --gpu for the headless Vulkan/encoder acceptance suite)."

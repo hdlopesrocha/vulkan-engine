@@ -6,6 +6,7 @@
 
 #include "src/core/animation/AnimationCameraConfig.hpp"
 #include "src/core/animation/AnimationTrack.hpp"
+#include "src/core/animation/OverlayLayer.hpp"
 #include "src/core/animation/RenderSettings.hpp"
 #include "src/core/animation/SequenceTransition.hpp"
 #include "src/core/settings/SdfWallDestructionSettings.hpp"
@@ -14,6 +15,7 @@
 // camera configuration, render settings, transition and multi-track data.
 class AnimationSequence {
 public:
+    AnimationSequence();
     std::string name = "Sequence 01";
     double durationSeconds = 10.0;
     AnimationCameraConfig camera;
@@ -22,6 +24,9 @@ public:
     // Per-sequence SDF brick-wall destruction controls (disabled by default;
     // owned and serialized with this sequence, never global to the app).
     SdfWallDestructionSettings wallDestruction;
+    // Per-sequence editable 2D image/text overlay layers composited over the
+    // final exported frames (default: bottom-left logo + two-line credit).
+    std::vector<OverlayLayer> overlayLayers;
     std::vector<AnimationTrack> tracks;
 
     AnimationTrack* findTrack(const std::string& propertyId);

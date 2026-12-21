@@ -1,5 +1,8 @@
 #include "src/core/animation/AnimationSequence.hpp"
 
+AnimationSequence::AnimationSequence()
+    : overlayLayers(OverlayLayer::brandingDefaults()) {}
+
 AnimationTrack* AnimationSequence::findTrack(const std::string& propertyId) {
     for (AnimationTrack& track : tracks) {
         if (track.propertyId == propertyId) return &track;

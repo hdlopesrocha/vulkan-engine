@@ -2162,6 +2162,12 @@ OfflineEncoder::Config AnimationStudioController::buildEncoderConfig(const Rende
         ? "linearized sRGB (8-bit display values in half-float EXR)"
         : "sRGB (Rec.709 primaries, sRGB transfer)";
     c.audioTracks = project_.audioTracks;
+    if (plan.sequenceIndex >= 0 &&
+        plan.sequenceIndex < static_cast<int>(project_.sequences.size())) {
+        c.overlayLayers = project_.sequences[static_cast<size_t>(plan.sequenceIndex)].overlayLayers;
+    } else if (!project_.sequences.empty()) {
+        c.overlayLayers = project_.activeSequence().overlayLayers;
+    }
     c.timelineStartSeconds = static_cast<double>(plan.startFrame) * plan.frameDurationSeconds;
     if (plan.sequenceIndex >= 0 &&
         plan.sequenceIndex < static_cast<int>(project_.sequences.size())) {
