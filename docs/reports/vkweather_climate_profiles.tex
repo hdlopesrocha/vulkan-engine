@@ -1,0 +1,324 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+
+\title{Vulkan Engine --- \texttt{.vkweather} Climate System, Global Weather Profiles, Astronomical Day/Night and Auroras}
+\author{Vulkan Engine}
+\date{21 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Objective and scope}
+This report specifies the architecture, data structures, integration points,
+implementation phases and compatibility contract for the \code{.vkweather}
+climate document system. The objective is a reusable, Vulkan-free, versioned
+JSON climate recipe that a \code{.vkscene} imports by reference and that drives
+the existing per-scene \code{weather::WeatherSystem}, seasonal palettes,
+weather presets, sky, clouds, atmosphere, water, wind, foliage, snow, dust,
+moon, stars, night sky and aurora pipeline. No parallel weather renderer and no
+second scene environment is introduced.
+
+The implementation is deliberately split into four layers:
+\begin{enumerate}
+\item \textbf{Document layer} (\fpath{src/world/weather/document/}) ---
+  standalone \code{.vkweather} schema, validation, deterministic JSON
+  serialization, content hash, atomic persistence and the built-in library in
+  \fpath{assets/weather/}.
+\item \textbf{Climate model layer} (\fpath{src/world/weather/}) --- monthly
+  climatology interpolation, named seasonal phases, daily cycle, deterministic
+  weather-event scheduler, astronomical solar/moon model, climate-aware aurora
+  scheduler and the configurable scene-level simulation clock.
+\item \textbf{Scene/application integration layer} --- typed weather reference
+  and simulation configuration in \code{SceneDocument}, portable scene export,
+  legacy binary \code{.scene} migration, per-scene \code{WeatherSystem} state,
+  MyApp binding and global environment overrides.
+\item \textbf{Presentation/UI layer} --- WeatherWidget climate selector,
+  simulation controls, day-duration control, astronomical readouts, aurora
+  suitability/activity readouts and profile import/export without overwriting
+  built-ins.
+\end{enumerate}
+
+\section{Existing architecture and reuse points}
+The existing engine already owns a per-scene weather model and renderer stack:
+\begin{itemize}
+\item Each \code{Scene} owns one \code{SceneEnvironment} and one
+  \code{weather::WeatherSystem}; scene tabs mirror the active
+  \code{SkySettings}, \code{CloudSettings}, \code{AtmosphereSettings},
+  \code{WaterSettings}, \code{WindSettings} and the scene's
+  \code{LightCollection} when switching.
+\item \code{weather::State} already captures the complete visual look driven
+  by season/preset/time-of-day: sun colour/intensity/direction, day and night
+  sky gradients, stars/Milky Way, moon (including illusion/refraction/halo and
+  Moonlight), aurora (all five GPU pattern types), cloud tint/exposure/tier
+  coverage/density/shadow parameters, fog/scattering, water tint/reflection,
+  wind, foliage tint, dynamic ground snow and procedural atmospheric dust.
+\item \code{WeatherSystem::capture()/write()} push states into the live
+  renderer blocks; \code{lerpState()} blends every field; the SkyRenderer,
+  Aurora compute passes, MoonRuntime, Snow shader and Dust post-process already
+  consume those blocks.
+\item \code{SceneDocument} is a deterministic, validated, versioned JSON recipe
+  with sorted library loading, unknown-field preservation, atomic saving,
+  content hashing and portable asset export. Its JSON helpers in
+  \code{SceneJson} are reused for the weather document format.
+\item \code{LocalScene} persists per-scene environments and lights in the
+  binary \code{.scene} bundle (V1--V8); legacy bundles must stay readable.
+\end{itemize}
+
+The climate system therefore adds authoring data and deterministic state
+computation rather than new rendering paths. Every visual result is still
+written through \code{WeatherSystem} into the existing settings blocks and GPU
+uniforms.
+
+\section{Weather document format}
+\subsection{Schema and versioning}
+A \code{.vkweather} file is UTF-8 JSON with explicit identity and version
+fields:
+\begin{lstlisting}
+{
+  "format": "vulkan-weather",
+  "version": 1,
+  "metadata": { ... },
+  "climate": { "monthly": [12 samples] },
+  "calendar": { "seasonalPhases": [ ... ], "defaultYear": ... },
+  "seasonalPalettes": { "Phase Name": { full weather::State } },
+  "weatherDistribution": { ... },
+  "weatherEvents": [ ... ],
+  "dailyCycle": [ 8 ordered samples ],
+  "astronomy": { ... },
+  "aurora": { ... },
+  "simulation": { ... }
+}
+\end{lstlisting}
+\code{format} is \code{"vulkan-weather"}. Version~1 is the current schema;
+future versions are rejected with a diagnostic naming the maximum supported
+version. Unknown top-level fields are preserved in an \code{extraFields} object
+and emitted deterministically after known keys. All numeric fields are finite;
+JSON string, number, boolean and array accessors reuse the existing
+\code{SceneJson} helpers. Serialization uses fixed key ordering, two-space
+indentation, shortest round-trip numbers and a trailing newline on file save.
+
+\subsection{Metadata and classification}
+\code{metadata} defines unique \code{id}, display \code{name}, description,
+K\"oppen--Geiger classification system/codes and representative regions,
+optional latitude/longitude/elevation/hemisphere, typical annual temperature
+range, annual precipitation range, humidity characteristics and general
+characteristics. Climatological values are representative templates, not
+station measurements; regions are illustrative and never represent an entire
+continent as homogeneous.
+
+\subsection{Twelve-month climatology}
+\code{climate.monthly} contains exactly twelve entries (January--December).
+Each sample stores average/minimum/maximum temperature, precipitation (mm),
+rainy days, relative humidity, cloud coverage, average wind speed and
+direction, storm/snow/frost probabilities and typical visibility. Monthly
+values interpolate cyclically with smoothstep weights (including the
+December--January seam), so month boundaries never jump.
+
+\subsection{Custom seasonal phases and palettes}
+\code{calendar.seasonalPhases} is an ordered list of named phases with a phase
+type (\code{Wet}, \code{Dry}, \code{Monsoon}, \code{PreMonsoon},
+\code{PostMonsoon}, \code{Transition}, \code{Snow}, \code{Cold}, \code{Hot}),
+month/day range (wrap allowed), meteorological offsets/multipliers and a
+reference to a named palette. Phase palettes live in
+\code{seasonalPalettes} as complete \code{weather::State} JSON objects, so
+existing season palette fields survive a weather-document round-trip without
+loss. Tropical profiles use wet/dry/monsoon phases rather than forced
+European spring/summer/autumn/winter labels. Profiles with explicit
+\code{seasonalPhases} may also provide per-phase \code{weatherDistribution}
+probabilities and transition lengths. Near phase boundaries palette values
+blend smoothly across a configurable window.
+
+\subsection{Weather distribution, events and daily cycle}
+\code{weatherDistribution} holds preset probabilities (Clear, Partly Cloudy,
+Overcast, Rain, Storm, Fog, Snow), event-duration bounds, persistence/change
+probability, transition duration, rain/snow intensity ranges and
+wind/humidity/temperature variation. \code{weatherEvents} lists optional special
+events (Heatwave, ColdWave, Drought, Thunderstorm, Lightning, DustStorm,
+Sandstorm, Blizzard, Hail, HeavyFog, Frost, Sleet, MonsoonRainfall) with
+enable flag, probability, duration range and environmental modifiers. Unsupported
+effects are never advertised as rendered features.
+
+\code{dailyCycle} contains eight ordered, continuously interpolated phases:
+Night, Dawn, Early Morning, Morning, Noon, Afternoon, Sunset and Evening. Each
+sample specifies hour (0--24), temperature offset, humidity offset, wind speed
+scale, cloud offset and precipitation scale. Validation enforces non-decreasing
+hours within [0,24). Daily interpolation is cyclic across midnight and is
+independent of wall-clock time.
+
+\subsection{Astronomy, aurora and simulation profile}
+\code{astronomy} stores latitude, longitude, elevation, hemisphere, refraction
+angle, twilight thresholds and an optional artistic daylight override. Solar
+position is calculated from simulated date/time; the simulated day always has
+24 simulated hours, while daylight duration varies with latitude, solar
+declination, hemisphere and date.
+
+\code{aurora} stores climate suitability: enable flag, propensity,
+geomagnetic latitude, minimum sun elevation, activity base/max/event
+probability/duration bounds, visibility attenuation flags/minimum darkness and
+appearance parameters (existing \code{AuroraType} selector plus intensity,
+speed, coverage, height, twist, glow, iterations and colours). Climate describes
+regional suitability only; deterministic geomagnetic events provide actual
+activity. Night, cloud and atmospheric attenuation are applied at evaluation
+time.
+
+\code{simulation} stores profile-level fixed step, transition seconds and
+default seed. The scene-level day duration and simulation speed are deliberately
+not profile-owned: they live in the scene weather simulation configuration
+(default \code{dayDurationMinutes = 24.0}, speed \code{1.0}) and persist per
+scene even when the climate changes.
+
+\section{Validity, hashing and persistence}
+Validation rejects missing/empty metadata, invalid classification arrays,
+wrong monthly count or ranges, non-finite values, invalid seasonal phase
+ranges, missing referenced palettes, invalid preset probabilities, empty or
+unordered daily cycles, invalid astronomy/aurora ranges, duplicate IDs in the
+library, and forbidden generated rendering payloads. \code{contentHash()} is a
+stable FNV-1a identity over canonical serialization. \code{saveToFile()} writes
+a temporary file and renames atomically. \code{WeatherDocumentLibrary} performs
+deterministic sorted discovery of \code{*.vkweather} files, rejects duplicate
+IDs, provides lookup by ID and filename, reports actionable errors, honours
+\code{VULKAN_WEATHER_LIBRARY}, and falls back through staged/source paths.
+\fpath{assets/weather/} is the authoritative built-in library.
+
+\section{Scene document and portable integration}
+\code{SceneDocument} gains two typed top-level records:
+\begin{itemize}
+\item \code{weatherProfile}: \{\code{path}, \code{profileId},
+  \code{enabled}, \code{autoAdvance}\}, defaulting to
+  \fpath{../weather/mediterranean.vkweather} / \code{mediterranean}, enabled,
+  auto-advance on.
+\item \code{weatherSimulation}: \{\code{dayDurationMinutes=24.0},
+  \code{simulationSpeed=1.0}, \code{seed}, optional start date/time\}.
+\end{itemize}
+Legacy \code{.vkscene} documents without these fields receive the
+Mediterranean profile and 24-minute day defaults. Previously saved explicit
+values are preserved. A scene references the external weather document by
+path/ID rather than duplicating it. Portable \code{.vkscene} export copies the
+referenced \code{.vkweather} under the package and rewrites the reference;
+import validates the dependency without touching geometry, camera, materials,
+lights or dynamic layers. Missing profile dependencies produce actionable
+errors.
+
+\section{Climate simulation, clock and determinism}
+\code{WeatherSimulationConfig} stores the scene-level
+\code{dayDurationMinutes} (default exactly 24.0, clamped to a configurable
+range), \code{simulationSpeed} (independent multiplier) and seed. The
+simulation clock advances as
+\begin{equation}
+  \Delta t_{\text{sim}} = \Delta t_{\text{real}} \cdot
+  \frac{86400}{60\,\text{dayDurationMinutes}} \cdot \text{simulationSpeed}.
+\end{equation}
+A complete simulated day therefore always spans 24 simulated hours; with the
+default 24 real minutes, one real minute equals one simulated hour. The clock
+keeps continuous civil date/time including midnight, month and year rollover
+and Gregorian leap years. Changing day duration or speed changes only the rate
+of future advancement and never resets date, time, condition, phase, seed,
+event progress or aurora event. Pause stops all automatic advancement while
+manual controls remain available. Reset reinitializes deterministically and
+reproduces the same sequence.
+
+The monthly/daily cycle and meteorological state are computed from the profile.
+A deterministic seeded event schedule supplies weather conditions and special
+events with bounded durations, intensity and smooth transitions. Fixed simulated
+steps update event state; rendering interpolates continuously. No wall-clock
+time or uncontrolled randomness is used, and equivalent simulated times produce
+equivalent state independently of frame rate or delta-time slicing.
+
+\section{Astronomy, moon and night sky}
+Sun position uses latitude, solar declination from day-of-year, equation of
+time, hour angle, and optional refraction. It supports different sunrise/sunset
+through the year, polar day and polar night, equatorial stability and southern
+hemisphere inversion via signed/hemisphere-adjusted latitude. Continuous solar
+azimuth/elevation feed the scene's directional light, sun color/intensity, sky
+gradient, atmosphere, shadows, stars/Milky Way, moon visibility and aurora
+night gate. MoonRuntime continues to compute phase, illumination, refraction,
+Artsy illusion and Moonlight from the existing MoonSettings and live sun
+direction; climate simulation drives simulated lunar position/time while
+preserving the user's Moon style controls. Twilight thresholds and displayed
+sunrise/sunset/time-remaining values are derived from the same model.
+
+\section{Climate-aware aurora}
+The existing five GPU aurora types are reused unchanged. The weather document
+supplies suitability/propensity, geomagnetic latitude, night threshold,
+activity base/maximum/event probability/duration, cloud/atmospheric attenuation
+and appearance. Deterministic seeded episodes choose activity level and
+duration; intensity fades in/out smoothly, is gated by sun elevation below the
+night threshold, attenuated by cloud coverage/visibility and scaled by
+suitability. Nordic/polar profiles have high suitability, alpine moderate,
+Mediterranean extremely rare, tropical/Saharan negligible. Manual aurora
+override remains available for artistic use without editing library profiles.
+
+\section{Scene isolation, UI, binary compatibility and performance}
+Every \code{SceneEnvironment} retains its own \code{WeatherSystem} with its
+profile, simulation clock, phase, conditions, seed, events and aurora state;
+tab switching restores it from that scene's document. Built-in scenes default
+to Mediterranean; user scenes can select any installed profile in the
+WeatherWidget. The widget adds climate selection/readout, day-duration and
+simulation controls, date/time and astronomical/aurora readouts while preserving
+all existing weather pages and manual tabs. Manual edits do not rewrite built-in
+profiles; explicit import/export creates new profiles.
+
+Binary \code{.scene} bundles keep V1--V8 compatibility: environment versions
+without the new fields load with default Mediterranean profile and 24-minute
+day while preserving all previously stored environment settings. New fields are
+added through a versioned trailing environment/weather block; old loaders and
+new fields are isolated by version. Updates avoid JSON parsing in rendering,
+use fixed-step event evaluation, cache profile data per scene and reuse
+existing GPU atmosphere/aurora rendering.
+
+\section{Implementation phases}
+\begin{enumerate}
+\item Architecture report and schema contract (this document).
+\item Weather document model, codec, validation, hash and atomic persistence.
+\item WeatherDocumentLibrary and \fpath{assets/weather/} staging.
+\item Nineteen distinct built-in climate profiles with monthly, seasonal,
+  daily, event, astronomy, aurora and palette data.
+\item SceneDocument reference/simulation integration, defaults and portable
+  export; legacy \code{.vkscene} migration.
+\item Climate simulation: monthly interpolation, phases, daily cycle,
+  deterministic weather scheduler/events, configurable clock.
+\item Astronomy calculations and WeatherSystem/MyApp live integration.
+\item Deterministic aurora scheduling and existing GPU renderer reuse.
+\item Adjustable scene-level day duration and independent simulation speed.
+\item Precipitation/lightning atmospheric effect integration audit and minimal
+  essential effect support.
+\item WeatherWidget climate/simulation/astronomy/aurora UI and profile export.
+\item Binary compatibility verification, tests, documentation and build.
+\end{enumerate}
+
+\section{Expected compatibility changes}
+Existing \code{WeatherSystem} APIs and default legacy behavior remain intact
+when no weather document is attached, preserving existing CPU tests. Scene
+loads attach the document's profile and simulation configuration; all built-in
+scenes default to Mediterranean weather and 24\,min/day. \code{State} and live
+settings layouts are reused; any new binary fields are appended under a new
+weather/environment block version with legacy decoding. Existing \code{.vkscene}
+files without the new fields still load and validate. Existing aurora patterns,
+manual weather controls and binary \code{.scene} V1--V8 bundles remain
+functional.
+
+\end{document}
