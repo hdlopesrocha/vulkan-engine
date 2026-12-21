@@ -2086,14 +2086,14 @@ bool ProgramExecutor::buildShape(const geojson::Value& shape, ShapeTree& tree,
         };
         double height = 1.0;
         double width = 0.0;
-        double depth = 0.1;
+        double depthMeters = 0.1;
         double letterSpacing = 0.0;
         double wordSpacing = 0.0;
         double lineSpacing = 1.0;
         double scale = 1.0;
         if (!readOptional("heightMeters", height, true) ||
             !readOptional("widthMeters", width, false) ||
-            !readOptional("depthMeters", depth, true) ||
+            !readOptional("depthMeters", depthMeters, true) ||
             !readOptional("letterSpacingEm", letterSpacing, false) ||
             !readOptional("wordSpacingEm", wordSpacing, false) ||
             !readOptional("lineSpacing", lineSpacing, true) ||
@@ -2102,7 +2102,7 @@ bool ProgramExecutor::buildShape(const geojson::Value& shape, ShapeTree& tree,
         }
         cfg.heightMeters = static_cast<float>(height);
         cfg.widthMeters = static_cast<float>(width);
-        cfg.depthMeters = static_cast<float>(depth);
+        cfg.depthMeters = static_cast<float>(depthMeters);
         cfg.letterSpacingEm = static_cast<float>(letterSpacing);
         cfg.wordSpacingEm = static_cast<float>(wordSpacing);
         cfg.lineSpacing = static_cast<float>(lineSpacing);
@@ -2725,8 +2725,8 @@ bool ProgramExecutor::executeStep(const geojson::Value& stepNode,
             !evalNumber(*toNode, context + ".to", to, error)) {
             return false;
         }
-        if (const geojson::Value* stepNode = member(step, "step")) {
-            if (!evalNumber(*stepNode, context + ".step", stepValue, error))
+        if (const geojson::Value* stepSizeNode = member(step, "step")) {
+            if (!evalNumber(*stepSizeNode, context + ".step", stepValue, error))
                 return false;
         }
         if (stepValue == 0.0) {
