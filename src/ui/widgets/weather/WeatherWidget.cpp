@@ -15,10 +15,12 @@
 #include "src/ui/widgets/weather/components/WindParticlesWidget.hpp"
 #include "src/ui/widgets/components/ColumnLayout.hpp"
 #include "src/ui/widgets/components/InputHelpers.hpp"
+#include "src/world/weather/document/WeatherDocumentLibrary.hpp"
 
 const char* WeatherWidget::pageName(WeatherPage page) {
     switch (page) {
         case WeatherPage::Overview:       return "Overview";
+        case WeatherPage::Climate:        return "Climate & Simulation";
         case WeatherPage::Season:         return "Season & Climate";
         case WeatherPage::Snow:           return "Snow";
         case WeatherPage::Lights:         return "Scene Lights";
@@ -83,7 +85,12 @@ void WeatherWidget::render() {
                             *nightWidget,          *starWidget,       *moonWidget,
                             *auroraWidget,         *cloudWidget,      *atmosphereWidget,
                             *atmosphericSdfWidget, *waterWidget,      *windWidget,
-                            *windParticlesWidget,  livePreview};
+                            *windParticlesWidget,  livePreview,
+                            weatherLibrary,        importPath,        sizeof(importPath),
+                            exportId,              sizeof(exportId),
+                            exportName,            sizeof(exportName),
+                            exportPath,            sizeof(exportPath),
+                            &climateStatus,        &climateStatusError};
 
     const char* pageNames[static_cast<int>(WeatherPage::Count)];
     for (int i = 0; i < static_cast<int>(WeatherPage::Count); ++i)
@@ -99,6 +106,7 @@ void WeatherWidget::render() {
     ImGuiComponents::ColSeparator(360.0f);
     switch (page_) {
         case WeatherPage::Overview:       weather_ui::drawWeatherTab(ctx); break;
+        case WeatherPage::Climate:        weather_ui::drawClimateTab(ctx); break;
         case WeatherPage::Season:         weather_ui::drawSeasonTab(ctx); break;
         case WeatherPage::Snow:           weather_ui::drawSnowTab(ctx); break;
         case WeatherPage::Lights:         weather_ui::drawLightTab(ctx); break;

@@ -24,6 +24,7 @@ class WindParticlesWidget;
 class WaterRenderer;
 class VegetationRenderer;
 class Settings;
+class WeatherDocumentLibrary;
 namespace lighting { class LightCollection; }
 
 // Single weather editor: one window with a submenu-selectable section for the look presets/season,
@@ -52,6 +53,11 @@ public:
     // WeatherSystem plus its light collection. Called on every scene switch.
     void setActiveScene(weather::WeatherSystem* weather,
                         lighting::LightCollection* lights);
+    // Installs the installed `.vkweather` library used by the climate selector
+    // and import/export UI (owned by MyApp; borrowed here).
+    void setWeatherLibrary(const WeatherDocumentLibrary* library) {
+        weatherLibrary = library;
+    }
 
     // Section shown inside the panel (also reachable from the Environment menu).
     WeatherPage page() const { return page_; }
@@ -77,4 +83,11 @@ private:
     // Season/Snow/Dust palette edits preview on the live scene unless disabled.
     bool livePreview = true;
     WeatherPage page_ = WeatherPage::Overview;
+    const WeatherDocumentLibrary* weatherLibrary = nullptr;
+    char importPath[512] = "assets/weather/custom.vkweather";
+    char exportId[128] = "custom-climate";
+    char exportName[256] = "Custom Climate";
+    char exportPath[512] = "assets/weather/custom-climate.vkweather";
+    std::string climateStatus;
+    bool climateStatusError = false;
 };

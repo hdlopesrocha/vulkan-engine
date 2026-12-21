@@ -1,6 +1,10 @@
 #pragma once
 
+#include <cstddef>
+#include <string>
+
 namespace weather { class WeatherSystem; }
+class WeatherDocumentLibrary;
 class LightWidget;
 class SkyWidget;
 class NightWidget;
@@ -33,6 +37,17 @@ struct Context {
     WindWidget& wind;
     WindParticlesWidget& windParticles;
     bool& livePreview;
+    const WeatherDocumentLibrary* weatherLibrary = nullptr;
+    char* importPath = nullptr;
+    size_t importPathSize = 0;
+    char* exportId = nullptr;
+    size_t exportIdSize = 0;
+    char* exportName = nullptr;
+    size_t exportNameSize = 0;
+    char* exportPath = nullptr;
+    size_t exportPathSize = 0;
+    std::string* climateStatus = nullptr;
+    bool* climateStatusError = nullptr;
 };
 
 } // namespace weather_ui

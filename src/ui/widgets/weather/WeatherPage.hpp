@@ -4,6 +4,7 @@
 // selector or the main Environment > Weather menu instead of tab bars.
 enum class WeatherPage {
     Overview = 0,
+    Climate,
     Season,
     Snow,
     Lights,

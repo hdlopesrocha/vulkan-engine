@@ -3,6 +3,8 @@
 
 #include "src/world/weather/DustSettings.hpp"
 #include "src/world/weather/WeatherSystem.hpp"
+#include "src/world/weather/document/WeatherDocumentLibrary.hpp"
+#include "src/world/weather/document/WeatherDocument.hpp"
 #include "src/ui/widgets/weather/components/LightWidget.hpp"
 #include "src/ui/widgets/weather/components/SkyWidget.hpp"
 #include "src/ui/widgets/weather/components/NightWidget.hpp"
@@ -23,6 +25,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <string>
 #include <vector>
 
 namespace {
@@ -82,6 +87,20 @@ void drawWeatherTab(Context& ctx) {
     ImGuiHelpers::SetTooltipIfHovered(
         "Off = the weather system stops writing to the settings blocks.\n"
         "The Light/Sky/Clouds/Atmosphere/Atmospheric SDF/Water/Wind/Snow/Dust tabs keep full manual control.");
+
+    if (weather.hasWeatherProfile()) {
+        const WeatherClimateSnapshot& climate = weather.climateSnapshot();
+        ImGui::Text("Climate: %s  Phase: %s  %04d-%02d-%02d %05.2fh  Day Duration %.1f min/day  Speed %.2fx",
+                    weather.weatherDocument()->metadata.name.c_str(),
+                    climate.phaseName.c_str(), climate.year, climate.month,
+                    climate.day, climate.hour, weather.dayDurationMinutes(),
+                    weather.simulationSpeed());
+        ImGui::Text("Temperature %.1f C  Humidity %.0f%%  Wind %.1f m/s  Precip %.2f  Cloud %.0f%%  %s",
+                    climate.temperatureC, climate.relativeHumidity * 100.0f,
+                    climate.windSpeedMps, climate.precipitationIntensity,
+                    climate.cloudCoverage * 100.0f,
+                    climate.solar.daylightPhase);
+    }
 
     ImGui::Spacing();
     ImGui::TextUnformatted("Season");
@@ -233,6 +252,251 @@ void drawWeatherTab(Context& ctx) {
         "Atmospheric SDF is an independent live post-process layer: it is not "
         "blended by Season/Weather or stored in WeatherSystem State; edit it "
         "in the Atmospheric SDF tab.");
+}
+
+void drawClimateTab(Context& ctx) {
+    weather::WeatherSystem& weather = ctx.weather;
+    const WeatherClimateSnapshot& snap = weather.climateSnapshot();
+    const WeatherDocument* document = weather.weatherDocument();
+
+    ImGui::TextWrapped(
+        "Scene climate profile and deterministic simulation clock. The "
+        "profile controls monthly/daily climatology, seasonal phases, weather "
+        "and aurora scheduling and the visual environment palettes. Day "
+        "duration is scene-owned and independent from simulation speed.");
+    ImGui::Separator();
+
+    if (!document) {
+        ImGui::TextDisabled("No .vkweather profile is attached to this scene.");
+    } else {
+        ImGui::Text("Climate: %s (%s)", document->metadata.name.c_str(),
+                    document->metadata.id.c_str());
+        for (const std::string& code : document->metadata.classificationCodes)
+            ImGui::SameLine(), ImGui::TextDisabled("[%s]", code.c_str());
+        ImGui::TextWrapped("%s", document->metadata.description.c_str());
+        std::string regions;
+        for (size_t i = 0; i < document->metadata.regions.size(); ++i) {
+            if (i) regions += ", ";
+            regions += document->metadata.regions[i];
+        }
+        ImGui::TextDisabled("Regions: %s", regions.c_str());
+        ImGui::Text("Phase: %s (%s)   Month: %d   Weather: %s",
+                    snap.phaseName.c_str(), snap.phaseType.c_str(),
+                    snap.month,
+                    weather::kPresetNames[std::clamp(
+                        static_cast<int>(snap.preset), 0,
+                        weather::kPresetCount - 1)]);
+        ImGui::Text("Date: %04d-%02d-%02d   Time: %02d:%02d   Day %05.2f",
+                    snap.year, snap.month, snap.day,
+                    static_cast<int>(snap.hour),
+                    static_cast<int>((snap.hour - std::floor(snap.hour)) * 60.0f),
+                    snap.dayOfYear + 1.0);
+        ImGui::Text("Temp %.1f C (%.1f..%.1f)  Humidity %.0f%%  Wind %.1f m/s (gust %.1f) dir %.0f",
+                    snap.temperatureC, snap.minTemperatureC, snap.maxTemperatureC,
+                    snap.relativeHumidity * 100.0f, snap.windSpeedMps,
+                    snap.windGustMps, snap.windDirectionDeg);
+        ImGui::Text("Cloud %.0f%%  Precip %.2f mm/h (rain %.2f snow %.2f)  Visibility %.1f km",
+                    snap.cloudCoverage * 100.0f, snap.precipitationMmPerHour,
+                    snap.rainIntensity, snap.snowIntensity, snap.visibilityKm);
+        ImGui::Text("Daylight: %s  Sun %.1f deg el / %.0f deg az  Day %.2f h",
+                    snap.solar.daylightPhase, snap.solar.sunElevationDeg,
+                    snap.solar.sunAzimuthDeg, snap.solar.daylightHours);
+        if (snap.solar.polarDay)
+            ImGui::TextDisabled("Polar day: no sunset");
+        else if (snap.solar.polarNight)
+            ImGui::TextDisabled("Polar night: no sunrise");
+        else
+            ImGui::Text("Sunrise %02d:%02d  Sunset %02d:%02d  Until event %.0f min",
+                        static_cast<int>(snap.solar.sunriseHour),
+                        static_cast<int>((snap.solar.sunriseHour -
+                                          std::floor(snap.solar.sunriseHour)) * 60.0f),
+                        static_cast<int>(snap.solar.sunsetHour),
+                        static_cast<int>((snap.solar.sunsetHour -
+                                          std::floor(snap.solar.sunsetHour)) * 60.0f),
+                        snap.solar.isDay ? snap.solar.timeUntilSunsetMinutes
+                                         : snap.solar.timeUntilSunriseMinutes);
+        if (!snap.activeWeatherEvent.empty())
+            ImGui::Text("Event: %s (%.0f%%, %.0f min remaining)",
+                        snap.activeWeatherEvent.c_str(),
+                        snap.weatherEventIntensity * 100.0f,
+                        snap.eventRemainingSeconds / 60.0);
+        ImGui::Text("Aurora: suitability %.2f  activity %.2f  visibility %.2f  intensity %.2f  probability %.2f  %s",
+                    snap.auroraSuitability, snap.auroraGeomagneticActivity,
+                    snap.auroraVisibility, snap.auroraIntensity,
+                    snap.auroraProbability,
+                    snap.auroraEventActive ? "EVENT" : "idle");
+    }
+
+    ImGui::SeparatorText("Climate Profile Library");
+    if (ctx.weatherLibrary && !ctx.weatherLibrary->empty()) {
+        const WeatherDocument* current = document;
+        const char* preview = current ? current->metadata.name.c_str() : "<none>";
+        ImGui::SetNextItemWidth(360.0f);
+        if (ImGui::BeginCombo("Installed Profile", preview)) {
+            for (size_t i = 0; i < ctx.weatherLibrary->documents().size(); ++i) {
+                const WeatherDocument& candidate = ctx.weatherLibrary->documents()[i];
+                const bool selected = current && current->metadata.id == candidate.metadata.id;
+                if (ImGui::Selectable((candidate.metadata.name + " (" +
+                                       candidate.metadata.id + ")").c_str(), selected)) {
+                    WeatherProfileReference ref = weather.weatherProfileReference();
+                    const std::string* filename = ctx.weatherLibrary->filenameFor(&candidate);
+                    ref.path = filename ? ("assets/weather/" + *filename)
+                                        : ("assets/weather/" + candidate.metadata.id + ".vkweather");
+                    ref.profileId = candidate.metadata.id;
+                    ref.enabled = true;
+                    std::string error;
+                    if (weather.applyWeatherProfile(candidate, ref,
+                            weather.weatherSimulation().config(), false, &error)) {
+                        weather.setWeatherProfilePath(ref.path);
+                        if (ctx.climateStatus) {
+                            *ctx.climateStatus = "Selected climate: " + candidate.metadata.name;
+                            if (ctx.climateStatusError) *ctx.climateStatusError = false;
+                        }
+                    } else if (ctx.climateStatus) {
+                        *ctx.climateStatus = "Climate selection failed: " + error;
+                        if (ctx.climateStatusError) *ctx.climateStatusError = true;
+                    }
+                }
+            }
+            ImGui::EndCombo();
+        }
+    } else {
+        ImGui::TextDisabled("Weather document library not loaded.");
+    }
+
+    ImGui::SeparatorText("Simulation Clock");
+    float duration = weather.dayDurationMinutes();
+    ImGui::SetNextItemWidth(260.0f);
+    if (ImGui::DragFloat("Day Duration", &duration, 0.25f,
+                         WeatherSimulationConfig::kMinDayDurationMinutes,
+                         WeatherSimulationConfig::kMaxDayDurationMinutes,
+                         "%.1f min/day")) {
+        weather.setDayDurationMinutes(duration);
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("(default 24 min/day; 24 simulated hours)");
+    float speed = weather.simulationSpeed();
+    ImGui::SetNextItemWidth(180.0f);
+    if (ImGui::DragFloat("Simulation Speed", &speed, 0.05f, 0.0f, 100.0f,
+                         "%.2fx")) {
+        weather.setSimulationSpeed(speed);
+    }
+    int simYear = snap.year, simMonth = snap.month, simDay = snap.day;
+    ImGui::SetNextItemWidth(100.0f);
+    ImGui::InputInt("Year", &simYear);
+    ImGui::SameLine(); ImGui::SetNextItemWidth(70.0f);
+    ImGui::InputInt("Month", &simMonth);
+    ImGui::SameLine(); ImGui::SetNextItemWidth(70.0f);
+    ImGui::InputInt("Day", &simDay);
+    ImGui::SameLine();
+    if (ImGui::Button("Set Date")) weather.setSimulatedDate(simYear, simMonth, simDay);
+    float simHour = static_cast<float>(snap.hour);
+    ImGui::SetNextItemWidth(140.0f);
+    if (ImGui::DragFloat("Time (hours)", &simHour, 0.05f, 0.0f, 23.99f, "%.2f")) {
+        // Applied on release/change; continuous update keeps the clock usable.
+        weather.setSimulatedTime(simHour);
+    }
+    if (weather.simulationPaused()) {
+        if (ImGui::Button("Resume")) weather.resumeSimulation();
+    } else {
+        if (ImGui::Button("Pause")) weather.pauseSimulation();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset")) weather.resetSimulation();
+    bool autoAdvance = weather.autoAdvance();
+    if (ImGui::Checkbox("Auto Advance", &autoAdvance)) weather.setAutoAdvance(autoAdvance);
+    ImGui::SameLine();
+    bool autoWeather = weather.autoWeather();
+    if (ImGui::Checkbox("Automatic Weather", &autoWeather)) weather.setAutoWeather(autoWeather);
+    ImGui::SameLine();
+    bool autoAstro = weather.autoAstronomy();
+    if (ImGui::Checkbox("Automatic Day/Night", &autoAstro)) weather.setAutoAstronomy(autoAstro);
+    ImGui::TextDisabled("Status: %s  base %.1f min/day  speed %.2fx  elapsed %.1f sim h",
+                        weather.simulationPaused() ? "PAUSED" : "running",
+                        weather.dayDurationMinutes(), weather.simulationSpeed(),
+                        weather.simulatedSeconds() / 3600.0);
+
+    ImGui::SeparatorText("Manual Overrides");
+    int manualPresetIndex = static_cast<int>(weather.weatherSimulation().manualPreset());
+    if (ImGui::Combo("Manual Weather Preset", &manualPresetIndex,
+                     weather::kPresetNames, weather::kPresetCount)) {
+        weather.setPreset(static_cast<weather::Preset>(manualPresetIndex));
+    }
+    if (ImGui::Button("Use Manual Weather")) weather.setManualWeatherOverride(true);
+    ImGui::SameLine();
+    if (ImGui::Button("Return to Automatic Weather"))
+        weather.returnToAutomaticWeather();
+    ImGui::SameLine();
+    bool manualAurora = weather.manualAuroraOverride();
+    if (ImGui::Checkbox("Manual Aurora Override", &manualAurora))
+        weather.setManualAuroraOverride(manualAurora);
+
+    if (ctx.importPath && ctx.exportPath && ctx.exportId && ctx.exportName &&
+        ctx.climateStatus) {
+        ImGui::SeparatorText("Import / Export Weather Profile");
+        ImGuiComponents::InputTextField("Import Path", ctx.importPath,
+                                        ctx.importPathSize);
+        ImGui::SameLine();
+        if (ImGui::Button("Import Profile")) {
+            WeatherDocument imported;
+            std::string error;
+            if (!imported.loadFromFile(ctx.importPath, &error)) {
+                *ctx.climateStatus = "Import failed: " + error;
+                if (ctx.climateStatusError) *ctx.climateStatusError = true;
+            } else {
+                WeatherProfileReference ref;
+                ref.path = ctx.importPath;
+                ref.profileId = imported.metadata.id;
+                ref.enabled = true;
+                ref.autoAdvance = true;
+                if (weather.applyWeatherProfile(imported, ref,
+                        weather.weatherSimulation().config(), false, &error)) {
+                    weather.setWeatherProfilePath(ctx.importPath);
+                    *ctx.climateStatus = "Imported profile: " + imported.metadata.id;
+                    if (ctx.climateStatusError) *ctx.climateStatusError = false;
+                } else {
+                    *ctx.climateStatus = "Import apply failed: " + error;
+                    if (ctx.climateStatusError) *ctx.climateStatusError = true;
+                }
+            }
+        }
+        ImGuiComponents::InputTextField("New Profile ID", ctx.exportId, ctx.exportIdSize);
+        ImGuiComponents::InputTextField("New Profile Name", ctx.exportName, ctx.exportNameSize);
+        ImGuiComponents::InputTextField("Export Path", ctx.exportPath, ctx.exportPathSize);
+        if (ImGui::Button("Export Current Climate")) {
+            bool builtInTarget = false;
+            if (ctx.weatherLibrary) {
+                const std::filesystem::path target(ctx.exportPath);
+                builtInTarget = ctx.weatherLibrary->findByFilename(
+                                    target.filename().string()) != nullptr;
+            }
+            if (builtInTarget) {
+                *ctx.climateStatus =
+                    "Refusing to overwrite a built-in weather profile; choose a new path";
+                if (ctx.climateStatusError) *ctx.climateStatusError = true;
+            } else {
+                WeatherDocument exported;
+                std::string error;
+                if (!weather.exportCurrentAsWeatherDocument(
+                        ctx.exportId, ctx.exportName, exported)) {
+                    *ctx.climateStatus = "Export failed: current weather document invalid";
+                    if (ctx.climateStatusError) *ctx.climateStatusError = true;
+                } else if (!exported.saveToFile(ctx.exportPath, &error)) {
+                    *ctx.climateStatus = "Export failed: " + error;
+                    if (ctx.climateStatusError) *ctx.climateStatusError = true;
+                } else {
+                    *ctx.climateStatus = "Exported " + exported.metadata.id +
+                                         " to " + ctx.exportPath;
+                    if (ctx.climateStatusError) *ctx.climateStatusError = false;
+                }
+            }
+        }
+        if (ctx.climateStatusError)
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s",
+                               ctx.climateStatus->c_str());
+        else
+            ImGui::TextDisabled("%s", ctx.climateStatus->c_str());
+    }
 }
 
 void drawSeasonTab(Context& ctx) {
@@ -775,21 +1039,44 @@ void drawNightTab(Context& ctx) { ctx.night.renderContent(); }
 void drawStarTab(Context& ctx) { ctx.stars.renderContent(); }
 void drawMoonTab(Context& ctx) { ctx.moon.renderContent(); }
 void drawAuroraTab(Context& ctx) {
+    weather::WeatherSystem& weather = ctx.weather;
+    if (weather.hasWeatherProfile()) {
+        const WeatherClimateSnapshot& snap = weather.climateSnapshot();
+        ImGui::TextWrapped(
+            "Climate-aware aurora: suitability comes from the profile and "
+            "geomagnetic latitude; deterministic geomagnetic activity and "
+            "night/cloud/visibility attenuation drive events.");
+        ImGui::Text("Suitability %.2f  Activity %.2f  Visibility %.2f  Intensity %.2f",
+                    snap.auroraSuitability, snap.auroraGeomagneticActivity,
+                    snap.auroraVisibility, snap.auroraIntensity);
+        ImGui::Text("Event: %s  Event Probability %.2f  Type: %s",
+                    snap.auroraEventActive ? "ACTIVE" : "idle",
+                    snap.auroraProbability,
+                    kAuroraTypeNames[std::clamp(
+                        static_cast<int>(snap.auroraType), 0,
+                        kAuroraTypeCount - 1)]);
+        bool manual = weather.manualAuroraOverride();
+        if (ImGui::Checkbox("Manual Aurora Override (artistic/test)", &manual))
+            weather.setManualAuroraOverride(manual);
+        ImGui::Separator();
+    }
     if (ctx.aurora.renderContent()) {
         // The live Aurora tab is an immediate editor; keep the active season
         // palette in sync so a type/enable/colour choice survives a later
-        // time-of-day, weather or season transition.
-        ctx.weather.activeSeasonState().aurora = ctx.aurora.currentSettings();
-        ctx.weather.notifySeasonEdited();
+        // time-of-day, weather or season transition. Editing manually enables
+        // the override so the climate scheduler does not overwrite the look.
+        if (weather.hasWeatherProfile()) weather.setManualAuroraOverride(true);
+        weather.activeSeasonState().aurora = ctx.aurora.currentSettings();
+        weather.notifySeasonEdited();
     }
-    if (ctx.weather.enabled() &&
-        ctx.weather.computeTarget().sunElevationDeg > 0.0f) {
+    if (weather.enabled() &&
+        weather.computeTarget().sunElevationDeg > 0.0f) {
         ImGui::Separator();
         ImGui::TextWrapped(
             "Aurora is night-only: lower the sun or switch Time of Day to Night "
             "to see the selected pattern.");
         if (ImGui::Button("Switch to Night")) {
-            ctx.weather.setTimeOfDay(weather::TimeOfDay::Night);
+            weather.setTimeOfDay(weather::TimeOfDay::Night);
         }
     }
 }

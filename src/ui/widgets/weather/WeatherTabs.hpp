@@ -7,6 +7,7 @@
 namespace weather_ui {
 
 void drawWeatherTab(Context& ctx);
+void drawClimateTab(Context& ctx);
 void drawSeasonTab(Context& ctx);
 void drawSnowTab(Context& ctx);
 void drawDustTab(Context& ctx);
