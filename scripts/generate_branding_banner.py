@@ -120,7 +120,7 @@ def carve_progress(ph: float) -> float:
 
 
 def tunnel_radius(carve: float) -> float:
-    return 0.27 * (carve ** 0.85) + 0.006
+    return 0.30 * (carve ** 0.85) + 0.006
 
 
 def point_segment_distance(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -372,7 +372,7 @@ def render_blob(ph):
     if carve > 1.0e-4:
         d_axis = point_segment_distance(p, ray["tunnel_front"], ray["tunnel_back"])
         hot = np.exp(-((d_axis / (ray["radius"] * 1.15 + 0.035)) ** 2)) * carve
-        col = col + AMBER[None, :] * (0.72 * hot[:, None]) + np.array([1.0, 0.93, 0.72], dtype=np.float32)[None, :] * (0.32 * hot[:, None] ** 2)
+        col = col + AMBER[None, :] * (0.42 * hot[:, None]) + np.array([1.0, 0.93, 0.72], dtype=np.float32)[None, :] * (0.16 * hot[:, None] ** 2)
     # Traveling contour lines across the surface.
     cfun = np.sin(p[:, 1] * 22.0 + np.sin(p[:, 0] * 8.0 + ph) * 1.3 + p[:, 2] * 4.0 - ph)
     lines = np.exp(-((cfun / 0.20) ** 2))
