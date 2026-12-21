@@ -11,7 +11,8 @@ atmosphere blocks, per-layer water multipliers, wind, foliage tint and the
 live snow/dust blocks that the renderers already consume. The visible result
 therefore stays validation-identical to a hand-authored look, and every tab
 keeps an independent climate. The same scene-owned weather state is
-serialized in \file{.scene} V5/V6 bundles and mirrored across tab switches.
+serialized in \file{.scene} V9 bundles (format 9, nested WeatherSystem format 6)
+and mirrored across tab switches.
 
 Around that model sit four rendering layers: the fullscreen sky pass (gradient,
 real Milky Way photograph, physically lit Moon, selectable aurora and
@@ -121,29 +122,44 @@ Wind and foliage & Wind fBm amplitude and speed; foliage tint and tint strength 
 \label{tab:weather-writes}
 \end{table}
 
-The Weather widget is one window with tabs for Weather, Season, Snow, Dust,
-Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Atmospheric SDF,
-Water, Wind and Wind Trails. The former standalone Lights/Sky/Clouds/
+The Weather widget is one window with tabs for Overview, Climate, Season,
+Snow, Dust, Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere,
+Atmospheric SDF, Water, Wind and Wind Trails. The Overview summary shows the
+active profile, phase, simulated date/time, weather, temperature, day duration
+and daylight/aurora state; the Climate page selects/imports/exports profiles
+and drives the deterministic clock. The former standalone Lights/Sky/Clouds/
 Atmosphere/Water/Wind windows are no longer registered; their controls are
 reused inside this window, and the Lights tab edits the active scene's whole
 \code{LightCollection}. The Weather summary shows the active season, preset,
 time of day, transition progress and selected aurora type, with a
 \emph{Re-apply} action; Moon presets and calculated readouts live in the Moon
-tab.
+tab. The Climate page adds the installed climate selector, profile metadata
+and classification, phase/weather/temperature/humidity/wind/precipitation/
+cloud/visibility/daylight/sunrise/sunset/time-remaining/event/aurora readouts,
+the scene-owned \textbf{Day Duration} (default exactly 24 real minutes,
+range 1--1440), independent simulation speed, Pause/Resume/Reset, date and
+time setters, automatic weather/astronomy/advance toggles, manual preset and
+aurora overrides, and explicit import/export under a new profile ID/path.
+Manual edits never rewrite a built-in profile file.
 
 \paragraph{Persistence and scene switching.}
 Each scene owns its \code{SceneEnvironment}; the complete authored document is
-written in \file{.scene} V5/V6 bundles. The environment format is version 9:
-versions 2--8 appended aurora, the nested atmospheric SDF block and its
-positioning/motion/surface/mask fields, and the aurora type; version 9 adds the
-Moon Illusion, refraction/compression, halo and Moonlight controls. The
-nested weather-system state is version 5 with its own history (aurora, dust,
-aurora type, extended Moon block). Every block is written with its byte size
-and rejected on size/version mismatch or truncation without modifying the
-current document. On a tab switch the live blocks are mirrored into the
-outgoing scene and restored from the incoming one; the incoming scene's
-weather system is then rebound to the live blocks and light collection.
-Borrowed renderer targets are never serialized.
+written in \file{.scene} V9 bundles (header V9). The environment format is
+version 9: versions 2--8 appended aurora, the nested atmospheric SDF block and
+its positioning/motion/surface/mask fields, the aurora type and the extended
+Moon controls; version 9 appends the climate profile reference/document,
+scene day duration/simulation speed/seed and deterministic climate clock/event
+state through the nested weather-system block. The nested weather-system state
+is version 6 (version 2 aurora, version 3 dust, version 4 aurora type,
+version 5 Moon Illusion/refraction/compression/halo/Moonlight, version 6
+climate/simulation state); version 5 weather streams and environment versions
+1--8 decode with prefix-compatible blocks and default to the Mediterranean
+profile and 24-minute day while preserving stored environment values. Every
+block is written with its byte size and rejected on size/version mismatch or
+truncation without modifying the current document. On a tab switch the live
+blocks are mirrored into the outgoing scene and restored from the incoming
+one; the incoming scene's weather system is then rebound to the live blocks
+and light collection. Borrowed renderer targets are never serialized.
 
 \begin{invariantbox}[: Scene climate isolation]
 No weather system, light collection, sky block or live Moon runtime is shared
@@ -152,6 +168,105 @@ weather; headless season/weather/time/sky overrides are re-asserted after
 scene switches so capture runs remain deterministic. Manual widget edits are
 preserved once a transition ends because the system stops writing.
 \end{invariantbox}
+
+\section{Climate documents, simulation clock, astronomy and precipitation}
+\label{sec:climate-documents}
+
+A \file{.vkweather} file is a standalone, versioned UTF-8 JSON climate recipe
+(\code{format: "vulkan-weather"}, version 1) validated by the Vulkan-free
+module in \fpath{src/world/weather/document/}. It owns metadata and
+K\"oppen--Geiger classification/regions, exactly 12 monthly climatology
+samples, named seasonal phases with date ranges and modifiers, complete
+\code{weather::State} palettes per phase, weather preset distributions and
+special event definitions, an ordered daily cycle, astronomy and aurora
+parameters and profile simulation defaults (fixed step, transition, seed,
+automatic modes). It contains no generated geometry, octree/SDF data, GPU
+buffers or cached render content. Serialization is canonical pretty JSON;
+unknown top-level fields are preserved, content hashes are deterministic
+FNV-1a over ID plus canonical text, future versions are rejected, and
+\code{WeatherDocument::saveToFile()} uses temp-file plus atomic rename.
+
+\code{WeatherDocumentLibrary} discovers sorted \code{*.vkweather} files,
+validates every profile, rejects duplicate IDs and resolves scene references
+relative to the scene file or installed library (\code{VULKAN_WEATHER_LIBRARY}
+or staged/source \code{assets/weather/}). The authoritative built-in library
+contains 19 global profiles: Mediterranean (default), Mediterranean Mild,
+Western European Oceanic, Central European Continental, Nordic/Subarctic,
+Tropical Rainforest, Tropical Monsoon, Tropical Savanna, Indian Monsoon,
+Indian Semiarid, East Asian Monsoon, East Asian Humid Subtropical, Congo
+Equatorial, African Sahel, Saharan Desert, East African Highlands, Cold Steppe,
+Alpine Highland and Polar Tundra. Each has distinct monthly/seasonal/daily
+cycles, event distributions, palette weather, solar latitude and aurora
+suitability; classifications and regions are representative templates rather
+than homogeneous continental claims.
+
+Every \file{.vkscene} carries a typed external reference
+\code{weatherProfile} (path, profile ID, enabled, autoAdvance) and a
+scene-owned \code{weatherSimulation} block (\code{dayDurationMinutes},
+independent \code{simulationSpeed}, seed, optional start date/time). Missing
+fields in legacy documents default to
+\fpath{../weather/mediterranean.vkweather} / \code{mediterranean} and a
+24-minute simulated day. Scene loading resolves the dependency through the
+library and rejects missing or mismatched profiles; portable export copies
+the referenced \file{.vkweather} under \code{assets/weather/} and rewrites the
+path without touching geometry, camera, materials, lights or dynamic layers.
+The profile document is copied into each scene's \code{WeatherSystem}, so
+changing climate on one tab never affects another.
+
+The simulation clock advances a continuous civil date/time with
+\begin{equation}
+  \Delta t_{\text{sim}} = \Delta t_{\text{real}}\,
+  \frac{86400}{60\,\text{dayDurationMinutes}}\,\text{simulationSpeed},
+\end{equation}
+so one complete simulated day always spans 24 simulated hours; at the default
+24 real minutes one real minute equals one simulated hour. Midnight, month and
+Gregorian leap-year rollover are handled; pause stops automatic progression
+while manual controls remain active. Changing day duration or simulation speed
+modifies only the rate of future advancement and never resets date, time,
+seed, weather phase, active event progress or aurora episode. Reset restores
+the configured start state deterministically. Monthly values interpolate
+cyclically with smoothstep, named phase palettes blend across their transition
+windows, the daily cycle interpolates cyclically, and a seeded per-year
+schedule generates weather episodes and special events (heatwave, cold wave,
+drought, monsoon rainfall, thunderstorm/lightning, dust/sandstorm, blizzard,
+fog, frost, etc.) from profile probabilities and duration bounds. Identical
+profile/seed/date/time/config inputs reproduce identical sequences regardless
+of frame rate or delta-time slicing.
+
+\code{SolarCalculator} computes a continuous sun position from simulated
+date/time and profile latitude/longitude/elevation: solar declination from
+day-of-year, equation of time, hour angle, elevation/azimuth, refraction lift,
+sunrise/sunset, civil/nautical/astronomical twilight, daylight duration and
+time until the next event. Heading use of signed/hemisphere-adjusted latitude
+gives the southern seasonal inversion and equatorial stability, while polar
+latitudes yield polar day/night. An optional artistic override supplies fixed
+daylight hours. The resulting solar state drives the existing directional
+light, sun colour/intensity, sky gradient, stars/Milky Way, Moon position and
+\code{MoonRuntime} phase/illumination/Moonlight inputs, shadows and the aurora
+night gate; profile/date changes can therefore cross sunrise and sunset
+continuously without a discrete time-of-day switch.
+
+Climate-aware aurora reuses the five existing GPU \code{AuroraType} patterns.
+Suitability combines profile propensity and geomagnetic latitude; deterministic
+seeded episodes choose base/max activity, probability and bounded duration;
+visibility is attenuated by cloud coverage and atmospheric visibility, gated
+by minimum sun elevation/darkness, and faded smoothly in and out. Nordic,
+polar and alpine profiles have high suitability, Mediterranean low and
+tropical/Saharan negligible; the Aurora tab displays suitability, activity,
+visibility, probability and active episode state and allows a manual override
+without mutating the profile.
+
+Visible precipitation and lightning use the existing post-process pass rather
+than CPU particles or new GPU buffers. \code{MyApp} passes the active climate
+snapshot's rain/snow intensities and lightning flash to
+\code{PostProcessRenderer::render()} in the appended 80-byte push-constant
+vector; step 8.5 of \fpath{PostProcessRenderer.frag} draws three hash-streak
+rain layers, three drifting snow-flake layers and an additive lightning flash
+from the existing wind-time clock, skipped when values are zero. Lightning
+also modulates live sun/sky flash values on the CPU in \code{WeatherSystem}.
+Profiles advertise only effects the renderer can actually show; hail/sleet
+events reuse the existing rain/snow temperature transitions and intensity
+overlay rather than introducing bespoke meshes.
 
 \section{Sky, stars, Moon and aurora}
 
@@ -623,6 +738,9 @@ pass, Moon debug values by the post composite and solid shader, and snow/
 wetness views by the solid shading path.
 
 Headless weather and look overrides cover the whole selection and live blocks:
+\code{VULKAN_WEATHER_LIBRARY}, \code{VULKAN_WEATHER_PROFILE},
+\code{VULKAN_DAY_DURATION_MINUTES}, \code{VULKAN_SIM_SPEED},
+\code{VULKAN_SIM_DATE}, \code{VULKAN_SIM_TIME}, \code{VULKAN_SIM_PAUSED},
 \code{VULKAN_SEASON}, \code{VULKAN_SEASON_SCROLL}, \code{VULKAN_WEATHER},
 \code{VULKAN_TIME}, \code{VULKAN_SNOW*}, \code{VULKAN_AURORA*},
 \code{VULKAN_DUST*}, \code{VULKAN_ATM_SDF*}, \code{VULKAN_SUN},
@@ -643,7 +761,14 @@ ownership, isolation, duplication, attenuation, tree emitter/extra light,
 per-scene weather state, aurora/dust blends and sanitization, GPU packing,
 scene light presets, bundle serialization and malformed-input safety, plus
 the Moon physics, phase, Lambert curve, distance, refraction, compression,
-presets, sanitization and lerp tests. The atmosphere math test
+presets, sanitization and lerp tests. The climate document/library contract is
+guarded by \fpath{scripts/test_weather_documents.sh} (881 checks: 19 profiles,
+validation, canonical round-trip/content hash, atomic save, unknown fields and
+scene reference/portable export), and deterministic climate/astronomy/aurora
+behavior by \fpath{scripts/test_climate_simulation.sh} (119 checks: clock/day
+duration/speed/pause/rollover/slicing, interpolation/events, solar/twilight/
+polar/hemisphere/artistic override/Moon, aurora gating/attenuation/override and
+WeatherSystem v6/legacy v5/v8 compatibility). The atmosphere math test
 (\fpath{tests/atmosphere_math_test.cpp}, 297 assertions) checks the closed
 form, phase normalization and transmittance monotonicity; GPU sweeps
 \fpath{scripts/test_atmosphere.sh} and

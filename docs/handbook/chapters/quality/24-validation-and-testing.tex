@@ -190,6 +190,8 @@ Test source & Checks & Scope and runner \\
 \code{material_mix_test.cpp} & 3{,}847 & Hierarchical material mixing and vegetation distribution: seamless/deterministic noise slices, six SSBO record sizes, single-\code{int} brush contract, scene-library validation, level-1/level-2 normalization, direct-material passthrough, variation, group-to-vegetation densities, four forest archetypes and deterministic candidate rejection including the full transition matrix. Runner \code{test_material_mix.sh}. \\
 \code{animation_editor_api_test.cpp} & 511 & Animation Graph Editor server bridge: registry metadata covers exactly the real 44-type registry with validating defaults, project new/save/load/unknown-field round-trip, tracked \fpath{assets/animations} listing and \file{.vkscene} scene-reference checks, isolated assets-first/legacy-fallback library fixture, structured engine validation errors/`commandErrors` for invalid type/frame-time/missing dependency/cycles, invalid save/render rejection, job MP4 output overrides, status snapshot publishing and confirmed video GET availability gating. Runner \code{test_animation_graph_editor.sh} (also runs Node test suite \code{web_animation_graph_test.mjs}, 13 tests). \\
 \code{scene_document_test.cpp} & 299 & \file{.vkscene} scene document format and built-in library: all 23 \fpath{assets/scenes/*.vkscene} documents (including the data-driven \code{football-stadium} program document) load/validate; presentation/camera/lights/layer declarations/terrain configuration; deterministic canonical serialization and content hash; unknown-field preservation; future-version/malformed/missing-field rejection; forbidden octree/topology/SDF-array/GPU/cache keys and asset types; light/layer/camera/strict-seed validation; referenced/portable export with asset copying, nested configuration asset-path rewrites and missing required/optional handling; Open World \code{terrainConfiguration} codec round-trip. Runner \code{test_scene_documents.sh}. \\
+\code{weather_document_test.cpp} & 881 & \code{.vkweather} v1 climate document/library contract: sorted discovery, duplicate-ID rejection and \code{VULKAN_WEATHER_LIBRARY} override, validation/metadata/K\"oppen classification/12-month samples/seasonal phases/full State palettes/events/daily cycle/astronomy/aurora/simulation of all 19 built-in profiles, profile-to-profile climate differentiation, canonical round-trip/content hash, unknown-field preservation, future/malformed/invalid rejection, atomic save/load, and \code{.vkscene} Mediterranean defaults/custom \code{weatherProfile} references/portable dependency export/missing-profile failures. Runner \code{test_weather_documents.sh}. \\
+\code{climate_simulation_test.cpp} & 119 & Deterministic climate/solar/aurora simulation contract: clock day-duration/speed formulas, pause/reset/date-time/leap rollover, delta-time slicing determinism, seed reproducibility, monthly/daily/annual interpolation continuity, synthetic Heatwave/DustStorm/Thunderstorm+lightning events, continuous solar elevation/azimuth/daylight/twilight/hemisphere/polar-day-night/artistic override/Moon inputs, aurora suitability/night/cloud attenuation/fade/manual override, per-scene \code{WeatherSystem} independence, WeatherSystem v6 profile/simulation round-trip and legacy v5 weather/v8 environment migration. Runner \code{test_climate_simulation.sh}. \\
 \code{scene_program_test.cpp} & 176 & Scene-program expression core and JSON runner (\fpath{src/core/expr/} + \fpath{src/world/scenes/program/}): expression parsing/evaluation (numbers/vectors/swizzles/arrays/records/strings, built-in math/hash/noise/quaternion functions, short-circuiting, bounded parse/eval/call budgets, error paths, hash parity with the historical stadium helpers), user expression/statement functions with loops/conditionals/returns/action stamps, generic shapes/composites, finite repetition and impostor atlas/instances, layer reset semantics, \code{VULKAN_SCENE_LOADED_MATERIALS} loaded/procedural override, determinism, \file{.vkscene} \code{sceneConfiguration.program} integration and structured errors. Runner \code{test_scene_program.sh}. \\
 \code{football_stadium_sdf_test.cpp} & 168 & Stadium SDF fields (bowl, terraced stand, finite repetition, goal net, roof), the eight composite brush graphs parsed directly from \code{sceneConfiguration.program.brushes} through \code{BrushEntryJson} (validation/compile/CPU evaluation/binary serializer/JSON round-trips; no C++ brush catalog), and the generic \code{bakeSdfModelImpostorAtlas} (layout, mips, solid mask, determinism). Runner \code{test_football_stadium_sdf.sh}. \\
 \code{football_stadium_scene_test.cpp} & 50 & Data-driven \code{football-stadium} integration: document/program/environment contract (program functions/steps/brushes/impostor/\code{graphicsPolicy}, eight brush graphs), named id-25 \code{Seats} layer (index 3), \code{SceneProgramScene} octree population and 7,340,032-node budget, unused-layer clearing, 6,620 real/impostor seats sharing one atlas (19,922,944 bytes) at 15 m near hand-off, deterministic regeneration. Runner \code{test_football_stadium_scene.sh}. \\
@@ -602,6 +604,42 @@ renders the 4 s / 30 FPS / 120-frame Maximum-quality spring flyby (with its 2D
 overlay layers cleared for a clean branding-free export while authored
 sky/atmosphere/clouds remain). Measurements, ffprobe checks and frame
 inspection are recorded in \fpath{docs/reports/football_stadium_scene.tex}.
+
+\paragraph{Weather climate document, simulation, astronomy and aurora tests.}
+\fpath{scripts/test_weather_documents.sh} runs
+\fpath{tests/weather_document_test.cpp} (**881 checks, 0 failures**) against the
+Vulkan-free weather document sources and the 19 built-in
+\fpath{assets/weather/*.vkweather} profiles: library discovery/sorting,
+duplicate-ID diagnostics and library-directory override, metadata and
+K\"oppen classification/regions, twelve ordered monthly climatology samples,
+custom seasonal phases with date ranges and palette references, complete
+\code{weather::State} JSON palette round-trip for every field, preset
+probabilities/durations, event definitions and lightning flags, ordered daily
+cycle, astronomy/twilight ordering, aurora suitability/activity/visibility,
+simulation profile, canonical serialization/content hash and cross-profile
+climate differences, unknown top-level field preservation, future-version and
+malformed/invalid-value rejection, atomic save/load, and `.vkscene`
+\code{weatherProfile}/\code{weatherSimulation} default/override serialization,
+portable export with `.vkweather` copying/path rewrite and missing-profile
+errors. \fpath{scripts/test_climate_simulation.sh} runs
+\fpath{tests/climate_simulation_test.cpp} (**119 checks, 0 failures**): exact
+day-duration/simulation-speed rate and preservation of clock/state on runtime
+changes, pause/resume/reset, civil date/time/leap rollover, frame-slicing
+determinism and seed reproducibility, seamless monthly/daily/annual cycles,
+synthetic heatwave/dust-storm/thunderstorm events and deterministic lightning
+pulses, solar declination/equation-of-time/hour-angle daylight, twilight,
+southern inversion, polar day/night, artistic override and Moon inputs,
+aurora geomagnetic suitability/night gating/cloud attenuation/fade/manual
+override, per-scene \code{WeatherSystem} isolation, WeatherSystem v6
+round-trip and legacy v5 weather/v8 environment decoding. Maximum-mode runtime
+smoke verification (\code{VULKAN_GRAPHICS_QUALITY=maximum},
+\fpath{assets/scenes/empty.vkscene}, \code{VULKAN_WEATHER_PROFILE=nordic-subarctic},
+\code{VULKAN_BENCH_EXIT_AFTER=2}) attached the climate profile, rendered the
+GPU post-process precipitation/lightning overlay path and exited cleanly with
+zero validation/VUID/device-loss diagnostics under
+\fpath{logs/vkweather/smoke/maximum.log}. The full design/report is
+\fpath{docs/reports/vkweather_climate_profiles.tex} and the specifications are
+\fpath{docs/specs/weather-document.md} and \fpath{docs/specs/weather.md}.
 
 The Animation Studio architecture report is \fpath{docs/animation_studio.tex};
 the v2 command-driven reconstruction, deterministic replay, brush command and

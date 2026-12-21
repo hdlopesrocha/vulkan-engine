@@ -165,7 +165,7 @@ effects are never advertised as rendered features.
 \code{dailyCycle} contains eight ordered, continuously interpolated phases:
 Night, Dawn, Early Morning, Morning, Noon, Afternoon, Sunset and Evening. Each
 sample specifies hour (0--24), temperature offset, humidity offset, wind speed
-scale, cloud offset and precipitation scale. Validation enforces non-decreasing
+scale, cloud offset and precipitation scale. Validation enforces strictly increasing
 hours within [0,24). Daily interpolation is cyclic across midnight and is
 independent of wall-clock time.
 
@@ -282,33 +282,106 @@ simulation controls, date/time and astronomical/aurora readouts while preserving
 all existing weather pages and manual tabs. Manual edits do not rewrite built-in
 profiles; explicit import/export creates new profiles.
 
-Binary \code{.scene} bundles keep V1--V8 compatibility: environment versions
-without the new fields load with default Mediterranean profile and 24-minute
-day while preserving all previously stored environment settings. New fields are
-added through a versioned trailing environment/weather block; old loaders and
-new fields are isolated by version. Updates avoid JSON parsing in rendering,
-use fixed-step event evaluation, cache profile data per scene and reuse
-existing GPU atmosphere/aurora rendering.
+Binary \code{.scene} bundles keep V1--V8 compatibility and write V9: bundle
+headers V1--V8 still load, and environment versions 1--8 without the climate
+fields default to the Mediterranean profile and 24-minute day while preserving
+all previously stored environment settings. Scene environment format~9 appends
+the climate reference/document and simulation state through nested
+WeatherSystem format~6; legacy version~5 weather streams decode with
+prefix-compatible blocks and the same defaults. New fields are isolated by
+version, and malformed/truncated blocks are rejected without replacing the
+active document. Updates avoid JSON parsing in rendering, use fixed-step event
+evaluation, cache profile data per scene and reuse existing GPU
+atmosphere/aurora rendering.
 
-\section{Implementation phases}
+\subsection{Precipitation and lightning implementation}
+The existing renderer audit found GPU droplet splashes (scene physics) but no
+climate-driven precipitation or lightning particle renderer. Essential visible
+effects were integrated into the existing post-process pass rather than
+spawning CPU particles: \code{PostProcessRenderer::render()} now carries an
+80-byte push-constant block ending in
+\code{(rainIntensity, snowIntensity, lightningFlash, 0)}, filled from the active
+\code{WeatherClimateSnapshot}. Step 8.5 of
+\fpath{shaders/renderer/post/PostProcessRenderer.frag} draws three
+hash-streak rain layers, three drifting/sinusoidal snow-flake layers and an
+additive cool lightning flash using the existing wind-time clock; the work is
+skipped when the values are near zero. Lightning also flashes live sun/sky
+values on the CPU in \code{WeatherSystem}. No profiles advertise unsupported
+bespoke effects: Hail/Sleet events reuse the existing rain/snow temperature
+transitions and precipitation intensity overlay.
+
+\section{Implementation status and verification}
 \begin{enumerate}
-\item Architecture report and schema contract (this document).
-\item Weather document model, codec, validation, hash and atomic persistence.
-\item WeatherDocumentLibrary and \fpath{assets/weather/} staging.
-\item Nineteen distinct built-in climate profiles with monthly, seasonal,
-  daily, event, astronomy, aurora and palette data.
-\item SceneDocument reference/simulation integration, defaults and portable
-  export; legacy \code{.vkscene} migration.
-\item Climate simulation: monthly interpolation, phases, daily cycle,
-  deterministic weather scheduler/events, configurable clock.
-\item Astronomy calculations and WeatherSystem/MyApp live integration.
-\item Deterministic aurora scheduling and existing GPU renderer reuse.
-\item Adjustable scene-level day duration and independent simulation speed.
-\item Precipitation/lightning atmospheric effect integration audit and minimal
-  essential effect support.
-\item WeatherWidget climate/simulation/astronomy/aurora UI and profile export.
-\item Binary compatibility verification, tests, documentation and build.
+\item[\checkmark] Standalone \code{.vkweather} v1 model, full State JSON codec,
+  validation, canonical deterministic serialization, FNV-1a content hash,
+  unknown-field preservation, future-version rejection and atomic temp+rename
+  persistence under \fpath{src/world/weather/document/} (36 source headers/
+  implementation units).
+\item[\checkmark] Sorted \code{WeatherDocumentLibrary} with duplicate-ID
+  rejection, lookup by ID/filename/stem/path, environment override and staged
+  fallbacks; 19 validated profiles installed under \fpath{assets/weather/}
+  and staged into \fpath{bin/assets/weather/}.
+\item[\checkmark] \code{SceneDocument} typed \code{weatherProfile} and
+  \code{weatherSimulation}, legacy Mediterranean/24-minute defaults,
+  missing-profile validation, portable export copying the referenced profile
+  and rewriting paths, and weather-neutral geometry/camera/material/light
+  handling.
+\item[\checkmark] Deterministic \code{WeatherSimulation}: civil clock,
+  configurable 24-minute default day, independent simulation speed, seed,
+  pause/reset/date/time, smooth monthly/daily/phase cycles, seeded weather
+  episodes and special events plus deterministic lightning pulses.
+\item[\checkmark] \code{SolarCalculator}/\code{SolarPosition} continuous
+  daylight/twilight/polar/southern-hemisphere/artistic-override model with
+  Moon/night integration and \code{WeatherClimateSnapshot} state application
+  into existing \code{WeatherSystem} targets.
+\item[\checkmark] Climate-aware aurora suitability/geomagnetic episodes with
+  night/cloud/atmospheric attenuation and manual override reusing the five
+  existing GPU \code{AuroraType} renderers.
+\item[\checkmark] WeatherSystem/SceneEnvironment format~9, WeatherSystem
+  format~6 and LocalScene bundle V9 with legacy v5 weather/v8 environment and
+  V1--V8 bundle compatibility preserving stored environment settings with
+  Mediterranean/24-minute defaults.
+\item[\checkmark] GPU post-process precipitation/lightning overlay through the
+  existing 80-byte push-constant block (no CPU particle spawning); CPU
+  lightning flash modulation.
+\item[\checkmark] WeatherWidget Climate page (profile selector/metadata/live
+  climate, day duration, speed, pause/reset, date/time, auto/manual toggles,
+  import/export) and climate-aware Overview/Aurora readouts preserving all
+  existing tabs and never overwriting built-in profiles.
 \end{enumerate}
+
+\subsection{Verification evidence}
+Verification used the debug build (\code{make -j8 debug},
+\code{-O0 -g -DDEBUG}) with zero compiler warnings in \fpath{logs/build.log},
+and Maximum graphics quality (\code{VULKAN_GRAPHICS_QUALITY=maximum}) for
+runtime validation. Evidence classes follow the report contract
+(\code{[S]} static/test/build observation; \code{[M]} measured runtime log).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{5.2cm}L{1.4cm}Y@{}}
+\toprule
+Suite / artifact & Result & Scope \\
+\midrule
+\fpath{scripts/test_weather_documents.sh} & 881 checks, 0 failures & [S] Document/library/State-JSON/validation/hash/atomic-save/scene-reference/portable-export suite \\
+\fpath{scripts/test_climate_simulation.sh} & 119 checks, 0 failures & [S] Clock/day-duration/speed/pause/rollover/slicing, monthly/daily/annual continuity, events/lightning, solar/twilight/polar/hemisphere/override/Moon, aurora gating/attenuation/override, WeatherSystem isolation and v6/v5/v8 migration \\
+\fpath{scripts/test_scene_lights.sh} & 419 checks, 0 failures & [S] Existing lighting/weather/Moon model preserved \\
+\fpath{scripts/test_scene_documents.sh} & 299 checks, 0 failures & [S] Existing 23 built-in scene documents and export unchanged \\
+\fpath{scripts/test_animation_studio.sh --cpu} & all suites pass & [S] Clock 31, project 282, command 367, weather 15, offline 28, overlay 36 \\
+Maximum smoke run & rc=0, zero validation errors & [M] \code{bin/app} with \code{VULKAN_GRAPHICS_QUALITY=maximum}, \code{VULKAN_HIDE_UI=1}, \code{VULKAN_NO_VIDEO=1}, \code{VULKAN_SCENE=assets/scenes/empty.vkscene}, \code{VULKAN_WEATHER_PROFILE=nordic-subarctic}, \code{VULKAN_BENCH_EXIT_AFTER=2}; log at \fpath{logs/vkweather/smoke/maximum.log} records profile attachment, rendered frames and clean exit; no \code{Validation Error}/\code{VUID}/device-loss lines \\
+\bottomrule
+\end{tabularx}
+\caption{Weather climate implementation verification at the 21 December 2026 snapshot.}
+\label{tab:weather-verification}
+\end{table}
+
+All 19 profiles were also independently loaded, validated, canonical
+round-tripped and hash-checked for stability; the climate profile test confirms
+distinct monthly/seasonal/aurora behaviour between profiles. Handbook,
+specification and folder README/API documentation were updated alongside the
+code and the report/handbook LaTeX builds are verified with \code{make docs}
+(for the handbook) and two \code{pdflatex} passes for this report under
+\fpath{logs/reports/vkweather-climate/}.
 
 \section{Expected compatibility changes}
 Existing \code{WeatherSystem} APIs and default legacy behavior remain intact

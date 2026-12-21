@@ -216,7 +216,7 @@ metadata). \code{OpenWorldTerrainSettings::writeConfiguration()} /
 codec for Classic fBM and Fibonacci parameter blocks.
 
 \file{VULKAN_SCENE}/\code{--scene}/agent \code{scene.load} accept both
-\file{.vkscene} recipes and legacy binary \file{.scene} V1--V8 bundles. A
+\file{.vkscene} recipes and legacy binary \file{.scene} V1--V9 bundles. A
 \file{.vkscene} file is parsed/validated on the main thread, resolved through
 \code{SceneTypeRegistry} by \code{sceneType}, and built asynchronously by its
 loader with the file's document attached to the tab. Binary \file{.scene}
@@ -707,7 +707,7 @@ through the late-binding drain.
 
 \paragraph{Scene bundles.}
 \code{LocalScene::save()} writes a versioned binary \file{.scene} bundle and
-\code{load()} reads every version from V1 through the current V8. The header
+\code{load()} reads every version from V1 through the current V9. The header
 contains a magic tag and version; after it the format appends blocks in a
 fixed order so older readers can stop at the tail they know:
 
@@ -722,9 +722,13 @@ fixed order so older readers can stop at the tail they know:
   version 9, containing authored sky/cloud/atmosphere/water/wind blocks, the
   nested atmospheric SDF and aurora/moon controls, the \code{initialized}
   flag and the scene's nested \code{WeatherSystem} state (its own format
-  version 5). The weather document is parsed on the content thread and moved
-  into the scene on the main thread after the build join, so a live frame
-  never observes a half-replaced system.
+  version 6; V9 stores the climate profile reference/document, day duration,
+  simulation speed, seed and deterministic clock/event state). Legacy
+  environment versions 1--8 decode with prefix-compatible blocks and receive
+  the Mediterranean profile and 24-minute day defaults. The weather document
+  is parsed on the content thread and moved into the scene on the main thread
+  after the build join, so a live frame never observes a half-replaced
+  system.
   \item raw \code{Settings} blob. V6 appends \code{ProceduralSdfSettings} at
   the end of this blob; older V1--V5 tails remain readable into
   default-initialized appended fields.
@@ -742,9 +746,11 @@ V2 bundles that still carry the nine legacy tree layers at positions 3..11
 consumed those streams and discarded them; V3 omits the legacy tree layers
 entirely. V8 appends a length-prefixed SurfaceEffectStore JSON document after
 the V7 compression block; UI save and agent \code{scene.save} populate it and
-legacy V1--V7 bundles resolve to empty stacks. V1--V3 bundles have no light block and receive the scene type's
+legacy V1--V7 bundles resolve to empty stacks. V9 carries the climate
+profile/simulation state in environment format 9 / WeatherSystem format 6.
+V1--V3 bundles have no light block and receive the scene type's
 preset (or the neutral default for a loaded file). V4 restores lights only;
-V5/V6 restore lights and the environment. A malformed or truncated light or
+V5 and later restore lights and the environment. A malformed or truncated light or
 weather block is rejected as a whole without replacing the current collection
 or document; a bad file cannot destroy the live scene's lighting. Scene-local
 forest layers are ordinary saved layers and preserve their baked branch SDF
