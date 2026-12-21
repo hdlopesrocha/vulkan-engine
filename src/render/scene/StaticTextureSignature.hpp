@@ -27,6 +27,9 @@ struct StaticTextureSignature {
     VkBuffer proceduralParams = VK_NULL_HANDLE;
     // Lab composition table (binding 46).
     VkBuffer proceduralLab = VK_NULL_HANDLE;
+    // Surface-effect sidecar (bindings 47/48).
+    VkBuffer surfaceEffectStacks = VK_NULL_HANDLE;
+    VkBuffer surfaceEffectLayers = VK_NULL_HANDLE;
     // Bumped by TextureArrayManager::allocate()/destroy(). Included so a
     // (re)allocation always forces the descriptor refresh even if the
     // driver recycles image/sampler handles to the previous values
@@ -49,6 +52,8 @@ struct StaticTextureSignature {
                mappingStats == o.mappingStats &&
                proceduralParams == o.proceduralParams &&
                proceduralLab == o.proceduralLab &&
+               surfaceEffectStacks == o.surfaceEffectStacks &&
+               surfaceEffectLayers == o.surfaceEffectLayers &&
                textureVersion == o.textureVersion;
     }
 };

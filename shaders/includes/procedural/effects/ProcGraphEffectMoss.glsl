@@ -6,7 +6,7 @@
         const float recess = clamp(1.0 - max(v.sd, 0.0) * 5.0, 0.0, 1.0);
         const float m = smoothstep(0.38, 0.78, fbm + recess * 0.18 +
                                                node.paramsB.z * 0.12) * strength;
-        procGraphBlendMaterial(v, useEntryGraphs, graphIndex, mat, m * 0.85);
+        procGraphBlendMaterialFrom(v, nodeMatAlbedo, nodeMatResponse, matSlot, m * 0.85);
         v.roughness = clamp(v.roughness + 0.16 * m, 0.02, 1.0);
     
 

@@ -10,6 +10,8 @@
 #include "src/ui/widgets/components/MaterialEditor.hpp"
 #include "src/ui/widgets/components/PaginatedTexturePicker.hpp"
 #include "src/ui/widgets/components/SecondarySdfControls.hpp"
+#include "src/ui/widgets/components/SurfaceEffectStackEditor.hpp"
+#include "src/geometry/materials/SurfaceEffectStore.hpp"
 #include "src/render/passes/video/VideoTextureService.hpp"
 #include "src/core/types/SecondarySdfPattern.hpp"
 
@@ -368,6 +370,17 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
     };
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 
+    bool surfaceEffectsDirty = false;
+    if (ctx.surfaceEffects &&
+        currentIndex < ctx.surfaceEffects->size()) {
+        SurfaceEffectStack& stack = ctx.surfaceEffects->stack(currentIndex);
+        if (SurfaceEffectStackEditor::render(stack, ctx.materials.size(), false)) {
+            ctx.surfaceEffects->markChanged();
+            surfaceEffectsDirty = true;
+        }
+    }
     if (materialDirty && onMaterialChanged) onMaterialChanged(currentIndex);
+    if (surfaceEffectsDirty && ctx.onSurfaceEffectsChanged)
+        ctx.onSurfaceEffectsChanged(currentIndex);
     return false;
 }

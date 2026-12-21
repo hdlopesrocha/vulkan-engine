@@ -34,7 +34,7 @@ struct ProceduralLabGpuTable {
     // Inverse object rotation quaternion (xyzw), used by object-space mapping.
     glm::vec4 objectInvRotation;
     // x test-plane half span in base-coordinate units, y organic boundary
-    // warp amplitude [0..1], z/w reserved.
+    // warp amplitude [0..1], z deterministic flow time (seconds), w reserved.
     glm::vec4 biome;
     std::array<ProceduralLabEntryGpu, 8> entries;
     std::array<ProceduralSdfGraphGpu, 113> definitionGraphs;

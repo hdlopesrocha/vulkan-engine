@@ -5,6 +5,7 @@
 #ifndef OCTREE_NO_PROCEDURAL_SDF
 #include "../procedural/ProceduralMaterialScene.glsl"
 #endif
+#include "../surfaceeffects/SurfaceEffectShading.glsl"
 
 // Union of the surface-mapping mode bits reachable by one brush's material
 // mix, resolved from the mix tables without evaluating noise. The shading path
@@ -96,10 +97,16 @@ struct CornerMix {
     ivec4 groupIds;
     vec4 vegetation;   // x grass, y bush, z ground, w tree
     float canopy;
+    // Surface-effect composed channels (weighted contributions).
+    vec3 emissive;
+    float height;
+    // Live procedural graph height (weighted) used by the octree shade path
+    // for cheap screen-space bump normal perturbation.
+    float procHeight;
 };
 
 CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
-                            bool triplanar, vec3 pos, vec3 geomN,
+                            bool triplanar, vec3 pos, vec3 hitPos, vec3 geomN,
                             vec3 surfaceN, bool sampleNormal, vec2 uvScale) {
     CornerMix result;
     result.albedo = vec3(0.0);
@@ -124,6 +131,9 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
     result.groupIds = ivec4(-1);
     result.vegetation = vec4(0.0);
     result.canopy = 0.0;
+    result.emissive = vec3(0.0);
+    result.height = 0.0;
+    result.procHeight = 0.0;
 
     const MaterialMixResult mixResult = mixEvaluateBrush(brush, pos, geomN, pos.y);
     result.contributionCount = mixResult.count;
@@ -221,16 +231,22 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
 
     vec3 normalAccum = vec3(0.0);
     float dominantWeight = -1.0;
+    int dominantIndex = 0;
     int dominantMaterial = brush;
     // Find the dominant contribution first: normal maps are only sampled for
     // contributions carrying a meaningful share, which keeps the mixed path at
     // ~2 normal fetches while albedo still blends all four variations.
     for (int i = 0; i < mixResult.count; ++i) {
-        if (weights[i] > dominantWeight)
+        if (weights[i] > dominantWeight) {
             dominantWeight = weights[i];
+            dominantIndex = i;
+        }
     }
     const float normalCutoff = max(dominantWeight * 0.35, 0.02);
-    float selectedDominantWeight = -1.0;
+    const float effectPixelWorld = rmPixelWorldSize(length(pos - ubo.viewPosition));
+    vec3 emissiveAccum = vec3(0.0);
+    float heightAccum = 0.0;
+    float procHeightAccum = 0.0;
 
     for (int i = 0; i < mixResult.count; ++i) {
         const MixContribution c = mixResult.contributions[i];
@@ -247,6 +263,9 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         // patches fall through to the raw Triplanar projection below.
         bool surfaceMapped = false;
         vec2 surfaceUV = vec2(0.0);
+        vec2 mappedCoord = vec2(0.0);
+        vec3 mappedT = vec3(0.0);
+        vec3 mappedB = vec3(0.0);
         if (triplanar) {
             const uint cmode = surfaceMappingModeForMaterial(m);
             if (surfaceMappingModeSelected(cmode)) {
@@ -255,6 +274,9 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                 if (csm.valid > 0.5) {
                     surfaceMapped = true;
                     surfaceUV = csm.uv * uvScale * s;
+                    mappedCoord = csm.uv;
+                    mappedT = csm.tangent;
+                    mappedB = csm.bitangent;
                 }
             }
         }
@@ -265,7 +287,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         // the ray-marched surface; the hit normal already contains the SDF
         // relief normal from rmDisplacedNormal().
         vec4 albedoAlpha;
-        float procRough = 0.0;
+        float procRough = 0.7;
         float procAo = 1.0;
         float procWater = 0.0;
         float procWet = 0.0;
@@ -281,6 +303,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             procMetallic = clamp(ps.metallic, 0.0, 1.0);
             procWater = clamp(ps.water, 0.0, 1.0);
             procWet = clamp(ps.wet, 0.0, 1.0);
+            procHeightAccum += clamp(ps.height, 0.0, 1.0) * cw;
         } else
 #else
         const bool p3 = false;
@@ -290,10 +313,11 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                 ? computeSurfaceMappedAlbedoAlpha(m, surfaceUV)
                 : computeTriplanarAlbedoAlphaUVs(mw, m, sx, sy, sz);
         }
-        result.albedo += albedoAlpha.rgb * cw;
-        result.opacity += albedoAlpha.a * cw;
 
-        if (sampleNormal && cw >= normalCutoff) {
+        const Material mat = materials[brushBaseIndex(m)];
+        const float allowNormal = sampleNormal && cw >= normalCutoff ? 1.0 : 0.0;
+        vec3 sampleNormal = normalize(surfaceN);
+        if (allowNormal > 0.5) {
             if (p3) {
                 // The marched hit normal is the 3D SDF field normal; keep it.
                 // Standing water flattens the micro-normal toward the hit
@@ -302,60 +326,95 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                 vec3 baseN = normalize(geomN);
                 if (dot(baseN, baseN) > 1e-6 && procWater > 0.0)
                     procN = normalize(mix(procN, baseN, procWater * 0.5));
-                normalAccum += procN * cw;
+                sampleNormal = procN;
             } else if (surfaceMapped) {
-                normalAccum += computeSurfaceMappedNormal(m, surfaceUV,
-                                                          surfaceN) * cw;
+                sampleNormal = computeSurfaceMappedNormal(m, surfaceUV, surfaceN);
             } else if (triplanar) {
-                normalAccum += computeTriplanarNormalBlended(mw, m, surfaceN,
-                                                             sx, sy, sz) * cw;
+                sampleNormal = computeTriplanarNormalBlended(mw, m, surfaceN,
+                                                             sx, sy, sz);
             } else {
                 const vec2 nuv = dominantMappingUV(mw, sx, sy, sz);
                 vec3 ntex = texture(normalArray,
                                     vec3(nuv, float(brushLayer(m)))).rgb * 2.0 - 1.0;
                 ntex = applyNormalConvention(normalize(ntex),
                                              materials[brushBaseIndex(m)].normalParams);
-                normalAccum += normalize(mat3(T, B, surfaceN) * ntex) * cw;
+                sampleNormal = normalize(mat3(T, B, surfaceN) * ntex);
             }
         }
-
-        const Material mat = materials[brushBaseIndex(m)];
-        result.materialFlags += mat.materialFlags * cw;
-        result.roughnessAOParams += mat.roughnessAOParams * cw;
-        result.specularParams += mat.specularParams * cw;
-        result.mappingEnabled += mat.mappingParams.x * cw;
-        float reflStrength = materialSurfaceNamed(mat).reflectionStrength;
+        float sampleRough = (i == dominantIndex)
+            ? (p3 ? procRough
+                  : (surfaceMapped
+                        ? computeSurfaceMappedRoughness(m, surfaceUV)
+                        : computeTriplanarRoughnessDominant(mw, m, sx, sy, sz)))
+            : 0.7;
+        float sampleAo = (i == dominantIndex)
+            ? (p3 ? procAo
+                  : (surfaceMapped
+                        ? computeSurfaceMappedAO(m, surfaceUV)
+                        : computeTriplanarAODominant(mw, m, sx, sy, sz)))
+            : 1.0;
+        float sampleMetal = p3 ? clamp(procMetallic, 0.0, 1.0) : 0.0;
+        float sampleWet = p3 ? clamp(procWet, 0.0, 1.0) : 0.0;
+        float sampleWater = p3 ? clamp(procWater, 0.0, 1.0) : 0.0;
+        float sampleRefl = materialSurfaceNamed(mat).reflectionStrength;
         if (p3) {
             // Procedural water: puddles are near-mirror reflectors, wet films
             // add a softer Fresnel sheen. The marched CSG hit normal is the
             // water-surface normal when a puddle fills the recessed area.
-            reflStrength = max(reflStrength,
-                               clamp(procWater * 0.92 + procWet * 0.28,
-                                     0.0, 1.0));
+            sampleRefl = max(sampleRefl,
+                             clamp(procWater * 0.92 + procWet * 0.28,
+                                   0.0, 1.0));
         }
-        result.reflectionStrength += reflStrength * cw;
-        if (p3) {
-            result.water += clamp(procWater, 0.0, 1.0) * cw;
-            result.wet += clamp(procWet, 0.0, 1.0) * cw;
-            result.metallic += clamp(procMetallic, 0.0, 1.0) * cw;
-        }
+        vec3 sampleEmissive = vec3(0.0);
+        float sampleHeight = 0.0;
+
+        SurfaceEffectContext seCtx;
+        seCtx.basePos = pos;
+        seCtx.hitPos = hitPos;
+        seCtx.geomN = normalize(geomN);
+        seCtx.surfaceN = normalize(surfaceN);
+        seCtx.triW = mw;
+        seCtx.uvX = uvX;
+        seCtx.uvY = uvY;
+        seCtx.uvZ = uvZ;
+        seCtx.uvScale = uvScale;
+        seCtx.contributionScale = s;
+        seCtx.pixelWorld = effectPixelWorld;
+        seCtx.triplanar = triplanar;
+        seCtx.surfaceMapped = surfaceMapped;
+        seCtx.mappedTextureUV = surfaceUV;
+        seCtx.mappedCoord = mappedCoord;
+        seCtx.T = mappedT;
+        seCtx.B = mappedB;
+        vec3 sampleAlbedo = albedoAlpha.rgb;
+        seApplySurfaceEffects(m, seCtx, allowNormal > 0.5, i == dominantIndex,
+                              sampleAlbedo, sampleNormal, sampleRough,
+                              sampleMetal, sampleAo, sampleWet, sampleWater,
+                              sampleRefl, sampleEmissive, sampleHeight);
+        albedoAlpha.rgb = sampleAlbedo;
+
+        result.albedo += albedoAlpha.rgb * cw;
+        result.opacity += albedoAlpha.a * cw;
+        if (allowNormal > 0.5) normalAccum += sampleNormal * cw;
+
+        result.materialFlags += mat.materialFlags * cw;
+        result.roughnessAOParams += mat.roughnessAOParams * cw;
+        result.specularParams += mat.specularParams * cw;
+        result.mappingEnabled += mat.mappingParams.x * cw;
+        result.reflectionStrength += sampleRefl * cw;
+        result.water += clamp(sampleWater, 0.0, 1.0) * cw;
+        result.wet += clamp(sampleWet, 0.0, 1.0) * cw;
+        result.metallic += clamp(sampleMetal, 0.0, 1.0) * cw;
+        emissiveAccum += sampleEmissive * cw;
+        heightAccum += sampleHeight * cw;
         if (materialSurfaceNamed(mat).kind == 3) result.foliageWeight += cw;
 
-        if (cw > selectedDominantWeight) {
-            selectedDominantWeight = cw;
+        if (i == dominantIndex) {
             dominantMaterial = m;
             result.dominantMaterial = m;
             result.dominantGroup = c.group;
-            result.roughness = p3
-                ? procRough
-                : (surfaceMapped
-                    ? computeSurfaceMappedRoughness(m, surfaceUV)
-                    : computeTriplanarRoughnessDominant(mw, m, sx, sy, sz));
-            result.ao = p3
-                ? procAo
-                : (surfaceMapped
-                    ? computeSurfaceMappedAO(m, surfaceUV)
-                    : computeTriplanarAODominant(mw, m, sx, sy, sz));
+            result.roughness = sampleRough;
+            result.ao = sampleAo;
         }
 
         // Vegetation compatibility and debug group bookkeeping.
@@ -373,6 +432,9 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             if (slot >= 0) result.groupWeights[slot] += c.weight;
         }
     }
+    result.emissive = emissiveAccum;
+    result.height = heightAccum;
+    result.procHeight = clamp(procHeightAccum, 0.0, 1.0);
 
     if (sampleNormal && length(normalAccum) > 1.0e-5)
         result.normal = normalize(normalAccum);

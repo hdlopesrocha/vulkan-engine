@@ -247,10 +247,17 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     // Binding 46: Procedural Texture Lab composition table (fixed 2816 B base + graphs).
     const VkDescriptorSetLayoutBinding proceduralLabTableBinding =
         makeMappingStorageBinding(46);
+    // Binding 47/48: per-material SurfaceEffectStack directory and flat
+    // SurfaceEffectLayer pool (readonly SSBOs consumed by material shading and
+    // the combined geometric field).
+    const VkDescriptorSetLayoutBinding surfaceEffectStacksBinding =
+        makeMappingStorageBinding(47);
+    const VkDescriptorSetLayoutBinding surfaceEffectLayersBinding =
+        makeMappingStorageBinding(48);
 
     // Binding numbers are sparse by design: 11 (legacy 360 cubemap) is
     // intentionally absent.
-    std::array<VkDescriptorSetLayoutBinding, 29> bindings = {
+    std::array<VkDescriptorSetLayoutBinding, 31> bindings = {
         uboLayoutBinding, samplerLayoutBinding, normalSamplerBinding, heightSamplerBinding,
         materialBinding, skyBinding, waterParamsBinding, waterRenderUBOBinding,
         roughnessSamplerBinding, aoSamplerBinding,
@@ -261,7 +268,8 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
         mixNoiseBinding, mixBufferBindings[0], mixBufferBindings[1],
         mixBufferBindings[2], textureMixerBinding,
         mappingDataBinding, mappingGridBinding, mappingStatsBinding,
-        proceduralTableBinding, proceduralLabTableBinding
+        proceduralTableBinding, proceduralLabTableBinding,
+        surfaceEffectStacksBinding, surfaceEffectLayersBinding
     };
 
     const uint32_t layoutBindingCount = static_cast<uint32_t>(bindings.size());

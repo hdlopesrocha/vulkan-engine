@@ -1,7 +1,10 @@
 #include "src/geometry/materials/SceneMaterialTable.hpp"
 
+#include <cctype>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
 #include "src/core/types/SecondarySdfPattern.hpp"
@@ -27,6 +30,25 @@ bool isOrganicOrNaturalFamily(ProceduralTextureFamily family) {
         default:
             return false;
     }
+}
+
+bool visibilityTestRequestedAtStartup() {
+    if (std::getenv("VULKAN_VISIBILITY_TEST") != nullptr) return true;
+    const char* scenePath = std::getenv("VULKAN_SCENE");
+    if (!scenePath || !*scenePath) return false;
+    const std::string path(scenePath);
+    if (!path.ends_with(".vkscene")) return false;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    const std::string text((std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>());
+    std::string compact;
+    compact.reserve(text.size());
+    for (unsigned char c : text) {
+        if (!std::isspace(c)) compact.push_back(static_cast<char>(c));
+    }
+    return compact.find("\"sceneType\":\"visibility-test\"") !=
+           std::string::npos;
 }
 
 }  // namespace
@@ -163,7 +185,7 @@ std::vector<SceneTextureTriple> sceneTextureTriples() {
     // Test-only RGBA8 alpha texture appended at the end of the source
     // triples when the visibility/early-termination validation scene is
     // requested. Existing source indices [0,113) are unchanged.
-    if (std::getenv("VULKAN_VISIBILITY_TEST") != nullptr) {
+    if (visibilityTestRequestedAtStartup()) {
         triples.push_back({
             "assets/textures/VisibilityTest/COLOR.png",
             "assets/textures/Sand_007/NORMAL.jpg",

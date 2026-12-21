@@ -8,8 +8,21 @@
 // helpers. Requires SceneBindings.glsl (BrushIndex helpers, `ubo`,
 // `proceduralMaterialParams[]`, `proceduralLab`).
 
-#include "ProceduralMaterial3D.glsl"
 #include "ProceduralSdfGraph.glsl"
+#ifndef OCTREE_NO_LEGACY_PROCEDURAL
+#include "ProceduralMaterial3D.glsl"
+#else
+#include "common/Proc3Types.glsl"
+#include "common/Proc3Math.glsl"
+#include "common/Proc3Lattice.glsl"
+#endif
+
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+Proc3Sample proc3NeutralSample() {
+    return Proc3Sample(0.5, 0.0, vec3(0.5), 0.7, 0.0, 1.0,
+                       1.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+}
+#endif
 
 float proc3TableReliefMeters(int base) {
     const vec4 componentB = proceduralMaterialParams[base].componentB;
@@ -32,6 +45,9 @@ float procGraphShiftWorld(bool useEntryGraphs, int graphIndex, uint paramsSeed,
     else
         hasGraph = proceduralLab.definitionGraphs[graphIndex].header.x > 0u;
     if (!hasGraph) {
+#ifdef OCTREE_NO_LEGACY_PROCEDURAL
+        return 0.0;
+#else
         ProceduralTextureParamsGpu p;
         if (useEntryGraphs) {
             p = proceduralLab.entries[graphIndex].params;
@@ -40,6 +56,7 @@ float procGraphShiftWorld(bool useEntryGraphs, int graphIndex, uint paramsSeed,
             p = proceduralMaterialParams[clamp(graphIndex, 0, last)];
         }
         return procMaterial3DShiftWorld(p, q, 1.0, reliefMeters);
+#endif
     }
     const float sd = procGraphEvaluateSdf(useEntryGraphs, graphIndex,
                                           paramsSeed, q);
@@ -79,6 +96,9 @@ Proc3Sample procGraphSampleToProc3Lod(bool useEntryGraphs, int graphIndex,
     const ProcGraphSample s = procGraphEvaluateStudioLod(
         useEntryGraphs, graphIndex, paramsSeed, q, qPixel);
     if (s.validity <= 0.5f) {
+#ifdef OCTREE_NO_LEGACY_PROCEDURAL
+        return proc3NeutralSample();
+#else
         ProceduralTextureParamsGpu p;
         if (useEntryGraphs) {
             p = proceduralLab.entries[graphIndex].params;
@@ -87,6 +107,7 @@ Proc3Sample procGraphSampleToProc3Lod(bool useEntryGraphs, int graphIndex,
             p = proceduralMaterialParams[clamp(graphIndex, 0, last)];
         }
         return procEvaluateMaterial3DLod(p, q, qPixel);
+#endif
     }
     return procGraphSampleToProc3Convert(s);
 }
@@ -114,6 +135,9 @@ Proc3Sample procEntrySampleLod(bool allowGraph, bool useEntryGraphs,
             if (s.validity > 0.5f) return procGraphSampleToProc3Convert(s);
         }
     }
+#ifdef OCTREE_NO_LEGACY_PROCEDURAL
+    return proc3NeutralSample();
+#else
     ProceduralTextureParamsGpu p;
     if (useEntryGraphs) {
         p = proceduralLab.entries[graphIndex].params;
@@ -122,6 +146,7 @@ Proc3Sample procEntrySampleLod(bool allowGraph, bool useEntryGraphs,
         p = proceduralMaterialParams[clamp(graphIndex, 0, last)];
     }
     return procEvaluateMaterial3DLod(p, q, qPixel);
+#endif
 }
 
 // Sample + raw normalized geometry relief (clamp(-sd * 1.65, -1, 1)) of
@@ -147,6 +172,9 @@ Proc3Sample procEntrySampleAndGeoRelief(
             }
         }
     }
+#ifdef OCTREE_NO_LEGACY_PROCEDURAL
+    return proc3NeutralSample();
+#else
     ProceduralTextureParamsGpu p;
     if (useEntryGraphs) {
         p = proceduralLab.entries[graphIndex].params;
@@ -158,6 +186,7 @@ Proc3Sample procEntrySampleAndGeoRelief(
     const Proc3Sample r = proc3EvaluateFieldsLod(p, f, q, qPixel);
     geoRelief = clamp(-min(f.sdSolid, f.sdAccent) * 1.65, -1.0, 1.0);
     return r;
+#endif
 }
 
 // Raw geometry/height pair for one procedural entry. Graph evaluation and the
@@ -186,6 +215,7 @@ void procEntryRaw(bool allowGraph, bool useEntryGraphs, int graphIndex,
                                        q, qPixel);
     }
     if (!graphValid) {
+#ifndef OCTREE_NO_LEGACY_PROCEDURAL
         ProceduralTextureParamsGpu p;
         if (useEntryGraphs) {
             p = proceduralLab.entries[graphIndex].params;
@@ -204,6 +234,10 @@ void procEntryRaw(bool allowGraph, bool useEntryGraphs, int graphIndex,
             sd = gv.sd;
             height = fh;
         }
+#else
+        sd = hasGraph ? gv.sd : 1.0;
+        height = hasGraph ? clamp(gv.height, 0.0, 1.0) : 0.5;
+#endif
     } else {
         sd = gv.sd;
         height = clamp(gv.height, 0.0, 1.0);
@@ -274,6 +308,9 @@ float procEntryGeometrySd(bool allowGraph, bool useEntryGraphs, int graphIndex,
             return procGraphEvaluateGeometrySdf(useEntryGraphs, graphIndex,
                                                 paramsSeed, q);
     }
+#ifdef OCTREE_NO_LEGACY_PROCEDURAL
+    return 1.0;
+#else
     ProceduralTextureParamsGpu p;
     if (useEntryGraphs) {
         p = proceduralLab.entries[graphIndex].params;
@@ -282,6 +319,7 @@ float procEntryGeometrySd(bool allowGraph, bool useEntryGraphs, int graphIndex,
         p = proceduralMaterialParams[clamp(graphIndex, 0, last)];
     }
     return proc3FamilySd(p, q);
+#endif
 }
 
 void procProceduralBrushGeometry(int material, uint ppSeed,
@@ -318,7 +356,9 @@ void procProceduralBrushGeometry(int material, uint ppSeed,
                 uvS, contributionScale * globalScale *
                          proceduralLab.entries[i].coverage.y);
             q = lw.coord * ws;
-        } else if (allowNonLabGraph) {
+        } else {
+            // Always prefer the authored Graph definition for ordinary
+            // procedural brushes when present; geometry and shading share it.
             allowGraph = true;
         }
         const float sd = procEntryGeometrySd(allowGraph, useEntryGraphs,
@@ -385,6 +425,11 @@ bool proc3BrushIsSurfaceShift(int brush) {
 
 float proc3BrushCellBoundaryDistance(int brush, vec3 worldPos, vec3 worldDir,
                                      vec2 uvScale) {
+#ifdef OCTREE_NO_LEGACY_PROCEDURAL
+    // Graph-defined materials declare their own discontinuity structure; no
+    // legacy profile cell lattice clamp is applied.
+    return 1.0e30;
+#else
     if (proc3IsLabBrush(brush))
         return procLabGeometryCellBoundaryDistance(worldPos, worldDir, uvScale, 1.0);
     int last = max(int(proceduralMaterialParams.length()) - 1, 0);
@@ -397,6 +442,7 @@ float proc3BrushCellBoundaryDistance(int brush, vec3 worldPos, vec3 worldDir,
         cellOffset, proceduralMaterialParams[base].shapeB.y,
         proceduralMaterialParams[base].header.w,
         worldPos * ws, worldDir * ws);
+#endif
 }
 
 // Signed world-space displacement in metres from the 3D SDF material field.

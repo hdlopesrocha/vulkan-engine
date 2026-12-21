@@ -40,7 +40,8 @@ vec3 rmDebugSolidNormal(uint rootNode, uint node, int material, vec3 hitPos,
 #else
     const bool procCsg = false;
 #endif
-    const bool csg = rmSecondaryCsgActive(material) || procCsg;
+    const bool csg = rmSecondaryCsgActive(material) || procCsg ||
+                     seMaterialGeometryActive(material);
     vec3 n;
     if (csg || rmFieldDisplacementActive(material)) {
         n = (dot(acceptedNormal, acceptedNormal) > 1.0e-12)
@@ -85,7 +86,8 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
 #else
     const bool procCsg = false;
 #endif
-    const bool csg = rmSecondaryCsgActive(material) || procCsg;
+    const bool geoEffect = seMaterialGeometryActive(material);
+    const bool csg = rmSecondaryCsgActive(material) || procCsg || geoEffect;
     vec3 baseNormal = rmNodeNormal(node, hitPos);
     if (dot(baseNormal, baseNormal) <= 1e-12) {
         baseNormal = (dot(acceptedNormal, acceptedNormal) > 1e-12)
@@ -183,8 +185,10 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     // CSG hits are not a surface offset; the shadow bias must follow the
     // inherited cell size, not the (potentially huge) secondary bounds.
     // Snow adds a smooth positive offset on top of every solid shape.
-    h.dispBound = csg ? 0.0
-                      : d.maxAbs + (snowActive() ? snowHeightBound() : 0.0);
+    const float geoBound = seMaterialGeometryBound(material);
+    h.dispBound = (csg && !geoEffect) ? 0.0
+                      : d.maxAbs + geoBound +
+                        (snowActive() ? snowHeightBound() : 0.0);
     // CSG hits need their own world-space shadow bias. The combined field is
     // not a unit-distance field: an accepted hit can sit a visible fraction of
     // a feature inside the zero set in world units, and a unit-SDF-style
@@ -192,6 +196,10 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     // a shallow Perlin/platonic field still reads as inside and self-shadows
     // pixel by pixel. Use a small fraction of the pattern's declared feature
     // wavelength (`repeat * 0.10`, the same band the march resolves).
+    if (geoEffect) {
+        const float wavelength = rmDisplacementWavelengthForNode(node, material);
+        h.shadowBias = max(wavelength, geoBound) * 0.02;
+    } else
 #ifndef OCTREE_NO_PROCEDURAL_SDF
     if (csg && procCsg) {
         // Procedural 3D CSG surfaces can sit inside carved joints or on
@@ -206,9 +214,9 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     }
     h.ao = 1.0;
     float aoRadius = 0.0;
-    if (d.enabled) {
+    if (d.enabled || geoBound > 0.0) {
         float wavelength = rmDisplacementWavelengthForNode(node, material);
-        aoRadius = max(d.maxAbs * 2.0, wavelength * 0.5);
+        aoRadius = max(max(d.maxAbs, geoBound) * 2.0, wavelength * 0.5);
     }
     if (snowActive()) {
         aoRadius = max(aoRadius, max(snowHeightBound() * 2.0,

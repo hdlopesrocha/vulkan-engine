@@ -34,6 +34,13 @@ constexpr uint32_t kScenePaintMargin = 2;  // editable placeholder + spare
 // many mixer brushes before the pattern materials.
 constexpr uint32_t kSceneTextureMixerBrushCount = 32;
 
+// Dedicated material slots for the Surface Effects Lab scene. They are
+// appended after the reserved Lab fallback slot (253) so every existing
+// material/brush index stays stable; each slot reuses a source texture layer
+// through the brush map and owns its own SurfaceEffectStack.
+inline constexpr uint32_t kSurfaceEffectLabMaterialBase = 254;
+inline constexpr uint32_t kSurfaceEffectLabMaterialCount = 33;
+
 // Extra material slots the app appends after the editable paint layer: four
 // video materials plus one demo material. The shared texture-mixer brush slots
 // and then the secondary-SDF pattern materials follow them, so both ranges

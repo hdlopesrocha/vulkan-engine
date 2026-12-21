@@ -8,6 +8,18 @@
 #include "ProcGraphEffectFracture.glsl"
 #include "ProcGraphEffectErosion.glsl"
 
+float procGraphDisplacementDeltaNonFracture(
+        uint op, vec3 q, float noise, float strength, float freq,
+        float width, float nodeSeed) {
+    if (op == PROC_GRAPH_OP_DISPLACE)
+        return procGraphEffectDisplace(noise, strength);
+    if (op == PROC_GRAPH_OP_STRATA)
+        return procGraphEffectStrata(q, freq, nodeSeed, strength);
+    if (op == PROC_GRAPH_OP_TERRACE)
+        return procGraphEffectTerrace(noise, strength);
+    return procGraphEffectErosion(noise, strength);
+}
+
 float procGraphDisplacementDelta(uint op, vec3 q, float noise, float strength,
                                  float freq, float width, float nodeSeed) {
     if (op == PROC_GRAPH_OP_DISPLACE)

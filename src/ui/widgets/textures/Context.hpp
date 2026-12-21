@@ -12,6 +12,7 @@
 
 class MaterialMixLibrary;
 class VideoTextureService;
+struct SurfaceEffectStore;
 
 namespace textures_ui {
 
@@ -22,6 +23,7 @@ struct Context {
     std::vector<MaterialProperties>& materials;
     MaterialMixLibrary* library = nullptr;
     VideoTextureService* video = nullptr;
+    SurfaceEffectStore* surfaceEffects = nullptr;
 
     size_t materialIndex = 0;
     uint32_t imageCount = 0;
@@ -31,6 +33,7 @@ struct Context {
     int videoMaterialIndex = -1;
 
     std::function<void(size_t)> onMaterialChanged;
+    std::function<void(size_t)> onSurfaceEffectsChanged;
     std::function<std::vector<std::string>()> videoSlotNamesProvider;
     std::function<ImTextureID(uint32_t, int)> videoPreviewProvider;
     std::function<void()> onFocusVideoCube;

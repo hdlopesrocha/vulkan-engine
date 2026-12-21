@@ -13,6 +13,7 @@
 
 class MaterialMixLibrary;
 class VideoTextureService;
+struct SurfaceEffectStore;
 
 // Texture & Material Editor window shell: submenu-selectable sections for
 // standard/video/water/foliage materials and material groups.
@@ -25,6 +26,10 @@ public:
     void setImageCount(uint32_t count) { imageCount = count; }
     void render() override;
     void setOnMaterialChanged(std::function<void(size_t)> cb) { onMaterialChanged = cb; }
+    // Surface-effect stacks borrowed from the app store; edits invoke the
+    // callback after the stack was marked dirty by the editor.
+    void setSurfaceEffects(SurfaceEffectStore* store) { surfaceEffectStore = store; }
+    void setOnSurfaceEffectsChanged(std::function<void(size_t)> cb) { onSurfaceEffectsChanged = cb; }
     void setVideoSlotNamesProvider(std::function<std::vector<std::string>()> fn) { videoSlotNamesProvider = std::move(fn); }
     // Live preview for Video materials: (slot, map index) -> ImGui texture.
     // map index matches the PreviewTab order (0 albedo, 1 normal, 2 height,
@@ -55,6 +60,8 @@ private:
     int section_ = 0;
     int previewMap_ = 0;
     std::function<void(size_t)> onMaterialChanged;
+    SurfaceEffectStore* surfaceEffectStore = nullptr;
+    std::function<void(size_t)> onSurfaceEffectsChanged;
     std::function<std::vector<std::string>()> videoSlotNamesProvider;
     std::function<ImTextureID(uint32_t, int)> videoPreviewProvider;
     VideoTextureService* videoService = nullptr;

@@ -21,7 +21,7 @@ struct ProceduralLabGpuTable {
     vec4 noiseB;             // x domain warp, y cell jitter, z contrast, w transition softness
     vec4 mapping;            // x space (0 world,1 object), y inv object scale, z max relief*Lq bound, w max relief
     vec4 objectInvRotation;  // inverse object quaternion xyzw
-    vec4 biome;              // x plane half span, y organic warp amplitude, z/w reserved
+    vec4 biome;              // x plane half span, y organic warp amplitude, z flow time (s), w reserved
     ProceduralLabEntryGpu entries[8];
     ProceduralSdfGraphGpu definitionGraphs[113];
     ProceduralSdfGraphGpu entryGraphs[8];

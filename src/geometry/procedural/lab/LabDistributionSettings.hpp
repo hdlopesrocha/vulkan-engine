@@ -23,6 +23,11 @@ struct LabDistributionSettings {
     float contrast = 1.30f;             // noise contrast around 0.5
     float transitionSoftness = 0.55f;   // blend transition width [0..1]
     uint32_t seed = 1337u;              // distribution noise seed
+    // Deterministic flow phase (seconds) packed into biome.z: shifts the
+    // distribution/texture coordinate through the authored material space so
+    // biome bands and surface detail animate without changing the surface
+    // geometry. 0 keeps every existing lab composition bit-identical.
+    float flowTimeSeconds = 0.0f;
 
     // Explicit unassigned/background coverage [0..1]. The remaining share is
     // divided among the active entries by their relative amount.

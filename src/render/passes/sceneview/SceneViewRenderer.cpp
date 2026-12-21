@@ -123,7 +123,7 @@ void SceneViewRenderer::createMainDescriptorSets(VulkanApp* app) {
     // Include binding 18: the explicit Texture Mixer table used by materials
     // whose brush resolves to a weighted texture blend (e.g. Grass/Sand).
     const uint32_t copiedBindings[] = {1, 2, 3, 5, 6, 7, 10, 12, 13, 14, 15, 16, 17, 18,
-                                       19, 20, 27, 28, 42, 43, 44, 45, 46};
+                                       19, 20, 27, 28, 42, 43, 44, 45, 46, 47, 48};
     VkCopyDescriptorSet copies[FRAMES][std::size(copiedBindings)]{};
     uint32_t copyCount = 0;
     for (uint32_t fi = 0; fi < FRAMES; ++fi) {

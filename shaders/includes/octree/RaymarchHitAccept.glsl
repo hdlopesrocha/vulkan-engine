@@ -32,7 +32,8 @@ bool rmHitAllowed(uint node, vec3 p, vec3 rd, int material, bool waterRoot,
         // isosurface.
         return dot(normalize(baseNormal), rd) < 0.0;
     }
-    if (rmSecondaryCsgActive(material)
+    const bool geoEffect = seMaterialGeometryActive(material);
+    if (rmSecondaryCsgActive(material) || geoEffect
 #ifndef OCTREE_NO_PROCEDURAL_SDF
         || rmProceduralCsgActive(material)
 #endif

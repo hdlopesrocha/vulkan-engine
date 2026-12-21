@@ -23,7 +23,7 @@
 //   mappingSeedGridMin 2096, mappingSeedGridDim 2112, mappingSeedMeta 2128,
 //   mappingChartGridMin 2144, mappingChartGridDim 2160, mappingChartMeta 2176,
 //   mappingParams 2192, moonLight 2208, rayTransport 2256,
-//   rayTransportParams 2272 (total 2288 B).
+//   rayTransportParams 2272, surfaceRuntime 2288 (total 2304 B).
 // Flags are uint (compare with == 0u / != 0u); debugMode is int.
 const uint LIGHT_MAX_DIRECTIONAL = 4u;
 const uint LIGHT_MAX_POINT = 32u;
@@ -111,6 +111,7 @@ struct UniformObject {
     // merging, 8 contribution termination), y = medium segment budget [2,16].
     uvec4 rayTransport;             // offset 2256
     vec4 rayTransportParams;        // offset 2272 x = contribution epsilon [0,0.05]
+    uvec4 surfaceRuntime;           // offset 2288 x = geometric Surface Effects enabled
 };
 
 #endif // UNIFORM_OBJECT_GLSL

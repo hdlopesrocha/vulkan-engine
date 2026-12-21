@@ -4,19 +4,8 @@
 #include "ProcGraphCommon.glsl"
 
 
-float procGraphTileNoise(uint op, vec3 q, vec3 freq, float octaves,
-                         float jitter, float seed) {
-    const vec3 period = max(floor(freq + 0.5), vec3(1.0));
-    const int oct = clamp(int(octaves + 0.5), 1, 4);
-    if (op == PROC_GRAPH_OP_NOISE_WORLEY ||
-        op == PROC_GRAPH_OP_NOISE_VORONOI) {
-        const ProcVoronoi3 v = procTileVoronoi3(
-            q * period, period, clamp(jitter, 0.0, 1.0), seed);
-        const float base = (op == PROC_GRAPH_OP_NOISE_WORLEY)
-            ? clamp(v.f1, 0.0, 1.0)
-            : mix(v.hash, clamp(v.edge * 2.0, 0.0, 1.0), 0.35);
-        return clamp(base * 2.0 - 1.0, -1.0, 1.0);
-    }
+float procGraphTileNoiseScalar(uint op, vec3 q, vec3 period, int oct,
+                               float seed) {
     if (op == PROC_GRAPH_OP_NOISE_DIRECTIONAL) {
         return procTileDirectional3(q, period, vec3(0.55, 0.28, 0.17), seed);
     }
@@ -25,9 +14,7 @@ float procGraphTileNoise(uint op, vec3 q, vec3 freq, float octaves,
     }
     // Perlin / fBm / anisotropic / ridged / turbulence (and the unknown-op
     // fallback, which matches Perlin) share one bounded octave loop with a
-    // single Perlin call site. Previously each operator had its own static
-    // call into the noise family, duplicating the gradient-noise body per
-    // graph evaluator copy and inflating register pressure/spills.
+    // single Perlin call site.
     const bool isFbm = (op == PROC_GRAPH_OP_NOISE_FBM ||
                         op == PROC_GRAPH_OP_NOISE_ANISOTROPIC);
     const bool isRidged = (op == PROC_GRAPH_OP_NOISE_RIDGED);
@@ -68,6 +55,33 @@ float procGraphTileNoise(uint op, vec3 q, vec3 freq, float octaves,
     float value = clamp(total / max(norm, 1.0e-5), -1.0, 1.0);
     if (powerMode != 0) value = value * 2.0 - 1.0;
     return value;
+}
+
+float procGraphWorleyNoiseFromVoronoi(uint op, ProcVoronoi3 v) {
+    const float base = (op == PROC_GRAPH_OP_NOISE_WORLEY)
+        ? clamp(v.f1, 0.0, 1.0)
+        : mix(v.hash, clamp(v.edge * 2.0, 0.0, 1.0), 0.35);
+    return clamp(base * 2.0 - 1.0, -1.0, 1.0);
+}
+
+float procGraphTileNoiseNonVoronoi(uint op, vec3 q, vec3 freq, float octaves,
+                                   float jitter, float seed) {
+    const vec3 period = max(floor(freq + 0.5), vec3(1.0));
+    const int oct = clamp(int(octaves + 0.5), 1, 4);
+    return procGraphTileNoiseScalar(op, q, period, oct, seed);
+}
+
+float procGraphTileNoise(uint op, vec3 q, vec3 freq, float octaves,
+                         float jitter, float seed) {
+    const vec3 period = max(floor(freq + 0.5), vec3(1.0));
+    const int oct = clamp(int(octaves + 0.5), 1, 4);
+    if (op == PROC_GRAPH_OP_NOISE_WORLEY ||
+        op == PROC_GRAPH_OP_NOISE_VORONOI) {
+        const ProcVoronoi3 v = procTileVoronoi3(
+            q * period, period, clamp(jitter, 0.0, 1.0), seed);
+        return procGraphWorleyNoiseFromVoronoi(op, v);
+    }
+    return procGraphTileNoiseScalar(op, q, period, oct, seed);
 }
 
 // Distance-filtered graph noise used by the full shading variant. qPixel is

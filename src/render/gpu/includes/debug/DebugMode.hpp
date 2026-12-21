@@ -197,6 +197,27 @@ enum class DebugMode : int {
     VirtualSdfCacheCollisions, // cache collisions or rejected publications
     VirtualSdfFallback,    // unresolved cells using the exact march fallback
     VirtualSdfBoundsUnavailable, // invalid/unsupported conservative bounds
+    // Surface Effects System diagnostics (appended; keep in sync with DebugModes.glsl).
+    SurfaceEffectStackOverview = 148,
+    SurfaceEffectLayerMask,
+    SurfaceEffectMaskDistance,
+    SurfaceEffectCoverage,
+    SurfaceEffectScratchField,
+    SurfaceEffectErosionField,
+    SurfaceEffectCrackField,
+    SurfaceEffectPolishMask,
+    SurfaceEffectAdditionalMaterial,
+    SurfaceEffectComposedAlbedo,
+    SurfaceEffectComposedNormal,
+    SurfaceEffectComposedRoughness,
+    SurfaceEffectComposedHeight,
+    SurfaceEffectComposedAO,
+    SurfaceEffectLodFiltering,
+    SurfaceEffectGeometricDisplacement,
+    SurfaceEffectCombinedField,
+    SurfaceEffectLipschitzBound,
+    SurfaceEffectClearance,
+    SurfaceEffectRayConsistency,
     Count
 };
 
@@ -349,6 +370,26 @@ inline constexpr const char* kDebugModeNames[] = {
     "Virtual SDF Cache Collisions",
     "Virtual SDF Fallback Regions",
     "Virtual SDF Bounds Unavailable",
+    "Surface Effect Stack Overview",
+    "Surface Effect Layer Mask",
+    "Surface Effect Raw Mask Distance",
+    "Surface Effect Coverage",
+    "Surface Effect Scratch Field",
+    "Surface Effect Erosion Field",
+    "Surface Effect Crack Field",
+    "Surface Effect Polish Mask",
+    "Surface Effect Additional Material",
+    "Surface Effect Composed Albedo",
+    "Surface Effect Composed Normal",
+    "Surface Effect Composed Roughness",
+    "Surface Effect Composed Height",
+    "Surface Effect Composed AO",
+    "Surface Effect LOD Filtering",
+    "Surface Effect Geometric Displacement",
+    "Surface Effect Combined Field",
+    "Surface Effect Lipschitz Bound",
+    "Surface Effect Clearance",
+    "Surface Effect Ray Consistency",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

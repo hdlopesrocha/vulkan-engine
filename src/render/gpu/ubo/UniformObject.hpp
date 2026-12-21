@@ -132,9 +132,13 @@ struct alignas(16) UniformObject {
     // contribution epsilon clamped [0,0.05].
     alignas(16) glm::uvec4 rayTransport{0u, 8u, 0u, 0u}; // offset 2256
     alignas(16) glm::vec4 rayTransportParams{0.0f};      // offset 2272
+    // Unified procedural surface runtime controls (appended; earlier offsets
+    // unchanged). x = geometric Surface Effects enabled, y = reserved runtime
+    // flags, z/w reserved.
+    alignas(16) glm::uvec4 surfaceRuntime{1u, 0u, 0u, 0u}; // offset 2288
 };
-static_assert(sizeof(UniformObject) == 2288,
-              "UniformObject must be 2288 bytes (std140)");
+static_assert(sizeof(UniformObject) == 2304,
+              "UniformObject must be 2304 bytes (std140)");
 static_assert(offsetof(UniformObject, viewProjection) == 0, "viewProjection offset");
 static_assert(offsetof(UniformObject, invViewProjection) == 64, "invViewProjection offset");
 static_assert(offsetof(UniformObject, viewPosition) == 128, "viewPosition offset");
@@ -194,3 +198,4 @@ static_assert(offsetof(UniformObject, mappingParams) == 2192, "mappingParams off
 static_assert(offsetof(UniformObject, moonLight) == 2208, "moonLight offset");
 static_assert(offsetof(UniformObject, rayTransport) == 2256, "rayTransport offset");
 static_assert(offsetof(UniformObject, rayTransportParams) == 2272, "rayTransportParams offset");
+static_assert(offsetof(UniformObject, surfaceRuntime) == 2288, "surfaceRuntime offset");

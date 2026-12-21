@@ -85,42 +85,29 @@ float procTilePerlin3(vec3 p, vec3 period, float seed) {
     const vec3 i0 = mod(i, per);
     const vec3 i1 = mod(i + vec3(1.0), per);
     const uvec3 sv = procSdfSeedVector(seed);
-    // Convert the wrapped lattice coordinates once and pre-bias to the
-    // non-negative hash domain. Unrolled scalar corner dots with immediate
-    // mixes keep the hot noise path free of loop overhead and divergent
-    // gradient-decode branches.
     const uvec3 b0 = uvec3(ivec3(i0) + ivec3(1 << 20));
     const uvec3 b1 = uvec3(ivec3(i1) + ivec3(1 << 20));
     const float fx = f.x, fy = f.y, fz = f.z;
     const float fmx = fx - 1.0, fmy = fy - 1.0, fmz = fz - 1.0;
-
-    const float a000 = procSdfGradientCornerDot(
-        uvec3(b0.x, b0.y, b0.z), sv, vec3(fx, fy, fz));
-    const float a100 = procSdfGradientCornerDot(
-        uvec3(b1.x, b0.y, b0.z), sv, vec3(fmx, fy, fz));
-    const float nx00 = mix(a000, a100, u.x);
-
-    const float a010 = procSdfGradientCornerDot(
-        uvec3(b0.x, b1.y, b0.z), sv, vec3(fx, fmy, fz));
-    const float a110 = procSdfGradientCornerDot(
-        uvec3(b1.x, b1.y, b0.z), sv, vec3(fmx, fmy, fz));
-    const float nx10 = mix(a010, a110, u.x);
-    const float nxy0 = mix(nx00, nx10, u.y);
-
-    const float a001 = procSdfGradientCornerDot(
-        uvec3(b0.x, b0.y, b1.z), sv, vec3(fx, fy, fmz));
-    const float a101 = procSdfGradientCornerDot(
-        uvec3(b1.x, b0.y, b1.z), sv, vec3(fmx, fy, fmz));
-    const float nx01 = mix(a001, a101, u.x);
-
-    const float a011 = procSdfGradientCornerDot(
-        uvec3(b0.x, b1.y, b1.z), sv, vec3(fx, fmy, fmz));
-    const float a111 = procSdfGradientCornerDot(
-        uvec3(b1.x, b1.y, b1.z), sv, vec3(fmx, fmy, fmz));
-    const float nx11 = mix(a011, a111, u.x);
-    const float nxy1 = mix(nx01, nx11, u.y);
-    // Unit 3D gradients span roughly [-0.87, 0.87]; normalize to [-1, 1].
-    return clamp(mix(nxy0, nxy1, u.z) * 1.1547005, -1.0, 1.0);
+    // One bounded corner loop keeps a single static hashed-gradient call
+    // site; the previous fully unrolled 8-corner form multiplied the hash
+    // body per inlined evaluator and dominated Graph geometry code size.
+    float acc = 0.0;
+    for (int ci = 0; ci < 8; ++ci) {
+        const bool bx = (ci & 1) != 0;
+        const bool by = (ci & 2) != 0;
+        const bool bz = (ci & 4) != 0;
+        const uvec3 bits = uvec3(bx ? b1.x : b0.x,
+                                 by ? b1.y : b0.y,
+                                 bz ? b1.z : b0.z);
+        const vec3 off = vec3(bx ? fmx : fx, by ? fmy : fy,
+                              bz ? fmz : fz);
+        const float w = (bx ? u.x : 1.0 - u.x) *
+                        (by ? u.y : 1.0 - u.y) *
+                        (bz ? u.z : 1.0 - u.z);
+        acc += w * procSdfGradientCornerDot(bits, sv, off);
+    }
+    return clamp(acc * 1.1547005, -1.0, 1.0);
 }
 
 // Per-sample detail LOD budget. `frequency` is the base noise frequency in
@@ -235,10 +222,20 @@ ProcVoronoi3 procTileVoronoi3(vec3 p, vec3 period, float jitter, float seed) {
             for (int i = -1; i <= 1; ++i) {
                 const vec3 cell = base + vec3(float(i), float(j), float(k));
                 const vec3 wrapped = mod(cell, per);
-                const vec3 h = vec3(
-                    procSdfHash3Seeded(wrapped + vec3(11.7, 3.3, 7.1), seed0),
-                    procSdfHash3Seeded(wrapped + vec3(5.1, 19.4, 2.9), seed1),
-                    procSdfHash3Seeded(wrapped + vec3(2.3, 8.8, 13.7), seed2));
+                // One hashed-channel call site keeps the seeded hash body from
+                // being inlined three times per Voronoi evaluation.
+                vec3 h = vec3(0.0);
+                for (int ch = 0; ch < 3; ++ch) {
+                    const uvec3 sv = ch == 0 ? seed0
+                                    : (ch == 1 ? seed1 : seed2);
+                    const vec3 off = ch == 0 ? vec3(11.7, 3.3, 7.1)
+                                   : (ch == 1 ? vec3(5.1, 19.4, 2.9)
+                                              : vec3(2.3, 8.8, 13.7));
+                    const float hv = procSdfHash3Seeded(wrapped + off, sv);
+                    if (ch == 0) h.x = hv;
+                    else if (ch == 1) h.y = hv;
+                    else h.z = hv;
+                }
                 const vec3 site = cell + 0.5 + (h - 0.5) * jit;
                 const float dist = length(p - site);
                 if (dist < f1) {

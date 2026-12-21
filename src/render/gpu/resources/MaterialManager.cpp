@@ -1,6 +1,10 @@
 #include "src/core/math/geometry/Vertex.hpp"
 #include "src/render/gpu/resources/MaterialManager.hpp"
+#include "src/geometry/materials/SurfaceEffectStore.hpp"
+#include "src/geometry/materials/SurfaceEffectGpuPack.hpp"
+#include "src/geometry/materials/SurfaceEffectStoragePlan.hpp"
 #include "src/render/gpu/core/VulkanApp.hpp"
+#include <iostream>
 #include <stdexcept>
 #include <cstring>
 #include <algorithm>
@@ -275,3 +279,254 @@ void MaterialManager::updateBrushMap(size_t index, const BrushImage& image, Vulk
     memcpy(brushMapBuffer.map(offset), &entry, sizeof(glm::uvec2));
 }
 
+
+
+void MaterialManager::allocateSurfaceEffects(size_t count, VulkanApp* app) {
+    if (!app) return;
+    if (count == 0) return;
+    const size_t maxRange = static_cast<size_t>(
+        std::max<VkDeviceSize>(app->getMaxStorageBufferRange(), 1u));
+    const SurfaceEffectStoragePlan plan =
+        SurfaceEffectStoragePlan::initial(count, maxRange);
+    if (plan.stackCapacity < count || plan.layerCapacity == 0 ||
+        plan.stackCapacity * sizeof(SurfaceEffectStackGpu) > maxRange ||
+        plan.layerCapacity * sizeof(SurfaceEffectLayerGpu) > maxRange) {
+        throw std::out_of_range(
+            "MaterialManager::allocateSurfaceEffects: device storage range");
+    }
+    const size_t stackBytes = plan.stackBytes();
+    const size_t layerBytes = plan.layerBytes();
+    VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    if (app->useDescriptorBuffer())
+        usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    const VkMemoryPropertyFlags host =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    if (surfaceEffectStackBuffer.buffer != VK_NULL_HANDLE)
+        app->destroyBuffer(surfaceEffectStackBuffer);
+    if (surfaceEffectLayerBuffer.buffer != VK_NULL_HANDLE)
+        app->destroyBuffer(surfaceEffectLayerBuffer);
+    surfaceEffectStackBuffer = {};
+    surfaceEffectLayerBuffer = {};
+    surfaceEffectStackBuffer = app->createBuffer(stackBytes, usage, host);
+    surfaceEffectStackByteSize = stackBytes;
+    surfaceEffectLayerBuffer = app->createBuffer(layerBytes, usage, host);
+    surfaceEffectLayerByteSize = layerBytes;
+    if (surfaceEffectStackBuffer.mappedData)
+        std::memset(surfaceEffectStackBuffer.mappedData, 0, surfaceEffectStackByteSize);
+    if (surfaceEffectLayerBuffer.mappedData)
+        std::memset(surfaceEffectLayerBuffer.mappedData, 0, surfaceEffectLayerByteSize);
+    surfaceEffectStackCount = count;
+    surfaceEffectStackCapacity_ = plan.stackCapacity;
+    surfaceEffectLayerCapacity_ = plan.layerCapacity;
+    packedStacks_.assign(plan.stackCapacity, SurfaceEffectStackGpu{});
+    packedLayers_.clear();
+    lastCommittedRevision_ = UINT64_MAX;
+    lastCommittedHash_ = 0;
+    lastRejectedRevision_ = UINT64_MAX;
+    lastRejectedHash_ = 0;
+    hasRejectedState_ = false;
+    surfaceEffectBuffersDirty_ = true;
+    ++surfaceEffectGeneration_;
+    ++surfaceEffectRevision_;
+    activeMaterialStacks_ = 0;
+    activeLayers_ = 0;
+    geometryLayers_ = 0;
+    surfaceEffectError_.clear();
+}
+
+bool MaterialManager::syncSurfaceEffects(const SurfaceEffectStore& store, VulkanApp* app) {
+    if (!app) return false;
+    if (surfaceEffectStackBuffer.buffer == VK_NULL_HANDLE ||
+        surfaceEffectLayerBuffer.buffer == VK_NULL_HANDLE ||
+        surfaceEffectStackCount == 0)
+        return false;
+    const uint64_t hash = store.contentHash();
+    if (store.revision == lastCommittedRevision_ &&
+        hash == lastCommittedHash_)
+        return true;
+    if (hasRejectedState_ && store.revision == lastRejectedRevision_ &&
+        hash == lastRejectedHash_)
+        return false; // preserve the exact last-valid GPU state and error
+    const size_t maxRange = static_cast<size_t>(
+        std::max<VkDeviceSize>(app->getMaxStorageBufferRange(), 1u));
+    const size_t stackSlots = std::max(surfaceEffectStackCount, store.size());
+    SurfaceEffectPackLimits limits;
+    limits.maxStacks = maxRange / std::max<size_t>(sizeof(SurfaceEffectStackGpu), 1u);
+    limits.maxLayers = maxRange / std::max<size_t>(sizeof(SurfaceEffectLayerGpu), 1u);
+    if (stackSlots > limits.maxStacks) {
+        lastRejectedRevision_ = store.revision;
+        lastRejectedHash_ = hash;
+        hasRejectedState_ = true;
+        surfaceEffectError_ = "too many materials for device surface effect stack buffer";
+        std::cerr << "[SurfaceEffects] pack rejected: " << surfaceEffectError_ << std::endl;
+        return false;
+    }
+    std::vector<SurfaceEffectStackGpu> newStacks;
+    std::vector<SurfaceEffectLayerGpu> newLayers;
+    std::string error;
+    if (!SurfaceEffectGpuPack::packAll(store, stackSlots, 113, 8,
+                                       newStacks, newLayers, &error, limits)) {
+        lastRejectedRevision_ = store.revision;
+        lastRejectedHash_ = hash;
+        hasRejectedState_ = true;
+        surfaceEffectError_ = error;
+        std::cerr << "[SurfaceEffects] pack rejected: " << error << std::endl;
+        return false;
+    }
+    SurfaceEffectStoragePlan plan;
+    if (!SurfaceEffectStoragePlan::planGrowth(
+            surfaceEffectStackCapacity_, surfaceEffectLayerCapacity_,
+            stackSlots, newLayers.size(), maxRange,
+            surfaceEffectGeneration_ + 1u, plan, &error)) {
+        lastRejectedRevision_ = store.revision;
+        lastRejectedHash_ = hash;
+        hasRejectedState_ = true;
+        surfaceEffectError_ = error;
+        std::cerr << "[SurfaceEffects] storage plan rejected: " << error << std::endl;
+        return false;
+    }
+    const bool growStacks = plan.stackGrowth;
+    const bool growLayers = plan.layerGrowth;
+    const bool anyGrowth = growStacks || growLayers;
+    if (anyGrowth) {
+        VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        if (app->useDescriptorBuffer())
+            usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        const VkMemoryPropertyFlags host =
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        const size_t newStackBytes = growStacks
+            ? plan.stackBytes() : surfaceEffectStackByteSize;
+        const size_t newLayerBytes = growLayers
+            ? plan.layerBytes() : surfaceEffectLayerByteSize;
+        Buffer newStackBuffer = surfaceEffectStackBuffer;
+        Buffer newLayerBuffer = surfaceEffectLayerBuffer;
+        bool createdStack = false;
+        bool createdLayer = false;
+        try {
+            if (growStacks) {
+                newStackBuffer = app->createBuffer(newStackBytes, usage, host);
+                createdStack = true;
+            }
+            if (growLayers) {
+                newLayerBuffer = app->createBuffer(newLayerBytes, usage, host);
+                createdLayer = true;
+            }
+        } catch (const std::exception& e) {
+            if (createdStack) app->destroyBuffer(newStackBuffer);
+            if (createdLayer) app->destroyBuffer(newLayerBuffer);
+            lastRejectedRevision_ = store.revision;
+            lastRejectedHash_ = hash;
+            hasRejectedState_ = true;
+            surfaceEffectError_ = std::string("surface effect buffer allocation failed: ") + e.what();
+            std::cerr << "[SurfaceEffects] allocation rejected: " << surfaceEffectError_ << std::endl;
+            return false;
+        }
+        if (newStackBuffer.mappedData)
+            std::memset(newStackBuffer.mappedData, 0, newStackBytes);
+        if (newLayerBuffer.mappedData)
+            std::memset(newLayerBuffer.mappedData, 0, newLayerBytes);
+        // Populate the new generation completely before publication.
+        if (!newStacks.empty() && newStackBuffer.mappedData)
+            std::memcpy(newStackBuffer.mappedData, newStacks.data(),
+                        newStacks.size() * sizeof(SurfaceEffectStackGpu));
+        if (!newLayers.empty() && newLayerBuffer.mappedData)
+            std::memcpy(newLayerBuffer.mappedData, newLayers.data(),
+                        newLayers.size() * sizeof(SurfaceEffectLayerGpu));
+        // Growth is a major resource rebuild: wait for in-flight frames so the
+        // retired generation cannot be read after destruction.
+        app->deviceWaitIdle();
+        if (growStacks) {
+            app->destroyBuffer(surfaceEffectStackBuffer);
+            surfaceEffectStackBuffer = newStackBuffer;
+            surfaceEffectStackByteSize = newStackBytes;
+            surfaceEffectStackCapacity_ = plan.stackCapacity;
+        }
+        if (growLayers) {
+            app->destroyBuffer(surfaceEffectLayerBuffer);
+            surfaceEffectLayerBuffer = newLayerBuffer;
+            surfaceEffectLayerByteSize = newLayerBytes;
+            surfaceEffectLayerCapacity_ = plan.layerCapacity;
+        }
+        surfaceEffectBuffersDirty_ = true;
+        ++surfaceEffectGeneration_;
+    } else {
+        // Incremental changed-range publication into the current generation.
+        const size_t oldStackCount = packedStacks_.size();
+        const size_t newStackCount = newStacks.size();
+        const size_t maxStackCount = std::max(oldStackCount, newStackCount);
+        auto* stackDst = static_cast<SurfaceEffectStackGpu*>(
+            surfaceEffectStackBuffer.mappedData);
+        size_t runStart = SIZE_MAX;
+        auto flushStackRun = [&](size_t end) {
+            if (runStart == SIZE_MAX || end <= runStart) return;
+            const SurfaceEffectStackGpu zero{};
+            for (size_t i = runStart; i < end && i < surfaceEffectStackCapacity_; ++i) {
+                const SurfaceEffectStackGpu* src =
+                    i < newStackCount ? &newStacks[i] : &zero;
+                if (stackDst) std::memcpy(stackDst + i, src, sizeof(*src));
+            }
+            runStart = SIZE_MAX;
+        };
+        for (size_t i = 0; i < maxStackCount; ++i) {
+            bool changed = false;
+            if (i < oldStackCount && i < newStackCount) {
+                changed = std::memcmp(&newStacks[i], &packedStacks_[i],
+                                      sizeof(SurfaceEffectStackGpu)) != 0;
+            } else {
+                changed = (i < newStackCount) || (i < oldStackCount);
+            }
+            if (changed && runStart == SIZE_MAX) runStart = i;
+            if (!changed) flushStackRun(i);
+        }
+        flushStackRun(maxStackCount);
+        const size_t oldCount = packedLayers_.size();
+        const size_t newCount = newLayers.size();
+        const size_t maxCount = std::max(oldCount, newCount);
+        auto* layerDst = static_cast<SurfaceEffectLayerGpu*>(
+            surfaceEffectLayerBuffer.mappedData);
+        runStart = SIZE_MAX;
+        auto flushLayerRun = [&](size_t end) {
+            if (runStart == SIZE_MAX || end <= runStart) return;
+            const size_t count = std::min(end, surfaceEffectLayerCapacity_) - runStart;
+            if (count > 0 && layerDst) {
+                for (size_t i = runStart; i < runStart + count; ++i) {
+                    const SurfaceEffectLayerGpu* src =
+                        i < newCount ? &newLayers[i] : nullptr;
+                    if (src) std::memcpy(layerDst + i, src, sizeof(*src));
+                    else { const SurfaceEffectLayerGpu zero{}; std::memcpy(layerDst + i, &zero, sizeof(zero)); }
+                }
+            }
+            runStart = SIZE_MAX;
+        };
+        for (size_t i = 0; i < maxCount; ++i) {
+            bool changed = false;
+            if (i < oldCount && i < newCount) {
+                changed = std::memcmp(&newLayers[i], &packedLayers_[i],
+                                      sizeof(SurfaceEffectLayerGpu)) != 0;
+            } else {
+                changed = (i < newCount) || (i < oldCount);
+            }
+            if (changed && runStart == SIZE_MAX) runStart = i;
+            if (!changed) flushLayerRun(i);
+        }
+        flushLayerRun(maxCount);
+    }
+    packedStacks_ = std::move(newStacks);
+    packedLayers_ = std::move(newLayers);
+    lastCommittedRevision_ = store.revision;
+    lastCommittedHash_ = hash;
+    lastRejectedRevision_ = UINT64_MAX;
+    lastRejectedHash_ = 0;
+    hasRejectedState_ = false;
+    ++surfaceEffectRevision_;
+    activeMaterialStacks_ = 0;
+    activeLayers_ = 0;
+    geometryLayers_ = 0;
+    for (const auto& s : packedStacks_) {
+        if (s.header.y > 0) ++activeMaterialStacks_;
+        activeLayers_ += s.header.y;
+        geometryLayers_ += s.header.z;
+    }
+    surfaceEffectError_.clear();
+    return true;
+}

@@ -72,7 +72,8 @@ void rmRootTestBox(uint root, out vec3 mn, out vec3 mx) {
     const vec3 cubeMin = rmNodeMin(node);
     const vec3 cubeMax = cubeMin + vec3(rmNodeSize(node));
     const bool displacedSolid =
-        (ubo.displacementEnabled != 0u || ubo.tessellationEnabled != 0u) &&
+        (ubo.displacementEnabled != 0u || ubo.tessellationEnabled != 0u ||
+         ubo.surfaceRuntime.x != 0u) &&
         rmRoots[root].kind != 1u;
     mn = rmRoots[root].surfaceMin.xyz;
     mx = rmRoots[root].surfaceMax.xyz;
@@ -93,7 +94,8 @@ void rmRootTestBox(uint root, out vec3 mn, out vec3 mx) {
 // for the clamped conservative rejection box can be reused by rmMarchRoot
 // instead of re-testing the root cube.
 bool rmRootBoxIsCube() {
-    return ubo.displacementEnabled != 0u || ubo.tessellationEnabled != 0u;
+    return ubo.displacementEnabled != 0u || ubo.tessellationEnabled != 0u ||
+           ubo.surfaceRuntime.x != 0u;
 }
 
 #endif // RAYMARCHROOTSCHEDULE_GLSL

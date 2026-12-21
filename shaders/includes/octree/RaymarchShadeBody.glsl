@@ -170,7 +170,7 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
             cornerMix[ci] = evaluateCornerMix(
                 cornerBrush[ci], cornerUvX[ci], cornerUvY[ci], cornerUvZ[ci],
                 cornerMw[ci], mappingUsesTriplanar(cornerType[ci]),
-                h.basePos, geomN, N, sampleNormals, cornerScale[ci]);
+                h.basePos, pos, geomN, N, sampleNormals, cornerScale[ci]);
         }
     }
     CornerMix c0 = cornerMix[0];
@@ -185,10 +185,37 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
         if (dot(nrm, nrm) > 1e-10) worldNormal = normalize(nrm);
         else if (ubo.debugMode != 0u) return vec4(1.0, 0.0, 0.0, 1.0);
     }
+    // Live procedural material bump: perturb the flat-traced hit normal from
+    // the screen-space gradient of the weighted graph height field. This keeps
+    // the fast flat trace while grass blades, rock strata, cracks and snow
+    // crusts catch directional/point light as textured relief.
+    {
+        const float procH = clamp(c0.procHeight * w.x + c1.procHeight * w.y +
+                                      c2.procHeight * w.z,
+                                  0.0, 1.0);
+        if (procH > 0.0) {
+            const float procHx = clamp(dFdx(procH), -0.25, 0.25);
+            const float procHy = clamp(dFdy(procH), -0.25, 0.25);
+            const vec3 procDpdx = dFdx(pos);
+            const vec3 procDpdy = dFdy(pos);
+            const vec3 r1 = cross(procDpdy, worldNormal);
+            const vec3 r2 = cross(worldNormal, procDpdx);
+            const float det = dot(procDpdx, r1);
+            if (abs(det) > 1.0e-9) {
+                const vec3 grad = sign(det) * (procHx * r1 + procHy * r2);
+                const vec3 perturbed = worldNormal - 0.32 * grad;
+                if (dot(perturbed, perturbed) > 1.0e-8)
+                    worldNormal = normalize(perturbed);
+            }
+        }
+    }
     float roughnessValue = clamp(c0.roughness * w.x + c1.roughness * w.y + c2.roughness * w.z, 0.0, 1.0);
     if (!roughnessEnabled) roughnessValue = 0.0;
     float ambientOcclusion = clamp(c0.ao * w.x + c1.ao * w.y + c2.ao * w.z, 0.0, 1.0);
     ambientOcclusion *= clamp(h.ao, 0.0, 1.0);
+    float metallicValue = clamp(c0.metallic * w.x + c1.metallic * w.y +
+                                c2.metallic * w.z, 0.0, 1.0);
+    vec3 emissiveValue = c0.emissive * w.x + c1.emissive * w.y + c2.emissive * w.z;
     float foliageWeight = c0.foliageWeight * w.x + c1.foliageWeight * w.y + c2.foliageWeight * w.z;
     if (foliageWeight > 0.0) albedoColor = applyFoliageTint(albedoColor, foliageWeight);
     // Dynamic snow layer (same presence/normal logic as SolidSurface).
@@ -327,7 +354,9 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
         float spec = (ndl > 0.0) ? pow(max(dot(viewDir, reflDir), 0.0), specPower) : 0.0;
         directSpecular += radiance * spec * lit * blendedSpec.x;
     }
-    vec3 finalColor = ambient + directDiffuse + directSpecular;
+    directDiffuse *= (1.0 - 0.60 * metallicValue);
+    directSpecular *= mix(1.0, 1.8, metallicValue);
+    vec3 finalColor = ambient + directDiffuse + directSpecular + emissiveValue;
     // Compact environment reflection: the procedural-sky gradient term matches
     // the full shadeSolidSurface() Reflection Strength / Fresnel / roughness /
     // AO mix through the shared Common helper, without adding a second inlined
@@ -649,8 +678,13 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
                 }
                 layerT = nextLayerT;
                 if (layer + 1 >= maxLobeLayers) break;
-                tStart = hitT + max(rmHitEpsilon(rmNodeSize(hitNode), hitT) * 2.0,
-                                    1.0e-4);
+                tStart = hitT +
+                         max(rmHitEpsilon(rmNodeSize(hitNode), hitT) * 2.0,
+                             1.0e-4) +
+                         (brushIsValid(hitBrush)
+                              ? max(rmDisplacementBoundForMaterial(hitBrush),
+                                    snowActive() ? snowHeightBound() : 0.0)
+                              : 0.0);
             }
             layerT = max(1.0 - accumA, 0.0);
             if (layerT > 1.0e-5) {
@@ -822,83 +856,142 @@ vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
             layerColor = outColor.rgb;
             alpha = vis ? clamp(outColor.a, 0.0, 1.0) : 1.0;
 
-            // One-bounce diffuse GI only on the camera-visible first layer, so
-            // bounce rays are never multiplied by transparent layers.
+        }
+        RmGiState gi;
+        gi.enabled = false;
+        gi.samples = 0; gi.steps = 0; gi.distance = 0.0; gi.intensity = 0.0;
+        gi.weight = 0.0; gi.bias = 0.0; gi.rotation = 0.0;
+        gi.p = vec3(0.0); gi.n = vec3(0.0, 1.0, 0.0);
+        gi.tangent = vec3(1.0, 0.0, 0.0); gi.bitangent = vec3(0.0, 0.0, 1.0);
+        gi.toSun = vec3(0.0, 1.0, 0.0); gi.albedo = vec3(0.0); gi.ao = 1.0;
+        gi.sum = vec3(0.0);
 #ifndef OCTREE_NO_DIFFUSE_GI
-            if (layer == 0 && ubo.debugMode == 0 && ubo.diffuseGIEnabled != 0u) {
-                layerColor += solidIndirectDiffuse(fragPosWorld,
-                                                   fragIndirectNormal,
-                                                   fragIndirectAlbedo,
-                                                   fragIndirectAO);
-            }
+        if (!waterLayer && layer == 0 && ubo.debugMode == 0 &&
+            ubo.diffuseGIEnabled != 0u) {
+            gi = rmGiInit(fragPosWorld, fragIndirectNormal,
+                          fragIndirectAlbedo, fragIndirectAO);
+        }
 #endif
-        }
 
-        if (!vis) return vec4(layerColor, 1.0);
+        // One static rmMarchIndirectRay() call site now serves both GI bounce
+        // rays and the transparent continuation, avoiding the second inlined
+        // copy of the canonical geometry closure that overflowed RADV's ACO
+        // compiler on the procedural shading module.
+        bool stopAll = false;
+        bool layerFinalized = false;
+        int giIndex = 0;
+        float continuationWeight = 1.0;
+        float continuationEps = 0.0;
+        int continuationSteps = 0;
+        while (true) {
+            const bool giTask = gi.enabled && giIndex < gi.samples;
+            if (!giTask && !layerFinalized) {
+#ifndef OCTREE_NO_DIFFUSE_GI
+                layerColor += rmGiFinish(gi);
+#endif
+                if (!vis) return vec4(layerColor, 1.0);
 
-        // Shared front-to-back integration: C += T * alpha * layerColor,
-        // A += T * alpha, T = 1 - A. The same helper drives the water lobe
-        // layer chains so both transport paths share one recurrence.
-        float weight;
-        float remainingT;
-        rmTransportAddLayer(accumColor, accumOpacity, layerColor, alpha,
-                            weight, remainingT);
-        rvmAccumulatePrimaryOpacity(pixel, alpha);
-        transmittance = remainingT;
-        if (transportDebug) {
-            ++rmTransportLayerCount;
-            rmTransportRemainingT = transmittance;
-        }
-        rvmStatAdd(RV_STAT_TRANSPORT_LAYERS, 1u);
+                // Shared front-to-back integration: C += T * alpha * layerColor,
+                // A += T * alpha, T = 1 - A. The same helper drives the water lobe
+                // layer chains so both transport paths share one recurrence.
+                float weight;
+                float remainingT;
+                rmTransportAddLayer(accumColor, accumOpacity, layerColor, alpha,
+                                    weight, remainingT);
+                rvmAccumulatePrimaryOpacity(pixel, alpha);
+                transmittance = remainingT;
+                if (transportDebug) {
+                    ++rmTransportLayerCount;
+                    rmTransportRemainingT = transmittance;
+                }
+                rvmStatAdd(RV_STAT_TRANSPORT_LAYERS, 1u);
 
-        if (rmTransportTerminated(accumOpacity, alpha)) {
-            if (transportDebug) ++rmTransportTerminations;
-            rvmStatAdd(RV_STAT_TRANSPORT_TERMINATED, 1u);
-            // With contribution-aware termination the pixel can stop below
-            // the strict opacityThreshold; record the resolution in the map.
-            if (transportContribution &&
-                rmTransportTransmittance(accumOpacity) <=
-                    transportContributionEps &&
-                alpha < 0.9999 && accumOpacity < pc.opacityThreshold) {
-                rvmMarkTerminated(pixel);
+                if (rmTransportTerminated(accumOpacity, alpha)) {
+                    if (transportDebug) ++rmTransportTerminations;
+                    rvmStatAdd(RV_STAT_TRANSPORT_TERMINATED, 1u);
+                    if (transportContribution &&
+                        rmTransportTransmittance(accumOpacity) <=
+                            transportContributionEps &&
+                        alpha < 0.9999 && accumOpacity < pc.opacityThreshold) {
+                        rvmMarkTerminated(pixel);
+                    }
+                    stopAll = true;
+                    break;
+                }
+                if (layer + 1 >= maxLayers) {
+                    rvmMarkTerminated(pixel);
+                    rvmStatAdd(RV_STAT_TRANSPORT_TERMINATED, 1u);
+                    stopAll = true;
+                    break;
+                }
+                layerFinalized = true;
+                continuationWeight =
+                    transportContribution ? transmittance : 1.0;
+                continuationEps =
+                    max(rmHitEpsilon(rmNodeSize(node), t) * 2.0, 1.0e-4) +
+                    (brushIsValid(brush)
+                         ? max(rmDisplacementBoundForMaterial(brush),
+                               snowActive() ? snowHeightBound() : 0.0)
+                         : 0.0);
+                continuationSteps = clamp(int(pc.primarySteps),
+                                          RM_PRIMARY_MIN_STEPS,
+                                          RM_DISPLACEMENT_STEPS);
             }
+            vec3 rayOrigin;
+            vec3 rayDir;
+            float rayMaxDistance = 1.0e30;
+            float rayWeight = 1.0;
+            float rayTStart = 0.0;
+            int raySteps = 1;
+            uint rayClass = RV_CLASS_PRIMARY;
+            bool rayAcceptStart = false;
+            bool rayIncludeWater = true;
+            if (giTask) {
+                rmGiSampleRay(gi, giIndex, rayOrigin, rayDir);
+                rayMaxDistance = gi.distance;
+                raySteps = gi.steps;
+                rayWeight = gi.weight;
+                rayClass = RV_CLASS_GI;
+                rayTStart = 0.0;
+                rayAcceptStart = true;
+                rayIncludeWater = false;
+            } else {
+                rayOrigin = ro;
+                rayDir = rd;
+                raySteps = continuationSteps;
+                rayWeight = continuationWeight;
+                rayClass = RV_CLASS_PRIMARY;
+                rayTStart = t + continuationEps;
+                rayAcceptStart = false;
+                rayIncludeWater = true;
+            }
+            vec3 nextPos;
+            uint nextNode;
+            uint nextRoot;
+            vec3 nextNormal;
+            const bool rayHit = rmMarchIndirectRay(
+                rayOrigin, rayDir, rayMaxDistance, raySteps, rayWeight,
+                rayClass, rayTStart, rayAcceptStart, rayIncludeWater,
+                nextPos, nextNode, nextRoot, nextNormal);
+            if (giTask) {
+                rmGiAccumulate(gi, rayOrigin, rayDir, rayHit, nextPos,
+                               nextNode, nextNormal);
+                ++giIndex;
+                continue;
+            }
+            if (!rayHit || nextNode == RM_INVALID_NODE) {
+                stopAll = true;
+                break;
+            }
+            t = dot(nextPos - ro, rd);
+            node = nextNode;
+            root = nextRoot;
+            brush = (rmRoots[nextRoot].kind == 1u)
+                ? RAYMARCH_DISCARD_BRUSH : rmCachedBrush(nextNode);
+            normal = nextNormal;
             break;
         }
-        if (layer + 1 >= maxLayers) {
-            rvmMarkTerminated(pixel);
-            rvmStatAdd(RV_STAT_TRANSPORT_TERMINATED, 1u);
-            break;
-        }
-
-        // Continue the primary ray behind the accepted transparent hit with
-        // the compact trilinear all-root trace (solid + water, no full
-        // rmMarchRoot/displacement clone in the shading shader). The mandatory
-        // visibility test runs inside rmMarchIndirectRay and rejects the
-        // continuation with zero steps when the pixel has become resolved.
-        // Under contribution-aware transport (E) the remaining transmittance
-        // is the continuation's actual contribution weight; the reference
-        // path keeps the historical unit weight.
-        const float continuationWeight =
-            transportContribution ? transmittance : 1.0;
-        float eps = max(rmHitEpsilon(rmNodeSize(node), t) * 2.0, 1.0e-4);
-        int steps = clamp(int(pc.primarySteps), RM_PRIMARY_MIN_STEPS,
-                          RM_DISPLACEMENT_STEPS);
-        vec3 nextPos;
-        uint nextNode;
-        uint nextRoot;
-        vec3 nextNormal;
-        if (!rmMarchIndirectRay(ro, rd, 1.0e30, steps, continuationWeight,
-                                RV_CLASS_PRIMARY, t + eps, false, true,
-                                nextPos, nextNode, nextRoot, nextNormal)) {
-            break;
-        }
-        if (nextNode == RM_INVALID_NODE) break;
-        t = dot(nextPos - ro, rd);
-        node = nextNode;
-        root = nextRoot;
-        brush = (rmRoots[nextRoot].kind == 1u)
-            ? RAYMARCH_DISCARD_BRUSH : rmCachedBrush(nextNode);
-        normal = nextNormal;
+        if (stopAll) break;
     }
 
     if (transportDebug) rmTransportRemainingT = transmittance;

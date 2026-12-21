@@ -27,6 +27,7 @@
 // the divergent raymarch loop and in the shadow caster's non-uniform branch.
 
 #include "../TextureMapping.glsl"
+#include "../surfaceeffects/SurfaceEffectCommon.glsl"
 #include "../noise/Perlin2D.glsl"
 #include "../noise/Perlin.glsl"
 #include "../sdf/SdfNoise.glsl"
@@ -351,15 +352,85 @@ RmDisplacement rmDisplacementParams(int material) {
     return d;
 }
 
+// Table-only mirror of rmDisplacementParams()'s pattern-enable predicate.
+// The small boolean gates below read the packed material records directly
+// instead of materializing the full RmDisplacement struct at every inlined
+// call site (the struct assignment dominated shading SPIR-V size).
+bool rmPatternDisplacementEnabled(MaterialPatternNamed pat,
+                                  MaterialDisplacementNamed disp) {
+    const int pattern = clamp(pat.displacementPattern, 0, RM_PATTERN_COUNT - 1);
+    if (pattern <= 0) return false;
+    const float strength = clamp(disp.displacementStrength, 0.0, 1.0);
+    const float intensity = clamp(pat.displacementSegmentIntensity, 0.0, 1.0);
+    const float pdisp = pat.displacementPatternDisplacement;
+    const float radius = max(pat.displacementPatternRadius, 0.0);
+    const float height = max(pat.displacementPatternHeight, 0.0);
+    int target = clamp(pat.displacementPatternTarget, 0, RM_PATTERN_COUNT - 1);
+    if (!rmIsSolidPattern(target)) target = 0;
+    const float targetRadius = max(pat.displacementPatternTargetRadius, 0.0);
+    const float targetHeight = max(pat.displacementPatternTargetHeight, 0.0);
+    const bool hasPrimitiveExtent = rmIsPrimitivePattern(pattern) &&
+        (radius > 0.0 || height > 0.0);
+    const bool hasTargetPrimitiveExtent = rmIsPrimitivePattern(target) &&
+        (targetRadius > 0.0 || targetHeight > 0.0);
+    return abs(pdisp) * strength * intensity > 0.0 ||
+           ((hasPrimitiveExtent || hasTargetPrimitiveExtent) &&
+            strength * intensity > 0.0);
+}
+
+bool rmNewDisplacementConfigured(MaterialMappingNamed map,
+                                 MaterialDisplacementNamed disp,
+                                 MaterialPatternNamed pat) {
+    const bool textureConfigured = disp.displacementStrength > 0.0 &&
+                                   disp.displacementAmplitude != 0.0;
+    const bool primitiveConfigured =
+        rmIsPrimitivePattern(pat.displacementPattern) &&
+        (pat.displacementPatternRadius > 0.0 ||
+         pat.displacementPatternHeight > 0.0);
+    const bool targetPrimitiveConfigured =
+        rmIsPrimitivePattern(pat.displacementPatternTarget) &&
+        (pat.displacementPatternTargetRadius > 0.0 ||
+         pat.displacementPatternTargetHeight > 0.0);
+    const bool patternConfigured =
+        disp.displacementStrength > 0.0 &&
+        pat.displacementPattern > 0 &&
+        (pat.displacementPatternDisplacement != 0.0 ||
+         primitiveConfigured || targetPrimitiveConfigured);
+    return ubo.displacementEnabled != 0u &&
+           (textureConfigured || patternConfigured);
+}
+
 bool rmDisplacementActive(int material) {
+    const bool geoActive = seMaterialGeometryActive(material);
+    if (!brushIsValid(material)) return geoActive;
 #ifndef OCTREE_NO_PROCEDURAL_SDF
     if (proc3IsLabBrush(material)) {
-        return ubo.displacementEnabled != 0u &&
-               proc3BrushEnabled(material) &&
-               proc3BrushReliefMeters(material) > 1.0e-6;
+        return geoActive ||
+               (ubo.displacementEnabled != 0u &&
+                proc3BrushEnabled(material) &&
+                proc3BrushReliefMeters(material) > 1.0e-6);
+    }
+    if (brushIsProcedural(material)) {
+        int last = max(int(proceduralMaterialParams.length()) - 1, 0);
+        int base = clamp(brushBaseIndex(material), 0, last);
+        if (proceduralMaterialParams[base].componentB.w > 0.5) {
+            return geoActive ||
+                   (ubo.displacementEnabled != 0u &&
+                    proc3TableReliefMeters(base) > 1.0e-6);
+        }
     }
 #endif
-    return rmDisplacementParams(material).enabled;
+    const Material mRaw = materials[brushBaseIndex(material)];
+    const MaterialMappingNamed map = materialMappingNamed(mRaw);
+    const MaterialDisplacementNamed disp = materialDisplacementNamed(mRaw);
+    const MaterialPatternNamed pat = materialPatternNamed(mRaw);
+    if (!rmNewDisplacementConfigured(map, disp, pat)) {
+        return geoActive ||
+               (map.mappingEnabled && ubo.tessellationEnabled != 0u);
+    }
+    if (clamp(pat.displacementPattern, 0, RM_PATTERN_COUNT - 1) > 0)
+        return geoActive || rmPatternDisplacementEnabled(pat, disp);
+    return true;
 }
 
 // Conservative world-space displacement bound for one node's material, used
@@ -372,12 +443,13 @@ bool rmDisplacementActive(int material) {
 // scene-wide ubo.displacementMaxBound bound.
 float rmDisplacementBoundForMaterial(int material) {
     if (!brushIsValid(material)) return 0.0;
+    const float geoBound = seMaterialGeometryBound(material);
 #ifndef OCTREE_NO_PROCEDURAL_SDF
     if (proc3IsLabBrush(material)) {
         if (ubo.displacementEnabled == 0u || !proc3BrushEnabled(material))
-            return 0.0;
+            return geoBound;
         const float relief = proc3BrushReliefMeters(material);
-        return relief > 1.0e-6 ? relief : 0.0;
+        return (relief > 1.0e-6 ? relief : 0.0) + geoBound;
     }
     if (brushIsProcedural(material)) {
         int last = max(int(proceduralMaterialParams.length()) - 1, 0);
@@ -386,26 +458,41 @@ float rmDisplacementBoundForMaterial(int material) {
             // The procedural branch in rmDisplacementParams returns before
             // the legacy/pattern fallback; disabled or zero-relief procedural
             // materials therefore have no displacement on either path.
-            if (ubo.displacementEnabled == 0u) return 0.0;
+            if (ubo.displacementEnabled == 0u) return geoBound;
             const float relief = proc3TableReliefMeters(base);
-            return relief > 1.0e-6 ? relief : 0.0;
+            return (relief > 1.0e-6 ? relief : 0.0) + geoBound;
         }
         // componentB.w <= 0.5 falls through to material mapping/legacy/pattern
         // displacement in rmDisplacementParams; use the scene-wide bound.
     }
 #endif
-    return max(ubo.displacementMaxBound, 0.0);
+    return max(max(ubo.displacementMaxBound, 0.0), geoBound);
 }
 
 // True when the secondary pattern is used as a CSG field rather than a
 // surface-offset displacement. Both paths share the same enable/settings.
 bool rmSecondaryCsgActive(int material) {
+    if (!brushIsValid(material)) return false;
 #ifndef OCTREE_NO_PROCEDURAL_SDF
     if (proc3IsLabBrush(material)) return false;
+    if (brushIsProcedural(material)) {
+        int last = max(int(proceduralMaterialParams.length()) - 1, 0);
+        int base = clamp(brushBaseIndex(material), 0, last);
+        if (proceduralMaterialParams[base].componentB.w > 0.5) return false;
+    }
+#else
+    if (brushIsProcedural(material)) return false;
 #endif
-    RmDisplacement d = rmDisplacementParams(material);
-    return d.enabled && !d.legacy && d.pattern > 0 &&
-           d.operation != RM_SECONDARY_DISPLACE;
+    const Material mRaw = materials[brushBaseIndex(material)];
+    const MaterialMappingNamed map = materialMappingNamed(mRaw);
+    const MaterialDisplacementNamed disp = materialDisplacementNamed(mRaw);
+    const MaterialPatternNamed pat = materialPatternNamed(mRaw);
+    if (!rmNewDisplacementConfigured(map, disp, pat)) return false;
+    const int pattern = clamp(pat.displacementPattern, 0, RM_PATTERN_COUNT - 1);
+    if (pattern <= 0) return false;
+    const int operation = clamp(pat.displacementPatternOperation, 0, 3);
+    return rmPatternDisplacementEnabled(pat, disp) &&
+           operation != RM_SECONDARY_DISPLACE;
 }
 
 // True when a procedural brush is evaluated as a true 3D SDF CSG volume
@@ -414,9 +501,13 @@ bool rmProceduralCsgActive(int material) {
 #ifdef OCTREE_NO_PROCEDURAL_SDF
     return false;
 #else
-    if (proc3IsLabBrush(material)) return false;
-    RmDisplacement d = rmDisplacementParams(material);
-    return d.enabled && d.procedural &&
+    if (!brushIsValid(material) || proc3IsLabBrush(material)) return false;
+    if (!brushIsProcedural(material)) return false;
+    int last = max(int(proceduralMaterialParams.length()) - 1, 0);
+    int base = clamp(brushBaseIndex(material), 0, last);
+    if (proceduralMaterialParams[base].componentB.w <= 0.5) return false;
+    return ubo.displacementEnabled != 0u &&
+           proc3TableReliefMeters(base) > 1.0e-6 &&
            !proc3BrushIsSurfaceShift(material);
 #endif
 }
@@ -428,13 +519,28 @@ bool rmProceduralCsgActive(int material) {
 // of crawling through empty space at the pattern's feature scale. Union (min)
 // is not confined: its secondary shape may extend past the primary.
 bool rmCsgConfinedToBase(int material) {
+    if (!brushIsValid(material)) return false;
 #ifndef OCTREE_NO_PROCEDURAL_SDF
     if (proc3IsLabBrush(material)) return false;
+    if (brushIsProcedural(material)) {
+        int last = max(int(proceduralMaterialParams.length()) - 1, 0);
+        int base = clamp(brushBaseIndex(material), 0, last);
+        if (proceduralMaterialParams[base].componentB.w > 0.5) return false;
+    }
+#else
+    if (brushIsProcedural(material)) return false;
 #endif
-    RmDisplacement d = rmDisplacementParams(material);
-    return d.enabled && !d.legacy && d.pattern > 0 &&
-           d.operation != RM_SECONDARY_DISPLACE &&
-           d.operation != RM_SECONDARY_UNION;
+    const Material mRaw = materials[brushBaseIndex(material)];
+    const MaterialMappingNamed map = materialMappingNamed(mRaw);
+    const MaterialDisplacementNamed disp = materialDisplacementNamed(mRaw);
+    const MaterialPatternNamed pat = materialPatternNamed(mRaw);
+    if (!rmNewDisplacementConfigured(map, disp, pat)) return false;
+    const int pattern = clamp(pat.displacementPattern, 0, RM_PATTERN_COUNT - 1);
+    if (pattern <= 0) return false;
+    const int operation = clamp(pat.displacementPatternOperation, 0, 3);
+    return rmPatternDisplacementEnabled(pat, disp) &&
+           operation != RM_SECONDARY_DISPLACE &&
+           operation != RM_SECONDARY_UNION;
 }
 
 float rmDisplacementBound(int material) {

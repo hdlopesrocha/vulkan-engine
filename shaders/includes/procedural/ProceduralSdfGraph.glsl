@@ -30,7 +30,6 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
                                          float qPixel) {
     ProcGraphValue zero;
     zero.sd = 1.0;
-    zero.mask = 0.0;
     zero.height = 0.5;
     vec4 zeroAlbedo;
     vec4 zeroResponse;
@@ -44,7 +43,6 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
     zero.albedo = zeroAlbedo.rgb;
     zero.roughness = zeroAlbedo.w;
     zero.metallic = zeroResponse.x;
-    zero.wetness = zeroResponse.y;
     zero.ao = zeroResponse.w;
     zero.water = 0.0;
     zero.wet = 0.0;
@@ -75,7 +73,17 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
         const uint op = node.code.x;
         const uint inA = min(node.code.z, uint(PROC_GRAPH_MAX_NODES - 1));
         const uint inB = min(node.code.w, uint(PROC_GRAPH_MAX_NODES - 1));
-        const uint mat = min(node.meta.x, 5u);
+        const uint matSlot = min(node.meta.x, 5u);
+        const uint mat = matSlot;
+        vec4 nodeMatAlbedo;
+        vec4 nodeMatResponse;
+        if (useEntryGraphs) {
+            nodeMatAlbedo = proceduralLab.entryGraphs[graphIndex].materials[matSlot].albedo;
+            nodeMatResponse = proceduralLab.entryGraphs[graphIndex].materials[matSlot].response;
+        } else {
+            nodeMatAlbedo = proceduralLab.definitionGraphs[graphIndex].materials[matSlot].albedo;
+            nodeMatResponse = proceduralLab.definitionGraphs[graphIndex].materials[matSlot].response;
+        }
         const float nodeSeed = float(node.meta.z % 9973u) * 0.137 +
                                float(node.paramsB.w) * 13.0 +
                                float(paramsSeed % 9973u) * 0.731;
@@ -117,7 +125,7 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
             vals[i].sd = sd;
             vals[i].mask = 1.0;
 #else
-            vals[i] = procGraphMaterialValue(useEntryGraphs, graphIndex, mat, sd);
+            vals[i] = procGraphMaterialValueFrom(nodeMatAlbedo, nodeMatResponse, matSlot, sd);
 #endif
             continue;
         }
@@ -206,7 +214,7 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
             vals[i] = base;
 #else
             if (node.code.z == PROC_GRAPH_NO_INPUT || inA >= uint(i))
-                base = procGraphMaterialValue(useEntryGraphs, graphIndex, mat, node.paramsA.w * n);
+                base = procGraphMaterialValueFrom(nodeMatAlbedo, nodeMatResponse, matSlot, node.paramsA.w * n);
             else
                 base.sd += node.paramsA.w * n;
             base.height = clamp(base.height + n * min(node.paramsA.w * 4.0, 0.35),
@@ -236,40 +244,32 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
                 a.sd = max(a.sd, -b.sd);
             else
                 a.sd = procOpSmoothSubtraction(a.sd, b.sd, k);
-            a.mask = max(a.mask, b.mask);
             vals[i] = a;
 #else
+            float t = 0.0;
+            float sdOut = a.sd;
             if (op == PROC_GRAPH_OP_CSG_UNION) {
-                const float t = (b.sd < a.sd) ? 1.0 : 0.0;
-                ProcGraphValue r = procGraphBlendValue(a, b, t);
-                r.sd = min(a.sd, b.sd);
-                r.mask = max(a.mask, b.mask);
-                vals[i] = r;
+                t = (b.sd < a.sd) ? 1.0 : 0.0;
+                sdOut = min(a.sd, b.sd);
             } else if (op == PROC_GRAPH_OP_CSG_SMOOTH_UNION ||
                        op == PROC_GRAPH_OP_CSG_MATERIAL_UNION) {
-                const float t = smoothstep(-k, k, a.sd - b.sd);
-                ProcGraphValue r = procGraphBlendValue(a, b, t);
-                r.sd = procOpSmoothUnion(a.sd, b.sd, k);
-                r.mask = max(a.mask, b.mask);
-                vals[i] = r;
+                t = smoothstep(-k, k, a.sd - b.sd);
+                sdOut = procOpSmoothUnion(a.sd, b.sd, k);
             } else if (op == PROC_GRAPH_OP_CSG_INTERSECTION ||
                        op == PROC_GRAPH_OP_CSG_SMOOTH_INTERSECTION) {
-                const float t = smoothstep(-k, k, b.sd - a.sd);
-                ProcGraphValue r = procGraphBlendValue(a, b, t);
-                r.sd = (op == PROC_GRAPH_OP_CSG_INTERSECTION)
-                           ? max(a.sd, b.sd)
-                           : procOpSmoothIntersection(a.sd, b.sd, k);
-                r.mask = min(a.mask, b.mask);
-                vals[i] = r;
+                t = smoothstep(-k, k, b.sd - a.sd);
+                sdOut = (op == PROC_GRAPH_OP_CSG_INTERSECTION)
+                            ? max(a.sd, b.sd)
+                            : procOpSmoothIntersection(a.sd, b.sd, k);
             } else {
-                const float t = smoothstep(-k, k, -b.sd - a.sd);
-                ProcGraphValue r = procGraphBlendValue(a, b, t);
-                r.sd = (op == PROC_GRAPH_OP_CSG_SUBTRACTION)
-                           ? max(a.sd, -b.sd)
-                           : procOpSmoothSubtraction(a.sd, b.sd, k);
-                r.mask = a.mask;
-                vals[i] = r;
+                t = smoothstep(-k, k, -b.sd - a.sd);
+                sdOut = (op == PROC_GRAPH_OP_CSG_SUBTRACTION)
+                            ? max(a.sd, -b.sd)
+                            : procOpSmoothSubtraction(a.sd, b.sd, k);
             }
+            ProcGraphValue r = procGraphBlendValue(a, b, t);
+            r.sd = sdOut;
+            vals[i] = r;
 #endif
             continue;
         }
@@ -311,6 +311,21 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
             const vec3 f3 = vec3(max(1.0, floor(freq + 0.5)),
                                  max(1.0, floor(freq * 1.35 + 0.5)),
                                  max(1.0, floor(freq * 0.75 + 0.5)));
+            // One Voronoi call site for every realism operator that needs it.
+            ProcVoronoi3 vo;
+            vo.f1 = 0.0; vo.f2 = 0.0; vo.edge = 0.0; vo.hash = 0.0;
+            vo.cell = vec3(0.0);
+            if (op == PROC_GRAPH_OP_REALISM_CRACKS ||
+                op == PROC_GRAPH_OP_REALISM_INCLUSIONS ||
+                op == PROC_GRAPH_OP_REALISM_LAVA ||
+                op == PROC_GRAPH_OP_REALISM_MANUFACTURING ||
+                op == PROC_GRAPH_OP_REALISM_MINERAL) {
+                const float jit = op == PROC_GRAPH_OP_REALISM_INCLUSIONS
+                    ? min(0.85, node.paramsB.x + 0.25)
+                    : (op == PROC_GRAPH_OP_REALISM_MANUFACTURING ? 0.3
+                       : (op == PROC_GRAPH_OP_REALISM_MINERAL ? 0.5 : 0.55));
+                vo = procTileVoronoi3(q * f3, f3, jit, nodeSeed);
+            }
             const float fbm = 0.5 + 0.5 * graphNoise[0];
             const float grain = 0.5 + 0.5 * graphNoise[1];
             if (op == PROC_GRAPH_OP_REALISM_WEATHERING) {
@@ -349,7 +364,7 @@ ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
         }
         if (op == PROC_GRAPH_OP_MATERIAL_TINT) {
             ProcGraphValue v = (inA < uint(i)) ? vals[inA] : zero;
-            procGraphApplyMaterialTint(v, useEntryGraphs, graphIndex, mat,
+            procGraphApplyMaterialTint(v, nodeMatAlbedo, nodeMatResponse, matSlot,
                                        node.paramsA.x, node.paramsA.y,
                                        graphNoise[0]);
             vals[i] = v;
@@ -425,6 +440,11 @@ float procGraphEvaluateGeometrySdf(bool useEntryGraphs, int graphIndex,
         const uint op = code.x;
         const uint inA = min(code.z, uint(PROC_GRAPH_MAX_NODES - 1));
         const uint inB = min(code.w, uint(PROC_GRAPH_MAX_NODES - 1));
+        const vec4 nodePa = procGraphNodeParamsA(useEntryGraphs, graphIndex, uint(i));
+        const vec4 nodePb = procGraphNodeParamsB(useEntryGraphs, graphIndex, uint(i));
+        const float nodeSeed =
+            float(procGraphNodeMetaZ(useEntryGraphs, graphIndex, uint(i)) % 9973u) * 0.137 +
+            float(nodePb.w) * 13.0 + seedBase;
 
         if (op == PROC_GRAPH_OP_RESET_DOMAIN) {
             dom = procGraphResetDomain();
@@ -433,29 +453,21 @@ float procGraphEvaluateGeometrySdf(bool useEntryGraphs, int graphIndex,
             continue;
         }
         if (op == PROC_GRAPH_OP_TRANSFORM) {
-            const vec4 pa = procGraphNodeParamsA(useEntryGraphs, graphIndex, uint(i));
-            const vec4 pb = procGraphNodeParamsB(useEntryGraphs, graphIndex, uint(i));
-            const float nodeSeed = float(procGraphNodeMetaZ(useEntryGraphs, graphIndex, uint(i)) % 9973u) * 0.137 +
-                                   float(pb.w) * 13.0 + seedBase;
-            dom.offset += pa.xyz;
-            dom.rotation += pb.xyz;
-            dom.scale = clamp(pa.w, 0.05, 8.0);
-            dom.warp = clamp(pb.w, 0.0, 4.0);
+            dom.offset += nodePa.xyz;
+            dom.rotation += nodePb.xyz;
+            dom.scale = clamp(nodePa.w, 0.05, 8.0);
+            dom.warp = clamp(nodePb.w, 0.0, 4.0);
             dom.seed = nodeSeed;
             haveLocal = false;
             vals[i] = 1.0;
             continue;
         }
         if (op == PROC_GRAPH_OP_REPEAT || op == PROC_GRAPH_OP_INSTANCE) {
-            const vec4 pa = procGraphNodeParamsA(useEntryGraphs, graphIndex, uint(i));
-            const vec4 pb = procGraphNodeParamsB(useEntryGraphs, graphIndex, uint(i));
-            const float nodeSeed = float(procGraphNodeMetaZ(useEntryGraphs, graphIndex, uint(i)) % 9973u) * 0.137 +
-                                   float(pb.w) * 13.0 + seedBase;
-            dom.repeat = clamp(floor(pa.xyz + 0.5), vec3(1.0), vec3(32.0));
-            dom.jitter = clamp(pa.w, 0.0, 1.0);
-            dom.mode = clamp(pb.y, 0.0, 3.0);
-            dom.phase = pb.z;
-            dom.seed = nodeSeed + pb.x * 7.0;
+            dom.repeat = clamp(floor(nodePa.xyz + 0.5), vec3(1.0), vec3(32.0));
+            dom.jitter = clamp(nodePa.w, 0.0, 1.0);
+            dom.mode = clamp(nodePb.y, 0.0, 3.0);
+            dom.phase = nodePb.z;
+            dom.seed = nodeSeed + nodePb.x * 7.0;
             haveLocal = false;
             vals[i] = 1.0;
             continue;
@@ -465,14 +477,10 @@ float procGraphEvaluateGeometrySdf(bool useEntryGraphs, int graphIndex,
                 cachedLocal = procGraphLocalPoint(dom, q, cachedCellHash);
                 haveLocal = true;
             }
-            const vec4 pa = procGraphNodeParamsA(useEntryGraphs, graphIndex, uint(i));
-            const vec4 pb = procGraphNodeParamsB(useEntryGraphs, graphIndex, uint(i));
-            const float nodeSeed = float(procGraphNodeMetaZ(useEntryGraphs, graphIndex, uint(i)) % 9973u) * 0.137 +
-                                   float(pb.w) * 13.0 + seedBase;
             const float maxRepeat = max(dom.repeat.x,
                                         max(dom.repeat.y, dom.repeat.z));
             const float s = max(abs(dom.scale), 0.05) / max(maxRepeat, 1.0);
-            vals[i] = procGraphPrimitive(op, cachedLocal, pa, pb,
+            vals[i] = procGraphPrimitive(op, cachedLocal, nodePa, nodePb,
                                          cachedCellHash + nodeSeed) * s;
             continue;
         }
@@ -492,25 +500,17 @@ float procGraphEvaluateGeometrySdf(bool useEntryGraphs, int graphIndex,
         float nodeWidth = 0.0;
         float nodeSeedValue = 0.0;
         if (op >= PROC_GRAPH_OP_NOISE_PERLIN && op <= PROC_GRAPH_OP_NOISE_WAVE) {
-            const vec4 pa = procGraphNodeParamsA(useEntryGraphs, graphIndex, uint(i));
-            const vec4 pb = procGraphNodeParamsB(useEntryGraphs, graphIndex, uint(i));
-            const float nodeSeed = float(procGraphNodeMetaZ(useEntryGraphs, graphIndex, uint(i)) % 9973u) * 0.137 +
-                                   float(pb.w) * 13.0 + seedBase;
             needsNoise = true;
             noiseOp = op;
-            noiseFreq = pa.xyz;
-            noiseOct = pb.x;
-            noiseJitter = pb.y;
+            noiseFreq = nodePa.xyz;
+            noiseOct = nodePb.x;
+            noiseJitter = nodePb.y;
             noiseSeed = nodeSeed;
-            nodeAmplitude = pa.w;
+            nodeAmplitude = nodePa.w;
         } else if (op >= PROC_GRAPH_OP_DISPLACE && op <= PROC_GRAPH_OP_EROSION) {
-            const vec4 pa = procGraphNodeParamsA(useEntryGraphs, graphIndex, uint(i));
-            const vec4 pb = procGraphNodeParamsB(useEntryGraphs, graphIndex, uint(i));
-            const float nodeSeed = float(procGraphNodeMetaZ(useEntryGraphs, graphIndex, uint(i)) % 9973u) * 0.137 +
-                                   float(pb.w) * 13.0 + seedBase;
-            nodeStrength = pa.x;
-            nodeFreq = max(pa.y, 1.0);
-            nodeWidth = pa.z;
+            nodeStrength = nodePa.x;
+            nodeFreq = max(nodePa.y, 1.0);
+            nodeWidth = nodePa.z;
             nodeSeedValue = nodeSeed;
             if (op == PROC_GRAPH_OP_DISPLACE ||
                 op == PROC_GRAPH_OP_TERRACE ||
@@ -525,10 +525,34 @@ float procGraphEvaluateGeometrySdf(bool useEntryGraphs, int graphIndex,
                 noiseSeed = nodeSeed + (op == PROC_GRAPH_OP_EROSION ? 11.0 : 0.0);
             }
         }
+        // A node is either a noise node or a structural displacement node,
+        // so every Voronoi request shares one static procTileVoronoi3 call
+        // site in this evaluator (noise Worley/Voronoi or fracture cracks).
+        const bool voNoise = needsNoise &&
+            (noiseOp == PROC_GRAPH_OP_NOISE_WORLEY ||
+             noiseOp == PROC_GRAPH_OP_NOISE_VORONOI);
+        const bool voFracture = op == PROC_GRAPH_OP_FRACTURE;
+        ProcVoronoi3 geomVo;
+        geomVo.f1 = 0.0; geomVo.f2 = 0.0; geomVo.edge = 0.0;
+        geomVo.hash = 0.0; geomVo.cell = vec3(0.0);
+        if (voNoise || voFracture) {
+            const vec3 voF3 = vec3(max(1.0, floor(nodeFreq + 0.5)),
+                                   max(1.0, floor(nodeFreq * 1.6 + 0.5)),
+                                   max(1.0, floor(nodeFreq * 0.7 + 0.5)));
+            const vec3 vPeriod = voNoise
+                ? max(floor(noiseFreq + 0.5), vec3(1.0)) : voF3;
+            const vec3 vQ = q * vPeriod;
+            const float vJitter = voNoise ? clamp(noiseJitter, 0.0, 1.0) : 0.55;
+            const float vSeed = voNoise ? noiseSeed : nodeSeed;
+            geomVo = procTileVoronoi3(vQ, vPeriod, vJitter, vSeed);
+        }
         float graphNoise = 0.0;
         if (needsNoise) {
-            graphNoise = procGraphTileNoise(noiseOp, q, noiseFreq, noiseOct,
-                                            noiseJitter, noiseSeed);
+            if (voNoise)
+                graphNoise = procGraphWorleyNoiseFromVoronoi(noiseOp, geomVo);
+            else
+                graphNoise = procGraphTileNoiseNonVoronoi(
+                    noiseOp, q, noiseFreq, noiseOct, noiseJitter, noiseSeed);
         }
         if (op >= PROC_GRAPH_OP_NOISE_PERLIN && op <= PROC_GRAPH_OP_NOISE_WAVE) {
             const float base = (code.z != PROC_GRAPH_NO_INPUT && inA < uint(i))
@@ -540,7 +564,7 @@ float procGraphEvaluateGeometrySdf(bool useEntryGraphs, int graphIndex,
             op <= PROC_GRAPH_OP_CSG_MATERIAL_UNION) {
             float a = (inA < uint(i)) ? vals[inA] : 1.0;
             const float b = (inB < uint(i)) ? vals[inB] : 1.0;
-            const float k = max(procGraphNodeParamsA(useEntryGraphs, graphIndex, uint(i)).x, 1.0e-4);
+            const float k = max(nodePa.x, 1.0e-4);
             if (op == PROC_GRAPH_OP_CSG_UNION)
                 a = min(a, b);
             else if (op == PROC_GRAPH_OP_CSG_SMOOTH_UNION ||
@@ -558,9 +582,16 @@ float procGraphEvaluateGeometrySdf(bool useEntryGraphs, int graphIndex,
             continue;
         }
         if (op >= PROC_GRAPH_OP_DISPLACE && op <= PROC_GRAPH_OP_EROSION) {
-            const float delta = procGraphDisplacementDelta(
-                op, q, graphNoise, nodeStrength, nodeFreq, nodeWidth,
-                nodeSeedValue);
+            float delta;
+            if (op == PROC_GRAPH_OP_FRACTURE) {
+                const float crack = 1.0 - smoothstep(
+                    0.0, max(nodeWidth, 0.02), geomVo.edge);
+                delta = crack * nodeStrength * 0.075;
+            } else {
+                delta = procGraphDisplacementDeltaNonFracture(
+                    op, q, graphNoise, nodeStrength, nodeFreq, nodeWidth,
+                    nodeSeedValue);
+            }
             vals[i] = ((inA < uint(i)) ? vals[inA] : 1.0) + delta;
             continue;
         }

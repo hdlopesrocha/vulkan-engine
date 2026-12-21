@@ -30,12 +30,104 @@ float rmIndirectDistance(uint node, vec3 p, out float lipBound) {
     return rmTrilinearSdf(sdf, rmNodeMin(node), rmNodeSize(node), p);
 }
 
+// True when the compact indirect/continuation trace must evaluate the
+// canonical combined field instead of the base-only trilinear/compressed path:
+// any legacy/material displacement, secondary-SDF CSG, procedural CSG or
+// SurfaceShift, Graph-driven geometry, geometric SurfaceEffect layer, or snow.
+// The definition is shared with primary/shadow/AO/water paths through
+// rmFieldExLip(); compact execution may use a smaller step budget but never a
+// different geometric surface.
+bool rmIndirectGeometryAware(int material) {
+#if defined(OCTREE_NO_LEGACY_PROCEDURAL) && !defined(OCTREE_NO_PROCEDURAL_SDF) && \
+    !defined(OCTREE_PROCEDURAL_GEOMETRY_ONLY)
+    // RADV/Rembrandt ACO segfaults in the full procedural solid-shading
+    // variant once this branch inlines the canonical combined field next to
+    // the procedural and Surface Effects Graph geometry call sites. Keep the
+    // flat shading variant on the canonical combined field; the procedural
+    // variant uses the historical compact base-field approximation for GI and
+    // transparent continuation (reported in the unified-surface notes).
+    return false;
+#else
+    if (!brushIsValid(material)) return false;
+    if (snowActive()) return true;
+    if (rmDisplacementActive(material)) return true;
+    if (rmSecondaryCsgActive(material)) return true;
+    if (rmProceduralCsgActive(material)) return true;
+    if (seMaterialGeometryActive(material)) return true;
+    return false;
+#endif
+}
+
+// Canonical compact field for indirect/continuation rays. Calls the same
+// rmFieldExLip() wrapper used by primary, shadow, AO and water-lobe marches;
+// finite guards keep invalid procedural results from causing unsafe steps.
+float rmIndirectGeoField(uint node, int material, vec3 p,
+                         out float lip, out float clearance) {
+    if (!rmIndirectGeometryAware(material)) {
+        float baseLip = 1.0;
+        float baseD = rmIndirectDistance(node, p, baseLip);
+        if (isnan(baseD) || isinf(baseD)) baseD = 1.0;
+        lip = max(baseLip, 1.0e-4);
+        clearance = abs(baseD);
+        return baseD;
+    }
+    const SurfaceGeometryResult r = rmEvaluateSurfaceGeometry(
+        node, p, material, false, SURF_GEO_SNOW | SURF_GEO_EFFECTS |
+                                  SURF_GEO_PROCEDURAL | SURF_GEO_GRAPH |
+                                  SURF_GEO_PATTERN_CSG | SURF_GEO_DISPLACEMENT);
+    float f = r.field;
+    float lipV = r.lip;
+    float clearV = r.clearance;
+    if (!r.valid || isnan(f) || isinf(f)) {
+        // Invalid combined result: fall back conservatively to the base field
+        // with a safe step bound rather than accepting or skipping geometry.
+        float baseLip = 1.0;
+        f = rmIndirectDistance(node, p, baseLip);
+        if (isnan(f) || isinf(f)) f = 1.0;
+        lip = max(baseLip, 1.0);
+        clearance = abs(f);
+        return f;
+    }
+    lip = max(lipV, 1.0e-4);
+    clearance = max(clearV, 0.0);
+    return f;
+}
+
+vec3 rmIndirectGeoNormal(uint node, int material, vec3 p, float eps) {
+    const vec3 kTetra[4] = vec3[4](
+        vec3( 0.57735026919,  0.57735026919,  0.57735026919),
+        vec3( 0.57735026919, -0.57735026919, -0.57735026919),
+        vec3(-0.57735026919,  0.57735026919, -0.57735026919),
+        vec3(-0.57735026919, -0.57735026919,  0.57735026919));
+    const vec3 mn = rmNodeMin(node);
+    const vec3 cellMax = mn + vec3(rmNodeSize(node));
+    const vec3 dFace = min(p - mn, cellMax - p);
+    const float faceDist = max(min(min(dFace.x, dFace.y), dFace.z), 0.0);
+    const float h = max(min(eps, faceDist * 0.5), 1.0e-6);
+    vec3 grad = vec3(0.0);
+    for (int i = 0; i < 4; ++i) {
+        float lipDummy, clearDummy;
+        const float fi = rmIndirectGeoField(node, material,
+                                            p + kTetra[i] * h,
+                                            lipDummy, clearDummy);
+        if (rmIsFinite(fi)) grad += fi * kTetra[i];
+    }
+    grad *= 3.0 / (4.0 * h);
+    const float gl = dot(grad, grad);
+    if (!(gl > 1.0e-12) || isnan(gl) || isinf(gl)) return rmNodeNormal(node, p);
+    return normalize(grad);
+}
+
 // Short nearest-hit compact trace across the visible layer roots. Returns the
 // hit in `hitPos`/`hitNode`/`hitRoot`/`hitNormal`; `maxDistance` bounds every
 // step. `includeWaterRoots` selects the primary continuation (solid + water)
 // instead of the GI solid-only trace. The mandatory rvmTestRay() predicate is
 // preserved on both paths, including its primary-space depth/state semantics
 // via `rayClass == RV_CLASS_PRIMARY` and `tStart`.
+// Geometry-aware branch: when the current material has geometric field
+// modifications, evaluate the same rmFieldExLip()/rmHitAllowed() contract as
+// the primary, shadow, AO and water-secondary paths with one bounded call
+// site; all other materials continue on the compact trilinear/compressed path.
 bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
                         float visibilityWeight, uint rayClass, float tStart,
                         bool acceptStartHits, bool includeWaterRoots,
@@ -131,14 +223,32 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
             }
             if (node == RM_INVALID_NODE) break;
             lastNode = node;
-            float indirectLip;
-            float d = rmIndirectDistance(node, p, indirectLip);
-            if (isnan(d)) d = 1.0;
+            const int material = rmCachedBrush(node);
+            const bool geoAware = !waterRoot && rmIndirectGeometryAware(material);
+            float indirectLip = 1.0;
+            float d;
+            float geoLip = 1.0;
+            float geoClearance = 0.0;
+            float nudge = 1.0e-7 * max(1.0, abs(t));
+            if (geoAware) {
+                d = rmIndirectGeoField(node, material, p, geoLip, geoClearance);
+                if (isnan(d)) {
+                    d = 1.0;
+                    geoLip = 1.0;
+                    geoClearance = 0.0;
+                }
+            } else {
+                d = rmIndirectDistance(node, p, indirectLip);
+                if (isnan(d)) d = 1.0;
+            }
             float cell = max(rmNodeSize(node), 1.0e-4);
             float eps = max(cell * 2.0e-3, 1.0e-4);
-            // Conservative trilinear step: |grad| <= declared node/compressed lip.
-            float triStep = RM_STEP_ETA * abs(d) /
-                            max(indirectLip, 1.0e-6);
+            // Conservative step: full clearance/Lipschitz metadata for the
+            // geometry-aware combined field, or the trilinear node bound.
+            float triStep = geoAware
+                ? RM_STEP_ETA * max(geoClearance, 0.0) / max(geoLip, 1.0e-6)
+                : RM_STEP_ETA * abs(d) / max(indirectLip, 1.0e-6);
+            triStep = max(triStep, nudge);
             if (d <= eps) {
                 if (outside) {
                     vec3 n = rmNodeNormal(node, p);
@@ -149,6 +259,12 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
                         // the near-vertical NormalBrush volume sides.
                         float nl = length(n);
                         accept = nl > 1.0e-12 && abs(n.y / nl) > 1.0e-3;
+                    } else if (geoAware) {
+                        // Front crossing is accepted here by definition; use
+                        // the compact combined-field gradient directly.
+                        float normalEps = clamp(rmPixelWorldSize(t) * 0.5,
+                                               cell * 2.0e-4, cell * 0.05);
+                        n = rmIndirectGeoNormal(node, material, p, normalEps);
                     }
                     if (accept) {
                         hitPos = p;
@@ -159,20 +275,20 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
                         found = true;
                         break;
                     }
-                    // Rejected water volume side: treat it as a non-surface
-                    // and walk the volume interior instead of re-accepting the
-                    // same wall on the next step.
+                    // Rejected surface (water side / back-facing geometric
+                    // crossing): walk the interior and require a fresh front
+                    // crossing instead of re-accepting the same point.
                     outside = false;
-                    t += max(triStep, 1.0e-7 * max(1.0, abs(t)));
+                    t += triStep;
                     continue;
                 }
                 // Starting behind a transparent surface: step through the
-                // solid interior with the conservative absolute-field bound
-                // until it emerges, then require a fresh crossing.
-                t += max(triStep, 1.0e-7 * max(1.0, abs(t)));
+                // solid interior with the conservative clearance bound until
+                // it emerges, then require a fresh crossing.
+                t += triStep;
             } else {
                 outside = true;
-                t += max(triStep, 1.0e-7 * max(1.0, abs(t)));
+                t += triStep;
             }
         }
     }

@@ -156,8 +156,8 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
             cornerMix[ci] = evaluateCornerMix(
                 cornerBrush[ci], cornerUvX[ci], cornerUvY[ci], cornerUvZ[ci],
                 cornerMw[ci], mappingUsesTriplanar(cornerType[ci]),
-                fragPosWorldNotDisplaced, geomN, N, sampleNormals,
-                cornerScale[ci]);
+                fragPosWorldNotDisplaced, fragPosWorld, geomN, N,
+                sampleNormals, cornerScale[ci]);
         }
     }
     CornerMix c0 = cornerMix[0];
@@ -189,6 +189,8 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     float ambientOcclusion = clamp(c0.ao * w.x + c1.ao * w.y + c2.ao * w.z, 0.0, 1.0);
     float metallicValue = clamp(c0.metallic * w.x + c1.metallic * w.y +
                                 c2.metallic * w.z, 0.0, 1.0);
+    vec3 emissiveValue = c0.emissive * w.x + c1.emissive * w.y + c2.emissive * w.z;
+    float composedHeight = c0.height * w.x + c1.height * w.y + c2.height * w.z;
     // Displacement-aware SDF occlusion supplied by the octree raymarch
     // (fragSdfAO is declared by OctreeRaymarch.frag; the raster path leaves it
     // at 1). It only affects the ambient term through the material AO gate
@@ -549,6 +551,71 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // noise/displacement/thickness/absorption/caustics/depth/compose) fall
     // through to normal shading here; 0 = normal render.
     int debugMode = ubo.debugMode;
+    if (debugMode >= DEBUG_MODE_SURFACE_EFFECT_STACK &&
+        debugMode <= DEBUG_MODE_SURFACE_EFFECT_RAY_CONSISTENCY) {
+        vec3 seCol = vec3(0.0);
+        if (debugMode == DEBUG_MODE_SURFACE_EFFECT_STACK) {
+            float layerActive = clamp(gSeActiveLayerCount / 8.0, 0.0, 1.0);
+            float layerEval = clamp(gSeEvaluatedLayerCount / 8.0, 0.0, 1.0);
+            float geo = fragDisplacementBound > 0.0 ? 1.0 : 0.0;
+            seCol = vec3(layerActive, layerEval, geo);
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_LAYER_MASK ||
+                   debugMode == DEBUG_MODE_SURFACE_EFFECT_COVERAGE) {
+            seCol = vec3(clamp(gSeLastCoverage, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_MASK_DISTANCE) {
+            float d = clamp(0.5 + 0.5 * gSeLastMaskDistance, 0.0, 1.0);
+            seCol = vec3(d, 1.0 - d, 0.25);
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_SCRATCH) {
+            seCol = vec3(clamp(gSeScratchField, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_EROSION) {
+            seCol = vec3(clamp(gSeErosionField, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_CRACKS) {
+            seCol = vec3(clamp(gSeCrackField, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_POLISH) {
+            seCol = vec3(clamp(gSePolishMask, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_ADDITIONAL_MATERIAL) {
+            seCol = clamp(gSeAdditionalAlbedo * max(gSeAdditionalWeight, 0.15),
+                          0.0, 1.0);
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_ALBEDO) {
+            seCol = clamp(albedoColor, 0.0, 1.0);
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_NORMAL) {
+            seCol = normalize(worldNormal) * 0.5 + 0.5;
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_ROUGHNESS) {
+            seCol = vec3(clamp(roughnessValue, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_HEIGHT) {
+            seCol = vec3(clamp(0.5 + composedHeight * 8.0, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_AO) {
+            seCol = vec3(clamp(ambientOcclusion, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_LOD) {
+            float evalRatio = gSeActiveLayerCount > 0.0
+                ? clamp(gSeEvaluatedLayerCount / gSeActiveLayerCount, 0.0, 1.0)
+                : 0.0;
+            seCol = vec3(evalRatio, clamp(gSeLastCoverage, 0.0, 1.0),
+                         clamp(gSeActiveLayerCount / 8.0, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_GEOMETRIC_DISPLACEMENT) {
+            float b = clamp(fragDisplacementBound * 20.0, 0.0, 1.0);
+            seCol = vec3(b, b > 0.001 ? 1.0 : 0.0,
+                         clamp(fragShadowBias * 100.0, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_COMBINED_FIELD) {
+            float b = clamp(fragDisplacementBound * 20.0, 0.0, 1.0);
+            seCol = vec3(b, clamp(fragSdfAO, 0.0, 1.0),
+                         clamp(1.0 - fragSdfAO, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_LIPSCHITZ ||
+                   debugMode == DEBUG_MODE_SURFACE_EFFECT_CLEARANCE) {
+            seCol = vec3(clamp(fragDisplacementBound * 10.0, 0.0, 1.0),
+                         clamp(fragSdfAO, 0.0, 1.0),
+                         clamp(fragShadowBias * 80.0, 0.0, 1.0));
+        } else if (debugMode == DEBUG_MODE_SURFACE_EFFECT_RAY_CONSISTENCY) {
+            float evalRatio = gSeActiveLayerCount > 0.0
+                ? clamp(gSeEvaluatedLayerCount / gSeActiveLayerCount, 0.0, 1.0)
+                : 0.0;
+            seCol = vec3(evalRatio,
+                         fragDisplacementBound > 0.0 ? 1.0 : 0.0,
+                         clamp(fragSdfAO, 0.0, 1.0));
+        }
+        outColor = vec4(seCol, 1.0);
+        return;
+    }
     // Procedural Texture Lab preview modes. All values come from the same
     // shader-side composition evaluator used by the final render.
     if (debugMode == DEBUG_MODE_LAB_METALLIC) {
@@ -1181,8 +1248,8 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         const float ws = proc3WorldScale(fragUVScale0, 1.0);
         const vec3 qd = fragPosWorldNotDisplaced * ws;
         const float tileWorld = 1.0 / max(ws, 1.0e-6);
-        const Proc3Fields df = proc3FamilyFields(pp, qd);
-        const Proc3Sample ds = proc3EvaluateFieldsLod(pp, df, qd, 0.0);
+        const int dbgBase = clamp(brushBaseIndex(dbgBrush), 0, 112);
+        const uint dbgSeed = proceduralMaterialParams[dbgBase].header.w;
         const float rows = max(1.0, floor(pp.shapeA.x + 0.5));
         const float aspect = clamp(pp.shapeA.y, 0.2, 4.0);
         const vec3 counts = vec3(max(2.0, floor(rows * max(aspect, 0.5) + 0.5)),
@@ -1196,6 +1263,70 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         const float ch = procSdfHash3(mod(cellId, counts), float(pp.header.w % 100000u));
         const vec3 cellColor = vec3(ch, fract(ch * 7.13 + 0.17),
                                     fract(ch * 13.7 + 0.41));
+        Proc3Fields df;
+        Proc3Sample ds;
+#ifdef OCTREE_NO_LEGACY_PROCEDURAL
+        if (!surfGraphPresent(false, dbgBase)) {
+            outColor = vec4(0.05, 0.05, 0.07, 1.0);
+            return;
+        }
+        // Diagnostics need the structural field; all sample queries for the
+        // SDF views share one geometry-evaluator call site.
+        const bool dbgShadow = debugMode == DEBUG_MODE_SDF_SHADOW_CONSISTENCY;
+        const bool dbgSeam = debugMode == DEBUG_MODE_SDF_SEAM;
+        const int dbgSampleCount = dbgShadow ? 1 : (dbgSeam ? 2 : 0);
+        vec3 dbgLd = vec3(0.0);
+        float dbgEps = 0.0;
+        vec3 dbgQs[2] = vec3[2](vec3(0.0), vec3(0.0));
+        if (dbgShadow) {
+            dbgLd = normalize(-ubo.lightDirection);
+            dbgQs[0] = qd + dbgLd * (0.02 * max(ws, 1.0e-6));
+        } else if (dbgSeam) {
+            dbgEps = 0.04 / max(counts.x, 1.0);
+            const float sgn = cf.x < 0.5 ? -1.0 : 1.0;
+            dbgQs[0] = qd + vec3(sgn * dbgEps, 0.0, 0.0);
+            dbgQs[1] = qd - vec3(sgn * dbgEps, 0.0, 0.0);
+        }
+        float dbgSamples[3] = float[3](0.0, 0.0, 0.0);
+        for (int si = 0; si <= dbgSampleCount; ++si) {
+            const vec3 sq = si == 0 ? qd : dbgQs[si - 1];
+            dbgSamples[si] = procGraphEvaluateSdf(false, dbgBase, dbgSeed, sq);
+        }
+        const float dbgSd = dbgSamples[0];
+        ProcGraphSample gdbg;
+        gdbg.sd = dbgSd;
+        gdbg.validity = 1.0;
+        gdbg.albedo = vec3(0.5);
+        gdbg.roughness = 0.7;
+        gdbg.metallic = 0.0;
+        gdbg.ao = 1.0;
+        gdbg.water = 0.0;
+        gdbg.wet = 0.0;
+        gdbg.height = 0.5;
+        gdbg.primaryWeight = 1.0;
+        gdbg.secondaryWeight = 0.0;
+        gdbg.jointWeight = 0.0;
+        gdbg.accentWeight = 0.0;
+        ds = procGraphSampleToProc3Convert(gdbg);
+        df.sdSolid = gdbg.sd;
+        df.sdAccent = gdbg.sd;
+        df.sdWater = 1.0;
+        df.accentMask = 0.0;
+        df.gapEstimate = 0.0;
+        df.bump = 0.0;
+        df.cellHash = fract(float(dbgBase) * 0.137 + 0.5);
+        df.macro = 0.0;
+        df.accentBias = 0.0;
+        df.secondaryMix = 0.0;
+        df.jointMask = 0.0;
+        df.strata = 0.0;
+        df.motif = 0.0;
+        df.waterMask = 0.0;
+        df.wetMask = 0.0;
+#else
+        df = proc3FamilyFields(pp, qd);
+        ds = proc3EvaluateFieldsLod(pp, df, qd, 0.0);
+#endif
         if (debugMode == DEBUG_MODE_SDF_DISTANCE) {
             const float d = clamp(ds.relief, -1.0, 1.0);
             const vec3 col = d >= 0.0 ? mix(vec3(0.55), vec3(0.0, 1.0, 0.2), d)
@@ -1237,7 +1368,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
             return;
         }
         if (debugMode == DEBUG_MODE_SDF_LIPSCHITZ) {
-            const float L = proc3LipschitzBound(pp);
+            const float L = max(pp.lipParams.x, 1.0e-4);
             const float t = clamp((L - 1.0) / 1.5, 0.0, 1.0);
             outColor = vec4(mix(vec3(0.05, 0.25, 0.9), vec3(1.0, 0.15, 0.05), t), 1.0);
             return;
@@ -1270,6 +1401,13 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         }
         if (debugMode == DEBUG_MODE_SDF_SHADOW_CONSISTENCY ||
             debugMode == DEBUG_MODE_SDF_SEAM) {
+#ifdef OCTREE_NO_LEGACY_PROCEDURAL
+            const bool shadowCase = dbgShadow;
+            const vec3 ld = dbgLd;
+            const float eps = dbgEps;
+            const float extra0 = dbgSamples[1];
+            const float extra1 = dbgSamples[2];
+#else
             const bool shadowCase =
                 debugMode == DEBUG_MODE_SDF_SHADOW_CONSISTENCY;
             vec3 qs[2] = vec3[2](vec3(0.0), vec3(0.0));
@@ -1293,11 +1431,14 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                 if (si >= sampleCount) break;
                 extra[si] = proc3FamilySd(pp, qs[si]);
             }
+            const float extra0 = extra[0];
+            const float extra1 = extra[1];
+#endif
             if (shadowCase) {
                 // Sample the same combined SDF (+ snow shell) slightly along
                 // the light direction and compare with the hit field.
                 const float f0 = min(df.sdSolid, df.sdAccent);
-                const float f1 = extra[0];
+                const float f1 = extra0;
                 const float diff = abs(f1 - f0);
                 const float snow0 = snowHeight(fragPosWorld, geomN);
                 const float snow1 = snowHeight(fragPosWorld + ld * 0.05, geomN);
@@ -1308,9 +1449,9 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                 // Compare the field on both sides of the nearest X repetition
                 // face.
                 const float invL = pp.lipParams.y > 0.0
-                    ? pp.lipParams.y : 1.0 / proc3LipschitzBound(pp);
-                const float fa = extra[0] * max(tileWorld, 1.0e-6) * invL;
-                const float fb = extra[1] * max(tileWorld, 1.0e-6) * invL;
+                    ? pp.lipParams.y : 1.0 / max(pp.lipParams.x, 1.0e-4);
+                const float fa = extra0 * max(tileWorld, 1.0e-6) * invL;
+                const float fb = extra1 * max(tileWorld, 1.0e-6) * invL;
                 const float jump =
                     abs(fa - fb) / max(eps * ws * 4.0, 1.0e-5);
                 const float err = clamp(jump, 0.0, 1.0);
@@ -1348,7 +1489,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // reflectionStrength=0 → lit color only; =1 → physical Fresnel mirror
     // (~4% at normal incidence, full mirror at grazing angles).
     vec3 litColor = ambient + directDiffuse + directSpecular;
-    vec3 finalColor = mix(litColor, envReflection, envFresnelFactor);
+    vec3 finalColor = mix(litColor, envReflection, envFresnelFactor) + emissiveValue;
 
     // REMOVE mode: smoothly fade between red tint and brush texture at 1Hz
     if (brushRedFade > 0.0) {

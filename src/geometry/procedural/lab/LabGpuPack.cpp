@@ -7,6 +7,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "src/geometry/procedural/ProceduralSdfGraphGpuPack.hpp"
+#include "src/geometry/procedural/ProceduralSdfGraphCompiler.hpp"
 #include "src/geometry/procedural/ProceduralSdfGraphValidation.hpp"
 #include "src/geometry/procedural/ProceduralTextureSettings.hpp"
 #include "src/geometry/procedural/ProceduralTextureSourceMetrics.hpp"
@@ -30,9 +31,12 @@ ProceduralLabGpuTable packProceduralLabGpuTable(
     for (uint32_t base = 0; base < kProceduralTextureBaseCount; ++base) {
         const ProceduralTextureStudioDefinition* def =
             proceduralTextureStudioDefinition(base);
-        if (def)
-            packProceduralSdfGraphGpu(def->graph, base,
-                                      out.definitionGraphs[base]);
+        if (def) {
+            if (!compileProceduralSdfGraphProgram(def->graph, base,
+                                                  out.definitionGraphs[base]))
+                packProceduralSdfGraphGpu(def->graph, base,
+                                          out.definitionGraphs[base]);
+        }
     }
 
     const LabDistributionSettings& d = clean.distribution;
@@ -93,9 +97,12 @@ ProceduralLabGpuTable packProceduralLabGpuTable(
             if (copyProceduralTextureStudioGraph(e.baseMaterial, fallback))
                 graph = &fallback;
         }
-        if (e.graphEnabled && graph)
-            packProceduralSdfGraphGpu(*graph, e.baseMaterial,
-                                      out.entryGraphs[i]);
+        if (e.graphEnabled && graph) {
+            if (!compileProceduralSdfGraphProgram(*graph, e.baseMaterial,
+                                                  out.entryGraphs[i]))
+                packProceduralSdfGraphGpu(*graph, e.baseMaterial,
+                                          out.entryGraphs[i]);
+        }
         else
             out.entryGraphs[i] = ProceduralSdfGraphGpu{};
         // For untouched catalogue graphs keep the existing flat settings
@@ -150,6 +157,9 @@ ProceduralLabGpuTable packProceduralLabGpuTable(
         0.08f + 0.20f * std::clamp(d.domainWarp, 0.0f, 4.0f) +
         0.16f * std::clamp(d.transitionSoftness, 0.0f, 1.0f),
         0.0f, 0.55f);
-    out.biome = glm::vec4(planeHalfSpan, biomeWarp, 0.0f, 0.0f);
+    out.biome = glm::vec4(planeHalfSpan, biomeWarp,
+                          std::isfinite(d.flowTimeSeconds)
+                              ? d.flowTimeSeconds : 0.0f,
+                          0.0f);
     return out;
 }

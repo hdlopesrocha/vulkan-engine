@@ -263,7 +263,6 @@ float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float maxT,
 // shaders define OCTREE_NO_DIFFUSE_GI and compile the whole feature out.
 #ifndef OCTREE_NO_DIFFUSE_GI
 #define SOLID_INDIRECT_DIFFUSE 1
-vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao);
 vec3 fragIndirectAlbedo = vec3(0.0);
 vec3 fragIndirectNormal = vec3(0.0, 1.0, 0.0);
 float fragIndirectAO = 1.0;

@@ -5,6 +5,7 @@
 // parameter resolution, CSG normal, displaced normal). Included after
 // RaymarchPrelude (shared state/includes).
 #include "RaymarchPrelude.glsl"
+#include "SurfaceEffectField.glsl"
 
 // ── True displacement field ("bend the SDF") ───────────────────────────────
 // The displaced surface is the zero set of
@@ -117,8 +118,8 @@ float rmNodeNormalDerivativeBound(uint id, vec3 p) {
 // Every march step uses RM_STEP_ETA * clearance / max(lip,eps), which by the
 // Lipschitz inequality guarantees the ideal field keeps the same sign and
 // cannot cross zero inside the step.
-float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
-                       float extraBand, float extraLip,
+float rmBaseFieldExLipMaterial(uint id, vec3 p, int material, bool waterRoot,
+                               float extraBand, float extraLip,
                        out float base, out float maxDisp, out bool csgField,
                        out float lip, out float clearance, out bool early,
                        out float baseError) {
@@ -148,82 +149,155 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
     if (ubo.debugMode == DEBUG_MODE_ORIGINAL_SDF_SURFACE) return base;
 
 #ifndef OCTREE_NO_PROCEDURAL_SDF
-    // Procedural Texture Lab fast path: read the active composition directly
-    // from the studio table. Avoids materializing the full RmDisplacement /
-    // 288-byte profile records on every field sample and keeps empty-space
-    // early-outs independent of the unrelated global displacement bound.
-    if (proc3IsLabBrush(material)) {
+    bool procPath = false;
+    bool geomShift = false;
+    uint geomSeed = 0u;
+    float matBand = 0.0;
+    float Lmat = LB;
+    float outerBand = 0.0;
+    float tileWorld = 1.0;
+    float invLq = 1.0;
+    const bool labPath = proc3IsLabBrush(material);
+    if (labPath) {
         const float reliefM = proc3BrushReliefMeters(material);
         if (ubo.displacementEnabled == 0u || !proc3BrushEnabled(material) ||
             reliefM <= 1.0e-6)
             return base;
         vec2 uvS = rmNodes[id].hsv1.xy;
-        const float matBand = max(reliefM, 1.0e-4);
+        matBand = max(reliefM, 1.0e-4);
         const float Lshift = procLabGeometryLipschitzWorld(uvS, 1.0);
-        const float Lmat = LB + Lshift;
-        const float outerBand = matBand + extraBand + baseError;
-        const float tol = max(sz * 2.0e-3, 1.0e-4);
+        Lmat = LB + Lshift;
+        outerBand = matBand + extraBand + baseError;
         maxDisp = matBand;
-        if (abs(base) > outerBand + tol) {
-            early = true;
-            csgField = false;
-            lip = Lmat + extraLip;
-            clearance = max(abs(base) - outerBand, 0.0);
-            return base;
-        }
-        float shiftWorld;
-        float rawSd;
-        procProceduralBrushGeometry(material, 0u, p, uvS, 1.0, matBand, true,
-                                    false, shiftWorld, rawSd);
-        float f = base - shiftWorld;
-        lip = Lmat;
-        clearance = max(abs(f) - baseError, 0.0);
-        csgField = false;
-        return f;
-    }
+        geomShift = true;
+        geomSeed = 0u;
+        tileWorld = 1.0;
+        invLq = 1.0;
+        procPath = true;
+    } else
 #endif
-
-    RmDisplacement d = rmDisplacementParams(material);
-    if (!d.enabled) return base;
-
+    {
+        RmDisplacement d = rmDisplacementParams(material);
+        if (!d.enabled) {
+            float outerBand0 = extraBand + baseError;
+            float tol0 = max(sz * 2.0e-3, 1.0e-4);
+            maxDisp = 0.0;
+            csgField = false;
+            if (outerBand0 > 0.0 && abs(base) > outerBand0 + tol0) {
+                early = true;
+                lip = LB + extraLip;
+                clearance = max(abs(base) - outerBand0, 0.0);
+                return base;
+            }
+            lip = LB;
+            clearance = max(abs(base) - baseError, 0.0);
+            return base;
+        }
 #ifndef OCTREE_NO_PROCEDURAL_SDF
-    if (d.procedural) {
-        vec2 uvS = rmNodes[id].hsv1.xy;
-        float matBand = max(d.maxAbs, 1.0e-4);
-        int last = max(int(proceduralMaterialParams.length()) - 1, 0);
-        int profileBase = clamp(brushBaseIndex(material), 0, last);
-        const uint ppSeed = proceduralMaterialParams[profileBase].header.w;
-        const float Lq = max(proceduralMaterialParams[profileBase].lipParams.x, 1.0e-4);
-        const float invLq = proceduralMaterialParams[profileBase].lipParams.y > 0.0
-                                ? proceduralMaterialParams[profileBase].lipParams.y
-                                : 1.0 / Lq;
-        const float ws = proc3WorldScale(uvS, 1.0);
-        const float tileWorld = 1.0 / max(ws, 1.0e-6);
-        const int technique = clamp(
-            int(proceduralMaterialParams[profileBase].componentB.z + 0.5), 0, 2);
-        const bool shift = technique == PROC3_TECH_SURFACE_SHIFT;
-        const float Lshift =
-            shift ? (1.65 * abs(matBand) * Lq / max(tileWorld, 1.0e-6))
-                  : 0.0;
-        const float Lmat = shift ? (LB + Lshift) : max(LB, 1.0);
-        const float outerBand = matBand + extraBand + baseError;
-        const float tol = max(sz * 2.0e-3, 1.0e-4);
+        if (d.procedural) {
+            vec2 uvS = rmNodes[id].hsv1.xy;
+            matBand = max(d.maxAbs, 1.0e-4);
+            int last = max(int(proceduralMaterialParams.length()) - 1, 0);
+            int profileBase = clamp(brushBaseIndex(material), 0, last);
+            const uint ppSeed = proceduralMaterialParams[profileBase].header.w;
+            const float Lq = max(proceduralMaterialParams[profileBase].lipParams.x, 1.0e-4);
+            invLq = proceduralMaterialParams[profileBase].lipParams.y > 0.0
+                        ? proceduralMaterialParams[profileBase].lipParams.y
+                        : 1.0 / Lq;
+            const float ws = proc3WorldScale(uvS, 1.0);
+            tileWorld = 1.0 / max(ws, 1.0e-6);
+            const int technique = clamp(
+                int(proceduralMaterialParams[profileBase].componentB.z + 0.5), 0, 2);
+            geomShift = technique == PROC3_TECH_SURFACE_SHIFT;
+            const float Lshift =
+                geomShift ? (1.65f * abs(matBand) * Lq / max(tileWorld, 1.0e-6))
+                      : 0.0;
+            Lmat = geomShift ? (LB + Lshift) : max(LB, 1.0);
+            outerBand = matBand + extraBand + baseError;
+            maxDisp = matBand;
+            geomSeed = ppSeed;
+            procPath = true;
+        } else
+#endif
+        {
+        if (!d.legacy && d.pattern > 0 && d.operation != RM_SECONDARY_DISPLACE) {
+            csgField = true;
+            maxDisp = d.maxAbs;
+            float Lsec = max(d.secondaryCsgLip, 1.0);
+            float secondary = rmSecondarySdf(d, p);
+            if (!rmIsFinite(secondary)) {
+                csgField = false;
+                lip = LB;
+                clearance = max(abs(base) - baseError, 0.0);
+                return base;
+            }
+            float f;
+            if (d.operation == RM_SECONDARY_UNION) f = min(base, secondary);
+            else if (d.operation == RM_SECONDARY_INTERSECTION) f = max(base, secondary);
+            else f = max(base, -secondary);
+            lip = max(LB, Lsec);
+            clearance = max(abs(f) - baseError, 0.0);
+            return f;
+        }
+
+        // Scalar surface offset F = base - disp(p). Outside the amplitude band
+        // (widened by extraBand for a snow offset) base has the combined sign and
+        // |F| >= |base| - band.
+        MaterialMappingNamed mat = materialMappingNamed(materials[brushBaseIndex(material)]);
+        float Ldisp = 1.0;
+        float dispLod = (d.pattern == 0)
+            ? rmDisplacementHeightLod(rmNodes[id].hsv1.xy, d.frequency, sz)
+            : 0.0;
+        rmFieldDisplacementLod = dispLod;
+        if (!d.legacy && d.pattern > 0) {
+            Ldisp = max(d.patternDisplacementLip, 1.0e-4);
+        } else {
+            int hTexType = int(rmNodes[id].hsv0.w + 0.5);
+            float normalLip = rmNodeNormalDerivativeBound(id, p);
+            Ldisp = rmDisplacementHeightLipschitz(
+                d, mat, material, hTexType, rmNodes[id].hsv1.xy, p,
+                sdfCellNormal(sdf, mn, sz, p), normalLip, dispLod);
+        }
+        float Lmat = LB + Ldisp;
+        float matBand = d.maxAbs;
+        float outerBand = matBand + extraBand + baseError;
+        float tol = max(sz * 2.0e-3, 1.0e-4);
         maxDisp = matBand;
-        if (abs(base) > outerBand + tol) {
-            // Outside both the material shell and extra (snow) bound:
-            // the ideal combined field has the sign of base and
-            // |F| >= |base| - outerBand.
+        if (matBand > 0.0 && abs(base) > outerBand + tol) {
             early = true;
             csgField = false;
             lip = Lmat + extraLip;
             clearance = max(abs(base) - outerBand, 0.0);
             return base;
         }
+        int texType = int(rmNodes[id].hsv0.w + 0.5);
+        vec2 uvScale = rmNodes[id].hsv1.xy;
+        float disp = rmDisplacementValueLegacy(d, mat, material, texType, uvScale,
+                                               p, sdfCellNormal(sdf, mn, sz, p),
+                                               dispLod);
+        float f = base - disp;
+        lip = Lmat;
+        csgField = false;
+        clearance = max(abs(f) - baseError, 0.0);
+        return f;
+        }
+    }
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+    if (procPath) {
+        const float tol = max(sz * 2.0e-3, 1.0e-4);
+        if (abs(base) > outerBand + tol) {
+            early = true;
+            csgField = false;
+            lip = Lmat + extraLip;
+            clearance = max(abs(base) - outerBand, 0.0);
+            return base;
+        }
+        vec2 uvS = rmNodes[id].hsv1.xy;
         float shiftWorld;
         float rawSd;
-        procProceduralBrushGeometry(material, ppSeed, p, uvS, 1.0,
-                                    matBand, shift, false, shiftWorld, rawSd);
-        if (shift) {
+        procProceduralBrushGeometry(material, geomSeed, p, uvS, 1.0,
+                                    matBand, geomShift, false, shiftWorld, rawSd);
+        if (geomShift) {
             float f = base - shiftWorld;
             lip = Lmat;
             clearance = max(abs(f) - baseError, 0.0);
@@ -241,67 +315,44 @@ float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
         return carved;
     }
 #endif
+    return base;
+}
 
-    if (!d.legacy && d.pattern > 0 && d.operation != RM_SECONDARY_DISPLACE) {
-        csgField = true;
-        maxDisp = d.maxAbs;
-        float Lsec = max(d.secondaryCsgLip, 1.0);
-        float secondary = rmSecondarySdf(d, p);
-        if (!rmIsFinite(secondary)) {
-            csgField = false;
-            lip = LB;
-            clearance = max(abs(base) - baseError, 0.0);
-            return base;
+// Public base field: material displacement/CSG (rmBaseFieldExLipMaterial)
+// composed with the SurfaceEffectStack's geometric layers. The material
+// function receives the widened outside band/lip so its early-out stays
+// conservative for the combined field; geometric layers are evaluated only
+// inside that band. Snow is still applied afterwards by rmFieldExLip().
+float rmBaseFieldExLip(uint id, vec3 p, int material, bool waterRoot,
+                       float extraBand, float extraLip,
+                       out float base, out float maxDisp, out bool csgField,
+                       out float lip, out float clearance, out bool early,
+                       out float baseError) {
+    bool geoActive = false;
+    if (!waterRoot && brushIsValid(material) &&
+        ubo.debugMode != DEBUG_MODE_ORIGINAL_SDF_SURFACE) {
+        geoActive = seMaterialGeometryActive(material);
+    }
+    float geoBand = 0.0;
+    float geoLip = 0.0;
+    if (geoActive) {
+        vec4 gb = seStackGeometryBounds(material);
+        geoBand = max(gb.x, 0.0);
+        geoLip = max(gb.y, 0.0);
+    }
+    float field = rmBaseFieldExLipMaterial(
+        id, p, material, waterRoot, extraBand + geoBand, extraLip + geoLip,
+        base, maxDisp, csgField, lip, clearance, early, baseError);
+    if (geoActive) {
+        maxDisp += geoBand;
+        if (!early) {
+            field = seApplyGeometryLayers(material, id, p, field);
+            csgField = true;
+            lip += geoLip;
+            clearance = max(abs(field) - baseError, 0.0);
         }
-        float f;
-        if (d.operation == RM_SECONDARY_UNION) f = min(base, secondary);
-        else if (d.operation == RM_SECONDARY_INTERSECTION) f = max(base, secondary);
-        else f = max(base, -secondary);
-        lip = max(LB, Lsec);
-        clearance = max(abs(f) - baseError, 0.0);
-        return f;
     }
-
-    // Scalar surface offset F = base - disp(p). Outside the amplitude band
-    // (widened by extraBand for a snow offset) base has the combined sign and
-    // |F| >= |base| - band.
-    MaterialMappingNamed mat = materialMappingNamed(materials[brushBaseIndex(material)]);
-    float Ldisp = 1.0;
-    float dispLod = (d.pattern == 0)
-        ? rmDisplacementHeightLod(rmNodes[id].hsv1.xy, d.frequency, sz)
-        : 0.0;
-    rmFieldDisplacementLod = dispLod;
-    if (!d.legacy && d.pattern > 0) {
-        Ldisp = max(d.patternDisplacementLip, 1.0e-4);
-    } else {
-        int hTexType = int(rmNodes[id].hsv0.w + 0.5);
-        float normalLip = rmNodeNormalDerivativeBound(id, p);
-        Ldisp = rmDisplacementHeightLipschitz(
-            d, mat, material, hTexType, rmNodes[id].hsv1.xy, p,
-            sdfCellNormal(sdf, mn, sz, p), normalLip, dispLod);
-    }
-    float Lmat = LB + Ldisp;
-    float matBand = d.maxAbs;
-    float outerBand = matBand + extraBand + baseError;
-    float tol = max(sz * 2.0e-3, 1.0e-4);
-    maxDisp = matBand;
-    if (matBand > 0.0 && abs(base) > outerBand + tol) {
-        early = true;
-        csgField = false;
-        lip = Lmat + extraLip;
-        clearance = max(abs(base) - outerBand, 0.0);
-        return base;
-    }
-    int texType = int(rmNodes[id].hsv0.w + 0.5);
-    vec2 uvScale = rmNodes[id].hsv1.xy;
-    float disp = rmDisplacementValueLegacy(d, mat, material, texType, uvScale,
-                                           p, sdfCellNormal(sdf, mn, sz, p),
-                                           dispLod);
-    float f = base - disp;
-    lip = Lmat;
-    csgField = false;
-    clearance = max(abs(f) - baseError, 0.0);
-    return f;
+    return field;
 }
 
 // Clamp a conservative step to the next material-cell discontinuity plane
@@ -382,14 +433,25 @@ float rmBaseFieldEx(uint id, vec3 p, int material, bool waterRoot,
                             baseError);
 }
 
-// Public field: base material displacement/CSG plus the dynamic snow layer,
-// with conservative Lipschitz bound and clearance for the exact combined
-// geometry. Water roots never carry snow; shadows use the base field only
-// (rmShadowFieldPass) by the existing LOD-locked shadow contract.
-float rmFieldExLip(uint id, vec3 p, int material, bool waterRoot,
-                   out float base, out float maxDisp, out bool csgField,
-                   out float lip, out float clearance) {
-    bool applySnow = !waterRoot && brushIsValid(material) && snowActive() &&
+// Canonical geometry evaluation shared by primary/secondary/shadow/AO paths.
+// The explicit result records the field class: base-only exact trilinear,
+// conservative distance estimator, or invalid (non-finite) result.
+SurfaceGeometryResult rmEvaluateSurfaceGeometry(uint id, vec3 p, int material,
+                                                bool waterRoot,
+                                                uint geometryFlags) {
+    SurfaceGeometryResult result;
+    result.field = 0.0;
+    result.base = 0.0;
+    result.maxDisp = 0.0;
+    result.lip = 1.0;
+    result.clearance = 0.0;
+    result.baseError = 0.0;
+    result.csgField = false;
+    result.early = false;
+    result.fieldClass = SURF_FIELD_EXACT_TRILINEAR;
+    result.valid = false;
+    bool applySnow = (geometryFlags & SURF_GEO_SNOW) != 0u &&
+                     !waterRoot && brushIsValid(material) && snowActive() &&
                      !rmShadowFieldPass &&
                      ubo.debugMode != DEBUG_MODE_ORIGINAL_SDF_SURFACE;
     float snowB = 0.0;
@@ -404,35 +466,68 @@ float rmFieldExLip(uint id, vec3 p, int material, bool waterRoot,
     float field = rmBaseFieldExLip(id, p, material, waterRoot,
                                    applySnow ? snowB : 0.0,
                                    applySnow ? snowL : 0.0,
-                                   base, maxDisp, csgField,
+                                   result.base, result.maxDisp, result.csgField,
                                    lipBase, clearBase, early, baseError);
-    if (applySnow) maxDisp += snowB;
+    result.baseError = baseError;
+    result.early = early;
+    if (applySnow) result.maxDisp += snowB;
     if (early) {
-        lip = lipBase;
-        clearance = clearBase;
-        return field;
+        result.field = field;
+        result.lip = lipBase;
+        result.clearance = clearBase;
+        result.valid = rmIsFinite(field);
+        result.fieldClass = (result.maxDisp > 0.0) ? SURF_FIELD_DISTANCE_ESTIMATOR
+                                             : SURF_FIELD_EXACT_TRILINEAR;
+        if (!result.valid) result.fieldClass = SURF_FIELD_INVALID;
+        return result;
     }
     if (!applySnow) {
-        lip = lipBase;
-        clearance = clearBase;
-        return field;
+        result.field = field;
+        result.lip = lipBase;
+        result.clearance = clearBase;
+        result.valid = rmIsFinite(field);
+        result.fieldClass = (result.csgField || result.maxDisp > 0.0)
+            ? SURF_FIELD_DISTANCE_ESTIMATOR : SURF_FIELD_EXACT_TRILINEAR;
+        if (!result.valid) result.fieldClass = SURF_FIELD_INVALID;
+        return result;
     }
     float tol = max(rmNodeSize(id) * 2.0e-3, 1.0e-4);
-    lip = lipBase + snowL;
+    result.lip = lipBase + snowL;
     if (abs(field) > snowB + tol) {
-        // Outside the snow band. For field < 0 the snowCombinedField volume is
-        // the base solid unchanged; for field > snowB the outer surface is
-        // field - h with h in [0,snowB], so the field stays positive with
-        // magnitude >= field - snowB.
-        clearance = max((field > 0.0 ? max(field - snowB, 0.0)
-                                    : abs(field)) - baseError, 0.0);
-        return field;
+        result.field = field;
+        result.clearance = max((field > 0.0 ? max(field - snowB, 0.0)
+                                        : abs(field)) - baseError, 0.0);
+        result.csgField = result.csgField || (field > 0.0 && snowB > 0.0);
+        result.valid = rmIsFinite(field);
+        result.fieldClass = SURF_FIELD_DISTANCE_ESTIMATOR;
+        if (!result.valid) result.fieldClass = SURF_FIELD_INVALID;
+        return result;
     }
     vec3 baseN = rmNodeNormal(id, p);
     if (dot(baseN, baseN) <= 1.0e-12) baseN = vec3(0.0, 1.0, 0.0);
     float sf = snowCombinedField(p, field, baseN);
-    clearance = max(abs(sf) - baseError, 0.0);
-    return sf;
+    result.field = sf;
+    result.clearance = max(abs(sf) - baseError, 0.0);
+    result.csgField = true;
+    result.valid = rmIsFinite(sf);
+    result.fieldClass = result.valid ? SURF_FIELD_DISTANCE_ESTIMATOR
+                               : SURF_FIELD_INVALID;
+    return result;
+}
+
+// Public field wrapper retained for compatibility. All existing callers use
+// the same canonical evaluator above.
+float rmFieldExLip(uint id, vec3 p, int material, bool waterRoot,
+                   out float base, out float maxDisp, out bool csgField,
+                   out float lip, out float clearance) {
+    SurfaceGeometryResult r = rmEvaluateSurfaceGeometry(
+        id, p, material, waterRoot, SURF_GEO_SNOW);
+    base = r.base;
+    maxDisp = r.maxDisp;
+    csgField = r.csgField;
+    lip = r.lip;
+    clearance = r.clearance;
+    return r.field;
 }
 
 // Legacy signature.
@@ -460,16 +555,20 @@ float rmTessLevel(uint id, int material, vec3 p);
 // same settings object as rmField and the legacy tessellation spacing.
 float rmDisplacementWavelengthForNode(uint id, int material) {
     const float snowW = snowActive() ? snowFeatureWavelength() : 0.0;
+    const float geoW = seMaterialGeometryWavelength(material);
     RmDisplacement d = rmDisplacementParams(material);
-    if (!d.enabled) return snowW;
-    float legacyLevels = 1.0;
-    if (d.legacy) {
-        legacyLevels = clamp(rmTessLevel(id, material, rmNodeMin(id)) * 16.0, 1.0, 64.0);
+    float materialW = 0.0;
+    if (d.enabled) {
+        float legacyLevels = 1.0;
+        if (d.legacy) {
+            legacyLevels = clamp(rmTessLevel(id, material, rmNodeMin(id)) * 16.0, 1.0, 64.0);
+        }
+        materialW = rmDisplacementWavelength(d, rmNodes[id].hsv1.xy, rmNodeSize(id), legacyLevels);
     }
-    const float materialW =
-        rmDisplacementWavelength(d, rmNodes[id].hsv1.xy, rmNodeSize(id), legacyLevels);
-    if (snowW > 0.0 && (materialW <= 0.0 || snowW < materialW)) return snowW;
-    return materialW;
+    float result = materialW;
+    if (snowW > 0.0 && (result <= 0.0 || snowW < result)) result = snowW;
+    if (geoW < 1.0e29 && (result <= 0.0 || geoW < result)) result = geoW;
+    return result;
 }
 
 // Advance applied after a rejected (back-facing or discarded) sample. The raw

@@ -133,12 +133,17 @@ vec3 procGraphLocalPoint(const ProcGraphDomain d, vec3 q, out float cellHash) {
     const vec3 cell = floor(cells);
     vec3 f = cells - cell;
     const vec3 wrapped = mod(cell, repeat);
-    const uvec3 seedVec0 = procSdfSeedVector(d.seed);
-    const uvec3 seedVec1 = procSdfSeedVector(d.seed + 19.0);
-    const float h1 = procSdfHash3Seeded(
-        wrapped + vec3(3.1, 7.7, 11.3), seedVec0);
-    const float h2 = procSdfHash3Seeded(
-        wrapped + vec3(17.3, 5.1, 23.9), seedVec1);
+    // One seed-vector + hash call site for the two cell hashes.
+    float h1 = 0.0;
+    float h2 = 0.0;
+    for (int hi = 0; hi < 2; ++hi) {
+        const uvec3 sv = procSdfSeedVector(hi == 0 ? d.seed : d.seed + 19.0);
+        const vec3 off = hi == 0 ? vec3(3.1, 7.7, 11.3)
+                                 : vec3(17.3, 5.1, 23.9);
+        const float hv = procSdfHash3Seeded(wrapped + off, sv);
+        if (hi == 0) h1 = hv;
+        else h2 = hv;
+    }
     cellHash = h1;
     f -= 0.5;
     const vec3 jitter = (vec3(h1, h2, fract(h1 * 13.7 + h2 * 7.1)) - 0.5) *

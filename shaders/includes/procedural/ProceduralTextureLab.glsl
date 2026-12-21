@@ -53,6 +53,16 @@ vec3 procLabBaseCoord(vec3 worldPos) {
     return worldPos;
 }
 
+// Deterministic flow phase (biome.z, seconds): translates the noise/material
+// coordinate through the base space so the biome detail and boundaries evolve
+// over time while the evaluated geometry stays fixed. biome.z == 0 keeps the
+// original static coordinate path bit-identical.
+vec3 procLabFlowOffset() {
+    const float t = proceduralLab.biome.z;
+    if (abs(t) < 1.0e-6) return vec3(0.0);
+    return vec3(t * 0.9, t * 0.55, t * 0.40);
+}
+
 vec3 procLabBaseDirection(vec3 worldDir) {
     if (proceduralLab.mapping.x > 0.5) {
         return procLabRotate(proceduralLab.objectInvRotation, worldDir) *
@@ -145,7 +155,8 @@ ProcLabWeights procLabComputeWeights(vec3 worldPos) {
     ProcLabWeights r;
     r.background = clamp(proceduralLab.background.w, 0.0, 1.0);
     r.materialCoverage = clamp(proceduralLab.backgroundResponse.z, 0.0, 1.0);
-    r.coord = procLabBaseCoord(worldPos);
+    const vec3 baseCoord = procLabBaseCoord(worldPos);
+    r.coord = baseCoord + procLabFlowOffset();
     const int count = procLabActiveCount();
     if (count <= 0) {
         for (int i = 0; i < PROC_LAB_MAX_ENTRIES; ++i) r.w[i] = 0.0;
@@ -163,7 +174,9 @@ ProcLabWeights procLabComputeWeights(vec3 worldPos) {
     // carry normalized biome bands [start, end]; a shared low-frequency macro
     // warp bends the bands into organic lobes while each entry's distribution
     // noise adds independent peninsulas/islands and feathers the edge.
-    const float planeU = clamp(0.5 + 0.5 * r.coord.x / halfSpan, 0.0, 1.0);
+    // Biome bands stay anchored to the object's X extent; the flow phase only
+    // animates the interior distribution/material coordinates.
+    const float planeU = clamp(0.5 + 0.5 * baseCoord.x / halfSpan, 0.0, 1.0);
     const float macro = procLabMacroNoise(r.coord, 0.0);
     for (int i = 0; i < count; ++i) {
         const vec4 coverage = proceduralLab.entries[i].coverage;
@@ -270,6 +283,9 @@ float procLabGeometryLipschitzWorld(vec2 uvScale, float contributionScale) {
 float procLabGeometryCellBoundaryDistance(vec3 worldPos, vec3 worldDir,
                                           vec2 uvScale,
                                           float contributionScale) {
+#ifdef OCTREE_NO_LEGACY_PROCEDURAL
+    return 1.0e30;
+#else
     const int count = procLabActiveCount();
     float best = 1.0e30;
     const float globalScale = max(proceduralLab.backgroundResponse.w, 1.0e-4);
@@ -294,6 +310,7 @@ float procLabGeometryCellBoundaryDistance(vec3 worldPos, vec3 worldDir,
                              base * ws, dir * ws));
     }
     return best;
+#endif
 }
 
 #ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
@@ -415,11 +432,10 @@ ProcLabDebug procLabDebugSample(int brush, vec3 worldPos, vec2 uvScale,
         }
     }
     if (noiseWeight > 1.0e-6) d.noise /= noiseWeight;
-    float relief = procLabGeometryReliefMeters();
-    float norm = max(relief, 1.0e-3);
-    d.relief = clamp(procLabGeometryDisplacementMeters(worldPos, uvScale,
-                                                       contributionScale) / norm,
-                     -1.0, 1.0);
+    // Debug visualization uses the distribution field as a cheap relief
+    // proxy; the octree shading shader keeps one live Graph geometry call
+    // budget for the actual surface field.
+    d.relief = clamp(d.noise * 2.0 - 1.0, -1.0, 1.0);
     float phase = abs(fract(d.relief * 4.0) - 0.5);
     d.contour = 1.0 - smoothstep(0.0, 0.08, phase);
     return d;
