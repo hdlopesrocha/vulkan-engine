@@ -13,19 +13,23 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
   subdivide, corner nodes deform along the SDF gradient, interior-solid cells
   are skipped, and nodes along the laser tunnel shrink/retract or disappear as
   the ray removes material.
-* **Smooth rounded bold 3D SDF wordmark with octree cubes** - "developed by:"
-  and "hdlopesrocha" use the rounded Russo One font built from exact 2D signed
-  distance fields (Felzenszwalb squared Euclidean distance transform) and
-  extruded into layered 3D block lettering. Each frame warps the SDF with a
-  column wave and travelling metaball bulges, so the glyphs swell and ripple
-  like blobs while their SDF contour rings glow and travel outward. Adaptive
-  cube lattices rebuilt from the warped text SDF deform along its gradient and
-  surround/overlay the glyphs with the same octree cube style as the logo.
-* **Ray animation** - an amber raymarch laser from the top-right front (its
-  world direction has a strong toward-camera component) aims at the ray entry
-  lip/rim on the 3D SDF blob/octree, with moving sphere-trace beads and a
-  pulsing hit spark. The hit point follows the morphing blob while the tunnel
-  is smoothly removed/healed.
+* **Real smoothed 3D SDF wordmark with procedural volumetric material and
+  octree cubes** - "developed by:" and "hdlopesrocha" use the smooth rounded
+  Russo One font (no drop shadow, no dark keyline, no stacked slices). Each
+  frame warps the exact 2D glyph SDF (Felzenszwalb EDT) with a column wave and
+  travelling metaball bulges, converts it into a rounded-extrusion 3D SDF and
+  sphere-traces it with real 3D normals and lighting. The material is
+  procedural and volumetric: flowing 3D fBm strata/cell bands, cyan/teal
+  gradient, key/specular/Fresnel lighting and raymarched volumetric lightning
+  filaments integrated through the glyph depth with a soft glow bloom.
+  Adaptive cube lattices rebuilt from the warped text SDF deform along its
+  gradient and surround/overlay the glyphs with the logo's octree cube style.
+* **Ray animation** - an amber raymarch laser from the top-right front casts a
+  camera-view ray through a smoothly noise-displaced screen point, raymarches
+  the visible outer SDF surface and aims at that real hit point. Its direction
+  therefore cycles in a smooth noise pattern around the view vector and looks
+  like the beam crosses a visible surface; the hit spark, moving beads,
+  laser-aligned carved tunnel and retracting octree nodes all follow it.
 
 Animation Studio's Video overlay layer composites this clip over final frames
 with chroma-key enabled, removing the green backdrop in exported animations.
