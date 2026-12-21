@@ -73,6 +73,9 @@
 #include "src/geometry/sdf/primitives/SvgShape.hpp"
 #include "src/world/scenes/export/BlenderExport.hpp"
 #include "src/geometry/materials/SceneMaterialTable.hpp"
+#include "src/geometry/materials/SurfaceEffectStore.hpp"
+#include "src/geometry/materials/SurfaceEffectPreset.hpp"
+#include "src/world/scenes/SurfaceEffectsLabLoader.hpp"
 #include "src/world/scenes/SceneMaterialGroups.hpp"
 #include "src/world/scenes/SceneVegetationRules.hpp"
 #include "src/core/math/NoiseFieldCpu.hpp"
@@ -148,6 +151,8 @@
 #include "src/app/controllers/BrushUndoHistory.hpp"
 #include "src/app/controllers/SceneMaterialOverrides.hpp"
 #include "src/app/controllers/AnimationStudioController.hpp"
+#include "src/app/controllers/BrickTextRuntime.hpp"
+#include "src/app/controllers/ProceduralBiomeTextRuntime.hpp"
 #include "src/app/controllers/VegetationSampler.hpp"
 #include "src/app/controllers/CommandLine.hpp"
 #include "src/app/controllers/BlenderExportController.hpp"
@@ -360,6 +365,8 @@
 // Helpers used by inline members below; definitions live in src/app/MyApp.cpp.
 void playSetupAlert(const char* name);
 double percentile(std::vector<double> values, double p);
+
+class SceneDocument;
 
 class MyApp : public VulkanApp, public IEventHandler, public scene::SceneHost {
 public:
@@ -611,8 +618,9 @@ public:
     bool animationAutoTestPendingStart_ = false;
     bool animationAutoTestCancelDone_ = false;
     bool animationAutoTestWallSceneRequested_ = false;
+    int animationAutoTestReadyFrames_ = 0;
     int animationAutoTestCancelAfter_ = -1;
-    FilePicker scenePicker_{"Scene File Picker", ".scene"};
+    FilePicker scenePicker_{"Scene File Picker", ".vkscene"};
     FilePicker blenderPicker_{"Blender Export Picker", ".blend"};
     char blenderExportBuf_[512] = "octree.blend";
     // Snapshot shown by the result modal (the controller clears its pending
@@ -641,6 +649,17 @@ public:
     // Procedural Texture Lab document + compact GPU composition table
     // (set 0 binding 46) and scene-activation bookkeeping.
     ProceduralTextureLabState labState_;
+    // Dedicated Lab composition and deterministic runtimes for the cinematic
+    // scenes; kept separate from labState_ so the Procedural Texture Lab
+    // document is never mutated by a cinematic playback.
+    ProceduralTextureLabState biomeTextLabState_;
+    ProceduralBiomeTextRuntime biomeTextRuntime_;
+    BrickTextRuntime brickTextRuntime_;
+    bool brickTextRuntimeConfigured_ = false;
+    bool biomeTextLabStateReady_ = false;
+    bool biomeTextLabLogged_ = false;
+    bool cinematicGrassScaleSaved_ = false;
+    float cinematicSavedBillboardScale_ = 10.0f;
     std::unique_ptr<app::ProceduralTextureLabGpu> labGpu_;
     // SVSO cache invalidation: a monotonic 64-bit material revision bumped
     // whenever the packed procedural profile table or the lab composition
@@ -711,6 +730,9 @@ public:
     // threads park work there; update/updateBoot and postSubmit pump it.
     std::unique_ptr<app::AgentController> agent_;
     std::vector<MaterialProperties> materials;
+    // Per-material ordered SurfaceEffectStacks (persisted versioned JSON and
+    // uploaded to the screenshot-safe GPU sidecar binding 47/48).
+    SurfaceEffectStore surfaceEffectStore;
     // First of the fourteen secondary-SDF pattern materials
     // (materialCount - 14). MusicScene reconfigures this range; other loads
     // restore the defaults.
@@ -744,6 +766,7 @@ public:
     SdfWallDestructionSimulation wallDestructionSimulation_;
     SdfWallDestructionSettings wallDestructionActiveSettings_{};
     bool wallDestructionRenderActive_ = false;
+    bool surfaceEffectsLabConfigured_ = false;
     // Headless validation hook for the procedural material live-update path
     // (VULKAN_PROCEDURAL_TEST_EDIT=color|composition|all_disabled|slot).
     bool proceduralLiveTestDone_ = false;
@@ -799,6 +822,7 @@ public:
     float sceneWorkspaceTop_ = 0.0f;
     uint64_t sceneViewTableVersion_ = 0;
     uint32_t sceneViewTextureVersion_ = 0;
+    uint64_t sceneViewSurfaceEffectGeneration_ = 0;
     // True while the mouse hovers a scene pane's image area (set during UI
     // build, consumed by the next frame's mouse-input gate). Lets camera look
     // work over the pane window without stealing mouse input from real widgets.
@@ -1144,6 +1168,12 @@ public:
         // brush sentinels). All existing material indices stay unchanged.
         const size_t labMaterialSlot = static_cast<size_t>(kLabBrushBase);
         if (materialCount <= labMaterialSlot) materialCount = labMaterialSlot + 1;
+        // Dedicated Surface Effects Lab slots reuse existing texture layers
+        // through the brush map and own independent SurfaceEffectStacks.
+        if (materialCount > kSurfaceEffectLabMaterialBase)
+            throw std::runtime_error("material table exceeded reserved Surface Effects Lab range");
+        materialCount = static_cast<size_t>(kSurfaceEffectLabMaterialBase) +
+                        static_cast<size_t>(kSurfaceEffectLabMaterialCount);
         // Same per-layer overrides the Blender exporter publishes.
         materials = sceneMaterialProperties(materialCount, patternMaterialBase_);
         if (labMaterialSlot < materials.size()) {
@@ -1355,6 +1385,29 @@ public:
         // Allocate GPU-side material storage via MaterialManager
         materialManager.allocate(materialCount, this);
         for (size_t i = 0; i < materialCount; ++i) materialManager.update(i, materials[i], this);
+        // Surface-effect sidecar (set 0 bindings 47/48): fixed per-material
+        // stack directory + flat layer pool. Persisted stacks load from
+        // surface_effects.json when present; legacy runs resolve to empty.
+        materialManager.allocateSurfaceEffects(materialCount, this);
+        surfaceEffectStore.resize(materialCount);
+        {
+            std::error_code ec;
+            if (std::filesystem::exists("surface_effects.json", ec)) {
+                std::string loadError;
+                if (surfaceEffectStore.loadFromFile("surface_effects.json",
+                                                    materialCount, &loadError)) {
+                    surfaceEffectStore.markChanged();
+                    std::cout << "[SurfaceEffects] loaded surface_effects.json ("
+                              << surfaceEffectStore.size() << " material stacks)\n";
+                } else {
+                    std::cerr << "[SurfaceEffects] surface_effects.json rejected: "
+                              << loadError << " (using empty stacks)\n";
+                    surfaceEffectStore.resize(materialCount);
+                    surfaceEffectStore.markChanged();
+                }
+            }
+            materialManager.syncSurfaceEffects(surfaceEffectStore, this);
+        }
         sceneMaterials_ = std::make_unique<scene::SceneMaterialController>(
             materials, [this](size_t index, const MaterialProperties& material) {
                 materialManager.update(index, material, this);
@@ -1490,6 +1543,10 @@ public:
             brushMap[static_cast<size_t>(sdfGivenMaterialIndex)] = BrushImage{ImageType::Image, 6};
         materialManager.allocateBrushMap(brushMapCount, this);
         for (size_t i = 0; i < brushMapCount; ++i) materialManager.updateBrushMap(i, brushMap[i], this);
+        // Configure the reserved Surface Effects Lab slots once at startup so
+        // `.scene` bundle/.vkscene loads of a saved lab scene resolve the same source
+        // texture layers without the lab loader running.
+        configureSurfaceEffectsLabMaterials();
 
         // SceneRenderer::init() (called right after setupTextures) writes the
         // complete static/per-frame set-0 bindings with the now-allocated
@@ -2678,7 +2735,8 @@ public:
         scenePicker_.addBookmark(
             reinterpret_cast<const char*>(u8"\uf07c##scene_bm_scenes"),
             "Go to project scenes folder",
-            std::filesystem::path("scenes"));
+            std::filesystem::path("assets/scenes"));
+        scenePicker_.addCompatibleExtension(".scene");
 
         // Scene tabs: tab 0 owns its own World (octrees + ChunkManager) and
         // camera. Only the active tab is wired into `world` and the renderer.
@@ -2753,6 +2811,9 @@ public:
                     height = static_cast<int>(getHeight());
                     captureAvailable = supportsFrameCapture();
                 },
+                .surfaceEffectStoreDocument = [this] {
+                    return surfaceEffectStore.toJsonString();
+                },
             };
             agent_ = std::make_unique<app::AgentController>(std::move(ctx));
         }
@@ -2793,6 +2854,9 @@ public:
             } else if (kind == "sdf-materials" || kind == "sdf" ||
                        kind == "sdfmaterials") {
                 sceneManager_->requestGenerate(scene::kSdfMaterialTestType, {});
+            } else if (kind == "surface-effects-lab" || kind == "surface-effects" ||
+                       kind == "surfaceeffectslab") {
+                sceneManager_->requestGenerate(scene::kSurfaceEffectsLabType, {});
             } else if (kind == "surface-mapping" || kind == "mapping" ||
                        kind == "surfacemapping") {
                 scene::LoadOptions options;
@@ -2972,6 +3036,15 @@ public:
         });
         textureViewer->setOnMaterialChanged([this](size_t idx) {
             materialManager.update(idx, materials[idx], this);
+        });
+        textureViewer->setSurfaceEffects(&surfaceEffectStore);
+        textureViewer->setOnSurfaceEffectsChanged([this](size_t idx) {
+            (void)idx;
+            surfaceEffectStore.markChanged();
+            if (!materialManager.syncSurfaceEffects(surfaceEffectStore, this)) {
+                std::cerr << "[SurfaceEffects] upload rejected: "
+                          << materialManager.surfaceEffectError() << std::endl;
+            }
         });
     }
 
@@ -3226,10 +3299,145 @@ public:
         profiler_.create(this);
     }
 
+    void configureSurfaceEffectsLabMaterials() {
+        if (materials.size() < static_cast<size_t>(kSurfaceEffectLabMaterialBase) +
+                                   static_cast<size_t>(kSurfaceEffectLabMaterialCount))
+            return;
+        SurfaceEffectsLabLoader::configureLabMaterials(materials, brushMap.entries);
+        for (uint32_t slot = 0; slot < kSurfaceEffectLabMaterialCount; ++slot) {
+            const size_t index = static_cast<size_t>(kSurfaceEffectLabMaterialBase) + slot;
+            if (index < materials.size())
+                materialManager.update(index, materials[index], this);
+            if (index < brushMap.size())
+                materialManager.updateBrushMap(index, brushMap[index], this);
+        }
+    }
+
+    // Headless benchmark profiles (VULKAN_SURFACE_EFFECT_BENCH=baseline|visual1|
+    // visual4|visual8|material|graph|geometry|combined). Applies deterministic
+    // stacks to a disjoint material range without touching the default scene.
+    void applySurfaceEffectBenchmarkProfile(size_t firstSlot, size_t slotCount) {
+        const char* env = std::getenv("VULKAN_SURFACE_EFFECT_BENCH");
+        if (!env || !*env) return;
+        std::string profile(env);
+        for (char& c : profile)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        auto addVisual = [&](SurfaceEffectStack& st, int count) {
+            for (int k = 0; k < count; ++k) {
+                SurfaceEffectLayer& l = st.addLayer(SurfaceEffectType::Scratches);
+                l.name = "Bench Scratches " + std::to_string(k + 1);
+                l.setTypeDefaults();
+                l.mode = SurfaceEffectMode::Visual;
+                l.seed = 101u + static_cast<uint32_t>(k) * 37u;
+                l.spatialScale = glm::vec3(0.16f + 0.025f * static_cast<float>(k));
+                l.frequency = 1.0f + 0.15f * static_cast<float>(k);
+                l.intensity = 0.85f;
+                l.clamp();
+            }
+        };
+        auto addGeometry = [&](SurfaceEffectStack& st) {
+            auto& cracks = st.addLayer(SurfaceEffectType::Cracks);
+            cracks.name = "Bench Geometric Cracks";
+            cracks.setTypeDefaults();
+            cracks.mode = SurfaceEffectMode::Geometric;
+            cracks.maskType = SurfaceEffectMaskType::Fracture;
+            cracks.channels.setAllEnabled(false);
+            cracks.depth = 0.018f; cracks.maxBound = 0.028f;
+            cracks.wavelength = 0.08f; cracks.lipschitz = 3.0f;
+            cracks.clamp();
+            auto& erosion = st.addLayer(SurfaceEffectType::Erosion);
+            erosion.name = "Bench Geometric Erosion";
+            erosion.setTypeDefaults();
+            erosion.mode = SurfaceEffectMode::Geometric;
+            erosion.channels.setAllEnabled(false);
+            erosion.depth = 0.012f; erosion.maxBound = 0.02f;
+            erosion.wavelength = 0.11f; erosion.lipschitz = 3.0f;
+            erosion.clamp();
+        };
+        auto addMaterial = [&](SurfaceEffectStack& st) {
+            for (int k = 0; k < 2; ++k) {
+                auto& l = st.addLayer(SurfaceEffectType::MaterialLayer);
+                l.name = k == 0 ? "Bench Rock Overlay" : "Bench Moss Overlay";
+                l.setTypeDefaults();
+                l.materialIndex = k == 0 ? 7 : 74;
+                l.spatialScale = glm::vec3(0.45f + 0.12f * static_cast<float>(k));
+                l.maskType = SurfaceEffectMaskType::Fbm;
+                l.maskThreshold = 0.46f;
+                l.maskEdge = 0.16f;
+                l.maskWarp = 0.5f;
+                l.channels.albedo.blendMode = SurfaceEffectBlendMode::MaskedMaterial;
+                l.clamp();
+            }
+        };
+        auto addGraph = [&](SurfaceEffectStack& st) {
+            auto& l = st.addLayer(SurfaceEffectType::Graph);
+            l.name = "Bench Graph Layer";
+            l.setTypeDefaults();
+            l.graphIndex = 0;
+            l.graphEntryTable = false;
+            l.spatialScale = glm::vec3(0.42f);
+            l.intensity = 0.65f;
+            l.clamp();
+        };
+        for (size_t i = 0; i < slotCount; ++i) {
+            const size_t index = firstSlot + i;
+            if (index >= surfaceEffectStore.stacks.size()) break;
+            SurfaceEffectStack& st = surfaceEffectStore.stack(index);
+            st.clear();
+            if (profile == "baseline" || profile == "off") {
+                continue;
+            } else if (profile.rfind("visual", 0) == 0) {
+                int n = 4;
+                if (profile.size() > 6) n = std::clamp(std::atoi(profile.c_str() + 6), 1, 16);
+                addVisual(st, n);
+            } else if (profile == "material") {
+                addMaterial(st);
+            } else if (profile == "graph") {
+                addGraph(st);
+            } else if (profile == "geometry" || profile == "geometric") {
+                addGeometry(st);
+            } else if (profile == "combined") {
+                addVisual(st, 4);
+                addMaterial(st);
+                addGeometry(st);
+            } else {
+                std::cerr << "[SurfaceEffects] unknown benchmark profile '" << profile
+                          << "'\n";
+            }
+        }
+        surfaceEffectStore.markChanged();
+    }
+
+    void prepareSurfaceEffectsLabScene() {
+        if (materials.size() < static_cast<size_t>(kSurfaceEffectLabMaterialBase) +
+                                   static_cast<size_t>(kSurfaceEffectLabMaterialCount))
+            return;
+        configureSurfaceEffectsLabMaterials();
+        if (std::getenv("VULKAN_SURFACE_EFFECT_DISABLE") != nullptr) {
+            for (auto& stack : surfaceEffectStore.stacks) stack.clear();
+        } else {
+            SurfaceEffectsLabLoader::configureStacks(surfaceEffectStore);
+            applySurfaceEffectBenchmarkProfile(kSurfaceEffectLabMaterialBase,
+                                               kSurfaceEffectLabMaterialCount);
+        }
+        surfaceEffectStore.markChanged();
+        if (!materialManager.syncSurfaceEffects(surfaceEffectStore, this)) {
+            std::cerr << "[SurfaceEffects] lab upload rejected: "
+                      << materialManager.surfaceEffectError() << std::endl;
+        }
+        surfaceEffectsLabConfigured_ = true;
+        std::cout << "[SurfaceEffects] lab configured: slots="
+                  << kSurfaceEffectLabMaterialCount << " activeStacks="
+                  << materialManager.surfaceEffectActiveMaterialCount()
+                  << " layers=" << materialManager.surfaceEffectActiveLayerCount()
+                  << " geometryLayers=" << materialManager.surfaceEffectGeometryLayerCount()
+                  << std::endl;
+    }
+
     void scheduleInitialSceneLoad() {
         // The app starts with an EMPTY local scene. Nothing is loaded or
         // generated until the user picks a scene loader from File > Generate
-        // Scene, or loads a saved .scene file.
+        // Scene, or loads a `.vkscene` scene document / legacy `.scene` file.
         if (useRemote) {
             remoteLoadPending = true;
             std::cout << "[MyApp::setup] Loading chunks from remote server on first frame\n";
@@ -3388,6 +3596,10 @@ public:
         } else if (std::getenv("VULKAN_REALISM_TEST") != nullptr) {
             sceneManager_->requestGenerate(scene::kRealismTestType, {});
             std::cout << "[MyApp::setup] Realism test scene selected\n";
+        } else if (std::getenv("VULKAN_SURFACE_EFFECTS_LAB") != nullptr ||
+                   std::getenv("VULKAN_SURFACE_EFFECT_SCENE") != nullptr) {
+            sceneManager_->requestGenerate(scene::kSurfaceEffectsLabType, {});
+            std::cout << "[MyApp::setup] Surface Effects Lab scene selected\n";
         } else if (std::getenv("VULKAN_WALL_DESTRUCTION_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kWallDestructionType, {});
             std::cout << "[MyApp::setup] Wall Destruction scene selected\n";
@@ -3485,6 +3697,9 @@ public:
     // Procedural Texture Lab integration (defined in src/app/MyApp.cpp).
     bool activeSceneIsLab() const;
     bool activeSceneIsOpenWorld() const;
+    bool activeSceneIsBrickText() const;
+    bool activeSceneIsBiomeText() const;
+    void syncCinematicSceneRuntime(float sceneTimeSeconds);
     bool applyOpenWorldTerrain(const OpenWorldTerrainSettings& terrainSettings);
     void syncOpenWorldTerrainWidget(bool forceReload);
     void setLabSceneActive(bool active);
@@ -3562,6 +3777,17 @@ public:
     // generations, reserved ids 17..24) before a Desert content load.
     void ensureDesertPlantLayers(Scene& scene);
     void removeDesertPlantLayers(LocalScene& scene);
+    // Creates the extra layers declared by a `.vkscene` document (landmarks,
+    // plants, scene-local forest) by explicit stable id/name/renderer.
+    void ensureDocumentLayers(Scene& scene, const SceneDocument& document,
+                              const SceneDocument* previousDocument = nullptr);
+    // Serialize the active tab's `.vkscene` recipe (Save Scene with a
+    // .vkscene path). Binary `.scene` snapshots still go through LocalScene.
+    bool saveActiveSceneDocument(const std::string& path);
+    // Effective presentation flags of a tab: a `.vkscene` document overrides
+    // the built-in registry metadata for loaded/custom recipes.
+    bool sceneTestShapePicker(const scene::SceneTab& tab) const;
+    bool sceneMusicReactive(const scene::SceneTab& tab) const;
     void pollGlobalTrees();
 
     // ── H3 (perf report 29): debug overlay collection gate ─────────────────
@@ -3708,6 +3934,14 @@ public:
         if (proceduralMaterials_) {
             proceduralMaterials_->setQuality(settings.proceduralSdf);
             proceduralMaterials_->update(this, simDelta);
+        }
+        // Cinematic scene runtimes: deterministic brick-sign construction and
+        // biome-text composition/flow. Driven by the same scene clock as the
+        // rendered frame and applied before the lab table upload below.
+        {
+            const float cinematicSceneTime = deterministicAnimationActive_
+                ? deterministicSceneTime_ : (mainTime + deltaTime);
+            syncCinematicSceneRuntime(cinematicSceneTime);
         }
         // Procedural Texture Lab: revision-gated table upload (only modified
         // entry records) and debounced structural rebuild requests.
@@ -3932,6 +4166,8 @@ public:
             OctreeRaymarchRenderer* r = sceneRenderer->octreeRaymarchRenderer.get();
             r->setDynamicSdfSimulation(wallDestructionRenderActive_
                 ? &wallDestructionSimulation_ : nullptr);
+            r->setDynamicSdfBodiesOverride(activeSceneIsBrickText()
+                ? &brickTextRuntime_.bodies() : nullptr);
             r->uploadDynamicSdf(static_cast<uint32_t>(getCurrentFrame()));
         }
 
@@ -4432,12 +4668,18 @@ public:
         // procedural SDF or its shader variant.
         if (proceduralMaterials_) {
             proceduralMaterials_->setActiveLabComposition(
-                labSceneActive_ && labGpu_ && labGpu_->ready() &&
-                    labGpu_->activeEntryCount() > 0,
+                (labSceneActive_ || activeSceneIsBiomeText()) && labGpu_ &&
+                    labGpu_->ready() && labGpu_->activeEntryCount() > 0,
                 labGpu_ ? labGpu_->maxReliefMeters() : 0.0f);
             proceduralMaterials_->setActiveSceneBrushes(
                 raymarchTable_.activeBrushIndices);
         }
+        const bool surfaceLabActive =
+            sceneManager_ && sceneManager_->activeType() &&
+            sceneManager_->activeType()->id == scene::kSurfaceEffectsLabType;
+        if (surfaceLabActive && !surfaceEffectsLabConfigured_)
+            prepareSurfaceEffectsLabScene();
+        if (!surfaceLabActive) surfaceEffectsLabConfigured_ = false;
         const bool activeProceduralMaterial =
             proceduralMaterials_ &&
             proceduralMaterials_->hasActiveProceduralMaterials();
@@ -4446,7 +4688,11 @@ public:
             proceduralMaterials_->hasActiveSdfMaterials();
         bool anyMaterialDisplacement = false;
         float maxMaterialDisplacementBound = 0.0f;
+        size_t materialLoopIndex = 0;
         for (const MaterialProperties& m : materials) {
+            const float surfaceGeoBound =
+                surfaceEffectStore.stack(materialLoopIndex).effectiveGeometryBound();
+            ++materialLoopIndex;
             const bool pattern = m.displacementPattern > 0;
             const float amplitude = pattern ? m.displacementPatternDisplacement
                                             : m.displacementAmplitude;
@@ -4501,10 +4747,16 @@ public:
                     bound = std::min(configured,
                                      std::abs(amplitude) * m.displacementStrength * nmax);
                 }
-                maxMaterialDisplacementBound = std::max(maxMaterialDisplacementBound, bound);
+                maxMaterialDisplacementBound = std::max(
+                    maxMaterialDisplacementBound, bound + surfaceGeoBound);
             } else if (settings.tessellationEnabled && m.mappingMode) {
                 maxMaterialDisplacementBound = std::max(
-                    maxMaterialDisplacementBound, 0.5f * std::abs(m.tessHeightScale));
+                    maxMaterialDisplacementBound,
+                    0.5f * std::abs(m.tessHeightScale) + surfaceGeoBound);
+            } else if (surfaceGeoBound > 0.0f) {
+                anyMaterialDisplacement = true;
+                maxMaterialDisplacementBound = std::max(
+                    maxMaterialDisplacementBound, surfaceGeoBound);
             }
         }
         // Procedural 3D SDF materials are displaced fields too: their live
@@ -4518,11 +4770,25 @@ public:
                 maxMaterialDisplacementBound,
                 proceduralMaterials_->maxSdfReliefMeters());
         }
+        const bool anySurfaceEffectGeometry =
+            surfaceEffectStore.hasGeometry();
+        materialManager.syncSurfaceEffects(surfaceEffectStore, this);
+        if (materialManager.surfaceEffectBuffersDirty() && sceneRenderer) {
+            sceneRenderer->updateTextureDescriptorSet(this, &textureArrayManager);
+            for (auto& state : sceneViewStates_) {
+                if (state && state->renderer)
+                    state->renderer->refreshSceneBindings(this);
+            }
+            sceneViewSurfaceEffectGeneration_ = materialManager.surfaceEffectGeneration();
+            materialManager.clearSurfaceEffectBuffersDirty();
+        }
         uboStatic.displacementEnabled =
             (settings.displacementEnabled && anyMaterialDisplacement) ? 1u : 0u;
         uboStatic.displacementAOEnabled =
             (settings.displacementAOEnabled && anyMaterialDisplacement) ? 1u : 0u;
         uboStatic.displacementMaxBound = maxMaterialDisplacementBound;
+        uboStatic.surfaceRuntime = glm::uvec4(
+            anySurfaceEffectGeometry ? 1u : 0u, 0u, 0u, 0u);
         // CPU primary-only root visibility inputs (evaluated inside the
         // renderer against the exact per-slot revision it binds). Snow bounds
         // mirror the shader's snowActive()/snowHeightBound() definition.
@@ -4568,6 +4834,9 @@ public:
             wallDestructionRenderActive_ ||
             (sceneManager_ && sceneManager_->activeType() &&
              sceneManager_->activeType()->id == scene::kWallDestructionType);
+        // Graph layers/masks and Graph-driven geometry evaluate through the
+        // data-driven Graph runtime compiled into the fast flat path; they no
+        // longer request the heavy full procedural shading variant.
         const bool proceduralShadeNeeded =
             activeProceduralMaterial && !virtualDebugView && !wallSceneActive;
         if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
@@ -6039,7 +6308,7 @@ public:
     }
 
     void renderImGui() override {
-        static char sceneFolderBuf[512] = "default.scene";
+        static char sceneFolderBuf[512] = "default.vkscene";
 
         // VULKAN_HIDE_UI=1: skip the widget/menu UI entirely (headless captures
         // for diagnostics: the ImGui windows otherwise cover the 3D view).
@@ -6069,9 +6338,8 @@ public:
         // editor only fires a build after the user stops editing, and
         // SceneManager coalesces requests that arrive while one is running.
         if (treeWidget && sceneManager_) {
-            const scene::SceneType* activeType = sceneManager_->activeType();
-            const bool testScene = activeType != nullptr &&
-                                   activeType->testShapePicker;
+            const bool testScene = sceneManager_ &&
+                                   sceneTestShapePicker(sceneManager_->activeTab());
             const bool treeActive = testScene &&
                 isTreeShape(sceneManager_->activeTab().testShape());
             treeWidget->setSceneActive(testScene);
@@ -6127,6 +6395,8 @@ public:
                             options.labViewer = labState_.viewer;
                             commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kProceduralTextureLabType, options, true));
                         }
+                        if (ImGui::MenuItem("Surface Effects Lab"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kSurfaceEffectsLabType, scene::LoadOptions{}, true));
                         ImGui::EndMenu();
                     }
                     ImGui::Separator();
@@ -6170,6 +6440,8 @@ public:
                             options.labViewer = labState_.viewer;
                             commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kProceduralTextureLabType, options));
                         }
+                        if (ImGui::MenuItem("Surface Effects Lab"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kSurfaceEffectsLabType, scene::LoadOptions{}));
                         ImGui::EndMenu();
                     }
                     ImGui::EndMenu();
@@ -6439,6 +6711,8 @@ public:
                         options.labViewer = labState_.viewer;
                         commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kProceduralTextureLabType, options, true));
                     }
+                    if (ImGui::MenuItem("Surface Effects Lab"))
+                        commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kSurfaceEffectsLabType, scene::LoadOptions{}, true));
                     ImGui::EndPopup();
                 }
                 sceneTabBarHeight = ImGui::GetWindowSize().y;
@@ -6466,8 +6740,21 @@ public:
                 if (scenePicker_.isSaveMode()) {
                     // Saving the (empty) local scene over a file while
                     // rendering remotely would destroy data: refuse.
-                    if (world && !useRemote) world->scene().save(sceneFolderBuf, &settings);
-                    else std::cout << "[MyApp] save ignored in remote mode\n";
+                    if (world && !useRemote) {
+                        if (std::filesystem::path(sceneFolderBuf).extension() ==
+                            ".vkscene") {
+                            saveActiveSceneDocument(sceneFolderBuf);
+                        } else {
+                            if (auto* localScene =
+                                    dynamic_cast<LocalScene*>(&world->scene())) {
+                                localScene->setSurfaceEffectDocument(
+                                    surfaceEffectStore.toJsonString());
+                            }
+                            world->scene().save(sceneFolderBuf, &settings);
+                        }
+                    } else {
+                        std::cout << "[MyApp] save ignored in remote mode\n";
+                    }
                 } else {
                     commandManager.queue(std::make_shared<LoadSceneFileCommand>(sceneFolderBuf));
                 }
@@ -7091,6 +7378,11 @@ public:
     if (proceduralMaterials_) {
         proceduralMaterials_->saveProfiles("procedural_materials.bin");
         proceduralMaterials_->shutdown(this);
+    }
+    if (surfaceEffectStore.hasAnyEffects()) {
+        std::string saveError;
+        if (!surfaceEffectStore.saveToFile("surface_effects.json", &saveError))
+            std::cerr << "[SurfaceEffects] save failed: " << saveError << std::endl;
     }
     if (labGpu_) {
         labGpu_->shutdown(this);

@@ -9,6 +9,9 @@
 #include "src/world/trees/TreeLightEmitter.hpp"
 #include "src/world/scenes/TestObjectCatalog.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneDocumentLibrary.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 #include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
 #include "src/geometry/octree/compression/gpu_types/SdfCompressedGpuEncoding.hpp"
 #include "src/geometry/octree/compression/gpu_types/SdfCompressedSceneGpuPacker.hpp"
@@ -2022,6 +2025,189 @@ void MyApp::ensureDesertPlantLayers(Scene& scene) {
     }
 }
 
+bool MyApp::sceneTestShapePicker(const scene::SceneTab& tab) const {
+    if (const auto& document = tab.document()) return document->testShapePicker;
+    const scene::SceneType* type = sceneManager_ ? sceneManager_->typeFor(tab)
+                                                 : nullptr;
+    return type != nullptr && type->testShapePicker;
+}
+
+bool MyApp::sceneMusicReactive(const scene::SceneTab& tab) const {
+    if (const auto& document = tab.document()) return document->musicReactive;
+    const scene::SceneType* type = sceneManager_ ? sceneManager_->typeFor(tab)
+                                                 : nullptr;
+    return type != nullptr && type->musicReactive;
+}
+
+bool MyApp::saveActiveSceneDocument(const std::string& path) {
+    if (!sceneManager_) return false;
+    const std::shared_ptr<const SceneDocument>& document =
+        sceneManager_->activeTab().document();
+    if (!document) {
+        std::cerr << "[MyApp] .vkscene save requires a document-backed tab; "
+                     "use a .scene filename for an editable binary snapshot\n";
+        return false;
+    }
+    SceneDocument copy = *document;
+    std::string error;
+    if (!copy.saveToFile(path, &error)) {
+        std::cerr << "[MyApp] scene document save failed: " << error << "\n";
+        return false;
+    }
+    std::cout << "[MyApp] saved scene document '" << path << "'\n";
+    return true;
+}
+
+void MyApp::ensureDocumentLayers(Scene& scene, const SceneDocument& document,
+                                  const SceneDocument* previousDocument) {
+    auto* local = dynamic_cast<LocalScene*>(&scene);
+    if (!local) return;
+    auto rendererFor = [](const std::string& name) {
+        if (name == "water") return LayerRendererType::Water;
+        if (name == "video") return LayerRendererType::Video;
+        return LayerRendererType::Solid;
+    };
+    auto declaredEnabled = [&](const SceneDocumentLayer& declaration) {
+        if (!declaration.enabled) return false;
+        if (declaration.role == "scene-forest") {
+            if (std::getenv("VULKAN_NO_TREES") != nullptr) return false;
+            if (const char* env = std::getenv("VULKAN_TREES_PER_FAMILY");
+                env != nullptr && std::atol(env) == 0) {
+                return false;
+            }
+            if (document.sceneConfiguration.isObject() &&
+                document.configMember("forest") != nullptr) {
+                if (const geojson::Value* forest = document.configMember("forest");
+                    forest && forest->isObject()) {
+                    bool enabled = true;
+                    if (sceneJsonReadBool(*forest, "enabled", enabled) && !enabled)
+                        return false;
+                }
+            }
+        } else if (declaration.role == "plant") {
+            if (std::getenv("VULKAN_NO_PLANTS") != nullptr) return false;
+            if (const char* env = std::getenv("VULKAN_PLANTS_PER_LAYER");
+                env != nullptr && std::atoi(env) <= 0) {
+                return false;
+            }
+            if (const geojson::Value* plants = document.configMember("plants");
+                plants && plants->isObject()) {
+                bool enabled = true;
+                if (sceneJsonReadBool(*plants, "enabled", enabled) && !enabled)
+                    return false;
+                double number = 0.0;
+                if (sceneJsonReadNumber(*plants, "perLayer", number) &&
+                    number <= 0.0) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
+    // Remove extra layers declared by the outgoing document that the incoming
+    // document no longer declares (for example Lisbon landmarks when switching
+    // to Open World). Never touch app-global layers or user-added unmanaged
+    // layers.
+    std::vector<std::string> declaredNames;
+    declaredNames.reserve(document.dynamicLayers.size());
+    for (const SceneDocumentLayer& declaration : document.dynamicLayers) {
+        if (!declaration.global) declaredNames.push_back(declaration.name);
+    }
+    if (previousDocument) {
+        for (const SceneDocumentLayer& oldLayer : previousDocument->dynamicLayers) {
+            if (oldLayer.global) continue;
+            if (std::find(declaredNames.begin(), declaredNames.end(),
+                          oldLayer.name) != declaredNames.end()) {
+                continue;
+            }
+            for (size_t i = 0; i < local->layerCount();) {
+                Layer* layer = local->layerAt(i);
+                if (!layer || layer->isGlobal() ||
+                    layer->name() != oldLayer.name) {
+                    ++i;
+                    continue;
+                }
+                if (!local->removeLayer(*layer)) break;
+            }
+        }
+    }
+
+    // Keep the scene forest as the trailing root tail (the raymarch root
+    // visibility gate trims trailing hidden roots). If a non-forest layer sits
+    // after any forest layer, remove and re-add the declared forest layers so
+    // they return to their canonical ids at the end of the list.
+    bool forestSeen = false;
+    bool forestNeedsReorder = false;
+    for (size_t i = 0; i < local->layerCount(); ++i) {
+        const Layer* layer = local->layerAt(i);
+        if (!layer) continue;
+        if (layer->isGlobal()) continue;
+        if (isSceneForestLayerName(layer->name())) {
+            forestSeen = true;
+        } else if (forestSeen) {
+            forestNeedsReorder = true;
+            break;
+        }
+    }
+    if (forestNeedsReorder) {
+        for (const SceneDocumentLayer& declaration : document.dynamicLayers) {
+            if (declaration.global) continue;
+            if (!isSceneForestLayerName(declaration.name)) continue;
+            for (size_t i = 0; i < local->layerCount();) {
+                Layer* layer = local->layerAt(i);
+                if (!layer || layer->isGlobal() ||
+                    layer->name() != declaration.name) {
+                    ++i;
+                    continue;
+                }
+                if (!local->removeLayer(*layer)) break;
+            }
+        }
+    }
+
+    for (const SceneDocumentLayer& declaration : document.dynamicLayers) {
+        if (declaration.global) continue;
+        const bool active = declaredEnabled(declaration);
+        Layer* existing = nullptr;
+        for (size_t i = 0; i < local->layerCount(); ++i) {
+            Layer* layer = local->layerAt(i);
+            if (layer && layer->name() == declaration.name) {
+                existing = layer;
+                break;
+            }
+        }
+        const LayerRendererType renderer = rendererFor(declaration.renderer);
+        if (existing) {
+            if (existing->renderer() != renderer) existing->setRenderer(renderer);
+            const bool targetEnabled = active && declaration.enabled;
+            if (existing->enabled() != targetEnabled)
+                existing->setEnabled(targetEnabled);
+            if (declaration.id >= 0 && existing->id() != declaration.id) {
+                std::cerr << "[MyApp] scene layer '" << declaration.name
+                          << "' keeps id " << existing->id() << " (document asks "
+                          << declaration.id << ")\n";
+            }
+            continue;
+        }
+        if (!active) continue;
+        Layer* added = nullptr;
+        if (declaration.id >= 0) {
+            added = local->addLayerWithId(declaration.id, declaration.name,
+                                          renderer);
+        } else {
+            added = local->addLayer(declaration.name, renderer);
+        }
+        if (!added) {
+            std::cerr << "[MyApp] scene layer '" << declaration.name
+                      << "' could not take id " << declaration.id
+                      << " (already in use)\n";
+        } else if (!declaration.enabled) {
+            added->setEnabled(false);
+        }
+    }
+}
+
 void MyApp::removeSceneForestLayers(LocalScene& scene) {
     for (size_t i = 0; i < scene.layerCount();) {
         Layer* layer = scene.layerAt(i);
@@ -2040,11 +2226,28 @@ void MyApp::installGlobalLayersForTab(scene::SceneTab& tab) {
     const scene::SceneType* type = sceneTypes_.find(tab.typeId());
     auto* local = dynamic_cast<LocalScene*>(&tab.world().scene());
     const bool loadedFile = !tab.sourcePath().empty();
-    // A loaded .scene file gets the Empty type. Keep a scene-local forest saved
-    // in the bundle; a file without one keeps the historical behavior and
-    // adopts the shared global forest.
-    bool keepSceneForest = type != nullptr && (type->sceneForest ||
-        (type->id == scene::kEmptyType && loadedFile));
+    // Legacy binary `.scene` bundle loads get the Empty type and no document.
+    // A loaded `.vkscene` keeps its document presentation flags instead.
+    const bool legacyBinaryFile = loadedFile && !tab.document() &&
+                                  type != nullptr &&
+                                  type->id == scene::kEmptyType;
+    bool docGlobalForest = type != nullptr ? type->globalForest : true;
+    bool docSceneForest = type != nullptr && type->sceneForest;
+    bool docHasPlantLayers = false;
+    if (const auto& document = tab.document()) {
+        docGlobalForest = document->globalForest;
+        docSceneForest = document->sceneForest;
+        for (const SceneDocumentLayer& layer : document->dynamicLayers) {
+            if (!layer.global && (layer.role == "plant" ||
+                                  isDesertPlantLayerName(layer.name))) {
+                docHasPlantLayers = true;
+            }
+        }
+    }
+    // Keep a scene-local forest saved in a legacy binary bundle; a file
+    // without one keeps the historical behavior and adopts the shared global
+    // forest. A `.vkscene` document's sceneForest flag decides for recipes.
+    bool keepSceneForest = docSceneForest || legacyBinaryFile;
     if (keepSceneForest && local) {
         bool hasForest = false;
         for (size_t i = 0; i < local->layerCount(); ++i) {
@@ -2059,20 +2262,12 @@ void MyApp::installGlobalLayersForTab(scene::SceneTab& tab) {
     } else if (!keepSceneForest && local) {
         removeSceneForestLayers(*local);
     }
-    // Desert plant layers are scene-local and only belong to the Desert scene
-    // type (or a saved bundle that carries them). Drop stale ones when the
-    // same tab is regenerated as another type.
-    const bool loadedFileKeepPlants =
-        type != nullptr && type->id == scene::kEmptyType && loadedFile;
-    const bool keepPlants =
-        (type != nullptr && type->id == scene::kDesertType) ||
-        loadedFileKeepPlants;
+    // Plant layers are scene-local and only belong to a document that
+    // declares them (Desert) or a legacy bundle that carries them.
+    const bool keepPlants = docHasPlantLayers || legacyBinaryFile;
     if (!keepPlants && local) removeDesertPlantLayers(*local);
-    bool adoptGlobal = type == nullptr || type->globalForest;
-    if (type != nullptr && type->id == scene::kEmptyType && loadedFile &&
-        !keepSceneForest) {
-        adoptGlobal = true;
-    }
+    bool adoptGlobal = type == nullptr || docGlobalForest;
+    if (legacyBinaryFile && !keepSceneForest) adoptGlobal = true;
     if (!adoptGlobal) {
         if (local) local->removeGlobalLayers();
         return;
@@ -2371,7 +2566,7 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
                             type->id != scene::kProceduralTextureLabType)) {
         setLabSceneActive(false);
     }
-    materialOverrides_->configurePatterns(type != nullptr && type->musicReactive);
+    materialOverrides_->configurePatterns(sceneMusicReactive(tab));
     selectedTestShape_ = tab.testShape();
     testTextConfig_ = tab.testTextConfig();
     testMaterialBrushes_ = tab.testMaterialBrushes();
@@ -2380,14 +2575,21 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
         testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
     }
     installGlobalLayersForTab(tab);
-    // Lisbon landmarks go in first; the scene forest is appended last so its
-    // nine roots can be trimmed from the raymarch root count as a tail.
-    if (type != nullptr && type->id == scene::kLisbonType)
-        ensureLisbonLayers(tab.world().scene());
-    if (type != nullptr && type->id == scene::kDesertType)
-        ensureDesertPlantLayers(tab.world().scene());
-    if (type != nullptr && type->sceneForest)
-        ensureSceneForestLayers(tab.world().scene());
+    // Extra layers are declared by the tab's `.vkscene` document: landmarks
+    // first, then the nine-layer scene forest last so its roots trim as a
+    // tail. Legacy binary scene bundles have no document and keep any layers
+    // stored in the bundle.
+    if (const auto& document = tab.document()) {
+        ensureDocumentLayers(tab.world().scene(), *document,
+                             tab.previousDocument().get());
+    } else {
+        if (type != nullptr && type->id == scene::kLisbonType)
+            ensureLisbonLayers(tab.world().scene());
+        if (type != nullptr && type->id == scene::kDesertType)
+            ensureDesertPlantLayers(tab.world().scene());
+        if (type != nullptr && type->sceneForest)
+            ensureSceneForestLayers(tab.world().scene());
+    }
 
     // Main-thread reset: joins old workers, waits the GPU, clears meshes and
     // resets the CPU trees. Nothing below this point touches Vulkan.
@@ -2417,7 +2619,8 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
     if (proceduralMaterials_) {
         if (type && type->id == scene::kProceduralTextureLabType)
             proceduralMaterials_->requestThumbnails();
-        if (type && type->testShapePicker)
+        if (sceneManager_ && sceneManager_->tabCount() > 0 &&
+            sceneTestShapePicker(sceneManager_->activeTab()))
             proceduralMaterials_->requestThumbnails();
         if (type && type->id == scene::kDynamicMaterialsType) {
             // Dynamic Materials uses the procedural MSB on the Land Brush: every
@@ -2599,7 +2802,7 @@ TreeLightEmitter MyApp::treeLightEmitterForTab(
     const scene::SceneTab& tab) const {
     if (!sceneManager_) return {};
     const scene::SceneType* type = sceneManager_->typeFor(tab);
-    if (!type || !type->testShapePicker || !isTreeShape(tab.testShape())) {
+    if (!type || !sceneTestShapePicker(tab) || !isTreeShape(tab.testShape())) {
         return {};
     }
     // Same model transform as TestSceneLoader/TestObjectCatalog: the tree's
@@ -2928,12 +3131,15 @@ void MyApp::updateSceneViewRenderers() {
     if (!sceneRenderer || !sceneDescriptorLayout) return;
 
     const uint32_t textureVersion = textureArrayManager.getVersion();
-    if (textureVersion != sceneViewTextureVersion_) {
+    const uint64_t sidecarGeneration = materialManager.surfaceEffectGeneration();
+    if (textureVersion != sceneViewTextureVersion_ ||
+        sidecarGeneration != sceneViewSurfaceEffectGeneration_) {
         sceneViewTextureVersion_ = textureVersion;
+        sceneViewSurfaceEffectGeneration_ = sidecarGeneration;
         // Freeing/recreating the per-pane sets requires every command buffer
-        // that referenced them to be complete. The texture-array rebuild is the
-        // documented major-rebuild exception, so use the device-wide drain
-        // here; the interactive scene-view paths do not take this branch.
+        // that referenced them to be complete. The texture-array or sidecar
+        // growth rebuild is the documented major-rebuild exception, so use the
+        // device-wide drain here; incremental edits do not take this branch.
         deviceWaitIdle();
         for (auto& state : sceneViewStates_) {
             if (state && state->renderer)
@@ -3291,9 +3497,8 @@ void MyApp::selectTestShape(TestShape shape) {
 void MyApp::onTestTextConfigChanged(const TestTextConfig& config) {
     testTextConfig_ = config;
     if (testSceneWidget) testSceneWidget->setTextConfig(config);
-    if (!sceneManager_) return;
-    const scene::SceneType* type = sceneManager_->activeType();
-    if (!type || !type->testShapePicker) return;
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return;
+    if (!sceneTestShapePicker(sceneManager_->activeTab())) return;
     if (sceneManager_->activeTab().testShape() == TestShape::Text) {
         // Regenerate only when the text glyph is the shape on screen; use the
         // same in-place path as the tree editor so the camera is preserved.
@@ -3315,9 +3520,8 @@ void MyApp::onTestMaterialBrushesChanged(
                 proceduralMaterials_->ensureBrush(brush, false);
         }
     }
-    if (!sceneManager_) return;
-    const scene::SceneType* type = sceneManager_->activeType();
-    if (!type || !type->testShapePicker) return;
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return;
+    if (!sceneTestShapePicker(sceneManager_->activeTab())) return;
     const TestShape shape = sceneManager_->activeTab().testShape();
     sceneManager_->requestTestShape(shape, treeParams_, testTextConfig_,
                                     testMaterialBrushes_);
@@ -3333,6 +3537,81 @@ bool MyApp::activeSceneIsOpenWorld() const {
     if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
     const scene::SceneType* type = sceneManager_->activeType();
     return type != nullptr && type->id == scene::kOpenWorldType;
+}
+
+bool MyApp::activeSceneIsBrickText() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    return type != nullptr && type->id == scene::kBrickTextCinematicType;
+}
+
+bool MyApp::activeSceneIsBiomeText() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    return type != nullptr && type->id == scene::kProceduralBiomeTextType;
+}
+
+void MyApp::syncCinematicSceneRuntime(float sceneTimeSeconds) {
+    // The two cinematic scenes are authored at diorama scale (metres), so
+    // bladed grass must use a sub-metre tuft size instead of the 10 m default
+    // used by the kilometre-scale terrain scenes. Restore the user's value
+    // when leaving the cinematic scenes.
+    if (sceneRenderer && sceneRenderer->vegetationRenderer) {
+        const bool brick = activeSceneIsBrickText();
+        const bool biome = activeSceneIsBiomeText();
+        if (brick || biome) {
+            if (!cinematicGrassScaleSaved_) {
+                cinematicSavedBillboardScale_ =
+                    sceneRenderer->vegetationRenderer->billboardScale;
+                cinematicGrassScaleSaved_ = true;
+            }
+            sceneRenderer->vegetationRenderer->billboardScale =
+                brick ? 0.9f : 0.7f;
+        } else if (cinematicGrassScaleSaved_) {
+            sceneRenderer->vegetationRenderer->billboardScale =
+                cinematicSavedBillboardScale_;
+            cinematicGrassScaleSaved_ = false;
+        }
+    }
+    if (activeSceneIsBrickText()) {
+        if (!brickTextRuntimeConfigured_) {
+            BrickTextRuntime::Config cfg;
+            cfg.text = "v0.5.0";
+            // Matches BrickTextCinematicLoader's plinth top (y = 6.1) and the
+            // sceneConfiguration cell dimensions.
+            cfg.origin = glm::vec3(0.0f, 6.1f, 0.0f);
+            cfg.cellWidth = 1.62f;
+            cfg.cellHeight = 1.34f;
+            cfg.brickDepth = 0.95f;
+            cfg.mortarDepth = 0.58f;
+            brickTextRuntime_.configure(cfg);
+            brickTextRuntimeConfigured_ = true;
+            std::cout << "[BrickText] configured text=\"" << cfg.text
+                      << "\" cells=" << brickTextRuntime_.brickCount()
+                      << " bodies=" << brickTextRuntime_.brickCount() * 2u
+                      << " finishTime=" << brickTextRuntime_.finishTime()
+                      << "s" << std::endl;
+        }
+        brickTextRuntime_.update(sceneTimeSeconds);
+    }
+    if (activeSceneIsBiomeText()) {
+        if (!biomeTextLabStateReady_) {
+            biomeTextRuntime_.initialize(biomeTextLabState_);
+            biomeTextLabStateReady_ = true;
+            if (!biomeTextLabLogged_) {
+                biomeTextLabLogged_ = true;
+                std::cout << "[BiomeText] configured " << biomeTextRuntime_.biomeCount()
+                          << " natural biomes:";
+                for (uint32_t i = 0; i < biomeTextRuntime_.biomeCount(); ++i) {
+                    std::cout << " [" << i << "] " << biomeTextRuntime_.biomeName(i)
+                              << " base="
+                              << ProceduralBiomeTextRuntime::biomeBaseMaterials()[i];
+                }
+                std::cout << std::endl;
+            }
+        }
+        biomeTextRuntime_.apply(sceneTimeSeconds, biomeTextLabState_);
+    }
 }
 
 bool MyApp::applyOpenWorldTerrain(
@@ -3491,7 +3770,7 @@ void MyApp::orbitLabCamera(float yawDeltaDeg, float pitchDeltaDeg) {
                            radius * std::sin(elevation),
                            radius * ce * std::cos(yaw));
     const glm::quat orientation =
-        glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
+        glm::angleAxis(yaw, glm::vec3(0.05f, 0.18f, 0.50f)) *
         glm::angleAxis(-elevation, glm::vec3(1.0f, 0.0f, 0.0f));
     camera.setPose(newPos, orientation);
 }
@@ -3517,10 +3796,15 @@ void MyApp::resetLabCamera() {
 }
 
 void MyApp::syncLabCompositionTable() {
-    if (!labSceneActive_ || !labGpu_ || !labGpu_->ready()) return;
+    if (!labGpu_ || !labGpu_->ready()) return;
+    const bool biomeActive = activeSceneIsBiomeText();
+    if (!(labSceneActive_ || biomeActive)) return;
+    if (biomeActive && !biomeTextLabStateReady_) return;
+    const ProceduralTextureLabState& state =
+        biomeActive ? biomeTextLabState_ : labState_;
     float packMs = 0.0f, uploadMs = 0.0f;
     const bool changed = labGpu_->uploadIfChanged(
-        this, labState_,
+        this, state,
         proceduralMaterials_ ? &proceduralMaterials_->quality() : nullptr,
         &packMs, &uploadMs);
     labLastPackMs_ = packMs;
@@ -3656,13 +3940,11 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
 
     // The manager already swapped the shared camera value; the material slots
     // are app-global, so re-point them at this tab's scene type.
-    const scene::SceneType* type = sceneManager_
-        ? sceneManager_->typeFor(to) : nullptr;
-    materialOverrides_->configurePatterns(type != nullptr && type->musicReactive);
+    materialOverrides_->configurePatterns(sceneMusicReactive(to));
     selectedTestShape_ = to.testShape();
     treeParams_ = to.treeParams();
     testTextConfig_ = to.testTextConfig();
-    const bool testScene = type != nullptr && type->testShapePicker;
+    const bool testScene = sceneTestShapePicker(to);
     if (testScene && proceduralMaterials_)
         proceduralMaterials_->requestThumbnails();
     contentChunksExpected_.store(0);
@@ -3783,7 +4065,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
 
     const scene::SceneType* loadedType = sceneManager_
         ? sceneManager_->typeFor(tab) : nullptr;
-    if (loadedType && loadedType->testShapePicker && proceduralMaterials_)
+    if (loadedType && sceneTestShapePicker(tab) && proceduralMaterials_)
         proceduralMaterials_->requestThumbnails();
 
     // A file load replaces the per-scene layer list; keep the app-global tree
@@ -3797,6 +4079,44 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     SceneEnvironment loadedEnvironment;
     if (local.takeLoadedEnvironment(loadedEnvironment)) {
         local.environment() = std::move(loadedEnvironment);
+    }
+    // V8 scene bundles carry a self-contained SurfaceEffectStore document.
+    // Legacy bundles (V7 and older) resolve to empty stacks instead of leaking
+    // the previous scene's edits.
+    {
+        const bool fromFile = sceneManager_ && sceneManager_->contentIsFile();
+        std::string document;
+        bool restored = false;
+        if (local.takeLoadedSurfaceEffectDocument(document)) {
+            std::string loadError;
+            if (surfaceEffectStore.loadFromJsonString(
+                    document, materials.size(), &loadError)) {
+                restored = true;
+                std::cout << "[SurfaceEffects] restored scene bundle ("
+                          << surfaceEffectStore.size() << " material stacks)\n";
+            } else {
+                std::cerr << "[SurfaceEffects] scene bundle rejected: "
+                          << loadError << " (using empty stacks)\n";
+                for (auto& stack : surfaceEffectStore.stacks) stack.clear();
+                surfaceEffectStore.markChanged();
+            }
+        } else if (fromFile) {
+            for (auto& stack : surfaceEffectStore.stacks) stack.clear();
+            surfaceEffectStore.markChanged();
+        }
+        // Headless benchmark profiles also apply to non-lab scenes (for
+        // example the realism shoreline water case). The lab configures its
+        // own slots later in preRenderPass().
+        const bool isLabType = sceneManager_ && sceneManager_->activeType() &&
+            sceneManager_->activeType()->id == scene::kSurfaceEffectsLabType;
+        if (!isLabType && std::getenv("VULKAN_SURFACE_EFFECT_BENCH") != nullptr)
+            applySurfaceEffectBenchmarkProfile(0, kSurfaceEffectLabMaterialBase);
+        if (restored || fromFile || std::getenv("VULKAN_SURFACE_EFFECT_BENCH") != nullptr) {
+            if (!materialManager.syncSurfaceEffects(surfaceEffectStore, this)) {
+                std::cerr << "[SurfaceEffects] restored/benchmark upload rejected: "
+                          << materialManager.surfaceEffectError() << "\n";
+            }
+        }
     }
     SceneEnvironment& environment = local.environment();
     if (environment.initialized) restoreLiveEnvironment(environment);
@@ -3874,6 +4194,13 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     if (headlessGraphicsQuality(headlessQuality)) {
         applyGraphicsPreset(headlessQuality);
     }
+    // Scene-document startup policy (for example SDF Materials defaults live
+    // 3D geometry on unless the user explicitly disables displacement).
+    if (const auto& document = tab.document();
+        document && std::getenv("VULKAN_DISPLACEMENT") == nullptr &&
+        document->configBool("displacementDefault", false)) {
+        settings.displacementEnabled = true;
+    }
     if (tab.typeId() == scene::kProceduralTextureLabType) {
         settings.dropletsEnabled = false;
         settings.windParticlesEnabled = false;
@@ -3936,9 +4263,8 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     }
 
     if (testSceneWidget) {
-        const scene::SceneType* type = sceneManager_
-            ? sceneManager_->activeType() : nullptr;
-        const bool testScene = type != nullptr && type->testShapePicker;
+        const bool testScene = sceneManager_ &&
+                               sceneTestShapePicker(sceneManager_->activeTab());
         testSceneWidget->setSelected(selectedTestShape_);
         testSceneWidget->setTextConfig(testTextConfig_);
         testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
@@ -3946,9 +4272,8 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
     }
     if (treeWidget) {
-        const scene::SceneType* type = sceneManager_
-            ? sceneManager_->activeType() : nullptr;
-        const bool testScene = type != nullptr && type->testShapePicker;
+        const bool testScene = sceneManager_ &&
+                               sceneTestShapePicker(sceneManager_->activeTab());
         const tree::TreePreset preset =
             treePresetForShape(selectedTestShape_);
         treeWidget->setParams(treeParams_);
@@ -3978,9 +4303,11 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
 }
 
 void MyApp::applyMusicSceneAudio() {
-    const scene::SceneType* type = sceneManager_
-        ? sceneManager_->activeType() : nullptr;
-    if (!type || !type->musicReactive || !mp3Widget || !sceneMaterials_) return;
+    if (!sceneManager_ || sceneManager_->tabCount() == 0 ||
+        !sceneMusicReactive(sceneManager_->activeTab()) || !mp3Widget ||
+        !sceneMaterials_) {
+        return;
+    }
 
     const AudioFeatures& af = mp3Widget->audioFeatures();
     scene::MusicAudioFrame frame;
@@ -4287,17 +4614,23 @@ void MyApp::checkAnimationAutoTest() {
         }
     }
     if (!animationAutoTestEnabled_) return;
-    // The wall-destruction autotest owns a dedicated scene type; request its
-    // load through SceneManager before waiting for content/raymarch readiness.
+    // Dedicated cinematic/scene autotests own a scene type; request its load
+    // through SceneManager before waiting for content/raymarch/procedural
+    // readiness.
     if (!animationAutoTestStarted_ && !animationAutoTestWallSceneRequested_) {
         const char* modeEnv = std::getenv("VULKAN_ANIMATION_AUTOTEST");
-        if (modeEnv && std::string(modeEnv) == "wall_destruction") {
+        const std::string mode = modeEnv ? modeEnv : "";
+        const char* wantedType = nullptr;
+        if (mode == "wall_destruction") wantedType = scene::kWallDestructionType;
+        else if (mode == "brick_text") wantedType = scene::kBrickTextCinematicType;
+        else if (mode == "procedural_biomes") wantedType = scene::kProceduralBiomeTextType;
+        if (wantedType) {
             animationAutoTestWallSceneRequested_ = true;
             const scene::SceneType* activeType =
                 sceneManager_ ? sceneManager_->activeType() : nullptr;
             if (sceneManager_ && (!activeType ||
-                activeType->id != scene::kWallDestructionType)) {
-                sceneManager_->requestGenerate(scene::kWallDestructionType, {});
+                activeType->id != std::string(wantedType))) {
+                sceneManager_->requestGenerate(wantedType, {});
                 return;
             }
         }
@@ -4307,8 +4640,18 @@ void MyApp::checkAnimationAutoTest() {
         const bool raymarchReady =
             useRemote || !sceneRenderer || !sceneRenderer->octreeRaymarchRenderer ||
             (raymarchTable_.version != 0 && !raymarchBuildFuture_.valid());
-        if (sceneContentReady() && !sceneContentLoading() && raymarchReady) {
-            animationAutoTestPendingStart_ = true;
+        const bool proceduralPipelinesReady =
+            useRemote || !sceneRenderer || !sceneRenderer->octreeRaymarchRenderer ||
+            !sceneRenderer->octreeRaymarchRenderer->proceduralPipelinesPending();
+        if (sceneContentReady() && !sceneContentLoading() && raymarchReady &&
+            proceduralPipelinesReady) {
+            // Require consecutive ready frames so the first post-content frame
+            // has a chance to request and adopt the live procedural shader
+            // variant before the offline render starts.
+            if (++animationAutoTestReadyFrames_ >= 3)
+                animationAutoTestPendingStart_ = true;
+        } else {
+            animationAutoTestReadyFrames_ = 0;
         }
         return;
     }
@@ -4354,7 +4697,9 @@ void MyApp::startPendingAnimationAutoTest() {
     const uint32_t width = static_cast<uint32_t>(std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 320)));
     const uint32_t height = static_cast<uint32_t>(std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 180)));
     const std::string outDir = envStr("VULKAN_ANIMATION_OUTPUT",
-        mode == "wall_destruction" ? "output/animations" : "animation_autotest");
+        (mode == "wall_destruction" || mode == "brick_text" ||
+         mode == "procedural_biomes") ? "output/animations"
+                                      : "animation_autotest");
     if (mode == "encode") {
         std::string loadError;
         if (!animationStudio_->loadProject(outDir + "/animation_project.anim.json", &loadError)) {
@@ -4497,6 +4842,354 @@ void MyApp::startPendingAnimationAutoTest() {
         animationAutoTestPendingStart_ = false;
         if (!animationStudio_->startRender()) {
             std::cout << "[AnimationStudioTest] vkanim startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    // Shared 4 s / 30 FPS 1280x720 MP4 H.264 render settings for the
+    // cinematic autotests. Custom + -1 sentinels preserve the caller's
+    // Maximum graphics-quality environment (shadows, reflections, clouds,
+    // GI, procedural path, etc.).
+    auto makeCinematicRenderSettings = [&](const char* videoName,
+                                           const std::string& outDirPath,
+                                           uint32_t w, uint32_t h) {
+        RenderSettings rs;
+        rs.width = w;
+        rs.height = h;
+        rs.outputDirectory = outDirPath;
+        rs.manifestPath = "manifest.json";
+        rs.videoPath = videoName;
+        rs.outputMode = OutputMode::Mp4;
+        rs.streamingEncode = false;
+        rs.keepImageSequence = false;
+        rs.imageFormat = ImageFormat::Png;
+        rs.videoCodec = VideoCodec::H264;
+        rs.crf = 18;
+        rs.audioEnabled = false;
+        rs.frameRangeAll = true;
+        rs.frameStart = -1;
+        rs.frameEnd = -1;
+        rs.resume = false;
+        rs.overwriteExisting = true;
+        rs.motionBlur = false;
+        rs.temporalSamples = 1;
+        rs.qualityPreset = RenderQualityPreset::Custom;
+        rs.overrideRaycastPixelSize = -1;
+        rs.overrideSdfMaxSteps = -1;
+        rs.overrideSdfSmokeSamples = -1;
+        rs.overrideShadowMaxSteps = -1;
+        rs.overrideVegetationRenderScalePercent = -1;
+        rs.overrideCloudRaymarchSteps = -1;
+        rs.overrideCloudLightSteps = -1;
+        rs.overrideReflections = -1;
+        rs.overrideRefractions = -1;
+        rs.overrideShadows = -1;
+        rs.overrideClouds = -1;
+        rs.overrideVegetation = -1;
+        rs.overrideRayMarching = -1;
+        return rs;
+    };
+    // Quick still-frame inspection hook (diagnostics): render one PNG frame of
+    // the cinematic sequence without running the full 120-frame export.
+    auto applyPreviewOverride = [&](RenderSettings& rs) {
+        if (const char* pf = std::getenv("VULKAN_ANIMATION_PREVIEW_FRAME")) {
+            const int frame = std::max(0, std::atoi(pf));
+            rs.frameRangeAll = false;
+            rs.frameStart = frame;
+            rs.frameEnd = frame;
+            rs.outputMode = OutputMode::ImageSequence;
+            rs.imageFormat = ImageFormat::Png;
+            rs.keepImageSequence = true;
+        }
+        if (const char* dbg = std::getenv("VULKAN_ANIMATION_PREVIEW_DEBUG")) {
+            rs.debugPass = std::max(0, std::atoi(dbg));
+        }
+    };
+
+    if (mode == "brick_text") {
+        AnimationProject& project = animationStudio_->project();
+        project = AnimationProject{};
+        project.name = "v0.5.0 Brick Sign Cinematic";
+        project.description =
+            "4 s alpine-lake cinematic: procedural brick sign \"v0.5.0\" laid "
+            "brick-by-brick with mortar filling, water reflection, mountains, "
+            "trees, grass, clouds and a 4 s weather cycle.";
+        project.scenePath = "brick-text-cinematic";
+        project.sceneTitle = "Brick Text Cinematic";
+        project.sceneRecipe.sceneType = "referenced";
+        project.sceneRecipe.sceneName = "Brick Text Cinematic";
+        project.sceneRecipe.requiredFeatures =
+            {"sdf", "raymarch", "dynamic-sdf", "water", "cinematic-camera"};
+        project.setFrameRate(30.0);
+        project.durationSeconds = 4.0;
+        project.ensureDefaultSequence();
+        AnimationSequence& seq = project.sequences[0];
+        seq.name = "v0.5.0 Brick Sign";
+        seq.durationSeconds = 4.0;
+        seq.transition.type = SequenceTransition::Type::Cut;
+        const uint32_t w = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1280)));
+        const uint32_t h = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 720)));
+        RenderSettings rs = makeCinematicRenderSettings(
+            "brick_text_v050.mp4", outDir, w, h);
+        applyPreviewOverride(rs);
+        seq.renderSettings = rs;
+        project.renderSettings = rs;
+
+        // Elevated glide that keeps the lake foreground in frame all the way
+        // through the shot so the completed sign, mountains, sky and clouds
+        // mirror in the water reflection.
+        seq.camera.lookAtTargetActive = true;
+        AnimationTrack& pos = seq.ensureTrack("camera.position",
+                                              InterpolationMode::CatmullRom);
+        pos.displayName = "Camera Position";
+        pos.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(9.5f, 18.5f, 73.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(1.6, AnimationValue::fromVec3(glm::vec3(6.0f, 19.3f, 70.5f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(3.0, AnimationValue::fromVec3(glm::vec3(2.5f, 19.8f, 68.2f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(4.0, AnimationValue::fromVec3(glm::vec3(-1.8f, 20.0f, 66.0f)),
+                        InterpolationMode::CatmullRom);
+        AnimationTrack& target = seq.ensureTrack("camera.target",
+                                                 InterpolationMode::CatmullRom);
+        target.displayName = "Camera Target";
+        target.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f, 9.0f, -2.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(2.0, AnimationValue::fromVec3(glm::vec3(0.0f, 9.0f, 0.2f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(4.0, AnimationValue::fromVec3(glm::vec3(0.0f, 9.0f, 1.0f)),
+                           InterpolationMode::CatmullRom);
+        AnimationTrack& fov = seq.ensureTrack("camera.fov",
+                                              InterpolationMode::Linear);
+        fov.displayName = "Camera FOV";
+        fov.addKeyframe(0.0, AnimationValue::fromFloat(42.5f));
+        fov.addKeyframe(4.0, AnimationValue::fromFloat(38.8f));
+        AnimationTrack& roll = seq.ensureTrack("camera.roll",
+                                               InterpolationMode::Linear);
+        roll.displayName = "Camera Roll";
+        roll.addKeyframe(0.0, AnimationValue::fromFloat(-1.0f));
+        roll.addKeyframe(2.0, AnimationValue::fromFloat(0.0f));
+        roll.addKeyframe(4.0, AnimationValue::fromFloat(0.8f));
+
+        // Weather cycle across the 4 seconds: partly cloudy -> overcast ->
+        // rain -> storm -> clearing partly cloudy, with late-afternoon sun
+        // and rising wind driving clouds, grass, water and tree motion.
+        AnimationTrack& weather = seq.ensureTrack("environment.weatherPreset",
+                                                  InterpolationMode::Constant);
+        weather.displayName = "Weather Cycle";
+        weather.addKeyframe(0.00, AnimationValue::fromFloat(1.0f),
+                            InterpolationMode::Constant);  // Partly Cloudy
+        weather.addKeyframe(1.00, AnimationValue::fromFloat(2.0f),
+                            InterpolationMode::Constant);  // Overcast
+        weather.addKeyframe(1.90, AnimationValue::fromFloat(3.0f),
+                            InterpolationMode::Constant);  // Rain
+        weather.addKeyframe(2.80, AnimationValue::fromFloat(4.0f),
+                            InterpolationMode::Constant);  // Storm
+        weather.addKeyframe(3.45, AnimationValue::fromFloat(1.0f),
+                            InterpolationMode::Constant);  // Clearing
+        AnimationTrack& sunAz = seq.ensureTrack("environment.sunAzimuth",
+                                                InterpolationMode::Linear);
+        sunAz.displayName = "Sun Azimuth";
+        sunAz.addKeyframe(0.0, AnimationValue::fromFloat(205.0f));
+        sunAz.addKeyframe(2.0, AnimationValue::fromFloat(235.0f));
+        sunAz.addKeyframe(4.0, AnimationValue::fromFloat(268.0f));
+        AnimationTrack& sunEl = seq.ensureTrack("environment.sunElevation",
+                                                InterpolationMode::Linear);
+        sunEl.displayName = "Sun Elevation";
+        sunEl.addKeyframe(0.0, AnimationValue::fromFloat(30.0f));
+        sunEl.addKeyframe(2.0, AnimationValue::fromFloat(22.0f));
+        sunEl.addKeyframe(4.0, AnimationValue::fromFloat(12.0f));
+        AnimationTrack& wind = seq.ensureTrack("environment.wind.speed",
+                                               InterpolationMode::Linear);
+        wind.displayName = "Wind Speed";
+        wind.addKeyframe(0.0, AnimationValue::fromFloat(1.0f));
+        wind.addKeyframe(2.0, AnimationValue::fromFloat(2.4f));
+        wind.addKeyframe(4.0, AnimationValue::fromFloat(1.4f));
+        AnimationTrack& wave = seq.ensureTrack("environment.water.waveAmplitude",
+                                               InterpolationMode::Linear);
+        wave.displayName = "Water Wave Amplitude";
+        wave.addKeyframe(0.0, AnimationValue::fromFloat(0.8f));
+        wave.addKeyframe(2.0, AnimationValue::fromFloat(2.2f));
+        wave.addKeyframe(4.0, AnimationValue::fromFloat(1.0f));
+        // Explicit cloud-deck tracks keep the three cloud tiers clearly
+        // visible and evolving through the weather cycle (the preset changes
+        // sun/fog/tint; these drive the cloud coverage envelope).
+        auto addCloudTrack = [&](const char* id, const char* name,
+                                 std::initializer_list<std::pair<double, float>> keys) {
+            AnimationTrack& t = seq.ensureTrack(id, InterpolationMode::Linear);
+            t.displayName = name;
+            for (const auto& [time, value] : keys)
+                t.addKeyframe(time, AnimationValue::fromFloat(value));
+        };
+        addCloudTrack("environment.clouds.coverage", "Cloud Low Coverage",
+                      {{0.0, 0.80f}, {1.0, 0.90f}, {1.9, 0.97f}, {2.8, 1.00f},
+                       {3.45, 0.70f}, {4.0, 0.78f}});
+        addCloudTrack("environment.clouds.midCoverage", "Cloud Mid Coverage",
+                      {{0.0, 0.64f}, {1.0, 0.78f}, {1.9, 0.90f}, {2.8, 0.98f},
+                       {3.45, 0.52f}, {4.0, 0.62f}});
+        addCloudTrack("environment.clouds.highCoverage", "Cloud High Coverage",
+                      {{0.0, 0.46f}, {1.0, 0.62f}, {1.9, 0.78f}, {2.8, 0.92f},
+                       {3.45, 0.36f}, {4.0, 0.46f}});
+        addCloudTrack("environment.clouds.timeScale", "Cloud Time Scale",
+                      {{0.0, 0.55f}, {2.0, 1.25f}, {4.0, 0.85f}});
+        addCloudTrack("environment.clouds.exposure", "Cloud Exposure",
+                      {{0.0, 1.12f}, {1.9, 0.95f}, {2.8, 0.80f},
+                       {3.45, 1.10f}, {4.0, 1.16f}});
+
+        project.activeSequenceIndex = 0;
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        project.saveToFile(outDir + "/brick_text_v050.vkanim", &saveErr);
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] brick_text startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    if (mode == "procedural_biomes") {
+        AnimationProject& project = animationStudio_->project();
+        project = AnimationProject{};
+        project.name = "Procedural Biome Text Cinematic";
+        project.description =
+            "4 s cinematic of the word \"procedural\" shaded by eight natural "
+            "procedural biomes interpolating left-to-right across the word "
+            "with time-evolving bands and flowing surface detail.";
+        project.scenePath = "procedural-biome-text";
+        project.sceneTitle = "Procedural Biome Text";
+        project.sceneRecipe.sceneType = "referenced";
+        project.sceneRecipe.sceneName = "Procedural Biome Text";
+        project.sceneRecipe.requiredFeatures =
+            {"procedural-materials", "procedural-sdf-studio", "text-sdf",
+             "cinematic-camera"};
+        project.setFrameRate(30.0);
+        project.durationSeconds = 4.0;
+        project.ensureDefaultSequence();
+        AnimationSequence& seq = project.sequences[0];
+        seq.name = "Procedural Biomes";
+        seq.durationSeconds = 4.0;
+        seq.transition.type = SequenceTransition::Type::Cut;
+        const uint32_t w = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1280)));
+        const uint32_t h = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 720)));
+        RenderSettings rs = makeCinematicRenderSettings(
+            "procedural_biomes.mp4", outDir, w, h);
+        applyPreviewOverride(rs);
+        seq.renderSettings = rs;
+        project.renderSettings = rs;
+
+        seq.camera.lookAtTargetActive = true;
+        AnimationTrack& pos = seq.ensureTrack("camera.position",
+                                              InterpolationMode::CatmullRom);
+        pos.displayName = "Camera Position";
+        pos.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(-5.5f, 6.9f, 46.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(1.5, AnimationValue::fromVec3(glm::vec3(-2.6f, 6.25f, 42.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(2.7, AnimationValue::fromVec3(glm::vec3(2.6f, 6.05f, 41.5f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(4.0, AnimationValue::fromVec3(glm::vec3(5.5f, 6.9f, 45.5f)),
+                        InterpolationMode::CatmullRom);
+        AnimationTrack& target = seq.ensureTrack("camera.target",
+                                                 InterpolationMode::CatmullRom);
+        target.displayName = "Camera Target";
+        target.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f, 5.9f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(2.0, AnimationValue::fromVec3(glm::vec3(0.0f, 5.85f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(4.0, AnimationValue::fromVec3(glm::vec3(0.0f, 5.9f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        AnimationTrack& fov = seq.ensureTrack("camera.fov",
+                                              InterpolationMode::Linear);
+        fov.displayName = "Camera FOV";
+        fov.addKeyframe(0.0, AnimationValue::fromFloat(40.5f));
+        fov.addKeyframe(1.5, AnimationValue::fromFloat(37.8f));
+        fov.addKeyframe(2.7, AnimationValue::fromFloat(37.5f));
+        fov.addKeyframe(4.0, AnimationValue::fromFloat(40.5f));
+        AnimationTrack& roll = seq.ensureTrack("camera.roll",
+                                               InterpolationMode::Linear);
+        roll.displayName = "Camera Roll";
+        roll.addKeyframe(0.0, AnimationValue::fromFloat(-1.2f));
+        roll.addKeyframe(2.0, AnimationValue::fromFloat(0.0f));
+        roll.addKeyframe(4.0, AnimationValue::fromFloat(1.2f));
+
+        // Daylight environment: clear/partly-cloudy afternoon sun with slowly
+        // drifting clouds so the eight natural biome palettes read in crisp
+        // neutral light rather than a washed-out low-sun haze.
+        AnimationTrack& weather = seq.ensureTrack("environment.weatherPreset",
+                                                  InterpolationMode::Constant);
+        weather.displayName = "Weather Preset";
+        weather.addKeyframe(0.0, AnimationValue::fromFloat(1.0f),
+                            InterpolationMode::Constant);  // Partly Cloudy
+        AnimationTrack& tod = seq.ensureTrack("environment.timeOfDay",
+                                              InterpolationMode::Constant);
+        tod.displayName = "Time Of Day";
+        tod.addKeyframe(0.0, AnimationValue::fromFloat(3.0f),
+                        InterpolationMode::Constant);  // Afternoon
+        AnimationTrack& sunAz = seq.ensureTrack("environment.sunAzimuth",
+                                                InterpolationMode::Linear);
+        sunAz.displayName = "Sun Azimuth";
+        sunAz.addKeyframe(0.0, AnimationValue::fromFloat(215.0f));
+        sunAz.addKeyframe(4.0, AnimationValue::fromFloat(248.0f));
+        AnimationTrack& sunEl = seq.ensureTrack("environment.sunElevation",
+                                                InterpolationMode::Linear);
+        sunEl.displayName = "Sun Elevation";
+        sunEl.addKeyframe(0.0, AnimationValue::fromFloat(35.0f));
+        sunEl.addKeyframe(4.0, AnimationValue::fromFloat(31.0f));
+        auto addBiomeEnvTrack = [&](const char* id, const char* name,
+                                    std::initializer_list<std::pair<double, float>> keys) {
+            AnimationTrack& t = seq.ensureTrack(id, InterpolationMode::Linear);
+            t.displayName = name;
+            for (const auto& [time, value] : keys)
+                t.addKeyframe(time, AnimationValue::fromFloat(value));
+        };
+        addBiomeEnvTrack("environment.sky.warmth", "Sky Warmth",
+                         {{0.0, 0.03f}, {4.0, 0.06f}});
+        {
+            AnimationTrack& horizon = seq.ensureTrack(
+                "environment.sky.horizonColor", InterpolationMode::Constant);
+            horizon.displayName = "Sky Horizon Color";
+            horizon.addKeyframe(0.0, AnimationValue::fromVec3(
+                                         glm::vec3(0.45f, 0.62f, 0.90f)));
+            AnimationTrack& zenith = seq.ensureTrack(
+                "environment.sky.zenithColor", InterpolationMode::Constant);
+            zenith.displayName = "Sky Zenith Color";
+            zenith.addKeyframe(0.0, AnimationValue::fromVec3(
+                                        glm::vec3(0.05f, 0.18f, 0.50f)));
+        }
+        addBiomeEnvTrack("environment.clouds.coverage", "Cloud Low Coverage",
+                         {{0.0, 0.54f}, {2.0, 0.62f}, {4.0, 0.56f}});
+        addBiomeEnvTrack("environment.clouds.midCoverage", "Cloud Mid Coverage",
+                         {{0.0, 0.40f}, {2.0, 0.50f}, {4.0, 0.44f}});
+        addBiomeEnvTrack("environment.clouds.highCoverage", "Cloud High Coverage",
+                         {{0.0, 0.30f}, {2.0, 0.40f}, {4.0, 0.34f}});
+        addBiomeEnvTrack("environment.clouds.timeScale", "Cloud Time Scale",
+                         {{0.0, 0.45f}, {4.0, 0.55f}});
+        addBiomeEnvTrack("environment.wind.speed", "Wind Speed",
+                         {{0.0, 0.55f}, {2.0, 0.75f}, {4.0, 0.60f}});
+
+        project.activeSequenceIndex = 0;
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        project.saveToFile(outDir + "/procedural_biomes.vkanim", &saveErr);
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] procedural_biomes startRender failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
             animationAutoTestEnabled_ = false;
             requestClose();
