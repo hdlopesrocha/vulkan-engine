@@ -596,6 +596,14 @@ void writeOverlayLayers(JsonWriter& w, const std::vector<OverlayLayer>& layers) 
         w.key("width"); w.number(layer.width);
         w.key("height"); w.number(layer.height);
         w.key("imagePath"); w.string(layer.imagePath);
+        w.key("videoPath"); w.string(layer.videoPath);
+        w.key("videoLoop"); w.boolean(layer.videoLoop);
+        w.key("videoStartSeconds"); w.number(layer.videoStartSeconds);
+        w.key("chromaKey"); w.boolean(layer.chromaKey);
+        w.key("chromaKeyColor");
+        writeVec4(w, glm::vec4(layer.chromaKeyColor, 1.0f), 3);
+        w.key("chromaKeySimilarity"); w.number(layer.chromaKeySimilarity);
+        w.key("chromaKeySmoothness"); w.number(layer.chromaKeySmoothness);
         w.key("text"); w.string(layer.text);
         w.key("fontPath"); w.string(layer.fontPath);
         w.key("fontSize"); w.number(layer.fontSize);
@@ -639,7 +647,7 @@ bool readOverlayLayers(const geojson::Value* node, std::vector<OverlayLayer>& ou
         if (const auto* v = ln.find("type")) {
             if (v->type != geojson::Value::Type::String ||
                 !overlayLayerTypeFromName(v->string, layer.type)) {
-                if (error) *error = "overlay layer type must be 'image' or 'text'";
+                if (error) *error = "overlay layer type must be 'image', 'text' or 'video'";
                 return false;
             }
         }
@@ -650,6 +658,19 @@ bool readOverlayLayers(const geojson::Value* node, std::vector<OverlayLayer>& ou
         getFloat("width", layer.width);
         getFloat("height", layer.height);
         getStr("imagePath", layer.imagePath);
+        getStr("videoPath", layer.videoPath);
+        getBool("videoLoop", layer.videoLoop);
+        getFloat("videoStartSeconds", layer.videoStartSeconds);
+        getBool("chromaKey", layer.chromaKey);
+        {
+            const glm::vec4 keyColor = readVec4(
+                ln.find("chromaKeyColor"), 3,
+                glm::vec4(layer.chromaKeyColor.x, layer.chromaKeyColor.y,
+                          layer.chromaKeyColor.z, 1.0f));
+            layer.chromaKeyColor = glm::vec3(keyColor.x, keyColor.y, keyColor.z);
+        }
+        getFloat("chromaKeySimilarity", layer.chromaKeySimilarity);
+        getFloat("chromaKeySmoothness", layer.chromaKeySmoothness);
         getStr("text", layer.text);
         getStr("fontPath", layer.fontPath);
         getFloat("fontSize", layer.fontSize);

@@ -521,6 +521,7 @@ $(OBJ_DIR)/src/render/passes/video/VideoTextureService.o: $(OPTIONAL_DEPS_STAMP)
 $(OBJ_DIR)/src/render/offline/AudioClipDecoder.o: $(OPTIONAL_DEPS_STAMP)
 $(OBJ_DIR)/src/render/offline/Mp4Encoder.o: $(OPTIONAL_DEPS_STAMP)
 $(OBJ_DIR)/src/render/offline/OfflineEncoder.o: $(OPTIONAL_DEPS_STAMP)
+$(OBJ_DIR)/src/render/offline/OverlayVideoDecoder.o: $(OPTIONAL_DEPS_STAMP)
 $(OBJ_DIR)/src/core/math/RasterHeightFunction.o: $(OPTIONAL_DEPS_STAMP)
 
 

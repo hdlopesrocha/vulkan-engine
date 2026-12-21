@@ -519,7 +519,8 @@ bool OfflineEncoder::processFrame(OfflineFrameJob& job, std::string& error) {
         if (job.release) job.release();
         std::string overlayError;
         if (overlayCompositor_ &&
-            !overlayCompositor_->composite(rgba, job.width, job.height, &overlayError)) {
+            !overlayCompositor_->composite(rgba, job.width, job.height,
+                                           job.timestampSeconds, &overlayError)) {
             error = overlayError.empty() ? "overlay compositing failed" : overlayError;
             return false;
         }
@@ -587,7 +588,8 @@ bool OfflineEncoder::processFrame(OfflineFrameJob& job, std::string& error) {
     accumLinear_.clear();
     std::string overlayError;
     if (overlayCompositor_ &&
-        !overlayCompositor_->composite(rgba, job.width, job.height, &overlayError)) {
+        !overlayCompositor_->composite(rgba, job.width, job.height,
+                                       timestamp, &overlayError)) {
         error = overlayError.empty() ? "overlay compositing failed" : overlayError;
         return false;
     }

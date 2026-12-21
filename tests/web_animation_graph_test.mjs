@@ -159,6 +159,25 @@ function makeFixtureProject() {
   return project;
 }
 
+test('default overlay layers match the engine video banner branding', () => {
+  const layers = defaultOverlayLayers();
+  assert.equal(layers.length, 1);
+  const banner = layers[0];
+  assert.equal(banner.id, 'branding-banner');
+  assert.equal(banner.type, 'video');
+  assert.equal(banner.videoPath, 'assets/branding/developed-by-banner.mp4');
+  assert.equal(banner.videoLoop, true);
+  assert.equal(banner.videoStartSeconds, 0);
+  assert.equal(banner.chromaKey, true);
+  assert.deepEqual(banner.chromaKeyColor, [0, 1, 0]);
+  assert.equal(banner.chromaKeySimilarity, 0.6);
+  assert.equal(banner.chromaKeySmoothness, 0.2);
+  assert.equal(banner.x, 0);
+  assert.equal(banner.y, 0);
+  assert.equal(banner.width, 0);
+  assert.equal(banner.height, 0);
+});
+
 test('graph generation maps every command and relationship with distinct edge semantics', () => {
   const project = makeFixtureProject();
   const before = JSON.stringify(project);

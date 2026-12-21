@@ -533,17 +533,12 @@ export function duplicateKeyframe(project, seqIndex, trackIndex, keyIndex) {
 export function defaultOverlayLayers() {
   return [
     {
-      id: 'branding-logo', name: 'Brand Logo', type: 'image', enabled: true,
-      opacity: 1, x: 16, y: 16, width: 128, height: 128,
-      imagePath: 'assets/branding/logo.png', text: '',
-      fontPath: 'assets/fonts/Rajdhani-SemiBold.ttf', fontSize: 32, lineHeight: 32,
-      color: [1, 1, 1, 1], shadow: true,
-    },
-    {
-      id: 'branding-credit', name: 'Brand Credit', type: 'text', enabled: true,
-      opacity: 1, x: 156, y: 48, width: 0, height: 0,
-      imagePath: '', text: 'developed by:\nhdlopesrocha',
-      fontPath: 'assets/fonts/Rajdhani-SemiBold.ttf', fontSize: 32, lineHeight: 32,
+      id: 'branding-banner', name: 'Developed By Banner', type: 'video', enabled: true,
+      opacity: 1, x: 0, y: 0, width: 0, height: 0,
+      imagePath: '', videoPath: 'assets/branding/developed-by-banner.mp4',
+      videoLoop: true, videoStartSeconds: 0,
+      chromaKey: true, chromaKeyColor: [0, 1, 0], chromaKeySimilarity: 0.6, chromaKeySmoothness: 0.2,
+      text: '', fontPath: 'assets/fonts/Rajdhani-SemiBold.ttf', fontSize: 32, lineHeight: 32,
       color: [1, 1, 1, 1], shadow: true,
     },
   ];

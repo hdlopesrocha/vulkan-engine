@@ -8,6 +8,9 @@ bool finite(float v) { return std::isfinite(v); }
 bool finite4(const glm::vec4& v) {
     return finite(v.x) && finite(v.y) && finite(v.z) && finite(v.w);
 }
+bool finite3(const glm::vec3& v) {
+    return finite(v.x) && finite(v.y) && finite(v.z);
+}
 
 bool fail(std::string* error, const std::string& message) {
     if (error) *error = message;
@@ -17,7 +20,8 @@ bool fail(std::string* error, const std::string& message) {
 }  // namespace
 
 bool OverlayLayer::validate(std::string* error) const {
-    if (type != OverlayLayerType::Image && type != OverlayLayerType::Text)
+    if (type != OverlayLayerType::Image && type != OverlayLayerType::Text &&
+        type != OverlayLayerType::Video)
         return fail(error, "overlay layer has invalid type");
     if (!finite(opacity) || opacity < 0.0f || opacity > 1.0f)
         return fail(error, "overlay opacity must be in [0,1]");
@@ -25,9 +29,26 @@ bool OverlayLayer::validate(std::string* error) const {
         return fail(error, "overlay position/size must be finite");
     if (width < 0.0f || height < 0.0f)
         return fail(error, "overlay width/height must be non-negative");
+    if (!finite3(chromaKeyColor) || chromaKeyColor.x < 0.0f ||
+        chromaKeyColor.x > 1.0f || chromaKeyColor.y < 0.0f ||
+        chromaKeyColor.y > 1.0f || chromaKeyColor.z < 0.0f ||
+        chromaKeyColor.z > 1.0f)
+        return fail(error, "overlay chromaKeyColor must be in [0,1]");
+    if (!finite(chromaKeySimilarity) || chromaKeySimilarity < 0.0f ||
+        chromaKeySimilarity > 1.0f)
+        return fail(error, "overlay chromaKeySimilarity must be in [0,1]");
+    if (!finite(chromaKeySmoothness) || chromaKeySmoothness < 0.0f ||
+        chromaKeySmoothness > 1.0f)
+        return fail(error, "overlay chromaKeySmoothness must be in [0,1]");
     if (type == OverlayLayerType::Image) {
         if (imagePath.empty())
             return fail(error, "image overlay requires an imagePath");
+    } else if (type == OverlayLayerType::Video) {
+        if (videoPath.empty())
+            return fail(error, "video overlay requires a videoPath");
+        if (!finite(videoStartSeconds) || videoStartSeconds < 0.0f ||
+            videoStartSeconds > 86400.0f)
+            return fail(error, "video overlay videoStartSeconds must be in [0,86400]");
     } else {
         if (fontPath.empty())
             return fail(error, "text overlay requires a fontPath");
@@ -45,36 +66,25 @@ bool OverlayLayer::validate(std::string* error) const {
 
 std::vector<OverlayLayer> OverlayLayer::brandingDefaults() {
     std::vector<OverlayLayer> layers;
-    // 128x128 logo in the bottom-left corner (16 px outer margin).
-    OverlayLayer logo;
-    logo.id = "branding-logo";
-    logo.name = "Logo";
-    logo.type = OverlayLayerType::Image;
-    logo.enabled = true;
-    logo.opacity = 1.0f;
-    logo.x = 16.0f;
-    logo.y = 16.0f;
-    logo.width = 128.0f;
-    logo.height = 128.0f;
-    logo.imagePath = "assets/branding/logo.png";
-    layers.push_back(logo);
-
-    // Two lines of 32 px text (64 px block), vertically centred against the
-    // 128 px logo and placed just to its right (12 px gap).
-    OverlayLayer credit;
-    credit.id = "branding-credit";
-    credit.name = "Developed By";
-    credit.type = OverlayLayerType::Text;
-    credit.enabled = true;
-    credit.opacity = 1.0f;
-    credit.x = 16.0f + 128.0f + 12.0f;
-    credit.y = 16.0f + (128.0f - 64.0f) * 0.5f;
-    credit.text = "developed by:\nhdlopesrocha";
-    credit.fontPath = "assets/fonts/Rajdhani-SemiBold.ttf";
-    credit.fontSize = 32.0f;
-    credit.lineHeight = 32.0f;
-    credit.color = glm::vec4(1.0f, 1.0f, 1.0f, 1.0f);
-    credit.shadow = true;
-    layers.push_back(credit);
+    // Animated 3D octree/SDF logo + "developed by: hdlopesrocha" banner on a
+    // green screen; the chroma key removes the backdrop in final exports.
+    OverlayLayer banner;
+    banner.id = "branding-banner";
+    banner.name = "Developed By Banner";
+    banner.type = OverlayLayerType::Video;
+    banner.enabled = true;
+    banner.opacity = 1.0f;
+    banner.x = 0.0f;
+    banner.y = 0.0f;
+    banner.width = 0.0f;  // intrinsic 1280x720 banner
+    banner.height = 0.0f;
+    banner.videoPath = "assets/branding/developed-by-banner.mp4";
+    banner.videoLoop = true;
+    banner.videoStartSeconds = 0.0f;
+    banner.chromaKey = true;
+    banner.chromaKeyColor = glm::vec3(0.0f, 1.0f, 0.0f);
+    banner.chromaKeySimilarity = 0.60f;
+    banner.chromaKeySmoothness = 0.20f;
+    layers.push_back(banner);
     return layers;
 }

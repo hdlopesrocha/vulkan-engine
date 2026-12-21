@@ -689,38 +689,39 @@ void testCrossfadeTimelineAndEvaluation() {
 
 void testOverlayLayers() {
     const auto defaults = OverlayLayer::brandingDefaults();
-    check(defaults.size() == 2, "branding overlay has logo + credit layers");
-    if (defaults.size() == 2) {
-        const OverlayLayer& logo = defaults[0];
-        const OverlayLayer& credit = defaults[1];
-        check(logo.type == OverlayLayerType::Image && logo.enabled &&
-              !logo.imagePath.empty(), "branding logo is an enabled image layer");
-        checkNear(logo.width, 128.0f, 1e-5f, "branding logo width 128 px");
-        checkNear(logo.height, 128.0f, 1e-5f, "branding logo height 128 px");
-        checkNear(logo.x, 16.0f, 1e-5f, "branding logo left margin 16 px");
-        checkNear(logo.y, 16.0f, 1e-5f, "branding logo bottom margin 16 px");
-        checkNear(logo.opacity, 1.0f, 1e-5f, "branding logo opacity 1");
-        check(credit.type == OverlayLayerType::Text &&
-              credit.text == "developed by:\nhdlopesrocha",
-              "branding credit has exact two-line text");
-        checkNear(credit.fontSize, 32.0f, 1e-5f, "branding credit 32 px font");
-        checkNear(credit.lineHeight, 32.0f, 1e-5f, "branding credit 32 px line height");
-        checkNear(credit.fontSize * 2.0f, 64.0f, 1e-5f, "branding credit 64 px total height");
-        checkNear(credit.x, 156.0f, 1e-5f, "branding credit follows logo with 12 px gap");
-        checkNear(credit.y, 48.0f, 1e-5f, "branding credit vertically centred on logo");
-        check(logo.validate(nullptr) && credit.validate(nullptr),
-              "branding overlay layers validate");
+    check(defaults.size() == 1, "branding overlay has one animated video banner layer");
+    if (defaults.size() == 1) {
+        const OverlayLayer& banner = defaults[0];
+        check(banner.type == OverlayLayerType::Video && banner.enabled &&
+              banner.videoPath == "assets/branding/developed-by-banner.mp4",
+              "branding banner is an enabled video overlay");
+        checkNear(banner.x, 0.0f, 1e-5f, "branding banner x 0");
+        checkNear(banner.y, 0.0f, 1e-5f, "branding banner y 0");
+        checkNear(banner.width, 0.0f, 1e-5f, "branding banner intrinsic width");
+        checkNear(banner.height, 0.0f, 1e-5f, "branding banner intrinsic height");
+        check(banner.videoLoop && banner.videoStartSeconds == 0.0f,
+              "branding banner loops from timeline zero");
+        check(banner.chromaKey && banner.chromaKeyColor == glm::vec3(0.0f, 1.0f, 0.0f),
+              "branding banner keys green by default");
+        checkNear(banner.chromaKeySimilarity, 0.60f, 1e-5f, "banner key similarity 0.60");
+        checkNear(banner.chromaKeySmoothness, 0.20f, 1e-5f, "banner key smoothness 0.20");
+        check(banner.validate(nullptr), "branding banner layer validates");
     }
     AnimationSequence seq;
-    check(seq.overlayLayers.size() == 2, "new sequence receives branding overlays");
+    check(seq.overlayLayers.size() == 1, "new sequence receives branding overlay");
     OverlayLayer bad = defaults.empty() ? OverlayLayer{} : defaults[0];
     bad.opacity = 1.5f;
     std::string err;
     check(!bad.validate(&err), "overlay opacity > 1 rejected");
     bad = defaults.empty() ? OverlayLayer{} : defaults[0];
-    bad.imagePath.clear();
-    check(!bad.validate(&err), "image overlay without path rejected");
-    OverlayLayer badText = defaults.size() > 1 ? defaults[1] : OverlayLayer{};
+    bad.videoPath.clear();
+    check(!bad.validate(&err), "video overlay without path rejected");
+    bad = defaults.empty() ? OverlayLayer{} : defaults[0];
+    bad.chromaKeySmoothness = 2.0f;
+    check(!bad.validate(&err), "overlay chroma key smoothness > 1 rejected");
+    OverlayLayer badText;
+    badText.type = OverlayLayerType::Text;
+    badText.text = "bad";
     badText.fontSize = 0.0f;
     check(!badText.validate(&err), "text overlay zero font size rejected");
 
@@ -729,26 +730,47 @@ void testOverlayLayers() {
     AnimationSequence& active = project.activeSequence();
     active.overlayLayers = defaults;
     active.overlayLayers[0].opacity = 0.5f;
-    active.overlayLayers[1].text = "line one\nline two";
+    active.overlayLayers[0].chromaKeySimilarity = 0.42f;
+    active.overlayLayers[0].videoLoop = false;
+    OverlayLayer caption;
+    caption.id = "caption";
+    caption.name = "Caption";
+    caption.type = OverlayLayerType::Text;
+    caption.text = "line one\nline two";
+    caption.fontPath = "assets/fonts/Rajdhani-SemiBold.ttf";
+    caption.fontSize = 32.0f;
+    caption.lineHeight = 32.0f;
+    caption.x = 32.0f;
+    caption.y = 32.0f;
+    active.overlayLayers.push_back(caption);
+
     const std::string json = project.serialize();
     check(json.find("\"overlayLayers\"") != std::string::npos,
           "overlayLayers serialized into project JSON");
-    check(json.find("\"image\":") != std::string::npos ||
-          json.find("\"type\": \"image\"") != std::string::npos,
-          "image overlay type serialized");
+    check(json.find("\"type\": \"video\"") != std::string::npos,
+          "video overlay type serialized");
+    check(json.find("\"videoPath\": \"assets/branding/developed-by-banner.mp4\"") != std::string::npos,
+          "video overlay path serialized");
+    check(json.find("\"chromaKey\": true") != std::string::npos,
+          "chroma key settings serialized");
     AnimationProject round;
     check(round.deserialize(json, &err), "overlay project deserializes");
     check(round.activeSequence().overlayLayers.size() == 2,
           "overlay layers round-trip count");
     if (round.activeSequence().overlayLayers.size() == 2) {
-        checkNear(round.activeSequence().overlayLayers[0].opacity, 0.5f, 1e-5f,
-                  "overlay opacity round-trips");
-        check(round.activeSequence().overlayLayers[1].text == "line one\nline two",
-              "overlay text round-trips");
-        checkNear(round.activeSequence().overlayLayers[1].lineHeight, 32.0f, 1e-5f,
-                  "overlay font metrics round-trip");
-        checkNear(round.activeSequence().overlayLayers[0].width, 128.0f, 1e-5f,
-                  "overlay image size round-trips");
+        const OverlayLayer& banner = round.activeSequence().overlayLayers[0];
+        const OverlayLayer& text = round.activeSequence().overlayLayers[1];
+        check(banner.type == OverlayLayerType::Video &&
+              banner.videoPath == "assets/branding/developed-by-banner.mp4",
+              "video overlay path round-trips");
+        checkNear(banner.opacity, 0.5f, 1e-5f, "overlay opacity round-trips");
+        check(!banner.videoLoop, "video loop setting round-trips");
+        checkNear(banner.chromaKeySimilarity, 0.42f, 1e-5f,
+                  "chroma key similarity round-trips");
+        check(banner.chromaKey && banner.chromaKeyColor == glm::vec3(0.0f, 1.0f, 0.0f),
+              "chroma key settings round-trip");
+        check(text.text == "line one\nline two", "overlay text round-trips");
+        checkNear(text.lineHeight, 32.0f, 1e-5f, "overlay font metrics round-trip");
     }
     const uint64_t hashBefore = project.contentHash();
     project.activeSequence().overlayLayers[0].opacity = 0.25f;
@@ -769,8 +791,9 @@ void testOverlayLayers() {
         AnimationProject legacy;
         check(legacy.deserialize(animationJsonString(legacyDoc), &err),
               "legacy project without overlayLayers loads");
-        check(legacy.activeSequence().overlayLayers.size() == 2,
-              "legacy project receives default branding overlays");
+        check(legacy.activeSequence().overlayLayers.size() == 1 &&
+              legacy.activeSequence().overlayLayers[0].type == OverlayLayerType::Video,
+              "legacy project receives default video banner overlay");
         geojson::Value clearedDoc = doc;
         geojson::Value* cseqs = animationJsonMutableMember(clearedDoc, "sequences");
         if (cseqs && cseqs->isArray() && !cseqs->array.empty()) {
@@ -789,16 +812,15 @@ void testOverlayLayers() {
               "explicit empty overlayLayers array is preserved");
     }
     std::string badJson = json;
-    const size_t typePos = badJson.find("\"type\": \"image\"");
+    const size_t typePos = badJson.find("\"type\": \"video\"");
     if (typePos != std::string::npos) {
-        badJson.replace(typePos, std::string("\"type\": \"image\"").size(),
+        badJson.replace(typePos, std::string("\"type\": \"video\"").size(),
                         "\"type\": \"bogus\"");
         AnimationProject badDoc;
         check(!badDoc.deserialize(badJson, &err),
               "invalid overlay layer type rejected");
     }
 }
-
 
 void testSceneReferenceAndProjectPaths() {
     namespace fs = std::filesystem;

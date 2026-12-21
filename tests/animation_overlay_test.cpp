@@ -1,6 +1,7 @@
-// Automated CPU test for Animation Studio 2D overlay layers: default branding
-// geometry, PNG logo compositing, two-line 32 px text rasterization, opacity
-// blending and layer ordering. Build/run via scripts/test_animation_studio.sh.
+// Automated CPU test for Animation Studio 2D overlay layers: default animated
+// video banner branding, chroma-key green removal, PNG logo compositing,
+// two-line 32 px text rasterization, opacity blending and layer ordering.
+// Build/run via scripts/test_animation_studio.sh.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -12,6 +13,7 @@
 
 #include "src/core/animation/OverlayLayer.hpp"
 #include "src/render/offline/OverlayCompositor.hpp"
+#include "src/render/offline/OverlayVideoDecoder.hpp"
 
 namespace {
 
@@ -49,101 +51,146 @@ bool equalsBase(const uint8_t* p) {
     return p[0] == 30u && p[1] == 60u && p[2] == 90u && p[3] == 255u;
 }
 
-int rowDifferenceCount(const std::vector<uint8_t>& a,
-                       const std::vector<uint8_t>& b, int y) {
+int boxDifferenceCount(const std::vector<uint8_t>& a,
+                       const std::vector<uint8_t>& b,
+                       int x0, int y0, int x1, int y1) {
     int count = 0;
-    for (uint32_t x = 0; x < kWidth; ++x) {
-        const uint8_t* pa = pixelAt(a, static_cast<int>(x), y);
-        const uint8_t* pb = pixelAt(b, static_cast<int>(x), y);
-        if (std::memcmp(pa, pb, 4) != 0) ++count;
+    for (int y = std::max(0, y0); y < std::min<int>(static_cast<int>(kHeight), y1); ++y) {
+        for (int x = std::max(0, x0); x < std::min<int>(static_cast<int>(kWidth), x1); ++x) {
+            const uint8_t* pa = pixelAt(a, x, y);
+            const uint8_t* pb = pixelAt(b, x, y);
+            if (std::memcmp(pa, pb, 4) != 0) ++count;
+        }
     }
     return count;
 }
 
-void testBrandingComposite() {
+void testBrandingDefaults() {
     const auto layers = OverlayLayer::brandingDefaults();
-    check(layers.size() == 2, "branding defaults has 2 layers");
+    check(layers.size() == 1, "branding defaults has one video banner layer");
+    if (!layers.empty()) {
+        const OverlayLayer& banner = layers[0];
+        check(banner.type == OverlayLayerType::Video && banner.enabled,
+              "branding default is an enabled video layer");
+        check(banner.videoPath == "assets/branding/developed-by-banner.mp4",
+              "branding default points at the animated banner clip");
+        check(banner.videoLoop && banner.videoStartSeconds == 0.0f,
+              "branding video loops from timeline time zero");
+        check(banner.x == 0.0f && banner.y == 0.0f && banner.width == 0.0f &&
+                  banner.height == 0.0f,
+              "branding video is bottom-left anchored at intrinsic size");
+        check(banner.chromaKey, "branding video enables chroma key");
+        check(banner.chromaKeyColor == glm::vec3(0.0f, 1.0f, 0.0f),
+              "branding video keys green");
+        check(std::abs(banner.chromaKeySimilarity - 0.60f) < 1.0e-5f &&
+                  std::abs(banner.chromaKeySmoothness - 0.20f) < 1.0e-5f,
+              "branding video uses default green-key matte ramps");
+        check(banner.validate(nullptr), "branding banner layer validates");
+    }
+
+    OverlayLayer missingVideo;
+    missingVideo.type = OverlayLayerType::Video;
+    std::string err;
+    check(!missingVideo.validate(&err), "video overlay without path rejected");
+    OverlayLayer badKey = layers.empty() ? OverlayLayer{} : layers[0];
+    badKey.chromaKeySmoothness = 2.0f;
+    check(!badKey.validate(&err), "chroma key smoothness > 1 rejected");
+    badKey = layers.empty() ? OverlayLayer{} : layers[0];
+    badKey.videoStartSeconds = -1.0f;
+    check(!badKey.validate(&err), "negative video start offset rejected");
+}
+
+void testBrandingVideoComposite() {
+#ifdef HAVE_FFMPEG
+    const auto layers = OverlayLayer::brandingDefaults();
     OverlayCompositor compositor(layers);
     std::string err;
-    check(compositor.prepare(&err), "branding overlay assets prepare");
+    check(compositor.prepare(&err), "branding video overlay prepares");
     if (!err.empty()) std::fprintf(stderr, "prepare error: %s\n", err.c_str());
     check(!compositor.empty(), "branding compositor is active");
 
     auto frame = makeBaseFrame();
-    check(compositor.composite(frame, kWidth, kHeight, &err),
-          "branding composite succeeds");
-    // Logo box: x [16,144), bottom-origin y [16,144). Centre pixel is drawn.
-    const uint8_t* logoCenter = pixelAt(frame, 80, static_cast<int>(kHeight) - 80 - 1);
-    check(!equalsBase(logoCenter), "logo pixels composite over the frame");
-    // Outside the logo box bottom-left corner stays untouched.
-    check(equalsBase(pixelAt(frame, 4, static_cast<int>(kHeight) - 5)),
-          "pixels outside overlay boxes stay unchanged");
+    const auto base = frame;
+    check(compositor.composite(frame, kWidth, kHeight, 0.0, &err),
+          "branding video composite succeeds at t=0");
 
-    // Credit text box: x starts 156, bottom 48, height 64 -> top-down rows
-    // [248,312). Both 32 px line bands contain rendered glyph pixels.
-    const auto base = makeBaseFrame();
-    int topLineDiff = 0;
-    int bottomLineDiff = 0;
-    for (int y = static_cast<int>(kHeight) - (48 + 64); y < static_cast<int>(kHeight) - 48; ++y) {
-        const int n = rowDifferenceCount(frame, base, y);
-        if (y < static_cast<int>(kHeight) - (48 + 32)) topLineDiff += n;
-        else bottomLineDiff += n;
-    }
-    check(topLineDiff > 40, "credit first 32 px line renders glyphs");
-    check(bottomLineDiff > 40, "credit second 32 px line renders glyphs");
-    // Outside the 64 px text block (above it, right of the logo) stays background.
-    int outsideText = 0;
-    for (int y = 200; y < 240; ++y) {
-        for (int x = 150; x < static_cast<int>(kWidth); ++x) {
-            if (std::memcmp(pixelAt(frame, x, y), pixelAt(base, x, y), 4) != 0)
-                ++outsideText;
+    // Pure green parts of the 1280x720 banner map to base pixels in this
+    // 640x360 bottom-left crop, proving the chroma key removes the backdrop.
+    check(equalsBase(pixelAt(frame, 700, 10)),
+          "green backdrop in banner upper area is keyed out");
+    check(equalsBase(pixelAt(frame, 600, 350)),
+          "green backdrop in banner lower-right is keyed out");
+
+    // Logo blob region and the "hdlopesrocha" wordmark region contain composited
+    // non-green pixels (banner row = frameRow + 360; ROI_Y = 320, so local y =
+    // frameRow + 40).
+    const int logoDiff = boxDifferenceCount(frame, base, 95, 150, 260, 250);
+    const int textDiff = boxDifferenceCount(frame, base, 360, 175, 630, 285);
+    check(logoDiff > 800, "animated 3D logo octree composites over the frame");
+    check(textDiff > 600, "3D developed-by/hdlopesrocha text composites over the frame");
+
+    // No surviving pixel in the content boxes may be strongly green-dominant:
+    // the chroma key and spill suppression must leave clean foreground.
+    int greenDominant = 0;
+    for (int y = 40; y < 350; ++y) {
+        for (int x = 0; x < static_cast<int>(kWidth); ++x) {
+            const uint8_t* p = pixelAt(frame, x, y);
+            const int other = std::max<int>(p[0], p[2]);
+            if (p[1] > other * 5 / 4 + 20) ++greenDominant;
         }
     }
-    check(outsideText == 0, "no text pixels rendered outside the 64 px text block");
+    check(greenDominant == 0, "chroma key removes green and suppresses edge spill");
 
-    // Editing opacity changes the blend; opacity 0 disables the layer.
+    // Video animation advances with timeline time and wraps on loop.
+    auto frameT1 = makeBaseFrame();
+    check(compositor.composite(frameT1, kWidth, kHeight, 1.0, &err),
+          "branding video composite succeeds at t=1");
+    check(boxDifferenceCount(frame, frameT1, 360, 175, 630, 285) > 100,
+          "animated banner text/ray differs between t=0 and t=1");
+    auto frameT4 = makeBaseFrame();
+    check(compositor.composite(frameT4, kWidth, kHeight, 4.0, &err),
+          "branding video composite succeeds at t=4");
+    check(frameT4 == frame, "banner loops seamlessly after 4 seconds");
+
+    // Opacity and disable controls.
     auto dimLayers = layers;
     dimLayers[0].opacity = 0.5f;
     OverlayCompositor dimCompositor(dimLayers);
     auto dimFrame = makeBaseFrame();
-    check(dimCompositor.composite(dimFrame, kWidth, kHeight, &err),
-          "half-opacity logo composite succeeds");
-    const uint8_t* dimCenter = pixelAt(dimFrame, 80, static_cast<int>(kHeight) - 80 - 1);
-    check(!equalsBase(dimCenter), "half-opacity logo still visible");
-    check(std::abs(static_cast<int>(dimCenter[0]) - static_cast<int>(logoCenter[0])) +
-              std::abs(static_cast<int>(dimCenter[1]) - static_cast<int>(logoCenter[1])) +
-              std::abs(static_cast<int>(dimCenter[2]) - static_cast<int>(logoCenter[2])) > 8,
-          "half-opacity logo blends differently from opaque logo");
+    check(dimCompositor.composite(dimFrame, kWidth, kHeight, 0.0, &err),
+          "half-opacity banner composite succeeds");
+    check(boxDifferenceCount(dimFrame, frame, 95, 150, 260, 250) > 400,
+          "half-opacity banner blends differently from opaque banner");
 
     auto hiddenLayers = layers;
     hiddenLayers[0].enabled = false;
-    hiddenLayers[1].enabled = false;
     OverlayCompositor hidden(hiddenLayers);
     auto hiddenFrame = makeBaseFrame();
-    check(hidden.composite(hiddenFrame, kWidth, kHeight, &err) &&
+    check(hidden.composite(hiddenFrame, kWidth, kHeight, 0.0, &err) &&
               hiddenFrame == base,
-          "disabled overlay layers leave the frame unchanged");
+          "disabled banner layer leaves the frame unchanged");
 
-    // Missing image files fail clearly during prepare.
-    OverlayLayer missing;
-    missing.type = OverlayLayerType::Image;
-    missing.imagePath = "assets/branding/__missing_overlay__.png";
+    // Missing video files fail clearly during prepare.
+    OverlayLayer missing = layers.empty() ? OverlayLayer{} : layers[0];
+    missing.videoPath = "assets/branding/__missing_banner__.mp4";
     OverlayCompositor bad({missing});
     err.clear();
     check(!bad.prepare(&err) && !err.empty(),
-          "missing overlay image fails prepare with an error");
+          "missing overlay video fails prepare with an error");
+#endif
 }
 
-void testCustomTextAndOrdering() {
+void testImagesTextAndOrdering() {
+    // Direct image decoding/compositing still works alongside the video path.
     OverlayLayer background;
     background.id = "bg";
     background.type = OverlayLayerType::Image;
     background.imagePath = "assets/branding/logo.png";
     background.x = 16.0f;
     background.y = 16.0f;
-    background.width = 64.0f;
-    background.height = 64.0f;
-    background.opacity = 0.5f;
+    background.width = 128.0f;
+    background.height = 128.0f;
+    background.opacity = 1.0f;
 
     OverlayLayer text;
     text.id = "label";
@@ -160,10 +207,17 @@ void testCustomTextAndOrdering() {
 
     OverlayCompositor compositor({background, text});
     std::string err;
-    check(compositor.prepare(&err), "custom image+text layers prepare");
+    check(compositor.prepare(&err), "image + text layers prepare");
     auto frame = makeBaseFrame();
+    const auto base = makeBaseFrame();
     check(compositor.composite(frame, kWidth, kHeight, &err),
-          "custom layers composite");
+          "image + text layers composite");
+
+    // Logo box: x [16,144), bottom-origin y [16,144), centre pixel drawn.
+    const uint8_t* logoCenter = pixelAt(frame, 80, static_cast<int>(kHeight) - 80 - 1);
+    check(!equalsBase(logoCenter), "logo pixels composite over the frame");
+    check(equalsBase(pixelAt(frame, 4, static_cast<int>(kHeight) - 5)),
+          "pixels outside overlay boxes stay unchanged");
 
     // Text region: bottom-origin y 40..104, x 200.. -> top-down rows 256..320.
     bool hasRedGlyph = false;
@@ -178,13 +232,13 @@ void testCustomTextAndOrdering() {
         if (hasRedGlyph) break;
     }
     check(hasRedGlyph, "editable red text layer renders with opacity blend");
-    // Background behind text region untouched outside glyph area? Check far
-    // right stays base.
-    check(equalsBase(pixelAt(frame, 600, 100)), "empty frame areas stay unchanged");
+    int outsideText = 0;
+    for (int y = 200; y < 240; ++y)
+        for (int x = 150; x < static_cast<int>(kWidth); ++x)
+            if (!equalsBase(pixelAt(frame, x, y))) ++outsideText;
+    check(outsideText == 0, "no text pixels rendered outside the text box");
 
-    // Layer order: a later opaque text layer overwrites an earlier same-color
-    // layer; test pure ordering via two solid image layers is covered by logo
-    // order; verify reversed text colors changes drawn pixel.
+    // Layer ordering: top-most layer wins.
     OverlayLayer blueText = text;
     blueText.color = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
     OverlayCompositor reversed({text, blueText});
@@ -208,8 +262,9 @@ void testCustomTextAndOrdering() {
 }  // namespace
 
 int main() {
-    testBrandingComposite();
-    testCustomTextAndOrdering();
+    testBrandingDefaults();
+    testBrandingVideoComposite();
+    testImagesTextAndOrdering();
     std::printf("animation overlay test: %d checks, %d failure(s)\n",
                 gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;

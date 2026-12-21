@@ -127,11 +127,20 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     -o "$OUT_DIR/animation_offline_test"
 "$OUT_DIR/animation_offline_test" | tee logs/animation-studio/animation_offline_test.log
 
+OVERLAY_FFMPEG_CFLAGS=()
+OVERLAY_FFMPEG_LIBS=()
+if pkg-config --exists libavformat libavcodec libavutil libswscale libswresample; then
+    OVERLAY_FFMPEG_CFLAGS=(-DHAVE_FFMPEG $(pkg-config --cflags libavformat libavcodec libavutil libswscale libswresample))
+    OVERLAY_FFMPEG_LIBS=($(pkg-config --libs libavformat libavcodec libavutil libswscale libswresample))
+fi
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+    "${OVERLAY_FFMPEG_CFLAGS[@]}" \
     tests/animation_overlay_test.cpp \
     src/render/offline/OverlayCompositor.cpp \
+    src/render/offline/OverlayVideoDecoder.cpp \
     src/core/animation/OverlayLayer.cpp \
     src/core/animation/OverlayLayerType.cpp \
+    "${OVERLAY_FFMPEG_LIBS[@]}" \
     -o "$OUT_DIR/animation_overlay_test"
 "$OUT_DIR/animation_overlay_test" | tee logs/animation-studio/animation_overlay_test.log
 

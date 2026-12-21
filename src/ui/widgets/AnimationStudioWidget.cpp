@@ -1738,7 +1738,7 @@ void AnimationStudioWidget::renderCameraSection(bool locked) {
 }
 
 void AnimationStudioWidget::renderOverlaysSection(bool locked) {
-    if (!ImGui::CollapsingHeader("2D Overlays (Image / Text)", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    if (!ImGui::CollapsingHeader("2D Overlays (Image / Video / Text)", ImGuiTreeNodeFlags_DefaultOpen)) return;
     AnimationProject& project = controller_->project();
     AnimationSequence& seq = project.activeSequence();
     ImGui::BeginDisabled(locked);
@@ -1795,10 +1795,33 @@ void AnimationStudioWidget::renderOverlaysSection(bool locked) {
         localStatusError_ = false;
     }
     ImGui::SameLine();
+    if (ImGui::Button("Add Video Layer")) {
+        OverlayLayer layer;
+        layer.id = uniqueId("video");
+        layer.name = "Video";
+        layer.type = OverlayLayerType::Video;
+        layer.videoPath = "assets/branding/developed-by-banner.mp4";
+        layer.videoLoop = true;
+        layer.videoStartSeconds = 0.0f;
+        layer.chromaKey = true;
+        layer.chromaKeyColor = glm::vec3(0.0f, 1.0f, 0.0f);
+        layer.chromaKeySimilarity = 0.60f;
+        layer.chromaKeySmoothness = 0.20f;
+        layer.x = 0.0f;
+        layer.y = 0.0f;
+        layer.width = 0.0f;
+        layer.height = 0.0f;
+        layer.opacity = 1.0f;
+        seq.overlayLayers.push_back(std::move(layer));
+        selectedOverlay_ = static_cast<int>(seq.overlayLayers.size()) - 1;
+        localStatus_ = "Added video overlay layer (green-screen keyed)";
+        localStatusError_ = false;
+    }
+    ImGui::SameLine();
     if (ImGui::Button("Reset Branding Layers")) {
         seq.overlayLayers = OverlayLayer::brandingDefaults();
         selectedOverlay_ = 0;
-        localStatus_ = "Restored default logo + developed-by overlay";
+        localStatus_ = "Restored default animated branding banner overlay";
         localStatusError_ = false;
     }
     ImGui::SameLine();
@@ -1822,7 +1845,8 @@ void AnimationStudioWidget::renderOverlaysSection(bool locked) {
         ImGui::PushID(i);
         if (ImGui::Checkbox("##enabled", &layer.enabled)) {}
         ImGui::SameLine();
-        const char* typeName = layer.type == OverlayLayerType::Image ? "Image" : "Text";
+        const char* typeName = layer.type == OverlayLayerType::Image ? "Image"
+            : (layer.type == OverlayLayerType::Video ? "Video" : "Text");
         const std::string label = (layer.name.empty() ? layer.id : layer.name) +
             "  [" + typeName + "]  opacity " +
             std::to_string(static_cast<int>(layer.opacity * 100.0f + 0.5f)) + "%###overlay-row";
@@ -1836,10 +1860,13 @@ void AnimationStudioWidget::renderOverlaysSection(bool locked) {
     ImGui::PushID(selected);
     OverlayLayer& layer = seq.overlayLayers[static_cast<size_t>(selected)];
     inputString("Layer Name", layer.name, 128);
-    int typeIndex = static_cast<int>(layer.type);
-    const char* typeItems[] = {"Image", "Text"};
-    if (ImGui::Combo("Layer Type", &typeIndex, typeItems, 2))
-        layer.type = typeIndex == 1 ? OverlayLayerType::Text : OverlayLayerType::Image;
+    int typeIndex = layer.type == OverlayLayerType::Image ? 0
+        : (layer.type == OverlayLayerType::Video ? 2 : 1);
+    const char* typeItems[] = {"Image", "Text", "Video"};
+    if (ImGui::Combo("Layer Type", &typeIndex, typeItems, 3)) {
+        layer.type = typeIndex == 0 ? OverlayLayerType::Image
+            : (typeIndex == 2 ? OverlayLayerType::Video : OverlayLayerType::Text);
+    }
     ImGui::Checkbox("Visible", &layer.enabled);
     ImGui::SameLine();
     if (ImGui::Button("Move Up") && selected > 0) {
@@ -1870,6 +1897,14 @@ void AnimationStudioWidget::renderOverlaysSection(bool locked) {
         ImGui::DragFloat("Width (px, 0=auto)", &layer.width, 0.5f, 0.0f, 16384.0f, "%.1f");
         ImGui::DragFloat("Height (px, 0=auto)", &layer.height, 0.5f, 0.0f, 16384.0f, "%.1f");
         ImGui::TextDisabled("PNG/RGBA path, relative to the working directory (e.g. assets/branding/logo.png).");
+    } else if (layer.type == OverlayLayerType::Video) {
+        inputString("Video Path", layer.videoPath, 512);
+        ImGui::Checkbox("Loop", &layer.videoLoop);
+        ImGui::SameLine();
+        ImGui::DragFloat("Start (s)", &layer.videoStartSeconds, 0.05f, 0.0f, 86400.0f, "%.2f");
+        ImGui::DragFloat("Width (px, 0=auto)", &layer.width, 0.5f, 0.0f, 16384.0f, "%.1f");
+        ImGui::DragFloat("Height (px, 0=auto)", &layer.height, 0.5f, 0.0f, 16384.0f, "%.1f");
+        ImGui::TextDisabled("MP4 decoded with FFmpeg at sequence-local time (e.g. assets/branding/developed-by-banner.mp4).");
     } else {
         std::vector<char> textBuf(std::max<size_t>(256, layer.text.size() + 256), 0);
         std::memcpy(textBuf.data(), layer.text.data(),
@@ -1887,6 +1922,19 @@ void AnimationStudioWidget::renderOverlaysSection(bool locked) {
         }
         ImGui::Checkbox("Drop Shadow", &layer.shadow);
         ImGui::TextDisabled("Multiline text uses \n between lines; line height sets each line's pixel box.");
+    }
+    if (layer.type != OverlayLayerType::Text) {
+        ImGui::SeparatorText("Chroma Key");
+        ImGui::Checkbox("Remove Key Colour", &layer.chromaKey);
+        if (layer.chromaKey) {
+            float keyColor[3] = {layer.chromaKeyColor.x, layer.chromaKeyColor.y, layer.chromaKeyColor.z};
+            if (ImGui::ColorEdit3("Key Colour", keyColor)) {
+                layer.chromaKeyColor = glm::vec3(keyColor[0], keyColor[1], keyColor[2]);
+            }
+            ImGui::DragFloat("Key Similarity", &layer.chromaKeySimilarity, 0.01f, 0.0f, 1.0f, "%.2f");
+            ImGui::DragFloat("Key Smoothness", &layer.chromaKeySmoothness, 0.01f, 0.0f, 1.0f, "%.2f");
+            ImGui::TextDisabled("Keyed pixels become transparent with spill suppression, so final exports ignore the green.");
+        }
     }
     ImGui::PopID();
     ImGui::EndDisabled();

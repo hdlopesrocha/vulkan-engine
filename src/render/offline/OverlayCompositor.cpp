@@ -1,6 +1,7 @@
 #include "src/render/offline/OverlayCompositor.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -9,6 +10,8 @@
 #include <unordered_map>
 
 #include <stb/stb_image.h>
+
+#include "src/render/offline/OverlayVideoDecoder.hpp"
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <stb/stb_truetype.h>
@@ -246,16 +249,60 @@ void blendSrcOver(std::vector<uint8_t>& dst, size_t offset, float r, float g, fl
     dst[offset + 3] = 255u;
 }
 
-void compositeImage(std::vector<uint8_t>& frame, uint32_t frameWidth,
-                    uint32_t frameHeight, const OverlayLayer& layer,
-                    const ImageBitmap& image) {
-    if (image.width <= 0 || image.height <= 0 || image.rgba.empty()) return;
-    const float aspect = static_cast<float>(image.width) / static_cast<float>(image.height);
+float smoothstep(float edge0, float edge1, float x) {
+    const float t = std::clamp((x - edge0) / std::max(edge1 - edge0, 1.0e-5f),
+                               0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// Dominant-channel chroma key (green screen by default): pixels dominated by
+// the key channel become transparent with a smooth matte; partially keyed edge
+// pixels are un-premultiplied against the key colour and spill-suppressed.
+// Returns the surviving matte in [0,1] and updates rgb in place.
+float applyChromaKey(const OverlayLayer& layer, float rgb[3]) {
+    const float key[3] = {
+        std::clamp(layer.chromaKeyColor.x, 0.0f, 1.0f),
+        std::clamp(layer.chromaKeyColor.y, 0.0f, 1.0f),
+        std::clamp(layer.chromaKeyColor.z, 0.0f, 1.0f)};
+    int dominant = 0;
+    if (key[1] > key[dominant]) dominant = 1;
+    if (key[2] > key[dominant]) dominant = 2;
+    const int otherA = (dominant + 1) % 3;
+    const int otherB = (dominant + 2) % 3;
+    const float d = rgb[dominant];
+    const float other = std::max(rgb[otherA], rgb[otherB]);
+    const float dominance = d > other ? (d - other) / std::max(d, 1.0e-4f) : 0.0f;
+    const float similarity = std::clamp(layer.chromaKeySimilarity, 0.0f, 1.0f);
+    const float smoothness = std::clamp(layer.chromaKeySmoothness, 0.0f, 1.0f);
+    const float threshold = 1.0f - similarity;
+    const float halfWidth = std::max(smoothness * 0.5f, 1.0e-4f);
+    const float keyAmount = smoothstep(threshold - halfWidth, threshold + halfWidth, dominance);
+    const float matte = 1.0f - keyAmount;
+    if (matte <= 1.0e-4f) {
+        rgb[0] = rgb[1] = rgb[2] = 0.0f;
+        return 0.0f;
+    }
+    if (matte < 0.999f) {
+        for (int c = 0; c < 3; ++c) {
+            rgb[c] = std::clamp((rgb[c] - (1.0f - matte) * key[c]) / matte, 0.0f, 1.0f);
+        }
+    }
+    // Suppress key-colour spill on the surviving edge.
+    const float spill = std::max(rgb[otherA], rgb[otherB]);
+    if (rgb[dominant] > spill) rgb[dominant] = spill;
+    return matte;
+}
+
+void compositeBitmap(std::vector<uint8_t>& frame, uint32_t frameWidth,
+                     uint32_t frameHeight, const OverlayLayer& layer,
+                     const uint8_t* rgba, int imageWidth, int imageHeight) {
+    if (!rgba || imageWidth <= 0 || imageHeight <= 0) return;
+    const float aspect = static_cast<float>(imageWidth) / static_cast<float>(imageHeight);
     float boxW = layer.width;
     float boxH = layer.height;
     if (boxW <= 0.0f && boxH <= 0.0f) {
-        boxW = static_cast<float>(image.width);
-        boxH = static_cast<float>(image.height);
+        boxW = static_cast<float>(imageWidth);
+        boxH = static_cast<float>(imageHeight);
     } else if (boxW <= 0.0f) {
         boxW = boxH * aspect;
     } else if (boxH <= 0.0f) {
@@ -280,22 +327,22 @@ void compositeImage(std::vector<uint8_t>& frame, uint32_t frameWidth,
                                    (static_cast<double>(py) + 0.5);
         if (localBottom < 0.0 || localBottom >= boxH) continue;
         const double v = localBottom / boxH;
-        const double srcY = (1.0 - v) * image.height - 0.5;
+        const double srcY = (1.0 - v) * imageHeight - 0.5;
         const int sy0 = static_cast<int>(std::floor(srcY));
         const float fy = static_cast<float>(srcY - sy0);
-        const int cy0 = std::clamp(sy0, 0, image.height - 1);
-        const int cy1 = std::clamp(sy0 + 1, 0, image.height - 1);
+        const int cy0 = std::clamp(sy0, 0, imageHeight - 1);
+        const int cy1 = std::clamp(sy0 + 1, 0, imageHeight - 1);
         for (int px = x0; px < x1; ++px) {
             const double localX = (static_cast<double>(px) + 0.5) - layer.x;
             if (localX < 0.0 || localX >= boxW) continue;
             const double u = localX / boxW;
-            const double srcX = u * image.width - 0.5;
+            const double srcX = u * imageWidth - 0.5;
             const int sx0 = static_cast<int>(std::floor(srcX));
             const float fx = static_cast<float>(srcX - sx0);
-            const int cx0 = std::clamp(sx0, 0, image.width - 1);
-            const int cx1 = std::clamp(sx0 + 1, 0, image.width - 1);
+            const int cx0 = std::clamp(sx0, 0, imageWidth - 1);
+            const int cx1 = std::clamp(sx0 + 1, 0, imageWidth - 1);
             auto texel = [&](int x, int y) -> const uint8_t* {
-                return &image.rgba[(static_cast<size_t>(y) * image.width + x) * 4];
+                return &rgba[(static_cast<size_t>(y) * imageWidth + x) * 4];
             };
             const uint8_t* p00 = texel(cx0, cy0);
             const uint8_t* p10 = texel(cx1, cy0);
@@ -307,12 +354,15 @@ void compositeImage(std::vector<uint8_t>& frame, uint32_t frameWidth,
                 const float bottom = p01[c] * (1.0f - fx) + p11[c] * fx;
                 channels[c] = (top * (1.0f - fy) + bottom * fy) / 255.0f;
             }
-            const float alpha = channels[3] * opacity;
+            float rgb[3] = {channels[0], channels[1], channels[2]};
+            float matte = 1.0f;
+            if (layer.chromaKey) matte = applyChromaKey(layer, rgb);
+            const float alpha = channels[3] * matte * opacity;
             if (alpha <= 1.0e-4f) continue;
             // Source-over in display sRGB space, consistent with the readback
             // bytes and the PNG/MP4 color pipeline.
             const size_t offset = (static_cast<size_t>(py) * frameWidth + px) * 4;
-            blendSrcOver(frame, offset, channels[0], channels[1], channels[2], alpha);
+            blendSrcOver(frame, offset, rgb[0], rgb[1], rgb[2], alpha);
         }
     }
 }
@@ -360,6 +410,9 @@ struct OverlayCompositor::Impl {
     struct Prepared {
         ImageBitmap image;
         TextBitmap text;
+        std::unique_ptr<OverlayVideoDecoder> video;
+        int videoWidth = 0;
+        int videoHeight = 0;
     };
 
     std::vector<OverlayLayer> layers;
@@ -404,6 +457,23 @@ struct OverlayCompositor::Impl {
                     it = images.emplace(resolved, std::move(bitmap)).first;
                 }
                 prepared[i].image = it->second;
+            } else if (layer.type == OverlayLayerType::Video) {
+                const std::string resolved = resolveAssetPath(layer.videoPath);
+                if (resolved.empty()) {
+                    if (error) *error = "overlay video not found: '" + layer.videoPath + "'";
+                    return false;
+                }
+                auto decoder = std::make_unique<OverlayVideoDecoder>();
+                std::string videoError;
+                if (!decoder->open(resolved, &videoError)) {
+                    if (error) *error = videoError.empty()
+                        ? "failed to open overlay video '" + layer.videoPath + "'"
+                        : videoError;
+                    return false;
+                }
+                prepared[i].videoWidth = decoder->width();
+                prepared[i].videoHeight = decoder->height();
+                prepared[i].video = std::move(decoder);
             } else {
                 const std::string resolved = resolveAssetPath(layer.fontPath);
                 if (resolved.empty()) {
@@ -443,6 +513,12 @@ bool OverlayCompositor::prepare(std::string* error) {
 
 bool OverlayCompositor::composite(std::vector<uint8_t>& rgba, uint32_t width,
                                   uint32_t height, std::string* error) {
+    return composite(rgba, width, height, 0.0, error);
+}
+
+bool OverlayCompositor::composite(std::vector<uint8_t>& rgba, uint32_t width,
+                                  uint32_t height, double timeSeconds,
+                                  std::string* error) {
     if (!impl_) return true;
     if (width == 0 || height == 0) return true;
     if (rgba.size() < static_cast<size_t>(width) * height * 4) {
@@ -454,7 +530,20 @@ bool OverlayCompositor::composite(std::vector<uint8_t>& rgba, uint32_t width,
         const OverlayLayer& layer = impl_->layers[i];
         if (!layer.enabled || layer.opacity <= 0.0f) continue;
         if (layer.type == OverlayLayerType::Image) {
-            compositeImage(rgba, width, height, layer, impl_->prepared[i].image);
+            const ImageBitmap& image = impl_->prepared[i].image;
+            compositeBitmap(rgba, width, height, layer, image.rgba.data(),
+                            image.width, image.height);
+        } else if (layer.type == OverlayLayerType::Video) {
+            OverlayVideoDecoder* decoder = impl_->prepared[i].video.get();
+            if (!decoder) continue;
+            const uint8_t* pixels = nullptr;
+            int videoWidth = 0, videoHeight = 0;
+            const double localTime = timeSeconds - static_cast<double>(layer.videoStartSeconds);
+            if (!decoder->frameAt(localTime, layer.videoLoop, pixels, videoWidth,
+                                  videoHeight, error)) {
+                return false;
+            }
+            compositeBitmap(rgba, width, height, layer, pixels, videoWidth, videoHeight);
         } else {
             compositeText(rgba, width, height, layer, impl_->prepared[i].text);
         }
