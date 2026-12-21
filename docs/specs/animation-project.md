@@ -15,7 +15,11 @@ topology, generated SDF arrays, GPU buffers or cached geometry.
    `containsForbiddenState()` reject octree/nodes/children/topology/SDF-array/
    GPU-buffer/cache keys. A legacy v1 project migrates to sceneType
    `referenced` with its original path/title/contentVersion retained in
-   `sceneConfiguration.sourceScene`.
+   `sceneConfiguration.sourceScene`. The same recipe fields are also the
+   top-level schema of standalone `.vkscene` scene documents
+   (`docs/specs/scene-document.md`), whose built-in library lives in
+   `assets/scenes/`; a `.vkscene` recipe can be embedded as `sceneRecipe` in
+   `.vkanim` and both formats share the portable asset manifest contract.
 2. **Command Log** (`AnimationCommandLog`) — ordered first-class commands with
    `id`, `type`, `schemaVersion`, `time`, `frame`, `sequence`, `target`,
    `parameters` (typed JSON object), `dependencies`, `randomSeed`,
@@ -56,6 +60,13 @@ topology, generated SDF arrays, GPU buffers or cached geometry.
 
 Each `AnimationSequence` owns a serializable `wallDestruction` object (`SdfWallDestructionSettings`: `enabled`; `wall` width/height/thickness/brickWidth/brickHeight/mortar/mortarRecess/brickDensity/mortarDensity/irregularity/seed; `sphere` radius/density/startPosition/initialVelocity/initialAngularVelocity; `fracture` seedCount/resolution/randomSeed/irregularity/materialAwareStrength/affectedWidth/affectedHeight/impactImpulseFraction; `physics` gravity/simulationFrequency/solverIterations/substeps/restitution/staticFriction/dynamicFriction/contactTolerance/sleepingLinearThreshold/sleepingAngularThreshold/sleepTime/continuousCollision; `visual` fragmentDetail/dustIntensity/secondaryDebris/shadowQuality/dustEnabled/debrisEnabled/shadowsEnabled). It is serialized in `writeSequence`/`readSequence`, validated by `AnimationProject::validate`, and included in `contentHash()` through the serialized document. `AnimationPropertyRegistry::registerBuiltins()` exposes `SDF Destruction` `destruction.*` tracks (enabled, gravity, solverIterations, restitution, staticFriction, dynamicFriction, seedCount, randomSeed, impactFraction, affectedWidth, affectedHeight, dustIntensity, debrisAmount, sphereRadius, sphereSpeed); the controller merges those evaluated values over the sequence settings when syncing the live simulation. `addWallDestructionSequence()` creates a 4 s sequence with enabled defaults and camera push-in tracks, and the Animation Studio widget provides the **Add Wall Destruction** preset plus an editable SDF Wall Destruction section. `VULKAN_ANIMATION_AUTOTEST=wall_destruction` creates a 30 FPS / 4.0 s project (120 frames), requests the dedicated `wall-destruction` scene, saves `brick_wall_destruction.vkanim`, and renders `brick_wall_destruction.mp4` in the active (Maximum) graphics quality without overriding `VULKAN_GRAPHICS_QUALITY`; physics is fixed 120 Hz and timeline temporal sub-samples do not advance physics.
 
+## Cinematic scenes and autotest modes
+
+Two built-in `.vkscene` documents and scene loaders host the 4 s cinematic exports:
+
+- **`brick-text-cinematic`** (`BrickTextCinematicLoader`, `assets/scenes/brick-text-cinematic.vkscene`) — alpine lake diorama with mountain/snow range, grass island + stone plinth, ten layered conifers (fine-leafed bark trunks/exposed limbs + five tapering crown tiers), sand shoreline, shoreline rocks, six snow-albedo cumulus cloud banks peeking above the mountain shoulders in the upper frame corners, and a real transparent water slab (top y=0). The "v0.5.0" sign is authored per frame by `BrickTextRuntime` (`src/app/controllers/BrickTextRuntime.hpp/.cpp`) on the dynamic SDF layer: 5x7 (2x7 period) block glyphs produce 70 cells; each cell emits a `kMortarBlock` mortar backing (rising/sweeping row by row bottom-to-top) followed by a `kBrickBlock` clay brick (staggered left-to-right drop/settle within each row, tiny deterministic hand-laid jitter). Final frame count is 140 bodies (<512 dynamic SDF cap) and the sign finishes at ≈2.83 s. `VULKAN_ANIMATION_AUTOTEST=brick_text` builds a 30 FPS / 4.0 s project with an elevated Catmull-Rom dolly glide (keeps lake foreground + reflection in frame), weather-preset cycle (Partly Cloudy → Overcast → Rain → Storm → Partly Cloudy), sun azimuth/elevation, wind, water wave amplitude and explicit three-tier cloud coverage/time-scale/exposure tracks; saves `brick_text_v050.vkanim` and renders `brick_text_v050.mp4` in the active (Maximum) graphics quality.
+- **`procedural-biome-text`** (`ProceduralBiomeTextLoader` + `ProceduralBiomeTextLayout.hpp`, `assets/scenes/procedural-biome-text.vkscene`) — multi-glyph `text::TextObject`/`TextDistanceFunction` word "procedural" (Rajdhani SemiBold, 42 x 9.5 x 2 m, bounds x ±21, y 1.4..10.9, z ±1) stamped with the reserved Lab brush over a stone plinth and four natural rock outcrops. `ProceduralBiomeTextRuntime` (`src/app/controllers/ProceduralBiomeTextRuntime.hpp/.cpp`) configures a dedicated 8-entry natural Lab composition (Sand_007 desert, Grass_001 grassland, Forest_Floor_004 forest, Mud_001 wetland, Rock_Moss_001 mossy highlands, Canyon_Rock_001 canyon, Rough_rock_001 alpine, Snow_001 snow tundra) with rotated Object mapping scaled to the word (`objectScale = wordWidth/256`, `objectRotationDeg = (16, -12, 0)`, `mappingScale = 14`, `noiseScale = 0.0012`), deep saturated per-biome palettes with trimmed graph `MaterialTint`/`EdgeWear` strengths, per-entry `scale = 0.30` (≈0.256 material q units/metre), `domainWarp = 0.05`, tight band softness (`0.02`), shading-only zero SDF relief and flow-time packing (`flowTimeSeconds = t * 6`; the octree shade body adds a screen-space normal bump derived from the live graph height field). The small rotation tilt makes the flat letter front face sample a diagonal slice through the 3D graph volume instead of one iso-surface. Over the 4 s shot `apply()` animates overlapping normalized `[start,end]` biome bands left-to-right across the word, per-biome intensity/amount and `flowTimeSeconds` (packed to shader `biome.z` and applied by `procLabFlowOffset()` to detail/distribution coordinates while band X anchors remain fixed). `VULKAN_ANIMATION_AUTOTEST=procedural_biomes` builds the matching camera orbit/push-in + FOV/roll tracks plus a partly-cloudy afternoon environment (sun azimuth/elevation, sky warmth plus explicit horizon/zenith colors, three-tier drifting cloud coverage, cloud time scale and wind speed), saves `procedural_biomes.vkanim` and renders `procedural_biomes.mp4` in the active (Maximum) quality (shading variant, waiting for the async procedural shading pipeline before the offline render starts). `VULKAN_ANIMATION_PREVIEW_FRAME=<n>` renders only frame `n` as a PNG sequence frame (with optional `VULKAN_ANIMATION_PREVIEW_DEBUG=<debug id>`) for quick diagnosis of either cinematic mode. `scripts/render_cinematics.sh` renders both final 1280x720 Maximum MP4s, validates the streams/logs and exports them to `output/animations/`.
+
 ## Animation Studio effects and per-sequence MP4 export
 
 The Main scene no longer auto-enables the smoke/bullet cloud or GPU droplet
@@ -94,7 +105,24 @@ simulation defaults safely. Future project versions, unsupported command types
 or schema versions, malformed commands/dependencies/frame-time mismatches,
 invalid simulation/render settings and forbidden recipe payloads are rejected
 with non-empty errors. Serialization is deterministic human-readable pretty
-JSON; the content hash covers all five layers plus asset metadata.
+JSON; the content hash covers all five layers plus asset metadata and per-sequence `overlayLayers`.
+
+## 2D overlay layers
+
+Each `AnimationSequence` carries `overlayLayers`: an ordered array of editable
+image and text layers composited by `OverlayCompositor` over the final exported
+frames (PNG/EXR/MP4, including preview-frame stills) with per-layer opacity.
+Coordinates use bottom-left output pixels (`x` from left, `y` bottom edge,
+`width`/`height` in pixels; image `0` keeps intrinsic aspect). Image layers
+reference `imagePath`; text layers carry `text`, `fontPath`, `fontSize`,
+`lineHeight`, `color` and optional `shadow`. New sequences and older documents
+without the field get `OverlayLayer::brandingDefaults()`: a 128x128
+`assets/branding/logo.png` layer at bottom-left (16 px margins) followed by
+`developed by:\nhdlopesrocha` at 32 px per line (two lines = 64 px block,
+vertically centred on the logo, 12 px gap). An explicit empty `overlayLayers`
+array stays empty. Layers remain editable per sequence in the Animation Studio
+**2D Overlays (Image / Text)** section; the field is validated and included in
+the deterministic JSON/content hash.
 
 ## Assets
 
@@ -141,8 +169,11 @@ and existing octree brush apply helper without reading the selected UI brush.
 
 `scripts/test_animation_studio.sh` runs:
 
-- `animation_clock_test`, `animation_project_test`, `animation_offline_test`
-  (existing contracts preserved);
+- `animation_clock_test`, `animation_project_test` (243 checks, including
+  branding overlay defaults/validation/round-trip/hash), `animation_offline_test`
+  (existing contracts preserved) and `animation_overlay_test` (20 checks:
+  logo compositing, 32 px two-line credit, opacity blending, custom text and
+  layer ordering);
 - `animation_command_test` (367 checks): command serialization/validation/
   registry/migration, log ordering/dependencies, runtime lifecycle/once-only/
   seek/undo/redo/failure/recording/bridge idempotency/seeds, complete brush

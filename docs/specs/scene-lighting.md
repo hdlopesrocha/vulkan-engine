@@ -14,9 +14,13 @@ switching tabs restores that scene's configuration.
 | `SceneTab` | `World` + `Camera` | One tab maps to one `LocalScene` document (or the remote override), so each tab keeps its lights/weather independently. |
 
 `Scene::lights()` and `Scene::environment()` are the only scene accessors the
-renderer/editor use. `SceneLightPresets` supplies the authored per-type light
-configuration when a tab is created or changes type; an in-place regeneration
-of the same type keeps edited lights.
+renderer/editor use. The authored light entries live in the built-in
+`assets/scenes/*.vkscene` documents (see `docs/specs/scene-document.md`);
+`SceneLightPresets` replaces the collection from the document when a tab is
+created or changes type (or from a loaded `.vkscene` file). An in-place
+regeneration of the same type keeps edited lights; the Lighting Test
+`VULKAN_LIGHT_PROFILE`/`VULKAN_LIGHT_COUNT` benchmark overrides run after the
+authored preset.
 
 ## Rendering flow
 

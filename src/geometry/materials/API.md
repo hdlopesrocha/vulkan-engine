@@ -337,8 +337,223 @@ Behaviour:
   hold the noise shaping, partition, strongest-four selection and level-1
   accumulation; they are implementation details.
 
+## Surface effects
+
+### Enums and channel records
+
+```cpp
+enum class SurfaceEffectType : uint32_t {
+    None = 0, Scratches = 1, Erosion = 2, Polish = 3, Cracks = 4,
+    Rust = 5, Corrosion = 6, Dirt = 7, Pores = 8, Moss = 9, Lichen = 10,
+    WetFilm = 11, Weathering = 12, Chips = 13, Grain = 14, PaintWear = 15,
+    Mineral = 16, Graph = 17, MaterialLayer = 18, SmoothSdf = 19, Count = 20
+};
+enum class SurfaceEffectMode : uint32_t { Visual = 0, Geometric = 1 };
+enum class SurfaceEffectSpace : uint32_t { World = 0, Surface = 1, Object = 2, Triplanar = 3, Count = 4 };
+enum class SurfaceEffectBlendMode : uint32_t {
+    Normal = 0, Multiply = 1, Add = 2, Overlay = 3, Screen = 4,
+    Replace = 5, MaskedMaterial = 6, Count = 7
+};
+enum class SurfaceEffectGeometryOperation : uint32_t {
+    Displace = 0, SmoothCarve = 1, SmoothProtrude = 2, SmoothUnion = 3,
+    SmoothIntersection = 4, SmoothSubtraction = 5, Count = 6
+};
+```
+
+`SurfaceEffectMaskType` covers None, Sphere, Capsule, RoundedBox, Box,
+Cylinder, Cone, Torus, Segment, RepeatedPrimitive, Voronoi, Worley, Perlin,
+Fbm, Ridged, Directional, Anisotropic, Fracture and Graph.
+`surfaceEffectTypeSupportsGeometry()` is true for Scratches, Erosion, Cracks,
+Pores, Chips, Weathering and SmoothSdf; `surfaceEffectMaskIsPrimitive()` covers
+the eight primitive selectors. Each enum has a `surfaceEffect*Name` and
+`surfaceEffect*FromName` helper in `SurfaceEffectLayer.cpp`.
+
+`SurfaceEffectChannelSettings` = `{ bool enabled; float intensity; SurfaceEffectBlendMode blendMode; float coverage; float scale; int materialIndex; }`;
+`SurfaceEffectChannels` owns `albedo, normal, roughness, metallic, ao, height, emissive, wetness` with `at(int)` and `setAllEnabled(bool)`.
+
+### `SurfaceEffectLayer` (`SurfaceEffectLayer.hpp` / `.cpp`)
+
+Fields: `id`, `name`, `type`, `enabled`, `mode`, `intensity`, `spatialScale`,
+`frequency`, `threshold`, `edgeWidth`, `orientation`, `direction`, `seed`,
+`space`, `blendMode`, `blendAmount`, mask fields (`maskType`, radius/length/
+width/height, repeat/density/threshold/edge, direction, orientation, variation,
+warp, `maskGraphIndex`), `graphIndex`, `graphEntryTable`, `materialIndex`,
+`channels`, geometric fields (`geometryOperation`, `depth`, `maxBound`,
+`wavelength`, `lipschitz`, `smoothness`, `heightScale`), `lodScale`, `lodBias`,
+`tint`, `emissiveColor`.
+
+```cpp
+bool isGeometric() const;
+bool isSmoothCsg() const;
+bool usesPrimitiveMaskSdf() const;
+bool requiresGraph() const;    // Graph type or Graph mask
+bool requiresMaterial() const; // MaterialLayer
+void setTypeDefaults();
+void clamp();
+bool validate(std::string* error = nullptr) const;
+uint64_t contentHash() const;
+void writeJson(JsonWriter&) const;
+static bool readJson(const geojson::Value&, SurfaceEffectLayer&, std::string* error = nullptr);
+const char* surfaceEffectChannelName(int channel); // 0..7
+```
+
+`clamp()` sanitises finite values/ranges, repairs zero directions, forces
+SmoothSdf to Geometric, rejects geometric mode on non-geometry-capable types
+and clamps `space` to the four supported spaces. `validate()` checks enum
+ranges, finite/range values, at least one enabled channel for visual layers,
+geometric bound/wavelength/lipschitz/smoothness, Smooth CSG mask requirement
+(primitive SDF or Graph mask), and Graph/material index presence. Graph masks
+are valid on geometric layers, Graph geometric layers validate as bounded
+signed displacements, and `SE_SPACE_OBJECT`/`SE_SPACE_TRIPLANAR` are packed
+into the two-bit `space` field at bits 16..17 of `SurfaceEffectLayerGpu.info`.
+
+### `SurfaceEffectStack` (`SurfaceEffectStack.hpp` / `.cpp`)
+
+```cpp
+std::vector<SurfaceEffectLayer> layers;
+uint32_t nextId = 1;
+bool previewBypass = false, previewDisableGeometry = false, previewMaskOnly = false;
+int previewOnlyLayer = -1;
+
+SurfaceEffectLayer& addLayer(SurfaceEffectType, const std::string& name = {});
+bool removeLayer(size_t); bool duplicateLayer(size_t);
+bool moveLayer(size_t from, size_t to); bool moveLayerUp(size_t); bool moveLayerDown(size_t);
+bool reorder(const std::vector<size_t>& newOrder);
+bool setEnabled(uint32_t layerId, bool enabled); void setAllEnabled(bool);
+void clear(); void reset(); void clearPreview();
+SurfaceEffectLayer* findLayer(uint32_t); const SurfaceEffectLayer* findLayer(uint32_t) const;
+size_t indexOfLayer(uint32_t) const;
+bool hasGeometry() const; bool hasGraphLayer() const;
+bool hasProceduralMaterialSource(const std::vector<bool>& proceduralMask) const;
+uint32_t enabledLayerCount() const; uint32_t enabledGeometryLayerCount() const;
+float maxGeometryBound() const; float minGeometryWavelength() const; float maxGeometryLipschitz() const;
+bool effectiveGeometryActive() const; float effectiveGeometryBound() const;
+bool validate(size_t materialCount = 0, size_t definitionGraphCount = 113,
+              size_t entryGraphCount = 8, std::string* error = nullptr) const;
+uint64_t contentHash() const;
+void writeJson(JsonWriter&) const;
+static bool readJson(const geojson::Value&, SurfaceEffectStack&, std::string* error = nullptr);
+```
+
+Duplicated/reordered layers keep stable IDs (duplicates get a fresh ID); preview
+fields are transient and excluded from JSON/content hash.
+
+### `SurfaceEffectPreset` (`SurfaceEffectPreset.hpp` / `.cpp`)
+
+```cpp
+struct SurfaceEffectPreset { static constexpr int kSchemaVersion = 1;
+    std::string name, description; std::vector<SurfaceEffectLayer> layers;
+    void writeJson(JsonWriter&) const;
+    static bool readJson(const geojson::Value&, SurfaceEffectPreset&, std::string* error = nullptr);
+};
+const std::vector<SurfaceEffectPreset>& builtInSurfaceEffectPresets(); // 20 presets
+const SurfaceEffectPreset* findBuiltInSurfaceEffectPreset(const std::string& name);
+bool applySurfaceEffectPreset(SurfaceEffectStack&, const SurfaceEffectPreset&, bool replaceExisting = false);
+bool applySurfaceEffectPreset(SurfaceEffectStack&, const std::string& name, bool replaceExisting = false, std::string* error = nullptr);
+bool saveSurfaceEffectPresetFile(const std::string& path, const SurfaceEffectPreset&, std::string* error = nullptr);
+bool loadSurfaceEffectPresetFile(const std::string& path, SurfaceEffectPreset&, std::string* error = nullptr);
+std::vector<std::string> listUserSurfaceEffectPresets(const std::string& directory);
+```
+
+### `SurfaceEffectStore` (`SurfaceEffectStore.hpp` / `.cpp`)
+
+```cpp
+std::vector<SurfaceEffectStack> stacks; uint64_t revision = 0;
+void resize(size_t); size_t size() const;
+SurfaceEffectStack& stack(size_t); const SurfaceEffectStack& stack(size_t) const;
+bool hasEffects(size_t) const; bool hasAnyEffects() const; bool hasGeometry() const;
+float maxGeometryBound() const; bool hasGraphLayer() const;
+bool hasProceduralMaterialSource(const std::vector<bool>&) const;
+void clear(); void markChanged(); uint64_t contentHash() const;
+bool validate(size_t materialCount = 0, size_t definitionGraphCount = 113,
+              size_t entryGraphCount = 8, std::string* error = nullptr) const;
+void writeJson(JsonWriter&) const;
+std::string toJsonString() const;
+static bool readJson(const geojson::Value&, SurfaceEffectStore&, std::string* error = nullptr);
+bool saveToFile(const std::string&, std::string* error = nullptr) const;
+bool loadFromFile(const std::string&, size_t materialCount = 0, std::string* error = nullptr);
+bool loadFromJsonString(const std::string&, size_t materialCount = 0, std::string* error = nullptr);
+```
+
+Format string `vulkan-engine-surface-effect-store`, `schemaVersion` 1. Reads
+reject non-objects, unsupported versions/format and invalid stacks; successful
+loads replace the store and bump `revision` (the GPU sync gate compares both
+revision and content hash, so reloads cannot collide with a previously
+committed revision). `validate()` checks every stack plus material-reference
+cycles across source and per-channel references. `hasGraphLayer()` /
+`hasProceduralMaterialSource()` skip `previewBypass` stacks but do not account
+for `previewOnlyLayer`/mask-only preview state; variant selection no longer
+depends on `hasGraphLayer()`.
+
+### `SurfaceEffectGpuPack` (`SurfaceEffectGpuPack.hpp` / `.cpp`)
+
+```cpp
+struct SurfaceEffectPackLimits {
+    size_t maxStacks = kSurfaceEffectMaxMaterialStacks; // 65536 default
+    size_t maxLayers = kSurfaceEffectMaxLayersGpu;      // 65536 default
+};
+static bool packLayer(const SurfaceEffectLayer&, SurfaceEffectLayerGpu&, std::string* error = nullptr);
+static bool packAll(const SurfaceEffectStore&, size_t materialCount,
+                    size_t definitionGraphCount, size_t entryGraphCount,
+                    std::vector<SurfaceEffectStackGpu>& outStacks,
+                    std::vector<SurfaceEffectLayerGpu>& outLayers,
+                    std::string* error = nullptr,
+                    const SurfaceEffectPackLimits& limits = {});
+```
+
+`SurfaceEffectStackGpu` is 32 B (`header` = layer offset/count/geometry count/
+flags; `geometryBounds` = max bound/lipschitz/min wavelength/active).
+`SurfaceEffectLayerGpu` is 352 B (22 `vec4`/`uvec4` records, offsets pinned by
+`static_assert`). Packing skips disabled layers, honors preview flags, encodes
+`-1` material indices as `0xFFFFFFFF`, rejects invalid stacks/capacity overflow,
+sums conservative geometry bounds/lipschitz and minimum wavelength, applies a
+documented 2x Lipschitz allowance for Graph geometry/masks, and accepts custom
+`SurfaceEffectPackLimits` (runtime callers pass device-range-derived limits;
+defaults 65,536 stacks / 65,536 layers replace the old fixed 4096/1024 caps).
+
+### `SurfaceEffectStoragePlan` (`SurfaceEffectStoragePlan.hpp` / `.cpp`)
+
+```cpp
+struct SurfaceEffectStoragePlan {
+    static constexpr uint32_t kStackPageSize = 256u;
+    static constexpr uint32_t kLayerPageSize = 1024u;
+    static constexpr uint32_t kInitialStackPages = 2u;
+    static constexpr uint32_t kInitialLayerPages = 1u;
+
+    size_t stackCapacity = 0;
+    size_t layerCapacity = 0;
+    bool stackGrowth = false;
+    bool layerGrowth = false;
+    uint64_t generation = 0;
+
+    static SurfaceEffectStoragePlan initial(size_t minStacks, size_t maxRangeBytes);
+    static bool planGrowth(size_t currentStacks, size_t currentLayers,
+                           size_t requiredStacks, size_t requiredLayers,
+                           size_t maxRangeBytes, uint64_t generation,
+                           SurfaceEffectStoragePlan& out,
+                           std::string* error = nullptr);
+    bool buffersDiffer(const SurfaceEffectStoragePlan& other) const;
+    size_t stackBytes() const; // stackCapacity * 32
+    size_t layerBytes() const; // layerCapacity * 352
+};
+```
+
+`planGrowth()` keeps at least the current capacities, rounds increased counts
+up in whole pages with the initial minimums, and returns false with
+`"surface effect sidecar exceeds device storage buffer range"` when the
+required stack or layer count exceeds the byte range `maxRangeBytes` allows.
+`MaterialManager` consumes the plan to grow both sidecar buffers
+transactionally and uses `generation`/dirty state to refresh descriptors.
+
 ## Contracts
 
+- **Surface Effects record layout:** `SurfaceEffectStackGpu` (32 B, binding
+  47) and `SurfaceEffectLayerGpu` (352 B, binding 48) keep their existing
+  layouts; the two-bit coordinate space occupies bits 16..17 of
+  `SurfaceEffectLayerGpu.info.w` (World/Surface/Object/Triplanar). Storage
+  capacity is page-planned, not fixed at 4096/1024; Graph masks and geometric
+  Graph layers are supported, while geometry-only legacy texture/chart mapping
+  remains disabled in shaders.
 - **One type per header:** most types follow it. `MaterialMixReference.hpp`
   declares both `MaterialMixMode` and `MaterialMixReference`, and
   `MaterialMixEvaluator.hpp` declares `MaterialMixContributionCpu`,

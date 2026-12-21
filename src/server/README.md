@@ -24,3 +24,5 @@ Dependency-free server-side support for streaming an octree scene to remote clie
 ## Notes
 
 The HTTP/WebSocket endpoints and JSON command schema are documented in [../docs/specs/agent-api.md](../docs/specs/agent-api.md). Build the CPU-only binary with `make server`; `bin/server --vulkan --port 8090` hands over to `bin/app` when `/render` and live scene control are needed. Binary WebSocket payloads are always gzip blobs, while text frames carry the agent API JSON.
+
+`bin/server --scene <file>.vkscene` resolves the scene document through `SceneLoaderFactory` (legacy binary `.scene` bundles still work through `LocalScene::load()`), applies the document lights and enabled non-global dynamic layer declarations (honouring `forest.enabled`/`plants.enabled` and the `VULKAN_NO_TREES`/`VULKAN_NO_PLANTS`/density env gates), and passes `LoadOptions::document` so loaders consume configuration/objects and the Open World/Dynamic Materials terrain configuration. App-global forest layer declarations (Main ids 3–11) remain owned by the Vulkan app and are skipped on the CPU server. `--export-glb`/`--export-blend` run the same builder path without starting the web server.

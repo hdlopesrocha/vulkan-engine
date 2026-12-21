@@ -15,8 +15,8 @@
 # Environment overrides:
 #   FRAMES                     ready-frame count (default 8)
 #   OUT                        log/screenshot directory (default logs/procedural_testshape)
-#   TRACE_FLAT_MAX_BYTES       flat trace SPIR-V size cap (default 352000)
-#   TRACE_PROC_MAX_BYTES       procedural trace SPIR-V size cap (default 612000; raised for Procedural Texture Lab helpers)
+#   TRACE_FLAT_MAX_BYTES       flat trace SPIR-V size cap (default 600000)
+#   TRACE_PROC_MAX_BYTES       procedural trace SPIR-V size cap (default 740000; raised for Procedural Texture Lab + Surface Effects field helpers)
 #   DEFAULT_TRACE_MAX_MS       default-camera loaded Minimal flat trace cap (default 25)
 #   DEFAULT_GPU_MAX_MS         default-camera loaded Minimal flat GPU cap (default 45)
 #   DEFAULT_PROC_TRACE_MAX_MS  default-camera procedural Minimal flat trace cap (default 30)
@@ -27,8 +27,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-TRACE_FLAT_MAX_BYTES="${TRACE_FLAT_MAX_BYTES:-352000}"
-TRACE_PROC_MAX_BYTES="${TRACE_PROC_MAX_BYTES:-612000}"
+TRACE_FLAT_MAX_BYTES="${TRACE_FLAT_MAX_BYTES:-600000}"
+TRACE_PROC_MAX_BYTES="${TRACE_PROC_MAX_BYTES:-740000}"
 
 TRACE_FLAT="bin/shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv"
 TRACE_PROC="bin/shaders/renderer/octree/OctreeRaymarchTrace.frag.spv"

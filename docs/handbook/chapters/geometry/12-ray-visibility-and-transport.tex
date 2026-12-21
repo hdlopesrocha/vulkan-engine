@@ -207,13 +207,26 @@ continuation uses the compact all-root trace
 \code{rmMarchIndirectRay(..., includeWaterRoots=true)} with
 \code{rayClass = RV_CLASS_PRIMARY}, \code{tStart}, and
 \code{acceptStartHits=false}. The compact trace descends the solid/water root
-intervals, marches the trilinear base field with conservative steps and an
-absolute-field interior traversal so it can pass through a solid volume behind a
-transparent hit and accept the next front crossing. It never clones the full
-\code{rmMarchRoot} or displacement evaluator; it uses the mandatory visibility
-test in primary space, preserves \code{hitRoot} kind and normal, applies the
-same water side-face rejection, and under transport flag B uses the shared
-sorted root schedule and incremental previous-node descent. The continuation
+intervals with an absolute-field interior traversal so it can pass through a
+solid volume behind a transparent hit and accept the next front crossing.
+Unmodified materials march the trilinear/compressed base field with conservative
+steps; materials needing any geometry modifier (snow, legacy/material
+displacement, secondary CSG, procedural CSG/SurfaceShift, Graph geometry or
+geometric \code{SurfaceEffectStack} layers) use the canonical geometry-aware
+branch (\code{rmIndirectGeoField()} calling \code{rmEvaluateSurfaceGeometry()}
+with all geometry flags, conservative clearance/Lipschitz stepping and compact
+combined-field normals from \code{rmIndirectGeoNormal()}).
+GI bounce rays and the continuation share one static
+\code{rmMarchIndirectRay()} call site inside \code{rmShadeLayeredSolid()};
+the procedural/compressed solid-shading variant returns false from
+\code{rmIndirectGeometryAware()} and therefore uses the historical compact
+base-field approximation for GI and continuation (explicit RADV/Rembrandt ACO
+workaround; flat solid shade keeps the canonical branch and geometry-only
+traces do not launch GI/continuation). The trace never clones the full
+\code{rmMarchRoot}; it uses the mandatory visibility test in primary space,
+preserves \code{hitRoot} kind and normal, applies the same water side-face
+rejection, and under transport flag B uses the shared sorted root schedule and
+incremental previous-node descent. The continuation
 step budget is clamped to the primary minimum and the displaced-band cap; under
 flag E the continuation weight is the actual remaining transmittance rather
 than 1.0.
@@ -224,7 +237,11 @@ accumulated with alpha 1, terminating the chain rather than dropping the water
 layer. The compact response uses the flat analytic water normal, the split
 refraction/reflection deep-water/procedural-sky/cloud backgrounds, the authored Fresnel/strength mix
 and the sun/Moon specular highlights; it does not trace reflection/refraction
-lobes or the surface SDF shadow, as discussed in \cref{chap:raymarcher}. The
+lobes or the surface SDF shadow, as discussed in \cref{chap:raymarcher}. Water
+secondary solid intersections use the canonical combined field; under
+\code{OCTREE_WATER_ONLY_SHADE}, water secondary solid shading keeps non-Graph
+Surface Effects but skips/fails safe Graph-backed appearance layers/masks/
+source modifiers (RADV water-pipeline workaround). The
 full primary water path remains unchanged when water is the first accepted
 surface.
 

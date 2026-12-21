@@ -592,27 +592,41 @@ There are four octree compile variants:
 \toprule
 Variant & Macro & Behaviour and selection \\
 \midrule
-Flat trace & \code{OCTREE_NO_PROCEDURAL_SDF} & Excludes all procedural
-includes and branches; used for loaded-only frames and until a procedural
-trace job publishes. Guard 352,000~B. \\
-Procedural geometry-only trace & \code{OCTREE_PROCEDURAL_GEOMETRY_ONLY} &
-Keeps structural union/intersection/shift SDFs and conservative bounds;
-compiles out shading fBm, water masks, accent styling and full
-\code{Proc3Sample}. Guard 612,000~B. \\
-Full procedural solid shade & complete evaluator & Evaluates the single
-\code{Proc3Fields} for weights, colour, roughness, AO, wetness and Lab
-previews. \\
+Flat trace / flat shade & \code{OCTREE_NO_PROCEDURAL_SDF} & Excludes
+\code{ProceduralMaterialScene.glsl} and all legacy \code{Proc3} / \code{d.procedural}
+branches; used for loaded-only frames and until a procedural job publishes. It
+still compiles the Graph runtime via \code{SurfaceRuntime.glsl} (Surface Effects
+Graph layers/masks/geometry and live Graph additional material sources work on
+the flat path). Guard 600,000~B for trace. \\
+Base procedural geometry-only trace & \code{OCTREE_PROCEDURAL_GEOMETRY_ONLY} &
+Compiled with \code{OCTREE_NO_LEGACY_PROCEDURAL=1} on current base variants:
+keeps structural union/intersection/shift SDFs, conservative bounds and the
+structural Graph geometry evaluator (\code{procGraphEvaluateGeometrySdf}),
+compiles out legacy \code{Proc3} recipes, Graph value interpreter, shading fBm,
+water masks, accent styling and full \code{Proc3Sample}. Guard 740,000~B. \\
+Full procedural solid shade & Graph runtime, no legacy \code{Proc3} &
+Current base solid shade is compiled with \code{OCTREE_NO_LEGACY_PROCEDURAL=1}:
+Graph runtime and minimal \code{Proc3Types/Math/Lattice} remain; legacy
+\code{Proc3}/\code{ProceduralMaterial3D} recipes are excluded. It evaluates
+Graph or legacy-profile paths when legacy is compiled in, weights, colour,
+roughness, AO, wetness and Lab previews. RADV workaround: returns false from
+\code{rmIndirectGeometryAware()} so GI/continuation use the historical compact
+base-field approximation. \\
 Flat water shade / opt-in procedural water shade & default flat; full only
-with \code{VULKAN_PROCEDURAL_WATER=1} & The flat water module samples the
-baked procedural arrays for secondary solid hits by default; the full
-procedural water-only eval is opt-in because its cold RADV compile cost is
-very high and previously drove the reference machine into memory exhaustion.
+with \code{VULKAN_PROCEDURAL_WATER=1} & The flat water module samples baked
+procedural arrays for secondary solid hits by default and now compiles.
+\code{OCTREE_WATER_ONLY_SHADE} skips the live Graph appearance request loop
+(Graph-backed appearance fail-safe on water secondary hits; Graph geometry
+intersections and non-Graph Surface Effects still work). The full procedural
+water-only eval remains opt-in, experimental and not claimed verified; its cold
+compile is large and previously drove the reference machine into memory
+exhaustion.
 \end{tabularx}
 \caption{Octree procedural shader variants and selection policy. Current
-module sizes are checked by the test scripts against the flat 352,000~B and
-procedural 612,000~B guards (raised for the 19 December traversal/telemetry
-pass; measured 346,412 and 611,716 B after the 20 December per-subtype
-material and water-lobe split).}
+module sizes are checked by the test scripts against the flat 600,000~B and
+procedural 740,000~B trace guards (measured 554,388 and 616,156 B after the
+Graph/Surface Effects field-core update).
+Graph layers/masks no longer request the procedural shading variant.}
 \label{tab:proc3-variants}
 \end{table}
 
@@ -622,7 +636,22 @@ keeps the flat variant bound until the job publishes a handle; code logs the
 selected variant \code{trace=<flat|procedural> shade=<flat|procedural>} once per
 change. A cold RADV compile therefore never blocks the frame thread. The
 procedural trace job is skipped when the experimental SVSO virtual trace
-supersedes it (see \cref{chap:svso}).
+supersedes it (see \cref{chap:svso}). Current Maximum-mode verification: a run
+of \code{sdf-materials.vkscene} compiled the procedural trace pipeline (38.4\,s)
+and procedural solid-shade pipeline (173.8\,s), selected
+\code{trace=procedural shade=procedural}, rendered multiple frames with no
+validation errors and was terminated by the 300\,s capture timeout
+(\code{logs/vkscene/gpu-sdf-materials.log}). The Maximum
+\code{lighting-test.vkscene} startup run exited 0 with validation layers and no
+validation errors (\code{logs/vkscene/gpu-lighting-fixed.log}).
+
+The CPU graph compiler in \fpath{src/geometry/procedural/ProceduralSdfGraphCompiler.{hpp,cpp}}
+validates, dependency-prunes/remaps/compacts and deterministically packs
+binding-46 graph records for \code{LabGpuPack}; exact live Graph edits still
+only upload table data. The Graph runtime is intentionally shared with Surface
+Effects geometry/masks and additional material sources through
+\code{SurfaceRuntime.glsl} and \code{SurfaceEffectShading.glsl}; see
+\cref{chap:graph-lab} and \cref{chap:material-shading}.
 
 \section{Shared call sites and single-evaluation helpers}
 
@@ -661,7 +690,16 @@ brushes and Lab entries. \\
 \code{sd}/\code{height} query with one graph and one legacy call site. \\
 \code{procGraphSampleToProc3} & Converts a valid \code{ProcGraphSample} to
 \code{Proc3Sample}; falls back to \code{procEvaluateMaterial3DLod} only when
-graph validity is zero. \\
+graph validity is zero (legacy variants; \code{OCTREE_NO_LEGACY_PROCEDURAL}
+returns a neutral sample). \\
+\code{SurfaceEffectShading.glsl} request queue & One
+\code{procGraphEvaluateStudioLod} call site per layer for Graph effects,
+masks, Graph-backed additional sources and channel resamples; compiled out
+under \code{OCTREE_WATER_ONLY_SHADE}. \\
+\code{seEvaluateLayerGraphGeometry} & One static
+\code{procGraphEvaluateGeometrySdf} path in \code{SurfaceEffectField.glsl}
+for Graph masks and geometric Graph layers; compiled into geometry-only
+traces as well as shading. \\
 \bottomrule
 \end{tabularx}
 \caption{Shared single-call-site helpers in the procedural include folder.}

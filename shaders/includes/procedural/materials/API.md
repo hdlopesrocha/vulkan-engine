@@ -21,7 +21,7 @@ in `../ProceduralMaterial3D.glsl` and reads/writes:
   callable function.
 - All recipes honor `#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY` guards for
   shading-only writes so the trace/telemetry geometry-only module stays within
-  its 611,716 B / 612,000 B SPIR-V budget.
+  its 616,156 B / 740,000 B trace SPIR-V budget.
 
 Family dispatchers: `Proc3MaterialGround.glsl`, `Proc3MaterialGrass.glsl`,
 `Proc3MaterialRock.glsl`, `Proc3MaterialSand.glsl`, `Proc3MaterialMud.glsl`,

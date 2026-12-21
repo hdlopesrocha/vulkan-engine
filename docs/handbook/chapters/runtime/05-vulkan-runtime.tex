@@ -202,7 +202,8 @@ Descriptor resources are built through a small set of helpers:
         per-frame churn.
   \item \code{SceneDescriptorLayout} owns the fixed scene set 0 (camera UBO,
         texture arrays, materials, sky/water/wind blocks, material-mixing
-        tables, optional sky resources and mapping/procedural tables). A
+        tables, optional sky resources, mapping/procedural tables and the Surface
+        Effects sidecar buffers 47/48). A
         cached \code{StaticTextureSignature} suppresses redundant writes when
         none of the bound views, buffers or versions has changed.
   \item \code{DescriptorBuffer}/\code{DescriptorBufferHelper} and

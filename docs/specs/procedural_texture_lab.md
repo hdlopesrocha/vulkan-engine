@@ -139,7 +139,7 @@ record (2816-byte base + graph pool):
 | 64 | `noiseB` | domain warp, cell jitter, contrast, transition softness |
 | 80 | `mapping` | mapping space (0 world, 1 object), inverse object scale, max radial `relief*Lq` bound, max live SDF relief |
 | 96 | `objectInvRotation` | inverse object rotation quaternion |
-| 112 | `biome` | test-plane half span (base-coordinate units), organic boundary warp amplitude, reserved |
+| 112 | `biome` | test-plane half span (base-coordinate units), organic boundary warp amplitude, deterministic flow time in seconds (`distribution.flowTimeSeconds`; 0 = static), reserved |
 | 128 | `entries[8]` | 336 B each: 288 B packed `ProceduralTextureParamsGpu` profile + coverage control + identity/random variation + biome `region` (start/end/intensity/softness) |
 | 2816 | `definitionGraphs[113]` | 1760 B each: authored per-pack `ProceduralSdfGraphGpu` |
 | 201696 | `entryGraphs[8]` | 1760 B each: live (possibly edited) graph for each packed active entry |
@@ -169,10 +169,14 @@ lab brush to the new lab evaluator (shading uses `procEvaluateLabSampleLod`
 
 - **Geometry:** `procLabComputeWeights()` supplies the same spatial blend
   weights to geometry and shading. The plane coordinate along X is normalized
-  by the packed test-plane half span (`proceduralLab.biome.x`); each entry's
-  biome band `region` is feathered inward/outward by its softness and warped by
-  the per-entry distribution noise (`biome.y`), multiplied by `regionIntensity`,
-  then normalized with the organic distribution style. Empty gaps fall back to
+  by the packed test-plane half span (`proceduralLab.biome.x`) from the
+  unshifted base coordinate; each entry's biome band `region` is feathered
+  inward/outward by its softness and warped by the per-entry distribution
+  noise (`biome.y`), multiplied by `regionIntensity`, then normalized with the
+  organic distribution style. Non-zero `distribution.flowTimeSeconds` packs
+  into `biome.z` and `procLabFlowOffset()` translates the evaluation/shading
+  coordinate (distribution noise and material samples) over time while the
+  biome band X anchor stays fixed. Empty gaps fall back to
   the background record. The raymarch field path routes through
   `procProceduralBrushGeometry()` (shared with non-Lab procedural geometry),
   while `procLabGeometryDisplacementMeters()` remains the debug/preview helper
@@ -369,8 +373,8 @@ and explicit background coverage.
   4-vertex tetrahedral normal stencil, table-direct profile reads (including
   the non-Lab branches), in-place weight accumulation and a register-based
   displaced-child skip with a vector finite check; the full Lab shader variant
-  remains guarded by the 352,000 B flat / 612,000 B procedural trace limits
-  (raised for the 19 December exact traversal/telemetry pass).
+  remains guarded by the 600,000 B flat / 740,000 B procedural trace limits
+  (raised for the Graph/Surface Effects field-core update).
 
 ### Environment overrides (headless/test)
 

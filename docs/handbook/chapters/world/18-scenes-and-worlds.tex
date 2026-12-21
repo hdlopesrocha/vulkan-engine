@@ -6,9 +6,13 @@
 A scene in this engine is a layered document, not a subclass of a rendering
 stack. The document owns a list of octree layers, one independent light
 collection, one weather/environment record and a camera; a loader populates
-the layers from either procedural code or external geodata. This separation is
-what lets the same scene code run in the desktop application, the headless CPU
-server and the offline Blender exporter. The application adds tab
+the layers from either procedural code or external geodata. Built-in scene
+definitions are authored as deterministic \file{.vkscene} recipes in
+\fpath{assets/scenes/} (schema in
+\fpath{docs/specs/scene-document.md}); the loaders consume their
+configuration/objects blocks. This separation is what lets the same scene code
+run in the desktop application, the headless CPU server and the offline Blender
+exporter. The application adds tab
 orchestration, an async content build and the GPU host boundary on top of the
 Vulkan-free document types, while the renderer remains the sole owner of GPU
 resources.
@@ -23,7 +27,8 @@ signatures live in \fpath{src/world/scenes/README.md} and \fpath{src/world/scene
 \begin{modulebox}[: Scene and world code map]
 \fpath{src/world/scenes/} holds the Vulkan-free documents (\code{Scene},
 \code{LocalScene}, \code{RemoteScene}, \code{SceneEnvironment},
-\code{SceneMaterialTable}) and the application-side managers
+\code{SceneMaterialTable}, the \code{document/} \file{.vkscene} format library
+and \code{SceneLoaderFactory}) and the application-side managers
 (\code{SceneManager}, \code{SceneTab}, \code{SceneTypeRegistry}), while
 \fpath{src/render/scene/world/} owns the \code{World} aggregate that binds a \code{LocalScene}
 to the chunk state machine. \fpath{src/core/math/} and \fpath{src/geometry/sdf/primitives/} provide
@@ -139,21 +144,75 @@ loaders that install main-thread listeners, copied tree parameters and
 single-glyph text inputs, per-role test material overrides, the foliage
 settings snapshot for scene-local forests, shared ownership of the
 \code{BiomeTreeCache} and \code{PlantCache}, the procedural texture lab viewer
-state and a \code{keepCamera} flag for in-place edits. The loader build runs
-off the main thread, so every value it reads must be in this snapshot rather
-than read live from the UI.
+state, the shared \code{SceneDocument} attached as \code{LoadOptions::document}
+and a \code{keepCamera} flag for in-place edits. The loader build runs off the
+main thread, so every value it reads must be in this snapshot rather than read
+live from the UI.
 
-\begin{decisionbox}[: Scene types are data records, not a class hierarchy]
+\begin{decisionbox}[: Scene types are document-backed records, not a class hierarchy]
 \code{SceneType} is a plain record of a stable string id, a display name, a
-loader factory, an optional camera-pose factory and policy booleans
+category, a loader factory, an optional camera-pose factory, policy booleans
 (\code{testShapePicker}, \code{musicReactive}, \code{editable},
-\code{globalForest} and \code{sceneForest}). \code{SceneTypeRegistry} stores
-records, rejects empty or duplicate ids and returns the built-ins from
-\code{SceneTypeRegistry::builtins()}. Adding a scene requires registering a
-factory and metadata, not deriving a new manager subclass or editing
-\code{SceneManager}. The registry lives in the application-only portion of
-\fpath{src/world/scenes/}.
+\code{globalForest} and \code{sceneForest}) and the authoritative
+\code{std::shared\_ptr<const SceneDocument>}. \code{SceneTypeRegistry::builtins()}
+loads the twenty-two \file{.vkscene} files in \fpath{assets/scenes/} through
+\code{SceneDocumentLibrary}, derives each record from its document and maps
+\code{sceneType} to a builder in \code{SceneLoaderFactory}. Adding a scene is a
+new \file{.vkscene} document plus its builder, not deriving a manager subclass
+or adding a row of hardcoded metadata to \code{SceneManager}. The registry
+lives in the application-only \fpath{src/app/scenes/}; the document format and
+builder factory in \fpath{src/world/scenes/} are Vulkan-free and shared with
+the headless server.
 \end{decisionbox}
+
+\section{The \file{.vkscene} scene document}
+
+Every built-in scene's definition lives in \fpath{assets/scenes/<type>.vkscene}
+(staged to \fpath{bin/assets/scenes/}). The v1 JSON document stores the scene
+builder id (\code{sceneType}), recipe bounds/seed, presentation metadata
+(display name, category and policy booleans), optional camera pose, authored
+lights, dynamic layer declarations, builder configuration blocks, object
+records, initial environment/procedural/material blocks, portable asset
+manifest and required-feature list. It never stores octree nodes, topology,
+generated SDF arrays, GPU buffers or cached geometry; validation rejects those
+forbidden keys and asset types. Unknown fields are preserved in
+\code{extraFields}; serialization is deterministic pretty JSON with an FNV
+content hash, and \code{exportPortable()} copies file-backed assets and
+rewrites manifest and matching configuration/object path strings to
+\code{assets/<key>/<file>}.
+
+The host treats the document as the source of scene metadata and look:
+\code{SceneManager} applies its camera and lights when a tab is created or
+regenerated, \code{MyApp::ensureDocumentLayers()} creates/updates the declared
+non-global dynamic layers (scene-local forest ids 3--11, Lisbon landmark ids
+12--16, Desert plant ids 17--24) by stable id/name/renderer and removes stale
+document-managed layers, while global layer declarations (Main's shared forest
+ids 3--11) are owned by \code{GlobalTrees} through \code{installGlobalLayersForTab()}, and each loader reads
+\code{sceneConfiguration}/\code{objects} through
+\code{SceneLoaderCallback::sceneDocument()}. Loaders that are explicitly
+object-driven include Music (seven top-level capsule objects), Lighting Test
+(box, sphere, capsule, cylinder and torus entries under
+\code{sceneConfiguration.objects}), SDF Materials, Realism Test, Visibility
+Test and Surface Effects Lab; Main, Open World/Dynamic
+Materials, Lisbon, Madeira, Desert, Pattern Test, Blend Test, Displacement Test,
+Wall Destruction, Brick Text Cinematic, Procedural Biome Text and Surface Mapping read their terrain/bounds/brush/tile
+configuration blocks. \code{OpenWorldTerrainSettings::writeConfiguration()} /
+\code{readConfiguration()} provide the full \code{terrainConfiguration}
+codec for Classic fBM and Fibonacci parameter blocks.
+
+\file{VULKAN_SCENE}/\code{--scene}/agent \code{scene.load} accept both
+\file{.vkscene} recipes and legacy binary \file{.scene} V1--V8 bundles. A
+\file{.vkscene} file is parsed/validated on the main thread, resolved through
+\code{SceneTypeRegistry} by \code{sceneType}, and built asynchronously by its
+loader with the file's document attached to the tab. Binary \file{.scene}
+bundles remain the editable runtime snapshot format written by Save Scene
+(layers, lights, weather, compression and SurfaceEffectStore). The CPU-only
+\code{bin/server --scene <file>.vkscene} path resolves the same builder and
+applies document lights/layers for streaming or offline export. The CPU
+contract test \code{scripts/test_scene_documents.sh} checks the built-in
+library, validation, deterministic round-trip, unknown fields, forbidden state
+and portable assets; the scene-light test verifies the document-backed light
+presets.
 
 \code{SceneManager} owns the tab list, the deferred switch/close/new-tab/load
 requests, the background content build state and the main-thread
@@ -167,8 +226,9 @@ weather, snow, dust, palettes and camera.
 
 \section{Built-in scene catalogue}
 
-The registry contains eighteen built-in scene types. The table below is the
-authoritative list together with each loader's data source and forest policy;
+The registry contains twenty-two built-in scene types, each defined by its
+\fpath{assets/scenes/<type>.vkscene} document. The table below summarises each
+loader's data source and forest policy;
 \code{globalForest} defaults to true in the record, but isolated test, pattern,
 music, desert and lab scenes set it false so their raymarch tables stay small.
 \code{sceneForest} is true for Lisbon, Madeira, Open World and Dynamic
@@ -191,7 +251,7 @@ Scene id / display & Loader & Content and data source & Flags\\
 \code{empty} / Empty & none & Blank document seeded with the neutral sun preset; used for scripted construction and tests. & editable, no global forest \\
 \code{main} / Main & \code{MainSceneLoader} & Procedural heightmap island clipped to a ball, flat sea, fire, roads and shared test catalogue; camera-following \code{InfiniteTerrainListener}; global forest layers built by \code{GlobalTrees}. & editable, global forest \\
 \code{open-world} / Open World & \code{OpenWorldLoader} & Selectable Classic IQ fBM SDF or Fibonacci Curves terrain (8.192 km square, 16 m column grid, capped-cylinder columns, map box clip), coarse sea-slab water layer (64 m leaves, top at selected water level, opaque-terrain occlusion shoreline) and scene-local nine-layer forest on the same selected terrain object; per-tab algorithm/parameters via the Open World Terrain panel. & editable, scene forest \\
-\code{dynamic-materials} / Dynamic Materials & \code{DynamicMaterialsLoader} & Thin \code{OpenWorldLoader} subclass keeping Classic fBM terrain and stamping it with the procedural \code{LandBrush} index (MSB plus base 255) for live material editing, sharing the Open World terrain and scene-local forest behavior. & editable, scene forest \\
+\code{dynamic-materials} / Dynamic Materials & \code{DynamicMaterialsLoader} & Thin \code{OpenWorldLoader} subclass seeding Classic fBM terrain (the built-in document uses Classic fBM; a \file{.vkscene} \code{terrainConfiguration}/\code{terrainBrush} can override it) and stamping it with the procedural \code{LandBrush} index (MSB plus base 255) for live material editing, sharing the Open World terrain and scene-local forest behavior. & editable, scene forest \\
 \code{lisbon} / Lisbon & \code{LisbonLoader} & Sixteen EU-DEM zips mosaicked and warped at runtime to UTM 29N at 125 m, Tagus/Atlantic slab, OSM woodland mask and inland water stamps, five named landmark layers, scene-local nine-layer forest. & editable, scene forest \\
 \code{madeira} / Madeira & \code{MadeiraLoader} & Three Copernicus GLO-30 DSM tiles warped to UTM 28N at 200 m, Atlantic slab, OSM woodland/lake/river stamps, scene-local nine-layer forest. & editable, scene forest \\
 \code{test} / Test & \code{TestSceneLoader} & One selected \code{TestShape} at the origin with per-role materials, single-glyph text and generated tree/preset support; video entries spawn no octree geometry. & chooser, editable \\
@@ -206,6 +266,9 @@ Scene id / display & Loader & Content and data source & Flags\\
 \code{sdf-materials} / SDF Materials & \code{SdfMaterialTestLoader} & Nine world-space material pads exercising procedural brick, pebble, rock, grass/soil, snow, mud and mixed/repeat/chunk cases. & editable \\
 \code{realism} / Realism & \code{RealismTestLoader} & Lake basin and tilted beach, wet shoreline, snow and wet mud pads, imperfect brick wall, vegetation and distant haze pillars for visual-realism validation. & editable \\
 \code{procedural-texture-lab} / Procedural Texture Lab & \code{ProceduralTextureLabLoader} & Independent lab document with viewer shape, reserved lab brush and GPU procedural graph/texture composition. & isolated document \\
+\code{surface-effects-lab} / Surface Effects Lab & \code{SurfaceEffectsLabLoader} & 33 reserved material slots (254--286) sharing existing source layers across 5 columns $\times$ 6 effect rows (original, appearance, multi-layer, extra material + Graph overlay, geometric SDF, secondary rays), two comparison boards and a floor; 26 active stacks / 64 layers / 7 geometry layers. & dedicated lab stacks (app store + \file{.scene} V8) \\
+\code{brick-text-cinematic} / Brick Text Cinematic & \code{BrickTextCinematicLoader} & Alpine lake diorama: 8/16 m coarse snow-capped mountain range, rock spires/foothills, grass island with stone plinth (top y=6.1), ten layered conifers (fine-leafed bark trunks/limbs + five tapering crown tiers), sand shoreline, boulders, six high cumulus cloud banks peeking over the mountain shoulders and a 16 m-leaf transparent water slab (top y=0); animated dynamic-SDF brick sign ``v0.5.0'' is emitted by \code{BrickTextRuntime}. & editable, full Maximum weather/reflection/cloud path \\
+\code{procedural-biome-text} / Procedural Biome Text & \code{ProceduralBiomeTextLoader} + \code{ProceduralBiomeTextLayout} & Multi-glyph font-SDF word ``procedural'' (42 $\times$ 9.5 $\times$ 2 m) stamped with the reserved Lab brush over a foreground-covering stone slab and four rock outcrops; the dedicated 8-entry natural Lab composition (rotated Object mapping, deep biome palettes, tight bands, animated flow) is applied by \code{ProceduralBiomeTextRuntime}. & fixed cinematic hero, global/scene forest none \\
 \bottomrule
 \end{longtable}
 
@@ -226,18 +289,21 @@ material is the organic/natural per-material SDF Surface-Following default,
 while dedicated environment overrides assign one algorithm to every material
 for A/B runs.
 
-\begin{decisionbox}[: Scene light presets replace, never append]
+\begin{decisionbox}[: Scene lights come from the scene document and replace, never append]
 \code{applySceneLightPreset()} is called when a tab is created or changes
-scene type, and replaces the collection with the authored preset for that id
-(neutral default for empty/main; per-terrain suns for Open World, Dynamic
-Materials, Lisbon and Madeira; studio key plus warm fill for Test; magenta
-stage pair for Music; the Desert Sun; the Lighting Test key plus five coloured
-point lights; Realism and SDF studio keys with cool fill). For example, the
-Open World sun is azimuth 210 degrees and elevation 40 degrees, Lisbon uses
-azimuth 240 and elevation 42 with a warm tint, Madeira uses azimuth 200 and
-elevation 50, and Desert uses azimuth 230 and elevation 52. An in-place
-regeneration of the same type keeps the user's edited lights. The detailed
-preset values and light shading rules are in the weather and lighting chapter.
+scene type, and replaces the collection with the lights array of the tab's
+\file{.vkscene} document (or the built-in document resolved by scene type).
+The library authors the neutral sun for empty/Main, per-terrain suns for Open
+World/Dynamic Materials/Lisbon/Madeira, studio key plus fill for Test, the
+magenta stage pair for Music, the Desert Sun, the Lighting Test key plus five
+coloured point lights, and the Realism/SDF/Surface Effects/Procedural Lab
+rigs. For example, the Open World sun is azimuth 210 degrees and elevation 40
+degrees, Lisbon uses azimuth 240 and elevation 42 with a warm tint, Madeira
+uses azimuth 200 and elevation 50, and Desert uses azimuth 230 and elevation
+52. The Lighting Test \code{VULKAN\_LIGHT\_PROFILE}/\code{VULKAN\_LIGHT\_COUNT}
+benchmark overrides run after the authored preset. An in-place regeneration of
+the same type keeps the user's edited lights. The detailed light shading rules
+are in the weather and lighting chapter.
 \end{decisionbox}
 
 \section{Real-world and procedural worlds}
@@ -288,7 +354,8 @@ sea slab keeps a negative interior and a real surface root.
 Open World and Dynamic Materials build their nine-layer forest scene-locally
 from the same selected terrain heightmap (Classic fBM \code{OpenWorldSurface},
 or \code{FibonacciTerrainSurface} when Fibonacci Curves is chosen in Open
-World; Dynamic Materials always uses Classic fBM) on the unmasked 32 m
+World or supplied by a Dynamic Materials \file{.vkscene} override; the built-in
+Dynamic Materials document uses Classic fBM) on the unmasked 32 m
 eligible-cell lattice (5,000 trees per family requested, reduced by the shared memory
 guard), using realistic metre tree heights and height-scaled forest leaves, so
 trunks follow the rendered terrain rather than Main's heightmap.
@@ -535,7 +602,7 @@ loading.
   map volume (the DEM plus 100 m OSM \code{ForestMask} for Lisbon/Madeira;
   the selected Open World terrain surface (\code{OpenWorldSurface} Classic fBM
   or \code{FibonacciTerrainSurface} Fibonacci Curves) heightmap and 8,192 m
-  root cube for Open World, with Classic fBM for Dynamic Materials). The job holds shared ownership of
+  root cube for Open World; the built-in Dynamic Materials document uses Classic fBM, with \file{.vkscene} document overrides). The job holds shared ownership of
   the raster, surface and mask because it outlives \code{loadScene()}. The
   loader derives from \code{sceneforest::SceneForestLateBinding} and returns
   the still-running build through \code{takePendingSceneForest()};
@@ -600,7 +667,7 @@ through the late-binding drain.
 
 \paragraph{Scene bundles.}
 \code{LocalScene::save()} writes a versioned binary \file{.scene} bundle and
-\code{load()} reads every version from V1 through the current V7. The header
+\code{load()} reads every version from V1 through the current V8. The header
 contains a magic tag and version; after it the format appends blocks in a
 fixed order so older readers can stop at the tail they know:
 
@@ -633,7 +700,9 @@ and the Blender importer validates and imports that block.
 
 V2 bundles that still carry the nine legacy tree layers at positions 3..11
 consumed those streams and discarded them; V3 omits the legacy tree layers
-entirely. V1--V3 bundles have no light block and receive the scene type's
+entirely. V8 appends a length-prefixed SurfaceEffectStore JSON document after
+the V7 compression block; UI save and agent \code{scene.save} populate it and
+legacy V1--V7 bundles resolve to empty stacks. V1--V3 bundles have no light block and receive the scene type's
 preset (or the neutral default for a loaded file). V4 restores lights only;
 V5/V6 restore lights and the environment. A malformed or truncated light or
 weather block is rejected as a whole without replacing the current collection

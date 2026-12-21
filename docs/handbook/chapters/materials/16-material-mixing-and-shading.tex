@@ -452,11 +452,15 @@ material AO gate comes from \code{roughnessAOParams.z} (use AO flag) and
 \end{equation}
 The optional one-bounce diffuse GI mode publishes the corner albedo, shading
 normal and \code{aoBlend} through globals and is added by the raymarch entry
-point via \code{solidIndirectDiffuse()}: four rotated hemisphere samples by
-default over 128~m with 48-step indirect rays, golden-angle azimuth and a
-per-pixel rotation. It is off by default (\code{ubo.diffuseGIEnabled = 0}),
-respects the layer's remaining transmittance and opacity weight, and is
-skipped for resolved GI rays.
+point through the \code{RaymarchGI.glsl} state helpers (\code{RmGiState},
+\code{rmGiInit()}, \code{rmGiSampleRay()}, \code{rmGiAccumulate()},
+\code{rmGiFinish()}): four rotated hemisphere samples by default over 128~m
+with 48-step indirect rays, golden-angle azimuth and a per-pixel rotation. GI
+bounce rays and transparent continuation share one static
+\code{rmMarchIndirectRay()} call site in \code{rmShadeLayeredSolid()} (RADV
+compile-budget requirement). It is off by default
+(\code{ubo.diffuseGIEnabled = 0}), respects the layer's remaining transmittance
+and opacity weight, and is skipped for resolved GI rays.
 
 \subsection{Scene lights, shadows and attenuation}
 
@@ -655,6 +659,233 @@ The TES helper keeps a bounded scalar fallback through
 \code{proc3DisplacementMeters()} (ultimately \code{procMaterial3DShiftWorld})
 and \code{materialDisplacementLod()} as its explicit-LOD twin. Stale notes
 that describe a live terrain raster pipeline should not be repeated.
+
+\section{Surface Effects System}
+\label{sec:surface-effects}
+
+Any material slot can own an ordered \code{SurfaceEffectStack} of post-hit
+appearance layers and geometric SDF layers, evaluated GPU-only through the
+same material sampler, Procedural SDF Studio graph tables, octree field and
+compact water secondary shading. The 320-byte \code{Material} record is
+unchanged; effect state lives in set-0 bindings 47 and 48 owned by
+\code{MaterialManager}: a 32-byte per-material \code{SurfaceEffectStackGpu}
+directory (layer offset/count, geometry layer count/flags, conservative
+bound/Lipschitz/wavelength/active) and a flat pool of 352-byte
+\code{SurfaceEffectLayerGpu} records (type/mode/seed/flags including the
+two-bit coordinate space, spatial/frequency, threshold/edge/intensity/blend,
+direction/orientation, mask shape/params/extra, graph/material sources,
+geometric depth/bound/wavelength/Lipschitz/smoothness/height scale, eight
+channel intensities/coverage/scales/blend modes/material overrides, tint and
+emissive colour). Capacities are page-planned by
+\code{SurfaceEffectStoragePlan} (256-stack / 1024-layer pages, initial minimum
+2 stack pages / 1 layer page, whole-page growth bounded by the device
+\code{maxStorageBufferRange}); the default packer limits are 65,536
+stacks/layers, replacing the old fixed 4096/1024 caps. \code{MaterialManager}
+publishes growth transactionally (allocates both new buffers before
+publication, populates the full generation, calls \code{deviceWaitIdle()}
+before destroying old buffers), otherwise writes only changed stack/layer runs
+plus removed-tail zeros; it gates on revision+content hash, caches rejected
+revision+hash, preserves the last valid GPU state and marks buffers dirty for
+descriptor refresh. Remaining gap: incremental writes into the shared
+host-visible buffer still lack an explicit
+\code{HOST_WRITE -> SHADER_STORAGE_READ} barrier and fence-based
+double-generation retirement (growth is a controlled major rebuild). Disabled
+layers are omitted; transient editor preview flags (bypass, disable geometry,
+per-layer preview, mask-only) filter packing without changing the serializer
+or content hash.
+
+\paragraph{CPU model and presets.}
+\fpath{src/geometry/materials/} defines single-value enums for effect types
+(Scratches, Erosion, Polish, Cracks, Rust, Corrosion, Dirt, Pores, Moss,
+Lichen, WetFilm, Weathering, Chips, Grain, PaintWear, Mineral, Graph,
+MaterialLayer, SmoothSdf), execution mode, coordinate space
+(World/Surface/Object/Triplanar), mask selectors (primitive SDFs,
+Voronoi/Worley/Perlin/fBm/ridged/directional/anisotropic/fracture and Graph),
+blend modes and geometric operations; per-channel settings and the layer/stack
+types with stable IDs, clamping, validation, versioned JSON, content hashes
+and 20 built-in presets; \code{SurfaceEffectStoragePlan} page planning; a
+per-material \code{SurfaceEffectStore} with revision, JSON/file/string
+persistence, procedural/graph queries and self-reference/cycle validation
+(successful JSON loads increment revision); and \code{SurfaceEffectGpuPack}
+with static layout assertions, deterministic packing, default 65,536
+stack/layer limits and a 2x conservative Graph geometry/mask Lipschitz
+allowance. Graph masks are accepted on geometric layers, Graph geometric
+layers validate as bounded signed displacements, and Smooth CSG accepts a
+primitive SDF or Graph mask. Material references never recurse into the
+referenced material's stack: a MaterialLayer or per-channel override samples
+only its base texture/PBR/live Graph record.
+
+\paragraph{Appearance composition.}
+\code{MaterialMixSample.glsl::evaluateCornerMix()} builds one
+\code{SurfaceEffectContext} per contribution (base/hit positions, geometric
+and shading normals, triplanar/mapped frame, UV scales, pixel footprint) and
+calls \code{seApplySurfaceEffects()} only for that contribution's stack after
+the base PBR sample. \code{MaterialMixSample.glsl} includes
+\code{SurfaceEffectShading.glsl} and applies effects in full solid shading,
+flat solid shading and compact water-lobe/secondary shading
+(\code{rmShadeSolidHit}), which also carries metallic energy split and
+emissive output into the compact lighting loop. Effects therefore never leak
+across mixed materials.
+
+\code{SurfaceEffectShading.glsl} includes \code{surface/SurfaceRuntime.glsl}
+(which includes \code{ProceduralSdfGraph.glsl}) and uses field-safe
+\code{SurfaceMappingContext} coordinates for World/Surface/Object/Triplanar
+spaces; visual Surface layers still use prepared cached chart coordinates and
+tangent frame when available. Layers can use built-in patterns, a Graph layer
+or Graph mask through the existing \code{procGraphEvaluateStudioLod()}
+interpreter, an additional material sampled from the five texture arrays via
+\code{brushLayer()} (procedural MSB sources resolve to their generated cache
+layer) or evaluated live as a Graph-backed source
+(\code{seSourceGraphRequest()}), or per-channel overrides. The unified request
+queue (\code{SeGraphSample gslots[11]}, \code{seBuildLayerGraphRequest()},
+\code{seEvaluateGraphRequest()}) keeps one \code{procGraphEvaluateStudioLod()}
+call site per layer for Graph effects, masks, additional Graph sources and
+channel resamples; property masks (\code{SURF_PROP_*}) are used only for
+additional-source sampling, not for a full base-PBR/property short-circuit.
+Graph-backed sources use the definition graph table only (procedural non-Lab
+brush, \code{componentB.w > 0.5}, present graph); graph edits only update
+table buffers.
+
+The compact mask/pattern core (\code{shaders/includes/surfaceeffects/})
+implements local value-noise/fBm/ridged/Voronoi/domain-warp and primitive SDF
+masks so geometry-only modules do not pull the legacy procedural material
+include; \code{sePatternCoverage()} maps every effect type to a shared pattern
+field with type-specific threshold/normal bias/feature scale, and supports SDF
+primitive masks/repetition/jitter and LOD attenuation. Blend modes Normal,
+Multiply, Add, Overlay, Screen, Replace and MaskedMaterial compose each
+channel; normals use reoriented normal mapping (RNM) in a geometric-normal
+tangent frame; visual height accumulates across layers and produces a single
+combined-height screen-space derivative normal perturbation after the layer
+loop (no extra pattern/graph evaluations); wetness/water raises the existing
+reflection response and lowers roughness. Graph masks are valid on geometric
+layers as well as appearance layers; flat and geometry-only octree modules
+compile the Graph runtime through \code{SurfaceRuntime.glsl} even with
+\code{OCTREE_NO_PROCEDURAL_SDF} (only legacy \code{Proc3} is excluded from the
+flat/base-procedural variants). Graph layers/masks no longer request the
+procedural shading variant. Under \code{OCTREE_WATER_ONLY_SHADE} (water-only
+compact secondary shading) the live Graph request loop is compiled out so
+Graph-backed appearance layers/masks/source modifiers fail safe (skipped) on
+water secondary hits while non-Graph Surface Effects still apply; water
+secondary solid intersections still use the Graph geometry field interpreter.
+This is an explicit RADV/Rembrandt ACO compile-budget workaround. LOD uses
+pixel footprint/feature scale fade and octave budget.
+
+\paragraph{Geometric field integration and ray consistency.}
+Geometric layers (\code{SurfaceEffectMode::Geometric} or SmoothSdf) are
+applied inside \code{rmBaseFieldExLip()} (\code{SurfaceEffectField.glsl}) via
+signed Displace, smooth carve/protrude and smooth CSG union/intersection/
+subtraction with primitive or Graph masks, plus Graph-driven geometric layers
+as bounded signed displacements. Coordinates come from the field-safe
+\code{SurfaceMappingContext} (World/Surface normal projection/Object/Triplanar,
+shared with shading) via \code{surfBuildMappingContext()}/
+\code{surfLayerPatternCoord()}; one static
+\code{seEvaluateLayerGraphGeometry()} -> \code{procGraphEvaluateGeometrySdf()}
+path serves Graph effect/mask requests and fails safe when absent/invalid/
+non-finite. Geometry activation requires \code{ubo.surfaceRuntime.x} and an
+active stack with a geometric layer; it is independent of the legacy
+displacement master. The inner
+\code{rmBaseFieldExLipMaterial()} receives the widened outside band/Lipschitz
+\code{extraBand + geoBand} / \code{extraLip + geoLip}, preserving its
+outside-band early-out; in-band samples run the layer loop and update the
+field, combined CSG flag, Lipschitz bound and clearance. The effect stack's
+conservative bound/wavelength enters \code{rmDisplacementActive/Bound/Wavelength}, root rejection boxes, child skipping, shadow/AO bias, the CPU
+scene-wide \code{ubo.displacementMaxBound} (from \code{SurfaceEffectStore::maxGeometryBound()}) and GI/continuation start offsets. Hits use
+\code{rmCsgNormal()} on the wrapped combined field, skip inverse displacement
+mapping, and feed shadow bias/AO radius. Snow still composes after the
+combined material/effect field and keeps its shadow exception.
+
+The canonical geometry closure is
+\code{rmEvaluateSurfaceGeometry(id, p, material, waterRoot, geometryFlags)}
+returning \code{SurfaceGeometryResult} (field/base/maxDisp/lip/clearance/
+baseError/csgField/early/fieldClass/valid); \code{rmFieldExLip()} is its
+compatibility wrapper. Aggregate \code{SURF_GEO_*} flags are passed by compact
+callers, but only \code{SURF_GEO_SNOW} is currently inspected;
+\code{SurfaceEvaluationContext} and \code{SURF_EVAL_*} in
+\code{SurfaceRuntime.glsl} are declared but currently unused. The compact
+GI/transparent-continuation trace \code{rmMarchIndirectRay()} keeps its fast
+trilinear/compressed path for unmodified materials; when
+\code{rmIndirectGeometryAware(material)} is true (snow, legacy/material
+displacement, secondary CSG, procedural CSG/SurfaceShift, Graph geometry or
+geometric Surface Effects), \code{rmIndirectGeoField()} calls the canonical
+\code{rmEvaluateSurfaceGeometry()} with all geometry flags,
+\code{rmIndirectGeoNormal()} returns a compact tetrahedral combined-field
+gradient at accepted front crossings, and stepping uses conservative
+clearance/Lipschitz metadata. GI bounce rays and transparent continuation
+share one static \code{rmMarchIndirectRay()} call site in
+\code{RaymarchShadeBody.glsl}. Explicit RADV/Rembrandt ACO workaround: the
+procedural/compressed solid-shading variant
+(\code{OCTREE_NO_LEGACY_PROCEDURAL} without \code{OCTREE_NO_PROCEDURAL_SDF}
+and without \code{OCTREE_PROCEDURAL_GEOMETRY_ONLY}) returns false from
+\code{rmIndirectGeometryAware()} and uses the historical compact base-field
+approximation for GI/transparent continuation; flat solid shade keeps the
+canonical branch and geometry-only traces do not launch GI/continuation.
+Legacy cached chart
+SDF mapping and legacy/procedural texture displacement point mapping remain
+disabled in geometry-only trace/telemetry (\code{SURFACE_MAPPING_DISABLED} and
+\code{OCTREE_NO_MAPPING_FIELD}, partial gap); geometric Surface Effects use
+field-safe mapping there and appearance effects use exact mapped coordinates
+when surface mapping is active.
+
+\paragraph{Editor, lab, debug views and persistence.}
+The Textures tab embeds the reusable header-only
+\code{SurfaceEffectStackEditor}: built-in and user preset browser (JSON files
+under \code{surface_presets/}), preview controls, ordered layer list with
+enable/badge/reorder/duplicate/delete/intensity and a type-aware inspector
+(General, SDF Mask, Material \& Graph, Channels, Geometry, LOD). Edits mark
+the store changed and upload changed stack/layer ranges only. The dedicated
+\code{surface-effects-lab} scene (\code{SurfaceEffectsLabLoader.hpp}) uses 33
+reserved material slots (254--286) sharing existing source texture layers:
+five columns (metal, stone, granite, concrete, wood) $\times$ six rows
+(original, appearance, multi-layer, extra material + Graph overlay, geometric
+SDF, secondary-ray showcase) plus two comparison boards and a floor. It is
+selected by \code{VULKAN_SURFACE_EFFECTS_LAB=1}, \code{VULKAN_SURFACE_EFFECT_SCENE} or \code{VULKAN_GENERATE_SCENE=surface-effects-lab};
+\code{VULKAN_SURFACE_EFFECT_DISABLE=1} clears stacks for the A/B control.
+Debug IDs 148--167 (appended after all existing IDs) expose stack/layer/
+coverage/effect-specific fields, composed albedo/normal/roughness/height/AO,
+LOD filtering and geometric/ray-consistency proxies through the solid/water
+shading body. App-level persistence uses \code{surface_effects.json} (version
+1); \code{MyApp} also embeds the store JSON in \code{.scene} V8 bundles after
+the V7 compression block, populated by UI save and agent \code{scene.save}
+and restored on the main thread after load. Legacy V1--V7 bundles resolve to
+empty stacks.
+
+\begin{invariantbox}[: Surface Effects contracts]
+\begin{itemize}
+\item Visual layers never enter the field march, hit depth, shadows, AO or
+GI steps; geometric layers (including Graph masks and Graph-driven geometric
+layers) enter the same shared field used by all ray paths.
+\item A material's stack is applied per mixed contribution only after base
+sampling; referenced material stacks are never recursively applied.
+\item Geometric effects are activated by the dedicated \code{ubo.surfaceRuntime.x}
+gate, independent of the legacy displacement master; appearance effects remain
+independent. Preview flags are transient and never serialized.
+\item Graph/shader call sites to the large procGraph/material evaluators are
+kept minimal: \code{SurfaceEffectShading.glsl} shares one
+\code{procGraphEvaluateStudioLod()} call site through the per-layer request
+queue, \code{SurfaceEffectField.glsl} shares one static
+\code{procGraphEvaluateGeometrySdf()} call site, and GI + continuation share
+one static \code{rmMarchIndirectRay()} call site. Additional material sources
+sample live Graph materials when available (definition graph only) and fall
+back to texture arrays/cache via \code{brushLayer()}; property masks select
+additional-source channels only. Water-only shading skips the live Graph
+appearance loop (explicit RADV limitation).
+\item The compact indirect/continuation trace calls canonical
+\code{rmEvaluateSurfaceGeometry()} for all geometry modifiers in flat solid
+shade and geometry-only/procedural traces; the procedural/compressed solid
+shade returns false from \code{rmIndirectGeometryAware()} and uses the
+historical base-field approximation (explicit RADV limitation). Geometry-only
+legacy cached chart SDF/texture displacement mapping remains disabled
+(\code{SURFACE_MAPPING_DISABLED}/\code{OCTREE_NO_MAPPING_FIELD}).
+\item Sidecar capacities grow in 256-stack / 1024-layer pages bounded by the
+device storage range; \code{MaterialManager} publishes growth transactionally
+with \code{deviceWaitIdle()}, writes changed ranges/tail zeros incrementally,
+caches rejected revision+hash and preserves the last valid state. Incremental
+host-visible writes still lack an explicit barrier and fence-based
+generation retirement.
+\item The 320-byte Material layout and all existing scene formats remain
+compatible; V8 is an appended bundle tail.
+\end{itemize}
+\end{invariantbox}
 
 \section{Debug views, performance rules and pitfalls}
 

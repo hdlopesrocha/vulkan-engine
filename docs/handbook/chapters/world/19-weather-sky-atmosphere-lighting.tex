@@ -546,9 +546,12 @@ Music & Stage Key, azimuth 300 degrees, elevation 25 degrees, $(1,0.72,0.95)$, 0
 Lighting Test & Key Sun, azimuth 215 degrees, elevation 38 degrees, plus Red Key, Green Rim, Blue Top, Warm Low and Cyan Side point lights with different positions, colours, intensities and attenuation models. \\
 Realism and SDF Materials & Neutral daylight/studio key with a low warm or cool fill point light for inspecting shoreline, snow, masonry and material detail. \\
 Surface Mapping & Even studio key at azimuth 60 degrees, elevation 42 degrees with a warm fill point light. \\
+Wall Destruction & Wall Key, azimuth 234 degrees, elevation 27 degrees, $(1,0.93,0.82)$, 1.25, plus a Wall Rim point light at $(-260,190,-220)$ (range 1400). \\
+Surface Effects Lab & Surface Effects Key, azimuth 220 degrees, elevation 34 degrees, $(1,0.97,0.92)$, 1.10, plus warm fill at $(230,180,260)$ and cool rim at $(-240,190,-120)$ point lights (ranges 1200). \\
+Procedural Texture Lab & Studio Key (azimuth 45 degrees, elevation 42 degrees, 1.10), Studio Fill point at $(220,170,240)$ (range 1000) and Studio Rim (azimuth 215 degrees, elevation 28 degrees, 0.65); the live lab studio rig replaces these while the lab is active. \\
 \bottomrule
 \end{tabularx}
-\caption{Authored scene light presets. The remaining test scenes use one neutral key.}
+\caption{Authored scene light configurations stored in the built-in \file{assets/scenes/*.vkscene} documents and applied by \code{SceneLightPresets}. Visibility Test, Pattern Test, Blend Test and Displacement Test each author a single directional key (Sun, Pattern Key, Blend Key and Displacement Key respectively) in their own document.}
 \label{tab:light-presets}
 \end{table}
 

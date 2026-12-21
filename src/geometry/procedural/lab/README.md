@@ -12,7 +12,7 @@ for the architecture, shader/GPU contract, UI and validation workflow, and
 | `LabNoiseAlgorithm.hpp`, `.cpp` | Distribution noise algorithm enum (Perlin fBm, Voronoi cells, periodic wave) and names. |
 | `LabDistributionStyle.hpp`, `.cpp` | Transition style enum (smooth, organic, sharp, noise-driven) and names. |
 | `LabPreviewMode.hpp`, `.cpp` | Lab preview mode enum (Final + all shader-evaluated debug previews) and names. |
-| `LabDistributionSettings.hpp` | Spatial distribution/noise/background/max-active settings (defaults tuned for broad organic transitions: noise scale 0.018, domain warp 0.80, transition softness 0.55). |
+| `LabDistributionSettings.hpp` | Spatial distribution/noise/background/max-active settings (defaults tuned for broad organic transitions: noise scale 0.018, domain warp 0.80, transition softness 0.55) plus `flowTimeSeconds` (0 = static; packed to `biome.z` and consumed by `procLabFlowOffset()` to animate detail/distribution coordinates in the shader without moving geometry). |
 | `LabCompositionEntry.hpp` | One independent material instance: base id, coverage amount, scale/blend/seed controls, normalized left→right biome region `{start, end}` plus `regionIntensity`/`regionSoftness`, full `ProceduralTextureSettings` and its live editable `ProceduralSdfGraph` (`graphEdited`, `graphEnabled`). |
 | `LabViewerSettings.hpp` | Shape, object scale/rotation, mapping scale and mapping space plus the shared Plane slab constants (`kLabPlaneHalfExtentXZ = 128`, half thickness 4, corner radius 2). |
 | `LabStudioLight.hpp` | One studio lamp (directional or point). |

@@ -13,6 +13,7 @@ struct Context {
     std::vector<MaterialProperties>& materials;
     MaterialMixLibrary* library = nullptr;
     VideoTextureService* video = nullptr;
+    SurfaceEffectStore* surfaceEffects = nullptr;
 
     size_t materialIndex = 0;
     uint32_t imageCount = 0;
@@ -20,6 +21,7 @@ struct Context {
     int videoMaterialIndex = -1;
 
     std::function<void(size_t)> onMaterialChanged;
+    std::function<void(size_t)> onSurfaceEffectsChanged;
     std::function<std::vector<std::string>()> videoSlotNamesProvider;
     std::function<ImTextureID(uint32_t, int)> videoPreviewProvider;
     std::function<void()> onFocusVideoCube;
@@ -42,6 +44,8 @@ void setVideoService(VideoTextureService* service);
 void setVideoMaterialIndex(int index);
 void setOnFocusVideoCube(std::function<void()> cb);
 void setMaterialMixLibrary(MaterialMixLibrary* library);
+void setSurfaceEffects(SurfaceEffectStore* store);
+void setOnSurfaceEffectsChanged(std::function<void(size_t)> cb);
 ```
 
 ## Free functions
@@ -60,7 +64,11 @@ bool textures_ui::drawGroupsTab(Context& ctx);     // read-only return; group ed
   dispatches edits through `Context::onMaterialChanged`. Its Mapping /
   Displacement section edits the per-material surface-mapping selection
   (`surfaceMappingMode`): Triplanar, SDF Surface-Following or Smoothed
-  Geodesic Splines.
+  Geodesic Splines. The Surface Effects header renders
+  `SurfaceEffectStackEditor::render(surfaceEffects->stack(currentIndex), materials.size(), false)`;
+  when it returns true the store is marked changed and
+  `onSurfaceEffectsChanged(currentIndex)` is dispatched. Missing
+  `surfaceEffects`/out-of-range slots skip the section.
 - `GroupsTab` iterates `MaterialMixLibrary` by id (do not hardcode group order),
   creates a group seeded with the currently selected material, and edits the
   selected group in place before calling `touch()`.

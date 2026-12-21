@@ -42,6 +42,52 @@ precomputed seamless noise slices.
 | `MaterialMixContributionCpu.hpp` | One resolved CPU contribution (`material`, `group`, `weight`, `scale`). |
 | `MaterialMixSampleCpu.hpp` | Up to four normalized CPU contributions. |
 | `MaterialMixEvaluator.hpp` / `MaterialMixEvaluator.cpp` | CPU twin of `MaterialMixCore.glsl`: evaluates the same two-level hierarchy from `MaterialMixLibrary` and `NoiseFieldCpu`, returning up to four normalized contributions. |
+| `SurfaceEffectType.hpp`, `SurfaceEffectMode.hpp`, `SurfaceEffectSpace.hpp`, `SurfaceEffectMaskType.hpp`, `SurfaceEffectBlendMode.hpp`, `SurfaceEffectGeometryOperation.hpp` | Single-value enums for the GPU SDF Surface Effects System: effect operators (Scratches through SmoothSdf), appearance vs geometric execution, coordinate domains, reusable SDF mask selectors, blend modes and geometric CSG/displacement operations; each enum owns its name/from-name helper in `SurfaceEffectLayer.cpp`. |
+| `SurfaceEffectChannelSettings.hpp`, `SurfaceEffectChannels.hpp` | Per-channel enable/intensity/blend/coverage/scale/material-override settings for Albedo, Normal, Roughness, Metallic, AO, Height, Emissive and Wetness, plus indexed access. |
+| `SurfaceEffectLayer.hpp` / `.cpp` | One ordered stack layer: stable id/name/type/enabled/mode, intensity, spatial scale/frequency/threshold/edge, direction/orientation/seed, blend, coordinate `space` (World/Surface/Object/Triplanar), SDF mask parameters, graph/material references, per-channel controls, geometric depth/bound/wavelength/Lipschitz/smoothness/height scale, LOD scale/bias, tint and emissive colour; type defaults, clamping, validation, deterministic content hash and versioned JSON (`schemaVersion` 1). Graph masks are accepted on geometric layers, Graph geometric layers validate as bounded signed displacements, and Smooth CSG requires a primitive or Graph mask. |
+| `SurfaceEffectStack.hpp` / `.cpp` | Ordered layer list (`addLayer`, `removeLayer`, `duplicateLayer`, `moveLayer*`, `reorder`, enable flags, clear/reset), transient preview flags (bypass, disable geometry, per-layer preview, mask-only), content hash, cross-reference validation and JSON. |
+| `SurfaceEffectPreset.hpp` / `.cpp` | Data-driven preset record + 20 built-in presets, append/replace application with fresh stable ids, versioned JSON and user-preset directory helpers (`surface_presets/`). |
+| `SurfaceEffectStore.hpp` / `.cpp` | Per-material stack vector with revision, versioned JSON (`toJsonString`/`loadFromJsonString`, `surface_effects.json`), file persistence, material/graph reference validation including self-reference and cross-material cycle rejection, geometry/graph/procedural-source queries and aggregate geometry bounds. Successful `readJson()` increments the revision; the GPU sync gate compares revision and content hash. |
+| `SurfaceEffectStoragePlan.hpp` / `.cpp` | Vulkan-free page-granular sidecar planner: 256-stack / 1024-layer pages, initial minimums (2 stack pages / 1 layer page), whole-page growth, generation tracking and device `maxStorageBufferRange` rejection. |
+| `SurfaceEffectGpuPack.hpp` / `.cpp`, [`gpu_types/`](gpu_types/README.md) (`SurfaceEffectStackGpu.hpp`, `SurfaceEffectLayerGpu.hpp`; [API](gpu_types/API.md)) | Deterministic CPU→GPU packer and std430 mirror records: 32-byte per-material stack directory (layer offset/count, geometry layer count/flags, conservative bound/lip/wavelength/active) and 352-byte flat layer pool, with disabled/preview filtering, `SurfaceEffectPackLimits` (default 65,536 stacks/layers; runtime clamps to device storage range), conservative Graph geometry/mask 2x Lipschitz allowance and static layout/offset assertions. |
+
+## Surface effects
+
+`SurfaceEffectLayer` / `SurfaceEffectStack` model reusable, ordered post-hit
+appearance effects and geometric SDF layers independent of the existing
+320-byte `Material` record. Visual layers never enter the field march; their
+shader composition lives in `shaders/includes/surfaceeffects/` and is applied
+per material contribution in `MaterialMixSample.glsl::evaluateCornerMix()`.
+Geometric layers (`SurfaceEffectMode::Geometric` or `SmoothSdf`), including
+Graph-driven geometric layers and primitive/Graph masks, are appended to the
+shared combined SDF field via `shaders/includes/octree/SurfaceEffectField.glsl`
+inside `rmBaseFieldExLip()`; primary rays, shadows, AO probes, water secondary
+rays, GI and transparent continuation all evaluate the same field through the
+canonical `rmEvaluateSurfaceGeometry()` closure (with the procedural solid-shade
+compact-trace RADV workaround documented in the unified-surface report).
+Geometry activation is gated by `ubo.surfaceRuntime.x`, not the legacy
+displacement master. Coordinate spaces World, Surface, Object and Triplanar
+resolve through `surface/SurfaceRuntime.glsl`'s field-safe
+`SurfaceMappingContext`; legacy cached chart SDF mapping and texture
+displacement point mapping remain disabled in geometry-only trace/telemetry.
+The Graph interpreter is compiled into flat and geometry-only paths through
+`SurfaceRuntime.glsl`; only legacy `Proc3` is excluded from flat/base-procedural
+variants.
+The GPU sidecar is stored at set 0 bindings 47 (stack directory) and 48 (flat
+layer pool) and is owned by `src/render/gpu/resources/MaterialManager`, which
+grows the buffers in pages via `SurfaceEffectStoragePlan`, publishes new
+generations transactionally (required new buffers allocated before publication,
+`deviceWaitIdle()` on growth, changed-range/tail writes for incremental edits),
+caches rejected revision+hash and preserves the last valid GPU state. The
+`SurfaceEffectShading.glsl` request queue evaluates Graph layers/masks and
+Graph-backed additional material sources through one
+`procGraphEvaluateStudioLod()` call site; property masks select
+additional-source channels only. `SurfaceEffectStore` validates references
+across materials (including per-channel overrides) and rejects cycles;
+`SurfaceEffectGpuPack` produces deterministic, preview-filtered stack/layer
+records with conservative geometry bounds. Presets and per-material stores
+serialize to versioned JSON; `MyApp` persists the app-level store in
+`surface_effects.json` and embeds it in `.scene` V8 bundles.
 
 ## Brush resolution contract
 

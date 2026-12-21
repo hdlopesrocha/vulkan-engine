@@ -62,16 +62,19 @@ lazily only when the experimental SVSO path is requested; normal trace modules
 do not include the SVSO code.
 \end{itemize}
 
-Compile-size guards are enforced by scripts: flat trace $\le 352{,}000$ B and
-procedural trace $\le 612{,}000$ B (raised from 340/600\,kB for the 19 December
-exact traversal/telemetry pass). Current module sizes are: flat trace
-346,412 B; procedural trace 611,716 B; flat/procedural solid shade
-878,664 / 1,310,936 B; flat/procedural water shade 809,020 / 1,215,224 B;
-flat/procedural telemetry 439,140 / 704,444 B; virtual trace 674,884 B; virtual
-debug 1,628 B. Cold RADV compilations are expensive (minutes for the large
-procedural shaders), so the flat pipelines are built eagerly and procedural
-variants compile asynchronously on a worker; the renderer keeps the fallback
-active until adoption.
+Compile-size guards are enforced by scripts: flat trace $\le 600{,}000$ B and
+procedural trace $\le 740{,}000$ B (raised for the Graph/Surface Effects field
+core). Current module sizes are: flat trace 554,388 B; procedural trace
+616,156 B; flat/procedural solid shade 1,279,796 / 1,387,672 B;
+flat/procedural water shade 1,098,120 / 1,246,040 B; flat/procedural telemetry
+640,776 / 702,576 B; virtual trace 649,716 B; virtual debug 1,628 B. The flat
+define excludes only the legacy Proc3 evaluator; the generic Graph runtime is
+compiled in flat modules as well. Cold RADV compilations are expensive (minutes
+for the large procedural shaders), so the flat pipelines are built eagerly and
+procedural variants compile asynchronously on a worker; the renderer keeps the
+fallback active until adoption. The full procedural solid module disables the
+compact geometry-aware indirect branch and the water-only module skips
+Graph-backed appearance requests to avoid a RADV ACO segfault.
 
 \section{Canonical resource and memory conventions}
 

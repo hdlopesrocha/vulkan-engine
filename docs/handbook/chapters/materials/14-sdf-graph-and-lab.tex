@@ -27,6 +27,11 @@ and deterministic FNV-1a hash. \\
 \fpath{services/ProceduralSdfGraphValidation.*} & Static validation: node
 bounds, earlier-input DAG, finite parameters, output/material/scale checks,
 completeness flags, errors/warnings and quality score. \\
+\fpath{src/geometry/procedural/ProceduralSdfGraphCompiler.*} & CPU compiler
+(\code{compileProceduralSdfGraphProgram}): validation, backward dependency
+pruning of dead/disabled nodes, node/input/output compaction and
+deterministic packing into the 1760-byte GPU record; used by the Lab packer
+with raw-pack fallback, no constant folding or shader specialization. \\
 \fpath{services/ProceduralSdfGraphGpuPack.*} & Deterministic CPU packer to the
 1760-byte GPU graph record; no evaluation. \\
 \fpath{services/ProceduralTextureStudioCatalog.*} & Cached 113-definition
@@ -249,7 +254,12 @@ the shading interpreter proper (full builds only) and
 \code{procGraphEvaluateValue} is the full-detail wrapper ($q_\text{pixel}=0$).
 \code{procGraphEvaluateSdf} returns the structural \code{.sd}: it returns
 \code{1.0} for an empty graph and otherwise delegates to the single
-structural evaluator \code{procGraphEvaluateGeometrySdf}.
+structural evaluator \code{procGraphEvaluateGeometrySdf}. Surface Effects
+shading routes Graph effects/masks/additional sources through
+\code{SurfaceEffectShading.glsl}'s unified request queue (one
+\code{procGraphEvaluateStudioLod} call site; under
+\code{OCTREE_WATER_ONLY_SHADE} that loop is skipped and Graph-backed
+appearance fails safe on water secondary hits).
 
 \begin{keyidea}[One geometry query for trace and shading]
 Calling the full value interpreter to answer a geometry-only query would
@@ -259,11 +269,34 @@ structural-only evaluator producing the same SD result in trace and shading
 builds, without material/realism branches. Geometry queries in all variants
 route through \code{procEntryGeometrySd} to
 \code{procGraphEvaluateGeometrySdf} (via \code{procGraphEvaluateSdf} for the
-direct SD helper). Its domain, primitive, noise, CSG and displacement
-operations match the shading interpreter's structural subset so trace and
-shading geometry remain coherent, while the shading-only value interpreter is
-compiled out of geometry-only builds.
+direct SD helper), and Surface Effects Graph geometry/masks call it through
+\code{seEvaluateLayerGraphGeometry()}. Its domain, primitive, noise, CSG and
+displacement operations match the shading interpreter's structural subset so
+trace and shading geometry remain coherent, while the shading-only value
+interpreter is compiled out of geometry-only builds. The Graph runtime is also
+included through \fpath{shaders/includes/surface/SurfaceRuntime.glsl}, so flat
+octree modules compile it even with \code{OCTREE_NO_PROCEDURAL_SDF}; only legacy
+\code{Proc3} is excluded from the flat/base-procedural variants
+(\code{OCTREE_NO_LEGACY_PROCEDURAL=1} on base variants).
 \end{keyidea}
+
+\subsection{CPU graph compilation and validation}
+
+Before packing, \code{compileProceduralSdfGraphProgram(graph, baseMaterial,
+out, stats, error)} validates the graph, walks backwards from the output
+through enabled input edges to eliminate disabled/dead nodes, compacts live
+nodes in original order, remaps inputs and output, and deterministically packs
+through \code{packProceduralSdfGraphGpu()}. It returns false for empty graphs,
+validation failures, out-of-range output indices or a disabled output node, and
+reports input/compiled/removed-node counts in
+\code{ProceduralSdfGraphCompileStats}. The Lab table packer calls it for all
+113 definition graphs and active entry graphs, falling back to the raw packer
+if compilation fails. It does not fold constants, rewrite semantics or
+specialize shaders; the GPU side remains the generic binding-46 interpreter,
+and graph edits only change table data. \code{tests/surface_runtime_test.cpp}
+(13 checks) covers DCE/remap/determinism and malformed/disabled-output
+rejection; \code{tests/surface_effect_test.cpp} (607 checks) covers Surface
+Effects Graph masks/geometric validation and storage planning.
 
 \subsection{Consolidated noise call site and compile memory}
 
@@ -314,7 +347,8 @@ graph is present and valid it evaluates
 \code{procGraphEvaluateStudioLod} and converts through
 \code{procGraphSampleToProc3Convert}; if the graph is empty, disabled or
 returns \code{validity <= 0.5}, it calls the legacy
-\code{procEvaluateMaterial3DLod}. \code{procEntrySampleAndGeoRelief} uses the
+\code{procEvaluateMaterial3DLod} when legacy evaluation is compiled in
+(\code{OCTREE_NO_LEGACY_PROCEDURAL} returns a neutral sample fallback). \code{procEntrySampleAndGeoRelief} uses the
 same one-call-site structure and also returns the raw normalized geometry
 relief, which \code{proc3EvaluateBrushSampleAndHeightLod} uses for the
 material mixer's bump-driven dominance.
@@ -368,7 +402,8 @@ object scale, max radial \code{relief}$\cdot L_q$ bound, max live SDF relief
 96 & \code{objectInvRotation} & 16 B & inverse object rotation quaternion
 (xyzw) for object-space mapping. \\
 112 & \code{biome} & 16 B & test-plane half span (base-coordinate units),
-organic boundary warp amplitude, reserved. \\
+organic boundary warp amplitude, deterministic flow time (seconds;
+\code{distribution.flowTimeSeconds}, 0 = static), reserved. \\
 128 & \code{entries[8]} & 2688 B & 8 $\times$ 336 B: 288-byte packed
 \code{ProceduralTextureParamsGpu} profile followed by \code{vec4 coverage}
 (normalized weight, per-entry scale, blend intensity, blend softness),
@@ -568,9 +603,13 @@ $f=\max(2,\lfloor\text{frequency}+0.5\rfloor)$; optional domain warp applies
 Perlin fBm (1--6 octaves, persistence from settings),
 \code{procTileVoronoi3} (hash/edge mix with cell jitter) and
 \code{proc3Wave} (periodic analytic wave). Contrast is applied around 0.5.
-\item Left-to-right biome masking: the mapping-space X coordinate is
+\item Left-to-right biome masking: the unshifted mapping-space X coordinate is
 normalized to $u=0.5+0.5\,x/\text{biome.x}$ (0 at the plane left edge, 1 at
-the right). A shared entry-independent macro field
+the right). A non-zero \code{flowTimeSeconds} packs into \code{biome.z} and
+\code{procLabFlowOffset()} adds $(0.9t,0.55t,0.40t)$ base-coordinate metres to
+the evaluation coordinate for distribution noise and shading/geometry
+material samples, so biome detail evolves over time while the band X anchor
+stays fixed. A shared entry-independent macro field
 \code{procLabMacroNoise} (55\% frequency, 3-octave fBm, stronger warp) shifts
 the boundary by $(m-0.5)\,\text{biome.y}\cdot1.65$ while each entry's noise
 adds $(n-0.5)\,\text{biome.y}\cdot1.10$; the packed warp amplitude is
@@ -808,14 +847,32 @@ validation, all 113 studio definitions (identity, metrics, maps, parameter
 metadata, quality, unique hashes, topology diversity, wetness/lava operators,
 reference-map anomalies), graph GPU packing, all 113 definition graphs in the
 Lab table, disabled/invalid graph fallback, preset v3 biome/graph round-trip and
-deterministic packing. \code{scripts/test_procedural_texture_lab.sh} also runs
+deterministic packing. The separate \code{ProceduralBiomeTextRuntime} reuses
+the same Lab table/brush path for the \code{procedural-biome-text} cinematic:
+eight natural biomes (desert sand, grassland, forest floor, wetland, mossy
+highlands, canyon rock, alpine rock, snow tundra) with authored palettes span
+the normalized word X axis as overlapping animated bands (centres spaced
+$1/8$ apart, half-width $\approx 0.070\pm0.004$, domain warp 0.05, softness
+0.02, so each centre reads as a distinct biome with organic transitions
+between letters). Rotated
+Object mapping ($16^\circ$ yaw, $-12^\circ$ pitch) slices diagonally through
+the 3D graph volume so the flat letter faces show real graph features;
+per-entry \code{scale = 0.30} ($\approx 0.256$ material-space $q$ units per
+metre), deep saturated biomes palettes with trimmed \code{MaterialTint} and
+\code{EdgeWear} strengths, shading-only zero SDF relief, a screen-space normal
+bump from the graph height field in the octree shade body, and
+\code{flowTimeSeconds = t * 6} driving the shader flow phase.
+\code{scripts/test_procedural_texture_lab.sh} also runs
 the real app for the eight built-in compositions, loaded fallback, all ten
 preview modes, a live material edit proving table re-upload without an octree
 rebuild and shape/transform rebuilds, with validation-clean logs and SPIR-V
-size checks. The flat/procedural trace guards are 352,000~B and 612,000~B
-(raised for the 19 December exact traversal/telemetry pass; current measured
-sizes flat 346,412~B, procedural 611,716~B after the 20 December per-subtype
-material/water-lobe split). Source reference maps remain audited JPEG packs: the Studio
+size checks. The flat/procedural trace guards are 600,000~B and 740,000~B
+(current measured sizes flat 554,388~B, procedural 616,156~B after the
+Graph/Surface Effects field-core update).
+\code{tests/surface_runtime_test.cpp} (13 checks) covers the CPU graph
+compiler validation/DCE/remap/determinism and \code{tests/surface_effect_test.cpp}
+(607 checks) covers Surface Effects Graph masks/geometric layers and storage
+planning. Source reference maps remain audited JPEG packs: the Studio
 records their paths, resolution, roles and anomaly flags but never reads back
 CPU image data for evaluation.
 
@@ -824,6 +881,12 @@ CPU image data for evaluation.
 \item The Studio is bounded to 24 nodes per graph, six material slots per
 graph, eight stored composition entries and a configurable 1..8 active-entry
 cap (default 4). Larger graphs are rejected by validation and not packed.
+Graph edits only change binding-46 table data; no shader recompilation or
+binding-49 compiled program exists. The current base procedural octree
+variants exclude legacy \code{Proc3} (\code{OCTREE_NO_LEGACY_PROCEDURAL=1})
+while keeping the Graph runtime; flat octree modules also compile the Graph
+runtime through \code{SurfaceRuntime.glsl}, so Graph layers/masks/geometry work
+in flat shading (water-only shade skips the live Graph appearance loop).
 \item Lab geometry is a composed scalar relief field (SurfaceShift) on the
 viewer/base octree SDF, not re-stamped per-node octree CSG solids.
 Per-node material identity survives through the graph's CSG/material blending

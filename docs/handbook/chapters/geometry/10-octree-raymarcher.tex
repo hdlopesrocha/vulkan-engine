@@ -248,6 +248,19 @@ This split bounds RADV cold-compile memory: the former monolithic shading module
 grew past 10 GiB of host RSS while compiling, whereas the split modules peak
 around 3.5--6 GiB and the water module was measured at 77.8--104.4 s cold on the
 reference integrated device. Warmer pipeline-cache runs load in milliseconds.
+Current compile-budget limits are explicit: the procedural/compressed solid
+shading variant returns false from \code{rmIndirectGeometryAware()} in
+\code{RaymarchCompactTrace.glsl} (historical compact base-field approximation
+for GI/transparent continuation, avoiding a RADV/Rembrandt ACO segfault in the
+inlined canonical-geometry closure), and \code{SurfaceEffectShading.glsl}
+compiles out its live Graph appearance request loop under
+\code{OCTREE_WATER_ONLY_SHADE} (Graph-backed appearance layers/masks/source
+modifiers fail safe on water secondary hits; Graph geometry intersections still
+use the Graph geometry field interpreter and non-Graph Surface Effects still
+apply). The base procedural variants compile the Graph runtime with legacy
+\code{Proc3} excluded (\code{OCTREE_NO_LEGACY_PROCEDURAL=1}); flat variants
+still compile the Graph runtime through \code{SurfaceRuntime.glsl} even with
+\code{OCTREE_NO_PROCEDURAL_SDF}, and the flat water pipeline now compiles.
 
 The shading pass does not write depth (the fixed-function \code{GREATER} test
 only rejects cleared miss texels or is disabled in reference mode). If the
@@ -257,8 +270,14 @@ flat/procedural variants are selected at
 runtime from the active scene's procedural brush state; procedural trace and
 solid shading pipelines compile asynchronously on High-priority jobs while the
 flat variant continues to draw, and the optional procedural water pipeline is
-opt-in via \code{VULKAN_PROCEDURAL_WATER=1} because its cold compile duplicates
-the procedural evaluator.
+opt-in via \code{VULKAN_PROCEDURAL_WATER=1} because its cold compile is large
+and remains experimental/unverified. Graph layers/masks no longer request the
+procedural shading variant; only live procedural materials do. The current
+Maximum-mode run of \code{sdf-materials.vkscene} compiled the procedural trace
+pipeline (38.4\,s) and procedural solid-shade pipeline (173.8\,s), selected
+\code{trace=procedural shade=procedural}, rendered frames with no validation
+errors and was stopped by the 300\,s capture timeout
+(\code{logs/vkscene/gpu-sdf-materials.log}).
 
 \subsection{Telemetry-only pass}
 
@@ -604,14 +623,30 @@ really need occlusion; undisplaced terrain leaves AO to the material path.
 
 \subsection{One-bounce diffuse GI}
 
-\code{solidIndirectDiffuse} adds one diffuse bounce when enabled. It does not
-reuse the heavy full march: GI needs only a short approximate ray, so it calls
-\code{rmMarchIndirectRay}, a compact trilinear solid-root trace with one node
-descent per sample, conservative step
-$\eta|d|/L_{\mathrm{node}}$, water side-face rejection, optional all-root
-primary continuation and mandatory visibility test. The compact trace uses no
-displacement/CSG/reflection refinement; its result is a cheap bounce-light
-estimate, not an exact second ray of the primary surface. The estimator uses
+One-bounce diffuse GI is split into state helpers in \code{RaymarchGI.glsl}
+(\code{RmGiState}, \code{rmGiInit}, \code{rmGiSampleRay}, \code{rmGiAccumulate},
+\code{rmGiFinish}); \code{rmShadeLayeredSolid()} runs GI bounce rays and the
+transparent-continuation ray through a single static \code{rmMarchIndirectRay()}
+call site (a RADV compile-budget requirement; do not add a second caller). GI
+does not reuse the heavy full march: \code{rmMarchIndirectRay()} is a compact
+layer-root trace with one node descent per sample, water side-face rejection,
+optional all-root primary continuation and mandatory visibility test.
+Unmodified materials use the trilinear/compressed base fast path with
+$\eta|d|/L_{\mathrm{node}}$ stepping. When \code{rmIndirectGeometryAware()}
+reports a modifier (snow, legacy/material displacement, secondary CSG,
+procedural CSG/SurfaceShift, Graph geometry or geometric
+\code{SurfaceEffectStack}), \code{rmIndirectGeoField()} calls the canonical
+\code{rmEvaluateSurfaceGeometry()} with all geometry flags and
+\code{rmIndirectGeoNormal()} returns a compact tetrahedral combined-field
+normal at accepted front crossings. The explicit RADV workaround exception is
+the procedural/compressed solid-shading variant
+(\code{OCTREE_NO_LEGACY_PROCEDURAL} without \code{OCTREE_NO_PROCEDURAL_SDF}
+and without \code{OCTREE_PROCEDURAL_GEOMETRY_ONLY}): there
+\code{rmIndirectGeometryAware()} returns false and GI/continuation use the
+historical compact base-field approximation. Flat solid shade keeps the
+canonical geometry-aware branch (geometry-only traces do not launch
+GI/continuation). The
+GI estimator uses
 up to 16 cosine-weighted hemisphere directions, each stratified in radius with
 golden-angle azimuth plus a per-pixel rotation, steps clamped to 8..128 and
 bounded by the configured GI distance. The ray origin is lifted by
@@ -668,7 +703,13 @@ returns an opaque water response using the Fresnel/strength mirror mix over
 analytic normal. It deliberately does not launch reflection/refraction lobe
 marches, wind swell/ripples, refracted-bed tracing or a surface SDF shadow; that
 bounded subset keeps the water pipeline's compile memory under control while
-the full primary water path remains unchanged.
+the full primary water path remains unchanged. Water secondary solid
+intersections (\code{rmMarchSolidRoots} field queries) use the canonical
+combined field, so Graph geometry and all geometric Surface Effects participate.
+Water secondary solid shading (\code{rmShadeSolidHit} through
+\code{evaluateCornerMix()}) keeps non-Graph Surface Effects but skips/fails safe
+Graph-backed appearance layers/masks/source modifiers under
+\code{OCTREE_WATER_ONLY_SHADE} (RADV water-pipeline compile workaround).
 
 \section{Dynamic SDF scene layer}
 
@@ -683,6 +724,19 @@ Three host-visible coherent buffer sets are bound for the three frames in
 flight; \code{OctreeRaymarchRenderer::uploadDynamicSdf()} fills the current
 slot after its fence wait and \code{recordTraversalPass()} emits a
 \code{HOST_WRITE -> FRAGMENT_SHADER} barrier before the trace.
+
+In addition to the wall destruction bodies, the dynamic record types
+\code{RM\_DYN\_BRICK\_BLOCK = 6} and \code{RM\_DYN\_MORTAR\_BLOCK = 7} are
+rounded boxes (\code{shape.x} bevel radius, \code{shape.yzw} half extents)
+shaded as fired clay brick / damp lime mortar with per-brick deterministic
+tone variation and grain. They are opaque non-debris geometry (chip/dust are
+the only types skipped by non-debris queries and shadow casting) and cast
+shadows, feed GI and reflect in the water mirror lobe.
+\code{OctreeRaymarchRenderer::setDynamicSdfBodiesOverride()} lets a
+time-authored scene supply the body list directly (temporarily taking
+precedence over the wall simulation); the \code{brick-text-cinematic} scene
+uses it for the 70-cell / 140-body ``v0.5.0'' sign built brick-by-brick with
+rising mortar per row and staggered brick drops.
 
 \code{OctreeRaymarchTrace.frag} first runs the static octree march and then
 \code{rmDynamicIntersect()} over the dynamic bodies, rejecting each body by

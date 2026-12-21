@@ -278,11 +278,17 @@ material colors.
   displacement branches read packed profile fields directly rather than
   copying the 288-byte `ProceduralTextureParamsGpu` by value.
 - SPIR-V size guards for the graph interpreter:
-  flat trace <= 352,000 B, procedural trace <= 612,000 B (current sizes after
-  the 2026-12-20 per-subtype material/water-lobe split: flat trace 346,412 B,
-  procedural trace 611,716 B, procedural solid shade 1,310,936 B, procedural
-  water shade 1,215,224 B). Flat trace remains far below procedural trace and
-  loaded-only frames still bind flat variants.
+  flat trace <= 600,000 B, procedural trace <= 740,000 B (current sizes after
+  the 2026-12-21 Graph/Surface Effects update: flat trace 554,388 B,
+  procedural trace 616,156 B, flat/procedural solid shade 1,279,796 /
+  1,387,672 B, flat/procedural water shade 1,098,120 / 1,246,040 B,
+  flat/procedural telemetry 640,776 / 702,576 B). Flat trace remains below
+  the procedural geometry-only trace; the generic Graph interpreter is
+  compiled in flat modules too, while the legacy Proc3 evaluator is excluded;
+  loaded-only frames still bind flat variants. The full procedural solid
+  module disables the compact geometry-aware indirect branch and the
+  water-only module skips Graph-backed appearance requests to stay within
+  RADV/Rembrandt ACO compile limits (see the unified-surface notes).
 
 ## Limitations and notes
 

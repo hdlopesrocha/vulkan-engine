@@ -22,6 +22,17 @@ g++ -std=c++20 -O2 -Wall -Wextra -I. \
     src/world/trees/TreeLightEmitter.cpp \
     src/world/scenes/SceneEnvironment.cpp \
     src/world/scenes/SceneLightPresets.cpp \
+    src/world/scenes/document/SceneJson.cpp \
+    src/world/scenes/document/SceneDocumentCamera.cpp \
+    src/world/scenes/document/SceneDocumentLight.cpp \
+    src/world/scenes/document/SceneDocumentLayer.cpp \
+    src/world/scenes/document/SceneDocument.cpp \
+    src/world/scenes/document/SceneDocumentLibrary.cpp \
+    src/core/animation/AnimationAsset.cpp \
+    src/core/animation/AnimationAssetManifest.cpp \
+    src/core/animation/AnimationJson.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/io/JsonWriter.cpp \
     src/render/gpu/ubo/LightingUpload.cpp \
     src/world/weather/AtmosphericSdfSettings.cpp \
     src/world/weather/AuroraSettings.cpp \

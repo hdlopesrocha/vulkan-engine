@@ -10,8 +10,8 @@ This folder declares no classes.
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
-| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 148` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
-| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..147`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
+| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 168` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
+| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..167`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
 
 `DebugMode` enumerators:
 
@@ -164,7 +164,27 @@ This folder declares no classes.
 | 145 | `VirtualSdfCacheCollisions` | Octree virtual trace: cache collisions or rejected publications. |
 | 146 | `VirtualSdfFallback` | Octree virtual trace: unresolved leaves/budget/exact-march fallback. |
 | 147 | `VirtualSdfBoundsUnavailable` | Octree virtual trace: invalid/unsupported conservative bounds or material-boundary leaves. |
-| 148 | `Count` | Number of values; also the `kDebugModeNames` array length. |
+| 148 | `SurfaceEffectStackOverview` | Surface-effect stack overview: active layers (R), evaluated layers (G), geometric displacement bound present (B). |
+| 149 | `SurfaceEffectLayerMask` | Last layer coverage / mask output (grayscale). |
+| 150 | `SurfaceEffectMaskDistance` | Raw signed mask distance remapped around 0.5. |
+| 151 | `SurfaceEffectCoverage` | Final combined effect coverage. |
+| 152 | `SurfaceEffectScratchField` | Scratch pattern coverage. |
+| 153 | `SurfaceEffectErosionField` | Erosion pattern coverage. |
+| 154 | `SurfaceEffectCrackField` | Crack pattern coverage. |
+| 155 | `SurfaceEffectPolishMask` | Polish mask coverage. |
+| 156 | `SurfaceEffectAdditionalMaterial` | Additional material / layer albedo contribution weighted by coverage. |
+| 157 | `SurfaceEffectComposedAlbedo` | Composed surface albedo after all effects (unlit). |
+| 158 | `SurfaceEffectComposedNormal` | Composed world normal packed to RGB. |
+| 159 | `SurfaceEffectComposedRoughness` | Composed roughness. |
+| 160 | `SurfaceEffectComposedHeight` | Composed visual height. |
+| 161 | `SurfaceEffectComposedAO` | Combined material + SDF ambient occlusion. |
+| 162 | `SurfaceEffectLodFiltering` | Layer evaluation ratio / coverage / active count. |
+| 163 | `SurfaceEffectGeometricDisplacement` | Hit displacement bound / geometry-active flag / shadow bias. |
+| 164 | `SurfaceEffectCombinedField` | Combined-field proxy: displacement bound, SDF AO and inverse AO. |
+| 165 | `SurfaceEffectLipschitzBound` | Lipschitz proxy: bound heat, AO and shadow bias. |
+| 166 | `SurfaceEffectClearance` | Clearance/bias proxy from the accepted hit record. |
+| 167 | `SurfaceEffectRayConsistency` | Evaluation ratio / geometry-active / SDF AO ray-consistency check. |
+| 168 | `Count` | Number of values; also the `kDebugModeNames` array length. |
 
 ## Free functions
 
@@ -175,6 +195,6 @@ This folder declares no classes.
 
 - `DebugMode::None` is `0` and means normal shading. Views that have no meaning on a surface fall through to that surface's normal shading, so every pipeline can receive the same enum safely.
 - `DebugMode::OctreeSdfRaymarch` is special: selecting it forces the octree SDF raymarch path.
-- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly (SVSO IDs 138..147 live in `shaders/includes/octree/VirtualSdfDebugModes.glsl`); `kDebugModeNames` must stay one string per view value (`0..147`).
+- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly (SVSO IDs 138..147 live in `shaders/includes/octree/VirtualSdfDebugModes.glsl`); `kDebugModeNames` must stay one string per view value (`0..167`).
 - New values are appended after every existing value so previously saved mode numbers keep their meaning. `PrimaryMarchIterations` (64) is not listed in `OctreeRaymarchRenderer::needsMarchTelemetry()`: the split trace persists the counter in the hit record instead of needing march-local telemetry in the shading pass. The five true-displacement march counters (52, 53, 55–57) use the small telemetry-only octree shader; the monolithic full-shading fallback no longer exists. The mixing/vegetation views (65–75) are produced by the solid shading path and documented in `docs/specs/material_mixing.md`. The two visibility views (78–79) read set 3 binding 3 directly in both split shading pipelines.
 - Related APIs: [`../API.md`](../API.md), [`../shader/API.md`](../shader/API.md), [`../../core/API.md`](../../core/API.md), [`../../../shaders/includes/README.md`](../../../shaders/includes/README.md).

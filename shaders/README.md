@@ -10,9 +10,9 @@ GLSL sources for the engine. `make shaders` compiles every `.vert`, `.frag`, `.g
 |---------------|---------|
 | `renderer/` | Per-renderer shader stages, mirrored subsystem for subsystem by [`src/render/scene/`](../vulkan/renderer/); includes the shared fullscreen triangle in `renderer/Fullscreen.vert`. |
 | `computation/` | Compute passes grouped for indirect culling, octree topology, particle physics, procedural materials, vegetation, video and wind, plus headless octree compressed-SDF probe/validation shaders. |
-| `includes/` | Shared GLSL helpers: scene bindings, noise, SDF library, weather/sky, solid/vegetation shading and octree raymarch bodies (including `includes/octree/SdfCompression.glsl`). |
+| `includes/` | Shared GLSL helpers: scene bindings (including the Surface Effects sidecar bindings 47/48), noise, SDF library, weather/sky, solid/vegetation shading, the Surface Effects mask/pattern/shading library (`includes/surfaceeffects/`) and octree raymarch bodies (including `includes/octree/SdfCompression.glsl` and `SurfaceEffectField.glsl`). |
 | `ubo/` | std140 uniform-block structs, mirroring [`src/render/gpu/ubo/`](../vulkan/ubo/). |
-| `ssbo/` | std430 storage-buffer element structs (`DrawCmd`, `Material`, `WaterParams`) and raw tables (`SdfCompressionTable`, `Procedural*`) used by the indirect culling pass and the scene bindings. |
+| `ssbo/` | std430 storage-buffer element structs (`DrawCmd`, `Material`, `WaterParams`, `SurfaceEffectStackGpu`/`SurfaceEffectLayerGpu`) and raw tables (`SdfCompressionTable`, `Procedural*`, `SurfaceEffectStack.glsl`) used by the indirect culling pass and the scene bindings. |
 | `src/core/types/` | Shared structs and enum ids for SDF scenes, smoke/bullets, water, materials and debug instances. |
 | `RenderTargetsWidget.vert` / `.frag` | Fullscreen triangle and depth linearize/preview used by [`src/ui/widgets/RenderTargetsWidget.cpp`](../widgets/RenderTargetsWidget.cpp) (ImGui builds). |
 

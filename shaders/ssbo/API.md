@@ -11,6 +11,8 @@ No stage entry points or functions. The array declarations live in [`../includes
 | `Material` | set 0 binding 5 | `readonly buffer Materials { Material materials[]; }` |
 | `WaterParams` | set 0 binding 7 | `readonly buffer WaterParamsBlock { WaterParams waterParams[]; }` |
 | `DrawCmd` | consumer-owned | no shared block; the indirect cull pass writes it and the draw stream reads it |
+| `SurfaceEffectStackGpu` | set 0 binding 47 | `readonly buffer SurfaceEffectStacks { SurfaceEffectStackGpu surfaceEffectStacks[]; }` (32 B: header `uvec4`, geometryBounds `vec4`) |
+| `SurfaceEffectLayerGpu` | set 0 binding 48 | `readonly buffer SurfaceEffectLayers { SurfaceEffectLayerGpu surfaceEffectLayers[]; }` (352 B: 22 `vec4`/`uvec4` records) |
 
 `Material` is decoded by the split `materialMappingNamed()` / `materialSurfaceNamed()` / `materialDisplacementNamed()` / `materialPatternNamed()` / `materialVideoBumpNamed()` decoders in [`../types/`](../types/) (re-exported through `SceneBindings.glsl`); `WaterParams` is decoded by `waterParamsNamed()` in [`../types/WaterParamsNamed.glsl`](../types/WaterParamsNamed.glsl) (so non-scene-bound shaders can decode it without `SceneBindings.glsl`). Include those headers rather than declaring the arrays again.
 
@@ -146,6 +148,13 @@ Decoded field names and booleans are in the split `Material*Named` views ([`../t
 | `componentB` (208) | x organicBlend [0..1], y 3D SDF relief depth (m), z reserved, w 3D SDF enabled (0/1) |
 
 The generator's descriptor set additionally binds storage images at 1–7 (RGBA32F `surfaceTex`; RGBA8 albedo/normal/height/roughness/AO output layers; shared RGBA8 preview); see [`../computation/procedural/API.md`](../computation/procedural/API.md) and [`../../docs/specs/procedural_materials.md`](../../docs/specs/procedural_materials.md).
+### `SurfaceEffectStackGpu` / `SurfaceEffectLayerGpu` — set 0 bindings 47/48
+
+`SurfaceEffectStack.glsl` (included by `SceneBindings.glsl`) declares the Surface Effects sidecar; CPU twins are `src/geometry/materials/gpu_types/SurfaceEffectStackGpu.hpp` and `SurfaceEffectLayerGpu.hpp` with size/offset `static_assert`s.
+
+`SurfaceEffectStackGpu` (32 B): `header` = `(layerOffset, layerCount, geometryLayerCount, flags)` where flags bit0 active, bit1 mask-only preview, bit2 preview-bypass; `geometryBounds` = `(maxBound, lipschitz, minWavelength, geometryActive)`.
+`SurfaceEffectLayerGpu` (352 B): `info` = `(type, mode, seed, flags mask|blend<<8|geoOp<<12|space<<16|entry<<17)`; `spatial` = `(x/y/z scale, frequency)`; `params` = `(intensity, threshold, edgeWidth, blendAmount)`; `direction`, `orientation`; `maskShape`, `maskParams`, `maskExtra`; `sources` = `(materialIndex, graphIndex, maskGraphIndex, reserved)`; `geometry` = `(depth, maxBound, wavelength, lipschitz)`; `geometry2` = `(smoothness, heightScale, 0, 0)`; `channelsA/B` = intensities for albedo/normal/roughness/metallic and ao/height/emissive/wetness; `coverageA/B`, `scaleA/B`; `channelBlend` = `(enableMask, packed 4-bit blend modes, 0, 0)`; `channelMatA/B` = per-channel material override indices (`-1` = `0xFFFFFFFF`); `tint` and `emissiveColor` (rgb, w reserved). The 320 B `Material` layout is untouched.
+
 - `Material` stays at a 320 B/20-vec4 stride and `WaterParams` at a 672 B/42-vec4 stride; packing fields tighter would break the std430 array stride.
 - `DrawCmd` must keep the exact `VkDrawIndexedIndirectCommand` layout; the indirect cull pass and every indirect draw stream share this one 20 B record.
 - `MaterialKind` is 0 texture, 1 video, 2 water, 3 foliage; `MaterialBlendMode` indices are 0 normal and 1..19 for the shader blend modes in [`../includes/BlendModes.glsl`](../includes/BlendModes.glsl).

@@ -23,12 +23,15 @@ march inside the stored cell.
 
 \begin{decisionbox}[One field, all rays]
 Every secondary ray that must agree with the visible surface evaluates the same
-combined field through \code{rmFieldExLip}. The camera march, primary
-continuation, shadow marches, SDF AO probes, GI compact trace (approximate base
-field), water secondary lobes and debug telemetry must not invent a second
-displacement truth. When a feature changes the field, it must change the
-material/snow source, the conservative Lipschitz bound and the normal routine
-together, and its effect must be visible in both the camera and shadow results.
+combined field through \code{rmEvaluateSurfaceGeometry}/\code{rmFieldExLip}.
+The camera march, primary continuation, shadow marches, SDF AO probes, GI
+compact trace (canonical geometry-aware branch when a modifier is active; the
+procedural/compressed solid-shading variant falls back to the historical
+base-field approximation as an explicit RADV workaround), water secondary lobes
+and debug telemetry must not invent a second displacement truth. When a feature
+changes the field, it must change the material/snow source, the conservative
+Lipschitz bound and the normal routine together, and its effect must be visible
+in both the camera and shadow results.
 \end{decisionbox}
 
 The graphics presets control the two geometry masters.
@@ -347,8 +350,10 @@ cell-shaped false self-shadowing at coarse inherited LODs, because the shell is
 thin relative to the trilinear cell error. Shadows from the snow surface are
 instead traced against the base terrain field, while large-scale terrain
 shadows still come from the same base field. The camera, water secondary rays
-and AO see the combined snow surface. GI's compact trace is base-field-only and
-intentionally approximate. Snow albedo coverage is deferred to
+and AO see the combined snow surface. GI's compact trace includes snow through
+the canonical geometry-aware branch when active; the procedural/compressed
+solid-shading variant disables that branch (RADV workaround) and therefore uses
+the historical base-field-only approximation there. Snow albedo coverage is deferred to
 \code{shadeSolidSurface} using the smooth screen-space geometric normal rather
 than a per-cell snow normal, avoiding a visible snow grid at octree seams.
 
@@ -631,6 +636,63 @@ surface. GI rays use the same $4\varepsilon$ and $5\%$ displacement-bound bias
 plus half that along the sample direction. These biases are derived from the
 actual representation, not an arbitrary constant, so a change to the
 displacement bound or the inherited LOD size must flow into them.
+
+\subsection{Geometric surface effects and indirect/continuation parity}
+\label{sec:surface-effect-field}
+
+The combined field contract is extended, not replaced, by geometric
+\code{SurfaceEffectStack} layers: \code{rmBaseFieldExLip()} wraps
+\code{rmBaseFieldExLipMaterial()} with the stack's conservative geometry
+bound and Lipschitz slack so the inner material early-out remains safe, and
+evaluates \code{seApplyGeometryLayers()} only inside the widened band. The
+layers compose signed displacement and smooth carve/protrude or primitive-or-
+Graph-mask smooth union/intersection/subtraction; Graph-driven geometric layers
+are bounded signed displacements derived from their structural SDF and fail
+safe when absent/invalid/non-finite (one static
+\code{seEvaluateLayerGraphGeometry()} -> \code{procGraphEvaluateGeometrySdf()}
+path). Coordinates come from \code{SurfaceRuntime.glsl}'s field-safe
+\code{SurfaceMappingContext} (World, Surface normal projection, Object via the
+authored Lab frame, Triplanar continuous normal weights), shared with shading.
+Geometric effects are activated by \code{ubo.surfaceRuntime.x}, independent of
+the legacy displacement master. Hits with active geometric effects are treated
+as combined-field geometry:
+\code{rmHitAllowed()}, \code{rmResolveHitShading()} and \code{rmDebugSolidNormal()}
+use \code{rmCsgNormal()} over the wrapped field, skip inverse displacement
+reconstruction, and add the effect bound to \code{dispBound}, shadow bias,
+AO radius and GI/continuation start offsets. Snow is still added
+afterwards in the canonical \code{rmEvaluateSurfaceGeometry()}/\code{rmFieldExLip()}
+path and is still excluded from the shadow field pass.
+
+The canonical entry point is
+\code{rmEvaluateSurfaceGeometry(id,p,material,waterRoot,geometryFlags)} in
+\code{RaymarchField.glsl}, returning \code{SurfaceGeometryResult}
+(\code{field}, \code{base}, \code{maxDisp}, \code{lip}, \code{clearance},
+\code{baseError}, \code{csgField}, \code{early}, \code{fieldClass},
+\code{valid}); \code{rmBaseFieldExLip()} and \code{rmFieldExLip()} remain
+compatibility adapters over the same closure. \code{SURF_GEO_*} aggregate flags
+are passed by compact callers but \code{rmEvaluateSurfaceGeometry()} currently
+inspects only \code{SURF_GEO_SNOW}; other modifiers are selected by the
+underlying field code. Historically the compact indirect/continuation trace
+\code{rmMarchIndirectRay()} sampled only the trilinear/compressed base field,
+ignoring material displacement, secondary/procedural CSG, snow and geometric
+effects. It now keeps that fast path for unmodified materials and otherwise
+calls the canonical evaluator through \code{rmIndirectGeoField()} (with
+\code{rmIndirectGeometryAware()} selecting the branch for snow/displacement/
+secondary CSG/procedural CSG/Graph geometry/geometric effects) and
+\code{rmIndirectGeoNormal()} at accepted front crossings, with conservative
+clearance/Lipschitz stepping. The existing root-interval schedule, visibility
+predicates, step budgets, \code{tStart} semantics and water-root inclusion are
+preserved. GI bounce rays and transparent continuation share one static
+\code{rmMarchIndirectRay()} call site in \code{RaymarchShadeBody.glsl}; the
+procedural/compressed solid-shading variant returns false from
+\code{rmIndirectGeometryAware()} and keeps the historical base-field compact
+approximation as an explicit RADV/Rembrandt ACO workaround (flat solid shade
+keeps the canonical branch; geometry-only traces do not launch GI/continuation).
+Legacy cached chart
+SDF mapping and legacy/procedural texture displacement point mapping remain
+disabled in geometry-only trace/telemetry (\code{SURFACE_MAPPING_DISABLED} /
+\code{OCTREE_NO_MAPPING_FIELD}); field-safe geometric Surface Effects mapping is
+available everywhere.
 
 \section{Telemetry and field debug views}
 

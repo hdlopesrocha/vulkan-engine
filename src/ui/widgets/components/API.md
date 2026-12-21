@@ -10,6 +10,7 @@ Popup file picker with an extension filter, directory navigation, bookmarks, sav
 
 - `FilePicker(std::string popupId, std::string extension)` — `popupId` is the unique ImGui popup title/ID; `extension` includes the dot (e.g. `".mp3"`).
 - `void addBookmark(std::string iconLabel, std::string tooltip, std::filesystem::path bookmarkPath)` — adds a navigation button after Home; `iconLabel` is the full ImGui button label.
+- `void addCompatibleExtension(std::string extension)` — accepts additional extensions in load listings/confirmation alongside the primary extension (the scene picker uses `.vkscene` plus compatible `.scene` bundles); bare names try the primary extension first, then compatible files that exist.
 - `void open(std::filesystem::path initialPath = ".", bool saveMode = false, std::string header = "")` — opens the popup; `saveMode` skips the existence check and lists all regular files; `header` is a one-line text shown inside.
 - `bool isSaveMode() const` — whether the last `open` requested save mode.
 - `bool render(std::filesystem::path& outPath)` — call every frame in any ImGui scope; returns true and fills `outPath` on confirmation.
@@ -65,6 +66,26 @@ Moved to [`../mixer/components/API.md`](../mixer/components/API.md):
 
 - `bool drawPrimitiveGeometry(int type, const char* id, float* radius, float* height, float* topRadius, float* variation, bool* caps, glm::vec3* axis, int* axisMode, bool allowBrushAxis)` — shared sphere/cone/cylinder geometry block; returns true when any field changed.
 - `bool drawBlendControls(int sourceType, const char* id, int* targetType, float* blend, float* easing, float* ramp, float* rampOffset, float* rampLength, float* targetRadius, float* targetHeight, float* targetTopRadius, float sourceRadius, float sourceHeight, float sourceTopRadius)` — shared smooth-blend and target-geometry block; returns true when any field changed.
+
+### `SurfaceEffectStackEditor` (`SurfaceEffectStackEditor.hpp`)
+
+```cpp
+struct SurfaceEffectStackEditor {
+    static bool colorBadge(const SurfaceEffectLayer&, ImVec4& outColor, const char*& outTag);
+    static bool channelRow(const char* name, SurfaceEffectChannelSettings&, int materialCount);
+    static bool render(SurfaceEffectStack& stack, size_t materialCount, bool locked = false);
+};
+```
+
+Header-only ImGui editor (compiled only with `-DUSE_IMGUI`). It edits a borrowed
+`SurfaceEffectStack` in place, returns true when any layer/preset/preview field
+changed, and never owns GPU state or uploads buffers. Static UI state only holds
+the selected layer index, add-type, preset indices and cached user-preset file
+paths; per-material selections share one editor instance (selection resets when
+the stack is cleared/shrunk). `colorBadge` returns true for geometric layers and
+labels Graph/MaterialLayer/Appearance badges. Preset apply appends with fresh
+stable ids or replaces when requested; Save User Preset writes a JSON preset to
+`surface_presets/<sanitised-name>.json`.
 
 ### `ImGuiHelpers` (`ImGuiHelpers.hpp`)
 

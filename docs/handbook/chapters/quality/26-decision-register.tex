@@ -59,7 +59,7 @@ ADR-04 & \statusCurrent & Conservative regional Lipschitz bound plus guaranteed 
 ADR-05 & \statusCurrent & A trilinear base field carries folded displacement, secondary-SDF CSG and dynamic snow; Minimal keeps the flat base, Maximum enables true displacement/CSG. & \fpath{shaders/includes/octree/DisplacementField.glsl}, \fpath{src/core/settings/Settings}. \\
 ADR-06 & \statusCurrent & Procedural 3D SDF materials for all 113 source packs with 288-byte profiles, geometry-only trace variants, lazy async variants and SPIR-V size guards. & \fpath{shaders/includes/procedural/}, \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator}, \fpath{src/core/types/BrushIndex}. \\
 ADR-07 & \statusCurrent & A compute-only GPU procedural generator writes the existing five texture arrays, with baked previews/fallback and no CPU texture generation on the live path. & \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator}, \fpath{shaders/computation/procedural/}. \\
-ADR-08 & \statusCurrent & A data-driven bounded GPU SDF graph studio and Lab composition table (215{,}632 bytes) compose authored definitions and live edits without octree rebuilds. & \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl}, \fpath{src/geometry/procedural/lab/}, \fpath{src/app/controllers/ProceduralTextureLabGpu}. \\
+ADR-08 & \statusCurrent & A data-driven bounded GPU SDF graph studio and Lab composition table (215{,}776 bytes) compose authored definitions and live edits without octree rebuilds; a CPU compiler validates/DCEs/remaps/compacts graphs for packing. & \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl}, \fpath{src/geometry/procedural/lab/}, \fpath{src/geometry/procedural/ProceduralSdfGraphCompiler}, \fpath{src/app/controllers/ProceduralTextureLabGpu}. \\
 ADR-09 & \statusCurrent & Two-level hierarchical terrain material mixing (Material Groups and Terrain Group Mixers) drives both shading and vegetation density from authored data. & \fpath{src/geometry/materials/}, \fpath{src/world/vegetation/}, \fpath{src/world/scenes/SceneMaterialGroups}. \\
 ADR-10 & \statusCurrent & Three per-material surface mappings---Triplanar, SDF Surface-Following and Smoothed Geodesic Splines---with organic/natural defaults to SDF. & \fpath{src/geometry/mapping/}, \fpath{shaders/includes/SurfaceMapping.glsl}, \fpath{src/core/types/SurfaceMappingMode}. \\
 ADR-11 & \statusCurrent & An 8-byte-per-pixel visibility map and front-to-back opacity accumulation resolve transparent layers without re-marching primary rays per layer. & \fpath{shaders/includes/RayVisibility.glsl}, \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}. \\
@@ -79,6 +79,8 @@ ADR-24 & \statusCurrent & Folder README/API files are local truth; this definiti
 ADR-25 & \statusCurrent & Verification combines CPU mirrors, GPU numerical Lipschitz validation, validation-clean headless captures, deterministic cameras/frame windows and preserved logs; unmeasured claims are not reported. & \fpath{tests/}, \fpath{scripts/}, \cref{chap:validation,chap:performance}. \\
 ADR-26 & \statusCurrent & Adaptive multi-representation SDF compression (recursive structural DAG, Symbol/Fourier/Wavelet/LowRank/Progressive, Hybrid optimizer) with a v2 GPU table evaluated through a compressed field/normal override inside the original node-table traversal, live scene document publish, incremental changed-page upload and diagnostic views. & \fpath{src/geometry/octree/compression/}, \fpath{shaders/includes/octree/SdfCompression.glsl}, \fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp}, \fpath{docs/specs/sdf_compression.md}. \\
 ADR-27 & \statusCurrent & Exact octree traversal/shading optimizations are a runtime bitmask (default 483) with reference mode 0; split shading depth-rejects cleared misses with pinned viewport depth $[1,1]$, restores $[0,1]$ after each shade draw for later raster passes, while hit depth is clamped one ULP below 1.0; hit-record clears stay; telemetry-only traversal counters; coarse-LOD child skip, budget-refund batched descent and ancestor-stack rebuild are opt-in experimental after photo-diff validation; compact records / temporal caches / alternative hierarchies deferred. & \fpath{shaders/includes/octree/RaymarchPrelude.glsl}, \fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp}, \fpath{docs/reports/rendering_optimization_2026-12-19.tex}. \\
+ADR-28 & \statusCurrent & Surface Effects sidecar at bindings 47/48 with page-planned transactional growth, combined-field geometric layers incl. Graph masks/geometry, per-contribution appearance composition, field-safe mapping context and unified Graph request queue. & \fpath{src/geometry/materials/}, \fpath{shaders/includes/surfaceeffects/}, \fpath{shaders/includes/octree/SurfaceEffectField.glsl}, \fpath{src/render/gpu/resources/MaterialManager.cpp}. \\
+ADR-29 & \statusCurrent & Unified procedural surface runtime (SurfaceRuntime, canonical rmEvaluateSurfaceGeometry, Graph runtime in flat/geometry-only modules, CPU Graph compiler) with explicit RADV/Rembrandt compile-budget workarounds (procedural solid-shade compact fallback, water-only Graph appearance skip, single static GI/continuation trace call site). & \fpath{shaders/includes/surface/}, \fpath{shaders/includes/octree/RaymarchCompactTrace.glsl}, \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{shaders/includes/surfaceeffects/SurfaceEffectShading.glsl}, \fpath{docs/unified_procedural_surface_evaluation.tex}. \\
 \bottomrule
 \end{longtable}
 
@@ -276,11 +278,15 @@ difficult and causing compile-size growth. \textbf{Decision:} represent
 materials as bounded graphs of 57 reusable GPU node operators (domain,
 primitives, periodic noise, material-aware CSG, multi-scale displacement and
 15 realism operators), at most 24 nodes and six material slots per graph, with
-an authored graph for each of the 113 packs. A {215{,}632}-byte set-0 binding-46
+an authored graph for each of the 113 packs. A {215{,}776}-byte set-0 binding-46
 table holds the header/entries, 113 definition graphs and eight live entry
 graphs; the Procedural Texture Lab composes up to eight entries (default
 active cap 4), maps world or object space and edits graphs live through
-diffed uploads and preset v3 files. \textbf{Consequences:} material authoring
+diffed uploads and preset v3 files. The CPU compiler
+(\fpath{src/geometry/procedural/ProceduralSdfGraphCompiler.{hpp,cpp}})
+validates, dependency-prunes/remaps/compacts and deterministically packs graph
+records for the Lab packer with raw-pack fallback; it does no constant folding
+or shader specialization. \textbf{Consequences:} material authoring
 is data-driven and editable without rebuilding the octree; geometry is
 composed as a scalar relief field on the viewer/base brush, not as
 per-node re-stamped octree CSG solids; hand-edited graphs rely on a
@@ -591,9 +597,11 @@ clears because derivative helper lanes can read neighbouring miss texels, keep
 traversal counters compiled only into the telemetry module, hash the actual
 \code{SkyUniform} bytes for the probe cache, and deduplicate the cloud puff SDF.
 \textbf{Consequences:} all changes are individually switchable and A/B
-testable without rebuilding; trace guards are 352,000/612,000\,B (measured 346,412/611,716\,B after the
-20 December per-subtype material/water-lobe split; 347,936/607,548\,B at the
-original ADR snapshot); compact hit-record formats, \code{DONT\_CARE} clears,
+testable without rebuilding; trace guards are 600,000/740,000\,B after the
+Graph/Surface Effects field-core update (measured 554,388/616,156\,B; earlier
+snapshots were 500,000/740,000\,B and 446,152/710,932\,B, 352,000/612,000\,B
+before it, 346,412/611,716\,B at the 20 December per-subtype material/
+water-lobe split, and 347,936/607,548\,B at the original ADR snapshot); compact hit-record formats, \code{DONT\_CARE} clears,
 tile-based root lists, Hi-Z vegetation/tree culling, wavefront/subgroup
 traversal, temporal caches and alternative SDF hierarchies remain deferred
 pending measured benefit. \textbf{Evidence:}
@@ -614,6 +622,116 @@ samples its procedural floor through the generated procedural texture cache
 layer, avoiding the very slow live-procedural dynamic-SDF hybrid compile.
 \textbf{Evidence:} \fpath{docs/sdf_wall_destruction.tex},
 \fpath{scripts/test_wall_destruction.sh}, \fpath{logs/sdf-wall-destruction/}.
+
+\paragraph{ADR-28 --- Surface Effects sidecar and combined-field composition (\statusCurrent).}
+\textbf{Context:} material appearance effects and geometric SDF modifications
+needed a reusable per-material stack without changing the 320-byte
+\code{Material} record or creating a second renderer/material system, and
+existing secondary paths (shadows, AO, water lobes, compact secondary shading,
+GI and transparent continuation) had to agree with primary rays. \textbf{Decision:}
+store ordered \code{SurfaceEffectStack} data in host-visible sidecar SSBOs
+(set 0 bindings 47/48; 32-byte stack directory + 352-byte layer records),
+page-planned by \code{SurfaceEffectStoragePlan} (256-stack / 1024-layer pages,
+minimum 2/1 pages, bounded by device \code{maxStorageBufferRange}; default
+packer limits 65,536) and published transactionally by \code{MaterialManager}
+(both new buffers allocated before growth publication, full new-generation
+populate, \code{deviceWaitIdle()} before destroying grown buffers, changed-
+range/tail-zero writes otherwise, revision+content-hash gate, rejected
+revision+hash cache, preserved last valid state). Pack deterministically with
+preview filtering, conservative geometry bounds and a 2x Graph geometry/mask
+Lipschitz allowance; apply appearance layers per mixed contribution in
+\code{evaluateCornerMix()} (shared by full, flat and compact shading) via
+\code{SurfaceEffectShading.glsl}'s unified Graph request queue with one
+\code{procGraphEvaluateStudioLod()} call site and live Graph additional
+sources (\code{seSourceGraphRequest}; property masks only for additional-source
+sampling); append geometric layers (including Graph masks and Graph-driven
+geometric layers as bounded signed displacements) inside the wrapped
+\code{rmBaseFieldExLip()} combined field, activated by \code{ubo.surfaceRuntime.x}
+instead of the legacy displacement master, with normals via \code{rmCsgNormal}
+and bounds through displacement/root/shadow/AO/continuation metadata. Use the
+field-safe \code{SurfaceMappingContext} in \code{surface/SurfaceRuntime.glsl}
+(World/Surface/Object/Triplanar) in geometry and shading; geometry-only trace
+compiles the structural Graph evaluator and flat/geometry-only modules compile
+the Graph runtime through \code{SurfaceRuntime.glsl} (only legacy \code{Proc3}
+is excluded by \code{OCTREE_NO_LEGACY_PROCEDURAL}/\code{OCTREE_NO_PROCEDURAL_SDF});
+legacy cached chart SDF mapping and texture displacement point mapping remain
+disabled in geometry-only modules (\code{SURFACE_MAPPING_DISABLED}/
+\code{OCTREE_NO_MAPPING_FIELD}). The compact indirect/continuation trace calls
+canonical \code{rmEvaluateSurfaceGeometry()} with all geometry flags for
+modified materials, keeping the trilinear/compressed fast path for unmodified
+materials; GI and continuation share one static \code{rmMarchIndirectRay()}
+call site. Persist the store in \code{surface_effects.json} and \code{.scene}
+V8 bundles. \textbf{Consequences:} existing scenes and the 320-byte Material
+layout remain compatible; Graph masks/geometric layers are first-class; geometry
+effects no longer depend on the legacy displacement master; shader trace size
+guards rise to 600,000/740,000\,B (flat remains below procedural). Remaining
+gaps: incremental sidecar writes lack an explicit
+\code{HOST_WRITE -> SHADER_STORAGE_READ} barrier and fence-based double-
+generation retirement; \code{SurfaceEvaluationContext}/\code{SURF_EVAL_*} and
+full base-PBR property masks are not implemented; full Surface Effects Lab GPU
+parity of every mode is still pending. \textbf{Evidence:}
+\fpath{src/geometry/materials/SurfaceEffect*},
+\fpath{shaders/includes/surface/SurfaceRuntime.glsl},
+\fpath{shaders/includes/surfaceeffects/},
+\fpath{shaders/includes/octree/SurfaceEffectField.glsl},
+\fpath{tests/surface_effect_test.cpp} (607 checks),
+\fpath{tests/surface_runtime_test.cpp} (13 checks),
+\fpath{scripts/test_surface_effects.sh}, \fpath{scripts/test_surface_runtime.sh},
+\fpath{scripts/bench_surface_effects.sh},
+\fpath{docs/unified_procedural_surface_evaluation.tex},
+\fpath{logs/sdf-surface-effects/} (pre-implementation lab baseline),
+\fpath{logs/vkscene/gpu-lighting-fixed.log},
+\fpath{logs/vkscene/gpu-sdf-materials.log}.
+
+\paragraph{ADR-29 --- Unified procedural surface runtime and RADV compile-budget workarounds (\statusCurrent).}
+\textbf{Context:} the pre-implementation audit found split Graph geometry/masks,
+compact GI/continuation using a narrower field, geometry-only mapping disabled,
+cached-only additional sources, Graph layers requesting the heavy procedural
+shading variant, and fixed non-transactional sidecar storage; RADV/Rembrandt ACO
+also segfaulted on the full canonical compact-trace closure in the procedural
+solid-shade module and on the full Graph value interpreter in the water-only
+shading pipeline. \textbf{Decision:} add \code{SurfaceRuntime.glsl} and
+canonical \code{rmEvaluateSurfaceGeometry()}; compile the Graph runtime into
+flat/geometry-only modules via \code{SurfaceRuntime.glsl} while excluding legacy
+\code{Proc3} (\code{OCTREE_NO_LEGACY_PROCEDURAL}) and make Graph layers/masks
+use it without selecting the procedural shading variant; route Graph geometry
+through \code{procGraphEvaluateGeometrySdf()} (one static Surface Effects field
+call site) and Graph appearance/additional sources through one
+\code{procGraphEvaluateStudioLod()} request-queue call site; add the CPU graph
+compiler and page-planned transactional sidecar storage. Explicit RADV/
+Rembrandt workarounds: (a) the procedural/compressed solid-shading variant
+returns false from \code{rmIndirectGeometryAware()} and uses the historical
+compact base-field approximation for GI/transparent continuation (flat solid
+shade keeps the canonical branch and geometry-only traces do not launch
+GI/continuation); (b)
+\code{SurfaceEffectShading.glsl} compiles out the live Graph appearance request
+loop under \code{OCTREE_WATER_ONLY_SHADE} (Graph-backed appearance layers/masks/
+source modifiers are skipped/fail-safe only on water secondary hits; water
+secondary intersections still use Graph geometry and non-Graph Surface Effects
+still apply); (c) GI bounce rays and continuation share one static
+\code{rmMarchIndirectRay()} call site because a second inlined canonical
+geometry closure crashed ACO. The flat water pipeline compiles; procedural
+water remains opt-in via \code{VULKAN_PROCEDURAL_WATER=1} and is not claimed
+verified. \textbf{Consequences:} Graph layers/masks and geometric Graph layers
+work in flat and geometry-only paths; compact GI/continuation parity is
+canonical in flat shade/traces but intentionally approximate in the procedural/
+compressed solid-shade workaround; water-only Graph appearance is fail-safe
+skipped; incremental sidecar writes still need host-write barriers and
+fence-based generation retirement. CPU contract tests pass (607 + 13 checks);
+Maximum-mode startup exits 0 validation-clean and \code{sdf-materials.vkscene}
+compiled trace (38.4\,s)/solid shade (173.8\,s), selected procedural variants
+and rendered frames without validation errors until the 300\,s capture timeout.
+\textbf{Evidence:}
+\fpath{docs/unified_procedural_surface_evaluation.tex},
+\fpath{shaders/includes/surface/}, \fpath{shaders/includes/octree/RaymarchCompactTrace.glsl},
+\fpath{shaders/includes/octree/RaymarchGI.glsl},
+\fpath{shaders/includes/octree/RaymarchShadeBody.glsl},
+\fpath{shaders/includes/surfaceeffects/SurfaceEffectShading.glsl},
+\fpath{src/geometry/procedural/ProceduralSdfGraphCompiler.?pp},
+\fpath{src/geometry/materials/SurfaceEffectStoragePlan.?pp},
+\fpath{src/render/gpu/resources/MaterialManager.cpp},
+\fpath{tests/surface_effect_test.cpp}, \fpath{tests/surface_runtime_test.cpp},
+\fpath{logs/unified-surface/resume/}, \fpath{logs/vkscene/}.
 
 \section{Retired and rejected approaches}
 
@@ -640,7 +758,7 @@ R-03 & \statusRetired & Raster terrain/water mesh renderer, terrain chunk VBO/IB
 R-04 & \statusRetired & Legacy composite water blur inputs (\code{WaterSettings::enableBlur}, \code{blurRadius}, \code{blurDepthScale} and packed \code{blurParams}). & Fields remain in the serialized CPU struct/SSBO layout for compatibility, but the live SDF water path writes solid color/depth and the post-composite water inputs point at a dummy view; no composite blur runs on water hits. Do not document it as an active effect. \fpath{src/core/types/WaterSettings.hpp}, \fpath{src/render/passes/water/WaterRenderer.cpp}. \\
 R-05 & \statusRetired & Legacy vertex-refinement dispatch (\code{OctreeVirtualRefine.comp}) writing refined positions; \code{VULKAN_VIRTUAL_REFINE} and \code{VULKAN_REFINE_*}. & The shader is a no-op that writes zeros so \code{OctreeTriangles.comp} falls through to the Surface-Nets mass point; controls are parsed but have no positional effect. Remove dispatch/buffer/shader together when the service is next touched. \fpath{shaders/computation/octree/OctreeVirtualRefine.comp}, the archived legacy-refinement note (removed). \\
 R-06 & \statusRetired & Old pipeline audit proposals: per-worker \code{VkPipelineCache} merging, blanket conversion of static state to dynamic state, GPL/binary as default creation paths, global compile mutex as the primary throttle. & Per-worker cache merging would duplicate large blobs without measured benefit; dynamic-state conversion needs \code{vkCmdSet*} in every pass and was not justified without measurement; GPL measured slower on RADV and binaries have unavailable device entry points; compile credit is now a configurable semaphore in the registry. \fpath{docs/handbook/chapters/runtime/06-pipeline-management.tex}, \fpath{src/render/gpu/pipeline/}. \\
-R-07 & \statusRetired & Pre-studio material generator/table counts and the older five-view displacement telemetry description in historical reports. & Superseded by the 215{,}632-byte binding-46 table with 113 authored graph definitions plus 8 live entry graphs, and by 13 march-local telemetry views (the dedicated \code{OctreeRaymarchTelemetry.frag}); old standalone reports and stale counts are not current documentation. \fpath{docs/specs/procedural_sdf_studio.md}, \fpath{shaders/renderer/octree/README.md}. \\
+R-07 & \statusRetired & Pre-studio material generator/table counts and the older five-view displacement telemetry description in historical reports. & Superseded by the 215{,}776-byte binding-46 table with 113 authored graph definitions plus 8 live entry graphs, and by 13 march-local telemetry views (the dedicated \code{OctreeRaymarchTelemetry.frag}); old standalone reports and stale counts are not current documentation. \fpath{docs/specs/procedural_sdf_studio.md}, \fpath{shaders/renderer/octree/README.md}. \\
 R-08 & \statusRetired & Legacy grass billboard quads and SDF-raymarched grass representation. & Replaced by bladed triangle tufts plus Fibonacci-captured impostors (the only live grass path) or grass disabled; Minimal selects off, Maximum restores bladed grass. \fpath{src/core/settings/Settings.hpp}, \fpath{src/render/passes/vegetation/README.md}. \\
 R-09 & \statusRetired & Hardware ray tracing acceleration structures, ray-query pipelines and RT renderer paths. & No acceleration structures, ray queries or RT pipelines exist in the renderer; terrain/water visibility and shadows are SDF ray marching. Debug names mentioning CSM/RT are retained legacy labels for stable IDs, not hardware-RT features. \fpath{src/render/gpu/core/VulkanApp.cpp} comment, \fpath{src/render/gpu/includes/debug/DebugMode.hpp}. \\
 R-10 & \statusRetired & Standalone baked-texture \code{TextureMixerWidget} editor and the old two-SDF interpolation window. & Baked texture mixing was replaced by \code{MaterialMixLibrary}/\code{TextureMaterialMixer} edited through \fpath{src/ui/widgets/mixer/}; compositional SDF editing moved to \code{CompositeBrushWidget} and the recursive composite brush model. \fpath{src/ui/widgets/README.md}. \\

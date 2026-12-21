@@ -1,0 +1,1407 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\verified}{\textsc{[verified]}}
+\newcommand{\proposed}{\textsc{[proposed]}}
+\newcommand{\assumption}{\textsc{[assumption]}}
+\setlength{\emergencystretch}{3em}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\tikzset{
+  block/.style={draw,rounded corners=2pt,align=center,font=\scriptsize,
+    minimum height=7mm,inner sep=3pt},
+  data/.style={draw,cylinder,shape border rotate=90,align=center,font=\scriptsize,
+    minimum height=8mm,inner sep=2pt},
+  arr/.style={-{Latex[length=1.8mm]},thick,font=\tiny},
+  group/.style={draw,dashed,rounded corners=3pt,inner sep=5pt}
+}
+
+\title{Vulkan Engine --- Unified Procedural Surface Evaluation\\[0.4em]
+\large Architecture Audit, Redesign and Implementation Report}
+\author{Vulkan Engine}
+\date{21 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+%=============================================================================
+\section{Executive summary}
+\label{sec:summary}
+%=============================================================================
+
+The engine already contains a substantial procedural surface stack: octree
+SDF raymarching, texture and procedural displacement, secondary-SDF CSG,
+Graph-based procedural materials and surface effects, snow, water secondary
+lobes, compact GI and transparent continuation. The pre-implementation audit
+(21 December 2026, before the unified-runtime changes) showed that these
+features share field helpers in many places, but they did not share one
+\emph{surface definition}, one \emph{mapping contract} or one \emph{material
+contract} across all execution paths. Section~\ref{sec:impl-summary} records
+what has since been implemented, what remains partial/pending, and the
+RADV/Rembrandt compile-budget workarounds that are current explicit
+limitations.
+
+Six concrete limitations were verified in the pre-implementation source tree
+on 21 December 2026 (current status per item is in
+Section~\ref{sec:impl-summary}):
+
+\begin{enumerate}
+\item \textbf{Graph masks/geometric effects were split.} Pre-implementation,
+  geometric layers could not use \code{SurfaceEffectMaskType::Graph} (rejected
+  by CPU validation and ignored in \code{seApplyGeometryLayers()}),
+  \code{SurfaceEffectType::Graph} was visual-only, and
+  \code{seMaterialGeometryActive()} required \code{ubo.displacementEnabled}.
+  Graph geometry/masks are now accepted by validation and evaluated by
+  \code{SurfaceEffectField.glsl}; geometric effects use the dedicated
+  \code{ubo.surfaceRuntime.x} gate instead of the legacy displacement master.
+\item \textbf{Compact GI and transparent continuation used a different field.}
+  Pre-implementation, \code{rmMarchIndirectRay()} evaluated only
+  trilinear/compressed base SDF plus geometric \code{SurfaceEffectStack}
+  layers; legacy displacement, secondary SDF CSG, procedural CSG/SurfaceShift
+  and snow were absent from those rays. The compact trace now has a canonical
+  geometry-aware branch calling \code{rmEvaluateSurfaceGeometry()} with all
+  geometry flags; the procedural/compressed solid-shading variant still uses
+  the historical base-field approximation as an explicit RADV workaround
+  (Section~\ref{sec:impl-summary}).
+\item \textbf{Geometry-only mapping was disabled.} Pre-implementation, trace,
+  telemetry and virtual trace defined \code{SURFACE_MAPPING_DISABLED}; all
+  octree modules defined \code{OCTREE_NO_MAPPING_FIELD}; geometric Surface
+  Effects always evaluated in world pattern space regardless of
+  \code{SurfaceEffectSpace}. Geometry evaluation now uses the field-safe
+  \code{SurfaceMappingContext} (World/Object/Triplanar/Surface normal
+  projection) in geometry-only modules as well as shading. Legacy cached chart
+  SDF mapping and legacy/procedural texture displacement point mapping remain
+  disabled in geometry-only trace/telemetry via
+  \code{SURFACE_MAPPING_DISABLED}/\code{OCTREE_NO_MAPPING_FIELD} (partial gap).
+\item \textbf{Additional-material sources were cached-only.}
+  Pre-implementation, \code{seSampleSourceMaterial()} sampled texture arrays
+  through \code{brushLayer()}, including the generated procedural cache layer,
+  and never called the live procedural/graph evaluator. Graph-backed
+  additional material sources are now evaluated live through
+  \code{seSourceGraphRequest()} and the unified
+  \code{SurfaceEffectShading.glsl} request queue; property masks are used for
+  additional-source sampling only, not as a full base-PBR/property
+  short-circuit.
+\item \textbf{Graph layers forced the heavy procedural shading variant.}
+  Pre-implementation, Graph evaluation in \code{SurfaceEffectShading.glsl} was
+  behind \code{\#ifndef OCTREE_NO_PROCEDURAL_SDF}; \code{MyApp} requested the
+  full procedural solid-shading module (previously measured cold RADV compile
+  123.4\,s and about 11\,GB RSS) for a single Graph layer. The Graph runtime
+  is now compiled into flat and geometry-only modules through
+  \code{SurfaceRuntime.glsl}, and \code{MyApp} no longer requests procedural
+  shading for Graph layers; only live procedural materials require that
+  variant. Legacy \code{Proc3} recipes are excluded by
+  \code{OCTREE_NO_LEGACY_PROCEDURAL} in the base procedural variants.
+\item \textbf{Sidecar storage was fixed and publication was non-transactional.}
+  Pre-implementation, the Surface Effects sidecar had hard limits of 4096
+  stacks and 1024 layers, a single shared host-visible buffer mutated in place,
+  a revision-only skip gate that could hide reload/preview changes, and no
+  host-write barrier or per-frame generation retirement. Storage now grows in
+  whole pages (256 stacks / 1024 layers, minimum 2 stack pages / 1 layer page,
+  bounded by the device storage-buffer range); growth allocates and populates
+  every required new buffer before publication and uses \code{deviceWaitIdle()};
+  incremental updates write changed ranges/tail zeros and gate on
+  revision+content hash with rejected revision+hash caching. Remaining gap:
+  incremental writes into the shared host-visible sidecar buffer still lack an
+  explicit \code{HOST_WRITE -> SHADER_STORAGE_READ} barrier and fence-based
+  retirement/double generation (growth is a major rebuild).
+\end{enumerate}
+
+The design (proposed in the original audit, now partly implemented) separates
+the procedural surface into three interoperable runtimes over one shared
+\code{SurfaceDefinition} and \code{SurfaceEvaluationContext}:
+
+\begin{itemize}
+\item a \textbf{Geometry Runtime} that owns base octree SDF, legacy/material
+  displacement, secondary-SDF and procedural CSG, Graph/geometric Surface
+  Effects and snow; it returns a signed field value plus an explicit field
+  class and conservative Lipschitz/clearance metadata;
+\item a \textbf{Material Runtime} that evaluates loaded textures, cached
+  procedural layers and live Graph/procedural definitions through one
+  property-mask interface, including additional-material sources;
+\item a \textbf{Surface Execution Runtime} that selects what each ray needs
+  (geometry-only, geometry+mapping, material property mask), builds a stable
+  mapping context, and coordinates cache/generation selection without changing
+  the geometry definition.
+\end{itemize}
+
+The implementation is staged in seven milestones
+(Section~\ref{sec:migration}). Each milestone preserves the existing scene
+format, the 320-byte \code{Material} record, the 32/352-byte Surface Effects
+records where possible, and the last-valid GPU state rule. Where a feature is
+not fully implemented, it is called out in Section~\ref{sec:impl-summary} and
+Section~\ref{sec:status} and is not presented as complete.
+
+%=============================================================================
+\section{Implementation status summary (current)}
+\label{sec:impl-summary}
+%=============================================================================
+
+\verified{} As of 21 December 2026 the unified-surface implementation has
+landed in the worktree; this subsection is the authoritative status summary.
+The detailed log is in Section~\ref{sec:status}; Sections~\ref{sec:current}
+and~\ref{sec:gaps} are retained as the pre-implementation audit baseline.
+
+\paragraph{Implemented.}
+\begin{itemize}
+\item \textbf{Unified geometry runtime.} \fpath{shaders/includes/surface/SurfaceRuntime.glsl}
+  defines \code{SurfaceGeometryResult}, \code{SurfaceMappingContext},
+  \code{SurfaceEvaluationContext}, \code{SURF_GEO_*}/\code{SURF_FIELD_*}/
+  \code{SURF_PROP_*}/\code{SURF_EVAL_*} masks and the
+  \code{surfBuildFrame}/\code{surfTriplanarWeights}/\code{surfTriplanarCoord}/
+  \code{surfObjectCoord}/\code{surfBuildMappingContext}/
+  \code{surfBuildEvaluationContext}/\code{surfLayerPatternCoord}/
+  \code{surfGraphPresent} helpers.
+  \code{RaymarchField.glsl} exposes the canonical
+  \code{rmEvaluateSurfaceGeometry(id,p,material,waterRoot,geometryFlags)}
+  result/closure (field class, validity, clearance, Lipschitz, base error);
+  \code{rmFieldExLip()} is a compatibility wrapper over it.
+\item \textbf{Geometric Surface Effects and Graph geometry.}
+  \code{SurfaceEffectField.glsl} evaluates Graph-driven geometric layers
+  (\code{SE_TYPE_GRAPH}), Graph masks (\code{SE_MASK_GRAPH}) and all
+  geometric operations (Displace, SmoothCarve/Protrude, smooth CSG union/
+  intersection/subtraction with primitive or Graph masks) through one static
+  Graph geometry evaluator call site; Graph geometry is a bounded signed
+  displacement, and absent/invalid/non-finite graphs fail safe.
+  \code{SurfaceMappingContext} supplies World/Object/Triplanar/Surface
+  (field-safe normal projection) coordinates in geometry as well as shading.
+  Geometry activation is gated by \code{ubo.surfaceRuntime.x}, not by the
+  legacy displacement master.
+\item \textbf{Compact GI/continuation.} \code{RaymarchCompactTrace.glsl}
+  provides \code{rmIndirectGeometryAware()}, \code{rmIndirectGeoField()} and
+  \code{rmIndirectGeoNormal()}. The geometry-aware branch calls the canonical
+  \code{rmEvaluateSurfaceGeometry()} with all geometry flags (snow,
+  displacement, pattern CSG, procedural CSG, Graph geometry, Surface Effects)
+  and uses conservative clearance/Lipschitz stepping plus a compact tetrahedral
+  normal; unmodified materials keep the trilinear/compressed fast path.
+  \code{RaymarchGI.glsl} was split into \code{RmGiState}/\code{rmGiInit()}/
+  \code{rmGiSampleRay()}/\code{rmGiAccumulate()}/\code{rmGiFinish()}, and
+  \code{RaymarchShadeBody.glsl} uses one static \code{rmMarchIndirectRay()}
+  call site serving both GI bounce rays and transparent continuation.
+\item \textbf{Graph runtime in flat and geometry-only paths.}
+  \code{ProceduralSdfGraph.glsl} contains the full value interpreter
+  (\code{procGraphEvaluateValueLod}/\code{procGraphEvaluateStudioLod}) and the
+  geometry-only structural evaluator \code{procGraphEvaluateGeometrySdf()}.
+  \code{SurfaceRuntime.glsl} includes \code{ProceduralSdfGraph.glsl}, so flat
+  and geometry-only modules compile the Graph interpreter even with
+  \code{OCTREE_NO_PROCEDURAL_SDF}; only legacy \code{Proc3} is excluded (base
+  procedural variants define \code{OCTREE_NO_LEGACY_PROCEDURAL=1}).
+  \code{SurfaceEffectShading.glsl} uses a unified per-layer request queue
+  (\code{seBuildLayerGraphRequest}/\code{seEvaluateGraphRequest}) with a single
+  \code{procGraphEvaluateStudioLod()} call site for Graph effects, Graph masks,
+  Graph-backed additional material sources (\code{seSourceGraphRequest()}) and
+  per-channel Graph resampling. \code{MaterialMixSample.glsl} includes
+  \code{SurfaceEffectShading.glsl} and applies \code{seApplySurfaceEffects()}
+  per contribution in the flat, procedural and compact water-secondary paths.
+  Property masks are used only for additional-source sampling, not for a full
+  base-PBR/property short-circuit.
+\item \textbf{CPU Graph compiler and dynamic storage.}
+  \fpath{src/geometry/procedural/ProceduralSdfGraphCompiler.{hpp,cpp}}
+  validates, dependency-prunes/DCEs, compacts and remaps nodes into the fixed
+  \code{ProceduralSdfGraphGpu} record deterministically; \code{LabGpuPack.cpp}
+  uses it for definition and entry graphs with raw-pack fallback.
+  \fpath{src/geometry/materials/SurfaceEffectStoragePlan.{hpp,cpp}} implements
+  256-stack / 1024-layer page planning, initial minimum capacities,
+  whole-page growth and device storage-range rejection.
+  \code{MaterialManager} allocates every required new buffer before publication on
+  growth, populates the full new generation, calls \code{deviceWaitIdle()}
+  before destroying the old generation, otherwise writes only changed
+  stack/layer runs plus tail zeros, caches rejected revision+content hash and
+  exposes dirty/generation/capacity/counter accessors for descriptor refresh.
+  \code{SurfaceEffectStore::readJson()} increments its revision so reloads do
+  not collide; the published GPU gate compares revision and content hash.
+\item \textbf{CPU tests.} \code{tests/surface_effect_test.cpp} now has
+  \textbf{607 checks, 0 failures} (includes Graph masks/geometric Graph layers,
+  smooth-CSG Graph masks, dynamic packing above the old 4096/1024 caps,
+  storage-plan growth/range rejection). \code{tests/surface_runtime_test.cpp}
+  has \textbf{13 checks, 0 failures} (Graph compiler DCE/remap/determinism,
+  Object/Triplanar space parsing/packing, Graph geometry validation, storage
+  page sizes). Logs: \code{logs/unified-surface/resume/cpu_effect_run.log} and
+  \code{cpu_runtime_run.log}. The pre-implementation baseline was 593 checks.
+\end{itemize}
+
+\paragraph{Partial / pending.}
+\begin{itemize}
+\item \code{SurfaceEvaluationContext} and \code{SURF_EVAL_*} are declared in
+  \code{SurfaceRuntime.glsl} but unused by shaders; there is no table-driven
+  per-operation policy yet. \code{rmEvaluateSurfaceGeometry()} receives an
+  aggregate \code{SURF_GEO_*} mask but currently only tests \code{SURF_GEO_SNOW};
+  the other modifiers are handled through the underlying field wrappers.
+\item The material runtime is not a single centralized interface: base PBR
+  evaluation stays in \code{MaterialMixSample.glsl}; property masks are only
+  applied to additional-source Graph/texture sampling in
+  \code{SurfaceEffectShading.glsl}, not to base PBR or Graph realism/tint
+  branch skipping.
+\item Geometry-only trace/telemetry still define \code{SURFACE_MAPPING_DISABLED}
+  and \code{OCTREE_NO_MAPPING_FIELD}: geometric Surface Effects use field-safe
+  mapping, but legacy cached chart SDF mapping and legacy/procedural texture
+  displacement point mapping remain unavailable there. \code{SE_SPACE_SURFACE}
+  geometry uses field-safe normal projection rather than exact chart
+  coordinates.
+\item Graph parity against legacy \code{Proc3} is not validated bit-exact;
+  live procedural materials still require the procedural shading variant, and
+  the elapsed Graph value interpreter computes all material/realism channels.
+  The Graph compiler does not do constant folding or shader specialization; no
+  compiled-program binding 49 or specialized pipeline exists.
+\item Incremental sidecar writes still mutate one shared host-visible coherent
+  buffer across three frames in flight with \textbf{no explicit
+  \code{HOST_WRITE -> SHADER_STORAGE_READ} barrier} and \textbf{no fence-based
+  retirement/double generation}; growth uses \code{deviceWaitIdle()} as a
+  controlled major rebuild. Static capacities are no longer hard-coded
+  4096/1024; the default packer limits are 65,536 stacks/layers bounded by the
+  device storage range, with no static-capacity fallback when the plan rejects.
+\item Full Maximum-quality Surface Effects Lab visual/GPU parity validation of
+  every mode (Graph masks, geometric Graph layers, additional Graph sources,
+  compact GI/continuation parity, growth/descriptor refresh) has \textbf{not
+  been completed}; only the evidence below is verified.
+\item \code{SurfaceEffectStack::hasGraphLayer()} /
+  \code{SurfaceEffectStore::hasGraphLayer()} ignore some preview filtering
+  (\code{previewOnlyLayer}/mask-only); this no longer drives variant selection
+  but is a remaining preview/bookkeeping mismatch.
+\end{itemize}
+
+\paragraph{Current RADV/Rembrandt ACO compile-budget workarounds (explicit
+limitations).}
+\begin{itemize}
+\item \textbf{Procedural solid shade compact-trace fallback.} In
+  \code{RaymarchCompactTrace.glsl}, when
+  \code{OCTREE_NO_LEGACY_PROCEDURAL} is defined without
+  \code{OCTREE_NO_PROCEDURAL_SDF} and without
+  \code{OCTREE_PROCEDURAL_GEOMETRY_ONLY} (the procedural/compressed solid
+  shading variant, including \code{OctreeRaymarchShade.frag}),
+  \code{rmIndirectGeometryAware()} returns false. That variant therefore uses
+  the historical compact base-field approximation for GI bounce rays and
+  transparent continuation. Flat solid shade keeps the canonical
+  geometry-aware compact branch (the geometry-only trace configuration keeps
+  the canonical flags but does not launch GI/continuation). This avoids a
+  RADV/Rembrandt ACO segfault when the canonical combined field inlined next
+  to the procedural and Surface Effects Graph geometry call sites.
+\item \textbf{Water-only Graph appearance skip.} In
+  \code{SurfaceEffectShading.glsl}, the live Graph request loop
+  (\code{seBuildLayerGraphRequest}/\code{seEvaluateGraphRequest}) is compiled
+  out under \code{OCTREE_WATER_ONLY_SHADE} (\code{OctreeRaymarchWaterShade.frag}).
+  Water secondary rays still use the Surface Effects Graph geometry field
+  interpreter for intersections and non-Graph Surface Effects appearance;
+  Graph-backed appearance layers/masks/source modifiers are skipped/fail-safe
+  only on water secondary hits. This avoids a RADV water-pipeline compile
+  segfault. The flat water pipeline now compiles; procedural water remains
+  opt-in via \code{VULKAN_PROCEDURAL_WATER=1} (large compile, experimental, not
+  verified).
+\item \textbf{Single static compact-trace call site.} The GI/continuation
+  single call-site refactor (Section~\ref{sec:status}) remains required on
+  RADV; do not reintroduce a second static \code{rmMarchIndirectRay()} call
+  site in the solid shading module.
+\end{itemize}
+
+\paragraph{GPU verification evidence (current).}
+\begin{itemize}
+\item \verified{} Maximum-mode startup verification:
+  \code{VULKAN_SCENE=assets/scenes/lighting-test.vkscene
+  VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1
+  VULKAN_BENCH_EXIT_AFTER=1 bin/app} exited 0 with Khronos validation layers
+  enabled and no validation errors; log
+  \code{logs/vkscene/gpu-lighting-fixed.log}, screenshot
+  \code{logs/vkscene/gpu-lighting-fixed.png}.
+\item \verified{} Maximum-mode \code{sdf-materials.vkscene} run compiled the
+  procedural trace pipeline (38.4\,s) and the procedural solid-shade pipeline
+  (173.8\,s), logged
+  \code{trace=procedural shade=procedural}, and rendered multiple frames with
+  no validation errors. The run was terminated by the 300\,s test timeout while
+  capturing 30 frames (log \code{logs/vkscene/gpu-sdf-materials.log}).
+\item No full Surface Effects Lab visual/GPU parity acceptance run covering
+  every mode is claimed; the prior laboratory acceptance log
+  (\code{logs/sdf-surface-effects/acceptance3.log}) is dated pre-implementation
+  evidence only.
+\end{itemize}
+
+%=============================================================================
+\section{Method and evidence conventions}
+\label{sec:method}
+%=============================================================================
+
+This document uses three explicit claim classes:
+
+\begin{itemize}
+\item \verified{} facts observed directly in the current source tree and
+  existing test/log evidence. File paths and symbols are named.
+\item \proposed{} architecture or implementation changes that are not yet
+  present until the implementation section records them.
+\item \assumption{} items that require measurement or a compatibility decision
+  before they can be relied upon.
+\end{itemize}
+
+Sections~\ref{sec:current} and~\ref{sec:gaps} are the \emph{pre-implementation}
+audit snapshot and are retained for history; see
+Section~\ref{sec:impl-summary} for current status. The audit inspected the shader include graph, renderer variant selection,
+CPU packers/validators, scene/UI persistence, Vulkan resource ownership and the
+existing CPU/GPU acceptance scripts. The prior Surface Effects report
+(\fpath{docs/sdf_surface_effects_and_raymarch.tex}) and its logs are used only
+as dated evidence for existing measurements; current source remains
+authoritative.
+
+%=============================================================================
+\section{Pre-implementation architecture: verified baseline}
+\label{sec:current}
+%=============================================================================
+
+This section records the architecture and verified behaviour observed before
+the unified-surface implementation changes. Current behaviour and remaining
+gaps are documented in Section~\ref{sec:impl-summary}.
+
+\subsection{CPU and GPU data model}
+
+\verified{} The material palette remains the 320-byte std430 \code{Material}
+record at set 0 binding 5 (\fpath{src/render/gpu/ssbo/Material.hpp},
+\fpath{shaders/ssbo/Material.glsl}). Procedural profiles are 113 records of
+288 bytes at binding 45 (\code{ProceduralTextureParamsGpu}). The Procedural
+Texture Studio table at binding 46 is a fixed 215\,776-byte record containing
+8 composition entries, 113 definition graphs (1760 bytes each) and 8 live entry
+graphs (\fpath{src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp}).
+Each graph record is an ordered program of at most 24 nodes (64 bytes each) and
+6 material slots (32 bytes each). Operators are enumerated by
+\code{ProceduralSdfNodeOp} (57 ops: domain, primitives, periodic noise, CSG,
+structural displacement, realism and material tint).
+
+\verified{} Surface Effects state lives outside \code{Material} in two
+set-0 sidecar SSBOs:
+\begin{itemize}
+\item binding 47: \code{SurfaceEffectStackGpu} (32 bytes: layer offset/count,
+  geometry layer count/flags, geometry bounds);
+\item binding 48: \code{SurfaceEffectLayerGpu} (352 bytes, 22 vector fields:
+  type/mode/seed/flags, spatial scale, pattern parameters, mask shape/params,
+  sources, geometry, channels, tint/emissive).
+\end{itemize}
+The CPU model in \fpath{src/geometry/materials/} owns validation, clamping,
+stable layer IDs, JSON persistence, 20 presets and deterministic packing.
+\code{SurfaceEffectGpuPack::packAll()} filters preview flags, flattens each
+material's layers into one contiguous pool, and computes stack-wide geometry
+bounds. \code{MaterialManager} owns the GPU buffers and changed-range host
+copies; set-0 bindings 47/48 are wired through
+\code{SceneDescriptorLayout}, \code{SceneRenderer}, \code{SceneViewRenderer}
+and the descriptor-buffer mirror.
+
+\verified{} The mapping tables are set-0 bindings 42--44
+(\code{mappingWords}, \code{mappingGrid}, optional \code{mappingStats}). The
+per-hit mapping cache in \fpath{shaders/includes/SurfaceMapping.glsl} supports
+mode 0 Triplanar, mode 1 SDF Surface-Following and mode 2 Smoothed Geodesic
+Splines. Mapping is prepared once per shaded hit by
+\code{surfaceMappingPrepare()}; \code{surfaceMappingEvaluatePoint()} is the
+uncached point path. The SDF differential-geometry helper
+\code{smSdfValueGradient()} reads the octree node table from
+\code{RaymarchPrelude.glsl}.
+
+\subsection{Existing ray execution paths}
+
+\verified{} The octree renderer is split into flat and procedural variants
+plus compressed flat/procedural variants:
+\begin{itemize}
+\item \code{OctreeRaymarchTrace.frag} (pass 1) defines
+  \code{OCTREE_PROCEDURAL_GEOMETRY_ONLY}, \code{OCTREE_TRACE_ONLY},
+  \code{OCTREE_NO_HIT_STACK}, \code{OCTREE_NO_DIFFUSE_GI} and
+  \code{SURFACE_MAPPING_DISABLED}; it compiles only the march/hit-acceptance
+  field.
+\item \code{OctreeRaymarchShade.frag} (pass 2a) defines
+  \code{OCTREE_SOLID_ONLY_SHADE}; it includes the full solid surface shading
+  body, shadow march, optional diffuse GI and transparent continuation.
+\item \code{OctreeRaymarchWaterShade.frag} (pass 2b) defines
+  \code{OCTREE_WATER_ONLY_SHADE}; it includes the compact solid-hit shading
+  path and water reflection/refraction lobes.
+\item \code{OctreeRaymarchTelemetry.frag} is a march-only diagnostic module
+  with traversal counters.
+\end{itemize}
+Pre-implementation, the flat modules were built with
+\code{-DOCTREE_NO_PROCEDURAL_SDF=1} and the base (procedural) modules compiled
+the full \code{ProceduralMaterialScene} closure (legacy \code{Proc3} recipes
+plus the full Graph interpreter). Currently the base procedural variants are
+built with \code{-DOCTREE_NO_LEGACY_PROCEDURAL=1} (legacy \code{Proc3}
+excluded, Graph runtime kept), while flat/geometry-only modules still compile
+the Graph runtime through \code{SurfaceRuntime.glsl} even with
+\code{OCTREE_NO_PROCEDURAL_SDF}; only legacy \code{Proc3} is excluded from the
+flat path. Procedural pipelines are compiled asynchronously on first request
+while the flat pipelines remain bound. Procedural water shading is opt-in
+(\code{VULKAN_PROCEDURAL_WATER=1}) and remains experimental/unverified; the
+flat water pipeline compiles.
+
+\verified{} The field evaluator hierarchy is:
+\begin{enumerate}
+\item \code{rmBaseFieldExLipMaterial()} in \code{RaymarchField.glsl} evaluates
+  the trilinear/compressed base, then either the Lab procedural fast path,
+  \code{d.procedural} path, secondary-SDF CSG path, or legacy scalar
+  displacement. It returns base value, maximum displacement, CSG flag,
+  Lipschitz bound, clearance, early-out flag and base error.
+\item \code{rmBaseFieldExLip()} widens the material band and Lipschitz slack by
+  the packed Surface Effects geometry bounds, calls the material evaluator, and
+  inside the band calls \code{seApplyGeometryLayers()} (which composes signed
+  displacement, smooth carve/protrude, and primitive-mask smooth CSG).
+\item \code{rmFieldExLip()} adds the dynamic snow shell after the base field
+  and excludes snow when \code{rmShadowFieldPass} is true.
+\end{enumerate}
+The same wrappers are used by primary march, shadows, SDF AO probes, water
+secondary roots, hit acceptance/normal resolution and telemetry. Currently the
+canonical closure is exposed as \code{rmEvaluateSurfaceGeometry()} (returning
+\code{SurfaceGeometryResult} with field class/valid/clearance/Lipschitz) and
+\code{rmFieldExLip()} is a compatibility wrapper over it. Pre-implementation,
+the compact GI/continuation march was the exception: \code{rmMarchIndirectRay()}
+used either \code{rmIndirectDistance()} (trilinear/compressed base) or
+\code{rmIndirectGeoField()} (base plus Surface Effects geometry only), with its
+own tetrahedral normal helper \code{rmIndirectGeoNormal()}. Currently
+\code{rmIndirectGeoField()} calls the canonical \code{rmEvaluateSurfaceGeometry()}
+with all geometry flags (snow, displacement, pattern CSG, procedural CSG, Graph
+geometry, Surface Effects), subject to the RADV procedural-solid-shade
+workaround in Section~\ref{sec:impl-summary}.
+
+\verified{} Material shading enters through
+\code{evaluateCornerMix()} in \code{MaterialMixSample.glsl}. It evaluates up to
+four material contributions, including live 3D procedural samples in the
+procedural variant, and calls \code{seApplySurfaceEffects()} after each base
+sample. Water-only compact shading uses the same \code{evaluateCornerMix()}
+through \code{rmShadeSolidHit()}, so appearance effects and live procedural
+material shading are shared there. GI bounce albedo in \code{RaymarchGI.glsl}
+samples texture/mapping only. Currently \code{SurfaceEffectShading.glsl} routes
+Graph effects, masks and Graph-backed additional material sources through a
+single \code{procGraphEvaluateStudioLod()} call site; under
+\code{OCTREE_WATER_ONLY_SHADE} the live Graph appearance request loop is
+compiled out (fail-safe Graph appearance skip on water secondary hits,
+non-Graph Surface Effects still apply).
+
+Pre-implementation, geometry-only modules excluded the Graph interpreter;
+visual \code{seSampleGraphLayer()} was wrapped in
+\code{\#ifndef OCTREE_NO_PROCEDURAL_SDF} and returned invalid defaults in flat
+modules. Currently \code{SurfaceRuntime.glsl} includes
+\code{ProceduralSdfGraph.glsl}, so flat/geometry-only modules compile the Graph
+interpreter; \code{MyApp} sets
+\code{proceduralShadeNeeded = activeProceduralMaterial \&\& !virtualDebugView \&\& !wallSceneActive},
+so Graph layers/masks no longer request the heavy procedural shading variant
+only live procedural materials do.
+
+\subsection{Mapping and reference-frame behaviour}
+
+\verified{} \code{SurfaceMapping.glsl} compiles the full evaluator only when
+\code{SURFACE_MAPPING_DISABLED} is not defined, and its SDF gradient helper
+requires \code{OCTREE_RAYMARCH_PRELUDE_GLSL}. Trace, telemetry and virtual trace
+define \code{SURFACE_MAPPING_DISABLED}; all octree modules define
+\code{OCTREE_NO_MAPPING_FIELD} in \code{RaymarchPrelude.glsl} before including
+\code{DisplacementField.glsl}, which compiles out point-mapping branches in
+displacement height sampling. Pre-implementation,
+\code{SurfaceEffectShading::seLayerCoord()} used cached mapped coordinates and
+tangent frame for appearance \code{SE_SPACE_SURFACE} layers, whereas
+\code{SurfaceEffectField::seApplyGeometryLayers()} always computed world
+pattern coordinates and ignored \code{seLayerSpace()} and \code{pixelQ}.
+Currently both paths use \code{SurfaceMappingContext} field-safe coordinates:
+World, Object (authored Lab object frame), Triplanar (continuous normal
+weights) and Surface (field-safe normal projection in geometry; cached chart
+coordinates still override visual Surface layers when prepared in shading).
+Legacy cached chart SDF mapping and legacy/procedural texture displacement
+point mapping remain disabled in geometry-only trace/telemetry
+(\code{SURFACE_MAPPING_DISABLED}/\code{OCTREE_NO_MAPPING_FIELD}, partial gap).
+
+\subsection{Compilation, storage and synchronization facts}
+
+\verified{} The prior task measured a cold RADV 680M debug compile of 123.4\,s
+and about 11\,GB RSS for the Surface Effects lab Graph case; the current
+procedural trace (38.4\,s) and procedural solid-shade (173.8\,s) compile times
+are in \code{logs/vkscene/gpu-sdf-materials.log}. The Makefile builds
+flat/compressed variants with explicit defines and uses one generic glslc rule;
+no active rule passes \code{-O}. The pipeline manager provides canonical
+hashes, descriptor/layout registries, content-addressed shader modules,
+asynchronous workers, persistent per-device pipeline caches and optional
+pipeline binaries/GPL, but \code{OctreeRaymarchRenderer} drives its own async
+variant requests and retains a fixed 4-entry variant table.
+
+\verified{} Sidecar buffers are host-visible coherent VMA buffers shared by all
+three frames in flight. Pre-implementation,
+\code{MaterialManager::syncSurfaceEffects()} skipped on revision only, packed
+fully on a revision change, cached rejected revisions as processed, wrote
+changed stack and layer runs directly into mapped memory, and recorded no
+shader-visible barrier or generation retirement. Currently
+\code{syncSurfaceEffects()} gates on revision+content hash, uses
+\code{SurfaceEffectStoragePlan} whole-page growth (256 stacks / 1024 layers,
+minimum 2/1 pages, device storage-range bounded), allocates every required new buffer
+before publication, populates the full new generation, calls
+\code{deviceWaitIdle()} before destroying grown buffers, otherwise writes only
+changed stack/layer runs and zeros removed tails, caches rejected
+revision+hash, and marks buffers dirty for classic/descriptor-buffer/scene-view
+refresh. Remaining gap: incremental writes still mutate the shared host-visible
+buffer across frames without an explicit \code{HOST_WRITE ->
+SHADER_STORAGE_READ} barrier or fence-based double-generation retirement.
+\code{SurfaceEffectStore::readJson()} now increments revision, avoiding the
+old revision-1 reload collision; \code{hasGraphLayer()} still ignores some
+preview flags but no longer affects variant selection.
+
+%=============================================================================
+\section{Pre-implementation limitations and root causes (historical baseline)}
+\label{sec:gaps}
+%=============================================================================
+
+This table records the six limitations observed before the implementation
+changes. Current resolution status for each row is summarised below the table
+and in Section~\ref{sec:impl-summary}; the text is retained as the audit
+history.
+
+\begin{longtable}{@{}L{2.8cm}L{4.9cm}L{6.3cm}@{}}
+\caption{Pre-implementation limitations: verified behaviour at audit time and root cause.}
+\label{tab:gaps}\\
+\toprule
+Limitation & Verified current behaviour & Root cause \\
+\midrule
+\endfirsthead
+\toprule
+Limitation & Verified current behaviour & Root cause \\
+\endhead
+1. Graph masks and geometric effects & Pre-implementation: Graph mask rejected on geometric layers; skipped by field loop; Graph type visual-only; geometry active required \code{ubo.displacementEnabled}. & CPU validation, \code{SurfaceEffectField.glsl} include boundary (only compact mask core), no Graph geometry evaluator in geometry-only modules, master flag coupled to legacy displacement. \\
+2. Compact GI / continuation & Pre-implementation: \code{rmIndirectGeoField()} folded only \code{seApplyGeometryLayers()}; legacy displacement, secondary CSG, procedural CSG/SurfaceShift and snow absent; compact normal is tetra FD of compact field only. & Previous compile-memory workaround avoided duplicating \code{rmFieldExLip()} closure; no shared geometry runtime; \code{rmIndirectGeometryAware()} only checked \code{seMaterialGeometryActive()}. \\
+3. Geometry-only mapping & Pre-implementation: Trace/telemetry define \code{SURFACE_MAPPING_DISABLED}; \code{OCTREE_NO_MAPPING_FIELD} disables point mapping for displacement; geometric effects always world coordinates. & Mapping evaluator requires octree tables/size; no field-safe \code{SurfaceMappingContext}; geometry field kept minimal for SPIR-V budget. \\
+4. Additional-material sources & Pre-implementation: \code{seSampleSourceMaterial()} uses texture arrays and generated cache layer via \code{brushLayer()}; never live procedural evaluator; no property request mask. & Avoiding second inlined copy of legacy \code{Proc3}/\code{ProcGraph} call graph; no unified material runtime or property-mask IR. \\
+5. Graph execution / variants & Pre-implementation: Visual Graph calls full \code{procGraphEvaluateStudioLod()} only in procedural variant; \code{MyApp} requests procedural shading for any Graph layer; full module includes legacy \code{Proc3} and Graph; cold compile 123.4\,s/11\,GB. & Coarse flat/procedural variant split, legacy and graph evaluators compiled together, graph interpreter tied to \code{OCTREE_NO_PROCEDURAL_SDF}, no graph-only/compiled program path. \\
+6. Fixed storage / atomicity & Pre-implementation: 4096 stack / 1024 layer caps in packer and MaterialManager; single shared mapped buffer mutated in place; rejected revision cached as processed; no barrier/retirement; revision-only skip gate. & Fixed flat array design, no page/generation protocol, CPU/GPU state assumptions from single-threaded setup. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Current resolution status of Table~\ref{tab:gaps}.}
+Rows 1--5 are implemented (with the explicit partials in
+Section~\ref{sec:impl-summary}): Graph masks/geometric Graph layers and
+\code{ubo.surfaceRuntime.x} activation; canonical compact GI/continuation via
+\code{rmEvaluateSurfaceGeometry()} (with the RADV procedural-solid-shade
+base-field workaround); field-safe \code{SurfaceMappingContext} in geometry
+(legacy chart SDF/texture displacement point mapping still disabled in
+geometry-only modules); live Graph additional material sources through the
+request queue (property masks only for additional-source sampling); Graph
+runtime compiled in flat/geometry-only modules and Graph layers no longer
+requesting procedural shading. Row 6 is implemented as page-granular
+transactional growth and dirty/hash gating, with the remaining shared
+host-visible incremental-write barrier/fence-retirement gap detailed in
+Section~\ref{sec:impl-summary}.
+
+Pre-implementation inconsistencies recorded at audit time:
+\begin{itemize}
+\item \textbf{Route ambiguity (resolved):} ordinary procedural brush geometry
+  now sets \code{allowNonLabGraph=true}, so definition Graph geometry and
+  shading share the same authored graph when present (legacy fallback only
+  when absent/invalid).
+\item \textbf{Duplicate geometry/appearance evaluation (partial):} geometric
+  Surface Effects layers are still evaluated in the field
+  (\code{seApplyGeometryLayers()}) and in the appearance pass
+  (\code{seApplySurfaceEffects()}); both now share the field-safe
+  \code{SurfaceMappingContext}, and Graph masks/geometry are evaluated in the
+  field.
+\item \textbf{Unused divergence points:} \code{procEntryRaw()},
+  \code{procEvaluateLabSampleLod()}, \code{procGraphShiftWorld()} and
+  \code{procGraphSampleToProc3()} remain duplicate/unused wrappers around the
+  larger evaluators.
+\item \textbf{Preview/variant mismatch:} \code{SurfaceEffectStack::hasGraphLayer()}
+  ignores preview filtering while the packer may drop graph layers; it no
+  longer drives variant selection, but CPU UBO bounds/variant selection are
+  still computed from the pre-pack store, so a rejected pack can leave CPU and
+  GPU descriptions different until the next successful sync.
+\item \textbf{Limits split:} JSON parsing permits graph indices up to 4095 and
+  \code{packAll()} validates against 113 definition / 8 entry graphs at upload
+  time; invalid JSON can load and then fail GPU pack while keeping old state.
+\end{itemize}
+
+%=============================================================================
+\section{Proposed architecture (design; implemented parts marked in status)}
+\label{sec:architecture}
+%=============================================================================
+
+This section preserves the original architecture proposal. Implemented
+portions are summarised in Section~\ref{sec:impl-summary}; the remaining
+\proposed{} items are future work, not current claims.
+
+\subsection{One definition, three runtimes}
+
+The design introduces one immutable logical \emph{surface definition} per
+material slot and three evaluation runtimes that share representations,
+coordinate conventions and mathematics but not a single monolithic shader:
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=7mm and 10mm]
+  \node[data,fill=blue!8] (store) {SurfaceEffectStore\\SurfaceDefinition\\materials + graphs\\mapping settings};
+  \node[block,fill=green!8,right=14mm of store] (gr) {\textbf{Geometry Runtime}\\base SDF, material displacement,\\legacy/pattern/procedural CSG, graph geometry,\\geometric effects, snow};
+  \node[block,fill=orange!10,below=11mm of gr] (mr) {\textbf{Material Runtime}\\texture arrays / cached layers\\live Graph/procedural evaluator\\selective PBR property mask};
+  \node[block,fill=violet!8,below=11mm of store] (sr) {\textbf{Surface Execution Runtime}\\ray policy, SurfaceEvaluationContext,\\mapping context, generation/cache selector};
+  \node[block,fill=gray!8,left=14mm of gr] (rays) {Ray paths\\primary, shadow, AO,\\water lobes, GI,\\continuation, trace};
+  \node[data,fill=yellow!10,below=11mm of rays] (gpu) {GPU runtime tables\\bindings 45/46/47/48/49\\mapping 42--44};
+  \draw[arr] (store) -- (gr);
+  \draw[arr] (store) -- (sr);
+  \draw[arr] (store) -- (mr);
+  \draw[arr] (sr) -- (gr);
+  \draw[arr] (sr) -- (mr);
+  \draw[arr] (rays) -- (sr);
+  \draw[arr] (gpu) -- (gr);
+  \draw[arr] (gpu) -- (mr);
+  \draw[arr] (gpu) -- (sr);
+\end{tikzpicture}}
+\caption{Proposed decomposition. The Geometry and Material runtimes are
+logically separate evaluators; the Surface Execution Runtime selects a
+policy and context for each ray/operation without changing the geometry
+definition.}
+\label{fig:runtimes}
+\end{figure}
+
+\paragraph{Geometry Runtime.}
+\verified{} the canonical full field expression was concentrated in
+\code{rmBaseFieldExLipMaterial()} + \code{rmBaseFieldExLip()} +
+\code{rmFieldExLip()}; the compact trace previously bypassed it.
+\verified{} (implemented) \code{RaymarchField.glsl} now exposes
+\code{rmEvaluateSurfaceGeometry()} returning \code{SurfaceGeometryResult}
+and \code{rmFieldExLip()} wraps it; \code{SurfaceRuntime.glsl} defines the
+result/field-class/flag types. Policy flags are still coarse
+(\code{SURF_GEO_*} passed as an aggregate; only \code{SURF_GEO_SNOW} is
+currently inspected inside \code{rmEvaluateSurfaceGeometry()}). The result
+exposes an explicit field class:
+\begin{itemize}
+\item \code{SURF_FIELD_EXACT_TRILINEAR}: base trilinear/compressed field;
+\item \code{SURF_FIELD_DISTANCE_ESTIMATOR}: combined field with validated
+  conservative Lipschitz bound (displacement, CSG, snow, effects);
+\item \code{SURF_FIELD_INVALID}: non-finite/unsupported result; callers must
+  fall back safely to base and must not step using an invalid bound.
+\end{itemize}
+No arbitrary procedural function is named an exact SDF. Every ray march step
+is $\Delta t \le \eta\,\text{clearance}/L$ with $\eta=0.98$ and finite guards,
+matching the existing contract.
+
+\paragraph{Material Runtime.}
+\proposed{} one material evaluator interface takes a material/brush index, a
+surface position/context, and a \code{SURF_PROP_*} property mask (currently
+\code{SURF_PROP_*} is used only for additional-source sampling in
+\code{SurfaceEffectShading.glsl}, not for a unified base-PBR interface). The
+proposed deterministic source resolution is:
+\begin{enumerate}
+\item live Graph definition (binding 46, compiled/optimized program) when a
+  valid Graph is present and live evaluation is requested/allowed;
+\item live legacy 3D evaluator when the procedural profile is active and no
+  Graph is available (procedural/full variant only);
+\item texture array via \code{brushLayer()} and the mapping context;
+\item generated procedural cache layer as an explicit fallback with a
+  documented tolerance/coverage rule;
+\item hybrid mode: live base plus cached/noise secondary detail where the
+  runtime selects it by property mask and LOD.
+\end{enumerate}
+A source material's own \code{SurfaceEffectStack} is never recursively applied.
+Selective evaluation skips unevaluated properties: a geometry query requests
+no material channels; an albedo-only additional material request does not fetch
+normal/roughness/AO/height; Graph realism/material-tint branches are skipped
+when their output channels are not requested.
+
+\paragraph{Surface Execution Runtime.}
+\proposed{} defines \code{SurfaceEvaluationContext} and an explicit request.
+The current declaration in \code{SurfaceRuntime.glsl} is:
+\begin{lstlisting}
+struct SurfaceEvaluationContext {
+  vec3 worldPos;
+  vec3 localPos;
+  vec3 geomNormal;
+  SurfaceMappingContext mapping;
+  int material;
+  int brush;
+  float pixelWorld;
+  uint policyFlags;       // SURF_EVAL_* bits
+  float fieldValue;
+  float lipBound;
+  uint graphRevision;
+  bool valid;
+};
+// SURF_EVAL_GEOMETRY/MAPPING/MATERIAL/SHADOW/GEOMETRY_ONLY are declared;
+// no shader currently consumes SurfaceEvaluationContext or SURF_EVAL_*.
+\end{lstlisting}
+The proposed policy is table-driven per operation (Section~\ref{sec:policy});
+policy bits never alter the geometric definition, only what is computed. This
+remains future work: \code{SurfaceEvaluationContext} and \code{SURF_EVAL_*} are
+declared but unused, and there is no separate request struct.
+
+\subsection{Canonical geometry interface}
+
+\verified{} (implemented) \fpath{shaders/includes/surface/SurfaceRuntime.glsl}
+provides the shared runtime types and helpers; the canonical geometry entry
+point lives in \fpath{shaders/includes/octree/RaymarchField.glsl} as:
+\begin{lstlisting}
+struct SurfaceGeometryResult {
+  float field;
+  float base;
+  float maxDisp;
+  float lip;
+  float clearance;
+  float baseError;
+  bool csgField;
+  bool early;
+  int fieldClass;      // SURF_FIELD_EXACT_TRILINEAR/DISTANCE_ESTIMATOR/INVALID
+  bool valid;
+};
+
+SurfaceGeometryResult rmEvaluateSurfaceGeometry(
+    uint id, vec3 p, int material, bool waterRoot, uint geometryFlags);
+\end{lstlisting}
+\code{rmFieldExLip()}, \code{rmFieldEx()}, \code{rmField()} and
+\code{rmBaseFieldExLip()} stay as compatibility adapters over
+\code{rmBaseFieldExLipMaterial()}/\code{rmEvaluateSurfaceGeometry()}. The
+compact GI and transparent-continuation march call the same canonical evaluator
+when \code{rmIndirectGeometryAware(material)} is true (any legacy displacement,
+secondary CSG, procedural CSG/SurfaceShift, Graph geometry, geometric surface
+effect, or snow; the procedural/compressed solid-shade build disables this
+branch via the RADV workaround in Section~\ref{sec:impl-summary}). Unmodified
+materials keep the fast trilinear/compressed path, which is the \emph{same}
+base definition and is mathematically identical to canonical base evaluation
+with no modifiers.
+
+Combined-field normals for modified surfaces use the same regular-tetrahedron
+finite difference of the canonical field, clamped to half the owning cell, as
+\code{rmCsgNormal()} does today, with finite-value fallbacks. Compact trace
+accepts hits using the same front-crossing/backface contract as the full field
+where practical; the compact policy may use fewer steps but never a different
+geometric definition.
+
+\subsection{Graph-driven geometry and evaluation stages}
+
+\proposed{} Graph evaluation is ordered into deterministic stages:
+\begin{enumerate}
+\item \textbf{Domain stage}: transforms, repetition, instancing and reset
+  nodes produce a coordinate frame.
+\item \textbf{Structural field stage}: primitives, periodic noise, CSG and
+  structural displacement produce a signed scalar field $d_G(q)$ plus optional
+  mask/height.
+\item \textbf{Surface-operation stage}: Graph SDF/height can drive geometric
+  operations; a Graph mask $w_G(q)$ is converted to a coverage
+  $w=\text{coverage}(d_G + (threshold-0.5), edge, \text{pixelQ})$ and gates
+  the operation.
+\item \textbf{Appearance stage}: realism/material-tint nodes consume the
+  structural value and requested PBR channels.
+\end{enumerate}
+Graph masks on geometric layers obey the same coverage equation as visual
+Graph masks:
+\begin{equation}
+c(d)=\operatorname{clamp}\!\left(
+1-\operatorname{smoothstep}(-e,e,d),0,1\right),\quad
+e=\max(\text{edgeWidth},\text{footprint}).
+\end{equation}
+Geometric composition remains operation-specific: additive signed
+displacement, smooth carve/protrude, and smooth CSG
+union/intersection/subtraction with a mask's signed distance field. A Graph
+layer in geometric mode is interpreted as a bounded signed displacement derived
+from its structural field and layer depth/bound; it is not blindly added as a
+raw SDF.
+
+\paragraph{Cycle and dependency rules.}
+\proposed{} validation enforces a strict stage DAG: a Graph referenced by a
+geometric layer may read only the base/input geometry definition and earlier
+surface-effect layers, never the output of the layer it controls. A Graph mask
+can gate a geometric operation but cannot depend on that operation's modified
+surface. CPU validation rejects cycles before packing (existing material
+reference cycles are already rejected); Graph evaluation is deterministic in
+layer order and stage order. Graph stages are cache keys separate from
+material appearance stages.
+
+\subsection{Mapping independent of shading}
+
+\verified{} (implemented) \code{SurfaceMappingContext} supports:
+\begin{itemize}
+\item world-space coordinates (\code{SE_SPACE_WORLD});
+\item object/local coordinates from the authored object transform where
+  available (\code{SE_SPACE_OBJECT}; the Lab object transform header is the
+  concrete source);
+\item normal-projected triplanar coordinates using continuous geometric-normal
+  weights, with a stable tangent frame built from the SDF normal and a
+  deterministic up-vector fallback (\code{SE_SPACE_TRIPLANAR});
+\item field-safe \code{SE_SPACE_SURFACE} normal projection in geometry-only
+  modules; cached SDF Surface-Following/Spline chart coordinates override
+  visual Surface layers in shading when prepared.
+\end{itemize}
+No tangent-buffer dependency is introduced. Local frames fall back on finite
+guards and pole axes when the normal is degenerate or near the chosen up
+vector. \code{pixelWorld} propagates into pattern/LOD fade in both geometry and
+appearance evaluation. Geometric layers use \code{SurfaceEffectSpace} values
+World, Surface, Object and Triplanar through the shared
+\code{surfBuildMappingContext()}/\code{surfLayerPatternCoord()} builders;
+legacy cached chart SDF mapping and legacy/procedural texture displacement
+point mapping remain disabled in geometry-only trace/telemetry
+(\code{SURFACE_MAPPING_DISABLED}/\code{OCTREE_NO_MAPPING_FIELD}).
+
+\subsection{Unified material sources}
+
+\verified{} (partial implementation) \code{seSampleSourceMaterial()} remains
+the texture/cache path, while \code{seSourceGraphRequest()} detects a live
+Graph-backed procedural source (procedural non-Lab brush with
+\code{componentB.w > 0.5} and a present definition graph). The
+\code{SurfaceEffectShading.glsl} request queue evaluates that source through
+the same single \code{procGraphEvaluateStudioLod()} call site as Graph
+effects/masks, and property masks (\code{SURF_PROP_*}) are used to select the
+requested additional-source channels. The unified source contract still leaves
+these proposed items pending:
+\begin{itemize}
+\item base PBR evaluation is not centralized on the property-mask interface;
+  property masks do not skip Graph realism/material-tint branches;
+\item legacy live evaluation fallback is not wired into additional sources
+  (texture/cache sampling remains the fallback);
+\item cache validity is not keyed by a separate material/graph revision,
+  mapping configuration and coordinate-space cache record.
+\end{itemize}
+Referenced material stacks are never recursively applied.
+
+\subsection{Graph compilation and shader variants}
+
+\proposed{} extend the existing ordered Graph record into a compiler pipeline
+on the CPU:
+\begin{enumerate}
+\item validate operator IDs, input arity/order, scale levels, materials and
+  bounded node count;
+\item resolve dependencies and verify acyclic earlier-node references;
+\item remove disabled/dead nodes not feeding the output, compact and remap
+  registers/inputs;
+\item sanitize/fold constant parameters where semantics are exact;
+\item allocate per-node/material bindings and pack the GPU instruction record;
+\item optionally specialize a frequently executed graph behind an asynchronous
+  pipeline, while the generic data-driven interpreter remains the correctness
+  fallback.
+\end{enumerate}
+The current \code{ProceduralSdfGraphGpu} node program is the first generic IR;
+the compiled program remains data-only for graph edits (no shader recompilation
+for parameter/node edits). \verified{} (implemented)
+\fpath{src/geometry/procedural/ProceduralSdfGraphCompiler.{hpp,cpp}} validates,
+prunes dead/disabled nodes by a backward dependency walk from the output,
+compacts/remaps node inputs and output, and deterministically packs the
+1760-byte GPU record; \code{LabGpuPack.cpp} uses it for definition and entry
+graphs with raw-pack fallback. Constant folding and pipeline specialization
+are \proposed{} and not implemented. Generic Graph execution is compiled into
+flat/geometry-only and shading modules through \code{SurfaceRuntime.glsl}
+independently of the legacy \code{Proc3} evaluator (which base procedural
+variants exclude with \code{OCTREE_NO_LEGACY_PROCEDURAL=1}), so a Graph layer
+or Graph mask no longer triggers the full procedural shading variant. The
+existing procedural variants remain available for live procedural materials
+and optional hot-path specialization; the flat path stays fully functional if
+specialization is pending or fails.
+Cold-compile measurements must be rerun after separation; the target is that
+ordinary Graph editing performs no compilation at all and a cold Graph-capable
+flat variant is materially smaller than the former 123\,s full procedural
+module.
+
+\subsection{Surface SDF mathematics and Lipschitz correctness}
+
+\verified{} The current code already carries conservative bounds for legacy
+height/pattern displacement, secondary CSG, procedural CSG via shell bounds,
+and Surface Effects geometric layers; steps use
+$\eta\,\text{clearance}/L$. The base field distinguishes a trilinear
+reconstruction from a normalized distance field, and the total Lipschitz bound
+is accumulated from components.
+
+\proposed{} make the field class explicit and tighten bound composition for
+masked operations. For an additive masked displacement
+\begin{equation}
+F(p)=d_{\text{base}}(p)+\sum_i w_i(p)\,\Delta d_i(p),
+\end{equation}
+a conservative bound is
+$L_F \le L_{\text{base}}+\sum_i(L_{w_i}|\Delta d_i|_{\max}
++w_{i,\max}L_{\Delta d_i})$,
+with the actual mask and displacement derivative bounds supplied by each
+operation. For smooth CSG operations with smoothing width $k$ and
+Lipschitz-1 fields, the existing smooth-min/max gradients are used with their
+declared derivative slack; Graph masks contribute their conservative Graph
+field bound. CPU packing computes per-layer conservative
+$B_i$, $L_i$ and minimum wavelength, rejecting non-finite or invalid values.
+GPU evaluation rejects non-finite field/mask values, treats zero/negative
+Lipschitz as invalid (using a safe fallback bound only after clamping), and
+keeps the outside-band early-out conservative with the widened band/lip. The
+result is a conservative distance estimator, not an exact signed distance;
+the documentation and debug views report the bound used.
+
+\subsection{Evaluation policy matrix}
+
+\label{sec:policy}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{3.0cm}L{1.7cm}L{2.1cm}Y@{}}
+\toprule
+Operation & Geometry & Mapping & Material request \\
+\midrule
+Primary camera ray & Required & Field-safe + hit cache & All lit channels at hit \\
+Shadow ray & Required (snow excluded) & None/field-safe as needed & Opacity/transmission only if needed \\
+SDF AO probe & Required & None & None \\
+Water reflection/refraction & Required & Field-safe/chart at hit & Full at hit; compact lighting \\
+GI bounce ray & Required (canonical policy) & Mapping for bounce albedo as needed & Albedo/direct response; no shadows/AO \\
+Transparent continuation & Required (canonical policy) & Field-safe/chart & Opacity/transmission + full at accepted hit \\
+Geometry-only trace & Required & Field-safe triplanar/object/normal & None \\
+Geometric displacement & Required & Required & None \\
+Material-only/debug & Existing hit & Required & Requested channels only \\
+\bottomrule
+\end{tabularx}
+\caption{Proposed per-operation evaluation policy. The geometry column is
+semantic: a compact path may reduce step budgets, but it may not replace the
+geometric definition with a different field.}
+\label{tab:policy}
+\end{table}
+
+%=============================================================================
+\section{CPU/GPU responsibilities and data structures}
+\label{sec:cpu-gpu}
+%=============================================================================
+
+\verified{} CPU already owns authoring, validation, clamping, presets, JSON,
+packing and changed-range uploads for Surface Effects; the procedural Graph
+table is packed from the 113 code-generated catalogue definitions; mapping seed
+and chart tables are CPU-built and uploaded asynchronously; pipeline creation
+and cache persistence are CPU-side.
+
+\proposed{} responsibilities are fixed as follows:
+\begin{itemize}
+\item \textbf{CPU:} Graph authoring/validation/dependency resolution/dead-node
+  elimination/constant folding/packing; conservative Lipschitz bound
+  computation; sidecar page planning and transactional generation management;
+  mapping table generation; cache key/revision tracking; pipeline variant
+  selection, asynchronous compilation and cache persistence; test/benchmark
+  harnesses.
+\item \textbf{GPU:} SDF evaluation and geometry composition; ray marching,
+  finite-difference normals and conservative stepping; Graph instruction
+  interpretation; mapping evaluation; selective material sampling; Surface
+  Effects composition; debug counters/proxies.
+\end{itemize}
+
+\paragraph{Proposed CPU/GPU records.}
+Existing records remain compatible:
+\code{SurfaceEffectStackGpu} (32\,B), \code{SurfaceEffectLayerGpu} (352\,B),
+\code{ProceduralSdfGraphGpu} (1760\,B) and the 320\,B \code{Material}.
+The runtime adds, in stages:
+\begin{itemize}
+\item a geometry/effect policy word in the stack header (existing header flags
+  bits extended, or a new Sidecar runtime header binding 49) carrying
+  \code{geometryEnabled}, \code{graphGeometryActive}, \code{fieldClass} and
+  \code{packGeneration};
+\item a compiled Graph program record with a compact instruction header
+  (offset/count/output/base material/revision/bounds) pointing into a node
+  record pool; the existing 1760-byte table remains the source/intermediate
+  for compatibility until all consumers migrate;
+\item a sidecar page descriptor containing generation, stack page handles,
+  layer page handles, dirty revision and capacity; shader-visible records are
+  accessed through stable offsets so stack reordering does not invalidate
+  unrelated pages where possible.
+\end{itemize}
+Exact field widths are chosen to preserve existing offsets; new fields are
+appended and validated with \code{static_assert} in CPU headers and matching
+GLSL declarations. \code{SurfaceEvaluationContext} is currently declared in
+\code{SurfaceRuntime.glsl} but unused by shaders; the planned compact hot-path
+context with optional debug provenance is future work.
+
+%=============================================================================
+\section{Data flow diagrams}
+\label{sec:diagrams}
+%=============================================================================
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=5mm and 8mm]
+  \node[block,fill=gray!8] (ray) {ray origin + dir};
+  \node[block,fill=blue!8,right=of ray] (trace) {canonical geometry\\march / refine};
+  \node[block,fill=green!8,right=of trace] (hit) {hit record\\pos, normal, mat,\\validity, field class};
+  \node[block,fill=violet!8,right=of hit] (shade) {shading policy\\mapping + material\\+ surface effects};
+  \node[block,fill=orange!10,right=of shade] (out) {radiance /\\transmission};
+  \draw[arr] (ray) -- (trace);
+  \draw[arr] (trace) -- (hit);
+  \draw[arr] (hit) -- (shade);
+  \draw[arr] (shade) -- (out);
+  \node[block,fill=blue!4,below=8mm of trace] (geom) {Geometry Runtime\\base + legacy + CSG\\+ graph + effects + snow};
+  \node[block,fill=violet!4,below=8mm of shade] (mat) {Material Runtime\\textures/cache + live graph\\property mask};
+  \node[block,fill=gray!4,below=8mm of hit] (map) {SurfaceMappingContext\\world/local/object/triplanar/mapped};
+  \draw[arr] (geom) -- (trace);
+  \draw[arr] (mat) -- (shade);
+  \draw[arr] (map) -- (trace);
+  \draw[arr] (map) -- (shade);
+\end{tikzpicture}}
+\caption{Primary path with shared runtimes. Secondary/shadow/AO/GI rays
+instantiate the same geometry runtime with a narrower material policy.}
+\label{fig:primary-flow}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=6mm and 9mm]
+  \node[block,fill=gray!8] (graph) {CPU ProceduralSdfGraph\\validation + stages};
+  \node[block,fill=blue!8,right=of graph] (comp) {Graph compiler\\DCE + dependency remap\\+ parameter sanitize};
+  \node[block,fill=yellow!10,right=of comp] (ir) {Compiled Graph program\\SSBO binding 46/49};
+  \node[block,fill=green!8,right=of ir] (exe) {GPU generic interpreter\\geometry / material stage};
+  \node[block,fill=violet!8,right=of exe] (res) {field/mask or\\property-masked sample};
+  \draw[arr] (graph) -- (comp);
+  \draw[arr] (comp) -- (ir);
+  \draw[arr] (ir) -- (exe);
+  \draw[arr] (exe) -- (res);
+  \node[block,fill=orange!8,below=11mm of ir] (spec) {Optional hot-path specialization\\async pipeline + warm cache\\generic interpreter stays live};
+  \draw[arr,dashed] (ir) -- (spec);
+  \draw[arr,dashed] (spec) -- (exe);
+\end{tikzpicture}}
+\caption{Data-only Graph compilation and optional specialization. Graph
+editing changes buffer contents and revisions, not shader compilation.}
+\label{fig:graph-flow}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=5mm and 8mm,
+  state/.style={draw,rounded corners=2pt,fill=gray!6,font=\scriptsize,align=center,minimum height=8mm}]
+  \node[state] (s0) {committed GPU\\generation G};
+  \node[state,right=of s0] (s1) {CPU pack + validate\\references/layout/bounds};
+  \node[state,right=of s1] (s2) {allocate new pages\\if capacity needs growth};
+  \node[state,right=of s2] (s3) {upload to inactive\\staging/generation};
+  \node[state,right=of s3] (s4) {verify resources\\+ update descriptors};
+  \node[state,below=11mm of s4] (s5) {atomically publish\\active generation G+1};
+  \node[state,below=11mm of s2] (sf) {failure: keep G,\\record error\\return false};
+  \draw[arr] (s0) -- (s1);
+  \draw[arr] (s1) -- (s2);
+  \draw[arr] (s2) -- (s3);
+  \draw[arr] (s3) -- (s4);
+  \draw[arr] (s4) -- (s5);
+  \draw[arr] (s1.south) |- (sf.east);
+  \draw[arr] (s3.south) |- (sf.east);
+  \draw[arr,dashed] (s5.west) -| node[below,pos=0.25,font=\tiny]{retire G after GPU fences} ($(s0.south)+(0,-6mm)$);
+\end{tikzpicture}}
+\caption{Transactional sidecar update. Validation failures and allocation
+failures never modify the active generation; old buffers retire only after
+submitted work completes.}
+\label{fig:storage-flow}
+\end{figure}
+
+%=============================================================================
+\section{Shader compilation strategy}
+\label{sec:compile}
+%=============================================================================
+
+\verified{} (implemented) Variants are flat/procedural/compressed (+
+geometry-only trace), selected asynchronously; hot-swapping uses the pipeline
+manager and a persistent device cache. The base procedural variants now define
+\code{OCTREE_NO_LEGACY_PROCEDURAL=1} (legacy \code{Proc3} excluded, Graph
+runtime kept); flat variants define \code{OCTREE_NO_PROCEDURAL_SDF=1} but
+still compile the Graph runtime through \code{SurfaceRuntime.glsl} (only legacy
+\code{Proc3} is excluded). Graph layers/masks no longer force the procedural
+shading variant. The procedural/compressed solid-shade build still uses the
+historical base-field compact GI/continuation approximation and the water-only
+shading build skips live Graph appearance requests, both as explicit
+RADV/Rembrandt ACO compile-budget workarounds (Section~\ref{sec:impl-summary}).
+
+Original proposed compilation strategy and current completion:
+\begin{enumerate}
+\item \textbf{Graph-only generic path.} \verified{} (implemented) The Graph
+  interpreter and its small noise/primitive dependencies are separate from
+  legacy \code{Proc3}; the Graph geometry interpreter is compiled into
+  trace/telemetry variants and the full Graph interpreter into flat
+  shade/water variants through \code{SurfaceRuntime.glsl}. Graph layers, masks,
+  Graph-driven geometry and live Graph additional-material sources work without
+  the procedural variant (except the water-only appearance-skip limitation
+  above). Graph edits only update table buffers.
+\item \textbf{Legacy isolation.} \verified{} (implemented) Legacy \code{Proc3}
+  is excluded by \code{OCTREE_NO_LEGACY_PROCEDURAL=1} in base procedural
+  variants and by \code{OCTREE_NO_PROCEDURAL_SDF} in flat variants; scenes do
+  not pay legacy compile cost. The flat path remains functional while optional
+  specialization is pending or unavailable.
+\item \textbf{Smaller modules and guards.} Keep the existing flat/procedural
+  SPIR-V guards, updating them only with measured sizes and comments. Do not
+  create a variant per graph configuration; generic execution covers data
+  changes. Use asynchronous compilation and persistent cache for the limited
+  legacy/hot variants.
+\item \textbf{Optional specialization.} Perf-sensitive Graph families may
+  later be specialized through the existing pipeline manager (async job,
+  content-addressed cache, warm-cache reuse) with generic fallback. Measure
+  before adding any specialization.
+\end{enumerate}
+
+%=============================================================================
+\section{GPU memory management and synchronization strategy}
+\label{sec:memory}
+%=============================================================================
+
+\verified{} Sidecar buffers are host-visible coherent and shared across all
+frames; updates happen in \code{MyApp::preRenderPass} and UI callbacks with
+no shader-visible barrier and no deferred destruction of replaced buffers in
+the incremental path.
+
+\verified{} (implemented) Page-granular storage: \code{SurfaceEffectStoragePlan}
+uses 256-stack / 1024-layer pages with minimum initial 2 stack pages / 1 layer
+page, grows in whole pages, rejects required counts over the device
+\code{maxStorageBufferRange}, and the default packer limits are 65,536
+stacks/layers (still range-bounded). \code{MaterialManager} validates/packs
+before allocating, allocates every required new buffer before publication on growth,
+zeroes/populates the full new generation, calls \code{deviceWaitIdle()} before
+destroying grown buffers, marks buffers dirty for descriptor refresh (classic,
+descriptor-buffer and scene-view), otherwise writes only changed stack/layer
+runs plus removed-tail zeros, updates active counters, and caches rejected
+revision+content hash while preserving the previous committed generation. It
+exposes capacity/generation/revision/committed/rejected/dirty/active accessors;
+\code{SurfaceEffectStore::readJson()} increments revision and the skip gate
+compares revision and content hash.
+
+\proposed{} remaining synchronization/generation work (not implemented):
+\begin{itemize}
+\item incremental host-visible coherent writes that may overlap in-flight
+  frames still need per-frame copies or an explicit
+  \code{HOST_WRITE -> SHADER_STORAGE_READ} barrier after the wait;
+\item growth retires old buffers after \code{deviceWaitIdle()} rather than
+  after their last GPU fence; there is no double-buffered generation/fence
+  retirement protocol;
+\item explicit cache invalidation revisions for mapping settings and scene
+  bundle loads, and free/retained page compaction, remain future work (the
+  current layer pool is repacked deterministically and changed ranges written).
+\end{itemize}
+
+%=============================================================================
+\section{Performance considerations}
+\label{sec:perf}
+%=============================================================================
+
+\begin{itemize}
+\item Preserve zero-overhead empty-stack fast paths and keep material
+  evaluation strictly post-hit. Geometry-only/shadow/AO/GI paths request zero
+  material channels.
+\item Keep the base-only fast path for unmodified materials in compact GI and
+  continuation; select canonical geometry only when a modifier is active.
+\item Cache mapping per hit per mode; field-safe mapping avoids chart/SDF
+  gradient solvers in every march step. Keep a compact context in hot loops.
+\item Selective material evaluation avoids unused texture fetches and Graph
+  branches; compiled Graph programs eliminate dead nodes and allow property
+  masks to skip realism/tint work.
+\item Do not pre-allocate giant fixed pools; page growth is rare, incremental
+  uploads copy changed ranges, and old generations retire without stalls
+  except rare growth events (which may use a controlled idle/rebuild).
+\item Measure on the Radeon 680M reference: primary/secondary traversal and
+  shading, geometry evaluator cost, material/graph evaluator cost, mapping
+  solver cost, cache hit rate, upload bytes, pipeline compile time/RSS, peak
+  CPU/GPU memory. Compare against the existing \fpath{logs/sdf-surface-effects/bench}
+  baseline and record new logs under \code{logs/unified-surface/}.
+\end{itemize}
+
+%=============================================================================
+\section{Compatibility and migration strategy}
+\label{sec:migration}
+%=============================================================================
+
+The implementation proceeds in seven milestones; no milestone removes legacy
+behaviour until an equivalent path is verified and tested.
+
+\begin{enumerate}
+\item \textbf{Milestone 1 --- Unified geometry.} Introduce the canonical
+  geometry interface and result/field-class metadata; adapt existing field
+  wrappers; verify primary march parity first.
+\item \textbf{Milestone 2 --- Secondary consistency.} Route compact GI and
+  transparent continuation through the canonical geometry evaluator when a
+  modifier is active; unify combined-field normals and ray acceptance;
+  validate primary/secondary image parity on displacement, procedural CSG,
+  snow and geometric effects.
+\item \textbf{Milestone 3 --- Surface mapping.} Add \code{SurfaceMappingContext}
+  and field-safe mapping (world/local/object/triplanar/normal projection),
+  integrate geometry-only traces and geometric surface effects; validate frame
+  stability and LOD.
+\item \textbf{Milestone 4 --- Unified material runtime.} Add the material
+  evaluator interface and property masks; use it for additional-material
+  sources and live Graph/procedural evaluation; keep texture arrays/caches as
+  explicit fallback/acceleration; add invalidation tests.
+\item \textbf{Milestone 5 --- Graph execution.} Separate Graph geometry/full
+  interpreters from legacy \code{Proc3}, add CPU graph compiler optimization
+  passes, make graph layers/masks/graph geometry work without the procedural
+  variant, and keep optional async specialization.
+\item \textbf{Milestone 6 --- Dynamic storage.} Replace fixed capacities with
+  page-granular growth and transactional generation publication; update
+  descriptor propagation and deferred retirement; preserve last valid state.
+\item \textbf{Milestone 7 --- Integration and optimization.} Run CPU/GPU
+  regression and acceptance suites, rerun representative benchmarks, profile
+  bottlenecks, update this report and project documentation, and retain
+  explicit limitations.
+\end{enumerate}
+
+Backward compatibility: existing \code{.scene} V1--V8 bundles, \code{surface_effects.json}
+and preset schemaVersion 1 remain readable; new fields are additive/defaulted.
+The 320-byte \code{Material} record stays unchanged. If the layer record flags
+need extra bits (for example 2-bit coordinate space), packing/readers preserve
+old bit meanings where possible and tests cover old JSON/bundles.
+
+%=============================================================================
+\section{Validation and benchmarking strategy}
+\label{sec:validation}
+%=============================================================================
+
+\paragraph{CPU tests (current).}
+\verified{} \code{tests/surface_effect_test.cpp} now has \textbf{607 checks,
+0 failures}; \code{tests/surface_runtime_test.cpp} has \textbf{13 checks,
+0 failures} (baseline pre-implementation was 593). Current coverage includes:
+\begin{itemize}
+\item Graph mask validation on geometric layers, Graph geometric layers,
+  smooth CSG with primitive or Graph masks, cycle/reference rejection and
+  invalid graph safety;
+\item Graph compiler dependency resolution, dead-node elimination, disabled
+  node/dependency rejection, operand/output remap, deterministic output and
+  malformed/out-of-range output rejection;
+\item dynamic packing above the old 4096 stacks and 1024 layers, storage-page
+  planning/growth and device range rejection, deterministic packing and exact
+  uint/int encodings;
+\item mapping space Object/Triplanar name parsing, validation and two-bit
+  packing; preview/stack/store JSON and content-hash semantics.
+\end{itemize}
+Not yet covered: full canonical geometry flag/result-class unit tests, material
+property-mask/source invalidation tests, and exact transactional failure
+coverage beyond the storage planner.
+
+\paragraph{GPU acceptance and benchmarks (current evidence and remaining
+cases).}
+\verified{} Current evidence is the Maximum-quality startup run of
+\code{lighting-test.vkscene} (exit 0, validation layers, no validation errors,
+\code{logs/vkscene/gpu-lighting-fixed.log/.png}) and the
+\code{sdf-materials.vkscene} run that compiled trace (38.4\,s) / solid shade
+(173.8\,s), selected \code{trace=procedural shade=procedural}, rendered
+multiple frames without validation errors, and hit the 300\,s capture timeout
+(\code{logs/vkscene/gpu-sdf-materials.log}). Still pending, using the headless
+Maximum-quality convention (\code{VULKAN_GRAPHICS_QUALITY=maximum}, self-exit
+\code{VULKAN_BENCH_EXIT_AFTER}, validation scan for errors/VUID/device loss)
+under \code{logs/unified-surface/}:
+\begin{itemize}
+\item full Surface Effects Lab visual parity on geometric Graph masks/layers,
+  additional Graph sources and compact GI/continuation (including the flat
+  solid-shade canonical path vs the procedural solid-shade approved fallback);
+\item Graph layer/mask in a flat-only scene with no procedural shading variant
+  compiled and without shader recompilation on graph edit;
+\item geometry-only legacy mapping/continuation continuity in
+  world/object/triplanar modes;
+\item sidecar growth above initial capacities, rejected pack preserving active
+  generation, descriptor refresh across classic/descriptor-buffer/scene-view
+  paths and host-write synchronization (barrier/fence work is still pending);
+\item performance matrix comparing flat/procedural and unified paths for
+  primary/secondary rays, Graph interpreter, mapping and uploads.
+\end{itemize}
+
+%=============================================================================
+\section{Risks and unresolved technical questions}
+\label{sec:risks}
+%=============================================================================
+
+\begin{itemize}
+\item \textbf{RADV/Rembrandt ACO compile-budget workarounds (current
+  limitation).} The canonical geometry-aware compact branch and full Graph
+  appearance evaluation still trigger RADV/Rembrandt ACO segfaults in specific
+  heavy variants. Current explicit workarounds: the procedural/compressed solid
+  shade returns false from \code{rmIndirectGeometryAware()} (historical
+  base-field compact GI/continuation approximation), the water-only shade skips
+  the live Graph appearance request loop (Graph-backed appearance layers/masks/
+  sources skipped/fail-safe on water secondary hits while Graph geometry
+  intersections and non-Graph Surface Effects still work), and GI + transparent
+  continuation share one static \code{rmMarchIndirectRay()} call site. These
+  limit full compact-trace/water parity until a smaller shared geometry-only
+  compile variant or compiler change removes the crash; do not claim
+  \code{VULKAN_PROCEDURAL_WATER=1} verified (it remains experimental).
+\item \textbf{Compile cost vs unified closure.} Adding canonical geometry to
+  compact paths multiplies inlined call graph copies on RADV. The Graph/legacy
+  split and compiler optimizations must be measured; if the closure remains
+  too large, a dedicated geometry-only compile variant shared by trace and
+  compact paths, or SPIR-V function-control tuning, is required only after
+  evidence.
+\item \textbf{Graph semantics parity.} Legacy \code{Proc3} profiles and authored
+  Graph definitions do not currently validate bit-exact parity. Migration must
+  document whether a material uses its Graph definition or legacy fallback and
+  keep this explicit in the material definition.
+\item \textbf{SDF bound tightness.} Conservative composition of masked effects
+  and smooth CSG can be much looser than the base bound, increasing steps.
+  Bounds must be validated against sampled gradients and profiling; never
+  loosen a bound below a testable derivative bound.
+\item \textbf{Mapping discontinuity.} Normal-projected/object mappings can have
+  seams at axis switches or object transforms. Stable frames and LOD fade need
+  measurement on curved/concave SDFs.
+\item \textbf{Vulkan descriptor growth.} Growing sidecar buffers changes
+  descriptor handles; all classic sets, descriptor-buffer mirrors and
+  scene-view copies must refresh at the same generation. The current
+  descriptor-buffer path is a warm mirror, but future migration must preserve
+  exact ranges.
+\item \textbf{Performance cost of live additional sources.} Live Graph
+  evaluation per material layer can be expensive; property masks, LOD and
+  cached fallbacks must keep the 680M target practical.
+\item \textbf{Resource limits.} \code{maxStorageBufferRange} is at least 128\,MiB in
+  Vulkan 1.3, but device memory pressure and page fragmentation still require
+  explicit caps/errors and retained last-valid state.
+\end{itemize}
+
+%=============================================================================
+\section{Implementation status}
+\label{sec:status}
+%=============================================================================
+
+This report is the architectural reference. Section~\ref{sec:current} and
+Section~\ref{sec:gaps} record verified pre-implementation behaviour. The
+implementation log below is appended as milestones are completed; any item
+that is not implemented or not verified is explicitly marked incomplete.
+
+\paragraph{Initial status (pre-implementation, historical).}
+\verified{} Audit complete. \proposed{} design complete. \verified{} Existing
+acceptance baseline: 593 CPU checks, Maximum-quality lab captures and
+validation-clean logs from the prior Surface Effects task. No source code was
+modified during the audit/report phase.
+
+\paragraph{Implementation log (current, 21 December 2026).}
+\begin{itemize}
+\item \textbf{Milestone 1 --- Unified geometry: implemented.}
+  \code{SurfaceRuntime.glsl} types/helpers; \code{rmEvaluateSurfaceGeometry()}
+  canonical result/field-class/validity closure; \code{rmFieldExLip()} wrapper;
+  geometric Surface Effects and Graph geometry/masks in
+  \code{SurfaceEffectField.glsl}; field-safe \code{SurfaceMappingContext}
+  spaces. Partial: aggregate flags only \code{SURF_GEO_SNOW} inspected,
+  \code{SurfaceEvaluationContext}/\code{SURF_EVAL_*} unused, geometry-only
+  legacy mapping still disabled.
+\item \textbf{Milestone 2 --- Secondary consistency: implemented with RADV
+  limitation.} Compact GI/continuation geometry-aware branch calls canonical
+  \code{rmEvaluateSurfaceGeometry()} with all geometry flags; \code{RaymarchGI}
+  split into \code{RmGiState} helpers and \code{RaymarchShadeBody} uses one
+  static \code{rmMarchIndirectRay()} call site for GI + transparent
+  continuation. Limitation: procedural/compressed solid-shade returns false
+  from \code{rmIndirectGeometryAware()} (historical base-field compact
+  approximation); flat solid shade and traces keep the canonical branch.
+\item \textbf{Milestone 3 --- Surface mapping: partial.} World/Surface/Object/
+  Triplanar field-safe contexts and two-bit packing/JSON/validation are
+  implemented and used by geometry and shading; legacy cached chart SDF and
+  legacy/procedural texture displacement point mapping remain disabled in
+  geometry-only trace/telemetry.
+\item \textbf{Milestone 4 --- Material runtime: partial.} Additional Graph
+  sources, per-request property masks for additional-source sampling, single
+  Graph call site request queue, no recursive source stacks; base PBR still in
+  \code{MaterialMixSample.glsl} with no centralized property-mask short-circuit
+  or cache-invalidation key.
+\item \textbf{Milestone 5 --- Graph execution: implemented with limits.}
+  \code{ProceduralSdfGraphCompiler} validation/DCE/compaction/deterministic pack
+  used by \code{LabGpuPack}; Graph runtime compiled in flat/geometry-only via
+  \code{SurfaceRuntime}; Graph layers/masks no longer request procedural
+  shading; legacy \code{Proc3} excluded via \code{OCTREE_NO_LEGACY_PROCEDURAL};
+  no constant folding/specialization; water-only appearance skip workaround.
+\item \textbf{Milestone 6 --- Dynamic storage: implemented with remaining
+  sync gap.} \code{SurfaceEffectStoragePlan} page growth/range rejection and
+  transactional \code{MaterialManager} publication (required new buffers allocated
+  before publication, \code{deviceWaitIdle()} on growth, changed-range/tail
+  writes, revision+hash gate, rejected cache, dirty/generation/counters);
+  incremental writes still lack explicit \code{HOST_WRITE ->
+  SHADER_STORAGE_READ} barrier and fence-based double-generation retirement.
+\item \textbf{Milestone 7 --- Integration and verification: partial.} CPU
+  contract tests pass (607 + 13 checks); Maximum startup and procedural
+  trace/shade compilation/rendering verified (see GPU evidence above; light
+  scene exit 0 with validation, \code{sdf-materials} compiled and rendered
+  until the 300\,s capture timeout); no full Surface Effects Lab parity
+  benchmark/validation of every mode is claimed. Documentation updated in the
+  same change.
+\end{itemize}
+
+\end{document}

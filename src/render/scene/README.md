@@ -10,8 +10,8 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 |---|---|
 | `Renderer.hpp` | Lifecycle interface for renderers: `cleanup(VulkanApp*)` and `setCmdState(CommandBufferState*)`. |
 | `RendererUtils.hpp`, `.cpp` | Fullscreen pipeline builder (builds a canonical `GraphicsPipelineDesc`, shares shader modules/layouts and deduplicates through `PipelineManager`), layout transitions, dynamic-rendering scope helpers and blade constants; `.cpp` holds `BarrierStats::endFrameReport` and `createImage2DWithVma` (kept out of the header so VMA stays out of renderer include fan-out). |
-| `SceneRenderer.hpp`, `.cpp` | Scene orchestrator: staged init (`beginInit`/`pollInit`/`finishInit`), layer state, chunk drain/publish, descriptor sets (including the material-mixing upload manager wiring, set-0 bindings 42–44 surface-mapping buffers via `setSurfaceMappingBuffers`, binding 45 procedural profile table via `setProceduralMaterialBuffer` and binding 46 lab composition table via `setProceduralLabBuffer`) and sub-renderer ownership. |
-| `SceneDescriptorLayout.hpp`, `.cpp` | Builds the set-0 scene layout and per-frame/static sets (frame UBO, texture arrays, materials, sky, water, wind field, hierarchical material-mixing noise + tables, surface-mapping tables 42–44 and procedural profile table 45); optional descriptor-buffer query layout. |
+| `SceneRenderer.hpp`, `.cpp` | Scene orchestrator: staged init (`beginInit`/`pollInit`/`finishInit`), layer state, chunk drain/publish, descriptor sets (including the material-mixing upload manager wiring, set-0 bindings 42–44 surface-mapping buffers via `setSurfaceMappingBuffers`, binding 45 procedural profile table via `setProceduralMaterialBuffer`, binding 46 lab composition table via `setProceduralLabBuffer`, and bindings 47/48 Surface Effects sidecar buffers supplied by `MaterialManager`) and sub-renderer ownership. |
+| `SceneDescriptorLayout.hpp`, `.cpp` | Builds the set-0 scene layout and per-frame/static sets (frame UBO, texture arrays, materials, sky, water, wind field, hierarchical material-mixing noise + tables, surface-mapping tables 42–44, procedural profile table 45, lab composition table 46 and Surface Effects sidecar buffers 47/48); optional descriptor-buffer query layout. |
 | `SceneLayerState.hpp`, `.cpp` | Per-layer chunk map, deferred-delete map, recursive mutex and generation `ThreadPool`. |
 | `SceneQueues.hpp` | Assigns scene roles (vegetation, SDF, bbox, brush, solid, sky) to parallel graphics queues. |
 | `ChunkManager.hpp`, `ChunkState.hpp` | Chunk rebuild state machine (Clean -> Queued -> BuildingCPU -> UploadingGPU -> ReadyToSwap) with coalescing. |
@@ -22,12 +22,12 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 | `DescriptorAllocator.hpp` | Layout/pool/set creation helper that registers objects with the resource manager. |
 | `DescriptorBuffer.hpp`, `DescriptorBufferHelper.hpp` | Non-owning host-visible descriptor-buffer view and `vkGetDescriptorEXT` write helpers. |
 | `DescriptorWriter.hpp` | Fluent batched `vkUpdateDescriptorSets` writer with stable descriptor-info storage. |
-| `Set0DescriptorBuffers.hpp` | Three per-frame host-visible set-0 descriptor buffers, addresses and binding offsets. |
+| `Set0DescriptorBuffers.hpp` | Three per-frame host-visible set-0 descriptor buffers, addresses and binding offsets (`kMaxBinding = 48`). |
 | `FullscreenPipelineOpts.hpp` | Fill/cull/depth/blend/format options for `RendererUtils::buildFullscreenPipeline`. |
 | `SlotAllocator.hpp` | Stable, non-compacting draw-entry slots for the indirect renderer. |
 | `PackedSpaceAllocator.hpp` | Best-fit free-space allocator for the shared vertex/index element pools. |
 | `PendingDeleteEntry.hpp` | Deferred mesh-slot free aged out after `MAX_FRAMES_IN_FLIGHT` frames. |
-| `StaticTextureSignature.hpp` | Sampler/view/buffer/version snapshot (including the binding 14–18 mixing sources, bindings 42–44 mapping buffers, binding 45 procedural profile table and binding 46 lab composition table) used to skip redundant set-0 descriptor refreshes. |
+| `StaticTextureSignature.hpp` | Sampler/view/buffer/version snapshot (including the binding 14–18 mixing sources, bindings 42–44 mapping buffers, binding 45 procedural profile table, binding 46 lab composition table and bindings 47/48 Surface Effects sidecar buffers) used to skip redundant set-0 descriptor refreshes. |
 | [`brush/`](brush/README.md) | SDF brush preview pass and its params set. |
 | [`debug/`](debug/README.md) | Wireframe bounding-box and SDF-sign cube overlays. |
 | [`indirect/`](indirect/README.md) | Slotted packed-pool mesh renderer, GPU culling and upload integration. |
@@ -125,6 +125,11 @@ The main scene set is a fixed layout (no descriptor arrays). Bound resources:
 | 29 | Equirectangular all-sky photograph |
 | 30, 31, 32 | Lunar albedo, normal and packed surface maps |
 | 33 | GPU IFS aurora density: 256x256 RGBA32F 3-layer 2D array, sampled at `GENERAL` layout (written in place by the resolve compute pass) |
+| 42, 43, 44 | Surface-mapping data, grid and stats SSBOs (`SurfaceMappingManager`) |
+| 45 | Procedural material profile table (`ProceduralMaterialGenerator`) |
+| 46 | Procedural Texture Lab composition/graph table |
+| 47 | `SurfaceEffectStackGpu[]` per-material Surface Effects directory (`MaterialManager`) |
+| 48 | `SurfaceEffectLayerGpu[]` flat Surface Effects layer pool (`MaterialManager`) |
 
 Binding 11 stays a deliberate hole (the retired 360° environment cubemap), which
 is why the mixing tables were appended at 14–17 instead of inserted: every

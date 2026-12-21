@@ -23,7 +23,8 @@ flag:
 ./bin/server --generate
 
 # Hand over to bin/app (the full Vulkan engine) and serve /render + JSON:
-./bin/server --vulkan --port 8090 [--scene scenes/foo.scene] [--generate]
+./bin/server --vulkan --port 8090 [--scene assets/scenes/main.vkscene] [--generate]
+./bin/server --scene assets/scenes/lighting-test.vkscene --export-glb out.glb
 ```
 
 `--vulkan` is a thin `execv` handover to `bin/app --serve=<port> --headless
@@ -57,7 +58,7 @@ VULKAN_HIDE_WINDOW=1 VULKAN_HIDE_UI=1 VULKAN_SERVE=1 \
 scene to avoid an empty world:
 
 ```bash
-./app --serve --headless --local --scene scenes/my-world.scene
+./app --serve --headless --local --scene assets/scenes/main.vkscene
 # or the procedural demo scenes:
 VULKAN_MAIN_SCENE=1 ./app --serve --headless --local
 VULKAN_TEST_SCENE=1 ./app --serve --headless --local
@@ -158,10 +159,10 @@ hundreds of units above the terrain looking down.
 | `scene.types` | — | registered procedural types (`main`, `open-world`, `dynamic-materials`, `test`, `music`, …) |
 | `scene.switch` | `index` | deferred tab switch |
 | `scene.close` | `index` | closes a tab (never the last one) |
-| `scene.load` | `path` | loads a `.scene` file (V5 restores its scene-owned lights and complete weather document); content builds asynchronously |
+| `scene.load` | `path` | loads a `.vkscene` scene document (validated recipe: builder `sceneType`, camera, lights, layer declarations, configuration/objects) through its builder, or a legacy binary `.scene` bundle (V5 restores its scene-owned lights/weather, V7 compression, V8 surface-effect store); content builds asynchronously |
 | `scene.generate` | `type`, optional `shape`, `keepCamera`, optional `text` | regenerates the active tab; `text` (`character`, `font`/`fontPath`, `height`, `width`, `depth`) configures TestShape::Text |
 | `scene.new` | `type`, optional `shape`, optional `text` | opens a new tab; `text` as above |
-| `scene.save` | `path` | saves the active local scene, including its own light collection and complete weather document |
+| `scene.save` | `path` | saves the active local scene as an editable V8 binary `.scene` bundle, including its own light collection, complete weather document, compression config and app SurfaceEffectStore document (legacy V7/older bundles load with empty effect stacks); if `path` ends in `.vkscene`, saves the tab's validated scene document recipe instead (recipes carry no octree snapshots; the built-in library lives in `assets/scenes/`). |
 
 For `type:"test"`, `shape` is the `TestShape` index (the `Text` entry is the
 last one). The optional `text` object selects that single glyph:

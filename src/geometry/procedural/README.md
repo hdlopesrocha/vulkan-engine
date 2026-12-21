@@ -12,7 +12,7 @@ Lab state (`lab/`). No Vulkan calls live here; GPU dispatch lives in
 
 | Path | Contents |
 |---|---|
-| `ProceduralSdfGraph*`, `ProceduralSdfNodeOp*`, `ProceduralSdfGraphValidation*` | Graph model, node operator definitions and validation. |
+| `ProceduralSdfGraph*`, `ProceduralSdfNodeOp*`, `ProceduralSdfGraphValidation*`, `ProceduralSdfGraphCompiler*` | Graph model, node operator definitions and validation, plus the CPU compiler (`compileProceduralSdfGraphProgram()`): validation, backward dependency pruning of dead/disabled nodes, node/input/output compaction and deterministic packing into `ProceduralSdfGraphGpu` (`ProceduralSdfGraphCompileStats`). Used by `lab/LabGpuPack.cpp` for definition and entry graphs with raw-pack fallback; no constant folding or shader specialization. |
 | `ProceduralTextureCatalog*`, `ProceduralTextureFamily*`, `ProceduralTextureQuality*`, `ProceduralTextureSource*` | Texture-pack catalogue, families, quality tiers, reference maps and source metrics. |
 | `ProceduralTextureStudio*`, `ProceduralCompositionTechnique*` | Authored studio definitions/catalogue and composition techniques. |
 | `ProceduralTextureSettings*`, `ProceduralSdfBounds*`, `ProceduralSdfGraphGpuPack*` | Packed settings, bounds helpers and deterministic GPU packing. |

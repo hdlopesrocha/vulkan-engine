@@ -252,7 +252,7 @@ OUT = $(OUT_DIR)/app
 # and linking against Vulkan). The src/world/scenes/ folder mixes Vulkan-free documents
 # (Scene/LocalScene/RemoteScene, material table) with app-only managers; only
 # the latter are filtered here.
-SERVER_OBJS := $(filter-out $(OBJ_DIR)/src/app/%.o $(OBJ_DIR)/src/render/%.o $(OBJ_DIR)/src/ui/%.o $(OBJ_DIR)/src/geometry/procedural/lab/%.o,$(OBJS))
+SERVER_OBJS := $(filter-out $(OBJ_DIR)/src/app/%.o $(OBJ_DIR)/src/render/%.o $(OBJ_DIR)/src/ui/%.o $(OBJ_DIR)/src/geometry/procedural/lab/%.o,$(OBJS)) $(OBJ_DIR)/src/geometry/procedural/lab/LabShape.o
 
 # Server-specific link flags: now include glfw and vulkan libs for ImGui backends
 SERVER_LIBS := $(LIBS)
@@ -353,6 +353,22 @@ $(OUT_DIR)/shaders/renderer/vegetation/ImpostorCapture.vert.spv: shaders/rendere
 $(OUT_DIR)/shaders/renderer/sdf/SdfRendererSurface.frag.spv: shaders/renderer/sdf/SdfRenderer.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/sdf/SdfRenderer.frag,$@,-DSDF_VARIANT=1,--D SDF_VARIANT=1,)
 
+# Base ("procedural") octree variants compile the Graph runtime but exclude the
+# legacy Proc3 recipe evaluator (OCTREE_NO_LEGACY_PROCEDURAL). The legacy
+# fallback source remains available when that macro is omitted; standard
+# scenes and Surface Effects Graph layers/masks only need the compact generic
+# Graph interpreter, avoiding the multi-minute Proc3 cold-compile closure.
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTrace.frag.spv: shaders/renderer/octree/OctreeRaymarchTrace.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShade.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetry.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTelemetry.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchVirtualTrace.frag.spv: shaders/renderer/octree/OctreeRaymarchVirtualTrace.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchVirtualTrace.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
+
 # Flat octree SDF raymarch variants: OCTREE_NO_PROCEDURAL_SDF compiles out the
 # live 3D procedural evaluator (ProceduralMaterialScene/ProceduralMaterial3D)
 # and every d.procedural/proc3* branch. Loaded-only frames bind these hot,
@@ -384,13 +400,13 @@ $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeCompressedFlat.frag.s
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryCompressedFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTelemetry.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_SDF_COMPRESSION=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_SDF_COMPRESSION=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchTrace.frag $(SHADER_INCLUDES)
-	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_SDF_COMPRESSION=1,--D OCTREE_SDF_COMPRESSION=1,)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_SDF_COMPRESSION=1 -DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_SDF_COMPRESSION=1 --D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
-	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_SDF_COMPRESSION=1,--D OCTREE_SDF_COMPRESSION=1,)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_SDF_COMPRESSION=1 -DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_SDF_COMPRESSION=1 --D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
-	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_SDF_COMPRESSION=1,--D OCTREE_SDF_COMPRESSION=1,)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_SDF_COMPRESSION=1 -DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_SDF_COMPRESSION=1 --D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)
-	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTelemetry.frag,$@,-DOCTREE_SDF_COMPRESSION=1,--D OCTREE_SDF_COMPRESSION=1,)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTelemetry.frag,$@,-DOCTREE_SDF_COMPRESSION=1 -DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_SDF_COMPRESSION=1 --D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 
 
 # Recursively create all object directories needed for all sources
@@ -445,7 +461,7 @@ runtime-resources:
 	@echo "Copying runtime resources to $(OUT_DIR)/"
 	@mkdir -p $(OUT_DIR)/shaders $(OUT_DIR)/assets $(OUT_DIR)/assets/videos
 	@if [ -d src/server/web/dist ]; then mkdir -p $(OUT_DIR)/web && cp -a src/server/web/dist/. $(OUT_DIR)/web/ || true; fi
-	@for d in models fonts osm svg textures; do \
+	@for d in models fonts osm svg textures scenes branding; do \
 		if [ -d assets/$$d ]; then cp -a assets/$$d $(OUT_DIR)/assets/ || true; fi; \
 	done
 	@if [ -f assets/README.md ]; then cp -a assets/README.md $(OUT_DIR)/assets/ || true; fi

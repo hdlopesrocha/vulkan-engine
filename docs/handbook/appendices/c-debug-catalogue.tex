@@ -5,7 +5,7 @@ The canonical debug view table is \fpath{src/render/gpu/includes/debug/DebugMode
 the \code{DebugMode} enum and \code{kDebugModeNames[]} array must stay in
 exact order and value with \fpath{shaders/includes/DebugModes.glsl}. A
 \code{static_assert} enforces that the name array length equals
-\code{DebugMode::Count}; the current count is 148, IDs 0--147.
+\code{DebugMode::Count}; the current count is 168, IDs 0--167.
 \code{debugModeFromInt(value)} returns \code{None} for out-of-range values,
 and \code{isVirtualSdfDebugMode(value)} tests the SVSO range 138--147. New
 views are appended at the end so saved numeric selections remain stable.
@@ -34,6 +34,7 @@ IDs & Range & Producer and routing \\
 129--133 & Procedural Texture Lab previews & Lab shading evaluator debug views mapped by the Lab preview toolbar (see the preview map below). \\
 134--137 & unified ray transport & Optional transport instrumentation: 134, 135 and 137 are produced by the split octree shading body (and omitted from trace/telemetry via \code{OCTREE_NO_TRANSPORT_DEBUG}); 136 is produced by the post-process composite. Instrumentation counters update only while the view is active. \\
 138--147 & experimental SVSO & Separate virtual trace pipeline (\code{OctreeRaymarchVirtualTrace.frag}, 104-byte push constants, private set-3 cache/stats bindings) plus the tiny \code{OctreeRaymarchVirtualDebug.frag} passthrough; full-screen including misses; normal solid/water shading is bypassed. \\
+148--167 & Surface Effects diagnostics & Split solid/water shading body (\code{SolidSurface.glsl}) reads Surface Effects evaluation counters and composed channels; geometric/combined-field views are hit-record proxies from the resolved primary hit plus the shared field bounds (not extra marches). No existing ID changed. \\
 \bottomrule
 \end{longtable}
 
@@ -46,10 +47,10 @@ or ``RT'' are kept because they are stable display strings; the live renderer
 uses SDF shadow/visibility paths, not hardware ray tracing or shadow maps.
 \end{keyidea}
 
-\section{Complete table, IDs 0--147}
+\section{Complete table, IDs 0--167}
 
 \begin{longtable}{@{}L{0.75cm}L{4.15cm}L{9.15cm}@{}}
-\caption{All 148 debug views in canonical order. Names are the exact
+\caption{All 168 debug views in canonical order. Names are the exact
 \code{kDebugModeNames} strings; the right column states what the view shows
 and its pipeline route when it differs from the default shading dispatch.}
 \label{tab:debug-catalogue}\\
@@ -224,7 +225,28 @@ ID & Exact name & Meaning and routing notes \\
 144 & \code{Virtual SDF Cache Misses} & Virtual trace: shared cache misses. \\
 145 & \code{Virtual SDF Cache Collisions} & Virtual trace: cache collisions or rejected publications. \\
 146 & \code{Virtual SDF Fallback Regions} & Virtual trace: unresolved leaves or budget exhaustion using exact-march fallback. \\
-147 & \code{Virtual SDF Bounds Unavailable} & Virtual trace: invalid/unsupported conservative bounds or material-boundary leaves. \\
+147 & \code{Virtual SDF Bounds Unavailable} & Virtual trace: invalid/unsupported conservative bounds or material-boundary leaves. \\[1pt]
+\multicolumn{3}{@{}l}{\textbf{Surface Effects System diagnostics (148--167)}} \\
+148 & \code{Surface Effect Stack Overview} & Split shading: active layers (R), evaluated layers (G), geometric displacement bound present (B). \\
+149 & \code{Surface Effect Layer Mask} & Last evaluated layer coverage/mask output (grayscale). \\
+150 & \code{Surface Effect Raw Mask Distance} & Raw signed mask distance remapped around 0.5 (R/G/B). \\
+151 & \code{Surface Effect Coverage} & Final combined effect coverage after mask and pattern. \\
+152 & \code{Surface Effect Scratch Field} & Scratch pattern coverage. \\
+153 & \code{Surface Effect Erosion Field} & Erosion pattern coverage. \\
+154 & \code{Surface Effect Crack Field} & Crack pattern coverage. \\
+155 & \code{Surface Effect Polish Mask} & Polish mask coverage. \\
+156 & \code{Surface Effect Additional Material} & Additional material/layer albedo contribution weighted by coverage. \\
+157 & \code{Surface Effect Composed Albedo} & Composed albedo after all append/layer channels (unlit). \\
+158 & \code{Surface Effect Composed Normal} & Composed world normal packed to RGB. \\
+159 & \code{Surface Effect Composed Roughness} & Composed roughness value (grayscale). \\
+160 & \code{Surface Effect Composed Height} & Composed visual height/bump amplitude around 0.5. \\
+161 & \code{Surface Effect Composed AO} & Combined material and SDF ambient occlusion. \\
+162 & \code{Surface Effect LOD Filtering} & Evaluated/active layer ratio (R), last coverage (G), active layer count heat (B). \\
+163 & \code{Surface Effect Geometric Displacement} & Hit displacement bound heat (R), geometry-active flag (G), shadow bias (B). \\
+164 & \code{Surface Effect Combined Field} & Combined-field proxy: displacement bound heat (R), SDF AO (G), inverse AO (B). \\
+165 & \code{Surface Effect Lipschitz Bound} & Lipschitz/bias proxy from the accepted hit record and SDF AO. \\
+166 & \code{Surface Effect Clearance} & Clearance/bias proxy from the accepted hit record and SDF AO. \\
+167 & \code{Surface Effect Ray Consistency} & Evaluated layer ratio (R), geometry-active flag (G), SDF AO (B) for primary/secondary consistency checks. \\
 \bottomrule
 \end{longtable}
 

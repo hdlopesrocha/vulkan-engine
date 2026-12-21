@@ -18,10 +18,11 @@ edited value changed.
 |---|---|
 | `ColumnSection.hpp` | Column layout section fed to `LayoutSections`: `kColumnWidth` and the `draw`/`width` pair. |
 | `ColumnLayout.hpp` | Multi-column panel layout: `BeginColumnWindow`, separators, labelled fields/sliders/colour rows and `LayoutSections`. |
-| `FilePicker.hpp/.cpp` | Popup file picker with extension filter, directory navigation, bookmarks, save mode and an optional header line. |
+| `FilePicker.hpp/.cpp` | Popup file picker with primary and compatible extension filters, directory navigation, bookmarks, save mode and an optional header line. |
 | `PaginatedTexturePicker.hpp/.cpp` | Page-limited (3 rows by default) texture grid spanning the available width, with page navigation and optional item labels. |
 | `MaterialEditor.hpp` | Shared `MaterialProperties` editor (material kind, Angular origin, blend mode, video slot); used by the Textures, Mixer and Video panels. |
 | `SecondarySdfControls.hpp` | Shared sphere/cone/cylinder geometry and blend controls for the secondary-SDF pattern used by brushes and materials. |
+| `SurfaceEffectStackEditor.hpp` | Reusable layer-stack editor for one material's `SurfaceEffectStack`: preset browser (20 built-in + save/load/remove user presets under `surface_presets/`), preview controls (bypass, disable geometry, mask-only, selected-layer-only), ordered layer list (enable/type badge/reorder/duplicate/delete/intensity), and inspector for General/SDF Mask/Material & Graph/Channels/Geometry/LOD sections. Returns whether the stack changed. |
 | ~~`PerlinMixControls.hpp`~~ | Moved to [`../mixer/components/`](../mixer/components/README.md). |
 | ~~`VoronoiMixControls.hpp`~~ | Moved to [`../mixer/components/`](../mixer/components/README.md). |
 | ~~`BumpMixControls.hpp`~~ | Moved to [`../mixer/components/`](../mixer/components/README.md). |

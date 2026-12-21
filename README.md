@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/branding/logo.png" width="240" alt="Vulkan Engine logo">
+</p>
+
 # Vulkan Engine
 
 ![Screenshot](screenshot.png)
@@ -28,11 +32,15 @@ subtraction; see
   LOD-locked SDF sun shadows, no shadow maps, and a split trace/shade path.
 - **Adaptive SDF octree compression** — modular per-scene compression subsystem under `src/geometry/octree/compression/`: exact recursive structural DAG deduplication, descriptor-bucketed Symbol Dictionary with geometry reuse, local Fourier/DCT, progressive 3D Haar wavelet, adaptive-rank low-rank SVD, progressive base+residual layers, rate-distortion Hybrid selection with error limits and minimum savings, screen-space LOD/hysteresis, Copy-on-Write/incremental editing, validated `SDFCMP01` serialization, scene bundle V7 and Blender sidecar v2 export/import; the original octree/raymarch path remains the exact fallback (GPU compressed table/shader library experimental/partial; see [docs/advanced_sdf_compression.tex](docs/advanced_sdf_compression.tex) and [docs/specs/sdf_compression.md](docs/specs/sdf_compression.md)).
 - **Procedural SDF Texture Studio (Procedural Texture Lab scene)** — a GPU-only graph studio for all 113 texture packs: individual SDF graphs built from 57 reusable nodes (domain/instancing, primitives, periodic noise, material-aware CSG, multi-scale displacement, weathering/cracks/moss/puddles/rust/corrosion/inclusions/manufacturing defects/lava/mineral realism), per-node material slots, reference-map/metric/quality/validation metadata, node/material editing with live validation, graph reuse, composition of up to 8 independent instances, GPU previews, studio lighting, versioned v3 presets with biome-region/graph persistence, a default front-on Plane test shape with left→right rock/sand/water biome bands and live table uploads without octree rebuilds; see [docs/specs/procedural_sdf_studio.md](docs/specs/procedural_sdf_studio.md) and [docs/specs/procedural_texture_lab.md](docs/specs/procedural_texture_lab.md).
-- **Procedural and real-world worlds** — Main, Open World (per-tab selectable
+- **Procedural and real-world worlds** — all built-in scene definitions are
+  deterministic `.vkscene` scene documents in `assets/scenes/` (validated,
+  portable recipes with builder configuration, presentation, camera, lights and
+  layer declarations; see [docs/specs/scene-document.md](docs/specs/scene-document.md)).
+  Main, Open World (per-tab selectable
   Classic fBM or Fibonacci Curves terrain via the Open World-only Terrain
   panel), Dynamic Materials (Classic fBM), Lisbon, Madeira, Desert, Test Shape,
-  Music, Lighting, Realism, Surface Mapping, SDF Materials and Procedural
-  Texture Lab scenes with heightfield terrain, monument/bridge SDFs, GPU droplets, trees, desert plants and grass; Lisbon
+  Music, Lighting, Realism, Surface Mapping, SDF Materials, Surface Effects
+  Lab and Procedural Texture Lab scenes with heightfield terrain, monument/bridge SDFs, GPU droplets, trees, desert plants and grass; Lisbon
   samples a wide
   multi-tile EU-DEM satellite DEM at 125 m, places a scene-local biome forest
   inside the mapped OSM woodland and includes Cristo Rei, the Ponte 25 de
@@ -92,6 +100,17 @@ subtraction; see
   authored variations per family (Grass, Rock, Soil, Sand, Mud, Forest Floor,
   Moss, Gravel, Leaves, Snow, Paving, ...) in two GPU-evaluated noise levels,
   and the same mix drives the grass and tree density of the terrain under them.
+- **GPU SDF Surface Effects System** — per-material ordered stacks of post-hit
+  appearance layers (scratches, erosion, cracks, rust, dirt, moss, wet film,
+  paint wear, Graph and additional-material sources, with SDF masks and
+  per-channel PBR blends) and geometric SDF layers (signed displacement and
+  smooth CSG) evaluated GPU-only through set-0 sidecar bindings 47/48. Appearance
+  layers never affect geometry or ray depth; geometric layers join the shared
+  combined field used by primary rays, shadows, AO, water lobes, GI and
+  transparent continuation. Includes 20 presets, a reusable stack editor, the
+  `surface-effects-lab` scene, debug views 148--167, JSON persistence and
+  `.scene` V8 bundles; see [docs/specs/surface_effects.md](docs/specs/surface_effects.md)
+  and [docs/sdf_surface_effects_and_raymarch.tex](docs/sdf_surface_effects_and_raymarch.tex).
 - **GPU procedural 3D SDF materials for every texture** — every procedural
   material is a true four-component volumetric SDF composition (primary,
   secondary, joint/crevice, accent/moss/rust) unioned/carved with the terrain
@@ -222,6 +241,7 @@ top-level API index are in [API.md](API.md); project specifications live under
 | Historical performance, RenderDoc and dead-code reports | [docs/reports/README.md](docs/reports/README.md) · [report template](docs/reports/performance.md#template-for-a-performance-report) |
 | Scene-owned lighting and weather | [docs/specs/scene-lighting.md](docs/specs/scene-lighting.md) |
 | Moon rendering, Moon Illusion and Moonlight | [docs/specs/celestial-sky.md](docs/specs/celestial-sky.md), [handbook ch. 19](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) |
+| GPU SDF Surface Effects System | [docs/specs/surface_effects.md](docs/specs/surface_effects.md), [report](docs/sdf_surface_effects_and_raymarch.tex), [handbook ch. 16](docs/handbook/chapters/materials/16-material-mixing-and-shading.tex) |
 | Surface texture mapping algorithms and diagnostics | [docs/specs/surface_texture_mapping.md](docs/specs/surface_texture_mapping.md), [handbook ch. 15](docs/handbook/chapters/materials/15-surface-mapping.tex) |
 | Vulkan setup, frame loop, synchronization | [src/render/README.md](src/render/README.md), [handbook ch. 5](docs/handbook/chapters/runtime/05-vulkan-runtime.tex) |
 | Unified pipeline management, cache and diagnostics | [src/render/gpu/pipeline/README.md](src/render/gpu/pipeline/README.md), [handbook ch. 6](docs/handbook/chapters/runtime/06-pipeline-management.tex) |
@@ -241,6 +261,7 @@ top-level API index are in [API.md](API.md); project specifications live under
 | GPU services (video decode, impostors, topology compute, particles, noise) | [src/render/README.md](src/render/README.md), [src/render/gpu/resources/README.md](src/render/gpu/resources/README.md), [src/render/passes/README.md](src/render/passes/README.md) |
 | Application controllers and profiling | [src/app/README.md](src/app/README.md) |
 | Scene tabs, loaders and document model | [src/world/scenes/README.md](src/world/scenes/README.md), [src/app/scenes/README.md](src/app/scenes/README.md) |
+| `.vkscene` scene document format and built-in library | [docs/specs/scene-document.md](docs/specs/scene-document.md), [assets/scenes/README.md](assets/scenes/README.md), [src/world/scenes/document/README.md](src/world/scenes/document/README.md) |
 | Open World terrain generators (Classic fBM / Fibonacci Curves) | [docs/specs/open_world_terrain.md](docs/specs/open_world_terrain.md), [docs/reports/open_world_fibonacci_terrain.tex](docs/reports/open_world_fibonacci_terrain.tex), [src/world/terrain/README.md](src/world/terrain/README.md) |
 | Desert plant system and biome | [docs/specs/plants.md](docs/specs/plants.md), [src/world/plants/README.md](src/world/plants/README.md) |
 | Hierarchical material mixing and vegetation rules | [src/geometry/materials/README.md](src/geometry/materials/README.md), [src/world/vegetation/README.md](src/world/vegetation/README.md), [docs/specs/material_mixing.md](docs/specs/material_mixing.md) |

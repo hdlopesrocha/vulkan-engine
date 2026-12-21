@@ -138,11 +138,15 @@ temporary set and swaps it in only on success.
 ```cpp
 void applySceneLightPreset(lighting::LightCollection& lights,
                            const std::string& typeId);
+void applySceneLightPreset(lighting::LightCollection& lights,
+                           const SceneDocument& document);
 ```
 
-Replaces (never appends to) the collection with the authored preset for a
-registered scene type. Called on tab creation and scene-type changes; an
-in-place regeneration of the same type keeps the user's edited lights.
+Replaces (never appends to) the collection with the lights authored in the
+scene's `.vkscene` document (the `typeId` overload resolves the built-in
+document library). Called on tab creation, scene-type changes and `.vkscene`
+file loads; an in-place regeneration of the same type keeps the user's edited
+lights.
 
 ### `fillLightingUniform` (`src/render/gpu/ubo/LightingUpload.hpp`)
 

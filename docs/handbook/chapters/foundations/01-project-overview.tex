@@ -55,6 +55,7 @@ Shared Virtual SDF Octree (SVSO) & \statusExperimental & \fpath{shaders/includes
 Procedural 3D materials (113 profiles) & \statusCurrent & \fpath{shaders/includes/procedural/}, \fpath{services/ProceduralMaterialGenerator.*}, \fpath{services/ProceduralSdfBounds.*} \\
 Procedural SDF graph studio and Texture Lab & \statusCurrent & \fpath{shaders/includes/procedural/ProceduralSdfGraph.glsl}, \fpath{app/ProceduralTextureLabGpu.*}, \fpath{src/ui/widgets/} \\
 Surface texture mapping (3 algorithms) & \statusCurrent & \fpath{src/geometry/mapping/}, \fpath{shaders/includes/SurfaceMapping.glsl} \\
+GPU SDF Surface Effects stacks & \statusCurrent & \fpath{src/geometry/materials/SurfaceEffect*}, \fpath{shaders/includes/surfaceeffects/}, \fpath{shaders/includes/octree/SurfaceEffectField.glsl}, \fpath{src/ui/widgets/components/SurfaceEffectStackEditor.hpp} \\
 Hierarchical terrain material mixing & \statusCurrent & \fpath{src/geometry/materials/}, \fpath{vulkan/resources/MaterialMixManager.*}, \fpath{shaders/includes/solid/MaterialMix*.glsl} \\
 SDF primitive/composite library and text-to-SDF & \statusCurrent & \fpath{src/geometry/sdf/}, \fpath{src/geometry/text/} \\
 Octree build, LOD and offline Surface Nets export & \statusCurrent & \fpath{src/geometry/octree/}, \fpath{utils/BlenderExport.*}, \fpath{models/BlenderExport.*} \\
@@ -162,6 +163,7 @@ Scene id & Short name & Purpose \\
 \code{surface-mapping} & Surface Mapping & Dedicated A--E shapes/materials comparing Triplanar, SDF Surface-Following and Geodesic Splines. \\
 \code{sdf-materials} & SDF Materials & Material pad test scene for procedural 3D materials, brick/snow/realism checks. \\
 \code{realism} & Realism & Visual-realism validation scene (shoreline, foam, snow, masonry, foliage). \\
+\code{surface-effects-lab} & Surface Effects Lab & Dedicated 33-slot material showcase (appearance, multi-layer, extra material/Graph, geometric SDF, secondary rays) with two boards and a floor. \\
 \code{procedural-texture-lab} & Texture Lab & Independent lab document with GPU composition graph studio, previews and lighting. \\
 \bottomrule
 \end{longtable}

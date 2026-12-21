@@ -6,7 +6,7 @@ the 13 families). Each family keeps a thin dispatcher
 (`p`, `q`, `wq`, `seed`, `fam`, `sub`, `rows`, `aspect`, `jw`, `bevel`,
 `erosion`, `erg`) and scope-includes the matching subtype file directly in the
 family branch, so there is zero function-call/context overhead and the octree
-trace SPIR-V stays within its 612,000 B budget.
+trace SPIR-V stays within its 740,000 B budget.
 
 Subtype files hold that material's subtype-specific recipe logic, tuning
 constants or dispatch flags. Families with a shared structural algorithm keep

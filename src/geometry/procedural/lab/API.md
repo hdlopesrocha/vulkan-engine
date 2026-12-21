@@ -28,7 +28,7 @@ All lab types live in the global namespace and are Vulkan-free.
 - `const char* labPreviewModeName(LabPreviewMode)`
 
 ### `LabDistributionSettings` (`LabDistributionSettings.hpp`)
-Fields: `LabNoiseAlgorithm noiseAlgorithm`, `LabDistributionStyle style`, `float noiseScale`, `float frequency`, `int octaves`, `float persistence`, `float domainWarp`, `float cellJitter`, `float contrast`, `float transitionSoftness`, `uint32_t seed`, `float backgroundCoverage`, `glm::vec3 backgroundColor`, `float backgroundRoughness`, `float backgroundMetallic`, `uint32_t maxActiveMaterials`. `inline constexpr uint32_t kLabMaxCompositionEntries = 8`.
+Fields: `LabNoiseAlgorithm noiseAlgorithm`, `LabDistributionStyle style`, `float noiseScale`, `float frequency`, `int octaves`, `float persistence`, `float domainWarp`, `float cellJitter`, `float contrast`, `float transitionSoftness`, `uint32_t seed`, `float flowTimeSeconds = 0.0f` (non-zero packs into `biome.z`; shader `procLabFlowOffset()` translates detail/distribution coordinates while biome band X stays anchored), `float backgroundCoverage`, `glm::vec3 backgroundColor`, `float backgroundRoughness`, `float backgroundMetallic`, `uint32_t maxActiveMaterials`. `inline constexpr uint32_t kLabMaxCompositionEntries = 8`.
 
 ### `LabCompositionEntry` (`LabCompositionEntry.hpp`)
 Fields: `uint32_t instanceId`, `uint32_t baseMaterial`, `bool enabled`, `float amount`, `float scale`, `float blendIntensity`, `float blendSoftness`, `float randomVariation`, `glm::vec2 region` (normalized left→right biome band `[start, end]`), `float regionIntensity`, `float regionSoftness`, `ProceduralTextureSettings settings`, `ProceduralSdfGraph graph`, `bool graphEdited`, `bool graphEnabled`.
@@ -56,7 +56,7 @@ Fields: `LabStudioLight key`, `fill`, `rim`, `float rigRotationDeg`, `glm::vec3 
 - `void sanitizeLabState(ProceduralTextureLabState&)`
 
 ### GPU packing (`LabGpuPack.hpp`)
-- `ProceduralLabGpuTable packProceduralLabGpuTable(const ProceduralTextureLabState&, const ProceduralSdfSettings* quality = nullptr)` — packs the 215776-byte table: base composition header/biome/entries plus `definitionGraphs[113]` and active `entryGraphs[8]`; disabled/invalid entry graphs fall back to empty/catalogue graphs. Each 336-byte entry includes its 16-byte `region` record (`start`, `end`, intensity, softness); `biome.x` is `kLabPlaneHalfExtentXZ` (times `objectScale` in world mapping) and `biome.y` is the packed organic warp amplitude `clamp(0.08 + 0.20*domainWarp + 0.16*transitionSoftness, 0, 0.55)`.
+- `ProceduralLabGpuTable packProceduralLabGpuTable(const ProceduralTextureLabState&, const ProceduralSdfSettings* quality = nullptr)` — packs the 215776-byte table: base composition header/biome/entries plus `definitionGraphs[113]` and active `entryGraphs[8]`; disabled/invalid entry graphs fall back to empty/catalogue graphs. Each 336-byte entry includes its 16-byte `region` record (`start`, `end`, intensity, softness); `biome.x` is `kLabPlaneHalfExtentXZ` (times `objectScale` in world mapping), `biome.y` is the packed organic warp amplitude `clamp(0.08 + 0.20*domainWarp + 0.16*transitionSoftness, 0, 0.55)` and `biome.z` is `flowTimeSeconds` (`biome.w` remains reserved).
 
 ### Presets (`LabPreset.hpp`)
 - `struct LabPreset { std::string name; ProceduralTextureLabState state; bool builtIn = false; }`

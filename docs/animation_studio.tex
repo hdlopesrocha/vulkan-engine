@@ -1550,7 +1550,7 @@ mode):
   ignored in deterministic mode; every frame visited in order over 300 frames;
   exact NTSC 30000/1001 frame 30000 = 1001\,s; large frame indices no drift;
   loop/clamp/evaluateTime/mode switching).
-\item \fpath{tests/animation_project_test.cpp}: \textbf{199 checks, 0 failures}
+\item \fpath{tests/animation_project_test.cpp}: \textbf{243 checks, 0 failures} (includes per-sequence overlay layers/branding defaults)
   (all interpolation modes/eases, quaternion slerp norm/angle, per-property
   interpolation, keyframe operations, all eight modifiers deterministic/
   seed-separated/composable, registry extension, all eight camera presets,
@@ -1558,6 +1558,7 @@ mode):
   overlap, active sample count/local-time/weight queries, blended value
   evaluation, audio clip metadata and timing, full JSON round-trip,
   malformed/future rejection, content hashes, file save/load).
+\item \fpath{tests/animation_overlay_test.cpp}: \textbf{20 checks, 0 failures} (default 128\,px logo + two 32\,px credit lines, opacity blending, editable text, layer order)
 \item \fpath{tests/animation_offline_test.cpp}: \textbf{28 checks, 0 failures}
   (manifest completion/failure states, exact 64-bit hash string round-trip,
   identity invalidation for resolution/settings/temporal/motion-blur/range,
