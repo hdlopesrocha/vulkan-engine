@@ -29,20 +29,17 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
   filaments integrated through the glyph depth with a soft glow bloom.
   Adaptive cube lattices rebuilt from the warped text SDF deform along its
   gradient and surround/overlay the glyphs with the logo's octree cube style.
-* **Ray animation** - multiple plasma sparks are emitted across the
-  "hdlopesrocha" wordmark glyphs and stream along curved trails. Part of them
-  converge outside the blob into a clean incoming amber ray that hits the
-  raymarched visible outer SDF surface (via a camera-view ray through a
-  smoothly noise-displaced screen point, so the direction cycles around the
-  view vector); the remaining sparks pierce into the carved SDF volume and
-  join the beam along the interior segment from the surface entry to the SDF
-  centre. That interior beam grows wider and brighter at each spark join,
-  reaching maximum intensity at the SDF-centre focus where an emissive lens
-  flare (inner bloom, anamorphic streaks, chromatic halo rings, star needles
-  and lens ghosts) shines from inside the hole and the tunnel walls glow
-  emissive. Around the surface hole the beam bursts much harder as the tunnel
-  opens: a wider pulsing flare, radial energy spikes and orbiting plasma
-  embers.
+* **Ray animation** - intense comet-like plasma rays are emitted across the
+  "hdlopesrocha" wordmark glyphs (cool-white source glints, white-hot cores
+  and amber/cyan curved trails) and stream into a luminous orb accumulating at
+  the SDF-centre focus inside the soft carved hole; there is no standalone
+  beam. Rays arc in from above and below into the orb while a deterministic
+  per-spark arrival pulse makes the orb radius, core, bloom and flare swell as
+  they are absorbed, looping seamlessly. The orb carries an emissive lens flare
+  (inner core, warm bloom, anamorphic streaks, star needles and chromatic halo
+  rings, plus larger ghost discs along the optic axis from the logo scene)
+  while the tunnel walls glow emissive. Around the surface hole the carved rim
+  keeps its pulsing flare, radial energy spikes and orbiting plasma embers.
 
 Animation Studio's Video overlay layer composites this clip over final frames
 with chroma-key enabled, removing the green backdrop in exported animations.
@@ -139,6 +136,32 @@ def carve_progress(ph: float) -> float:
 
 def tunnel_radius(carve: float) -> float:
     return 0.40 * (carve ** 0.82) + 0.006
+
+
+ORB_SPARK_COUNT = 26
+
+
+@lru_cache(maxsize=256)
+def orb_energy(ph_key: float) -> float:
+    """Periodic accumulated energy of the SDF-centre orb as text rays arrive.
+
+    Sums a soft arrival pulse for every text-emitted spark (the same schedule
+    used by add_sphere_traced_ray), plus carve/harmonic breathing, so the orb
+    swells and brightens as rays flow into it while looping seamlessly.
+    """
+    ph = float(ph_key)
+    carve = carve_progress(ph)
+    flow_t = (ph / (2.0 * math.pi)) % 1.0
+    accum = 0.0
+    for i in range(ORB_SPARK_COUNT):
+        speed = 1.0 + float(i % 3)
+        phase = i / ORB_SPARK_COUNT + 0.05 * math.sin(ph * 2.0 + i * 1.1)
+        uhead = (flow_t * speed + phase) % 1.0
+        d = min(uhead, 1.0 - uhead)
+        accum += math.exp(-((d / 0.10) ** 2))
+    harmonic = 0.5 + 0.5 * math.sin(4.0 * ph + 0.7)
+    energy = 0.44 + 0.34 * carve + 0.14 * harmonic + 0.030 * accum
+    return float(np.clip(energy, 0.30, 1.35))
 
 
 def point_segment_distance(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -248,8 +271,8 @@ def ray_state(ph_key: float) -> dict:
     # Carve along the active laser ray from the visible surface entry inward.
     tunnel_front = (hit_world - ray_dir * 0.60).astype(np.float32)
     tunnel_back = (hit_world + ray_dir * 2.50).astype(np.float32)
-    # Point along the active ray closest to the SDF blob centre (interior beam
-    # focus: sparks join here and the beam grows strongest at this centre).
+    # Point along the active carve ray closest to the SDF blob centre (the
+    # accumulating orb focus: text-emitted plasma rays converge here).
     t_center = float(np.clip(-np.dot(hit_world, ray_dir), 0.18, 1.25))
     center_world = (hit_world + ray_dir * t_center).astype(np.float32)
     csx, csy, _ = project_points(center_world[None, :])
@@ -614,7 +637,7 @@ def render_logo_scene(ph):
     dxf = FX - fx
     dyf = FY - fy
     rf = np.hypot(dxf, dyf)
-    flare_energy = (0.26 + 0.94 * flare_carve) * (0.86 + 0.14 * math.sin(ph * 4.0 + 0.7))
+    flare_energy = 0.28 + 0.92 * orb_energy(round(float(ph), 9))
     flare = np.zeros_like(base)
 
     def add_flare(color, alpha):
@@ -1367,201 +1390,295 @@ def render_text_3d(cfg, sdf_base: np.ndarray, ph: float, t: float) -> np.ndarray
 
 
 def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
+    """Intense plasma rays from the wordmark accumulate in a glowing orb.
+
+    The standalone beam is gone: a swarm of comet-like rays leaves the
+    "hdlopesrocha" glyphs and streams into a luminous orb at the SDF-centre
+    focus, swelling its accumulated energy. The orb carries its own lens flare
+    (core, bloom, anamorphic streaks, star needles, chromatic halo rings)
+    while the surface hole keeps its carved-wall burst, spikes and embers.
+    """
     state = ray_state(round(float(ph), 9))
-    ox, oy = state["origin_screen"]
     tx, ty = state["hit_screen"]
     cx, cy = state["center_screen"]
     carve = state["carve"]
+    hole_px = state["radius"] * LOGO_SCALE
+    energy = orb_energy(round(float(ph), 9))
+    flow_t = (ph / (2.0 * math.pi)) % 1.0
 
-    # Outside convergence point on the text -> surface line (42% from hit
-    # toward the wordmark): sparks converging here form the incoming clean ray.
-    mx = tx + 0.42 * (ox - tx)
-    my = ty + 0.42 * (oy - ty)
+    n_sparks = ORB_SPARK_COUNT
+    src_xs = np.linspace(348.0, 842.0, n_sparks).astype(np.float32)
+    warm_col = AMBER * 0.50 + WARM_WHITE * 0.50
+    cool_col = CYAN * 0.48 + ICE * 0.52
 
-    # Spark join schedule: <=0 outside merge/entry, >0 fraction from surface
-    # entry toward the SDF centre (1.0 = centre of the SDF).
-    join_specs = [-1.0, 0.25, 0.55, 0.0, 0.80, -1.0, 0.40, 0.15, 0.68, 0.0, 0.50, 0.90, 0.30, 1.0, -1.0]
-    interior_fracs = sorted({j for j in join_specs if j > 0.0})
-    src_xs = np.linspace(352.0, 836.0, len(join_specs)).astype(np.float32)
-    n_sparks = len(join_specs)
-    flow_t = t / DURATION
-    warm_col = AMBER * 0.42 + WARM_WHITE * 0.58
-    cool_col = CYAN * 0.55 + ICE * 0.45
+    # Orb geometry: radius swells with accumulated ray energy.
+    orb_r = max(10.0 + 7.0 * energy + 1.4 * math.sin(ph * 3.0 + 0.4), 8.0)
+    dxo = X - cx
+    dyo = Y - cy
+    r_o = np.hypot(dxo, dyo)
 
-    # --- Clean incoming amber ray from outside convergence point to surface ---
-    odx, ody = tx - mx, ty - my
-    olen2 = max(odx * odx + ody * ody, 1.0e-3)
-    ou = np.clip(((X - mx) * odx + (Y - my) * ody) / olen2, 0.0, 1.0)
-    opx = mx + ou * odx
-    opy = my + ou * ody
-    odist = np.hypot(X - opx, Y - opy)
-    oglow_wide = np.exp(-(odist / 20.0) ** 2) * 0.24
-    oglow_near = np.exp(-(odist / 8.0) ** 2) * 0.44
-    ocore = np.exp(-(odist / 1.10) ** 2) * 0.76
-    obeam_a = np.clip(oglow_wide + oglow_near + ocore, 0.0, 1.0)
-    obeam_rgb = AMBER[None, None, :] + (WARM_WHITE - AMBER)[None, None, :] * np.clip(ocore + 0.30 * oglow_near, 0.0, 1.0)[..., None]
-    canvas.over(np.clip(obeam_rgb, 0.0, 1.0).astype(np.float32), obeam_a.astype(np.float32))
+    # --- Soft outer aura of the accumulating orb (behind rays and hole) ---
+    aura_w = orb_r * (3.6 + 1.7 * energy)
+    aura_a = np.clip(
+        np.exp(-((r_o / aura_w) ** 2)) * (0.26 + 0.26 * energy)
+        + np.exp(-((r_o / (orb_r * 1.85)) ** 2)) * (0.34 + 0.24 * energy),
+        0.0,
+        1.0,
+    )
+    aura_col = AMBER[None, None, :] * (0.62 + 0.20 * energy) + CYAN[None, None, :] * (0.14 + 0.10 * (1.0 - energy))
+    canvas.over(np.clip(aura_col, 0.0, 1.0).astype(np.float32), aura_a.astype(np.float32))
 
-    # Moving sphere-tracing beads along the incoming clean beam.
-    dots_a = np.zeros_like(odist)
-    steps = 3
-    flow = (t * 1.0) % 1.0
-    for j in range(steps):
-        uu = ((j + 0.5) / steps + flow) % 1.0
-        bx = mx + uu * odx
-        by = my + uu * ody
-        r = np.hypot(X - bx, Y - by)
-        fade = math.sin(math.pi * uu) ** 0.55
-        dots_a += np.exp(-(r / 3.8) ** 2) * 1.0 * fade + np.exp(-(r / 9.5) ** 2) * 0.30 * fade
-    canvas.over(WARM_WHITE, np.clip(dots_a, 0.0, 1.0).astype(np.float32))
-
-    # --- Beam inside the SDF: starts modest at the surface entry and grows
-    # stronger/wider toward the SDF centre as the interior sparks join it. ---
-    idx_, idy_ = cx - tx, cy - ty
-    ilen2 = max(idx_ * idx_ + idy_ * idy_, 1.0e-3)
-    uin = np.clip(((X - tx) * idx_ + (Y - ty) * idy_) / ilen2, 0.0, 1.0)
-    ipx = tx + uin * idx_
-    ipy = ty + uin * idy_
-    din = np.hypot(X - ipx, Y - ipy)
-    ramp = 0.20 + 0.30 * uin ** 1.05
-    for jf in interior_fracs:
-        ramp = ramp + 0.078 * smoothstep(jf - 0.03, jf + 0.06, uin)
-    ramp = np.clip(ramp, 0.0, 1.35)
-    core_w = 0.85 + 1.90 * uin ** 1.15
-    core_in = np.exp(-((din / core_w) ** 2)) * np.clip(0.34 + 0.72 * ramp, 0.0, 1.15)
-    glow_in_near = np.exp(-((din / (10.0 + 13.0 * uin)) ** 2)) * (0.16 + 0.26 * ramp)
-    glow_in_wide = np.exp(-((din / (24.0 + 20.0 * uin)) ** 2)) * (0.08 + 0.16 * ramp)
-    ibeam_a = np.clip(core_in + glow_in_near + glow_in_wide, 0.0, 1.0)
-    imix = np.clip(0.18 + 0.82 * uin * np.clip(ramp * 0.9, 0.0, 1.0), 0.0, 1.0)
-    ibeam_rgb = AMBER[None, None, :] + (WARM_WHITE - AMBER)[None, None, :] * imix[..., None]
-    canvas.over(np.clip(ibeam_rgb, 0.0, 1.0).astype(np.float32), ibeam_a.astype(np.float32))
-
-    # Subtle convergence glint at the outside merge point.
-    mr = np.hypot(X - mx, Y - my)
-    merge_pulse = 0.85 + 0.15 * math.sin(ph * 4.0)
-    merge_a = np.clip(np.exp(-((mr / (3.2 * merge_pulse)) ** 2)) + 0.42 * np.exp(-((mr / 10.0) ** 2)), 0.0, 1.0)
-    merge_rgb = WARM_WHITE * 0.60 + AMBER * 0.40
-    canvas.over(np.clip(merge_rgb, 0.0, 1.0).astype(np.float32), merge_a.astype(np.float32))
-
-    # --- Multiple sparks emitted from the "hdlopesrocha" wordmark glyphs ---
-    spark_a = np.zeros_like(X)
-    spark_prem = np.zeros((X.shape[0], X.shape[1], 3), dtype=np.float32)
-    glint_a = np.zeros_like(X)
-    for i in range(n_sparks):
-        jf = join_specs[i]
-        if jf < 0.0:
-            jx, jy = mx, my
-        else:
-            jx = tx + (cx - tx) * jf
-            jy = ty + (cy - ty) * jf
-        sx = float(src_xs[i]) + 5.0 * math.sin(ph * 2.0 + i * 2.1)
-        sy = 242.0 + 13.0 * math.sin(i * 1.9 + 0.4) + 4.0 * math.sin(ph * 2.0 + i * 1.3)
-        beat_x = 0.5 * (sx + jx) + 12.0 * math.sin(i * 1.7 + ph * 0.8)
-        beat_y = 203.0 + 8.0 * math.sin(i * 1.4 + 0.3) - (8.0 if sx > 600.0 else 0.0) - (10.0 if jf > 0.4 else 0.0)
-        speed = 1.0 + float(i % 2)
-        uhead = (flow_t * speed + i / n_sparks + 0.05 * math.sin(ph * 2.0 + i)) % 1.0
-        rg = np.hypot(X - sx, Y - sy)
-        ga = (0.28 + 0.20 * math.sin(ph * 2.0 + i * 1.7)) * np.exp(-((rg / 3.0) ** 2)) + 0.10 * np.exp(-((rg / 7.0) ** 2))
-        glint_a = np.maximum(glint_a, np.clip(ga, 0.0, 1.0))
-        env = max(math.sin(math.pi * uhead), 0.0) ** 0.30
-        if env < 1.0e-3:
-            continue
-        for k in range(5):
-            uk = uhead - k * 0.038
-            if uk <= 0.005:
-                break
-            w0 = env * (1.0 - 0.20 * k)
-            if w0 <= 0.01:
-                break
-            om = 1.0 - uk
-            px = om * om * sx + 2.0 * uk * om * beat_x + uk * uk * jx
-            py = om * om * sy + 2.0 * uk * om * beat_y + uk * uk * jy
-            rr = np.hypot(X - px, Y - py)
-            width = 3.3 - 1.3 * uk
-            a = np.clip(
-                np.exp(-((rr / width) ** 2)) * w0 + 0.38 * np.exp(-((rr / (width * 3.0)) ** 2)) * w0,
-                0.0,
-                1.0,
-            )
-            cool_mix = max(1.0 - uk / 0.16, 0.0)
-            colr = warm_col * (1.0 - cool_mix) + cool_col * cool_mix
-            spark_prem += colr[None, None, :] * a[..., None]
-            spark_a = np.clip(spark_a + a * (1.0 - spark_a), 0.0, 1.0)
-
-    glint_rgb = np.clip(CYAN * 0.45 + ICE * 0.55, 0.0, 1.0)
-    canvas.over(glint_rgb.astype(np.float32), np.clip(glint_a, 0.0, 1.0).astype(np.float32))
-    if float(spark_a.max()) > 1.0e-4:
-        col_sp = np.clip(spark_prem / np.maximum(spark_a[..., None], 1.0e-4), 0.0, 1.0)
-        canvas.over(col_sp.astype(np.float32), np.clip(spark_a, 0.0, 1.0).astype(np.float32))
-
-    # Bright join glints along the internal beam (strongest at the SDF centre).
-    join_a = np.zeros_like(X)
-    for jf in interior_fracs:
-        jx = tx + (cx - tx) * jf
-        jy = ty + (cy - ty) * jf
-        rj = np.hypot(X - jx, Y - jy)
-        is_center = abs(jf - 1.0) < 1.0e-3
-        rad = (4.6 + 2.6 * carve) if is_center else (2.4 + 1.2 * carve)
-        amp = (0.92 if is_center else 0.56) * (0.70 + 0.30 * carve)
-        join_a = np.maximum(join_a, amp * (np.exp(-((rj / rad) ** 2)) + (0.45 if is_center else 0.22) * np.exp(-((rj / (rad * 3.2)) ** 2))))
-    join_rgb = WARM_WHITE * 0.72 + AMBER * 0.28
-    canvas.over(np.clip(join_rgb, 0.0, 1.0).astype(np.float32), np.clip(join_a, 0.0, 1.0).astype(np.float32))
-
-    # --- Hit burst on the octree SDF surface, energized around the carved hole ---
+    # --- Hit burst on the octree SDF surface, energized around the hole ---
     hx = X - tx
     hy = Y - ty
     r = np.hypot(hx, hy)
-    hole_px = state["radius"] * LOGO_SCALE
-    pulse = (0.86 + 0.14 * math.sin(ph * 4.0)) * (0.82 + 0.42 * carve)
-    spark = np.exp(-(r / (5.2 * pulse)) ** 2) * (0.95 + 0.25 * carve)
-    burst = np.exp(-(r / (18.0 * pulse)) ** 2) * (0.40 + 0.42 * carve)
-    flare_len = 1.0 + 0.9 * carve
+    pulse = (0.86 + 0.14 * math.sin(ph * 4.0)) * (0.86 + 0.48 * carve)
+    spark = np.exp(-(r / (5.2 * pulse)) ** 2) * (0.14 + 0.10 * carve)
+    burst = np.exp(-(r / (24.0 * pulse)) ** 2) * (0.18 + 0.26 * carve)
+    flare_len = 1.0 + 0.95 * carve
     flare = (
-        np.exp(-(np.abs(hx) / (23.0 * flare_len) + np.abs(hy) / 1.6))
-        + np.exp(-(np.abs(hy) / (19.0 * flare_len) + np.abs(hx) / 1.6))
-    ) * 0.52 * (0.62 + 0.46 * carve) * pulse
+        np.exp(-(np.abs(hx) / (24.0 * flare_len) + np.abs(hy) / 1.7))
+        + np.exp(-(np.abs(hy) / (20.0 * flare_len) + np.abs(hx) / 1.7))
+    ) * 0.42 * (0.60 + 0.44 * carve) * pulse
     ring_u = (ph / (2.0 * math.pi)) % 1.0
-    ring_r = (8.0 + 28.0 * ring_u) * (1.0 + 0.32 * carve)
-    ring = np.exp(-((r - ring_r) / 1.8) ** 2) * (1.0 - ring_u) ** 1.4 * (0.42 + 0.48 * carve)
+    ring_r = (8.0 + 28.0 * ring_u) * (1.0 + 0.34 * carve)
+    ring = np.exp(-((r - ring_r) / 1.9) ** 2) * (1.0 - ring_u) ** 1.4 * (0.34 + 0.42 * carve)
+    spark_a2 = np.clip(spark + burst + flare + ring, 0.0, 1.0)
+    spark_rgb = AMBER[None, None, :] + (WARM_WHITE - AMBER)[None, None, :] * np.clip(spark + 0.5 * flare, 0.0, 1.0)[..., None]
+    canvas.over(np.clip(spark_rgb, 0.0, 1.0).astype(np.float32), spark_a2.astype(np.float32))
+
+    entry_a = np.clip(
+        (0.10 + 0.10 * carve) * np.exp(-((r / (6.0 + 2.5 * carve)) ** 2))
+        + 0.15 * np.exp(-((r / (19.0 + 8.0 * carve)) ** 2)),
+        0.0,
+        1.0,
+    )
+    entry_rgb = WARM_WHITE * 0.66 + AMBER * 0.34
+    canvas.over(np.clip(entry_rgb, 0.0, 1.0).astype(np.float32), entry_a.astype(np.float32))
 
     if carve > 0.04:
         theta = np.arctan2(hy, hx)
         spikes = np.zeros_like(r)
-        n_spikes = 9
+        n_spikes = 11
         for k in range(n_spikes):
             ang = 2.0 * math.pi * k / n_spikes + 0.25 * ph + 0.45 * math.sin(k * 2.3 + 0.4)
             r_in = hole_px * 0.45
-            r_out = hole_px * (0.85 + 0.85 * carve) * (
+            r_out = hole_px * (0.85 + 0.95 * carve) * (
                 0.62 + 0.38 * (0.5 + 0.5 * math.sin(ph * 2.0 + k * 1.7))
             )
             dtheta = np.arctan2(np.sin(theta - ang), np.cos(theta - ang))
-            ang_w = 0.030 + 0.026 * carve
+            ang_w = 0.032 + 0.028 * carve
             angular = np.exp(-((dtheta / ang_w) ** 2))
             t_rad = np.clip((r - r_in) / max(r_out - r_in, 1.0e-3), 0.0, 1.0)
             radial = np.where((r > r_in) & (r < r_out), np.maximum(np.sin(math.pi * t_rad), 0.0) ** 0.65, 0.0)
             spikes = np.maximum(
-                spikes, angular * radial * (0.55 + 0.45 * (0.5 + 0.5 * math.sin(ph * 3.0 + k * 2.1)) ** 2)
+                spikes, angular * radial * (0.56 + 0.44 * (0.5 + 0.5 * math.sin(ph * 3.0 + k * 2.1)) ** 2)
             )
-        spikes_a = np.clip(spikes * (0.55 + 0.62 * carve), 0.0, 1.0) * 0.88
-        spikes_rgb = AMBER[None, None, :] * 0.46 + WARM_WHITE[None, None, :] * 0.54
+        spikes_a = np.clip(spikes * (0.60 + 0.68 * carve), 0.0, 1.0) * 0.92
+        spikes_rgb = AMBER[None, None, :] * 0.44 + WARM_WHITE[None, None, :] * 0.56
         canvas.over(np.clip(spikes_rgb, 0.0, 1.0).astype(np.float32), spikes_a.astype(np.float32))
 
         embers = np.zeros_like(r)
-        n_embers = 12
+        n_embers = 16
         for k in range(n_embers):
             ang = 2.0 * math.pi * k / n_embers - ph * 0.85 + 0.5 * math.sin(k * 1.9 + 1.0)
-            rr = hole_px * (0.82 + 0.24 * math.sin(ph * 2.0 + k * 2.3) + 0.20 * carve)
+            rr = hole_px * (0.82 + 0.24 * math.sin(ph * 2.0 + k * 2.3) + 0.22 * carve)
             ex = tx + rr * math.cos(ang)
             ey = ty + rr * math.sin(ang)
             re = np.hypot(X - ex, Y - ey)
-            embers += np.exp(-((re / 2.3) ** 2)) + 0.35 * np.exp(-((re / 5.5) ** 2))
-        embers_a = np.clip(embers * (0.35 + 0.75 * carve), 0.0, 1.0)
-        embers_rgb = ICE[None, None, :] * 0.58 + AMBER[None, None, :] * 0.42
+            embers += np.exp(-((re / 2.5) ** 2)) + 0.38 * np.exp(-((re / 5.8) ** 2))
+        embers_a = np.clip(embers * (0.38 + 0.82 * carve), 0.0, 1.0)
+        embers_rgb = ICE[None, None, :] * 0.56 + AMBER[None, None, :] * 0.44
         canvas.over(np.clip(embers_rgb, 0.0, 1.0).astype(np.float32), embers_a.astype(np.float32))
 
-    spark_a2 = np.clip(spark + burst + flare + ring, 0.0, 1.0)
-    spark_rgb = AMBER[None, None, :] + (WARM_WHITE - AMBER)[None, None, :] * np.clip(spark + 0.5 * flare, 0.0, 1.0)[..., None]
-    canvas.over(np.clip(spark_rgb, 0.0, 1.0).astype(np.float32), spark_a2.astype(np.float32))
+    # --- Intense plasma rays streaming from "hdlopesrocha" into the orb ---
+    spark_w = np.zeros_like(X)
+    spark_prem = np.zeros((X.shape[0], X.shape[1], 3), dtype=np.float32)
+    PTS = np.stack((X, Y), axis=-1)
+
+    def qbez(sx, sy, bx, by, jx, jy, u):
+        om = 1.0 - u
+        return np.array(
+            [
+                om * om * sx + 2.0 * om * u * bx + u * u * jx,
+                om * om * sy + 2.0 * om * u * by + u * u * jy,
+            ],
+            dtype=np.float32,
+        )
+
+    for i in range(n_sparks):
+        jx = cx + orb_r * 0.68 * math.cos(i * 2.399963 + ph * 0.9)
+        jy = cy + orb_r * 0.68 * math.sin(i * 2.399963 + ph * 0.9)
+        sx = float(src_xs[i]) + 6.0 * math.sin(ph * 2.0 + i * 2.1)
+        sy = 245.0 + 15.0 * math.sin(i * 1.9 + 0.4) + 5.0 * math.sin(ph * 2.0 + i * 1.3)
+        dirx, diry = jx - sx, jy - sy
+        plen = max(math.hypot(dirx, diry), 1.0)
+        perp_x, perp_y = -diry / plen, dirx / plen
+        side = 1.0 if (i % 2 == 0) else -1.0
+        bend = side * (24.0 + 14.0 * ((i * 5) % 4) + 10.0 * math.sin(i * 1.7 + ph * 0.65))
+        beat_x = 0.5 * (sx + jx) + perp_x * bend
+        beat_y = 0.5 * (sy + jy) + perp_y * bend
+        speed = 1.0 + float(i % 3)
+        uhead = (flow_t * speed + i / n_sparks + 0.05 * math.sin(ph * 2.0 + i * 1.1)) % 1.0
+        env = (smoothstep_scalar(0.0, 0.12, uhead) ** 0.50) * (1.0 - smoothstep_scalar(0.78, 0.995, uhead))
+        if env < 0.015:
+            continue
+        u_tail = max(uhead - 0.33, 0.0)
+        a_ray = np.zeros_like(X)
+        u_ray = np.zeros_like(X)
+        n_seg = 5
+        for jseg in range(n_seg):
+            u0 = u_tail + (uhead - u_tail) * (jseg / n_seg)
+            u1 = u_tail + (uhead - u_tail) * ((jseg + 1) / n_seg)
+            um = 0.5 * (u0 + u1)
+            p0 = qbez(sx, sy, beat_x, beat_y, jx, jy, u0)
+            p1 = qbez(sx, sy, beat_x, beat_y, jx, jy, u1)
+            if float(np.dot(p1 - p0, p1 - p0)) < 1.0e-8:
+                continue
+            dseg = point_segment_distance(PTS, p0, p1)
+            frac = (um - u_tail) / max(uhead - u_tail, 1.0e-4)
+            decay = env * (0.10 + 0.90 * frac ** 1.30)
+            width = 1.05 + 1.65 * frac
+            a_seg = np.clip(
+                np.exp(-((dseg / width) ** 2)) * decay
+                + 0.34 * np.exp(-((dseg / (width * 2.6)) ** 2)) * decay,
+                0.0,
+                1.0,
+            )
+            better = a_seg > a_ray
+            a_ray = np.where(better, a_seg, a_ray)
+            u_ray = np.where(better, um, u_ray)
+        head_x, head_y = qbez(sx, sy, beat_x, beat_y, jx, jy, uhead)
+        dhead = np.hypot(X - head_x, Y - head_y)
+        a_head = np.clip(
+            1.12 * np.exp(-((dhead / 3.0) ** 2)) * env + 0.38 * np.exp(-((dhead / 7.2) ** 2)) * env,
+            0.0,
+            1.0,
+        )
+        better = a_head > a_ray
+        a_ray = np.where(better, a_head, a_ray)
+        u_ray = np.where(better, uhead, u_ray)
+        cool_mix = np.clip(1.0 - u_ray / 0.20, 0.0, 1.0)
+        colr = warm_col[None, None, :] * (1.0 - cool_mix[..., None]) + cool_col[None, None, :] * cool_mix[..., None]
+        core_white = np.clip((a_ray - 0.32) / 0.55, 0.0, 1.0) ** 1.3
+        colr = colr * (1.0 - 0.58 * core_white[..., None]) + WARM_WHITE[None, None, :] * (0.58 * core_white[..., None])
+        spark_prem += colr * a_ray[..., None]
+        spark_w += a_ray
+
+    if float(spark_w.max()) > 1.0e-4:
+        col_sp = np.clip(spark_prem / np.maximum(spark_w[..., None], 1.0e-4), 0.0, 1.0)
+        alpha_sp = 1.0 - np.exp(-spark_w * 1.52)
+        canvas.over(col_sp.astype(np.float32), np.clip(alpha_sp, 0.0, 1.0).astype(np.float32))
+
+    # --- Accumulating orb body (glass shell over golden plasma core) ---
+    radial = r_o / orb_r
+    inside = np.clip(1.0 - radial * radial, 0.0, 1.0)
+    nz = np.sqrt(inside)
+    ang_o = np.arctan2(dyo, dxo)
+    swirl = 0.5 + 0.5 * np.sin(ang_o * 3.0 - ph * 2.4 + radial * 8.5)
+    swirl2 = 0.5 + 0.5 * np.sin(ang_o * 5.0 + ph * 3.0 - radial * 11.0)
+    orb_deep = np.array([0.72, 0.24, 0.04], dtype=np.float32)
+    orb_rim = np.array([0.32, 0.84, 1.00], dtype=np.float32)
+    violet = np.array([0.66, 0.52, 1.00], dtype=np.float32)
+
+    inner_glow = np.exp(-((radial / 0.52) ** 2))
+    shell = np.exp(-((radial - 0.83) / 0.12) ** 2)
+    edge_soft = 1.0 - smoothstep(0.93, 1.04, radial)
+    body_rgb = (
+        (orb_deep * 0.46 + AMBER * 0.54)[None, None, :] * (0.54 + 0.36 * nz[:, :, None])
+        + AMBER[None, None, :] * (0.38 * swirl[:, :, None] * (0.55 + 0.45 * nz[:, :, None]))
+        + WARM_WHITE[None, None, :] * (0.76 * inner_glow[:, :, None] * (0.84 + 0.26 * energy))
+        + orb_rim[None, None, :] * ((0.52 * shell + 0.22 * (1.0 - nz) ** 2)[:, :, None] * (0.75 + 0.35 * energy))
+        + violet[None, None, :] * (0.14 * swirl2[:, :, None] * (1.0 - inner_glow[:, :, None]))
+    )
+    body_a = np.clip(edge_soft * (0.90 + 0.08 * energy), 0.0, 0.97)
+    canvas.over(np.clip(body_rgb, 0.0, 1.0).astype(np.float32), body_a.astype(np.float32))
+
+    # Internal plasma filaments wrapping the orb.
+    filament = np.exp(-(((swirl2 - 0.5) / 0.15) ** 2)) * (1.0 - smoothstep(0.85, 1.02, radial))
+    canvas.over(
+        np.clip(CYAN * 0.40 + WARM_WHITE * 0.60, 0.0, 1.0).astype(np.float32),
+        np.clip(filament * (0.16 + 0.18 * energy), 0.0, 1.0).astype(np.float32),
+    )
+
+    # Warm inner bloom and white-hot core.
+    bloom_r = orb_r * (1.9 + 0.9 * energy)
+    bloom_a = np.clip(np.exp(-((r_o / bloom_r) ** 2)) * (0.36 + 0.30 * energy), 0.0, 1.0)
+    canvas.over(np.clip(AMBER * 0.55 + WARM_WHITE * 0.45, 0.0, 1.0).astype(np.float32), bloom_a.astype(np.float32))
+    core_r = orb_r * (0.40 + 0.12 * energy)
+    core_a = np.clip(np.exp(-((r_o / core_r) ** 2)) * (0.80 + 0.20 * energy), 0.0, 1.0)
+    canvas.over(np.clip(WARM_WHITE, 0.0, 1.0).astype(np.float32), core_a.astype(np.float32))
+
+    # Glassy specular highlight on the orb shell.
+    hx_spec = cx - orb_r * 0.34
+    hy_spec = cy - orb_r * 0.36
+    spec_r = np.hypot(X - hx_spec, Y - hy_spec)
+    spec_a = np.clip(np.exp(-((spec_r / (orb_r * 0.16 + 1.0)) ** 2)) * 0.78, 0.0, 1.0)
+    canvas.over(np.clip(ICE, 0.0, 1.0).astype(np.float32), spec_a.astype(np.float32))
+
+    # --- Lens flare from the orb: anamorphic streaks, star needles, halos ---
+    ey = 1.3 + 0.7 * energy
+    streak_h = np.exp(-(np.abs(dxo) / (54.0 * (0.72 + 0.55 * energy))) ** 1.55) * np.exp(-((dyo / ey) ** 2))
+    streak_v = np.exp(-(np.abs(dyo) / (27.0 * (0.68 + 0.42 * energy))) ** 1.6) * np.exp(-((dxo / (ey * 0.9)) ** 2))
+    canvas.over(
+        np.clip(AMBER * 0.28 + WARM_WHITE * 0.72, 0.0, 1.0).astype(np.float32),
+        np.clip(streak_h * (0.48 + 0.34 * energy), 0.0, 1.0).astype(np.float32),
+    )
+    canvas.over(
+        np.clip(CYAN * 0.55 + ICE * 0.45, 0.0, 1.0).astype(np.float32),
+        np.clip(streak_v * (0.26 + 0.20 * energy), 0.0, 1.0).astype(np.float32),
+    )
+
+    theta_o = np.arctan2(dyo, dxo)
+    star = np.zeros_like(r_o)
+    for k in range(6):
+        ang = k * math.pi / 3.0 + 0.28 * ph + 0.35 * math.sin(k * 1.7)
+        dth = np.arctan2(np.sin(theta_o - ang), np.cos(theta_o - ang))
+        star += np.exp(-((dth / (0.022 + 0.014 * energy)) ** 2))
+    star_r = np.exp(-((r_o / (17.0 + 13.0 * energy)) ** 1.38)) * (r_o > 1.0)
+    canvas.over(
+        np.clip(WARM_WHITE * 0.55 + ICE * 0.45, 0.0, 1.0).astype(np.float32),
+        np.clip(star * star_r * (0.38 + 0.34 * energy), 0.0, 1.0).astype(np.float32),
+    )
+
+    ring1_r = orb_r * (1.55 + 0.16 * math.sin(ph * 2.0 + 0.3))
+    ring2_r = orb_r * (2.30 + 0.20 * math.sin(ph * 2.0 + 1.7))
+    ring1 = np.exp(-((r_o - ring1_r) / (1.5 + 0.6 * energy)) ** 2)
+    ring2 = np.exp(-((r_o - ring2_r) / (2.2 + 0.8 * energy)) ** 2)
+    canvas.over(
+        np.clip(CYAN * 0.72 + ICE * 0.28, 0.0, 1.0).astype(np.float32),
+        np.clip(ring1 * (0.20 + 0.20 * energy), 0.0, 1.0).astype(np.float32),
+    )
+    canvas.over(
+        np.clip(violet * 0.75 + CYAN * 0.25, 0.0, 1.0).astype(np.float32),
+        np.clip(ring2 * (0.14 + 0.14 * energy), 0.0, 1.0).astype(np.float32),
+    )
+
+    # Orbiting sparks fed back into the orb's gravitational glow.
+    for k in range(6):
+        ang = ph * (1.0 + (k % 2)) + k * 2.399963
+        rad_orb = orb_r * (1.18 + 0.34 * math.sin(ph * 2.0 + k * 1.4))
+        oxp = cx + rad_orb * math.cos(ang)
+        oyp = cy + rad_orb * math.sin(ang) * 0.72
+        ro = np.hypot(X - oxp, Y - oyp)
+        oa = np.clip(np.exp(-((ro / 1.8) ** 2)) + 0.30 * np.exp(-((ro / 4.2) ** 2)), 0.0, 1.0) * (0.35 + 0.30 * energy)
+        canvas.over(np.clip(ICE * 0.6 + WARM_WHITE * 0.4, 0.0, 1.0).astype(np.float32), oa.astype(np.float32))
+
+
+def add_text_spark_glints(canvas: Canvas, X, Y, ph):
+    """Tiny bright emission glints across the wordmark glyphs feeding the rays."""
+    n_sparks = ORB_SPARK_COUNT
+    src_xs = np.linspace(348.0, 842.0, n_sparks).astype(np.float32)
+    glint_a = np.zeros_like(X)
+    for i in range(n_sparks):
+        sx = float(src_xs[i]) + 6.0 * math.sin(ph * 2.0 + i * 2.1)
+        sy = 245.0 + 15.0 * math.sin(i * 1.9 + 0.4) + 5.0 * math.sin(ph * 2.0 + i * 1.3)
+        rg = np.hypot(X - sx, Y - sy)
+        pulse = 0.5 + 0.5 * math.sin(ph * 3.0 + i * 1.7)
+        ga = (0.30 + 0.24 * pulse) * np.exp(-((rg / 3.0) ** 2)) + (0.10 + 0.06 * pulse) * np.exp(-((rg / 7.5) ** 2))
+        glint_a = np.maximum(glint_a, np.clip(ga, 0.0, 1.0))
+    glint_rgb = np.clip(CYAN * 0.34 + ICE * 0.66, 0.0, 1.0)
+    canvas.over(glint_rgb.astype(np.float32), np.clip(glint_a, 0.0, 1.0).astype(np.float32))
 
 
 # ---------------------------------------------------------------------------
@@ -1620,7 +1737,12 @@ def render_frame(index: int) -> Image.Image:
         patch = render_text_3d(cfg, sdf, ph, t)
         canvas.over_image(patch, cfg["box"][0], cfg["box"][1])
 
-    add_sphere_traced_ray(canvas, X, Y, ph, t, hit)
+    # Intense plasma rays stream from the wordmark into the accumulating orb
+    # at the SDF centre; glints sit on the glyphs that emit them.
+    ray_layer = Canvas(ROI_W, ROI_H)
+    add_sphere_traced_ray(ray_layer, X, Y, ph, t, hit)
+    canvas.over(ray_layer.rgb, ray_layer.a)
+    add_text_spark_glints(canvas, X, Y, ph)
 
     roi_rgb = composite_over_green(canvas.rgb, canvas.a)
     frame = np.empty((HEIGHT, WIDTH, 3), dtype=np.uint8)
