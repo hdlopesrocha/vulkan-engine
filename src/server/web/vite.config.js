@@ -17,6 +17,7 @@ export default defineConfig({
     proxy: {
       '/ws': { target: 'ws://localhost:8080', ws: true },
       '/health': 'http://localhost:8080',
+      '/animation': 'http://localhost:8080',
     },
   },
 });

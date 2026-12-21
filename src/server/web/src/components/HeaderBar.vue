@@ -10,6 +10,7 @@
     <button @click="requestAll">Request all</button>
     <button class="ghost" @click="clearAll">Clear</button>
     <button class="ghost" @click="resetCamera" title="Restore the default start view">Reset camera</button>
+    <button class="primary" @click="setViewMode('animation')" title="Open the Animation Graph Editor workspace">Animation Graph</button>
     <label class="chk"><input type="checkbox" v-model="showWireframe"> wireframe</label>
     <label class="chk" title="Draws every chunk geometry pushed by the server — no requests, purely local"><input type="checkbox" v-model="renderAll" @change="toggleRenderAll"> render all</label>
   </header>
@@ -21,4 +22,5 @@ import {
   requestAll, clearAll, showWireframe, renderAll, toggleRenderAll,
 } from '../store.js';
 import { resetCamera } from '../camera.js';
+import { setViewMode } from '../viewMode.js';
 </script>

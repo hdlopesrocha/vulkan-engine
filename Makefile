@@ -457,10 +457,12 @@ web:
 # Shared runtime staging step for both binaries. Keeping it in one target stops
 # the app and server recipes from racing on the same destination files under
 # `make -j8` (parallel `cp -a` into bin/assets failed with "File exists").
-runtime-resources:
+# It depends on `web` so the Vite build finishes before dist/ is staged into
+# bin/web (otherwise a parallel debug build can serve the previous bundle).
+runtime-resources: web
 	@echo "Copying runtime resources to $(OUT_DIR)/"
 	@mkdir -p $(OUT_DIR)/shaders $(OUT_DIR)/assets $(OUT_DIR)/assets/videos
-	@if [ -d src/server/web/dist ]; then mkdir -p $(OUT_DIR)/web && cp -a src/server/web/dist/. $(OUT_DIR)/web/ || true; fi
+	@if [ -d src/server/web/dist ]; then rm -rf $(OUT_DIR)/web && mkdir -p $(OUT_DIR)/web && cp -a src/server/web/dist/. $(OUT_DIR)/web/ || true; fi
 	@for d in models fonts osm svg textures scenes branding; do \
 		if [ -d assets/$$d ]; then cp -a assets/$$d $(OUT_DIR)/assets/ || true; fi; \
 	done

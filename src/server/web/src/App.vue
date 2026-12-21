@@ -1,5 +1,7 @@
 <template>
   <div id="app">
+    <AnimationEditor v-if="viewMode === 'animation'" @back="setViewMode('viewer')" />
+    <template v-else>
     <HeaderBar />
     <div v-if="!connected" class="connwarn">
       <span>WS unreachable: <code>{{ wsTarget }}</code> — {{ wsError }}</span>
@@ -25,6 +27,7 @@
       </aside>
     </main>
     <footer>binary + gzip over ws /ws · magic CHK1 · record 76B · mesh 0x02/0x14/0x16 · {{ wsTarget }} · {{ lastMsg }}</footer>
+    </template>
   </div>
 </template>
 
@@ -34,6 +37,8 @@ import HeaderBar from './components/HeaderBar.vue';
 import ViewportCanvas from './components/ViewportCanvas.vue';
 import SelectedPanel from './components/SelectedPanel.vue';
 import ChunkTable from './components/ChunkTable.vue';
+import AnimationEditor from './components/animation/AnimationEditor.vue';
+import { viewMode, setViewMode } from './viewMode.js';
 import {
   connected, wsTarget, wsError, lastMsg, layerList, layerVisibility,
   layerName, connect, reconnect, selectedId, meshStatus, showWireframe,

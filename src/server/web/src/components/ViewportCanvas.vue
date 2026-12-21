@@ -18,6 +18,7 @@ import { initGL, renderFrame, pick } from '../gl.js';
 import { rendererOf, fps } from '../store.js';
 
 let hasGL = false;
+let canvasEl = null;
 let raf = 0;
 let down = null, moved = 0;
 
@@ -65,6 +66,7 @@ function onPageHide() { saveCamera(); }
 
 onMounted(() => {
   const cv = document.getElementById('gl');
+  canvasEl = cv;
   hasGL = initGL(cv);
   loadCamera();
   window.addEventListener('keydown', onKeyDown);
@@ -106,6 +108,7 @@ onUnmounted(() => {
   cancelAnimationFrame(raf);
   window.removeEventListener('keydown', onKeyDown);
   window.removeEventListener('keyup', onKeyUp);
+  if (canvasEl) canvasEl.removeEventListener('mousedown', onMouseDown);
   window.removeEventListener('blur', onBlur);
   window.removeEventListener('mousemove', onMouseMove);
   window.removeEventListener('mouseup', onMouseUp);
