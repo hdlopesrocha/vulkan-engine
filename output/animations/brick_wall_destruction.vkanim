@@ -1,0 +1,533 @@
+{
+  "format": "vulkan-animation",
+  "compatibilityFormat": "vulkan-engine-animation-project",
+  "version": 2,
+  "metadata": {
+    "name": "SDF Brick Wall Destruction",
+    "description": "Deterministic 4 s SDF rigid-body Voronoi wall destruction movie (120 frames at 30 FPS, 480 fixed 120 Hz steps).",
+    "engineVersion": "0.1.0",
+    "createdUtc": ""
+  },
+  "name": "SDF Brick Wall Destruction",
+  "scene": {
+    "path": "wall-destruction",
+    "title": "Wall Destruction",
+    "contentVersion": "0"
+  },
+  "timeline": {
+    "frameRate": {
+      "numerator": 30,
+      "denominator": 1,
+      "value": 30
+    },
+    "duration": 4,
+    "looping": false
+  },
+  "frameRate": {
+    "numerator": 30,
+    "denominator": 1,
+    "value": 30
+  },
+  "duration": 4,
+  "looping": false,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "renderSettings": {
+    "outputMode": "mp4",
+    "imageFormat": "png",
+    "videoCodec": "h264",
+    "streamingEncode": false,
+    "keepImageSequence": false,
+    "width": 1920,
+    "height": 1080,
+    "qualityPreset": "Custom",
+    "temporalSamples": 1,
+    "motionBlur": false,
+    "shutterAngleDeg": 180,
+    "frameRangeAll": true,
+    "frameStart": -1,
+    "frameEnd": -1,
+    "outputDirectory": "/home/hdlrocha/vulkan-engine/logs/sdf-wall-destruction/render",
+    "videoPath": "brick_wall_destruction.mp4",
+    "manifestPath": "manifest.json",
+    "encoderQueueCapacity": 2,
+    "readbackRingSize": 3,
+    "resume": false,
+    "overwriteExisting": true,
+    "cacheEnabled": false,
+    "crf": 18,
+    "bitrateKbps": 0,
+    "preset": "medium",
+    "audioEnabled": false,
+    "audioBitrateKbps": 192,
+    "debugPass": 0,
+    "overrideRaycastPixelSize": -1,
+    "overrideSdfMaxSteps": -1,
+    "overrideSdfSmokeSamples": -1,
+    "overrideShadowMaxSteps": -1,
+    "overrideVegetationRenderScalePercent": -1,
+    "overrideCloudRaymarchSteps": -1,
+    "overrideCloudLightSteps": -1,
+    "overrideReflections": -1,
+    "overrideRefractions": -1,
+    "overrideShadows": -1,
+    "overrideClouds": -1,
+    "overrideVegetation": -1,
+    "overrideRayMarching": -1
+  },
+  "activeSequence": 0,
+  "sceneRecipe": {
+    "sceneType": "referenced",
+    "sceneName": "Wall Destruction",
+    "worldSize": 128,
+    "chunkSize": 32,
+    "seed": "0",
+    "sceneConfiguration": {},
+    "terrainConfiguration": {},
+    "initialEnvironment": {},
+    "proceduralSeeds": {},
+    "materials": {},
+    "dynamicLayers": [],
+    "objects": [],
+    "assets": [],
+    "requiredFeatures": [
+      "sdf",
+      "raymarch",
+      "dynamic-sdf"
+    ],
+    "dependencyVersions": {}
+  },
+  "commandLog": {
+    "schemaVersion": 1,
+    "nextSequence": "1",
+    "commands": []
+  },
+  "simulation": {
+    "fixedTimeStep": 0,
+    "seed": "0",
+    "deterministic": true,
+    "checkpointsEnabled": true,
+    "weather": {},
+    "wind": {},
+    "water": {},
+    "clouds": {},
+    "fog": {},
+    "snow": {},
+    "dayNight": {},
+    "particles": {}
+  },
+  "sequences": [
+    {
+      "name": "Brick Wall Destruction",
+      "duration": 4,
+      "camera": {
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "sensorHeightMm": 24,
+        "defaultFocalLengthMm": 35,
+        "defaultFovDegrees": 60,
+        "useFocalLength": false,
+        "lookAtTargetActive": true,
+        "autoOrientAlongSpline": false,
+        "bankInTurns": false,
+        "bankStrength": 0.5,
+        "showPath": true
+      },
+      "renderSettings": {
+        "outputMode": "mp4",
+        "imageFormat": "png",
+        "videoCodec": "h264",
+        "streamingEncode": false,
+        "keepImageSequence": false,
+        "width": 1920,
+        "height": 1080,
+        "qualityPreset": "Custom",
+        "temporalSamples": 1,
+        "motionBlur": false,
+        "shutterAngleDeg": 180,
+        "frameRangeAll": true,
+        "frameStart": -1,
+        "frameEnd": -1,
+        "outputDirectory": "/home/hdlrocha/vulkan-engine/logs/sdf-wall-destruction/render",
+        "videoPath": "brick_wall_destruction.mp4",
+        "manifestPath": "manifest.json",
+        "encoderQueueCapacity": 2,
+        "readbackRingSize": 3,
+        "resume": false,
+        "overwriteExisting": true,
+        "cacheEnabled": false,
+        "crf": 18,
+        "bitrateKbps": 0,
+        "preset": "medium",
+        "audioEnabled": false,
+        "audioBitrateKbps": 192,
+        "debugPass": 0,
+        "overrideRaycastPixelSize": -1,
+        "overrideSdfMaxSteps": -1,
+        "overrideSdfSmokeSamples": -1,
+        "overrideShadowMaxSteps": -1,
+        "overrideVegetationRenderScalePercent": -1,
+        "overrideCloudRaymarchSteps": -1,
+        "overrideCloudLightSteps": -1,
+        "overrideReflections": -1,
+        "overrideRefractions": -1,
+        "overrideShadows": -1,
+        "overrideClouds": -1,
+        "overrideVegetation": -1,
+        "overrideRayMarching": -1
+      },
+      "transition": {
+        "type": "cut",
+        "duration": 1
+      },
+      "wallDestruction": {
+        "enabled": true,
+        "wall": {
+          "width": 4,
+          "height": 3,
+          "thickness": 0.550000011920929,
+          "brickWidth": 0.41999998688697815,
+          "brickHeight": 0.1899999976158142,
+          "mortar": 0.014999999664723873,
+          "mortarRecess": 0.006000000052154064,
+          "brickDensity": 1850,
+          "mortarDensity": 2100,
+          "irregularity": 0.18000000715255737,
+          "seed": 1337
+        },
+        "sphere": {
+          "radius": 0.1599999964237213,
+          "density": 11340,
+          "startPosition": [
+            0,
+            1.2999999523162842,
+            -5
+          ],
+          "initialVelocity": [
+            0,
+            2.700000047683716,
+            12
+          ],
+          "initialAngularVelocity": [
+            0,
+            0,
+            0
+          ]
+        },
+        "fracture": {
+          "seedCount": 24,
+          "resolution": 24,
+          "randomSeed": 4242,
+          "irregularity": 0.3499999940395355,
+          "materialAwareStrength": 0.6499999761581421,
+          "affectedWidth": 1.5,
+          "affectedHeight": 1.149999976158142,
+          "impactImpulseFraction": 1
+        },
+        "physics": {
+          "gravity": 9.8100004196167,
+          "simulationFrequency": 120,
+          "solverIterations": 8,
+          "substeps": 1,
+          "restitution": 0.18000000715255737,
+          "staticFriction": 0.6499999761581421,
+          "dynamicFriction": 0.44999998807907104,
+          "contactTolerance": 0.001500000013038516,
+          "sleepingLinearThreshold": 0.03999999910593033,
+          "sleepingAngularThreshold": 0.07999999821186066,
+          "sleepTime": 0.44999998807907104,
+          "continuousCollision": true
+        },
+        "visual": {
+          "fragmentDetail": 1,
+          "dustIntensity": 0.800000011920929,
+          "secondaryDebris": 1,
+          "shadowQuality": 1,
+          "dustEnabled": true,
+          "debrisEnabled": true,
+          "shadowsEnabled": true
+        }
+      },
+      "overlayLayers": [
+        {
+          "id": "branding-logo",
+          "name": "Logo",
+          "type": "image",
+          "enabled": true,
+          "opacity": 1,
+          "x": 16,
+          "y": 16,
+          "width": 128,
+          "height": 128,
+          "imagePath": "assets/branding/logo.png",
+          "text": "",
+          "fontPath": "assets/fonts/Rajdhani-SemiBold.ttf",
+          "fontSize": 32,
+          "lineHeight": 32,
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "shadow": true
+        },
+        {
+          "id": "branding-credit",
+          "name": "Developed By",
+          "type": "text",
+          "enabled": true,
+          "opacity": 1,
+          "x": 156,
+          "y": 48,
+          "width": 0,
+          "height": 0,
+          "imagePath": "",
+          "text": "developed by:\nhdlopesrocha",
+          "fontPath": "assets/fonts/Rajdhani-SemiBold.ttf",
+          "fontSize": 32,
+          "lineHeight": 32,
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "shadow": true
+        }
+      ],
+      "tracks": [
+        {
+          "propertyId": "camera.position",
+          "targetId": "camera.position",
+          "displayName": "Camera Position",
+          "enabled": true,
+          "valueType": "vec3",
+          "defaultInterpolation": "catmull_rom",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  2.950000047683716,
+                  2.200000047683716,
+                  6.550000190734863
+                ],
+                "raw": [
+                  2.950000047683716,
+                  2.200000047683716,
+                  6.550000190734863,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 1,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  2.450000047683716,
+                  1.9800000190734863,
+                  5.849999904632568
+                ],
+                "raw": [
+                  2.450000047683716,
+                  1.9800000190734863,
+                  5.849999904632568,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  1.8799999952316284,
+                  1.7999999523162842,
+                  5.349999904632568
+                ],
+                "raw": [
+                  1.8799999952316284,
+                  1.7999999523162842,
+                  5.349999904632568,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "camera.target",
+          "targetId": "camera.target",
+          "displayName": "Camera Target",
+          "enabled": true,
+          "valueType": "vec3",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0,
+                  1.5,
+                  0
+                ],
+                "raw": [
+                  0,
+                  1.5,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0.05000000074505806,
+                  1.1799999475479126,
+                  0.15000000596046448
+                ],
+                "raw": [
+                  0.05000000074505806,
+                  1.1799999475479126,
+                  0.15000000596046448,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "camera.fov",
+          "targetId": "camera.fov",
+          "displayName": "Camera FOV",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  43
+                ],
+                "raw": [
+                  43,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  40
+                ],
+                "raw": [
+                  40,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        }
+      ]
+    }
+  ],
+  "audioTracks": []
+}

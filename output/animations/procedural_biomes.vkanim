@@ -1,0 +1,1486 @@
+{
+  "format": "vulkan-animation",
+  "compatibilityFormat": "vulkan-engine-animation-project",
+  "version": 2,
+  "metadata": {
+    "name": "Procedural Biome Text Cinematic",
+    "description": "4 s cinematic of the word \"procedural\" shaded by eight natural procedural biomes interpolating left-to-right across the word with time-evolving bands and flowing surface detail.",
+    "engineVersion": "0.1.0",
+    "createdUtc": ""
+  },
+  "name": "Procedural Biome Text Cinematic",
+  "scene": {
+    "path": "procedural-biome-text",
+    "title": "Procedural Biome Text",
+    "contentVersion": "0"
+  },
+  "timeline": {
+    "frameRate": {
+      "numerator": 30,
+      "denominator": 1,
+      "value": 30
+    },
+    "duration": 4,
+    "looping": false
+  },
+  "frameRate": {
+    "numerator": 30,
+    "denominator": 1,
+    "value": 30
+  },
+  "duration": 4,
+  "looping": false,
+  "resolution": {
+    "width": 1280,
+    "height": 720
+  },
+  "renderSettings": {
+    "outputMode": "mp4",
+    "imageFormat": "png",
+    "videoCodec": "h264",
+    "streamingEncode": false,
+    "keepImageSequence": false,
+    "width": 1280,
+    "height": 720,
+    "qualityPreset": "Custom",
+    "temporalSamples": 1,
+    "motionBlur": false,
+    "shutterAngleDeg": 180,
+    "frameRangeAll": true,
+    "frameStart": -1,
+    "frameEnd": -1,
+    "outputDirectory": "/home/hdlrocha/vulkan-engine/logs/procedural-biomes/render",
+    "videoPath": "procedural_biomes.mp4",
+    "manifestPath": "manifest.json",
+    "encoderQueueCapacity": 2,
+    "readbackRingSize": 3,
+    "resume": false,
+    "overwriteExisting": true,
+    "cacheEnabled": false,
+    "crf": 18,
+    "bitrateKbps": 0,
+    "preset": "medium",
+    "audioEnabled": false,
+    "audioBitrateKbps": 192,
+    "debugPass": 0,
+    "overrideRaycastPixelSize": -1,
+    "overrideSdfMaxSteps": -1,
+    "overrideSdfSmokeSamples": -1,
+    "overrideShadowMaxSteps": -1,
+    "overrideVegetationRenderScalePercent": -1,
+    "overrideCloudRaymarchSteps": -1,
+    "overrideCloudLightSteps": -1,
+    "overrideReflections": -1,
+    "overrideRefractions": -1,
+    "overrideShadows": -1,
+    "overrideClouds": -1,
+    "overrideVegetation": -1,
+    "overrideRayMarching": -1
+  },
+  "activeSequence": 0,
+  "sceneRecipe": {
+    "sceneType": "referenced",
+    "sceneName": "Procedural Biome Text",
+    "worldSize": 128,
+    "chunkSize": 32,
+    "seed": "0",
+    "sceneConfiguration": {},
+    "terrainConfiguration": {},
+    "initialEnvironment": {},
+    "proceduralSeeds": {},
+    "materials": {},
+    "dynamicLayers": [],
+    "objects": [],
+    "assets": [],
+    "requiredFeatures": [
+      "procedural-materials",
+      "procedural-sdf-studio",
+      "text-sdf",
+      "cinematic-camera"
+    ],
+    "dependencyVersions": {}
+  },
+  "commandLog": {
+    "schemaVersion": 1,
+    "nextSequence": "1",
+    "commands": []
+  },
+  "simulation": {
+    "fixedTimeStep": 0,
+    "seed": "0",
+    "deterministic": true,
+    "checkpointsEnabled": true,
+    "weather": {},
+    "wind": {},
+    "water": {},
+    "clouds": {},
+    "fog": {},
+    "snow": {},
+    "dayNight": {},
+    "particles": {}
+  },
+  "sequences": [
+    {
+      "name": "Procedural Biomes",
+      "duration": 4,
+      "camera": {
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "sensorHeightMm": 24,
+        "defaultFocalLengthMm": 35,
+        "defaultFovDegrees": 60,
+        "useFocalLength": false,
+        "lookAtTargetActive": true,
+        "autoOrientAlongSpline": false,
+        "bankInTurns": false,
+        "bankStrength": 0.5,
+        "showPath": true
+      },
+      "renderSettings": {
+        "outputMode": "mp4",
+        "imageFormat": "png",
+        "videoCodec": "h264",
+        "streamingEncode": false,
+        "keepImageSequence": false,
+        "width": 1280,
+        "height": 720,
+        "qualityPreset": "Custom",
+        "temporalSamples": 1,
+        "motionBlur": false,
+        "shutterAngleDeg": 180,
+        "frameRangeAll": true,
+        "frameStart": -1,
+        "frameEnd": -1,
+        "outputDirectory": "/home/hdlrocha/vulkan-engine/logs/procedural-biomes/render",
+        "videoPath": "procedural_biomes.mp4",
+        "manifestPath": "manifest.json",
+        "encoderQueueCapacity": 2,
+        "readbackRingSize": 3,
+        "resume": false,
+        "overwriteExisting": true,
+        "cacheEnabled": false,
+        "crf": 18,
+        "bitrateKbps": 0,
+        "preset": "medium",
+        "audioEnabled": false,
+        "audioBitrateKbps": 192,
+        "debugPass": 0,
+        "overrideRaycastPixelSize": -1,
+        "overrideSdfMaxSteps": -1,
+        "overrideSdfSmokeSamples": -1,
+        "overrideShadowMaxSteps": -1,
+        "overrideVegetationRenderScalePercent": -1,
+        "overrideCloudRaymarchSteps": -1,
+        "overrideCloudLightSteps": -1,
+        "overrideReflections": -1,
+        "overrideRefractions": -1,
+        "overrideShadows": -1,
+        "overrideClouds": -1,
+        "overrideVegetation": -1,
+        "overrideRayMarching": -1
+      },
+      "transition": {
+        "type": "cut",
+        "duration": 1
+      },
+      "wallDestruction": {
+        "enabled": false,
+        "wall": {
+          "width": 4,
+          "height": 3,
+          "thickness": 0.550000011920929,
+          "brickWidth": 0.41999998688697815,
+          "brickHeight": 0.1899999976158142,
+          "mortar": 0.014999999664723873,
+          "mortarRecess": 0.006000000052154064,
+          "brickDensity": 1850,
+          "mortarDensity": 2100,
+          "irregularity": 0.18000000715255737,
+          "seed": 1337
+        },
+        "sphere": {
+          "radius": 0.1599999964237213,
+          "density": 11340,
+          "startPosition": [
+            0,
+            1.2999999523162842,
+            -5
+          ],
+          "initialVelocity": [
+            0,
+            2.700000047683716,
+            12
+          ],
+          "initialAngularVelocity": [
+            0,
+            0,
+            0
+          ]
+        },
+        "fracture": {
+          "seedCount": 24,
+          "resolution": 24,
+          "randomSeed": 4242,
+          "irregularity": 0.3499999940395355,
+          "materialAwareStrength": 0.6499999761581421,
+          "affectedWidth": 1.5,
+          "affectedHeight": 1.149999976158142,
+          "impactImpulseFraction": 1
+        },
+        "physics": {
+          "gravity": 9.8100004196167,
+          "simulationFrequency": 120,
+          "solverIterations": 8,
+          "substeps": 1,
+          "restitution": 0.18000000715255737,
+          "staticFriction": 0.6499999761581421,
+          "dynamicFriction": 0.44999998807907104,
+          "contactTolerance": 0.001500000013038516,
+          "sleepingLinearThreshold": 0.03999999910593033,
+          "sleepingAngularThreshold": 0.07999999821186066,
+          "sleepTime": 0.44999998807907104,
+          "continuousCollision": true
+        },
+        "visual": {
+          "fragmentDetail": 1,
+          "dustIntensity": 0.800000011920929,
+          "secondaryDebris": 1,
+          "shadowQuality": 1,
+          "dustEnabled": true,
+          "debrisEnabled": true,
+          "shadowsEnabled": true
+        }
+      },
+      "overlayLayers": [
+        {
+          "id": "branding-logo",
+          "name": "Logo",
+          "type": "image",
+          "enabled": true,
+          "opacity": 1,
+          "x": 16,
+          "y": 16,
+          "width": 128,
+          "height": 128,
+          "imagePath": "assets/branding/logo.png",
+          "text": "",
+          "fontPath": "assets/fonts/Rajdhani-SemiBold.ttf",
+          "fontSize": 32,
+          "lineHeight": 32,
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "shadow": true
+        },
+        {
+          "id": "branding-credit",
+          "name": "Developed By",
+          "type": "text",
+          "enabled": true,
+          "opacity": 1,
+          "x": 156,
+          "y": 48,
+          "width": 0,
+          "height": 0,
+          "imagePath": "",
+          "text": "developed by:\nhdlopesrocha",
+          "fontPath": "assets/fonts/Rajdhani-SemiBold.ttf",
+          "fontSize": 32,
+          "lineHeight": 32,
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "shadow": true
+        }
+      ],
+      "tracks": [
+        {
+          "propertyId": "camera.position",
+          "targetId": "camera.position",
+          "displayName": "Camera Position",
+          "enabled": true,
+          "valueType": "vec3",
+          "defaultInterpolation": "catmull_rom",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  -5.5,
+                  6.900000095367432,
+                  46
+                ],
+                "raw": [
+                  -5.5,
+                  6.900000095367432,
+                  46,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 1.5,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  -2.5999999046325684,
+                  6.25,
+                  42
+                ],
+                "raw": [
+                  -2.5999999046325684,
+                  6.25,
+                  42,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 2.7,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  2.5999999046325684,
+                  6.050000190734863,
+                  41.5
+                ],
+                "raw": [
+                  2.5999999046325684,
+                  6.050000190734863,
+                  41.5,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  5.5,
+                  6.900000095367432,
+                  45.5
+                ],
+                "raw": [
+                  5.5,
+                  6.900000095367432,
+                  45.5,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "camera.target",
+          "targetId": "camera.target",
+          "displayName": "Camera Target",
+          "enabled": true,
+          "valueType": "vec3",
+          "defaultInterpolation": "catmull_rom",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0,
+                  5.900000095367432,
+                  0
+                ],
+                "raw": [
+                  0,
+                  5.900000095367432,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 2,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0,
+                  5.849999904632568,
+                  0
+                ],
+                "raw": [
+                  0,
+                  5.849999904632568,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0,
+                  5.900000095367432,
+                  0
+                ],
+                "raw": [
+                  0,
+                  5.900000095367432,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "camera.fov",
+          "targetId": "camera.fov",
+          "displayName": "Camera FOV",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  40.5
+                ],
+                "raw": [
+                  40.5,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 1.5,
+              "value": {
+                "type": "float",
+                "components": [
+                  37.79999923706055
+                ],
+                "raw": [
+                  37.79999923706055,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 2.7,
+              "value": {
+                "type": "float",
+                "components": [
+                  37.5
+                ],
+                "raw": [
+                  37.5,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  40.5
+                ],
+                "raw": [
+                  40.5,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "camera.roll",
+          "targetId": "camera.roll",
+          "displayName": "Camera Roll",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  -1.2000000476837158
+                ],
+                "raw": [
+                  -1.2000000476837158,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 2,
+              "value": {
+                "type": "float",
+                "components": [
+                  0
+                ],
+                "raw": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  1.2000000476837158
+                ],
+                "raw": [
+                  1.2000000476837158,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.weatherPreset",
+          "targetId": "environment.weatherPreset",
+          "displayName": "Weather Preset",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  1
+                ],
+                "raw": [
+                  1,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.timeOfDay",
+          "targetId": "environment.timeOfDay",
+          "displayName": "Time Of Day",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  3
+                ],
+                "raw": [
+                  3,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.sunAzimuth",
+          "targetId": "environment.sunAzimuth",
+          "displayName": "Sun Azimuth",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  215
+                ],
+                "raw": [
+                  215,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  248
+                ],
+                "raw": [
+                  248,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.sunElevation",
+          "targetId": "environment.sunElevation",
+          "displayName": "Sun Elevation",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  35
+                ],
+                "raw": [
+                  35,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  31
+                ],
+                "raw": [
+                  31,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.sky.warmth",
+          "targetId": "environment.sky.warmth",
+          "displayName": "Sky Warmth",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.029999999329447746
+                ],
+                "raw": [
+                  0.029999999329447746,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.05999999865889549
+                ],
+                "raw": [
+                  0.05999999865889549,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.sky.horizonColor",
+          "targetId": "environment.sky.horizonColor",
+          "displayName": "Sky Horizon Color",
+          "enabled": true,
+          "valueType": "vec3",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0.44999998807907104,
+                  0.6200000047683716,
+                  0.8999999761581421
+                ],
+                "raw": [
+                  0.44999998807907104,
+                  0.6200000047683716,
+                  0.8999999761581421,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.sky.zenithColor",
+          "targetId": "environment.sky.zenithColor",
+          "displayName": "Sky Zenith Color",
+          "enabled": true,
+          "valueType": "vec3",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0.05000000074505806,
+                  0.18000000715255737,
+                  0.5
+                ],
+                "raw": [
+                  0.05000000074505806,
+                  0.18000000715255737,
+                  0.5,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.clouds.coverage",
+          "targetId": "environment.clouds.coverage",
+          "displayName": "Cloud Low Coverage",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.5400000214576721
+                ],
+                "raw": [
+                  0.5400000214576721,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 2,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.6200000047683716
+                ],
+                "raw": [
+                  0.6200000047683716,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.5600000023841858
+                ],
+                "raw": [
+                  0.5600000023841858,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.clouds.midCoverage",
+          "targetId": "environment.clouds.midCoverage",
+          "displayName": "Cloud Mid Coverage",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.4000000059604645
+                ],
+                "raw": [
+                  0.4000000059604645,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 2,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.5
+                ],
+                "raw": [
+                  0.5,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.4399999976158142
+                ],
+                "raw": [
+                  0.4399999976158142,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.clouds.highCoverage",
+          "targetId": "environment.clouds.highCoverage",
+          "displayName": "Cloud High Coverage",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.30000001192092896
+                ],
+                "raw": [
+                  0.30000001192092896,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 2,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.4000000059604645
+                ],
+                "raw": [
+                  0.4000000059604645,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.3400000035762787
+                ],
+                "raw": [
+                  0.3400000035762787,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.clouds.timeScale",
+          "targetId": "environment.clouds.timeScale",
+          "displayName": "Cloud Time Scale",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.44999998807907104
+                ],
+                "raw": [
+                  0.44999998807907104,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.550000011920929
+                ],
+                "raw": [
+                  0.550000011920929,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.wind.speed",
+          "targetId": "environment.wind.speed",
+          "displayName": "Wind Speed",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.550000011920929
+                ],
+                "raw": [
+                  0.550000011920929,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 2,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.75
+                ],
+                "raw": [
+                  0.75,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.6000000238418579
+                ],
+                "raw": [
+                  0.6000000238418579,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        }
+      ]
+    }
+  ],
+  "audioTracks": []
+}
