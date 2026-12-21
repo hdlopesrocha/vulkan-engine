@@ -369,6 +369,23 @@ void WeatherSimulation::setTime(double hour, double minute, double second) {
     hour_ = total / 3600.0;
 }
 
+void WeatherSimulation::restoreClockState(int year, int month, int day,
+                                           double hour,
+                                           double elapsedSimulatedSeconds) {
+    if (year < 1 || year > 9999 || month < 1 || month > 12) return;
+    const int maxDay = WeatherSimulationConfig::daysInMonth(year, month);
+    if (day < 1 || day > maxDay) return;
+    const bool yearChanged = year != year_;
+    year_ = year; month_ = month; day_ = day;
+    double total = std::fmod(hour * 3600.0, kSecondsPerDay);
+    if (total < 0.0) total += kSecondsPerDay;
+    hour_ = total / 3600.0;
+    elapsedSimulatedSeconds_ = std::isfinite(elapsedSimulatedSeconds)
+                                   ? std::max(0.0, elapsedSimulatedSeconds)
+                                   : 0.0;
+    if (yearChanged) invalidateProfile();
+}
+
 void WeatherSimulation::ensureSchedule(const WeatherDocument& profile) const {
     if (!cacheValid_ || cachedProfile_ != &profile ||
         cachedYear_ != year_ || cachedSeed_ != config_.seed) {
@@ -716,6 +733,22 @@ WeatherClimateSnapshot WeatherSimulation::evaluate(
     snap.precipitationMmPerHour = precipRate;
     snap.rainIntensity = rainIntensity;
     snap.snowIntensity = snowIntensity;
+    snap.lightningActive = eventLightning;
+    snap.lightningFlash = 0.0f;
+    if (eventLightning && eventIntensity > 0.15f) {
+        constexpr double slotSeconds = 1.75;
+        const double slot = std::floor(absolute / slotSeconds);
+        SplitMix64 boltRng(config_.seed ^
+                           static_cast<uint64_t>(slot) * 0x9e3779b97f4a7c15ull ^
+                           0x51a7b017ull);
+        const double roll = boltRng.unit();
+        if (roll > 0.58) {
+            const double boltPhase = absolute / slotSeconds - slot;
+            const float pulse = static_cast<float>(
+                std::exp(-boltPhase * 7.0) * (0.55 + 0.45 * roll));
+            snap.lightningFlash = std::clamp(pulse * eventIntensity, 0.0f, 1.0f);
+        }
+    }
 
     // ── Astronomy ───────────────────────────────────────────────────────
     const SolarPosition solar = SolarCalculator::compute(year_, month_, day_,

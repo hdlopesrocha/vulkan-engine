@@ -13,6 +13,8 @@
 
 #include "src/core/io/JsonWriter.hpp"
 #include "src/world/scenes/document/SceneJson.hpp"
+#include "src/world/weather/document/WeatherDocumentLibrary.hpp"
+#include "src/world/weather/document/WeatherDocument.hpp"
 
 namespace {
 
@@ -76,7 +78,8 @@ bool knownTopLevelKey(const std::string& key) {
         "worldSize", "chunkSize", "seed", "sceneConfiguration",
         "terrainConfiguration", "initialEnvironment", "proceduralSeeds",
         "materials", "dynamicLayers", "objects", "assets", "requiredFeatures",
-        "dependencyVersions", "presentation", "camera", "lights"
+        "dependencyVersions", "presentation", "camera", "lights",
+        "weatherProfile", "weatherSimulation"
     };
     return keys.count(key) != 0;
 }
@@ -220,6 +223,11 @@ bool SceneDocument::validate(std::string* error,
         if (error) *error = message;
         return false;
     };
+    std::string weatherError;
+    if (!weatherProfile.validate(&weatherError))
+        return fail("weatherProfile: " + weatherError);
+    if (!weatherSimulation.validate(&weatherError))
+        return fail("weatherSimulation: " + weatherError);
     if (sceneType.empty()) return fail("scene type is empty");
     if (sceneName.empty()) return fail("scene name is empty");
     if (!std::isfinite(worldSize) || worldSize <= 0.0f || worldSize > 1.0e7f)
@@ -279,6 +287,38 @@ bool SceneDocument::validateAssetAvailability(
     const std::string& assetBaseDirectory, std::string* error,
     std::vector<std::string>* warnings) const {
     return assets.validate(assetBaseDirectory, error, warnings);
+}
+
+bool SceneDocument::validateWeatherProfileAvailability(
+    const std::string& sceneDirectory, std::string* error,
+    std::vector<std::string>* warnings) const {
+    if (!weatherProfile.enabled) return true;
+    const std::string path = WeatherDocumentLibrary::resolveReferencePath(
+        weatherProfile, sceneDirectory);
+    if (path.empty()) {
+        const std::string message =
+            "weather profile dependency not found: path='" +
+            weatherProfile.path + "' id='" + weatherProfile.profileId + "'";
+        if (error) *error = message;
+        if (warnings) warnings->push_back(message);
+        return false;
+    }
+    WeatherDocument document;
+    std::string loadError;
+    if (!document.loadFromFile(path, &loadError)) {
+        if (error) *error = "weather profile '" + path + "': " + loadError;
+        return false;
+    }
+    if (!weatherProfile.profileId.empty() &&
+        document.metadata.id != weatherProfile.profileId) {
+        if (error) {
+            *error = "weather profile id mismatch at '" + path + "': expected '" +
+                     weatherProfile.profileId + "', got '" +
+                     document.metadata.id + "'";
+        }
+        return false;
+    }
+    return true;
 }
 
 uint64_t SceneDocument::contentHash() const {
@@ -349,6 +389,10 @@ std::string SceneDocument::serialize() const {
     writeObjectBlock(w, terrainConfiguration);
     w.key("initialEnvironment");
     writeObjectBlock(w, initialEnvironment);
+    w.key("weatherProfile");
+    sceneJsonWrite(w, weatherProfile.toJson());
+    w.key("weatherSimulation");
+    sceneJsonWrite(w, weatherSimulation.toJson());
     w.key("proceduralSeeds");
     writeObjectBlock(w, proceduralSeeds);
     w.key("materials");
@@ -527,6 +571,18 @@ bool SceneDocument::deserialize(const std::string& json, std::string* error) {
                          loaded.dependencyVersions, error)) {
         return false;
     }
+    if (const geojson::Value* weatherProfileNode =
+            sceneJsonMember(root, "weatherProfile")) {
+        if (!WeatherProfileReference::fromJson(*weatherProfileNode,
+                                               loaded.weatherProfile, error))
+            return false;
+    }
+    if (const geojson::Value* weatherSimulationNode =
+            sceneJsonMember(root, "weatherSimulation")) {
+        if (!WeatherSimulationConfig::fromJson(*weatherSimulationNode,
+                                               loaded.weatherSimulation, error))
+            return false;
+    }
     if (const geojson::Value* layers = sceneJsonMember(root, "dynamicLayers")) {
         if (!layers->isArray()) {
             if (error) *error = "scene dynamicLayers must be an array";
@@ -669,6 +725,10 @@ bool SceneDocument::loadFromFile(const std::string& path, std::string* error) {
         }
         return false;
     }
+    if (!loaded.validateWeatherProfileAvailability(parent.string(), error,
+                                                   nullptr)) {
+        return false;
+    }
     *this = std::move(loaded);
     return true;
 }
@@ -682,6 +742,8 @@ bool SceneDocument::exportReferenced(const std::string& path,
         return false;
     }
     if (!validateAssetAvailability(assetBaseDirectory, error, nullptr))
+        return false;
+    if (!validateWeatherProfileAvailability(assetBaseDirectory, error, nullptr))
         return false;
     return saveToFile(path, error);
 }
@@ -746,6 +808,46 @@ bool SceneDocument::exportPortable(const std::string& directory,
                 rewriteValue(rewriteValue, object);
         }
         portable.assets = std::move(rewritten);
+        if (portable.weatherProfile.enabled) {
+            std::string weatherPath = WeatherDocumentLibrary::resolveReferencePath(
+                portable.weatherProfile, assetBaseDirectory);
+            if (weatherPath.empty())
+                weatherPath = WeatherDocumentLibrary::resolveReferencePath(
+                    portable.weatherProfile, {});
+            if (weatherPath.empty()) {
+                if (error) {
+                    *error = "weather profile dependency not found: path='" +
+                             portable.weatherProfile.path + "' id='" +
+                             portable.weatherProfile.profileId + "'";
+                }
+                return false;
+            }
+            WeatherDocument weather;
+            std::string weatherError;
+            if (!weather.loadFromFile(weatherPath, &weatherError)) {
+                if (error) *error = "weather profile '" + weatherPath +
+                                    "': " + weatherError;
+                return false;
+            }
+            std::string filename = fs::path(weatherPath).filename().string();
+            if (fs::path(filename).extension() != ".vkweather")
+                filename += ".vkweather";
+            const fs::path targetDir = fs::path(directory) / "assets" / "weather";
+            fs::create_directories(targetDir, ec);
+            if (ec) {
+                if (error) *error = "cannot create portable weather directory: " +
+                                    ec.message();
+                return false;
+            }
+            fs::copy_file(weatherPath, targetDir / filename,
+                          fs::copy_options::overwrite_existing, ec);
+            if (ec) {
+                if (error) *error = "cannot copy weather profile: " + ec.message();
+                return false;
+            }
+            portable.weatherProfile.path = "assets/weather/" + filename;
+            portable.weatherProfile.profileId = weather.metadata.id;
+        }
         const std::string documentPath =
             (fs::path(directory) / "scene.vkscene").string();
         if (!portable.saveToFile(documentPath, error)) return false;

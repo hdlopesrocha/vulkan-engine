@@ -8,6 +8,8 @@
 #include <ostream>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -43,6 +45,69 @@ DustSettings sanitizeDust(DustSettings dust) {
     dust.brightness = std::max(dust.brightness, 0.0f);
     dust.color = glm::max(dust.color, glm::vec3(0.0f));
     return dust;
+}
+
+void writeString(std::ostream& out, const std::string& text) {
+    const uint32_t size = static_cast<uint32_t>(
+        std::min<size_t>(text.size(), 8u * 1024u * 1024u));
+    weather::detail::writeValue(out, size);
+    if (size > 0) out.write(text.data(), static_cast<std::streamsize>(size));
+}
+
+bool readString(std::istream& in, std::string& text) {
+    uint32_t size = 0;
+    if (!weather::detail::readValue(in, size)) return false;
+    if (size > 8u * 1024u * 1024u) return false;
+    text.assign(size, '\0');
+    if (size > 0) in.read(text.data(), static_cast<std::streamsize>(size));
+    return static_cast<bool>(in);
+}
+
+void copyWeatherLook(const State& from, State& to) {
+    to.cloudTint = from.cloudTint;
+    to.cloudExposure = from.cloudExposure;
+    to.cloudDensityScale = from.cloudDensityScale;
+    to.lowCoverage = from.lowCoverage;
+    to.midCoverage = from.midCoverage;
+    to.highCoverage = from.highCoverage;
+    to.lowDensity = from.lowDensity;
+    to.midDensity = from.midDensity;
+    to.highDensity = from.highDensity;
+    to.cloudShadowStrength = from.cloudShadowStrength;
+    to.cloudSilverLining = from.cloudSilverLining;
+    to.cloudAmbientBoost = from.cloudAmbientBoost;
+    to.cloudSunForwardG = from.cloudSunForwardG;
+    to.fogColor = from.fogColor;
+    to.fogDensity = from.fogDensity;
+    to.fogDistanceDensity = from.fogDistanceDensity;
+    to.scatteringScale = from.scatteringScale;
+    to.sunScattering = from.sunScattering;
+    to.ambientTinting = from.ambientTinting;
+    to.waterTint = from.waterTint;
+    to.causticTint = from.causticTint;
+    to.waterReflectionScale = from.waterReflectionScale;
+    to.windAmplitude = from.windAmplitude;
+    to.windSpeed = from.windSpeed;
+    to.foliageTint = from.foliageTint;
+    to.foliageTintStrength = from.foliageTintStrength;
+    to.snow = from.snow;
+    to.dust = from.dust;
+}
+
+void copyAstronomyLook(const State& from, State& to) {
+    to.sunColor = from.sunColor;
+    to.sunIntensity = from.sunIntensity;
+    to.sunAzimuthDeg = from.sunAzimuthDeg;
+    to.sunElevationDeg = from.sunElevationDeg;
+    to.skyHorizon = from.skyHorizon;
+    to.skyZenith = from.skyZenith;
+    to.skyWarmth = from.skyWarmth;
+    to.skyExponent = from.skyExponent;
+    to.sunFlare = from.sunFlare;
+    to.night = from.night;
+    to.stars = from.stars;
+    to.moon = from.moon;
+    to.aurora = from.aurora;
 }
 
 } // namespace
@@ -90,6 +155,11 @@ void WeatherSystem::rebindTargets(Targets targets) {
         initializePalettes();
         configured_ = true;
     }
+    if (weatherProfileLoaded_) {
+        // The scene document owns the profile copy; rebinding refreshes any
+        // moved/copied WeatherSystem's simulation cache pointer.
+        simulation_.setProfile(weatherDocument_);
+    }
     // Scene switch/reload: never leak the outgoing scene's blend into the
     // incoming environment.
     transitioning_ = false;
@@ -101,6 +171,8 @@ void WeatherSystem::rebindTargets(Targets targets) {
 State WeatherSystem::builtInSeason(Season value) { return builtInSeasonState(value); }
 
 State WeatherSystem::computeTarget() const {
+    if (weatherProfileLoaded_ && enabled_)
+        return climateSnapshot().state;
     // Blend the authored season palettes at the continuous scroll position.
     // Integer positions are exact peaks; 3.x interpolates Winter into the
     // next Spring, so the wheel is seamless in both directions.
@@ -374,12 +446,26 @@ void WeatherSystem::setSeasonScroll(float value) {
 void WeatherSystem::setPreset(Preset value) {
     if (value == Preset::Count || preset_ == value) return;
     preset_ = value;
+    if (weatherProfileLoaded_) {
+        simulation_.setManualPreset(value);
+        climateSnapshotValid_ = false;
+        if (enabled_) applyClimateToTargets(true);
+        return;
+    }
     if (enabled_) apply();
 }
 
 void WeatherSystem::setTimeOfDay(TimeOfDay value) {
     if (value == TimeOfDay::Count || timeOfDay_ == value) return;
     timeOfDay_ = value;
+    if (weatherProfileLoaded_) {
+        static const double hours[] = {6.0, 9.0, 12.0, 15.0, 18.0, 0.0};
+        simulation_.setTime(hours[std::clamp(static_cast<int>(value), 0,
+                                             kTimeOfDayCount - 1)]);
+        climateSnapshotValid_ = false;
+        if (enabled_) applyClimateToTargets(true);
+        return;
+    }
     if (enabled_) apply();
 }
 
@@ -405,6 +491,30 @@ void WeatherSystem::applyEnvOverrides() {
         const std::string p(part);
         return t.find(p) != std::string::npos;
     };
+
+    if (weatherProfileLoaded_) {
+        if (const char* v = std::getenv("VULKAN_DAY_DURATION_MINUTES"))
+            setDayDurationMinutes(static_cast<float>(std::atof(v)));
+        if (const char* v = std::getenv("VULKAN_SIM_SPEED"))
+            setSimulationSpeed(static_cast<float>(std::atof(v)));
+        if (const char* v = std::getenv("VULKAN_SIM_DATE")) {
+            int y = 0, m = 0, d = 0;
+            if (std::sscanf(v, "%d-%d-%d", &y, &m, &d) == 3) {
+                simulation_.setDate(y, m, d);
+                climateSnapshotValid_ = false;
+            }
+        }
+        if (const char* v = std::getenv("VULKAN_SIM_TIME")) {
+            int h = 0, mi = 0;
+            if (std::sscanf(v, "%d:%d", &h, &mi) >= 1) {
+                simulation_.setTime(static_cast<double>(h),
+                                    static_cast<double>(mi), 0.0);
+                climateSnapshotValid_ = false;
+            }
+        }
+        if (const char* v = std::getenv("VULKAN_SIM_PAUSED"))
+            simulation_.setPaused(v[0] != '0');
+    }
 
     bool selectionChanged = false;
     // Continuous season scrubber for headless captures. Values are the same
@@ -545,8 +655,240 @@ void WeatherSystem::applyEnvOverrides() {
               << std::endl;
 }
 
+void WeatherSystem::refreshClimateSnapshot() const {
+    if (!weatherProfileLoaded_) return;
+    climateSnapshot_ = simulation_.evaluate(weatherDocument_);
+    climateSnapshotValid_ = true;
+}
+
+const WeatherClimateSnapshot& WeatherSystem::climateSnapshot() const {
+    if (!climateSnapshotValid_) refreshClimateSnapshot();
+    return climateSnapshot_;
+}
+
+bool WeatherSystem::applyClimateToTargets(bool explicitApply) {
+    if (!weatherProfileLoaded_) return false;
+    if (!enabled_) return false;
+    const bool autoWeather = simulation_.autoWeather();
+    const bool autoAstronomy = simulation_.autoAstronomy();
+    if (!explicitApply && !autoWeather && !autoAstronomy) return false;
+    climateSnapshotValid_ = false;
+    refreshClimateSnapshot();
+    State target = climateSnapshot_.state;
+    if (climateSnapshot_.lightningFlash > 0.001f) {
+        const float flash = climateSnapshot_.lightningFlash;
+        target.sunIntensity += 1.8f * flash;
+        target.sunColor = glm::mix(target.sunColor, glm::vec3(0.82f, 0.88f, 1.0f),
+                                  std::min(1.0f, flash * 0.7f));
+        target.skyHorizon += glm::vec3(0.22f, 0.26f, 0.34f) * flash;
+        target.skyZenith += glm::vec3(0.10f, 0.13f, 0.20f) * flash;
+        target.cloudExposure += 0.45f * flash;
+    }
+    State captured{};
+    capture(captured);
+    if (!autoAstronomy || simulation_.manualAuroraOverride()) {
+        copyAstronomyLook(captured, target);
+        if (simulation_.manualAuroraOverride()) target.aurora = captured.aurora;
+    }
+    if (!autoWeather) copyWeatherLook(captured, target);
+    write(target);
+    from_ = target;
+    to_ = target;
+    transitioning_ = false;
+    transitionT_ = 1.0f;
+    climateSnapshot_ = simulation_.evaluate(weatherDocument_);
+    climateSnapshotValid_ = true;
+    return true;
+}
+
+bool WeatherSystem::applyWeatherProfile(const WeatherDocument& document,
+                                        const WeatherProfileReference& reference,
+                                        const WeatherSimulationConfig& config,
+                                        bool resetClock, std::string* error,
+                                        bool applyLook) {
+    std::string validationError;
+    if (!document.validate(&validationError)) {
+        if (error) *error = "weather profile invalid: " + validationError;
+        return false;
+    }
+    if (!reference.validate(&validationError)) {
+        if (error) *error = validationError;
+        return false;
+    }
+    if (!reference.profileId.empty() &&
+        document.metadata.id != reference.profileId) {
+        if (error) *error = "weather profile id mismatch: expected '" +
+                            reference.profileId + "', got '" +
+                            document.metadata.id + "'";
+        return false;
+    }
+    if (!config.validate(&validationError)) {
+        if (error) *error = validationError;
+        return false;
+    }
+    weatherDocument_ = document;
+    weatherProfileReference_ = reference;
+    weatherProfilePath_ = reference.path;
+    weatherProfileLoaded_ = reference.enabled;
+    climateSnapshotValid_ = false;
+    if (resetClock) {
+        simulation_.applyConfig(config);
+        simulation_.reset(document);
+        simulation_.setAutoAdvance(reference.autoAdvance);
+    } else {
+        // Climate selection keeps the scene's day duration, speed, civil time,
+        // seed, pause state and event progress.
+        simulation_.setProfile(document);
+    }
+    if (applyLook && weatherProfileLoaded_ && enabled_)
+        applyClimateToTargets(true);
+    return true;
+}
+
+void WeatherSystem::clearWeatherProfile() {
+    weatherProfileLoaded_ = false;
+    weatherProfileReference_ = WeatherProfileReference::mediterraneanDefault();
+    weatherProfilePath_.clear();
+    weatherDocument_ = WeatherDocument{};
+    simulation_.invalidateProfile();
+    climateSnapshotValid_ = false;
+}
+
+void WeatherSystem::setDayDurationMinutes(float minutes) {
+    simulation_.setDayDurationMinutes(minutes);
+    climateSnapshotValid_ = false;
+}
+
+void WeatherSystem::setSimulationSpeed(float speed) {
+    simulation_.setSimulationSpeed(speed);
+    climateSnapshotValid_ = false;
+}
+
+void WeatherSystem::setSimulationSeed(uint64_t seed) {
+    simulation_.setSeed(seed);
+    climateSnapshotValid_ = false;
+    if (weatherProfileLoaded_ && enabled_)
+        applyClimateToTargets(true);
+}
+
+void WeatherSystem::setSimulationPaused(bool paused) {
+    simulation_.setPaused(paused);
+    if (!paused && weatherProfileLoaded_ && enabled_)
+        applyClimateToTargets(true);
+}
+
+void WeatherSystem::resetSimulation() {
+    if (weatherProfileLoaded_)
+        simulation_.reset(weatherDocument_);
+    else
+        simulation_.resetClock();
+    climateSnapshotValid_ = false;
+    if (weatherProfileLoaded_ && enabled_)
+        applyClimateToTargets(true);
+}
+
+void WeatherSystem::setAutoAdvance(bool value) {
+    simulation_.setAutoAdvance(value);
+}
+
+void WeatherSystem::setAutoWeather(bool value) {
+    simulation_.setAutoWeather(value);
+    climateSnapshotValid_ = false;
+    if (weatherProfileLoaded_ && enabled_)
+        applyClimateToTargets(true);
+}
+
+void WeatherSystem::setAutoAstronomy(bool value) {
+    simulation_.setAutoAstronomy(value);
+    climateSnapshotValid_ = false;
+    if (weatherProfileLoaded_ && enabled_)
+        applyClimateToTargets(true);
+}
+
+void WeatherSystem::setManualWeatherOverride(bool value) {
+    simulation_.setManualWeatherOverride(value);
+    climateSnapshotValid_ = false;
+    if (weatherProfileLoaded_ && enabled_)
+        applyClimateToTargets(true);
+}
+
+void WeatherSystem::returnToAutomaticWeather() {
+    simulation_.returnToAutomaticWeather();
+    climateSnapshotValid_ = false;
+    if (weatherProfileLoaded_ && enabled_)
+        applyClimateToTargets(true);
+}
+
+void WeatherSystem::setManualAuroraOverride(bool value) {
+    simulation_.setManualAuroraOverride(value);
+    if (!value && weatherProfileLoaded_ && enabled_) {
+        climateSnapshotValid_ = false;
+        applyClimateToTargets(true);
+    }
+}
+
+void WeatherSystem::setSimulatedDate(int year, int month, int day) {
+    simulation_.setDate(year, month, day);
+    climateSnapshotValid_ = false;
+    if (weatherProfileLoaded_ && enabled_ && !simulation_.paused())
+        applyClimateToTargets(true);
+}
+
+void WeatherSystem::setSimulatedTime(double hour, double minute, double second) {
+    simulation_.setTime(hour, minute, second);
+    climateSnapshotValid_ = false;
+    if (weatherProfileLoaded_ && enabled_)
+        applyClimateToTargets(true);
+}
+
+bool WeatherSystem::exportCurrentAsWeatherDocument(const std::string& id,
+                                                   const std::string& name,
+                                                   WeatherDocument& out) const {
+    WeatherDocument document = weatherProfileLoaded_ ? weatherDocument_
+                                                     : WeatherDocument{};
+    if (!id.empty()) document.metadata.id = id;
+    if (!name.empty()) document.metadata.name = name;
+    if (document.metadata.id.empty()) document.metadata.id = "custom-climate";
+    if (document.metadata.name.empty()) document.metadata.name = document.metadata.id;
+    if (document.metadata.description.empty())
+        document.metadata.description = "Exported from Animation Studio Weather editor";
+    if (document.metadata.classificationSystem.empty())
+        document.metadata.classificationSystem = "Koppen-Geiger";
+    if (document.metadata.classificationCodes.empty())
+        document.metadata.classificationCodes = {"Csa"};
+    if (document.metadata.regions.empty())
+        document.metadata.regions = {"Custom"};
+    if (document.metadata.humidityCharacteristics.empty())
+        document.metadata.humidityCharacteristics = "Scene-authored weather look";
+    if (document.metadata.characteristics.empty())
+        document.metadata.characteristics = "Scene-authored weather look";
+    State live{};
+    capture(live);
+    if (!document.seasonalPhases.empty()) {
+        size_t phaseIndex = 0;
+        if (weatherProfileLoaded_) {
+            const WeatherClimateSnapshot& snap = climateSnapshot();
+            for (size_t i = 0; i < document.seasonalPhases.size(); ++i) {
+                if (document.seasonalPhases[i].containsDate(snap.month, snap.day)) {
+                    phaseIndex = i; break;
+                }
+            }
+        }
+        const std::string& paletteName = document.seasonalPhases[phaseIndex].paletteName;
+        if (!paletteName.empty()) document.seasonalPalettes[paletteName] = live;
+    }
+    std::string validationError;
+    if (!document.validate(&validationError)) return false;
+    out = std::move(document);
+    return true;
+}
+
 void WeatherSystem::apply() {
     if (!enabled_) return;
+    if (weatherProfileLoaded_) {
+        applyClimateToTargets(true);
+        return;
+    }
     if (transitionSeconds_ <= 0.001f) {
         applyImmediately();
         return;
@@ -558,6 +900,10 @@ void WeatherSystem::apply() {
 }
 
 void WeatherSystem::applyImmediately() {
+    if (weatherProfileLoaded_) {
+        if (enabled_) applyClimateToTargets(true);
+        return;
+    }
     to_ = computeTarget();
     from_ = to_;
     transitioning_ = false;
@@ -567,6 +913,14 @@ void WeatherSystem::applyImmediately() {
 
 void WeatherSystem::update(float deltaTime) {
     if (!enabled_) return;
+    if (weatherProfileLoaded_) {
+        simulation_.advance(deltaTime, weatherDocument_);
+        climateSnapshotValid_ = false;
+        if (!simulation_.paused() &&
+            (simulation_.autoWeather() || simulation_.autoAstronomy())) {
+            applyClimateToTargets(false);
+        }
+    }
 
     // Continuous moon orbit. The phase is live state on SkySettings (not a
     // palette value), so transitions never reset it; the period is the real
@@ -620,7 +974,7 @@ void WeatherSystem::save(std::ostream& out) const {
     // Moon Illusion, refraction/compression, halo and Moonlight controls inside
     // `State::moon`. Older documents are rejected by load() instead of being
     // misread with the wrong block size.
-    constexpr uint32_t kSaveVersion = 5;
+    constexpr uint32_t kSaveVersion = 6;
     writeValue(out, kSaveVersion);
     writeValue(out, static_cast<uint8_t>(enabled_ ? 1u : 0u));
     writeValue(out, static_cast<int32_t>(season_));
@@ -633,6 +987,36 @@ void WeatherSystem::save(std::ostream& out) const {
     writeBlock(out, dust_);
     writeValue(out, foliageTint_);
     writeValue(out, foliageTintStrength_);
+
+    // Version 6: scene-level climate profile reference, configurable day
+    // duration/speed/seed and deterministic simulation clock/event state.
+    writeString(out, weatherProfilePath_);
+    writeString(out, weatherProfileReference_.path);
+    writeString(out, weatherProfileReference_.profileId);
+    writeValue(out, static_cast<uint8_t>(weatherProfileReference_.enabled ? 1u : 0u));
+    writeValue(out, static_cast<uint8_t>(weatherProfileReference_.autoAdvance ? 1u : 0u));
+    writeValue(out, static_cast<uint8_t>(weatherProfileLoaded_ ? 1u : 0u));
+    const WeatherSimulationConfig& cfg = simulation_.config();
+    writeValue(out, cfg.dayDurationMinutes);
+    writeValue(out, cfg.simulationSpeed);
+    writeValue(out, cfg.seed);
+    writeValue(out, static_cast<int32_t>(cfg.startYear));
+    writeValue(out, static_cast<int32_t>(cfg.startMonth));
+    writeValue(out, static_cast<int32_t>(cfg.startDay));
+    writeValue(out, cfg.startHour);
+    writeValue(out, static_cast<int32_t>(simulation_.year()));
+    writeValue(out, static_cast<int32_t>(simulation_.month()));
+    writeValue(out, static_cast<int32_t>(simulation_.day()));
+    writeValue(out, simulation_.hour());
+    writeValue(out, simulation_.simulatedSeconds());
+    writeValue(out, static_cast<uint8_t>(simulation_.paused() ? 1u : 0u));
+    writeValue(out, static_cast<uint8_t>(simulation_.autoAdvance() ? 1u : 0u));
+    writeValue(out, static_cast<uint8_t>(simulation_.autoWeather() ? 1u : 0u));
+    writeValue(out, static_cast<uint8_t>(simulation_.autoAstronomy() ? 1u : 0u));
+    writeValue(out, static_cast<uint8_t>(simulation_.manualWeatherOverride() ? 1u : 0u));
+    writeValue(out, static_cast<int32_t>(simulation_.manualPreset()));
+    writeValue(out, static_cast<uint8_t>(simulation_.manualAuroraOverride() ? 1u : 0u));
+    writeString(out, weatherProfileLoaded_ ? weatherDocument_.serialize() : std::string());
 }
 
 bool WeatherSystem::load(std::istream& in) {
@@ -653,7 +1037,7 @@ bool WeatherSystem::load(std::istream& in) {
     glm::vec3 foliageTint(0.25f, 0.48f, 0.14f);
     float foliageTintStrength = 0.0f;
 
-    if (!readValue(in, version) || version != 5) return false;
+    if (!readValue(in, version) || (version != 5 && version != 6)) return false;
     if (!readValue(in, enabled) || !readValue(in, season) ||
         !readValue(in, preset) || !readValue(in, timeOfDay) ||
         !readValue(in, seasonScroll) || !readValue(in, transitionSeconds)) {
@@ -708,6 +1092,74 @@ bool WeatherSystem::load(std::istream& in) {
             snow_.slopeStart = 0.99f;
             snow_.slopeFull = 1.0f;
         }
+    }
+
+    weatherProfileLoaded_ = false;
+    weatherProfilePath_.clear();
+    weatherProfileReference_ = WeatherProfileReference::mediterraneanDefault();
+    simulation_ = WeatherSimulation{};
+    climateSnapshotValid_ = false;
+
+    if (version == 6) {
+        std::string path, refPath, refId;
+        uint8_t refEnabled = 1, refAutoAdvance = 1, profileLoaded = 0;
+        WeatherSimulationConfig cfg;
+        int32_t startYear = 2026, startMonth = 6, startDay = 21;
+        double startHour = 12.0;
+        int32_t simYear = 2026, simMonth = 6, simDay = 21;
+        double simHour = 12.0, simElapsed = 0.0;
+        uint8_t paused = 0, autoAdvance = 1, autoWeather = 1, autoAstronomy = 1;
+        uint8_t manualWeather = 0, manualAurora = 0;
+        int32_t manualPreset = static_cast<int32_t>(Preset::PartlyCloudy);
+        if (!readString(in, path) || !readString(in, refPath) ||
+            !readString(in, refId) ||
+            !readValue(in, refEnabled) || !readValue(in, refAutoAdvance) ||
+            !readValue(in, profileLoaded) ||
+            !readValue(in, cfg.dayDurationMinutes) ||
+            !readValue(in, cfg.simulationSpeed) || !readValue(in, cfg.seed) ||
+            !readValue(in, startYear) || !readValue(in, startMonth) ||
+            !readValue(in, startDay) || !readValue(in, startHour) ||
+            !readValue(in, simYear) || !readValue(in, simMonth) ||
+            !readValue(in, simDay) || !readValue(in, simHour) ||
+            !readValue(in, simElapsed) || !readValue(in, paused) ||
+            !readValue(in, autoAdvance) || !readValue(in, autoWeather) ||
+            !readValue(in, autoAstronomy) || !readValue(in, manualWeather) ||
+            !readValue(in, manualPreset) || !readValue(in, manualAurora)) {
+            return false;
+        }
+        std::string profileJson;
+        if (!readString(in, profileJson)) return false;
+        cfg.startYear = startYear;
+        cfg.startMonth = startMonth;
+        cfg.startDay = startDay;
+        cfg.startHour = startHour;
+        cfg.clamp();
+        weatherProfilePath_ = std::move(path);
+        weatherProfileReference_.path = refPath.empty()
+            ? weatherProfileReference_.path : refPath;
+        weatherProfileReference_.profileId = refId.empty()
+            ? weatherProfileReference_.profileId : refId;
+        weatherProfileReference_.enabled = refEnabled != 0;
+        weatherProfileReference_.autoAdvance = refAutoAdvance != 0;
+        simulation_.applyConfig(cfg);
+        if (!profileJson.empty()) {
+            WeatherDocument document;
+            std::string docError;
+            if (!document.deserialize(profileJson, &docError)) return false;
+            weatherDocument_ = std::move(document);
+            weatherProfileLoaded_ = profileLoaded != 0 && refEnabled != 0;
+            simulation_.setProfile(weatherDocument_);
+        }
+        simulation_.restoreClockState(simYear, simMonth, simDay, simHour,
+                                      simElapsed);
+        simulation_.setPaused(paused != 0);
+        simulation_.setAutoAdvance(autoAdvance != 0);
+        simulation_.setAutoWeather(autoWeather != 0);
+        simulation_.setAutoAstronomy(autoAstronomy != 0);
+        simulation_.setManualPreset(static_cast<Preset>(
+            std::clamp(manualPreset, 0, kPresetCount - 1)));
+        simulation_.setManualWeatherOverride(manualWeather != 0);
+        simulation_.setManualAuroraOverride(manualAurora != 0);
     }
     return true;
 }

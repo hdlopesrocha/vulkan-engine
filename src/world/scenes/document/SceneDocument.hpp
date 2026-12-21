@@ -9,6 +9,8 @@
 #include "src/world/scenes/document/SceneDocumentCamera.hpp"
 #include "src/world/scenes/document/SceneDocumentLayer.hpp"
 #include "src/world/scenes/document/SceneDocumentLight.hpp"
+#include "src/world/weather/document/WeatherProfileReference.hpp"
+#include "src/world/weather/document/WeatherSimulationConfig.hpp"
 
 class JsonWriter;
 
@@ -45,6 +47,10 @@ public:
     geojson::Value proceduralSeeds;
     geojson::Value materials;
     geojson::Value dependencyVersions;
+    // Typed external weather/climate reference and scene-level simulation
+    // clock (defaults: Mediterranean profile, 24 real minutes per simulated day).
+    WeatherProfileReference weatherProfile;
+    WeatherSimulationConfig weatherSimulation;
     std::vector<geojson::Value> objects;
     std::vector<SceneDocumentLayer> dynamicLayers;
 
@@ -84,6 +90,9 @@ public:
     bool validateAssetAvailability(const std::string& assetBaseDirectory,
                                    std::string* error = nullptr,
                                    std::vector<std::string>* warnings = nullptr) const;
+    bool validateWeatherProfileAvailability(const std::string& sceneDirectory,
+                                            std::string* error = nullptr,
+                                            std::vector<std::string>* warnings = nullptr) const;
     bool containsForbiddenState(std::string* foundKey = nullptr) const;
 
     std::string serialize() const;

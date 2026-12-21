@@ -1,8 +1,11 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <iosfwd>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -19,6 +22,11 @@
 #include "src/world/weather/WeatherState.hpp"
 #include "src/world/weather/WeatherTimeOfDay.hpp"
 #include "src/world/weather/WindSettings.hpp"
+#include "src/world/weather/WeatherClimateSnapshot.hpp"
+#include "src/world/weather/WeatherSimulation.hpp"
+#include "src/world/weather/document/WeatherDocument.hpp"
+#include "src/world/weather/document/WeatherProfileReference.hpp"
+#include "src/world/weather/document/WeatherSimulationConfig.hpp"
 
 namespace lighting { class LightCollection; }
 
@@ -115,6 +123,65 @@ public:
     void setTransitionSeconds(float seconds);
     float transitionSeconds() const { return transitionSeconds_; }
 
+    // ── Climate profile and deterministic simulation ────────────────────
+    // `applyWeatherProfile` attaches a validated `.vkweather` document to this
+    // scene. resetClock=true uses the scene simulation configuration's start
+    // date/time (initial scene load); false changes climate while preserving
+    // day duration, speed, civil date/time, seed, pause and event progress.
+    bool applyWeatherProfile(const WeatherDocument& document,
+                             const WeatherProfileReference& reference,
+                             const WeatherSimulationConfig& config,
+                             bool resetClock = true,
+                             std::string* error = nullptr,
+                             bool applyLook = true);
+    void clearWeatherProfile();
+    bool hasWeatherProfile() const { return weatherProfileLoaded_; }
+    const WeatherDocument* weatherDocument() const {
+        return weatherProfileLoaded_ ? &weatherDocument_ : nullptr;
+    }
+    const WeatherProfileReference& weatherProfileReference() const {
+        return weatherProfileReference_;
+    }
+    const std::string& weatherProfilePath() const { return weatherProfilePath_; }
+    void setWeatherProfilePath(std::string path) {
+        weatherProfilePath_ = std::move(path);
+    }
+    WeatherSimulation& weatherSimulation() { return simulation_; }
+    const WeatherSimulation& weatherSimulation() const { return simulation_; }
+
+    // Derived climate/meteorology/astronomy/aurora readout at the current
+    // simulated time. Re-evaluated lazily when state changes.
+    const WeatherClimateSnapshot& climateSnapshot() const;
+
+    float dayDurationMinutes() const { return simulation_.dayDurationMinutes(); }
+    void setDayDurationMinutes(float minutes);
+    float simulationSpeed() const { return simulation_.simulationSpeed(); }
+    void setSimulationSpeed(float speed);
+    uint64_t simulationSeed() const { return simulation_.seed(); }
+    void setSimulationSeed(uint64_t seed);
+    bool simulationPaused() const { return simulation_.paused(); }
+    void setSimulationPaused(bool paused);
+    void pauseSimulation() { setSimulationPaused(true); }
+    void resumeSimulation() { setSimulationPaused(false); }
+    void resetSimulation();
+    bool autoAdvance() const { return simulation_.autoAdvance(); }
+    void setAutoAdvance(bool value);
+    bool autoWeather() const { return simulation_.autoWeather(); }
+    void setAutoWeather(bool value);
+    bool autoAstronomy() const { return simulation_.autoAstronomy(); }
+    void setAutoAstronomy(bool value);
+    bool manualWeatherOverride() const { return simulation_.manualWeatherOverride(); }
+    void setManualWeatherOverride(bool value);
+    void returnToAutomaticWeather();
+    bool manualAuroraOverride() const { return simulation_.manualAuroraOverride(); }
+    void setManualAuroraOverride(bool value);
+    void setSimulatedDate(int year, int month, int day);
+    void setSimulatedTime(double hour, double minute = 0.0, double second = 0.0);
+    double simulatedSeconds() const { return simulation_.simulatedSeconds(); }
+    bool exportCurrentAsWeatherDocument(const std::string& id,
+                                        const std::string& name,
+                                        WeatherDocument& out) const;
+
     // Complete authored weather-system state for the scene bundle. Targets are
     // borrowed live pointers and are deliberately not serialized; the live
     // blocks are restored/rebound after scene activation.
@@ -157,6 +224,8 @@ public:
 private:
     void capture(State& out) const;
     void write(const State& state);
+    void refreshClimateSnapshot() const;
+    bool applyClimateToTargets(bool explicitApply);
     // Builds the editable season palettes and captures the water base. Called
     // by configure() and by the first rebindTargets() of a scene-owned system.
     void initializePalettes();
@@ -194,6 +263,16 @@ private:
     bool configured_ = false;
     State from_{};
     State to_{};
+
+    // Optional climate document/profile for this scene. The profile document
+    // is kept with the scene's owned WeatherSystem and is copied per scene.
+    WeatherDocument weatherDocument_;
+    WeatherProfileReference weatherProfileReference_;
+    std::string weatherProfilePath_;
+    bool weatherProfileLoaded_ = false;
+    WeatherSimulation simulation_;
+    mutable WeatherClimateSnapshot climateSnapshot_;
+    mutable bool climateSnapshotValid_ = false;
 };
 
 } // namespace weather

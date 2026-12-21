@@ -39,6 +39,8 @@ struct WeatherClimateSnapshot {
     float snowIntensity = 0.0f;
     float cloudCoverage = 0.40f;
     float visibilityKm = 20.0f;
+    bool lightningActive = false;
+    float lightningFlash = 0.0f;
 
     SolarPosition solar;
     double moonAzimuthDeg = 0.0;

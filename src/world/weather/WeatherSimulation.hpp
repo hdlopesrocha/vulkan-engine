@@ -65,6 +65,8 @@ public:
     double hour() const { return hour_; }
     void setDate(int year, int month, int day);
     void setTime(double hour, double minute = 0.0, double second = 0.0);
+    void restoreClockState(int year, int month, int day, double hour,
+                           double elapsedSimulatedSeconds);
 
     WeatherClimateSnapshot evaluate(const WeatherDocument& profile) const;
     WeatherClimateSnapshot snapshot(const WeatherDocument& profile) const {

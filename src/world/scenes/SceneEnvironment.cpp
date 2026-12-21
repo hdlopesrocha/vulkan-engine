@@ -2,6 +2,7 @@
 
 #include "src/world/weather/detail/WeatherSerialize.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <istream>
 #include <ostream>
@@ -17,11 +18,34 @@ namespace {
 // version 6 added the atmospheric SDF surface mode (solid/water) and brush
 // index; version 7 adds its repetition mask settings (maskMode, maskFrequency,
 // maskOctaves, maskThreshold, maskMinScale); version 8 adds
-// AuroraSettings::type to the aurora blocks. Older documents are rejected
-// instead of being misread with the wrong block sizes. (The nested
-// WeatherSystem state keeps its own format version 4.)
-constexpr uint32_t kSceneEnvironmentSaveVersion = 8;
+// AuroraSettings::type to the aurora blocks; version 9 appends the climate
+// profile reference, scene simulation clock/day duration and deterministic
+// climate/aurora state through the nested WeatherSystem block (its own format
+// version 6). Older documents decode with prefix-compatible block reads;
+// missing climate fields default to Mediterranean climate and a 24-minute day.
+constexpr uint32_t kSceneEnvironmentSaveVersion = 9;
 constexpr uint32_t kMaxSerializedWaterLayers = 64;
+
+template <typename T>
+bool readCompatBlock(std::istream& in, T& value) {
+    using weather::detail::readValue;
+    static_assert(std::is_trivially_copyable_v<T>,
+                  "compatibility block requires a trivially copyable POD");
+    uint32_t size = 0;
+    if (!readValue(in, size)) return false;
+    if (size > 16u * 1024u * 1024u) return false;
+    T loaded{};
+    const size_t copy = std::min<size_t>(size, sizeof(T));
+    if (copy > 0)
+        in.read(reinterpret_cast<char*>(&loaded),
+                static_cast<std::streamsize>(copy));
+    if (!in) return false;
+    if (size > copy)
+        in.seekg(static_cast<std::streamoff>(size - copy), std::ios::cur);
+    if (!in) return false;
+    value = loaded;
+    return true;
+}
 
 } // namespace
 
@@ -75,15 +99,20 @@ bool SceneEnvironment::load(std::istream& in) {
     using weather::detail::readValue;
     uint32_t version = 0;
     uint8_t initializedFlag = 0;
-    if (!readValue(in, version) || version != kSceneEnvironmentSaveVersion) {
+    if (!readValue(in, version) || version < 1 ||
+        version > kSceneEnvironmentSaveVersion) {
         return false;
     }
     if (!readValue(in, initializedFlag)) return false;
 
     SceneEnvironment loaded;
     loaded.initialized = initializedFlag != 0;
-    if (!readBlock(in, loaded.sky) || !readBlock(in, loaded.clouds) ||
-        !readBlock(in, loaded.atmosphere)) {
+    auto readAnyBlock = [&](auto& value) -> bool {
+        if (version >= kSceneEnvironmentSaveVersion) return readBlock(in, value);
+        return readCompatBlock(in, value);
+    };
+    if (!readAnyBlock(loaded.sky) || !readAnyBlock(loaded.clouds) ||
+        !readAnyBlock(loaded.atmosphere)) {
         return false;
     }
     uint32_t waterCount = 0;
@@ -92,12 +121,11 @@ bool SceneEnvironment::load(std::istream& in) {
     }
     loaded.water.resize(waterCount);
     for (WaterSettings& layer : loaded.water) {
-        if (!readBlock(in, layer)) return false;
+        if (!readAnyBlock(layer)) return false;
     }
-    if (!readBlock(in, loaded.wind)) return false;
+    if (!readAnyBlock(loaded.wind)) return false;
     if (!loaded.weather.load(in)) return false;
 
     *this = std::move(loaded);
     return true;
 }
-

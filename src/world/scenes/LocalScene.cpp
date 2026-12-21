@@ -72,7 +72,12 @@ constexpr uint32_t kSceneBundleVersionV7 = 7;
 // after the V7 compression block. Older bundles without it resolve to empty
 // surface-effect stacks; the 320-byte Material layout is untouched.
 constexpr uint32_t kSceneBundleVersionV8 = 8;
-constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV8;
+// V9: appends the climate-profile reference, scene simulation clock/day
+// duration and deterministic weather/aurora state inside the V5 environment
+// document (environment format 9, nested WeatherSystem format 6). V1..V8
+// bundles remain readable through prefix-compatible legacy decoding.
+constexpr uint32_t kSceneBundleVersionV9 = 9;
+constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV9;
 
 bool cubeIntersectsCube(const glm::vec3& aMin, const glm::vec3& aMax, const glm::vec3& bMin, const glm::vec3& bMax) {
     for (int i = 0; i < 3; ++i) {
@@ -2027,7 +2032,8 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
         header.version != kSceneBundleVersionV5 &&
         header.version != kSceneBundleVersionV6 &&
         header.version != kSceneBundleVersionV7 &&
-        header.version != kSceneBundleVersionV8) {
+        header.version != kSceneBundleVersionV8 &&
+        header.version != kSceneBundleVersionV9) {
         std::cerr << "LocalScene::load() Unsupported bundle version " << header.version << " in " << filePath << std::endl;
         return;
     }
