@@ -13,7 +13,7 @@ branding.
 |---|---|
 | `logo.png` | Production logo: 512x512 RGBA PNG with a transparent background, translucent cube/glow artwork, an organically feathered outer alpha and a tightly cropped emblem that fills the frame edge-to-edge vertically; also used by the README and image overlay layers. |
 | `logo-master.webp` | 1600x1600 RGB AI-generated master image (`opencode/muse-image-2.0`), preserved as the source for deterministic post-processing. The master carries the emblem on a navy backdrop; the final logo removes it. |
-| `developed-by-banner.mp4` | Animated 3D branding banner: 1280x720, 30 FPS, 120 frames / 4 s seamless H.264 loop on a pure green `#00FF00` chroma-key field. Bottom-left shows a smooth wobbly 3D sphere-traced SDF blob as blue frosted glass with reflections, a surface-following plasma Voronoi texture and camera-view-generated plasma pulse lines, an extra-soft wide ray-carved tunnel healed over the loop, an accumulating glowing orb at the SDF-centre focus fed by intense plasma rays from the wordmark, an emissive lens flare shining from that orb inside the hole, and an intensified radial burst/spike/ember burst around it; a morphing adaptive octree whose nodes subdivide/deform with the carved SDF and retract around the tunnel; a bold rounded Russo One raymarched 3D SDF wordmark "developed by: hdlopesrocha" with smooth rounded-extrusion normals, procedural volumetric material, raymarched volumetric lightning and adaptive octree cubes on the text, plus SDF contour rings and intense comet-like plasma rays emitted across "hdlopesrocha" that arc into the accumulating SDF-centre orb and its lens flare. Animation Studio's default overlay is this Video layer with the green key enabled (similarity 0.60, smoothness 0.20), so final exports ignore the green. |
+| `developed-by-banner.mp4` | Animated 3D branding banner: 1280x720, 30 FPS, 120 frames / 4 s seamless H.264 loop on a pure green `#00FF00` chroma-key field. Bottom-left shows a smooth wobbly 3D sphere-traced SDF blob as blue frosted glass with reflections, a surface-following plasma Voronoi texture and camera-view-generated plasma pulse lines, an extra-soft wide ray-carved tunnel healed over the loop, an accumulating glowing orb at the SDF-centre focus fed by intense plasma rays from the wordmark, an emissive lens flare shining from that orb inside the hole, and an intensified radial burst/spike/ember burst around it; a morphing adaptive octree whose nodes subdivide/deform with the carved SDF, retract around the tunnel, and warm/light up at cube edges and vertices crossed by the wordmark rays (warm ray-light glow plus haloed white-hot node glints); a bold rounded Russo One raymarched 3D SDF wordmark "developed by: hdlopesrocha" with smooth rounded-extrusion normals, procedural volumetric material, raymarched volumetric lightning and adaptive octree cubes on the text, plus SDF contour rings and intense comet-like plasma rays emitted across "hdlopesrocha" that arc into the accumulating SDF-centre orb and its lens flare. Animation Studio's default overlay is this Video layer with the green key enabled (similarity 0.60, smoothness 0.20), so final exports ignore the green. |
 
 ## Design
 
@@ -147,10 +147,15 @@ frame rendering):
   **emissive lens flare** includes an inner core, warm bloom, anamorphic
   horizontal/vertical streaks, six-point star needles, cyan/violet halo rings,
   orbiting sparks and larger ghost discs along the optic axis from the logo
-  scene; the tunnel walls glow emissive. Around the surface hole the carved
-  crater keeps its pulsing flare, radial energy spikes and orbiting plasma
-  embers while the retracting octree nodes and soft tunnel follow the
-  noise-cycled carve axis.
+  scene; the tunnel walls glow emissive. Where the wordmark rays cross the
+  adaptive **octree**, they illuminate its cube edges/faces and node vertices:
+  the shared `text_ray_paths` geometry feeds `octree_ray_light_field`, a warm
+  per-pixel light halo along every active ray trail that brightens/warms
+  crossed octree pixels and strengthens their alpha, while projected cube
+  vertices near a ray get warm haloed white-hot node glints. Around the
+  surface hole the carved crater keeps its pulsing flare, radial energy spikes
+  and orbiting plasma embers while the retracting octree nodes and soft tunnel
+  follow the noise-cycled carve axis.
 
 The clip is a seamless 4 s loop and stays compact (~2.5 MiB) because the
 backdrop is flat green. Regenerate with:

@@ -17,7 +17,10 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
   corner signs: cells that touch the zero level set subdivide, corner nodes
   deform along the SDF gradient, interior-solid cells are skipped, and nodes
   along the laser tunnel shrink/retract or disappear as the ray removes
-  material.
+  material. Cube edges/faces crossed by the active wordmark plasma rays are
+  warmed by a shared ray-light field, and cube vertices near a ray light up
+  with warm halo + white-hot node glints (`text_ray_paths`,
+  `octree_ray_light_field`).
 * **Real smoothed 3D SDF wordmark with procedural volumetric material and
   octree cubes** - "developed by:" and "hdlopesrocha" use the smooth rounded
   Russo One font (no drop shadow, no dark keyline, no stacked slices). Each
@@ -38,8 +41,10 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
   they are absorbed, looping seamlessly. The orb carries an emissive lens flare
   (inner core, warm bloom, anamorphic streaks, star needles and chromatic halo
   rings, plus larger ghost discs along the optic axis from the logo scene)
-  while the tunnel walls glow emissive. Around the surface hole the carved rim
-  keeps its pulsing flare, radial energy spikes and orbiting plasma embers.
+  while the tunnel walls glow emissive. Where these rays cross the adaptive
+  octree they illuminate its cubes and nodes. Around the surface hole the
+  carved rim keeps its pulsing flare, radial energy spikes and orbiting plasma
+  embers.
 
 Animation Studio's Video overlay layer composites this clip over final frames
 with chroma-key enabled, removing the green backdrop in exported animations.
@@ -288,6 +293,88 @@ def ray_state(ph_key: float) -> dict:
         "carve": float(carve),
         "radius": float(tunnel_radius(carve)),
     }
+
+
+def quad_bezier_xy(sx: float, sy: float, bx: float, by: float, jx: float, jy: float, u: float) -> np.ndarray:
+    """Point on the quadratic Bezier path of a wordmark-emitted plasma ray."""
+    om = 1.0 - u
+    return np.array(
+        [
+            om * om * sx + 2.0 * om * u * bx + u * u * jx,
+            om * om * sy + 2.0 * om * u * by + u * u * jy,
+        ],
+        dtype=np.float32,
+    )
+
+
+@lru_cache(maxsize=256)
+def text_ray_paths(ph_key: float) -> tuple[float, tuple]:
+    """Geometry of the wordmark plasma rays and the orb radius for this frame.
+
+    Shared by the ray renderer, the text emission glints and the octree
+    illumination pass so all three agree on every ray's curve and intensity.
+    """
+    ph = float(ph_key)
+    state = ray_state(round(ph, 9))
+    cx, cy = state["center_screen"]
+    energy = orb_energy(round(ph, 9))
+    orb_r = max(10.0 + 7.0 * energy + 1.4 * math.sin(ph * 3.0 + 0.4), 8.0)
+    flow_t = (ph / (2.0 * math.pi)) % 1.0
+    n_sparks = ORB_SPARK_COUNT
+    src_xs = np.linspace(348.0, 842.0, n_sparks).astype(np.float32)
+    rays = []
+    for i in range(n_sparks):
+        jx = cx + orb_r * 0.68 * math.cos(i * 2.399963 + ph * 0.9)
+        jy = cy + orb_r * 0.68 * math.sin(i * 2.399963 + ph * 0.9)
+        sx = float(src_xs[i]) + 6.0 * math.sin(ph * 2.0 + i * 2.1)
+        sy = 245.0 + 15.0 * math.sin(i * 1.9 + 0.4) + 5.0 * math.sin(ph * 2.0 + i * 1.3)
+        dirx, diry = jx - sx, jy - sy
+        plen = max(math.hypot(dirx, diry), 1.0)
+        perp_x, perp_y = -diry / plen, dirx / plen
+        side = 1.0 if (i % 2 == 0) else -1.0
+        bend = side * (24.0 + 14.0 * ((i * 5) % 4) + 10.0 * math.sin(i * 1.7 + ph * 0.65))
+        beat_x = 0.5 * (sx + jx) + perp_x * bend
+        beat_y = 0.5 * (sy + jy) + perp_y * bend
+        speed = 1.0 + float(i % 3)
+        uhead = (flow_t * speed + i / n_sparks + 0.05 * math.sin(ph * 2.0 + i * 1.1)) % 1.0
+        env = (smoothstep_scalar(0.0, 0.12, uhead) ** 0.50) * (1.0 - smoothstep_scalar(0.78, 0.995, uhead))
+        rays.append((sx, sy, beat_x, beat_y, jx, jy, uhead, env))
+    return orb_r, tuple(rays)
+
+
+def octree_ray_light_field(ph: float) -> np.ndarray:
+    """Warm illumination on the logo/octree pixel grid from active text rays.
+
+    The field peaks along each active ray trail and falls off in a soft halo,
+    so octree cubes and nodes crossed by the rays light up and cool down as
+    the rays sweep past.
+    """
+    _, rays = text_ray_paths(round(float(ph), 9))
+    yy, xx = np.mgrid[0:LOGO_H, 0:LOGO_W].astype(np.float32)
+    pts = np.stack((xx + 0.5, yy + 0.5), axis=-1)
+    field = np.zeros((LOGO_H, LOGO_W), dtype=np.float32)
+    for sx, sy, bx, by, jx, jy, uhead, env in rays:
+        if env < 0.015:
+            continue
+        u_tail = max(uhead - 0.33, 0.0)
+        n_seg = 4
+        for jseg in range(n_seg):
+            u0 = u_tail + (uhead - u_tail) * (jseg / n_seg)
+            u1 = u_tail + (uhead - u_tail) * ((jseg + 1) / n_seg)
+            if u1 - u0 < 1.0e-4:
+                continue
+            p0 = quad_bezier_xy(sx, sy, bx, by, jx, jy, u0)
+            p1 = quad_bezier_xy(sx, sy, bx, by, jx, jy, u1)
+            d = point_segment_distance(pts, p0, p1)
+            um = 0.5 * (u0 + u1)
+            frac = (um - u_tail) / max(uhead - u_tail, 1.0e-4)
+            decay = env * (0.12 + 0.88 * frac ** 1.30)
+            light = decay * (
+                0.95 * np.exp(-((d / 10.5) ** 2))
+                + 0.30 * np.exp(-((d / 22.0) ** 2))
+            )
+            field = np.maximum(field, light)
+    return field.astype(np.float32)
 
 
 def ray_tunnel(ph: float) -> tuple[np.ndarray, np.ndarray]:
@@ -551,8 +638,12 @@ def mix_color(c1, c2, t):
     return tuple(int(round(c1[i] * (1.0 - t) + c2[i] * t)) for i in range(3))
 
 
-def draw_octree(cubes, ph, supersample=2):
-    """Render the adaptive octree wireframe with key-friendly opaque-ish inks."""
+def draw_octree(cubes, ph, supersample=2, ray_light=None):
+    """Render the adaptive octree wireframe with key-friendly opaque-ish inks.
+
+    ``ray_light`` is the per-pixel wordmark-ray illumination field: cube
+    vertices crossed by active rays get warm glowing node glints.
+    """
     s = supersample
     img = Image.new("RGBA", (LOGO_W * s, LOGO_H * s), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img, "RGBA")
@@ -567,6 +658,12 @@ def draw_octree(cubes, ph, supersample=2):
         corners = deformed_cube_corners(center, half, ph, removal)
         sx, sy, _ = project_points(corners)
         pts = [(float(sx[i]) * s, float(sy[i]) * s) for i in range(8)]
+        if ray_light is not None:
+            xi = np.clip(np.round(sx).astype(np.int32), 0, LOGO_W - 1)
+            yi = np.clip(np.round(sy).astype(np.int32), 0, LOGO_H - 1)
+            corner_light = ray_light[yi, xi]
+        else:
+            corner_light = np.zeros(8, dtype=np.float32)
         heat = min(1.0, removal * 0.85)
         if near:
             face = mix_color((14, 72, 150), (170, 88, 34), heat)
@@ -585,6 +682,23 @@ def draw_octree(cubes, ph, supersample=2):
             width = 2 if depth <= 1 else 1
             for a, b in CUBE_EDGES:
                 draw.line([pts[a], pts[b]], fill=(edge[0], edge[1], edge[2], alpha), width=width)
+        # Nodes hit by wordmark rays light up with a warm halo and white-hot pin.
+        for idx in range(8):
+            lit = float(corner_light[idx])
+            if lit <= 0.16:
+                continue
+            lit = min(lit, 1.35)
+            nx_, ny_ = pts[idx]
+            halo_r = (1.8 + 2.6 * lit) * s
+            draw.ellipse(
+                [nx_ - halo_r, ny_ - halo_r, nx_ + halo_r, ny_ + halo_r],
+                fill=(255, 176, 78, int(min(0.62 * lit, 0.86) * 255)),
+            )
+            core_r = max(0.9, (0.75 + 0.95 * lit) * s)
+            draw.ellipse(
+                [nx_ - core_r, ny_ - core_r, nx_ + core_r, ny_ + core_r],
+                fill=(255, 240, 208, int(min(0.62 + 0.38 * lit, 0.98) * 255)),
+            )
     return np.asarray(img.resize((LOGO_W, LOGO_H), Image.Resampling.LANCZOS)).astype(np.float32) / 255.0
 
 
@@ -597,7 +711,19 @@ def render_logo_scene(ph):
     """Return the composited 3D logo+octree RGBA layer (LOGO_W x LOGO_H)."""
     blob = render_blob(ph)
     cubes = collect_octree(ph)
-    octree = draw_octree(cubes, ph)
+    ray_light = octree_ray_light_field(ph)
+    octree = draw_octree(cubes, ph, ray_light=ray_light)
+    # Warm-lit octree pixels where active wordmark rays cross the cubes/nodes.
+    octree_alpha = octree[..., 3:4]
+    octree_lit = np.clip(ray_light, 0.0, 1.8)[..., None] * octree_alpha
+    hot_tint = WARM_WHITE * 0.64 + AMBER * 0.36
+    octree[..., :3] = np.clip(
+        octree[..., :3] * (1.0 + 1.05 * octree_lit)
+        + hot_tint[None, None, :] * (0.82 * octree_lit),
+        0.0,
+        1.0,
+    )
+    octree[..., 3:4] = np.clip(octree_alpha + 0.30 * octree_lit, 0.0, 1.0)
 
     yy, xx = np.mgrid[0:LOGO_H, 0:LOGO_W].astype(np.float32)
     r = np.hypot(xx + 0.5 - LOGO_CX, yy + 0.5 - LOGO_CY)
@@ -1404,15 +1530,11 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
     carve = state["carve"]
     hole_px = state["radius"] * LOGO_SCALE
     energy = orb_energy(round(float(ph), 9))
-    flow_t = (ph / (2.0 * math.pi)) % 1.0
-
-    n_sparks = ORB_SPARK_COUNT
-    src_xs = np.linspace(348.0, 842.0, n_sparks).astype(np.float32)
     warm_col = AMBER * 0.50 + WARM_WHITE * 0.50
     cool_col = CYAN * 0.48 + ICE * 0.52
 
     # Orb geometry: radius swells with accumulated ray energy.
-    orb_r = max(10.0 + 7.0 * energy + 1.4 * math.sin(ph * 3.0 + 0.4), 8.0)
+    orb_r, rays = text_ray_paths(round(float(ph), 9))
     dxo = X - cx
     dyo = Y - cy
     r_o = np.hypot(dxo, dyo)
@@ -1496,31 +1618,7 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
     spark_prem = np.zeros((X.shape[0], X.shape[1], 3), dtype=np.float32)
     PTS = np.stack((X, Y), axis=-1)
 
-    def qbez(sx, sy, bx, by, jx, jy, u):
-        om = 1.0 - u
-        return np.array(
-            [
-                om * om * sx + 2.0 * om * u * bx + u * u * jx,
-                om * om * sy + 2.0 * om * u * by + u * u * jy,
-            ],
-            dtype=np.float32,
-        )
-
-    for i in range(n_sparks):
-        jx = cx + orb_r * 0.68 * math.cos(i * 2.399963 + ph * 0.9)
-        jy = cy + orb_r * 0.68 * math.sin(i * 2.399963 + ph * 0.9)
-        sx = float(src_xs[i]) + 6.0 * math.sin(ph * 2.0 + i * 2.1)
-        sy = 245.0 + 15.0 * math.sin(i * 1.9 + 0.4) + 5.0 * math.sin(ph * 2.0 + i * 1.3)
-        dirx, diry = jx - sx, jy - sy
-        plen = max(math.hypot(dirx, diry), 1.0)
-        perp_x, perp_y = -diry / plen, dirx / plen
-        side = 1.0 if (i % 2 == 0) else -1.0
-        bend = side * (24.0 + 14.0 * ((i * 5) % 4) + 10.0 * math.sin(i * 1.7 + ph * 0.65))
-        beat_x = 0.5 * (sx + jx) + perp_x * bend
-        beat_y = 0.5 * (sy + jy) + perp_y * bend
-        speed = 1.0 + float(i % 3)
-        uhead = (flow_t * speed + i / n_sparks + 0.05 * math.sin(ph * 2.0 + i * 1.1)) % 1.0
-        env = (smoothstep_scalar(0.0, 0.12, uhead) ** 0.50) * (1.0 - smoothstep_scalar(0.78, 0.995, uhead))
+    for sx, sy, beat_x, beat_y, jx, jy, uhead, env in rays:
         if env < 0.015:
             continue
         u_tail = max(uhead - 0.33, 0.0)
@@ -1531,8 +1629,8 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
             u0 = u_tail + (uhead - u_tail) * (jseg / n_seg)
             u1 = u_tail + (uhead - u_tail) * ((jseg + 1) / n_seg)
             um = 0.5 * (u0 + u1)
-            p0 = qbez(sx, sy, beat_x, beat_y, jx, jy, u0)
-            p1 = qbez(sx, sy, beat_x, beat_y, jx, jy, u1)
+            p0 = quad_bezier_xy(sx, sy, beat_x, beat_y, jx, jy, u0)
+            p1 = quad_bezier_xy(sx, sy, beat_x, beat_y, jx, jy, u1)
             if float(np.dot(p1 - p0, p1 - p0)) < 1.0e-8:
                 continue
             dseg = point_segment_distance(PTS, p0, p1)
@@ -1548,7 +1646,7 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
             better = a_seg > a_ray
             a_ray = np.where(better, a_seg, a_ray)
             u_ray = np.where(better, um, u_ray)
-        head_x, head_y = qbez(sx, sy, beat_x, beat_y, jx, jy, uhead)
+        head_x, head_y = quad_bezier_xy(sx, sy, beat_x, beat_y, jx, jy, uhead)
         dhead = np.hypot(X - head_x, Y - head_y)
         a_head = np.clip(
             1.12 * np.exp(-((dhead / 3.0) ** 2)) * env + 0.38 * np.exp(-((dhead / 7.2) ** 2)) * env,
@@ -1667,12 +1765,9 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
 
 def add_text_spark_glints(canvas: Canvas, X, Y, ph):
     """Tiny bright emission glints across the wordmark glyphs feeding the rays."""
-    n_sparks = ORB_SPARK_COUNT
-    src_xs = np.linspace(348.0, 842.0, n_sparks).astype(np.float32)
+    _, paths = text_ray_paths(round(float(ph), 9))
     glint_a = np.zeros_like(X)
-    for i in range(n_sparks):
-        sx = float(src_xs[i]) + 6.0 * math.sin(ph * 2.0 + i * 2.1)
-        sy = 245.0 + 15.0 * math.sin(i * 1.9 + 0.4) + 5.0 * math.sin(ph * 2.0 + i * 1.3)
+    for i, (sx, sy, *_rest) in enumerate(paths):
         rg = np.hypot(X - sx, Y - sy)
         pulse = 0.5 + 0.5 * math.sin(ph * 3.0 + i * 1.7)
         ga = (0.30 + 0.24 * pulse) * np.exp(-((rg / 3.0) ** 2)) + (0.10 + 0.06 * pulse) * np.exp(-((rg / 7.5) ** 2))
