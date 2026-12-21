@@ -8,6 +8,7 @@
 #include "src/world/scenes/SceneCameraPose.hpp"
 
 class SceneLoaderCallback;
+class SceneDocument;
 
 namespace scene {
 
@@ -32,6 +33,9 @@ inline constexpr const char* kSdfMaterialTestType = "sdf-materials";
 inline constexpr const char* kRealismTestType = "realism";
 inline constexpr const char* kProceduralTextureLabType = "procedural-texture-lab";
 inline constexpr const char* kWallDestructionType = "wall-destruction";
+inline constexpr const char* kSurfaceEffectsLabType = "surface-effects-lab";
+inline constexpr const char* kBrickTextCinematicType = "brick-text-cinematic";
+inline constexpr const char* kProceduralBiomeTextType = "procedural-biome-text";
 
 // One registered procedural scene type. A type is a factory + presentation
 // metadata, not a class hierarchy: new scenes are added by registering a
@@ -55,6 +59,13 @@ struct SceneType {
     // function (DEM/OSM mask or the real-world OpenWorld surface), so trees
     // follow the rendered terrain instead of the shared Main placement.
     bool sceneForest = false;
+    // Category used by `.vkscene` presentation metadata (for example
+    // "Procedural Worlds" or "Test & Tools").
+    std::string category = "Scenes";
+    // Authoritative `.vkscene` document that defines this scene type. Built-in
+    // registries load these from assets/scenes; a tab may override it with a
+    // loaded `.vkscene` file of the same scene type.
+    std::shared_ptr<const SceneDocument> document;
 };
 
 } // namespace scene

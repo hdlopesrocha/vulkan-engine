@@ -1,10 +1,13 @@
 #pragma once
 
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <vector>
 
 #include "src/world/scenes/SceneLoaderCallback.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/geometry/octree/Simplifier.hpp"
@@ -34,24 +37,49 @@ public:
         if (!updateHandlers.empty()) update = updateHandlers[0];
         if (!deleteHandlers.empty()) remove = deleteHandlers[0];
 
-        constexpr float kRootHalfExtent = 16.0f;
-        layer.setMin(glm::vec3(-kRootHalfExtent));
-        layer.setLength(2.0f * kRootHalfExtent);
+        float rootHalfExtent = 16.0f;
+        int tile = 2;
+        float simplifierTolerance = 0.005f;
+        glm::vec3 center(0.0f, -1.5f, 0.0f);
+        glm::vec3 size(30.0f, 3.0f, 30.0f);
+        int brickMaterialBase = 57;
+        if (const SceneDocument* document = sceneDocument()) {
+            double number = 0.0;
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "rootHalfExtent", number) && number > 0.0)
+                rootHalfExtent = static_cast<float>(number);
+            if (sceneJsonReadNumber(document->sceneConfiguration, "tileSize",
+                                    number) && number >= 1.0)
+                tile = static_cast<int>(std::llround(number));
+            if (sceneJsonReadNumber(document->sceneConfiguration, "simplifier",
+                                    number) && number >= 0.0)
+                simplifierTolerance = static_cast<float>(number);
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "brickMaterialBase", number) &&
+                number >= 0.0) {
+                brickMaterialBase = static_cast<int>(std::llround(number));
+            }
+            if (const geojson::Value* floor =
+                    document->configMember("floor");
+                floor && floor->isObject()) {
+                sceneJsonReadVec3(sceneJsonMember(*floor, "center"), center);
+                sceneJsonReadVec3(sceneJsonMember(*floor, "size"), size);
+            }
+        }
+        layer.setMin(glm::vec3(-rootHalfExtent));
+        layer.setLength(2.0f * rootHalfExtent);
         layer.reset();
 
         // 2 m leaf cells need the slab to span a grid plane strictly inside
         // the solid (y=-2) while the visible top face stays at y=0; a 1 m slab
         // with corners only at y=+/-4.. evaluated all-positive and classified
-        // the root empty. The slab is 30 x 3 x 30 m, top y=0, hidden below.
-        constexpr int tile = 2;
-        Simplifier simplifier(0.005f);
-        const glm::vec3 center(0.0f, -1.5f, 0.0f);
-        const glm::vec3 size(30.0f, 3.0f, 30.0f);
+        // the root empty. Default slab is 30 x 3 x 30 m, top y=0.
+        Simplifier simplifier(simplifierTolerance);
         BoundingBox box(center - size * 0.5f, center + size * 0.5f);
         Transformation model(size * 0.5f, center, 0.0f, 0.0f, 0.0f);
         BoxDistanceFunction shape(model, tile);
         layer.apply(AddSignedDistanceOperation(), shape,
-                    SimpleBrush(makeProceduralBrush(57)),
+                    SimpleBrush(makeProceduralBrush(brickMaterialBase)),
                     TriplanarMappingPainter(), tile, simplifier, update, remove);
         std::cout << "\twall destruction scene: procedural brick floor stamped "
                      "(top y=0, static octree preserved)\n";

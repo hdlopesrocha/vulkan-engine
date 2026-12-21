@@ -1,0 +1,675 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Surface Effects Lab",
+    "description": "Five material columns times six effect rows plus comparison boards and floor: original, appearance effects, multi-layer stacks, extra PBR material, geometric SDF and secondary-ray showcase.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "surface-effects-lab",
+  "sceneName": "Surface Effects Lab",
+  "worldSize": 16,
+  "chunkSize": 0.09,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Surface Effects Lab",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0,
+      4.7,
+      11.2
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -22,
+    "rollDeg": 0,
+    "farPlane": 500
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Surface Effects Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.97,
+        0.92
+      ],
+      "intensity": 1.1,
+      "direction": [
+        -0.53289508,
+        -0.559192903,
+        -0.635079626
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Surface Effects Warm Fill",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.8,
+        0.58
+      ],
+      "intensity": 260,
+      "position": [
+        230,
+        180,
+        260
+      ],
+      "attenuation": [
+        1.0,
+        0.05,
+        0.002
+      ],
+      "range": 1200
+    },
+    {
+      "type": "point",
+      "name": "Surface Effects Cool Rim",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        0.7,
+        0.82,
+        1.0
+      ],
+      "intensity": 220,
+      "position": [
+        -240,
+        190,
+        -120
+      ],
+      "attenuation": [
+        1.0,
+        0.05,
+        0.002
+      ],
+      "range": 1200
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "surface-effects-lab",
+    "rootHalfExtent": 8,
+    "materialBase": 254,
+    "materialCount": 33,
+    "columns": [
+      "Metal",
+      "Stone",
+      "Granite",
+      "Concrete",
+      "Wood"
+    ],
+    "rows": [
+      "A Original",
+      "B Appearance",
+      "C Multi Layer",
+      "D Extra Material",
+      "E Geometric SDF",
+      "F Secondary Rays"
+    ],
+    "sourceByColumn": [
+      5,
+      7,
+      25,
+      12,
+      33
+    ],
+    "columnSourceLayers": [
+      5,
+      7,
+      25,
+      12,
+      33
+    ],
+    "extraMaterialSources": [
+      15,
+      67,
+      68,
+      7,
+      67
+    ],
+    "floorMaterialSource": 14,
+    "floor": {
+      "center": [
+        0,
+        -0.25,
+        0.3
+      ],
+      "halfExtents": [
+        5.5,
+        0.25,
+        5.5
+      ],
+      "tileSize": 0.45,
+      "simplifier": 0.008
+    },
+    "objectsTile": 0.09,
+    "objectsSimplifier": 0.006,
+    "stackPresets": {
+      "rowB": [
+        "Fine Metal Scratches",
+        "Weathered Rock",
+        "Polished Granite",
+        "Aged Concrete",
+        "Weathered Wood"
+      ],
+      "rowF": [
+        [
+          "Fine Metal Scratches",
+          "Wet Stone"
+        ],
+        [
+          "Polished Granite",
+          "Wet Stone"
+        ],
+        [
+          "Polished Granite"
+        ],
+        [
+          "Aged Concrete",
+          "Wet Stone"
+        ],
+        [
+          "Weathered Wood",
+          "Wet Stone"
+        ]
+      ]
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [
+    {
+      "id": "lab-0-0",
+      "shape": "sphere",
+      "center": [
+        -3.4,
+        0.45,
+        -3.0
+      ],
+      "radius": 0.45,
+      "materialSlot": 0,
+      "row": 0,
+      "column": 0
+    },
+    {
+      "id": "lab-1-0",
+      "shape": "sphere",
+      "center": [
+        -1.7,
+        0.45,
+        -3.0
+      ],
+      "radius": 0.45,
+      "materialSlot": 6,
+      "row": 0,
+      "column": 1
+    },
+    {
+      "id": "lab-2-0",
+      "shape": "sphere",
+      "center": [
+        0.0,
+        0.45,
+        -3.0
+      ],
+      "radius": 0.45,
+      "materialSlot": 12,
+      "row": 0,
+      "column": 2
+    },
+    {
+      "id": "lab-3-0",
+      "shape": "box",
+      "center": [
+        1.7,
+        0.38,
+        -3.0
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 18,
+      "row": 0,
+      "column": 3
+    },
+    {
+      "id": "lab-4-0",
+      "shape": "box",
+      "center": [
+        3.4,
+        0.38,
+        -3.0
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 24,
+      "row": 0,
+      "column": 4
+    },
+    {
+      "id": "lab-0-1",
+      "shape": "sphere",
+      "center": [
+        -3.4,
+        0.45,
+        -1.75
+      ],
+      "radius": 0.45,
+      "materialSlot": 1,
+      "row": 1,
+      "column": 0
+    },
+    {
+      "id": "lab-1-1",
+      "shape": "sphere",
+      "center": [
+        -1.7,
+        0.45,
+        -1.75
+      ],
+      "radius": 0.45,
+      "materialSlot": 7,
+      "row": 1,
+      "column": 1
+    },
+    {
+      "id": "lab-2-1",
+      "shape": "sphere",
+      "center": [
+        0.0,
+        0.45,
+        -1.75
+      ],
+      "radius": 0.45,
+      "materialSlot": 13,
+      "row": 1,
+      "column": 2
+    },
+    {
+      "id": "lab-3-1",
+      "shape": "box",
+      "center": [
+        1.7,
+        0.38,
+        -1.75
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 19,
+      "row": 1,
+      "column": 3
+    },
+    {
+      "id": "lab-4-1",
+      "shape": "box",
+      "center": [
+        3.4,
+        0.38,
+        -1.75
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 25,
+      "row": 1,
+      "column": 4
+    },
+    {
+      "id": "lab-0-2",
+      "shape": "sphere",
+      "center": [
+        -3.4,
+        0.45,
+        -0.5
+      ],
+      "radius": 0.45,
+      "materialSlot": 2,
+      "row": 2,
+      "column": 0
+    },
+    {
+      "id": "lab-1-2",
+      "shape": "sphere",
+      "center": [
+        -1.7,
+        0.45,
+        -0.5
+      ],
+      "radius": 0.45,
+      "materialSlot": 8,
+      "row": 2,
+      "column": 1
+    },
+    {
+      "id": "lab-2-2",
+      "shape": "sphere",
+      "center": [
+        0.0,
+        0.45,
+        -0.5
+      ],
+      "radius": 0.45,
+      "materialSlot": 14,
+      "row": 2,
+      "column": 2
+    },
+    {
+      "id": "lab-3-2",
+      "shape": "box",
+      "center": [
+        1.7,
+        0.38,
+        -0.5
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 20,
+      "row": 2,
+      "column": 3
+    },
+    {
+      "id": "lab-4-2",
+      "shape": "box",
+      "center": [
+        3.4,
+        0.38,
+        -0.5
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 26,
+      "row": 2,
+      "column": 4
+    },
+    {
+      "id": "lab-0-3",
+      "shape": "sphere",
+      "center": [
+        -3.4,
+        0.45,
+        0.75
+      ],
+      "radius": 0.45,
+      "materialSlot": 3,
+      "row": 3,
+      "column": 0
+    },
+    {
+      "id": "lab-1-3",
+      "shape": "sphere",
+      "center": [
+        -1.7,
+        0.45,
+        0.75
+      ],
+      "radius": 0.45,
+      "materialSlot": 9,
+      "row": 3,
+      "column": 1
+    },
+    {
+      "id": "lab-2-3",
+      "shape": "sphere",
+      "center": [
+        0.0,
+        0.45,
+        0.75
+      ],
+      "radius": 0.45,
+      "materialSlot": 15,
+      "row": 3,
+      "column": 2
+    },
+    {
+      "id": "lab-3-3",
+      "shape": "box",
+      "center": [
+        1.7,
+        0.38,
+        0.75
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 21,
+      "row": 3,
+      "column": 3
+    },
+    {
+      "id": "lab-4-3",
+      "shape": "box",
+      "center": [
+        3.4,
+        0.38,
+        0.75
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 27,
+      "row": 3,
+      "column": 4
+    },
+    {
+      "id": "lab-0-4",
+      "shape": "sphere",
+      "center": [
+        -3.4,
+        0.45,
+        2.0
+      ],
+      "radius": 0.45,
+      "materialSlot": 4,
+      "row": 4,
+      "column": 0
+    },
+    {
+      "id": "lab-1-4",
+      "shape": "sphere",
+      "center": [
+        -1.7,
+        0.45,
+        2.0
+      ],
+      "radius": 0.45,
+      "materialSlot": 10,
+      "row": 4,
+      "column": 1
+    },
+    {
+      "id": "lab-2-4",
+      "shape": "sphere",
+      "center": [
+        0.0,
+        0.45,
+        2.0
+      ],
+      "radius": 0.45,
+      "materialSlot": 16,
+      "row": 4,
+      "column": 2
+    },
+    {
+      "id": "lab-3-4",
+      "shape": "box",
+      "center": [
+        1.7,
+        0.38,
+        2.0
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 22,
+      "row": 4,
+      "column": 3
+    },
+    {
+      "id": "lab-4-4",
+      "shape": "box",
+      "center": [
+        3.4,
+        0.38,
+        2.0
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 28,
+      "row": 4,
+      "column": 4
+    },
+    {
+      "id": "lab-0-5",
+      "shape": "sphere",
+      "center": [
+        -3.4,
+        0.45,
+        3.25
+      ],
+      "radius": 0.45,
+      "materialSlot": 5,
+      "row": 5,
+      "column": 0
+    },
+    {
+      "id": "lab-1-5",
+      "shape": "sphere",
+      "center": [
+        -1.7,
+        0.45,
+        3.25
+      ],
+      "radius": 0.45,
+      "materialSlot": 11,
+      "row": 5,
+      "column": 1
+    },
+    {
+      "id": "lab-2-5",
+      "shape": "sphere",
+      "center": [
+        0.0,
+        0.45,
+        3.25
+      ],
+      "radius": 0.45,
+      "materialSlot": 17,
+      "row": 5,
+      "column": 2
+    },
+    {
+      "id": "lab-3-5",
+      "shape": "box",
+      "center": [
+        1.7,
+        0.38,
+        3.25
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 23,
+      "row": 5,
+      "column": 3
+    },
+    {
+      "id": "lab-4-5",
+      "shape": "box",
+      "center": [
+        3.4,
+        0.38,
+        3.25
+      ],
+      "halfExtents": [
+        0.4,
+        0.38,
+        0.4
+      ],
+      "materialSlot": 29,
+      "row": 5,
+      "column": 4
+    },
+    {
+      "id": "board-original",
+      "shape": "box",
+      "center": [
+        -0.95,
+        0.1,
+        4.15
+      ],
+      "halfExtents": [
+        0.82,
+        0.1,
+        0.4
+      ],
+      "materialSlot": 30
+    },
+    {
+      "id": "board-polished",
+      "shape": "box",
+      "center": [
+        0.95,
+        0.1,
+        4.15
+      ],
+      "halfExtents": [
+        0.82,
+        0.1,
+        0.4
+      ],
+      "materialSlot": 31
+    }
+  ],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "surface-effects",
+    "graph-runtime",
+    "geometry-layers",
+    "procedural-materials"
+  ],
+  "dependencyVersions": {}
+}

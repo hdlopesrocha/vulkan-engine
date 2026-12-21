@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -35,6 +36,8 @@
 #include "src/world/scenes/InlandWaterStamp.hpp"
 #include "src/world/scenes/MadeiraGeoreference.hpp"
 #include "src/world/scenes/SceneLoaderCallback.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 
 // Madeira archipelago scene: Madeira, the Desertas and Porto Santo.
 //
@@ -109,11 +112,48 @@ public:
         const Simplifier simplifier(0.05f);
         const TriplanarMappingPainter painter;
 
+        std::string forestDataPath = "assets/osm/forest/madeira_forest.geojson";
+        std::string waterDataPath = "assets/osm/water/madeira_water.geojson";
+        float oceanHalfExtent = 200'000.0f;
+        float oceanTileSize = 2'000.0f;
+        float oceanDepth = -2'000.0f;
+        float oceanRootSize = 1'048'576.0f;
+        if (const SceneDocument* document = sceneDocument()) {
+            forestDataPath = document->configString("forestData", forestDataPath);
+            waterDataPath = document->configString("waterData", waterDataPath);
+            heightmapDirectory_ = document->configString(
+                "heightmapDirectory", heightmapDirectory_);
+            double number = 0.0;
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "oceanHalfExtent", number) && number > 0.0)
+                oceanHalfExtent = static_cast<float>(number);
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "oceanTileSize", number) && number > 0.0)
+                oceanTileSize = static_cast<float>(number);
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "oceanDepth", number))
+                oceanDepth = static_cast<float>(number);
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "oceanRootSize", number) && number > 0.0)
+                oceanRootSize = static_cast<float>(number);
+            if (const geojson::Value* forest =
+                    document->configMember("forest");
+                forest && forest->isObject()) {
+                bool enabled = true;
+                if (sceneJsonReadBool(*forest, "enabled", enabled))
+                    forestEnabled_ = enabled;
+                if (sceneJsonReadNumber(*forest, "treesPerFamily", number)) {
+                    authoredTreesPerFamily_ = std::max(
+                        0, static_cast<int>(std::llround(number)));
+                }
+            }
+        }
+
         const BoundingBox mapBox(
             glm::vec3(-madeira::kExtentX, madeira::kMinY, -madeira::kExtentZ),
             glm::vec3(madeira::kExtentX, madeira::kMaxY, madeira::kExtentZ));
 
-        const std::vector<std::string> sources = heightmapSources();
+        const std::vector<std::string> sources = heightmapSources(heightmapDirectory_);
         std::cout << "\tMadeira.loadScene: GDAL heightmap "
                   << sources.size() << " source(s) ("
                   << 2.0f * madeira::kExtentX << " x "
@@ -149,7 +189,7 @@ public:
         {
             std::string forestError;
             const std::string forestPath =
-                OsmForestAreas::resolveDataPath("assets/osm/forest/madeira_forest.geojson");
+                OsmForestAreas::resolveDataPath(forestDataPath);
             if (forestAreas->load(forestPath, forestError)) {
                 const OsmForestAreas::Stats &stats = forestAreas->stats();
                 std::cout << "\tMadeira.loadScene: woodland from " << forestPath
@@ -173,8 +213,8 @@ public:
             *satellite, 100.0f, 1.0f);
         {
             std::string waterError;
-            const std::string waterPath = OsmWaterAreas::resolveDataPath(
-                "assets/osm/water/madeira_water.geojson");
+            const std::string waterPath =
+                OsmWaterAreas::resolveDataPath(waterDataPath);
             if (waterAreas->load(waterPath, waterError)) {
                 const OsmWaterAreas::Stats &stats = waterAreas->stats();
                 std::cout << "\tMadeira.loadScene: inland water from "
@@ -226,13 +266,13 @@ public:
             // keeps the map-box edge out of the frame. Octree::expand grows
             // the 262,144 m water root to the next power-of-two that contains
             // the slab, so the inland-water nodes survive the expansion.
-            constexpr float kOceanHalfExtent = 200'000.0f;
-            constexpr float kOceanTileSize = 2'000.0f;
-            constexpr float kOceanDepth = -2'000.0f;
+            const float kOceanHalfExtent = oceanHalfExtent;
+            const float kOceanTileSize = oceanTileSize;
+            const float kOceanDepth = oceanDepth;
             // A 480 km square has a 339 km bounding-sphere radius; the root
             // cube must contain that sphere or Octree::expand() doubles it
             // asymmetrically. Centre a 1,048,576 m cube on the slab centre.
-            constexpr float kOceanRootSize = 1'048'576.0f;
+            const float kOceanRootSize = oceanRootSize;
             const BoundingBox waterBox(
                 glm::vec3(-kOceanHalfExtent, kOceanDepth,
                           -kOceanHalfExtent),
@@ -335,6 +375,7 @@ private:
                      const BoundingBox &mapBox, float tileSize,
                      std::vector<Octree *> &octrees,
                      const std::shared_ptr<OsmForestAreas> &forestAreas) {
+        if (!forestEnabled_) return;
         if (std::getenv("VULKAN_NO_TREES") != nullptr) return;
         std::array<Octree *, sceneforest::kLayerCount> targets{};
         for (size_t i = 0; i < forestLayerIndices_.size(); ++i) {
@@ -381,7 +422,7 @@ private:
         if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
             std::getenv("VULKAN_NO_TREES") == nullptr) {
             settings.treesPerFamily =
-                sceneforest::memorySafeTreesPerFamily(13100);
+                sceneforest::memorySafeTreesPerFamily(authoredTreesPerFamily_);
         }
 
         // The woodland mask loaded before the terrain stamp: placement is
@@ -433,14 +474,19 @@ private:
 
     // Finds the staged Copernicus tiles. The app may run from bin/ or from the
     // repository root; both locations are checked in the usual order.
-    static std::vector<std::string> heightmapSources() {
-        constexpr const char *kDirectories[] = {
-            madeira::kHeightmapDirectory,
-            "bin/assets/osm/heightmaps/madeira",
-            "../assets/osm/heightmaps/madeira",
-        };
+    std::vector<std::string> heightmapSources(const std::string& configured) const {
+        std::vector<std::string> directories;
+        if (!configured.empty()) directories.push_back(configured);
+        for (const char* fallback : {madeira::kHeightmapDirectory,
+                                     "bin/assets/osm/heightmaps/madeira",
+                                     "../assets/osm/heightmaps/madeira"}) {
+            bool duplicate = false;
+            for (const std::string& existing : directories)
+                if (existing == fallback) duplicate = true;
+            if (!duplicate) directories.push_back(fallback);
+        }
         namespace fs = std::filesystem;
-        for (const char *directory : kDirectories) {
+        for (const std::string& directory : directories) {
             std::error_code error;
             if (!fs::is_directory(directory, error)) continue;
             std::vector<std::string> tiles;
@@ -466,4 +512,7 @@ private:
     std::shared_ptr<sceneforest::SceneForestBuild> forestBuild_;
     foliage::FoliageSettings forestFoliage_;
     std::shared_ptr<sceneforest::BiomeTreeCache> forestTreeCache_;
+    std::string heightmapDirectory_ = madeira::kHeightmapDirectory;
+    int authoredTreesPerFamily_ = 13100;
+    bool forestEnabled_ = true;
 };

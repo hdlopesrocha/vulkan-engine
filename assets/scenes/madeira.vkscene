@@ -1,0 +1,175 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Madeira",
+    "description": "112 x 88 km Copernicus GLO-30 DEM of Madeira, Desertas and Porto Santo (UTM 28N, 200 m), Atlantic slab, OSM woodland and inland water plus scene-local biome forest.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "madeira",
+  "sceneName": "Madeira",
+  "worldSize": 262144,
+  "chunkSize": 200,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Madeira",
+    "category": "Procedural Worlds",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": true
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      -8000,
+      2200,
+      30000
+    ],
+    "yawDeg": 5,
+    "pitchDeg": -7,
+    "rollDeg": 0,
+    "farPlane": 180000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.97,
+        0.88
+      ],
+      "intensity": 1.1,
+      "direction": [
+        -0.21984631,
+        -0.766044443,
+        -0.604022774
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "satellite-dem",
+    "site": "Madeira",
+    "utmZone": 28,
+    "heightmapDirectory": "assets/osm/heightmaps/madeira",
+    "forestData": "assets/osm/forest/madeira_forest.geojson",
+    "waterData": "assets/osm/water/madeira_water.geojson",
+    "pixelSize": 200,
+    "mapRootSize": 262144,
+    "centerEasting": 333000,
+    "centerNorthing": 3626500,
+    "extentX": 56000,
+    "extentZ": 44000,
+    "targetSrs": "EPSG:32628",
+    "oceanHalfExtent": 200000,
+    "oceanTileSize": 2000,
+    "oceanDepth": -2000,
+    "oceanRootSize": 1048576,
+    "forest": {
+      "enabled": true,
+      "treesPerFamily": 13100
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [
+    {
+      "id": 3,
+      "name": "Cork Oak - Young",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 4,
+      "name": "Cork Oak - Middle-Aged",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 5,
+      "name": "Cork Oak - Old",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 6,
+      "name": "Eucalyptus - Young",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 7,
+      "name": "Eucalyptus - Mature",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 8,
+      "name": "Eucalyptus - Old",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 9,
+      "name": "Pine - Young",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 10,
+      "name": "Pine - Mature",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 11,
+      "name": "Pine - Old",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    }
+  ],
+  "objects": [],
+  "assets": [
+    {
+      "key": "madeira_forest",
+      "type": "osm-forest",
+      "path": "assets/osm/forest/madeira_forest.geojson",
+      "hash": "",
+      "size": 0,
+      "required": false
+    },
+    {
+      "key": "madeira_water",
+      "type": "osm-water",
+      "path": "assets/osm/water/madeira_water.geojson",
+      "hash": "",
+      "size": 0,
+      "required": false
+    }
+  ],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "gdal-satellite-dem",
+    "osm-forest",
+    "osm-water",
+    "scene-forest"
+  ],
+  "dependencyVersions": {}
+}

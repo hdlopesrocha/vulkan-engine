@@ -32,6 +32,9 @@ public:
 
     // Add an optional bookmark navigation button shown after the Home button.
     void addBookmark(std::string iconLabel, std::string tooltip, std::filesystem::path bookmarkPath);
+    // Accept additional extensions in load listings/confirmation (e.g. a
+    // ".vkscene" scene document alongside legacy ".scene" bundles).
+    void addCompatibleExtension(std::string extension);
 
     // Open the picker popup.  initialPath seeds the initial directory and filename.
     // saveMode: skip existence check on confirm and show all regular files in the listing.
@@ -47,6 +50,7 @@ public:
 private:
     std::string popupId_;
     std::string extension_;
+    std::vector<std::string> compatibleExtensions_;
     std::filesystem::path pickerDir_;
     char nameBuf_[256];
     bool openPending_ = false;

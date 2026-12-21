@@ -13,6 +13,8 @@
 #include "src/world/scenes/BiomeTreeCache.hpp"
 #include "src/world/scenes/OpenWorldTerrainConfig.hpp"
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/core/types/BrushIndex.hpp"
 #include "src/core/types/BrushMode.hpp"
@@ -174,15 +176,18 @@ public:
                            float waterLevel,
                            float tileSize,
                            Octree::OctreeNodeDataHandler& updateHandler,
-                           Octree::OctreeNodeDataHandler& deleteHandler) {
+                           Octree::OctreeNodeDataHandler& deleteHandler,
+                           float marginTiles = 2.0f,
+                           float tileMultiplier = 4.0f) {
         BoundingBox waterBox = mapBox;
-        const float margin = tileSize * 2.0f;
+        const float margin = tileSize * std::max(0.0f, marginTiles);
         waterBox.setMax(mapBox.getMax() - glm::vec3(margin));
         waterBox.setMin(mapBox.getMin() + glm::vec3(margin));
         waterBox.setMaxY(waterLevel);
         waterBox.setMinY(mapBox.getMinY() * 0.5f);
 
-        const float waterTile = tileSize * 4.0f;
+        const float waterTile =
+            tileSize * std::max(0.25f, tileMultiplier);
         const Transformation waterModel(waterBox.getLength() * 0.5f,
                                          waterBox.getCenter(), 0.0f, 0.0f,
                                          0.0f);
@@ -297,7 +302,28 @@ public:
             }
         }
 
-        if (transparentPtr != nullptr) {
+        bool stampWaterLayer = true;
+        float waterMarginTiles = 2.0f;
+        float waterTileMultiplier = 4.0f;
+        if (const SceneDocument* document = sceneDocument()) {
+            if (const geojson::Value* water = document->configMember("water");
+                water && water->isObject()) {
+                bool enabled = true;
+                if (sceneJsonReadBool(*water, "enabled", enabled)) {
+                    stampWaterLayer = enabled;
+                }
+                double number = 0.0;
+                if (sceneJsonReadNumber(*water, "marginTiles", number) &&
+                    number >= 0.0) {
+                    waterMarginTiles = static_cast<float>(number);
+                }
+                if (sceneJsonReadNumber(*water, "tileMultiplier", number) &&
+                    number > 0.0) {
+                    waterTileMultiplier = static_cast<float>(number);
+                }
+            }
+        }
+        if (transparentPtr != nullptr && stampWaterLayer) {
             std::cout << "\tOpenWorld.loadScene: water" << std::endl;
             Octree& transparentLayer = *transparentPtr;
             transparentLayer.setMin(rootMin);
@@ -309,7 +335,8 @@ public:
                 : settings.classicFbm.waterLevel;
             stampWater(transparentLayer, mapBox, waterLevel,
                        static_cast<float>(kTileSize),
-                       transparentUpdateHandler, transparentDeleteHandler);
+                       transparentUpdateHandler, transparentDeleteHandler,
+                       waterMarginTiles, waterTileMultiplier);
         }
 
         buildForest(heightSurface, mapBox, octrees);
@@ -333,6 +360,24 @@ private:
                      std::vector<Octree*>& octrees) {
         if (std::getenv("VULKAN_NO_TREES") != nullptr) return;
         if (!surface || !forestTreeCache_) return;
+        int authoredTreesPerFamily = 5000;
+        bool fullDensityForest = true;
+        if (const SceneDocument* document = sceneDocument()) {
+            if (const geojson::Value* forest = document->configMember("forest");
+                forest && forest->isObject()) {
+                bool enabled = true;
+                if (sceneJsonReadBool(*forest, "enabled", enabled) && !enabled)
+                    return;
+                bool fullDensity = fullDensityForest;
+                if (sceneJsonReadBool(*forest, "fullDensity", fullDensity))
+                    fullDensityForest = fullDensity;
+                double number = 0.0;
+                if (sceneJsonReadNumber(*forest, "treesPerFamily", number)) {
+                    authoredTreesPerFamily = std::max(
+                        0, static_cast<int>(std::llround(number)));
+                }
+            }
+        }
         std::array<Octree*, sceneforest::kLayerCount> targets{};
         for (size_t i = 0; i < forestLayerIndices_.size(); ++i) {
             const size_t index = forestLayerIndices_[i];
@@ -354,12 +399,12 @@ private:
         // memory guard bounds the total to the host budget/15,000-tree ceiling.
         sceneforest::BuildSettings settings =
             sceneforest::makeBuildSettings(forestFoliage_);
-        settings.fullDensity = true;
+        settings.fullDensity = fullDensityForest;
         settings.treeUvScale = glm::vec2(kTextureUvScale);
         if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
             std::getenv("VULKAN_NO_TREES") == nullptr) {
             settings.treesPerFamily =
-                sceneforest::memorySafeTreesPerFamily(5000);
+                sceneforest::memorySafeTreesPerFamily(authoredTreesPerFamily);
         }
         if (settings.treesPerFamily == 0) return;
 

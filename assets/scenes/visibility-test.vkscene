@@ -1,0 +1,204 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Visibility Test",
+    "description": "Opaque backdrop, three overlapping alpha-textured plates and foreground posts for opacity/visibility validation, with an optional water continuation slab.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "visibility-test",
+  "sceneName": "Visibility Test",
+  "worldSize": 2048,
+  "chunkSize": 8,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Visibility Test",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0,
+      0,
+      520
+    ],
+    "yawDeg": 0,
+    "pitchDeg": 0,
+    "rollDeg": 0,
+    "farPlane": 0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        1.0,
+        0.9
+      ],
+      "intensity": 1.0,
+      "direction": [
+        -0.579227965,
+        -0.573576436,
+        -0.579227965
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "visibility-test",
+    "rootHalfExtent": 1024,
+    "tileSize": 8,
+    "alphaMaterial": "visibility-test-last-triple",
+    "optionalWater": false,
+    "waterCamera": {
+      "position": [
+        0,
+        300,
+        520
+      ],
+      "yawDeg": 0,
+      "pitchDeg": -25,
+      "rollDeg": 0
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [
+    {
+      "id": "opaque-backdrop",
+      "layer": 0,
+      "shape": "box",
+      "min": [
+        -260,
+        -200,
+        -280
+      ],
+      "max": [
+        260,
+        200,
+        -240
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 8
+    },
+    {
+      "id": "alpha-plate-1",
+      "layer": 0,
+      "shape": "box",
+      "min": [
+        -200,
+        -150,
+        112
+      ],
+      "max": [
+        200,
+        150,
+        128
+      ],
+      "brush": {
+        "kind": "alpha"
+      },
+      "tileSize": 8
+    },
+    {
+      "id": "alpha-plate-2",
+      "layer": 0,
+      "shape": "box",
+      "min": [
+        -200,
+        -150,
+        12
+      ],
+      "max": [
+        200,
+        150,
+        28
+      ],
+      "brush": {
+        "kind": "alpha"
+      },
+      "tileSize": 8
+    },
+    {
+      "id": "alpha-plate-3",
+      "layer": 0,
+      "shape": "box",
+      "min": [
+        -200,
+        -150,
+        -92
+      ],
+      "max": [
+        200,
+        150,
+        -76
+      ],
+      "brush": {
+        "kind": "alpha"
+      },
+      "tileSize": 8
+    },
+    {
+      "id": "opaque-left-post",
+      "layer": 0,
+      "shape": "box",
+      "min": [
+        -320,
+        -220,
+        180
+      ],
+      "max": [
+        -240,
+        220,
+        220
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 8
+    },
+    {
+      "id": "opaque-right-post",
+      "layer": 0,
+      "shape": "box",
+      "min": [
+        240,
+        -220,
+        180
+      ],
+      "max": [
+        320,
+        220,
+        220
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 8
+    }
+  ],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "ray-visibility",
+    "alpha-blending"
+  ],
+  "dependencyVersions": {}
+}

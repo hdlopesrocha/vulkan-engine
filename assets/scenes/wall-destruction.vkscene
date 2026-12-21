@@ -1,0 +1,125 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Wall Destruction",
+    "description": "Static procedural brick floor slab for the dynamic SDF brick-wall rigid-body destruction film; wall, sphere, fragments and debris come from the simulation layer.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "wall-destruction",
+  "sceneName": "Wall Destruction",
+  "worldSize": 32,
+  "chunkSize": 2,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Wall Destruction",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      2.7,
+      2.15,
+      6.2
+    ],
+    "yawDeg": 23.5,
+    "pitchDeg": -6.8,
+    "rollDeg": 0,
+    "farPlane": 2000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Wall Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.93,
+        0.82
+      ],
+      "intensity": 1.25,
+      "direction": [
+        -0.755616387,
+        -0.4539905,
+        -0.472161522
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Wall Rim",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        0.72,
+        0.84,
+        1.0
+      ],
+      "intensity": 180,
+      "position": [
+        -260,
+        190,
+        -220
+      ],
+      "attenuation": [
+        1.0,
+        0.05,
+        0.002
+      ],
+      "range": 1400
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "wall-destruction",
+    "rootHalfExtent": 16,
+    "tileSize": 2,
+    "simplifier": 0.005,
+    "floor": {
+      "center": [
+        0,
+        -1.5,
+        0
+      ],
+      "size": [
+        30,
+        3,
+        30
+      ]
+    },
+    "brickMaterialBase": 57,
+    "wall": {
+      "width": 4.0,
+      "height": 3.0,
+      "thickness": 0.45
+    },
+    "fracture": {
+      "seedCount": 18,
+      "resolution": 24
+    },
+    "physics": {
+      "fixedHz": 120,
+      "gravity": -9.81
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "dynamic-sdf",
+    "wall-destruction",
+    "physics"
+  ],
+  "dependencyVersions": {}
+}

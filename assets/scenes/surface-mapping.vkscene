@@ -1,0 +1,105 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Surface Mapping",
+    "description": "Five objects sharing one material to compare texture mapping algorithms: closed sphere, torus, rock terrain, recursive SDF CSG composition and a wavy multi-chunk slab.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "surface-mapping",
+  "sceneName": "Surface Mapping",
+  "worldSize": 1024,
+  "chunkSize": 8,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Surface Mapping",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0,
+      175,
+      480
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -15,
+    "rollDeg": 0,
+    "farPlane": 6000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Mapping Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "intensity": 1.05,
+      "direction": [
+        0.643582298,
+        -0.669130606,
+        0.371572413
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Mapping Fill",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.86,
+        0.7
+      ],
+      "intensity": 420,
+      "position": [
+        260,
+        160,
+        280
+      ],
+      "attenuation": [
+        1.0,
+        0.04,
+        0.001
+      ],
+      "range": 1400
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "surface-mapping",
+    "rootHalfExtent": 512,
+    "tileSize": 8,
+    "slabTileSize": 16,
+    "defaultMaterialBrush": 7,
+    "descriptionObjects": [
+      "A sphere",
+      "B torus",
+      "C complex rock terrain",
+      "D recursive SDF CSG",
+      "E wavy chunk/LoD terrain slab"
+    ]
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "surface-texture-mapping"
+  ],
+  "dependencyVersions": {}
+}

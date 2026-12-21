@@ -1,0 +1,70 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Empty",
+    "description": "Blank scene document with the neutral daylight rig; used for scripted construction and tests.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "empty",
+  "sceneName": "Empty",
+  "worldSize": 128,
+  "chunkSize": 32,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Empty",
+    "category": "Scenes",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": false,
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "yawDeg": 0,
+    "pitchDeg": 0,
+    "rollDeg": 0,
+    "farPlane": 0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        1.0,
+        0.9
+      ],
+      "intensity": 1.0,
+      "direction": [
+        -0.579227965,
+        -0.573576436,
+        -0.579227965
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "empty"
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1"
+  ],
+  "dependencyVersions": {}
+}

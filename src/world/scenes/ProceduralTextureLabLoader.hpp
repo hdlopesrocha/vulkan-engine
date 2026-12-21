@@ -27,6 +27,8 @@
 #include "src/geometry/octree/Simplifier.hpp"
 #include "src/core/types/BrushIndex.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 #include "src/world/scenes/SceneLoaderCallback.hpp"
 #include "src/world/scenes/TestObjectCatalog.hpp"
 
@@ -54,9 +56,17 @@ public:
         if (!updateHandlers.empty()) update = updateHandlers[0];
         if (!deleteHandlers.empty()) remove = deleteHandlers[0];
 
-        constexpr float kRootHalfExtent = 512.0f;
-        opaque.setMin(glm::vec3(-kRootHalfExtent));
-        opaque.setLength(2.0f * kRootHalfExtent);
+        float rootHalfExtent = 512.0f;
+        if (const SceneDocument* document = sceneDocument()) {
+            double number = 0.0;
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "rootHalfExtent", number) &&
+                number > 0.0) {
+                rootHalfExtent = static_cast<float>(number);
+            }
+        }
+        opaque.setMin(glm::vec3(-rootHalfExtent));
+        opaque.setLength(2.0f * rootHalfExtent);
         opaque.reset();
         // The lab is an isolated viewer: clear and explicitly mark the unused
         // Transparent/Water and Video layers empty so their reset roots are not
@@ -64,8 +74,8 @@ public:
         for (size_t i = 1; i < octrees.size(); ++i) {
             Octree* extra = octrees[i];
             if (!extra) continue;
-            extra->setMin(glm::vec3(-kRootHalfExtent));
-            extra->setLength(2.0f * kRootHalfExtent);
+            extra->setMin(glm::vec3(-rootHalfExtent));
+            extra->setLength(2.0f * rootHalfExtent);
             extra->reset();
             if (extra->root) {
                 extra->root->setType(SpaceType::Empty);

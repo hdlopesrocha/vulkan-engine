@@ -36,6 +36,8 @@
 #include "src/world/trees/TreeImpostor.hpp"
 #include "src/world/scenes/BiomeTreeModel.hpp"
 #include "src/world/scenes/PlantCache.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 
 namespace {
 
@@ -154,14 +156,42 @@ void DesertLoader::loadScene(
                   << " s" << std::endl;
     }
 
+    // The document carries the dune/rock/plant tuning so the scene definition
+    // lives in assets/scenes/desert.vkscene rather than only in this loader.
+    int rockCount = 9;
+    int authoredPlantsPerLayer = kDefaultPlantsPerLayer;
+    bool plantsEnabled = true;
+    if (const SceneDocument* document = sceneDocument()) {
+        if (const geojson::Value* rocksConfig =
+                document->configMember("rocks");
+            rocksConfig && rocksConfig->isObject()) {
+            double number = 0.0;
+            if (sceneJsonReadNumber(*rocksConfig, "count", number)) {
+                rockCount = std::clamp(
+                    static_cast<int>(std::llround(number)), 0, 64);
+            }
+        }
+        if (const geojson::Value* plantsConfig =
+                document->configMember("plants");
+            plantsConfig && plantsConfig->isObject()) {
+            bool enabled = plantsEnabled;
+            if (sceneJsonReadBool(*plantsConfig, "enabled", enabled))
+                plantsEnabled = enabled;
+            double number = 0.0;
+            if (sceneJsonReadNumber(*plantsConfig, "perLayer", number)) {
+                authoredPlantsPerLayer = std::clamp(
+                    static_cast<int>(std::llround(number)), 0, 64);
+            }
+        }
+    }
+
     // ── Rock outcrops: deterministic golden-angle scatter, canyon rock ────
     std::vector<DesertRock> rocks;
     {
         const auto start = std::chrono::steady_clock::now();
-        constexpr int kRockCount = 9;
-        for (int i = 0; i < kRockCount; ++i) {
+        for (int i = 0; i < rockCount; ++i) {
             const glm::vec2 p = plantbiome::fibonacciDisc(
-                static_cast<size_t>(i), static_cast<size_t>(kRockCount));
+                static_cast<size_t>(i), static_cast<size_t>(rockCount));
             const glm::vec2 center = p * (kHalfExtent * 0.78f);
             const HeightFieldColumn column = heightMap.sampleColumn(center.x, center.y);
             const float jitter = hash01(0x51ed270bu + static_cast<uint32_t>(i) * 977u);
@@ -196,12 +226,17 @@ void DesertLoader::loadScene(
     }
 
     // ── Desert plants: four Fibonacci families x two generations ──────────
+    if (!plantsEnabled) {
+        std::cout << "\tDesert.loadScene: plants disabled in scene document"
+                  << std::endl;
+        return;
+    }
     if (std::getenv("VULKAN_NO_PLANTS") != nullptr) {
         std::cout << "\tDesert.loadScene: plants disabled (VULKAN_NO_PLANTS)"
                   << std::endl;
         return;
     }
-    int plantsPerLayer = kDefaultPlantsPerLayer;
+    int plantsPerLayer = authoredPlantsPerLayer;
     if (const char* env = std::getenv("VULKAN_PLANTS_PER_LAYER")) {
         plantsPerLayer = std::clamp(std::atoi(env), 0, 64);
     }

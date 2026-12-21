@@ -1,0 +1,144 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Procedural Texture Lab",
+    "description": "Isolated single-object viewer for the live 3D procedural SDF material graph studio; default Plane shape with reserved lab brush.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "procedural-texture-lab",
+  "sceneName": "Procedural Texture Lab",
+  "worldSize": 1024,
+  "chunkSize": 8,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Procedural Texture Lab",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": false,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0.0,
+      140.872334870201,
+      221.1252722606198
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -32.5,
+    "rollDeg": 0,
+    "farPlane": 8000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Studio Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.98,
+        0.94
+      ],
+      "intensity": 1.1,
+      "direction": [
+        0.525482745,
+        -0.669130606,
+        0.525482745
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Studio Fill",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        0.78,
+        0.86,
+        1.0
+      ],
+      "intensity": 60,
+      "position": [
+        220,
+        170,
+        240
+      ],
+      "attenuation": [
+        1.0,
+        0.04,
+        0.001
+      ],
+      "range": 1000
+    },
+    {
+      "type": "directional",
+      "name": "Studio Rim",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.86,
+        0.72
+      ],
+      "intensity": 0.65,
+      "direction": [
+        -0.506437934,
+        -0.469471563,
+        -0.723268326
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "procedural-texture-lab",
+    "rootHalfExtent": 512,
+    "viewer": {
+      "shape": "Plane",
+      "objectScale": 1.0,
+      "objectRotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "mappingScale": 1.0,
+      "mappingSpace": "World"
+    },
+    "plane": {
+      "halfExtentXZ": 128,
+      "halfThickness": 4,
+      "cornerRadius": 2
+    },
+    "reservedLabBrushBase": 253,
+    "studio": {
+      "keyAzimuthDeg": 45,
+      "keyElevationDeg": 42,
+      "fillPosition": [
+        220,
+        170,
+        240
+      ],
+      "fillRange": 1000,
+      "rimAzimuthDeg": 215,
+      "rimElevationDeg": 28,
+      "ambientIntensity": 0.3
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "procedural-materials",
+    "procedural-sdf-studio",
+    "sdf-geometry"
+  ],
+  "dependencyVersions": {}
+}

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -25,6 +26,8 @@
 #include "src/world/landmarks/infrastructure/AquedutoAguasLivresModel.hpp"
 #include "src/world/landmarks/statues/PadraoDescobrimentosModel.hpp"
 #include "src/world/scenes/SceneLoaderCallback.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/geometry/octree/Simplifier.hpp"
 #include "src/world/trees/TreeHandler.hpp"
@@ -151,6 +154,32 @@ public:
         const Simplifier simplifier(0.05f);
         const TriplanarMappingPainter painter;
 
+        std::string forestDataPath = "assets/osm/forest/lisbon_forest.geojson";
+        std::string waterDataPath = "assets/osm/water/lisbon_water.geojson";
+        float mapRootSize = 65'536.0f;
+        if (const SceneDocument* document = sceneDocument()) {
+            forestDataPath = document->configString("forestData", forestDataPath);
+            waterDataPath = document->configString("waterData", waterDataPath);
+            double number = 0.0;
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "mapRootSize", number) && number > 0.0) {
+                mapRootSize = static_cast<float>(number);
+            }
+            if (const geojson::Value* forest =
+                    document->configMember("forest");
+                forest && forest->isObject()) {
+                bool enabled = true;
+                if (sceneJsonReadBool(*forest, "enabled", enabled))
+                    forestEnabled_ = enabled;
+                if (sceneJsonReadNumber(*forest, "treesPerFamily", number)) {
+                    authoredTreesPerFamily_ = std::max(
+                        0, static_cast<int>(std::llround(number)));
+                }
+            }
+            heightmapDirectory_ = document->configString(
+                "heightmapDirectory", heightmapDirectory_);
+        }
+
         const BoundingBox mapBox(
             glm::vec3(-lisbon::kExtentX, lisbon::kMinY, -lisbon::kExtentZ),
             glm::vec3(lisbon::kExtentX, lisbon::kMaxY, lisbon::kExtentZ));
@@ -159,7 +188,7 @@ public:
         // them one by one through GDAL's /vsizip/ VFS, mosaics them and warps
         // the result to the scene's UTM 29N grid in memory. The committed
         // GeoTIFF stays a fallback for builds/runs without the zips.
-        const std::vector<std::string> heightSources = heightmapSources();
+        const std::vector<std::string> heightSources = heightmapSources(heightmapDirectory_);
         std::cout << "\tLisbon.loadScene: GDAL heightmap "
                   << heightSources.size() << " source(s) ("
                   << 2.0f * lisbon::kExtentX << " x "
@@ -193,7 +222,7 @@ public:
         {
             std::string forestError;
             const std::string forestPath =
-                OsmForestAreas::resolveDataPath("assets/osm/forest/lisbon_forest.geojson");
+                OsmForestAreas::resolveDataPath(forestDataPath);
             if (forestAreas->load(forestPath, forestError)) {
                 const OsmForestAreas::Stats &stats = forestAreas->stats();
                 std::cout << "\tLisbon.loadScene: woodland from " << forestPath
@@ -218,7 +247,7 @@ public:
         {
             std::string waterError;
             const std::string waterPath =
-                OsmWaterAreas::resolveDataPath("assets/osm/water/lisbon_water.geojson");
+                OsmWaterAreas::resolveDataPath(waterDataPath);
             if (waterAreas->load(waterPath, waterError)) {
                 const OsmWaterAreas::Stats &stats = waterAreas->stats();
                 std::cout << "\tLisbon.loadScene: inland water from " << waterPath
@@ -245,7 +274,7 @@ public:
         // default incremental expansion starts at 30 m and can overshoot to a
         // 122 km cube for this 40 x 50 km box, which wastes raymarch nodes and
         // forces the per-layer budget path.
-        constexpr float kMapRootSize = 65'536.0f;
+        const float kMapRootSize = mapRootSize;
         opaqueLayer.setMin(glm::vec3(-0.5f * kMapRootSize));
         opaqueLayer.setLength(kMapRootSize);
         opaqueLayer.reset();
@@ -409,12 +438,19 @@ public:
 private:
     // Finds the staged EU-DEM zips and turns each into a GDAL /vsizip/ path.
     // The zips are the only source; an empty result makes the load fail loudly.
-    static std::vector<std::string> heightmapSources() {
-        constexpr const char *kDirectories[] = {
-            "assets/osm/heightmaps/lisbon", "bin/assets/osm/heightmaps/lisbon",
-            "../assets/osm/heightmaps/lisbon"};
+    std::vector<std::string> heightmapSources(const std::string& configured) const {
+        std::vector<std::string> directories;
+        if (!configured.empty()) directories.push_back(configured);
+        for (const char* fallback : {"assets/osm/heightmaps/lisbon",
+                                     "bin/assets/osm/heightmaps/lisbon",
+                                     "../assets/osm/heightmaps/lisbon"}) {
+            bool duplicate = false;
+            for (const std::string& existing : directories)
+                if (existing == fallback) duplicate = true;
+            if (!duplicate) directories.push_back(fallback);
+        }
         namespace fs = std::filesystem;
-        for (const char *directory : kDirectories) {
+        for (const std::string& directory : directories) {
             std::error_code error;
             if (!fs::is_directory(directory, error)) continue;
             std::vector<std::string> tiles;
@@ -446,6 +482,7 @@ private:
                      const BoundingBox &mapBox, float tileSize,
                      std::vector<Octree *> &octrees,
                      const std::shared_ptr<OsmForestAreas> &forestAreas) {
+        if (!forestEnabled_) return;
         if (std::getenv("VULKAN_NO_TREES") != nullptr) return;
         std::array<Octree *, sceneforest::kLayerCount> targets{};
         for (size_t i = 0; i < forestLayerIndices_.size(); ++i) {
@@ -491,7 +528,7 @@ private:
         if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
             std::getenv("VULKAN_NO_TREES") == nullptr) {
             settings.treesPerFamily =
-                sceneforest::memorySafeTreesPerFamily(13100);
+                sceneforest::memorySafeTreesPerFamily(authoredTreesPerFamily_);
         }
 
         // The woodland mask loaded before the terrain stamp: placement is
@@ -775,4 +812,7 @@ private:
     std::shared_ptr<sceneforest::SceneForestBuild> forestBuild_;
     foliage::FoliageSettings forestFoliage_;
     std::shared_ptr<sceneforest::BiomeTreeCache> forestTreeCache_;
+    std::string heightmapDirectory_ = "assets/osm/heightmaps/lisbon";
+    int authoredTreesPerFamily_ = 13100;
+    bool forestEnabled_ = true;
 };

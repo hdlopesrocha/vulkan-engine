@@ -1,7 +1,12 @@
-#include <iostream>
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+
 #include "src/world/scenes/SceneLoaderCallback.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/core/math/geometry/BoundingBox.hpp"
 #include "src/core/math/geometry/Transformation.hpp"
@@ -39,11 +44,33 @@ public:
         if (!updateHandlers.empty()) update = updateHandlers[0];
         if (!deleteHandlers.empty()) remove = deleteHandlers[0];
 
-        constexpr float kRepeat = 200.0f;
-        constexpr float kPrimaryRadius = 49.5f;
-        constexpr float kPatternRadius = 50.0f;
-        constexpr float kPatternHeight = 60.0f;
-        constexpr int kTileSize = 8;
+        float repeat = 200.0f;
+        float primaryRadius = 49.5f;
+        int patternBaseSlot = 8;
+        int slabBrush = 7;
+        int tileSize = 8;
+        if (const SceneDocument* document = sceneDocument()) {
+            double number = 0.0;
+            if (sceneJsonReadNumber(document->sceneConfiguration, "repeat",
+                                    number) && number > 0.0)
+                repeat = static_cast<float>(number);
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "primaryRadius", number) && number > 0.0)
+                primaryRadius = static_cast<float>(number);
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "patternMaterialBaseSlot", number) &&
+                number >= 0.0)
+                patternBaseSlot = static_cast<int>(std::llround(number));
+            if (sceneJsonReadNumber(document->sceneConfiguration, "slabBrush",
+                                    number))
+                slabBrush = static_cast<int>(std::llround(number));
+            if (sceneJsonReadNumber(document->sceneConfiguration, "tileSize",
+                                    number) && number >= 1.0)
+                tileSize = std::max(1, static_cast<int>(std::llround(number)));
+        }
+        const float kRepeat = repeat;
+        const float kPrimaryRadius = primaryRadius;
+        const int kTileSize = tileSize;
         Simplifier simplifier(0.05f);
 
         // A simple ground plane anchors the five spheres for shadows and
@@ -53,7 +80,8 @@ public:
                             glm::vec3( 1100.0f,   0.0f,  500.0f));
             Transformation model(box.getLength() * 0.5f, box.getCenter(), 0, 0, 0);
             BoxDistanceFunction function(model, 16);
-            layer.apply(AddSignedDistanceOperation(), function, SimpleBrush(7),
+            layer.apply(AddSignedDistanceOperation(), function,
+                        SimpleBrush(slabBrush),
                         TriplanarMappingPainter(), 16, simplifier, update, remove);
             std::cout << "\tblend test: slab" << std::endl;
         }
@@ -75,14 +103,13 @@ public:
             Transformation model(glm::vec3(kPrimaryRadius), center, 0, 0, 0);
             SphereDistanceFunction sphere(model, static_cast<float>(kTileSize));
             layer.apply(AddSignedDistanceOperation(), sphere,
-                        SimpleBrush(static_cast<int>(patternMaterialBase_) + 8 + i),
+                        SimpleBrush(static_cast<int>(patternMaterialBase_) +
+                                    patternBaseSlot + i),
                         TriplanarMappingPainter(), kTileSize, simplifier,
                         update, remove);
             std::cout << "\tblend test: sphere " << labels[i] << std::endl;
         }
 
-        (void)kPatternRadius;
-        (void)kPatternHeight;
     }
 
     SceneCameraPose cameraPose() const override {

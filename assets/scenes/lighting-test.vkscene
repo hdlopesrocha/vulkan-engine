@@ -1,0 +1,341 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Lighting Test",
+    "description": "Ground slab plus sphere, boxes, capsule, cylinder and torus for directional and coloured point-light shadows and attenuation.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "lighting-test",
+  "sceneName": "Lighting Test",
+  "worldSize": 2048,
+  "chunkSize": 8,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Lighting Test",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0,
+      320,
+      980
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -14,
+    "rollDeg": 0,
+    "farPlane": 8000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Key Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.95,
+        0.86
+      ],
+      "intensity": 1.0,
+      "direction": [
+        -0.4519844,
+        -0.615661475,
+        -0.64550062
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Red Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.08,
+        0.05
+      ],
+      "intensity": 1200,
+      "position": [
+        -300,
+        160,
+        180
+      ],
+      "attenuation": [
+        1.0,
+        0.09,
+        0.032
+      ],
+      "range": 800
+    },
+    {
+      "type": "point",
+      "name": "Green Rim",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        0.08,
+        1.0,
+        0.12
+      ],
+      "intensity": 1100,
+      "position": [
+        300,
+        120,
+        -160
+      ],
+      "attenuation": [
+        1.0,
+        0.09,
+        0.032
+      ],
+      "range": 800
+    },
+    {
+      "type": "point",
+      "name": "Blue Top",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        0.12,
+        0.25,
+        1.0
+      ],
+      "intensity": 2200,
+      "position": [
+        0,
+        420,
+        0
+      ],
+      "attenuation": [
+        1.0,
+        0.05,
+        0.008
+      ],
+      "range": 1400
+    },
+    {
+      "type": "point",
+      "name": "Warm Low",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.45,
+        0.08
+      ],
+      "intensity": 700,
+      "position": [
+        80,
+        30,
+        360
+      ],
+      "attenuation": [
+        1.0,
+        0.14,
+        0.07
+      ],
+      "range": 600
+    },
+    {
+      "type": "point",
+      "name": "Cyan Side",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        0.05,
+        0.85,
+        1.0
+      ],
+      "intensity": 900,
+      "position": [
+        -360,
+        70,
+        -40
+      ],
+      "attenuation": [
+        1.0,
+        0.09,
+        0.032
+      ],
+      "range": 700
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "lighting-test",
+    "rootHalfExtent": 1024,
+    "tileSize": 8,
+    "groundTileSize": 16,
+    "objects": [
+      {
+        "id": "ground-slab",
+        "shape": "box",
+        "min": [
+          -600,
+          -40,
+          -600
+        ],
+        "max": [
+          600,
+          0,
+          600
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 7
+        },
+        "tileSize": 16
+      },
+      {
+        "id": "sphere",
+        "shape": "sphere",
+        "center": [
+          -230,
+          82,
+          0
+        ],
+        "radius": 72,
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "centre-box",
+        "shape": "box",
+        "center": [
+          0,
+          45,
+          0
+        ],
+        "halfExtents": [
+          120,
+          90,
+          90
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 9
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "tilted-box",
+        "shape": "box",
+        "center": [
+          250,
+          80,
+          30
+        ],
+        "halfExtents": [
+          110,
+          70,
+          60
+        ],
+        "rotationDeg": [
+          30,
+          15,
+          0
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 10
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "vertical-capsule",
+        "shape": "capsule",
+        "center": [
+          -90,
+          0,
+          -220
+        ],
+        "a": [
+          -90,
+          -70,
+          -220
+        ],
+        "b": [
+          -90,
+          70,
+          -220
+        ],
+        "radius": 38,
+        "brush": {
+          "kind": "simple",
+          "index": 11
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "side-cylinder",
+        "shape": "cylinder",
+        "center": [
+          130,
+          34,
+          -220
+        ],
+        "halfExtents": [
+          140,
+          60,
+          140
+        ],
+        "rotationDeg": [
+          0,
+          90,
+          0
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 12
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "torus",
+        "shape": "torus",
+        "center": [
+          0,
+          150,
+          240
+        ],
+        "radius": 150,
+        "normalizedRadii": [
+          0.6,
+          0.18
+        ],
+        "rotationDeg": [
+          0,
+          90,
+          0
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 13
+        },
+        "tileSize": 8
+      }
+    ]
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "lighting-test"
+  ],
+  "dependencyVersions": {}
+}

@@ -3,9 +3,12 @@
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -17,7 +20,15 @@
 #include "src/server/SceneServer.hpp"
 #include "src/world/scenes/export/BlenderExport.hpp"
 #include "src/world/scenes/LocalScene.hpp"
+#include "src/world/scenes/LoadOptions.hpp"
 #include "src/world/scenes/MainSceneLoader.hpp"
+#include "src/world/scenes/SceneLightPresets.hpp"
+#include "src/world/scenes/SceneLoaderCallback.hpp"
+#include "src/world/scenes/SceneLoaderFactory.hpp"
+#include "src/world/scenes/SceneType.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneDocumentLayer.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 
 namespace {
 std::atomic<bool> g_run{true};
@@ -126,13 +137,24 @@ std::string findDefaultScene(const std::string& overridePath) {
     static const char* kCandidates[] = {
         "default.scene",       // CWD = bin/
         "../default.scene",    // CWD = bin/, source tree scenes
-        "bin/default.scene"   // CWD = repo root
+        "bin/default.scene"    // CWD = repo root
     };
     for (const char* p : kCandidates) {
         std::error_code ec;
         if (std::filesystem::exists(p, ec)) return p;
     }
     return {};
+}
+
+bool looksLikeSceneDocument(const std::string& path) {
+    if (std::filesystem::path(path).extension() == ".vkscene") return true;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    char ch = 0;
+    while (in.get(ch)) {
+        if (!std::isspace(static_cast<unsigned char>(ch))) return ch == '{';
+    }
+    return false;
 }
 } // namespace
 
@@ -155,7 +177,84 @@ int main(int argc, char** argv) {
         return runVulkanServer(port, sceneArg, forceGenerate);
     }
 
+    const std::string scenePath = forceGenerate ? std::string() : findDefaultScene(sceneArg);
+    std::shared_ptr<SceneDocument> sceneDocument;
+    if (!scenePath.empty() && looksLikeSceneDocument(scenePath)) {
+        sceneDocument = std::make_shared<SceneDocument>();
+        std::string loadError;
+        if (!sceneDocument->loadFromFile(scenePath, &loadError)) {
+            std::cerr << "server: invalid scene document '" << scenePath
+                      << "': " << loadError << "\n";
+            return 1;
+        }
+        if (!SceneLoaderFactory::isKnownType(sceneDocument->sceneType)) {
+            std::cerr << "server: unknown scene builder '"
+                      << sceneDocument->sceneType << "' in " << scenePath
+                      << "\n";
+            return 1;
+        }
+    }
+
     LocalScene mainScene;
+    if (sceneDocument) {
+        scene::applySceneLightPreset(mainScene.lights(), *sceneDocument);
+        auto declaredEnabled = [&](const SceneDocumentLayer& declaration) {
+            if (!declaration.enabled) return false;
+            if (declaration.role == "scene-forest") {
+                if (std::getenv("VULKAN_NO_TREES") != nullptr) return false;
+                if (const char* env = std::getenv("VULKAN_TREES_PER_FAMILY");
+                    env != nullptr && std::atol(env) == 0) {
+                    return false;
+                }
+                if (const geojson::Value* forest =
+                        sceneDocument->configMember("forest");
+                    forest && forest->isObject()) {
+                    bool enabled = true;
+                    if (sceneJsonReadBool(*forest, "enabled", enabled) && !enabled)
+                        return false;
+                }
+            } else if (declaration.role == "plant") {
+                if (std::getenv("VULKAN_NO_PLANTS") != nullptr) return false;
+                if (const char* env = std::getenv("VULKAN_PLANTS_PER_LAYER");
+                    env != nullptr && std::atoi(env) <= 0) {
+                    return false;
+                }
+                if (const geojson::Value* plants =
+                        sceneDocument->configMember("plants");
+                    plants && plants->isObject()) {
+                    bool enabled = true;
+                    if (sceneJsonReadBool(*plants, "enabled", enabled) && !enabled)
+                        return false;
+                    double number = 0.0;
+                    if (sceneJsonReadNumber(*plants, "perLayer", number) &&
+                        number <= 0.0) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        };
+        for (const SceneDocumentLayer& declaration : sceneDocument->dynamicLayers) {
+            if (declaration.global) continue;
+            if (!declaredEnabled(declaration)) continue;
+            bool present = false;
+            for (size_t i = 0; i < mainScene.layerCount(); ++i) {
+                const Layer* layer = mainScene.layerAt(i);
+                if (layer && layer->name() == declaration.name) {
+                    present = true;
+                    break;
+                }
+            }
+            if (present) continue;
+            LayerRendererType renderer = LayerRendererType::Solid;
+            if (declaration.renderer == "water") renderer = LayerRendererType::Water;
+            else if (declaration.renderer == "video") renderer = LayerRendererType::Video;
+            Layer* added = declaration.id >= 0
+                ? mainScene.addLayerWithId(declaration.id, declaration.name, renderer)
+                : mainScene.addLayer(declaration.name, renderer);
+            if (added && !declaration.enabled) added->setEnabled(false);
+        }
+    }
     // The server class owns the transport + providers; the handlers below feed
     // it live octree edits while the scene is built or edited.
     SceneServer server(mainScene, port, /*verbose=*/true);
@@ -203,14 +302,31 @@ int main(int argc, char** argv) {
 
     // Load AFTER the web server is up so live octree updates stream to
     // browsers that are already connected.
-    const std::string scenePath = forceGenerate ? std::string() : findDefaultScene(sceneArg);
     if (forceGenerate) {
         std::cout << "server: --generate: building the procedural MainSceneLoader scene\n";
     }
     auto t0 = std::chrono::steady_clock::now();
     if (!scenePath.empty()) {
         std::cout << "server: loading scene file '" << scenePath << "'\n";
-        mainScene.load(scenePath, upserts, erases, nullptr);
+        if (sceneDocument) {
+            scene::LoadOptions options;
+            options.document = sceneDocument;
+            if (sceneDocument->sceneType == scene::kOpenWorldType) {
+                options.openWorldTerrain.readConfiguration(
+                    sceneDocument->terrainConfiguration);
+            }
+            std::unique_ptr<SceneLoaderCallback> loader =
+                SceneLoaderFactory::create(sceneDocument->sceneType, options);
+            if (!loader && sceneDocument->sceneType != scene::kEmptyType) {
+                std::cerr << "server: scene builder produced no loader: "
+                          << sceneDocument->sceneType << "\n";
+                mainScene.stopPools();
+                return 1;
+            }
+            if (loader) mainScene.loadScene(*loader, upserts, erases);
+        } else {
+            mainScene.load(scenePath, upserts, erases, nullptr);
+        }
     } else {
         std::cout << "server: no scene file found, generating procedural map\n";
         MainSceneLoader mainSceneLoader;

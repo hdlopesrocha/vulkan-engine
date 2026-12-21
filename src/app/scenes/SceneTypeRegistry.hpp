@@ -17,9 +17,10 @@ public:
     const std::vector<SceneType>& all() const { return types_; }
     bool empty() const { return types_.empty(); }
 
-    // The engine's built-in procedural scenes (empty, main, open world,
-    // Lisbon, Madeira, desert, test, music, pattern/displacement/lighting
-    // test). Registration is deterministic and cheap.
+    // Loads the built-in `.vkscene` library (`assets/scenes/*.vkscene`),
+    // derives each SceneType record from its document and maps its sceneType
+    // through SceneLoaderFactory. Performs filesystem/document I/O and throws
+    // std::runtime_error when the library is missing or invalid.
     static SceneTypeRegistry builtins();
 
 private:

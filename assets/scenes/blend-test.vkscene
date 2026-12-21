@@ -1,0 +1,84 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Blend Test",
+    "description": "Five primary spheres on adjacent pattern cells covering smooth secondary-SDF blend factors 0, 0.25, 0.5, 0.75 and 1.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "blend-test",
+  "sceneName": "Blend Test",
+  "worldSize": 1024,
+  "chunkSize": 8,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Blend Test",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      500,
+      300,
+      1000
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -12,
+    "rollDeg": 0,
+    "farPlane": 0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Blend Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.9,
+        0.8
+      ],
+      "intensity": 1.05,
+      "direction": [
+        0.0,
+        -0.5,
+        -0.866025404
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "blend-test",
+    "tileSize": 8,
+    "slabBrush": 7,
+    "repeat": 200,
+    "primaryRadius": 49.5,
+    "patternMaterialBaseSlot": 8,
+    "blendValues": [
+      0.0,
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "displacementDefault": true
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "secondary-sdf-patterns"
+  ],
+  "dependencyVersions": {}
+}

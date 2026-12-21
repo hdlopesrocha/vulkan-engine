@@ -14,6 +14,8 @@
 #include "src/world/scenes/Scene.hpp"
 #include "src/world/scenes/SceneLoaderCallback.hpp"
 #include "src/world/scenes/TestObjectCatalog.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 
 // Additional content used by the full procedural loader's terrain/water/fire/
 // road sections (the shared catalogue lives in TestObjectCatalog.hpp).
@@ -123,16 +125,62 @@ public:
 
         int tileSize = 16;
         int height = 2048;
+        glm::vec3 mapCenter(0.0f);
+        float noiseFrequency = 1.0f / (256.0f * static_cast<float>(tileSize));
+        float noiseOffset = -64.0f;
+        float waterLevel = 0.0f;
+        bool infiniteTerrainEnabled = true;
+
+        // The built-in scene definition lives in assets/scenes/main.vkscene;
+        // read its builder parameters so editing the document changes the
+        // generated island without touching this code.
+        if (const SceneDocument* document = sceneDocument()) {
+            if (const geojson::Value* terrain = document->configMember("terrain");
+                terrain && terrain->isObject()) {
+                double number = 0.0;
+                if (sceneJsonReadNumber(*terrain, "tileSize", number))
+                    tileSize = std::max(1, static_cast<int>(std::llround(number)));
+                if (sceneJsonReadNumber(*terrain, "height", number))
+                    height = std::max(1, static_cast<int>(std::llround(number)));
+                if (sceneJsonReadNumber(*terrain, "frequency", number) && number > 0.0)
+                    noiseFrequency = static_cast<float>(number);
+                else
+                    noiseFrequency = 1.0f / (256.0f * static_cast<float>(tileSize));
+                if (sceneJsonReadNumber(*terrain, "offset", number))
+                    noiseOffset = static_cast<float>(number);
+                sceneJsonReadVec3(sceneJsonMember(*terrain, "mapCenter"), mapCenter);
+            }
+            double number = 0.0;
+            if (sceneJsonReadNumber(document->sceneConfiguration, "waterLevel", number))
+                waterLevel = static_cast<float>(number);
+            if (const geojson::Value* infinite =
+                    document->configMember("infiniteTerrain");
+                infinite && infinite->isObject()) {
+                bool enabled = infiniteTerrainEnabled;
+                if (sceneJsonReadBool(*infinite, "enabled", enabled))
+                    infiniteTerrainEnabled = enabled;
+            }
+        }
 
         // The map is a ball. Using the old square map's half-width as the
         // radius keeps the same 8 km span and terrain-node budget while the
         // island itself becomes round.
-        const float mapRadius = 4096.0f;
-        BoundingSphere mapBoundingVolume = BoundingSphere(glm::vec3(0.0f), mapRadius);
+        float mapRadius = 4096.0f;
+        if (const SceneDocument* document = sceneDocument()) {
+            if (const geojson::Value* terrain = document->configMember("terrain");
+                terrain && terrain->isObject()) {
+                double number = 0.0;
+                if (sceneJsonReadNumber(*terrain, "mapRadius", number) && number > 0.0)
+                    mapRadius = static_cast<float>(number);
+            }
+        }
+        BoundingSphere mapBoundingVolume =
+            BoundingSphere(mapCenter, mapRadius);
 
         {
             std::cout << "\tGradientPerlinSurface"<< std::endl;
-            GradientPerlinSurface heightFunction = GradientPerlinSurface(height, 1.0/(256.0f*tileSize), -64);
+            GradientPerlinSurface heightFunction =
+                GradientPerlinSurface(height, noiseFrequency, noiseOffset);
             std::cout << "\tHeightMap"<< std::endl;
             // HeightMap is still a BoundingBox: the sphere only contributes
             // the sampling domain, the terrain clip below is the sphere.
@@ -246,7 +294,6 @@ public:
     
         if (hasTransparent) {
             std::cout << "\ttransparentLayer.add(water)"<< std::endl;
-            const float waterLevel = 0.0f;
             const float bias = tileSize*2.0;
             // Sea = map ball clipped to the water plane, minus the opaque
             // terrain. The sphere keeps the shoreline round; the flat-topped
@@ -358,7 +405,7 @@ public:
         // stamping the same infinite heightmap around the camera as it moves.
         // It only ever unions new terrain (never replaces existing geometry),
         // so every shape built above and every later brush edit stays intact.
-        if (settings_) {
+        if (settings_ && infiniteTerrainEnabled) {
             infiniteTerrainListener_ = std::make_shared<InfiniteTerrainListener>(
                 opaqueLayer, opaqueUpdateHandler, opaqueDeleteHandler,
                 *settings_, mapBoundingVolume, static_cast<float>(tileSize),

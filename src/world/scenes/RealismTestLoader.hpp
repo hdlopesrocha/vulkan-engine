@@ -1,10 +1,15 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <string>
 
 #include "src/world/scenes/SceneLoaderCallback.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/geometry/octree/Simplifier.hpp"
 #include "src/core/math/geometry/BoundingBox.hpp"
@@ -44,26 +49,44 @@ public:
         if (!updateHandlers.empty()) update = updateHandlers[0];
         if (!deleteHandlers.empty()) remove = deleteHandlers[0];
 
-        constexpr float kRootHalfExtent = 512.0f;
-        solid.setMin(glm::vec3(-kRootHalfExtent));
-        solid.setLength(2.0f * kRootHalfExtent);
+        float rootHalfExtent = 512.0f;
+        int tile = 16;
+        bool procedural =
+            std::getenv("VULKAN_REALISM_PROCEDURAL") != nullptr;
+        if (const SceneDocument* document = sceneDocument()) {
+            double number = 0.0;
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "rootHalfExtent", number) &&
+                number > 0.0) {
+                rootHalfExtent = static_cast<float>(number);
+            }
+            if (sceneJsonReadNumber(document->sceneConfiguration, "tileSize",
+                                    number) && number >= 1.0) {
+                tile = static_cast<int>(std::llround(number));
+            }
+            bool documentProcedural = procedural;
+            if (sceneJsonReadBool(document->sceneConfiguration,
+                                  "proceduralMaterials", documentProcedural) &&
+                std::getenv("VULKAN_REALISM_PROCEDURAL") == nullptr) {
+                procedural = documentProcedural;
+            }
+        }
+        solid.setMin(glm::vec3(-rootHalfExtent));
+        solid.setLength(2.0f * rootHalfExtent);
         solid.reset();
         Octree* water = nullptr;
         Octree::OctreeNodeDataHandler waterUpdate;
         Octree::OctreeNodeDataHandler waterRemove;
         if (octrees.size() > 1 && octrees[1]) {
             water = octrees[1];
-            water->setMin(glm::vec3(-kRootHalfExtent));
-            water->setLength(2.0f * kRootHalfExtent);
+            water->setMin(glm::vec3(-rootHalfExtent));
+            water->setLength(2.0f * rootHalfExtent);
             water->reset();
             if (updateHandlers.size() > 1) waterUpdate = updateHandlers[1];
             if (deleteHandlers.size() > 1) waterRemove = deleteHandlers[1];
         }
 
-        const int tile = 16;
         const Simplifier simplifier(0.05f);
-        const bool procedural =
-            std::getenv("VULKAN_REALISM_PROCEDURAL") != nullptr;
 
         auto brushFor = [&](int base) {
             return procedural ? SimpleBrush(makeProceduralBrush(base))
@@ -107,10 +130,11 @@ public:
                       << ")" << std::endl;
         };
         auto stampRoot = [&](glm::vec3 a, glm::vec3 b, float radius, int base,
-                             const char* label) {
+                             const char* label, float radiusB = -1.0f) {
             Transformation model(glm::vec3(1.0f), glm::vec3(0.0f), 0.0f, 0.0f,
                                  0.0f);
-            TaperedCapsuleDistanceFunction shape(a, b, radius, radius, model,
+            const float endRadius = radiusB > 0.0f ? radiusB : radius;
+            TaperedCapsuleDistanceFunction shape(a, b, radius, endRadius, model,
                                                  tile);
             solid.apply(AddSignedDistanceOperation(), shape, brushFor(base),
                         TriplanarMappingPainter(), tile, simplifier, update,
@@ -118,6 +142,72 @@ public:
             std::cout << "\trealism test: " << label << " (base " << base
                       << ")" << std::endl;
         };
+
+        if (const SceneDocument* document = sceneDocument()) {
+            if (!document->objects.empty()) {
+                for (const geojson::Value& object : document->objects) {
+                    if (!object.isObject()) continue;
+                    std::string shapeName;
+                    sceneJsonReadString(object, "shape", shapeName);
+                    std::string label;
+                    if (!sceneJsonReadString(object, "label", label))
+                        sceneJsonReadString(object, "id", label);
+                    if (label.empty()) label = shapeName;
+                    double number = 0.0;
+                    int base = 7;
+                    if (sceneJsonReadNumber(object, "materialBase", number))
+                        base = static_cast<int>(std::llround(number));
+                    int layerIndex = 0;
+                    if (sceneJsonReadNumber(object, "layer", number))
+                        layerIndex = static_cast<int>(std::llround(number));
+                    const bool isWater = layerIndex == 1;
+                    if (isWater && !water) continue;
+                    Octree& target = isWater ? *water : solid;
+                    Octree::OctreeNodeDataHandler* targetUpdate =
+                        isWater ? &waterUpdate : &update;
+                    Octree::OctreeNodeDataHandler* targetRemove =
+                        isWater ? &waterRemove : &remove;
+                    glm::vec3 center(0.0f), rotation(0.0f);
+                    sceneJsonReadVec3(sceneJsonMember(object, "center"), center);
+                    sceneJsonReadVec3(sceneJsonMember(object, "rotationDeg"),
+                                      rotation);
+                    if (shapeName == "box") {
+                        glm::vec3 half(1.0f);
+                        if (!sceneJsonReadVec3(
+                                sceneJsonMember(object, "halfExtents"),
+                                half)) {
+                            continue;
+                        }
+                        stampBox(target, center, half, base, label.c_str(),
+                                 rotation.y, rotation.x, rotation.z,
+                                 targetUpdate, targetRemove, isWater);
+                    } else if (shapeName == "sphere") {
+                        if (!sceneJsonReadNumber(object, "radius", number) ||
+                            number <= 0.0) {
+                            continue;
+                        }
+                        stampSphere(target, center, static_cast<float>(number),
+                                    base, label.c_str(), targetUpdate,
+                                    targetRemove, isWater);
+                    } else if (shapeName == "taperedCapsule") {
+                        glm::vec3 a(0.0f), b(0.0f);
+                        if (!sceneJsonReadVec3(sceneJsonMember(object, "a"), a) ||
+                            !sceneJsonReadVec3(sceneJsonMember(object, "b"), b) ||
+                            !sceneJsonReadNumber(object, "radiusA", number)) {
+                            continue;
+                        }
+                        const float radiusA = static_cast<float>(number);
+                        float radiusB = -1.0f;
+                        if (sceneJsonReadNumber(object, "radiusB", number) &&
+                            number > 0.0) {
+                            radiusB = static_cast<float>(number);
+                        }
+                        stampRoot(a, b, radiusA, base, label.c_str(), radiusB);
+                    }
+                }
+                return;
+            }
+        }
 
         // Broad low lakebed / shore floor. Its top is below the water plane so
         // the water layer is visible across the basin; the tilted beach slab
@@ -211,6 +301,33 @@ public:
         int view = 0;
         if (const char* env = std::getenv("VULKAN_REALISM_VIEW")) {
             view = std::atoi(env);
+        }
+        if (const SceneDocument* document = sceneDocument()) {
+            if (const geojson::Value* views = document->configMember("views");
+                views && views->isArray() && !views->array.empty()) {
+                const size_t index = static_cast<size_t>(
+                    std::clamp(view, 0,
+                               static_cast<int>(views->array.size()) - 1));
+                const geojson::Value& entry = views->array[index];
+                if (entry.isObject()) {
+                    glm::vec3 position(0.0f);
+                    if (sceneJsonReadVec3(sceneJsonMember(entry, "position"),
+                                          position)) {
+                        double number = 0.0;
+                        float yaw = 0.0f, pitch = 0.0f, roll = 0.0f;
+                        if (sceneJsonReadNumber(entry, "yawDeg", number))
+                            yaw = static_cast<float>(number);
+                        if (sceneJsonReadNumber(entry, "pitchDeg", number))
+                            pitch = static_cast<float>(number);
+                        if (sceneJsonReadNumber(entry, "rollDeg", number))
+                            roll = static_cast<float>(number);
+                        SceneCameraPose pose =
+                            makeSceneCameraPose(position, yaw, pitch, roll);
+                        pose.farPlane = 8000.0f;
+                        return pose;
+                    }
+                }
+            }
         }
         SceneCameraPose pose;
         if (view == 1) {

@@ -1,0 +1,93 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Displacement Test",
+    "description": "Minimal true-displacement scene: a flat mapping-enabled slab and a sphere on material 7.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "displacement-test",
+  "sceneName": "Displacement Test",
+  "worldSize": 512,
+  "chunkSize": 32,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Displacement Test",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      -800,
+      320,
+      0
+    ],
+    "yawDeg": -90,
+    "pitchDeg": -15,
+    "rollDeg": 0,
+    "farPlane": 0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Displacement Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "intensity": 1.1,
+      "direction": [
+        0.70940648,
+        -0.573576436,
+        0.409576022
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "displacement-test",
+    "tileSize": 32,
+    "materialBrush": 7,
+    "slab": {
+      "center": [
+        0,
+        0,
+        0
+      ],
+      "halfExtents": [
+        256,
+        32,
+        256
+      ]
+    },
+    "sphere": {
+      "center": [
+        0,
+        160,
+        0
+      ],
+      "radius": 128
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "true-displacement"
+  ],
+  "dependencyVersions": {}
+}

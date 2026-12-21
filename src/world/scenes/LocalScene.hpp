@@ -129,6 +129,14 @@ public:
     // concurrent read of the outgoing scene environment).
     bool takeLoadedEnvironment(SceneEnvironment& out);
 
+    // V8 bundles carry the app's SurfaceEffectStore document as an opaque,
+    // versioned JSON string. The host serializes it before save() (and can
+    // restore it on the main thread after contentLoadFinished()).
+    void setSurfaceEffectDocument(std::string document) {
+        surfaceEffectDocument_ = std::move(document);
+    }
+    bool takeLoadedSurfaceEffectDocument(std::string& out);
+
     // Monotonic counter bumped once when the late-bound forest batch is
     // attached. The host mixes this into the raymarch layer signature so the
     // table picks the background-stamped tree octrees up; without it the
@@ -187,6 +195,11 @@ private:
     // it on the main thread after the build join (see takeLoadedEnvironment).
     std::mutex pendingEnvironmentMutex_;
     std::unique_ptr<SceneEnvironment> pendingEnvironment_;
+    // App-provided SurfaceEffectStore document written by the next V8 save.
+    std::string surfaceEffectDocument_;
+    // Parsed V8 document, consumed on the main thread after load.
+    std::string pendingLoadedSurfaceEffectDocument_;
+    bool hasPendingLoadedSurfaceEffectDocument_ = false;
     std::vector<std::shared_ptr<Layer>> layers_;
     // MyApp-owned shared layers, also present in layers_. Kept separately for
     // save/reset/stop filtering and for the Layers widget's global section.

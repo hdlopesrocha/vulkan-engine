@@ -1,4 +1,6 @@
 #include "src/world/scenes/SurfaceMappingTestLoader.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 
 #include <iostream>
 #include <vector>
@@ -39,40 +41,58 @@ void SurfaceMappingTestLoader::loadScene(
     if (!updateHandlers.empty()) update = updateHandlers[0];
     if (!deleteHandlers.empty()) remove = deleteHandlers[0];
 
-    layer.setMin(glm::vec3(-kRootHalfExtent));
-    layer.setLength(2.0f * kRootHalfExtent);
-    layer.reset();
-
     int brush = 7;
     if (materialBrushes_[0] != kNoTestMaterialOverride)
         brush = materialBrushes_[0];
+    float rootHalfExtent = kRootHalfExtent;
+    float shapeTileSize = kTileSize;
+    float slabTileSize = kSlabTileSize;
+    if (const SceneDocument* document = sceneDocument()) {
+        double number = 0.0;
+        if (materialBrushes_[0] == kNoTestMaterialOverride &&
+            sceneJsonReadNumber(document->sceneConfiguration,
+                                "defaultMaterialBrush", number)) {
+            brush = static_cast<int>(std::llround(number));
+        }
+        if (sceneJsonReadNumber(document->sceneConfiguration,
+                                "rootHalfExtent", number) && number > 0.0)
+            rootHalfExtent = static_cast<float>(number);
+        if (sceneJsonReadNumber(document->sceneConfiguration, "tileSize",
+                                number) && number > 0.0)
+            shapeTileSize = static_cast<float>(number);
+        if (sceneJsonReadNumber(document->sceneConfiguration, "slabTileSize",
+                                number) && number > 0.0)
+            slabTileSize = static_cast<float>(number);
+    }
+    layer.setMin(glm::vec3(-rootHalfExtent));
+    layer.setLength(2.0f * rootHalfExtent);
+    layer.reset();
     Simplifier simplifier(0.05f);
 
     auto add = [&](SignedDistanceFunction& shape, const char* label,
-                   float tileSize, int materialBrush) {
+                   float tile, int materialBrush) {
         layer.apply(AddSignedDistanceOperation(), shape,
                     SimpleBrush(materialBrush), TriplanarMappingPainter(),
-                    tileSize, simplifier, update, remove);
+                    tile, simplifier, update, remove);
         std::cout << "\tsurface mapping test: " << label
                   << " (material " << materialBrush << ", tile "
-                  << tileSize << "m)" << std::endl;
+                  << tile << "m)" << std::endl;
     };
-    (void)kTileSize;
 
     // A: Sphere — closed surface, local orientation, chart coverage.
     {
         const glm::vec3 center(-112.0f, 45.0f, -92.0f);
         Transformation model(glm::vec3(50.0f), center, 0.0f, 0.0f, 0.0f);
-        SphereDistanceFunction sphere(model, 8.0f);
-        add(sphere, "A sphere", 8.0f, brush);
+        SphereDistanceFunction sphere(model, shapeTileSize);
+        add(sphere, "A sphere", shapeTileSize, brush);
     }
 
     // B: Torus — curved surface, geodesic transport, angular continuity.
     {
         const glm::vec3 center(112.0f, 45.0f, -92.0f);
         Transformation model(glm::vec3(66.0f), center, 0.0f, 0.0f, 0.0f);
-        TorusDistanceFunction torus(glm::vec2(0.50f, 0.25f), model, 8.0f);
-        add(torus, "B torus", 8.0f, brush);
+        TorusDistanceFunction torus(glm::vec2(0.50f, 0.25f), model, shapeTileSize);
+        add(torus, "B torus", shapeTileSize, brush);
     }
 
     // C: Complex rock terrain — high curvature irregular organic shape.
@@ -80,13 +100,13 @@ void SurfaceMappingTestLoader::loadScene(
         const glm::vec3 center(-112.0f, 45.0f, 92.0f);
         Transformation model(glm::vec3(52.0f, 48.0f, 52.0f), center,
                              0.0f, 0.0f, 0.0f);
-        BoxDistanceFunction base(model, 8.0f);
+        BoxDistanceFunction base(model, shapeTileSize);
         PerlinDistortDistanceEffect rough(base, 12.0f, 0.018f,
                                           glm::vec3(0.0f), 0.0f, 1.0f,
-                                          model, 8.0f);
+                                          model, shapeTileSize);
         RockChopDistanceEffect rock(rough, 26.0f, 0.045f, 2.4f, 14, 0.2f,
-                                    model, 8.0f);
-        add(rock, "C complex rock terrain", 8.0f, brush);
+                                    model, shapeTileSize);
+        add(rock, "C complex rock terrain", shapeTileSize, brush);
     }
 
     // D: Recursive SDF CSG combinations.
@@ -161,7 +181,7 @@ void SurfaceMappingTestLoader::loadScene(
         composite.setRoot(BrushOperand::operation(root));
         if (validateCompositeBrush(composite)) {
             CompositeBrushSdf csg(composite);
-            add(csg, "D SDF CSG combinations", 8.0f, brush);
+            add(csg, "D SDF CSG combinations", shapeTileSize, brush);
         } else {
             std::cerr << "\tsurface mapping test: invalid CSG composite\n";
         }
@@ -175,11 +195,11 @@ void SurfaceMappingTestLoader::loadScene(
                          glm::vec3(340.0f, -32.0f, 210.0f));
         Transformation model(slab.getLength() * 0.5f, slab.getCenter(),
                              0.0f, 0.0f, 0.0f);
-        BoxDistanceFunction base(model, kSlabTileSize);
+        BoxDistanceFunction base(model, slabTileSize);
         PerlinDistortDistanceEffect terrain(base, 8.0f, 0.010f,
                                             glm::vec3(0.0f), 0.0f, 1.0f,
-                                            model, kSlabTileSize);
-        add(terrain, "E terrain slab (chunk/LoD)", kSlabTileSize, brush);
+                                            model, slabTileSize);
+        add(terrain, "E terrain slab (chunk/LoD)", slabTileSize, brush);
     }
 }
 

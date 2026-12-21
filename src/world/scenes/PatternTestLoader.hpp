@@ -1,6 +1,12 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+
 #include "src/world/scenes/SceneLoaderCallback.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/core/math/geometry/BoundingBox.hpp"
 #include "src/core/math/geometry/Transformation.hpp"
@@ -29,14 +35,65 @@ public:
         if (!updateHandlers.empty()) update = updateHandlers[0];
         if (!deleteHandlers.empty()) remove = deleteHandlers[0];
 
-        const int tileSize = 24;
+        int tileSize = 24;
+        int slabBrush = 7;
+        int gridColumns = 3;
+        float spacingX = 150.0f;
+        float spacingZ = 140.0f;
+        float sweptScale = 64.0f;
+        int patternCount = static_cast<int>(secondary_sdf::kCount) - 1;
+        int explicitSweptBrushBase = -1;
+        if (const SceneDocument* document = sceneDocument()) {
+            double number = 0.0;
+            if (sceneJsonReadNumber(document->sceneConfiguration, "tileSize",
+                                    number) && number >= 1.0)
+                tileSize = std::max(1, static_cast<int>(std::llround(number)));
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "slabBrush", number))
+                slabBrush = static_cast<int>(std::llround(number));
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "gridColumns", number) && number >= 1.0)
+                gridColumns = std::max(1, static_cast<int>(std::llround(number)));
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "gridSpacingX", number) && number > 0.0)
+                spacingX = static_cast<float>(number);
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "gridSpacingZ", number) && number > 0.0)
+                spacingZ = static_cast<float>(number);
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "sweptSphereScale", number) && number > 0.0)
+                sweptScale = static_cast<float>(number);
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "patternCount", number) &&
+                number >= 1.0) {
+                patternCount = std::clamp(
+                    static_cast<int>(std::llround(number)), 1,
+                    static_cast<int>(secondary_sdf::kCount) - 1);
+            }
+            if (const geojson::Value* brushBase =
+                    document->configMember("sweptSphereBrushBase")) {
+                if (brushBase->type == geojson::Value::Type::Number &&
+                    sceneJsonIsFiniteNumber(*brushBase) &&
+                    brushBase->number >= 0.0) {
+                    explicitSweptBrushBase =
+                        static_cast<int>(std::llround(brushBase->number));
+                }
+            }
+        }
+        const int sweptBrushBase = explicitSweptBrushBase >= 0
+            ? explicitSweptBrushBase : static_cast<int>(patternMaterialBase_);
+        const int gridRows = std::max(
+            1, (patternCount + gridColumns - 1) / gridColumns);
+        const float gridCenterX = 0.5f * static_cast<float>(gridColumns - 1);
+        const float gridCenterZ = 0.5f * static_cast<float>(gridRows - 1);
         Simplifier simplifier(0.05f);
         {
             BoundingBox box(glm::vec3(-256.0f, -64.0f, -256.0f),
                             glm::vec3( 256.0f,   0.0f,  256.0f));
             Transformation model(box.getLength() * 0.5f, box.getCenter(), 0, 0, 0);
             BoxDistanceFunction function(model, tileSize);
-            layer.apply(AddSignedDistanceOperation(), function, SimpleBrush(7),
+            layer.apply(AddSignedDistanceOperation(), function,
+                        SimpleBrush(slabBrush),
                         TriplanarMappingPainter(), tileSize, simplifier, update, remove);
             std::cout << "\tpattern test: slab" << std::endl;
         }
@@ -49,18 +106,18 @@ public:
         static_assert(sizeof(labels) / sizeof(labels[0]) ==
                           static_cast<size_t>(secondary_sdf::kCount - 1),
                       "pattern test labels must cover every non-texture pattern");
-        // Fourteen swept spheres in a 3x5 grid, ordered like the pattern enum.
-        for (int i = 0; i < secondary_sdf::kCount - 1; ++i) {
-            const float x = static_cast<float>(i % 3 - 1) * 150.0f;
-            const float z = static_cast<float>(i / 3 - 2) * 140.0f;
-            Transformation model(glm::vec3(64.0f),
+        // Swept spheres in gridColumns x gridRows order like the pattern enum.
+        for (int i = 0; i < patternCount; ++i) {
+            const float x = (static_cast<float>(i % gridColumns) - gridCenterX) * spacingX;
+            const float z = (static_cast<float>(i / gridColumns) - gridCenterZ) * spacingZ;
+            Transformation model(glm::vec3(sweptScale),
                                  glm::vec3(x, 64.0f, z),
                                  0.0f, 0.0f, 0.0f);
             TaperedCapsuleDistanceFunction trail(
                 glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f),
                 0.0f, 1.0f, model, tileSize);
             layer.apply(AddSignedDistanceOperation(), trail,
-                        SimpleBrush(static_cast<int>(patternMaterialBase_) + i),
+                        SimpleBrush(sweptBrushBase + i),
                         TriplanarMappingPainter(), tileSize, simplifier,
                         update, remove);
             std::cout << "\tpattern test: swept sphere " << labels[i] << std::endl;

@@ -18,6 +18,15 @@ void FilePicker::addBookmark(std::string iconLabel, std::string tooltip, std::fi
     bookmarks_.push_back({std::move(iconLabel), std::move(tooltip), std::move(bookmarkPath)});
 }
 
+void FilePicker::addCompatibleExtension(std::string extension) {
+    if (extension.empty() || extension == extension_) return;
+    if (std::find(compatibleExtensions_.begin(), compatibleExtensions_.end(), extension) !=
+        compatibleExtensions_.end()) {
+        return;
+    }
+    compatibleExtensions_.push_back(std::move(extension));
+}
+
 void FilePicker::open(std::filesystem::path initialPath, bool saveMode, std::string header) {
     saveMode_ = saveMode;
     header_ = std::move(header);
@@ -57,12 +66,37 @@ void FilePicker::open(std::filesystem::path initialPath, bool saveMode, std::str
 }
 
 bool FilePicker::confirmSelection(std::filesystem::path& outPath) {
+    auto accepted = [&](const std::filesystem::path& path) {
+        const std::string ext = path.extension().string();
+        if (ext == extension_) return true;
+        return std::find(compatibleExtensions_.begin(), compatibleExtensions_.end(), ext) !=
+               compatibleExtensions_.end();
+    };
     std::filesystem::path selected = pickerDir_ / nameBuf_;
-    if (selected.extension() != extension_) {
-        selected += extension_;
+    std::error_code ec;
+    if (!accepted(selected)) {
+        if (!saveMode_) {
+            // Prefer the primary extension; fall back to a compatible
+            // extension when that file exists and the primary does not.
+            std::filesystem::path primary = selected;
+            primary += extension_;
+            std::filesystem::path chosen = primary;
+            if (!std::filesystem::is_regular_file(primary, ec)) {
+                for (const std::string& compatible : compatibleExtensions_) {
+                    std::filesystem::path candidate = selected;
+                    candidate += compatible;
+                    if (std::filesystem::is_regular_file(candidate, ec)) {
+                        chosen = candidate;
+                        break;
+                    }
+                }
+            }
+            selected = chosen;
+        } else {
+            selected += extension_;
+        }
     }
 
-    std::error_code ec;
     if (!saveMode_ && (!std::filesystem::exists(selected, ec) || !std::filesystem::is_regular_file(selected, ec))) {
         error_ = "Selected file does not exist.";
         return false;
@@ -155,7 +189,10 @@ bool FilePicker::render(std::filesystem::path& outPath) {
         }
     }
     for (const auto& f : files) {
-        const bool matchesExt = f.path().extension() == extension_;
+        const std::string fileExt = f.path().extension().string();
+        const bool matchesExt = fileExt == extension_ ||
+            std::find(compatibleExtensions_.begin(), compatibleExtensions_.end(), fileExt) !=
+                compatibleExtensions_.end();
         if (!saveMode_ && !matchesExt) {
             continue;
         }

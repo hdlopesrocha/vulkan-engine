@@ -13,6 +13,7 @@
 #include "src/geometry/procedural/lab/LabViewerSettings.hpp"
 
 class Settings;
+class SceneDocument;
 
 namespace sceneforest {
 class BiomeTreeCache;
@@ -67,6 +68,10 @@ struct LoadOptions {
     // Keep the live camera instead of applying the loader's framing pose.
     // Used by live TestShape edits (the user may already have orbited).
     bool keepCamera = false;
+    // `.vkscene` document that defines this build (built-in type document or a
+    // loaded scene file). Loaders read builder configuration from it; null
+    // for legacy binary `.scene` loads and synthetic test options.
+    std::shared_ptr<const SceneDocument> document;
 };
 
 } // namespace scene

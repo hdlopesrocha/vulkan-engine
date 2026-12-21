@@ -1,0 +1,467 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "SDF Materials",
+    "description": "Nine 3x3 world-space procedural SDF material pads: brick, pebbles, rock, grass/soil, snow, mud, mixed quadrants, repetition stress and chunk/LOD continuity.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "sdf-materials",
+  "sceneName": "SDF Materials",
+  "worldSize": 2048,
+  "chunkSize": 16,
+  "seed": "0",
+  "presentation": {
+    "displayName": "SDF Materials",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      860,
+      700,
+      860
+    ],
+    "yawDeg": 45,
+    "pitchDeg": -36,
+    "rollDeg": 0,
+    "farPlane": 8000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "SDF Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.98,
+        0.94
+      ],
+      "intensity": 1.08,
+      "direction": [
+        -0.426250361,
+        -0.669130606,
+        -0.608748603
+      ]
+    },
+    {
+      "type": "point",
+      "name": "SDF Fill",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        0.82,
+        0.88,
+        1.0
+      ],
+      "intensity": 360,
+      "position": [
+        220,
+        260,
+        260
+      ],
+      "attenuation": [
+        1.0,
+        0.04,
+        0.001
+      ],
+      "range": 1400
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "sdf-materials",
+    "rootHalfExtent": 1024,
+    "tileSize": 16,
+    "gridSpacing": 215,
+    "slabSize": 190,
+    "padCount": 9,
+    "displacementDefault": true,
+    "padCamera": {
+      "offset": [
+        240,
+        185,
+        240
+      ],
+      "yawDeg": 45,
+      "pitchDeg": -32
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [
+    {
+      "id": "brick-floor",
+      "shape": "box",
+      "center": [
+        -215,
+        12,
+        -215
+      ],
+      "halfExtents": [
+        95,
+        12,
+        95
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 57
+      },
+      "label": "brick floor"
+    },
+    {
+      "id": "brick-wall",
+      "shape": "box",
+      "center": [
+        -215,
+        100,
+        -215
+      ],
+      "halfExtents": [
+        95,
+        75,
+        12
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 57
+      },
+      "label": "brick wall"
+    },
+    {
+      "id": "pebble-ground",
+      "shape": "box",
+      "center": [
+        -215,
+        12,
+        0
+      ],
+      "halfExtents": [
+        95,
+        12,
+        95
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 49
+      },
+      "label": "pebble ground"
+    },
+    {
+      "id": "rock-slab",
+      "shape": "box",
+      "center": [
+        -215,
+        12,
+        215
+      ],
+      "halfExtents": [
+        95,
+        12,
+        95
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 7
+      },
+      "label": "rock slab"
+    },
+    {
+      "id": "rock-boulder",
+      "shape": "sphere",
+      "center": [
+        -215,
+        52,
+        215
+      ],
+      "radius": 58,
+      "brush": {
+        "kind": "procedural",
+        "base": 7
+      },
+      "label": "rock boulder"
+    },
+    {
+      "id": "grass-pad",
+      "shape": "box",
+      "center": [
+        0,
+        12,
+        -215
+      ],
+      "halfExtents": [
+        95,
+        12,
+        95
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 3
+      },
+      "label": "grass/soil pad"
+    },
+    {
+      "id": "grass-mound",
+      "shape": "sphere",
+      "center": [
+        0,
+        26,
+        -215
+      ],
+      "radius": 42,
+      "brush": {
+        "kind": "procedural",
+        "base": 3
+      },
+      "label": "grass mound"
+    },
+    {
+      "id": "snow-pad",
+      "shape": "box",
+      "center": [
+        0,
+        12,
+        0
+      ],
+      "halfExtents": [
+        95,
+        12,
+        95
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 9
+      },
+      "label": "snow pad"
+    },
+    {
+      "id": "snow-drift-a",
+      "shape": "sphere",
+      "center": [
+        -52,
+        34,
+        18
+      ],
+      "radius": 34,
+      "brush": {
+        "kind": "procedural",
+        "base": 9
+      },
+      "label": "snow drift A"
+    },
+    {
+      "id": "snow-drift-b",
+      "shape": "sphere",
+      "center": [
+        58,
+        28,
+        -24
+      ],
+      "radius": 28,
+      "brush": {
+        "kind": "procedural",
+        "base": 9
+      },
+      "label": "snow drift B"
+    },
+    {
+      "id": "wet-mud-pad",
+      "shape": "box",
+      "center": [
+        0,
+        12,
+        215
+      ],
+      "halfExtents": [
+        95,
+        12,
+        95
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 70
+      },
+      "label": "wet mud pad"
+    },
+    {
+      "id": "mud-stone",
+      "shape": "sphere",
+      "center": [
+        -35,
+        32,
+        240
+      ],
+      "radius": 30,
+      "brush": {
+        "kind": "procedural",
+        "base": 48
+      },
+      "label": "mud stone"
+    },
+    {
+      "id": "wet-pebble",
+      "shape": "sphere",
+      "center": [
+        42,
+        26,
+        185
+      ],
+      "radius": 24,
+      "brush": {
+        "kind": "procedural",
+        "base": 72
+      },
+      "label": "wet pebble"
+    },
+    {
+      "id": "mixed-brick",
+      "shape": "box",
+      "center": [
+        167,
+        12,
+        -263
+      ],
+      "halfExtents": [
+        47,
+        12,
+        47
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 57
+      },
+      "label": "mixed brick"
+    },
+    {
+      "id": "mixed-pebbles",
+      "shape": "box",
+      "center": [
+        263,
+        12,
+        -263
+      ],
+      "halfExtents": [
+        47,
+        12,
+        47
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 49
+      },
+      "label": "mixed pebbles"
+    },
+    {
+      "id": "mixed-grass",
+      "shape": "box",
+      "center": [
+        167,
+        12,
+        -167
+      ],
+      "halfExtents": [
+        47,
+        12,
+        47
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 3
+      },
+      "label": "mixed grass"
+    },
+    {
+      "id": "mixed-mud",
+      "shape": "box",
+      "center": [
+        263,
+        12,
+        -167
+      ],
+      "halfExtents": [
+        47,
+        12,
+        47
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 70
+      },
+      "label": "mixed mud"
+    },
+    {
+      "id": "repetition-slab",
+      "shape": "box",
+      "center": [
+        215,
+        12,
+        0
+      ],
+      "halfExtents": [
+        95,
+        12,
+        95
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 57
+      },
+      "label": "repetition stress slab"
+    },
+    {
+      "id": "repetition-wall",
+      "shape": "box",
+      "center": [
+        215,
+        96,
+        0
+      ],
+      "halfExtents": [
+        95,
+        75,
+        12
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 57
+      },
+      "label": "repetition stress wall"
+    },
+    {
+      "id": "chunk-lod-rock-pad",
+      "shape": "box",
+      "center": [
+        215,
+        12,
+        215
+      ],
+      "halfExtents": [
+        95,
+        12,
+        95
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 7
+      },
+      "label": "chunk/LOD rock pad"
+    }
+  ],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "procedural-materials",
+    "sdf-geometry"
+  ],
+  "dependencyVersions": {}
+}

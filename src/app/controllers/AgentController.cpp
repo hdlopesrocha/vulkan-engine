@@ -17,6 +17,7 @@
 #include "src/app/scenes/SceneManager.hpp"
 #include "src/app/scenes/SceneTab.hpp"
 #include "src/app/scenes/SceneTypeRegistry.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/geometry/sdf/composition/BrushEntry.hpp"
 #include "src/core/settings/Settings.hpp"
 #include "src/render/gpu/includes/debug/DebugMode.hpp"
@@ -423,8 +424,12 @@ std::string AgentController::execute(const std::string& payload,
             scene["type"] = agentjson::Value(tab.typeId());
             scene["name"] = agentjson::Value(tab.name());
             scene["path"] = agentjson::Value(tab.sourcePath());
-            if (const scene::SceneType* type = ctx_.sceneManager->activeType())
+            if (const auto& document = tab.document();
+                document && !document->displayName.empty()) {
+                scene["typeName"] = agentjson::Value(document->displayName);
+            } else if (const scene::SceneType* type = ctx_.sceneManager->activeType()) {
                 scene["typeName"] = agentjson::Value(type->displayName);
+            }
             scene["contentError"] = agentjson::Value(ctx_.sceneManager->contentError());
             scene["contentPath"] = agentjson::Value(ctx_.sceneManager->contentPath());
         }
@@ -831,10 +836,26 @@ std::string AgentController::execute(const std::string& payload,
     if (name == "scene.save") {
         const std::string e = editableError();
         if (!e.empty()) return error(e);
-        auto* local = dynamic_cast<LocalScene*>(&ctx_.world->activeScene());
-        if (!local) return error("only a local scene can be saved");
         const std::string path = command.getString("path");
         if (path.empty()) return error("path is required");
+        if (std::filesystem::path(path).extension() == ".vkscene") {
+            if (!ctx_.sceneManager) return error("no scene manager");
+            const auto& document = ctx_.sceneManager->activeTab().document();
+            if (!document) {
+                return error("active tab has no .vkscene document; use a .scene path for an editable binary snapshot");
+            }
+            SceneDocument copy = *document;
+            std::string saveError;
+            if (!copy.saveToFile(path, &saveError))
+                return error("scene document save failed: " + saveError);
+            out["path"] = agentjson::Value(path);
+            out["saved"] = agentjson::Value(true);
+            return agentjson::dump(out);
+        }
+        auto* local = dynamic_cast<LocalScene*>(&ctx_.world->activeScene());
+        if (!local) return error("only a local scene can be saved");
+        if (ctx_.surfaceEffectStoreDocument)
+            local->setSurfaceEffectDocument(ctx_.surfaceEffectStoreDocument());
         local->save(path, &ctx_.settings);
         std::error_code ec;
         if (!std::filesystem::exists(path, ec))

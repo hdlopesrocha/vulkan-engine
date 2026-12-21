@@ -57,6 +57,9 @@ struct AgentContext {
     std::function<void(const BrushEntry&, const glm::vec3&, Layer::Id)> applyBrushEvent;
     std::function<bool(const AgentRenderRequest&, AgentRenderResult&, std::string&)> captureFrame;
     std::function<void(int&, int&, bool&)> renderInfo;
+    // Serializes the app-owned SurfaceEffectStore into the V8 scene bundle
+    // before LocalScene::save().
+    std::function<std::string()> surfaceEffectStoreDocument;
 };
 
 } // namespace app

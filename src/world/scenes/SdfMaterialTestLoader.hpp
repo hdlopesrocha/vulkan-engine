@@ -1,11 +1,14 @@
 #pragma once
 
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <string>
 
 #include "src/world/scenes/SceneLoaderCallback.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/geometry/octree/Simplifier.hpp"
 #include "src/core/math/geometry/BoundingBox.hpp"
@@ -44,13 +47,25 @@ public:
         if (!updateHandlers.empty()) update = updateHandlers[0];
         if (!deleteHandlers.empty()) remove = deleteHandlers[0];
 
-        constexpr float kRootHalfExtent = 1024.0f;
-        layer.setMin(glm::vec3(-kRootHalfExtent));
-        layer.setLength(2.0f * kRootHalfExtent);
+        float rootHalfExtent = 1024.0f;
+        int tile = 16;
+        if (const SceneDocument* document = sceneDocument()) {
+            double number = 0.0;
+            if (sceneJsonReadNumber(document->sceneConfiguration,
+                                    "rootHalfExtent", number) &&
+                number > 0.0) {
+                rootHalfExtent = static_cast<float>(number);
+            }
+            if (sceneJsonReadNumber(document->sceneConfiguration, "tileSize",
+                                    number) && number >= 1.0) {
+                tile = static_cast<int>(std::llround(number));
+            }
+        }
+        layer.setMin(glm::vec3(-rootHalfExtent));
+        layer.setLength(2.0f * rootHalfExtent);
         layer.reset();
 
         Simplifier simplifier(0.05f);
-        const int tile = 16;
         auto addBox = [&](glm::vec3 center, glm::vec3 size, int baseBrush,
                           const char* label) {
             BoundingBox box(center - size * 0.5f, center + size * 0.5f);
@@ -74,6 +89,53 @@ public:
             std::cout << "\tsdf material test: " << label << " (base "
                       << baseBrush << ")" << std::endl;
         };
+
+        bool usedDocumentObjects = false;
+        if (const SceneDocument* document = sceneDocument()) {
+            if (!document->objects.empty()) {
+                usedDocumentObjects = true;
+                for (const geojson::Value& object : document->objects) {
+                    if (!object.isObject()) continue;
+                    std::string shapeName;
+                    sceneJsonReadString(object, "shape", shapeName);
+                    std::string label;
+                    if (!sceneJsonReadString(object, "label", label))
+                        sceneJsonReadString(object, "id", label);
+                    if (label.empty()) label = shapeName;
+                    int baseBrush = 7;
+                    if (const geojson::Value* brush =
+                            sceneJsonMember(object, "brush");
+                        brush && brush->isObject()) {
+                        double number = 0.0;
+                        if (sceneJsonReadNumber(*brush, "base", number))
+                            baseBrush = static_cast<int>(std::llround(number));
+                        else if (sceneJsonReadNumber(*brush, "index", number))
+                            baseBrush = static_cast<int>(std::llround(number));
+                    }
+                    glm::vec3 center(0.0f);
+                    sceneJsonReadVec3(sceneJsonMember(object, "center"), center);
+                    double number = 0.0;
+                    if (shapeName == "box") {
+                        glm::vec3 halfExtents(1.0f);
+                        if (!sceneJsonReadVec3(
+                                sceneJsonMember(object, "halfExtents"),
+                                halfExtents)) {
+                            continue;
+                        }
+                        addBox(center, halfExtents * 2.0f, baseBrush,
+                               label.c_str());
+                    } else if (shapeName == "sphere") {
+                        if (!sceneJsonReadNumber(object, "radius", number) ||
+                            number <= 0.0) {
+                            continue;
+                        }
+                        addSphere(center, static_cast<float>(number), baseBrush,
+                                  label.c_str());
+                    }
+                }
+            }
+        }
+        if (usedDocumentObjects) return;
 
         constexpr float kS = 215.0f; // grid spacing (m)
         constexpr float kSlab = 190.0f;
@@ -131,17 +193,51 @@ public:
         } else if (const char* envAlt = std::getenv("VULKAN_SDF_MATERIAL_TEST")) {
             selected = std::atoi(envAlt);
         }
-        if (selected >= 0 && selected < 9) {
-            const float gx = (selected % 3 - 1) * 215.0f;
-            const float gz = (selected / 3 - 1) * 215.0f;
+        float gridSpacing = 215.0f;
+        int padCount = 9;
+        glm::vec3 padOffset(240.0f, 185.0f, 240.0f);
+        float padYaw = 45.0f;
+        float padPitch = -32.0f;
+        float overviewYaw = 45.0f;
+        float overviewPitch = -36.0f;
+        glm::vec3 overviewPosition(860.0f, 700.0f, 860.0f);
+        if (const SceneDocument* document = sceneDocument()) {
+            double number = 0.0;
+            if (sceneJsonReadNumber(document->sceneConfiguration, "gridSpacing",
+                                    number) && number > 0.0)
+                gridSpacing = static_cast<float>(number);
+            if (sceneJsonReadNumber(document->sceneConfiguration, "padCount",
+                                    number) && number >= 1.0)
+                padCount = static_cast<int>(std::llround(number));
+            if (const geojson::Value* padCamera =
+                    document->configMember("padCamera");
+                padCamera && padCamera->isObject()) {
+                sceneJsonReadVec3(sceneJsonMember(*padCamera, "offset"),
+                                  padOffset);
+                if (sceneJsonReadNumber(*padCamera, "yawDeg", number))
+                    padYaw = static_cast<float>(number);
+                if (sceneJsonReadNumber(*padCamera, "pitchDeg", number))
+                    padPitch = static_cast<float>(number);
+            }
+            if (document->camera.valid) {
+                overviewPosition = document->camera.position;
+                overviewYaw = document->camera.yawDeg;
+                overviewPitch = document->camera.pitchDeg;
+            }
+        }
+        if (selected >= 0 && selected < padCount) {
+            const float gx =
+                static_cast<float>(selected % 3 - 1) * gridSpacing;
+            const float gz =
+                static_cast<float>(selected / 3 - 1) * gridSpacing;
             SceneCameraPose pose = makeSceneCameraPose(
-                glm::vec3(gx + 240.0f, 185.0f, gz + 240.0f), 45.0f, -32.0f,
-                0.0f);
+                glm::vec3(gx + padOffset.x, padOffset.y, gz + padOffset.z),
+                padYaw, padPitch, 0.0f);
             pose.farPlane = 8000.0f;
             return pose;
         }
         SceneCameraPose pose = makeSceneCameraPose(
-            glm::vec3(860.0f, 700.0f, 860.0f), 45.0f, -36.0f, 0.0f);
+            overviewPosition, overviewYaw, overviewPitch, 0.0f);
         pose.farPlane = 8000.0f;
         return pose;
     }

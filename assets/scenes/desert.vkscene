@@ -1,0 +1,164 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Desert",
+    "description": "1.6 km procedural dune heightfield with sand material, nine Fibonacci-disc canyon-rock outcrops and eight scene-local plant layers (four Fibonacci plant families times two generations).",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "desert",
+  "sceneName": "Desert",
+  "worldSize": 2048,
+  "chunkSize": 16,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Desert",
+    "category": "Procedural Worlds",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0,
+      37,
+      -180
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -6.5,
+    "rollDeg": 0,
+    "farPlane": 4096
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Desert Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.95,
+        0.82
+      ],
+      "intensity": 1.22,
+      "direction": [
+        -0.471624052,
+        -0.788010754,
+        -0.395739568
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "desert",
+    "halfExtent": 800,
+    "minY": -64,
+    "maxY": 192,
+    "tileSize": 16,
+    "rootSize": 2048,
+    "rootMinY": -512,
+    "dune": {
+      "broadScale": 330,
+      "detailScale": 95,
+      "base": 34,
+      "broadAmplitude": 24,
+      "detailAmplitude": 4.5,
+      "basinRadiusMin": 130,
+      "basinRadiusMax": 330,
+      "basinBase": 28
+    },
+    "rocks": {
+      "count": 9,
+      "fibonacciRadiusFactor": 0.78,
+      "radiusMin": 26,
+      "radiusRange": 30,
+      "material": 15
+    },
+    "plants": {
+      "enabled": true,
+      "perLayer": 10,
+      "candidateCount": 1400,
+      "minSpacing": 13,
+      "impostorDistance": 65,
+      "material": 82,
+      "showcaseCenter": [
+        0,
+        -260
+      ]
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [
+    {
+      "id": 17,
+      "name": "Saguaro Cactus - Young",
+      "renderer": "solid",
+      "role": "plant",
+      "enabled": true
+    },
+    {
+      "id": 18,
+      "name": "Saguaro Cactus - Mature",
+      "renderer": "solid",
+      "role": "plant",
+      "enabled": true
+    },
+    {
+      "id": 19,
+      "name": "Spiral Agave - Young",
+      "renderer": "solid",
+      "role": "plant",
+      "enabled": true
+    },
+    {
+      "id": 20,
+      "name": "Spiral Agave - Mature",
+      "renderer": "solid",
+      "role": "plant",
+      "enabled": true
+    },
+    {
+      "id": 21,
+      "name": "Flowering Yucca - Young",
+      "renderer": "solid",
+      "role": "plant",
+      "enabled": true
+    },
+    {
+      "id": 22,
+      "name": "Flowering Yucca - Mature",
+      "renderer": "solid",
+      "role": "plant",
+      "enabled": true
+    },
+    {
+      "id": 23,
+      "name": "Desert Sunflower - Young",
+      "renderer": "solid",
+      "role": "plant",
+      "enabled": true
+    },
+    {
+      "id": 24,
+      "name": "Desert Sunflower - Mature",
+      "renderer": "solid",
+      "role": "plant",
+      "enabled": true
+    }
+  ],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "desert-biome",
+    "scene-plants"
+  ],
+  "dependencyVersions": {}
+}

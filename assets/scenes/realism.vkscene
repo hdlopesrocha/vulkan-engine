@@ -1,0 +1,598 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Realism Test",
+    "description": "Visual-realism comparison scene: lake basin and tilted beach, shoreline wetness, rock strata, soil/grass, snow, imperfect brick wall, distant pillars and a real water layer.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "realism",
+  "sceneName": "Realism Test",
+  "worldSize": 1024,
+  "chunkSize": 16,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Realism Test",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      430,
+      260,
+      520
+    ],
+    "yawDeg": 39.6,
+    "pitchDeg": -18,
+    "rollDeg": 0,
+    "farPlane": 8000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Realism Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.96,
+        0.9
+      ],
+      "intensity": 1.08,
+      "direction": [
+        -0.506523549,
+        -0.615661475,
+        -0.603651259
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Realism Cool Fill",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        0.8,
+        0.88,
+        1.0
+      ],
+      "intensity": 300,
+      "position": [
+        260,
+        240,
+        300
+      ],
+      "attenuation": [
+        1.0,
+        0.04,
+        0.001
+      ],
+      "range": 1600
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "realism",
+    "rootHalfExtent": 512,
+    "tileSize": 16,
+    "proceduralMaterials": false,
+    "combineMode": "union",
+    "views": [
+      {
+        "name": "overview",
+        "position": [
+          430,
+          260,
+          520
+        ],
+        "yawDeg": 39.6,
+        "pitchDeg": -18
+      },
+      {
+        "name": "shoreline",
+        "position": [
+          300,
+          75,
+          320
+        ],
+        "yawDeg": 45,
+        "pitchDeg": -16.5
+      },
+      {
+        "name": "masonry",
+        "position": [
+          -20,
+          110,
+          320
+        ],
+        "yawDeg": 50,
+        "pitchDeg": -17.8
+      },
+      {
+        "name": "snow-wet",
+        "position": [
+          180,
+          140,
+          360
+        ],
+        "yawDeg": 45,
+        "pitchDeg": -10
+      }
+    ]
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [
+    {
+      "id": "basin-bed",
+      "shape": "box",
+      "center": [
+        0,
+        -34,
+        0
+      ],
+      "halfExtents": [
+        460,
+        14,
+        460
+      ],
+      "materialBase": 8,
+      "label": "basin bed"
+    },
+    {
+      "id": "tilted-beach",
+      "shape": "box",
+      "center": [
+        125,
+        -6,
+        165
+      ],
+      "halfExtents": [
+        225,
+        9,
+        135
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        5
+      ],
+      "materialBase": 8,
+      "label": "tilted beach"
+    },
+    {
+      "id": "wet-mud-bar",
+      "shape": "box",
+      "center": [
+        35,
+        2,
+        78
+      ],
+      "halfExtents": [
+        48,
+        5.5,
+        38
+      ],
+      "materialBase": 70,
+      "label": "wet mud bar"
+    },
+    {
+      "id": "wet-mud-rock",
+      "shape": "sphere",
+      "center": [
+        60,
+        12,
+        125
+      ],
+      "radius": 14,
+      "materialBase": 48,
+      "label": "wet mud rock"
+    },
+    {
+      "id": "wet-shore-pebble-1",
+      "shape": "sphere",
+      "center": [
+        105,
+        9,
+        142
+      ],
+      "radius": 11,
+      "materialBase": 72,
+      "label": "wet shoreline pebble"
+    },
+    {
+      "id": "wet-shore-pebble-2",
+      "shape": "sphere",
+      "center": [
+        138,
+        8,
+        105
+      ],
+      "radius": 9,
+      "materialBase": 72,
+      "label": "wet shoreline pebble 2"
+    },
+    {
+      "id": "shore-rock",
+      "shape": "sphere",
+      "center": [
+        76,
+        7,
+        44
+      ],
+      "radius": 10,
+      "materialBase": 48,
+      "label": "shoreline rock"
+    },
+    {
+      "id": "rock-base",
+      "shape": "box",
+      "center": [
+        -188,
+        30,
+        -138
+      ],
+      "halfExtents": [
+        78,
+        38,
+        66
+      ],
+      "materialBase": 7,
+      "label": "rock formation base"
+    },
+    {
+      "id": "rock-middle",
+      "shape": "box",
+      "center": [
+        -205,
+        82,
+        -148
+      ],
+      "halfExtents": [
+        62,
+        28,
+        52
+      ],
+      "rotationDeg": [
+        18,
+        0,
+        7
+      ],
+      "materialBase": 7,
+      "label": "rock formation middle"
+    },
+    {
+      "id": "rock-cap",
+      "shape": "box",
+      "center": [
+        -166,
+        128,
+        -124
+      ],
+      "halfExtents": [
+        44,
+        24,
+        38
+      ],
+      "rotationDeg": [
+        -14,
+        0,
+        -9
+      ],
+      "materialBase": 7,
+      "label": "rock formation cap"
+    },
+    {
+      "id": "boulder-a",
+      "shape": "sphere",
+      "center": [
+        -84,
+        32,
+        -104
+      ],
+      "radius": 29,
+      "materialBase": 7,
+      "label": "rock boulder"
+    },
+    {
+      "id": "boulder-b",
+      "shape": "sphere",
+      "center": [
+        -268,
+        26,
+        -62
+      ],
+      "radius": 22,
+      "materialBase": 7,
+      "label": "rock boulder small"
+    },
+    {
+      "id": "soil-pad",
+      "shape": "box",
+      "center": [
+        25,
+        22,
+        -185
+      ],
+      "halfExtents": [
+        96,
+        12,
+        86
+      ],
+      "materialBase": 1,
+      "label": "soil pad"
+    },
+    {
+      "id": "gravel-patch",
+      "shape": "box",
+      "center": [
+        20,
+        33,
+        -190
+      ],
+      "halfExtents": [
+        72,
+        4,
+        62
+      ],
+      "materialBase": 49,
+      "label": "gravel patch"
+    },
+    {
+      "id": "grass-patch",
+      "shape": "box",
+      "center": [
+        24,
+        36,
+        -186
+      ],
+      "halfExtents": [
+        54,
+        3,
+        44
+      ],
+      "materialBase": 3,
+      "label": "grass patch"
+    },
+    {
+      "id": "embedded-pebble-1",
+      "shape": "sphere",
+      "center": [
+        -18,
+        30,
+        -152
+      ],
+      "radius": 10,
+      "materialBase": 49,
+      "label": "embedded pebble"
+    },
+    {
+      "id": "embedded-pebble-2",
+      "shape": "sphere",
+      "center": [
+        44,
+        29,
+        -136
+      ],
+      "radius": 8,
+      "materialBase": 49,
+      "label": "embedded pebble 2"
+    },
+    {
+      "id": "embedded-pebble-3",
+      "shape": "sphere",
+      "center": [
+        72,
+        27,
+        -176
+      ],
+      "radius": 7,
+      "materialBase": 49,
+      "label": "embedded pebble 3"
+    },
+    {
+      "id": "root-1",
+      "shape": "taperedCapsule",
+      "a": [
+        -8,
+        37,
+        -170
+      ],
+      "b": [
+        34,
+        38,
+        -152
+      ],
+      "radiusA": 2.4,
+      "radiusB": 2.4,
+      "materialBase": 38,
+      "label": "surface root"
+    },
+    {
+      "id": "root-2",
+      "shape": "taperedCapsule",
+      "a": [
+        54,
+        37,
+        -202
+      ],
+      "b": [
+        16,
+        38,
+        -214
+      ],
+      "radiusA": 2.0,
+      "radiusB": 2.0,
+      "materialBase": 38,
+      "label": "surface root 2"
+    },
+    {
+      "id": "flat-snow",
+      "shape": "box",
+      "center": [
+        -138,
+        14,
+        112
+      ],
+      "halfExtents": [
+        82,
+        10,
+        74
+      ],
+      "materialBase": 9,
+      "label": "flat snow pad"
+    },
+    {
+      "id": "tilted-snow",
+      "shape": "box",
+      "center": [
+        -238,
+        68,
+        16
+      ],
+      "halfExtents": [
+        48,
+        16,
+        58
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        -17
+      ],
+      "materialBase": 9,
+      "label": "tilted snow slab"
+    },
+    {
+      "id": "tilted-bare-rock",
+      "shape": "box",
+      "center": [
+        -286,
+        48,
+        108
+      ],
+      "halfExtents": [
+        42,
+        20,
+        46
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        14
+      ],
+      "materialBase": 7,
+      "label": "tilted bare rock slab"
+    },
+    {
+      "id": "snow-drift",
+      "shape": "sphere",
+      "center": [
+        -58,
+        23,
+        118
+      ],
+      "radius": 16,
+      "materialBase": 9,
+      "label": "snow drift"
+    },
+    {
+      "id": "brick-wall",
+      "shape": "box",
+      "center": [
+        -118,
+        54,
+        208
+      ],
+      "halfExtents": [
+        82,
+        62,
+        12
+      ],
+      "materialBase": 57,
+      "label": "imperfect brick wall"
+    },
+    {
+      "id": "stone-plinth",
+      "shape": "box",
+      "center": [
+        -118,
+        8,
+        208
+      ],
+      "halfExtents": [
+        86,
+        10,
+        16
+      ],
+      "materialBase": 14,
+      "label": "stone plinth"
+    },
+    {
+      "id": "distant-pillar-1",
+      "shape": "box",
+      "center": [
+        -360,
+        86,
+        -360
+      ],
+      "halfExtents": [
+        34,
+        96,
+        34
+      ],
+      "materialBase": 7,
+      "label": "distant pillar"
+    },
+    {
+      "id": "distant-pillar-2",
+      "shape": "box",
+      "center": [
+        370,
+        72,
+        -330
+      ],
+      "halfExtents": [
+        28,
+        82,
+        28
+      ],
+      "materialBase": 7,
+      "label": "distant pillar 2"
+    },
+    {
+      "id": "basin-water",
+      "layer": 1,
+      "shape": "box",
+      "center": [
+        0,
+        -40,
+        0
+      ],
+      "halfExtents": [
+        380,
+        40,
+        380
+      ],
+      "materialBase": 0,
+      "label": "basin water"
+    }
+  ],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "visual-realism",
+    "water-layer",
+    "snow",
+    "procedural-materials"
+  ],
+  "dependencyVersions": {}
+}

@@ -68,7 +68,11 @@ constexpr uint32_t kSceneBundleVersionV6 = 6;
 // Settings blob. The original octree streams remain the exact fallback and
 // older V1..V6 bundles stay readable.
 constexpr uint32_t kSceneBundleVersionV7 = 7;
-constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV7;
+// V8: appends the SurfaceEffectStore JSON document (length-prefixed UTF-8)
+// after the V7 compression block. Older bundles without it resolve to empty
+// surface-effect stacks; the 320-byte Material layout is untouched.
+constexpr uint32_t kSceneBundleVersionV8 = 8;
+constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV8;
 
 bool cubeIntersectsCube(const glm::vec3& aMin, const glm::vec3& aMax, const glm::vec3& bMin, const glm::vec3& bMax) {
     for (int i = 0; i < 3; ++i) {
@@ -1966,6 +1970,17 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
         clearCompressedLayerDocuments();
     }
 
+    // V8: surface-effect store document (always written; empty means no
+    // effects). The JSON is already validated by SurfaceEffectStore before
+    // reaching here, so the bundle just stores the exact bytes.
+    const uint64_t surfaceEffectBytes =
+        static_cast<uint64_t>(surfaceEffectDocument_.size());
+    raw.write(reinterpret_cast<const char*>(&surfaceEffectBytes),
+              sizeof(surfaceEffectBytes));
+    if (surfaceEffectBytes > 0u)
+        raw.write(surfaceEffectDocument_.data(),
+                  static_cast<std::streamsize>(surfaceEffectBytes));
+
     std::istringstream input(raw.str());
     gzipCompressToOfstream(input, file);
     file.close();
@@ -1982,6 +1997,11 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
     stopSceneForestDrain();
     clearPendingEnvironment();
     clearCompressedLayerDocuments();
+    {
+        std::lock_guard<std::mutex> lock(pendingEnvironmentMutex_);
+        pendingLoadedSurfaceEffectDocument_.clear();
+        hasPendingLoadedSurfaceEffectDocument_ = false;
+    }
     std::ifstream file(filePath, std::ios::binary);
     if (!file) {
         std::cerr << "LocalScene::load() Error opening file: " << filePath << std::endl;
@@ -2002,7 +2022,8 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
         header.version != kSceneBundleVersionV4 &&
         header.version != kSceneBundleVersionV5 &&
         header.version != kSceneBundleVersionV6 &&
-        header.version != kSceneBundleVersionV7) {
+        header.version != kSceneBundleVersionV7 &&
+        header.version != kSceneBundleVersionV8) {
         std::cerr << "LocalScene::load() Unsupported bundle version " << header.version << " in " << filePath << std::endl;
         return;
     }
@@ -2175,6 +2196,7 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
         }
     }
 
+    bool v7BlockParsed = false;
     if (header.version >= kSceneBundleVersionV7) {
         SdfCompressionConfig loadedConfig;
         if (!loadedConfig.read(raw)) {
@@ -2191,6 +2213,7 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
                       << filePath << "; keeping original octrees" << std::endl;
             raw.clear();
         } else {
+            bool v7LayerStreamOk = true;
             SdfCompressionStats summary;
             std::vector<Layer::Id> importedIds;
             std::vector<SdfCompressedOctree> importedDocs;
@@ -2217,6 +2240,7 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
                               << filePath << "; original octrees remain authoritative"
                               << std::endl;
                     raw.clear();
+                    v7LayerStreamOk = false;
                     break;
                 }
                 std::vector<uint8_t> bytes(static_cast<size_t>(byteCount));
@@ -2227,6 +2251,7 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
                     std::cerr << "[LocalScene::load] truncated compressed layer bytes in "
                               << filePath << std::endl;
                     raw.clear();
+                    v7LayerStreamOk = false;
                     break;
                 }
                 SdfCompressedOctree imported;
@@ -2266,7 +2291,36 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
                     static_cast<double>(summary.compressedBytes);
                 setSdfCompressionStats(summary);
             }
+            v7BlockParsed = v7LayerStreamOk;
         }
+    }
+
+    // V8 surface-effect document. A malformed or truncated V8 tail leaves the
+    // scene layers/compression intact and resolves to no restored effects.
+    if (header.version >= kSceneBundleVersionV8 && v7BlockParsed) {
+        uint64_t byteCount = 0;
+        raw.read(reinterpret_cast<char*>(&byteCount), sizeof(byteCount));
+        if (!raw || byteCount > (16ull << 20u)) {
+            std::cerr << "[LocalScene::load] invalid surface-effect block in "
+                      << filePath << "; ignoring surface effects" << std::endl;
+            raw.clear();
+        } else {
+            std::string document(static_cast<size_t>(byteCount), '\0');
+            if (byteCount > 0)
+                raw.read(document.data(), static_cast<std::streamsize>(byteCount));
+            if (!raw) {
+                std::cerr << "[LocalScene::load] truncated surface-effect block in "
+                          << filePath << std::endl;
+                raw.clear();
+            } else {
+                std::lock_guard<std::mutex> lock(pendingEnvironmentMutex_);
+                pendingLoadedSurfaceEffectDocument_ = std::move(document);
+                hasPendingLoadedSurfaceEffectDocument_ = true;
+            }
+        }
+    } else if (header.version >= kSceneBundleVersionV8) {
+        std::cerr << "[LocalScene::load] skipping surface-effect block after "
+                  << "invalid V7 stream in " << filePath << std::endl;
     }
 
     if (loadedEnvironment) {
@@ -2291,6 +2345,15 @@ bool LocalScene::takeLoadedEnvironment(SceneEnvironment& out) {
     if (!pendingEnvironment_) return false;
     out = std::move(*pendingEnvironment_);
     pendingEnvironment_.reset();
+    return true;
+}
+
+bool LocalScene::takeLoadedSurfaceEffectDocument(std::string& out) {
+    std::lock_guard<std::mutex> lock(pendingEnvironmentMutex_);
+    if (!hasPendingLoadedSurfaceEffectDocument_) return false;
+    out = std::move(pendingLoadedSurfaceEffectDocument_);
+    pendingLoadedSurfaceEffectDocument_.clear();
+    hasPendingLoadedSurfaceEffectDocument_ = false;
     return true;
 }
 

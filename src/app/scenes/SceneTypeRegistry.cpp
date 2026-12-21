@@ -1,29 +1,29 @@
 #include "src/app/scenes/SceneTypeRegistry.hpp"
 
+#include <memory>
 #include <stdexcept>
+#include <utility>
 
-#include "src/world/scenes/BlendTestLoader.hpp"
-#include "src/world/scenes/DesertLoader.hpp"
-#include "src/world/scenes/DisplacementTestLoader.hpp"
-#include "src/world/scenes/DynamicMaterialsLoader.hpp"
-#include "src/world/scenes/LisbonLoader.hpp"
-#include "src/world/scenes/LightingTestLoader.hpp"
-#include "src/world/scenes/MadeiraLoader.hpp"
-#include "src/world/scenes/LoadOptions.hpp"
-#include "src/world/scenes/MainSceneLoader.hpp"
-#include "src/world/scenes/MusicSceneLoader.hpp"
-#include "src/world/scenes/OpenWorldLoader.hpp"
-#include "src/world/scenes/PatternTestLoader.hpp"
+#include "src/world/scenes/SceneCameraPose.hpp"
+#include "src/world/scenes/SceneLoaderCallback.hpp"
+#include "src/world/scenes/SceneLoaderFactory.hpp"
 #include "src/world/scenes/SceneType.hpp"
-#include "src/world/scenes/TestSceneLoader.hpp"
-#include "src/world/scenes/VisibilityTestLoader.hpp"
-#include "src/world/scenes/SurfaceMappingTestLoader.hpp"
-#include "src/world/scenes/SdfMaterialTestLoader.hpp"
-#include "src/world/scenes/RealismTestLoader.hpp"
-#include "src/world/scenes/ProceduralTextureLabLoader.hpp"
-#include "src/world/scenes/WallDestructionLoader.hpp"
+#include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/SceneDocumentCamera.hpp"
+#include "src/world/scenes/document/SceneDocumentLibrary.hpp"
 
 namespace scene {
+namespace {
+
+SceneCameraPose poseFromDocument(const SceneDocumentCamera& camera) {
+    if (!camera.valid) return {};
+    SceneCameraPose pose = makeSceneCameraPose(
+        camera.position, camera.yawDeg, camera.pitchDeg, camera.rollDeg);
+    pose.farPlane = camera.farPlane;
+    return pose;
+}
+
+} // namespace
 
 void SceneTypeRegistry::add(SceneType type) {
     if (type.id.empty()) {
@@ -45,345 +45,50 @@ const SceneType* SceneTypeRegistry::find(const std::string& id) const {
 }
 
 SceneTypeRegistry SceneTypeRegistry::builtins() {
+    SceneDocumentLibrary library;
+    std::string error;
+    if (!library.loadBuiltins(&error)) {
+        throw std::runtime_error("SceneTypeRegistry: " + error);
+    }
+
     SceneTypeRegistry registry;
+    for (const SceneDocument& source : library.documents()) {
+        const std::string typeId = source.sceneType;
+        if (!SceneLoaderFactory::isKnownType(typeId)) {
+            throw std::runtime_error(
+                "SceneTypeRegistry: unknown scene builder '" + typeId + "'");
+        }
+        SceneType type;
+        type.id = typeId;
+        type.displayName = source.displayName.empty()
+                               ? source.sceneName
+                               : source.displayName;
+        type.category = source.category;
+        type.testShapePicker = source.testShapePicker;
+        type.musicReactive = source.musicReactive;
+        type.editable = source.editable;
+        type.globalForest = source.globalForest;
+        type.sceneForest = source.sceneForest;
+        type.document = std::make_shared<const SceneDocument>(source);
 
-    registry.add(SceneType{
-        kEmptyType,
-        "Empty",
-        nullptr,
-        nullptr,
-        false,
-        false,
-        true,
-        false,
-    });
-
-    registry.add(SceneType{
-        kMainType,
-        "Main",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            auto loader = std::make_unique<MainSceneLoader>(options.settings);
-            loader->setVideoBrushIndex(options.videoBrushIndex);
-            loader->setSdfGivenBrushIndex(options.sdfGivenBrushIndex);
-            return loader;
-        },
-        [](const LoadOptions&) {
-            MainSceneLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-    });
-
-    registry.add(SceneType{
-        kOpenWorldType,
-        "Open World",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            auto loader = std::make_unique<OpenWorldLoader>(
-                options.foliage, options.treeCache);
-            loader->setTerrainSettings(options.openWorldTerrain);
-            return loader;
-        },
-        [](const LoadOptions&) {
-            OpenWorldLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-        true,
-    });
-
-    registry.add(SceneType{
-        kDynamicMaterialsType,
-        "Dynamic Materials",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<DynamicMaterialsLoader>(options.foliage,
-                                                            options.treeCache);
-        },
-        [](const LoadOptions&) {
-            OpenWorldLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-        true,
-    });
-
-    registry.add(SceneType{
-        kLisbonType,
-        "Lisbon",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<LisbonLoader>(options.foliage,
-                                                  options.treeCache);
-        },
-        [](const LoadOptions&) {
-            LisbonLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-        true,
-    });
-
-    registry.add(SceneType{
-        kMadeiraType,
-        "Madeira",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<MadeiraLoader>(options.foliage,
-                                                   options.treeCache);
-        },
-        [](const LoadOptions&) {
-            MadeiraLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-        true,
-    });
-
-    registry.add(SceneType{
-        kTestType,
-        "Test",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            auto loader = std::make_unique<TestSceneLoader>();
-            loader->setVideoBrushIndex(options.videoBrushIndex);
-            loader->setSdfGivenBrushIndex(options.sdfGivenBrushIndex);
-            loader->setTextureMixerBrushIndex(options.textureMixerBrushIndex);
-            loader->setSelectedShape(options.testShape);
-            loader->setTreeParams(options.treeParams);
-            loader->setTextConfig(options.testText);
-            loader->setMaterialBrushes(options.testMaterialBrushes);
-            return loader;
-        },
-        [](const LoadOptions& options) {
-            TestSceneLoader loader;
-            loader.setSelectedShape(options.testShape);
-            loader.setTextConfig(options.testText);
-            return loader.cameraPose();
-        },
-        true,
-        false,
-        true,
-        false,
-    });
-
-    registry.add(SceneType{
-        kMusicType,
-        "Music",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            auto loader = std::make_unique<MusicSceneLoader>();
-            loader->setPatternMaterialBase(options.patternMaterialBase);
-            return loader;
-        },
-        [](const LoadOptions&) {
-            MusicSceneLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        true,
-        true,
-        false,
-    });
-
-    registry.add(SceneType{
-        kPatternTestType,
-        "Pattern Test",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            auto loader = std::make_unique<PatternTestLoader>();
-            loader->setPatternMaterialBase(options.patternMaterialBase);
-            return loader;
-        },
-        [](const LoadOptions&) {
-            PatternTestLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-    });
-
-    registry.add(SceneType{
-        kBlendTestType,
-        "Blend Test",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            auto loader = std::make_unique<BlendTestLoader>();
-            loader->setPatternMaterialBase(options.patternMaterialBase);
-            return loader;
-        },
-        [](const LoadOptions&) {
-            BlendTestLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-    });
-
-    registry.add(SceneType{
-        kDisplacementTestType,
-        "Displacement Test",
-        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<DisplacementTestLoader>();
-        },
-        [](const LoadOptions&) {
-            DisplacementTestLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-    });
-
-    registry.add(SceneType{
-        kVisibilityTestType,
-        "Visibility Test",
-        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<VisibilityTestLoader>();
-        },
-        [](const LoadOptions&) {
-            VisibilityTestLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-        false,
-    });
-
-    registry.add(SceneType{
-        kDesertType,
-        "Desert",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<DesertLoader>(options.foliage,
-                                                  options.plantCache);
-        },
-        [](const LoadOptions&) {
-            DesertLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-        false,
-    });
-
-    registry.add(SceneType{
-        kSurfaceMappingTestType,
-        "Surface Mapping",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            auto loader = std::make_unique<SurfaceMappingTestLoader>();
-            loader->setMaterialBrushes(options.testMaterialBrushes);
-            return loader;
-        },
-        [](const LoadOptions&) {
-            SurfaceMappingTestLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-    });
-
-    registry.add(SceneType{
-        kLightingTestType,
-        "Lighting Test",
-        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<LightingTestLoader>();
-        },
-        [](const LoadOptions&) {
-            LightingTestLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-    });
-
-    registry.add(SceneType{
-        kSdfMaterialTestType,
-        "SDF Materials",
-        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<SdfMaterialTestLoader>();
-        },
-        [](const LoadOptions&) {
-            SdfMaterialTestLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-        false,
-    });
-
-    registry.add(SceneType{
-        kRealismTestType,
-        "Realism Test",
-        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<RealismTestLoader>();
-        },
-        [](const LoadOptions&) {
-            RealismTestLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-        false,
-    });
-
-    registry.add(SceneType{
-        kWallDestructionType,
-        "Wall Destruction",
-        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<WallDestructionLoader>();
-        },
-        [](const LoadOptions&) {
-            WallDestructionLoader loader;
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        true,
-        false,
-        false,
-    });
-
-    registry.add(SceneType{
-        kProceduralTextureLabType,
-        "Procedural Texture Lab",
-        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<ProceduralTextureLabLoader>(
-                options.labViewer);
-        },
-        [](const LoadOptions& options) {
-            ProceduralTextureLabLoader loader(options.labViewer);
-            return loader.cameraPose();
-        },
-        false,
-        false,
-        false,
-        false,
-        false,
-    });
-
+        if (typeId != kEmptyType) {
+            type.makeLoader = [typeId](const LoadOptions& options) {
+                return SceneLoaderFactory::create(typeId, options);
+            };
+        }
+        if (SceneLoaderFactory::hasDynamicCamera(typeId)) {
+            type.cameraPose = [typeId](const LoadOptions& options) {
+                auto loader = SceneLoaderFactory::create(typeId, options);
+                return loader ? loader->cameraPose() : SceneCameraPose{};
+            };
+        } else if (source.camera.valid) {
+            const SceneDocumentCamera camera = source.camera;
+            type.cameraPose = [camera](const LoadOptions&) {
+                return poseFromDocument(camera);
+            };
+        }
+        registry.add(std::move(type));
+    }
     return registry;
 }
 

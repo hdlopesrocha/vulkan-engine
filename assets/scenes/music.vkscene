@@ -1,0 +1,220 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Music",
+    "description": "Seven horizontal capsules on nine secondary-SDF pattern material slots reacting to the music analyser.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "music",
+  "sceneName": "Music",
+  "worldSize": 2048,
+  "chunkSize": 8,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Music",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": true,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0,
+      260,
+      950
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -13,
+    "rollDeg": 0,
+    "farPlane": 0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Stage Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.72,
+        0.95
+      ],
+      "intensity": 0.85,
+      "direction": [
+        -0.784885567,
+        -0.422618262,
+        0.453153894
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Overhead Magenta",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.25,
+        0.85
+      ],
+      "intensity": 2200,
+      "position": [
+        0,
+        360,
+        0
+      ],
+      "attenuation": [
+        1.0,
+        0.05,
+        0.008
+      ],
+      "range": 1400
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "music-capsules",
+    "rootHalfExtent": 1024,
+    "tileSize": 8,
+    "patternSlotCount": 9,
+    "capsuleCount": 7,
+    "capsuleAxis": "a-to-b"
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [
+    {
+      "id": "capsule-1",
+      "shape": "capsule",
+      "a": [
+        -260,
+        80,
+        -180
+      ],
+      "b": [
+        260,
+        80,
+        -180
+      ],
+      "radius": 30,
+      "pattern": 1,
+      "materialSlot": 0
+    },
+    {
+      "id": "capsule-2",
+      "shape": "capsule",
+      "a": [
+        -240,
+        160,
+        -60
+      ],
+      "b": [
+        240,
+        160,
+        -60
+      ],
+      "radius": 26,
+      "pattern": 2,
+      "materialSlot": 1
+    },
+    {
+      "id": "capsule-3",
+      "shape": "capsule",
+      "a": [
+        -220,
+        240,
+        60
+      ],
+      "b": [
+        220,
+        240,
+        60
+      ],
+      "radius": 22,
+      "pattern": 3,
+      "materialSlot": 2
+    },
+    {
+      "id": "capsule-4",
+      "shape": "capsule",
+      "a": [
+        -200,
+        120,
+        180
+      ],
+      "b": [
+        200,
+        120,
+        180
+      ],
+      "radius": 28,
+      "pattern": 4,
+      "materialSlot": 3
+    },
+    {
+      "id": "capsule-5",
+      "shape": "capsule",
+      "a": [
+        0,
+        200,
+        -260
+      ],
+      "b": [
+        0,
+        200,
+        260
+      ],
+      "radius": 24,
+      "pattern": 5,
+      "materialSlot": 4
+    },
+    {
+      "id": "capsule-6",
+      "shape": "capsule",
+      "a": [
+        -140,
+        300,
+        0
+      ],
+      "b": [
+        140,
+        300,
+        0
+      ],
+      "radius": 20,
+      "pattern": 8,
+      "materialSlot": 7
+    },
+    {
+      "id": "capsule-7",
+      "shape": "capsule",
+      "a": [
+        0,
+        60,
+        -80
+      ],
+      "b": [
+        0,
+        60,
+        80
+      ],
+      "radius": 32,
+      "pattern": 9,
+      "materialSlot": 8
+    }
+  ],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "music-reactive",
+    "secondary-sdf-patterns"
+  ],
+  "dependencyVersions": {}
+}

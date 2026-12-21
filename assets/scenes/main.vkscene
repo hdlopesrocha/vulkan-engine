@@ -1,0 +1,179 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Main",
+    "description": "Procedural 8 km heightmap island clipped to a map ball, flat-topped sea, fire, roads and shared test catalogue, with camera-following infinite terrain and app-global biome forest layers.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "main",
+  "sceneName": "Main",
+  "worldSize": 8192,
+  "chunkSize": 16,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Main",
+    "category": "Procedural Worlds",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": true,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      -512,
+      2048,
+      0
+    ],
+    "yawDeg": -90,
+    "pitchDeg": 0,
+    "rollDeg": 0,
+    "farPlane": 0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        1.0,
+        0.9
+      ],
+      "intensity": 1.0,
+      "direction": [
+        -0.579227965,
+        -0.573576436,
+        -0.579227965
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "heightmap-island",
+    "terrain": {
+      "mapRadius": 4096,
+      "mapCenter": [
+        0,
+        0,
+        0
+      ],
+      "tileSize": 16,
+      "height": 2048,
+      "frequency": 0.000244140625,
+      "offset": -64
+    },
+    "waterLevel": 0,
+    "infiniteTerrain": {
+      "enabled": true
+    },
+    "testCatalogue": {
+      "origin": [
+        1500,
+        0,
+        500
+      ],
+      "objectSize": 512
+    },
+    "fire": {
+      "position": [
+        0,
+        64,
+        0
+      ],
+      "radius": 128,
+      "spotRadius": 256
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [
+    {
+      "id": 3,
+      "name": "Cork Oak - Young",
+      "renderer": "solid",
+      "role": "global-forest",
+      "enabled": true,
+      "global": true
+    },
+    {
+      "id": 4,
+      "name": "Cork Oak - Middle-Aged",
+      "renderer": "solid",
+      "role": "global-forest",
+      "enabled": true,
+      "global": true
+    },
+    {
+      "id": 5,
+      "name": "Cork Oak - Old",
+      "renderer": "solid",
+      "role": "global-forest",
+      "enabled": true,
+      "global": true
+    },
+    {
+      "id": 6,
+      "name": "Eucalyptus - Young",
+      "renderer": "solid",
+      "role": "global-forest",
+      "enabled": true,
+      "global": true
+    },
+    {
+      "id": 7,
+      "name": "Eucalyptus - Mature",
+      "renderer": "solid",
+      "role": "global-forest",
+      "enabled": true,
+      "global": true
+    },
+    {
+      "id": 8,
+      "name": "Eucalyptus - Old",
+      "renderer": "solid",
+      "role": "global-forest",
+      "enabled": true,
+      "global": true
+    },
+    {
+      "id": 9,
+      "name": "Pine - Young",
+      "renderer": "solid",
+      "role": "global-forest",
+      "enabled": true,
+      "global": true
+    },
+    {
+      "id": 10,
+      "name": "Pine - Mature",
+      "renderer": "solid",
+      "role": "global-forest",
+      "enabled": true,
+      "global": true
+    },
+    {
+      "id": 11,
+      "name": "Pine - Old",
+      "renderer": "solid",
+      "role": "global-forest",
+      "enabled": true,
+      "global": true
+    }
+  ],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "infinite-terrain",
+    "global-forest",
+    "test-catalogue"
+  ],
+  "dependencyVersions": {}
+}

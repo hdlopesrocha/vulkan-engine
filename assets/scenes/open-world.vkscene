@@ -1,0 +1,234 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Open World",
+    "description": "Real-world 8.192 km Open World terrain (Classic fBM default, Fibonacci Curves selectable per tab), coarse sea slab and scene-local nine-layer biome forest.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "open-world",
+  "sceneName": "Open World",
+  "worldSize": 8192,
+  "chunkSize": 16,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Open World",
+    "category": "Procedural Worlds",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": true
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0,
+      614.4,
+      3809.28
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -10,
+    "rollDeg": 0,
+    "farPlane": 40960
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.98,
+        0.92
+      ],
+      "intensity": 1.05,
+      "direction": [
+        -0.383022222,
+        -0.64278761,
+        -0.663413948
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "open-world",
+    "terrainBrush": {
+      "kind": "land"
+    },
+    "water": {
+      "enabled": true,
+      "marginTiles": 2,
+      "tileMultiplier": 4
+    },
+    "forest": {
+      "enabled": true,
+      "treesPerFamily": 5000,
+      "fullDensity": true
+    }
+  },
+  "terrainConfiguration": {
+    "algorithm": "classic-fbm",
+    "classicFbm": {
+      "amplitude": 512,
+      "frequency": 0.000244140625,
+      "offset": -16,
+      "octaves": 16,
+      "gain": 0.5,
+      "inflation": 0.10000000149011612,
+      "smoothness": 0.30000001192092896,
+      "baseShape": "capped-cylinder",
+      "flattenOpenFields": true,
+      "waterLevel": 0,
+      "flattenTargetOffset": 0.25,
+      "flattenBiomeScale": 0.0007142857066355646,
+      "flattenBiomeThreshold": 0.5199999809265137,
+      "flattenBiomeBlend": 0.11999999731779099,
+      "flattenBiomeSeed": 19,
+      "flattenEdgeSoftness": 12,
+      "ridgedMountains": true,
+      "ridgeAmplitude": 160,
+      "ridgeFrequency": 0.0011111111380159855,
+      "ridgeOctaves": 5,
+      "ridgeLacunarity": 2.0299999713897705,
+      "ridgePersistence": 0.5199999809265137,
+      "ridgeWarpAmplitude": 0.3799999952316284,
+      "ridgeWarpFrequency": 0.00043478261795826256,
+      "ridgeCarveThreshold": 0.2199999988079071,
+      "ridgeErosionStrength": 0.7200000286102295,
+      "ridgeBiomeThreshold": 0.5199999809265137,
+      "ridgeBiomeBlend": 0.11999999731779099,
+      "ridgeSeed": 7
+    },
+    "fibonacci": {
+      "seed": 1595607585,
+      "baseElevation": -16,
+      "maxHeight": 640,
+      "amplitude": 1,
+      "mapWidth": 8192,
+      "mapDepth": 8192,
+      "globalScale": 1,
+      "curveDensity": 1,
+      "primaryCurveDensity": 1,
+      "primaryLength": 2400,
+      "primaryRidgeWidth": 390,
+      "primaryRidgeAmplitude": 380,
+      "curvatureStrength": 0.14000000059604645,
+      "curvatureFrequency": 1.350000023841858,
+      "angularPhase": 0,
+      "curveVariation": 0.3499999940395355,
+      "hierarchyDepth": 3,
+      "fibonacciLevels": 6,
+      "scaleNormalization": 1,
+      "lengthScale": 1,
+      "widthScale": 1,
+      "amplitudeScale": 1,
+      "hierarchicalDensity": 1,
+      "branchDensity": 0.75,
+      "branchAngle": 0.6499999761581421,
+      "goldenAngleInfluence": 0.699999988079071,
+      "branchVariation": 0.3499999940395355,
+      "childLengthScale": 1,
+      "childWidthScale": 1,
+      "childAmplitudeScale": 1,
+      "branchCurvatureVariation": 0.30000001192092896,
+      "ridgeProfile": "gaussian",
+      "ridgeSharpness": 0.5,
+      "ridgeShoulderWidth": 0.44999998807907104,
+      "valleyDepth": 110,
+      "valleyWidth": 650,
+      "compositionSmoothing": 90,
+      "maxHeightContribution": 520,
+      "minimumFeatureWidth": 40,
+      "curveDetailLevel": 24,
+      "columnSamplingResolution": 16,
+      "waterLevel": 0,
+      "flattenTargetOffset": 0.25,
+      "flattenBiomeScale": 0.0007142857066355646,
+      "flattenBiomeThreshold": 0.5199999809265137,
+      "flattenBiomeBlend": 0.11999999731779099,
+      "flattenBiomeSeed": 19,
+      "flattenEdgeSoftness": 12,
+      "biomeInfluence": 1
+    }
+  },
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [
+    {
+      "id": 3,
+      "name": "Cork Oak - Young",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 4,
+      "name": "Cork Oak - Middle-Aged",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 5,
+      "name": "Cork Oak - Old",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 6,
+      "name": "Eucalyptus - Young",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 7,
+      "name": "Eucalyptus - Mature",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 8,
+      "name": "Eucalyptus - Old",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 9,
+      "name": "Pine - Young",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 10,
+      "name": "Pine - Mature",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    },
+    {
+      "id": 11,
+      "name": "Pine - Old",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true
+    }
+  ],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "open-world-terrain",
+    "fibonacci-terrain",
+    "scene-forest"
+  ],
+  "dependencyVersions": {}
+}

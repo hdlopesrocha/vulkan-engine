@@ -14,6 +14,7 @@
 #include "src/render/scene/world/World.hpp"
 
 class SceneLoaderCallback;
+class SceneDocument;
 
 namespace scene {
 
@@ -77,9 +78,28 @@ public:
         contentReady_.store(ready, std::memory_order_release);
     }
 
-    // File this tab was loaded from, empty for procedural tabs.
+    // File this tab was loaded from, empty for procedural tabs (a `.vkscene`
+    // document load also records its source path).
     const std::string& sourcePath() const { return sourcePath_; }
     void setSourcePath(std::string path) { sourcePath_ = std::move(path); }
+
+    // `.vkscene` document that defines this tab (the built-in type document
+    // for procedural tabs, or the loaded file document). Null for legacy
+    // binary `.scene` bundle loads.
+    const std::shared_ptr<const SceneDocument>& document() const {
+        return document_;
+    }
+    // Previous document when the tab switched documents (used by the host to
+    // remove extra layers declared only by the outgoing recipe).
+    const std::shared_ptr<const SceneDocument>& previousDocument() const {
+        return previousDocument_;
+    }
+    void setDocument(std::shared_ptr<const SceneDocument> document) {
+        if (document_ && document_.get() != document.get()) {
+            previousDocument_ = document_;
+        }
+        document_ = std::move(document);
+    }
 
     // Procedural loaders can own live event listeners that outlive the content
     // build (e.g. the Main scene's infinite-terrain camera listener). The tab
@@ -101,6 +121,8 @@ private:
     std::array<int, 2> testMaterialBrushes_{
         kNoTestMaterialOverride, kNoTestMaterialOverride};
     OpenWorldTerrainSettings openWorldTerrain_;
+    std::shared_ptr<const SceneDocument> document_;
+    std::shared_ptr<const SceneDocument> previousDocument_;
     std::unique_ptr<SceneLoaderCallback> loader_;
     std::atomic<bool> contentReady_{false};
 };

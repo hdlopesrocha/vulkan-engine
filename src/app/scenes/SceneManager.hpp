@@ -61,6 +61,8 @@ public:
     void requestNewTab(const std::string& typeId, const LoadOptions& options,
                        bool generate);
     void requestGenerate(const std::string& typeId, const LoadOptions& options);
+    // Defers a `.vkscene` scene document (builder recipe) or a legacy
+    // binary `.scene` bundle load into the active tab.
     void requestLoadFile(std::string path);
     // Rebuilds the active Test tab with the selected shape. Ignored for other
     // scene types; deferred while content is busy.

@@ -1,0 +1,115 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Test",
+    "description": "Single selected TestShape at the origin with per-role loaded/procedural materials, text and generated-tree support. Default shape is Cube.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "test",
+  "sceneName": "Test",
+  "worldSize": 1024,
+  "chunkSize": 8,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Test",
+    "category": "Test & Tools",
+    "testShapePicker": true,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      120,
+      100,
+      150
+    ],
+    "yawDeg": 38.7,
+    "pitchDeg": -30.7,
+    "rollDeg": 0,
+    "farPlane": 0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Studio Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "intensity": 1.0,
+      "direction": [
+        0.579227965,
+        -0.573576436,
+        0.579227965
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Warm Fill",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.72,
+        0.45
+      ],
+      "intensity": 90,
+      "position": [
+        130,
+        90,
+        80
+      ],
+      "attenuation": [
+        1.0,
+        0.09,
+        0.032
+      ],
+      "range": 500
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "test-shape",
+    "defaultShape": "Cube",
+    "rootHalfExtent": 512,
+    "testCatalogue": true,
+    "materialRoleOverrides": [],
+    "defaultText": {
+      "character": "A",
+      "fontPath": "assets/fonts/Rajdhani-Medium.ttf",
+      "heightMeters": 100.0,
+      "depthMeters": 20.0
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [
+    {
+      "key": "test_glyph_font",
+      "type": "font",
+      "path": "assets/fonts/Rajdhani-Medium.ttf",
+      "hash": "",
+      "size": 0,
+      "required": false
+    }
+  ],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "test-shape-picker",
+    "font-sdf",
+    "procedural-trees"
+  ],
+  "dependencyVersions": {}
+}

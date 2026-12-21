@@ -1,0 +1,80 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Pattern Test",
+    "description": "Neutral slab and fourteen swept directional spheres, one per non-texture secondary-SDF pattern.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "pattern-test",
+  "sceneName": "Pattern Test",
+  "worldSize": 1024,
+  "chunkSize": 24,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Pattern Test",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0,
+      240,
+      700
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -15,
+    "rollDeg": 0,
+    "farPlane": 0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Pattern Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        0.9,
+        0.95,
+        1.0
+      ],
+      "intensity": 1.0,
+      "direction": [
+        0.405579788,
+        -0.819152044,
+        -0.405579788
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "pattern-test",
+    "tileSize": 24,
+    "slabBrush": 7,
+    "sweptSphereBrushBase": "pattern",
+    "sweptSphereScale": 64,
+    "gridColumns": 3,
+    "gridSpacingX": 150,
+    "gridSpacingZ": 140,
+    "patternCount": 14,
+    "displacementDefault": true
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "secondary-sdf-patterns"
+  ],
+  "dependencyVersions": {}
+}

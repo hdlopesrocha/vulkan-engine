@@ -12,6 +12,7 @@
 #include "src/geometry/octree/Octree.hpp"
 
 class IEventHandler;
+class SceneDocument;
 
 class SceneLoaderCallback {
 public:
@@ -40,6 +41,17 @@ public:
     SceneLoaderCallback() = default;
     // Stored/destroyed polymorphically by SceneTab (unique_ptr base).
     virtual ~SceneLoaderCallback() = default;
+
+    // `.vkscene` document used to configure this build. The factory attaches it
+    // before the content thread runs; loaders may keep the shared reference for
+    // configuration lookups. Null for legacy binary or synthetic loads.
+    void setSceneDocument(std::shared_ptr<const SceneDocument> document) {
+        sceneDocument_ = std::move(document);
+    }
+    const SceneDocument* sceneDocument() const { return sceneDocument_.get(); }
+    std::shared_ptr<const SceneDocument> sceneDocumentRef() const {
+        return sceneDocument_;
+    }
 
     // Positional snapshot of the live layer list, called on the build thread
     // immediately before loadScene(). The order matches the octree/handler
@@ -106,4 +118,7 @@ public:
     // whose change collectors the host must dispatch. Empty when nothing
     // changed.
     virtual std::vector<size_t> processPendingEvents() { return {}; }
+
+private:
+    std::shared_ptr<const SceneDocument> sceneDocument_;
 };
