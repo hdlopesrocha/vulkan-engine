@@ -158,3 +158,10 @@ None.
 - `ExtrudeDistanceFunction`, `RevolveDistanceFunction` and `SvgPolygonDistanceFunction` share ownership of their 2D profile through `std::shared_ptr<const SignedDistance2D>`.
 - `SweepSignedDistanceFunction<T>` stores both `T` placements by value; `T` must be copyable and usable as a signed distance function with a `distance()` method.
 - Base contract: [../core/API.md](../core/API.md). Related effects: [../effects/API.md](../effects/API.md). Folder overview: [README.md](README.md).
+
+### `FiniteRepetitionDistanceFunction` (`FiniteRepetitionDistanceFunction.hpp`)
+Finite lattice repetition of a referenced child SDF; inherits `SignedDistanceFunction`.
+- `FiniteRepetitionDistanceFunction(const SignedDistanceFunction& child, const glm::ivec3& counts, const glm::vec3& spacing, const glm::vec3& origin, const Transformation& model = Transformation(), float bias = 0.0f)`.
+- `glm::ivec3 counts() const`, `glm::vec3 spacing() const`, `const SignedDistanceFunction& child() const`.
+- `float distance(const glm::vec3& p) const override` — clamps lattice indices to finite cells (zero-count axes are empty) and conservatively unions neighbouring cells near boundaries; never periodic/wrapping.
+- `BoundingSphere getSphere(const Transformation& model, float bias) const override` — finite conservative bound enclosing every copy.

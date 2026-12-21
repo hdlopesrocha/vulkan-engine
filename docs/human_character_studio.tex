@@ -3370,9 +3370,11 @@ or gaps. Acceptance workflow:
   endpoint, poll to completion, verify status/MP4 (H.264, 120 frames, 4.0\,s,
   requested resolution, no validation/device-loss errors, no page/JS errors if
   viewed), download via \code{GET /animation/video?job=...} (full 200 + range
-  206), and save the MP4/project under \code{output/animations/} (for example
-  \code{portuguese_male_walk_4s.vkanim}/\code{.mp4}) with evidence logs under
-  \code{logs/human-character/demo/}.
+  206), save the MP4 under \code{output/animations/} and the project under
+  \code{assets/animations/} (for example
+  \code{assets/animations/portuguese_male_walk_4s.vkanim} and
+  \code{output/animations/portuguese_male_walk_4s.mp4}) with evidence logs
+  under \code{logs/human-character/demo/}.
 \end{enumerate}
 This demonstration is \emph{not} generated during the architecture-only phase;
 it is the primary implementation acceptance scenario for Phase 8/overall

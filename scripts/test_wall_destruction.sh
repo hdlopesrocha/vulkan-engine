@@ -70,6 +70,7 @@ set +e
     VULKAN_ANIMATION_AUTOTEST=wall_destruction \
     VULKAN_ANIMATION_WIDTH="$WIDTH" VULKAN_ANIMATION_HEIGHT="$HEIGHT" \
     VULKAN_ANIMATION_OUTPUT="$OUT" \
+    VULKAN_ANIMATION_PROJECT_OUTPUT="$OUT" \
     timeout 900 "$APP_ABS") > "$LOG" 2>&1
 rc=$?
 set -e
@@ -100,6 +101,8 @@ MP4="$OUT/brick_wall_destruction.mp4"
     { echo "FAIL: per-sequence project file missing" >&2; exit 1; }
 grep -q '"wallDestruction"' "$OUT/brick_wall_destruction.vkanim" ||
     { echo "FAIL: per-sequence wallDestruction settings absent from .vkanim" >&2; exit 1; }
+grep -q '"path": "assets/scenes/wall-destruction.vkscene"' "$OUT/brick_wall_destruction.vkanim" ||
+    { echo "FAIL: saved .vkanim does not reference assets/scenes/wall-destruction.vkscene" >&2; exit 1; }
 
 PROBE="$(ffprobe -v error -select_streams v:0 \
     -show_entries stream=width,height,r_frame_rate,nb_frames,duration \

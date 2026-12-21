@@ -664,6 +664,27 @@ dust volume without opening the UI. The final `[Weather]` log line reports
 `auroraIntensity`), `dust=<0|1>` and `dustDensity=<...>`.
 
 
+## Scene-authored initial environment
+
+`.vkscene` documents and `.vkanim` scene recipes may carry an
+`initialEnvironment` object (weather preset/season/time-of-day plus optional
+`sky`, `clouds`, `atmosphere`/`fog`, `wind`, `water`, `sun`, `moon`, `snow`
+and directional `lights` blocks). `SceneInitialEnvironmentApplicator::apply()`
+and `AnimationAppSceneHost::hostReset()` apply the weather preset first (so
+its season palette seeds the look) and then overlay the explicit blocks so
+authored colours survive palette rewrites. The cloud block accepts the usual
+coverage/density/time/wind/exposure/shadow/tint fields plus per-tier
+`lowBaseHeight`, `lowThickness`, `midBaseHeight`, `midThickness`,
+`highBaseHeight`, `highThickness` and the sky-pass `raymarchSteps`/`lightSteps`
+budgets. The built-in `football-stadium` document (executed generically by
+`SceneProgramScene`; no dedicated C++ loader) uses a low 600 m spring cloud
+deck (240 m thick) with 24 raymarch / 5 light steps so soft clouds appear in
+the shallow sky band above the stadium, and disables snow explicitly. Its
+program `graphicsPolicy` turns off droplets, wind particles/wind debug
+overlays, generic grass/vegetation, displacement and legacy tessellation while
+keeping the authored wind block, sky/atmosphere/clouds and the Maximum
+shadow/reflection/refraction/GI/procedural-shading gates active.
+
 ## Deterministic fixed-step animation simulation
 
 Animation projects own an `AnimationSimulationConfig` (fixed timestep, seed,

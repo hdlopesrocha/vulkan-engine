@@ -6,11 +6,14 @@
 #include <cctype>
 #include "src/world/scenes/MainSceneLoader.hpp"
 #include "src/world/scenes/LisbonLoader.hpp"
+#include "src/core/expr/ExpressionValue.hpp"
+#include "src/world/scenes/program/SceneProgram.hpp"
 
 #include "src/core/math/geometry/Transformation.hpp"
 #include "src/world/trees/TreeLightEmitter.hpp"
 #include "src/world/scenes/TestObjectCatalog.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
+#include "src/world/scenes/SceneInitialEnvironmentApplicator.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
 #include "src/world/scenes/document/SceneJson.hpp"
@@ -44,6 +47,54 @@ uint64_t hashLabStudio(const LabStudioSettings& s) {
     mixFloat(s.ambientIntensity); mixVec3(s.backgroundColor);
     mixVec3(s.zenithColor); mixBytes(&s.shadows, sizeof(s.shadows));
     return h;
+}
+
+std::string animationAutoTestRepositoryRoot() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    auto isRoot = [&](const fs::path& candidate) {
+        std::error_code markerEc;
+        return fs::exists(candidate / ".git", markerEc) ||
+               (fs::exists(candidate / "assets" / "scenes", markerEc) &&
+                fs::exists(candidate / "src" / "server" / "web", markerEc));
+    };
+    auto search = [&](fs::path p) -> std::string {
+        for (fs::path cur = p; !cur.empty(); cur = cur.parent_path()) {
+            if (isRoot(cur)) return cur.generic_string();
+            if (!cur.has_parent_path() || cur.parent_path() == cur) break;
+        }
+        return {};
+    };
+    if (const std::string found = search(fs::current_path(ec)); !found.empty())
+        return found;
+    const fs::path exe = fs::read_symlink("/proc/self/exe", ec);
+    if (!ec && !exe.empty()) {
+        if (const std::string found = search(exe.parent_path()); !found.empty())
+            return found;
+    }
+    return fs::current_path(ec).generic_string();
+}
+
+std::string animationAutoTestProjectPath(const char* fileName) {
+    std::string overrideDir;
+    if (const char* env = std::getenv("VULKAN_ANIMATION_PROJECT_OUTPUT");
+        env && *env)
+        overrideDir = env;
+    return AnimationProject::animationProjectPath(
+        fileName, animationAutoTestRepositoryRoot(), overrideDir);
+}
+
+bool saveAnimationAutoTestProject(const AnimationProject& project,
+                                  const char* fileName,
+                                  std::string* savedPath,
+                                  std::string* error) {
+    AnimationProject copy = project;
+    copy.renderSettings.outputDirectory = "output/animations";
+    for (AnimationSequence& seq : copy.sequences)
+        seq.renderSettings.outputDirectory = "output/animations";
+    const std::string path = animationAutoTestProjectPath(fileName);
+    if (savedPath) *savedPath = path;
+    return copy.saveToFile(path, error);
 }
 }  // namespace
 
@@ -2593,6 +2644,14 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
             ensureSceneForestLayers(tab.world().scene());
     }
 
+    // Authored initialEnvironment blocks apply to a fresh scene build (the
+    // tab's environment may have been seeded from the previous/empty look at
+    // tab creation). Binary bundles load their own environment separately.
+    if (const auto& document = tab.document();
+        document && document->initialEnvironment.isObject() &&
+        !document->initialEnvironment.object.empty()) {
+        tab.world().scene().environment().initialized = false;
+    }
     // Main-thread reset: joins old workers, waits the GPU, clears meshes and
     // resets the CPU trees. Nothing below this point touches Vulkan.
     resetSceneState();
@@ -2629,6 +2688,21 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
             // Material Group variation must be resident in the procedural cache
             // before the first frame samples the terrain.
             proceduralMaterials_->ensureAllGroupMaterials(true);
+        }
+        if (type && type->document) {
+            // Data-driven scenes declare the source bases their program uses;
+            // warm them before the content build so live procedural shading
+            // resolves every role on frame 0.
+            if (const geojson::Value* programNode =
+                    type->document->configObject("program")) {
+                SceneProgram program = SceneProgram::parse(*programNode);
+                if (program.valid()) {
+                    for (int base : program.proceduralMaterialBases()) {
+                        proceduralMaterials_->ensureBase(
+                            static_cast<uint32_t>(base), true);
+                    }
+                }
+            }
         }
         // Any explicit procedural Test-scene material pick is warmed before the
         // build thread starts; loaded picks keep their source layer.
@@ -3913,6 +3987,31 @@ void MyApp::refreshLabWidgetProfile() {
     proceduralTextureLabWidget->setStatus(status);
 }
 
+bool MyApp::applyAuthoredSceneEnvironment(scene::SceneTab& tab) {
+    if (!sceneRenderer) return false;
+    SceneEnvironment& environment = tab.world().scene().environment();
+    if (environment.initialized) return false;
+    const auto& document = tab.document();
+    if (!document || !document->initialEnvironment.isObject() ||
+        document->initialEnvironment.object.empty()) {
+        return false;
+    }
+    activeWeather_ = &environment.weather;
+    activeWeather_->rebindTargets(makeWeatherTargets());
+    weather::WindSettings& wind = sceneRenderer->vegetationRenderer
+        ? sceneRenderer->vegetationRenderer->getWindSettings()
+        : environment.wind;
+    SceneInitialEnvironmentApplicator::apply(
+        document->initialEnvironment, sceneRenderer->getSkySettings(),
+        sceneRenderer->getCloudSettings(),
+        sceneRenderer->getAtmosphereSettings(), wind,
+        tab.world().scene().lights(), environment.weather);
+    captureLiveEnvironment(environment);
+    std::cout << "[SceneEnvironment] applied authored initialEnvironment for '"
+              << tab.typeId() << "'\n";
+    return true;
+}
+
 void MyApp::finishTabSwitch(scene::SceneTab& to) {
     world = &to.world();
     installGlobalLayersForTab(to);
@@ -3920,8 +4019,10 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     world->setActiveScene(nullptr);
     useRemote = false;
     // Restore this tab's independent weather/environment document into the
-    // live renderer blocks. A never-activated tab inherits the current look.
+    // live renderer blocks. A never-activated tab inherits the current look
+    // unless its document authors an initialEnvironment block.
     SceneEnvironment& environment = activeEnvironment();
+    if (!environment.initialized) applyAuthoredSceneEnvironment(to);
     if (environment.initialized) {
         restoreLiveEnvironment(environment);
     } else {
@@ -4121,6 +4222,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         }
     }
     SceneEnvironment& environment = local.environment();
+    if (!environment.initialized) applyAuthoredSceneEnvironment(tab);
     if (environment.initialized) restoreLiveEnvironment(environment);
     bindSceneLighting();
     applyPersistentEnvOverrides();
@@ -4195,6 +4297,65 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     GraphicsQuality headlessQuality;
     if (headlessGraphicsQuality(headlessQuality)) {
         applyGraphicsPreset(headlessQuality);
+    }
+    // Data-driven scene programs can author presentation/render gates in
+    // `graphicsPolicy`. Apply them after the headless preset and keep explicit
+    // headless env overrides authoritative.
+    if (const auto& document = tab.document();
+        document && document->configObject("program")) {
+        const SceneProgram program =
+            SceneProgram::parse(*document->configObject("program"));
+        if (program.valid() && program.graphicsPolicyValue().isRecord()) {
+            const ExpressionValue policy = program.graphicsPolicyValue();
+            auto boolPolicy = [&](const char* key, bool fallback) {
+                const ExpressionValue* value = policy.findField(key);
+                return value && value->isBool() ? value->boolValue() : fallback;
+            };
+            auto hasPolicy = [&](const char* key) {
+                return policy.findField(key) != nullptr;
+            };
+            if (hasPolicy("droplets") &&
+                std::getenv("VULKAN_DROPLETS") == nullptr &&
+                std::getenv("VULKAN_NO_DROPLETS") == nullptr) {
+                settings.dropletsEnabled = boolPolicy("droplets", false);
+            }
+            if (hasPolicy("windParticles")) {
+                settings.windParticlesEnabled =
+                    boolPolicy("windParticles", settings.windParticlesEnabled);
+            }
+            if (hasPolicy("windRaymarch") &&
+                std::getenv("VULKAN_WIND_RAYMARCH") == nullptr) {
+                settings.windRaymarchEnabled =
+                    boolPolicy("windRaymarch", settings.windRaymarchEnabled);
+            }
+            if (hasPolicy("displacement") &&
+                std::getenv("VULKAN_DISPLACEMENT") == nullptr) {
+                settings.displacementEnabled =
+                    boolPolicy("displacement", settings.displacementEnabled);
+            }
+            if (hasPolicy("tessellation") &&
+                std::getenv("VULKAN_TESSELLATION") == nullptr) {
+                settings.tessellationEnabled =
+                    boolPolicy("tessellation", settings.tessellationEnabled);
+            }
+            if (std::getenv("VULKAN_GRASS") == nullptr &&
+                std::getenv("VULKAN_NO_VEG") == nullptr) {
+                if (hasPolicy("vegetation")) {
+                    const bool on = boolPolicy("vegetation", true);
+                    settings.vegetationEnabled = on;
+                    settings.grassMode = on ? Settings::GrassMode::Bladed
+                                            : Settings::GrassMode::None;
+                }
+                if (const ExpressionValue* grass =
+                        policy.findField("grassMode");
+                    grass && grass->isString()) {
+                    settings.grassMode =
+                        grass->stringValue() == "bladed"
+                            ? Settings::GrassMode::Bladed
+                            : Settings::GrassMode::None;
+                }
+            }
+        }
     }
     // Scene-document startup policy (for example SDF Materials defaults live
     // 3D geometry on unless the user explicitly disables displacement).
@@ -4626,6 +4787,8 @@ void MyApp::checkAnimationAutoTest() {
         if (mode == "wall_destruction") wantedType = scene::kWallDestructionType;
         else if (mode == "brick_text") wantedType = scene::kBrickTextCinematicType;
         else if (mode == "procedural_biomes") wantedType = scene::kProceduralBiomeTextType;
+        else if (mode == "football_stadium" || mode == "football-stadium")
+            wantedType = scene::kFootballStadiumType;
         if (wantedType) {
             animationAutoTestWallSceneRequested_ = true;
             const scene::SceneType* activeType =
@@ -4700,8 +4863,9 @@ void MyApp::startPendingAnimationAutoTest() {
     const uint32_t height = static_cast<uint32_t>(std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 180)));
     const std::string outDir = envStr("VULKAN_ANIMATION_OUTPUT",
         (mode == "wall_destruction" || mode == "brick_text" ||
-         mode == "procedural_biomes") ? "output/animations"
-                                      : "animation_autotest");
+         mode == "procedural_biomes" || mode == "football_stadium" ||
+         mode == "football-stadium") ? "output/animations"
+                                     : "animation_autotest");
     if (mode == "encode") {
         std::string loadError;
         if (!animationStudio_->loadProject(outDir + "/animation_project.anim.json", &loadError)) {
@@ -4918,10 +5082,10 @@ void MyApp::startPendingAnimationAutoTest() {
             "4 s alpine-lake cinematic: procedural brick sign \"v0.5.0\" laid "
             "brick-by-brick with mortar filling, water reflection, mountains, "
             "trees, grass, clouds and a 4 s weather cycle.";
-        project.scenePath = "brick-text-cinematic";
-        project.sceneTitle = "Brick Text Cinematic";
         project.sceneRecipe.sceneType = "referenced";
         project.sceneRecipe.sceneName = "Brick Text Cinematic";
+        project.setSceneReference("assets/scenes/brick-text-cinematic.vkscene",
+                                  "Brick Text Cinematic");
         project.sceneRecipe.requiredFeatures =
             {"sdf", "raymarch", "dynamic-sdf", "water", "cinematic-camera"};
         project.setFrameRate(30.0);
@@ -5048,7 +5212,17 @@ void MyApp::startPendingAnimationAutoTest() {
         std::error_code ec;
         std::filesystem::create_directories(outDir, ec);
         std::string saveErr;
-        project.saveToFile(outDir + "/brick_text_v050.vkanim", &saveErr);
+        std::string savedProjectPath;
+        if (!saveAnimationAutoTestProject(project, "brick_text_v050.vkanim",
+                                          &savedProjectPath, &saveErr)) {
+            std::cout << "[AnimationStudioTest] brick_text save failed: "
+                      << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::cout << "[AnimationStudioTest] saved project: "
+                  << savedProjectPath << std::endl;
         animationAutoTestStarted_ = true;
         animationAutoTestPendingStart_ = false;
         if (!animationStudio_->startRender()) {
@@ -5067,10 +5241,10 @@ void MyApp::startPendingAnimationAutoTest() {
             "4 s cinematic of the word \"procedural\" shaded by eight natural "
             "procedural biomes interpolating left-to-right across the word "
             "with time-evolving bands and flowing surface detail.";
-        project.scenePath = "procedural-biome-text";
-        project.sceneTitle = "Procedural Biome Text";
         project.sceneRecipe.sceneType = "referenced";
         project.sceneRecipe.sceneName = "Procedural Biome Text";
+        project.setSceneReference("assets/scenes/procedural-biome-text.vkscene",
+                                  "Procedural Biome Text");
         project.sceneRecipe.requiredFeatures =
             {"procedural-materials", "procedural-sdf-studio", "text-sdf",
              "cinematic-camera"};
@@ -5187,11 +5361,271 @@ void MyApp::startPendingAnimationAutoTest() {
         std::error_code ec;
         std::filesystem::create_directories(outDir, ec);
         std::string saveErr;
-        project.saveToFile(outDir + "/procedural_biomes.vkanim", &saveErr);
+        std::string savedProjectPath;
+        if (!saveAnimationAutoTestProject(project, "procedural_biomes.vkanim",
+                                          &savedProjectPath, &saveErr)) {
+            std::cout << "[AnimationStudioTest] procedural_biomes save failed: "
+                      << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::cout << "[AnimationStudioTest] saved project: "
+                  << savedProjectPath << std::endl;
         animationAutoTestStarted_ = true;
         animationAutoTestPendingStart_ = false;
         if (!animationStudio_->startRender()) {
             std::cout << "[AnimationStudioTest] procedural_biomes startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    if (mode == "football_stadium" || mode == "football-stadium") {
+        AnimationProject& project = animationStudio_->project();
+        project = AnimationProject{};
+        project.name = "Football Stadium \xE2\x80\x94 Spring Flyby";
+        project.description =
+            "Deterministic 4 s spring daylight SDF stadium flyby: establishing "
+            "aerial, corner/roof approach, rapid long-side pass and elevated "
+            "final reveal (120 frames at 30 FPS, 1920x1080 H.264).";
+        AnimationSceneRecipe& recipe = project.sceneRecipe;
+        recipe.sceneType = "football-stadium";
+        recipe.sceneName = "Football Stadium";
+        recipe.worldSize = 512.0f;
+        recipe.chunkSize = 16.0f;
+        recipe.seed = 20261221ull;
+        auto jsonNumber = [](double value) {
+            geojson::Value v;
+            v.type = geojson::Value::Type::Number;
+            v.number = value;
+            return v;
+        };
+        auto jsonString = [](const std::string& value) {
+            geojson::Value v;
+            v.type = geojson::Value::Type::String;
+            v.string = value;
+            return v;
+        };
+        auto jsonBool = [](bool value) {
+            geojson::Value v;
+            v.type = geojson::Value::Type::Bool;
+            v.boolean = value;
+            return v;
+        };
+        if (const scene::SceneType* stadiumType =
+                sceneTypes_.find(scene::kFootballStadiumType);
+            stadiumType && stadiumType->document) {
+            const SceneDocument& doc = *stadiumType->document;
+            recipe.worldSize = doc.worldSize;
+            recipe.chunkSize = doc.chunkSize;
+            recipe.seed = doc.seed;
+            recipe.sceneConfiguration = doc.sceneConfiguration;
+            recipe.terrainConfiguration = doc.terrainConfiguration;
+            recipe.initialEnvironment = doc.initialEnvironment;
+            recipe.proceduralSeeds = doc.proceduralSeeds;
+            recipe.materials = doc.materials;
+            recipe.dependencyVersions = doc.dependencyVersions;
+            recipe.requiredFeatures = doc.requiredFeatures;
+            recipe.objects = doc.objects;
+            recipe.assets = doc.assets;
+            recipe.dynamicLayers.clear();
+            for (const SceneDocumentLayer& layer : doc.dynamicLayers) {
+                geojson::Value entry;
+                entry.type = geojson::Value::Type::Object;
+                if (layer.id >= 0) {
+                    animationJsonSetMember(
+                        entry, "layerId", jsonString(std::to_string(layer.id)));
+                }
+                animationJsonSetMember(entry, "id",
+                                       jsonNumber(static_cast<double>(layer.id)));
+                animationJsonSetMember(entry, "name", jsonString(layer.name));
+                animationJsonSetMember(entry, "renderer",
+                                       jsonString(layer.renderer));
+                if (!layer.role.empty())
+                    animationJsonSetMember(entry, "role",
+                                           jsonString(layer.role));
+                animationJsonSetMember(entry, "enabled",
+                                       jsonBool(layer.enabled));
+                recipe.dynamicLayers.push_back(std::move(entry));
+            }
+        } else {
+            recipe.requiredFeatures = {"scene-document-v1", "procedural-sdf",
+                                       "football-stadium", "composite-brushes",
+                                       "layer-impostors"};
+        }
+        project.setSceneReference("assets/scenes/football-stadium.vkscene",
+                                  "Football Stadium", 0, "football-stadium");
+        project.setFrameRate(30.0);
+        project.durationSeconds = 4.0;
+        project.ensureDefaultSequence();
+        AnimationSequence& seq = project.sequences[0];
+        seq.name = "Spring Stadium Flyby";
+        seq.durationSeconds = 4.0;
+        seq.transition.type = SequenceTransition::Type::Cut;
+        // Keep the stadium export free of the default branding overlay: the
+        // cyan logo/banner reads like a coloured cloud blob over the pitch.
+        // Sky/atmosphere clouds stay authored by the scene document.
+        seq.overlayLayers.clear();
+        const uint32_t stadiumW = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1920)));
+        const uint32_t stadiumH = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 1080)));
+        RenderSettings rs = makeCinematicRenderSettings(
+            "football_stadium_spring_flyby.mp4", outDir, stadiumW, stadiumH);
+        applyPreviewOverride(rs);
+        seq.renderSettings = rs;
+        project.renderSettings = rs;
+
+        seq.camera.lookAtTargetActive = true;
+        seq.camera.showPath = true;
+        AnimationTrack& pos = seq.ensureTrack("camera.position",
+                                              InterpolationMode::CatmullRom);
+        pos.displayName = "Camera Position";
+        pos.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(-128.0f, 78.0f, 116.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(0.8, AnimationValue::fromVec3(glm::vec3(-106.0f, 58.0f, 94.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(1.3, AnimationValue::fromVec3(glm::vec3(-92.0f, 45.0f, 84.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(1.8, AnimationValue::fromVec3(glm::vec3(-76.0f, 35.0f, 79.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(2.3, AnimationValue::fromVec3(glm::vec3(-20.0f, 28.0f, 81.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(2.8, AnimationValue::fromVec3(glm::vec3(64.0f, 31.0f, 78.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(3.4, AnimationValue::fromVec3(glm::vec3(104.0f, 54.0f, 78.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(4.0, AnimationValue::fromVec3(glm::vec3(118.0f, 72.0f, 96.0f)),
+                        InterpolationMode::CatmullRom);
+        AnimationTrack& target = seq.ensureTrack("camera.target",
+                                                 InterpolationMode::CatmullRom);
+        target.displayName = "Camera Target";
+        target.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f, 3.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(0.8, AnimationValue::fromVec3(glm::vec3(0.0f, 5.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(1.8, AnimationValue::fromVec3(glm::vec3(-6.0f, 7.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(2.3, AnimationValue::fromVec3(glm::vec3(0.0f, 7.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(2.8, AnimationValue::fromVec3(glm::vec3(6.0f, 7.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(3.4, AnimationValue::fromVec3(glm::vec3(0.0f, 6.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(4.0, AnimationValue::fromVec3(glm::vec3(0.0f, 4.0f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        AnimationTrack& fov = seq.ensureTrack("camera.fov",
+                                              InterpolationMode::Linear);
+        fov.displayName = "Camera FOV";
+        fov.addKeyframe(0.0, AnimationValue::fromFloat(55.0f));
+        fov.addKeyframe(0.8, AnimationValue::fromFloat(52.0f));
+        fov.addKeyframe(1.8, AnimationValue::fromFloat(48.0f));
+        fov.addKeyframe(2.8, AnimationValue::fromFloat(47.0f));
+        fov.addKeyframe(3.4, AnimationValue::fromFloat(50.0f));
+        fov.addKeyframe(4.0, AnimationValue::fromFloat(53.0f));
+        AnimationTrack& roll = seq.ensureTrack("camera.roll",
+                                               InterpolationMode::Linear);
+        roll.displayName = "Camera Roll";
+        roll.addKeyframe(0.0, AnimationValue::fromFloat(0.0f));
+        roll.addKeyframe(0.8, AnimationValue::fromFloat(-1.2f));
+        roll.addKeyframe(1.8, AnimationValue::fromFloat(0.8f));
+        roll.addKeyframe(2.3, AnimationValue::fromFloat(0.4f));
+        roll.addKeyframe(2.8, AnimationValue::fromFloat(-0.6f));
+        roll.addKeyframe(3.4, AnimationValue::fromFloat(0.2f));
+        roll.addKeyframe(4.0, AnimationValue::fromFloat(1.0f));
+
+        // Spring daylight: re-assert the selection and authored look as frame
+        // tracks so they survive the animation host's weather reset order.
+        auto constantTrack = [&](const char* id, const char* name,
+                                 const AnimationValue& value) {
+            AnimationTrack& t = seq.ensureTrack(id, InterpolationMode::Constant);
+            t.displayName = name;
+            t.addKeyframe(0.0, value, InterpolationMode::Constant);
+            t.addKeyframe(4.0, value, InterpolationMode::Constant);
+        };
+        constantTrack("environment.season", "Season (Spring)",
+                      AnimationValue::fromFloat(0.0f));
+        constantTrack("environment.timeOfDay", "Time Of Day (Afternoon)",
+                      AnimationValue::fromFloat(3.0f));
+        constantTrack("environment.weatherPreset", "Weather (Partly Cloudy)",
+                      AnimationValue::fromFloat(1.0f));
+        constantTrack("environment.sunAzimuth", "Sun Azimuth",
+                      AnimationValue::fromFloat(225.0f));
+        constantTrack("environment.sunElevation", "Sun Elevation",
+                      AnimationValue::fromFloat(35.0f));
+        constantTrack("environment.sky.horizonColor", "Sky Horizon Color",
+                      AnimationValue::fromVec3(glm::vec3(0.56f, 0.75f, 0.95f)));
+        constantTrack("environment.sky.zenithColor", "Sky Zenith Color",
+                      AnimationValue::fromVec3(glm::vec3(0.07f, 0.24f, 0.58f)));
+        constantTrack("environment.sky.warmth", "Sky Warmth",
+                      AnimationValue::fromFloat(0.08f));
+        constantTrack("environment.clouds.coverage", "Cloud Low Coverage",
+                      AnimationValue::fromFloat(0.58f));
+        constantTrack("environment.clouds.midCoverage", "Cloud Mid Coverage",
+                      AnimationValue::fromFloat(0.48f));
+        constantTrack("environment.clouds.highCoverage", "Cloud High Coverage",
+                      AnimationValue::fromFloat(0.38f));
+        constantTrack("environment.clouds.exposure", "Cloud Exposure",
+                      AnimationValue::fromFloat(1.05f));
+        {
+            AnimationTrack& t = seq.ensureTrack("environment.clouds.timeScale",
+                                                InterpolationMode::Linear);
+            t.displayName = "Cloud Time Scale";
+            t.addKeyframe(0.0, AnimationValue::fromFloat(0.45f));
+            t.addKeyframe(4.0, AnimationValue::fromFloat(0.62f));
+            AnimationTrack& w = seq.ensureTrack("environment.wind.speed",
+                                                InterpolationMode::Linear);
+            w.displayName = "Wind Speed";
+            w.addKeyframe(0.0, AnimationValue::fromFloat(0.55f));
+            w.addKeyframe(2.0, AnimationValue::fromFloat(0.70f));
+            w.addKeyframe(4.0, AnimationValue::fromFloat(0.62f));
+        }
+
+        // Keep the deterministic simulation weather block aligned with the
+        // authored spring-day environment so the simulation state pass does
+        // not rewrite the season/preset after hostReset() and the explicit
+        // snow-off block survives every frame (snow stays disabled).
+        {
+            geojson::Value simWeather;
+            simWeather.type = geojson::Value::Type::Object;
+            animationJsonSetMember(simWeather, "enabled", jsonBool(true));
+            animationJsonSetMember(simWeather, "preset", jsonNumber(1.0));
+            animationJsonSetMember(simWeather, "season", jsonNumber(0.0));
+            animationJsonSetMember(simWeather, "timeOfDay", jsonNumber(3.0));
+            animationJsonSetMember(simWeather, "snow", jsonNumber(0.0));
+            animationJsonSetMember(simWeather, "temperatureC", jsonNumber(20.0));
+            project.simulation.weather = simWeather;
+            geojson::Value simSnow;
+            simSnow.type = geojson::Value::Type::Object;
+            animationJsonSetMember(simSnow, "enabled", jsonBool(false));
+            animationJsonSetMember(simSnow, "amount", jsonNumber(0.0));
+            project.simulation.snow = simSnow;
+        }
+
+        project.activeSequenceIndex = 0;
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        std::string projectPath;
+        if (!saveAnimationAutoTestProject(project,
+                                          "football_stadium_spring_flyby.vkanim",
+                                          &projectPath, &saveErr)) {
+            std::cout << "[AnimationStudioTest] football stadium save failed: "
+                      << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::cout << "[AnimationStudioTest] saved recipe project: "
+                  << projectPath << std::endl;
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] football_stadium startRender failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
             animationAutoTestEnabled_ = false;
             requestClose();
@@ -5205,10 +5639,10 @@ void MyApp::startPendingAnimationAutoTest() {
         project.description =
             "Deterministic 4 s SDF rigid-body Voronoi wall destruction movie "
             "(120 frames at 30 FPS, 480 fixed 120 Hz steps).";
-        project.scenePath = "wall-destruction";
-        project.sceneTitle = "Wall Destruction";
         project.sceneRecipe.sceneType = "referenced";
         project.sceneRecipe.sceneName = "Wall Destruction";
+        project.setSceneReference("assets/scenes/wall-destruction.vkscene",
+                                  "Wall Destruction");
         project.sceneRecipe.requiredFeatures = {"sdf", "raymarch", "dynamic-sdf"};
         project.setFrameRate(30.0);
         project.durationSeconds = 4.0;
@@ -5290,7 +5724,17 @@ void MyApp::startPendingAnimationAutoTest() {
         std::error_code ec;
         std::filesystem::create_directories(outDir, ec);
         std::string saveErr;
-        project.saveToFile(outDir + "/brick_wall_destruction.vkanim", &saveErr);
+        std::string savedProjectPath;
+        if (!saveAnimationAutoTestProject(project, "brick_wall_destruction.vkanim",
+                                          &savedProjectPath, &saveErr)) {
+            std::cout << "[AnimationStudioTest] wall_destruction save failed: "
+                      << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::cout << "[AnimationStudioTest] saved project: "
+                  << savedProjectPath << std::endl;
         animationAutoTestStarted_ = true;
         animationAutoTestPendingStart_ = false;
         if (!animationStudio_->startRender()) {

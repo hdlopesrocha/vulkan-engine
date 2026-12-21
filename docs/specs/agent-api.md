@@ -160,7 +160,7 @@ examples are in [`docs/specs/animation-graph-editor.md`](animation-graph-editor.
 | Command | Fields | Notes |
 |---|---|---|
 | `animation.registry` | — | Registry metadata for all 44 built-in command types (type/display/category/schema/reversible/fields/defaults), property descriptors, enums, BrushEntry schema/defaults, render-settings and camera-config field metadata. |
-| `animation.projects.list` | — | Lists `.vkanim` files under `output/animations`/`output` with `path`, `name`, `sizeBytes`, `root`. |
+| `animation.projects.list` | — | Lists `.vkanim` files under `assets/animations` first, then legacy `output/animations`/`output`, with `path`, `name`, `sizeBytes`, `root`. |
 | `animation.project.new` | — | Returns a fresh validated v2 project object. |
 | `animation.project.load` | `path` | Loads/validates a `.vkanim` object and returns its raw `project` object (unknown fields preserved). |
 | `animation.project.save` | `path`, `project` | Engine-validates first, then atomically writes pretty JSON using the supplied raw object (preserving unknown fields). Invalid projects are rejected without writing. |

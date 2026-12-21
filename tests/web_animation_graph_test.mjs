@@ -543,7 +543,7 @@ test('render client never submits invalid projects and only exposes video after 
     const r = await client.sendCommand({ cmd: 'animation.project.validate', project: p, path });
     return r;
   };
-  const valid = await client.start({ project, path: 'output/animations/test.vkanim', validate });
+  const valid = await client.start({ project, path: 'assets/animations/test.vkanim', validate });
   assert.equal(valid.ok, true);
   assert.equal(client.state.jobId, 'job_1');
   assert.equal(client.state.status, 'rendering');
@@ -551,7 +551,7 @@ test('render client never submits invalid projects and only exposes video after 
   assert.equal(client.state.videoUrl, '');
   const startReq = sent.find((p) => p.cmd === 'animation.render.start');
   assert.ok(startReq);
-  assert.equal(startReq.path, 'output/animations/test.vkanim');
+  assert.equal(startReq.path, 'assets/animations/test.vkanim');
   assert.equal(startReq.project.name, 'Graph Editor Fixture');
   assert.equal(timers.length, 1, 'poll is scheduled');
 

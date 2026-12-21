@@ -1,0 +1,26 @@
+# Animation projects (`.vkanim`)
+
+Authoritative library of tracked Animation Studio project documents. The build
+stages this directory into `bin/assets/animations/` alongside
+`assets/scenes/`. Every project references its `.vkscene` scene document
+relative to the repository root in `scene.path` and mirrors the same
+`{path, title, contentVersion}` record in
+`sceneRecipe.sceneConfiguration.sourceScene`. Scene geometry and GPU payloads
+are never stored in `.vkanim` files; the referenced `.vkscene` document and
+its scene program reconstruct the scene.
+
+| Project | Referenced scene document | Rendered video |
+|---|---|---|
+| `brick_text_v050.vkanim` | `assets/scenes/brick-text-cinematic.vkscene` | `output/animations/brick_text_v050.mp4` |
+| `procedural_biomes.vkanim` | `assets/scenes/procedural-biome-text.vkscene` | `output/animations/procedural_biomes.mp4` |
+| `brick_wall_destruction.vkanim` | `assets/scenes/wall-destruction.vkscene` | `output/animations/brick_wall_destruction.mp4` |
+| `football_stadium_spring_flyby.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=football_stadium`) | `assets/scenes/football-stadium.vkscene` | `output/animations/football_stadium_spring_flyby.mp4` |
+
+Rendered MP4s and render manifests remain under `output/animations/`. The
+autotest modes (`brick_text`, `procedural_biomes`, `wall_destruction`,
+`football_stadium`) keep `VULKAN_ANIMATION_OUTPUT` as the render output
+directory (default `output/animations`) and save their `.vkanim` projects to
+this directory by default. Set `VULKAN_ANIMATION_PROJECT_OUTPUT=<dir>` to
+redirect saved projects (for example to a scratch log directory). The server
+and editor APIs still list and load legacy `output/animations/*.vkanim`
+projects as a fallback after this directory.

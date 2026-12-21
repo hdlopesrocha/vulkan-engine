@@ -16,4 +16,5 @@ Tier 0 foundation modules with no project dependencies outside core: types, sett
 | `math/` | Submodule. |
 | `settings/` | Submodule. |
 | `commands/` (Command bus framework), `theme/` | Submodule. |
+| `expr/` | Deterministic Vulkan-free expression language for scene programs (`Expression`, `ExpressionEvaluator`, `ExpressionValue`, `ExpressionLimits`): literals/operators/vectors/records, math/hash/noise/quaternion built-ins, lexical scopes, AST cache, bounded resources and host function callback. |
 | `types/` | Submodule. |

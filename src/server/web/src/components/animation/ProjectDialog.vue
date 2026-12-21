@@ -13,7 +13,7 @@
           </label>
           <div class="graphed-inline-add">
             <input v-model="pathInput" class="graphed-input" type="text"
-              :placeholder="mode === 'save' ? 'output/animations/my_animation.vkanim' : 'output/animations/brick_wall_destruction.vkanim'"
+              :placeholder="mode === 'save' ? 'assets/animations/my_animation.vkanim' : 'assets/animations/brick_wall_destruction.vkanim'"
               @keyup.enter="confirmPath" />
             <button class="graphed-btn primary" :disabled="!pathInput || busy" @click="confirmPath">
               {{ busy ? 'Working…' : (mode === 'save' ? 'Save' : 'Load') }}
@@ -28,7 +28,7 @@
             <button class="graphed-btn" :disabled="busy" @click="createNew">New Project</button>
           </div>
           <div class="graphed-project-list">
-            <div v-if="!projects.length" class="graphed-muted">No .vkanim projects found under output/animations.</div>
+            <div v-if="!projects.length" class="graphed-muted">No .vkanim projects found under assets/animations (or legacy output/animations).</div>
             <button v-for="p in projects" :key="p.path" class="graphed-project-item"
               :class="{ selected: pathInput === p.path }" @click="selectProject(p)"
               @dblclick="openSelected">
@@ -70,7 +70,7 @@ watch(() => [props.open, props.mode], async ([open, mode]) => {
     if (base) pathInput.value = base;
     else {
       const name = String(project.value?.name || 'untitled').trim().replace(/[^a-zA-Z0-9._-]+/g, '_').toLowerCase();
-      pathInput.value = `output/animations/${name || 'animation'}.vkanim`;
+      pathInput.value = `assets/animations/${name || 'animation'}.vkanim`;
     }
   } else {
     pathInput.value = projectPath.value || '';

@@ -5,8 +5,11 @@ This directory is the authoritative library of built-in scene definitions.
 through `SceneDocumentLibrary` (staged into `bin/assets/scenes/` by the build),
 so the scene catalogue, presentation flags, camera poses, authored lights,
 extra layer declarations and consumed builder configuration/objects are data.
-Loaders still implement their procedural generation algorithms; fields that
-mirror algorithm constants are explicitly listed as metadata in
+Most scenes still use a C++ loader for their procedural algorithm; a document
+with a `sceneConfiguration.program` object is instead executed generically by
+`SceneProgramScene` (`src/world/scenes/program/`, expression core in
+`src/core/expr/`) through `SceneLoaderFactory` with no per-scene loader. Fields
+that mirror algorithm constants are explicitly listed as metadata in
 [`docs/specs/scene-document.md`](../../docs/specs/scene-document.md).
 
 A `.vkscene` file is a deterministic JSON scene recipe (`format:
@@ -42,3 +45,4 @@ Files:
 | `procedural-biome-text.vkscene` | Eight-biome natural procedural "procedural" word cinematic |
 | `surface-effects-lab.vkscene` | 5x6 surface-effects comparison lab |
 | `procedural-texture-lab.vkscene` | Isolated procedural material studio viewer |
+| `football-stadium.vkscene` | Fully data-driven procedural SDF football stadium: complete scene program under `sceneConfiguration.program` (380 m root cube, default detail/thickness buckets, 36 constants, 31 materials, 8 composite brush graphs, 27 functions, 1,596 loop/expression-driven stamps — 696 `Opaque` + 900 `Seats` repeat rows — one shared `stadium-seat` impostor definition, `graphicsPolicy` and procedural material bases), named id-25 `Seats` layer (6,620 real SDF seats + 6,620 impostor instances, one shared 19,922,944-byte 12x4 atlas, 15 m near hand-off) and spring daylight `initialEnvironment`; pretty-printed but compactly loop/expression driven with no enumerated object lists. See [`docs/specs/scene-document.md`](../../docs/specs/scene-document.md) and [`src/world/scenes/program/README.md`](../../src/world/scenes/program/README.md). |

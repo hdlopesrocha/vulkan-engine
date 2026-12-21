@@ -651,11 +651,22 @@ executes recorded commands once at their validated boundary through
 path), resets/replays for backward/forward seeks, rebuilds for undo/redo and
 stores logical-only checkpoints. Brush commands use stable string IDs and
 complete \code{BrushEntry} JSON snapshots so edits never reapply an earlier
-stamp. Offline renders validate the project and assets, reconstruct the recipe,
-log and fixed-step simulation at exact frame timestamps, and report frame plus
-command/simulation failure context. See
-\fpath{docs/animation_lab_command_architecture.tex} and
-\fpath{docs/specs/animation-project.md}.
+stamp. Tracked \file{.vkanim} projects live in \fpath{assets/animations/}
+(staged into \fpath{bin/assets/animations/}) and reference their
+authoritative \file{.vkscene} document through canonical
+\code{scene.path} = \fpath{assets/scenes/<scene>.vkscene} plus mirrored
+\code{sceneRecipe.sceneConfiguration.sourceScene} metadata
+(\code{AnimationProject::canonicalSceneReferencePath/resolveSceneReferencePath/setSceneReference/syncSceneSourceMetadata});
+legacy \fpath{output/animations/*.vkanim} files are still resolved as a
+fallback, while rendered MP4s/manifests remain under \fpath{output/animations/}.
+Autotest modes save projects to \fpath{assets/animations/} by default
+(\code{VULKAN_ANIMATION_PROJECT_OUTPUT} overrides) while
+\code{VULKAN_ANIMATION_OUTPUT} controls render output. Offline renders validate
+the project and assets, reconstruct the recipe, log and fixed-step simulation
+at exact frame timestamps, and report frame plus command/simulation failure
+context. See \fpath{docs/animation_lab_command_architecture.tex},
+\fpath{docs/specs/animation-project.md} and
+\fpath{assets/animations/README.md}.
 
 Offline rendering is independent of the swapchain, VSync and monitor refresh.
 \code{VulkanApp::setRenderExtentOverride()} makes \code{getWidth()/getHeight()}

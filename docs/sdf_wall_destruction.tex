@@ -45,7 +45,8 @@ The delivered film is \fpath{output/animations/brick_wall_destruction.mp4}:
 H.264 High, yuv420p, 1920$\times$1080, 30/1 FPS, exactly 120 frames, 4.000\,s,
 9{,}510{,}562 bytes (19.02\,Mb/s), rendered in Maximum graphics quality through
 the existing offline pipeline. The per-sequence project document
-\fpath{output/animations/brick_wall_destruction.vkanim} stores the complete
+\fpath{assets/animations/brick_wall_destruction.vkanim} (which references
+\fpath{assets/scenes/wall-destruction.vkscene}) stores the complete
 \code{SdfWallDestructionSettings} block.
 
 Implemented invariants:
@@ -508,7 +509,7 @@ telemetry; \fpath{make docs} builds the handbook.
   widget section/preset and offline render integration.
 \item \textbf{Delivered:} 4.000\,s / 120-frame / 30\,FPS 1920$\times$1080 MP4
   in Maximum graphics quality at \fpath{output/animations/brick_wall_destruction.mp4},
-  with per-sequence settings in \fpath{output/animations/brick_wall_destruction.vkanim}.
+  with per-sequence settings in \fpath{assets/animations/brick_wall_destruction.vkanim}.
 \item \textbf{Limitations:} the wall-destruction film uses the flat octree
   shader variant to sample generated procedural floor texture layers rather
   than the live procedural 3D evaluator (the live procedural + dynamic-SDF

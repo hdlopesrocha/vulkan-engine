@@ -291,6 +291,9 @@ void AnimationStudioController::syncProjectSceneIdentity() {
     if (project_.scenePath.empty()) {
         project_.scenePath = "active_scene";
     }
+    const std::string canonical =
+        AnimationProject::canonicalSceneReferencePath(project_.scenePath);
+    if (!canonical.empty()) project_.scenePath = canonical;
     if (project_.sceneTitle.empty()) {
         project_.sceneTitle = "Active Scene";
     }
@@ -299,19 +302,8 @@ void AnimationStudioController::syncProjectSceneIdentity() {
     if (project_.sceneRecipe.sceneType == "referenced") {
         if (project_.sceneRecipe.sceneName.empty() || project_.sceneRecipe.sceneName == "Scene")
             project_.sceneRecipe.sceneName = project_.sceneTitle;
-        geojson::Value source = geojson::Value{};
-        source.type = geojson::Value::Type::Object;
-        auto setStr = [&](const char* key, const std::string& value) {
-            geojson::Value v;
-            v.type = geojson::Value::Type::String;
-            v.string = value;
-            animationJsonSetMember(source, key, std::move(v));
-        };
-        setStr("path", project_.scenePath);
-        setStr("title", project_.sceneTitle);
-        setStr("contentVersion", std::to_string(project_.sceneContentVersion));
-        animationJsonSetMember(project_.sceneRecipe.sceneConfiguration, "sourceScene", std::move(source));
     }
+    project_.syncSceneSourceMetadata();
 }
 
 void AnimationStudioController::configureRuntimeFromProject() {
@@ -694,6 +686,55 @@ bool AnimationStudioController::saveProject(const std::string& path, std::string
     return true;
 }
 
+std::string AnimationStudioController::resolvedProjectScenePath(
+        std::string* error) const {
+    const std::string reference = !project_.sceneReferencePath().empty()
+        ? project_.sceneReferencePath() : project_.scenePath;
+    if (reference.empty()) {
+        if (error) *error = "project has no scene reference";
+        return {};
+    }
+    std::string resolved =
+        AnimationProject::resolveSceneReferencePath(reference);
+    std::filesystem::path p(resolved);
+    std::error_code ec;
+    if (p.is_relative() && !std::filesystem::is_regular_file(p, ec)) {
+        const std::filesystem::path library = AnimationProject::animationProjectDirectory();
+        const std::filesystem::path root =
+            library.parent_path().parent_path();
+        if (!root.empty() && std::filesystem::is_regular_file(root / p, ec))
+            p = (root / p).lexically_normal();
+    }
+    if (p.extension() != ".vkscene") {
+        if (error) *error = "scene reference is not a .vkscene document: " + reference;
+        return {};
+    }
+    if (!std::filesystem::is_regular_file(p, ec)) {
+        if (error) *error = "scene document not found: " + reference;
+        return {};
+    }
+    return p.lexically_normal().generic_string();
+}
+
+bool AnimationStudioController::requestProjectSceneLoad(std::string* error) {
+    if (!app_ || !app_->sceneManager_) {
+        if (error) *error = "scene manager is unavailable";
+        return false;
+    }
+    const std::string scenePath = resolvedProjectScenePath(error);
+    if (scenePath.empty()) return false;
+    const std::string expectedType =
+        std::filesystem::path(scenePath).stem().string();
+    const scene::SceneType* active = app_->sceneManager_->activeType();
+    if (active && active->id == expectedType) {
+        statusMessage_ = "Project scene already active: " + scenePath;
+        return true;
+    }
+    app_->sceneManager_->requestLoadFile(scenePath);
+    statusMessage_ = "Loading project scene: " + scenePath;
+    return true;
+}
+
 bool AnimationStudioController::loadProject(const std::string& path, std::string* error) {
     if (previewEnabled_) restorePreviewSnapshot();
     AnimationProject loaded;
@@ -707,6 +748,12 @@ bool AnimationStudioController::loadProject(const std::string& path, std::string
     project_.activeSequenceIndex = std::clamp(project_.activeSequenceIndex, 0,
         static_cast<int>(project_.sequences.size()) - 1);
     ensureDefaultRecipeIsReferenced();
+    {
+        const std::string canonical =
+            AnimationProject::canonicalSceneReferencePath(project_.scenePath);
+        if (!canonical.empty()) project_.scenePath = canonical;
+        if (!project_.scenePath.empty()) project_.syncSceneSourceMetadata();
+    }
     configureClockForActiveSequence();
     clock_.reset();
     refreshAudioWaveforms();
@@ -2029,6 +2076,11 @@ void AnimationStudioController::applyRenderSettingsOverrides(const RenderSetting
         s.vegetationEnabled = rs.overrideVegetation != 0;
     }
     if (rs.overrideRayMarching >= 0) s.rayMarchingEnabled = rs.overrideRayMarching != 0;
+    // The wind-velocity isosurface is an interactive diagnostic overlay, not
+    // part of an exported animation frame. Keep offline renders free of it
+    // even when the caller selected the Maximum preset (which turns every
+    // interactive ray-march technique on).
+    s.windRaymarchEnabled = false;
     if (app_->sceneRenderer) {
         CloudSettings& clouds = app_->sceneRenderer->getCloudSettings();
         if (rs.overrideCloudRaymarchSteps > 0)

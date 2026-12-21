@@ -120,8 +120,21 @@ void applyCloudJson(CloudSettings& c, const geojson::Value& p) {
     readFloat(p, "densityScale", c.densityScale);
     readFloat(p, "timeScale", c.timeScale);
     readFloat(p, "windResponse", c.windResponse);
+    float h = 0.0f;
+    if (readFloat(p, "lowBaseHeight", h)) c.lowBaseHeight = std::max(h, 50.0f);
+    if (readFloat(p, "lowThickness", h)) c.lowThickness = std::max(h, 20.0f);
+    if (readFloat(p, "midBaseHeight", h)) c.midBaseHeight = std::max(h, 100.0f);
+    if (readFloat(p, "midThickness", h)) c.midThickness = std::max(h, 20.0f);
+    if (readFloat(p, "highBaseHeight", h)) c.highBaseHeight = std::max(h, 200.0f);
+    if (readFloat(p, "highThickness", h)) c.highThickness = std::max(h, 20.0f);
     readFloat(p, "exposure", c.exposure);
     readFloat(p, "shadowStrength", c.shadowStrength);
+    float steps = static_cast<float>(c.raymarchSteps);
+    if (readFloat(p, "raymarchSteps", steps))
+        c.raymarchSteps = std::clamp(static_cast<int>(std::lround(steps)), 4, 32);
+    float lightSteps = static_cast<float>(c.lightSteps);
+    if (readFloat(p, "lightSteps", lightSteps))
+        c.lightSteps = std::clamp(static_cast<int>(std::lround(lightSteps)), 1, 6);
     glm::vec3 tint;
     if (readVec3(animationJsonMember(p, "cloudTint"), tint)) c.cloudTint = tint;
     if (readVec3(animationJsonMember(p, "tint"), tint)) c.cloudTint = tint;
@@ -216,7 +229,18 @@ bool AnimationAppSceneHost::hostReset(const AnimationSceneRecipe& recipe,
     brushApplications_.clear();
     sceneDomain_ = recipe.sceneType;
 
-    if (recipe.sceneType != "referenced") {
+    // A non-referenced recipe that names the currently loaded built-in scene
+    // (for example football-stadium) preserves the loader-authored octrees;
+    // the scene geometry is regenerated from the registered builder rather
+    // than serialized in the project. Only recipes for a different/unknown
+    // non-referenced scene use the legacy clear-to-empty path.
+    const scene::SceneType* activeType = app_->sceneManager_
+        ? app_->sceneManager_->activeType() : nullptr;
+    const bool liveBuiltInScene =
+        recipe.sceneType != "referenced" && recipe.sceneType != "empty" &&
+        activeType != nullptr && activeType->id == recipe.sceneType &&
+        !app_->sceneContentLoading();
+    if (recipe.sceneType != "referenced" && !liveBuiltInScene) {
         if (!app_->world || !app_->sceneRenderer)
             return fail(error, "scene renderer/world is not ready for recipe reconstruction");
         if (!app_->sceneContentLoading()) {
@@ -267,7 +291,15 @@ bool AnimationAppSceneHost::hostReset(const AnimationSceneRecipe& recipe,
         std::string id;
         animationJsonReadString(layer, "layerId", id);
         if (id.empty()) animationJsonReadString(layer, "id", id);
-        if (id.empty()) animationJsonReadString(layer, "name", id);
+        if (id.empty()) {
+            const auto* idNode = animationJsonMember(layer, "id");
+            if (idNode && animationJsonIsFiniteNumber(*idNode))
+                id = std::to_string(
+                    static_cast<long long>(std::llround(idNode->number)));
+        }
+        if (id.empty()) id = animationJsonString(
+            animationJsonMember(layer, "name") ? *animationJsonMember(layer, "name")
+                                               : geojson::Value{});
         if (id.empty()) id = std::to_string(layers_.size());
         std::string opError;
         if (layers_.count(id)) hostLayerOperation("configure", id, layer, &opError);
@@ -300,11 +332,23 @@ bool AnimationAppSceneHost::hostReset(const AnimationSceneRecipe& recipe,
         for (const auto& [key, value] : recipe.materials.object)
             animationJsonSetMember(materials_, key, value);
     }
-    // Initial environment and weather selection.
+    // Initial environment and weather selection. Apply the weather palette
+    // first (applyImmediately rewrites sky/clouds/atmosphere/sun/snow from the
+    // selected season), then the explicit authored blocks as overrides so
+    // they are not reset by the weather pass.
     if (recipe.initialEnvironment.isObject()) {
         std::string envError;
+        bool weatherApplied = false;
+        if (const auto* value = animationJsonMember(recipe.initialEnvironment, "weather")) {
+            applyEnvironment("configure_weather", "default", *value, &envError);
+            weatherApplied = true;
+        }
+        if (app_->activeWeather_) {
+            app_->activeWeather_->setEnabled(true);
+            if (!weatherApplied) app_->activeWeather_->applyImmediately();
+        }
         for (const char* block : {"sky", "atmosphere", "clouds", "wind", "water",
-                                  "sun", "moon", "snow", "fog", "weather"}) {
+                                  "sun", "moon", "snow", "fog"}) {
             if (const auto* value = animationJsonMember(recipe.initialEnvironment, block)) {
                 std::string op = std::string("configure_") + block;
                 if (std::string(block) == "sun" || std::string(block) == "moon") {
@@ -321,8 +365,7 @@ bool AnimationAppSceneHost::hostReset(const AnimationSceneRecipe& recipe,
             for (const auto& [id, value] : lights->object)
                 applyEnvironment("configure_light", id, value, &envError);
         }
-    }
-    if (app_->activeWeather_) {
+    } else if (app_->activeWeather_) {
         app_->activeWeather_->setEnabled(true);
         app_->activeWeather_->applyImmediately();
     }
@@ -388,6 +431,15 @@ bool AnimationAppSceneHost::hostLayerOperation(const std::string& operation,
         LayerRendererType type = renderer == "Water" ? LayerRendererType::Water :
                                  renderer == "Video" ? LayerRendererType::Video :
                                  LayerRendererType::Solid;
+        // Idempotent by name: a loader-declared layer may already exist under
+        // a stable id not present in the legacy string-only layer map.
+        for (size_t i = 0; i < scene.layerCount(); ++i) {
+            Layer* existing = scene.layerAt(i);
+            if (existing && existing->name() == name) {
+                layers_[layerId] = existing->id();
+                return true;
+            }
+        }
         Layer* added = scene.addLayer(name, type);
         if (!added) return fail(error, "failed to add layer: " + layerId);
         layers_[layerId] = added->id();

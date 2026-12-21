@@ -1016,7 +1016,190 @@ bool knownTopLevelKey(const std::string& key) {
     return false;
 }
 
+std::filesystem::path detectAnimationRepositoryRoot(
+        const std::filesystem::path& start) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path p = start.empty() ? fs::current_path(ec) : start;
+    if (ec || p.empty()) p = fs::current_path(ec);
+    auto isRoot = [&](const fs::path& candidate) {
+        std::error_code markerEc;
+        return fs::exists(candidate / ".git", markerEc) ||
+               (fs::exists(candidate / "assets" / "scenes", markerEc) &&
+                fs::exists(candidate / "src" / "server" / "web", markerEc));
+    };
+    for (fs::path cur = p; !cur.empty(); cur = cur.parent_path()) {
+        if (isRoot(cur)) return cur;
+        if (!cur.has_parent_path() || cur.parent_path() == cur) break;
+    }
+    return p;
+}
+
+std::string repositoryRelativeGenericPath(const std::filesystem::path& path,
+                                          const std::filesystem::path& root) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path canonPath = fs::weakly_canonical(path, ec);
+    if (ec) return path.lexically_normal().generic_string();
+    const fs::path canonRoot = fs::weakly_canonical(root, ec);
+    if (!ec && !canonRoot.empty()) {
+        const std::string rs = canonRoot.generic_string();
+        const std::string ps = canonPath.generic_string();
+        if (ps.size() > rs.size() && ps.compare(0, rs.size(), rs) == 0 &&
+            ps[rs.size()] == '/')
+            return ps.substr(rs.size() + 1);
+    }
+    return canonPath.generic_string();
+}
+
+void setJsonStringMember(geojson::Value& object, const char* key,
+                         const std::string& value) {
+    geojson::Value v;
+    v.type = geojson::Value::Type::String;
+    v.string = value;
+    animationJsonSetMember(object, key, std::move(v));
+}
+
 } // namespace
+
+std::string AnimationProject::canonicalSceneReferencePath(
+        const std::string& path, const std::string& repositoryRoot) {
+    if (path.empty()) return {};
+    std::filesystem::path p(path);
+    if (p.is_absolute()) return p.lexically_normal().generic_string();
+    if (p.has_parent_path()) return p.lexically_normal().generic_string();
+    if (p.extension() == ".vkscene")
+        return (std::filesystem::path("assets/scenes") / p.filename())
+            .lexically_normal().generic_string();
+    if (p.extension().empty()) {
+        std::error_code ec;
+        const std::filesystem::path root = repositoryRoot.empty()
+            ? detectAnimationRepositoryRoot({})
+            : std::filesystem::path(repositoryRoot);
+        const std::filesystem::path name = p.filename();
+        const std::filesystem::path candidate =
+            root / "assets" / "scenes" / (name.string() + ".vkscene");
+        if (std::filesystem::is_regular_file(candidate, ec)) {
+            return (std::filesystem::path("assets/scenes") /
+                    (name.string() + ".vkscene"))
+                .lexically_normal().generic_string();
+        }
+    }
+    return p.lexically_normal().generic_string();
+}
+
+std::string AnimationProject::resolveSceneReferencePath(
+        const std::string& path, const std::string& repositoryRoot) {
+    if (path.empty()) return {};
+    namespace fs = std::filesystem;
+    const fs::path root = repositoryRoot.empty()
+        ? detectAnimationRepositoryRoot({})
+        : fs::path(repositoryRoot);
+    const fs::path raw(path);
+    const std::string canonical =
+        canonicalSceneReferencePath(path, repositoryRoot);
+    auto existing = [&](const fs::path& candidate) -> std::string {
+        std::error_code existsEc;
+        if (fs::is_regular_file(candidate, existsEc))
+            return repositoryRelativeGenericPath(candidate, root);
+        return {};
+    };
+    if (raw.is_absolute()) {
+        const std::string found = existing(raw);
+        return found.empty() ? raw.lexically_normal().generic_string() : found;
+    }
+    if (const std::string found = existing(raw); !found.empty()) return found;
+    if (const std::string found = existing(root / raw); !found.empty())
+        return found;
+    if (const std::string found = existing(root / canonical); !found.empty())
+        return found;
+    return canonical;
+}
+
+std::string AnimationProject::animationProjectDirectory(
+        const std::string& repositoryRoot, const std::string& envOverride) {
+    namespace fs = std::filesystem;
+    const fs::path root = repositoryRoot.empty()
+        ? detectAnimationRepositoryRoot({})
+        : fs::path(repositoryRoot);
+    if (!envOverride.empty()) {
+        fs::path p(envOverride);
+        if (!p.is_absolute()) p = root / p;
+        return p.lexically_normal().generic_string();
+    }
+    return (root / "assets" / "animations").lexically_normal().generic_string();
+}
+
+std::string AnimationProject::animationProjectPath(
+        const std::string& fileName, const std::string& repositoryRoot,
+        const std::string& envOverride) {
+    namespace fs = std::filesystem;
+    if (fileName.empty()) return {};
+    fs::path f(fileName);
+    if (f.is_absolute()) return f.lexically_normal().generic_string();
+    const fs::path root = repositoryRoot.empty()
+        ? detectAnimationRepositoryRoot({})
+        : fs::path(repositoryRoot);
+    if (f.has_parent_path()) return (root / f).lexically_normal().generic_string();
+    return (fs::path(animationProjectDirectory(repositoryRoot, envOverride)) / f)
+        .lexically_normal().generic_string();
+}
+
+std::string AnimationProject::sceneReferencePath() const {
+    if (sceneRecipe.sceneConfiguration.isObject()) {
+        if (const auto* source = animationJsonMember(
+                sceneRecipe.sceneConfiguration, "sourceScene");
+            source && source->isObject()) {
+            std::string path;
+            if (animationJsonReadString(*source, "path", path) && !path.empty())
+                return path;
+        }
+    }
+    return scenePath;
+}
+
+std::string AnimationProject::resolvedSceneReferencePath(
+        const std::string& repositoryRoot) const {
+    return resolveSceneReferencePath(sceneReferencePath(), repositoryRoot);
+}
+
+void AnimationProject::syncSceneSourceMetadata() {
+    if (!sceneRecipe.sceneConfiguration.isObject()) {
+        sceneRecipe.sceneConfiguration = geojson::Value{};
+        sceneRecipe.sceneConfiguration.type = geojson::Value::Type::Object;
+    }
+    geojson::Value* source = animationJsonMutableMember(
+        sceneRecipe.sceneConfiguration, "sourceScene");
+    if (!source || !source->isObject()) {
+        geojson::Value created;
+        created.type = geojson::Value::Type::Object;
+        animationJsonSetMember(sceneRecipe.sceneConfiguration, "sourceScene",
+                               std::move(created));
+        source = animationJsonMutableMember(
+            sceneRecipe.sceneConfiguration, "sourceScene");
+    }
+    if (!source) return;
+    setJsonStringMember(*source, "path", scenePath);
+    setJsonStringMember(*source, "title", sceneTitle);
+    setJsonStringMember(*source, "contentVersion",
+                        std::to_string(sceneContentVersion));
+}
+
+void AnimationProject::setSceneReference(const std::string& path,
+                                         const std::string& title,
+                                         uint64_t contentVersion,
+                                         const std::string& sceneType) {
+    scenePath = canonicalSceneReferencePath(path);
+    sceneTitle = title;
+    sceneContentVersion = contentVersion;
+    if (!sceneType.empty()) {
+        sceneRecipe.sceneType = sceneType;
+        if (sceneType == "referenced" &&
+            (sceneRecipe.sceneName.empty() || sceneRecipe.sceneName == "Scene"))
+            sceneRecipe.sceneName = title;
+    }
+    syncSceneSourceMetadata();
+}
 
 void AnimationProject::normalize() {
     if (frameRateNumerator <= 0 || frameRateDenominator <= 0) {

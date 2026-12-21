@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -798,6 +799,134 @@ void testOverlayLayers() {
     }
 }
 
+
+void testSceneReferenceAndProjectPaths() {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::current_path();
+    AnimationProject project;
+    project.ensureDefaultSequence();
+    project.name = "Scene Reference Fixture";
+    {
+        geojson::Value keep;
+        keep.type = geojson::Value::Type::String;
+        keep.string = "preserved";
+        animationJsonSetMember(project.sceneRecipe.sceneConfiguration, "keep", keep);
+    }
+    project.setSceneReference("assets/scenes/wall-destruction.vkscene",
+                              "Wall Destruction", 7, "referenced");
+    check(project.scenePath == "assets/scenes/wall-destruction.vkscene",
+          "setSceneReference stores canonical .vkscene path");
+    check(project.sceneTitle == "Wall Destruction",
+          "setSceneReference stores scene title");
+    check(project.sceneContentVersion == 7,
+          "setSceneReference stores content version");
+    check(project.sceneRecipe.sceneType == "referenced",
+          "setSceneReference keeps referenced recipe type");
+    check(project.sceneRecipe.sceneName == "Wall Destruction",
+          "setSceneReference names referenced recipe");
+    check(project.sceneReferencePath() == "assets/scenes/wall-destruction.vkscene",
+          "sceneReferencePath reads scene.path");
+    check(animationJsonMember(project.sceneRecipe.sceneConfiguration, "keep") != nullptr,
+          "sourceScene metadata preserves unrelated sceneConfiguration keys");
+    const auto* source = animationJsonMember(
+        project.sceneRecipe.sceneConfiguration, "sourceScene");
+    check(source && source->isObject(), "sourceScene object is created");
+    check(source && animationJsonMember(*source, "path") &&
+          animationJsonMember(*source, "path")->string ==
+              "assets/scenes/wall-destruction.vkscene",
+          "sourceScene.path mirrors scene.path");
+    check(source && animationJsonMember(*source, "title") &&
+          animationJsonMember(*source, "title")->string == "Wall Destruction",
+          "sourceScene.title mirrors scene.title");
+    check(source && animationJsonMember(*source, "contentVersion") &&
+          animationJsonMember(*source, "contentVersion")->string == "7",
+          "sourceScene.contentVersion mirrors scene.contentVersion");
+    std::string serialized = project.serialize();
+    check(serialized.find("\"sourceScene\"") != std::string::npos &&
+          serialized.find("assets/scenes/wall-destruction.vkscene") != std::string::npos,
+          "serialized project contains scene reference metadata");
+    AnimationProject reloaded;
+    std::string error;
+    check(reloaded.deserialize(serialized, &error),
+          "scene reference project round-trips");
+    check(reloaded.sceneReferencePath() == "assets/scenes/wall-destruction.vkscene",
+          "deserialized project keeps canonical scene reference");
+    if (const auto* rsource = animationJsonMember(
+            reloaded.sceneRecipe.sceneConfiguration, "sourceScene");
+        rsource && rsource->isObject()) {
+        check(animationJsonMember(*rsource, "path") &&
+              animationJsonMember(*rsource, "path")->string ==
+                  "assets/scenes/wall-destruction.vkscene",
+              "deserialized sourceScene survives round-trip");
+    } else {
+        check(false, "deserialized sourceScene exists");
+    }
+
+    check(AnimationProject::canonicalSceneReferencePath(
+              "brick-text-cinematic", root.string()) ==
+              "assets/scenes/brick-text-cinematic.vkscene",
+          "legacy bare scene type maps to assets/scenes .vkscene");
+    check(AnimationProject::canonicalSceneReferencePath(
+              "assets/scenes/wall-destruction.vkscene", root.string()) ==
+              "assets/scenes/wall-destruction.vkscene",
+          "canonical scene reference path is stable");
+    check(AnimationProject::canonicalSceneReferencePath(
+              "active_scene", root.string()) == "active_scene",
+          "unknown bare scene id is not rewritten");
+    check(AnimationProject::resolveSceneReferencePath(
+              "wall-destruction", root.string()) ==
+              "assets/scenes/wall-destruction.vkscene",
+          "legacy scene type resolves to existing .vkscene");
+    check(project.resolvedSceneReferencePath(root.string()) ==
+              "assets/scenes/wall-destruction.vkscene",
+          "project resolvedSceneReferencePath finds the .vkscene document");
+
+    const fs::path tempRoot = root / "logs" / "animation-command-lab" /
+        "project-path-fixture";
+    std::error_code ec;
+    fs::create_directories(tempRoot, ec);
+    check(AnimationProject::animationProjectDirectory(tempRoot.string()) ==
+              (tempRoot / "assets" / "animations").generic_string(),
+          "default animation project directory is assets/animations");
+    check(AnimationProject::animationProjectPath("demo.vkanim", tempRoot.string()) ==
+              (tempRoot / "assets" / "animations" / "demo.vkanim").generic_string(),
+          "animation project path joins assets/animations");
+    const fs::path overrideDir = root / "logs" / "animation-command-lab" /
+        "project-path-override";
+    check(AnimationProject::animationProjectPath(
+              "demo.vkanim", tempRoot.string(), overrideDir.string()) ==
+              (overrideDir / "demo.vkanim").generic_string(),
+          "VULKAN_ANIMATION_PROJECT_OUTPUT-style override redirects saved projects");
+    check(AnimationProject::animationProjectPath(
+              "demo.vkanim", tempRoot.string(), "custom-output") ==
+              (tempRoot / "custom-output" / "demo.vkanim").generic_string(),
+          "relative project output override resolves against repository root");
+
+    const char* trackedProjects[] = {
+        "brick_text_v050.vkanim",
+        "procedural_biomes.vkanim",
+        "brick_wall_destruction.vkanim",
+    };
+    for (const char* name : trackedProjects) {
+        const fs::path path = root / "assets" / "animations" / name;
+        check(fs::is_regular_file(path), "tracked .vkanim exists in assets/animations");
+        AnimationProject tracked;
+        if (tracked.loadFromFile(path.string(), &error)) {
+            const std::string ref = tracked.sceneReferencePath();
+            check(ref.rfind("assets/scenes/", 0) == 0,
+                  "tracked .vkanim scene reference points into assets/scenes");
+            check(!ref.empty() && fs::is_regular_file(root / ref),
+                  "tracked .vkanim scene reference points to existing .vkscene");
+            const auto* src = animationJsonMember(
+                tracked.sceneRecipe.sceneConfiguration, "sourceScene");
+            check(src && src->isObject() && animationJsonMember(*src, "path") &&
+                  animationJsonMember(*src, "path")->string == ref,
+                  "tracked .vkanim sourceScene matches scene.path");
+        } else {
+            check(false, "tracked .vkanim loads");
+        }
+    }
+}
 }  // namespace
 
 int main() {
@@ -809,6 +938,7 @@ int main() {
     testProjectSerializationAndSequences();
     testCrossfadeTimelineAndEvaluation();
     testOverlayLayers();
+    testSceneReferenceAndProjectPaths();
     std::printf("animation project test: %d checks, %d failure(s)\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

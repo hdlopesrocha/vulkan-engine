@@ -10,7 +10,7 @@
   },
   "name": "SDF Brick Wall Destruction",
   "scene": {
-    "path": "wall-destruction",
+    "path": "assets/scenes/wall-destruction.vkscene",
     "title": "Wall Destruction",
     "contentVersion": "0"
   },
@@ -49,7 +49,7 @@
     "frameRangeAll": true,
     "frameStart": -1,
     "frameEnd": -1,
-    "outputDirectory": "/home/hdlrocha/vulkan-engine/logs/sdf-wall-destruction/render",
+    "outputDirectory": "output/animations",
     "videoPath": "brick_wall_destruction.mp4",
     "manifestPath": "manifest.json",
     "encoderQueueCapacity": 2,
@@ -84,7 +84,13 @@
     "worldSize": 128,
     "chunkSize": 32,
     "seed": "0",
-    "sceneConfiguration": {},
+    "sceneConfiguration": {
+      "sourceScene": {
+        "path": "assets/scenes/wall-destruction.vkscene",
+        "title": "Wall Destruction",
+        "contentVersion": "0"
+      }
+    },
     "terrainConfiguration": {},
     "initialEnvironment": {},
     "proceduralSeeds": {},
@@ -153,7 +159,7 @@
         "frameRangeAll": true,
         "frameStart": -1,
         "frameEnd": -1,
-        "outputDirectory": "/home/hdlrocha/vulkan-engine/logs/sdf-wall-destruction/render",
+        "outputDirectory": "output/animations",
         "videoPath": "brick_wall_destruction.mp4",
         "manifestPath": "manifest.json",
         "encoderQueueCapacity": 2,

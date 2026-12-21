@@ -340,3 +340,32 @@ Rounded box: local-space box distance with half extents `max(model.scale - radiu
 - `RoundedBoxDistanceFunction(const Transformation& model, float radius, float bias)`.
 - `float radius` (resolved clamped corner radius).
 - `float distance(const glm::vec3& p) const override`; `BoundingSphere getSphere(const Transformation& model, float bias) const override`.
+
+### `StadiumBowlDistanceFunction` (`StadiumBowlDistanceFunction.hpp`)
+Extruded rounded-rectangle wall/ring; inherits `SignedDistanceFunction`.
+- Fields `outerHalfExtents`, `outerCornerRadius`, `innerHalfExtents`, `innerCornerRadius`, `halfHeight`.
+- `StadiumBowlDistanceFunction(const glm::vec2& outerHalfExtents, float outerCornerRadius, const glm::vec2& innerHalfExtents, float innerCornerRadius, float halfHeight, const Transformation& model = Transformation(), float bias = 0.0f)`.
+- `float distance(const glm::vec3& p) const override` — exact `roundedBox2D` outer minus inner combined with the vertical interval by conservative extrusion; multiplied by the minimum model scale.
+- `BoundingSphere getSphere(const Transformation& model, float bias) const override` — finite conservative sphere.
+- `static float roundedBox2D(const glm::vec2& p, const glm::vec2& halfExtents, float cornerRadius)` — exact 2D rounded-rectangle distance (negative inside), shared by the stand/roof fields.
+
+### `TerracedStandDistanceFunction` (`TerracedStandDistanceFunction.hpp`)
+Finite stepped terrace ring over a rounded-rectangle footprint; inherits `SignedDistanceFunction`.
+- Fields `innerHalfExtents`, `innerCornerRadius`, `rowCount`, `treadDepth`, `rowHeight`, `baseHeight`.
+- `TerracedStandDistanceFunction(const glm::vec2& innerHalfExtents, float innerCornerRadius, int rowCount, float treadDepth, float rowHeight, float baseHeight = 0.0f, const Transformation& model = Transformation(), float bias = 0.0f)`.
+- `float totalDepth() const`, `float topHeight() const`.
+- `float distance(const glm::vec3& p) const override` — finite row profile with no periodic continuation outside `[0,rowCount)`; conservative 1-Lipschitz.
+- `BoundingSphere getSphere(const Transformation& model, float bias) const override`.
+
+### `GoalNetDistanceFunction` (`GoalNetDistanceFunction.hpp`)
+Finite goal-net grid; inherits `SignedDistanceFunction`.
+- Fields `halfExtents` (half width/height/depth goal box), `cordRadius`, `cellSize`.
+- `GoalNetDistanceFunction(const glm::vec3& halfExtents, float cordRadius, float cellSize, const Transformation& model = Transformation(), float bias = 0.0f)`.
+- `float distance(const glm::vec3& p) const override` — hard union of finite capsules on the back, two sides and top; lattice indices clamp to finite counts.
+- `BoundingSphere getSphere(const Transformation& model, float bias) const override`.
+
+### `StadiumRoofDistanceFunction` (`StadiumRoofDistanceFunction.hpp`)
+Flat extruded rounded-rectangle ring canopy; inherits `SignedDistanceFunction`.
+- Fields `outerHalfExtents`, `outerCornerRadius`, `innerHalfExtents`, `innerCornerRadius`, `halfThickness`.
+- `StadiumRoofDistanceFunction(const glm::vec2& outerHalfExtents, float outerCornerRadius, const glm::vec2& innerHalfExtents, float innerCornerRadius, float halfThickness, const Transformation& model = Transformation(), float bias = 0.0f)`.
+- `float distance(const glm::vec3& p) const override`, `BoundingSphere getSphere(const Transformation& model, float bias) const override`.

@@ -125,8 +125,10 @@ command node when available). Revalidate calls `validateCurrentProject()`.
 ## `ProjectDialog.vue`
 
 Props `open`, `mode` (`open|save`); emits `close`, `opened`, `saved`. Lists
-server projects, allows path input/load/open, New Project, and save-as path
-with `saveProject`. Shows errors from failed load/save.
+server projects (the server prefers `assets/animations` and lists legacy
+`output/animations` as a fallback), allows path input/load/open, New Project,
+and save-as path with `saveProject` (default path
+`assets/animations/<name>.vkanim`). Shows errors from failed load/save.
 
 ## `RenderPanel.vue`
 

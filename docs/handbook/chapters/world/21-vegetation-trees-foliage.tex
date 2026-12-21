@@ -543,6 +543,31 @@ the card prefix mismatches instance counts. Both are updated together in the
 same per-frame pass, with hysteresis preventing chatter.
 \end{pitfallbox}
 
+\subsection{Generic SDF-model impostor baking}
+
+The tree/foliage baker captures tree geometry with a leaf-aware rasterizer.
+For arbitrary solid SDF models the reusable CPU baker
+\code{bakeSdfModelImpostorAtlas} (\fpath{src/world/layers/SdfModelImpostor})
+orthographically sphere-traces any \code{SignedDistanceFunction} (including
+\code{CompositeBrushSdf}) into the same fixed 12-column by 4-row view atlas
+used by trees: 256 px premultiplied colour cells with a complete 12-level mip
+chain, plus a 128 px shading atlas holding octahedral model-space normals and
+baked ambient occlusion. The foliage mask byte is zero for solid models so the
+shared impostor shader uses hard solid coverage and live sun/point lighting.
+The baker is deterministic per field/bounds/seed. The football stadium is
+fully data-driven: its \code{sceneConfiguration.program} defines the shared
+\code{stadium-seat} composite impostor with \code{handoffDistance: 15} for the
+named id-25 \code{Seats} layer (positional index 3). \code{SceneProgramScene}
+emits the finite-repetition SDF for 6,620 real SDF seats and 6,620 impostor
+instances sharing one baked 12$\times$4
+\code{LayerImpostorAtlas} (3072$\times$1024 colour + 1536$\times$512 shading,
+19,922,944 atlas bytes) at \code{impostorDistance = 15 m} (near hand-off)
+through \code{LayerImpostor} / \code{LayerImpostorInstance} and the existing
+\code{TreeImpostorRenderer}; no parallel impostor renderer is introduced.
+CPU coverage lives in \fpath{tests/football_stadium_sdf_test.cpp} (168
+checks), \fpath{tests/scene_program_test.cpp} (176 checks) and
+\fpath{tests/football_stadium_scene_test.cpp} (50 checks).
+
 \section{Desert plants}
 
 \code{src/world/plants/} implements four Fibonacci-patterned families for the

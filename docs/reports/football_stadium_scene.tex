@@ -1,0 +1,716 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+
+\title{Vulkan Engine --- Procedural SDF Football Stadium and Spring Flyby}
+\author{Vulkan Engine}
+\date{21 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope, constraints and acceptance contract}
+
+This report specifies and records the implementation of a complete procedural
+football stadium scene rendered exclusively through the engine's existing
+octree/SDF ray-marched pipeline, plus a deterministic four-second spring
+flyby animation rendered by the existing Animation Studio offline renderer.
+The scene is a registered built-in scene (\code{football-stadium}, display
+name \textbf{Football Stadium}) available from the normal scene selector and
+from headless/programmatic scene generation. The animation project
+\fpath{football_stadium_spring_flyby.vkanim} is a version-2 document whose
+recipe identifies \code{sceneType="football-stadium"} and stores only
+procedural recipe data (configuration, seed, materials, environment and
+dependency versions), never octree nodes, topology, SDF arrays, GPU buffers
+or caches.
+
+The following constraints are treated as hard invariants:
+\begin{itemize}
+\item \textbf{Existing architecture only.} Geometry enters the scene only
+  through \code{Octree::apply} with CPU \code{SignedDistanceFunction} fields
+  and existing brush painters. No external stadium model, triangle-mesh
+  substitute, placeholder image/box or parallel renderer is introduced.
+\item \textbf{No people.} There are no spectators, players, silhouettes,
+  crowd impostors or human figures of any kind.
+\item \textbf{Independent scene.} The scene uses no app-global forest, no Main
+  tree placement, no music-reactive material modulation and no scene-local
+  tree forest. Its octree roots are few (well below the 32-root raymarch
+  budget) and every declared root carries content.
+\item \textbf{Reusable fields.} New stadium bowl, terraced-stand, finite
+  repetition, goal-net and roof fields are mathematically documented
+  separately, preserve negative-inside/positive-outside semantics, finite
+  conservative bounds and 1-Lipschitz step validity, and are unit tested for
+  signs, boundaries, determinism, gradients/Lipschitz limits.
+\item \textbf{Reusable composite brushes.} Stadium Seat, Goal Frame,
+  Scoreboard, Roof Support, Advertising Board, Handrail, Floodlight and Bench
+  are authored as existing \code{CompositeBrush} graphs inside complete
+  \code{BrushEntry} records embedded directly in the scene document
+  (\code{sceneConfiguration.program.brushes}). They validate through
+  \code{validateCompositeBrush}, compile through \code{compileCompositeBrush},
+  round-trip through \code{CompositeBrushSerializer} and
+  \code{BrushEntryJson}, and evaluate through \code{CompositeBrushEvaluator}.
+  Each stays far below the 256-slot / 64-depth limits and is shared by every
+  placement rather than duplicated as thousands of primitive records or a
+  scene-specific C++ catalog.
+\item \textbf{Mandatory impostors.} Individual seats and suitable repeated
+  stadium objects use the existing \code{LayerImpostor},
+  \code{LayerImpostorAtlas} and \code{LayerImpostorInstance} path. A generic
+  CPU SDF-model impostor baker is added for arbitrary
+  \code{SignedDistanceFunction}/\code{CompositeBrush} models; it bakes the
+  canonical 12$\times$4 view atlas, mip chain and normal/AO atlas. The
+  data-driven scene program resolves its named layer, attaches the shared
+  atlas through \code{SceneLoaderCallback::layerImpostors()} and configures
+  \code{impostorDistance}. Render/Impostor gates and the existing near/far
+  hand-off remain unchanged. No second impostor renderer is created.
+\item \textbf{Materials.} All surfaces reuse existing procedural/source
+  materials and the existing material-mixing/HSV-tint path (grass, white
+  paint, concrete, coloured polymer seats, metal/composite roof, dark steel,
+  glass, LED/scoreboard panels, white goal metal, net, asphalt/paving and
+  painted metal railings), with procedural brushes exercised in Maximum mode.
+\item \textbf{Animation.} Single sequence \textbf{Spring Stadium Flyby},
+  4.0\,s, 30\,FPS, 120 frames, 1920$\times$1080, H.264 MP4, High/Maximum
+  quality semantics, audio disabled, spring daylight. Camera tracks
+  \code{camera.position} and \code{camera.target} with Catmull-Rom
+  interpolation, \code{camera.fov}, optional roll, look-at enabled. Phases:
+  0--0.8\,s establishing aerial; 0.8--1.8\,s corner/roof approach;
+  1.8--2.8\,s rapid smooth long-side flyby; 2.8--4.0\,s elevated final
+  reveal. The camera never enters a solid and all motion is deterministic.
+\item \textbf{Autotest.} \code{VULKAN_ANIMATION_AUTOTEST=football_stadium}
+  requests the registered scene, waits for content/raymarch/procedural
+  readiness, builds and saves the project, starts the existing offline
+  renderer, encodes MP4, reports outputs and exits cleanly. Existing
+  autotest modes are untouched; caller graphics quality is preserved with
+  \code{Custom} quality and \code{-1} override sentinels. The saved recipe
+  lives in \code{assets/animations/football_stadium_spring_flyby.vkanim} and
+  points to \code{assets/scenes/football-stadium.vkscene} via
+  \code{scene.path} and \code{sourceScene.path}; the MP4 is exported to
+  \code{output/animations/}.
+\item \textbf{Document-owned program.} There is no C++ stadium loader and no
+  C++ stadium composite catalog. The complete stadium is expressed compactly
+  inside \code{assets/scenes/football-stadium.vkscene} under
+  \code{sceneConfiguration.program}: dimension/material constants, math
+  functions (contour parameterization, seat-run layout, detail buckets,
+  transforms), loops and finite-repetition steps, embedded composite brush
+  graphs, impostor definitions and presentation policy. Repeated objects
+  (6,620 seats, ribs, trusses, mullions, gates, boards, trees, shrubs, flower
+  heads) are generated by loops/\code{repeat}; no object or seat is
+  enumerated in the document.
+\end{itemize}
+
+\section{Scene architecture and geometry}
+
+\subsection{Data-driven scene program (no loader)}
+
+The stadium is no longer constructed by a scene-specific C++ loader. A generic
+expression engine (\code{src/core/expr/}) and scene-program runner
+(\code{src/world/scenes/program/}) interpret the
+\code{sceneConfiguration.program} block of any document that supplies one;
+\code{SceneLoaderFactory} routes such documents to \code{SceneProgramScene}
+before consulting legacy scene types. The program contains:
+\begin{itemize}
+\item \code{root} and \code{defaults} (octree lattice, simplifier,
+  painter scale, SDF bias, and the explicit detail/thickness bucket tables
+  that map requested detail to octree leaf sizes);
+\item \code{constants} (dimensions, spacing, seeds, font path, palette
+  tables) and \code{materials} (31 role definitions with source base index,
+  procedural flag and HSV tint);
+\item \code{brushes}: the eight complete composite \code{BrushEntry} graphs
+  (Stadium Seat, Goal Frame, Scoreboard, Roof Support, Advertising Board,
+  Handrail, Floodlight, Bench) decoded through \code{BrushEntryJson} and
+  placed through a generic rigid-transform helper;
+\item \code{functions}: 27 mathematical functions (rounded-rectangle
+  perimeter parameterization, primitive stamp wrappers, seat-run/row/corner
+  emission, pitch line helpers and transforms);
+\item \code{steps}: compact loops and calls that build the pitch, bowl,
+  roof, facade, goals, boards, facilities, gantry, landscape and 900
+  finite-repetition seat runs; and
+\item \code{impostors} and \code{graphicsPolicy}: the shared seat atlas
+  definition (bounds, albedo, seed, 44 sphere-trace steps, 128\,px tiles,
+  15\,m hand-off) and scene presentation gates.
+\end{itemize}
+All position, loop, filter, color, detail and repeat mathematics lives in the
+document. The C++ program module supplies only generic kernels: expressions,
+loop/function execution, the existing CPU SDF primitives/operations,
+composite-graph decoding, text SDFs, octree stamping and generic impostor
+baking. The document is formatted so the top-level metadata/environment stays
+readable while the program is stored as one compact JSON object (roughly
+60\,kB, 402 lines, zero enumerated seats or repeated placements).
+\code{ExpressionValue}, \code{SceneProgram} and \code{SceneProgramScene}
+remain Vulkan-free and are covered by \code{scripts/test_scene_program.sh}
+(176 checks).
+
+\subsection{Coordinate frame and dimensions}
+The pitch is centred at the origin, $X$ along its 105\,m length, $Z$ along
+its 68\,m width and $Y$ up. A 9\,m run-off apron surrounds it. The seating
+bowl is a connected rounded-rectangle ring with straight sides and curved
+corners; the lower and upper tiers follow the same offset contour so corners
+join seamlessly. The outer footprint measures approximately
+$184\times146$\,m and the roof reaches about 28\,m above the plaza. The root
+cube is sized large enough to include the complete stadium, surrounding
+landscape and all flyby camera positions.
+
+\subsection{New reusable signed-distance fields}
+Each new field lives in its own header/source pair under
+\code{src/geometry/sdf/}. All return a signed distance in metres (negative
+inside), use a finite conservative bounding sphere and state explicitly
+whether the field is exact or conservative:
+\begin{itemize}
+\item \code{StadiumBowlDistanceFunction}: extruded rounded-rectangle ring
+  (outer rounded box minus inner rounded box, combined with the vertical
+  half-extent using the standard 2D-to-3D extrusion formula). The 2D rounded
+  box distance is exact; CSG difference and extrusion are conservative
+  1-Lipschitz combinations.
+\item \code{TerracedStandDistanceFunction}: finite stepped stand profile
+  evaluated in the signed offset coordinate $q$ of a rounded-rectangle inner
+  footprint and height $y$. The union of the finite step boxes is exact in
+  the offset/hight cross-section; composition with the 1-Lipschitz offset
+  field preserves a conservative 1-Lipschitz bound and has no periodic
+  continuation outside the finite row count. Rows can start at an elevated
+  concourse datum.
+\item \code{FiniteRepetitionDistanceFunction}: clamps each repeated axis to
+  a finite integer lattice $[0,n-1]$ (never wraps or repeats infinitely),
+  evaluates the child at the nearest cells (including immediate neighbours
+  near cell boundaries so shapes wider than the spacing still produce a
+  conservative union bound), returns positive far outside the array and
+  handles zero-count axes as empty. Bounds enclose every repeated copy.
+\item \code{GoalNetDistanceFunction}: finite rectangular goal-net volume
+  built from the union of uniformly spaced finite cord capsules on the back,
+  two side and top net faces. Lattice indices are clamped to finite counts,
+  cord endpoints are finite, and the returned value is a conservative
+  capsule-grid distance with a finite box-derived bound.
+\item \code{StadiumRoofDistanceFunction}: flat extruded rounded-rectangle
+  ring canopy with conservative extrusion distance and finite bounds.
+  Vertical facade panels reuse \code{StadiumBowlDistanceFunction}; roof
+  trusses/ribs/arch tubes are assembled from the existing
+  \code{CapsuleDistanceFunction}, \code{BoxDistanceFunction} and
+  \code{CappedTorusDistanceFunction} fields.
+\end{itemize}
+Tests verify signs at interior/exterior probes, conservative bounds,
+finite-difference normal directions, empirical Lipschitz ratios on random
+probe lines, determinism and finite-repetition boundary/count semantics.
+
+\subsection{Stadium composition}
+The opacity octree (layer 0) carries the full static stadium:
+\begin{enumerate}
+\item \textbf{Pitch and apron.} Grass slab, run-off apron, full white SDF
+  markings (touchlines, goal lines, halfway line, centre circle and spot,
+  penalty and six-yard boxes, penalty spots/arcs, corner arcs) and two
+  complete goals with composite Goal Frame posts/crossbars/stays and
+  \code{GoalNetDistanceFunction} nets.
+\item \textbf{Connected bowl.} Lower and upper
+  \code{TerracedStandDistanceFunction} rings with concrete finish, filled
+  lower facade/plinth, outer concrete/glass/metal facade bands, concourse
+  parapet, roof canopy and fascia. Aisles are left clear of seats with
+  stair treads, barriers and handrails; dark portal recesses with concrete
+  frames represent vomitories.
+\item \textbf{Seating.} Individual seats are produced by applying the
+  canonical composite Stadium Seat field (wrapped in finite linear
+  repetition along each row/segment) onto the stepped treads of both tiers.
+  The seat layer uses the procedural polymer finish with HSV-tinted home,
+  away/neutral and VIP sections.
+\item \textbf{Hospitality, media and services.} Glass-fronted VIP/press box
+  and hospitality pavilions with metal mullions, roofs, desks and benches;
+  commentary booths; turnstile/gate structures; exterior stairs/elevator
+  towers with doors, railings, utility/service rooms and broadcast/lighting
+  infrastructure; pitch-side advertising boards; two main scoreboards
+  reading \texttt{HOME 0 - 0 AWAY} with a timer panel; ribbon boards and
+  exit/entrance/info signage. Daytime floodlight heads are geometric only.
+\item \textbf{Roof structure.} Composite Roof Supports/columns around the
+  perimeter, radial ribs, purlin rings, fascia, gutter/downpipes, roof
+  walkways/catwalks and railings, and triangular truss bracing.
+\item \textbf{Landscape.} Paving, grass lawns, shrub masses, flower beds and
+  a deterministic set of low-poly-free SDF trees/shrubs placed outside the
+  plaza within the root cube. No global tree layers are adopted.
+\end{enumerate}
+
+\subsection{Document-embedded composite brushes}
+The eight named composite graphs (\code{stadium-seat}, \code{goal-frame},
+\code{scoreboard}, \code{roof-support}, \code{advertising-board},
+\code{handrail}, \code{floodlight}, \code{bench}) live in
+\code{sceneConfiguration.program.brushes} rather than a C++ catalog. Every
+entry sets \code{useComposite=true} and stores a compact recursive graph
+(4--13 primitives and one union/smooth-union operation); \code{BrushEntryJson}
+decodes them, \code{SceneProgram} validates/compiles them, and the program's
+\code{composite} shape applies the generic placed-composite transform through
+the normal \code{CompositeBrushSdf} octree path.
+
+\subsection{Materials}
+The scene maps every role onto existing material-table source layers using
+the procedural MSB brush form and HSV tints: grass (bases 3/63/64,
+Grass\_001/Grass\_003/Grass\_004), white paint/goal/net (base 93,
+Plaster\_001 with desaturating or brightening HSV), concrete (base 12,
+Concrete\_Blocks\_013), paving (base 57, Pavement\_Brick\_001), asphalt
+(base 13, Asphalt\_001), coloured polymer seats (base 41 Terracotta\_Tiles\_002
+for red, base 16 Sapphire\_001 for blue and hue-shifted gold, base 93 white),
+roof composite/metal (base 99, Metal\_Panels\_009), dark steel and blue-tinted
+glass panels (base 19, Sci-fi\_Armor\_001 with dark-steel or hue-shifted
+glass HSV), LED panels/scoreboards (base 94, Sci-fi\_Floor\_002), bark
+(base 29, Bark\_006) and painted railings (base 16 Sapphire\_001 hue-shifted
+yellow or Metal\_Panels\_009 as appropriate). The material block in the
+\code{.vkscene} document and the animation recipe records the role mapping;
+the shaders continue to use the existing triplanar/procedural/HSV path and
+the existing source-material properties.
+
+\section{Impostor design and hand-off}
+
+A reusable CPU baker \code{bakeSdfModelImpostorAtlas} in
+\code{src/world/layers/SdfModelImpostor} orthographically sphere-traces any
+\code{SignedDistanceFunction} (including a \code{CompositeBrushSdf}) into
+the existing fixed atlas layout: 12 yaw columns (30$^\circ$ steps)
+$\times$ 4 pitch rows (6$^\circ$, 22$^\circ$, 42$^\circ$, 90$^\circ$),
+256\,px color tiles with premultiplied alpha and full 12-level mip chain,
+plus the 128\,px shading atlas storing octahedral model-space normals, zero
+foliage mask for solid models and baked AO. Normals are computed from the
+SDF gradient; no triangle rasterization or tree-specific baker is involved.
+
+The seat layer is declared by name in the scene document
+(\code{"Seats"}, renderer \code{solid}, role \code{seating}, stable layer id
+25). \code{SceneProgramScene} resolves the named layer through
+\code{setSceneLayers}, bakes the shared seat atlas once from the program's
+impostor definition, emits one \code{LayerImpostorInstance} per seat from the
+\code{repeat} step (position, yaw, scale, \code{sway=0}, section tint) and
+returns a \code{LayerImpostorBinding}. \code{impostorDistance} is authored as
+15\,m in the program to pair the real finite-repetition seat SDF near the
+stands with the shared atlas across the flyby distance. During rendering the existing \code{TreeImpostorRenderer} uploads
+the single shared atlas, \code{MyApp::updateTreeRealLayer()} performs the
+unchanged near/far gate with hysteresis, and both Render and Impostor gates
+remain independently editable. Counts of real SDF seats, impostor
+instances, atlases, atlas bytes, octree nodes, GPU cost and frame time are
+recorded in the results section.
+
+\section{Environment, scene document and camera}
+
+The built-in document \fpath{assets/scenes/football-stadium.vkscene}
+declares \code{sceneType="football-stadium"}, display name
+\textbf{Football Stadium}, a static camera pose, authored daylight
+directional/point lights, extra layer declarations, scene configuration and
+a spring-day \code{initialEnvironment} block. The live scene path applies document
+\code{initialEnvironment} blocks (season Spring, Partly Cloudy afternoon
+preset, clear blue sky gradient, soft three-tier clouds, gentle wind) before
+capturing the scene's independent \code{SceneEnvironment}; the same recipe is
+stored in the \code{.vkanim} sceneRecipe (which also points to the canonical
+\code{.vkscene}) so a clean project carries configuration, seed, materials,
+environment and dependency versions without generated state. The scene
+program's \code{graphicsPolicy} disables the generic grass/vegetation
+scatterer, droplets and wind-debug overlays, the true-displacement shell and
+the legacy tessellation height-map shell; the latter is essential because
+Concrete\_Blocks\_013's assigned 32\,m legacy height scale otherwise pushes
+thin concrete plinths, gate stairs and facade skirts out of existence in
+Maximum mode, showing sky-coloured holes. Maximum shadows, reflections,
+refractions, GI, clouds and live procedural shading remain enabled. The
+saved flyby sequence clears the default 2D branding overlay layers so the
+cyan logo/banner cloud is not composited over the stadium.
+
+The flyby is one sequence, \textbf{Spring Stadium Flyby}, 4.0\,s at 30\,FPS
+(120 frames). \code{camera.position} and \code{camera.target} use
+Catmull-Rom keys with look-at enabled, an explicit FOV track (moderately
+wide, approximately 47--56$^\circ$) and a subtle roll track. The camera path
+starts elevated outside the bowl, sweeps past a corner and the roof
+structure, accelerates smoothly along a long side while keeping the pitch
+and stands in frame, and finishes on an elevated three-quarter reveal. All
+path samples are verified to stay outside the solid SDFs.
+
+\section{Testing and acceptance procedure}
+
+The acceptance suite contains:
+\begin{enumerate}
+\item CPU SDF tests for bowl/stands/finite repetition/goal net/roof:
+  signs, conservative bounds, finite repetition count/boundary behaviour
+  (including zero counts and no wrap-around), net cord/gap signs, numerical
+  normal direction, Lipschitz finite-difference bound, determinism.
+\item CPU composite tests for all eight document-embedded brushes
+  (\code{scripts/test_football_stadium_sdf.sh}, 168 checks): decoding from
+  \code{sceneConfiguration.program.brushes} through \code{BrushEntryJson},
+  validation, slot/depth budgets, compilation, CPU evaluation, binary
+  serializer round-trip and JSON round-trip.
+\item CPU expression/program tests (\code{scripts/test_scene_program.sh},
+  176 checks): value/vector/array/record semantics, math/hash parity, bounded
+  loops/functions/recursion errors, all supported shapes, composite decoding,
+  repeat/impostor frame math, layer reset semantics and deterministic rebuilds.
+\item CPU scene-program integration tests
+  (\code{scripts/test_football_stadium_scene.sh}, 50 checks): built-in
+  document/registry contract, embedded program structure and graphics policy,
+  non-empty generated octrees, root budget and no empty declared roots,
+  camera/material/layer/impostor binding checks, 6,620 seat instances, seat
+  atlas validity/mip chain/normal mask, and deterministic re-generation.
+\item Headless Maximum-quality render acceptance:
+  preview still(s) for inspection, then full 4\,s render where hardware
+  permits; \code{ffprobe} verification of H.264, 1920$\times$1080, 30/1\,FPS,
+  120 frames and 4.0\,s duration; frame inspection; validation-clean log
+  scan; saved \code{.vkanim} inspection confirming recipe contents and
+  absence of forbidden generated-state keys.
+\end{enumerate}
+
+\section{Implementation and measured results}
+
+\subsection{Implemented modules}
+
+\begin{longtable}{@{}L{5.1cm}L{10.1cm}@{}}
+\toprule
+File / module & Implemented responsibility \\
+\midrule
+\endfirsthead
+\toprule
+File / module & Implemented responsibility \\
+\midrule
+\endhead
+\fpath{src/geometry/sdf/primitives/StadiumBowlDistanceFunction.*},
+\fpath{TerracedStandDistanceFunction.*},
+\fpath{GoalNetDistanceFunction.*},
+\fpath{StadiumRoofDistanceFunction.*} &
+Reusable extended-field primitives with finite conservative bounds, exact
+rounded-box/step definitions and conservative CSG/extrusion/grid combinations;
+negative inside, positive outside, documented Lipschitz validity. \\
+\fpath{src/geometry/sdf/operations/FiniteRepetitionDistanceFunction.*} &
+Finite clamped lattice repetition (no infinite/wrap continuation) with
+neighbour-cell union checking and enclosing bounds. \\
+\fpath{src/core/expr/ExpressionValue.*},
+\fpath{Expression.*}, \fpath{ExpressionEvaluator.*}, \fpath{ExpressionLimits.*},
+\fpath{detail/ExpressionAst.hpp} &
+Vulkan-free bounded expression language: numbers/bools/strings/vectors,
+arrays/records, arithmetic/comparison/logical/ternary, indexing/swizzles,
+math/vector/hash/noise/quaternion builtins, lexical scopes, call budget and
+AST compile cache. \\
+\fpath{src/world/scenes/program/SceneProgram.*},
+\fpath{SceneProgramScene.*}, \fpath{detail/SceneProgramData.hpp} &
+Generic data-driven scene-program parser/validator/runner: root reset,
+detail/thickness buckets, constants, materials, BrushEntry JSON brushes,
+functions/loops/conditionals, stamps/repeat/emitInstances, shape kernels,
+named-layer routing, impostor atlas baking and binding, graphicsPolicy access,
+structured errors and concise per-layer summary logging. No stadium-specific
+C++ branch exists. \\
+\fpath{src/world/layers/SdfModelImpostor.*} &
+Generic CPU SDF-model impostor baker (\code{bakeSdfModelImpostorAtlas}):
+orthographic sphere tracing of arbitrary SDF/composite models into the
+existing 12$\times$4 colour/mip and normal/AO atlas layout, solid-only mask. \\
+\fpath{assets/scenes/football-stadium.vkscene} &
+Built-in scene document \emph{and full scene program}: compact expression
+math, 36 constants, 31 material roles, 8 composite brush graphs, 27 functions,
+loops/repeat steps, seat impostor definition, presentation policy and
+spring-day environment. Presented through \code{SceneTypeRegistry} and
+routed to the generic \code{SceneProgramScene}. \\
+\fpath{src/world/scenes/SceneInitialEnvironmentApplicator.*} &
+Generic weather-first then explicit-block \code{initialEnvironment} applicator
+(sky, clouds including per-tier base/top heights and raymarch/light steps,
+atmosphere/fog, wind, sun, lights, snow). Used by live scene tabs and the
+animation recipe host. \\
+\fpath{src/app/MyApp.cpp/.hpp} &
+\code{VULKAN_ANIMATION_AUTOTEST=football_stadium} project builder/offline
+render trigger; \code{VULKAN_FOOTBALL_STADIUM_SCENE}/\code{VULKAN_GENERATE_SCENE}
+startup selectors; authored environment application/capture; procedural base
+warming from program declarations; generic document `graphicsPolicy`
+application (keeps live procedural shading and Maximum gates while suppressing
+the interactive wind debug overlay, droplets, generic grass scatterer,
+true-displacement and legacy tessellation shells unless explicit env overrides
+request them); split solid traversal/shading queue submissions so each 1080p
+Maximum GPU job stays below the amdgpu watchdog; skips empty offline particle
+sync submissions when particle effects are disabled; aligns the project simulation
+weather block with the authored spring/daylight selection so weather-selection
+tracks never re-enable spring residual snow after \code{hostReset()}. \\
+\fpath{src/app/controllers/AnimationAppSceneHost.cpp} &
+Weather-first recipe reset then explicit blocks including cloud altitude/step
+fields; numeric-string dynamic layer ids and idempotent add-by-name; recipe
+dynamic layer declarations serialized in \code{.vkanim}. \\
+\fpath{src/app/controllers/AnimationStudioController.cpp} &
+Offline render settings override clears \code{windRaymarchEnabled} so the
+interactive wind-velocity debug overlay never contaminates exported frames. \\
+\fpath{src/render/offline/OfflineFrameCapture.cpp} &
+\code{vmaInvalidateAllocation()} before CPU readback of non-coherent staging
+memory. \\
+\fpath{shaders/includes/octree/RaymarchShadeBody.glsl} &
+Brush HSV tint condition matches \code{SolidSurface.glsl} (neutral is
+$(0,0.5,0.5)$), so hue-zero saturation/value tints on concrete, grass, white
+paint and metal are applied on the octree path. \\
+\fpath{tests/football_stadium_sdf_test.cpp},
+\fpath{tests/football_stadium_scene_test.cpp},
+\fpath{tests/scene_program_test.cpp},
+\fpath{scripts/test_football_stadium_sdf.sh},
+\fpath{scripts/test_football_stadium_scene.sh},
+\fpath{scripts/test_scene_program.sh} &
+Standalone CPU acceptance tests and runners (168 + 50 + 176 checks); logs
+written under \fpath{logs/football-stadium/} and \
+\fpath{logs/scene-program/}. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Document brushes and impostor implementation details}
+
+The eight document-embedded brush entries are compact recursive graphs: Stadium Seat (4 box
+primitives, one smooth-union operation, 0.4\,m thick masses for the 0.37\,m seat
+layer leaves), Goal Frame (13 capsules, one union), Scoreboard (5 boxes, one
+union), Roof Support (7 primitives, one union), Advertising Board (5 boxes, one
+union), Handrail (5 capsules, one union), Floodlight (12 primitives, one union)
+and Bench (7 boxes, one union). Every entry validates and compiles below the
+256-slot / 64-depth budgets, evaluates through \code{CompositeBrushEvaluator},
+round-trips through \code{serializeCompositeBrush} and \code{BrushEntryJson},
+and supports a placed copy whose rigid transform/scale is baked into its
+primitives. The scene program reuses these document records for every
+placement rather than stamping thousands of primitive graphs.
+
+The generic impostor baker orthographically sphere-traces each of the 12 yaw
+views (30$^\circ$ columns) $\times$ 4 pitch rows (6, 22, 42, 90$^\circ$).
+Each view is baked at 128 samples and resampled into the fixed 256\,px
+premultiplied colour tile, followed by the complete mip chain; the 128\,px
+shading tile stores octahedral model-space SDF-gradient normals and baked AO
+with zero foliage coverage mask. The seat layer produces 6,620
+\code{LayerImpostorInstance} records with section tints (red/blue/white/gold)
+and one shared \code{LayerImpostorAtlas}; total atlas storage is
+19,922,944 bytes (16,777,216 bytes colour+mips + 3,145,728 bytes normal/AO).
+\code{SceneProgramScene} attaches it through
+\code{SceneLoaderCallback::layerImpostors()} at the resolved named-layer index
+(positional index 3 in the running app for stable layer id 25) with the
+program's \code{impostorDistance = 15\,m}. The existing layer
+Render/Impostor gates, \code{TreeImpostorRenderer} upload and near/far
+hand-off are unchanged; no parallel impostor renderer exists.
+
+\subsection{Geometry and materials as built}
+
+The 105$\times$68\,m pitch is centred on the origin with a 9\,m run-off.
+The complete bowl is a connected rounded-rectangle contour: 8 lower rows
+(0.95\,m treads, 0.45\,m risers) and 12 upper rows (0.95\,m treads, 0.62\,m
+risers) beginning at a 6\,m concourse, surrounded by plinth/concourse rings,
+parapet, concrete/glass/metal facade bands, a rounded canopy at 23.5\,m with
+inner compression ring, purlins, outer fascia, gutter, walkway, 28 radial ribs,
+16 diagonal trusses, 28 facade mullions, horizontal bands, downpipes, 16
+composite roof supports and roof/concourse composite handrails. The \code{Seats}
+layer emits 6,620 individual seats by finite repetition of the canonical
+composite along row/segment runs with aisle gaps and four connected curved
+corner runs; finish sections are home red, away blue, neutral white and VIP
+gold. The opaque layer also contains the SDF pitch markings, two goals with
+composite frames and finite capsule-grid nets, 36 pitch-side advertising
+boards, two team dugouts with benches, the glass VIP/press pavilion with press
+desks/commentary booths, the hospitality lounge, two glass elevator towers,
+four cardinal gates with exterior stairs, portal frames, closed doors,
+turnstiles and signage text, an info sign, two main scoreboards with SDF text
+\texttt{HOME 0 - 0 AWAY} and \texttt{00:00}, ribbon LED boards, eight
+vomitories with concrete frames, four geometric daytime floodlight towers,
+six service/utility room blocks with doors/vents, the roof broadcast gantry,
+12 deterministic SDF trees, 24 surviving shrubs, eight raised flower beds
+whose ten SDF flower heads per bed are generated by a nested loop, and paved
+approach paths. No people or crowd impostors are generated.
+
+Renderable roots are reset to a single 380\,m cube with minimum
+$(-190,-160,-190)$; the two non-empty roots are opaque (layer 0) and the
+named \code{Seats} layer (id 25). Every other layer is explicitly cleared to
+an empty root before stamping so it never enters the raymarch table. Surface
+roles reuse the existing source table and procedural generator via the MSB
+brush form plus HSV tints (grass bases 3/63/64, concrete/paving 12/57,
+asphalt 13, seat polymer 16/41/93, roof metal 99, dark steel/blue-tinted glass
+19, LED 94, white paint/goal/net 93, bark 29, painted railings 16 with hue
+shift). The document materials block mirrors this role table. The live
+procedural shading variant is selected at runtime (\code{trace=flat
+shade=procedural}) after warming all referenced bases before the content
+build; \code{VULKAN_SCENE_LOADED_MATERIALS} switches program materials to loaded
+textures for A/B diagnosis.
+
+\subsection{Environment and animation project}
+
+The authored document environment sets Partly Cloudy afternoon weather, spring
+season, a blue horizon/zenith sky gradient, three cloud tiers (low 600\,m /
+240\,m thick, mid 1600\,m / 500\,m, high 3200\,m / 700\,m; coverage
+0.58/0.48/0.38; 24 raymarch steps, 5 light steps), light atmosphere, wind and
+sun, and disables snow explicitly. The live tab applies this through
+\code{SceneInitialEnvironmentApplicator} in weather-first then explicit-block
+order; the offline animation host applies the same recipe through
+\code{hostReset()}. The document program's \code{graphicsPolicy} is applied
+generically and keeps the Maximum preset's SDF shadows, reflections,
+refractions, diffuse GI, clouds, live procedural shading and other gates,
+while disabling the interactive wind debug overlay, droplets/wind particles,
+the generic raymarch grass scatterer (the scene carries its own deterministic
+SDF vegetation), the full-scene material displacement shell and the legacy
+tessellation height-map shell unless the corresponding explicit env overrides
+request them; the offline render helper also forces
+\code{windRaymarchEnabled=false}. Disabling tessellation removes the sky-blue
+holes in Maximum concrete surfaces caused by Concrete\_Blocks\_013's 32\,m
+legacy height scale, leaving the authored SDF geometry intact. All other
+Maximum quality gates remain active and the procedural shading path is
+selected and verified in the run log.
+
+\code{VULKAN_ANIMATION_AUTOTEST=football_stadium} requests the registered
+\code{football-stadium} scene through \code{SceneManager}, waits for scene
+content, raymarch-table publish and procedural pipeline readiness, builds the
+single project \textbf{Football Stadium --- Spring Flyby} with one sequence
+\textbf{Spring Stadium Flyby} (4.0\,s, 30/1\,FPS, 120 frames, 1920$\times$1080,
+MP4 H.264, CRF 18, audio disabled, \code{Custom} quality with every override
+sentinel at $-1$), copies the full built-in document recipe (configuration,
+seed, materials, environment, procedural seeds, dependency versions,
+required features and the \code{Seats} dynamic-layer declaration with both
+string and numeric ids) into \code{sceneRecipe}, sets
+\code{scene.path="assets/scenes/football-stadium.vkscene"} and its
+\code{sourceScene} mirror, clears default branding overlay layers for a clean
+scene-only export, saves \fpath{assets/animations/football_stadium_spring_flyby.vkanim},
+starts the existing offline renderer and exits cleanly. Camera tracks: \code{camera.position} and
+\code{camera.target} Catmull-Rom keys at times 0, 0.8, 1.3, 1.8, 2.3, 2.8,
+3.4 and 4.0\,s (elevated establishing aerial; corner/roof approach over
+0.8--1.8\,s; rapid smooth long-side flyby over 1.8--2.8\,s; elevated final
+three-quarter reveal over 2.8--4.0\,s), \code{camera.fov} keys 55/52/48/47/50/53$^\circ$,
+subtle \code{camera.roll} keys, look-at target enabled. Spring environment
+tracks re-assert season Spring, Afternoon, Partly Cloudy, sun azimuth 225$^\circ$
+and elevation 35$^\circ$, sky colours/warmth, three-tier cloud coverage and
+exposure, cloud time scale 0.45$\rightarrow$0.62 and wind speed
+0.55$\rightarrow$0.70$\rightarrow$0.62. The camera path stays outside all
+solid geometry (minimum height 28\,m above the plaza and outside or above the
+roof/bowl envelope; all positions lie inside the 380\,m root cube).
+
+\subsection{CPU test results}
+
+\begin{longtable}{@{}L{5.4cm}L{2.0cm}L{7.8cm}@{}}
+\toprule
+Test runner & Checks & Result \\
+\midrule
+\endfirsthead
+\toprule
+Test runner & Checks & Result \\
+\midrule
+\endhead
+\fpath{scripts/test_football_stadium_sdf.sh} & 168 & 0 failures: bowl/stand/
+finite-repetition/goal-net/roof signs, finite conservative bounds,
+neighbour/count/wrap/boundary semantics, net cord/gap signs, finite-difference
+normals and Lipschitz ratios, determinism; eight document-embedded brush
+entries decode from \code{sceneConfiguration.program.brushes}, validate,
+compile within slot/depth budgets, evaluate and round-trip through the binary
+serializer and \code{BrushEntryJson}; generic impostor atlas layout, mip
+chain, solid mask and determinism. \\
+\fpath{scripts/test_football_stadium_scene.sh} & 50 & 0 failures: document
+presentation/config/environment and embedded program contract, program
+graphics policy, named id-25 Seats declaration, opaque/Seats octree
+population, unused-layer clearing, 7,340,032-node budget, one 6,620-instance
+impostor binding at layer index 3 with valid 3072$\times$1024 colour atlas,
+1536$\times$512 normal atlas, mip chain, finite tints, 15\,m hand-off and
+deterministic second build (identical node counts, instances and normal
+atlas). \\
+\fpath{scripts/test_scene_program.sh} & 176 & 0 failures: expression
+parsing/evaluation, vectors/records/arrays, bounded loops/functions/errors,
+hash/noise parity, all program shapes, composite brushes, document
+integration, repeat/impostor frame math, layer reset and determinism. \\
+\fpath{scripts/test_scene_documents.sh} & 299 & 0 failures across all 23 built-in
+\fpath{assets/scenes/*.vkscene} documents including \code{football-stadium}. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Headless Maximum-quality render measurements}
+
+All measurements below were produced by the agent verification command:
+\begin{lstlisting}
+make -j8 debug
+cd bin && VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 \
+  VULKAN_GRAPHICS_QUALITY=maximum \
+  VULKAN_ANIMATION_AUTOTEST=football_stadium \
+  VULKAN_ANIMATION_OUTPUT=<abs>/logs/football-stadium/final ./app
+\end{lstlisting}
+using the debug build (\code{-O0 -g -DDEBUG}) on the RADV Vulkan 1.4 device
+(Radeon 680M class integrated GPU, 1024$\times$1024$\times$156-layer texture
+arrays), with live procedural materials, Maximum shadows/reflections/refractions/
+GI/clouds and explicit cloud/vegetation/display policy described above.
+
+\begin{longtable}{@{}L{6.4cm}L{8.8cm}@{}}
+\toprule
+Measurement & Measured value \\
+\midrule
+\endfirsthead
+\toprule
+Measurement & Measured value \\
+\midrule
+\endhead
+Octree nodes, opaque layer 0 & 1,492,842 \\
+Octree nodes, named Seats layer 25 & 222,074 \\
+Total raymarch-table nodes / budget & 1,714,916 / 7,340,032 (23.4\%); 2 non-empty roots out of 32 \\
+Max octree depth & 13; solid children 488,842, empty children 790,524, infinite-corner nodes 0 \\
+Program build wall time (debug build, background content build) & 117.11\,s including expression/program evaluation, SDF stamping and CPU impostor bake; table build 4,416.85\,ms \\
+Node gather / GPU upload & 157.005\,MB gathered; upload 322.66\,ms (revision 1, 2 roots, 1 pool entry) \\
+Real SDF seats / impostor instances / atlases & 6,620 real-SDF seat placements / 6,620 impostor instances / 1 shared atlas \\
+Seat atlas memory / hand-off & 19,922,944 bytes; \code{impostorDistance = 15\,m} \\
+VRAM device-local reporting (before scene load) & 5,760 / 9,596 MB \\
+Procedural material path & \code{trace=flat shade=procedural} (14 source bases warmed/generated: 3, 6, 12, 13, 16, 19, 29, 41, 57, 63, 64, 93, 94, 99) \\
+Offline render command & command above (\(\rightarrow\) \code{logs/football-stadium/final}) \\
+Offline render result & \code{encoded=120 submitted=120 skipped=0 failed=0}; image sequence complete in 589.99\,s; MP4 encoding complete (\code{status="MP4 encoding complete (image sequence removed)"}); total process wall time 13\,min\,48.7\,s including load/startup \\
+Encoded output stream & H.264 High profile, yuv420p, 1920$\times$1080, 30/1\,FPS, 120 frames, duration 4.000\,s; container duration 4.000\,s; 10,030,028 bytes; 20,060,056\,bit/s; no audio stream \\
+GPU/frame cost measurement & image sequence 589.99\,s for 120 frames (4.92\,s/frame throughput with the 3-slot capture ring); per-frame progress \code{lastReadback} 8.8--15.5\,s (mean 12.51\,s including ring queue wait), CPU \code{lastRender} 4--7\,ms, encoder mean 0.71\,s / max 1.09\,s; split solid traversal/shading submissions keep each GPU job below the 10\,s watchdog \\
+Validation / device-loss scan & 0 \code{Validation Error} / VUID / \code{VK_ERROR_DEVICE_LOST} / amdgpu-reset entries; 0 warning lines; clean shutdown and resource cleanup \\
+\bottomrule
+\end{longtable}
+
+\subsection{Project and frame inspection}
+
+The saved project \fpath{football_stadium_spring_flyby.vkanim} was parsed and
+checked for: format \code{vulkan-animation} / version 2; project name
+\textbf{Football Stadium --- Spring Flyby}; one sequence \textbf{Spring Stadium
+Flyby}; frame rate 30/1; duration 4.0; render settings MP4 H.264
+1920$\times$1080, audio disabled, \code{Custom} quality, all overrides $-1$,
+frame range all frames and no resume; tracks for \code{camera.position},
+\code{camera.target}, \code{camera.fov}, \code{camera.roll} and the spring
+environment; \code{sceneRecipe.sceneType="football-stadium"} with full
+configuration, seed \code{20261221}, material roles, environment blocks,
+dependency versions and the \code{Seats} layer declaration; and absence of
+octree nodes, topology, SDF arrays, GPU buffers or caches in the recipe.
+All 51 checks in \fpath{logs/football-stadium/final/acceptance_checks.txt} pass: the 216,758-byte project has \code{scene.path=assets/scenes/football-stadium.vkscene}, matching \code{sourceScene}, 0 overlay layers, 18 animation tracks and no forbidden generated-state keys.
+
+Extracted frames at 0, 30, 60, 90 and 119 were inspected under
+\fpath{logs/football-stadium/final/frames/}: establishing and final views show
+the complete connected bowl, red/blue/white/gold seating sections, roof/truss
+ring, goals/pitch markings, facade/gates/scoreboards, SDF landscaping, blue
+sky with the low soft cloud band and clean shadowed spring daylight;
+approach/long-side frames pass smoothly over the roof and facade without
+clipping or solid penetration. The cyan branding-overlay cloud is absent and
+the concrete facade/plinth/gate stairs are intact (the earlier
+tessellation-driven sky holes are gone).
+
+\subsection{Acceptance summary and honest constraints}
+
+\begin{itemize}
+\item All requested geometry, four reusable stadium fields plus finite
+  repetition, eight reusable composite brushes, the generic SDF impostor baker,
+  the named Seats impostor binding, independent environment, v2 recipe project,
+  camera/environment animation tracks and clean autotest mode are implemented
+  and exercised through the existing octree/SDF raymarch and offline Animation
+  Studio paths.
+\item Material look uses the existing procedural generator/texture tables with
+  HSV tints; no bespoke renderer, external stadium mesh, people or crowd
+  impostor is present. The scene's full-scene material displacement
+  and legacy tessellation shells plus the generic raymarch grass scatterer are
+  intentionally disabled by the document's \code{graphicsPolicy} so the live
+  procedural shading path, SDF shadows/reflections/refractions/GI/clouds and
+  explicit SDF landscaping run reliably on the integrated GPU; explicit
+  \code{VULKAN_DISPLACEMENT} / \code{VULKAN_TESSELLATION} overrides still
+  force those shells for diagnostics. The offline solid pass is split into
+  traversal and shading queue submissions so each Maximum 1080p GPU job stays
+  below the 10\,s amdgpu non-compute watchdog, and disabled particle effects
+  skip their per-frame synchronous submission.
+\item The cloud deck is authored lower than the engine default (600\,m base,
+  24 raymarch steps) so the soft clouds are visible in the stadium flyby's
+  shallow sky band. The generic SDF impostor baker is solid-only (zero foliage
+  mask) and uses the fixed 12$\times$4 atlas ABI; it is intended for arbitrary
+  rigid SDF models such as seats and repeated props, not alpha-cutout foliage.
+\item CPU tests are deterministic and pass with zero validation errors; the
+  headless Maximum run used the existing offline renderer/FFmpeg encoder and
+  exited cleanly with 120 encoded frames. Full logs, CPU test logs, preview
+  captures, extracted frames and ffprobe evidence are stored under
+  \fpath{logs/football-stadium/}; final deliverables are exported as
+  \fpath{assets/animations/football_stadium_spring_flyby.vkanim} and
+  \fpath{output/animations/football_stadium_spring_flyby.mp4}.
+\end{itemize}
+
+\end{document}

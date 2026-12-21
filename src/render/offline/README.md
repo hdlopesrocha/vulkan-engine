@@ -20,3 +20,7 @@ stubs otherwise.
 | `RenderManifest.hpp/.cpp` | JSON render manifest with exact identity hashes, per-frame status/timestamps/timings and atomic save/load for resume and deterministic frame-cache reuse. |
 | `Mp4Encoder.hpp/.cpp` | Optional FFmpeg libav H.264/H.265 + AAC MP4 encoder (two-stage `encodeImageFiles` accepting completed PNG RGBA8 or offline half-float EXR frames, with `encodePngFiles` retained as an alias, plus streaming frame API), BT.709 YUV420p, CRF/bitrate, cancellation and error reporting. |
 | `AudioClipDecoder.hpp/.cpp` | Optional FFmpeg audio decode to stereo 48 kHz float PCM and waveform peak extraction; stub reports FFmpeg unavailable. |
+
+
+### Readback memory coherence
+- `OfflineFrameCapture::pollCompleted()` calls `vmaInvalidateAllocation()` on the mapped staging allocation before CPU pixel readback so VMA allocations without `HOST_COHERENT` return the GPU-written frame bytes reliably on all devices.

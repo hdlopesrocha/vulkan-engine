@@ -8,6 +8,7 @@ over exported animation frames.
 
 ```text
 assets/
+├── animations/  # tracked `.vkanim` Animation Studio projects (reference assets/scenes)
 ├── branding/    # project logo artwork (README/social + Animation Studio overlay)
 ├── fonts/       # ImGui fonts (fa-solid-900.ttf, Rajdhani Medium/SemiBold)
 ├── models/      # optional meshes (bunny.obj is not committed)
@@ -18,14 +19,15 @@ assets/
 └── videos/      # converted base/extra clips and ignored raw/ masters
 ```
 
-The build stages `models/`, `fonts/`, `osm/`, `svg/`, `textures/`, `scenes/`
-and `branding/` into `bin/assets/`. Converted videos are staged by `videos-stage` into
+The build stages `models/`, `fonts/`, `osm/`, `svg/`, `textures/`, `scenes/`,
+`branding/` and `animations/` into `bin/assets/`. Converted videos are staged by `videos-stage` into
 `bin/assets/videos/{base,extra}`; the ignored `videos/raw/` masters are never
 copied. `branding/logo.png` is referenced at runtime by the Animation Studio
 default overlay layer.
 
 Each subdirectory has its own README with loading/staging details:
-[`branding/`](branding/README.md), [`textures/`](textures/README.md),
+[`animations/`](animations/README.md), [`branding/`](branding/README.md),
+[`textures/`](textures/README.md),
 [`osm/`](osm/README.md), [`scenes/`](scenes/README.md),
 [`svg/`](svg/README.md), [`fonts/`](fonts/README.md),
 [`videos/`](videos/README.md).

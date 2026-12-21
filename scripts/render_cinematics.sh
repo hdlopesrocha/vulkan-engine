@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Final 4 s / 30 FPS / 1280x720 Maximum-quality cinematic renders and
 # acceptance checks for:
-#   - brick_text         -> logs/brick-text-cinematic/render + output/animations/brick_text_v050.{mp4,vkanim}
-#   - procedural_biomes  -> logs/procedural-biomes/render      + output/animations/procedural_biomes.{mp4,vkanim}
+#   - brick_text         -> logs/brick-text-cinematic/render + output/animations/brick_text_v050.mp4 + assets/animations/brick_text_v050.vkanim
+#   - procedural_biomes  -> logs/procedural-biomes/render      + output/animations/procedural_biomes.mp4 + assets/animations/procedural_biomes.vkanim
 #
 # The app is run headlessly with Maximum graphics quality and its output is
 # logged under each task's logs/<task>/render/run.log. After rendering the
@@ -80,8 +80,13 @@ render_one() {
     fi
 
     local mp4="$out/$video"
-    if [ ! -s "$mp4" ] || [ ! -s "$out/$project" ]; then
-        echo "missing render outputs in $out" >&2
+    local project_path="$ROOT/assets/animations/$project"
+    mkdir -p "$ROOT/assets/animations"
+    if [ ! -s "$project_path" ] && [ -s "$out/$project" ]; then
+        cp -f "$out/$project" "$project_path"
+    fi
+    if [ ! -s "$mp4" ] || [ ! -s "$project_path" ]; then
+        echo "missing render outputs in $out or $project_path" >&2
         ls -la "$out" >&2
         exit 1
     fi
@@ -110,8 +115,7 @@ render_one() {
 
     mkdir -p "$ROOT/output/animations"
     cp -f "$mp4" "$ROOT/output/animations/$video"
-    cp -f "$out/$project" "$ROOT/output/animations/$project"
-    echo "exported output/animations/$video and $project"
+    echo "exported output/animations/$video and assets/animations/$project"
 }
 
 render_one brick_text brick-text-cinematic brick_text_v050.mp4 brick_text_v050.vkanim

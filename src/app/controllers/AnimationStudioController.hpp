@@ -105,6 +105,10 @@ public:
     bool saveProject(const std::string& path, std::string* error);
     bool loadProject(const std::string& path, std::string* error);
     void newProject();
+    // Resolves the project's canonical `.vkscene` scene reference and asks
+    // the SceneManager to load it when it differs from the active scene.
+    std::string resolvedProjectScenePath(std::string* error = nullptr) const;
+    bool requestProjectSceneLoad(std::string* error = nullptr);
 
     // Property/keyframe helpers used by the UI.
     bool currentPropertyValue(const std::string& propertyId, AnimationValue& out) const;

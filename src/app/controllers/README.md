@@ -53,3 +53,9 @@ Application-level controllers and CPU helpers composed by `MyApp`.
 | `SingleInstanceLock.hpp` | Cross-process guard that allows only one application instance at a time. |
 | `VegetationSampler.cpp` | Same placement rule as grass::kDensity (area-weighted slots), scaled up |
 | `VegetationSampler.hpp` | One immutable bucket payload, shared between the published snapshot and the |
+
+### Football stadium / offline environment notes
+- Generic data-driven scene `graphicsPolicy` (`droplets`, `windParticles`, `windRaymarch`, `vegetation`, `grassMode`, `displacement`, `tessellation`) and the `VULKAN_TESSELLATION=0|1` override are applied by `MyApp` on scene activation after the headless preset; controllers only apply per-sequence render overrides. `proceduralMaterialBases` warming and `VULKAN_SCENE_LOADED_MATERIALS` live in `MyApp::prepareLoadOptions()`/`SceneProgramScene`.
+- `AnimationStudioController::applyRenderSettingsOverrides()` disables `windRaymarchEnabled` for all offline renders and honors scene-authored cloud raymarch/light step settings when no explicit override is set.
+- Autotest/cinematic projects are saved under `assets/animations/` by default (`VULKAN_ANIMATION_PROJECT_OUTPUT` overrides), with `scene.path`/`sceneRecipe.sceneConfiguration.sourceScene` pointing at `assets/scenes/<scene>.vkscene`; MP4s/manifests remain under `VULKAN_ANIMATION_OUTPUT` (`output/animations`).
+- `AnimationAppSceneHost::hostReset()` applies weather first and then explicit `initialEnvironment` blocks (including cloud `raymarchSteps`/`lightSteps`), and resolves dynamic layer ids given as numeric strings while adding by name idempotently. The Football Stadium flyby project clears its `overlayLayers` (no default branding overlay cloud; authored sky/atmosphere/clouds remain).

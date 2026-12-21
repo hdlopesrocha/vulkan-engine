@@ -2013,6 +2013,9 @@ public:
                    std::getenv("VULKAN_BLEND_TEST") != nullptr) {
             settings.displacementEnabled = true;
         }
+        if (const char* env = std::getenv("VULKAN_TESSELLATION")) {
+            settings.tessellationEnabled = env[0] != '0';
+        }
         // The dedicated SDF Materials test scene always exercises live 3D SDF
         // geometry unless displacement is explicitly disabled.
         if (std::getenv("VULKAN_SDF_MATERIALS_TEST") != nullptr ||
@@ -2894,6 +2897,10 @@ public:
                 options.testMaterialBrushes = testMaterialBrushes_;
                 sceneManager_->requestGenerate(scene::kSurfaceMappingTestType,
                                                options);
+            } else if (kind == "football-stadium" ||
+                       kind == "footballstadium" ||
+                       kind == "football_stadium") {
+                sceneManager_->requestGenerate(scene::kFootballStadiumType, {});
             }
             std::cout << "[MyApp] headless scene generation requested: "
                       << kind << std::endl;
@@ -3634,6 +3641,9 @@ public:
         } else if (std::getenv("VULKAN_WALL_DESTRUCTION_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kWallDestructionType, {});
             std::cout << "[MyApp::setup] Wall Destruction scene selected\n";
+        } else if (std::getenv("VULKAN_FOOTBALL_STADIUM_SCENE") != nullptr) {
+            sceneManager_->requestGenerate(scene::kFootballStadiumType, {});
+            std::cout << "[MyApp::setup] Football Stadium scene selected\n";
         } else if (std::getenv("VULKAN_SDF_MATERIALS_TEST") != nullptr ||
                    std::getenv("VULKAN_SDF_MATERIAL_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kSdfMaterialTestType, {});
@@ -3719,6 +3729,7 @@ public:
     void prepareLoadOptions(scene::LoadOptions& options) override;
     scene::LoadContext makeLoadContext(scene::SceneTab& tab) override;
     void contentLoadFinished(scene::SceneTab& tab, bool ok) override;
+    bool applyAuthoredSceneEnvironment(scene::SceneTab& tab);
     void prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) override;
     void finishTabSwitch(scene::SceneTab& to) override;
     void tabCreated(scene::SceneTab& tab) override;
@@ -5121,7 +5132,7 @@ public:
         // (unlike the old binary semaphores) — ResourceManager owns them until teardown.
         static VkSemaphore tlCull = VK_NULL_HANDLE, tlSky = VK_NULL_HANDLE;
         static VkSemaphore tlAurora = VK_NULL_HANDLE;
-        static VkSemaphore tlSolid = VK_NULL_HANDLE, tlBrush = VK_NULL_HANDLE;
+        static VkSemaphore tlSolid = VK_NULL_HANDLE, tlSolidTraversal = VK_NULL_HANDLE, tlBrush = VK_NULL_HANDLE;
         static VkSemaphore tlVeg = VK_NULL_HANDLE, tlSdf = VK_NULL_HANDLE, tlBbox = VK_NULL_HANDLE;
         static VkSemaphore tlViews = VK_NULL_HANDLE;
         static uint64_t tlFrameValue = 0;
@@ -5138,6 +5149,7 @@ public:
             tlSky       = createTimelineSemaphore();
             tlAurora    = createTimelineSemaphore();
             tlSolid     = createTimelineSemaphore();
+            tlSolidTraversal = createTimelineSemaphore();
             tlBrush     = createTimelineSemaphore();
             tlVeg       = createTimelineSemaphore();
             tlSdf       = createTimelineSemaphore();
@@ -5580,6 +5592,13 @@ public:
                         false, {}, values, v, {}, false);
                     return;
                 }
+                // Split the solid frame into two queue submissions: traversal
+                // (the heavy primary ray march) and shading/composite. Each
+                // submission then stays below amdgpu's 10 s non-compute
+                // watchdog on integrated GPUs even at 1920x1080 Maximum.
+                VkCommandBuffer shadeCmd = app->beginAsyncTask("solid-shade");
+                if (shadeCmd == VK_NULL_HANDLE) return;
+
                 // Own command-buffer state (see cull task).
                 CommandBufferState taskState;
                 this->sceneRenderer->setCmdState(&taskState);
@@ -5700,27 +5719,47 @@ public:
                     if (octreeSplit)
                         profiler_.markBottom(solidCmd, frameIdx, 1);
 
+                    // Publish the traversal submission before recording the
+                    // shading submission so each GPU job is independently
+                    // bounded. The traversal already ended its rendering scope
+                    // and recorded the hit-record / visibility / depth barriers.
+                    {
+                        std::vector<VkSemaphore> traversalWaits = {tlCull};
+                        std::vector<uint64_t> traversalValues = {v};
+                        if (auroraWaits) {
+                            traversalWaits.push_back(tlAurora);
+                            traversalValues.push_back(v);
+                        }
+                        if (v > 0) {
+                            traversalWaits.push_back(tlSolid);
+                            traversalValues.push_back(v - 1);
+                        }
+                        app->submitCommandBufferAsyncToQueue(
+                            solidCmd, app->getSolidQueue(), &tlSolidTraversal,
+                            traversalWaits, false, {}, traversalValues, v, {}, false);
+                    }
+
                     // CLEAR + STORE colour; pass 1 already cleared and wrote the
                     // depth, so the shading scope LOADs it (telemetry views and
                     // unavailable-split frames clear both here).
                     if (octreeSplit) {
                         RendererUtils::beginColorDepthPassLoadDepth(
-                            solidCmd, solidColorView, solidDepthView, solidW, solidH,
+                            shadeCmd, solidColorView, solidDepthView, solidW, solidH,
                             colorClear);
                     } else {
                         RendererUtils::beginColorDepthPass(
-                            solidCmd, solidColorView, solidDepthView, solidW, solidH,
+                            shadeCmd, solidColorView, solidDepthView, solidW, solidH,
                             colorClear, depthClear);
                     }
 
-                    profiler_.markTop(solidCmd, frameIdx, 8);
+                    profiler_.markTop(shadeCmd, frameIdx, 8);
                     if (this->sceneRenderer->skyRenderer) {
                         SkySettings::Mode skyMode = this->sceneRenderer->getSkySettings().mode;
-                        this->sceneRenderer->skyRenderer->render(this, solidCmd, getMainDescriptorSet(), skyMode);
+                        this->sceneRenderer->skyRenderer->render(this, shadeCmd, getMainDescriptorSet(), skyMode);
                     }
-                    profiler_.markBottom(solidCmd, frameIdx, 9);
+                    profiler_.markBottom(shadeCmd, frameIdx, 9);
 
-                    profiler_.markTop(solidCmd, frameIdx, 10);
+                    profiler_.markTop(shadeCmd, frameIdx, 10);
 
                     // R1 pass 2 reads the hit record and writes the final
                     // colour. The five march-telemetry views use the small
@@ -5728,28 +5767,28 @@ public:
                     // unavailable the renderer logs once and terrain is skipped
                     // (no monolithic full-shading fallback).
                     if (octreeSplit) {
-                        profiler_.markTop(solidCmd, frameIdx, 2);
-                        profiler_.markTop(solidCmd, frameIdx, 4);
+                        profiler_.markTop(shadeCmd, frameIdx, 2);
+                        profiler_.markTop(shadeCmd, frameIdx, 4);
                         octreeRenderer->drawSolidShading(
-                            solidCmd, this, frameIdx, solidW, solidH,
+                            shadeCmd, this, frameIdx, solidW, solidH,
                             getMainDescriptorSet(), brushParamsSet);
-                        profiler_.markBottom(solidCmd, frameIdx, 5);
-                        profiler_.markTop(solidCmd, frameIdx, 6);
+                        profiler_.markBottom(shadeCmd, frameIdx, 5);
+                        profiler_.markTop(shadeCmd, frameIdx, 6);
                         octreeRenderer->drawWaterShading(
-                            solidCmd, this, frameIdx, solidW, solidH,
+                            shadeCmd, this, frameIdx, solidW, solidH,
                             getMainDescriptorSet(), brushParamsSet);
-                        profiler_.markBottom(solidCmd, frameIdx, 7);
-                        profiler_.markBottom(solidCmd, frameIdx, 3);
+                        profiler_.markBottom(shadeCmd, frameIdx, 7);
+                        profiler_.markBottom(shadeCmd, frameIdx, 3);
                     } else {
                         if (octreeTelemetry && octreeRenderer) {
                             octreeRenderer->drawTelemetry(
-                                solidCmd, this, frameIdx, solidW, solidH,
+                                shadeCmd, this, frameIdx, solidW, solidH,
                                 getMainDescriptorSet(), brushParamsSet,
                                 settings.debugMode);
                         }
                         // Telemetry/skip frames: interval 0/1 owns the whole
                         // march (or the skipped terrain draw).
-                        profiler_.markBottom(solidCmd, frameIdx, 1);
+                        profiler_.markBottom(shadeCmd, frameIdx, 1);
                     }
 
                     // Tree impostor billboards: opaque cutout quads in the
@@ -5761,26 +5800,26 @@ public:
                     // (Render off, Impostor on) is pushed with a near-zero
                     // cull distance, so it covers the near range too.
                     if (this->sceneRenderer->treeImpostorRenderer) {
-                        profiler_.markTop(solidCmd, frameIdx, 30);
+                        profiler_.markTop(shadeCmd, frameIdx, 30);
                         this->sceneRenderer->treeImpostorRenderer->draw(
-                            this, solidCmd, frameIdx, getMainDescriptorSet(),
+                            this, shadeCmd, frameIdx, getMainDescriptorSet(),
                             settings.impostorDistance);
-                        profiler_.markBottom(solidCmd, frameIdx, 31);
+                        profiler_.markBottom(shadeCmd, frameIdx, 31);
                     }
                     // Instanced leaf cards for the same trees. Alpha-cutout
                     // opaque cards, same colour+depth scope, drawn after the
                     // billboards so they win the depth tie at the trunk.
                     if (this->sceneRenderer->foliageRenderer) {
-                        profiler_.markTop(solidCmd, frameIdx, 28);
+                        profiler_.markTop(shadeCmd, frameIdx, 28);
                         this->sceneRenderer->foliageRenderer->draw(
-                            this, solidCmd, frameIdx, getMainDescriptorSet());
+                            this, shadeCmd, frameIdx, getMainDescriptorSet());
                         // Alpha-cutout cards write colour + depth. A
                         // timestamp write accepts one stage; colour output
                         // is the last stage of the cutout draw, so the
                         // interval tail is the card fragment output rather
                         // than the next ALL_COMMANDS start mark.
                         profiler_.markBottom(
-                            solidCmd, frameIdx, 29,
+                            shadeCmd, frameIdx, 29,
                             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
                     }
 
@@ -5792,11 +5831,11 @@ public:
                         VkImageView skyView = this->sceneRenderer->skyRenderer
                             ? this->sceneRenderer->skyRenderer->getSkyView(frameIdx)
                             : VK_NULL_HANDLE;
-                        droplets_.draw(this, solidCmd, frameIdx,
+                        droplets_.draw(this, shadeCmd, frameIdx,
                                        getMainDescriptorSet(), skyView, settings);
                     }
 
-                    profiler_.markBottom(solidCmd, frameIdx, 11);
+                    profiler_.markBottom(shadeCmd, frameIdx, 11);
 
                     // Debug overlays on top
                     const bool showOctreeDebug = octreeExplorerWidget && octreeExplorerWidget->getShowDebugCubes();
@@ -5808,10 +5847,10 @@ public:
                             for (const auto& c : wc)
                                 widgetCubes.push_back({BoundingBox(c.cube.getMin(), c.cube.getMax()), c.color});
                         }
-                        this->sceneRenderer->debugCubeRenderer->renderOverlay(this, solidCmd, getMainDescriptorSet(), widgetCubes);
+                        this->sceneRenderer->debugCubeRenderer->renderOverlay(this, shadeCmd, getMainDescriptorSet(), widgetCubes);
                     }
 
-                    vkCmdEndRendering(solidCmd);
+                    vkCmdEndRendering(shadeCmd);
                 }
 
                 // Transition solid color+depth to SHADER_READ_ONLY_OPTIMAL so the
@@ -5852,7 +5891,7 @@ public:
                         dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
                         dep.imageMemoryBarrierCount = bc;
                         dep.pImageMemoryBarriers = barriers;
-                        vkCmdPipelineBarrier2(solidCmd, &dep);
+                        vkCmdPipelineBarrier2(shadeCmd, &dep);
                     }
                     if (solidColorImg != VK_NULL_HANDLE)
                         setImageLayoutTracked(solidColorImg, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, 1);
@@ -5860,31 +5899,14 @@ public:
                         setImageLayoutTracked(solidDepthImg, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, 1);
                 }
 
-                // Submit to the dedicated solid queue. Wait on the cull
-                // (visibleLods + brush depth) results — and this frame's aurora
-                // compute (tlAurora@v) when active, because the on-screen sky
-                // samples binding 33 in the color pass — then signal tlSolid@v
-                // (registered so the main composite CB waits on it).
-                // The brush preview is an independent offscreen pass; its signal
-                // (tlBrush) goes straight to the composite, not through the
-                // solid pass. tlSolid is registered for the composite.
-                //
-                // Solid SSR: SolidRenderer.frag samples the *previous* frame's solid
-                // color/depth (bindings 19/20), so the solid CB additionally
-                // waits on tlSolid@(v-1) — the previous frame's solid pass must
-                // have completed before its images are marched.
+                // Submit the shading half to the dedicated solid queue. It
+                // waits on this frame's traversal timeline (which transitively
+                // carries cull/aurora/previous-solid ordering) and signals
+                // tlSolid@v for the composite and the next frame's SSR read.
                 {
-                    std::vector<VkSemaphore> solidWaitSemaphores = {tlCull};
-                    std::vector<uint64_t> solidWaitValues = {v};
-                    if (auroraWaits) {
-                        solidWaitSemaphores.push_back(tlAurora);
-                        solidWaitValues.push_back(v);
-                    }
-                    if (v > 0) {
-                        solidWaitSemaphores.push_back(tlSolid);
-                        solidWaitValues.push_back(v - 1);
-                    }
-                    app->submitCommandBufferAsyncToQueue(solidCmd, app->getSolidQueue(), &tlSolid, solidWaitSemaphores, false, {}, solidWaitValues, v, {}, false);
+                    std::vector<VkSemaphore> shadeWaitSemaphores = {tlSolidTraversal};
+                    std::vector<uint64_t> shadeWaitValues = {v};
+                    app->submitCommandBufferAsyncToQueue(shadeCmd, app->getSolidQueue(), &tlSolid, shadeWaitSemaphores, false, {}, shadeWaitValues, v, {}, false);
                 }
                 this->sceneRenderer->setCmdState(&this->sceneRenderer->frameCmdState);
             });
@@ -7037,6 +7059,14 @@ public:
         const bool windEnabled = sceneRenderer->vegetationRenderer
             ? sceneRenderer->vegetationRenderer->getWindSettings().enabled
             : true;
+        // No particle state to advance: skip the synchronous compute submit
+        // entirely. Submitting an empty command buffer here still waits on the
+        // queue behind the previous offline frame, serializing the capture and
+        // exposing amdgpu's 10 s non-compute watchdog to an otherwise valid
+        // frame. render() is already gated by windParticlesEnabled.
+        if (!settings.dropletsEnabled && !settings.windParticlesEnabled) {
+            return;
+        }
         // Particle buffers are persistent single state shared by every frame
         // slot. Wait for earlier in-flight offline captures to finish reading
         // them before advancing the simulation for the next output frame; this

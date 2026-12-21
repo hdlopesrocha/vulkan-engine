@@ -343,6 +343,23 @@ conservative factor $1+|\mathrm{bendRate}|\,r$, where $r=\sqrt{y^2+z^2}$ is the
 distance from the bend axis. \code{TwistDistanceFunction} rotates around an
 arbitrary local axis by $\mathrm{twistRate}\cdot\mathrm{axial}$ and divides by
 $1+|\mathrm{twistRate}|\,r_{\perp}$ with the radial distance from that axis.
+\item \code{FiniteRepetitionDistanceFunction} evaluates a referenced child on a
+finite integer lattice without modulo wrapping: each axis index is clamped to
+$[0,n-1]$ (zero-count axes contain no copies), the nearest cell plus immediate
+neighbour cells are checked near cell boundaries so wide children still form a
+conservative union, far-outside values grow positively toward the nearest copy
+and the bound encloses every copy. It is conservative and 1-Lipschitz.
+\item The stadium primitives \code{StadiumBowlDistanceFunction},
+\code{TerracedStandDistanceFunction}, \code{GoalNetDistanceFunction} and
+\code{StadiumRoofDistanceFunction} follow the same negative-inside,
+positive-outside contract with finite conservative spheres. The bowl/roof use
+the exact 2D rounded-rectangle distance from
+\code{StadiumBowlDistanceFunction::roundedBox2D} combined by conservative CSG
+difference/extrusion; the stand evaluates the minimum box distance over its
+finite stepped cross-section in the rounded-box offset coordinate and height
+(no periodic continuation beyond the authored row count); the goal net unions
+finitely many clamped cord capsules on the back, side and top faces. All four
+are exercised by \fpath{tests/football_stadium_sdf_test.cpp}.
 \end{itemize}
 
 \begin{invariantbox}[Lifetime and conservativeness of wrappers]
@@ -538,6 +555,26 @@ is recorded only on frames that received an upload. \code{MyApp} keeps one
 \code{CompositeBrush::revision()} changes; \code{isUpToDateWith()} performs
 the revision check. Buffer capacities match the compiler limits, so no buffer
 or descriptor is recreated at runtime.
+
+There is no C++ built-in brush catalog. The set of eight reusable complete
+\code{BrushEntry} composite graphs used by the football stadium
+(\code{stadium-seat}, \code{goal-frame}, \code{scoreboard},
+\code{roof-support}, \code{advertising-board}, \code{handrail},
+\code{floodlight}, \code{bench}) lives in the scene document itself
+(\fpath{assets/scenes/football-stadium.vkscene}
+\code{sceneConfiguration.program.brushes}). \code{SceneProgram::parse()}
+decodes each definition with the generic \code{BrushEntryJson} codec and
+validates/compiles it through the ordinary composite paths; each graph stays
+far below the 256-slot / 64-depth limits and round-trips through the binary
+serializer and JSON. \code{SceneProgramScene} bakes rigid placement and
+component scale into the primitives for a \code{composite} shape because the
+outer graph has no transform node. The document is still pretty-printed but
+compactly authored with functions, loops and repetition rather than
+enumerated object lists; the expression core lives in \fpath{src/core/expr/}.
+\fpath{scripts/test_scene_program.sh} (176 checks) covers the expression
+engine and program runner, while \fpath{scripts/test_football_stadium_sdf.sh}
+(168 checks) parses all eight definitions out of the program and covers
+validation/compile/CPU evaluation/serializer/JSON round-trips.
 
 Current limitations are bounded and documented: the ImGui brush editor does
 not yet expose a tree view for composing brushes (the C++ API is the current

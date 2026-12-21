@@ -188,8 +188,11 @@ Test source & Checks & Scope and runner \\
 \code{sdf_lipschitz_gpu_test.cpp} & GPU & Headless Vulkan compute validation: dispatches \code{ProceduralSdfValidation.comp} over 113 profiles $\times$ 512 samples and \code{SnowValidation.comp} for snow height/shell gradients; fails above ratio 1.03. Sky uniform size is pinned to \code{sizeof(SkyUniform)} (976\,B). Runner \code{test_universal_sdf.sh}. \\
 \code{texture_mixer_test.cpp} & runtime summary & Reusable explicit-weight Texture Mixers: single/two/three-material blends, normalization, invalid ids/duplicates, dedup and mixer budget, consecutive-stroke blending, weighted vegetation density and CPU/GPU layout parity. Runner \code{test_texture_mixer.sh}. \\
 \code{material_mix_test.cpp} & 3{,}847 & Hierarchical material mixing and vegetation distribution: seamless/deterministic noise slices, six SSBO record sizes, single-\code{int} brush contract, scene-library validation, level-1/level-2 normalization, direct-material passthrough, variation, group-to-vegetation densities, four forest archetypes and deterministic candidate rejection including the full transition matrix. Runner \code{test_material_mix.sh}. \\
-\code{animation_editor_api_test.cpp} & 487 & Animation Graph Editor server bridge: registry metadata covers exactly the real 44-type registry with validating defaults, project new/save/load/unknown-field round-trip, structured engine validation errors/`commandErrors` for invalid type/frame-time/missing dependency/cycles, invalid save/render rejection, job MP4 output overrides, status snapshot publishing and confirmed video GET availability gating. Runner \code{test_animation_graph_editor.sh} (also runs Node test suite \code{web_animation_graph_test.mjs}, 12 tests). \\
-\code{scene_document_test.cpp} & 290 & \file{.vkscene} scene document format and built-in library: all 22 \fpath{assets/scenes/*.vkscene} documents load/validate; presentation/camera/lights/layer declarations/terrain configuration; deterministic canonical serialization and content hash; unknown-field preservation; future-version/malformed/missing-field rejection; forbidden octree/topology/SDF-array/GPU/cache keys and asset types; light/layer/camera/strict-seed validation; referenced/portable export with asset copying, nested configuration asset-path rewrites and missing required/optional handling; Open World \code{terrainConfiguration} codec round-trip. Runner \code{test_scene_documents.sh}. \\
+\code{animation_editor_api_test.cpp} & 511 & Animation Graph Editor server bridge: registry metadata covers exactly the real 44-type registry with validating defaults, project new/save/load/unknown-field round-trip, tracked \fpath{assets/animations} listing and \file{.vkscene} scene-reference checks, isolated assets-first/legacy-fallback library fixture, structured engine validation errors/`commandErrors` for invalid type/frame-time/missing dependency/cycles, invalid save/render rejection, job MP4 output overrides, status snapshot publishing and confirmed video GET availability gating. Runner \code{test_animation_graph_editor.sh} (also runs Node test suite \code{web_animation_graph_test.mjs}, 12 tests). \\
+\code{scene_document_test.cpp} & 299 & \file{.vkscene} scene document format and built-in library: all 23 \fpath{assets/scenes/*.vkscene} documents (including the data-driven \code{football-stadium} program document) load/validate; presentation/camera/lights/layer declarations/terrain configuration; deterministic canonical serialization and content hash; unknown-field preservation; future-version/malformed/missing-field rejection; forbidden octree/topology/SDF-array/GPU/cache keys and asset types; light/layer/camera/strict-seed validation; referenced/portable export with asset copying, nested configuration asset-path rewrites and missing required/optional handling; Open World \code{terrainConfiguration} codec round-trip. Runner \code{test_scene_documents.sh}. \\
+\code{scene_program_test.cpp} & 176 & Scene-program expression core and JSON runner (\fpath{src/core/expr/} + \fpath{src/world/scenes/program/}): expression parsing/evaluation (numbers/vectors/swizzles/arrays/records/strings, built-in math/hash/noise/quaternion functions, short-circuiting, bounded parse/eval/call budgets, error paths, hash parity with the historical stadium helpers), user expression/statement functions with loops/conditionals/returns/action stamps, generic shapes/composites, finite repetition and impostor atlas/instances, layer reset semantics, \code{VULKAN_SCENE_LOADED_MATERIALS} loaded/procedural override, determinism, \file{.vkscene} \code{sceneConfiguration.program} integration and structured errors. Runner \code{test_scene_program.sh}. \\
+\code{football_stadium_sdf_test.cpp} & 168 & Stadium SDF fields (bowl, terraced stand, finite repetition, goal net, roof), the eight composite brush graphs parsed directly from \code{sceneConfiguration.program.brushes} through \code{BrushEntryJson} (validation/compile/CPU evaluation/binary serializer/JSON round-trips; no C++ brush catalog), and the generic \code{bakeSdfModelImpostorAtlas} (layout, mips, solid mask, determinism). Runner \code{test_football_stadium_sdf.sh}. \\
+\code{football_stadium_scene_test.cpp} & 50 & Data-driven \code{football-stadium} integration: document/program/environment contract (program functions/steps/brushes/impostor/\code{graphicsPolicy}, eight brush graphs), named id-25 \code{Seats} layer (index 3), \code{SceneProgramScene} octree population and 7,340,032-node budget, unused-layer clearing, 6,620 real/impostor seats sharing one atlas (19,922,944 bytes) at 15 m near hand-off, deterministic regeneration. Runner \code{test_football_stadium_scene.sh}. \\
 \code{cinematic_scenes_test.cpp} & 50 & Dedicated cinematic scene runtimes: brick-text ``v0.5.0'' 5$\times$7 block-glyph layout (70 cells / 140 dynamic bodies), row-by-row mortar sweep + staggered brick drops, finish time and dynamic record types; 8-biome procedural word state/palettes, per-entry scale 0.30 (rotated Object mapping), zero relief, moving overlapping bands, flow-time packing (\code{biome.z}) and layout mapping. Runner \code{test_cinematic_scenes.sh}; final MP4s via \code{scripts/render_cinematics.sh}. \\
 \code{lighting_collection_test.cpp} & 419 & Scene-owned lighting/weather: light create/remove/duplicate, per-scene isolation, attenuation edges, GPU packing, document-backed presets, serialization, tree light emitter/extra point upload, aurora/dust blends and sanitization, complete \code{SceneEnvironment}/\code{WeatherSystem} round-trip (including Atmospheric SDF and aurora types), malformed input safety, per-scene weather/environment mirroring and the Moon model (physical phase/size, Lambert Moonlight, independence from illusion/earthshine, refraction/compression, presets, sanitize/lerp/serialization). Runner \code{test_scene_lights.sh}. \\
 \code{united_distance_function_test.cpp} & runtime summary & \code{UnitedDistanceFunction} union distance, enclosing bounds/centre, conservative containment, bias and infinite operands. Runner \code{test_united_distance_function.sh}. \\
@@ -268,7 +271,9 @@ the app on success.
 
 The CPU-only exceptions that do not launch the app are the standalone runners:
 \code{test_atmosphere_math.sh}, \code{test_scene_lights.sh},
-\code{test_scene_documents.sh}, \code{test_animation_graph_editor.sh}, \code{test_plants.sh}, \code{test_octree_paint.sh},
+\code{test_scene_documents.sh}, \code{test_scene_program.sh},
+\code{test_football_stadium_sdf.sh}, \code{test_football_stadium_scene.sh},
+\code{test_animation_graph_editor.sh}, \code{test_plants.sh}, \code{test_octree_paint.sh},
 \code{test_material_mix.sh}, \code{test_text_sdf.sh},
 \code{test_open_world_sdf.sh}, \code{test_open_world_water.sh},
 \code{test_fibonacci_terrain.sh},
@@ -477,7 +482,7 @@ and limitations are in \fpath{docs/advanced_sdf_compression.tex}.
 
 The Animation Graph Editor has its own CPU runner:
 \fpath{scripts/test_animation_graph_editor.sh} compiles/runs
-\fpath{tests/animation_editor_api_test.cpp} (487 checks) and executes
+\fpath{tests/animation_editor_api_test.cpp} (511 checks) and executes
 \fpath{tests/web_animation_graph_test.mjs} through Node's built-in test runner
 (12 tests covering graph node/edge/group/brush-lifecycle derivation,
 organization modes, layout-only isolation, rational frame/time command drag,
@@ -508,7 +513,7 @@ device-loss entries.
 \code{animation_clock_test.cpp} (31 checks: rational frame timestamps, wall
 time ignored in deterministic mode, one-frame stepping without skips, exact
 NTSC rational timestamps and mode separation), \code{animation_project_test.cpp}
-(243 checks: per-sequence \code{wallDestruction} settings round-trip, branding overlay defaults/validation/JSON round-trip/content hash, plus interpolation modes, quaternion slerp, modifiers, registry
+(279 checks: per-sequence \code{wallDestruction} settings round-trip, branding overlay defaults/validation/JSON round-trip/content hash, canonical \file{.vkscene} scene-reference/sourceScene sync and \fpath{assets/animations} project-library path helpers, plus interpolation modes, quaternion slerp, modifiers, registry
 extensibility, camera presets, multi-sequence evaluation, clamped CrossFade
 overlaps without triple overlap, active sample count/local-time/weight queries
 and blended value evaluation, audio metadata and JSON round-trip/error
@@ -562,6 +567,40 @@ resolution/30\,FPS/4.0\,s/120 frames and frame-0 vs frame-110 image difference.
 The final 1920$\times$1080 Maximum film and its measured perf/test evidence are
 documented in \fpath{docs/sdf_wall_destruction.tex} and stored under
 \fpath{logs/sdf-wall-destruction/}.
+
+\paragraph{Football stadium SDF, scene program and flyby tests.}
+\fpath{scripts/test_football_stadium_sdf.sh} compiles/runs
+\fpath{tests/football_stadium_sdf_test.cpp} (168 checks, 0 failures): signs,
+conservative bounds, finite-repetition count/wrap/boundary semantics, goal-net
+cord/gap signs, numerical normals and Lipschitz limits for the five new SDF
+fields; it parses the eight composite brush definitions directly out of
+\code{sceneConfiguration.program.brushes} via \code{BrushEntryJson} and checks
+validation/compilation/evaluation/binary-serializer/JSON round-trips (there is
+no C++ brush catalog); it also covers generic SDF impostor atlas layout, mip
+chain, solid-only mask and determinism. The new program runner
+\fpath{scripts/test_scene_program.sh} (\fpath{tests/scene_program_test.cpp},
+176 checks, 0 failures) covers the \fpath{src/core/expr/} expression engine
+and \fpath{src/world/scenes/program/} generic runner: literals/operators/
+vectors/records/builtins/hash parity, bounded evaluation and errors, user
+functions with loops/conditionals/actions, shapes and program brushes, finite
+repetition, impostor atlas/instances, layer reset, loaded/procedural material
+override, determinism and \file{.vkscene} integration. The scene integration
+runner \fpath{scripts/test_football_stadium_scene.sh}
+(\fpath{tests/football_stadium_scene_test.cpp}, 50 checks, 0 failures)
+verifies the built-in document and complete program contract (27 functions, 31
+materials, 8 brush graphs, 36 constants, 1,596 stamps, impostor definition and
+\code{graphicsPolicy}), named id-25 \code{Seats} layer (index 3) octree
+population through \code{SceneProgramScene}, unused-layer clearing, the
+7,340,032-node budget (the built scene uses about 1.7M nodes across two roots),
+one shared 19,922,944-byte impostor atlas for 6,620 real SDF seats and 6,620
+impostor instances at 15 m near hand-off distance, and deterministic
+regeneration. The document suite reports 299 checks. The full architecture is
+documented in \fpath{docs/specs/scene-document.md} and
+\fpath{src/world/scenes/program/README.md}; \code{VULKAN_ANIMATION_AUTOTEST=football_stadium}
+renders the 4 s / 30 FPS / 120-frame Maximum-quality spring flyby (with its 2D
+overlay layers cleared for a clean branding-free export while authored
+sky/atmosphere/clouds remain). Measurements, ffprobe checks and frame
+inspection are recorded in \fpath{docs/reports/football_stadium_scene.tex}.
 
 The Animation Studio architecture report is \fpath{docs/animation_studio.tex};
 the v2 command-driven reconstruction, deterministic replay, brush command and

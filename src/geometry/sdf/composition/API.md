@@ -133,4 +133,16 @@ primitives/operations/root) into a deterministic JSON object with a
 and rebuilds the CPU value on decode; `brushEntryToJson()` round-trips exactly
 for finite values. Animation brush commands use this codec so `CreateBrush`
 and every `ApplyBrush` snapshot are self-contained and independent of later UI
-edits.
+edits. The `.vkscene` scene program is the other consumer:
+`SceneProgram::parse()` decodes each entry of `sceneConfiguration.program.brushes`
+with `brushEntryFromJson()` and validates/compiles composites. The Football
+Stadium document embeds its eight complete graphs (`stadium-seat`,
+`goal-frame`, `scoreboard`, `roof-support`, `advertising-board`, `handrail`,
+`floodlight`, `bench`) there; there is no C++ built-in brush catalog. The
+placed-composite placement arithmetic (rigid translation/rotation and uniform
+or component scale baked into primitives) lives in `SceneProgramScene`.
+
+`scripts/test_football_stadium_sdf.sh` parses the eight document brushes
+directly out of `sceneConfiguration.program.brushes` via `BrushEntryJson` and
+covers validation/compile/evaluation/serializer/JSON round-trips (168 checks);
+`scripts/test_scene_program.sh` covers the generic program runner (176 checks).

@@ -134,6 +134,33 @@ public:
     // render configuration).
     uint64_t contentHash() const;
 
+    // Canonical scene reference helpers. `.vkanim` projects point at their
+    // authoritative `.vkscene` document via `scene.path` and mirror it in
+    // `sceneRecipe.sceneConfiguration.sourceScene`. Bare legacy scene type
+    // names (for example "wall-destruction") resolve to
+    // `assets/scenes/<type>.vkscene` when present in the repository.
+    static std::string canonicalSceneReferencePath(const std::string& path,
+                                                   const std::string& repositoryRoot = {});
+    static std::string resolveSceneReferencePath(const std::string& path,
+                                                 const std::string& repositoryRoot = {});
+    // Animation project library location (`assets/animations` under the
+    // repository root, or `envOverride` when set).
+    static std::string animationProjectDirectory(const std::string& repositoryRoot = {},
+                                                 const std::string& envOverride = {});
+    static std::string animationProjectPath(const std::string& fileName,
+                                            const std::string& repositoryRoot = {},
+                                            const std::string& envOverride = {});
+    // Scene reference from `sceneRecipe.sceneConfiguration.sourceScene` when
+    // present, otherwise the legacy top-level `scene.path`.
+    std::string sceneReferencePath() const;
+    std::string resolvedSceneReferencePath(const std::string& repositoryRoot = {}) const;
+    // Sets scene.path/title/contentVersion and mirrors them into
+    // `sourceScene`, preserving unrelated sceneConfiguration/sourceScene keys.
+    void setSceneReference(const std::string& path, const std::string& title,
+                           uint64_t contentVersion = 0,
+                           const std::string& sceneType = {});
+    void syncSceneSourceMetadata();
+
 private:
     void normalize();
     bool migrateLegacy();

@@ -247,21 +247,128 @@ int main() {
                       "complete BrushEntry snapshot preserved");
             }
         }
-        // Load an existing sample project through the API.
-        const fs::path samplePath = root / "output" / "animations" / "brick_wall_destruction.vkanim";
+        // Load an existing sample project from the tracked assets/animations
+        // library through the API.
+        const fs::path samplePath = root / "assets" / "animations" / "brick_wall_destruction.vkanim";
+        check(fs::is_regular_file(samplePath), "tracked assets/animations project exists");
         if (fs::is_regular_file(samplePath)) {
             const std::string sampleCmd = "{\"cmd\":\"animation.project.load\",\"path\":\"" +
                 samplePath.generic_string() + "\"}";
             const agentjson::Value sr = parseJson(api.handleText(sampleCmd), "sample.load");
-            check(sr.getBool("ok", false), "existing output/animations project loads");
+            check(sr.getBool("ok", false), "existing assets/animations project loads");
             const auto* sp = sr.find("project");
             check(sp && sp->getString("format") == "vulkan-animation", "existing project format intact");
+            const auto* scene = sp ? sp->find("scene") : nullptr;
+            check(scene && scene->getString("path") == "assets/scenes/wall-destruction.vkscene",
+                  "project scene.path points at its .vkscene document");
+            const auto* recipe = sp ? sp->find("sceneRecipe") : nullptr;
+            const auto* config = recipe ? recipe->find("sceneConfiguration") : nullptr;
+            const auto* source = config ? config->find("sourceScene") : nullptr;
+            check(source && source->getString("path") == "assets/scenes/wall-destruction.vkscene",
+                  "project sceneConfiguration.sourceScene mirrors scene.path");
         }
         const std::string listResp = api.handleText("{\"cmd\":\"animation.projects.list\"}");
         const agentjson::Value lv = parseJson(listResp, "projects.list");
         check(lv.getBool("ok", false), "projects.list succeeds");
         const auto* projects = lv.find("projects");
         check(projects && projects->isArray(), "projects list is array");
+        bool listedWall = false, listedBrick = false, listedProcedural = false;
+        int assetProjectCount = 0;
+        if (projects && projects->isArray()) {
+            for (const auto& item : projects->items()) {
+                const std::string path = item.getString("path");
+                if (path.rfind("assets/animations/", 0) != 0) continue;
+                ++assetProjectCount;
+                if (path == "assets/animations/brick_wall_destruction.vkanim") listedWall = true;
+                if (path == "assets/animations/brick_text_v050.vkanim") listedBrick = true;
+                if (path == "assets/animations/procedural_biomes.vkanim") listedProcedural = true;
+                const std::string loadCmd = "{\"cmd\":\"animation.project.load\",\"path\":\"" +
+                    path + "\"}";
+                const agentjson::Value lr = parseJson(api.handleText(loadCmd),
+                                                      "library project load");
+                check(lr.getBool("ok", false), "listed library project loads: " + path);
+                const auto* lp = lr.find("project");
+                const auto* lscene = lp ? lp->find("scene") : nullptr;
+                const std::string scenePath = lscene ? lscene->getString("path") : std::string();
+                check(scenePath.rfind("assets/scenes/", 0) == 0 &&
+                      fs::is_regular_file(root / scenePath),
+                      "listed library project scene.path exists as .vkscene: " + path);
+            }
+        }
+        check(assetProjectCount >= 3, "projects.list finds assets/animations library");
+        check(listedWall && listedBrick && listedProcedural,
+              "projects.list includes the three tracked .vkanim projects");
+
+        // Library/legacy fallback behavior in an isolated fixture root:
+        // assets/animations is preferred for save/list/load, while legacy
+        // output/animations projects remain listable and loadable.
+        const fs::path fixtureRoot = logDir / "library-fixture";
+        fs::remove_all(fixtureRoot, ec);
+        fs::create_directories(fixtureRoot / "assets" / "animations", ec);
+        fs::create_directories(fixtureRoot / "output" / "animations", ec);
+        {
+            AnimationProject fixture;
+            fixture.ensureDefaultSequence();
+            fixture.name = "Asset Library Fixture";
+            std::string saveError;
+            check(fixture.saveToFile(
+                      (fixtureRoot / "assets" / "animations" / "asset_only.vkanim").string(),
+                      &saveError),
+                  "fixture asset project saves: " + saveError);
+            fixture.name = "Legacy Output Fixture";
+            check(fixture.saveToFile(
+                      (fixtureRoot / "output" / "animations" / "legacy_only.vkanim").string(),
+                      &saveError),
+                  "fixture legacy project saves: " + saveError);
+        }
+        AnimationEditorApi fixtureApi(fixtureRoot.string());
+        const agentjson::Value fixtureList = parseJson(
+            fixtureApi.handleText("{\"cmd\":\"animation.projects.list\"}"),
+            "fixture projects.list");
+        bool fixtureHasAsset = false, fixtureHasLegacy = false;
+        if (const auto* fp = fixtureList.find("projects"); fp && fp->isArray()) {
+            for (const auto& item : fp->items()) {
+                const std::string path = item.getString("path");
+                if (path == "assets/animations/asset_only.vkanim") fixtureHasAsset = true;
+                if (path == "output/animations/legacy_only.vkanim") fixtureHasLegacy = true;
+            }
+        }
+        check(fixtureHasAsset, "projects.list finds assets/animations project");
+        check(fixtureHasLegacy, "projects.list keeps legacy output/animations fallback");
+        const agentjson::Value assetLoad = parseJson(fixtureApi.handleText(
+            "{\"cmd\":\"animation.project.load\",\"path\":\"asset_only.vkanim\"}"),
+            "fixture asset load");
+        check(assetLoad.getBool("ok", false) &&
+              assetLoad.getString("path") == "assets/animations/asset_only.vkanim",
+              "bare project filename resolves to assets/animations first");
+        const agentjson::Value legacyLoad = parseJson(fixtureApi.handleText(
+            "{\"cmd\":\"animation.project.load\",\"path\":\"legacy_only.vkanim\"}"),
+            "fixture legacy load");
+        check(legacyLoad.getBool("ok", false) &&
+              legacyLoad.getString("path") == "output/animations/legacy_only.vkanim",
+              "bare project filename falls back to legacy output/animations");
+        const agentjson::Value fixtureNew = parseJson(
+            fixtureApi.handleText("{\"cmd\":\"animation.project.new\"}"),
+            "fixture project.new");
+        const auto* newProject = fixtureNew.find("project");
+        check(newProject != nullptr, "fixture project.new returns project");
+        if (newProject) {
+            const std::string saveCmd =
+                "{\"cmd\":\"animation.project.save\",\"path\":\"saved_relative.vkanim\",\"project\":" +
+                agentjson::dump(*newProject) + "}";
+            const agentjson::Value saveResp = parseJson(
+                fixtureApi.handleText(saveCmd), "fixture relative save");
+            check(saveResp.getBool("ok", false), "relative project save succeeds");
+            check(saveResp.getString("path") ==
+                      "assets/animations/saved_relative.vkanim",
+                  "relative project save reports assets/animations path");
+            check(fs::is_regular_file(fixtureRoot / "assets" / "animations" /
+                                      "saved_relative.vkanim"),
+                  "relative project save writes into assets/animations");
+            check(!fs::exists(fixtureRoot / "output" / "animations" /
+                              "saved_relative.vkanim"),
+                  "relative project save does not write into legacy directory");
+        }
     }
 
     // ── 3. Validation diagnostics are authoritative and structured ─────────

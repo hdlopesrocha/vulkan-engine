@@ -337,3 +337,6 @@ Types/constants (GLSL std430 mirror of `src/render/passes/octree/DynamicSdfRecor
 - `bool rmDynamicOccluded(vec3 ro, vec3 rd, float tMax, uint skipBody)` — 36-step shadow test over non-debris bodies (skips chip/dust), skipping `skipBody`.
 - `vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos)` — brick/mortar/metal/chip/dust and `RM_DYN_BRICK_BLOCK`/`RM_DYN_MORTAR_BLOCK` base albedo for GI, water secondary lobes and shortcut shading.
 - `RaymarchDynamicShade.glsl`: `vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material, vec3 rd)` — dynamic surface shading with scene UBO lights, SDF shadows (`solidShadowTraceRange` + dynamic occlusion via `rmDynamicShadowSkipBody`; chip/dust do not cast), fired-clay brick/limestone mortar grain and roughness for types 6/7 plus wall mortar/brick colour, metallic sphere secondary `rmDynamicIntersect` reflection with procedural-sky fallback and chip/dust treatment.
+
+### HSV neutral check
+- `RaymarchShadeBody.glsl` applies brush HSV tints when `hsvColor != (0, 0.5, 0.5)` (hue/saturation/value differ from neutral), matching `SolidSurface.glsl`; hue-zero saturation/value tints (concrete, grass, white paint, metal) are no longer skipped.

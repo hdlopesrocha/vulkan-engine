@@ -3,6 +3,7 @@
 #include <chrono>
 #include <iostream>
 
+#include "src/render/gpu/core/VmaConfig.hpp"
 #include "src/render/gpu/core/VulkanApp.hpp"
 #include "src/render/scene/RendererUtils.hpp"
 
@@ -345,6 +346,13 @@ bool OfflineFrameCapture::pollCompleted(VulkanApp* app, CompletedFrame& out) {
     if (st == VK_NOT_READY) return false;
     if (st != VK_SUCCESS) return false;
 
+    // The staging allocation is host-visible but not guaranteed coherent on
+    // every VMA-selected memory type; make the GPU copy visible to the CPU
+    // before the encoder worker reads the mapped range.
+    if (VmaAllocator allocator = app->getVmaAllocator();
+        allocator != VK_NULL_HANDLE && s.staging.allocation != VK_NULL_HANDLE) {
+        vmaInvalidateAllocation(allocator, s.staging.allocation, 0, s.stagingBytes);
+    }
     // Run deferred fence callbacks (one-shot wait semaphores) while the fence
     // is still tracked, then retire the fence.
     app->processPendingCommandBuffers();

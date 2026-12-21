@@ -3,15 +3,15 @@
   "compatibilityFormat": "vulkan-engine-animation-project",
   "version": 2,
   "metadata": {
-    "name": "v0.5.0 Brick Sign Cinematic",
-    "description": "4 s alpine-lake cinematic: procedural brick sign \"v0.5.0\" laid brick-by-brick with mortar filling, water reflection, mountains, trees, grass, clouds and a 4 s weather cycle.",
+    "name": "Procedural Biome Text Cinematic",
+    "description": "4 s cinematic of the word \"procedural\" shaded by eight natural procedural biomes interpolating left-to-right across the word with time-evolving bands and flowing surface detail.",
     "engineVersion": "0.1.0",
     "createdUtc": ""
   },
-  "name": "v0.5.0 Brick Sign Cinematic",
+  "name": "Procedural Biome Text Cinematic",
   "scene": {
-    "path": "brick-text-cinematic",
-    "title": "Brick Text Cinematic",
+    "path": "assets/scenes/procedural-biome-text.vkscene",
+    "title": "Procedural Biome Text",
     "contentVersion": "0"
   },
   "timeline": {
@@ -49,8 +49,8 @@
     "frameRangeAll": true,
     "frameStart": -1,
     "frameEnd": -1,
-    "outputDirectory": "/home/hdlrocha/vulkan-engine/logs/brick-text-cinematic/render",
-    "videoPath": "brick_text_v050.mp4",
+    "outputDirectory": "output/animations",
+    "videoPath": "procedural_biomes.mp4",
     "manifestPath": "manifest.json",
     "encoderQueueCapacity": 2,
     "readbackRingSize": 3,
@@ -80,11 +80,17 @@
   "activeSequence": 0,
   "sceneRecipe": {
     "sceneType": "referenced",
-    "sceneName": "Brick Text Cinematic",
+    "sceneName": "Procedural Biome Text",
     "worldSize": 128,
     "chunkSize": 32,
     "seed": "0",
-    "sceneConfiguration": {},
+    "sceneConfiguration": {
+      "sourceScene": {
+        "path": "assets/scenes/procedural-biome-text.vkscene",
+        "title": "Procedural Biome Text",
+        "contentVersion": "0"
+      }
+    },
     "terrainConfiguration": {},
     "initialEnvironment": {},
     "proceduralSeeds": {},
@@ -93,10 +99,9 @@
     "objects": [],
     "assets": [],
     "requiredFeatures": [
-      "sdf",
-      "raymarch",
-      "dynamic-sdf",
-      "water",
+      "procedural-materials",
+      "procedural-sdf-studio",
+      "text-sdf",
       "cinematic-camera"
     ],
     "dependencyVersions": {}
@@ -122,7 +127,7 @@
   },
   "sequences": [
     {
-      "name": "v0.5.0 Brick Sign",
+      "name": "Procedural Biomes",
       "duration": 4,
       "camera": {
         "up": [
@@ -155,8 +160,8 @@
         "frameRangeAll": true,
         "frameStart": -1,
         "frameEnd": -1,
-        "outputDirectory": "/home/hdlrocha/vulkan-engine/logs/brick-text-cinematic/render",
-        "videoPath": "brick_text_v050.mp4",
+        "outputDirectory": "output/animations",
+        "videoPath": "procedural_biomes.mp4",
         "manifestPath": "manifest.json",
         "encoderQueueCapacity": 2,
         "readbackRingSize": 3,
@@ -318,14 +323,14 @@
               "value": {
                 "type": "vec3",
                 "components": [
-                  9.5,
-                  18.5,
-                  73
+                  -5.5,
+                  6.900000095367432,
+                  46
                 ],
                 "raw": [
-                  9.5,
-                  18.5,
-                  73,
+                  -5.5,
+                  6.900000095367432,
+                  46,
                   0
                 ]
               },
@@ -341,18 +346,18 @@
               ]
             },
             {
-              "time": 1.6,
+              "time": 1.5,
               "value": {
                 "type": "vec3",
                 "components": [
-                  6,
-                  19.299999237060547,
-                  70.5
+                  -2.5999999046325684,
+                  6.25,
+                  42
                 ],
                 "raw": [
-                  6,
-                  19.299999237060547,
-                  70.5,
+                  -2.5999999046325684,
+                  6.25,
+                  42,
                   0
                 ]
               },
@@ -368,18 +373,18 @@
               ]
             },
             {
-              "time": 3,
+              "time": 2.7,
               "value": {
                 "type": "vec3",
                 "components": [
-                  2.5,
-                  19.799999237060547,
-                  68.19999694824219
+                  2.5999999046325684,
+                  6.050000190734863,
+                  41.5
                 ],
                 "raw": [
-                  2.5,
-                  19.799999237060547,
-                  68.19999694824219,
+                  2.5999999046325684,
+                  6.050000190734863,
+                  41.5,
                   0
                 ]
               },
@@ -399,14 +404,14 @@
               "value": {
                 "type": "vec3",
                 "components": [
-                  -1.7999999523162842,
-                  20,
-                  66
+                  5.5,
+                  6.900000095367432,
+                  45.5
                 ],
                 "raw": [
-                  -1.7999999523162842,
-                  20,
-                  66,
+                  5.5,
+                  6.900000095367432,
+                  45.5,
                   0
                 ]
               },
@@ -440,13 +445,13 @@
                 "type": "vec3",
                 "components": [
                   0,
-                  9,
-                  -2
+                  5.900000095367432,
+                  0
                 ],
                 "raw": [
                   0,
-                  9,
-                  -2,
+                  5.900000095367432,
+                  0,
                   0
                 ]
               },
@@ -467,13 +472,13 @@
                 "type": "vec3",
                 "components": [
                   0,
-                  9,
-                  0.20000000298023224
+                  5.849999904632568,
+                  0
                 ],
                 "raw": [
                   0,
-                  9,
-                  0.20000000298023224,
+                  5.849999904632568,
+                  0,
                   0
                 ]
               },
@@ -494,13 +499,13 @@
                 "type": "vec3",
                 "components": [
                   0,
-                  9,
-                  1
+                  5.900000095367432,
+                  0
                 ],
                 "raw": [
                   0,
-                  9,
-                  1,
+                  5.900000095367432,
+                  0,
                   0
                 ]
               },
@@ -533,10 +538,60 @@
               "value": {
                 "type": "float",
                 "components": [
-                  42.5
+                  40.5
                 ],
                 "raw": [
-                  42.5,
+                  40.5,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 1.5,
+              "value": {
+                "type": "float",
+                "components": [
+                  37.79999923706055
+                ],
+                "raw": [
+                  37.79999923706055,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 2.7,
+              "value": {
+                "type": "float",
+                "components": [
+                  37.5
+                ],
+                "raw": [
+                  37.5,
                   0,
                   0,
                   0
@@ -558,10 +613,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  38.79999923706055
+                  40.5
                 ],
                 "raw": [
-                  38.79999923706055,
+                  40.5,
                   0,
                   0,
                   0
@@ -596,10 +651,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  -1
+                  -1.2000000476837158
                 ],
                 "raw": [
-                  -1,
+                  -1.2000000476837158,
                   0,
                   0,
                   0
@@ -646,10 +701,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  0.800000011920929
+                  1.2000000476837158
                 ],
                 "raw": [
-                  0.800000011920929,
+                  1.2000000476837158,
                   0,
                   0,
                   0
@@ -673,7 +728,7 @@
         {
           "propertyId": "environment.weatherPreset",
           "targetId": "environment.weatherPreset",
-          "displayName": "Weather Cycle",
+          "displayName": "Weather Preset",
           "enabled": true,
           "valueType": "float",
           "defaultInterpolation": "constant",
@@ -703,34 +758,22 @@
                 0.3333333432674408,
                 0.3333333432674408
               ]
-            },
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.timeOfDay",
+          "targetId": "environment.timeOfDay",
+          "displayName": "Time Of Day",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
             {
-              "time": 1,
-              "value": {
-                "type": "float",
-                "components": [
-                  2
-                ],
-                "raw": [
-                  2,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "constant",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 1.9,
+              "time": 0,
               "value": {
                 "type": "float",
                 "components": [
@@ -738,56 +781,6 @@
                 ],
                 "raw": [
                   3,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "constant",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 2.8,
-              "value": {
-                "type": "float",
-                "components": [
-                  4
-                ],
-                "raw": [
-                  4,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "constant",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 3.45,
-              "value": {
-                "type": "float",
-                "components": [
-                  1
-                ],
-                "raw": [
-                  1,
                   0,
                   0,
                   0
@@ -822,35 +815,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  205
+                  215
                 ],
                 "raw": [
-                  205,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 2,
-              "value": {
-                "type": "float",
-                "components": [
-                  235
-                ],
-                "raw": [
-                  235,
+                  215,
                   0,
                   0,
                   0
@@ -872,10 +840,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  268
+                  248
                 ],
                 "raw": [
-                  268,
+                  248,
                   0,
                   0,
                   0
@@ -910,35 +878,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  30
+                  35
                 ],
                 "raw": [
-                  30,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 2,
-              "value": {
-                "type": "float",
-                "components": [
-                  22
-                ],
-                "raw": [
-                  22,
+                  35,
                   0,
                   0,
                   0
@@ -960,10 +903,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  12
+                  31
                 ],
                 "raw": [
-                  12,
+                  31,
                   0,
                   0,
                   0
@@ -985,9 +928,9 @@
           "constraints": []
         },
         {
-          "propertyId": "environment.wind.speed",
-          "targetId": "environment.wind.speed",
-          "displayName": "Wind Speed",
+          "propertyId": "environment.sky.warmth",
+          "targetId": "environment.sky.warmth",
+          "displayName": "Sky Warmth",
           "enabled": true,
           "valueType": "float",
           "defaultInterpolation": "linear",
@@ -998,35 +941,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  1
+                  0.029999999329447746
                 ],
                 "raw": [
-                  1,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 2,
-              "value": {
-                "type": "float",
-                "components": [
-                  2.4000000953674316
-                ],
-                "raw": [
-                  2.4000000953674316,
+                  0.029999999329447746,
                   0,
                   0,
                   0
@@ -1048,10 +966,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  1.399999976158142
+                  0.05999999865889549
                 ],
                 "raw": [
-                  1.399999976158142,
+                  0.05999999865889549,
                   0,
                   0,
                   0
@@ -1073,25 +991,27 @@
           "constraints": []
         },
         {
-          "propertyId": "environment.water.waveAmplitude",
-          "targetId": "environment.water.waveAmplitude",
-          "displayName": "Water Wave Amplitude",
+          "propertyId": "environment.sky.horizonColor",
+          "targetId": "environment.sky.horizonColor",
+          "displayName": "Sky Horizon Color",
           "enabled": true,
-          "valueType": "float",
-          "defaultInterpolation": "linear",
+          "valueType": "vec3",
+          "defaultInterpolation": "constant",
           "extrapolation": "hold",
           "keyframes": [
             {
               "time": 0,
               "value": {
-                "type": "float",
+                "type": "vec3",
                 "components": [
-                  0.800000011920929
+                  0.44999998807907104,
+                  0.6200000047683716,
+                  0.8999999761581421
                 ],
                 "raw": [
-                  0.800000011920929,
-                  0,
-                  0,
+                  0.44999998807907104,
+                  0.6200000047683716,
+                  0.8999999761581421,
                   0
                 ]
               },
@@ -1105,43 +1025,33 @@
                 0.3333333432674408,
                 0.3333333432674408
               ]
-            },
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.sky.zenithColor",
+          "targetId": "environment.sky.zenithColor",
+          "displayName": "Sky Zenith Color",
+          "enabled": true,
+          "valueType": "vec3",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
             {
-              "time": 2,
+              "time": 0,
               "value": {
-                "type": "float",
+                "type": "vec3",
                 "components": [
-                  2.200000047683716
+                  0.05000000074505806,
+                  0.18000000715255737,
+                  0.5
                 ],
                 "raw": [
-                  2.200000047683716,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 4,
-              "value": {
-                "type": "float",
-                "components": [
-                  1
-                ],
-                "raw": [
-                  1,
-                  0,
-                  0,
+                  0.05000000074505806,
+                  0.18000000715255737,
+                  0.5,
                   0
                 ]
               },
@@ -1174,10 +1084,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  0.800000011920929
+                  0.5400000214576721
                 ],
                 "raw": [
-                  0.800000011920929,
+                  0.5400000214576721,
                   0,
                   0,
                   0
@@ -1195,89 +1105,14 @@
               ]
             },
             {
-              "time": 1,
+              "time": 2,
               "value": {
                 "type": "float",
                 "components": [
-                  0.8999999761581421
+                  0.6200000047683716
                 ],
                 "raw": [
-                  0.8999999761581421,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 1.9,
-              "value": {
-                "type": "float",
-                "components": [
-                  0.9700000286102295
-                ],
-                "raw": [
-                  0.9700000286102295,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 2.8,
-              "value": {
-                "type": "float",
-                "components": [
-                  1
-                ],
-                "raw": [
-                  1,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 3.45,
-              "value": {
-                "type": "float",
-                "components": [
-                  0.699999988079071
-                ],
-                "raw": [
-                  0.699999988079071,
+                  0.6200000047683716,
                   0,
                   0,
                   0
@@ -1299,10 +1134,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  0.7799999713897705
+                  0.5600000023841858
                 ],
                 "raw": [
-                  0.7799999713897705,
+                  0.5600000023841858,
                   0,
                   0,
                   0
@@ -1337,10 +1172,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  0.6399999856948853
+                  0.4000000059604645
                 ],
                 "raw": [
-                  0.6399999856948853,
+                  0.4000000059604645,
                   0,
                   0,
                   0
@@ -1358,89 +1193,14 @@
               ]
             },
             {
-              "time": 1,
+              "time": 2,
               "value": {
                 "type": "float",
                 "components": [
-                  0.7799999713897705
+                  0.5
                 ],
                 "raw": [
-                  0.7799999713897705,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 1.9,
-              "value": {
-                "type": "float",
-                "components": [
-                  0.8999999761581421
-                ],
-                "raw": [
-                  0.8999999761581421,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 2.8,
-              "value": {
-                "type": "float",
-                "components": [
-                  0.9800000190734863
-                ],
-                "raw": [
-                  0.9800000190734863,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 3.45,
-              "value": {
-                "type": "float",
-                "components": [
-                  0.5199999809265137
-                ],
-                "raw": [
-                  0.5199999809265137,
+                  0.5,
                   0,
                   0,
                   0
@@ -1462,10 +1222,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  0.6200000047683716
+                  0.4399999976158142
                 ],
                 "raw": [
-                  0.6200000047683716,
+                  0.4399999976158142,
                   0,
                   0,
                   0
@@ -1500,10 +1260,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  0.46000000834465027
+                  0.30000001192092896
                 ],
                 "raw": [
-                  0.46000000834465027,
+                  0.30000001192092896,
                   0,
                   0,
                   0
@@ -1521,89 +1281,14 @@
               ]
             },
             {
-              "time": 1,
+              "time": 2,
               "value": {
                 "type": "float",
                 "components": [
-                  0.6200000047683716
+                  0.4000000059604645
                 ],
                 "raw": [
-                  0.6200000047683716,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 1.9,
-              "value": {
-                "type": "float",
-                "components": [
-                  0.7799999713897705
-                ],
-                "raw": [
-                  0.7799999713897705,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 2.8,
-              "value": {
-                "type": "float",
-                "components": [
-                  0.9200000166893005
-                ],
-                "raw": [
-                  0.9200000166893005,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 3.45,
-              "value": {
-                "type": "float",
-                "components": [
-                  0.36000001430511475
-                ],
-                "raw": [
-                  0.36000001430511475,
+                  0.4000000059604645,
                   0,
                   0,
                   0
@@ -1625,10 +1310,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  0.46000000834465027
+                  0.3400000035762787
                 ],
                 "raw": [
-                  0.46000000834465027,
+                  0.3400000035762787,
                   0,
                   0,
                   0
@@ -1653,6 +1338,69 @@
           "propertyId": "environment.clouds.timeScale",
           "targetId": "environment.clouds.timeScale",
           "displayName": "Cloud Time Scale",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.44999998807907104
+                ],
+                "raw": [
+                  0.44999998807907104,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.550000011920929
+                ],
+                "raw": [
+                  0.550000011920929,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "environment.wind.speed",
+          "targetId": "environment.wind.speed",
+          "displayName": "Wind Speed",
           "enabled": true,
           "valueType": "float",
           "defaultInterpolation": "linear",
@@ -1688,10 +1436,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  1.25
+                  0.75
                 ],
                 "raw": [
-                  1.25,
+                  0.75,
                   0,
                   0,
                   0
@@ -1713,148 +1461,10 @@
               "value": {
                 "type": "float",
                 "components": [
-                  0.8500000238418579
+                  0.6000000238418579
                 ],
                 "raw": [
-                  0.8500000238418579,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            }
-          ],
-          "modifiers": [],
-          "constraints": []
-        },
-        {
-          "propertyId": "environment.clouds.exposure",
-          "targetId": "environment.clouds.exposure",
-          "displayName": "Cloud Exposure",
-          "enabled": true,
-          "valueType": "float",
-          "defaultInterpolation": "linear",
-          "extrapolation": "hold",
-          "keyframes": [
-            {
-              "time": 0,
-              "value": {
-                "type": "float",
-                "components": [
-                  1.1200000047683716
-                ],
-                "raw": [
-                  1.1200000047683716,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 1.9,
-              "value": {
-                "type": "float",
-                "components": [
-                  0.949999988079071
-                ],
-                "raw": [
-                  0.949999988079071,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 2.8,
-              "value": {
-                "type": "float",
-                "components": [
-                  0.800000011920929
-                ],
-                "raw": [
-                  0.800000011920929,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 3.45,
-              "value": {
-                "type": "float",
-                "components": [
-                  1.100000023841858
-                ],
-                "raw": [
-                  1.100000023841858,
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "interpolation": "inherit",
-              "useCustomTangents": false,
-              "bezierIn": [
-                0.3333333432674408,
-                0.3333333432674408
-              ],
-              "bezierOut": [
-                0.3333333432674408,
-                0.3333333432674408
-              ]
-            },
-            {
-              "time": 4,
-              "value": {
-                "type": "float",
-                "components": [
-                  1.159999966621399
-                ],
-                "raw": [
-                  1.159999966621399,
+                  0.6000000238418579,
                   0,
                   0,
                   0

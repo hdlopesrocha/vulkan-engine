@@ -1,0 +1,280 @@
+#include "src/world/scenes/SceneInitialEnvironmentApplicator.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+#include <glm/glm.hpp>
+
+#include "src/world/lighting/DirectionalLight.hpp"
+#include "src/world/lighting/LightCollection.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/world/weather/AtmosphereSettings.hpp"
+#include "src/world/weather/CloudSettings.hpp"
+#include "src/world/weather/SkySettings.hpp"
+#include "src/world/weather/SnowSettings.hpp"
+#include "src/world/weather/WeatherSystem.hpp"
+#include "src/world/weather/WindSettings.hpp"
+
+namespace {
+
+bool readNumber(const geojson::Value& object, const char* key, float& out) {
+    double value = 0.0;
+    if (!sceneJsonReadNumber(object, key, value) || !std::isfinite(value)) {
+        return false;
+    }
+    out = static_cast<float>(value);
+    return true;
+}
+
+bool readBool(const geojson::Value& object, const char* key, bool& out) {
+    return sceneJsonReadBool(object, key, out);
+}
+
+bool readVec3(const geojson::Value* value, glm::vec3& out) {
+    if (!value || !value->isArray() || value->array.size() < 3) return false;
+    float c[3] = {0.0f, 0.0f, 0.0f};
+    for (int i = 0; i < 3; ++i) {
+        const geojson::Value& v = value->array[static_cast<size_t>(i)];
+        if (!sceneJsonIsFiniteNumber(v)) return false;
+        c[i] = static_cast<float>(v.number);
+    }
+    out = glm::vec3(c[0], c[1], c[2]);
+    return true;
+}
+
+int presetIndex(const std::string& name) {
+    static const char* names[] = {"Clear", "PartlyCloudy", "Overcast",
+                                  "Rain", "Storm", "Fog", "Snow"};
+    for (int i = 0; i < 7; ++i) {
+        if (name == names[i] || (name == "Partly Cloudy" && i == 1)) return i;
+    }
+    return 1;
+}
+
+int seasonIndex(const std::string& name) {
+    static const char* names[] = {"Spring", "Summer", "Autumn", "Winter"};
+    for (int i = 0; i < 4; ++i)
+        if (name == names[i]) return i;
+    return 0;
+}
+
+int timeIndex(const std::string& name) {
+    static const char* names[] = {"Dawn", "Morning", "Noon", "Afternoon",
+                                  "Sunset", "Night"};
+    for (int i = 0; i < 6; ++i)
+        if (name == names[i]) return i;
+    return 3;
+}
+
+void applySky(SkySettings& sky, const geojson::Value& block) {
+    glm::vec3 v3;
+    if (readVec3(sceneJsonMember(block, "horizonColor"), v3))
+        sky.horizonColor = v3;
+    if (readVec3(sceneJsonMember(block, "zenithColor"), v3))
+        sky.zenithColor = v3;
+    readNumber(block, "warmth", sky.warmth);
+    readNumber(block, "exponent", sky.exponent);
+    readNumber(block, "sunFlare", sky.sunFlare);
+    readNumber(block, "starIntensity", sky.stars.intensity);
+    readNumber(block, "milkyWayIntensity", sky.stars.mapIntensity);
+    readBool(block, "starMapEnabled", sky.stars.mapEnabled);
+    readNumber(block, "moonBrightness", sky.moon.brightness);
+    readBool(block, "moonEnabled", sky.moon.enabled);
+    readNumber(block, "auroraIntensity", sky.aurora.intensity);
+    readBool(block, "auroraEnabled", sky.aurora.enabled);
+}
+
+void applyClouds(CloudSettings& clouds, const geojson::Value& block) {
+    readBool(block, "enabled", clouds.enabled);
+    float value = 0.0f;
+    if (readNumber(block, "lowCoverage", value))
+        clouds.lowCoverage = std::clamp(value, 0.0f, 1.0f);
+    if (readNumber(block, "midCoverage", value))
+        clouds.midCoverage = std::clamp(value, 0.0f, 1.0f);
+    if (readNumber(block, "highCoverage", value))
+        clouds.highCoverage = std::clamp(value, 0.0f, 1.0f);
+    if (readNumber(block, "coverage", value)) {
+        clouds.lowCoverage = std::clamp(value, 0.0f, 1.0f);
+        clouds.midCoverage = std::clamp(value * 0.8f, 0.0f, 1.0f);
+        clouds.highCoverage = std::clamp(value * 0.65f, 0.0f, 1.0f);
+    }
+    readNumber(block, "densityScale", clouds.densityScale);
+    readNumber(block, "timeScale", clouds.timeScale);
+    readNumber(block, "windResponse", clouds.windResponse);
+    float h = 0.0f;
+    if (readNumber(block, "lowBaseHeight", h)) clouds.lowBaseHeight = std::max(h, 50.0f);
+    if (readNumber(block, "lowThickness", h)) clouds.lowThickness = std::max(h, 20.0f);
+    if (readNumber(block, "midBaseHeight", h)) clouds.midBaseHeight = std::max(h, 100.0f);
+    if (readNumber(block, "midThickness", h)) clouds.midThickness = std::max(h, 20.0f);
+    if (readNumber(block, "highBaseHeight", h)) clouds.highBaseHeight = std::max(h, 200.0f);
+    if (readNumber(block, "highThickness", h)) clouds.highThickness = std::max(h, 20.0f);
+    readNumber(block, "exposure", clouds.exposure);
+    readNumber(block, "shadowStrength", clouds.shadowStrength);
+    float steps = static_cast<float>(clouds.raymarchSteps);
+    if (readNumber(block, "raymarchSteps", steps))
+        clouds.raymarchSteps = std::clamp(static_cast<int>(std::lround(steps)), 4, 32);
+    float lightSteps = static_cast<float>(clouds.lightSteps);
+    if (readNumber(block, "lightSteps", lightSteps))
+        clouds.lightSteps = std::clamp(static_cast<int>(std::lround(lightSteps)), 1, 6);
+    glm::vec3 tint;
+    if (readVec3(sceneJsonMember(block, "cloudTint"), tint) ||
+        readVec3(sceneJsonMember(block, "tint"), tint))
+        clouds.cloudTint = tint;
+}
+
+void applyAtmosphere(AtmosphereSettings& atmosphere,
+                     const geojson::Value& block) {
+    readBool(block, "enabled", atmosphere.enabled);
+    readBool(block, "raysEnabled", atmosphere.raysEnabled);
+    readNumber(block, "density", atmosphere.density);
+    readNumber(block, "distanceDensity", atmosphere.distanceDensity);
+    readNumber(block, "scatteringScale", atmosphere.scatteringScale);
+    readNumber(block, "sunScattering", atmosphere.sunScattering);
+    readNumber(block, "ambientTinting", atmosphere.ambientTinting);
+    readNumber(block, "noiseStrength", atmosphere.noiseStrength);
+    glm::vec3 v3;
+    if (readVec3(sceneJsonMember(block, "color"), v3) ||
+        readVec3(sceneJsonMember(block, "fogColor"), v3))
+        atmosphere.color = v3;
+    if (const geojson::Value* fog = sceneJsonMember(block, "fog");
+        fog && fog->isObject()) {
+        applyAtmosphere(atmosphere, *fog);
+    }
+}
+
+void applyWind(weather::WindSettings& wind, const geojson::Value& block) {
+    readBool(block, "enabled", wind.enabled);
+    readNumber(block, "speed", wind.speed);
+    float amplitude = wind.fbmAmplitude;
+    if (readNumber(block, "amplitude", amplitude) ||
+        readNumber(block, "fbmAmplitude", amplitude))
+        wind.fbmAmplitude = std::max(0.0f, amplitude);
+    readNumber(block, "strength", wind.strength);
+    readNumber(block, "fbmFrequency", wind.fbmFrequency);
+    readNumber(block, "fbmSeed", wind.fbmSeed);
+    readNumber(block, "gustStrength", wind.gustStrength);
+    readNumber(block, "turbulence", wind.turbulence);
+}
+
+void applySnow(weather::SnowSettings& snow, const geojson::Value& block) {
+    readBool(block, "enabled", snow.enabled);
+    readNumber(block, "amount", snow.amount);
+    readNumber(block, "temperatureC", snow.temperatureC);
+    readNumber(block, "maxHeight", snow.maxHeight);
+    readNumber(block, "meltTempC", snow.meltTempC);
+    readNumber(block, "freezeTempC", snow.freezeTempC);
+    readNumber(block, "slopeStart", snow.slopeStart);
+    readNumber(block, "slopeFull", snow.slopeFull);
+}
+
+void applySun(lighting::DirectionalLight* sun, const geojson::Value& block) {
+    if (!sun) return;
+    glm::vec3 v3;
+    if (readVec3(sceneJsonMember(block, "color"), v3)) sun->setColor(v3);
+    float value = 0.0f;
+    if (readNumber(block, "intensity", value))
+        sun->setIntensity(std::max(0.0f, value));
+    float azimuth = 0.0f;
+    float elevation = 0.0f;
+    sun->getHorizonSpherical(azimuth, elevation);
+    bool changed = false;
+    if (readNumber(block, "azimuth", value)) {
+        azimuth = value;
+        changed = true;
+    }
+    if (readNumber(block, "azimuthDeg", value)) {
+        azimuth = value;
+        changed = true;
+    }
+    if (readNumber(block, "elevation", value)) {
+        elevation = value;
+        changed = true;
+    }
+    if (readNumber(block, "elevationDeg", value)) {
+        elevation = value;
+        changed = true;
+    }
+    if (changed) sun->setFromHorizonSpherical(azimuth, elevation);
+    if (readVec3(sceneJsonMember(block, "direction"), v3) &&
+        glm::dot(v3, v3) > 1.0e-10f) {
+        sun->setDirection(glm::normalize(v3));
+    }
+}
+
+} // namespace
+
+void SceneInitialEnvironmentApplicator::apply(
+    const geojson::Value& block, SkySettings& sky, CloudSettings& clouds,
+    AtmosphereSettings& atmosphere, weather::WindSettings& wind,
+    lighting::LightCollection& lights, weather::WeatherSystem& weatherSystem) {
+    if (!block.isObject()) return;
+
+    if (const geojson::Value* weather = sceneJsonMember(block, "weather");
+        weather && weather->isObject()) {
+        bool enabled = true;
+        if (readBool(*weather, "enabled", enabled))
+            weatherSystem.setEnabled(enabled);
+        std::string name;
+        if (sceneJsonReadString(*weather, "season", name))
+            weatherSystem.setSeason(static_cast<weather::Season>(
+                seasonIndex(name)));
+        if (sceneJsonReadString(*weather, "preset", name))
+            weatherSystem.setPreset(static_cast<weather::Preset>(
+                presetIndex(name)));
+        if (sceneJsonReadString(*weather, "timeOfDay", name))
+            weatherSystem.setTimeOfDay(static_cast<weather::TimeOfDay>(
+                timeIndex(name)));
+        weatherSystem.applyImmediately();
+    }
+
+    if (const geojson::Value* skyBlock = sceneJsonMember(block, "sky");
+        skyBlock && skyBlock->isObject())
+        applySky(sky, *skyBlock);
+    if (const geojson::Value* cloudBlock = sceneJsonMember(block, "clouds");
+        cloudBlock && cloudBlock->isObject())
+        applyClouds(clouds, *cloudBlock);
+    if (const geojson::Value* atmosphereBlock =
+            sceneJsonMember(block, "atmosphere");
+        atmosphereBlock && atmosphereBlock->isObject())
+        applyAtmosphere(atmosphere, *atmosphereBlock);
+    if (const geojson::Value* fogBlock = sceneJsonMember(block, "fog");
+        fogBlock && fogBlock->isObject())
+        applyAtmosphere(atmosphere, *fogBlock);
+    if (const geojson::Value* windBlock = sceneJsonMember(block, "wind");
+        windBlock && windBlock->isObject())
+        applyWind(wind, *windBlock);
+    if (const geojson::Value* sunBlock = sceneJsonMember(block, "sun");
+        sunBlock && sunBlock->isObject()) {
+        lighting::DirectionalLight* sun = nullptr;
+        for (lighting::Light* light : lights.all()) {
+            if (light && light->type() == lighting::LightType::Directional) {
+                sun = static_cast<lighting::DirectionalLight*>(light);
+                break;
+            }
+        }
+        applySun(sun, *sunBlock);
+    }
+    if (const geojson::Value* lightBlock = sceneJsonMember(block, "lights");
+        lightBlock && lightBlock->isObject()) {
+        for (lighting::Light* light : lights.all()) {
+            if (!light || light->type() != lighting::LightType::Directional)
+                continue;
+            const std::string id = std::to_string(light->id());
+            if (const geojson::Value* entry = sceneJsonMember(*lightBlock, id.c_str());
+                entry && entry->isObject()) {
+                applySun(static_cast<lighting::DirectionalLight*>(light), *entry);
+            } else if (const geojson::Value* fallback =
+                           sceneJsonMember(*lightBlock, "default");
+                       fallback && fallback->isObject()) {
+                applySun(static_cast<lighting::DirectionalLight*>(light),
+                         *fallback);
+            }
+            break;
+        }
+    }
+    if (const geojson::Value* snowBlock = sceneJsonMember(block, "snow");
+        snowBlock && snowBlock->isObject()) {
+        applySnow(weatherSystem.snowSettings(), *snowBlock);
+    }
+}

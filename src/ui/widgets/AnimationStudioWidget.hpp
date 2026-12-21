@@ -61,8 +61,8 @@ private:
 
     AnimationStudioUiHost* controller_ = nullptr;
 
-    std::string projectPath_ = "animation_project.anim.json";
-    std::string saveAsPath_ = "animation_project.vkanim";
+    std::string projectPath_ = "assets/animations/animation_project.vkanim";
+    std::string saveAsPath_ = "assets/animations/animation_project.vkanim";
     std::string portableDirectory_ = "portable_project";
     std::string actionSearch_;
     std::string actionTargetFilter_;

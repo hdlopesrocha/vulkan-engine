@@ -18,8 +18,10 @@ areas plus committed README media:
    for live behaviour. Retired or rejected mechanisms are recorded as decision
    records in the handbook.
 4. **README demo media** in [`media/`](media/README.md) — committed landing-page
-   animations (GIF) with their source and regeneration commands; full-quality
-   MP4 exports remain under `output/animations/`.
+   animations (GIF) with their source and regeneration commands; tracked
+   `.vkanim` projects live under `assets/animations/` (referencing
+   `assets/scenes/*.vkscene`) while full-quality MP4 exports remain under
+   `output/animations/`.
 
 ## Handbook
 
@@ -67,11 +69,11 @@ All project specification notes live under [`specs/`](specs/).
 | [`specs/celestial-sky.md`](specs/celestial-sky.md) | Real Milky Way photograph, physically lit Moon, Moon Illusion/refraction/halo, Moonlight, equirect probe and headless Moon overrides. |
 | [`specs/coding-rules.md`](specs/coding-rules.md) | Project-wide C++ organisation rules: one public type per header, matching `.cpp`, include discipline, explicit dependencies, documentation and incremental migration (`src/world/weather/` is the reference folder). |
 | [`specs/widgets-and-menus.md`](specs/widgets-and-menus.md) | Standardized widget base/categories, categorized Panels/menu submenus, tab-free section selectors and complete input helpers. |
-| [`specs/scene-document.md`](specs/scene-document.md) | `.vkscene` v1 scene document format and built-in `assets/scenes/` library: recipe identity/bounds/configuration, presentation, camera, lights, dynamic layer declarations, objects, assets, validation/forbidden state, deterministic serialization/content hash, portable export, builder configuration/object usage and legacy binary `.scene` relationship. |
+| [`specs/scene-document.md`](specs/scene-document.md) | `.vkscene` v1 scene document format and built-in `assets/scenes/` library: recipe identity/bounds/configuration, presentation, camera, lights, dynamic layer declarations, objects, assets, validation/forbidden state, deterministic serialization/content hash, portable export, generic `sceneConfiguration.program` schema/execution/`graphicsPolicy` (expression engine `src/core/expr/` + `src/world/scenes/program/`), builder configuration/object usage and legacy binary `.scene` relationship. |
 | [`specs/animation-graph-editor.md`](specs/animation-graph-editor.md) | Animation Graph Editor workspace contract: server `animation.*` WebSocket commands and `GET /animation/video`, node/edge kinds and semantics, brush lifecycle, organization/timeline editing, presentation-only layout metadata, transactional history, engine validation and render-client video gating. |
 | [`specs/animation-project.md`](specs/animation-project.md) | Command-driven Animation Lab `.vkanim` v2 project contract: Scene Recipe, Command Log, property tracks/extrapolation/constraints, deterministic fixed-step Simulation Timeline, Render Configuration, asset manifest referenced/portable modes, v1 migration, brush command snapshots, checkpoints and test/acceptance coverage. |
 | [`specs/commands-and-events.md`](specs/commands-and-events.md) | Command-driven application architecture: CommandManager, CommandRouter, command/event catalogs and subscribed event flow. |
-| [`specs/composite_brush.md`](specs/composite_brush.md) | Recursive composite SDF brushes: CPU composition model, CPU→GPU compilation, flattened instruction execution, caching and serialization. |
+| [`specs/composite_brush.md`](specs/composite_brush.md) | Recursive composite SDF brushes: CPU composition model, CPU→GPU compilation, flattened instruction execution, caching, serialization, generic `BrushEntryJson` snapshots and document-supplied program brushes (Football Stadium embeds its eight graphs; no C++ catalog). |
 | [`specs/foliage.md`](specs/foliage.md) | Instanced leaf-card foliage: shared templates/cards, runtime tiers, wind, impostor hand-off, atlas and editor. |
 | [`specs/foliage_variations.md`](specs/foliage_variations.md) | Foliage parameters, presets and distance functions layered on procedural trees. |
 | [`specs/lisbon.md`](specs/lisbon.md) | Real-world Lisbon satellite scene: EU-DEM/GDAL pipeline, OSM woodland/lakes/rivers, five landmark SDF layers, scene-local forest. |

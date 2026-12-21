@@ -135,11 +135,33 @@ program is then recompiled from it. Primitive ids and effect fields map 1:1 to
 
 `BrushEntryJson.hpp/.cpp` serializes the complete effective `BrushEntry` —
 including secondary-SDF, two-SDF interpolation target and the recursive
-composite primitives/operations/root — as deterministic JSON for Animation Lab
-`CreateBrush`/`EditBrush`/`ApplyBrush` command snapshots. Decoding rebuilds the
-CPU `CompositeBrush`; derived revision/GPU programs are never serialized.
-`tests/animation_command_test.cpp` asserts exact JSON round-trip and immutable
-application snapshots after later brush edits.
+composite primitives/operations/root — as deterministic JSON. It is the
+generic codec for Animation Lab `CreateBrush`/`EditBrush`/`ApplyBrush` command
+snapshots and for `.vkscene` scene-program `brushes` (decoded by
+`SceneProgram`). Decoding rebuilds the CPU `CompositeBrush`; derived
+revision/GPU programs are never serialized. `tests/animation_command_test.cpp`
+asserts exact JSON round-trip and immutable application snapshots after later
+brush edits.
+
+## Document-supplied composite brushes
+
+There is no C++ built-in brush catalog. The eight reusable complete
+`BrushEntry` composite graphs used by the football stadium live in
+`assets/scenes/football-stadium.vkscene` under
+`sceneConfiguration.program.brushes`: `stadium-seat`, `goal-frame`,
+`scoreboard`, `roof-support`, `advertising-board`, `handrail`, `floodlight`
+and `bench`. `SceneProgram::parse()` decodes each entry with the generic
+`BrushEntryJson` codec (`brushEntryFromJson`) and validates/compiles it through
+`validateCompositeBrush()`/`compileCompositeBrush()`; `SceneProgramScene`
+resolves `{composite: {brush, position, rotation, scale}}` shapes and bakes
+rigid placement plus component scale into the graph primitives (the outer
+graph has no transform node). The document is pretty-printed but remains
+compact because steps use functions, loops and finite repetition rather than
+enumerated object lists. `scripts/test_football_stadium_sdf.sh` (168 checks)
+parses all eight definitions out of `sceneConfiguration.program.brushes` via
+`BrushEntryJson` and covers validation, compile, CPU evaluation, binary
+serializer and JSON round-trips; `scripts/test_scene_program.sh` (176 checks)
+covers the generic expression engine and program runner.
 
 ## Tests and limitations
 

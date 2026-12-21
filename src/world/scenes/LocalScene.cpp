@@ -1237,6 +1237,10 @@ bool LocalScene::buildRaymarchTablePass(OctreeRaymarchTable& out,
             // Canonical layer order: log lines and records land exactly
             // where the serial loop would have emitted them.
             if (!unit.log.empty()) std::cout << unit.log << std::flush;
+            std::cout << "[LocalScene] SDF raymarch layer "
+                      << unit.layer->id() << " '" << unit.layer->name()
+                      << "': " << unit.nodes.size() << " nodes (slice)"
+                      << std::endl;
             appendSliceUnit(out, unit);
             const LayerSliceStats& stats = unit.stats;
             surfaceSeen += stats.surfaceSeen;

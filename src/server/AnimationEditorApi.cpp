@@ -754,13 +754,15 @@ std::filesystem::path AnimationEditorApi::resolveInputPath(const std::string& pa
         std::filesystem::path r = root_ / p;
         if (std::filesystem::exists(r, ec)) return r.lexically_normal();
         if (p.parent_path().empty()) {
-            std::filesystem::path r2 = root_ / "output/animations" / p;
-            if (std::filesystem::exists(r2, ec)) return r2.lexically_normal();
+            std::filesystem::path library = root_ / "assets" / "animations" / p;
+            if (std::filesystem::exists(library, ec)) return library.lexically_normal();
+            std::filesystem::path legacy = root_ / "output" / "animations" / p;
+            if (std::filesystem::exists(legacy, ec)) return legacy.lexically_normal();
         }
         return r.lexically_normal();
     }
     std::filesystem::path r;
-    if (p.parent_path().empty()) r = root_ / "output/animations" / p;
+    if (p.parent_path().empty()) r = root_ / "assets" / "animations" / p;
     else r = root_ / p;
     return r.lexically_normal();
 }
@@ -914,6 +916,7 @@ std::string AnimationEditorApi::handleProjectsList(const agentjson::Value& comma
     if (const char* env = std::getenv("VULKAN_ANIMATION_PROJECTS_DIR"); env && *env)
         dirs.emplace_back(env);
     else {
+        dirs.push_back(root_ / "assets" / "animations");
         dirs.push_back(root_ / "output" / "animations");
         dirs.push_back(root_ / "output");
     }
@@ -1073,7 +1076,7 @@ bool AnimationEditorApi::validateProjectDocument(const std::string& rawJson,
                 std::filesystem::path p(projectPath);
                 if (p.has_parent_path()) base = p.parent_path().string();
             }
-            if (base.empty()) base = (root_ / "output" / "animations").string();
+            if (base.empty()) base = (root_ / "assets" / "animations").string();
             std::string assetError;
             if (!model.validateAssetAvailability(base, &assetError, &out.warnings)) {
                 out.valid = false;
@@ -1450,11 +1453,14 @@ std::string AnimationEditorApi::handleRenderStart(const agentjson::Value& comman
 
     // Write the temporary job project next to the source project when known so
     // relative asset paths resolve against the original project directory;
-    // otherwise fall back to output/animations or the job directory.
+    // otherwise prefer the assets/animations library, then the legacy
+    // output/animations directory, then the job directory.
     std::filesystem::path baseDir = jobDir;
     if (!sourcePath.empty() && sourcePath.has_parent_path() &&
         std::filesystem::is_directory(sourcePath.parent_path(), ec))
         baseDir = sourcePath.parent_path();
+    else if (std::filesystem::is_directory(root_ / "assets" / "animations", ec))
+        baseDir = root_ / "assets" / "animations";
     else if (std::filesystem::is_directory(root_ / "output" / "animations", ec))
         baseDir = root_ / "output" / "animations";
     const std::filesystem::path jobProjectPath = baseDir / (".animation-editor-" + jobId + ".vkanim");

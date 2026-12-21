@@ -27,9 +27,11 @@ signatures live in \fpath{src/world/scenes/README.md} and \fpath{src/world/scene
 \begin{modulebox}[: Scene and world code map]
 \fpath{src/world/scenes/} holds the Vulkan-free documents (\code{Scene},
 \code{LocalScene}, \code{RemoteScene}, \code{SceneEnvironment},
-\code{SceneMaterialTable}, the \code{document/} \file{.vkscene} format library
-and \code{SceneLoaderFactory}) and the application-side managers
-(\code{SceneManager}, \code{SceneTab}, \code{SceneTypeRegistry}), while
+\code{SceneMaterialTable}, the \code{document/} \file{.vkscene} format library,
+the generic \code{program/} scene-program compiler/runner and
+\code{SceneLoaderFactory}) and the application-side managers
+(\code{SceneManager}, \code{SceneTab}, \code{SceneTypeRegistry}), with the
+scene-program expression core in \fpath{src/core/expr/}, while
 \fpath{src/render/scene/world/} owns the \code{World} aggregate that binds a \code{LocalScene}
 to the chunk state machine. \fpath{src/core/math/} and \fpath{src/geometry/sdf/primitives/} provide
 the shared heightfield and \code{SatelliteDistance} fields;
@@ -155,11 +157,13 @@ category, a loader factory, an optional camera-pose factory, policy booleans
 (\code{testShapePicker}, \code{musicReactive}, \code{editable},
 \code{globalForest} and \code{sceneForest}) and the authoritative
 \code{std::shared\_ptr<const SceneDocument>}. \code{SceneTypeRegistry::builtins()}
-loads the twenty-two \file{.vkscene} files in \fpath{assets/scenes/} through
+loads the twenty-three \file{.vkscene} files in \fpath{assets/scenes/} through
 \code{SceneDocumentLibrary}, derives each record from its document and maps
-\code{sceneType} to a builder in \code{SceneLoaderFactory}. Adding a scene is a
-new \file{.vkscene} document plus its builder, not deriving a manager subclass
-or adding a row of hardcoded metadata to \code{SceneManager}. The registry
+\code{sceneType} to a builder in \code{SceneLoaderFactory} (or first to the
+generic \code{SceneProgramScene} when \code{sceneConfiguration.program} is
+present). Adding a scene is a new \file{.vkscene} document plus either a
+program or its builder, not deriving a manager subclass or adding a row of
+hardcoded metadata to \code{SceneManager}. The registry
 lives in the application-only \fpath{src/app/scenes/}; the document format and
 builder factory in \fpath{src/world/scenes/} are Vulkan-free and shared with
 the headless server.
@@ -189,14 +193,25 @@ non-global dynamic layers (scene-local forest ids 3--11, Lisbon landmark ids
 document-managed layers, while global layer declarations (Main's shared forest
 ids 3--11) are owned by \code{GlobalTrees} through \code{installGlobalLayersForTab()}, and each loader reads
 \code{sceneConfiguration}/\code{objects} through
-\code{SceneLoaderCallback::sceneDocument()}. Loaders that are explicitly
-object-driven include Music (seven top-level capsule objects), Lighting Test
-(box, sphere, capsule, cylinder and torus entries under
-\code{sceneConfiguration.objects}), SDF Materials, Realism Test, Visibility
-Test and Surface Effects Lab; Main, Open World/Dynamic
-Materials, Lisbon, Madeira, Desert, Pattern Test, Blend Test, Displacement Test,
-Wall Destruction, Brick Text Cinematic, Procedural Biome Text and Surface Mapping read their terrain/bounds/brush/tile
-configuration blocks. \code{OpenWorldTerrainSettings::writeConfiguration()} /
+\code{SceneLoaderCallback::sceneDocument()}. A document with a
+\code{sceneConfiguration.program} object bypasses per-scene loader dispatch:
+\code{SceneLoaderFactory::create()} returns a generic \code{SceneProgramScene}
+that parses/executes the program (root/layer reset, defaults and
+detail/thickness buckets, constants, materials, \code{BrushEntryJson} brush
+graphs, user functions and steps with loops/repeat, impostor definitions and
+\code{graphicsPolicy}). The full schema is in
+\fpath{src/world/scenes/program/README.md}/\fpath{API.md}; the expression
+language and evaluator are in \fpath{src/core/expr/} (the tier-0 foundation).
+Loaders that are explicitly object-driven include Music (seven top-level
+capsule objects), Lighting Test (box, sphere, capsule, cylinder and torus
+entries under \code{sceneConfiguration.objects}), SDF Materials, Realism Test,
+Visibility Test and Surface Effects Lab; Main, Open World/Dynamic Materials,
+Lisbon, Madeira, Desert, Pattern Test, Blend Test, Displacement Test, Wall
+Destruction, Brick Text Cinematic, Procedural Biome Text and Surface Mapping
+read their terrain/bounds/brush/tile configuration blocks; Football Stadium's
+executable geometry/brushes/math all come from its program (its
+\code{pitch}/\code{stadium}/\code{seatLayout} blocks are descriptive
+metadata). \code{OpenWorldTerrainSettings::writeConfiguration()} /
 \code{readConfiguration()} provide the full \code{terrainConfiguration}
 codec for Classic fBM and Fibonacci parameter blocks.
 
@@ -226,7 +241,7 @@ weather, snow, dust, palettes and camera.
 
 \section{Built-in scene catalogue}
 
-The registry contains twenty-two built-in scene types, each defined by its
+The registry contains twenty-three built-in scene types, each defined by its
 \fpath{assets/scenes/<type>.vkscene} document. The table below summarises each
 loader's data source and forest policy;
 \code{globalForest} defaults to true in the record, but isolated test, pattern,
@@ -269,8 +284,33 @@ Scene id / display & Loader & Content and data source & Flags\\
 \code{surface-effects-lab} / Surface Effects Lab & \code{SurfaceEffectsLabLoader} & 33 reserved material slots (254--286) sharing existing source layers across 5 columns $\times$ 6 effect rows (original, appearance, multi-layer, extra material + Graph overlay, geometric SDF, secondary rays), two comparison boards and a floor; 26 active stacks / 64 layers / 7 geometry layers. & dedicated lab stacks (app store + \file{.scene} V8) \\
 \code{brick-text-cinematic} / Brick Text Cinematic & \code{BrickTextCinematicLoader} & Alpine lake diorama: 8/16 m coarse snow-capped mountain range, rock spires/foothills, grass island with stone plinth (top y=6.1), ten layered conifers (fine-leafed bark trunks/limbs + five tapering crown tiers), sand shoreline, boulders, six high cumulus cloud banks peeking over the mountain shoulders and a 16 m-leaf transparent water slab (top y=0); animated dynamic-SDF brick sign ``v0.5.0'' is emitted by \code{BrickTextRuntime}. & editable, full Maximum weather/reflection/cloud path \\
 \code{procedural-biome-text} / Procedural Biome Text & \code{ProceduralBiomeTextLoader} + \code{ProceduralBiomeTextLayout} & Multi-glyph font-SDF word ``procedural'' (42 $\times$ 9.5 $\times$ 2 m) stamped with the reserved Lab brush over a foreground-covering stone slab and four rock outcrops; the dedicated 8-entry natural Lab composition (rotated Object mapping, deep biome palettes, tight bands, animated flow) is applied by \code{ProceduralBiomeTextRuntime}. & fixed cinematic hero, global/scene forest none \\
+\code{football-stadium} / Football Stadium & \code{SceneProgramScene} (document program; no dedicated loader) & Fully data-driven SDF/octree stadium: \code{sceneConfiguration.program} holds the 380 m root cube (min $(-190,-160,-190)$), default detail/thickness buckets, 36 constants, 31 materials, 8 composite brush graphs (\code{stadium-seat}, \code{goal-frame}, \code{scoreboard}, \code{roof-support}, \code{advertising-board}, \code{handrail}, \code{floodlight}, \code{bench}), 27 functions and 1,596 loop/expression-driven stamps (696 \code{Opaque} + 900 \code{Seats} repeat rows) with no enumerated object lists. Builds a 105x68 m marked pitch and run-off, connected two-tier rounded \code{TerracedStandDistanceFunction}/\code{StadiumBowlDistanceFunction} bowl, concrete/glass/metal facade, \code{StadiumRoofDistanceFunction} canopy with ribs/trusses/fascia/gutter/walkways/columns, 6,620 real SDF seats plus 6,620 impostor instances emitted as finite repetition of composite \code{stadium-seat} on the named id-25 \code{Seats} layer (positional index 3) sharing one baked 12x4 \code{LayerImpostorAtlas} (3072x1024 colour + 1536x512 shading, 19,922,944 bytes) at \code{impostorDistance = 15 m} (near hand-off), goals with \code{GoalNetDistanceFunction}, advertising boards, scoreboards, signage, VIP/press/hospitality/commentary facilities, gates/turnstiles/stairs/elevators, service rooms, floodlights, broadcast gantry and deterministic SDF trees/shrubs/flower beds. Spring-day \code{initialEnvironment} (Partly Cloudy afternoon, sky, soft clouds, wind, snow off) is applied by \code{SceneInitialEnvironmentApplicator}; \code{graphicsPolicy} disables droplets/wind debug/particles, generic vegetation/grass, displacement and legacy tessellation (fixing the Maximum concrete 32 m height-map displacement sky-hole artifact) while Maximum shadows/reflections/refractions/GI/clouds and live procedural shading stay on. & editable, global/scene forest none, live procedural material shading \\
 \bottomrule
 \end{longtable}
+
+The \code{football-stadium} document is the reference large authored SDF scene
+and the reference application of the scene-program engine. It has no dedicated
+C++ loader and there is no C++ built-in brush catalog: the eight brush graphs,
+math/hash-parity expressions and the shared \code{stadium-seat} impostor
+definition are supplied by \code{sceneConfiguration.program}, executed
+generically by \code{SceneProgramScene} through \code{SceneLoaderFactory}. The
+program resets every layer to its 380 m root cube, clears unused layers so only
+the opaque and \code{Seats} roots reach the raymarch table, stamps 1,596 times,
+emits 6,620 seat instances at \code{handoffDistance = 15} and returns the
+shared atlas through \code{SceneLoaderCallback::layerImpostors()}. The file is
+still pretty-printed but compactly authored with functions, loops and finite
+repetition, not repeated object lists. \code{graphicsPolicy} is applied by
+\code{MyApp} after the headless preset (explicit env overrides such as
+\code{VULKAN\_TESSELLATION}, \code{VULKAN\_DISPLACEMENT},
+\code{VULKAN\_WIND\_RAYMARCH} and \code{VULKAN\_SCENE\_LOADED\_MATERIALS}
+still win), and the program's 14 \code{proceduralMaterialBases} are warmed
+before the build. Live environment overrides and animation recipes reuse the
+same weather-first then explicit-block order through
+\code{SceneInitialEnvironmentApplicator} and
+\code{AnimationAppSceneHost::hostReset()}; the four-second flyby clears its 2D
+overlay layers for a clean export while authored sky/atmosphere/clouds remain.
+Detailed measurements and acceptance evidence are recorded in
+\fpath{docs/reports/football_stadium_scene.tex}.
 
 The focused test scenes deliberately avoid loading the full catalogue or the
 nine tree roots. The Test scene stamps exactly the selected shape (the default

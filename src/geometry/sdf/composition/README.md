@@ -22,7 +22,7 @@ Signature reference: [`API.md`](API.md).
 | `CompositeBrushCompiler.hpp` / `.cpp` | Validation and post-order flattening into `CompiledCompositeBrush` |
 | `CompiledCompositeBrush.hpp` | Linear instruction/parameter/primitive buffers plus source revision |
 | `CompositeBrushSerializer.hpp` / `.cpp` | Versioned binary serialization of the CPU model (magic `CMPSDFB2`, version 2, includes prism parameters) |
-| `BrushEntryJson.hpp` / `.cpp` | Canonical JSON codec for the complete `BrushEntry` value (all primitive/effect/secondary-SDF/two-SDF target fields plus the recursive `CompositeBrush` primitives/operations/root) used by animation command snapshots and `ApplyBrush` replay |
+| `BrushEntryJson.hpp` / `.cpp` | Canonical JSON codec for the complete `BrushEntry` value (all primitive/effect/secondary-SDF/two-SDF target fields plus the recursive `CompositeBrush` primitives/operations/root). Generic: used by animation command snapshots/`ApplyBrush` replay, the `.vkscene` scene-program `brushes` map (the Football Stadium document embeds its eight graphs there via `brushEntryFromJson`), and `tests/football_stadium_sdf_test.cpp`. |
 
 Primitives keep using their existing implementations (`sdf/primitives`) and
 effects (`sdf/effects`); only construction dispatch is centralised here.

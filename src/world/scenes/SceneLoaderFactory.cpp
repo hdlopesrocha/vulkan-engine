@@ -26,6 +26,7 @@
 #include "src/world/scenes/WallDestructionLoader.hpp"
 #include "src/world/scenes/SceneType.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/program/SceneProgramScene.hpp"
 #include "src/world/scenes/document/SceneJson.hpp"
 #include "src/core/types/BrushIndex.hpp"
 #include "src/core/types/BrushMode.hpp"
@@ -84,7 +85,8 @@ bool SceneLoaderFactory::isKnownType(const std::string& sceneType) {
            sceneType == scene::kWallDestructionType ||
            sceneType == scene::kSurfaceEffectsLabType ||
            sceneType == scene::kBrickTextCinematicType ||
-           sceneType == scene::kProceduralBiomeTextType;
+           sceneType == scene::kProceduralBiomeTextType ||
+           sceneType == scene::kFootballStadiumType;
 }
 
 bool SceneLoaderFactory::hasDynamicCamera(const std::string& sceneType) {
@@ -98,6 +100,14 @@ bool SceneLoaderFactory::hasDynamicCamera(const std::string& sceneType) {
 std::unique_ptr<SceneLoaderCallback> SceneLoaderFactory::create(
     const std::string& sceneType, const scene::LoadOptions& options) {
     if (sceneType == scene::kEmptyType) return nullptr;
+
+    // Data-driven scene programs live entirely in the `.vkscene` document;
+    // they do not need a scene-type-specific C++ loader.
+    if (options.document && options.document->configObject("program")) {
+        auto loader = std::make_unique<SceneProgramScene>();
+        loader->setSceneDocument(options.document);
+        return loader;
+    }
 
     if (sceneType == scene::kMainType) {
         auto loader = std::make_unique<MainSceneLoader>(options.settings);

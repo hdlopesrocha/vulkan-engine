@@ -31,6 +31,10 @@ sampling them.
 | `OctreeDifferenceFunction.*` | Box or sphere minus an existing octree field (`max(volume, -(treeSdf + bias))`), used to fill water volumes around already-built terrain. |
 | `RoadDistanceFunction.*`, `RoadSpline.*` | Catmull-Rom road spline with closest-point range queries and a width/height ribbon field, including optional end caps. |
 | `SvgPolygonDistanceFunction.*`, `SvgShape.*`, `SvgContour.hpp` | Dependency-free SVG parser (paths, primitives, transforms, fills) and its extruded, box-clipped polygon brush. |
+| `StadiumBowlDistanceFunction.*` | Extruded rounded-rectangle ring (outer rounded box minus inner rounded box combined with the vertical slab): exact 2D rounded-box distance, conservative 1-Lipschitz CSG/extrusion, finite conservative bounding sphere; shared `roundedBox2D` helper. Used for stadium bowl/facade/roof rings. |
+| `TerracedStandDistanceFunction.*` | Finite stepped terraced stand profile over the rounded-rectangle offset coordinate `q` and height `y`; runs `rowCount` finite treads/risers from an elevated `baseHeight` with no periodic continuation; conservative 1-Lipschitz bound. |
+| `GoalNetDistanceFunction.*` | Finite rectangular goal-net grid built from uniformly spaced cord capsules on the back, side and top faces; lattice indices are clamped to finite counts and bounds enclose the whole net volume. Conservative distance, 1-Lipschitz cord union. |
+| `StadiumRoofDistanceFunction.*` | Extruded rounded-rectangle ring canopy (flat roof annulus) with finite conservative bounds and conservative extrusion distance. |
 
 ## Notes
 
@@ -39,3 +43,13 @@ sampling them.
 - `ObjDistanceFunction` and `SvgShape` load from disk and leave the field empty on failure, making the apply a no-op; the SVG loader also tries `bin/<path>` and `../<path>`.
 - `SatelliteDistance` owns its `RasterHeightFunction` and `HeightMap` by value, so it is not copyable or movable. Its tile-mosaic constructor accepts a list of GDAL sources, a target SRS and pixel size. It reports `isLoaded() == false` and an infinite distance when the raster cannot be decoded; the Lisbon loader checks it before applying. The field is infinite and must be clipped with a finite `IntersectedDistanceFunction`.
 - `BoxDistanceFunction::boxDistance` is shared by the heightmap and the box-volume octree-difference clamp; the sphere-volume `OctreeDifferenceFunction` uses `length(p - center) - radius`.
+
+## Stadium fields
+
+`StadiumBowlDistanceFunction`, `TerracedStandDistanceFunction`,
+`GoalNetDistanceFunction` and `StadiumRoofDistanceFunction` are reusable
+arena/stadium SDF primitives extracted for the built-in `football-stadium`
+scene. They keep the engine's negative-inside/positive-outside convention,
+return metres, report finite conservative bounds and document whether each
+combination is exact or conservative. CPU coverage lives in
+`tests/football_stadium_sdf_test.cpp` (`scripts/test_football_stadium_sdf.sh`).

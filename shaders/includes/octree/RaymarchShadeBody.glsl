@@ -392,7 +392,10 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     }
     if (any(isnan(finalColor)) || any(isinf(finalColor))) finalColor = vec3(0.0);
     vec3 hsvColor = h.blend.hsv;
-    if (hsvColor.x != 0.0) {
+    // Neutral is (0, 0.5, 0.5) (NodeOperationResult / SimpleBrush default).
+    // Hue-zero tints such as pure saturation/value adjustments still apply,
+    // matching SolidSurface.glsl; checking only hue would skip them.
+    if (hsvColor.x != 0.0 || hsvColor.y != 0.5 || hsvColor.z != 0.5) {
         vec3 v = rgbToHsv(finalColor);
         v.x = mod(v.x + hsvColor.x, 360.0);
         v.y = clamp(v.y * (hsvColor.y * 2.0), 0.0, 1.0);
