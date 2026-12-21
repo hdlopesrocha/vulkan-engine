@@ -19,6 +19,7 @@ layout(push_constant) uniform WindDebugPush {
     float dayFactor;       // offset 28  0 at night, 1 in full day
     vec4 emitterPositionRadius;  // offset 32  xyz world center, w halo radius (m)
     vec4 emitterColorIntensity;  // offset 48  rgb colour, w halo strength
+    vec4 precipitation;          // offset 64  x rain intensity, y snow intensity, z lightning flash
 } windPush;
 
 // Final compositing pass: Sky + Solid + Water + Brush
@@ -694,6 +695,55 @@ void main() {
                                                  skyColor, sunDir, cloudT, dayF, noiseF);
                 }
             }
+        }
+    }
+
+    // 8.5 Climate precipitation and lightning overlay (GPU procedural effect,
+    // no CPU particle simulation). Uses the existing post composite pass and
+    // push-constant block; gated to zero cost when precipitation is off.
+    {
+        float rainAmount = clamp(windPush.precipitation.x, 0.0, 2.5);
+        float snowAmount = clamp(windPush.precipitation.y, 0.0, 2.5);
+        float flash = clamp(windPush.precipitation.z, 0.0, 1.0);
+        float t = windPush.windTime;
+        vec2 screen = max(ubo.screenSize, vec2(1.0));
+        vec2 p = gl_FragCoord.xy / screen.y;
+        if (rainAmount > 0.001) {
+            float acc = 0.0;
+            for (int i = 0; i < 3; ++i) {
+                float fi = float(i);
+                float speed = 5.0 + fi * 1.7;
+                vec2 q = p * vec2(44.0 + fi * 11.0, 9.0 + fi * 2.5)
+                       + vec2(t * (0.55 + fi * 0.2), -t * speed);
+                vec2 cell = floor(q);
+                vec2 f = fract(q) - 0.5;
+                float h = sdfHash(vec3(cell, fi + 11.0));
+                float streak = smoothstep(0.055, 0.0, abs(f.x + f.y * 0.16))
+                             * smoothstep(0.48, 0.0, abs(f.y));
+                acc += step(0.64, h) * streak * (0.55 + 0.45 * h);
+            }
+            float a = clamp(acc * rainAmount * 0.42, 0.0, 0.62);
+            finalColor = mix(finalColor, vec3(0.62, 0.70, 0.80), a);
+        }
+        if (snowAmount > 0.001) {
+            float acc = 0.0;
+            for (int i = 0; i < 3; ++i) {
+                float fi = float(i);
+                float speed = 0.8 + fi * 0.45;
+                vec2 q = p * vec2(25.0 + fi * 9.0, 25.0 + fi * 9.0)
+                       + vec2(sin(t * 0.8 + fi) * 0.7 + t * 0.18,
+                              -t * speed);
+                vec2 cell = floor(q);
+                vec2 f = fract(q) - 0.5;
+                float h = sdfHash(vec3(cell, fi + 31.0));
+                float flake = smoothstep(0.16, 0.02, length(f + vec2(0.12 * sin(t + h * 6.0), 0.0)));
+                acc += step(0.58, h) * flake * (0.5 + 0.5 * h);
+            }
+            float a = clamp(acc * snowAmount * 0.55, 0.0, 0.70);
+            finalColor = mix(finalColor, vec3(0.92, 0.95, 1.0), a);
+        }
+        if (flash > 0.001) {
+            finalColor += vec3(0.64, 0.74, 0.95) * flash;
         }
     }
 

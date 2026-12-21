@@ -2102,6 +2102,10 @@ bool MyApp::saveActiveSceneDocument(const std::string& path) {
         return false;
     }
     SceneDocument copy = *document;
+    if (activeWeather_) {
+        copy.weatherProfile = activeWeather_->weatherProfileReference();
+        copy.weatherSimulation = activeWeather_->weatherSimulation().config();
+    }
     std::string error;
     if (!copy.saveToFile(path, &error)) {
         std::cerr << "[MyApp] scene document save failed: " << error << "\n";
@@ -3005,7 +3009,9 @@ bool MyApp::hasEnvironmentEnvOverrides() const {
             "VULKAN_CLOUDS",
             "VULKAN_AURORA", "VULKAN_AURORA_INTENSITY", "VULKAN_AURORA_TYPE",
             "VULKAN_DUST",
-            "VULKAN_DUST_DENSITY"};
+            "VULKAN_DUST_DENSITY", "VULKAN_DAY_DURATION_MINUTES",
+            "VULKAN_SIM_SPEED", "VULKAN_SIM_DATE", "VULKAN_SIM_TIME",
+            "VULKAN_SIM_PAUSED", "VULKAN_WEATHER_PROFILE"};
         for (const char* name : names) {
             if (std::getenv(name) != nullptr) return true;
         }
@@ -3987,6 +3993,136 @@ void MyApp::refreshLabWidgetProfile() {
     proceduralTextureLabWidget->setStatus(status);
 }
 
+bool MyApp::ensureWeatherLibrary() {
+    if (weatherLibraryLoaded_) return true;
+    std::string error;
+    if (!weatherDocumentLibrary_.loadBuiltins(&error)) {
+        std::cerr << "[Weather] failed to load .vkweather library: " << error
+                  << std::endl;
+        return false;
+    }
+    weatherLibraryLoaded_ = true;
+    return true;
+}
+
+bool MyApp::applyDocumentWeatherProfile(scene::SceneTab& tab, bool preserveLook) {
+    SceneEnvironment& environment = tab.world().scene().environment();
+    weather::WeatherSystem& system = environment.weather;
+    const std::shared_ptr<const SceneDocument>& document = tab.document();
+    WeatherProfileReference reference = document
+        ? document->weatherProfile : WeatherProfileReference::mediterraneanDefault();
+    WeatherSimulationConfig config = document
+        ? document->weatherSimulation : WeatherSimulationConfig{};
+    if (const char* profileOverride = std::getenv("VULKAN_WEATHER_PROFILE");
+        profileOverride && *profileOverride) {
+        reference.profileId = profileOverride;
+        reference.path = std::string("assets/weather/") + profileOverride +
+                         ".vkweather";
+        reference.enabled = true;
+    }
+    if (!reference.enabled) {
+        system.clearWeatherProfile();
+        return true;
+    }
+    if (!ensureWeatherLibrary()) return false;
+    std::string sceneDirectory;
+    if (!tab.sourcePath().empty()) {
+        const std::filesystem::path p(tab.sourcePath());
+        sceneDirectory = p.parent_path().string();
+    }
+    WeatherDocument profile;
+    std::string resolvedPath;
+    std::string error;
+    if (!weatherDocumentLibrary_.resolveReference(reference, sceneDirectory,
+                                                  profile, &resolvedPath, &error)) {
+        std::cerr << "[Weather] " << error << " for scene '" << tab.typeId()
+                  << "'" << std::endl;
+        return false;
+    }
+    // Scene-authored initialEnvironment season/time (and legacy binary
+    // WeatherSystem selections) seed the simulation start date/time while the
+    // scene still evolves under the profile calendar.
+    if ((!document || !document->initialEnvironment.isObject()) && preserveLook) {
+        const int seasonIdx = static_cast<int>(system.season());
+        if (seasonIdx == static_cast<int>(weather::Season::Spring)) {
+            config.startMonth = 3; config.startDay = 21;
+        } else if (seasonIdx == static_cast<int>(weather::Season::Summer)) {
+            config.startMonth = 6; config.startDay = 21;
+        } else if (seasonIdx == static_cast<int>(weather::Season::Autumn)) {
+            config.startMonth = 9; config.startDay = 22;
+        } else if (seasonIdx == static_cast<int>(weather::Season::Winter)) {
+            config.startMonth = 12; config.startDay = 21;
+        }
+        const int todIdx = static_cast<int>(system.timeOfDay());
+        static const double hours[] = {6.0, 9.0, 12.0, 15.0, 18.0, 0.0};
+        config.startHour = hours[std::clamp(todIdx, 0,
+                                            weather::kTimeOfDayCount - 1)];
+    }
+    if (document && document->initialEnvironment.isObject()) {
+        if (const geojson::Value* weatherBlock =
+                sceneJsonMember(document->initialEnvironment, "weather");
+            weatherBlock && weatherBlock->isObject()) {
+            std::string seasonName, timeName;
+            if (sceneJsonReadString(*weatherBlock, "season", seasonName)) {
+                if (seasonName == "Spring") { config.startMonth = 3; config.startDay = 21; }
+                else if (seasonName == "Summer") { config.startMonth = 6; config.startDay = 21; }
+                else if (seasonName == "Autumn") { config.startMonth = 9; config.startDay = 22; }
+                else if (seasonName == "Winter") { config.startMonth = 12; config.startDay = 21; }
+            }
+            if (sceneJsonReadString(*weatherBlock, "timeOfDay", timeName)) {
+                if (timeName == "Dawn") config.startHour = 6.0;
+                else if (timeName == "Morning") config.startHour = 9.0;
+                else if (timeName == "Noon") config.startHour = 12.0;
+                else if (timeName == "Afternoon") config.startHour = 15.0;
+                else if (timeName == "Sunset") config.startHour = 18.0;
+                else if (timeName == "Night") config.startHour = 0.0;
+            }
+        }
+    }
+    system.rebindTargets(makeWeatherTargets());
+    if (preserveLook) {
+        // Migrate existing live look (authored initialEnvironment or a legacy
+        // binary scene bundle) into the profile's current seasonal palette so
+        // no stored sky/cloud/fog/water/wind/snow/dust value is discarded.
+        if (!system.applyWeatherProfile(profile, reference, config, true, &error,
+                                        false)) {
+            std::cerr << "[Weather] failed to attach climate profile '" <<
+                         profile.metadata.id << "': " << error << std::endl;
+            return false;
+        }
+        WeatherDocument customized;
+        if (system.exportCurrentAsWeatherDocument(profile.metadata.id,
+                                                  profile.metadata.name,
+                                                  customized)) {
+            if (!system.applyWeatherProfile(customized, reference, config, true,
+                                            &error, true)) {
+                std::cerr << "[Weather] failed to apply preserved-look climate '"
+                          << profile.metadata.id << "': " << error << std::endl;
+                return false;
+            }
+        } else if (!system.applyWeatherProfile(profile, reference, config, true,
+                                               &error, true)) {
+            std::cerr << "[Weather] failed to apply climate profile '" <<
+                         profile.metadata.id << "': " << error << std::endl;
+            return false;
+        }
+    } else if (!system.applyWeatherProfile(profile, reference, config, true,
+                                           &error)) {
+        std::cerr << "[Weather] failed to apply climate profile '" <<
+                     profile.metadata.id << "': " << error << std::endl;
+        return false;
+    }
+    system.setWeatherProfilePath(resolvedPath);
+    if (!environment.initialized) captureLiveEnvironment(environment);
+    else captureLiveEnvironment(environment);
+    std::cout << "[Weather] climate profile '" << profile.metadata.id
+              << "' attached to scene '" << tab.typeId()
+              << "' dayDuration=" << system.dayDurationMinutes()
+              << "min simulationSpeed=" << system.simulationSpeed()
+              << std::endl;
+    return true;
+}
+
 bool MyApp::applyAuthoredSceneEnvironment(scene::SceneTab& tab) {
     if (!sceneRenderer) return false;
     SceneEnvironment& environment = tab.world().scene().environment();
@@ -4031,6 +4167,8 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     // Rebind the weather system, Light widget and radial menu to this tab's
     // independent light collection, then reassert deterministic env overrides.
     bindSceneLighting();
+    if (!environment.weather.hasWeatherProfile())
+        applyDocumentWeatherProfile(to, environment.initialized);
     applyPersistentEnvOverrides();
     if (to.typeId() == scene::kProceduralTextureLabType) {
         setLabSceneActive(true);
@@ -4225,6 +4363,8 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     if (!environment.initialized) applyAuthoredSceneEnvironment(tab);
     if (environment.initialized) restoreLiveEnvironment(environment);
     bindSceneLighting();
+    if (!environment.weather.hasWeatherProfile())
+        applyDocumentWeatherProfile(tab, environment.initialized);
     applyPersistentEnvOverrides();
     if (tab.typeId() == scene::kProceduralTextureLabType) {
         setLabSceneActive(true);

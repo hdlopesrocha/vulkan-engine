@@ -8,6 +8,7 @@
 #include "src/render/gpu/ubo/WindField.hpp" // sizeof(WindField) for binding-27 range
 #include "src/render/gpu/ubo/SkyUniform.hpp" // sizeof(SkyUniform) for binding-21 range
 #include "src/core/io/FileReader.hpp"
+#include <algorithm>
 #include <cassert>
 #include <stdexcept>
 #include <iostream>
@@ -235,7 +236,7 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
     VkPushConstantRange windPushRange{};
     windPushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     windPushRange.offset = 0;
-    windPushRange.size = 64; // windTime + sun/atmosphere + emitter halo (64-B aligned)
+    windPushRange.size = 80; // windTime + sun/atmosphere + emitter halo + precipitation
     pipelineLayout = app->createPipelineLayout(
         &descriptorSetLayout, 1, &windPushRange, 1, 0,
         "PostProcessRenderer: pipelineLayout");
@@ -519,7 +520,10 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
                                    const glm::vec3& emitterPosition,
                                    const glm::vec3& emitterColor,
                                    float emitterIntensity,
-                                   float emitterRadius) {
+                                   float emitterRadius,
+                                   float rainIntensity,
+                                   float snowIntensity,
+                                   float lightningFlash) {
     assert(skyView != VK_NULL_HANDLE);
     if (pipeline == VK_NULL_HANDLE) {
         std::cerr << "[PostProcessRenderer::render] pipeline is VK_NULL_HANDLE, skipping." << std::endl;
@@ -892,8 +896,9 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
         float dayFactor;
         glm::vec4 emitterPositionRadius;    // xyz world center, w halo radius
         glm::vec4 emitterColorIntensity;    // rgb color, w glow/intensity
+        glm::vec4 precipitation;            // x rain, y snow, z lightning flash, w reserved
     } push{};
-    static_assert(sizeof(PostPush) == 64, "PostPush must match the 64 B shader push block");
+    static_assert(sizeof(PostPush) == 80, "PostPush must match the 80 B shader push block");
     push.windTime = windTime;
     push.sunDirection = sunDirection;
     push.dayFactor = dayFactor;
@@ -902,6 +907,10 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     push.emitterColorIntensity =
         glm::vec4(glm::max(emitterColor, glm::vec3(0.0f)),
                   glm::max(emitterIntensity, 0.0f));
+    push.precipitation = glm::vec4(
+        std::clamp(rainIntensity, 0.0f, 4.0f),
+        std::clamp(snowIntensity, 0.0f, 4.0f),
+        std::clamp(lightningFlash, 0.0f, 4.0f), 0.0f);
     vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostPush), &push);
 
     // Draw fullscreen triangle (3 vertices, no vertex buffer needed)

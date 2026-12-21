@@ -73,7 +73,10 @@ public:
                 const glm::vec3& emitterPosition = glm::vec3(0.0f),
                 const glm::vec3& emitterColor = glm::vec3(0.0f),
                 float emitterIntensity = 0.0f,
-                float emitterRadius = 0.0f);
+                float emitterRadius = 0.0f,
+                float rainIntensity = 0.0f,
+                float snowIntensity = 0.0f,
+                float lightningFlash = 0.0f);
 
     VkSampler getLinearSampler() const { return linearSampler; }
 

@@ -94,6 +94,7 @@
 #include "src/world/weather/CloudSettings.hpp"
 #include "src/world/weather/SkySettings.hpp"
 #include "src/world/weather/WeatherSystem.hpp"
+#include "src/world/weather/document/WeatherDocumentLibrary.hpp"
 #include "src/ui/widgets/weather/WeatherWidget.hpp"
 #include "src/ui/widgets/PhysicsWidget.hpp"
 #include "src/ui/widgets/GraphicsQualityWidget.hpp"
@@ -928,7 +929,11 @@ public:
     void uploadWaterParams();
     bool hasEnvironmentEnvOverrides() const;
     void applyPersistentEnvOverrides();
+    bool ensureWeatherLibrary();
+    bool applyDocumentWeatherProfile(scene::SceneTab& tab, bool preserveLook = false);
     weather::WeatherSystem* activeWeather_ = nullptr;
+    WeatherDocumentLibrary weatherDocumentLibrary_;
+    bool weatherLibraryLoaded_ = false;
     // Per-frame derived lunar geometry/illusion/phase/Moonlight state.
     weather::MoonRuntime moonRuntime_{};
     // Weather/season/time-of-day driver: each scene owns its own instance in
@@ -7232,6 +7237,14 @@ public:
             }
             profiler_.markTop(commandBuffer, frameIdx, 16);
             const TreeLightEmitter treeEmitter = activeTreeLightEmitter();
+            float weatherRain = 0.0f, weatherSnow = 0.0f, weatherFlash = 0.0f;
+            if (activeWeather_ && activeWeather_->hasWeatherProfile()) {
+                const WeatherClimateSnapshot& climate =
+                    activeWeather_->climateSnapshot();
+                weatherRain = climate.rainIntensity;
+                weatherSnow = climate.snowIntensity;
+                weatherFlash = climate.lightningFlash;
+            }
             sceneRenderer->postProcessRenderer->render(
                 this,
                 commandBuffer,
@@ -7291,7 +7304,8 @@ public:
                 treeEmitter.enabled ? treeEmitter.position : glm::vec3(0.0f),
                 treeEmitter.enabled ? treeEmitter.color : glm::vec3(0.0f),
                 treeEmitter.enabled ? treeEmitter.glow : 0.0f,
-                treeEmitter.enabled ? treeEmitter.glowRadius : 0.0f);
+                treeEmitter.enabled ? treeEmitter.glowRadius : 0.0f,
+                weatherRain, weatherSnow, weatherFlash);
             profiler_.markBottom(commandBuffer, frameIdx, 17);
         }
 
