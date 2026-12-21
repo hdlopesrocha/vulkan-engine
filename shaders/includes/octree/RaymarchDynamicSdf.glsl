@@ -45,6 +45,8 @@ const uint RM_DYN_BRICK_WALL = 2u;
 const uint RM_DYN_BRICK_FRAGMENT = 3u;
 const uint RM_DYN_CHIP = 4u;
 const uint RM_DYN_DUST = 5u;
+const uint RM_DYN_BRICK_BLOCK = 6u;
+const uint RM_DYN_MORTAR_BLOCK = 7u;
 
 float rmDynSdBox(vec3 p, vec3 halfExtents) {
     vec3 q = abs(p) - halfExtents;
@@ -181,6 +183,9 @@ float rmDynBodySdfLocal(uint idx, vec3 local, out uint material) {
     if (type == RM_DYN_BOX) {
         return rmDynSdBox(local, b.shape.yzw);
     }
+    if (type == RM_DYN_BRICK_BLOCK || type == RM_DYN_MORTAR_BLOCK) {
+        return rmDynSdRoundBox(local, b.shape.yzw, b.shape.x);
+    }
     if (type == RM_DYN_BRICK_WALL) {
         RmDynWallSample s = rmDynWallSample(local, b);
         float d = s.distance;
@@ -243,6 +248,8 @@ int rmDynBodyMaterial(int idx, vec3 worldPos) {
     if (type == RM_DYN_BOX) return 4;
     if (type == RM_DYN_CHIP) return 4;
     if (type == RM_DYN_DUST) return 5;
+    if (type == RM_DYN_BRICK_BLOCK) return 1;
+    if (type == RM_DYN_MORTAR_BLOCK) return 2;
     uint m = 0u;
     vec3 local = rmDynRotateInv(b.rot, worldPos - b.posType.xyz);
     rmDynBodySdfLocal(uint(idx), local, m);
@@ -296,7 +303,8 @@ RmDynHit rmDynamicIntersect(vec3 ro, vec3 rd, float tMin, float tMax,
     for (uint idx = 0u; idx < bodyCount; ++idx) {
         DynamicSdfBody b = rmDynBodies[idx];
         const uint type = b.meta.w;
-        if (!includeDebris && type >= RM_DYN_CHIP) continue;
+        if (!includeDebris &&
+            (type == RM_DYN_CHIP || type == RM_DYN_DUST)) continue;
         const vec3 mn = b.boundsMin.xyz - vec3(0.006);
         const vec3 mx = b.boundsMax.xyz + vec3(0.006);
         float t0, t1;
@@ -335,7 +343,7 @@ bool rmDynamicOccluded(vec3 ro, vec3 rd, float tMax, uint skipBody) {
     for (uint idx = 0u; idx < bodyCount; ++idx) {
         if (idx == skipBody) continue;
         DynamicSdfBody b = rmDynBodies[idx];
-        if (b.meta.w >= RM_DYN_CHIP) continue;
+        if (b.meta.w == RM_DYN_CHIP || b.meta.w == RM_DYN_DUST) continue;
         const vec3 mn = b.boundsMin.xyz - vec3(0.004);
         const vec3 mx = b.boundsMax.xyz + vec3(0.004);
         float t0, t1;
@@ -365,6 +373,24 @@ vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
     const vec3 local = rmDynRotateInv(b.rot, worldPos - b.posType.xyz);
     if (type == RM_DYN_SPHERE) return vec3(0.30, 0.32, 0.35);
     if (type == RM_DYN_BOX) return vec3(0.42, 0.40, 0.37);
+    if (type == RM_DYN_MORTAR_BLOCK) {
+        float grain = rmDynUnitHash(rmDynHashCell(
+            int(floor(local.x * 113.0 + local.z * 71.0)),
+            int(floor(local.y * 109.0 + local.z * 67.0)),
+            b.meta.x ^ 0x51ed270bu));
+        return mix(vec3(0.48, 0.45, 0.40), vec3(0.68, 0.64, 0.57), grain);
+    }
+    if (type == RM_DYN_BRICK_BLOCK) {
+        float grain = rmDynUnitHash(rmDynHashCell(
+            int(floor(local.x * 197.0 + local.z * 89.0)),
+            int(floor(local.y * 191.0 + local.z * 83.0)),
+            b.meta.x ^ 0x9e3779b9u));
+        vec3 brick = mix(vec3(0.46, 0.19, 0.12), vec3(0.70, 0.34, 0.21),
+                         rmDynUnitHash(rmDynHashCell(
+                             int(b.meta.x & 0xFFFFu), int(b.meta.y & 0xFFFFu),
+                             b.meta.z)));
+        return brick * (0.88 + 0.24 * grain);
+    }
     if (type == RM_DYN_DUST) {
         float h = rmDynUnitHash(b.meta.x);
         return mix(vec3(0.48, 0.41, 0.33), vec3(0.68, 0.60, 0.49), h);

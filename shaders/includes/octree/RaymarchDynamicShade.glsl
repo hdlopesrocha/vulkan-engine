@@ -48,6 +48,32 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
         roughness = 0.85;
         specStrength = 0.04;
         envStrength = 0.04;
+    } else if (type == RM_DYN_MORTAR_BLOCK) {
+        // Damp lime mortar with coarse per-cell grain and a subtle surface
+        // variation so the joints read as masonry rather than flat grey.
+        float grain = rmDynUnitHash(rmDynHashCell(
+            int(floor(hitPos.x * 61.0 + hitPos.z * 47.0)),
+            int(floor(hitPos.y * 59.0 + hitPos.z * 43.0)),
+            body.meta.x ^ 0x2f1b3c4du));
+        albedo *= 0.88 + 0.24 * grain;
+        roughness = 0.94;
+        specStrength = 0.02;
+        envStrength = 0.015;
+    } else if (type == RM_DYN_BRICK_BLOCK) {
+        // Fired clay brick: deterministic per-brick tone variation plus fine
+        // speckle/pore breakup, semi-matte with a slight grazing sheen.
+        float tone = rmDynUnitHash(rmDynHashCell(
+            int(body.meta.x & 0xFFFFu), int(body.meta.y & 0xFFFFu),
+            body.meta.z ^ 0x85ebca6bu));
+        albedo *= 0.86 + 0.28 * tone;
+        float speckle = rmDynUnitHash(rmDynHashCell(
+            int(floor(hitPos.x * 263.0 + hitPos.z * 149.0)),
+            int(floor(hitPos.y * 257.0 + hitPos.z * 139.0)),
+            body.meta.x ^ 0x7f4a7c15u));
+        albedo *= 0.90 + 0.20 * speckle;
+        roughness = 0.74 + 0.10 * (1.0 - tone);
+        specStrength = 0.07;
+        envStrength = 0.04;
     } else {
         // Brick/mortar: procedural colour variation and a subtle grain
         // normal/colour perturbation. The mortar classification comes from the
@@ -136,7 +162,8 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             visibility = solidShadowTraceRange(hitPos, N, L, shadowMaxT,
                                                RV_CLASS_SHADOW, 1.0, softness,
                                                hint);
-        } else if (shadowsOn && lightCasts && type < RM_DYN_CHIP) {
+        } else if (shadowsOn && lightCasts &&
+                   type != RM_DYN_CHIP && type != RM_DYN_DUST) {
             visibility = rmDynamicOccluded(
                 hitPos + N * 0.004 + L * 0.002, L, shadowMaxT, bodyIndex)
                 ? 1.0 : 0.0;

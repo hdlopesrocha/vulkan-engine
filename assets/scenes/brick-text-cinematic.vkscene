@@ -1,0 +1,111 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Brick Text Cinematic",
+    "description": "Alpine lake diorama cinematic: mountains with snow caps, shoreline trees and grass, reflective water and the dynamically constructed procedural brick sign \"v0.5.0\".",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "brick-text-cinematic",
+  "sceneName": "Brick Text Cinematic",
+  "worldSize": 512,
+  "chunkSize": 16,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Brick Text Cinematic",
+    "category": "Cinematics",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      5,
+      9.2,
+      58
+    ],
+    "yawDeg": 4.9,
+    "pitchDeg": -1.6,
+    "rollDeg": 0,
+    "farPlane": 2000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Lake Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.95,
+        0.86
+      ],
+      "intensity": 1.15,
+      "direction": [
+        -0.350815,
+        -0.601397,
+        -0.718345
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Lake Fill",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        0.76,
+        0.86,
+        1.0
+      ],
+      "intensity": 5.0,
+      "position": [
+        -60,
+        46,
+        28
+      ],
+      "attenuation": [
+        1.0,
+        0.04,
+        0.002
+      ],
+      "range": 420
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "brick-text-cinematic",
+    "rootHalfExtent": 256,
+    "tileSize": 4,
+    "waterTileSize": 16,
+    "text": "v0.5.0",
+    "brickOrigin": [
+      0,
+      6.1,
+      0
+    ],
+    "cellWidth": 1.62,
+    "cellHeight": 1.34,
+    "brickDepth": 0.95,
+    "mortarDepth": 0.58,
+    "waterLevel": 0
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "dynamic-sdf",
+    "water",
+    "procedural-brick-text",
+    "cinematic-camera"
+  ],
+  "dependencyVersions": {}
+}

@@ -1,0 +1,130 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Procedural Biome Text",
+    "description": "Cinematic multi-glyph \"procedural\" word rendered through the live 8-biome natural procedural-material Lab composition, with time-evolving biome bands and flowing surface detail.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-21T00:00:00Z"
+  },
+  "sceneType": "procedural-biome-text",
+  "sceneName": "Procedural Biome Text",
+  "worldSize": 128,
+  "chunkSize": 4,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Procedural Biome Text",
+    "category": "Cinematics",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": false,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0,
+      6.4,
+      48
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -0.6,
+    "rollDeg": 0,
+    "farPlane": 800
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Biome Key",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.97,
+        0.92
+      ],
+      "intensity": 0.8,
+      "direction": [
+        0.349493,
+        -0.549204,
+        -0.7589
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Biome Cool Fill",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        0.72,
+        0.82,
+        1.0
+      ],
+      "intensity": 0.95,
+      "position": [
+        -26,
+        12,
+        24
+      ],
+      "attenuation": [
+        1.0,
+        0.05,
+        0.002
+      ],
+      "range": 140
+    },
+    {
+      "type": "point",
+      "name": "Biome Warm Rim",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.74,
+        0.48
+      ],
+      "intensity": 0.75,
+      "position": [
+        24,
+        10,
+        -12
+      ],
+      "attenuation": [
+        1.0,
+        0.05,
+        0.002
+      ],
+      "range": 120
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "procedural-biome-text",
+    "rootHalfExtent": 64,
+    "tileSize": 0.5,
+    "groundTileSize": 1.0,
+    "text": "procedural",
+    "font": "assets/fonts/Rajdhani-SemiBold.ttf",
+    "wordWidth": 42,
+    "wordHeight": 9.5,
+    "wordDepth": 2,
+    "biomeCount": 8,
+    "mappingScale": 14
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "procedural-materials",
+    "procedural-sdf-studio",
+    "text-sdf",
+    "cinematic-camera"
+  ],
+  "dependencyVersions": {}
+}

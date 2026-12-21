@@ -3091,6 +3091,17 @@ void OctreeRaymarchRenderer::uploadDynamicSdf(uint32_t frameIndex) {
     slot.bodyCount = 0u;
     slot.planeCount = 0u;
     DynamicSdfParamsGpu params{};
+    if (dynamicSdfBodiesOverride_) {
+        auto* bodies = static_cast<DynamicSdfBodyGpu*>(slot.bodies.mappedData);
+        const std::vector<DynamicSdfBodyGpu>& src = *dynamicSdfBodiesOverride_;
+        const uint32_t count = static_cast<uint32_t>(
+            std::min<size_t>(src.size(), kDynamicSdfMaxBodies));
+        if (count > 0u) std::memcpy(bodies, src.data(), count * sizeof(DynamicSdfBodyGpu));
+        slot.bodyCount = count;
+        params.counts = glm::uvec4(count, 0u, 0u, 0u);
+        std::memcpy(slot.params.mappedData, &params, sizeof(params));
+        return;
+    }
     const SdfWallDestructionSimulation* sim = dynamicSdfSimulation_;
     if (sim && sim->settings().enabled && !sim->world().bodies().empty()) {
         auto* bodies = static_cast<DynamicSdfBodyGpu*>(slot.bodies.mappedData);

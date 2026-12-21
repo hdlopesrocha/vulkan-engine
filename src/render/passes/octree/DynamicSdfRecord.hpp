@@ -17,6 +17,11 @@ struct DynamicSdfBodyGpu {
     static constexpr uint32_t kBrickWallFragment = 3u;
     static constexpr uint32_t kChip = 4u;
     static constexpr uint32_t kDust = 5u;
+    // Cinematic procedural brick text blocks: rounded brick and mortar boxes
+    // (shape.x = bevel radius, shape.yzw = half extents). They are opaque
+    // primary/secondary geometry, never debris, and cast/receive shadows.
+    static constexpr uint32_t kBrickBlock = 6u;
+    static constexpr uint32_t kMortarBlock = 7u;
 
     glm::vec4 posType{0.0f};      // xyz body position, w unused
     glm::vec4 rot{0.0f, 0.0f, 0.0f, 1.0f}; // xyzw world <- local quaternion

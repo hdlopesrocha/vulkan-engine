@@ -464,6 +464,13 @@ public:
     void setDynamicSdfSimulation(const SdfWallDestructionSimulation* simulation) {
         dynamicSdfSimulation_ = simulation;
     }
+    // Direct analytic body list for time-authored cinematic dynamic SDF
+    // scenes (for example the brick-text construction). When non-null it takes
+    // precedence over the wall-destruction simulation; records are copied up
+    // to kDynamicSdfMaxBodies by uploadDynamicSdf().
+    void setDynamicSdfBodiesOverride(const std::vector<DynamicSdfBodyGpu>* bodies) {
+        dynamicSdfBodiesOverride_ = bodies;
+    }
     void uploadDynamicSdf(uint32_t frameIndex);
     uint32_t dynamicSdfBodyCount(uint32_t frameIndex) const;
     uint32_t dynamicSdfPlaneCount(uint32_t frameIndex) const;
@@ -766,6 +773,7 @@ private:
     Buffer compressedDummy_{};
     Buffer compressedStaging_{};
     const SdfWallDestructionSimulation* dynamicSdfSimulation_ = nullptr;
+    const std::vector<DynamicSdfBodyGpu>* dynamicSdfBodiesOverride_ = nullptr;
     std::array<DynamicSdfSlot, RAYMARCH_FRAMES> dynamicSdfSlots_{};
     VkDeviceSize compressedStagingCapacity_ = 0;
     std::vector<uint32_t> compressedMirror_;
