@@ -51,6 +51,7 @@ areas plus committed README media:
 | [`sdf_wall_destruction.tex`](sdf_wall_destruction.tex) | SDF rigid-body physics, Voronoi SDF brick-wall destruction and deterministic four-second animation report: physics service and contact solver, SDF mass/inertia and fracture, dynamic SDF renderer layer, Animation Studio integration, measured performance, tests, delivered MP4 and limitations. |
 | [`animation_lab_command_architecture.tex`](animation_lab_command_architecture.tex) | Command-driven Animation Lab architecture and implementation report: five separated layers (Scene Recipe, Command Log, Animation Tracks, Simulation Timeline, Render Configuration), first-class serializable commands/registry/runtime, stable-id complete-snapshot brush commands, deterministic replay/seek/checkpoints, `.vkanim` v2/v1 migration and asset export, UI/offline integration, tests and verification. |
 | [`reports/README.md`](reports/README.md) | Archive index, evidence-class specification and report-template/build rules. |
+| [`reports/vkweather_climate_profiles.tex`](reports/vkweather_climate_profiles.tex) | `.vkweather` climate system report: document schema/library, 19 profiles, deterministic climate/clock/solar/aurora model, WeatherWidget integration, GPU precipitation/lightning and compatibility/testing evidence. |
 | [`reports/open_world_fibonacci_terrain.tex`](reports/open_world_fibonacci_terrain.tex) | Open World Fibonacci Curves terrain design/implementation report (existing architecture, Golden Angle/Fibonacci curve mathematics, shared SDF, UI/regeneration, tests and measured CPU benchmark). |
 | [`reports/performance.md`](reports/performance.md) | Iteration-3 performance audit archive, reusable performance report template, evidence rules and severity rubric. |
 | [`reports/performance.tex`](reports/performance.tex) | Consolidated CPU/GPU performance audit and T1–T13 remediation register. |
@@ -102,6 +103,7 @@ All project specification notes live under [`specs/`](specs/).
 | [`specs/virtual_sdf_octree.md`](specs/virtual_sdf_octree.md) | Experimental Shared Virtual SDF Octree (SVSO): conservative intervals, local traversal, shared GPU cache, private pipeline layout, controls, debug views, instrumentation, measurements and no-net-win limitations. |
 | [`specs/water_droplets.md`](specs/water_droplets.md) | GPU water-droplet particle simulation and ray-marched rendering. |
 | [`specs/weather.md`](specs/weather.md) | Weather/season/time-of-day model: season palettes, weather presets, dynamic ground snow, dust, aurora, sky/cloud/atmosphere/water/wind coupling and Weather widget tabs. |
+| [`specs/weather-document.md`](specs/weather-document.md) | `.vkweather` v1 climate document format and built-in 19-profile library: metadata/Köppen–Geiger classification, 12-month climatology, custom seasonal phases and full `weather::State` palettes, weather distributions/events, ordered daily cycle, astronomy/daylight, climate-aware aurora, library resolution and `.vkscene` `weatherProfile`/`weatherSimulation` references, portable export and binary migration. |
 
 ## Notes
 

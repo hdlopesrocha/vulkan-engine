@@ -20,7 +20,8 @@ Snow and Dust layouts and wraps the twelve shared panels in
 
 | Tab | Source |
 |---|---|
-| Weather | `weather_ui::drawWeatherTab` — enable, season/time/weather buttons, the continuous Season Slide scrubber, transition, progress, summary. |
+| Weather | `weather_ui::drawWeatherTab` — enable, climate profile/phase/date/time/day-duration/speed summary when a `.vkweather` profile is attached, season/time/weather buttons, continuous Season Slide scrubber, transition, progress, summary. |
+| Climate | `weather_ui::drawClimateTab` — installed `.vkweather` profile selector and metadata/phase/date/time/temperature/humidity/wind/precipitation/cloud/visibility/daylight/sunrise/sunset/time-remaining/event/aurora readouts; **Day Duration** (default 24 min/day, scene-owned, independent of simulation speed), Pause/Resume/Reset, date/time setters, Auto Advance/Automatic Weather/Automatic Day/Night, manual weather preset/aurora overrides, Return to Automatic Weather, `.vkweather` import/export under new IDs/paths (refuses built-in overwrite). |
 | Season | `weather_ui::drawSeasonTab` — editable base palette for the active season. |
 | Snow | `weather_ui::drawSnowTab` — dynamic snow temperature/lapse, melt/freeze, slope, SDF height, organic noise, colour/roughness and an altitude preview. |
 | Dust | `weather_ui::drawDustTab` — procedural post-process dust volume (no particles): enable, density/coverage/brightness/colour, base height and layer thickness, 3D noise scale, FBM octaves, turbulence, animated domain warp, speed/wind response, raymarch steps and max distance; edits the active season's `dust` palette block. |
@@ -29,7 +30,7 @@ Snow and Dust layouts and wraps the twelve shared panels in
 | Night | `NightWidget::renderContent()` — night horizon/zenith colours and night intensity. |
 | Stars | `StarWidget::renderContent()` — procedural star intensity and the real Milky-Way photo (enable, intensity, galactic tilt, yaw). |
 | Moon | `MoonWidget::renderContent()` — physical Moon controls (enable, base position, distance/eccentricity, orbit, brightness/earthshine/tint), Moon Illusion (enable, max magnification, horizon influence, curve), atmospheric refraction/vertical compression and halo, Moonlight (enable, intensity, colour, phase radiometric vs linear, atmospheric attenuation, shadows/softness), Realistic/Cinematic/Exaggerated preset buttons and live calculated readouts (physical/apparent diameter, magnification, elevation, refraction, compression, transmittance, illuminated fraction/phase name, Moonlight intensity). |
-| Aurora | `AuroraWidget::renderContent()` — Type combo before tuning (IFS Fractal, Ridged Noise, Plasma Curtain, Plasma Vortex, Vertical Volumetric), master enable, intensity, speed, coverage, height, nonlinear twist/warp, Gaussian glow, IFS iterations (8..48 chaos-game steps per compute sample chain; IFS-only/disabled for procedural types) and low/high colours. Live edits sync back into the active season palette; the tab shows a night-only note and **Switch to Night** button when weather is enabled and the target sun is above the horizon. |
+| Aurora | climate suitability/activity/visibility/intensity/event/probability/type summary plus **Manual Aurora Override** when a `.vkweather` profile is attached; `AuroraWidget::renderContent()` — Type combo before tuning (IFS Fractal, Ridged Noise, Plasma Curtain, Plasma Vortex, Vertical Volumetric), master enable, intensity, speed, coverage, height, nonlinear twist/warp, Gaussian glow, IFS iterations (8..48 chaos-game steps per compute sample chain; IFS-only/disabled for procedural types) and low/high colours. Live edits sync back into the active season palette; the tab shows a night-only note and **Switch to Night** button when weather is enabled and the target sun is above the horizon. |
 | Clouds | `CloudWidget::renderContent()` |
 | Atmosphere | `AtmosphereWidget::renderContent()` |
 | Atmospheric SDF | `AtmosphericSdfWidget::renderContent()` — repeated brush-style SDFs with configurable Positioning (Fibonacci / Blue Noise / Perlin FBM), seed/spacing/jitter, Wind-Driven Positions toggle (default off), Perlin FBM Frequency (0.01..8) and Octaves (1..8), infinite/fade repetition (max distance/steps/fade), shape type plus scale, rotation/rotation speed with Organic Rotation toggle (default off) and type-specific primitive parameters, surface mode (Solid/Water) and brush index (0..255), Mask controls (Disabled / Perlin FBM / Ridged Perlin, Frequency 0.001..4, Octaves 1..8, Threshold 0..1, Min Scale 0.05..1), and colour/opacity/emission/roughness. |
@@ -71,3 +72,18 @@ into the outgoing scene.
 ### Sections instead of tabs
 
 `WeatherPage.hpp` defines the `WeatherPage` enum; `WeatherWidget::pageName(WeatherPage)` returns section names. `WeatherWidget::setPage(WeatherPage)` and the submenu-style `SelectionMenuField` replace the former ImGui tab bar; the main `Environment > Weather` menu exposes the same sections.
+
+
+## Climate profile and simulation integration
+
+`WeatherWidget` takes a borrowed `WeatherDocumentLibrary*` via
+`setWeatherLibrary()` and shows the active scene's `WeatherClimateSnapshot`
+readouts. The Climate page can select any installed profile without resetting
+the scene's day duration/date/time/speed/seed, adjust `Day Duration`
+(24 min/day default), `Simulation Speed`, pause/resume/reset, set simulated
+date/time, toggle automatic weather/astronomy/advance, choose manual preset or
+aurora override, import a `.vkweather` file, or export the current WeatherWidget
+look as a new `.vkweather` ID/path. Built-in library files are never overwritten
+implicitly. Existing Weather/Season/Snow/Dust/Lights/Sky/Night/Stars/Moon/
+Aurora/Clouds/Atmosphere/Atmospheric SDF/Water/Wind/Wind Trails pages are
+preserved; manual tab edits never write back to the `.vkweather` library.

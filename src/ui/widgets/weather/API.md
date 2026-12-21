@@ -26,6 +26,13 @@ struct Context {
     WindWidget& wind;
     WindParticlesWidget& windParticles;
     bool& livePreview;
+    const WeatherDocumentLibrary* weatherLibrary = nullptr;
+    char* importPath = nullptr; size_t importPathSize = 0;
+    char* exportId = nullptr; size_t exportIdSize = 0;
+    char* exportName = nullptr; size_t exportNameSize = 0;
+    char* exportPath = nullptr; size_t exportPathSize = 0;
+    std::string* climateStatus = nullptr;
+    bool* climateStatusError = nullptr;
 };
 ```
 
@@ -46,12 +53,14 @@ Single weather editor window.
 - `WeatherWidget(weather::WeatherSystem* weather, lighting::LightCollection* lights, SkySettings& sky, CloudSettings& clouds, AtmosphereSettings& atmosphere, WaterRenderer* waterRenderer, std::vector<WaterSettings>* waterParams, VegetationRenderer* vegetationRenderer, Settings* settings)` — binds the initial scene's system and light collection plus the live blocks; constructs the shared sub-panels, including `NightWidget(sky.night)`, `StarWidget(sky.stars)`, `MoonWidget(sky.moon, lights, &atmosphere)` (rebound with `setLightCollection`/`setAtmosphereSettings` on scene switch), `AuroraWidget(sky.aurora)`, `AtmosphericSdfWidget(atmosphere.atmosphericSdf)` and `WindParticlesWidget(settings, vegetationRenderer)`.
 - `~WeatherWidget() override` — destroys the composed sub-panels.
 - `void setActiveScene(weather::WeatherSystem* weather, lighting::LightCollection* lights)` — rebinds the editor to the incoming scene's own weather system and lights on a tab switch.
-- `void render() override` — draws the Weather, Season, Snow, Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Atmospheric SDF, Dust, Water, Wind and Wind Trails tabs.
+- `void setWeatherLibrary(const WeatherDocumentLibrary*)` — installs the borrowed built-in/installed `.vkweather` library for profile selection and import/export UI.
+- `void render() override` — draws the Overview, Climate & Simulation, Season, Snow, Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Atmospheric SDF, Dust, Water, Wind and Wind Trails sections.
 
 ## Free functions
 
 ```cpp
 void weather_ui::drawWeatherTab(Context&);
+void weather_ui::drawClimateTab(Context&);
 void weather_ui::drawSeasonTab(Context&);
 void weather_ui::drawSnowTab(Context&);
 void weather_ui::drawDustTab(Context&);
@@ -128,3 +137,19 @@ Fog enable it). `drawWeatherTab` also shows a Dust summary line from
 ### Sections instead of tabs
 
 `WeatherPage.hpp` defines the `WeatherPage` enum; `WeatherWidget::pageName(WeatherPage)` returns section names. `WeatherWidget::setPage(WeatherPage)` and the submenu-style `SelectionMenuField` replace the former ImGui tab bar; the main `Environment > Weather` menu exposes the same sections.
+
+
+`drawClimateTab(Context&)` renders the installed climate profile selector,
+metadata/classification/description/region, live phase/date/time/weather/
+temperature/humidity/wind/precipitation/cloud/visibility/daylight/sunrise/
+sunset/time-remaining/event/aurora readouts, **Day Duration** (default
+24 min/day, adjustable 1..1440), independent simulation speed, Pause/Resume/
+Reset, date/time setters, automatic weather/astronomy/advance checkboxes,
+manual preset/aurora override and return-to-automatic controls, `.vkweather`
+import path and export id/name/path fields, and status/error text. `drawAuroraTab`
+adds climate suitability/activity/event/visibility/intensity/probability/type
+readouts and a **Manual Aurora Override** checkbox before the preserved
+`AuroraWidget` tuning controls. `WeatherPage` adds `Climate` between Overview
+and Season. Editing any panel never modifies the built-in profile files;
+`exportCurrentAsWeatherDocument`/UI export creates a new profile under the
+authored ID/path and refuses to overwrite built-in library filenames.

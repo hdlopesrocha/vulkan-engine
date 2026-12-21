@@ -156,8 +156,8 @@ initial data; runtime control remains the Light widget.
 
 ## Serialization
 
-`.scene` V5 writes the scene light collection and the complete weather document
-after the layers and before the raw `Settings` blob. Each light stores type, id,
+`.scene` bundles (current header V9) write the scene light collection and the
+complete weather document after the layers and before the raw `Settings` blob. Each light stores type, id,
 name, enabled/shadow flags and its type properties (direction/colour/intensity
 or position/colour/intensity/attenuation/range). The weather document stores the
 authored `SkySettings`, `CloudSettings`, `AtmosphereSettings`, per-layer
@@ -167,11 +167,15 @@ settings, the four editable season palettes (with their aurora and dust
 blocks, including `AuroraSettings::type`), snow block, live dust block and
 foliage tint/strength. The enclosing scene-environment document is format
 version 9 (version 7 added the atmospheric SDF repetition mask settings;
-version 8 added `AuroraSettings::type` to the aurora blocks; version 9 extends
-`MoonSettings` with Moon Illusion, refraction/compression, halo and Moonlight
-controls); the nested weather-system state is format version 5 (version 4
-added `AuroraSettings::type`, version 3 added the dust block, version 5
-extends the moon block). Borrowed renderer targets are not serialized; the live blocks are
+version 8 added `AuroraSettings::type` to the aurora blocks; version 9 appends
+the climate profile reference/document, day duration/speed/seed and
+deterministic climate clock/event state through the nested weather-system
+block); the nested weather-system state is format version 6 (version 4 added
+`AuroraSettings::type`, version 3 added the dust block, version 5 extends the
+moon block with Moon Illusion/refraction/compression/halo/Moonlight, version 6
+adds the climate/simulation fields; legacy version 5 blocks load with
+Mediterranean/24-minute defaults and environment versions 1–8 decode with
+prefix-compatible blocks). Borrowed renderer targets are not serialized; the live blocks are
 restored and the scene's weather system is rebound after activation.
 
 V4 files remain readable and restore lights only; V1-V3 receive the preset for

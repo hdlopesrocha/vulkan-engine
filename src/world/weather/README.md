@@ -46,7 +46,11 @@ the active scene through the live mirror.
 | `AtmosphericSdfSettings.hpp/.cpp` | Atmospheric SDF weather-mode block: master `enabled`, infinite/distance-fade repetition, `sdfType` (BrushEntry ids 0..12), shape scale/rotation/rotation speed, brush primitive parameters (capsule, torus, tapered cylinder/capsule, prism), configurable positioning (`positionMode`: 0 Fibonacci golden-ratio sequence, 1 procedural blue-noise IGN, 2 Perlin FBM with a fixed domain phase and 5× full-range fBm normalization; `jitter` 0..0.25 cell-unit offset amplitude for all modes, `seed` per-mode sequence/noise offset, `fbmFrequency` 0.01..8 cell-space frequency, `fbmOctaves` 1..8), optional motion toggles (`windDrivenPositions` default off: cell centers blend toward the shared `windSVF` wind direction inside the jitter envelope; `organicRotation` default off: per-cell noise-driven 3D tumbling replaces the uniform world-Y spin), repetition mask (`maskMode` Disabled/Perlin/RidgedPerlin; `maskFrequency` 0.25 cells^-1, `maskOctaves` 4, `maskThreshold` 0.45, `maskMinScale` 0.35; cells below threshold are skipped and surviving cells scale from the edge multiplier up to 1.0), surface shading (`surfaceMode` Solid/Water, `brushIndex` 0..255 scene brush/material index; solid samples the material/brush texture arrays, water selects the water palette layer when present), spacing and distance range (`fadeStart`, `fadeEnd`, `maxDistance`, `steps`), appearance (`opacity`, `emission`, `roughness`, `color`) and the conservative `boundRadius()` used for raymarch pruning. |
 | `WindSettings.hpp` | Shared ambient wind block: `enabled` master plus fBm velocity field terms and per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather; a false master also zeroes the shared WindField UBO. |
 | `src/world/weather/detail/WeatherSerialize.hpp` | Internal binary helpers for the scene weather block (POD value/block read-write with a byte-size guard). Not part of the public API. |
-| `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene selection state, capture/write of the live settings, transitions, live snow and dust blocks, the moon orbit and the versioned scene-bundle save/load of the complete authored state. `rebindTargets()` switches the live blocks/light collection on scene activation without resetting the scene's authored palettes. |
+| `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene legacy selection state, capture/write of the live settings, transitions, live snow and dust blocks, moon orbit plus the optional `.vkweather` climate profile, scene-owned `WeatherSimulation` clock/day duration/speed/seed, deterministic weather/aurora state, precipitation/lightning snapshot and versioned scene-bundle save/load (format 6; legacy 5 readable). `rebindTargets()` switches live blocks/light collection on scene activation without resetting authored palettes or simulation state. |
+| `SolarPosition.hpp`, `SolarCalculator.hpp/.cpp` | Continuous astronomical solar calculator: day-of-year, declination, equation of time, hour angle, elevation/azimuth, refraction, sunrise/sunset, civil/nautical/astronomical twilight, polar day/night, darkness factor, time remaining and artistic daylight override. |
+| `WeatherClimateSnapshot.hpp` | Derived climate/meteorology/astronomy/aurora snapshot plus computed `weather::State` look and precipitation/lightning intensities consumed by `WeatherSystem`, UI and the GPU post overlay. |
+| `WeatherSimulation.hpp/.cpp` | Deterministic per-scene simulation clock (`dayDurationMinutes` default 24, independent speed, seed, civil date/time, pause/auto/manual overrides), monthly/daily interpolation, phase palette blending, seeded weather/special-event scheduler and climate-aware aurora episode scheduler. |
+| `document/` | Standalone `.vkweather` v1 climate document format, validation, canonical JSON/content hash, full `weather::State` palette codec, scene reference/simulation config, 19-profile built-in library loader and reference resolution (`README.md`, `API.md`). |
 | `detail/WeatherLerp.hpp` | Internal, header-only scalar/vector/flag/shortest-arc primitives shared by the per-type blend helpers. Not part of the public API. |
 
 ## File organisation
@@ -99,22 +103,29 @@ the active scene's first directional light (`LightCollection`), `SkySettings`,
 change captures the current look, computes the target, and blends every field
 with smoothstep over `transitionSeconds` (0 = instant). Once a transition
 finishes the system stops writing, so manual edits in the editor tabs stick.
-Each scene owns its own system: switching tabs preserves that scene's season,
+Each scene owns its own system: switching tabs preserves that scene's climate
+profile reference/document, simulation clock/day duration/speed/seed, phase,
 preset, time of day, palettes, snow, dust and transition state. The complete
-authored state is also written into V5 `.scene` bundles by `WeatherSystem::save()`
+authored state is written into V9 `.scene` bundles by `WeatherSystem::save()`
 and restored by `load()`; borrowed renderer targets are not serialized. The
-weather-system block is format version 5 (version 2 added the aurora block,
-version 3 added the dust block, version 4 added `AuroraSettings::type`, and
+weather-system block is format version 6 (version 2 added the aurora block,
+version 3 added the dust block, version 4 added `AuroraSettings::type`,
 version 5 extends the moon block with Moon Illusion/refraction/halo/Moonlight
-fields) and the enclosing `SceneEnvironment` document is format version 9
-(version 2 added aurora, version 3 added the nested
+fields, and version 6 adds the climate profile reference/document, day
+duration/speed/seed and deterministic simulation clock/event state; version 5
+streams remain readable with default Mediterranean climate and 24-minute day)
+and the enclosing `SceneEnvironment` document is format version 9 (version 2
+added aurora, version 3 added the nested
 `AtmosphereSettings::atmosphericSdf` block, version 4 added its positioning
 fields `positionMode`, `fbmFrequency`, `fbmOctaves`, version 5 added the
 wind-driven positions and organic rotation toggles, version 6 added the
 atmospheric-SDF surface mode and brush index, version 7 added the repetition
 mask settings, version 8 added `AuroraSettings::type` to the aurora blocks,
-and version 9 extends `MoonSettings`); older files are rejected instead of
-misread.
+and version 9 appends the climate profile/simulation state through the nested
+WeatherSystem format 6). Environment versions 1--8 decode with
+prefix-compatible blocks and receive the default Mediterranean profile and
+24-minute day; `LocalScene` bundles V1--V9 load, with V9 writing the new
+climate state.
 
 ## What it writes
 
@@ -301,3 +312,49 @@ headless captures remain deterministic.
 - [../vulkan/renderer/sky/README.md](../vulkan/renderer/sky/README.md) — sky renderer and the `SkyUniform` inputs.
 - [../docs/specs/weather.md](../docs/specs/weather.md) — design notes and tuning guide.
 - [../docs/specs/celestial-sky.md](../docs/specs/celestial-sky.md) — Milky Way photograph and moon model.
+
+## `.vkweather` climate profiles and deterministic simulation
+
+`src/world/weather/document/` is the Vulkan-free `.vkweather` v1 format module
+(see its [README](document/README.md) and `docs/specs/weather-document.md`).
+The built-in 19-profile library in `assets/weather/` is loaded by
+`WeatherDocumentLibrary` (sorted discovery, duplicate-ID rejection,
+`VULKAN_WEATHER_LIBRARY`/staged fallbacks). Each `.vkscene` references a profile
+by `weatherProfile` and carries scene-level `weatherSimulation`; missing fields
+default to `mediterranean` and exactly 24 real minutes per simulated day.
+
+`WeatherSystem` owns a copy of the selected `WeatherDocument` and a
+`WeatherSimulation`. `applyWeatherProfile(document, reference, config,
+resetClock, error, applyLook)` validates/attaches the profile; `resetClock=true`
+initializes the civil clock from the scene config while `false` switches climate
+while preserving day duration, speed, date/time, seed, pause and event state.
+`WeatherSystem::update()` advances the simulation (if not paused/auto-advance
+off), evaluates monthly/daily/phase meteorology, weather/special-event schedule,
+solar altitude/azimuth/daylight/twilight, lunar position/phase and aurora
+suitability/activity/visibility into a `WeatherClimateSnapshot`, and writes its
+`state` through the existing `State` targets. `autoWeather` and `autoAstronomy`
+can be toggled independently; manual preset/aurora overrides and pause keep the
+manual weather tabs usable. `dayDurationMinutes` defaults to 24.0 (range 1..1440)
+and is independent of `simulationSpeed`; changing either never resets the clock
+or condition. `WeatherSystem::save()/load()` version 6 persists the profile,
+configuration and simulation state; legacy version 5 loads with Mediterranean /
+24-minute defaults. `SceneEnvironment` save format is 9; `LocalScene` bundle
+header is V9 while V1--V8 continue loading.
+
+`SolarCalculator` computes continuous sun elevation/azimuth and sunrise/sunset/
+twilight times from simulated date/time and profile latitude/longitude/
+elevation/hemisphere (southern inversion, equator stability, polar day/night and
+optional artistic daylight override). Weather profiles animate the existing
+directional light, sky/night/stars/moon/aurora, clouds, fog, water, wind,
+foliage, snow and dust blocks rather than a parallel renderer. Climate-aware
+aurora schedules deterministic geomagnetic episodes using existing
+`AuroraType` patterns, attenuated by night/cloud/atmospheric visibility.
+
+Visible rain/snow and lightning use a GPU procedural post-composite overlay in
+`PostProcessRenderer.frag` (push constants carry rain/snow/lightning flash from
+the active `WeatherClimateSnapshot`); no CPU particle spawning is used. Lightning
+also flashes CPU sunlight/sky values in `WeatherSystem`. The WeatherWidget adds
+a **Climate & Simulation** page (profile selector/metadata/live readouts, day
+duration, speed, pause/resume/reset, date/time setters, auto weather/astronomy,
+manual overrides, import/export) and climate-aware readings/manual override in
+the Overview and Aurora pages while preserving all existing tabs.

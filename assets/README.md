@@ -17,11 +17,12 @@ assets/
 ├── scenes/      # built-in `.vkscene` scene documents (authoritative library)
 ├── svg/         # brush SVG sources (test_logo.svg)
 ├── textures/    # 113 material packs plus sky/, foliage/, grid/
-└── videos/      # converted base/extra clips and ignored raw/ masters
+├── videos/      # converted base/extra clips and ignored raw/ masters
+└── weather/     # 19 built-in `.vkweather` climate documents (authoritative library)
 ```
 
 The build stages `models/`, `fonts/`, `osm/`, `svg/`, `textures/`, `scenes/`,
-`branding/` and `animations/` into `bin/assets/`. Converted videos are staged by `videos-stage` into
+`branding/`, `animations/` and `weather/` into `bin/assets/`. Converted videos are staged by `videos-stage` into
 `bin/assets/videos/{base,extra}`; the ignored `videos/raw/` masters are never
 copied. `branding/developed-by-banner.mp4` is referenced at runtime by the
 Animation Studio default video overlay layer; `branding/logo.png` stays
@@ -31,7 +32,8 @@ Each subdirectory has its own README with loading/staging details:
 [`animations/`](animations/README.md), [`branding/`](branding/README.md),
 [`textures/`](textures/README.md), [`osm/`](osm/README.md),
 [`scenes/`](scenes/README.md), [`svg/`](svg/README.md),
-[`fonts/`](fonts/README.md), [`videos/`](videos/README.md).
+[`fonts/`](fonts/README.md), [`videos/`](videos/README.md),
+[`weather/`](weather/README.md).
 
 `ObjDistanceFunction` loads meshes relative to the runtime working directory
 (`bin/`), so the tracked path is `assets/models/<file>`. C++ 3D model

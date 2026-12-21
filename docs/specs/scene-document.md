@@ -66,6 +66,13 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-three files: `empty`,
   "sceneConfiguration": { "...": "builder-specific parameters and object lists" },
   "terrainConfiguration": {},
   "initialEnvironment": {},
+  "weatherProfile": {
+    "path": "../weather/mediterranean.vkweather",
+    "profileId": "mediterranean", "enabled": true, "autoAdvance": true
+  },
+  "weatherSimulation": {
+    "dayDurationMinutes": 24.0, "simulationSpeed": 1.0, "seed": "12345"
+  },
   "proceduralSeeds": {},
   "materials": {},
   "dynamicLayers": [
@@ -146,6 +153,37 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-three files: `empty`,
 - `assets` uses the shared portable asset manifest schema (key/type/path/
   hash/size/required). Generated octree/GPU/cache asset types are rejected.
 
+### Weather profile and simulation
+
+Every `.vkscene` carries a typed external climate reference `weatherProfile`
+(`path`, `profileId`, `enabled`, `autoAdvance`) and a scene-owned
+`weatherSimulation` configuration (`dayDurationMinutes` default exactly
+`24.0`, independent `simulationSpeed` default `1.0`, decimal/numeric `seed`,
+optional `startYear`/`startMonth`/`startDay`/`startHour`). Missing fields in
+legacy `.vkscene` documents default to
+`../weather/mediterranean.vkweather` / `mediterranean` and a 24-minute
+simulated day. The full `.vkweather` document is never duplicated in the scene;
+`MyApp` resolves it through `WeatherDocumentLibrary` and binds it to the
+scene-owned `WeatherSystem`. `dayDurationMinutes` and `simulationSpeed` are
+scene-level and persist independently of climate selection; changing climate
+preserves date/time/seed/duration/pause/event state. See
+[`weather-document.md`](weather-document.md) for the profile schema.
+
+`validate()` checks weather reference/simulation ranges.
+`loadFromFile()` additionally resolves an enabled weather reference relative to
+the scene file (or staged/repository library) and rejects missing/mismatched
+dependencies with an actionable error; `exportReferenced()` performs the same
+dependency check. `exportPortable()` copies the referenced `.vkweather` under
+`directory/assets/weather/<filename>` and rewrites `weatherProfile.path` to
+`assets/weather/<filename>`, preserving profile ID and simulation settings.
+Importing weather never touches geometry, camera, materials, lights or dynamic
+layers. The binary `.scene` bundle version is now V9 (the environment block is
+format 9 and the nested WeatherSystem block format 6, storing the profile
+reference/document, day duration, speed, seed and deterministic clock/event
+state); V1--V8 bundles remain readable, and legacy V5--V8 environments load
+with the Mediterranean profile and 24-minute day defaults while preserving all
+previously stored environment blocks.
+
 ### Presentation, camera and lights
 
 - `presentation` provides registry metadata: `displayName`, `category`,
@@ -195,6 +233,9 @@ by the loaders (run with the package root as CWD, or edit to absolute paths).
 - empty `sceneType`/`sceneName`, non-finite or out-of-range
   `worldSize`/`chunkSize`, `chunkSize > worldSize`, non-decimal/negative seed
   strings or non-integral negative numeric seeds;
+- invalid `weatherProfile` (empty path/ID when enabled, disabled reference
+  accepted) and `weatherSimulation` (day duration outside 1..1440 minutes,
+  negative speed, invalid seed/start date);
 - non-object recipe blocks or non-object `objects` entries;
 - dynamic layer declarations with empty or duplicate names, invalid renderer
   names, `id < -1`, reserved ids 0..2, out-of-range/non-integral ids, or
@@ -324,8 +365,10 @@ stay on. `SceneInitialEnvironmentApplicator` applies the document's spring
   content-build path as built-in scenes. The document's camera, lights, layer
   declarations and configuration/objects drive the build. `contentPath` and
   `sourcePath` record the file.
-- Binary `.scene` files keep their V1–V8 octree compression/weather/surface
-  effect snapshot compatibility through `LocalScene::load()`. The File > Scene
+- Binary `.scene` files keep their V1–V9 octree compression/weather/surface
+  effect snapshot compatibility through `LocalScene::load()` (V9 writes the
+  climate profile/simulation state through environment format 9 / WeatherSystem
+  format 6). The File > Scene
   File picker defaults to `.vkscene` (Save Scene writes the active tab's
   document recipe) and still lists/accepts `.scene` for editable binary
   snapshots through `LocalScene::save()`.
@@ -427,7 +470,10 @@ binary `.scene` bundle format, not in `.vkscene`.
   content hash, unknown-field preservation, future-version/malformed/
   missing-field rejection, forbidden-state/light/layer/camera/asset validation,
   portable/referenced export and asset availability, and the Open World
-  terrain configuration codec.
+  terrain configuration codec. Weather document/profile coupling is covered by
+  `tests/weather_document_test.cpp` / `scripts/test_weather_documents.sh` (881
+  checks) and `tests/climate_simulation_test.cpp` /
+  `scripts/test_climate_simulation.sh` (119 checks).
 - `tests/scene_program_test.cpp` / `scripts/test_scene_program.sh` (176
   checks, 0 failures): expression engine (literals, operators, vectors,
   swizzles, arrays/records, built-in math/hash/noise/quaternion functions,

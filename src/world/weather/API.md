@@ -280,8 +280,8 @@ public:
     void setTransitionSeconds(float seconds); // clamped to [0,30]
     float transitionSeconds() const;
 
-    void save(std::ostream& out) const; // complete authored state; nested format version 5
-    bool load(std::istream& in);        // requires weather-state format version 5
+    void save(std::ostream& out) const; // complete authored state; nested format version 6
+    bool load(std::istream& in);        // accepts format versions 5 and 6 (legacy defaults Mediterranean/24 min)
 
     void applyEnvOverrides(); // VULKAN_SEASON/SEASON_SCROLL/WEATHER/TIME/SNOW*/AURORA*/DUST* at boot
 
@@ -302,6 +302,45 @@ public:
 
     DustSettings& dustSettings();
     const DustSettings& dustSettings() const;
+
+    // Climate profile + deterministic simulation (see `.vkweather` document API).
+    bool applyWeatherProfile(const WeatherDocument& document,
+                             const WeatherProfileReference& reference,
+                             const WeatherSimulationConfig& config,
+                             bool resetClock = true, std::string* error = nullptr,
+                             bool applyLook = true);
+    void clearWeatherProfile();
+    bool hasWeatherProfile() const;
+    const WeatherDocument* weatherDocument() const;
+    const WeatherProfileReference& weatherProfileReference() const;
+    const std::string& weatherProfilePath() const;
+    void setWeatherProfilePath(std::string path);
+    WeatherSimulation& weatherSimulation();
+    const WeatherSimulation& weatherSimulation() const;
+    const WeatherClimateSnapshot& climateSnapshot() const;
+
+    float dayDurationMinutes() const;        // default exactly 24.0 (range 1..1440)
+    void setDayDurationMinutes(float minutes); // preserves date/time/seed/state
+    float simulationSpeed() const;           // independent multiplier
+    void setSimulationSpeed(float speed);
+    uint64_t simulationSeed() const;
+    void setSimulationSeed(uint64_t seed);
+    bool simulationPaused() const;
+    void setSimulationPaused(bool paused);
+    void pauseSimulation(); void resumeSimulation();
+    void resetSimulation();
+    bool autoAdvance() const; void setAutoAdvance(bool);
+    bool autoWeather() const; void setAutoWeather(bool);
+    bool autoAstronomy() const; void setAutoAstronomy(bool);
+    bool manualWeatherOverride() const; void setManualWeatherOverride(bool);
+    void returnToAutomaticWeather();
+    bool manualAuroraOverride() const; void setManualAuroraOverride(bool);
+    void setSimulatedDate(int year, int month, int day);
+    void setSimulatedTime(double hour, double minute = 0.0, double second = 0.0);
+    double simulatedSeconds() const;
+    bool exportCurrentAsWeatherDocument(const std::string& id,
+                                        const std::string& name,
+                                        WeatherDocument& out) const;
 };
 ```
 
@@ -334,18 +373,28 @@ public:
   `color` >= 0) while preserving `enabled`.
 - `save()`/`load()` persist the complete authored scene system state: enabled,
   season/scroll/preset/time of day, transition settings, the four season
-  palettes (each carrying its `AuroraSettings` and `DustSettings`), snow block,
-  dust block and foliage tint/strength. The weather-system format is version
-  5: version 1 had no aurora block, version 2 had no dust block, version 3 had
-  no `AuroraSettings::type`, and version 5 extends `State::moon` with the Moon
-  Illusion/refraction/halo/Moonlight fields; older streams are rejected instead
-  of misread. The enclosing `SceneEnvironment` document is version 9 (version 8
-  added `AuroraSettings::type` to the aurora blocks, version 9 extends
-  `MoonSettings`; earlier versions added the atmospheric SDF
-  positioning/motion/surface/mask fields and nested SDF/aurora blocks).
-  Targets are borrowed live pointers and are not serialized; `load()` marks the
-  system configured and recaptures the water base from the live targets on the
-  next write.
+  palettes (with aurora/dust), snow, dust, foliage tint/strength plus version 6
+  climate profile path/ID/reference/flags, serialized `WeatherDocument`,
+  day duration/speed/seed/start date, simulated civil clock/elapsed time, pause
+  and auto/manual override state. Version 5 streams remain readable and load as
+  no-profile/Mediterranean defaults with day duration 24; version 6 restores the
+  full climate state. The enclosing `SceneEnvironment` format is 9 (legacy
+  versions 1..8 decode with prefix-compatible blocks); LocalScene bundles use
+  header V9 while V1..V8 load. Targets are borrowed live pointers and are not
+  serialized; `load()` marks the system configured and recaptures the water
+  base from live targets on next write.
+- `applyWeatherProfile(resetClock=true)` resets the simulation to the scene
+  config start date/time; `resetClock=false` changes climate while preserving
+  day duration/speed/date/time/seed/pause/manual state. `applyLook=false` attaches
+  without writing live targets (used to preserve a legacy/authored look in the
+  current profile palette during migration). `update()` advances the simulation
+  unless paused/auto-advance off, evaluates monthly/daily/phase meteorology,
+  deterministic weather/events, solar/lunar/aurora state and writes the computed
+  `State`. `autoWeather=false`/`autoAstronomy=false` preserve the corresponding
+  live target groups; `manualWeatherOverride` selects `manualPreset`; paused
+  automatic progression stops while manual controls still write on explicit
+  changes. `climateSnapshot()` is cached and refreshed lazily; `exportCurrentAsWeatherDocument()`
+  writes the live captured State into the active phase palette under a new id/name.
 - `capture()`/`write()` copy only the fog/scattering fields of
   `AtmosphereSettings`; `AtmosphereSettings::atmosphericSdf` is never read or
   written, so it remains user-owned/live across weather transitions and scene
@@ -379,3 +428,12 @@ public:
 - Wind targets the shared `WindSettings` block but only reads/writes
   `fbmAmplitude` and `speed`; a null pointer leaves the look untouched, so the
   system still has no dependency on the Vulkan renderer.
+
+
+## Climate simulation and solar/aurora types
+
+- **`SolarPosition`** (`SolarPosition.hpp`): `sunElevationDeg`, `sunAzimuthDeg`, `sunriseHour`, `sunsetHour`, `daylightHours`, `civilDawnHour`, `civilDuskHour`, `nauticalDawnHour`, `nauticalDuskHour`, `astronomicalDawnHour`, `astronomicalDuskHour`, `polarDay`, `polarNight`, `isDay`, `darkness01`, `daylightPhase`, `timeUntilSunriseMinutes`, `timeUntilSunsetMinutes`.
+- **`SolarCalculator`** (`SolarCalculator.hpp`): `static SolarPosition compute(year,month,day,hour,const WeatherAstronomyConfig&)`, `static double dayOfYear(...)`, `solarDeclinationDeg(dayOfYear)`, `equationOfTimeMinutes(dayOfYear)`.
+- **`WeatherClimateSnapshot`** (`WeatherClimateSnapshot.hpp`): date/time/day-of-year, phase name/type, `preset`, `activeWeatherEvent`, `weatherEventIntensity`, remaining durations, `temperatureC`/min/max, `relativeHumidity`, wind speed/gust/direction, precipitation rate/intensity, rain/snow intensities, cloud coverage, visibility, `lightningActive`/`lightningFlash`, `solar` (`SolarPosition`), moon azimuth/elevation/phase/illumination, aurora suitability/activity/event/visibility/intensity/probability/type, and computed `weather::State state`.
+- **`WeatherSimulation`** (`WeatherSimulation.hpp`): `setProfile/reset/resetClock/applyConfig`, `dayDurationMinutes()/setDayDurationMinutes` (clamp 1..1440, default 24), `simulationSpeed()/setSimulationSpeed` (clamp 0..1000), `seed()/setSeed`, `paused()/setPaused/pause/resume`, `autoAdvance/autoWeather/autoAstronomy`, `manualWeatherOverride()/setManualPreset/returnToAutomaticWeather`, `manualAuroraOverride`, `advance(realDeltaSeconds, profile)`, `simulatedSeconds()/simulatedHours()/absoluteSimulatedSeconds()`, `year()/month()/day()/hour()`, `setDate()/setTime()/restoreClockState(...)`, `evaluate(profile)/snapshot(profile)`. Formula `deltaSim = realDelta * (86400 / (dayDurationMinutes * 60)) * simulationSpeed`; fixed-step weather episode boundaries use `simulation.fixedStepSeconds`; deterministic PRNG schedules use seed/year/day.
+- **Document module** (`document/`): see [document/API.md](document/API.md) for `WeatherDocument`, metadata/monthly/daily/distribution/event/season/astronomy/aurora/simulation types, `WeatherProfileReference`, `WeatherSimulationConfig`, `WeatherStateJson`, and `WeatherDocumentLibrary`.
