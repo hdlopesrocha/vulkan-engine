@@ -13,7 +13,7 @@ branding.
 |---|---|
 | `logo.png` | Production logo: 512x512 RGBA PNG with a transparent background, translucent cube/glow artwork, an organically feathered outer alpha and a tightly cropped emblem that fills the frame edge-to-edge vertically; also used by the README and image overlay layers. |
 | `logo-master.webp` | 1600x1600 RGB AI-generated master image (`opencode/muse-image-2.0`), preserved as the source for deterministic post-processing. The master carries the emblem on a navy backdrop; the final logo removes it. |
-| `developed-by-banner.mp4` | Animated 3D branding banner: 1280x720, 30 FPS, 120 frames / 4 s seamless H.264 loop on a pure green `#00FF00` chroma-key field. Bottom-left shows a smooth wobbly 3D sphere-traced SDF blob (original-logo organic form) with a wide smooth tunnel carved along the active ray and healed over the loop, a morphing adaptive octree whose nodes subdivide/deform with the carved SDF and retract around the tunnel, a bold rounded Russo One raymarched 3D SDF wordmark "developed by: hdlopesrocha" with smooth rounded-extrusion normals, procedural volumetric material, raymarched volumetric lightning and adaptive octree cubes on the text, plus SDF contour rings and a laser originating at the beginning of "hdlopesrocha" whose noise-cycled direction raymarches a visible surface hit toward the blob. Animation Studio's default overlay is this Video layer with the green key enabled (similarity 0.60, smoothness 0.20), so final exports ignore the green. |
+| `developed-by-banner.mp4` | Animated 3D branding banner: 1280x720, 30 FPS, 120 frames / 4 s seamless H.264 loop on a pure green `#00FF00` chroma-key field. Bottom-left shows a smooth wobbly 3D sphere-traced SDF blob (original-logo organic form) covered by a surface-following plasma Voronoi texture and camera-view-generated plasma pulse lines, with a wide smooth tunnel carved along the active ray and healed over the loop and an intensified radial burst/spike/ember burst around the hole, a morphing adaptive octree whose nodes subdivide/deform with the carved SDF and retract around the tunnel, a bold rounded Russo One raymarched 3D SDF wordmark "developed by: hdlopesrocha" with smooth rounded-extrusion normals, procedural volumetric material, raymarched volumetric lightning and adaptive octree cubes on the text, plus SDF contour rings and a laser originating at the beginning of "hdlopesrocha" whose noise-cycled direction raymarches a visible surface hit toward the blob. Animation Studio's default overlay is this Video layer with the green key enabled (similarity 0.60, smoothness 0.20), so final exports ignore the green. |
 
 ## Design
 
@@ -105,16 +105,21 @@ frame rendering):
 
 - **3D octree + SDF logo** — a smooth wobbly smooth-union SDF blob (breathing
   ellipsoid plus heavily smooth-blended lobes, matching the original logo's
-  organic form) is sphere-traced per pixel with normals, lighting, Fresnel rim,
-  animated contour lines and Voronoi facets. The laser's noise-cycled direction
-  carves a wide, smoothly blended tunnel along its active 3D ray from the
-  visible surface entry inward (carve progress follows a raised cosine loop:
-  solid at the loop seam, fully open in the middle, with smooth radius growth
-  and softly amber-heated tunnel walls). Around it an adaptive octree is
-  rebuilt from the carved SDF corner signs each frame: surface cells subdivide,
-  interior-solid nodes are skipped, cube corners deform along the SDF gradient,
-  and nodes along the current laser tunnel shrink/retract or disappear
-  according to the local removal amount.
+  organic form) is sphere-traced per pixel with normals, lighting and Fresnel
+  rim. Its surface is a true 3D plasma Voronoi material evaluated on the
+  surface points (F2-F1 glowing cell borders, per-cell plasma tone variation
+  and domain-warped plasma flow) plus plasma pulsed lines generated from the
+  camera view direction: wavefront sheets along the view vector and concentric
+  pulses expanding from the view axis, all evaluated in 3D so they wrap around
+  the wobbling blob. The laser's noise-cycled direction carves a wide, smoothly
+  blended tunnel along its active 3D ray from the visible surface entry inward
+  (carve progress follows a raised cosine loop: solid at the loop seam, fully
+  open in the middle, with smooth radius growth and amber/plasma-heated tunnel
+  walls whose burst glow intensifies as the hole opens). Around it an adaptive
+  octree is rebuilt from the carved SDF corner signs each frame: surface cells
+  subdivide, interior-solid nodes are skipped, cube corners deform along the
+  SDF gradient, and nodes along the current laser tunnel shrink/retract or
+  disappear according to the local removal amount.
 - **Real smoothed 3D SDF text with procedural volumetric material** —
   "developed by:" and "hdlopesrocha" use the smooth rounded Russo One font
   (no drop shadow, no dark keyline, no stacked slices): each frame's exact 2D
@@ -137,7 +142,9 @@ frame rendering):
   around the view vector and the beam visibly crosses a visible surface. The
   hit spark, moving sphere-trace beads, wide smooth laser-carved tunnel and
   retracting octree nodes follow that surface hit as it wanders over the
-  smoothly wobbling blob.
+  smoothly wobbling blob. Around the hole the ray bursts much harder as carve
+  progress rises: a wider pulsing flare, radial energy spikes and orbiting
+  plasma embers erupt from the carved crater rim.
 
 The clip is a seamless 4 s loop and stays compact (~2.5 MiB) because the
 backdrop is flat green. Regenerate with:

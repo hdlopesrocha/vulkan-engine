@@ -6,8 +6,10 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
 
 * **3D octree + SDF logo** - a smooth-union wobbly SDF blob (breathing
   ellipsoid plus heavily smooth-blended lobes, inspired by the original logo)
-  is sphere-traced with normals, lighting, contour lines and a Voronoi facet
-  network. A wide, smoothly blended tunnel aligned with the active laser ray is
+  is sphere-traced with normals, lighting, a surface-following 3D plasma
+  Voronoi texture (F2-F1 cell borders + cell tones with plasma domain warp)
+  and plasma pulsed wavefront/ring lines generated from the camera view
+  direction. A wide, smoothly blended tunnel aligned with the active laser ray is
   carved out of the blob by the ray and heals over the loop (amber-heated
   smooth tunnel walls, raised cosine carve progress). Around it an adaptive
   octree is rebuilt every frame from the carved SDF corner signs: cells that
@@ -32,7 +34,9 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
   point. Its direction therefore cycles in a smooth noise pattern around the
   view vector and looks like the beam crosses a visible surface; the hit
   spark, moving beads, wide smooth laser-carved tunnel and retracting octree
-  nodes all follow it.
+  nodes all follow it. Around the hole the beam bursts much harder as the
+  tunnel opens: a wider pulsing flare, radial energy spikes and orbiting
+  plasma embers, plus a stronger plasma/amber burst on the carved hole walls.
 
 Animation Studio's Video overlay layer composites this clip over final frames
 with chroma-key enabled, removing the green backdrop in exported animations.
@@ -299,24 +303,6 @@ def hash2(ix, iy, seed=0):
     return h.astype(np.float32) / 4294967295.0
 
 
-_rng = np.random.default_rng(7)
-VOR_PTS = np.stack([_rng.uniform(0, LOGO_W, 28), _rng.uniform(0, LOGO_H, 28)], axis=1).astype(np.float32)
-VOR_PHASE = _rng.uniform(0, 2.0 * np.pi, 28).astype(np.float32)
-
-
-def voronoi_edges(X, Y, ph):
-    d1 = np.full(X.shape, 1.0e9, dtype=np.float32)
-    d2 = d1.copy()
-    for i in range(len(VOR_PTS)):
-        px = VOR_PTS[i, 0] + 8.0 * math.sin(ph + VOR_PHASE[i])
-        py = VOR_PTS[i, 1] + 8.0 * math.cos(ph + VOR_PHASE[i] * 1.7)
-        d = (X - px) ** 2 + (Y - py) ** 2
-        m = d < d1
-        d2 = np.where(m, d1, np.minimum(d2, d))
-        d1 = np.where(m, d, d1)
-    return np.sqrt(d2) - np.sqrt(d1)
-
-
 def render_blob(ph):
     """Sphere-trace the morphing 3D SDF blob into a logo-sized RGBA layer."""
     yy, xx = np.mgrid[0:LOGO_H, 0:LOGO_W].astype(np.float32)
@@ -374,22 +360,45 @@ def render_blob(ph):
         + cyan * (0.33 * ndc[..., None] ** 2)
         + np.array([0.78, 0.98, 1.0], dtype=np.float32) * (0.55 * spec[..., None])
     )
-    # Laser-heated tunnel walls / entry lip glow amber while the ray carves.
+    # Plasma Voronoi texture that follows the 3D SDF surface.
+    col = col * 0.78
+    vedge, cell_tone, cell_d = voronoi3_surface(p, ph)
+    col = col * (0.72 + 0.36 * cell_tone[:, None])
+    cell_pulse = 0.5 + 0.5 * np.sin(cell_d * 17.0 - ph * 2.0 + cell_tone * 6.28318)
+    col = col + np.array([0.10, 0.42, 0.72], dtype=np.float32)[None, :] * (0.09 * cell_pulse[:, None])
+    vline = np.exp(-((vedge / 0.042) ** 2)) + 0.28 * np.exp(-((vedge / 0.11) ** 2))
+    plasma_col = np.array([0.50, 0.96, 1.0], dtype=np.float32) * 0.68 + np.array([0.88, 0.99, 1.0], dtype=np.float32) * 0.32
+    col = col + plasma_col[None, :] * (np.clip(vline, 0.0, 1.4)[:, None] * 0.74)
+
+    # Plasma pulsed lines generated from the camera view direction: wavefront
+    # sheets along the view vector plus rings expanding from the view axis,
+    # evaluated in 3D on the surface so they wrap around the wobbling blob.
+    view_depth = np.sum(p * CAM_DIR, axis=1)
+    u_view = np.sum(p * RIGHT, axis=1)
+    v_view = np.sum(p * UP, axis=1)
+    r_view = np.hypot(u_view, v_view)
+    wobble = 0.85 * np.sin(p[:, 1] * 8.0 + p[:, 0] * 6.5 + ph * 1.1) + 0.4 * np.sin(cell_d * 8.0 + cell_tone * 6.28318 - ph * 0.7)
+    wave_phase = view_depth * 30.0 - ph * 2.0 + wobble + 0.6 * np.sin(r_view * 12.0 + ph)
+    bands = np.exp(-((np.sin(wave_phase) / 0.125) ** 2))
+    ring_phase = r_view * 27.0 - ph * 2.0 + 0.65 * np.sin(view_depth * 10.0 + ph * 0.8) + 0.35 * np.sin(p[:, 2] * 9.0 - ph)
+    rings = np.exp(-((np.sin(ring_phase) / 0.14) ** 2))
+    col = col + np.array([0.65, 0.96, 1.0], dtype=np.float32)[None, :] * (0.36 * bands[:, None]) + np.array([0.28, 0.86, 1.0], dtype=np.float32)[None, :] * (0.24 * rings[:, None])
+
+    # Laser-heated tunnel walls / entry lip burst stronger as the hole opens.
     ray = ray_state(round(float(ph), 9))
     carve = ray["carve"]
     if carve > 1.0e-4:
         d_axis = point_segment_distance(p, ray["tunnel_front"], ray["tunnel_back"])
         hot = np.exp(-((d_axis / (ray["radius"] * 1.15 + 0.035)) ** 2)) * carve
-        col = col + AMBER[None, :] * (0.42 * hot[:, None]) + np.array([1.0, 0.93, 0.72], dtype=np.float32)[None, :] * (0.16 * hot[:, None] ** 2)
-    # Traveling contour lines across the surface.
-    cfun = np.sin(p[:, 1] * 22.0 + np.sin(p[:, 0] * 8.0 + ph) * 1.3 + p[:, 2] * 4.0 - ph)
-    lines = np.exp(-((cfun / 0.20) ** 2))
-    col = col + cyan[None, :] * (lines[:, None] * 0.42)
-    # Voronoi cell facets projected over the surface.
-    vedge = np.clip(1.0 - voronoi_edges(xs.astype(np.float32), ys.astype(np.float32), ph) / 2.6, 0.0, 1.0)
-    col = col + np.array([0.45, 0.95, 1.0], dtype=np.float32)[None, :] * (vedge[:, None] ** 3 * 0.55)
+        hot_gain = (0.55 + 0.70 * carve) * (0.82 + 0.18 * math.sin(ph * 4.0))
+        col = (
+            col
+            + AMBER[None, :] * (0.50 * hot_gain * hot[:, None])
+            + np.array([1.0, 0.94, 0.76], dtype=np.float32)[None, :] * (0.22 * hot_gain * hot[:, None] ** 2)
+            + cyan[None, :] * (0.14 * hot_gain * hot[:, None])
+        )
     # Fresnel rim.
-    col = col + cyan[None, :] * (((1.0 - ndc) ** 3 * 0.85)[:, None])
+    col = col + cyan[None, :] * (((1.0 - ndc) ** 3 * 0.65)[:, None])
 
     alpha = np.ones(len(xs), dtype=np.float32)
     if near.any():
@@ -718,6 +727,45 @@ def hash3(ix: np.ndarray, iy: np.ndarray, iz: np.ndarray, seed: int) -> np.ndarr
     h = ((h ^ (h >> np.uint64(13))) * np.uint64(1274126177)) & np.uint64(0xFFFFFFFF)
     h = h ^ (h >> np.uint64(16))
     return h.astype(np.float32) / 4294967295.0
+
+
+def voronoi3_surface(p: np.ndarray, ph: float):
+    """Surface-following 3D plasma Voronoi (F2-F1 border distance, cell tone).
+
+    Evaluated directly on the 3D SDF surface with a periodic plasma domain
+    warp, so the cells wrap, stretch and flow with the blob and its wobble.
+    """
+    px = p[:, 0] * 2.55 + 0.18 * np.sin(p[:, 1] * 6.2 + p[:, 2] * 4.1 + ph * 1.25) + 0.08 * np.sin(p[:, 2] * 11.0 - ph * 0.8)
+    py = p[:, 1] * 2.55 + 0.18 * np.sin(p[:, 2] * 5.8 - ph * 0.95 + 1.2) + 0.08 * np.sin(p[:, 0] * 10.5 + ph * 1.1)
+    pz = p[:, 2] * 2.55 + 0.18 * np.sin(p[:, 0] * 6.5 + ph * 1.05 + 0.4) + 0.08 * np.sin(p[:, 1] * 10.0 - ph * 0.7)
+    q = np.stack([px, py, pz], axis=1).astype(np.float32)
+    base = np.floor(q).astype(np.int64)
+    frac = q - base
+    n = q.shape[0]
+    d1 = np.full(n, 1.0e9, dtype=np.float32)
+    d2 = d1.copy()
+    tone = np.zeros(n, dtype=np.float32)
+    fx = frac[:, 0]
+    fy = frac[:, 1]
+    fz = frac[:, 2]
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                cx = base[:, 0] + dx
+                cy = base[:, 1] + dy
+                cz = base[:, 2] + dz
+                jx = hash3(cx, cy, cz, 7)
+                jy = hash3(cx, cy, cz, 23)
+                jz = hash3(cx, cy, cz, 41)
+                ddx = fx - (dx + jx)
+                ddy = fy - (dy + jy)
+                ddz = fz - (dz + jz)
+                d = np.sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
+                m = d < d1
+                d2 = np.where(m, d1, np.minimum(d2, d))
+                tone = np.where(m, hash3(cx, cy, cz, 67), tone)
+                d1 = np.where(m, d, d1)
+    return (d2 - d1).astype(np.float32), tone.astype(np.float32), d1.astype(np.float32)
 
 
 def value_noise3(x: np.ndarray, y: np.ndarray, z: np.ndarray, seed: int) -> np.ndarray:
@@ -1244,19 +1292,63 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
     emit_rgb = ICE[None, None, :] * 0.45 + AMBER[None, None, :] * 0.55
     canvas.over(emit_rgb.astype(np.float32), emit_a.astype(np.float32))
 
-    # Hit spark on the octree SDF surface.
+    # Hit spark on the octree SDF surface, energized around the carved hole:
+    # the burst grows stronger, wider and throws radial plasma spikes/embers
+    # exactly where the laser removed the SDF material.
     hx = X - tx
     hy = Y - ty
     r = np.hypot(hx, hy)
-    pulse = 0.86 + 0.14 * math.sin(ph * 4.0)
-    spark = np.exp(-(r / (5.0 * pulse)) ** 2) * 1.0
-    burst = np.exp(-(r / (17.0 * pulse)) ** 2) * 0.55
+    carve = state["carve"]
+    hole_px = state["radius"] * LOGO_SCALE
+    pulse = (0.86 + 0.14 * math.sin(ph * 4.0)) * (0.82 + 0.42 * carve)
+    spark = np.exp(-(r / (5.2 * pulse)) ** 2) * (0.95 + 0.25 * carve)
+    burst = np.exp(-(r / (18.0 * pulse)) ** 2) * (0.40 + 0.42 * carve)
+    flare_len = 1.0 + 0.9 * carve
     flare = (
-        np.exp(-(np.abs(hx) / 22.0 + np.abs(hy) / 1.6))
-        + np.exp(-(np.abs(hy) / 18.0 + np.abs(hx) / 1.6))
-    ) * 0.55 * pulse
+        np.exp(-(np.abs(hx) / (23.0 * flare_len) + np.abs(hy) / 1.6))
+        + np.exp(-(np.abs(hy) / (19.0 * flare_len) + np.abs(hx) / 1.6))
+    ) * 0.52 * (0.62 + 0.46 * carve) * pulse
     ring_u = (ph / (2.0 * math.pi)) % 1.0
-    ring = np.exp(-((r - (8.0 + 28.0 * ring_u)) / 1.8) ** 2) * (1.0 - ring_u) ** 1.4 * 0.62
+    ring_r = (8.0 + 28.0 * ring_u) * (1.0 + 0.32 * carve)
+    ring = np.exp(-((r - ring_r) / 1.8) ** 2) * (1.0 - ring_u) ** 1.4 * (0.42 + 0.48 * carve)
+
+    if carve > 0.04:
+        theta = np.arctan2(hy, hx)
+        # Radial plasma/energy spikes streaming out of the crater rim.
+        spikes = np.zeros_like(r)
+        n_spikes = 9
+        for k in range(n_spikes):
+            ang = 2.0 * math.pi * k / n_spikes + 0.25 * ph + 0.45 * math.sin(k * 2.3 + 0.4)
+            r_in = hole_px * 0.45
+            r_out = hole_px * (0.85 + 0.85 * carve) * (
+                0.62 + 0.38 * (0.5 + 0.5 * math.sin(ph * 2.0 + k * 1.7))
+            )
+            dtheta = np.arctan2(np.sin(theta - ang), np.cos(theta - ang))
+            ang_w = 0.030 + 0.026 * carve
+            angular = np.exp(-((dtheta / ang_w) ** 2))
+            t_rad = np.clip((r - r_in) / max(r_out - r_in, 1.0e-3), 0.0, 1.0)
+            radial = np.where((r > r_in) & (r < r_out), np.maximum(np.sin(math.pi * t_rad), 0.0) ** 0.65, 0.0)
+            spikes = np.maximum(
+                spikes, angular * radial * (0.55 + 0.45 * (0.5 + 0.5 * math.sin(ph * 3.0 + k * 2.1)) ** 2)
+            )
+        spikes_a = np.clip(spikes * (0.55 + 0.62 * carve), 0.0, 1.0) * 0.88
+        spikes_rgb = AMBER[None, None, :] * 0.46 + WARM_WHITE[None, None, :] * 0.54
+        canvas.over(np.clip(spikes_rgb, 0.0, 1.0).astype(np.float32), spikes_a.astype(np.float32))
+
+        # Bright plasma embers orbiting the freshly carved hole rim.
+        embers = np.zeros_like(r)
+        n_embers = 12
+        for k in range(n_embers):
+            ang = 2.0 * math.pi * k / n_embers - ph * 0.85 + 0.5 * math.sin(k * 1.9 + 1.0)
+            rr = hole_px * (0.82 + 0.24 * math.sin(ph * 2.0 + k * 2.3) + 0.20 * carve)
+            ex = tx + rr * math.cos(ang)
+            ey = ty + rr * math.sin(ang)
+            re = np.hypot(X - ex, Y - ey)
+            embers += np.exp(-((re / 2.3) ** 2)) + 0.35 * np.exp(-((re / 5.5) ** 2))
+        embers_a = np.clip(embers * (0.35 + 0.75 * carve), 0.0, 1.0)
+        embers_rgb = ICE[None, None, :] * 0.58 + AMBER[None, None, :] * 0.42
+        canvas.over(np.clip(embers_rgb, 0.0, 1.0).astype(np.float32), embers_a.astype(np.float32))
+
     spark_a = np.clip(spark + burst + flare + ring, 0.0, 1.0)
     spark_rgb = AMBER[None, None, :] + (WARM_WHITE - AMBER)[None, None, :] * np.clip(spark + 0.5 * flare, 0.0, 1.0)[..., None]
     canvas.over(np.clip(spark_rgb, 0.0, 1.0).astype(np.float32), spark_a.astype(np.float32))
