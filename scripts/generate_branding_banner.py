@@ -6,16 +6,18 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
 
 * **3D octree + SDF logo** - a smooth-union wobbly SDF blob (breathing
   ellipsoid plus heavily smooth-blended lobes, inspired by the original logo)
-  is sphere-traced with normals, lighting, a surface-following 3D plasma
-  Voronoi texture (F2-F1 cell borders + cell tones with plasma domain warp)
-  and plasma pulsed wavefront/ring lines generated from the camera view
-  direction. A wide, smoothly blended tunnel aligned with the active laser ray is
-  carved out of the blob by the ray and heals over the loop (amber-heated
-  smooth tunnel walls, raised cosine carve progress). Around it an adaptive
-  octree is rebuilt every frame from the carved SDF corner signs: cells that
-  touch the zero level set subdivide, corner nodes deform along the SDF
-  gradient, interior-solid cells are skipped, and nodes along the laser tunnel
-  shrink/retract or disappear as the ray removes material.
+  is sphere-traced as blue frosted glass with blurred internal glow, Fresnel
+  sky/light reflections and broad soft specular highlights, carrying a
+  surface-following 3D plasma Voronoi texture (F2-F1 cell borders + cell tones
+  with plasma domain warp) and plasma pulsed wavefront/ring lines generated
+  from the camera view direction. An extra-soft, wide tunnel aligned with the
+  active laser ray is smoothly carved out of the blob and heals over the loop
+  (amber-heated emissive smooth tunnel walls, raised cosine carve progress).
+  Around it an adaptive octree is rebuilt every frame from the carved SDF
+  corner signs: cells that touch the zero level set subdivide, corner nodes
+  deform along the SDF gradient, interior-solid cells are skipped, and nodes
+  along the laser tunnel shrink/retract or disappear as the ray removes
+  material.
 * **Real smoothed 3D SDF wordmark with procedural volumetric material and
   octree cubes** - "developed by:" and "hdlopesrocha" use the smooth rounded
   Russo One font (no drop shadow, no dark keyline, no stacked slices). Each
@@ -27,16 +29,18 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
   filaments integrated through the glyph depth with a soft glow bloom.
   Adaptive cube lattices rebuilt from the warped text SDF deform along its
   gradient and surround/overlay the glyphs with the logo's octree cube style.
-* **Ray animation** - an amber raymarch laser originates at the beginning
-  (left edge) of the "hdlopesrocha" wordmark with a bright emitter flare, then
+* **Ray animation** - multiple plasma sparks are emitted across the
+  "hdlopesrocha" wordmark glyphs and stream along curved trails into a bright
+  convergence node between text and blob; from there a single clean amber ray
   casts a camera-view ray through a smoothly noise-displaced screen point on
-  the blob, raymarches the visible outer SDF surface and aims at that real hit
-  point. Its direction therefore cycles in a smooth noise pattern around the
-  view vector and looks like the beam crosses a visible surface; the hit
-  spark, moving beads, wide smooth laser-carved tunnel and retracting octree
-  nodes all follow it. Around the hole the beam bursts much harder as the
-  tunnel opens: a wider pulsing flare, radial energy spikes and orbiting
-  plasma embers, plus a stronger plasma/amber burst on the carved hole walls.
+  the blob, raymarches the visible outer SDF surface and hits that real surface
+  point, so its direction cycles in a smooth noise pattern around the view
+  vector and looks like the beam crosses a visible surface. Inside the carved
+  SDF tunnel an emissive lens flare (inner bloom, anamorphic streaks,
+  chromatic halo rings, star needles and lens ghosts) shines out from the hole
+  and the SDF walls glow emissive. Around the hole the beam bursts much harder
+  as the tunnel opens: a wider pulsing flare, radial energy spikes and orbiting
+  plasma embers.
 
 Animation Studio's Video overlay layer composites this clip over final frames
 with chroma-key enabled, removing the green backdrop in exported animations.
@@ -132,7 +136,7 @@ def carve_progress(ph: float) -> float:
 
 
 def tunnel_radius(carve: float) -> float:
-    return 0.38 * (carve ** 0.82) + 0.006
+    return 0.40 * (carve ** 0.82) + 0.006
 
 
 def point_segment_distance(points: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -268,7 +272,7 @@ def sdf_blob(p, ph):
         p = np.asarray(p, dtype=np.float32)
         dist = point_segment_distance(p, state["tunnel_front"], state["tunnel_back"])
         dh = dist - state["radius"]
-        carved = smax(d, -dh, 0.16)
+        carved = smax(d, -dh, 0.27)
         d = np.where(carve > 1.0e-4, carved, d)
     return d
 
@@ -351,24 +355,31 @@ def render_blob(ph):
     spec = np.clip(np.sum(n * halfv, axis=1), 0.0, 1.0) ** 26
 
     yn = np.clip(0.50 + 0.55 * p[:, 1] + 0.10 * p[:, 0], 0.0, 1.0)[:, None]
-    deep = np.array([0.01, 0.18, 0.28], dtype=np.float32)
-    teal = np.array([0.03, 0.52, 0.66], dtype=np.float32)
-    cyan = np.array([0.22, 0.97, 1.0], dtype=np.float32)
-    col = deep * (1.0 - yn) + teal * yn
+    deep_glass = np.array([0.012, 0.10, 0.36], dtype=np.float32)
+    mid_glass = np.array([0.025, 0.36, 0.78], dtype=np.float32)
+    hi_glass = np.array([0.10, 0.62, 0.96], dtype=np.float32)
+    ice_blue = np.array([0.70, 0.90, 1.0], dtype=np.float32)
+    cyan = np.array([0.22, 0.86, 1.0], dtype=np.float32)
+
+    # Blue frosted-glass body: deep translucent blue volume, soft internal
+    # glow and blurred subsurface rim.
+    col = deep_glass * (1.0 - yn) + mid_glass * yn
+    col = col * (0.42 + 0.54 * ndl[:, None]) + hi_glass[None, :] * (0.26 * ndc[:, None] ** 1.4)
+    rim = 1.0 - ndc
     col = (
-        col * (0.30 + 0.70 * ndl[..., None])
-        + cyan * (0.33 * ndc[..., None] ** 2)
-        + np.array([0.78, 0.98, 1.0], dtype=np.float32) * (0.55 * spec[..., None])
+        col
+        + np.array([0.16, 0.42, 0.88], dtype=np.float32)[None, :] * (0.50 * rim[:, None] ** 1.7)
+        + ice_blue[None, :] * (0.28 * rim[:, None] ** 3.5)
     )
-    # Plasma Voronoi texture that follows the 3D SDF surface.
-    col = col * 0.78
+
+    # Plasma Voronoi texture following the 3D SDF surface (seen inside glass).
     vedge, cell_tone, cell_d = voronoi3_surface(p, ph)
-    col = col * (0.72 + 0.36 * cell_tone[:, None])
+    col = col * (0.86 + 0.22 * cell_tone[:, None])
     cell_pulse = 0.5 + 0.5 * np.sin(cell_d * 17.0 - ph * 2.0 + cell_tone * 6.28318)
-    col = col + np.array([0.10, 0.42, 0.72], dtype=np.float32)[None, :] * (0.09 * cell_pulse[:, None])
-    vline = np.exp(-((vedge / 0.042) ** 2)) + 0.28 * np.exp(-((vedge / 0.11) ** 2))
-    plasma_col = np.array([0.50, 0.96, 1.0], dtype=np.float32) * 0.68 + np.array([0.88, 0.99, 1.0], dtype=np.float32) * 0.32
-    col = col + plasma_col[None, :] * (np.clip(vline, 0.0, 1.4)[:, None] * 0.74)
+    col = col + np.array([0.10, 0.32, 0.80], dtype=np.float32)[None, :] * (0.10 * cell_pulse[:, None])
+    vline = np.exp(-((vedge / 0.040) ** 2)) + 0.22 * np.exp(-((vedge / 0.10) ** 2))
+    plasma_col = np.array([0.35, 0.80, 1.0], dtype=np.float32) * 0.70 + np.array([0.75, 0.95, 1.0], dtype=np.float32) * 0.30
+    col = col + plasma_col[None, :] * (np.clip(vline, 0.0, 1.4)[:, None] * 0.52)
 
     # Plasma pulsed lines generated from the camera view direction: wavefront
     # sheets along the view vector plus rings expanding from the view axis,
@@ -382,23 +393,46 @@ def render_blob(ph):
     bands = np.exp(-((np.sin(wave_phase) / 0.125) ** 2))
     ring_phase = r_view * 27.0 - ph * 2.0 + 0.65 * np.sin(view_depth * 10.0 + ph * 0.8) + 0.35 * np.sin(p[:, 2] * 9.0 - ph)
     rings = np.exp(-((np.sin(ring_phase) / 0.14) ** 2))
-    col = col + np.array([0.65, 0.96, 1.0], dtype=np.float32)[None, :] * (0.36 * bands[:, None]) + np.array([0.28, 0.86, 1.0], dtype=np.float32)[None, :] * (0.24 * rings[:, None])
+    col = (
+        col
+        + np.array([0.55, 0.88, 1.0], dtype=np.float32)[None, :] * (0.26 * bands[:, None])
+        + cyan[None, :] * (0.18 * rings[:, None])
+    )
 
-    # Laser-heated tunnel walls / entry lip burst stronger as the hole opens.
+    # Laser-heated tunnel walls / entry lip: inner emissive burst stronger as
+    # the hole opens (amber/white plasma light emitted from inside the SDF).
     ray = ray_state(round(float(ph), 9))
     carve = ray["carve"]
     if carve > 1.0e-4:
         d_axis = point_segment_distance(p, ray["tunnel_front"], ray["tunnel_back"])
         hot = np.exp(-((d_axis / (ray["radius"] * 1.15 + 0.035)) ** 2)) * carve
-        hot_gain = (0.55 + 0.70 * carve) * (0.82 + 0.18 * math.sin(ph * 4.0))
+        hot_gain = (0.58 + 0.72 * carve) * (0.82 + 0.18 * math.sin(ph * 4.0))
         col = (
             col
             + AMBER[None, :] * (0.50 * hot_gain * hot[:, None])
-            + np.array([1.0, 0.94, 0.76], dtype=np.float32)[None, :] * (0.22 * hot_gain * hot[:, None] ** 2)
+            + WARM_WHITE[None, :] * (0.24 * hot_gain * hot[:, None] ** 2)
             + cyan[None, :] * (0.14 * hot_gain * hot[:, None])
         )
-    # Fresnel rim.
-    col = col + cyan[None, :] * (((1.0 - ndc) ** 3 * 0.65)[:, None])
+
+    # Glassy blurred reflections: procedural sky/light environment reflected
+    # by the surface normal, weighted by Fresnel, plus broad frosted specular.
+    dot_dn = np.sum(n * CAM_DIR[None, :], axis=1)
+    refl = CAM_DIR[None, :] - 2.0 * dot_dn[:, None] * n
+    up_r = refl[:, 1]
+    streak = np.exp(-(((up_r - 0.58) / 0.16) ** 2)) * (0.62 + 0.38 * np.sin(refl[:, 0] * 8.0 + ph + 3.0 * refl[:, 2]))
+    stripes = 0.5 + 0.5 * np.sin(refl[:, 0] * 9.0 + refl[:, 2] * 7.0 + ph * 0.6)
+    env_t = np.clip(0.34 + 0.64 * up_r + 0.18 * (stripes - 0.5), 0.0, 1.0)[:, None]
+    env_col = (
+        deep_glass[None, :] * (1.0 - env_t)
+        + np.array([0.34, 0.70, 1.0], dtype=np.float32)[None, :] * env_t
+        + ice_blue[None, :] * (0.46 * streak[:, None])
+    )
+    fresnel = np.clip(0.06 + 0.94 * rim ** 3.6, 0.0, 1.0)[:, None]
+    col = col * (1.0 - 0.52 * fresnel) + env_col * (0.90 * fresnel)
+    ndh = np.clip(np.sum(n * halfv[None, :], axis=1), 0.0, 1.0)
+    soft_spec = ndh ** 6
+    tight_spec = ndh ** 54
+    col = col + ice_blue[None, :] * (0.20 * soft_spec[:, None] + 0.62 * tight_spec[:, None])
 
     alpha = np.ones(len(xs), dtype=np.float32)
     if near.any():
@@ -552,6 +586,79 @@ def render_logo_scene(ph):
 
     base = over_layer(base, blob)
     base = over_layer(base, octree)
+
+    # Emissive lens flare emitted from inside the SDF tunnel where the laser
+    # carved the hole: an inner light core, warm bloom, anamorphic streaks,
+    # prismatic halo rings, star needles and lens ghosts along the optic axis.
+    flare_state = ray_state(round(float(ph), 9))
+    flare_carve = flare_state["carve"]
+    ftx, fty = flare_state["hit_screen"]
+    fox, foy = flare_state["origin_screen"]
+    fdx, fdy = ftx - fox, fty - foy
+    flen = max(math.hypot(fdx, fdy), 1.0e-3)
+    fdx /= flen
+    fdy /= flen
+    inside_dist = flare_state["radius"] * LOGO_SCALE * 0.48
+    fx = ftx + fdx * inside_dist
+    fy = fty + fdy * inside_dist
+    FX = xx + 0.5
+    FY = yy + 0.5
+    dxf = FX - fx
+    dyf = FY - fy
+    rf = np.hypot(dxf, dyf)
+    flare_energy = (0.26 + 0.94 * flare_carve) * (0.86 + 0.14 * math.sin(ph * 4.0 + 0.7))
+    flare = np.zeros_like(base)
+
+    def add_flare(color, alpha):
+        nonlocal flare
+        layer = np.zeros_like(base)
+        layer[..., :3] = color
+        layer[..., 3] = np.clip(alpha, 0.0, 1.0).astype(np.float32)
+        flare = over_layer(flare, layer)
+
+    # Soft chromatic halo rings around the inner emissive point.
+    halo1 = np.exp(-((rf - (15.0 + 11.0 * flare_carve)) / 1.9) ** 2)
+    halo2 = np.exp(-((rf - (28.0 + 17.0 * flare_carve)) / 2.8) ** 2)
+    add_flare(np.array([0.42, 0.80, 1.00], dtype=np.float32), halo1 * (0.42 * flare_energy))
+    add_flare(np.array([0.64, 0.52, 1.00], dtype=np.float32), halo2 * (0.32 * flare_energy))
+
+    # Ghost reflections along the flare-centre -> optic-centre axis.
+    axis_x = fx - LOGO_CX
+    axis_y = fy - LOGO_CY
+    for k, rad, col in (
+        (0.55, 9.0, np.array([0.38, 0.76, 1.00], dtype=np.float32)),
+        (0.95, 14.5, np.array([0.78, 0.52, 1.00], dtype=np.float32)),
+        (1.42, 6.5, np.array([1.00, 0.72, 0.34], dtype=np.float32)),
+    ):
+        gx = LOGO_CX - k * axis_x
+        gy = LOGO_CY - k * axis_y
+        rg = np.hypot(FX - gx, FY - gy)
+        ghost = np.exp(-((rg / rad) ** 4)) * 0.22 + np.exp(-((rg - rad) / 1.5) ** 2) * 0.25
+        add_flare(col, ghost * flare_energy)
+
+    # Anamorphic lens streaks crossing the hole (slightly rotated).
+    ca, sa = math.cos(0.09), math.sin(0.09)
+    su = dxf * ca + dyf * sa
+    sv = -dxf * sa + dyf * ca
+    streak_h = np.exp(-(np.abs(su) / (58.0 * (0.62 + 0.58 * flare_carve))) ** 1.5) * np.exp(-((sv / 1.7) ** 2))
+    streak_v = np.exp(-(np.abs(sv) / (30.0 * (0.55 + 0.45 * flare_carve))) ** 1.6) * np.exp(-((su / 1.5) ** 2))
+    add_flare(np.array([1.00, 0.86, 0.58], dtype=np.float32), streak_h * (0.56 * flare_energy))
+    add_flare(np.array([0.72, 0.90, 1.00], dtype=np.float32), streak_v * (0.30 * flare_energy))
+
+    # Star needles and warm/white inner bloom from inside the SDF.
+    theta_f = np.arctan2(dyf, dxf)
+    star = np.zeros_like(rf)
+    for k in range(6):
+        ang = k * math.pi / 3.0 + 0.22 * ph + 0.3 * math.sin(k * 1.7)
+        dth = np.arctan2(np.sin(theta_f - ang), np.cos(theta_f - ang))
+        star += np.exp(-((dth / (0.026 + 0.016 * flare_carve)) ** 2))
+    star_r = np.exp(-((rf / (22.0 * (0.50 + 0.55 * flare_carve))) ** 1.35)) * (rf > 1.2)
+    add_flare(np.array([0.90, 0.98, 1.00], dtype=np.float32), star * star_r * (0.42 * flare_energy))
+    bloom_inner = np.exp(-((rf / (27.0 + 16.0 * flare_carve)) ** 2)) * 0.34
+    add_flare(np.array([1.00, 0.68, 0.30], dtype=np.float32), bloom_inner * (0.58 + 0.42 * flare_carve) * (0.75 + 0.25 * math.sin(ph * 4.0)))
+    core_inner = np.exp(-((rf / (6.2 + 3.2 * flare_carve)) ** 2))
+    add_flare(np.array([1.00, 0.95, 0.82], dtype=np.float32), core_inner * (0.55 + 0.45 * flare_carve))
+    base = over_layer(base, flare)
 
     # Expanding SDF-like iso-contour rings around the octree cluster.
     cx, cy = LOGO_CX, LOGO_CY
@@ -1255,50 +1362,101 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
     state = ray_state(round(float(ph), 9))
     ox, oy = state["origin_screen"]
     tx, ty = state["hit_screen"]
-    dx, dy = tx - ox, ty - oy
-    length2 = dx * dx + dy * dy
-    u = np.clip(((X - ox) * dx + (Y - oy) * dy) / length2, 0.0, 1.0)
-    px = ox + u * dx
-    py = oy + u * dy
-    dist = np.hypot(X - px, Y - py)
+    carve = state["carve"]
 
-    # Amber beam with a warm-white core and two glow widths.
-    glow_wide = np.exp(-(dist / 21.0) ** 2) * 0.30
-    glow_near = np.exp(-(dist / 8.5) ** 2) * 0.55
-    core = np.exp(-(dist / 1.15) ** 2) * 0.88
+    # Merge point on the laser line between the wordmark start and the SDF
+    # surface hit: sparks from the text join here into one clean ray.
+    mx = ox + 0.56 * (tx - ox)
+    my = oy + 0.56 * (ty - oy)
+
+    # --- Multiple plasma sparks emitted across the "hdlopesrocha" wordmark ---
+    src_xs = np.array([356.0, 388.0, 422.0, 455.0, 488.0, 522.0, 556.0, 592.0, 630.0, 674.0, 722.0, 776.0, 824.0], dtype=np.float32)
+    n_sparks = len(src_xs)
+    flow_t = t / DURATION
+    warm_col = AMBER * 0.42 + WARM_WHITE * 0.58
+    cool_col = CYAN * 0.55 + ICE * 0.45
+    spark_a = np.zeros_like(X)
+    spark_prem = np.zeros((X.shape[0], X.shape[1], 3), dtype=np.float32)
+    glint_a = np.zeros_like(X)
+    for i in range(n_sparks):
+        sx = float(src_xs[i]) + 5.0 * math.sin(ph * 2.0 + i * 2.1)
+        sy = 242.0 + 13.0 * math.sin(i * 1.9 + 0.4) + 4.0 * math.sin(ph * 2.0 + i * 1.3)
+        cx_ = 0.5 * (sx + mx) + 10.0 * math.sin(i * 1.7 + ph)
+        cy_ = 210.0 + 7.0 * math.sin(i * 1.4 + 0.3) - (6.0 if sx > 600.0 else 0.0)
+        speed = 1.0 + float(i % 2)  # 1 or 2 whole cycles per 4 s loop
+        uhead = (flow_t * speed + i / n_sparks + 0.05 * math.sin(ph * 2.0 + i)) % 1.0
+        rg = np.hypot(X - sx, Y - sy)
+        ga = (0.28 + 0.20 * math.sin(ph * 2.0 + i * 1.7)) * np.exp(-((rg / 3.0) ** 2)) + 0.10 * np.exp(-((rg / 7.0) ** 2))
+        glint_a = np.maximum(glint_a, np.clip(ga, 0.0, 1.0))
+        env = max(math.sin(math.pi * uhead), 0.0) ** 0.30
+        if env < 1.0e-3:
+            continue
+        for k in range(5):
+            uk = uhead - k * 0.038
+            if uk <= 0.005:
+                break
+            w0 = env * (1.0 - 0.20 * k)
+            if w0 <= 0.01:
+                break
+            om = 1.0 - uk
+            px = om * om * sx + 2.0 * uk * om * cx_ + uk * uk * mx
+            py = om * om * sy + 2.0 * uk * om * cy_ + uk * uk * my
+            rr = np.hypot(X - px, Y - py)
+            width = 3.3 - 1.3 * uk
+            a = np.clip(
+                np.exp(-((rr / width) ** 2)) * w0 + 0.38 * np.exp(-((rr / (width * 3.0)) ** 2)) * w0,
+                0.0,
+                1.0,
+            )
+            cool_mix = max(1.0 - uk / 0.16, 0.0)
+            colr = warm_col * (1.0 - cool_mix) + cool_col * cool_mix
+            spark_prem += colr[None, None, :] * a[..., None]
+            spark_a = np.clip(spark_a + a * (1.0 - spark_a), 0.0, 1.0)
+
+    glint_rgb = np.clip(CYAN * 0.45 + ICE * 0.55, 0.0, 1.0)
+    canvas.over(glint_rgb.astype(np.float32), np.clip(glint_a, 0.0, 1.0).astype(np.float32))
+    if float(spark_a.max()) > 1.0e-4:
+        col_sp = np.clip(spark_prem / np.maximum(spark_a[..., None], 1.0e-4), 0.0, 1.0)
+        canvas.over(col_sp.astype(np.float32), np.clip(spark_a, 0.0, 1.0).astype(np.float32))
+
+    # Bright convergence node where the sparks merge into the clean ray.
+    mr = np.hypot(X - mx, Y - my)
+    merge_pulse = 0.85 + 0.15 * math.sin(ph * 4.0)
+    merge_a = np.clip(np.exp(-((mr / (4.6 * merge_pulse)) ** 2)) + 0.55 * np.exp(-((mr / 13.0) ** 2)), 0.0, 1.0)
+    merge_rgb = WARM_WHITE * 0.56 + AMBER * 0.44
+    canvas.over(np.clip(merge_rgb, 0.0, 1.0).astype(np.float32), merge_a.astype(np.float32))
+
+    # --- Clean amber ray from the merge point to the visible SDF surface ---
+    dx, dy = tx - mx, ty - my
+    length2 = max(dx * dx + dy * dy, 1.0e-3)
+    u = np.clip(((X - mx) * dx + (Y - my) * dy) / length2, 0.0, 1.0)
+    px = mx + u * dx
+    py = my + u * dy
+    dist = np.hypot(X - px, Y - py)
+    glow_wide = np.exp(-(dist / 21.0) ** 2) * 0.28
+    glow_near = np.exp(-(dist / 8.5) ** 2) * 0.52
+    core = np.exp(-(dist / 1.15) ** 2) * 0.86
     beam_a = np.clip(glow_wide + glow_near + core, 0.0, 1.0)
     beam_rgb = AMBER[None, None, :] + (WARM_WHITE - AMBER)[None, None, :] * np.clip(core + 0.30 * glow_near, 0.0, 1.0)[..., None]
     canvas.over(np.clip(beam_rgb, 0.0, 1.0).astype(np.float32), beam_a.astype(np.float32))
 
-    # Moving sphere-tracing beads along the beam toward the octree hit point.
+    # Moving sphere-tracing beads along the clean beam toward the hit point.
     dots_a = np.zeros_like(dist)
-    steps = 5
+    steps = 4
     flow = (t * 1.0) % 1.0
     for j in range(steps):
         uu = ((j + 0.5) / steps + flow) % 1.0
-        cx = ox + uu * dx
-        cy = oy + uu * dy
+        cx = mx + uu * dx
+        cy = my + uu * dy
         r = np.hypot(X - cx, Y - cy)
         fade = math.sin(math.pi * uu) ** 0.55
-        dots_a += np.exp(-(r / 4.4) ** 2) * 1.05 * fade + np.exp(-(r / 11.0) ** 2) * 0.34 * fade
+        dots_a += np.exp(-(r / 4.0) ** 2) * 1.02 * fade + np.exp(-(r / 10.0) ** 2) * 0.32 * fade
     canvas.over(WARM_WHITE, np.clip(dots_a, 0.0, 1.0).astype(np.float32))
 
-    # Emitter flare at the beginning of the "hdlopesrocha" wordmark.
-    sx0 = X - ox
-    sy0 = Y - oy
-    sr = np.hypot(sx0, sy0)
-    emit_p = 0.9 + 0.1 * math.sin(ph * 3.0)
-    emit_a = np.clip(np.exp(-(sr / (4.2 * emit_p)) ** 2) + 0.55 * np.exp(-(sr / (13.0 * emit_p)) ** 2), 0.0, 1.0)
-    emit_rgb = ICE[None, None, :] * 0.45 + AMBER[None, None, :] * 0.55
-    canvas.over(emit_rgb.astype(np.float32), emit_a.astype(np.float32))
-
-    # Hit spark on the octree SDF surface, energized around the carved hole:
-    # the burst grows stronger, wider and throws radial plasma spikes/embers
-    # exactly where the laser removed the SDF material.
+    # --- Hit burst on the octree SDF surface, energized around the carved hole ---
     hx = X - tx
     hy = Y - ty
     r = np.hypot(hx, hy)
-    carve = state["carve"]
     hole_px = state["radius"] * LOGO_SCALE
     pulse = (0.86 + 0.14 * math.sin(ph * 4.0)) * (0.82 + 0.42 * carve)
     spark = np.exp(-(r / (5.2 * pulse)) ** 2) * (0.95 + 0.25 * carve)
@@ -1314,7 +1472,6 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
 
     if carve > 0.04:
         theta = np.arctan2(hy, hx)
-        # Radial plasma/energy spikes streaming out of the crater rim.
         spikes = np.zeros_like(r)
         n_spikes = 9
         for k in range(n_spikes):
@@ -1335,7 +1492,6 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
         spikes_rgb = AMBER[None, None, :] * 0.46 + WARM_WHITE[None, None, :] * 0.54
         canvas.over(np.clip(spikes_rgb, 0.0, 1.0).astype(np.float32), spikes_a.astype(np.float32))
 
-        # Bright plasma embers orbiting the freshly carved hole rim.
         embers = np.zeros_like(r)
         n_embers = 12
         for k in range(n_embers):
@@ -1349,9 +1505,9 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
         embers_rgb = ICE[None, None, :] * 0.58 + AMBER[None, None, :] * 0.42
         canvas.over(np.clip(embers_rgb, 0.0, 1.0).astype(np.float32), embers_a.astype(np.float32))
 
-    spark_a = np.clip(spark + burst + flare + ring, 0.0, 1.0)
+    spark_a2 = np.clip(spark + burst + flare + ring, 0.0, 1.0)
     spark_rgb = AMBER[None, None, :] + (WARM_WHITE - AMBER)[None, None, :] * np.clip(spark + 0.5 * flare, 0.0, 1.0)[..., None]
-    canvas.over(np.clip(spark_rgb, 0.0, 1.0).astype(np.float32), spark_a.astype(np.float32))
+    canvas.over(np.clip(spark_rgb, 0.0, 1.0).astype(np.float32), spark_a2.astype(np.float32))
 
 
 # ---------------------------------------------------------------------------
