@@ -1,0 +1,448 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+
+\title{Vulkan Engine Animation Graph Editor\\Implementation and Verification Report}
+\author{Vulkan Engine}
+\date{21 December 2026}
+
+\begin{document}
+\sloppy
+\maketitle
+\tableofcontents
+
+%=============================================================================
+\section{Delivered scope}
+%=============================================================================
+
+This report records the implementation of the Animation Graph Editor inside
+the existing Vue~3 web application of Vulkan Engine. It follows the
+architecture report \fpath{docs/animation_graph_editor_architecture.tex} and
+the workspace contract \fpath{docs/specs/animation-graph-editor.md}.
+
+The editor is a visual editing workspace over the authoritative
+\code{.vkanim} v2 project model (\code{AnimationProject},
+\code{AnimationSequence}, \code{AnimationTrack}, \code{AnimationCommandLog},
+\code{AnimationCommandRegistry}, \code{AnimationPropertyRegistry}) and the
+existing \code{AnimationStudioController}/\code{OfflineEncoder} render
+pipeline. It is \emph{not} a second animation runtime: the raw project JSON is
+the single browser-side project object, graph and timeline models are derived
+views, and server-side C++ validation and rendering remain authoritative.
+
+The end-to-end workflow is usable from the existing web interface:
+\begin{enumerate}
+\item Start the CPU server (\code{bin/server}) for project editing or the
+  Vulkan app server (\code{bin/app --serve}) for rendering as well.
+\item Open the web app at \code{/}; the existing 3D chunk viewer remains the
+  default workspace. Select \textbf{Animation Graph} in the header to switch
+  to the editor and \textbf{3D Viewer} to switch back.
+\item Use \textbf{Open} / \textbf{New} / \textbf{Save} / \textbf{Save As} to
+  manage \code{.vkanim} projects. Unknown fields survive edits and saves.
+\item Inspect and edit the graph, node library, inspector, timeline,
+  keyframes, sequences, tracks, modifiers, constraints, brush lifecycle,
+  environment/camera/simulation/recipe blocks and render settings.
+\item Validate with the engine, navigate to failed nodes from the validation
+  panel, and submit a valid project to Render. The existing offline Vulkan
+  pipeline renders an MP4; once the server confirms the file exists, the panel
+  embeds a native \code{<video>} player and a download link backed by
+  \code{GET /animation/video?job=<id>} with byte-range support.
+\end{enumerate}
+
+%=============================================================================
+\section{Files created and modified}
+%=============================================================================
+
+\subsection{New files}
+
+{\small
+\begin{longtable}{L{7.1cm}L{8.5cm}}
+\toprule
+Path & Purpose \\
+\midrule
+\endfirsthead
+\toprule
+Path & Purpose \\
+\midrule
+\endhead
+\fpath{src/server/AnimationEditorApi.hpp/.cpp} & Thin transport/adapters bridge for the editor. Generates registry/schema metadata from the real command and property registries, performs project new/list/load/save/validate with structured diagnostics, manages render jobs, publishes thread-safe render status snapshots and resolves confirmed video files. Contains no renderer/encoder/worker implementation. \\
+\fpath{src/server/web/src/animation/projectAdapter.js} & Pure-JS raw project editing helpers, rational frame-rate conversion, sequence/CrossFade layout, command/dependency/sequence/track/keyframe/modifier/constraint operations, graph derivation (\code{buildGraph}) and timeline derivation (\code{buildTimeline}). \\
+\fpath{src/server/web/src/animation/history.js} & Bounded section-patch undo/redo history with separate project and layout roots. \\
+\fpath{src/server/web/src/animation/graphLayout.js} & Deterministic automatic node/group layout and saved-position overlay. \\
+\fpath{src/server/web/src/animation/animationSocket.js} & JSON text-frame WebSocket client used by the editor, independent of the viewer's CHK1 binary protocol. \\
+\fpath{src/server/web/src/animation/renderClient.js} & Render state machine: validation gate before submission, status polling, cancellation, confirmed-video availability gating and playback error handling. \\
+\fpath{src/server/web/src/animation/animationStore.js} & Shared Vue reactive store and actions (project lifecycle, edits/history, selection/navigation, layout/organization/collapse/search, playhead/playback, validation and render integration). \\
+\fpath{src/server/web/src/animation/nodeStyle.js} & Category/kind colours and icons plus semantic edge styles shared by nodes, timeline and library. \\
+\fpath{src/server/web/src/animation/README.md}, \fpath{API.md} & Folder file map and signature-level API documentation for the pure animation modules. \\
+\fpath{src/server/web/src/components/animation/*.vue} & Editor SFCs: \code{AnimationEditor}, \code{AnimationToolbar}, \code{GraphCanvas}, \code{AnimationNode}, \code{AnimationGroupNode}, \code{AnimationEdge}, \code{NodeLibrary}, \code{AnimationInspector}, \code{FieldEditor}, \code{RenderSettingsEditor}, \code{AnimationTimeline}, \code{ProjectDialog}, \code{GraphValidationPanel}, \code{RenderPanel}. \\
+\fpath{src/server/web/src/components/animation/README.md}, \fpath{API.md} & Folder file map and component API documentation. \\
+\fpath{src/server/web/src/viewMode.js} & Workspace switch ref (\code{viewer} default, \code{animation}). \\
+\fpath{src/server/web/src/graph.css} & Dark editor workspace styling scoped to \code{graphed-*} classes. \\
+\fpath{src/server/web/index.html} & Updated page title; entry module unchanged. \\
+\fpath{scripts/test_animation_graph_editor.sh} & CPU/JS Animation Graph Editor test runner (\code{--cpu} default, \code{--build} also runs Vite build). \\
+\fpath{tests/animation_editor_api_test.cpp} & Server bridge CPU test (487 checks). \\
+\fpath{tests/web_animation_graph_test.mjs} & Pure JS module test suite (12 tests). \\
+\fpath{docs/animation_graph_editor_architecture.tex} & Architecture and repository-audit report produced before implementation. \\
+\fpath{docs/animation_graph_editor_implementation.tex} & This implementation and verification report. \\
+\fpath{docs/specs/animation-graph-editor.md} & Workspace, server command and HTTP video route contract. \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Modified files}
+
+{\small
+\begin{longtable}{L{7.1cm}L{8.5cm}}
+\toprule
+Path & Change \\
+\midrule
+\endfirsthead
+\toprule
+Path & Change \\
+\midrule
+\endhead
+\fpath{src/server/WebServer.hpp/.cpp} & Added animation text fallback handler, animation video GET handler and streaming route with single-range \code{206}/416 support; added animation flag to \code{/health}; corrected malformed \code{src/geometry/text/*} static MIME types and added \code{video/mp4}, font and image types. \\
+\fpath{src/server/SceneServer.hpp} & Forwards the animation text/video handlers and exposes \code{hasAnimationApi()}. \\
+\fpath{src/server/main.cpp} & Installs \code{AnimationEditorApi} on the CPU-only server for project commands and video resolution, without enabling the existing agent \code{/state} or \code{/render} handlers. \\
+\fpath{src/app/controllers/AgentContext.hpp} & Added borrowed \code{AnimationEditorApi*} pointer. \\
+\fpath{src/app/controllers/AgentController.cpp} & Routes \code{animation.*} commands: pure CPU project commands direct on the transport thread; \code{animation.render.start} queued onto the render thread; status/cancel handled through the thread-safe bridge; installs the animation video handler. Existing agent commands unchanged. \\
+\fpath{src/app/MyApp.hpp/.cpp} & Owns \code{AnimationEditorApi}, installs render callbacks around the existing \code{AnimationStudioController::loadProject/startRender}, publishes render status snapshots every frame and offline frame, and consumes cancel requests during the offline loop. \\
+\fpath{src/core/animation/RenderQualityPreset.hpp} & Parser accepts serialized preset names including \code{Preview}, \code{Standard}, \code{high_quality}, \code{Ultra} and \code{Custom}. \\
+\fpath{src/server/web/package.json}, \fpath{package-lock.json} & Added \code{@vue-flow/core}, \code{@vue-flow/background} and \code{@vue-flow/minimap}. \\
+\fpath{src/server/web/src/App.vue}, \fpath{components/HeaderBar.vue} & Workspace switch integration; existing viewer markup unchanged; \code{window.__wire()} unchanged. \\
+\fpath{src/server/web/src/components/ViewportCanvas.vue} & Removes canvas mousedown listener on unmount so switching workspaces does not leak listeners. \\
+\fpath{src/server/web/src/main.js} & Imports Vue Flow/minimap CSS and \fpath{graph.css}. \\
+\fpath{src/server/web/vite.config.js} & Added \code{/animation} dev proxy. \\
+\fpath{src/server/web/dist/} & Regenerated production bundle (tracked output) staged to \code{bin/web/}. \\
+\fpath{Makefile} & \code{runtime-resources} now depends on \code{web} and replaces \code{bin/web/} contents when staging, eliminating the parallel-build race that could serve a previous Vite bundle. \\
+\fpath{README.md}, \fpath{docs/README.md}, \fpath{docs/specs/agent-api.md}, \fpath{docs/specs/animation-project.md} & Feature overview, report index, agent endpoint table and animation project cross-links. \\
+\fpath{docs/handbook/chapters/quality/23-agent-server-input-and-ui.tex}, \fpath{24-validation-and-testing.tex}, \fpath{26-decision-register.tex} & Handbook coverage of the editor bridge/workspace, tests/verification and decision record ADR-30. \\
+Folder \fpath{README.md}/\fpath{API.md} files under \fpath{src/server}, \fpath{src/server/web}, \fpath{src/server/web/src}, \fpath{src/server/web/src/components}, \fpath{src/app}, \fpath{src/app/controllers}, \fpath{scripts} and \fpath{tests} & Updated file maps and signature-level interfaces. \\
+\bottomrule
+\end{longtable}
+}
+
+%=============================================================================
+\section{Implementation details}
+%=============================================================================
+
+\subsection{Server transport bridge}
+
+The repository had no animation-specific HTTP or WebSocket commands before
+this change. \code{AnimationEditorApi} is a thin adapter over the existing
+core model and validators; it does not implement animation evaluation,
+rendering or encoding.
+
+\begin{itemize}
+\item \textbf{Registry metadata.} \code{animation.registry} enumerates the
+  actual \code{AnimationCommandRegistry::withBuiltins()} entries (44 built-in
+  command types) with display name, category, schema version, reversibility,
+  server-side field descriptors and defaults. Every default parameter set is
+  tested against the real registry validators. The response also includes the
+  built-in property catalogue, enum value lists, structured \code{BrushEntry}
+  schema/defaults, render setting fields and camera configuration fields.
+\item \textbf{Project operations.} \code{animation.projects.list} discovers
+  \code{.vkanim} projects; \code{animation.project.new/load/save} use the
+  existing engine codec; \code{animation.project.validate} runs
+  \code{AnimationProject::deserialize/validate/validateAssetAvailability},
+  per-command registry validation and dependency/cycle checks. When full
+  deserialization fails, diagnostics are gathered per command so the editor
+  can attach errors and \code{commandErrors} to the exact node. Project save
+  validates first, writes pretty deterministic JSON atomically, and rejects
+  invalid projects without touching disk. The supplied raw object is written
+  back so unknown fields are preserved.
+\item \textbf{Render jobs.} \code{animation.render.start} validates the project
+  and asset availability first, rejects invalid projects before invoking any
+  backend callback, writes a temporary validated job project with MP4 output
+  settings under \code{logs/animation-graph/jobs/<jobId>/}, then calls the
+  existing \code{AnimationStudioController::loadProject/startRender} through
+  app callbacks. The temporary job project is removed after loading; relative
+  assets resolve against the original project directory. The CPU-only
+  \code{bin/server} returns a clear message that rendering requires the Vulkan
+  app.
+\item \textbf{Responsive offline status.} During an offline render
+  \code{VulkanApp::drawFrame()} bypasses \code{MyApp::update()} and the normal
+  agent task queue. \code{MyApp::renderOfflineFrame()} and \code{update()}
+  therefore map \code{AnimationStudioController::diagnostics()} to
+  \code{AnimationEditorRenderStatus} and publish it under a mutex through
+  \code{AnimationEditorApi::updateRenderStatus()}. Status polling reads the
+  snapshot without needing render-thread task pumping; cancellation uses an
+  atomic flag consumed by \code{renderOfflineFrame()} and forwarded to the
+  existing \code{cancelRender()}.
+\item \textbf{Video retrieval.} \code{resolveVideo()} only returns a file path
+  when the job state is \code{completed}, \code{videoAvailable} is true, and
+  the MP4 exists on disk with non-zero size. \code{GET /animation/video?job=...}
+  streams that existing file as \code{video/mp4} with
+  \code{Accept-Ranges: bytes} and single-range \code{206 Partial Content} /
+  \code{416} handling. Error responses are structured JSON (\code{400} missing
+  job, \code{404} unknown/missing file, \code{409} not completed/available).
+  No encoding or video generation happens in the web layer.
+\end{itemize}
+
+The existing binary CHK1 WebSocket protocol and agent commands are untouched.
+The editor uses its own JSON text-frame socket client to the same \code{/ws}
+endpoint.
+
+\subsection{Frontend editor}
+
+The workspace is mounted inside the existing SPA, not on a new route. The
+viewer WebGL canvas is unmounted while the editor is active and remounted on
+return; the existing \code{window.__wire()} diagnostic hook remains unchanged.
+The editor adds a read-only \code{window.__animationGraph()} snapshot hook for
+automated checks.
+
+\begin{itemize}
+\item \textbf{Graph.} Vue Flow renders custom node/group/edge components.
+  Node kinds: project, recipe, resource (recipe dynamic layers, objects,
+  materials, assets), simulation, render (project and per-sequence), sequence,
+  track, keyframe, property, command and brush hub, plus collapsible group
+  nodes. Only materialized groups are returned and rendered.
+\item \textbf{Edge semantics.} Explicit dependency edges are the only edges
+  with \code{semantic=true}: connecting command nodes adds a dependency after
+  cycle/self checks and deleting the edge removes it. Temporal order,
+  sequence-region membership, ownership, keyframe, property, brush-lifecycle,
+  target and structure edges are derived display-only relationships with
+  distinct styles, arrows and labels.
+\item \textbf{Brush lifecycle.} Commands sharing a \code{brushId} parameter
+  form a lifecycle lane/hub; Create/Edit/Move/Rotate/Scale/SetOperation/
+  SetFalloff/SetMaterial/Apply/Remove roles are derived from the real command
+  parameters. Inspectors edit actual parameters and complete \code{BrushEntry}
+  snapshots; Euler edits keep the quaternion \code{rot} coherent; unshown
+  fields remain in the object.
+\item \textbf{Library and inspector.} The node library is generated from the
+  server registry (44 commands plus 81 built-in property tracks in the
+  verified fixture registry), with search, click-to-add and drag-drop.
+  Context inspectors provide schema-driven fields, nested BrushEntry groups,
+  raw JSON editors, dependency chips/selectors, sequence/camera/render/track/
+  keyframe/modifier/constraint/simulation/recipe/resource/project editors and
+  edge details. Unknown fields are shown as preserved.
+\item \textbf{Timeline.} Displays sequence bars with effective CrossFade
+  overlap, command markers, dedicated brush/environment/camera/simulation rows,
+  per-track keyframe diamonds, ruler/playhead, snapping and zoom. Command drag
+  updates both \code{time} and \code{frame} using the project rational frame
+  rate and preserves ID/parameters/dependencies; keyframe drag changes only
+  local time, preserves the value and rejects negative/colliding times.
+\item \textbf{Organization and layout.} Organization modes are Category,
+  Sequence region, Brush, Target and Temporal bins. Layout positions and
+  collapsed-group state persist in browser \code{localStorage} under
+  \code{animationGraph.layout.v1:<project identity>}, keyed separately from
+  \code{.vkanim}; moving nodes or collapsing groups never dirties the project
+  or changes timing/commands. Editing session undo/redo uses bounded
+  section-level before/after patches for project and layout roots.
+\item \textbf{Validation and errors.} Engine validation is scheduled after
+  edits; toolbar status, validation panel issues, node error badges/text and
+  inspector issue lists reflect the server result. Clicking an issue navigates
+  to the mapped command node. Invalid projects cannot be saved or submitted
+  for render.
+\item \textbf{Render panel.} \code{AnimationRenderClient} validates before
+  submission, sends \code{animation.render.start}, polls status, maps states
+  and only exposes a video URL after server confirmation. The panel shows
+  progress/frame/encoding counters, errors, an invalid-project banner only for
+  genuine validation rejection, a native video player, playback errors and a
+  download link using the same confirmed GET URL. Clear Status works after
+  pre-job failures (such as the CPU-only backend rejection) as well as completed
+  jobs.
+\end{itemize}
+
+%=============================================================================
+\section{Verification}
+%=============================================================================
+
+All agent builds used \code{make -j8 debug}. Real GPU/app verification ran
+with \code{VULKAN_GRAPHICS_QUALITY=maximum} and all evidence was written under
+\fpath{logs/animation-graph/} (ignored).
+
+\subsection{Build and CPU/JS tests}
+
+\begin{itemize}
+\item \code{make -j8 debug}: passed; Vite built the production bundle
+  (\fpath{src/server/web/dist/assets/index-BUYjggO4.js}, 493{,}067 bytes plus
+  38{,}640-byte CSS), staged it to \fpath{bin/web/}, and linked the debug app
+  and server.
+\item \code{scripts/test_animation_graph_editor.sh --build}: passed.
+  \begin{itemize}
+  \item \fpath{tests/animation_editor_api_test.cpp}: \textbf{487 checks, 0
+    failures}. Covers registry metadata coverage/default validation against
+    the real 44-command registry, project new/save/load and unknown-field
+    round-trip, structured engine validation/command errors, invalid save/render
+    rejection, MP4 job overrides, status snapshots, confirmed video gating,
+    cancel flag and CPU-only rejection.
+  \item \fpath{tests/web_animation_graph_test.mjs}: \textbf{12 tests, 0
+    failures}. Covers graph nodes/edges/group-materialization/brush lifecycle,
+    all five organization modes, layout/history separation, rational-FPS
+    command drag preserving identity/dependencies, dependency cycle rules,
+    keyframe drag/value/ordering, command parameter/duplicate/delete safety,
+    sequence/track/modifier/constraint editing, timeline derivation,
+    serialization/unknown-field round-trip, undo/redo and render-client
+    validation/status/video gating/error handling.
+  \end{itemize}
+\item \code{scripts/test_animation_studio.sh --cpu}: passed regression suite:
+  clock 31, project 243, command 367, weather 15, offline 28 and overlay 20
+  checks, all 0 failures.
+\end{itemize}
+
+\subsection{Browser editor verification on CPU server (109 checks)}
+
+Headless Chrome/CDP against \code{bin/server --scene
+assets/scenes/empty.vkscene --port 8123} with the fixture
+\fpath{logs/animation-graph/ui-fixture.vkanim} passed
+\textbf{109/109 checks} with \textbf{zero page JavaScript exceptions or console
+errors}. The run is recorded in
+\fpath{logs/animation-graph/final-ui-verification.log}; final editor capture:
+\fpath{logs/animation-graph/final-editor.png}. It verified:
+
+\begin{itemize}
+\item Default 3D viewer loads with WebGL canvas, \code{window.__wire()} and
+  connected CHK1 WebSocket; switching to Animation Graph unmounts the viewer
+  canvas and switching back remounts it with WebSocket still connected.
+\item Library generated from the real registry (44 commands, 81 property-track
+  entries, 9 categories); project list and open dialog load the 29-node,
+  42-edge fixture graph and report engine-valid.
+\item All five organization modes visibly regroup nodes/groups and leave the
+  project clean; search highlights/dims nodes correctly.
+\item Collapse all hides children and persists only collapsed layout metadata
+  in \code{localStorage} (7/7 materialized groups), expand restores 29 nodes;
+  Auto Layout writes 29 positions without dirtying the project; real mouse drag
+  of the project node updates only saved layout coordinates (project timing
+  unaffected).
+\item Command parameter edit, brush lifecycle display (6 operations), nested
+  BrushEntry yaw edit updating both parameters and quaternion \code{rot},
+  track name/edit modifier-add/constraint-add, sequence rename, keyframe value
+  edit, timeline keyframe drag (0.000\,s $\rightarrow$ 1.000\,s, value
+  \code{[0,4,0]} preserved), timeline command drag
+  (frame 53 $\rightarrow$ 83, time 1.767\,s $\rightarrow$ 2.767\,s, inspector
+  frame 83/time 2.7667\,s) and explicit dependency add
+  (42 $\rightarrow$ 43 edges); every edit validated and was undone cleanly.
+\item Raw command JSON unknown field \code{x_editorProbe} applied, saved via
+  Save As to \fpath{logs/animation-graph/ui-final-save.vkanim} and reloaded:
+  field preserved in saved JSON and in the reloaded inspector.
+\item Invalid command type produced engine error, Invalid toolbar pill,
+  validation panel issue, red node error badge/text and issue-click navigation
+  to \code{command:cmd_000011}; Render was rejected as \code{invalid} with the
+  ``Project is invalid and was not submitted'' banner, no job ID and no video;
+  undo restored valid state and cleared the node badge.
+\item Valid project against the CPU-only server produced a clear backend error
+  in the render panel with no false invalid-project banner and no video; Clear
+  Status reset to idle.
+\item Returning to the viewer and re-entering the editor preserved the loaded
+  project, validation state and layout.
+\end{itemize}
+
+\subsection{Real Vulkan app render verification (13 checks, Maximum quality)}
+
+A fresh \code{bin/app --serve=8125 --headless --local --scene
+assets/scenes/empty.vkscene} run used the staged \code{bin/web} bundle,
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, an isolated run directory under
+\fpath{logs/animation-graph/app-run-cwd/} and the valid 3-frame project
+\fpath{logs/animation-graph/app-render-smoke.vkanim}. Browser/CDP verification
+passed \textbf{13/13 checks} with zero page exceptions/errors:
+
+\begin{itemize}
+\item Viewer loaded, editor registry loaded 44 commands, short project loaded
+  and validated (8 nodes, 5 edges).
+\item Clicking Render observed states \code{validating}, \code{starting},
+  \code{rendering}, \code{completed}; job
+  \code{job_1_1797858526040} completed and exposed only the confirmed URL
+  \code{/animation/video?job=job_1_1797858526040}.
+\item The Render panel embedded a native \code{<video controls>} element with
+  \code{readyState=4}, 320$\times$180 dimensions, duration 0.1\,s, no playback
+  error, and a download link with the same URL. The status showed submitted 3,
+  encoded 3, MP4 encoding complete.
+\item Browser fetch of the video URL with \code{Range: bytes=0-99} returned
+  \code{206}, \code{Content-Type: video/mp4}, \code{Content-Range: bytes
+  0-99/15578}, 100 bytes. External checks returned full GET \code{200}
+  \code{video/mp4} 15{,}578 bytes, Range GET \code{206}, missing job query
+  \code{400} and unknown job \code{404}.
+\item \code{ffprobe} on
+  \fpath{logs/animation-graph/jobs/job_1_1797858526040/render.mp4}: H.264,
+  320$\times$180, 30/1 fps, 3 frames, duration 0.100\,s, 15{,}578 bytes.
+\item Returning to the 3D Viewer remounted the WebGL canvas with
+  \code{window.__wire()} and a connected WebSocket.
+\item \fpath{logs/animation-graph/app-server-final.log} contains no
+  \code{Validation Error}, \code{VUID-} or device-loss entries.
+\end{itemize}
+
+Evidence captures and logs: \fpath{logs/animation-graph/final-editor.png},
+\fpath{logs/animation-graph/final-render-success.png},
+\fpath{logs/animation-graph/final-ui-verification.log},
+\fpath{logs/animation-graph/final-render-verification.log},
+\fpath{logs/animation-graph/final-render-result.json},
+\fpath{logs/animation-graph/app-server-final.log} and the render job directory.
+
+\subsection{Defects found and fixed during verification}
+
+\begin{itemize}
+\item \code{buildGraph} returned phantom empty group descriptors
+  (\code{group:resources}, \code{group:brushes}) that were not materialized as
+  nodes; these inflated collapse-all persisted state. Only materialized groups
+  are now returned and a unit assertion covers it.
+\item The Render panel's Clear Status button remained disabled after a
+  pre-job failure because it required a job ID; it is now enabled whenever the
+  render is not active and status is not idle.
+\item Parallel \code{make -j8 debug} could run \code{runtime-resources} before
+  the Vite build finished, staging a stale \code{bin/web} bundle; the Makefile
+  now orders \code{runtime-resources} after \code{web} and replaces the staged
+  web directory.
+\item \code{RenderQualityPreset} parsing rejected serialized names such as
+  \code{Custom}/\code{Standard}; the parser now accepts case-insensitive names
+  with spaces/hyphens normalized.
+\end{itemize}
+
+%=============================================================================
+\section{Known limitations and remaining work}
+%=============================================================================
+
+\begin{itemize}
+\item \textbf{No live engine preview in the browser.} The editor timeline
+  plays the project playhead and shows/edits authoritative data, but does not
+  execute the C++ animation runtime in WebAssembly or render a live 3D
+  animation preview in the browser. Playback/render evaluation remains in the
+  engine; final visual verification uses the existing offline Vulkan render.
+\item \textbf{Active-sequence MP4 render from the web UI.} The Render action
+  uses the existing controller for the project's active sequence and applies
+  MP4 output overrides. Multi-sequence/all-sequence render and per-sequence
+  batch output are not exposed in the web panel.
+\item \textbf{CPU server is edit/validate/save only.} Rendering and video
+  playback require the Vulkan app server (\code{bin/app --serve}); the CPU
+  server reports a clear error and never fabricates a video.
+\item \textbf{Presentation layout is browser-local.} Node positions and
+  collapsed groups are stored in \code{localStorage} per browser/project
+  identity and are not shared across clients or committed with the project.
+\item \textbf{Dense projects.} Every keyframe/property/command is modeled as a
+  graph node. Very large projects benefit from collapsing groups or using the
+  timeline for dense keyframe editing; optional graph virtualization is future
+  work.
+\item \textbf{Editing breadth.} Overlay layers and audio clips are visible in
+  summary/raw/sequence fields and preserved on round-trip, but dedicated
+  structured overlay/audio-clip editing panels and sequence reorder controls
+  are not exposed in the web UI. Existing ImGui Animation Studio widgets remain
+  available for those workflows.
+\item \textbf{Security unchanged.} The existing agent server binds all
+  interfaces with no authentication; the new animation commands inherit that
+  trust model and should be exposed only on trusted networks or behind a
+  tunnel/firewall.
+\end{itemize}
+
+\end{document}

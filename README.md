@@ -83,6 +83,21 @@ subtraction; see
   owns its own light collection and WeatherSystem;
   a dedicated Lighting Test scene exercises directional/point lights,
   attenuation and ray-marched point-light shadows.
+- **Animation Graph Editor** — the bundled Vue 3 web viewer gains a second
+  workspace over the authoritative `.vkanim` project model: a Vue Flow node
+  graph (scene recipe/resources, sequences, tracks, keyframes, properties,
+  registered command nodes with category/validation styles, explicit dependency
+  vs temporal/sequence/brush-lifecycle/target relationships, collapsible groups,
+  organization modes, search/minimap/auto layout), a generator-driven node
+  library from the real command registry, schema-driven context inspector with
+  structured BrushEntry editing, a synchronized drag-editable timeline
+  (commands/keyframes/sequences/tracks/playback), transactional undo/redo,
+  engine validation panel/issue navigation, open/save `.vkanim` with unknown
+  field preservation, and Render → existing offline Vulkan pipeline → confirmed
+  MP4 preview/download via `GET /animation/video`; see
+  [docs/specs/animation-graph-editor.md](docs/specs/animation-graph-editor.md),
+  [docs/animation_graph_editor_architecture.tex](docs/animation_graph_editor_architecture.tex)
+  and [docs/animation_graph_editor_implementation.tex](docs/animation_graph_editor_implementation.tex).
 - **Editor theme** — default futuristic navy/cyan ImGui style set in Rajdhani,
   with a lossless switch back to the classic ImGui dark theme and stock font.
 - **Surface texture mapping** — a per-material algorithm selector for
@@ -208,8 +223,11 @@ curl -s 'http://localhost:8090/render?format=jpg' -o frame.jpg
 ```
 
 `/state` returns scene/camera/layer/brush state, `/render` captures the real
-Vulkan frame, and `/ws` accepts JSON commands alongside the binary chunk
-stream. The protocol is documented in [docs/specs/agent-api.md](docs/specs/agent-api.md);
+Vulkan frame, `/ws` accepts JSON commands alongside the binary chunk stream
+(including the Animation Graph Editor's `animation.*` project/validation/render
+commands) and `GET /animation/video?job=<id>` streams the confirmed rendered
+MP4. The protocols are documented in [docs/specs/agent-api.md](docs/specs/agent-api.md)
+and [docs/specs/animation-graph-editor.md](docs/specs/animation-graph-editor.md);
 the transport and web viewer live in [src/server/README.md](src/server/README.md) and
 [src/server/web/README.md](src/server/web/README.md).
 

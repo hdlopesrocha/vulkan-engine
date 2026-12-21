@@ -6,14 +6,16 @@ Transport, chunk protocol, snapshot/mesh providers and the dependency-free JSON/
 
 ### `WebServer` (`WebServer.hpp`)
 POSIX HTTP/1.1 + WebSocket transport; reference-counted because detached client threads may outlive `stop()`.
-- Handler types: `using TextHandler = std::function<std::string(const std::string&)>`, `using RenderHandler = std::function<bool(const AgentRenderRequest&, AgentRenderResult&, std::string& error)>`.
+- Handler types: `using TextHandler = std::function<std::string(const std::string&)>`, `using RenderHandler = std::function<bool(const AgentRenderRequest&, AgentRenderResult&, std::string& error)>`, `using AnimationVideoHandler = std::function<bool(const std::string& query, std::string& filePath, std::string& contentType, std::string& error, int& status)>`.
 - `explicit WebServer(uint16_t port = 8080)`, `~WebServer()`
 - Copy construction/assignment deleted.
 - `void start()` — non-blocking; spawns accept and flusher threads.
 - `void stop()`
 - `uint16_t port() const`
 - `void setTextHandler(TextHandler fn)`, `void setRenderHandler(RenderHandler fn)` — install before `start()`.
-- `bool hasAgentApi() const`
+- `void setAnimationTextHandler(TextHandler fn)` — fallback WS text handler used when no general text handler is installed (lets `bin/server` answer `animation.*` without changing `/state`'s 503 behaviour).
+- `void setAnimationVideoHandler(AnimationVideoHandler fn)` — resolves `GET /animation/video?query` to an existing rendered MP4; WebServer streams the file with `video/mp4`, `Accept-Ranges: bytes` and single-range `Range`/`206` support.
+- `bool hasAgentApi() const`, `bool hasAnimationApi() const`
 - `void broadcastText(const std::string& json)` — thread-safe; sends to every connected WS client.
 - `void pushUpsert(const chunkproto::ChunkRecord& rec)`, `void pushDelete(uint64_t id)` — thread-safe octree callbacks.
 - `void clearPendingStream()` — drops queued upserts/deletes for a tree being rebuilt.
@@ -24,6 +26,16 @@ POSIX HTTP/1.1 + WebSocket transport; reference-counted because detached client 
 - `std::string listTexturesJson()`
 - `size_t clientCount() const`, `uint64_t upsertsSent() const`, `uint64_t deletesSent() const`, `uint64_t meshesSent() const`
 
+### `AnimationEditorApi` (`AnimationEditorApi.hpp`)
+Transport/adapters bridge for the Animation Graph Editor (no Vulkan/render implementation).
+- Nested `struct RenderCallbacks { std::function<bool(const std::string& projectPath, std::string* error)> start; std::function<bool(AnimationEditorRenderStatus& out, std::string* error)> status; std::function<void()> cancel; }`.
+- `explicit AnimationEditorApi(std::string projectRoot = {})` — auto-detects the repository root from CWD when empty; used for project discovery and default render job output dir (`<root>/logs/animation-graph/jobs/<jobId>/`).
+- `void setRenderCallbacks(RenderCallbacks callbacks)`
+- `std::string handleText(const std::string& payload)` — handles one JSON `animation.*` command (`registry`, `projects.list`, `project.new/load/save/validate`, `render.start/status/cancel`) and returns one JSON response.
+- `bool resolveVideo(const std::string& query, std::string& filePath, std::string& contentType, std::string& error, int& status)` — `GET /animation/video?job=<id>`: returns `true`/200 + file path/content type only when the job state is `completed`, `videoAvailable` is true and the file exists non-empty; otherwise 400/404/409.
+- `void updateRenderStatus(const AnimationEditorRenderStatus& status)` — thread-safe render-loop snapshot publication; completes/fails/waits on the job and gates `videoAvailable` on an existing non-empty MP4. `bool isRenderBusy() const`, `bool cancelRequested() const`, `bool consumeCancelRequest()`, `bool hasRenderBackend() const`, `std::string projectRoot() const`, `bool isAnimationCommand(const std::string& payload) const`.
+- `static std::string registryJson()` — serializes the real `AnimationCommandRegistry::withBuiltins()` entries with server-side parameter field descriptors/defaults plus `AnimationPropertyRegistry` descriptors, enums, BrushEntry schema/defaults, render-settings and camera-config field metadata.
+
 ### `SceneServer` (`SceneServer.hpp`)
 Binds one `LocalScene` to a `WebServer`; safe to start/stop repeatedly and callable from any thread.
 - Nested `struct Counters` listed below.
@@ -32,7 +44,8 @@ Binds one `LocalScene` to a `WebServer`; safe to start/stop repeatedly and calla
 - `void start()` — wires providers; throws `std::runtime_error` when the port cannot be bound.
 - `void stop()`, `bool running() const`
 - `void setTextHandler(WebServer::TextHandler fn)`, `void setRenderHandler(WebServer::RenderHandler fn)`
-- `bool hasAgentApi() const`, `void broadcastText(const std::string& json)`
+- `void setAnimationTextHandler(WebServer::TextHandler fn)`, `void setAnimationVideoHandler(WebServer::AnimationVideoHandler fn)`
+- `bool hasAgentApi() const`, `bool hasAnimationApi() const`, `void broadcastText(const std::string& json)`
 - `uint16_t port() const`, `size_t clientCount() const`
 - `bool serves(const LocalScene& scene) const`
 - `void resetStream()` — waits for in-flight providers, resets the chunk-id registry and drops queued events; keeps the transport/agent API connected.
@@ -72,6 +85,7 @@ Dependency-free JSON value tree; parser/writer and base64 helpers are declared i
 | --- | --- | --- | --- |
 | `AgentRenderRequest` | `AgentRenderRequest.hpp` | `format="png"`, `includeUi=false`, `hasPosition`, `position[3]`, `hasOrientation`, `orientation[4]`, `hasTarget`, `target[3]`, `hasUp`, `up[3]`, `hasFov`, `fov=60`, `width=0`, `height=0` | One `GET /render` capture; zero size means native swapchain size. |
 | `AgentRenderResult` | `AgentRenderResult.hpp` | `bytes`, `contentType="image/png"`, `width`, `height` | Captured frame returned by the render handler. |
+| `AnimationEditorRenderStatus` | `AnimationEditorApi.hpp` | `state`, `statusMessage`, `error`, `active`, `currentFrame`, `totalFrames`, `submittedFrames`, `encodedFrames`, `failedFrames`, `mp4Progress`, `mp4Total`, `elapsedSeconds`, `estimatedRemainingSeconds`, `outputDirectory`, `videoPath` | Thread-safe snapshot mapped by the app from `AnimationStudioController::diagnostics()` and published each offline frame (status polling works while `MyApp::update()`/agent task draining is bypassed). |
 | `SceneServer::Counters` | `SceneServer.hpp` | `uint64_t upserts`, `deletes` | Live stream counters. |
 | `chunkproto::ChunkRecord` | `ChunkRecord.hpp` | `id`, `minX/minY/minZ`, `size`, `level`, `lod`, `chunkLod`, `isLeaf`, `spaceType`, `layer`, `version`, `brushIndex`, `sdf[8]` | Packed 76-byte wire chunk; `lod`/`chunkLod` are `+1` shifted. |
 | `chunkproto::SceneMetaLayer` | `SceneMetaLayer.hpp` | `layer`, `rootMinX/Y/Z`, `rootLen`, `chunkSize`, `rootChunkLod`, `renderer`, `name` | Per-layer LoD rung/lattice metadata; `renderer` 0 Solid / 1 Water. |
@@ -106,6 +120,6 @@ Dependency-free JSON value tree; parser/writer and base64 helpers are declared i
 - Every WebSocket binary frame payload is a gzip blob. Client requests are `0x01` (all), `0x02 + u64 id` (one mesh) or `0x03` (all meshes); server frames are `CHK1` + type unless noted. All integers/floats are little-endian.
 - Chunk IDs are opaque, monotonic and session-scoped; `0` means invalid/unknown. Deleting a chunk retires its id so allocator reuse cannot alias a new chunk onto an old id.
 - Snapshot, meta and mesh providers must be thread-safe; they run on client threads. `SceneServer` guards provider lifetimes with `ProviderState`, so a provider that starts after `stop()` returns without touching the scene.
-- `WebServer` is held by `SceneServer` through `std::shared_ptr`; the transport outlives `stop()` long enough for detached client threads. JSON text handlers and render handlers may block and run on client threads, so the host must marshal scene access onto its render thread.
+- `WebServer` is held by `SceneServer` through `std::shared_ptr`; the transport outlives `stop()` long enough for detached client threads. JSON text handlers and render handlers may block and run on client threads, so the host must marshal scene access onto its render thread. Animation project/registry/validation commands in `AnimationEditorApi` are pure CPU and may answer on the transport thread; render start is marshalled onto the app render thread and status/cancel use mutex/atomic snapshots so they remain responsive during an offline render. Static assets are served with valid MIME types (`text/javascript`, `text/css`, `text/html`, `text/plain`, `video/mp4`, etc.).
 - The server is SDF-only: `ChunkMesh` never tessellates on the host, and `MeshData` replies are empty for protocol compatibility. The viewer builds triangles on the GPU from chunk records.
 - Protocol endpoints and command schema: [../docs/specs/agent-api.md](../docs/specs/agent-api.md). Viewer: [web/README.md](web/README.md). Folder overview: [README.md](README.md).

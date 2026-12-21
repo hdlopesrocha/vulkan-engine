@@ -1,0 +1,551 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+
+\title{Vulkan Engine Animation Graph Editor\\Technical Architecture Report}
+\author{Vulkan Engine}
+\date{21 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope and central invariants}
+
+This report describes the architecture and integration plan for a visual
+Animation Graph Editor hosted inside the existing Vue~3 web viewer served by
+the engine's \code{WebServer}. The editor is a visual interface over the
+existing animation data structures and renderer. It does not introduce a
+parallel animation project, command executor, brush state machine or render
+backend.
+
+The implementation obeys these invariants:
+
+\begin{quote}
+\textbf{The existing \code{AnimationProject}, \code{AnimationSequence},
+\code{AnimationTrack}, \code{AnimationCommandLog}, command registry and
+deterministic command runtime remain authoritative.} The graph is a derived
+view plus a transactional editor over that model. Graph layout is presentation
+state stored separately from execution data.
+\end{quote}
+
+Specific consequences:
+
+\begin{enumerate}
+\item A node's graph position is never serialized into execution fields and
+  never changes command time, sequence ordinal, dependency lists, track values,
+  brush transforms or keyframes.
+\item Timeline dragging edits the actual raw project fields
+  (\code{timeSeconds}, \code{frameIndex}, keyframe \code{timeSeconds}) using
+  the project's rational frame rate; it preserves IDs, values, dependencies and
+  unknown fields.
+\item Explicit command dependencies are distinct from temporal ordering and
+  from derived sequence-region membership. Only a dependency connection
+  mutates \code{dependencies}.
+\item Brush identity and lifecycle are derived from the actual
+  \code{brushId} parameters of the registered brush commands
+  (\code{CreateBrush}/\code{EditBrush}/\code{MoveBrush}/\code{RotateBrush}/
+  \code{ScaleBrush}/\code{SetBrushOperation}/\code{SetBrushFalloff}/
+  \code{SetBrushMaterial}/\code{ApplyBrush}/\code{RemoveBrush}). No second
+  brush model is created.
+\item The editor opens and saves existing \code{.vkanim} documents. It keeps
+  the complete raw JSON document and mutates known fields in place, so unknown
+  top-level and nested fields survive an edit/serialize round-trip.
+\item The server validates with the real C++ model, command registry and
+  validators rather than duplicating command business rules in JavaScript.
+\item Rendering calls the existing \code{AnimationStudioController} offline
+  render path (existing \code{OfflineEncoder}/\code{Mp4Encoder}); no new
+  renderer, encoder, queue or worker is implemented.
+\end{enumerate}
+
+\section{Audit of the existing repository}
+
+\subsection{Animation core model}
+
+The authoritative animation core lives in \fpath{src/core/animation/}:
+
+\begin{itemize}
+\item \fpath{AnimationProject.hpp} defines \code{.vkanim} version~2 with
+  metadata, legacy timing mirrors, rational frame rate
+  (\code{frameRateNumerator}/\code{frameRateDenominator}), duration, looping,
+  project \code{RenderSettings}, sequences, active sequence index, audio tracks,
+  and the version-2 layers: \code{AnimationSceneRecipe} \code{sceneRecipe},
+  \code{AnimationCommandLog} \code{commandLog}, and
+  \code{AnimationSimulationConfig} \code{simulation}. Top-level unknown fields
+  are collected in \code{extraFields} and written back deterministically by
+  \code{serialize()}. \code{deserialize()} accepts legacy v1 format, rejects
+  future versions and validates before returning; \code{saveToFile/loadFromFile}
+  are the file API.
+\item \fpath{AnimationSequence.hpp} owns name, duration, camera config,
+  per-sequence render settings, transition (\code{Cut}/\code{CrossFade} with
+  duration), \code{SdfWallDestructionSettings}, ordered \code{overlayLayers}
+  (with branding defaults) and \code{tracks}. Tracks and keyframes are
+  serialized by \fpath{AnimationProject.cpp}.
+\item \fpath{AnimationTrack.hpp} defines \code{propertyId}, \code{targetId},
+  display name, enabled state, value type, default interpolation, extrapolation
+  (\code{hold}/\code{linear}/\code{loop}/\code{ping_pong}), keyframes,
+  modifiers and constraints. Keyframes have per-key interpolation override,
+  optional custom Hermite tangents and Bézier handles, and are time-sorted.
+  Modifiers evaluate in order and constraints run after interpolation.
+\item \fpath{AnimationPropertyRegistry.cpp} registers the built-in property
+  catalogue: camera (\code{camera.position/target/rotation/focalLength/fov/roll/shake}),
+  lighting/weather selection (\code{sun.direction}, \code{environment.timeOfDay},
+  \code{environment.season}, \code{environment.weatherPreset},
+  \code{environment.sunElevation}, \code{environment.sunAzimuth}), atmosphere/sky/clouds,
+  wind/water, renderer \code{settings.*}, effects (\code{effects.smoke.*},
+  \code{effects.bullet.*}, \code{effects.particles.*}) and wall destruction
+  \code{destruction.*}. The app additionally registers dynamic light, layer and
+  procedural-material properties at runtime.
+\item \fpath{AnimationCommand.hpp} stores an envelope: \code{id}, \code{type},
+  \code{schemaVersion}, \code{timeSeconds}, \code{frameIndex},
+  \code{sequence} (positive execution-order ordinal), \code{target},
+  \code{parameters} JSON object, sorted \code{dependencies}, \code{randomSeed},
+  description/group/metadata, flags and status/error/validation fields.
+  \fpath{AnimationCommandLog.cpp} enforces ordering
+  \code{(timeSeconds, sequence, id)}, unique IDs, frame/time consistency within
+  one frame, dependency existence/acyclicity and deterministic Kahn execution
+  order.
+\item \fpath{AnimationCommandRegistry.cpp} is data-driven and registers the
+  actual command catalogue and validators. The built-ins are:
+  \begin{itemize}
+  \item Scene: \code{CreateScene}, \code{ConfigureScene}, \code{GenerateTerrain};
+  \item Layer: \code{AddLayer}, \code{RemoveLayer}, \code{ConfigureLayer};
+  \item Object: \code{CreateObject}, \code{TransformObject},
+    \code{SetObjectMaterial}, \code{SetObjectVisibility}, \code{DeleteObject},
+    \code{AddVegetation}, \code{AddWaterBody}, \code{AddRoad},
+    \code{AddProceduralStructure};
+  \item Material: \code{ConfigureMaterial};
+  \item Brush: \code{CreateBrush}, \code{EditBrush}, \code{MoveBrush},
+    \code{RotateBrush}, \code{ScaleBrush}, \code{SetBrushOperation},
+    \code{SetBrushFalloff}, \code{SetBrushMaterial}, \code{ApplyBrush},
+    \code{RemoveBrush};
+  \item Environment: \code{ConfigureLight}, \code{ConfigureSun},
+    \code{ConfigureMoon}, \code{ConfigureSky}, \code{ConfigureAtmosphere},
+    \code{ConfigureFog}, \code{ConfigureSnow}, \code{ConfigureClouds},
+    \code{ConfigureWind}, \code{ConfigureWeather}, \code{ConfigureWater},
+    \code{SetWeatherPreset}, \code{SetWeatherEnabled}, \code{SetTimeOfDay},
+    \code{SetSeason};
+  \item Render/Camera/Property: \code{ConfigureRenderSettings},
+    \code{SetCameraPose}, \code{SetProperty}.
+  \end{itemize}
+  Each registry entry carries \code{type}, \code{displayName},
+  \code{category}, \code{schemaVersion}, \code{reversible}, and validation,
+  migration and execution callbacks. There is no introspectable field schema
+  in the registry itself; the validators are lambdas. The editor therefore
+  adds a server-side schema descriptor catalogue keyed by registered type,
+  tested against the actual registry and validators so the node library and
+  dynamic inspector never invent command types or parameter rules.
+\item \fpath{AnimationSceneRecipe.hpp} holds the non-octree reconstruction
+  recipe: scene type/name, bounds/chunk size/seed, configuration blocks,
+  dynamic layers, objects, materials, assets manifest, required features and
+  dependency versions. Forbidden octree/GPU state is rejected.
+\item \fpath{AnimationCommandRuntime.cpp} executes commands once at their
+  boundary, maintains deterministic simulation state, supports rebuild/seek,
+  undo/redo and checkpoints. \fpath{AnimationAppSceneHost.cpp} maps commands to
+  the live app; brush commands have stable \code{brushId} semantics and
+  \code{ApplyBrush} embeds a complete \code{BrushEntry} snapshot via
+  \fpath{BrushEntryJson.cpp} (all fields including effects, secondary SDF,
+  two-SDF interpolation and recursive composite). \code{CreateBrush} and
+  \code{ApplyBrush} require snapshots carrying at least \code{sdfType} and
+  \code{brushMode}; the editor edits the actual snapshot object and preserves
+  every unshown field.
+\end{itemize}
+
+\subsection{Animation Studio application and offline render}
+
+\fpath{src/app/controllers/AnimationStudioController.cpp/.hpp} owns the live
+project, deterministic \code{AnimationClock}, property registry,
+\code{AnimationCommandRuntime}, preview playback, project
+\code{loadProject/saveProject/newProject}, validation
+(\code{validateProject}) and the existing offline pipeline:
+\code{startRender()}, \code{startRenderSequence()},
+\code{startRenderAllSequences()}, \code{cancelRender()},
+\code{driveOfflineFrame()} and \code{diagnostics()}. The diagnostic snapshot
+exposes render state, frame counters, encoded frames, progress, elapsed and
+remaining time, MP4 stage-2 progress, output directory, manifest path, video
+path, status message and error message.
+
+Offline rendering is driven from \fpath{VulkanApp::drawFrame()}, which calls
+\code{MyApp::renderOfflineFrame()} while an offline render is active; frames
+are reconstructed from recipe/commands/simulation, captured through
+\code{OfflineFrameCapture} and encoded by \code{OfflineEncoder}/\code{Mp4Encoder}.
+The existing pipeline supports per-sequence MP4 output and overlay compositing.
+No web code needs to know about Vulkan or FFmpeg internals.
+
+\fpath{src/ui/widgets/AnimationStudioWidget.cpp/.hpp} is the existing ImGui
+editor. It is not reused directly by the web editor (different renderer/UI
+stack), but its behaviour confirms property/track/keyframe/overlay/effect
+editing semantics.
+
+\subsection{Existing web application and server transport}
+
+The frontend under \fpath{src/server/web/} is a Vue~3.5 + Vite~6 single-page
+application with no store library and no graph library. Its files are
+\code{index.html}, \code{src/main.js}, \code{src/App.vue}, \code{store.js},
+\code{proto.js}, \code{gl.js}, \code{camera.js}, \code{math3d.js},
+\code{style.css} and four components (\code{HeaderBar}, \code{ViewportCanvas},
+\code{SelectedPanel}, \code{ChunkTable}). The existing root is a dark chunk
+viewer: a gzip CHK1 binary WebSocket (\code{store.js}) streams octree chunks,
+\code{ViewportCanvas} runs a raw WebGL renderer and camera controls, and the
+sidebar shows filters, selected chunk fields and a filterable table. The build
+output is \fpath{src/server/web/dist/} (tracked in git) and copied to
+\fpath{bin/web/} by the Makefile's \code{web}/\code{runtime-resources} steps.
+There is no SPA fallback route; the correct integration is a mode switch inside
+the existing \code{App.vue} at \code{/}.
+
+The C++ \fpath{WebServer} supports POSIX HTTP/1.1 and WebSocket transport:
+\code{GET /}, \code{GET /index.html}, \code{GET /health}, \code{GET /state},
+\code{GET /render} (single captured frame), \code{GET /textures...}, static
+files from the built web root, and WebSocket \code{/ws}. Binary WS frames are
+gzip CHK1; text WS frames are one JSON command and one JSON reply handled by
+\code{AgentController} in the Vulkan app. The CPU-only \code{bin/server} has no
+agent text handler. \code{AgentController} currently implements camera, scene,
+layer, brush, debug, text, mixer and frame \code{render} commands; there are no
+animation project/registry/validation/render/video commands in the current
+tree. \code{WebServer} has no animation video route either. In addition,
+\fpath{src/server/WebServer.cpp} currently emits malformed static MIME values
+(\code{src/geometry/text/javascript}, etc.) for the built bundle; this must be
+corrected for reliable module script/CSS loading.
+
+\subsection{Integration gap and transport bridge}
+
+Because the checked-in tree does not yet expose animation-specific transport
+endpoints, the implementation adds a thin \fpath{src/server/AnimationEditorApi}
+used by both server binaries. It is a transport/adapters layer only:
+
+\begin{itemize}
+\item Project operations use the existing core \code{AnimationProject::deserialize},
+  \code{serialize}, \code{validate}, \code{validateAssetAvailability} and
+  command registry validators.
+\item Registry/schema responses are generated from the existing
+  \code{AnimationCommandRegistry::withBuiltins()} and
+  \code{AnimationPropertyRegistry} catalogues.
+\item Render start/status/cancel callbacks in the Vulkan app invoke the existing
+  \code{AnimationStudioController::loadProject}, \code{startRender},
+  \code{diagnostics} and \code{cancelRender}; no rendering/encoding code is
+  added. The CPU-only server returns a clear unavailable error for render
+  commands.
+\item A single \code{GET /animation/video?job=...} file-serving route streams
+  the MP4 already produced by the existing offline encoder (with byte-range
+  support for HTML5 video seeking). It does not encode or generate video.
+\end{itemize}
+
+This is the smallest source-of-truth-preserving bridge consistent with the
+actual repository; it does not replace or duplicate the existing rendering
+backend.
+
+\section{Graph model and relationship semantics}
+
+\subsection{Derived, not authoritative}
+
+The frontend adapter \fpath{src/server/web/src/animation/projectAdapter.js}
+is a pure JavaScript module (no Vue or DOM dependency) that maintains the raw
+project JSON object and derives a graph model:
+
+\begin{lstlisting}[language={}]
+graph = {
+  nodes: [ { id, type, kind, label, category, parent, data, position } ],
+  edges: [ { id, source, target, kind, label, semantic, ... } ],
+  groups: [ { id, label, childIds, ... } ]
+}
+\end{lstlisting}
+
+Every node carries a stable \code{id} and a back-reference to the actual
+project location (\code{commandId}, \code{sequenceIndex}, \code{trackIndex},
+\code{keyframeIndex}, \code{brushId}, \code{propertyId}, etc.). Rebuilding the
+graph from the raw project always reflects the current model; there is no
+second project object in the Vue state.
+
+\subsection{Node types}
+
+\begin{longtable}{L{2.7cm}L{5.4cm}L{6.6cm}}
+\toprule
+Node kind & Source in project & Visual role \\
+\midrule
+project & Project metadata/timing & Root project node showing name, duration, FPS and content summary. \\
+recipe & \code{sceneRecipe} & Scene construction recipe: scene type/name, bounds, config blocks, feature/asset counts. \\
+resource & recipe dynamic layers, objects, material keys, assets, command targets & Scene/object/material/layer resource summaries; commands target them. \\
+simulation & \code{simulation} & Fixed step, seed, determinism, checkpoint flags and weather/wind/water/cloud/fog/snow/day-night/particle blocks. \\
+render & project and per-sequence \code{renderSettings} & Resolution, output mode/codec, quality, temporal sampling, frame range, encoder options. \\
+sequence & \code{sequences[i]} & Name, duration, camera rig summary, transition, overlay count, render summary. \\
+track & \code{sequences[i].tracks[t]} & Property ID/target, value type, enabled, default interpolation, extrapolation, keyframe/modifier/constraint counts. \\
+keyframe & \code{sequences[i].tracks[t].keyframes[k]} & Time, typed value summary, interpolation override, tangent/handle flags. \\
+property & distinct track property IDs & Shared property descriptor node (display name/category/type/range) linking tracks to their property. \\
+command & \code{commandLog.commands[c]} & Registered command type, display name/category, time/frame, order, target, enabled and validation state. \\
+brush & distinct \code{brushId} values & Stable brush identity hub with creation/apply/last-operation references and lifecycle operation count. \\
+\bottomrule
+\end{longtable}
+
+Node categories use the registry category for commands (distinct colour and
+icon/label badge per category, never colour alone). Non-command kinds have
+their own icons and semantic colours (sequence/track/keyframe/property/render/
+simulation/brush/resource).
+
+\subsection{Edge kinds and semantics}
+
+\begin{longtable}{L{2.6cm}L{3.4cm}L{8.7cm}}
+\toprule
+Edge kind & Source $\rightarrow$ target & Semantics and interaction \\
+\midrule
+\code{dependency} & dependency command $\rightarrow$ dependent command & Real execution constraint from \code{command.dependencies}. Connecting command nodes adds the dependency (cycle-checked and validated); deleting the edge removes it. Only this edge mutates the command model. \\
+\code{temporal} & previous $\rightarrow$ next command & Derived deterministic ordering by \code{(timeSeconds, sequence, id)}. Dashed thin style; display-only, cannot be connected/deleted. Toggleable. \\
+\code{sequence-membership} & command $\rightarrow$ containing sequence & Derived from the combined timeline interval (accounting for CrossFade overlaps). Display-only; does not change \code{command.sequence} or command order. \\
+\code{contains} & sequence $\rightarrow$ track & Track membership in the owning \code{AnimationSequence}. Display-only; parent group also conveys containment. \\
+\code{property} & track $\rightarrow$ property node & Animated property relationship. Display-only. \\
+\code{keyframe} & track $\rightarrow$ keyframe & Keyframe ownership. Display-only. \\
+\code{brush-lifecycle} & brush hub $\rightarrow$ brush command & Derived \code{brushId} lifecycle; ordered badge/time on each operation. Display-only. \\
+\code{target} & command $\rightarrow$ resource/property/brush & Derived target/parameter identity relationship (object/material/layer/property/brush IDs). Display-only. \\
+\code{structure} & project $\rightarrow$ recipe/simulation/render/sequence & Project composition relationship. Display-only. \\
+\bottomrule
+\end{longtable}
+
+The command's \code{sequence} field is an execution-order ordinal, not an
+\code{AnimationSequence} index. The graph displays it as an order badge and
+never conflates it with sequence membership; membership edges are explicitly
+derived from timeline time intervals and marked non-authoritative.
+
+\subsection{Brush lifecycle}
+
+Brush commands are grouped into brush-lifecycle lanes keyed by their actual
+\code{brushId} parameter (falling back to command target when appropriate).
+Each lane contains a \code{brush} hub node and the command nodes for its
+lifecycle operations, ordered by time, with role badges
+(create/edit/move/rotate/scale/operation/falloff/material/apply/remove).
+Inspector navigation lists the whole history, creation command, apply commands
+and removal command. \code{ApplyBrush} editing exposes the complete embedded
+\code{BrushEntry} snapshot via structured fields and preserves all fields not
+shown in the basic form; \code{CreateBrush}/\code{EditBrush} and specific
+\code{SetBrush*} commands edit their own parameter structures according to
+the command schema. This makes the lifecycle visible without introducing a
+second brush state machine.
+
+\subsection{Sequences, tracks and keyframes}
+
+Each \code{AnimationSequence} becomes a collapsible graph group containing its
+sequence node, camera/render summary nodes, one node per track, one node per
+keyframe, and edges to shared property nodes. Sequence inspector exposes the
+actual editable fields: name, duration, camera configuration fields,
+transition (only the implemented \code{cut}/\code{crossfade} types and
+duration), render settings, and wall-destruction summary. Track inspector
+exposes property ID, target ID, display name, enabled flag, value type, default
+interpolation, extrapolation, ordered modifiers (add/remove/reorder, all
+existing modifier types and blend modes) and constraints (typed parameters).
+Keyframe inspector exposes time, typed value components, interpolation
+override, custom tangents and Bézier handles; keyframes can be added,
+duplicated, removed and moved while preserving their values. The timeline is
+synchronized with the same raw arrays.
+
+\section{Timeline interaction}
+
+The bottom timeline is a second view over the same project, not a second data
+model. It renders a time ruler in seconds and frames, combined-timeline
+sequence bars (including effective CrossFade overlaps), per-sequence track
+lanes with keyframe diamonds, command markers coloured by category, and
+dedicated filters/rows for brush operations, environment changes, camera
+operations and simulation/weather commands. The playhead drives a transport
+clock for previewing the graph/timeline; the engine remains the renderer.
+
+Temporal edits use the project rational frame rate:
+\begin{equation}
+  \mathrm{frame}(t) = \operatorname{round}(t \cdot N / D), \qquad
+  t(\mathrm{frame}) = \mathrm{frame} \cdot D / N
+\end{equation}
+where $N/D$ is \code{frameRateNumerator}/\code{frameRateDenominator}. Command
+drag updates \code{timeSeconds} and \code{frameIndex} together, keeps command
+ID and all unrelated parameters, preserves dependency lists and re-sorts the
+raw command array using the engine's \code{(time, sequence, id)} ordering. It
+never deletes dependencies or reorders to hide an invalid move; validation
+feedback is displayed. Keyframe drag updates only the keyframe time (clamped
+non-negative, rejecting collisions within the engine's time epsilon) and keeps
+the value untouched; the array is re-sorted. Snapping to frames is a timeline
+option. Graph node dragging updates only layout metadata, never the timeline.
+
+\section{Persistence and layout metadata}
+
+The editor loads and saves the actual \code{.vkanim} JSON document through the
+server, which round-trips it through \code{AnimationProject::deserialize} and
+\code{validate} for authoritative validation before writing. The frontend keeps
+the complete raw object and mutates known fields in place; unknown top-level
+and nested fields are therefore retained on save. Version~1 documents accepted
+by the C++ loader remain supported by loading them through the engine; all
+project layers and metadata (recipe, command log, tracks/keyframes/modifiers/
+constraints, simulation, audio, render settings, overlays, wall destruction)
+are displayed or preserved untouched.
+
+Graph layout (node positions and collapsed group state) is editor-only
+presentation data. It is stored separately in browser \code{localStorage}
+keyed by project identity/path, never in execution fields, and can be edited/
+undone without dirtying the animation project's command or timeline data.
+\code{.vkanim} serialization is unaffected by moving graph nodes.
+
+\section{Undo and redo}
+
+A lightweight transaction history stores inverse/forward patches for the
+affected project sections (metadata, \code{commandLog}, one sequence/track/
+keyframe array, simulation, render settings) rather than copying the whole
+project for every edit, plus separate layout-only patches. Each meaningful
+edit (add/remove/duplicate command, parameter edit, dependency change, command
+or keyframe time move, track/keyframe/modifier/constraint edit, sequence/
+recipe/simulation/render edit, layout move/layout command) is one transaction.
+Undo/redo applies the stored before/after values to the raw project or layout,
+rebuilds the graph and schedules validation. Graph-only layout edits never
+create command modifications.
+
+\section{Validation and error handling}
+
+Validation is performed by the server's \code{AnimationEditorApi} using
+\code{AnimationProject::deserialize/validate/validateAssetAvailability} and
+the actual \code{AnimationCommandRegistry} validators. Invalid documents
+return structured error/warning lists; command-specific failures (unknown
+type, unsupported schema version, invalid parameters, missing dependency,
+dependency cycle, frame/time mismatch, duplicate IDs) include the affected
+command ID when recoverable. The frontend displays an overall validation status
+in the toolbar, an issue panel, node error/warning badges and inspector
+messages. Clicking an issue selects and centres the affected node and opens
+the inspector. Warnings remain warnings; errors block saving/rendering if the
+engine rejects the document. The raw JSON advanced editor is secondary; normal
+editing is driven by registry-derived structured fields and nested brush
+fields.
+
+\section{Render integration and video retrieval}
+
+The Render button follows the existing project lifecycle:
+
+\begin{enumerate}
+\item Validate the current raw project with the server engine validation.
+\item If invalid, show the errors and do not submit.
+\item Send the project JSON to \code{animation.render.start} over the existing
+  WebSocket JSON transport. The server writes a job copy of the project with
+  MP4 output settings (preserving the user's resolution/fps/quality) and
+  invokes the existing \code{AnimationStudioController::loadProject} and
+  \code{startRender()} on the app render thread. The CPU-only server clearly
+  reports that GPU rendering is unavailable.
+\item Poll \code{animation.render.status} and display the existing controller
+  diagnostics (state, progress, current/total frames, status message, errors).
+\item Only after the status confirms completion and the produced MP4 exists on
+  disk does the response expose \code{videoAvailable=true} and the
+  \code{/animation/video?job=...} URL. The existing \code{GET} file route
+  streams the renderer's output MP4 with byte-range support. The editor embeds
+  it in a \code{<video controls>} preview and a download link using that same
+  URL. Loading/playback errors are shown and never converted into a false
+  success state.
+\item Cancellation maps to \code{AnimationStudioController::cancelRender()}.
+\end{enumerate}
+
+No encoding, worker scheduling, frame capture or video generation logic is
+implemented in the editor; those remain in the existing offline pipeline.
+
+\section{Frontend architecture}
+
+The editor is integrated into the existing Vue app with a workspace mode
+switch in \code{App.vue}/\code{HeaderBar.vue}; the existing chunk viewer and
+\code{ViewportCanvas} remain intact and \code{window.__wire()} is unchanged.
+The editor lives in \fpath{src/server/web/src/animation/} (pure project
+adapter, history, layout, registry helpers, render client) and modular
+components under \fpath{src/server/web/src/components/animation/}:
+
+\begin{itemize}
+\item \code{AnimationEditor.vue} — root editor layout and workspace/toolbar
+  wiring.
+\item \code{AnimationToolbar.vue} — project name, open/new/save, undo/redo,
+  validation status, playback/current time/fps, zoom/layout/organization/search/
+  collapse controls, Render and video panel access.
+\item \code{GraphCanvas.vue} + \code{GraphNode.vue} + \code{GraphGroup.vue} +
+  \code{GraphEdge.vue} — Vue Flow (\code{@vue-flow/core}) canvas with pan/zoom,
+  drag, multi-select, connection validation, custom category nodes, group
+  collapse, minimap/fit/zoom-to-selected, search highlighting and edge styling.
+\item \code{NodeLibrary.vue} — searchable categories derived directly from the
+  server registry response; creates real registered commands with schema
+  defaults at the playhead.
+\item \code{AnimationInspector.vue} + \code{FieldEditor.vue} — context-sensitive
+  inspector with structured command/brush/sequence/track/keyframe/render/
+  simulation/recipe editors, advanced raw JSON view and navigation to related
+  nodes.
+\item \code{AnimationTimeline.vue} — sequence/track/keyframe/command/brush/
+  environment/camera timeline with drag snapping and playhead transport.
+\item \code{ProjectDialog.vue}, \code{ValidationPanel.vue},
+  \code{RenderPanel.vue} — project browser/save path, validation issue list,
+  render progress/video preview/download.
+\end{itemize}
+
+A separate JSON WebSocket client module handles request/response text frames
+with IDs without touching the existing CHK1 binary socket; Vite dev proxies
+\code{/ws} and \code{/animation} to the local server. Styling extends the dark
+palette with scoped \code{graphed-*} classes and tokens so existing viewer
+styles are not broken.
+
+\section{Testing strategy}
+
+\begin{itemize}
+\item Pure JavaScript unit tests under Node's built-in test runner for graph
+  generation (every command, dependency/temporal/membership/brush/track/
+  keyframe relationships), editing (timeline time/frame conversion, keyframe
+  value preservation, dependency edits/cycle rejection, parameter edits,
+  duplicate/delete, undo/redo, unknown-field preservation, layout isolation)
+  and render-client state transitions (invalid project never submitted, valid
+  request contract, status polling, video availability only after server
+  confirmation, playback/load errors).
+\item C++ unit tests for \fpath{AnimationEditorApi}: registry schema coverage
+  and default-parameter validation against the real registry, project
+  load/save/validate round-trip including unknown fields and v1 compatibility,
+  invalid project rejection and structured error diagnostics, and mocked render
+  backend contract/status/video gating.
+\item Existing animation CPU tests via \code{scripts/test_animation_studio.sh}
+  and existing web viewer regression verification through \code{npm run build}
+  and static/server load checks.
+\item GPU/manual verification in Maximum graphics mode for the existing
+  viewport and, when available, a short editor-triggered offline render/video
+  retrieval smoke test; logs and captures under \code{logs/animation-graph/}.
+\end{itemize}
+
+\section{Implementation phases, limitations and compatibility}
+
+\begin{enumerate}
+\item \emph{Phase 1:} repository audit (recorded above).
+\item \emph{Phase 2:} this technical report.
+\item \emph{Phase 3:} backend transport adapter (\code{AnimationEditorApi},
+  \code{AgentController}/\code{MyApp}/\code{bin/server} wiring, WebSocket
+  commands, video GET route, MIME fix) and registry schema descriptors;
+  frontend pure adapter/history/layout/render-client plus Vue components and
+  Vue Flow dependency; integrate via workspace switch preserving viewer.
+\item \emph{Phase 4:} build, CPU/JS tests, static server/API smoke checks,
+  browser-less bundle verification and Maximum-mode GPU verification where
+  feasible.
+\item \emph{Phase 5:} final implementation report updating created/modified
+  files, tests, build results and known limitations.
+\end{enumerate}
+
+Compatibility notes: the editor requires a modern browser with WebSocket and
+HTML5 video; Vue Flow adds a lightweight graph interaction dependency to the
+existing web package and updates the lockfile/built dist. Projects with many
+thousands of keyframes are rendered as graph nodes and may benefit from
+collapsing sequence groups; the timeline remains the primary dense editing
+surface. Rendering requires the Vulkan app (\code{bin/app --serve}) because the
+CPU-only server has no GPU backend; the editor still supports project
+inspection, editing, validation and save/load against the CPU server. A
+project's scene recipe must be loadable in the running app for full render
+replay, matching the existing Animation Studio constraint.
+
+\end{document}

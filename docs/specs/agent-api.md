@@ -9,6 +9,7 @@ that streams the octree chunk ladder to the bundled viewer exposes:
 | HTTP GET | `/health` | liveness + chunk/agent counters |
 | HTTP GET | `/state` | JSON snapshot of the scene, camera, layers and brush |
 | HTTP GET | `/render` | one captured Vulkan frame as PNG/JPEG |
+| HTTP GET | `/animation/video?job=<id>` | streams the confirmed MP4 produced by an Animation Graph Editor render job (byte-range capable; 409 until completed/available) |
 | WebSocket | `/ws` | binary chunk protocol **and** JSON text commands |
 | HTTP GET | `/textures/...` | the scene texture tree |
 
@@ -149,6 +150,32 @@ hundreds of units above the terrain looking down.
 ```json
 {"cmd": "camera.set", "position": [0, 300, 900], "target": [0, 0, 0]}
 ```
+
+### Animation Graph Editor
+
+The bundled Vue Animation Graph Editor uses the same `/ws` JSON text transport
+and one HTTP GET video route. Full contracts, graph/edge semantics and
+examples are in [`docs/specs/animation-graph-editor.md`](animation-graph-editor.md).
+
+| Command | Fields | Notes |
+|---|---|---|
+| `animation.registry` | — | Registry metadata for all 44 built-in command types (type/display/category/schema/reversible/fields/defaults), property descriptors, enums, BrushEntry schema/defaults, render-settings and camera-config field metadata. |
+| `animation.projects.list` | — | Lists `.vkanim` files under `output/animations`/`output` with `path`, `name`, `sizeBytes`, `root`. |
+| `animation.project.new` | — | Returns a fresh validated v2 project object. |
+| `animation.project.load` | `path` | Loads/validates a `.vkanim` object and returns its raw `project` object (unknown fields preserved). |
+| `animation.project.save` | `path`, `project` | Engine-validates first, then atomically writes pretty JSON using the supplied raw object (preserving unknown fields). Invalid projects are rejected without writing. |
+| `animation.project.validate` | `project`, optional `path` | Returns `valid`, `errors:[{message,commandId?}]`, `warnings`, `commandErrors` using the actual engine model/registry/validators; errors include command IDs for node navigation. |
+| `animation.render.start` | `project`, optional `path` | Validates, writes a temporary job project copy with MP4 output settings under `logs/animation-graph/jobs/<jobId>/`, invokes existing `AnimationStudioController::loadProject/startRender` callbacks and returns a `job`. CPU-only `bin/server` reports that the Vulkan app (`bin/app --serve`) is required. |
+| `animation.render.status` | `jobId` | Returns the thread-safe status snapshot (`state`, `active`, `progress`, frame counters, `mp4Progress/mp4Total`, elapsed/ETA, messages, `videoAvailable`, `videoUrl` only when completed and the file exists, `outputDirectory`). Works while the app offline render loop bypasses normal update/agent task draining. |
+| `animation.render.cancel` | `jobId` | Sets the render-loop cancel flag; the app calls existing `AnimationStudioController::cancelRender()`. |
+
+`GET /animation/video?job=<id>` streams the confirmed MP4 with
+`Content-Type: video/mp4`, `Accept-Ranges: bytes` and `Range`/`206` support;
+it returns `409` until completion+availability, `404` for unknown jobs/missing
+files and `400` if `job` is missing. `bin/server` installs an animation-only
+text handler (existing `/state`/`/render` behaviour is unchanged); the Vulkan
+app routes `animation.*` through `AgentController` with `animation.render.start`
+on the render thread and status/cancel via the thread-safe bridge.
 
 ### Scene documents
 

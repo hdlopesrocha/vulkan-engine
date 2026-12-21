@@ -188,6 +188,7 @@ Test source & Checks & Scope and runner \\
 \code{sdf_lipschitz_gpu_test.cpp} & GPU & Headless Vulkan compute validation: dispatches \code{ProceduralSdfValidation.comp} over 113 profiles $\times$ 512 samples and \code{SnowValidation.comp} for snow height/shell gradients; fails above ratio 1.03. Sky uniform size is pinned to \code{sizeof(SkyUniform)} (976\,B). Runner \code{test_universal_sdf.sh}. \\
 \code{texture_mixer_test.cpp} & runtime summary & Reusable explicit-weight Texture Mixers: single/two/three-material blends, normalization, invalid ids/duplicates, dedup and mixer budget, consecutive-stroke blending, weighted vegetation density and CPU/GPU layout parity. Runner \code{test_texture_mixer.sh}. \\
 \code{material_mix_test.cpp} & 3{,}847 & Hierarchical material mixing and vegetation distribution: seamless/deterministic noise slices, six SSBO record sizes, single-\code{int} brush contract, scene-library validation, level-1/level-2 normalization, direct-material passthrough, variation, group-to-vegetation densities, four forest archetypes and deterministic candidate rejection including the full transition matrix. Runner \code{test_material_mix.sh}. \\
+\code{animation_editor_api_test.cpp} & 487 & Animation Graph Editor server bridge: registry metadata covers exactly the real 44-type registry with validating defaults, project new/save/load/unknown-field round-trip, structured engine validation errors/`commandErrors` for invalid type/frame-time/missing dependency/cycles, invalid save/render rejection, job MP4 output overrides, status snapshot publishing and confirmed video GET availability gating. Runner \code{test_animation_graph_editor.sh} (also runs Node test suite \code{web_animation_graph_test.mjs}, 12 tests). \\
 \code{scene_document_test.cpp} & 290 & \file{.vkscene} scene document format and built-in library: all 22 \fpath{assets/scenes/*.vkscene} documents load/validate; presentation/camera/lights/layer declarations/terrain configuration; deterministic canonical serialization and content hash; unknown-field preservation; future-version/malformed/missing-field rejection; forbidden octree/topology/SDF-array/GPU/cache keys and asset types; light/layer/camera/strict-seed validation; referenced/portable export with asset copying, nested configuration asset-path rewrites and missing required/optional handling; Open World \code{terrainConfiguration} codec round-trip. Runner \code{test_scene_documents.sh}. \\
 \code{cinematic_scenes_test.cpp} & 50 & Dedicated cinematic scene runtimes: brick-text ``v0.5.0'' 5$\times$7 block-glyph layout (70 cells / 140 dynamic bodies), row-by-row mortar sweep + staggered brick drops, finish time and dynamic record types; 8-biome procedural word state/palettes, per-entry scale 0.30 (rotated Object mapping), zero relief, moving overlapping bands, flow-time packing (\code{biome.z}) and layout mapping. Runner \code{test_cinematic_scenes.sh}; final MP4s via \code{scripts/render_cinematics.sh}. \\
 \code{lighting_collection_test.cpp} & 419 & Scene-owned lighting/weather: light create/remove/duplicate, per-scene isolation, attenuation edges, GPU packing, document-backed presets, serialization, tree light emitter/extra point upload, aurora/dust blends and sanitization, complete \code{SceneEnvironment}/\code{WeatherSystem} round-trip (including Atmospheric SDF and aurora types), malformed input safety, per-scene weather/environment mirroring and the Moon model (physical phase/size, Lambert Moonlight, independence from illusion/earthshine, refraction/compression, presets, sanitize/lerp/serialization). Runner \code{test_scene_lights.sh}. \\
@@ -267,7 +268,7 @@ the app on success.
 
 The CPU-only exceptions that do not launch the app are the standalone runners:
 \code{test_atmosphere_math.sh}, \code{test_scene_lights.sh},
-\code{test_scene_documents.sh}, \code{test_plants.sh}, \code{test_octree_paint.sh},
+\code{test_scene_documents.sh}, \code{test_animation_graph_editor.sh}, \code{test_plants.sh}, \code{test_octree_paint.sh},
 \code{test_material_mix.sh}, \code{test_text_sdf.sh},
 \code{test_open_world_sdf.sh}, \code{test_open_world_water.sh},
 \code{test_fibonacci_terrain.sh},
@@ -473,6 +474,35 @@ records the CPU shared-payload measurements under
 and limitations are in \fpath{docs/advanced_sdf_compression.tex}.
 \section{Animation Studio deterministic clock and offline pipeline tests}
 \label{sec:animation-studio-tests}
+
+The Animation Graph Editor has its own CPU runner:
+\fpath{scripts/test_animation_graph_editor.sh} compiles/runs
+\fpath{tests/animation_editor_api_test.cpp} (487 checks) and executes
+\fpath{tests/web_animation_graph_test.mjs} through Node's built-in test runner
+(12 tests covering graph node/edge/group/brush-lifecycle derivation,
+organization modes, layout-only isolation, rational frame/time command drag,
+dependency cycle rules, keyframe drag/value preservation, command edit/
+duplicate/delete safety, sequence/track/modifier edits, serialization
+round-trip, bounded undo/redo and render-client validation/status/video
+gating/error handling). \code{--build} also runs the Vite production build.
+Headless Chrome verification against the CPU server passed 109/109 checks with
+zero page exceptions (default viewer/CHK1 WebSocket intact, library 44
+commands, project load 29 nodes/42 edges, five organization modes, collapse/
+expand local layout persistence, node drag layout-only isolation, command
+parameter and structured BrushEntry editing, track/modifier/constraint and
+sequence edits, keyframe value edit and timeline drag preserving value,
+rational-FPS command drag updating time/frame, explicit dependency edge
+add/undo, unknown-field Save As/reload round-trip, invalid project diagnostics
+with node badge/navigation and render rejection, CPU-only render error without
+false invalid banner, viewer return/editor remount). Real GPU verification uses
+a fresh \code{bin/app --serve} in Maximum graphics quality with the existing
+offline pipeline and a 3-frame 320$\times$180 H.264 project: 13/13 browser
+checks passed (states \code{validating/starting/rendering/completed}, confirmed
+video URL embedded in native \code{<video>} with \code{readyState=4},
+320$\times$180, 0.1\,s, no playback error, Download MP4 link), full GET
+\code{200} and Range GET \code{206} video retrieval worked, \code{ffprobe}
+confirmed 3 H.264 frames at 30/1\,fps, and the app log had zero validation or
+device-loss entries.
 
 \fpath{scripts/test_animation_studio.sh} runs standalone CPU contracts:
 \code{animation_clock_test.cpp} (31 checks: rational frame timestamps, wall

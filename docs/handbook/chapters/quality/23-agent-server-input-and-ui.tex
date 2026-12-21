@@ -61,7 +61,8 @@ any client that can reach the port can edit the scene and call
 Endpoint & Handler & Behaviour \\
 \midrule
 \code{GET /}, \code{/index.html} & \code{loadIndexHtml} & Serves the built Vue viewer and static assets from the web root; the index is re-read when its mtime changes. Missing files and path escapes are rejected. \\
-\code{GET /health} & \code{WebServer} & JSON liveness response with status, active clients, stream upsert/delete/mesh counters and whether the agent/render handlers are installed. \\
+\code{GET /health} & \code{WebServer} & JSON liveness response with status, active clients, stream upsert/delete/mesh counters and whether the agent/render/animation handlers are installed. \\
+\code{GET /animation/video} & animation video handler & Streams the confirmed MP4 of a completed Animation Graph Editor render job (\code{?job=id}) as \code{video/mp4} with byte-range support; 400/404/409 on bad/unknown/not-ready jobs. \\
 \code{GET /state} & text handler & When the app installs \code{AgentController}, returns a JSON snapshot of the scene, camera, open tabs, layers and selected brush. \\
 \code{GET /render} & render handler & Captures one presented Vulkan frame as PNG (default) or JPEG. Query fields are described below. A CPU-only \code{bin/server} has no handler and returns HTTP 503. \\
 \code{GET /textures}, \code{GET /textures/<rel>} & texture root & Lists regular texture files as JSON (bounded to 5000 entries) or serves a file with a containment check under the texture root. \\
@@ -156,6 +157,58 @@ keep the transport and reset the id mapping; cross-tab changes require a fresh
 WebSocket connection and a \code{contentReady} poll.
 \end{invariantbox}
 
+\subsection{Animation Graph Editor bridge and workspace}
+
+The bundled Vue application also hosts the Animation Graph Editor over the
+authoritative `.vkanim` v2 project model. It adds no parallel animation
+runtime: the raw project JSON is edited in place, graph/timeline structures are
+derived views, and the C++ model/validators remain authoritative.
+\code{AnimationEditorApi} (\fpath{src/server/AnimationEditorApi.hpp/.cpp}) is a
+thin transport adapter used by both server binaries. It generates registry and
+field/default metadata from \code{AnimationCommandRegistry::withBuiltins()} and
+\code{AnimationPropertyRegistry}, handles project list/new/load/save/validate
+with structured per-command diagnostics and unknown-field preservation, and
+manages render jobs over \code{AnimationStudioController}. No rendering,
+encoding or animation evaluation is implemented in the bridge.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}L{3.1cm}Y@{}}
+\toprule
+Command / route & Behaviour \\
+\midrule
+\code{animation.registry} & 44 built-in commands with display/category/schema/reversible/fields/defaults, property descriptors, enums, BrushEntry schema/defaults, render settings and camera fields. \\
+\code{animation.projects.list}, \code{animation.project.new/load/save} & Project discovery and authoritative codec operations; save validates first and writes the supplied raw object atomically (unknown fields preserved); invalid projects are rejected. \\
+\code{animation.project.validate} & Engine validation plus registry command validators, dependency existence/cycles and frame/time consistency; returns errors with optional \code{commandId} and a \code{commandErrors} map for node navigation. \\
+\code{animation.render.start} & Validates and asset-checks first; invalid projects never reach the backend. Writes a temporary MP4-output copy under \code{logs/animation-graph/jobs/<jobId>/}, then calls the existing \code{AnimationStudioController::loadProject/startRender}. CPU-only \code{bin/server} returns a clear unavailable error. \\
+\code{animation.render.status/cancel} & Reads a mutex-protected snapshot published by \code{MyApp} each frame and each offline frame while \code{VulkanApp::drawFrame()} bypasses normal update/task pumping; cancel sets an atomic flag consumed by the offline loop. Video availability requires \code{completed} plus an existing non-empty MP4. \\
+\code{GET /animation/video?job=<id>} & Streams the confirmed MP4 as \code{video/mp4} with byte-range \code{206}/416 support; 400/404/409 for bad/unknown/not-ready jobs. No encoding occurs in \code{WebServer}. \\
+\bottomrule
+\end{tabularx}
+\caption{Animation Graph Editor transport bridge over the existing JSON text
+WebSocket and HTTP file-serving transport.}
+\label{tab:animation-graph-endpoints}
+\end{table}
+
+The frontend workspace switch lives in \code{viewMode.js}/\code{App.vue};
+the existing WebGL chunk viewer remains default and \code{window.__wire()}
+is unchanged. Editor pure modules under \fpath{src/server/web/src/animation/}
+handle raw project edits, rational frame-rate conversion, graph/timeline
+derivation, bounded project/layout patch history, automatic layout, JSON
+WebSocket requests and the render validation/status/video state machine. Vue
+Flow components under \fpath{src/server/web/src/components/animation/} render
+semantic node/edge kinds (explicit dependency versus temporal, sequence
+membership, brush lifecycle, ownership, keyframe, property and target),
+collapsible groups, five organization modes, a registry-generated library,
+schema-driven inspector with structured \code{BrushEntry} editing, a
+drag-editable timeline, engine validation panel and render/video panel. Layout
+coordinates and collapsed groups live in browser \code{localStorage}, never in
+\code{.vkanim}. The render client validates before submission and exposes a
+video URL only after the server confirms completion and file availability.
+Static assets are served with valid MIME types and \code{runtime-resources}
+now depends on \code{web} so parallel debug builds stage the current Vite
+bundle.
+
 \section{Scene streaming: SceneServer, CHK1 and RemoteScene}
 
 \code{SceneServer} binds one \code{LocalScene} to a \code{WebServer}. It
@@ -213,13 +266,22 @@ remote client. The SDF-only server answers \code{REQUEST_MESH} and
 \code{REQUEST_ALL_MESHES} with empty vertices/indices; a mesh entry has the
 same record geometry as \code{0x14} and may omit the trailing per-vertex brush
 array for old senders. Receivers omit empty meshes and reconstruct vertices
-from the chunk cubes and corner samples on the GPU. The bundled viewer is a
-Vue 3 + Vite single-page application under \fpath{src/server/web/}: \code{proto.js}
-implements the CHK1 gzip codec, \code{store.js} holds the chunk map and
-WebSocket state, \code{gl.js} builds/frustum-culls wireframe cubes and meshes,
-and \code{camera.js} mirrors the Vulkan camera controls. The built \code{dist/}
-bundle is served from \code{/}; development uses Vite with a proxy to
-\code{localhost:8080}.
+from the chunk cubes and corner samples on the GPU. The bundled application is a
+Vue 3 + Vite single-page app under \fpath{src/server/web/} with two workspaces
+selected at \code{/}: the default chunk viewer (\code{proto.js} CHK1 gzip
+codec, \code{store.js} chunk map/WebSocket state, \code{gl.js} wireframe cubes
+and meshes, \code{camera.js} Vulkan camera controls) and the Animation Graph
+Editor (\code{viewMode.js} switch, \code{animation/} pure adapter/history/
+layout/render-client/store modules and Vue Flow-based editor components). The
+editor uses a separate JSON text-frame WebSocket plus the existing
+\code{AnimationEditorApi} bridge to load/validate/save `.vkanim` projects,
+submit render requests to the existing \code{AnimationStudioController} and
+retrieve the produced MP4 through \code{GET /animation/video} with native
+browser \code{<video>} playback and download. The built \code{dist/} bundle is
+served from \code{/}; development uses Vite with proxies for \code{/ws},
+\code{/health} and \code{/animation} to \code{localhost:8080}. Static asset
+MIME types are valid (\code{text/javascript}, \code{text/css},
+\code{text/html}, \code{video/mp4}, etc.).
 
 \begin{keyidea}[Chunk ids are never node pointers]
 \code{ChunkIdRegistry} maps live octree nodes to monotonically increasing ids

@@ -733,6 +733,42 @@ and rendered frames without validation errors until the 300\,s capture timeout.
 \fpath{tests/surface_effect_test.cpp}, \fpath{tests/surface_runtime_test.cpp},
 \fpath{logs/unified-surface/resume/}, \fpath{logs/vkscene/}.
 
+\paragraph{ADR-30 --- Animation Graph Editor is a visual workspace over the authoritative .vkanim model with a thin transport bridge (\statusCurrent).}
+\textbf{Context:} the existing Vue web app only contained the CHK1 chunk viewer
+and the server had no animation HTTP/WebSocket project or video routes, while
+the C++ Animation Studio already owned the project codec, command/property
+registries, validation, deterministic runtime and offline Vulkan/MP4 pipeline.
+Reimplementing those rules in JavaScript or adding a second renderer would
+risk divergence. \textbf{Decision:} add a workspace switch inside the existing
+Vue SPA; make the raw \code{.vkanim} object the only browser project state with
+graph/timeline views derived from it; add
+\code{AnimationEditorApi} as a thin transport adapter that generates registry
+metadata from the real registries, validates/saves through the engine, and
+invokes the existing \code{AnimationStudioController} with a mutex-protected
+status snapshot because offline rendering bypasses normal update/task pumping;
+serve the already-encoded MP4 through a byte-range \code{GET /animation/video}
+route without adding encoding logic; keep explicit dependency mutations
+distinct from derived temporal/sequence/brush/target edges; persist layout in
+browser \code{localStorage} only. \textbf{Consequences:} editing, validation
+and rendering stay authoritative and unknown fields round-trip; the CPU-only
+server supports project editing/validation/save but not render; browser preview
+is playhead/transport only (no live engine evaluation in WebSocket/JS); dense
+projects rely on collapsed groups/timeline; the existing agent trust model
+(no authentication) is inherited. Sequence reorder/overlay/audio structured
+editors remain future work. \textbf{Evidence:}
+\fpath{src/server/AnimationEditorApi.?pp},
+\fpath{src/server/WebServer.cpp}, \fpath{src/app/MyApp.cpp},
+\fpath{src/app/controllers/AgentController.cpp},
+\fpath{src/server/web/src/animation/},
+\fpath{src/server/web/src/components/animation/},
+\fpath{tests/animation_editor_api_test.cpp} (487 checks),
+\fpath{tests/web_animation_graph_test.mjs} (12 tests),
+\fpath{scripts/test_animation_graph_editor.sh},
+\fpath{docs/animation_graph_editor_architecture.tex},
+\fpath{docs/animation_graph_editor_implementation.tex},
+\fpath{docs/specs/animation-graph-editor.md},
+\fpath{logs/animation-graph/}.
+
 \section{Retired and rejected approaches}
 
 \begin{retiredbox}[History only]

@@ -165,6 +165,19 @@ simulation context. The CPU `AnimationCpuSceneHost` mirrors the same logical
 contract in tests; the `AnimationAppSceneHost` maps commands to the live scene
 and existing octree brush apply helper without reading the selected UI brush.
 
+## Animation Graph Editor integration
+
+The Animation Graph Editor in `src/server/web/` is a visual editing workspace
+over this same document, not a second project model. It reads/writes the raw
+`.vkanim` JSON through `AnimationEditorApi` (see
+[`animation-graph-editor.md`](animation-graph-editor.md)); edits preserve
+unknown fields, timeline command drags update `timeSeconds`/`frameIndex` with
+the project rational frame rate without dropping dependencies, and keyframe
+drags preserve values. Graph layout positions/collapsed groups are editor-only
+`localStorage` metadata keyed by project identity and are never serialized
+into `.vkanim`. Engine validation (`AnimationProject::deserialize/validate` +
+command registry validators) remains authoritative for save/render gating.
+
 ## Tests
 
 `scripts/test_animation_studio.sh` runs:

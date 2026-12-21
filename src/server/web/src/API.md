@@ -1,6 +1,6 @@
 # `server/web/src/` API
 
-Vue viewer shell, shared reactive store, CHK1 codec, WebGL renderer and camera/math layer for the chunk-streaming server.
+Vue viewer/editor shell, shared reactive stores, CHK1 codec, WebGL renderer, camera/math layer and Animation Graph Editor data modules for the server.
 
 ## Modules / components
 
@@ -125,7 +125,19 @@ Quaternion, vector, matrix and frustum helpers matching the engine conventions.
 
 ### `style.css`
 
-Global stylesheet; no exports.
+Global viewer stylesheet; no exports.
+
+### `graph.css`
+
+Animation Graph Editor dark workspace stylesheet scoped to `.graphed-root`/`graphed-*` classes (toolbar, panels, Vue Flow overrides, nodes/groups/edges, node library, inspector fields, timeline markers/tracks/playhead, validation panel, modals, video panel); no exports.
+
+### `animation/` (project adapter, store, graph, timeline, render client)
+
+See [animation/API.md](animation/API.md) for the complete API: `projectAdapter.js` (raw `.vkanim` edit helpers, `buildGraph`, `buildTimeline`, rational fps/timeline math), `history.js` (`EditHistory`), `graphLayout.js` (`computeAutoLayout`/`layoutGraph`), `animationSocket.js` (`AnimationSocket` JSON RPC WebSocket), `renderClient.js` (`AnimationRenderClient`), `nodeStyle.js` (category/edge styles) and `animationStore.js` (all shared editor refs/computed/actions, layout persistence in `localStorage`, transactional edits and render integration).
+
+### `components/animation/`
+
+Vue Flow node/group/edge components, toolbar, node library, inspector, field editor, render settings editor, timeline, validation panel, project dialog and render/video panel. See [components/animation/API.md](components/animation/API.md).
 
 ## Contracts
 
@@ -136,6 +148,7 @@ Global stylesheet; no exports.
 - **Layer metadata:** `layerInfo` replaces the previous directory on every `SCENE_META`; when the server predates the extension, lookups fall back to the historic layer 0 = solid / layer 1 = water assumptions.
 - **Filter invariant:** the same normalized `colFilter` gates `filtered` (the table) and the boxes, picking and wireframes in `gl.js`, so the table and 3D view always show the same set.
 - **`renderAll` is local:** it draws pushed geometry only and never sends a request.
-- **Selection:** `select()` is the only selection path; `pick()` and the table both route through it, and it requests a mesh only on a cache miss or stale version.
+- **Selection:** viewer `select()` is the only chunk selection path; `pick()` and the table both route through it, and it requests a mesh only on a cache miss or stale version. Editor selection lives in `animationStore.js` (`selectNode`/`selectEdge`), separate from chunk selection.
+- **Workspace switch:** `viewMode.js` chooses the viewer or editor inside the same SPA; the viewer WebGL canvas is unmounted while the editor is active and remounts on return (canvas listener cleanup happens on unmount).
 - **Camera persistence:** pose is stored in `localStorage` under `CAM_STORE_KEY` and validated on load; `ViewportCanvas.vue` throttles saves to once per second and `resetCamera()` restores the Vulkan start pose.
 - See [README.md](README.md) for the folder map and [components/API.md](components/API.md) for the Vue components.

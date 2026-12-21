@@ -28,7 +28,7 @@ scene loading.
 | `ImGuiTheme.hpp/.cpp` | Project editor themes: the default futuristic navy/cyan style with Rajdhani body/heading fonts and the classic stock ImGui dark style/font, switchable at runtime. |
 | `SingleInstanceLock.hpp/.cpp` | Process-wide application lock: an exclusive `flock` on a fixed per-user lock file in `/tmp` (`/tmp/vulkan-engine-app-<uid>.lock`) so only one app instance runs at a time, including across copied folders, working directories and `XDG_RUNTIME_DIR` values; a second launch logs the owner PID and blocks until the first exits. |
 | `CommandLine.hpp/.cpp` | Argument and `VULKAN_*` environment parsing for `main()`; the entry point only applies the options and runs `MyApp`. |
-| `AgentController.hpp/.cpp`, `AgentContext.hpp` | Owns the agent command queues, JSON dispatch and one-shot replies; `AgentContext` borrows the app state and MyApp-owned callbacks. Drained from `update`/`updateBoot` and `postSubmit`. See [docs/specs/agent-api.md](../docs/specs/agent-api.md). |
+| `AgentController.hpp/.cpp`, `AgentContext.hpp` | Owns the agent command queues, JSON dispatch and one-shot replies; `AgentContext` borrows the app state and MyApp-owned callbacks, including the `AnimationEditorApi*` bridge. Routes `animation.*` Graph Editor commands (pure CPU project commands directly on transport thread; `animation.render.start` on render thread; status/cancel via thread-safe snapshot). Drained from `update`/`updateBoot` and `postSubmit`. See [docs/specs/agent-api.md](../docs/specs/agent-api.md) and [docs/specs/animation-graph-editor.md](../docs/specs/animation-graph-editor.md). |
 | `RaymarchBuildResult.hpp`, `RaymarchSamplesResult.hpp`, `PendingRaymarchSamples.hpp` | Header-only POD results of the two-stage raymarch-table / vegetation-sampling pipeline extracted from `MyApp`. |
 | `FoliageLayerRange.hpp` | Header-only per-layer rendered-card count for the `FoliageRenderer` draw ranges, extracted from `MyApp`. |
 | `AgentJsonHelpers.hpp/.cpp` | Stateless JSON/vector/quaternion readers and result builders shared by the agent command and render handlers. |
@@ -44,6 +44,7 @@ scene loading.
 
 - The raymarch/sampling result records and `FoliageLayerRange` are PODs: they
   stay header-only, with no `.cpp` invented just to match the pattern.
+- `MyApp` owns the `AnimationEditorApi` bridge (`animationEditor_`, `src/server/AnimationEditorApi.hpp/.cpp`) and its existing-renderer callbacks (`loadProject`/`startRender`/diagnostics/cancel) plus `publishAnimationEditorRenderStatus()` called from `update()` and every offline frame.
 - `AgentController` never touches Vulkan or ImGui directly: transport threads
   park commands in its queues, `drainTasks()` runs before input in
   `update`/`updateBoot`, and brush edits are applied by `processBrushTasks()`

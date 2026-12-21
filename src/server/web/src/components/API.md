@@ -1,6 +1,6 @@
 # `server/web/src/components/` API
 
-Vue single-file components for the header, WebGL viewport, chunk table and selected-chunk details.
+Vue single-file components for the existing viewer (header, WebGL viewport, chunk table, selected-chunk details) and the Animation Graph Editor (`animation/` subfolder, documented in [animation/API.md](animation/API.md)).
 
 ## Modules / components
 
@@ -10,7 +10,7 @@ Top bar with the connection indicator, chunk/layer/FPS/culling pills and the glo
 
 - Props: none. Emits: none. Slots: none. Exposed instance API: none (`script setup`, no `defineProps`/`defineEmits`/`defineExpose`).
 - Store bindings: `chunks`, `connected`, `layerList`, `layerCounts`, `layerName`, `fps`, `culled`, `showWireframe`, `renderAll`.
-- Actions: `requestAll()` (`Request all`), `clearAll()` (`Clear`), `resetCamera()` from `camera.js` (`Reset camera`) and `toggleRenderAll()` on the `render all` checkbox change.
+- Actions: `requestAll()` (`Request all`), `clearAll()` (`Clear`), `resetCamera()` from `camera.js` (`Reset camera`), `toggleRenderAll()` on the `render all` checkbox change, and `setViewMode('animation')` from `../viewMode.js` for the **Animation Graph** button.
 
 ### `ViewportCanvas.vue`
 
@@ -18,7 +18,7 @@ Hosts the WebGL canvas, the animation frame, keyboard/mouse navigation, camera u
 
 - Props: none. Emits: none. Slots: none. Exposed instance API: none.
 - Template: a single `<canvas id="gl">` inside `.viewport`, plus the control help text.
-- Lifecycle: `onMounted` calls `initGL(canvas)` and `loadCamera()`, registers key/blur/mousemove/mouseup/resize/pagehide listeners on `window`, `mousedown` on the canvas, and starts the `requestAnimationFrame` loop; `onUnmounted` cancels the frame and removes the window listeners.
+- Lifecycle: `onMounted` calls `initGL(canvas)` and `loadCamera()`, registers key/blur/mousemove/mouseup/resize/pagehide listeners on `window`, `mousedown` on the canvas, and starts the `requestAnimationFrame` loop; `onUnmounted` cancels the frame, removes the window listeners and removes the canvas `mousedown` listener.
 - Frame loop: `updateCamera(dt)` (dt capped at 0.1 s), lazy canvas resize to the parent box, `perspective(60, aspect, 0.1, 8092)` + `lookAt` + `matMul` + `extractPlanes`, then `renderFrame(vp, planes, aspect, rendererOf, poseKey)`.
 - Input: `W/S/A/D/Q/E` move, `H/F` yaw, `G/T` pitch, `R/Y` roll, drag yaw/pitch at 0.15°/px, click (movement < 5 px) unprojects through the inverse VP and calls `pick(nx, ny, unproj)`.
 - Counters: updates `fps` every 500 ms; saves the camera when `camFlags.dirty` and more than 1 s elapsed; saves on `pagehide`.
@@ -50,5 +50,6 @@ Details of the selected chunk, including its brush colour swatch and mesh status
 - **Filter invariant:** `ChunkTable.vue`'s per-column filters also gate the boxes, picking and wireframes drawn by the viewport, so the table and 3D view always show the same chunk set.
 - **Selection:** a table row click and a canvas click both go through `store.select()`, which keeps the wireframe, detail panel and mesh request in sync.
 - **Camera:** `ViewportCanvas.vue` owns the frame loop and pose saving; `resetCamera()` in the header restores the Vulkan start pose and persists it.
-- **Test hook:** `App.vue` exposes the read-only `window.__wire()` snapshot; components do not add other globals.
+- **Test hook:** `App.vue` exposes the read-only `window.__wire()` snapshot; editor components expose `window.__animationGraph()` while the editor is mounted. Viewer components do not add other globals.
+- **Editor isolation:** Animation Graph Editor components live under `animation/` and use `../../animation/animationStore.js`; the viewer's `store.js` and CHK1 protocol remain independent.
 - See [README.md](README.md) for the folder map and [../API.md](../API.md) for the store, protocol, renderer and camera modules.

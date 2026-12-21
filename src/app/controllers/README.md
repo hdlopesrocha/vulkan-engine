@@ -8,8 +8,8 @@ Application-level controllers and CPU helpers composed by `MyApp`.
 
 | File / folder | Purpose |
 |---|---|
-| `AgentContext.hpp` | Borrowed state for the agent controller plus callbacks (including `surfaceEffectStoreDocument` for V8 `scene.save`). MyApp owns every referenced object |
-| `AgentController.cpp` | The engine is driven from tools (LLM agents, scripts) over the same web |
+| `AgentContext.hpp` | Borrowed state for the agent controller plus callbacks (including `surfaceEffectStoreDocument` for V8 `scene.save` and `animationEditor` for the Animation Graph Editor transport bridge). MyApp owns every referenced object |
+| `AgentController.cpp` | The engine is driven from tools (LLM agents, scripts) over the same web transport, including `animation.*` Graph Editor routing to `ctx_.animationEditor` (CPU project commands direct; render start queued; status/cancel thread-safe) and the animation video GET handler. |
 | `AgentController.hpp` | Owns the agent command queues and the JSON command dispatch. Transport |
 | `AnimationEngineSnapshot.cpp` | cpp source |
 | `AnimationEngineSnapshot.hpp` | Consistent snapshot/restore of editable engine state including cloud/dust wind drift, camera pose/speeds, weather/lights/layers, SDF smoke/bullet effect config and procedural material profiles. |
