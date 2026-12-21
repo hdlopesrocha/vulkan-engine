@@ -30,17 +30,19 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
   Adaptive cube lattices rebuilt from the warped text SDF deform along its
   gradient and surround/overlay the glyphs with the logo's octree cube style.
 * **Ray animation** - multiple plasma sparks are emitted across the
-  "hdlopesrocha" wordmark glyphs and stream along curved trails into a bright
-  convergence node between text and blob; from there a single clean amber ray
-  casts a camera-view ray through a smoothly noise-displaced screen point on
-  the blob, raymarches the visible outer SDF surface and hits that real surface
-  point, so its direction cycles in a smooth noise pattern around the view
-  vector and looks like the beam crosses a visible surface. Inside the carved
-  SDF tunnel an emissive lens flare (inner bloom, anamorphic streaks,
-  chromatic halo rings, star needles and lens ghosts) shines out from the hole
-  and the SDF walls glow emissive. Around the hole the beam bursts much harder
-  as the tunnel opens: a wider pulsing flare, radial energy spikes and orbiting
-  plasma embers.
+  "hdlopesrocha" wordmark glyphs and stream along curved trails. Part of them
+  converge outside the blob into a clean incoming amber ray that hits the
+  raymarched visible outer SDF surface (via a camera-view ray through a
+  smoothly noise-displaced screen point, so the direction cycles around the
+  view vector); the remaining sparks pierce into the carved SDF volume and
+  join the beam along the interior segment from the surface entry to the SDF
+  centre. That interior beam grows wider and brighter at each spark join,
+  reaching maximum intensity at the SDF-centre focus where an emissive lens
+  flare (inner bloom, anamorphic streaks, chromatic halo rings, star needles
+  and lens ghosts) shines from inside the hole and the tunnel walls glow
+  emissive. Around the surface hole the beam bursts much harder as the tunnel
+  opens: a wider pulsing flare, radial energy spikes and orbiting plasma
+  embers.
 
 Animation Studio's Video overlay layer composites this clip over final frames
 with chroma-key enabled, removing the green backdrop in exported animations.
@@ -107,7 +109,7 @@ LIGHT_DIR = normalize([-0.25, 0.55, 0.8])
 # Ray laser source anchored at the beginning (left edge) of the "hdlopesrocha"
 # wordmark, in front of the blob; it fires left into the octree/SDF logo.
 RAY_ORIGIN = (338.0, 262.0)
-RAY_CAMERA_DEPTH = 5.5  # world units toward the camera: ray direction stays near view vector
+RAY_CAMERA_DEPTH = 4.0  # world units toward the camera: ray direction stays near view vector
 
 
 def loop_noise(ph: float, seed: float) -> tuple[float, float]:
@@ -246,10 +248,17 @@ def ray_state(ph_key: float) -> dict:
     # Carve along the active laser ray from the visible surface entry inward.
     tunnel_front = (hit_world - ray_dir * 0.60).astype(np.float32)
     tunnel_back = (hit_world + ray_dir * 2.50).astype(np.float32)
+    # Point along the active ray closest to the SDF blob centre (interior beam
+    # focus: sparks join here and the beam grows strongest at this centre).
+    t_center = float(np.clip(-np.dot(hit_world, ray_dir), 0.18, 1.25))
+    center_world = (hit_world + ray_dir * t_center).astype(np.float32)
+    csx, csy, _ = project_points(center_world[None, :])
     return {
         "origin_screen": origin_screen,
         "hit_screen": (float(hit_sx[0]), float(hit_sy[0])),
+        "center_screen": (float(csx[0]), float(csy[0])),
         "hit_world": hit_world.astype(np.float32),
+        "center_world": center_world,
         "ray_dir": ray_dir.astype(np.float32),
         "tunnel_front": tunnel_front,
         "tunnel_back": tunnel_back,
@@ -598,9 +607,8 @@ def render_logo_scene(ph):
     flen = max(math.hypot(fdx, fdy), 1.0e-3)
     fdx /= flen
     fdy /= flen
-    inside_dist = flare_state["radius"] * LOGO_SCALE * 0.48
-    fx = ftx + fdx * inside_dist
-    fy = fty + fdy * inside_dist
+    # Lens flare sits at the SDF-centre focus point inside the carved tunnel.
+    fx, fy = flare_state["center_screen"]
     FX = xx + 0.5
     FY = yy + 0.5
     dxf = FX - fx
@@ -1362,28 +1370,95 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
     state = ray_state(round(float(ph), 9))
     ox, oy = state["origin_screen"]
     tx, ty = state["hit_screen"]
+    cx, cy = state["center_screen"]
     carve = state["carve"]
 
-    # Merge point on the laser line between the wordmark start and the SDF
-    # surface hit: sparks from the text join here into one clean ray.
-    mx = ox + 0.56 * (tx - ox)
-    my = oy + 0.56 * (ty - oy)
+    # Outside convergence point on the text -> surface line (42% from hit
+    # toward the wordmark): sparks converging here form the incoming clean ray.
+    mx = tx + 0.42 * (ox - tx)
+    my = ty + 0.42 * (oy - ty)
 
-    # --- Multiple plasma sparks emitted across the "hdlopesrocha" wordmark ---
-    src_xs = np.array([356.0, 388.0, 422.0, 455.0, 488.0, 522.0, 556.0, 592.0, 630.0, 674.0, 722.0, 776.0, 824.0], dtype=np.float32)
-    n_sparks = len(src_xs)
+    # Spark join schedule: <=0 outside merge/entry, >0 fraction from surface
+    # entry toward the SDF centre (1.0 = centre of the SDF).
+    join_specs = [-1.0, 0.25, 0.55, 0.0, 0.80, -1.0, 0.40, 0.15, 0.68, 0.0, 0.50, 0.90, 0.30, 1.0, -1.0]
+    interior_fracs = sorted({j for j in join_specs if j > 0.0})
+    src_xs = np.linspace(352.0, 836.0, len(join_specs)).astype(np.float32)
+    n_sparks = len(join_specs)
     flow_t = t / DURATION
     warm_col = AMBER * 0.42 + WARM_WHITE * 0.58
     cool_col = CYAN * 0.55 + ICE * 0.45
+
+    # --- Clean incoming amber ray from outside convergence point to surface ---
+    odx, ody = tx - mx, ty - my
+    olen2 = max(odx * odx + ody * ody, 1.0e-3)
+    ou = np.clip(((X - mx) * odx + (Y - my) * ody) / olen2, 0.0, 1.0)
+    opx = mx + ou * odx
+    opy = my + ou * ody
+    odist = np.hypot(X - opx, Y - opy)
+    oglow_wide = np.exp(-(odist / 20.0) ** 2) * 0.24
+    oglow_near = np.exp(-(odist / 8.0) ** 2) * 0.44
+    ocore = np.exp(-(odist / 1.10) ** 2) * 0.76
+    obeam_a = np.clip(oglow_wide + oglow_near + ocore, 0.0, 1.0)
+    obeam_rgb = AMBER[None, None, :] + (WARM_WHITE - AMBER)[None, None, :] * np.clip(ocore + 0.30 * oglow_near, 0.0, 1.0)[..., None]
+    canvas.over(np.clip(obeam_rgb, 0.0, 1.0).astype(np.float32), obeam_a.astype(np.float32))
+
+    # Moving sphere-tracing beads along the incoming clean beam.
+    dots_a = np.zeros_like(odist)
+    steps = 3
+    flow = (t * 1.0) % 1.0
+    for j in range(steps):
+        uu = ((j + 0.5) / steps + flow) % 1.0
+        bx = mx + uu * odx
+        by = my + uu * ody
+        r = np.hypot(X - bx, Y - by)
+        fade = math.sin(math.pi * uu) ** 0.55
+        dots_a += np.exp(-(r / 3.8) ** 2) * 1.0 * fade + np.exp(-(r / 9.5) ** 2) * 0.30 * fade
+    canvas.over(WARM_WHITE, np.clip(dots_a, 0.0, 1.0).astype(np.float32))
+
+    # --- Beam inside the SDF: starts modest at the surface entry and grows
+    # stronger/wider toward the SDF centre as the interior sparks join it. ---
+    idx_, idy_ = cx - tx, cy - ty
+    ilen2 = max(idx_ * idx_ + idy_ * idy_, 1.0e-3)
+    uin = np.clip(((X - tx) * idx_ + (Y - ty) * idy_) / ilen2, 0.0, 1.0)
+    ipx = tx + uin * idx_
+    ipy = ty + uin * idy_
+    din = np.hypot(X - ipx, Y - ipy)
+    ramp = 0.20 + 0.30 * uin ** 1.05
+    for jf in interior_fracs:
+        ramp = ramp + 0.078 * smoothstep(jf - 0.03, jf + 0.06, uin)
+    ramp = np.clip(ramp, 0.0, 1.35)
+    core_w = 0.85 + 1.90 * uin ** 1.15
+    core_in = np.exp(-((din / core_w) ** 2)) * np.clip(0.34 + 0.72 * ramp, 0.0, 1.15)
+    glow_in_near = np.exp(-((din / (10.0 + 13.0 * uin)) ** 2)) * (0.16 + 0.26 * ramp)
+    glow_in_wide = np.exp(-((din / (24.0 + 20.0 * uin)) ** 2)) * (0.08 + 0.16 * ramp)
+    ibeam_a = np.clip(core_in + glow_in_near + glow_in_wide, 0.0, 1.0)
+    imix = np.clip(0.18 + 0.82 * uin * np.clip(ramp * 0.9, 0.0, 1.0), 0.0, 1.0)
+    ibeam_rgb = AMBER[None, None, :] + (WARM_WHITE - AMBER)[None, None, :] * imix[..., None]
+    canvas.over(np.clip(ibeam_rgb, 0.0, 1.0).astype(np.float32), ibeam_a.astype(np.float32))
+
+    # Subtle convergence glint at the outside merge point.
+    mr = np.hypot(X - mx, Y - my)
+    merge_pulse = 0.85 + 0.15 * math.sin(ph * 4.0)
+    merge_a = np.clip(np.exp(-((mr / (3.2 * merge_pulse)) ** 2)) + 0.42 * np.exp(-((mr / 10.0) ** 2)), 0.0, 1.0)
+    merge_rgb = WARM_WHITE * 0.60 + AMBER * 0.40
+    canvas.over(np.clip(merge_rgb, 0.0, 1.0).astype(np.float32), merge_a.astype(np.float32))
+
+    # --- Multiple sparks emitted from the "hdlopesrocha" wordmark glyphs ---
     spark_a = np.zeros_like(X)
     spark_prem = np.zeros((X.shape[0], X.shape[1], 3), dtype=np.float32)
     glint_a = np.zeros_like(X)
     for i in range(n_sparks):
+        jf = join_specs[i]
+        if jf < 0.0:
+            jx, jy = mx, my
+        else:
+            jx = tx + (cx - tx) * jf
+            jy = ty + (cy - ty) * jf
         sx = float(src_xs[i]) + 5.0 * math.sin(ph * 2.0 + i * 2.1)
         sy = 242.0 + 13.0 * math.sin(i * 1.9 + 0.4) + 4.0 * math.sin(ph * 2.0 + i * 1.3)
-        cx_ = 0.5 * (sx + mx) + 10.0 * math.sin(i * 1.7 + ph)
-        cy_ = 210.0 + 7.0 * math.sin(i * 1.4 + 0.3) - (6.0 if sx > 600.0 else 0.0)
-        speed = 1.0 + float(i % 2)  # 1 or 2 whole cycles per 4 s loop
+        beat_x = 0.5 * (sx + jx) + 12.0 * math.sin(i * 1.7 + ph * 0.8)
+        beat_y = 203.0 + 8.0 * math.sin(i * 1.4 + 0.3) - (8.0 if sx > 600.0 else 0.0) - (10.0 if jf > 0.4 else 0.0)
+        speed = 1.0 + float(i % 2)
         uhead = (flow_t * speed + i / n_sparks + 0.05 * math.sin(ph * 2.0 + i)) % 1.0
         rg = np.hypot(X - sx, Y - sy)
         ga = (0.28 + 0.20 * math.sin(ph * 2.0 + i * 1.7)) * np.exp(-((rg / 3.0) ** 2)) + 0.10 * np.exp(-((rg / 7.0) ** 2))
@@ -1399,8 +1474,8 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
             if w0 <= 0.01:
                 break
             om = 1.0 - uk
-            px = om * om * sx + 2.0 * uk * om * cx_ + uk * uk * mx
-            py = om * om * sy + 2.0 * uk * om * cy_ + uk * uk * my
+            px = om * om * sx + 2.0 * uk * om * beat_x + uk * uk * jx
+            py = om * om * sy + 2.0 * uk * om * beat_y + uk * uk * jy
             rr = np.hypot(X - px, Y - py)
             width = 3.3 - 1.3 * uk
             a = np.clip(
@@ -1419,39 +1494,18 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
         col_sp = np.clip(spark_prem / np.maximum(spark_a[..., None], 1.0e-4), 0.0, 1.0)
         canvas.over(col_sp.astype(np.float32), np.clip(spark_a, 0.0, 1.0).astype(np.float32))
 
-    # Bright convergence node where the sparks merge into the clean ray.
-    mr = np.hypot(X - mx, Y - my)
-    merge_pulse = 0.85 + 0.15 * math.sin(ph * 4.0)
-    merge_a = np.clip(np.exp(-((mr / (4.6 * merge_pulse)) ** 2)) + 0.55 * np.exp(-((mr / 13.0) ** 2)), 0.0, 1.0)
-    merge_rgb = WARM_WHITE * 0.56 + AMBER * 0.44
-    canvas.over(np.clip(merge_rgb, 0.0, 1.0).astype(np.float32), merge_a.astype(np.float32))
-
-    # --- Clean amber ray from the merge point to the visible SDF surface ---
-    dx, dy = tx - mx, ty - my
-    length2 = max(dx * dx + dy * dy, 1.0e-3)
-    u = np.clip(((X - mx) * dx + (Y - my) * dy) / length2, 0.0, 1.0)
-    px = mx + u * dx
-    py = my + u * dy
-    dist = np.hypot(X - px, Y - py)
-    glow_wide = np.exp(-(dist / 21.0) ** 2) * 0.28
-    glow_near = np.exp(-(dist / 8.5) ** 2) * 0.52
-    core = np.exp(-(dist / 1.15) ** 2) * 0.86
-    beam_a = np.clip(glow_wide + glow_near + core, 0.0, 1.0)
-    beam_rgb = AMBER[None, None, :] + (WARM_WHITE - AMBER)[None, None, :] * np.clip(core + 0.30 * glow_near, 0.0, 1.0)[..., None]
-    canvas.over(np.clip(beam_rgb, 0.0, 1.0).astype(np.float32), beam_a.astype(np.float32))
-
-    # Moving sphere-tracing beads along the clean beam toward the hit point.
-    dots_a = np.zeros_like(dist)
-    steps = 4
-    flow = (t * 1.0) % 1.0
-    for j in range(steps):
-        uu = ((j + 0.5) / steps + flow) % 1.0
-        cx = mx + uu * dx
-        cy = my + uu * dy
-        r = np.hypot(X - cx, Y - cy)
-        fade = math.sin(math.pi * uu) ** 0.55
-        dots_a += np.exp(-(r / 4.0) ** 2) * 1.02 * fade + np.exp(-(r / 10.0) ** 2) * 0.32 * fade
-    canvas.over(WARM_WHITE, np.clip(dots_a, 0.0, 1.0).astype(np.float32))
+    # Bright join glints along the internal beam (strongest at the SDF centre).
+    join_a = np.zeros_like(X)
+    for jf in interior_fracs:
+        jx = tx + (cx - tx) * jf
+        jy = ty + (cy - ty) * jf
+        rj = np.hypot(X - jx, Y - jy)
+        is_center = abs(jf - 1.0) < 1.0e-3
+        rad = (4.6 + 2.6 * carve) if is_center else (2.4 + 1.2 * carve)
+        amp = (0.92 if is_center else 0.56) * (0.70 + 0.30 * carve)
+        join_a = np.maximum(join_a, amp * (np.exp(-((rj / rad) ** 2)) + (0.45 if is_center else 0.22) * np.exp(-((rj / (rad * 3.2)) ** 2))))
+    join_rgb = WARM_WHITE * 0.72 + AMBER * 0.28
+    canvas.over(np.clip(join_rgb, 0.0, 1.0).astype(np.float32), np.clip(join_a, 0.0, 1.0).astype(np.float32))
 
     # --- Hit burst on the octree SDF surface, energized around the carved hole ---
     hx = X - tx

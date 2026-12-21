@@ -13,7 +13,7 @@ branding.
 |---|---|
 | `logo.png` | Production logo: 512x512 RGBA PNG with a transparent background, translucent cube/glow artwork, an organically feathered outer alpha and a tightly cropped emblem that fills the frame edge-to-edge vertically; also used by the README and image overlay layers. |
 | `logo-master.webp` | 1600x1600 RGB AI-generated master image (`opencode/muse-image-2.0`), preserved as the source for deterministic post-processing. The master carries the emblem on a navy backdrop; the final logo removes it. |
-| `developed-by-banner.mp4` | Animated 3D branding banner: 1280x720, 30 FPS, 120 frames / 4 s seamless H.264 loop on a pure green `#00FF00` chroma-key field. Bottom-left shows a smooth wobbly 3D sphere-traced SDF blob as blue frosted glass with reflections, a surface-following plasma Voronoi texture and camera-view-generated plasma pulse lines, an extra-soft wide ray-carved tunnel healed over the loop, an emissive lens flare shining from inside the hole, and an intensified radial burst/spike/ember burst around it; a morphing adaptive octree whose nodes subdivide/deform with the carved SDF and retract around the tunnel; a bold rounded Russo One raymarched 3D SDF wordmark "developed by: hdlopesrocha" with smooth rounded-extrusion normals, procedural volumetric material, raymarched volumetric lightning and adaptive octree cubes on the text, plus SDF contour rings and multiple plasma sparks emitted across "hdlopesrocha" that merge into one clean noise-cycled ray hitting a visible SDF surface. Animation Studio's default overlay is this Video layer with the green key enabled (similarity 0.60, smoothness 0.20), so final exports ignore the green. |
+| `developed-by-banner.mp4` | Animated 3D branding banner: 1280x720, 30 FPS, 120 frames / 4 s seamless H.264 loop on a pure green `#00FF00` chroma-key field. Bottom-left shows a smooth wobbly 3D sphere-traced SDF blob as blue frosted glass with reflections, a surface-following plasma Voronoi texture and camera-view-generated plasma pulse lines, an extra-soft wide ray-carved tunnel healed over the loop, an emissive interior beam growing stronger as sparks join it toward the SDF-centre focus, an emissive lens flare shining from that centre inside the hole, and an intensified radial burst/spike/ember burst around it; a morphing adaptive octree whose nodes subdivide/deform with the carved SDF and retract around the tunnel; a bold rounded Russo One raymarched 3D SDF wordmark "developed by: hdlopesrocha" with smooth rounded-extrusion normals, procedural volumetric material, raymarched volumetric lightning and adaptive octree cubes on the text, plus SDF contour rings and multiple plasma sparks emitted across "hdlopesrocha": some merge outside into a clean noise-cycled ray hitting the visible SDF surface, while the rest join the beam inside the SDF, making it grow stronger toward the centre. Animation Studio's default overlay is this Video layer with the green key enabled (similarity 0.60, smoothness 0.20), so final exports ignore the green. |
 
 ## Design
 
@@ -138,17 +138,21 @@ frame rendering):
   with matching faces and wireframes.
 - **Ray animation** — multiple plasma sparks are emitted across the
   "hdlopesrocha" wordmark glyphs (cool-white source glints with amber-white
-  curved trails) and stream into a bright convergence node between text and
-  blob; from there one clean amber ray casts a camera-view ray through a
-  smoothly noise-displaced screen point, raymarches the visible outer SDF
-  surface and hits that real surface point, so its direction cycles in a smooth
-  noise pattern around the view vector. Inside the carved tunnel an **emissive
-  lens flare** shines out from within the SDF: inner white core, warm bloom,
-  anamorphic streaks, cyan/violet halo rings, star needles and ghost discs
-  along the optic axis. Around the hole the ray bursts much harder as carve
-  progress rises: a wider pulsing flare, radial energy spikes and orbiting
-  plasma embers erupt from the crater rim while the retracting octree nodes
-  and soft tunnel follow the noise-cycled hit.
+  curved trails). Some converge at an outside convergence point into a clean
+  incoming amber ray that casts a camera-view ray through a smoothly
+  noise-displaced screen point, raymarches the visible outer SDF surface and
+  hits that real surface point, so its direction cycles in a smooth noise
+  pattern around the view vector. The other sparks penetrate into the carved
+  SDF volume and join the **interior beam** at staggered points from the
+  surface entry to the SDF centre: the beam starts modest at the entry and
+  grows wider and brighter with every join, reaching maximum intensity at the
+  SDF-centre focus. There an **emissive lens flare** shines out from inside the
+  SDF (inner white core, warm bloom, anamorphic streaks, cyan/violet halo
+  rings, star needles and ghost discs along the optic axis) while the tunnel
+  walls glow emissive. Around the surface hole the ray bursts much harder as
+  carve progress rises: a wider pulsing flare, radial energy spikes and
+  orbiting plasma embers erupt from the crater rim while the retracting
+  octree nodes and soft tunnel follow the noise-cycled hit.
 
 The clip is a seamless 4 s loop and stays compact (~2.5 MiB) because the
 backdrop is flat green. Regenerate with:
