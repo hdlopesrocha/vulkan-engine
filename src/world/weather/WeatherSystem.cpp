@@ -972,8 +972,11 @@ void WeatherSystem::save(std::ostream& out) const {
     // `DustSettings` member and the live `dust_` block is written); version 4
     // added `AuroraSettings::type`; version 5 extends `MoonSettings` with the
     // Moon Illusion, refraction/compression, halo and Moonlight controls inside
-    // `State::moon`. Older documents are rejected by load() instead of being
-    // misread with the wrong block size.
+    // `State::moon`; version 6 appends the climate profile/reference,
+    // simulation configuration and deterministic clock/event state. Version 5
+    // streams remain readable with Mediterranean/24-minute defaults; other
+    // older documents are rejected instead of being misread with the wrong
+    // block size.
     constexpr uint32_t kSaveVersion = 6;
     writeValue(out, kSaveVersion);
     writeValue(out, static_cast<uint8_t>(enabled_ ? 1u : 0u));

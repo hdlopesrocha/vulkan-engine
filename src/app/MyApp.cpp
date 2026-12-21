@@ -4113,8 +4113,7 @@ bool MyApp::applyDocumentWeatherProfile(scene::SceneTab& tab, bool preserveLook)
         return false;
     }
     system.setWeatherProfilePath(resolvedPath);
-    if (!environment.initialized) captureLiveEnvironment(environment);
-    else captureLiveEnvironment(environment);
+    captureLiveEnvironment(environment);
     std::cout << "[Weather] climate profile '" << profile.metadata.id
               << "' attached to scene '" << tab.typeId()
               << "' dayDuration=" << system.dayDurationMinutes()
