@@ -356,6 +356,13 @@ public:
     // index in the table is addressable.
     size_t maxNodes() const { return maxNodes_; }
 
+    // Publish the persistent surface-water / GPU-rain SSBO and its optional
+    // impact sidecar on octree set 2 bindings 6/7 for every frame-in-flight
+    // slot. Pass VK_NULL_HANDLE to restore the zeroed dummy binding (feature
+    // disabled). Call when the buffer handle changes while no frame is in
+    // flight (or right after init before the first submit).
+    void setSurfaceWaterBuffers(VkBuffer mainBuffer, VkBuffer sidecar);
+
     // Per-frame root visibility bits: bit i silences table root i. The
     // impostor hand-off keeps a static layer's SDF resident in the table (built
     // once) and hides the root here while the billboards own the distance, so
@@ -785,6 +792,7 @@ private:
     std::vector<CompressedRevision> compressedRevisions_;
     std::array<int, RAYMARCH_FRAMES> slotCompressed_{-1, -1, -1};
     Buffer compressedDummy_{};
+    Buffer surfaceWaterDummy_{};
     Buffer compressedStaging_{};
     const SdfWallDestructionSimulation* dynamicSdfSimulation_ = nullptr;
     const std::vector<DynamicSdfBodyGpu>* dynamicSdfBodiesOverride_ = nullptr;

@@ -576,7 +576,8 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
                                    bool volumetricActive,
                                    bool volumetricDebugView,
                                    const MatrixLensFlareUniform& matrixFlare,
-                                   VkImageView matrixSourceMaskView) {
+                                   VkImageView matrixSourceMaskView,
+                                   float lightningBoltWidth) {
     assert(skyView != VK_NULL_HANDLE);
     if (pipeline == VK_NULL_HANDLE) {
         std::cerr << "[PostProcessRenderer::render] pipeline is VK_NULL_HANDLE, skipping." << std::endl;
@@ -1007,7 +1008,8 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     push.precipitation = glm::vec4(
         std::clamp(rainIntensity, 0.0f, 4.0f),
         std::clamp(snowIntensity, 0.0f, 4.0f),
-        std::clamp(lightningFlash, 0.0f, 4.0f), 0.0f);
+        std::clamp(lightningFlash, 0.0f, 4.0f),
+        std::clamp(lightningBoltWidth, 0.2f, 4.0f));
     push.volumetricParams = glm::vec4(
         volumetricActive ? 1.0f : 0.0f,
         volumetricDebugView ? 1.0f : 0.0f, 0.0f, 0.0f);

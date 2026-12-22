@@ -51,7 +51,7 @@ Appended `DirectionalLightData moonLight` at offset 2208 (48 B): `directionEnabl
 
 Flags are `uint` compared with `== 0u` / `!= 0u`; `debugMode` is `int`.
 
-### `SkyUniform` — 976 B (61 x `vec4`), CPU twin `src/render/gpu/ubo/SkyUniform.hpp`
+### `SkyUniform` — 1104 B (69 x `vec4`), CPU twin `src/render/gpu/ubo/SkyUniform.hpp`
 
 Field groups and offsets, in declaration order:
 
@@ -117,3 +117,5 @@ Field groups and offsets, in declaration order:
 - `CaptureUBO` is only 112 B. The capture vertex stage still declares a `UniformObject` block; only `viewProjection` (offset 0) is in range, and the only other field it reads is dead-branched because capture forces `impostorDistance = 0`. Do not read other `UniformObject` tail fields through the capture descriptor.
 - Wind parameters carry no authored direction: the direction comes from the shared 3D fBm field. `WindField` is embedded in set 0 binding 27; `WindParamsUBO` is a separate set 2 block.
 - Related API: [`../types/API.md`](../types/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`../includes/API.md`](../includes/API.md).
+
+- `SkyUniform.glsl` tail (offsets 976..1088): `lightningColorFlash`, `lightningDirectionDistance`, `lightningParams`, `precipitationFx`, `surfaceWaterGrid`, `surfaceWaterLayout`, `surfaceWaterVisual`, `surfaceWaterWeather` (matches `src/render/gpu/ubo/SkyUniform.hpp`).

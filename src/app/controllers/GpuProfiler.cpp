@@ -230,6 +230,28 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
             ? msDiff(g[3].value, g[2].value) : 0.0f;
     }
 
+    // Group H: sparse surface-water / GPU-rain compute (slots 32-39):
+    // ground bake, rain advect+collide, accumulate, redistribute.
+    QueryResult h[8] = {};
+    const VkResult rH =
+        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 32, 8, sizeof(h), h,
+                              sizeof(h[0]),
+                              VK_QUERY_RESULT_64_BIT |
+                                  VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+    if (queryReady(rH)) {
+        times_.surfaceWaterGround = (h[0].availability && h[1].availability)
+            ? msDiff(h[1].value, h[0].value) : 0.0f;
+        times_.surfaceWaterRain = (h[2].availability && h[3].availability)
+            ? msDiff(h[3].value, h[2].value) : 0.0f;
+        times_.surfaceWaterAccumulate = (h[4].availability && h[5].availability)
+            ? msDiff(h[5].value, h[4].value) : 0.0f;
+        times_.surfaceWaterRedistribute = (h[6].availability && h[7].availability)
+            ? msDiff(h[7].value, h[6].value) : 0.0f;
+        times_.surfaceWaterTotal = times_.surfaceWaterGround +
+            times_.surfaceWaterRain + times_.surfaceWaterAccumulate +
+            times_.surfaceWaterRedistribute;
+    }
+
     // Octree split intervals: traversal (0/1), combined shading (2/3),
     // solid shading (4/5) and water shading (6/7). The sum is kept for the
     // compact UI/log column; gpuTotal adds traversal plus the solid pass
@@ -286,6 +308,10 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
                           << " video=" << times_.video
                           << " cards=" << times_.cards
                           << " impostors=" << times_.impostors
+                          << " sw_ground=" << times_.surfaceWaterGround
+                          << " sw_rain=" << times_.surfaceWaterRain
+                          << " sw_accum=" << times_.surfaceWaterAccumulate
+                          << " sw_redist=" << times_.surfaceWaterRedistribute
                           << " fps=" << times_.fps << std::endl;
             }
         }
@@ -322,6 +348,10 @@ void GpuProfiler::dumpStall(VulkanApp* app) {
         {"brush", 26, 27},
         {"cards", 28, 29},
         {"impostors", 30, 31},
+        {"surface-water-ground", 32, 33},
+        {"surface-water-rain", 34, 35},
+        {"surface-water-accumulate", 36, 37},
+        {"surface-water-redistribute", 38, 39},
     };
 
     for (uint32_t frame = 0; frame < kFramesInFlight; ++frame) {

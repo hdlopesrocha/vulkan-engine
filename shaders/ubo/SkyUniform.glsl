@@ -2,7 +2,8 @@
 #define SKY_UNIFORM_GLSL
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
-// flying-dust + moon illusion/moonlight UBO (std140, 976 B), set=0 binding=6.
+// flying-dust + moon illusion/moonlight + thunderstorm/rain/surface-water UBO
+// (std140, 1104 B), set=0 binding=6.
 // Single definition shared with the CPU: src/render/gpu/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -51,7 +52,7 @@
 //   moonIllusionParams 864, moonAtmosphereParams 880, moonHaloParams 896,
 //   moonLightColor 912, moonPhaseParams 928, moonShadowParams 944,
 //   moonTransmittance 960.
-// 976 is the std140 block size (multiple of 16, 61 x vec4).
+// 1104 is the std140 block size (multiple of 16, 69 x vec4).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -265,6 +266,15 @@ struct SkyUniform {
     vec4 moonPhaseParams;        // offset 928  x illuminatedFraction, y phaseAngleRad, z phaseFactor, w intensity
     vec4 moonShadowParams;       // offset 944  x castShadows, y softness, z physicalDeg, w apparentDeg
     vec4 moonTransmittance;      // offset 960  rgb transmittance, w atmosphereEnabled
+    // ── Thunderstorm / GPU rain / dynamic surface water ──
+    vec4 lightningColorFlash;      // offset 976  rgb flash colour, w flash intensity (0..4)
+    vec4 lightningDirectionDistance; // offset 992  xyz normalized sky direction, w distance (m)
+    vec4 lightningParams;          // offset 1008  x seed 0..1, y age 0..1, z duration s, w visible gate
+    vec4 precipitationFx;          // offset 1024  x rain 0..4, y density, z fall velocity m/s, w wind turbulence
+    vec4 surfaceWaterGrid;         // offset 1040  x origin X, y origin Z, z cell size m, w inv cell size
+    vec4 surfaceWaterLayout;       // offset 1056  x poolTilesX, y poolTilesZ, z tileCells, w enabled gate
+    vec4 surfaceWaterVisual;       // offset 1072  x puddle threshold, y sensitivity, z ripple, w wetness response
+    vec4 surfaceWaterWeather;      // offset 1088  x accumulation, y evaporation, z retention, w runoff
 };
 
 #endif // SKY_UNIFORM_GLSL

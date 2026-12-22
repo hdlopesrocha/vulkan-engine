@@ -368,6 +368,12 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
     vec3 ambient = (skyBackground * 0.7 + vec3(0.35, 0.38, 0.42) * 0.3)
                  * (0.25 + 0.75 * dayFactor);
     ambient *= (0.6 + 0.4 * clamp(sky.ambientBoost * 2.0, 0.0, 2.0));
+    // Thunderstorm lightning: cloud-interior glow near the strike direction
+    // plus a global flash lift; both zero when no strike is active.
+    const float lightningFlash = clamp(sky.lightningColorFlash.w, 0.0, 4.0);
+    const vec3 lightningCol = max(sky.lightningColorFlash.rgb, vec3(0.0));
+    const vec3 lightningDirN = normalize(sky.lightningDirectionDistance.xyz);
+    const float lightningView = pow(max(dot(viewDir, lightningDirN), 0.0), 6.0);
 
     vec3 accum = vec3(0.0);
     float transmittance = 1.0;
@@ -440,9 +446,16 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
                     directLight += moonColor *
                         (moonPhase * 2.2 + moonSilver * powder) * lightTransM;
                 }
+                if (lightningFlash > 0.001) {
+                    directLight += lightningCol * lightningFlash *
+                        (0.22 + 1.9 * lightningView) * (0.4 + 0.6 * powder);
+                }
                 vec3 s = directLight
                        + ambient * (0.5 + 0.5 * powder) * dayFactor
                        + ambient * 0.08;
+                if (lightningFlash > 0.001) {
+                    s += lightningCol * lightningFlash * 0.12;
+                }
                 float a = (1.0 - beers) * transmittance;
                 accum += s * a;
                 transmittance *= beers;

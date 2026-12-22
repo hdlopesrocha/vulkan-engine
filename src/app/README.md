@@ -169,3 +169,5 @@ scene loading.
 - `AnimationStudioController::applyRenderSettingsOverrides()` always clears `windRaymarchEnabled` for offline renders, preserving the caller's remaining Maximum gates (`Custom` + `-1`).
 - `AnimationAppSceneHost::hostReset()` applies the recipe weather first, then explicit environment blocks including the cloud `raymarchSteps`/`lightSteps` fields, and preserves/prepares the dynamic layer id/name mapping for recipe rebuilds.
 - `OfflineFrameCapture::pollCompleted()` invalidates the staging allocation with `vmaInvalidateAllocation()` before CPU readback so non-coherent VMA memory is safely read.
+
+Thunderstorm/surface-water integration: `MyApp` prepares the `app::SurfaceWaterController` on the main thread in `preRenderPass` (window/region/params/SkyUniform tail), records its compute passes in the solid command buffer before shading, polls `WeatherSystem::popThunderEvent()` for delayed thunder one-shots and resets/steps the simulation deterministically in offline rendering.

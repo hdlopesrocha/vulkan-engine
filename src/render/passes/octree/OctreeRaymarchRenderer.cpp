@@ -631,20 +631,20 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     // fragment-only. Every binding is always valid (zero-count/host-visible
     // buffers for the dynamic scene layer) because all pipeline variants share
     // this layout.
-    VkDescriptorSetLayoutBinding bindings[6]{};
-    for (uint32_t b = 0; b < 6; ++b) {
+    VkDescriptorSetLayoutBinding bindings[8]{};
+    for (uint32_t b = 0; b < 8; ++b) {
         bindings[b].binding = b;
         bindings[b].descriptorCount = 1;
         bindings[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     }
     bindings[0].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
-    setLayout_ = descAlloc.createLayout(bindings, 6, 0, nullptr,
+    setLayout_ = descAlloc.createLayout(bindings, 8, 0, nullptr,
                                         "OctreeRaymarchRenderer: set2 layout");
 
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    poolSize.descriptorCount = 6u * RAYMARCH_FRAMES;
+    poolSize.descriptorCount = 8u * RAYMARCH_FRAMES;
     VkDescriptorPool pool = descAlloc.createPool(
         &poolSize, 1, RAYMARCH_FRAMES, 0, "OctreeRaymarchRenderer: pool");
     descAlloc.allocateSets(pool, setLayout_, RAYMARCH_FRAMES, sets_.data(),
@@ -672,6 +672,33 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                              app->getClampedWholeSizeRange(
                                  compressedDummy_.buffer))
                 .flush();
+        }
+    }
+    // Surface-water bindings 6/7: a zeroed 256-byte dummy keeps every
+    // descriptor valid before the SurfaceWaterController publishes its
+    // persistent SSBO (SkyUniform.layout.w gates all shader reads).
+    {
+        const uint32_t zeroWords[64] = {};
+        try {
+            surfaceWaterDummy_ = app->createDeviceLocalBuffer(
+                zeroWords, sizeof(zeroWords), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        } catch (const std::exception& e) {
+            std::cerr << "[OctreeRaymarchRenderer] surface-water dummy buffer "
+                         "unavailable (" << e.what() << ")" << std::endl;
+            surfaceWaterDummy_ = {};
+        }
+        if (surfaceWaterDummy_.buffer != VK_NULL_HANDLE) {
+            for (uint32_t fi = 0; fi < RAYMARCH_FRAMES; ++fi) {
+                if (sets_[fi] == VK_NULL_HANDLE) continue;
+                DescriptorWriter(app->getDevice())
+                    .writeBuffer(sets_[fi], 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                 surfaceWaterDummy_.buffer, 0,
+                                 app->getClampedWholeSizeRange(surfaceWaterDummy_.buffer))
+                    .writeBuffer(sets_[fi], 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                 surfaceWaterDummy_.buffer, 0,
+                                 app->getClampedWholeSizeRange(surfaceWaterDummy_.buffer))
+                    .flush();
+            }
         }
     }
     // Dynamic SDF scene layer buffers: one host-visible coherent slot set per
@@ -1918,6 +1945,25 @@ void OctreeRaymarchRenderer::logSelectedVariantOnce() {
               << std::endl;
 }
 
+void OctreeRaymarchRenderer::setSurfaceWaterBuffers(VkBuffer mainBuffer,
+                                                     VkBuffer sidecar) {
+    if (app_ == nullptr || surfaceWaterDummy_.buffer == VK_NULL_HANDLE) return;
+    VkBuffer main = mainBuffer != VK_NULL_HANDLE ? mainBuffer
+                                                 : surfaceWaterDummy_.buffer;
+    VkBuffer side = sidecar != VK_NULL_HANDLE ? sidecar
+                                              : surfaceWaterDummy_.buffer;
+    VkDevice device = app_->getDevice();
+    for (uint32_t fi = 0; fi < RAYMARCH_FRAMES; ++fi) {
+        if (sets_[fi] == VK_NULL_HANDLE) continue;
+        DescriptorWriter(device)
+            .writeBuffer(sets_[fi], 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         main, 0, app_->getClampedWholeSizeRange(main))
+            .writeBuffer(sets_[fi], 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         side, 0, app_->getClampedWholeSizeRange(side))
+            .flush();
+    }
+}
+
 void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     if (app) {
         for (auto& revision : revisions_)
@@ -1931,6 +1977,9 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
         if (compressedDummy_.buffer != VK_NULL_HANDLE)
             app->destroyBuffer(compressedDummy_);
         compressedDummy_ = {};
+        if (surfaceWaterDummy_.buffer != VK_NULL_HANDLE)
+            app->destroyBuffer(surfaceWaterDummy_);
+        surfaceWaterDummy_ = {};
         slotCompressed_.fill(-1);
         compressedMirror_.clear();
         compressedMirrorValid_ = false;

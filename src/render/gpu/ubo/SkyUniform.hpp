@@ -5,7 +5,8 @@
 #include <glm/glm.hpp>
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
-// flying-dust + moon illusion/moonlight UBO (std140, 976 B), set=0 binding=6.
+// flying-dust + moon illusion/moonlight + thunderstorm/surface-water UBO
+// (std140, 1104 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -222,8 +223,18 @@ struct alignas(16) SkyUniform {
     alignas(16) glm::vec4 moonShadowParams{0.0f};                 // offset 944
     // rgb atmospheric transmittance along the Moon path, w atmosphereEnabled.
     alignas(16) glm::vec4 moonTransmittance{1.0f};                // offset 960
+
+    // ── Thunderstorm / GPU rain / dynamic surface water ──
+    alignas(16) glm::vec4 lightningColorFlash{0.0f};              // offset 976
+    alignas(16) glm::vec4 lightningDirectionDistance{0.0f, 1.0f, 0.0f, 1000.0f}; // offset 992
+    alignas(16) glm::vec4 lightningParams{0.0f};                  // offset 1008
+    alignas(16) glm::vec4 precipitationFx{0.0f};                  // offset 1024
+    alignas(16) glm::vec4 surfaceWaterGrid{0.0f};                 // offset 1040
+    alignas(16) glm::vec4 surfaceWaterLayout{0.0f};               // offset 1056
+    alignas(16) glm::vec4 surfaceWaterVisual{0.0f};               // offset 1072
+    alignas(16) glm::vec4 surfaceWaterWeather{0.0f};              // offset 1088
 };
-static_assert(sizeof(SkyUniform) == 976, "SkyUniform must be 976 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 1104, "SkyUniform must be 1104 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -357,3 +368,11 @@ static_assert(offsetof(SkyUniform, moonLightColor) == 912, "moonLightColor offse
 static_assert(offsetof(SkyUniform, moonPhaseParams) == 928, "moonPhaseParams offset");
 static_assert(offsetof(SkyUniform, moonShadowParams) == 944, "moonShadowParams offset");
 static_assert(offsetof(SkyUniform, moonTransmittance) == 960, "moonTransmittance offset");
+static_assert(offsetof(SkyUniform, lightningColorFlash) == 976, "lightningColorFlash offset");
+static_assert(offsetof(SkyUniform, lightningDirectionDistance) == 992, "lightningDirectionDistance offset");
+static_assert(offsetof(SkyUniform, lightningParams) == 1008, "lightningParams offset");
+static_assert(offsetof(SkyUniform, precipitationFx) == 1024, "precipitationFx offset");
+static_assert(offsetof(SkyUniform, surfaceWaterGrid) == 1040, "surfaceWaterGrid offset");
+static_assert(offsetof(SkyUniform, surfaceWaterLayout) == 1056, "surfaceWaterLayout offset");
+static_assert(offsetof(SkyUniform, surfaceWaterVisual) == 1072, "surfaceWaterVisual offset");
+static_assert(offsetof(SkyUniform, surfaceWaterWeather) == 1088, "surfaceWaterWeather offset");

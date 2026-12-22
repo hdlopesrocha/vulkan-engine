@@ -2,6 +2,8 @@
 #include "src/core/math/geometry/Transformation.hpp"
 #include "src/world/weather/AtmosphericSdfSettings.hpp"
 #include "src/world/weather/DustSettings.hpp"
+#include "src/world/weather/PrecipitationSettings.hpp"
+#include "src/world/weather/LightningRuntime.hpp"
 #include "src/world/weather/SnowSettings.hpp"
 #include "src/world/weather/SkySettings.hpp"
 #include "src/world/weather/AuroraSettings.hpp"
@@ -430,6 +432,37 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
             std::max(d.brightness, 0.0f),
             0.0f, 0.0f);
         out.dustColor = glm::vec4(glm::max(d.color, glm::vec3(0.0f)), 0.0f);
+    }
+
+    // ── Thunderstorm / GPU rain / dynamic surface water (tail) ──
+    out.lightningColorFlash = glm::vec4(0.0f);
+    out.lightningDirectionDistance = glm::vec4(0.0f, 1.0f, 0.0f, 1000.0f);
+    out.lightningParams = glm::vec4(0.0f);
+    out.precipitationFx = glm::vec4(0.0f);
+    out.surfaceWaterGrid = surfaceWaterGridUniform;
+    out.surfaceWaterLayout = surfaceWaterLayoutUniform;
+    out.surfaceWaterVisual = surfaceWaterVisualUniform;
+    out.surfaceWaterWeather = surfaceWaterWeatherUniform;
+    if (precipitationSettings) {
+        const weather::PrecipitationSettings& p = *precipitationSettings;
+        out.precipitationFx = glm::vec4(
+            std::clamp(p.rainIntensity, 0.0f, 4.0f),
+            std::clamp(p.particleDensity, 0.0f, 1.5f),
+            std::clamp(p.rainVelocity, 0.5f, 30.0f),
+            std::clamp(p.windTurbulence, 0.0f, 1.5f));
+    }
+    if (lightningRuntime && lightningRuntime->strike.active) {
+        const weather::LightningStrike& s = lightningRuntime->strike;
+        const float flash = std::clamp(s.flash, 0.0f, 4.0f);
+        const float age01 = s.duration > 1.0e-4f
+            ? std::clamp(s.age / s.duration, 0.0f, 1.0f) : 1.0f;
+        const float seed01 = static_cast<float>(s.seed & 0xffffu) / 65535.0f;
+        out.lightningColorFlash = glm::vec4(s.color, flash);
+        out.lightningDirectionDistance =
+            glm::vec4(glm::normalize(s.direction), std::max(s.distance, 1.0f));
+        out.lightningParams = glm::vec4(
+            seed01, age01, std::max(s.duration, 0.01f),
+            flash > 0.001f ? 1.0f : 0.0f);
     }
 }
 

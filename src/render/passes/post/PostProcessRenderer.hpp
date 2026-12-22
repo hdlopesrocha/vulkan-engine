@@ -82,7 +82,8 @@ public:
                 bool volumetricActive = false,
                 bool volumetricDebugView = false,
                 const MatrixLensFlareUniform& matrixFlare = MatrixLensFlareUniform{},
-                VkImageView matrixSourceMaskView = VK_NULL_HANDLE);
+                VkImageView matrixSourceMaskView = VK_NULL_HANDLE,
+                float lightningBoltWidth = 1.0f);
 
     VkSampler getLinearSampler() const { return linearSampler; }
 

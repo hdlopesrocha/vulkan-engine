@@ -1,0 +1,133 @@
+#version 450
+#extension GL_EXT_scalar_block_layout : enable
+
+// Jacobi finite-volume redistribution. Each cell reads the intermediate scratch
+// state of itself and its 8 world-space neighbours, applies an order-
+// independent donor-limited pairwise flux (canonical pair ordering so both
+// cells of a pair evaluate the same flux and cancel exactly), then publishes
+// final depth/wetness/ripple/phase into the stable shading buffer.
+#define SURFACE_WATER_COMPUTE 1
+#include "../../includes/weather/SurfaceWaterCommon.glsl"
+
+layout(local_size_x = 64) in;
+
+void main() {
+    uint gi = gl_GlobalInvocationID.x;
+    int tileCells = swTileCells();
+    uint cellsPerTile = uint(tileCells * tileCells);
+    uint totalCells = uint(swPoolTilesX() * swPoolTilesZ()) * cellsPerTile;
+    if (gi >= totalCells || swEnabledGate() < 0.5 || gi >= swCellCount()) return;
+
+    uint slot = gi / cellsPerTile;
+    uint local = gi - slot * cellsPerTile;
+    ivec2 lc = ivec2(int(local % uint(tileCells)), int(local / uint(tileCells)));
+    uint hb = swTileHeaderBase(slot);
+    int tcX = swI(hb);
+    int tcY = swI(hb + 1u);
+    uint generation = swWords[hb + 2u];
+    if (generation == 0u) return;
+    uint base = swCellBaseWord(gi);
+    if (base + 11u >= uint(swWords.length())) return;
+    if (swF(base + 11u) != float(generation)) return;
+
+    ivec2 wc = ivec2(tcX * tileCells + lc.x, tcY * tileCells + lc.y);
+    vec4 ownGround, ownDyn, ownExtra;
+    if (!swReadCellScratch(wc, ownGround, ownDyn, ownExtra)) return;
+
+    vec4 physics = swParamPhysics();
+    vec4 visual = swParamVisual();
+    vec4 sim = swParamSimTime();
+    vec4 weather = swParamWeather();
+    float dt = clamp(sim.y, 0.0, 1.0 / 20.0);
+    float retention = clamp(physics.x, 0.02, 1.0);
+    float runoff = max(physics.y, 0.0);
+    float flowRes = max(physics.z, 0.05);
+    float maxDepth = max(visual.w, 0.001);
+    float kFlow = runoff * 0.55 / flowRes;
+    const float THETA = 0.2;
+
+    float ownDepth = max(ownDyn.x, 0.0);
+    float deltaOwn = 0.0;
+
+    for (int dz = -1; dz <= 1; ++dz) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dz == 0) continue;
+            ivec2 nwc = wc + ivec2(dx, dz);
+            vec4 nGround, nDyn, nExtra;
+            bool present = swReadCellScratch(nwc, nGround, nDyn, nExtra);
+            if (!present) {
+                // Missing neighbour: only beyond the active window boundary is
+                // this an explicit outflow loss (mass leaving the domain).
+                ivec2 ntc, nlc;
+                uint nslot;
+                bool insideTile = swTileFromWorldCell(nwc, ntc, nlc, nslot);
+                if (!insideTile) {
+                    float ex = max(ownDepth - maxDepth *
+                        exp(-2.5 * ownExtra.y / max(retention, 0.05)) * ownExtra.z,
+                        0.0);
+                    vec2 ownDir = vec2(ownGround.x * ownGround.y,
+                                       ownGround.z * ownGround.y);
+                    float l = length(ownDir);
+                    vec2 e = normalize(vec2(float(dx), float(dz)));
+                    float downhill = l > 1e-5 ? dot(ownDir / l, e) : 0.0;
+                    if (downhill > 0.0 && ex > 0.0) {
+                        deltaOwn -= min(ownDepth * 0.05,
+                                        kFlow * dt * ex * downhill);
+                    }
+                }
+                continue;
+            }
+
+            // Canonical pair ordering: a = lexicographically smaller world cell.
+            bool ownIsA = (wc.x < nwc.x) || (wc.x == nwc.x && wc.y < nwc.y);
+            vec4 gA = ownIsA ? ownGround : nGround;
+            vec4 dA = ownIsA ? ownDyn : nDyn;
+            vec4 eA = ownIsA ? ownExtra : nExtra;
+            vec4 gB = ownIsA ? nGround : ownGround;
+            vec4 dB = ownIsA ? nDyn : ownDyn;
+            vec4 eB = ownIsA ? nExtra : ownExtra;
+            ivec2 wcA = ownIsA ? wc : nwc;
+            ivec2 wcB = ownIsA ? nwc : wc;
+
+            float da = max(dA.x, 0.0);
+            float db = max(dB.x, 0.0);
+            float Ha = gA.x + da;
+            float Hb = gB.x + db;
+            float capA = maxDepth *
+                exp(-2.5 * clamp(eA.y, 0.0, 1.0) / max(retention, 0.05)) *
+                clamp(eA.z, 0.2, 1.0);
+            float capB = maxDepth *
+                exp(-2.5 * clamp(eB.y, 0.0, 1.0) / max(retention, 0.05)) *
+                clamp(eB.z, 0.2, 1.0);
+            float exA = max(da - capA, 0.0);
+            float exB = max(db - capB, 0.0);
+            vec2 dirA = vec2(gA.x * gA.y, gA.z * gA.y);
+            vec2 dirB = vec2(gB.x * gB.y, gB.z * gB.y);
+            float lA = length(dirA);
+            float lB = length(dirB);
+            dirA = lA > 1e-5 ? dirA / lA : vec2(0.0);
+            dirB = lB > 1e-5 ? dirB / lB : vec2(0.0);
+            vec2 eAB = normalize(vec2(float(wcB.x - wcA.x), float(wcB.y - wcA.y)));
+            float pullA = max(dot(dirA, eAB), 0.0) * exA;
+            float pullB = max(dot(dirB, -eAB), 0.0) * exB;
+
+            float F = kFlow * dt * ((Ha - Hb) + runoff * (pullA - pullB));
+            float donor = F > 0.0 ? da : db;
+            float q = sign(F) * min(abs(F), THETA * donor);
+            deltaOwn += ownIsA ? -q : q;
+        }
+    }
+
+    float finalDepth = clamp(ownDepth + deltaOwn, 0.0, maxDepth);
+    if (finalDepth < 1.0e-7) finalDepth = 0.0;
+    float ripple = max(ownDyn.z, 0.0) *
+        exp(-dt * max(visual.z, 0.05));
+    float phase = ownDyn.w + dt * (3.0 + 6.0 * ripple +
+        weather.x * 0.7);
+    if (phase > 1000.0) phase -= 1000.0;
+
+    swSetF(base + 4u, finalDepth);
+    swSetF(base + 5u, clamp(ownDyn.y, 0.0, 1.0));
+    swSetF(base + 6u, min(ripple, 3.0));
+    swSetF(base + 7u, phase);
+}

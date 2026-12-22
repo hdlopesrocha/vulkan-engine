@@ -356,6 +356,8 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     }
     directDiffuse *= (1.0 - 0.60 * metallicValue);
     directSpecular *= mix(1.0, 1.8, metallicValue);
+    directDiffuse += lightningSurfaceLighting(worldNormal, viewDir, albedoColor,
+                                              max(specPower, 1.0));
     vec3 finalColor = ambient + directDiffuse + directSpecular + emissiveValue;
     // Compact environment reflection: the procedural-sky gradient term matches
     // the full shadeSolidSurface() Reflection Strength / Fresnel / roughness /
@@ -384,6 +386,7 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
                               (0.70 + 0.30 * aoBlend);
             skyApprox = mix(skyApprox, skyAverage, rough * 0.72);
             skyApprox *= aoBlend;
+            skyApprox += lightningSkyRadiance(normalize(reflDir));
             float envFresnel = mix(fresnel, 1.0,
                                    clamp(blendedRefStrength, 0.0, 1.0)) *
                                mix(1.0, 0.28, rough);
@@ -473,6 +476,12 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     waterDepthOut = -1.0;
     float refrDepth = -1.0;
     vec3 rd = -V;
+    // Rain-driven procedural ripple normal on existing water layers.
+    if (sky.surfaceWaterLayout.w > 0.5) {
+        vec2 rainRipple = waterLayerRainRipple(hitPos.xz,
+            clamp(wp.noiseScale * 4.0, 0.25, 4.0));
+        Nw = normalize(Nw + vec3(rainRipple.x, 0.0, rainRipple.y));
+    }
     float ndv = clamp(dot(Nw, V), 0.0, 1.0);
     // Raster water Fresnel: Schlick base + refraction/reflection mix.
     float fresnel = clamp(0.02 + 0.98 * pow(1.0 - ndv,
@@ -737,6 +746,8 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         color += rmWaterMoonSpecular(Nw, V, toMoon, moonColor, wp);
     }
 
+    // Lightning bright streak/specular on the water surface.
+    color += lightningWaterSpecular(Nw, V, 0.08);
     foamCrestOut = waterCrestFoam(wave.crest, wave.slope, hitPos, time,
                                   refrDepth, wp);
     foamContactOut = waterContactFoam(refrDepth, wave.crest, hitPos, time, wp);

@@ -167,6 +167,7 @@
 #include "src/app/controllers/CommandLine.hpp"
 #include "src/app/controllers/BlenderExportController.hpp"
 #include "src/app/controllers/DropletController.hpp"
+#include "src/app/controllers/SurfaceWaterController.hpp"
 #include "src/app/controllers/GpuProfiler.hpp"
 #include "src/app/controllers/ProceduralTextureLabGpu.hpp"
 #include "src/geometry/procedural/lab/ProceduralTextureLabState.hpp"
@@ -757,6 +758,7 @@ public:
     // physics never needs a triangle mesh and never depends on the render mode.
     std::shared_ptr<class PhysicsWidget> physicsWidget;
     app::DropletController droplets_;
+    app::SurfaceWaterController surfaceWater_;
     float dropletForcedDt = 0.0f; // VULKAN_DROPLET_DT override (0 = frame dt)
     // Serves THIS application's live scene (Settings::serveScene): the bundled
     // web viewer and --remote engine clients get the chunk ladder plus every
@@ -917,6 +919,8 @@ public:
     // flag/setter gaps between the buckets, and never exceed cpu_record.
     double benchSumCpuRecordCull_ = 0.0, benchSumCpuRecordUbo_ = 0.0;
     double benchSumCpuRecordDesc_ = 0.0, benchSumCpuRecordBarrier_ = 0.0;
+    double benchSumWaterGround_ = 0.0, benchSumWaterRain_ = 0.0;
+    double benchSumWaterAccum_ = 0.0, benchSumWaterRedist_ = 0.0;
     // Split shading attribution (slots 4/5 solid, 6/7 water).
     double benchSumShadeSolid_ = 0.0, benchSumShadeWater_ = 0.0;
     // T9: per-frame samples for median/p95 next to the means. Reserved once in
@@ -2220,6 +2224,8 @@ public:
                    std::getenv("VULKAN_BLEND_TEST") != nullptr) {
             settings.displacementEnabled = true;
         }
+        if (const char* env = std::getenv("VULKAN_DEBUG_MODE"))
+            settings.debugMode = static_cast<int>(debugModeFromInt(std::atoi(env)));
         if (const char* env = std::getenv("VULKAN_TESSELLATION")) {
             settings.tessellationEnabled = env[0] != '0';
         }
@@ -2716,6 +2722,10 @@ public:
             if (env[0] == '0') settings.displacementEnabled = false;
             else settings.displacementEnabled = true;
         }
+        // Re-assert the headless debug view after the preset profile reset
+        // (applySetupEnvOverrides ran before applyGraphicsPreset).
+        if (const char* env = std::getenv("VULKAN_DEBUG_MODE"))
+            settings.debugMode = static_cast<int>(debugModeFromInt(std::atoi(env)));
         if (const char* env = std::getenv("VULKAN_DISPLACEMENT_AO"))
             settings.displacementAOEnabled = env[0] != '0';
         // Headless SDF-shadow controls (octree path). Softness 0 = hard.
@@ -3367,6 +3377,9 @@ public:
                 &activeWeather_->snowSettings());
             sceneRenderer->skyRenderer->setDustSettings(
                 &activeWeather_->dustSettings());
+            sceneRenderer->skyRenderer->setWeatherEffects(
+                &activeWeather_->precipitationSettings(),
+                &activeWeather_->lightningRuntime());
         }
         activeWeather_->applyImmediately();
         // Headless look selection (VULKAN_SEASON / VULKAN_WEATHER /
@@ -4557,7 +4570,23 @@ public:
         // atmosphere uploads below. The active scene owns its WeatherSystem;
         // only its primary-light widget binding is refreshed per frame.
         refreshPrimaryLightBinding();
-        if (activeWeather_) activeWeather_->update(simDelta);
+        if (activeWeather_) {
+            activeWeather_->update(simDelta);
+            // Distance-delayed thunder one-shots (skipped in deterministic
+            // offline renders, which do not play realtime audio).
+            if (!deterministicAnimationActive_) {
+                const weather::PrecipitationSettings& precip =
+                    activeWeather_->precipitationSettings();
+                if (precip.thunderAudioEnabled && mp3Widget) {
+                    weather::ThunderEvent ev;
+                    while (activeWeather_->popThunderEvent(ev)) {
+                        mp3Widget->playOneShot(
+                            "assets/weather/thunder.wav", ev.volume,
+                            0.85f + 0.25f * (static_cast<float>(ev.seed & 15u) / 15.0f));
+                    }
+                }
+            }
+        }
         if (sceneRenderer && sceneRenderer->vegetationRenderer) {
             sceneRenderer->vegetationRenderer->setWindTime(sceneClock);
             sceneRenderer->vegetationRenderer->setImpostorDistance(settings.impostorDistance);
@@ -4858,6 +4887,10 @@ public:
             benchSumCpuRecordBarrier_ += t.cpuRecordBarrier;
             benchSumShadeSolid_ += t.octreeSolidShade;
             benchSumShadeWater_ += t.octreeWaterShade;
+            benchSumWaterGround_ += t.surfaceWaterGround;
+            benchSumWaterRain_ += t.surfaceWaterRain;
+            benchSumWaterAccum_ += t.surfaceWaterAccumulate;
+            benchSumWaterRedist_ += t.surfaceWaterRedistribute;
             // T9 tail samples: same population as the means above.
             benchGpuSamples_.push_back(static_cast<double>(t.gpuTotal()));
             benchCpuUpdateSamples_.push_back(static_cast<double>(t.cpuUpdate));
@@ -5435,6 +5468,28 @@ public:
                 sceneRenderer->solidRenderer->getDepthView(frameIdx), windFieldBuffer, mainTime);
         }
 
+        // Sparse world-space surface-water + GPU-rain simulation: prepare the
+        // tile window/SDF region on the main thread; the compute passes are
+        // recorded into the solid command buffer before shading.
+        if (sceneRenderer && sceneRenderer->skyRenderer) {
+            const VkBuffer windBuf = sceneRenderer->vegetationRenderer
+                ? sceneRenderer->vegetationRenderer->getWindFieldBuffer().buffer
+                : VK_NULL_HANDLE;
+            if (world && activeWeather_ && !useRemote && sceneContentReady() &&
+                !sceneContentLoading()) {
+                surfaceWater_.prepare(
+                    this, world, sceneRenderer->octreeRaymarchRenderer.get(),
+                    camera.getPosition(), std::clamp(lastFrameDelta, 0.0f, 0.1f),
+                    static_cast<double>(mainTime),
+                    activeWeather_->surfaceWaterSettings(),
+                    activeWeather_->precipitationSettings(), windBuf,
+                    !animationOfflineRenderActive_, &profiler_, frameIdx);
+            }
+            sceneRenderer->skyRenderer->setSurfaceWaterParams(
+                surfaceWater_.gridUniform(), surfaceWater_.layoutUniform(),
+                surfaceWater_.visualUniform(), surfaceWater_.weatherUniform());
+        }
+
         // Octree SDF raymarch path: the ONLY terrain renderer. Every Solid +
         // Water layer is marched from the octree SDFs; there is no raster
         // branch, no toggle and no fallback. The table may be absent on the
@@ -5989,6 +6044,7 @@ public:
                 profiler_.resetSlot(solidCmd, frameIdx, 0, 8);
                 profiler_.resetSlot(solidCmd, frameIdx, 8, 4);
                 profiler_.resetSlot(solidCmd, frameIdx, 28, 4);
+                profiler_.resetSlot(solidCmd, frameIdx, 32, 8);
 
                 // ── Sky offscreen moved to its own queue (asyncSkyFuture) so the
                 //    equirectangular sky image is produced in parallel with the
@@ -6050,6 +6106,9 @@ public:
                                        dropletForcedDt, resetDroplets,
                                        !animationOfflineRenderActive_);
                 }
+                // Surface-water / GPU-rain compute passes (Synchronization2
+                // barriers + compute->fragment barrier are recorded inside).
+                surfaceWater_.record(solidCmd);
 
                 // ── Terrain color pass: SDF raymarch only ──
                 {
@@ -6826,93 +6885,6 @@ public:
         static const bool hideUiMenu = std::getenv("VULKAN_HIDE_UI") != nullptr;
         if (!hideUiMenu && ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("File")) {
-                if (ImGui::BeginMenu("New Scene Tab",
-                                     !contentBusy && !useRemote)) {
-                    if (ImGui::MenuItem("Empty Tab"))
-                        commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kEmptyType, scene::LoadOptions{}, false));
-                    if (ImGui::BeginMenu("Procedural Worlds")) {
-                        if (ImGui::MenuItem("Main Scene"))
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kMainType, scene::LoadOptions{}, true));
-                        if (ImGui::MenuItem("Open World"))
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kOpenWorldType, scene::LoadOptions{}, true));
-                        if (ImGui::MenuItem("Dynamic Materials"))
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kDynamicMaterialsType, scene::LoadOptions{}, true));
-                        if (ImGui::MenuItem("Lisbon"))
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kLisbonType, scene::LoadOptions{}, true));
-                        if (ImGui::MenuItem("Madeira"))
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kMadeiraType, scene::LoadOptions{}, true));
-                        if (ImGui::MenuItem("Desert"))
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kDesertType, scene::LoadOptions{}, true));
-                        ImGui::EndMenu();
-                    }
-                    if (ImGui::BeginMenu("Test & Tools")) {
-                        if (ImGui::MenuItem("Test Shape")) {
-                            scene::LoadOptions options;
-                            options.testShape = selectedTestShape_;
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kTestType, options, true));
-                        }
-                        if (ImGui::MenuItem("Music Scene"))
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kMusicType, scene::LoadOptions{}, true));
-                        if (ImGui::MenuItem("Lighting Test"))
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kLightingTestType, scene::LoadOptions{}, true));
-                        if (ImGui::MenuItem("SDF Materials"))
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kSdfMaterialTestType, scene::LoadOptions{}, true));
-                        if (ImGui::MenuItem("Procedural Texture Lab")) {
-                            scene::LoadOptions options;
-                            options.labViewer = labState_.viewer;
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kProceduralTextureLabType, options, true));
-                        }
-                        if (ImGui::MenuItem("Surface Effects Lab"))
-                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kSurfaceEffectsLabType, scene::LoadOptions{}, true));
-                        ImGui::EndMenu();
-                    }
-                    ImGui::Separator();
-                    if (ImGui::MenuItem("Close Current Tab", nullptr, false,
-                                        sceneManager_ && sceneManager_->tabCount() > 1))
-                        commandManager.queue(std::make_shared<CloseSceneTabCommand>(
-                            sceneManager_->activeIndex()));
-                    ImGui::EndMenu();
-                }
-                if (ImGui::BeginMenu("Generate Scene",
-                                     !contentBusy && !useRemote)) {
-                    if (ImGui::BeginMenu("Procedural Worlds")) {
-                        if (ImGui::MenuItem("Main Scene"))
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kMainType, scene::LoadOptions{}));
-                        if (ImGui::MenuItem("Open World"))
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kOpenWorldType, scene::LoadOptions{}));
-                        if (ImGui::MenuItem("Dynamic Materials"))
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kDynamicMaterialsType, scene::LoadOptions{}));
-                        if (ImGui::MenuItem("Lisbon"))
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kLisbonType, scene::LoadOptions{}));
-                        if (ImGui::MenuItem("Madeira"))
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kMadeiraType, scene::LoadOptions{}));
-                        if (ImGui::MenuItem("Desert"))
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kDesertType, scene::LoadOptions{}));
-                        ImGui::EndMenu();
-                    }
-                    if (ImGui::BeginMenu("Test & Tools")) {
-                        if (ImGui::MenuItem("Test Shape")) {
-                            scene::LoadOptions options;
-                            options.testShape = selectedTestShape_;
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kTestType, options));
-                        }
-                        if (ImGui::MenuItem("Music Scene"))
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kMusicType, scene::LoadOptions{}));
-                        if (ImGui::MenuItem("Lighting Test"))
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kLightingTestType, scene::LoadOptions{}));
-                        if (ImGui::MenuItem("SDF Materials"))
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kSdfMaterialTestType, scene::LoadOptions{}));
-                        if (ImGui::MenuItem("Procedural Texture Lab")) {
-                            scene::LoadOptions options;
-                            options.labViewer = labState_.viewer;
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kProceduralTextureLabType, options));
-                        }
-                        if (ImGui::MenuItem("Surface Effects Lab"))
-                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kSurfaceEffectsLabType, scene::LoadOptions{}));
-                        ImGui::EndMenu();
-                    }
-                    ImGui::EndMenu();
-                }
                 if (ImGui::BeginMenu("Scene File", !contentBusy)) {
                     if (ImGui::MenuItem("Save Scene..."))
                         scenePicker_.open(sceneFolderBuf, true, "Mode: Save");
@@ -7464,6 +7436,7 @@ public:
         if (sceneRenderer && sceneRenderer->windRenderer)
             sceneRenderer->windRenderer->resetState(this);
         droplets_.resetForDeterministicRender(this, settings);
+        surfaceWater_.resetForDeterministicRender();
     }
 
     void advanceOfflineParticleSimulation(double sceneTime, float frameDelta) {
@@ -7488,24 +7461,43 @@ public:
         const bool windEnabled = sceneRenderer->vegetationRenderer
             ? sceneRenderer->vegetationRenderer->getWindSettings().enabled
             : true;
+        const bool surfaceWaterStep = activeWeather_ && world &&
+            activeWeather_->surfaceWaterSettings().enabled &&
+            activeWeather_->precipitationSettings().enabled;
         // No particle state to advance: skip the synchronous compute submit
         // entirely. Submitting an empty command buffer here still waits on the
         // queue behind the previous offline frame, serializing the capture and
         // exposing amdgpu's 10 s non-compute watchdog to an otherwise valid
         // frame. render() is already gated by windParticlesEnabled.
-        if (!settings.dropletsEnabled && !settings.windParticlesEnabled) {
+        if (!settings.dropletsEnabled && !settings.windParticlesEnabled &&
+            !surfaceWaterStep) {
             return;
         }
         // Particle buffers are persistent single state shared by every frame
         // slot. Wait for earlier in-flight offline captures to finish reading
         // them before advancing the simulation for the next output frame; this
         // serializes only GPU work when particle effects are actually enabled.
-        if (settings.dropletsEnabled || settings.windParticlesEnabled) {
+        if (settings.dropletsEnabled || settings.windParticlesEnabled ||
+            surfaceWaterStep) {
             (void)deviceWaitIdle();
+        }
+        if (surfaceWaterStep) {
+            surfaceWater_.prepare(
+                this, world, sceneRenderer->octreeRaymarchRenderer.get(),
+                camPos, static_cast<float>(frameDelta),
+                static_cast<double>(sceneTime),
+                activeWeather_->surfaceWaterSettings(),
+                activeWeather_->precipitationSettings(), windFieldBuffer, true);
+            if (sceneRenderer->skyRenderer) {
+                sceneRenderer->skyRenderer->setSurfaceWaterParams(
+                    surfaceWater_.gridUniform(), surfaceWater_.layoutUniform(),
+                    surfaceWater_.visualUniform(), surfaceWater_.weatherUniform());
+            }
         }
         const uint32_t frameSlot = getCurrentFrame() % VulkanApp::MAX_FRAMES_IN_FLIGHT;
         runSingleTimeCommands([&](VkCommandBuffer cmd) {
             droplets_.dispatch(this, cmd, settings, frameDelta, 0.0f, false, true);
+            if (surfaceWaterStep) surfaceWater_.record(cmd);
             if (sceneRenderer->windRenderer) {
                 sceneRenderer->windRenderer->dispatch(
                     this, cmd, frameSlot, settings.windParticlesEnabled, settings.windParticles,
@@ -7687,12 +7679,21 @@ public:
                     sceneRenderer->matrixSphereRenderer->sourceMaskView(frameIdx);
             }
             float weatherRain = 0.0f, weatherSnow = 0.0f, weatherFlash = 0.0f;
-            if (activeWeather_ && activeWeather_->hasWeatherProfile()) {
-                const WeatherClimateSnapshot& climate =
-                    activeWeather_->climateSnapshot();
-                weatherRain = climate.rainIntensity;
-                weatherSnow = climate.snowIntensity;
-                weatherFlash = climate.lightningFlash;
+            float weatherBoltWidth = 1.0f;
+            if (activeWeather_) {
+                const weather::PrecipitationSettings& precip =
+                    activeWeather_->precipitationSettings();
+                if (precip.enabled)
+                    weatherRain = precip.rainIntensity;
+                weatherFlash = activeWeather_->lightningRuntime().strike.flash;
+                weatherBoltWidth = precip.boltWidth;
+                if (activeWeather_->hasWeatherProfile()) {
+                    const WeatherClimateSnapshot& climate =
+                        activeWeather_->climateSnapshot();
+                    if (precip.enabled)
+                        weatherRain = std::max(weatherRain, climate.rainIntensity);
+                    weatherSnow = climate.snowIntensity;
+                }
             }
             sceneRenderer->postProcessRenderer->render(
                 this,
@@ -7763,7 +7764,8 @@ public:
                 settings.volumetricSunlight.enabled &&
                     settings.volumetricSunlight.debugView != VolumetricDebugView::Off,
                 matrixFlare,
-                matrixSourceMask);
+                matrixSourceMask,
+                weatherBoltWidth);
             profiler_.markBottom(commandBuffer, frameIdx, 17);
         }
 
@@ -7878,7 +7880,7 @@ public:
         // gpu/update/record follow them, then the T6 cpu_record sub-timer
         // means. Percentiles use linear interpolation over the same
         // ready-frame samples that feed the means (percentile() sorts a copy).
-        printf("[Bench] frames=%llu gpu=%.3f post=%.3f sky=%.3f cpu_update=%.3f cpu_record=%.3f cull=%.3f brush=%.3f video=%.3f cards=%.3f impostors=%.3f traversal=%.3f solid=%.3f veg=%.3f gpu_median=%.3f gpu_p95=%.3f cpu_update_median=%.3f cpu_update_p95=%.3f cpu_record_median=%.3f cpu_record_p95=%.3f cpu_record_cull=%.3f cpu_record_ubo=%.3f cpu_record_desc=%.3f cpu_record_barrier=%.3f shade_solid=%.3f shade_water=%.3f\n",
+        printf("[Bench] frames=%llu gpu=%.3f post=%.3f sky=%.3f cpu_update=%.3f cpu_record=%.3f cull=%.3f brush=%.3f video=%.3f cards=%.3f impostors=%.3f traversal=%.3f solid=%.3f veg=%.3f gpu_median=%.3f gpu_p95=%.3f cpu_update_median=%.3f cpu_update_p95=%.3f cpu_record_median=%.3f cpu_record_p95=%.3f cpu_record_cull=%.3f cpu_record_ubo=%.3f cpu_record_desc=%.3f cpu_record_barrier=%.3f shade_solid=%.3f shade_water=%.3f water_ground=%.3f water_rain=%.3f water_accumulate=%.3f water_redistribute=%.3f\n",
                static_cast<unsigned long long>(benchFrames_),
                benchSumGpu_ / n, benchSumPost_ / n, benchSumSky_ / n,
                benchSumCpuUpdate_ / n, benchSumCpuRecord_ / n,
@@ -7892,7 +7894,9 @@ public:
                percentile(benchCpuRecordSamples_, 95.0),
                benchSumCpuRecordCull_ / n, benchSumCpuRecordUbo_ / n,
                benchSumCpuRecordDesc_ / n, benchSumCpuRecordBarrier_ / n,
-               benchSumShadeSolid_ / n, benchSumShadeWater_ / n);
+               benchSumShadeSolid_ / n, benchSumShadeWater_ / n,
+               benchSumWaterGround_ / n, benchSumWaterRain_ / n,
+               benchSumWaterAccum_ / n, benchSumWaterRedist_ / n);
     }
     // Ensure all GPU work is finished before tearing down any Vulkan resources.
     // Belt-and-suspenders: VulkanApp::cleanup() already calls deviceWaitIdle()
@@ -7970,6 +7974,7 @@ public:
         // Droplet sim/renderer own device-local buffers created through the
         // app; destroy them before the scene renderer drains its own resources.
         droplets_.shutdown(this);
+        surfaceWater_.shutdown(this);
 
         // Stop ALL thread pools BEFORE sceneRenderer->cleanup() drains the
         // upload queues. Workers may push new upload jobs via tessellation

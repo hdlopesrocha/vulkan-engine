@@ -1,6 +1,8 @@
 
 #include "../weather/Clouds.glsl"
 #include "../weather/Snow.glsl"
+#include "../weather/Lightning.glsl"
+#include "../weather/SurfaceWater.glsl"
 #include "../weather/Foliage.glsl"
 #include "../vegetation/VegetationClump.glsl"
 #include "../TextureMapping.glsl"
@@ -317,6 +319,47 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                                     snowOpacity * 0.6));
     }
 
+    // ── Dynamic surface water + wet material response ────────────────────
+    // Wetness (thin film) and standing depth are separate fields from the
+    // world-space sparse simulation. Wetness reuses the existing wet-material
+    // response (albedo darkening, roughness down, reflection boost) while
+    // standing water blends the same shading path toward a shallow mirror.
+    float surfaceWaterWetness = clamp(c0.wet * w.x + c1.wet * w.y +
+                                      c2.wet * w.z, 0.0, 1.0);
+    float surfaceWaterPuddle = 0.0;
+    if (sky.surfaceWaterLayout.w > 0.5) {
+        SurfaceWaterShading sw = sampleSurfaceWaterShading(fragPosWorld);
+        float intrinsicWater = clamp(c0.water * w.x + c1.water * w.y +
+                                     c2.water * w.z, 0.0, 1.0);
+        surfaceWaterWetness = clamp(max(surfaceWaterWetness, sw.wetness) +
+                                    intrinsicWater * 0.35, 0.0, 1.0);
+        surfaceWaterPuddle = sw.puddle;
+        if (surfaceWaterWetness > 0.001 || sw.puddle > 0.001) {
+            float darken = mix(1.0, 0.58, surfaceWaterWetness * 0.8);
+            vec3 wetTint = vec3(0.92, 0.95, 1.0);
+            albedoColor = mix(albedoColor, albedoColor * darken * wetTint,
+                              clamp(surfaceWaterWetness * 0.85 + sw.puddle * 0.15, 0.0, 1.0));
+            roughnessValue = mix(roughnessValue, 0.06,
+                                 clamp(surfaceWaterWetness * 0.8 + sw.puddle * 0.2, 0.0, 1.0));
+            if (sw.puddle > 0.001) {
+                float deep = clamp(sw.depth / max(sw.depthScale * 4.0, 1e-4), 0.0, 1.0);
+                vec3 waterAbsorb = vec3(0.045, 0.075, 0.10);
+                albedoColor = mix(albedoColor, albedoColor * waterAbsorb * 5.0,
+                                  sw.puddle * (0.35 + 0.35 * deep));
+                roughnessValue = mix(roughnessValue, 0.02, sw.puddle);
+                worldNormal = normalize(worldNormal +
+                    vec3(sw.rippleXZ.x, 0.0, sw.rippleXZ.y) * sw.puddle);
+            }
+            // Keep the material reflection strength path aware of wetness.
+            c0.reflectionStrength = mix(c0.reflectionStrength, max(c0.reflectionStrength, 0.42),
+                                        surfaceWaterWetness * 0.5);
+            c1.reflectionStrength = mix(c1.reflectionStrength, max(c1.reflectionStrength, 0.42),
+                                        surfaceWaterWetness * 0.5);
+            c2.reflectionStrength = mix(c2.reflectionStrength, max(c2.reflectionStrength, 0.42),
+                                        surfaceWaterWetness * 0.5);
+        }
+    }
+
     // ── Scene-owned lighting ─────────────────────────────────────────────
     // The UBO carries every enabled light of the scene being rendered. The
     // legacy single-sun fields hold its first enabled directional, so the sky,
@@ -494,6 +537,11 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     }
     totalShadow = 1.0 - (1.0 - shadow) * (1.0 - cloudShadow);
 
+    // Lightning: distant directional flash illuminates albedo + specular (and
+    // the reflection below) with zero cost when no strike is active.
+    directDiffuse += lightningSurfaceLighting(worldNormal, viewDir, albedoColor,
+                                              specPower);
+
     // Environment reflection: procedural sky gradient plus the cheap
     // single-sample cloud approximation, evaluated along the mirror direction.
     // Terrain is SDF raymarched, so there is no rasterized scene color to
@@ -503,6 +551,14 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     float envFresnelFactor = 0.0;
     if (ubo.cubemapCapture == 0u && ubo.reflectionsEnabled != 0u) {
         blendedRefStrength = c0.reflectionStrength * w.x + c1.reflectionStrength * w.y + c2.reflectionStrength * w.z;
+        if (surfaceWaterPuddle > 0.001) {
+            blendedRefStrength = mix(blendedRefStrength, 1.0,
+                                     clamp(surfaceWaterPuddle * 0.92, 0.0, 1.0));
+        } else if (surfaceWaterWetness > 0.001) {
+            blendedRefStrength = mix(blendedRefStrength,
+                                     max(blendedRefStrength, 0.55),
+                                     surfaceWaterWetness * 0.55);
+        }
         // Wet snow adds a thin water-like Fresnel sheen; dry snow keeps the
         // underlying material's reflection strength unchanged.
         if (snowWetAmount > 0.0) {
@@ -512,7 +568,9 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         }
         // Skip non-reflective surfaces (the mix factor below collapses to zero).
         if (blendedRefStrength > 1e-4) {
-            vec3 reflN = normalize(fragNormal);
+            vec3 reflN = normalize(surfaceWaterPuddle > 0.001 ||
+                                   surfaceWaterWetness > 0.001
+                                       ? worldNormal : fragNormal);
             vec3 reflV = normalize(viewDir);
             float cosTheta = clamp(dot(reflN, reflV), 0.0, 1.0);
             float fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 5.0);
@@ -535,6 +593,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                     normalize(-ubo.lightDirection), reflDay) *
                     aoBlend * (1.0 - rough * 0.5);
             }
+            skyApprox += lightningSkyRadiance(reflD);
             envReflection = skyApprox;
             // Reflectivity: the material's reflectionStrength lerps between a
             // physical Fresnel mirror (0) and a full mirror at every angle
@@ -1222,13 +1281,14 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         return;
     }
     if (debugMode == DEBUG_MODE_SURFACE_WETNESS) {
-        float snowWetDbg = snowWetness(fragPosWorld, normalize(geomN)) *
-                           snowPresence(fragPosWorld, normalize(geomN));
         float procFilm = clamp(c0.wet * w.x + c1.wet * w.y + c2.wet * w.z,
                                0.0, 1.0);
         float procWater = clamp(c0.water * w.x + c1.water * w.y + c2.water * w.z,
                                 0.0, 1.0);
-        outColor = vec4(clamp(snowWetDbg, 0.0, 1.0), procFilm, procWater, 1.0);
+        SurfaceWaterShading swDbg = sampleSurfaceWaterShading(fragPosWorld);
+        float wetDbg = clamp(max(procFilm, swDbg.wetness), 0.0, 1.0);
+        outColor = vec4(wetDbg, clamp(swDbg.puddle, 0.0, 1.0),
+                        clamp(swDbg.ripple * 0.5 + procWater * 0.25, 0.0, 1.0), 1.0);
         return;
     }
     if (debugMode == DEBUG_MODE_VEGETATION_CLUMP) {

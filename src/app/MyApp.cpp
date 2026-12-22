@@ -364,6 +364,7 @@ void MyApp::markRaymarchDirtySphere(Layer::Id layer, const glm::vec3& center,
 }
 
 void MyApp::markRaymarchWholeLayerDirty(Layer::Id layer) {
+    surfaceWater_.notifyTerrainChanged();
     if (layer < 0 || raymarchFullRebuild_) return;
     RaymarchDirtyRegion& region = raymarchDirtyRegion_;
     if (region.valid && region.layer != layer) {
@@ -376,6 +377,7 @@ void MyApp::markRaymarchWholeLayerDirty(Layer::Id layer) {
 }
 
 void MyApp::markRaymarchWorldDirty() {
+    surfaceWater_.notifyTerrainChanged();
     raymarchFullRebuild_ = true;
     raymarchDirtyRegion_ = RaymarchDirtyRegion{};
     raymarchFirstBuildWait_ = 0.0f;
@@ -3132,6 +3134,9 @@ void MyApp::bindSceneLighting() {
                 &activeWeather_->snowSettings());
             sceneRenderer->skyRenderer->setDustSettings(
                 &activeWeather_->dustSettings());
+            sceneRenderer->skyRenderer->setWeatherEffects(
+                &activeWeather_->precipitationSettings(),
+                &activeWeather_->lightningRuntime());
         }
     }
     if (radialMenuHandler) radialMenuHandler->setLight(sun);

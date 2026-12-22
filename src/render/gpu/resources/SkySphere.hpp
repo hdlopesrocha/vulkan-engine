@@ -10,6 +10,8 @@ struct CloudSettings;
 struct AtmosphereSettings;
 namespace weather { struct SnowSettings; }
 namespace weather { struct DustSettings; }
+namespace weather { struct PrecipitationSettings; }
+namespace weather { struct LightningRuntime; }
 
 class SkySphere {
 public:
@@ -32,6 +34,22 @@ public:
     void setDustSettings(weather::DustSettings* dust) { dustSettings = dust; }
     // Host-integrated shared-wind drift (world metres) for the dust layer.
     void setDustWindDrift(const glm::vec2& d) { dustWindDrift = d; }
+    // Thunderstorm/rain live blocks (pointers owned by WeatherSystem; stable
+    // addresses).
+    void setWeatherEffects(const weather::PrecipitationSettings* precip,
+                           const weather::LightningRuntime* lightning) {
+        precipitationSettings = precip;
+        lightningRuntime = lightning;
+    }
+    // Dynamic surface-water grid/visual parameters (owned by the app's
+    // SurfaceWaterController; copied per frame into the sky UBO tail).
+    void setSurfaceWaterParams(const glm::vec4& grid, const glm::vec4& layout,
+                               const glm::vec4& visual, const glm::vec4& weather) {
+        surfaceWaterGridUniform = grid;
+        surfaceWaterLayoutUniform = layout;
+        surfaceWaterVisualUniform = visual;
+        surfaceWaterWeatherUniform = weather;
+    }
     void setCloudTime(float t) { cloudTime = t; }
     // Accumulated cloud wind displacement (world metres), integrated on the
     // host from the shared wind field; drives the cloud pattern drift.
@@ -77,6 +95,12 @@ private:
     AtmosphereSettings* atmosphereSettings = nullptr;
     weather::SnowSettings* snowSettings = nullptr;
     weather::DustSettings* dustSettings = nullptr;
+    const weather::PrecipitationSettings* precipitationSettings = nullptr;
+    const weather::LightningRuntime* lightningRuntime = nullptr;
+    glm::vec4 surfaceWaterGridUniform{0.0f};
+    glm::vec4 surfaceWaterLayoutUniform{0.0f};
+    glm::vec4 surfaceWaterVisualUniform{0.0f};
+    glm::vec4 surfaceWaterWeatherUniform{0.0f};
     float cloudTime = 0.0f;
     // Host-integrated cloud drift (world metres) from the shared wind field.
     glm::vec2 cloudWindDrift{0.0f};

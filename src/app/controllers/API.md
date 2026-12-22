@@ -22,9 +22,10 @@ Public header contracts for this module. Include the owning header directly.
 | `BrushSdfFactory.hpp` | Free functions/constants in header |
 | `BrushUndoHistory.hpp` | `Octree`, `BrushUndoHistory` |
 | `CommandLine.hpp` | `CommandLineOptions` |
+| `SurfaceWaterController.hpp` | `SurfaceWaterSim`, `SurfaceWaterParams`/`SurfaceWaterTile`/`SurfaceWaterSettings`/`PrecipitationSettings`, `GpuProfiler`, `OctreeRaymarchRenderer`, `World`, `VulkanApp`, `SurfaceWaterController` (`prepare(..., profiler=nullptr, frameIndex=0)`, `record(cmd)`, `notifyTerrainChanged()`, `resetForDeterministicRender()`, `shutdown(app)`, `gridUniform()/layoutUniform()/visualUniform()/weatherUniform()`) |
 | `DropletController.hpp` | `DropletRenderer`, `ParticlePhysicsSim`, `Settings`, `VulkanApp`, `World`, `DropletController` (`dispatch(..., simulate=true)`, `resetForDeterministicRender`, `advanceOfflineSimulation`, `spawnCenter()`) |
 | `FoliageLayerRange.hpp` | `FoliageLayerRange` |
-| `GpuProfiler.hpp` | `VulkanApp`, `GpuProfiler`, `Times` (split `octreeSolidShade` / `octreeWaterShade` from slots 4/5 and 6/7; slots 14/15 remain retired) |
+| `GpuProfiler.hpp` | `VulkanApp`, `GpuProfiler`, `Times` (split `octreeSolidShade` / `octreeWaterShade` from slots 4/5 and 6/7; surface-water pass timings from slots 32..39 (`surfaceWaterGround/Rain/Accumulate/Redistribute`, `surfaceWaterTotal`); slots 14/15 remain retired) |
 | `LayerBrushHistory.hpp` | `LayerBrushHistory` |
 | `PendingRaymarchSamples.hpp` | `PendingRaymarchSamples` |
 | `ProceduralTextureLabGpu.hpp` | `VulkanApp`, `ProceduralTextureLabGpu` |

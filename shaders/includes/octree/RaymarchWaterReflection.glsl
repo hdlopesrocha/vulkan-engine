@@ -102,6 +102,7 @@ vec3 rmWaterReflectionBackground(vec3 dir, vec3 toSun) {
         float day = smoothstep(-0.2, 0.2, -ubo.lightElevation);
         bg += cloudApproxForReflection(dir, toSun, day);
     }
+    bg += lightningSkyRadiance(dir);
     return bg;
 }
 

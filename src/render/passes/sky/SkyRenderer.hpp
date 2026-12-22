@@ -15,6 +15,8 @@
 #include "src/render/scene/CommandBufferState.hpp"
 
 namespace weather { struct DustSettings; }
+namespace weather { struct PrecipitationSettings; }
+namespace weather { struct LightningRuntime; }
 
 class SkyRenderer : public Renderer {
 public:
@@ -45,6 +47,12 @@ public:
     // shared wind field so the dust volume drifts with the live wind.
     // Forwarded to the SkySphere UBO.
     void setDustWindDrift(const glm::vec2& drift);
+    // Thunderstorm/rain live blocks + surface-water params forwarded to the
+    // SkyUniform tail (shared by cloud/lightning/surface shading).
+    void setWeatherEffects(const weather::PrecipitationSettings* precip,
+                           const weather::LightningRuntime* lightning);
+    void setSurfaceWaterParams(const glm::vec4& grid, const glm::vec4& layout,
+                               const glm::vec4& visual, const glm::vec4& weather);
     void setCloudTime(float t);
     // Accumulated cloud wind drift (world metres): host-integrated from the
     // shared wind field's ambient velocity so the cloud pattern travels with
@@ -223,6 +231,12 @@ private:
     AtmosphereSettings* pendingAtmosphere = nullptr;
     weather::SnowSettings* pendingSnow = nullptr;
     weather::DustSettings* pendingDust = nullptr;
+    const weather::PrecipitationSettings* pendingPrecipitation = nullptr;
+    const weather::LightningRuntime* pendingLightning = nullptr;
+    glm::vec4 pendingSurfaceWaterGrid{0.0f};
+    glm::vec4 pendingSurfaceWaterLayout{0.0f};
+    glm::vec4 pendingSurfaceWaterVisual{0.0f};
+    glm::vec4 pendingSurfaceWaterWeather{0.0f};
     float pendingCloudTime = 0.0f;
     glm::vec2 pendingCloudWindDrift{0.0f};
     glm::vec2 pendingDustWindDrift{0.0f};

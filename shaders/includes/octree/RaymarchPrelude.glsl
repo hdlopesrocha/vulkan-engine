@@ -130,6 +130,9 @@ layout(push_constant) uniform OctreeRaymarchPush {
 #include "../../includes/brush/BrushSdf.glsl"
 
 #include "../../includes/Common.glsl"
+// Thunderstorm lightning + sparse surface-water sampling (set 2 binding 6).
+#include "../../includes/weather/Lightning.glsl"
+#include "../../includes/weather/SurfaceWater.glsl"
 #include "../../includes/solid/TangentBasis.glsl"
 #include "../../includes/solid/Triplanar.glsl"
 // Shared true-displacement field definition: camera and shadow rays evaluate

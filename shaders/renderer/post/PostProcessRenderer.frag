@@ -880,28 +880,40 @@ void main() {
     // no CPU particle simulation). Uses the existing post composite pass and
     // push-constant block; gated to zero cost when precipitation is off.
     {
-        float rainAmount = clamp(windPush.precipitation.x, 0.0, 2.5);
+        float rainAmount = clamp(max(windPush.precipitation.x, sky.precipitationFx.x), 0.0, 4.0);
         float snowAmount = clamp(windPush.precipitation.y, 0.0, 2.5);
-        float flash = clamp(windPush.precipitation.z, 0.0, 1.0);
+        float flash = clamp(max(windPush.precipitation.z, sky.lightningColorFlash.w), 0.0, 4.0);
+        float boltWidth = clamp(windPush.precipitation.w, 0.2, 4.0);
         float t = windPush.windTime;
         vec2 screen = max(ubo.screenSize, vec2(1.0));
         vec2 p = gl_FragCoord.xy / screen.y;
         if (rainAmount > 0.001) {
+            float density = clamp(sky.precipitationFx.y, 0.0, 1.5);
+            float fallSpeed = clamp(sky.precipitationFx.z, 0.5, 30.0);
+            float turb = clamp(sky.precipitationFx.w, 0.0, 1.5);
+            vec3 windV = windSVF(ubo.viewPosition + viewDir * 24.0, t);
+            vec2 tilt = vec2(windV.x, windV.z) * 0.055;
             float acc = 0.0;
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 4; ++i) {
                 float fi = float(i);
-                float speed = 5.0 + fi * 1.7;
-                vec2 q = p * vec2(44.0 + fi * 11.0, 9.0 + fi * 2.5)
-                       + vec2(t * (0.55 + fi * 0.2), -t * speed);
+                float speed = (0.7 + fallSpeed * 0.32) * (0.85 + fi * 0.22);
+                vec2 q = p * vec2(42.0 + fi * 10.0, 8.5 + fi * 2.4)
+                       + vec2(t * (0.55 * (1.0 + turb * 0.4) + tilt.x * speed),
+                              -t * speed);
+                float jitter = sin(t * 7.3 + fi * 2.1 + floor(q.y * 0.25)) *
+                               turb * 0.04;
+                q.x += jitter;
                 vec2 cell = floor(q);
                 vec2 f = fract(q) - 0.5;
                 float h = sdfHash(vec3(cell, fi + 11.0));
-                float streak = smoothstep(0.055, 0.0, abs(f.x + f.y * 0.16))
+                float tiltX = f.x + f.y * (0.12 + tilt.x * 1.6);
+                float streak = smoothstep(0.05, 0.0, abs(tiltX))
                              * smoothstep(0.48, 0.0, abs(f.y));
-                acc += step(0.64, h) * streak * (0.55 + 0.45 * h);
+                float threshold = mix(0.82, 0.42, clamp(density, 0.0, 1.0));
+                acc += step(threshold, h) * streak * (0.55 + 0.45 * h);
             }
-            float a = clamp(acc * rainAmount * 0.42, 0.0, 0.62);
-            finalColor = mix(finalColor, vec3(0.62, 0.70, 0.80), a);
+            float a = clamp(acc * rainAmount * 0.36, 0.0, 0.66);
+            finalColor = mix(finalColor, vec3(0.60, 0.69, 0.80), a);
         }
         if (snowAmount > 0.001) {
             float acc = 0.0;
@@ -920,8 +932,74 @@ void main() {
             float a = clamp(acc * snowAmount * 0.55, 0.0, 0.70);
             finalColor = mix(finalColor, vec3(0.92, 0.95, 1.0), a);
         }
+        // Procedural branching lightning bolt + flash, drawn only against sky
+        // pixels so terrain/buildings/vegetation occlude it; surfaces receive
+        // the same flash through SkyUniform in their own shading.
+        if (flash > 0.001 && sky.lightningParams.w > 0.5 && sceneDepth >= 0.999) {
+            vec3 L = normalize(sky.lightningDirectionDistance.xyz);
+            vec3 upHint = abs(L.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+            vec3 T = normalize(cross(upHint, L));
+            vec3 B = normalize(cross(L, T));
+            float fwd = dot(viewDir, L);
+            if (fwd > 0.02) {
+                vec2 bp = vec2(dot(viewDir, T), dot(viewDir, B)) / max(fwd, 0.05);
+                float seed = sky.lightningParams.x * 97.0 + 3.7;
+                float age01 = clamp(sky.lightningParams.y, 0.0, 1.0);
+                float boltFade = 1.0 - smoothstep(0.85, 1.0, age01);
+                float beam = 0.0;
+                // Main channel: jagged vertical path from cloud base downward.
+                const int SEG = 12;
+                float vTop = 0.20;
+                float vBot = -0.42;
+                float prevX = bp.x;
+                for (int s = 0; s < SEG; ++s) {
+                    float f0 = float(s) / float(SEG);
+                    float f1 = float(s + 1) / float(SEG);
+                    float y0 = mix(vTop, vBot, f0);
+                    float y1 = mix(vTop, vBot, f1);
+                    float h0 = sdfHash(vec3(seed, float(s), 1.3)) - 0.5;
+                    float h1 = sdfHash(vec3(seed, float(s + 1), 1.3)) - 0.5;
+                    float x0 = h0 * 0.085 * (0.4 + f0);
+                    float x1 = h1 * 0.085 * (0.4 + f1);
+                    // Segment distance in tangent-plane angular coordinates.
+                    vec2 a = vec2(x0, y0);
+                    vec2 b = vec2(x1, y1);
+                    vec2 pa = bp - a;
+                    vec2 ba = b - a;
+                    float tt = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+                    float dist = length(pa - ba * tt);
+                    float w = 0.0045 * boltWidth + 0.004 * (1.0 - f0);
+                    beam += smoothstep(w, 0.0, dist) * (0.55 + 0.45 * (1.0 - f0));
+                    // Secondary branch forks from this segment start.
+                    if (s > 1 && s < SEG - 2) {
+                        float bh = sdfHash(vec3(seed, float(s), 7.1));
+                        if (bh > 0.42) {
+                            float dirSign = bh > 0.71 ? 1.0 : -1.0;
+                            vec2 ba0 = vec2(x0, y0);
+                            vec2 ba1 = vec2(x0 + dirSign * 0.07, y0 - 0.09);
+                            vec2 bpa = bp - ba0;
+                            vec2 bba = ba1 - ba0;
+                            float btt = clamp(dot(bpa, bba) / max(dot(bba, bba), 1e-6), 0.0, 1.0);
+                            float bdist = length(bpa - bba * btt);
+                            float bw = 0.0026 * boltWidth;
+                            float bfade = 0.55 + 0.35 * fract(bh * 13.7);
+                            beam += smoothstep(bw, 0.0, bdist) * bfade * bfade;
+                        }
+                    }
+                }
+                // Soft atmospheric halo around the channel.
+                float halo = 0.0;
+                vec2 hdiff = bp - vec2(0.0, -0.10);
+                halo = exp(-dot(hdiff, hdiff) * 140.0) * 0.35;
+                float flicker = 0.55 + 0.45 * sin(age01 * 43.0 + seed);
+                vec3 boltCol = max(sky.lightningColorFlash.rgb, vec3(0.0)) *
+                               flash * boltFade;
+                finalColor += boltCol * (beam * 3.2 + halo * 0.4 * flicker);
+            }
+        }
         if (flash > 0.001) {
-            finalColor += vec3(0.64, 0.74, 0.95) * flash;
+            finalColor += max(sky.lightningColorFlash.rgb, vec3(0.65, 0.75, 0.95))
+                        * flash * 0.055;
         }
     }
 

@@ -9,6 +9,7 @@ CPU mirrors of `std430` storage-buffer element structs. Each file mirrors one GL
 | File | Purpose |
 |---|---|
 | `Material.hpp` | 320-byte material palette entry bound at set 0 binding 5; flags, mapping, specular, normal conventions + per-material surface-mapping selector (`normalParams.w`: 0 Triplanar, 1 SDF, 2 Spline), tessellation, roughness/AO, layer kind, displacement, secondary-pattern and Albedo-derived video bump/carving blocks. |
+| `SurfaceWaterGpu.hpp` | Sparse world-space surface-water / GPU-rain SSBO records: 160 B `SurfaceWaterParams` (10 vec4: grid/dims/weather/physics/wetness/visual/simTime/offsets/wind/rates), 16 B `SurfaceWaterTile`, 48 B `SurfaceWaterCell`, 32 B `RainParticle` and 8 B `SurfaceWaterImpact`; word layout pinned by static_asserts against `shaders/includes/weather/SurfaceWaterCommon.glsl`. |
 | `WaterParams.hpp` | 42 x `vec4` (672 B) water element per layer: optical params, blur, waves, caustics, absorption, refraction, shore zones, region colours and music-reactive audio. |
 | `GroupMixerGpu.hpp` | 96-byte mixer record shared by both levels: noise layer/scale/offset, blend intensity/contrast/width/octaves, height gate/persistence, enabled/noiseType/blendMode flags, Voronoi cell params and bump blend region. |
 | `MaterialVariationGpu.hpp` | 16-byte `{materialIndex, weight, bias, flags}` variation record embedded in `MaterialGroupGpu`. |

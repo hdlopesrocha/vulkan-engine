@@ -21,6 +21,8 @@ Fullscreen sky pass with procedural gradient/grid modes, clouds, atmosphere, the
 - `void setCloudSettings(CloudSettings* clouds)` — attaches cloud settings (shared sky UBO); forwarded to `SkySphere` when it exists.
 - `void setAtmosphereSettings(AtmosphereSettings* atmosphere)` — attaches depth/height fog and scattering settings; the atmosphere block shares the sky UBO.
 - `void setSnowSettings(weather::SnowSettings* snow)` — attaches the dynamic ground-snow block; shares the sky UBO (no extra binding).
+- `void setWeatherEffects(const weather::PrecipitationSettings* precip, const weather::LightningRuntime* lightning)` — attaches live thunderstorm/rain/lightning blocks packed into the SkyUniform tail.
+- `void setSurfaceWaterParams(const glm::vec4& grid, const glm::vec4& layout, const glm::vec4& visual, const glm::vec4& weather)` — attaches controller surface-water uniforms (grid/layout/visual/weather).
 - `void setDustSettings(weather::DustSettings* dust)` — attaches the procedural ground flying-dust block; shares the sky UBO (no extra binding); stored as `pendingDust` until `SkySphere` exists, then forwarded.
 - `void setCloudTime(float t)` — sets the cloud animation clock.
 - `void setCloudWindDrift(const glm::vec2& drift)` — sets the host-integrated cloud wind drift in world metres.

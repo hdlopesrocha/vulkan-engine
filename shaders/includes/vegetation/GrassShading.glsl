@@ -20,6 +20,7 @@ const float kGrassTransl   = 0.25;
 // without pulling in perlin/windParams).
 #include "NormalTilt.glsl"
 #include "../weather/Foliage.glsl"
+#include "../weather/Lightning.glsl"
 
 // Per-tuft albedo variation. Blades call it with the fragment world pos,
 // impostors with the depth-reconstructed blade pos: same 3 m cells, same
@@ -81,6 +82,8 @@ vec3 grassShade(vec3 albedo, vec3 N, vec3 L, vec3 worldPos, bool shadowPass) {
         result += albedo * moonRad * (moonNdotL + moonTransl) * moonLit;
         result += moonRad * pow(moonNdotH, kGrassShine) * kGrassSpecular * moonLit;
     }
+    // Lightning flash (zero cost when no strike is active).
+    result += lightningSurfaceLighting(N, V, albedo, kGrassShine);
     return result;
 }
 

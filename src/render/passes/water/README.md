@@ -41,3 +41,5 @@ its shading runs in `RaymarchShadeBody.glsl` next to the solid branch:
 Per-layer parameters live in the `WaterParams` SSBO (set 0 binding 7); the
 shared `WaterRenderUBO` (binding 10) carries time and the global lobe gates.
 The droplets above are an independent particle effect drawn over this surface.
+
+Rain-driven ripples and lightning specular/reflection on existing water layers are implemented in `shaders/includes/octree/RaymarchShadeBody.glsl` and `RaymarchWaterReflection.glsl` using `waterLayerRainRipple()` / `lightningWaterSpecular()` / `lightningSkyRadiance()` from `shaders/includes/weather/SurfaceWater.glsl` and `Lightning.glsl`.

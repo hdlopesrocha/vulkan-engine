@@ -13,7 +13,7 @@ namespace app {
 // stall attribution dump. MyApp only marks intervals and reads Times.
 class GpuProfiler {
 public:
-    static constexpr uint32_t kQueryCount = 32;
+    static constexpr uint32_t kQueryCount = 40;
     static constexpr uint32_t kFramesInFlight = 3;
 
     struct Times {
@@ -50,6 +50,15 @@ public:
         float octreeSolidShade = 0.0f;
         float octreeWaterShade = 0.0f;
         float octreeMarch = 0.0f;
+        // Sparse surface-water / GPU-rain compute passes (slots 32/33 ground
+        // bake, 34/35 rain advect+collide, 36/37 accumulate, 38/39
+        // redistribute). Recorded in the solid command buffer before shading;
+        // surfaceWaterTotal is part of gpuTotal().
+        float surfaceWaterGround = 0.0f;
+        float surfaceWaterRain = 0.0f;
+        float surfaceWaterAccumulate = 0.0f;
+        float surfaceWaterRedistribute = 0.0f;
+        float surfaceWaterTotal = 0.0f;
         float cpuUpdate = 0.0f;
         float cpuRecord = 0.0f;
         // T6 cpu_record sub-timers: main-thread buckets inside cpuRecord
@@ -66,7 +75,8 @@ public:
             // cards/impostors are inside solidDraw and are deliberately not
             // added here; traversal is outside the solid CB and is.
             return octreeTraversal + sky + solidDraw + vegetation + sdf +
-                   postProcess + imgui + cull + brush + video;
+                   postProcess + imgui + cull + brush + video +
+                   surfaceWaterTotal;
         }
     };
 

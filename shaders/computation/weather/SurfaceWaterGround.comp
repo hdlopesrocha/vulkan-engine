@@ -1,0 +1,146 @@
+#version 450
+#extension GL_EXT_scalar_block_layout : enable
+
+// On-demand terrain ground sampling for the sparse surface-water tile pool.
+// Each invocation handles one cell in the toroidal pool: only cells whose
+// surface-water tile tag differs from their tile header generation are
+// rebaked. The SDF query uses the exact same flattened octree table and
+// helpers (bindings 4..9) as GPU raindrop collision (WorldSdf.glsl).
+#define SURFACE_WATER_COMPUTE 1
+#include "../../includes/weather/SurfaceWaterCommon.glsl"
+#include "../../includes/physics/WorldSdf.glsl"
+
+layout(local_size_x = 64) in;
+
+// Vertical SDF surface search. Marches down from the region top and bisects
+// the first positive->negative crossing; falls back to y = 0 when the uploaded
+// region carries no finite SDF data at this column.
+float swFindGroundY(float x, float z, float topY, float botY, out float outCellSize) {
+    outCellSize = 1.0;
+    if (topY <= botY) { outCellSize = 1.0; return 0.0; }
+    float yTop = topY;
+    float dTop = sdfAt(vec3(x, yTop, z), outCellSize);
+    if (dTop == SDF_NO_DATA) {
+        // Probe a few heights to find the SDF data band; no data at all -> 0.
+        bool found = false;
+        yTop = 0.0;
+        for (int i = 0; i < 8; ++i) {
+            float py = mix(botY, topY, (float(i) + 0.5) / 8.0);
+            float d = sdfAt(vec3(x, py, z), outCellSize);
+            if (d != SDF_NO_DATA) { yTop = py; dTop = d; found = true; break; }
+        }
+        if (!found) return 0.0;
+    }
+    if (dTop <= 0.0) {
+        // Inside solid at the probe height: still search downward if possible.
+        return yTop;
+    }
+    const int STEPS = 96;
+    float prevY = yTop;
+    float prevD = dTop;
+    float lowY = yTop;
+    float highY = botY;
+    bool hit = false;
+    for (int i = 1; i <= STEPS; ++i) {
+        float t = float(i) / float(STEPS);
+        float y = mix(yTop, botY, t);
+        float d = sdfAt(vec3(x, y, z), outCellSize);
+        if (d == SDF_NO_DATA) {
+            prevY = y;
+            prevD = d;
+            continue;
+        }
+        if (d <= 0.0) {
+            lowY = prevY;
+            highY = y;
+            hit = true;
+            break;
+        }
+        prevY = y;
+        prevD = d;
+    }
+    if (!hit) {
+        // No crossing inside the region: use the lowest probed surface value
+        // if it is close to the isosurface, otherwise fall back to y = 0.
+        float dLow = sdfAt(vec3(x, botY, z), outCellSize);
+        if (dLow != SDF_NO_DATA && dLow <= 0.05) return botY;
+        return 0.0;
+    }
+    // Bisect between the positive sample and the negative sample.
+    for (int i = 0; i < 8; ++i) {
+        float midY = 0.5 * (lowY + highY);
+        float d = sdfAt(vec3(x, midY, z), outCellSize);
+        if (d == SDF_NO_DATA) break;
+        if (d > 0.0) lowY = midY;
+        else highY = midY;
+    }
+    return 0.5 * (lowY + highY);
+}
+
+void main() {
+    uint gi = gl_GlobalInvocationID.x;
+    int tileCells = swTileCells();
+    uint cellsPerTile = uint(tileCells * tileCells);
+    uint totalCells = uint(swPoolTilesX() * swPoolTilesZ()) * cellsPerTile;
+    if (gi >= totalCells || swEnabledGate() < 0.5) return;
+
+    uint slot = gi / cellsPerTile;
+    uint local = gi - slot * cellsPerTile;
+    ivec2 lc = ivec2(int(local % uint(tileCells)), int(local / uint(tileCells)));
+    uint hb = swTileHeaderBase(slot);
+    int tcX = swI(hb);
+    int tcY = swI(hb + 1u);
+    uint generation = swWords[hb + 2u];
+    uint flags = swWords[hb + 3u];
+    if (generation == 0u) return;
+
+    uint base = swCellBaseWord(gi);
+    if (base + 11u >= uint(swWords.length())) return;
+    float oldTag = swF(base + 11u);
+    if (oldTag == float(generation)) return; // cell already baked for this tile state
+
+    vec4 grid = swParamGrid();
+    float cellSize = max(grid.z, 0.01f);
+    float worldX = (float(tcX * tileCells + lc.x) + 0.5) * cellSize;
+    float worldZ = (float(tcY * tileCells + lc.y) + 0.5) * cellSize;
+    float sdfCell = 1.0;
+    float groundY = swFindGroundY(worldX, worldZ, swRegionMaxY(), swRegionMinY(), sdfCell);
+    vec3 n = sdfGradient(vec3(worldX, groundY + max(0.06f, 0.05f * sdfCell), worldZ), sdfCell);
+    n = normalize(n);
+    if (!(n.y > 0.001f)) n = normalize(n + vec3(0.0f, 0.25f, 0.0f));
+    float slopeSin = sqrt(clamp(1.0f - n.y * n.y, 0.0f, 1.0f));
+
+    // Material permeability proxy from the leaf brush/material slot.
+    float materialProxy = 0.75f;
+    uint leaf = 0u;
+    if (sdfNodeAt(vec3(worldX, groundY + 0.15f, worldZ), leaf)) {
+        int brush = meta[leaf].z;
+        materialProxy = 0.45f + 0.55f * (float((brush * 37 + 11) & 7) / 7.0f);
+    }
+
+    vec4 oldGround = swVec4(base);
+    vec4 oldDyn = swVec4(base + 4u);
+    bool preserve = (flags & 1u) != 0u && oldTag != 0.0f;
+    float depth = 0.0f, wetness = 0.0f, ripple = 0.0f, phase = 0.0f;
+    if (preserve) {
+        // Terrain edits preserve dynamic water; if the new ground rises above
+        // the old water surface, clamp the depth to the remaining water column.
+        float oldWaterY = oldGround.x + oldDyn.x;
+        depth = max(0.0f, oldWaterY - groundY);
+        wetness = oldDyn.y;
+        ripple = oldDyn.z;
+        phase = oldDyn.w;
+    }
+    swSetF(base, groundY);
+    swSetF(base + 1u, n.x);
+    swSetF(base + 2u, n.y);
+    swSetF(base + 3u, n.z);
+    swSetF(base + 4u, depth);
+    swSetF(base + 5u, wetness);
+    swSetF(base + 6u, ripple);
+    swSetF(base + 7u, phase);
+    swSetF(base + 8u, 0.0f);
+    swSetF(base + 9u, slopeSin);
+    swSetF(base + 10u, materialProxy);
+    swSetF(base + 11u, float(generation));
+}

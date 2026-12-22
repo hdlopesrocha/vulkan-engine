@@ -190,6 +190,12 @@ void SkyRenderer::init(VulkanApp* app, SkySettings &settings, VkDescriptorSet de
         if (pendingAtmosphere) skySphere->setAtmosphereSettings(pendingAtmosphere);
         if (pendingSnow) skySphere->setSnowSettings(pendingSnow);
         if (pendingDust) skySphere->setDustSettings(pendingDust);
+        if (pendingPrecipitation || pendingLightning)
+            skySphere->setWeatherEffects(pendingPrecipitation, pendingLightning);
+        skySphere->setSurfaceWaterParams(pendingSurfaceWaterGrid,
+                                         pendingSurfaceWaterLayout,
+                                         pendingSurfaceWaterVisual,
+                                         pendingSurfaceWaterWeather);
         skySphere->setCloudTime(pendingCloudTime);
         skySphere->setCloudWindDrift(pendingCloudWindDrift);
         skySphere->setDustWindDrift(pendingDustWindDrift);
@@ -225,6 +231,25 @@ void SkyRenderer::setDustSettings(weather::DustSettings* dust) {
 void SkyRenderer::setDustWindDrift(const glm::vec2& drift) {
     pendingDustWindDrift = drift;
     if (skySphere) skySphere->setDustWindDrift(drift);
+}
+
+void SkyRenderer::setWeatherEffects(const weather::PrecipitationSettings* precip,
+                                    const weather::LightningRuntime* lightning) {
+    pendingPrecipitation = precip;
+    pendingLightning = lightning;
+    if (skySphere) skySphere->setWeatherEffects(precip, lightning);
+}
+
+void SkyRenderer::setSurfaceWaterParams(const glm::vec4& grid,
+                                        const glm::vec4& layout,
+                                        const glm::vec4& visual,
+                                        const glm::vec4& weather) {
+    pendingSurfaceWaterGrid = grid;
+    pendingSurfaceWaterLayout = layout;
+    pendingSurfaceWaterVisual = visual;
+    pendingSurfaceWaterWeather = weather;
+    if (skySphere)
+        skySphere->setSurfaceWaterParams(grid, layout, visual, weather);
 }
 
 void SkyRenderer::setCloudTime(float t) {

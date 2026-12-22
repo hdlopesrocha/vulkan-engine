@@ -18,3 +18,5 @@ Compute-pass index: the per-subsystem compute interfaces under `indirect/`, `oct
 ## Contracts
 
 - Subfolder contracts live in each subfolder API above. Shared byte layouts: [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md); include mirroring rule: [`../../AGENTS.md`](../../AGENTS.md). Folder overview: [`README.md`](README.md).
+
+- `weather/SurfaceWaterGround.comp`, `weather/RainParticles.comp`, `weather/SurfaceWaterAccumulate.comp`, `weather/SurfaceWaterRedistribute.comp` — surface-water/GPU-rain compute passes (see `weather/API.md`).

@@ -43,3 +43,5 @@ None declared in this folder.
 - `DropletRenderer::draw()` requires an active solid rendering scope after solid geometry, with depth test on and depth write off; set 0 is the shared scene set, set 1 is owned by this renderer (binding 0 droplet state SSBO, binding 1 sky/environment texture), push constant `vec4(particleCount, radiusScale, ior, debugMode)`.
 - The droplet simulation is independent of this pass; `draw()` only presents the state buffer and never advances it.
 - See [`README.md`](README.md), [`../solid/API.md`](../solid/API.md), [`../../ssbo/WaterParams.hpp`](../../ssbo/WaterParams.hpp) and [`../../../docs/specs/water_droplets.md`](../../../docs/specs/water_droplets.md).
+
+Rain-driven ripples and lightning specular/reflection on existing water layers are implemented in `shaders/includes/octree/RaymarchShadeBody.glsl` and `RaymarchWaterReflection.glsl` using `waterLayerRainRipple()` / `lightningWaterSpecular()` / `lightningSkyRadiance()` from `shaders/includes/weather/SurfaceWater.glsl` and `Lightning.glsl`.

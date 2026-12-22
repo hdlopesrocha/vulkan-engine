@@ -24,3 +24,5 @@ Compute shader passes. Each subfolder mirrors the C++ system that dispatches it,
 - Dispatches are recorded on the application's compute queue and pools, not the graphics queue; the consumer renderer or service is named in each row.
 - The octree passes are bit-exactness-sensitive ports of CPU code; see [`docs/handbook/chapters/geometry/09-octree-and-meshing.tex`](../../docs/handbook/chapters/geometry/09-octree-and-meshing.tex).
 - Passes that produce frame data (indirect, wind, vegetation) keep persistent device-local state instead of per-frame copies; their buffer layouts are declared in [`../includes/`](../includes/) and [`../ubo/`](../ubo/).
+
+`weather/` also contains the four surface-water/GPU-rain compute shaders listed in [`weather/README.md`](weather/README.md).

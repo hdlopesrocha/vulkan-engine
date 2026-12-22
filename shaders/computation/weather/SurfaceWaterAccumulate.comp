@@ -1,0 +1,105 @@
+#version 450
+#extension GL_EXT_scalar_block_layout : enable
+
+// Resolves aggregated raindrop impacts + direct rainfall, updates the
+// independent wetness film and applies explicit evaporation/drainage. Reads
+// the stable cell state and writes the intermediate state to scratch.
+#define SURFACE_WATER_COMPUTE 1
+#include "../../includes/weather/SurfaceWaterCommon.glsl"
+
+layout(local_size_x = 64) in;
+
+void main() {
+    uint gi = gl_GlobalInvocationID.x;
+    int tileCells = swTileCells();
+    uint cellsPerTile = uint(tileCells * tileCells);
+    uint totalCells = uint(swPoolTilesX() * swPoolTilesZ()) * cellsPerTile;
+    if (gi >= totalCells || swEnabledGate() < 0.5 || gi >= swCellCount()) return;
+
+    uint slot = gi / cellsPerTile;
+    uint local = gi - slot * cellsPerTile;
+    ivec2 lc = ivec2(int(local % uint(tileCells)), int(local / uint(tileCells)));
+    uint hb = swTileHeaderBase(slot);
+    uint generation = swWords[hb + 2u];
+    if (generation == 0u) return;
+    uint base = swCellBaseWord(gi);
+    if (base + 11u >= uint(swWords.length())) return;
+    if (swF(base + 11u) != float(generation)) return;
+
+    vec4 grid = swParamGrid();
+    vec4 weather = swParamWeather();
+    vec4 physics = swParamPhysics();
+    vec4 wet = swParamWetness();
+    vec4 visual = swParamVisual();
+    vec4 sim = swParamSimTime();
+    vec4 rates = swParamRates();
+    float dt = clamp(sim.y, 0.0, 1.0 / 20.0);
+
+    float rain = clamp(weather.x, 0.0, 4.0);
+    float retention = clamp(physics.x, 0.02, 1.0);
+    float drainage = clamp(physics.w, 0.0, 1.0);
+    float wetnessResponse = max(wet.x, 0.0);
+    float wetnessDrying = max(wet.y, 0.0);
+    float wetnessCapacity = clamp(wet.z, 0.05, 1.0);
+    float maxDepth = max(visual.w, 0.001);
+    float accumulationRate = max(rates.x, 0.0);
+    float evaporationRate = max(rates.y, 0.0);
+    float windExposure = clamp(rates.z, 0.0, 4.0);
+
+    vec4 ground = swVec4(base);
+    vec4 dyn = swVec4(base + 4u);
+    vec4 extra = swVec4(base + 8u);
+    float slope = clamp(extra.y, 0.0, 1.0);
+    float materialProxy = clamp(extra.z, 0.2, 1.0);
+    float eRain = mix(1.0, 0.35, slope);
+    float retentionCap = exp(-2.5 * slope / max(retention, 0.05)) * materialProxy;
+
+    // Aggregated impact contribution (depth-equivalent) and ripple energy.
+    uint impactCount = 0u;
+    float impactEnergy = 0.0;
+    if (gi < uint(swImpacts.length())) {
+        uvec2 imp = swImpacts[gi];
+        impactCount = imp.x;
+        impactEnergy = float(imp.y) * 1.0e-5 * max(accumulationRate, 0.1);
+    }
+
+    float depth = dyn.x;
+    float wetness = dyn.y;
+    float ripple = dyn.z;
+    float phase = dyn.w;
+
+    float qRain = accumulationRate * rain * 8.0e-4;
+    depth += dt * qRain * eRain * materialProxy;
+    depth += impactEnergy;
+    // Wetness film integrates independently of standing depth.
+    wetness += dt * (wetnessResponse * rain * 0.12 * materialProxy * eRain
+                     - wetnessDrying * wetness
+                     - evaporationRate * wetness);
+    wetness = clamp(wetness, 0.0, wetnessCapacity);
+
+    // Explicit losses: evaporation (wind-enhanced) and slope drainage.
+    float evap = evaporationRate * (1.0 + 0.35 * windExposure * clamp(weather.w, 0.0, 1.5));
+    float loss = (evap + drainage * slope) * dt;
+    depth *= exp(-clamp(loss, 0.0, 2.0));
+    if (depth < 1.0e-7) depth = 0.0;
+    depth = clamp(depth, 0.0, maxDepth);
+
+    // Rain/impact ripple energy buildup (phase advanced in Redistribute).
+    float ripplePower = max(visual.y, 0.0);
+    ripple += ripplePower * dt * (float(impactCount) * 0.045 + rain * 0.08);
+    ripple = min(ripple, 3.0);
+
+    // Scratch mirrors the cell layout; ground/extra copied for neighbour reads.
+    swScratch[base] = swWords[base];
+    swScratch[base + 1u] = swWords[base + 1u];
+    swScratch[base + 2u] = swWords[base + 2u];
+    swScratch[base + 3u] = swWords[base + 3u];
+    swScratch[base + 4u] = floatBitsToUint(depth);
+    swScratch[base + 5u] = floatBitsToUint(wetness);
+    swScratch[base + 6u] = floatBitsToUint(ripple);
+    swScratch[base + 7u] = floatBitsToUint(phase);
+    swScratch[base + 8u] = swWords[base + 8u];
+    swScratch[base + 9u] = swWords[base + 9u];
+    swScratch[base + 10u] = swWords[base + 10u];
+    swScratch[base + 11u] = swWords[base + 11u];
+}

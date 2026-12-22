@@ -1,0 +1,153 @@
+#version 450
+#extension GL_EXT_scalar_block_layout : enable
+
+// GPU raindrop simulation: deterministic respawn inside the active
+// surface-water window, semi-implicit advection with gravity + shared wind
+// field (binding 27) + manual wind bias/turbulence, substepped SDF collision
+// (bindings 4..9) and quantised per-cell impact atomic aggregation.
+#define SURFACE_WATER_COMPUTE 1
+#include "../../includes/weather/SurfaceWaterCommon.glsl"
+#include "../../includes/noise/Perlin.glsl"
+#include "../../includes/physics/WorldSdf.glsl"
+#include "../../includes/weather/WindField.glsl"
+
+layout(local_size_x = 64) in;
+
+const float SW_GRAVITY = 9.81;
+const uint SW_IMPACT_QUANTA = 40u;
+
+void swSpawnParticle(uint i, inout uint rng) {
+    vec4 grid = swParamGrid();
+    vec4 dims = swParamDims();
+    vec4 weather = swParamWeather();
+    vec4 wind = swParamWind();
+    float cellSize = max(grid.z, 0.01f);
+    float windowW = dims.x * dims.z * cellSize;
+    float windowD = dims.y * dims.z * cellSize;
+    float rx = swRand(rng);
+    float rz = swRand(rng);
+    float ry = swRand(rng);
+    float rv = swRand(rng);
+    vec3 pos = vec3(grid.x + rx * windowW,
+                    swRegionMaxY() + 6.0 + ry * 36.0,
+                    grid.y + rz * windowD);
+    // Manual precipitation wind direction/strength + shared wind field.
+    vec3 manualDir = vec3(wind.x, 0.0, wind.y) * max(wind.z, 0.0) * 2.2;
+    float time = swParamSimTime().x;
+    vec3 sharedWind = windSVF(pos, time) * (0.35 * max(wind.z, 0.0));
+    float turb = clamp(weather.w, 0.0, 1.5);
+    vec3 jitter = vec3(swRand(rng), swRand(rng), swRand(rng)) * 2.0 - 1.0;
+    vec3 vel = manualDir + sharedWind + jitter * (turb * 2.4);
+    float fall = max(weather.z, 0.5);
+    vel.y = -fall * (0.35 + 0.35 * rv);
+    uint seed = swHash(i * 747796405u + rng + 0x9e3779b9u);
+    if (seed == 0u) seed = 0x1234567u;
+    swRain[i * 2u] = vec4(pos, 0.0);
+    swRain[i * 2u + 1u] = vec4(vel, uintBitsToFloat(seed));
+}
+
+void main() {
+    uint gi = gl_GlobalInvocationID.x;
+    uint activeCount = swActiveRainCount();
+    if (gi >= activeCount || swEnabledGate() < 0.5) return;
+    vec4 weather = swParamWeather();
+    vec4 grid = swParamGrid();
+    vec4 sim = swParamSimTime();
+    float dt = clamp(sim.y, 1.0e-4, 1.0 / 30.0);
+    float time = sim.x;
+    float fall = max(weather.z, 0.5);
+    float cellSize = max(grid.z, 0.01f);
+    float windowW = swParamDims().x * swParamDims().z * cellSize;
+    float windowD = swParamDims().y * swParamDims().z * cellSize;
+
+    uint seedWord = floatBitsToUint(swRain[gi * 2u + 1u].w);
+    vec4 pAge = swRain[gi * 2u];
+    vec4 vSeed = swRain[gi * 2u + 1u];
+    bool needSpawn = (seedWord == 0u) || (pAge.w > 5.0f) ||
+                     (pAge.y < swRegionMinY() - 8.0f) ||
+                     (pAge.x < grid.x - 1.0f) || (pAge.x > grid.x + windowW + 1.0f) ||
+                     (pAge.z < grid.y - 1.0f) || (pAge.z > grid.y + windowD + 1.0f);
+    if (needSpawn) {
+        uint rng = swHash(gi * 2246822519u ^ (uint(sim.x * 977.0) * 3266489917u) ^ uint(sim.z));
+        swSpawnParticle(gi, rng);
+        pAge = swRain[gi * 2u];
+        vSeed = swRain[gi * 2u + 1u];
+        atomicAdd(swStats[0].z, 1u);
+    }
+
+    vec3 pos = pAge.xyz;
+    vec3 vel = vSeed.xyz;
+    float age = pAge.w;
+
+    // Semi-implicit advection with wind + gravity, substepped for collision.
+    float turb = clamp(weather.w, 0.0, 1.5);
+    const int SUBSTEPS = 3;
+    float subDt = dt / float(SUBSTEPS);
+    bool hitSurface = false;
+    vec3 hitPos = pos;
+    float hitCellSize = 1.0;
+    for (int s = 0; s < SUBSTEPS && !hitSurface; ++s) {
+        vec3 windAccel = windSVF(pos, time) * 0.05 * max(swParamWind().z, 0.0);
+        vel += vec3(windAccel.x, -SW_GRAVITY, windAccel.z) * subDt;
+        // Cap fall speed to the configured rain velocity ceiling so the
+        // condition's Fall Speed slider remains authoritative.
+        float maxFall = max(fall * 1.35, 1.0);
+        if (vel.y < -maxFall) vel.y = -maxFall;
+        if (turb > 0.001) {
+            vec3 jitter = vec3(sin(time * 7.3 + float(gi) * 0.37),
+                               sin(time * 3.1 + float(gi) * 0.73),
+                               cos(time * 6.7 + float(gi) * 0.91));
+            vel.xz += jitter.xz * turb * 0.6 * subDt;
+        }
+        vec3 prev = pos;
+        pos += vel * subDt;
+        float cs = 1.0;
+        float d = sdfAt(pos, cs);
+        if (d != SDF_NO_DATA && d <= 0.0) {
+            // Refine the crossing point along the segment (no tunnelling).
+            float lo = 0.0;
+            float hi = 1.0;
+            for (int it = 0; it < 5; ++it) {
+                float mid = 0.5 * (lo + hi);
+                vec3 q = mix(prev, pos, mid);
+                float dm = sdfAt(q, cs);
+                if (dm != SDF_NO_DATA && dm <= 0.0) hi = mid;
+                else lo = mid;
+            }
+            hitPos = mix(prev, pos, hi);
+            hitCellSize = cs;
+            hitSurface = true;
+            break;
+        }
+        age += subDt;
+    }
+
+    if (hitSurface) {
+        // Surface point -> quantised per-cell impact aggregation. No per-impact
+        // geometry: only two integer atomics per cell.
+        ivec2 wc = ivec2(int(floor(hitPos.x / cellSize)),
+                         int(floor(hitPos.z / cellSize)));
+        ivec2 tc, lc;
+        uint slot;
+        if (swTileFromWorldCell(wc, tc, lc, slot)) {
+            uint cellIdx = swCellIndex(slot, lc);
+            uint base = swCellBaseWord(cellIdx);
+            uint hb = swTileHeaderBase(slot);
+            float gen = float(swWords[hb + 2u]);
+            if (base + 11u < uint(swWords.length()) &&
+                swF(base + 11u) == gen &&
+                cellIdx < uint(swImpacts.length())) {
+                atomicAdd(swImpacts[cellIdx].x, 1u);
+                atomicAdd(swImpacts[cellIdx].y, SW_IMPACT_QUANTA);
+                atomicAdd(swStats[0].x, 1u);
+            }
+        }
+        uint rng = swHash(gi * 2654435761u ^ seedWord ^ uint(sim.x * 591.0) ^ uint(sim.z));
+        swSpawnParticle(gi, rng);
+    } else {
+        swRain[gi * 2u] = vec4(pos, age);
+        swRain[gi * 2u + 1u] = vec4(vel, uintBitsToFloat(seedWord));
+    }
+    atomicAdd(swStats[0].y, 1u);
+    atomicMax(swStats[0].w, activeCount);
+}
