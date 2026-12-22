@@ -20,6 +20,7 @@ layout(push_constant) uniform WindDebugPush {
     vec4 emitterPositionRadius;  // offset 32  xyz world center, w halo radius (m)
     vec4 emitterColorIntensity;  // offset 48  rgb colour, w halo strength
     vec4 precipitation;          // offset 64  x rain intensity, y snow intensity, z lightning flash
+    vec4 volumetricParams;       // offset 80  x active, y debug output, zw reserved
 } windPush;
 
 // Final compositing pass: Sky + Solid + Water + Brush
@@ -73,6 +74,9 @@ layout(set = 0, binding = 18) uniform sampler2D fireDepthTex;
 // encoded as (mode + 1) / 32 (0 = no video on this pixel), plus its depth.
 layout(set = 0, binding = 19) uniform sampler2D videoColorTex;
 layout(set = 0, binding = 20) uniform sampler2D videoDepthTex;
+// Shadow-aware volumetric sunlight output (RGB linear in-scatter, A luminance
+// transmittance; debug views write their diagnostic colour into RGB).
+layout(set = 0, binding = 22) uniform sampler2D volumetricTex;
 
 // ── Atmosphere ──────────────────────────────────────────────────────────────
 // The canonical sky/cloud/atmosphere block, bound a second time here (same
@@ -661,7 +665,20 @@ void main() {
         (transportFlags & RM_MEDIUM_ADAPTIVE_FLAG) != 0u;
     float mediumUsedSteps = 0.0;
     float mediumTransmittance = 1.0;
-    if (sky.atmosphereEnabled != 0u) {
+    const bool volumetricActive = windPush.volumetricParams.x > 0.5;
+    if (volumetricActive) {
+        // Shadow-aware volumetric pass: its in-scatter already includes the
+        // atmosphere ambient/fog terms and scene/cloud-shadowed sunlight, so
+        // it replaces the analytic step 8 (no double-counted fog). Its
+        // transmittance attenuates the composed scene colour.
+        vec4 vol = texture(volumetricTex, uv);
+        if (windPush.volumetricParams.y > 0.5) {
+            outColor = vec4(max(vol.rgb, vec3(0.0)), 1.0);
+            return;
+        }
+        finalColor = finalColor * clamp(vol.a, 0.0, 1.0) +
+                     max(vol.rgb, vec3(0.0));
+    } else if (sky.atmosphereEnabled != 0u) {
         float atmDepth = min(obstacleDepth, waterSurfaceDepth);
         if (brushPresent) atmDepth = min(atmDepth, brushDepth);
         if (atmDepth < 1.0) {
