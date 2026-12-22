@@ -7108,7 +7108,20 @@ public:
             // keyboard always, gamepad and Wiimote when connected.
             {
                 std::string status;
-                status.reserve(192);
+                status.reserve(224);
+                // Framerate (ms) sits at the left of the right-aligned
+                // controller status block, immediately before the CAM/BRU
+                // context readouts.
+                const float topBarFps = profiler_.times().fps;
+                char fpsText[64];
+                if (std::isfinite(topBarFps) && topBarFps > 0.0f) {
+                    std::snprintf(fpsText, sizeof(fpsText), "%.1f FPS  |  %.2f ms",
+                                  static_cast<double>(topBarFps),
+                                  static_cast<double>(1000.0f / topBarFps));
+                } else {
+                    std::snprintf(fpsText, sizeof(fpsText), "-- FPS  |  -- ms");
+                }
+                status = fpsText;
                 auto appendController = [&status](const char* name,
                                                   const ControllerContext& ctx) {
                     if (!status.empty()) status += "  |  ";

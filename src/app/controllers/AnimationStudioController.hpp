@@ -217,6 +217,7 @@ private:
     void launchStage2Encode(const RenderSettings& settings,
                             const std::vector<std::string>& files,
                             double timelineStartSeconds);
+    void writeMp4ExportStats(const std::string& videoPath);
     std::vector<std::string> collectSequenceFiles(const RenderManifest& manifest,
                                                   int startFrame, int endFrame,
                                                   std::string* error) const;

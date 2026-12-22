@@ -10,6 +10,8 @@
 #include "src/world/scenes/components/LisbonTerrain.hpp"
 #include "src/core/expr/ExpressionValue.hpp"
 #include "src/world/scenes/program/SceneProgram.hpp"
+#include "src/world/landmarks/document/ModelDocument.hpp"
+#include "src/world/landmarks/document/ModelDocumentLibrary.hpp"
 #include "src/core/math/GradientPerlinSurface.hpp"
 
 #include "src/core/math/geometry/Transformation.hpp"
@@ -26,6 +28,51 @@
 #include "src/geometry/octree/compression/gpu_types/SdfCompressedSceneGpuPacker.hpp"
 
 namespace {
+std::vector<SceneProgram> sceneDocumentPrograms(const SceneDocument* document) {
+    std::vector<SceneProgram> programs;
+    if (!document) return programs;
+    if (const geojson::Value* programNode = document->configObject("program")) {
+        SceneProgram program = SceneProgram::parse(*programNode);
+        if (program.valid()) programs.push_back(std::move(program));
+        return programs;
+    }
+    if (!document->configBool("modelPrograms", false)) return programs;
+    const geojson::Value* models = document->configMember("models");
+    if (!models || !models->isArray()) return programs;
+    for (const geojson::Value& entry : models->array) {
+        if (!entry.isObject()) continue;
+        std::string file;
+        std::string modelType;
+        documentJsonReadString(entry, "file", file);
+        documentJsonReadString(entry, "model", modelType);
+        ModelDocument model;
+        std::string error;
+        bool loaded = false;
+        if (!file.empty()) {
+            const std::string resolved =
+                ModelDocumentLibrary::resolveDocumentPath(file);
+            loaded = model.loadFromFile(resolved, &error);
+        } else if (!modelType.empty()) {
+            ModelDocumentLibrary library;
+            if (library.loadBuiltins()) {
+                if (const ModelDocument* found = library.findByType(modelType)) {
+                    model = *found;
+                    loaded = true;
+                }
+            }
+        }
+        if (!loaded) {
+            std::cerr << "[MyApp] model program '" << file << "' load failed: "
+                      << error << "\n";
+            continue;
+        }
+        if (!model.hasProgram()) continue;
+        SceneProgram program = SceneProgram::parse(model.program);
+        if (program.valid()) programs.push_back(std::move(program));
+    }
+    return programs;
+}
+
 uint64_t hashLabStudio(const LabStudioSettings& s) {
     uint64_t h = 1469598103934665603ull;
     auto mixBytes = [&](const void* data, size_t n) {
@@ -2850,17 +2897,14 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
             proceduralMaterials_->ensureAllGroupMaterials(true);
         }
         if (type && type->document) {
-            // Data-driven scenes declare the source bases their program uses;
-            // warm them before the content build so live procedural shading
-            // resolves every role on frame 0.
-            if (const geojson::Value* programNode =
-                    type->document->configObject("program")) {
-                SceneProgram program = SceneProgram::parse(*programNode);
-                if (program.valid()) {
-                    for (int base : program.proceduralMaterialBases()) {
-                        proceduralMaterials_->ensureBase(
-                            static_cast<uint32_t>(base), true);
-                    }
+            // Data-driven scenes declare the source bases their program (or
+            // referenced model programs) use; warm them before the content
+            // build so live procedural shading resolves every role on frame 0.
+            for (const SceneProgram& program :
+                 sceneDocumentPrograms(type->document.get())) {
+                for (int base : program.proceduralMaterialBases()) {
+                    proceduralMaterials_->ensureBase(
+                        static_cast<uint32_t>(base), true);
                 }
             }
         }
@@ -4671,10 +4715,8 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     // Data-driven scene programs can author presentation/render gates in
     // `graphicsPolicy`. Apply them after the headless preset and keep explicit
     // headless env overrides authoritative.
-    if (const auto& document = tab.document();
-        document && document->configObject("program")) {
-        const SceneProgram program =
-            SceneProgram::parse(*document->configObject("program"));
+    if (const auto& document = tab.document(); document) {
+        for (const SceneProgram& program : sceneDocumentPrograms(document.get())) {
         if (program.valid() && program.graphicsPolicyValue().isRecord()) {
             const ExpressionValue policy = program.graphicsPolicyValue();
             auto boolPolicy = [&](const char* key, bool fallback) {
@@ -4729,6 +4771,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
                         settings.grassMode = Settings::GrassMode::None;
                 }
             }
+        }
         }
     }
     // Scene-document startup policy (for example SDF Materials defaults live

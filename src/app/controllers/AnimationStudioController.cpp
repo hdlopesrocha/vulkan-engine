@@ -1,4 +1,8 @@
 #include "src/app/controllers/AnimationStudioController.hpp"
+#include "src/core/io/JsonWriter.hpp"
+#include "src/render/gpu/core/MemoryHeapBudget.hpp"
+#include "src/world/scenes/SceneStatistics.hpp"
+
 #include "src/core/settings/document/SettingsDocument.hpp"
 #include "src/core/settings/document/SettingsDocumentKind.hpp"
 
@@ -656,6 +660,10 @@ void AnimationStudioController::pollBackgroundJobs() {
         if (ok) {
             statusMessage_ = "MP4 encoding complete";
             std::cout << "[AnimationStudio] MP4 encoding complete\n";
+            const std::string statsVideoPath = !lastVideoPath_.empty()
+                ? lastVideoPath_
+                : resolvePath(lastOutputDirectory_, activePlan_.settings.videoPath);
+            writeMp4ExportStats(statsVideoPath);
             if (!activePlan_.settings.keepImageSequence &&
                 activePlan_.settings.outputMode == OutputMode::Mp4 &&
                 !activePlan_.settings.streamingEncode) {
@@ -3165,6 +3173,129 @@ void AnimationStudioController::failRender(const std::string& error) {
     renderCancelRequested_ = false;
     batchRenderActive_ = false;
     batchSequenceQueue_.clear();
+}
+
+void AnimationStudioController::writeMp4ExportStats(const std::string& videoPath) {
+    if (videoPath.empty()) return;
+    const auto now = std::chrono::steady_clock::now();
+    const double totalSeconds = std::chrono::duration<double>(
+        now - renderStartTime_).count();
+    const double encodeSeconds = encodeStartTime_.time_since_epoch().count() != 0
+        ? std::chrono::duration<double>(now - encodeStartTime_).count()
+        : 0.0;
+    const double renderSeconds =
+        encodeStartTime_.time_since_epoch().count() != 0
+            ? std::chrono::duration<double>(encodeStartTime_ - renderStartTime_).count()
+            : totalSeconds;
+    const int frames = activePlan_.totalFrames;
+    const double meanFrameMs =
+        frames > 0 ? renderSeconds * 1000.0 / static_cast<double>(frames) : 0.0;
+    const double renderFps =
+        renderSeconds > 1.0e-9 && frames > 0
+            ? static_cast<double>(frames) / renderSeconds : 0.0;
+
+    SceneStatistics sceneStats;
+    if (app_ && app_->world) {
+        sceneStats = SceneStatistics::collect(app_->world->activeScene());
+        uint64_t usage = 0;
+        uint64_t budget = 0;
+        for (const MemoryHeapBudget& heap : app_->getMemoryBudgets()) {
+            usage += heap.usage;
+            budget += heap.budget;
+        }
+        sceneStats.setGpuMemory(usage, budget);
+    }
+    if (sceneStats.valid) {
+        // sceneType comes from the project recipe when available.
+        sceneStats.sceneType = project_.sceneRecipe.sceneType;
+    }
+
+    const std::string sequenceName =
+        (activePlan_.sequenceIndex >= 0 &&
+         activePlan_.sequenceIndex < static_cast<int>(project_.sequences.size()))
+            ? project_.sequences[static_cast<size_t>(activePlan_.sequenceIndex)].name
+            : project_.activeSequence().name;
+
+    std::filesystem::path statsPath(videoPath);
+    statsPath.replace_extension(".json");
+
+    JsonWriter w;
+    w.beginObject();
+    w.key("format"); w.string("vulkan-mp4-stats");
+    w.key("version"); w.integer(1);
+    w.key("project"); w.string(project_.name);
+    w.key("sequence"); w.string(sequenceName);
+    w.key("sceneType"); w.string(project_.sceneRecipe.sceneType);
+    w.key("scenePath"); w.string(project_.scenePath);
+    w.key("video");
+    w.beginObject();
+    w.key("path"); w.string(videoPath);
+    w.key("codec"); w.string(videoCodecName(activePlan_.settings.videoCodec));
+    w.key("width"); w.integer(activePlan_.settings.width);
+    w.key("height"); w.integer(activePlan_.settings.height);
+    w.key("frameRate"); w.number(project_.frameRate());
+    w.key("qualityPreset");
+    w.string(renderQualityPresetName(activePlan_.settings.qualityPreset));
+    w.endObject();
+    w.key("render");
+    w.beginObject();
+    w.key("renderSeconds"); w.number(renderSeconds);
+    w.key("encodeSeconds"); w.number(encodeSeconds);
+    w.key("totalSeconds"); w.number(totalSeconds);
+    w.key("frameCount"); w.integer(frames);
+    w.key("encodedFrames"); w.integer(static_cast<long long>(lastEncodedFrames_));
+    w.key("meanFrameTimeMs"); w.number(meanFrameMs);
+    w.key("renderFps"); w.number(renderFps);
+    w.endObject();
+    w.key("memory");
+    w.beginObject();
+    w.key("processMemoryBytes"); w.integer(static_cast<long long>(sceneStats.processMemoryBytes));
+    w.key("processMemoryMiB");
+    w.number(static_cast<double>(sceneStats.processMemoryBytes) / (1024.0 * 1024.0));
+    w.key("gpuMemoryUsageBytes"); w.integer(static_cast<long long>(sceneStats.gpuMemoryUsageBytes));
+    w.key("gpuMemoryBudgetBytes"); w.integer(static_cast<long long>(sceneStats.gpuMemoryBudgetBytes));
+    w.key("octreeMemoryBytes"); w.integer(static_cast<long long>(sceneStats.octreeMemoryBytes));
+    w.key("impostorMemoryBytes"); w.integer(static_cast<long long>(sceneStats.impostorMemoryBytes));
+    w.key("foliageMemoryBytes"); w.integer(static_cast<long long>(sceneStats.foliageMemoryBytes));
+    w.endObject();
+    w.key("octree");
+    w.beginObject();
+    w.key("totalNodes"); w.integer(static_cast<long long>(sceneStats.octreeNodes));
+    w.key("totalMemoryBytes"); w.integer(static_cast<long long>(sceneStats.octreeMemoryBytes));
+    w.key("layers");
+    w.beginArray();
+    for (const SceneLayerStatistics& layer : sceneStats.layers) {
+        w.beginObject();
+        w.key("id"); w.integer(layer.id);
+        w.key("name"); w.string(layer.name);
+        w.key("renderer"); w.string(layer.renderer);
+        w.key("enabled"); w.boolean(layer.enabled);
+        w.key("hasOctree"); w.boolean(layer.hasOctree);
+        w.key("nodes"); w.integer(static_cast<long long>(layer.octreeNodes));
+        w.key("memoryBytes"); w.integer(static_cast<long long>(layer.octreeMemoryBytes));
+        w.key("impostorInstances"); w.integer(static_cast<long long>(layer.impostorInstances));
+        w.key("impostorMemoryBytes"); w.integer(static_cast<long long>(layer.impostorMemoryBytes));
+        w.key("foliageTransforms"); w.integer(static_cast<long long>(layer.foliageTransforms));
+        w.key("foliageCards"); w.integer(static_cast<long long>(layer.foliageCards));
+        w.key("foliageMemoryBytes"); w.integer(static_cast<long long>(layer.foliageMemoryBytes));
+        w.endObject();
+    }
+    w.endArray();
+    w.endObject();
+    w.endObject();
+
+    std::error_code ec;
+    if (statsPath.has_parent_path())
+        std::filesystem::create_directories(statsPath.parent_path(), ec);
+    std::ofstream out(statsPath, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        std::cerr << "[AnimationStudio] cannot write stats JSON: "
+                  << statsPath.string() << "\n";
+        return;
+    }
+    out << w.str() << "\n";
+    std::cout << "[AnimationStudio] wrote MP4 stats JSON: "
+              << statsPath.string() << "\n";
 }
 
 void AnimationStudioController::launchStage2Encode(const RenderSettings& settings,
