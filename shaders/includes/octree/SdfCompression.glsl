@@ -805,6 +805,87 @@ float scEvaluateInstance(uint instanceId, vec3 world) {
     return scEvaluateInstanceAtLod(instanceId, world, -1);
 }
 
+// Evaluate adjacent template LOD levels N and N+1 and blend them. The blend
+// weight is conservative: both levels are sampled only when both are valid and
+// the weight is strictly between 0 and 1; otherwise the single selected level
+// is evaluated. `scLerpSdf` keeps infinity handling consistent with the rest of
+// the template evaluators.
+float scEvaluateTemplateAtLodBlend(uint templateId, vec3 local,
+                                   int coarseLevel, int fineLevel,
+                                   float coarseWeight) {
+    if (coarseLevel == fineLevel || coarseWeight <= 1.0e-5) {
+        return scEvaluateTemplateAtLod(templateId, local,
+                                       coarseLevel == fineLevel ? fineLevel
+                                                                : fineLevel);
+    }
+    if (coarseWeight >= 1.0 - 1.0e-5)
+        return scEvaluateTemplateAtLod(templateId, local, coarseLevel);
+    const float a = scEvaluateTemplateAtLod(templateId, local, coarseLevel);
+    const float b = scEvaluateTemplateAtLod(templateId, local, fineLevel);
+    if (!scFinite(a) && !scFinite(b)) return SC_INF;
+    if (!scFinite(a)) return b;
+    if (!scFinite(b)) return a;
+    return mix(b, a, coarseWeight);
+}
+
+float scEvaluateInstanceAtLodBlend(uint instanceId, vec3 world,
+                                   int coarseLevel, int fineLevel,
+                                   float coarseWeight) {
+    if (coarseLevel == fineLevel || coarseWeight <= 1.0e-5)
+        return scEvaluateInstanceAtLod(instanceId, world, fineLevel);
+    if (coarseWeight >= 1.0 - 1.0e-5)
+        return scEvaluateInstanceAtLod(instanceId, world, coarseLevel);
+    const SdfCompressedGpuHeader h = scReadHeader();
+    if (instanceId >= h.instanceCount) return SC_INF;
+    const SdfCompressedGpuInstance inst = scReadInstance(instanceId);
+    if (inst.templateId >= h.templateCount) return SC_INF;
+    const SdfCompressedGpuTemplate t = scReadTemplate(inst.templateId);
+    const vec3 local = scWorldToLocal(inst, world);
+    const bool structural = t.encoding == SC_ENCODING_STRUCTURAL ||
+                            t.encoding == SC_ENCODING_COMPACT_STRUCTURAL;
+    if (!structural &&
+        (any(lessThan(local, vec3(-1.0e-4))) ||
+         any(greaterThan(local, vec3(1.0001))))) {
+        return SC_INF;
+    }
+    const float value = scEvaluateTemplateAtLodBlend(
+        inst.templateId, local, coarseLevel, fineLevel, coarseWeight);
+    if (!scFinite(value)) return SC_INF;
+    if (structural) return value;
+    return scConservativeWorldDistance(inst, value);
+}
+
+bool scEvaluateInstanceNormalAtLodBlend(uint instanceId, vec3 world,
+                                        int coarseLevel, int fineLevel,
+                                        float coarseWeight, out vec3 normal) {
+    normal = vec3(0.0, 1.0, 0.0);
+    const SdfCompressedGpuHeader h = scReadHeader();
+    if (instanceId >= h.instanceCount) return false;
+    const SdfCompressedGpuInstance inst = scReadInstance(instanceId);
+    if (inst.templateId >= h.templateCount) return false;
+    const SdfCompressedGpuTemplate t = scReadTemplate(inst.templateId);
+    const vec3 local = clamp(scWorldToLocal(inst, world), vec3(0.0), vec3(1.0));
+    const float eps = 1.0e-3;
+    const float f0 = scEvaluateTemplateAtLodBlend(
+        inst.templateId, local, coarseLevel, fineLevel, coarseWeight);
+    const float fx = scEvaluateTemplateAtLodBlend(
+        inst.templateId, local + vec3(eps, 0.0, 0.0),
+        coarseLevel, fineLevel, coarseWeight);
+    const float fy = scEvaluateTemplateAtLodBlend(
+        inst.templateId, local + vec3(0.0, eps, 0.0),
+        coarseLevel, fineLevel, coarseWeight);
+    const float fz = scEvaluateTemplateAtLodBlend(
+        inst.templateId, local + vec3(0.0, 0.0, eps),
+        coarseLevel, fineLevel, coarseWeight);
+    if (!scFinite(f0) || !scFinite(fx) || !scFinite(fy) || !scFinite(fz))
+        return false;
+    const vec3 gradient = vec3(fx - f0, fy - f0, fz - f0) / eps;
+    const float len = length(gradient);
+    if (!(len > 1.0e-8)) return false;
+    normal = scWorldNormalFromLocal(inst, gradient / len);
+    return true;
+}
+
 // World-space normal from finite differences of the reconstructed template.
 bool scEvaluateInstanceNormalAtLod(uint instanceId, vec3 world, int lodLevel,
                                    out vec3 normal) {
@@ -894,6 +975,74 @@ int scSelectInstanceLod(uint templateId, uint instanceId, float pixelWorldSize) 
     return selected;
 }
 
+// Smooth LOD transition: returns adjacent levels N (coarse) and N+1 (fine)
+// plus coarseWeight in [0,1]. The weight spans the projected-error gap between
+// neighboring thresholds so the field blends continuously instead of popping.
+bool scSelectInstanceLodBlend(uint templateId, uint instanceId,
+                              float pixelWorldSize,
+                              out int coarseLevel, out int fineLevel,
+                              out float coarseWeight) {
+    coarseLevel = -1;
+    fineLevel = -1;
+    coarseWeight = 0.0;
+    const SdfCompressedGpuHeader h = scReadHeader();
+    if ((h.flags & 2u) != 0u) {
+        coarseLevel = fineLevel = scExplicitLodLevel(h);
+        return true;
+    }
+    if ((h.flags & 4u) == 0u || templateId >= h.templateCount) return false;
+    const SdfCompressedGpuTemplate t = scReadTemplate(templateId);
+    if (t.lodCount <= 1u) {
+        if (t.lodCount == 1u)
+            coarseLevel = fineLevel = int(scReadLod(t.lodOffset).level);
+        return t.lodCount > 0u;
+    }
+    const SdfCompressedGpuInstance inst = scReadInstance(instanceId);
+    const vec3 s = abs(inst.scale.xyz);
+    const float maxScale = max(s.x, max(s.y, s.z));
+    const float maxPixelError = max(h.reserved.z, 0.0);
+    const float allowedError = max(maxPixelError * max(pixelWorldSize, 1.0e-6),
+                                   0.0);
+    // Coarse levels are stored first with descending maxSdfError. Find the
+    // first level whose error fits the allowed screen-space budget, then blend
+    // it with the immediately coarser neighbor across their error gap.
+    const SdfCompressedGpuLod first = scReadLod(t.lodOffset);
+    if (first.maxSdfError * maxScale <= allowedError) {
+        coarseLevel = fineLevel = int(first.level);
+        return true;
+    }
+    int selectedIndex = -1;
+    for (uint i = 1u; i < t.lodCount; ++i) {
+        const SdfCompressedGpuLod lod = scReadLod(t.lodOffset + i);
+        if (lod.maxSdfError * maxScale <= allowedError) {
+            selectedIndex = int(i);
+            break;
+        }
+    }
+    if (selectedIndex < 0) {
+        const SdfCompressedGpuLod last =
+            scReadLod(t.lodOffset + t.lodCount - 1u);
+        coarseLevel = fineLevel = int(last.level);
+        return true;
+    }
+    const SdfCompressedGpuLod coarse =
+        scReadLod(t.lodOffset + uint(selectedIndex - 1));
+    const SdfCompressedGpuLod fine =
+        scReadLod(t.lodOffset + uint(selectedIndex));
+    coarseLevel = int(coarse.level);
+    fineLevel = int(fine.level);
+    const float coarseError = coarse.maxSdfError * maxScale;
+    const float fineError = fine.maxSdfError * maxScale;
+    const float span = coarseError - fineError;
+    float w = span > 1.0e-8 ? (allowedError - fineError) / span : 0.0;
+    w = clamp(w, 0.0, 1.0);
+    w = w * w * (3.0 - 2.0 * w);
+    if (w <= 1.0e-5) { w = 0.0; coarseLevel = fineLevel; }
+    if (w >= 1.0 - 1.0e-5) { w = 1.0; fineLevel = coarseLevel; }
+    coarseWeight = w;
+    return true;
+}
+
 // Finds the compressed root instance covering `world`. Returns false when the
 // root has no compressed document (exact original-node fallback) or the point
 // falls outside every region cube.
@@ -957,16 +1106,28 @@ bool scEvaluateSceneRoot(uint rootIndex, vec3 world, float pixelWorldSize,
     const bool structural = (rootFlags & 2u) != 0u ||
                             t.encoding == SC_ENCODING_STRUCTURAL ||
                             t.encoding == SC_ENCODING_COMPACT_STRUCTURAL;
-    int lod = -1;
+    int coarseLevel = -1, fineLevel = -1;
+    float coarseWeight = 0.0;
+    bool hasBlend = false;
     if (!structural)
-        lod = scSelectInstanceLod(inst.templateId, instanceId, pixelWorldSize);
-    value = scEvaluateInstanceAtLod(instanceId, world, lod);
+        hasBlend = scSelectInstanceLodBlend(
+            inst.templateId, instanceId, pixelWorldSize,
+            coarseLevel, fineLevel, coarseWeight);
+    if (!structural && hasBlend) {
+        value = scEvaluateInstanceAtLodBlend(
+            instanceId, world, coarseLevel, fineLevel, coarseWeight);
+    } else {
+        value = scEvaluateInstanceAtLod(instanceId, world, -1);
+    }
     if (!scFinite(value)) return false;
     if (structural) {
         lipBound = 1.0;
         errorBound = 0.0;
     } else {
         lipBound = scInstanceLipschitz(inst, t);
+        // The LOD weight varies with camera distance; keep a conservative
+        // margin while a two-level mix is active.
+        if (hasBlend && coarseLevel != fineLevel) lipBound *= 1.5;
         errorBound = scInstanceErrorBound(inst, t);
     }
     return true;
@@ -988,9 +1149,16 @@ bool scEvaluateSceneRootNormal(uint rootIndex, vec3 world, float pixelWorldSize,
     const SdfCompressedGpuTemplate t = scReadTemplate(inst.templateId);
     const bool structural = t.encoding == SC_ENCODING_STRUCTURAL ||
                             t.encoding == SC_ENCODING_COMPACT_STRUCTURAL;
-    const int lod = structural ? -1
-        : scSelectInstanceLod(inst.templateId, instanceId, pixelWorldSize);
-    return scEvaluateInstanceNormalAtLod(instanceId, world, lod, normal);
+    if (structural)
+        return scEvaluateInstanceNormalAtLod(instanceId, world, -1, normal);
+    int coarseLevel = -1, fineLevel = -1;
+    float coarseWeight = 0.0;
+    if (scSelectInstanceLodBlend(inst.templateId, instanceId, pixelWorldSize,
+                                 coarseLevel, fineLevel, coarseWeight)) {
+        return scEvaluateInstanceNormalAtLodBlend(
+            instanceId, world, coarseLevel, fineLevel, coarseWeight, normal);
+    }
+    return scEvaluateInstanceNormalAtLod(instanceId, world, -1, normal);
 }
 
 vec3 scDebugHashColor(uint value) {

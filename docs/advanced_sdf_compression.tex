@@ -76,7 +76,7 @@ GPU direct/predecoded runtime policy & Implemented & \fpath{SdfGpuRuntimeSelecto
 Compact structural topology & Implemented & encoding 11; recursive GPU table 413 words vs 472 baseline \\
 Morton dense layout & Implemented, default off & measured slower; decision R-11 \\
 SDFCMP01 v2 + SCFG v2 codecs & Implemented & v1 read compatibility tests \\
-Error/conservative validation & Strengthened & 307 CPU checks; 4,320 GPU samples; max error $8.94\times10^{-7}$ \\
+Error/conservative validation & Strengthened & 312 CPU checks; 4,320 GPU samples; max error $8.94\times10^{-7}$ \\
 UI + sidecar + headless runtime controls & Implemented & \fpath{SdfCompressionWidget}, Blender sidecar v2, env vars \\
 Maximum-mode runtime integration & Verified & Hybrid, debug view 11, runtime Auto, clean capture \\
 \bottomrule
@@ -203,7 +203,14 @@ conservative error below measured max error, malformed Fourier/wavelet model
 frequency/position/finite checks, low-rank factor finiteness and new-model
 validity. \code{SdfLodSelector} adds cost-aware selection among LODs within the
 pixel-error budget while retaining hysteresis and conservative
-boundary-consistency methods.
+boundary-consistency methods. Continuous transitions use
+\code{SdfLodSelector::selectBlend()}: when the projected pixel budget falls
+between adjacent levels N and N+1, it returns both levels and a smoothstep
+\code{coarseWeight} spanning their error gap. The shader twin
+\code{scSelectInstanceLodBlend()}/\code{scEvaluateInstanceAtLodBlend()}
+evaluates both templates and mixes the distances and normals, keeping a
+1.5$\times$ Lipschitz margin while the mix is active; values outside the
+gap or templates with one LOD collapse to a single level.
 
 \section{Persistent CPU shared-payload deduplication and shared-lattice investigation}
 
@@ -634,7 +641,7 @@ nanosecond values should be compared with repeated-run variance.
 \begin{itemize}
 \item \code{make -j8 debug} --- debug build and SPIR-V shaders.
 \item \code{SDF_COMPRESSION_SKIP_GPU=1 scripts/test_sdf_compression.sh} ---
-  307 CPU checks including v1/v2 codecs and payload pool.
+  312 CPU checks including v1/v2 codecs, soft LOD blending and payload pool.
 \item \code{scripts/test_sdf_compression_gpu.sh --benchmark} --- GPU validation
   and timestamp benchmark; writes \fpath{logs/sdf-compression/gpu_benchmark.log}.
 \item \code{scripts/bench_sdf_compression.sh} --- nine-scene CPU suite and A/B

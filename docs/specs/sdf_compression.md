@@ -120,7 +120,8 @@ and exporters.
   `VULKAN_SDF_COMPRESSION_RUNTIME=<auto|direct|predecoded>`,
   `VULKAN_SDF_COMPRESSION_PREDECODE=<2..16>` and
   `VULKAN_SDF_COMPRESSION_MORTON=<0|1>` control diagnostics/runtime policy.
-- **Tests/benchmark:** `scripts/test_sdf_compression.sh` (307 CPU checks plus
+- **LOD blending:** `SdfLodSelector::selectBlend()` returns `SdfLodBlend{coarseLevel, fineLevel, coarseWeight}` for adjacent LOD levels N/N+1 across their projected-error gap; the GPU `scSelectInstanceLodBlend` / `scEvaluateInstanceAtLodBlend` / `scEvaluateInstanceNormalAtLodBlend` twin mixes both template evaluations with a smoothstep weight and multiplies the Lipschitz margin by 1.5 while blended.
+- **Tests/benchmark:** `scripts/test_sdf_compression.sh` (312 CPU checks plus
   shader presence and GPU validation unless `SDF_COMPRESSION_SKIP_GPU=1`),
   `scripts/test_sdf_compression_gpu.sh` (headless Vulkan validation of all 13
   encodings including direct/predecoded/Morton, LOD samples and combined scene

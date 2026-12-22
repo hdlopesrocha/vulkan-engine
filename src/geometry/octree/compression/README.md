@@ -28,7 +28,7 @@ for the complete architecture, algorithms, measurements and limitations, and
 | `SdfLorenzoModel.hpp`, `SdfLorenzoCompressor.*` | 3D Lorenzo predictive lattice coding with error-scaled signed 16-bit residuals. |
 | `SdfBlockFloatingPointModel.hpp`, `SdfBlockFloatingPointCompressor.*` | Block Floating Point representation with cache-separated per-block scales and 8/16-bit mantissas. |
 | `SdfAdaptiveQuantizedModel.hpp`, `SdfAdaptiveQuantizedCompressor.*` | Adaptive-bit uniform scalar quantization with bit-packed code stream. |
-| `SdfTemplateLod.hpp`, `SdfLodSelector.*` | LOD descriptors, projected screen-space selection, hysteresis, boundary consistency and cost-aware selection. |
+| `SdfTemplateLod.hpp`, `SdfLodBlend.hpp`, `SdfLodSelector.*` | LOD descriptors, projected screen-space selection, hysteresis, boundary consistency, cost-aware selection and continuous adjacent-level N/N+1 blending (`selectBlend` returns `SdfLodBlend{coarseLevel, fineLevel, coarseWeight}`). |
 | `SdfRecursiveCompressor.*` | Exact bottom-up structural deduplication DAG encoder/decoder. |
 | `SdfErrorEvaluator.*` | Deterministic sampled max/RMS/surface-sensitive/normal/surface-displacement metrics with 64 hash probes, strict tolerance check and conservative stepping. |
 | `SdfCompressionCandidate.hpp`, `SdfRateDistortionOptimizer.*` | Independent candidate cost/error/GPU-evaluation and memory-access optimizer with minimum-savings enforcement. |

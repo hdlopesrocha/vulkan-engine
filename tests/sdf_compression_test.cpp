@@ -683,6 +683,38 @@ static void testLod() {
               SdfLodSelector::select(costLods, 50.0f, 1080.0f, 60.0f, 1.0f,
                                      100.0f, 0u, false, 0.15f),
           "zero-weight cost-aware LOD selection equals reference selector");
+    // Soft adjacent-level blending: with the pixel budget between LOD 1 and
+    // LOD 2's projected errors, the selector returns both levels and a smooth
+    // coarseWeight in (0,1); outside the gap it collapses to one level.
+    const float lod1Error = SdfLodSelector::projectedPixelError(
+        tmpl.lods[1], 10.0f, 1080.0f, 60.0f, 1.0f);
+    const float lod2Error = SdfLodSelector::projectedPixelError(
+        tmpl.lods[2], 10.0f, 1080.0f, 60.0f, 1.0f);
+    const float midBudget = 0.5f * (lod1Error + lod2Error);
+    const SdfLodBlend blend = SdfLodSelector::selectBlend(
+        tmpl.lods, 10.0f, 1080.0f, 60.0f, 1.0f, midBudget);
+    check(blend.blended() && blend.coarseLevel == 1 && blend.fineLevel == 2,
+          "soft LOD blend selects adjacent N/N+1 levels inside the error gap");
+    check(blend.coarseWeight > 0.0f && blend.coarseWeight < 1.0f,
+          "soft LOD coarse weight lies strictly between levels");
+    const SdfLodBlend nearFine = SdfLodSelector::selectBlend(
+        tmpl.lods, 10.0f, 1080.0f, 60.0f, 1.0f, lod2Error * 1.01f);
+    const SdfLodBlend nearCoarse = SdfLodSelector::selectBlend(
+        tmpl.lods, 10.0f, 1080.0f, 60.0f, 1.0f, lod1Error * 0.99f);
+    check(nearFine.coarseWeight < blend.coarseWeight &&
+              blend.coarseWeight < nearCoarse.coarseWeight,
+          "soft LOD weight moves smoothly between adjacent levels");
+    const SdfLodBlend farBlend = SdfLodSelector::selectBlend(
+        tmpl.lods, 100.0f, 1080.0f, 60.0f, 1.0f, 2.0f);
+    check(farBlend.coarseLevel == 0 && farBlend.fineLevel == 0 &&
+              !farBlend.blended(),
+          "soft LOD collapses to the coarsest passing level");
+    const std::vector<SdfTemplateLod> oneLod(tmpl.lods.begin(),
+                                             tmpl.lods.begin() + 1);
+    const SdfLodBlend single = SdfLodSelector::selectBlend(
+        oneLod, 10.0f, 1080.0f, 60.0f, 1.0f, 0.001f);
+    check(single.coarseLevel == 0 && single.fineLevel == 0 && !single.blended(),
+          "soft LOD single-level template has no blend");
     SdfCompressionConfig config;
     config.automaticLod = false;
     config.explicitLod = true;

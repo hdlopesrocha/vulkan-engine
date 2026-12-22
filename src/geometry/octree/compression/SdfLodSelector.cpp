@@ -97,3 +97,54 @@ uint32_t SdfLodSelector::selectCostAware(const std::vector<SdfTemplateLod>& lods
     return selectedError <= maxScreenSpaceError * (1.0f - band)
         ? selected : currentLod;
 }
+
+SdfLodBlend SdfLodSelector::selectBlend(const std::vector<SdfTemplateLod>& lods,
+                                        float cameraDistance, float screenHeight,
+                                        float fovYDegrees, float instanceScale,
+                                        float maxScreenSpaceError) {
+    SdfLodBlend out;
+    if (lods.empty()) return out;
+    if (lods.size() == 1u) {
+        out.coarseLevel = out.fineLevel = static_cast<int>(lods[0].level);
+        return out;
+    }
+    std::vector<float> errors(lods.size(), 0.0f);
+    for (size_t i = 0; i < lods.size(); ++i)
+        errors[i] = projectedPixelError(lods[i], cameraDistance, screenHeight,
+                                        fovYDegrees, instanceScale);
+    // Levels are authored coarsest (index 0, highest error) to finest.
+    if (errors[0] <= maxScreenSpaceError) {
+        out.coarseLevel = out.fineLevel = static_cast<int>(lods[0].level);
+        return out;
+    }
+    size_t firstPassing = lods.size();
+    for (size_t i = 1; i < lods.size(); ++i) {
+        if (errors[i] <= maxScreenSpaceError) {
+            firstPassing = i;
+            break;
+        }
+    }
+    if (firstPassing == lods.size()) {
+        out.coarseLevel = out.fineLevel =
+            static_cast<int>(lods.back().level);
+        return out;
+    }
+    const size_t coarseIndex = firstPassing - 1u;
+    const size_t fineIndex = firstPassing;
+    out.coarseLevel = static_cast<int>(lods[coarseIndex].level);
+    out.fineLevel = static_cast<int>(lods[fineIndex].level);
+    const float coarseError = errors[coarseIndex];
+    const float fineError = errors[fineIndex];
+    const float span = coarseError - fineError;
+    if (!(span > 1.0e-6f)) {
+        out.coarseWeight = 0.0f;
+        out.fineLevel = out.coarseLevel;
+        return out;
+    }
+    float t = (maxScreenSpaceError - fineError) / span;
+    t = std::clamp(t, 0.0f, 1.0f);
+    out.coarseWeight = t * t * (3.0f - 2.0f * t);
+    if (out.coarseWeight <= 1.0e-5f) out.coarseWeight = 0.0f;
+    if (out.coarseWeight >= 1.0f - 1.0e-5f) out.coarseWeight = 1.0f;
+    return out;
+}
