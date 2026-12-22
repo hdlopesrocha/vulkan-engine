@@ -25,6 +25,8 @@ CPU mirrors of the engine's `std140` uniform blocks. The GPU block structs here 
 | `WindParamsUBO.hpp` | Vegetation/impostor sway parameters (80 B, set 2 binding 0). |
 | `WindParticlesUBO.hpp` | Wind-trail particle parameters (224 B), read by both the simulation and the trail draw. |
 | `WindRaymarchUBO.hpp` | Wind-isosurface overlay parameters (112 B): target speed, march distance, steps, opacity. |
+| `MatrixSphereUniform.hpp` | Per-frame Matrix Digital Rain Sphere UBO (672 B std140, own set 0 binding 0): camera/time/viewport, analytic sphere radius/shell/emission/internal/rain/shadow params, six face view-projections; GLSL twin `shaders/ubo/MatrixSphereUniform.glsl`. |
+| `MatrixLensFlareUniform.hpp` | Post-process Matrix lens-flare UBO (80 B std140, post set 0 binding 42): sphere center/radius, emission tint/intensity, threshold/halo/streak/ghost/chromatic/starburst/occlusion flags; GLSL twin `shaders/ubo/MatrixLensFlareUniform.glsl`. |
 | `VolumetricSunlightUniform.hpp` | Per-frame volumetric-sunlight UBO (272 B std140, set 3 binding 5): previous view-projection/camera, sun direction/day factor and radiance, phase/medium/range/shadow/temporal/debug/scattering-colour parameter vectors; offsets pinned by `static_assert`, GLSL twin `shaders/ubo/VolumetricSunlightUniform.glsl`. |
 | `LightingUpload.hpp/.cpp` | Packs a scene's `LightCollection` into `UniformObject` (enabled lights only, first enabled directional mirrored into the legacy single-sun fields), with optional extra unshadowed point light (tree emitter) appended when its radiance is non-zero and a slot is free. |
 

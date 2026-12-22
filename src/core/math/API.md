@@ -146,3 +146,19 @@ CPU mirror of the precomputed seamless noise array (`src/render/gpu/resources/No
 ### `Perlin2D` (`Perlin2D.hpp`)
 
 - `static float sample(const glm::vec2& p)` — 2D Perlin noise sample, exact CPU twin of `shaders/includes/noise/Perlin2D.glsl`.
+
+### `MatrixGlyphs` (`MatrixGlyphs.hpp`)
+
+- `static uint32_t glyphCount()`, `glyphName(uint32_t)`, `glyphCategory(uint32_t)`, `glyphRow(uint32_t, uint32_t)`, `pixel(uint32_t, uint32_t col, uint32_t row)`.
+- `static uint32_t hashU32(uint32_t)`, `selectCharacter(uint32_t seed, uint32_t streamId, uint32_t charIndex, uint32_t timeIndex)`.
+
+### `MatrixSphereMath` (`MatrixSphereMath.hpp`)
+
+- `static float sdf(const glm::vec3& p, const glm::vec3& center, float radius)`
+- `static bool intersect(origin, dir, center, radius, float& tNear, float& tFar)`
+- `static float wrap(float value, float halfExtent)`, `fresnel(float f0, float cosTheta)`
+- `static bool projectToScreen(viewProjection, world, glm::vec2& outUv, float* outDepth = nullptr)`
+- `static bool projectSphereSource(viewProjection, center, radius, glm::vec2& outUv, float& outScreenRadius, float& outDepth)`
+- `static glm::vec2 lensFlareGhostPosition(const glm::vec2& sourceUv, int index, int count)`
+- `static float lensFlareEnergy(float sourceMask, float threshold)`
+- `static float sphereImageHeightFraction(float radius, float distance, float fovDegrees)`

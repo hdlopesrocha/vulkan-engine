@@ -1,6 +1,6 @@
 # `src/render/passes/`
 
-Per-subsystem render passes (water, solid, video, sdf, sky, tree, vegetation, octree, volumetric, debug, post, sceneview, indirect, brush, wind, foliage), each in its own folder with its README/API.
+Per-subsystem render passes (water, solid, video, sdf, sky, tree, vegetation, octree, volumetric, matrix, debug, post, sceneview, indirect, brush, wind, foliage), each in its own folder with its README/API.
 
 **API reference:** [API.md](API.md)
 
@@ -13,6 +13,7 @@ Per-subsystem render passes (water, solid, video, sdf, sky, tree, vegetation, oc
 | `foliage/` | Submodule. |
 | `indirect/` | Submodule. |
 | `octree/` | Submodule. |
+| `matrix/` | [Matrix Digital Rain Sphere scene renderer](matrix/README.md): analytic sphere shell, GPU glyph rain, alpha-tested glyph shadow maps and source mask. |
 | `post/` | Submodule. |
 | `sceneview/` | Submodule. |
 | `sdf/` | Submodule. |

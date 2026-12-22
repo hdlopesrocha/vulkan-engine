@@ -89,6 +89,7 @@ Two built-in `.vkscene` documents (generic `SceneDocumentScene` objects) plus th
 
 `VULKAN_ANIMATION_AUTOTEST=football_stadium_night` builds the second 8 s / 30 FPS / 240-frame **Night Stadium Flyby** (`football_stadium_night_flyby.vkanim`, `football_stadium_night_flyby.mp4`): moonlit sky establishing shot with visible Moon, approach through the open main-entrance portal and carved entrance corridor into the bowl, orbit of the under-roof lamps/seats/pitch, and exit back through the main door. The recipe uses Clear/Night environment tracks, hidden moon-orbit drift fixed above the stadium, roof/corridor lamp fixtures in the `.vkscene` and Catmull-Rom position/target plus FOV/roll camera tracks. `VULKAN_ANIMATION_WIDTH/HEIGHT/PREVIEW_FRAME` apply. `docs/specs/scene-document.md` describes the extended roof (acrylic plates over concrete rings/ribs/beams/columns), under-roof lamps, focused directional pitch lights, aisle stairs, open doors and corridor. The roof material/support structure and updated bridge/night light rig are authored entirely in the document.
 - **`procedural-biome-text`** (`SceneDocumentScene` + `ProceduralBiomeTextLayout.hpp`, `assets/scenes/procedural-biome-text.vkscene`) — multi-glyph `text::TextObject`/`TextDistanceFunction` word "procedural" (Rajdhani SemiBold, 42 x 9.5 x 2 m, bounds x ±21, y 1.4..10.9, z ±1) stamped with the reserved Lab brush over a stone plinth and four natural rock outcrops. `ProceduralBiomeTextRuntime` (`src/app/controllers/ProceduralBiomeTextRuntime.hpp/.cpp`) configures a dedicated 8-entry natural Lab composition (Sand_007 desert, Grass_001 grassland, Forest_Floor_004 forest, Mud_001 wetland, Rock_Moss_001 mossy highlands, Canyon_Rock_001 canyon, Rough_rock_001 alpine, Snow_001 snow tundra) with rotated Object mapping scaled to the word (`objectScale = wordWidth/256`, `objectRotationDeg = (16, -12, 0)`, `mappingScale = 14`, `noiseScale = 0.0012`), deep saturated per-biome palettes with trimmed graph `MaterialTint`/`EdgeWear` strengths, per-entry `scale = 0.30` (≈0.256 material q units/metre), `domainWarp = 0.05`, tight band softness (`0.02`), shading-only zero SDF relief and flow-time packing (`flowTimeSeconds = t * 6`; the octree shade body adds a screen-space normal bump derived from the live graph height field). The small rotation tilt makes the flat letter front face sample a diagonal slice through the 3D graph volume instead of one iso-surface. Over the 4 s shot `apply()` animates overlapping normalized `[start,end]` biome bands left-to-right across the word, per-biome intensity/amount and `flowTimeSeconds` (packed to shader `biome.z` and applied by `procLabFlowOffset()` to detail/distribution coordinates while band X anchors remain fixed). `VULKAN_ANIMATION_AUTOTEST=procedural_biomes` builds the matching camera orbit/push-in + FOV/roll tracks plus a partly-cloudy afternoon environment (sun azimuth/elevation, sky warmth plus explicit horizon/zenith colors, three-tier drifting cloud coverage, cloud time scale and wind speed), saves `assets/animations/procedural_biomes.vkanim` (referencing `assets/scenes/procedural-biome-text.vkscene`) and renders `procedural_biomes.mp4` in the active (Maximum) quality (shading variant, waiting for the async procedural shading pipeline before the offline render starts). `VULKAN_ANIMATION_PREVIEW_FRAME=<n>` renders only frame `n` as a PNG sequence frame (with optional `VULKAN_ANIMATION_PREVIEW_DEBUG=<debug id>`) for quick diagnosis of either cinematic mode. `scripts/render_cinematics.sh` renders both final 1280x720 Maximum MP4s, validates the streams/logs, keeps the `.vkanim` projects in `assets/animations/` and exports the MP4s to `output/animations/`.
+- **`matrix-sphere`** (`SceneDocumentScene` + `MatrixSphereRenderer`, `assets/scenes/matrix-sphere.vkscene`) — isolated-night pure analytic SDF sphere `d(p) = ||p - c|| - R`, translucent dark-green emissive shell (sphere transparency/emission/colour/rim/internal illumination/camera controls), one scene-local green point light, deterministic 3D world-vertical glyph rain (`rainDepthDistribution`, `rainDensity`, `rainStreamCount` 360, `rainCharsPerStream` 26, speed/variation/stream length/change interval/glyph size/brightness/trail/seed) expanded on the GPU from a 64-byte logical stream SSBO via a shared 90-glyph 8×8 bitmap table (Katakana/Latin/digits/math/code), alpha-tested cube-face glyph shadow map (`glyphShadowsEnabled`, intensity/softness/bias/resolution/opacity/distance/receiver strength/on-shell/between-symbols) and sphere-only source mask feeding the dedicated lens flare (`lensFlareEnabled` ... `lensFlareOcclusionStrength`) added inside `PostProcessRenderer`. `MatrixSphereRuntime` keeps the CPU stream table/revision; `AnimationSequence::matrixSphere` serializes only logical parameters/seeds and `matrixSphere.*` registry tracks override them. `VULKAN_ANIMATION_AUTOTEST=matrix_sphere` (alias `matrix-sphere`) builds a 4.0 s / 30 FPS / 120-frame / 1280×720 project named **Matrix Digital Rain Sphere** with empty `overlayLayers`, audio disabled, Catmull-Rom orbit/push-in camera + FOV/roll tracks and constant tracks for every Matrix control; saves `assets/animations/matrix_sphere.vkanim` (`VULKAN_ANIMATION_PROJECT_OUTPUT` overrides) and renders `matrix_sphere.mp4` through the existing offline capture/encoder in Maximum quality. All effects use absolute animation time/camera and deterministic direct seek; `VULKAN_ANIMATION_PREVIEW_FRAME=<n>` works for inspection, with validation toggles `VULKAN_MATRIX_DISABLE_SHADOWS`, `VULKAN_MATRIX_DISABLE_FLARE`, `VULKAN_MATRIX_DISABLE_GLYPHS`. `scripts/render_cinematics.sh matrix_sphere` is independently invocable, writes logs under `logs/matrix-sphere/render/`, saves inspection frames 0/30/60/90/119 under `logs/matrix-sphere/frames/` and exports both `output/animations/matrix_sphere.mp4` and `output/animations/matrix_sphere.vkanim`.
 
 ## Animation Studio effects and per-sequence MP4 export
 
@@ -209,11 +210,37 @@ drags preserve values. Graph layout positions/collapsed groups are editor-only
 into `.vkanim`. Engine validation (`AnimationProject::deserialize/validate` +
 command registry validators) remains authoritative for save/render gating.
 
+## Matrix Digital Rain Sphere cinematic
+
+`AnimationSequence::matrixSphere` is a serializable `MatrixSphereSettings`
+block (`matrixSphere` JSON key) with the logical sphere/rain/glyph-shadow/
+lens-flare/camera controls. `MatrixSphereRuntime` keeps the deterministic CPU
+stream table (rebuilt only on content-hash change); the GPU renderer expands
+every glyph billboard from that stream SSBO and absolute time, renders the
+pure analytic SDF shell and posts the sphere-sourced lens flare through
+`PostProcessRenderer`. The `Matrix Sphere` Animation Property Registry
+category exposes `matrixSphere.*` tracks (including all exact `glyphShadow*`
+and `lensFlare*` parameter names); tracks merge over the sequence block via
+`AnimationStudioController::syncMatrixSphereRuntime`.
+
+`VULKAN_ANIMATION_AUTOTEST=matrix_sphere` (alias `matrix-sphere`) requests
+`assets/scenes/matrix-sphere.vkscene`, builds the 4.0 s / 30 FPS / 120-frame /
+1280×720 project **Matrix Digital Rain Sphere** (empty `overlayLayers`, audio
+disabled, subtle Catmull-Rom orbit/push-in camera tracks, constant property
+tracks for every Matrix control), saves `assets/animations/matrix_sphere.vkanim`
+(`VULKAN_ANIMATION_PROJECT_OUTPUT` overrides), renders through the existing
+offline capture/encoder path in Maximum quality and exits. All effects are
+evaluated from absolute animation time and camera state: direct seek equals
+sequential playback, with no wall-clock or accumulated-state dependence.
+`scripts/render_cinematics.sh matrix_sphere` writes the final MP4/project
+copies under `output/animations/` and inspection frames under
+`logs/matrix-sphere/frames/`.
+
 ## Tests
 
 `scripts/test_animation_studio.sh` runs:
 
-- `animation_clock_test`, `animation_project_test` (282 checks, including
+- `animation_clock_test`, `animation_project_test` (286 checks, including
   video-banner overlay defaults/chroma-key validation/round-trip/hash,
   canonical `.vkscene` scene-reference/sourceScene sync and `assets/animations`
   project paths), `animation_offline_test` (existing contracts preserved) and

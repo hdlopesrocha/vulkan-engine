@@ -46,6 +46,7 @@ Files:
 | `procedural-biome-text.vkscene` | Eight-biome natural procedural "procedural" word cinematic |
 | `surface-effects-lab.vkscene` | 5x6 surface-effects comparison lab |
 | `procedural-texture-lab.vkscene` | Isolated procedural material studio viewer |
+| `matrix-sphere.vkscene` | Isolated-night Matrix Digital Rain Sphere cinematic: one pure analytic SDF sphere, scene-local green point light and logical `sceneConfiguration.matrixSphere` config for translucent emissive shell, deterministic 3D glyph rain, glyph shadows and sphere-sourced lens flare. |
 | `football-stadium.vkscene` | Fully data-driven procedural SDF football stadium: complete scene program under `sceneConfiguration.program` (380 m root cube, default detail/thickness buckets, 36 constants, 31 materials, 8 composite brush graphs, 27 functions, 1,596 loop/expression-driven stamps — 696 `Opaque` + 900 `Seats` repeat rows — one shared `stadium-seat` impostor definition, `graphicsPolicy` and procedural material bases), named id-25 `Seats` layer (6,620 real SDF seats + 6,620 impostor instances, one shared 19,922,944-byte 12x4 atlas, 15 m near hand-off) and spring daylight `initialEnvironment`; pretty-printed but compactly loop/expression driven with no enumerated object lists. See [`docs/specs/scene-document.md`](../../docs/specs/scene-document.md) and [`src/world/scenes/program/README.md`](../../src/world/scenes/program/README.md). |
 
 ## Human Character scene

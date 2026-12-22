@@ -16,12 +16,13 @@ scene. Application settings/directories are supplied by `.vksettings`
 (`docs/specs/settings-document.md`).
 
 The **built-in scene library lives in [`assets/scenes/`](../../assets/scenes/)**,
-one `<scene-type>.vkscene` file per built-in scene (twenty-three files: `empty`,
+one `<scene-type>.vkscene` file per built-in scene (twenty-six files: `empty`,
 `main`, `open-world`, `dynamic-materials`, `lisbon`, `madeira`, `desert`,
 `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`,
 `visibility-test`, `lighting-test`, `surface-mapping`, `sdf-materials`,
-`realism`, `wall-destruction`, `brick-text-cinematic`, `procedural-biome-text`, `surface-effects-lab`,
-`procedural-texture-lab` and `football-stadium`). The build stages the directory to
+`realism`, `wall-destruction`, `brick-text-cinematic`, `procedural-biome-text`,
+`surface-effects-lab`, `procedural-texture-lab`, `football-stadium`,
+`human-character`, `volumetric-sunlight` and `matrix-sphere`). The build stages the directory to
 `bin/assets/scenes/`.
 
 ## Top-level schema
@@ -460,11 +461,25 @@ geometry objects and executable programs are document data. Any runtime state
 not expressible as a recipe (brush edits, octree compression, live
 weather/light edits) stays in the binary `.scene` bundle.
 
+## Cinematic scene documents
+
+`brick-text-cinematic.vkscene`, `procedural-biome-text.vkscene` and
+`matrix-sphere.vkscene` are built-in `Cinematics` scenes. `matrix-sphere.vkscene`
+declares one pure sphere object, a scene-local green point light and the
+logical `sceneConfiguration.matrixSphere` block consumed by
+`MatrixSphereRuntime` (`sphereRadius`, shell transparency/emission/colour/rim/
+internal illumination, rain depth/density/stream/glyph/speed/length/change
+interval/brightness/trail/seed controls, the ten `glyphShadow*` controls, the
+eleven `lensFlare*` controls and camera distance/orbit/push-in/FOV). The actual
+rendered sphere shell and glyph volume are deterministic functions of this
+logical configuration and absolute time; the document stores no generated
+glyphs, shadow maps, topology or GPU state.
+
 ## Tests
 
-- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (317
-  checks, 0 failures): built-in library discovery (25 documents, including
-  `volumetric-sunlight`), schema/flag/
+- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (326
+  checks, 0 failures): built-in library discovery (26 documents, including
+  `volumetric-sunlight` and `matrix-sphere`), schema/flag/
   camera/light/layer/terrain checks, deterministic canonical round-trip and
   content hash, unknown-field preservation, future-version/malformed/
   missing-field rejection, forbidden-state/light/layer/camera/asset validation,

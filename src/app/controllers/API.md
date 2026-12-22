@@ -58,3 +58,15 @@ Public header contracts for this module. Include the owning header directly.
 - Autotest/cinematic modes (`brick_text`, `procedural_biomes`, `wall_destruction`, `football_stadium`) save their `.vkanim` projects under `assets/animations/` by default (`VULKAN_ANIMATION_PROJECT_OUTPUT` overrides) with `scene.path`/`sceneConfiguration.sourceScene` referencing `assets/scenes/<scene>.vkscene`; MP4s/manifests stay under `VULKAN_ANIMATION_OUTPUT` (`output/animations`). The Football Stadium flyby clears its sequence `overlayLayers` for a clean branding-free export (authored sky/atmosphere/clouds remain).
 - `AnimationAppSceneHost::hostReset()` applies the recipe weather selection first, then explicit `initialEnvironment` blocks (`sky`, `atmosphere`, `clouds` including coverage/altitudes/`raymarchSteps`/`lightSteps`, `wind`, `water`, `sun`, `moon`, `snow`, `fog` and lights), and resolves numeric string layer ids while adding named dynamic layers idempotently. This keeps the saved `football_stadium_spring_flyby.vkanim` recipe self-contained and reproducible in a clean process.
 - `OfflineFrameCapture::pollCompleted()` calls `vmaInvalidateAllocation()` on the staging allocation before CPU readback.
+
+## Matrix Digital Rain Sphere runtime
+
+### `MatrixSphereRuntime` (`MatrixSphereRuntime.hpp`)
+
+- `bool configure(const SceneDocument* document)` — reads `sceneConfiguration.matrixSphere` (or defaults), clamps, generates deterministic streams and logs the configuration.
+- `void clearConfiguration()`
+- `void applySettings(const MatrixSphereSettings& settings, double timeSeconds)` — clamps and updates time; reconfigures streams only when the logical content hash changes.
+- `void update(double timeSeconds)`
+- `const MatrixSphereSettings& settings() const`, `const MatrixSphereRain& rain() const`, `double timeSeconds() const`, `bool configured() const`, `const SceneDocument* configuredDocument() const`
+
+`AnimationStudioController::syncMatrixSphereRuntime(sequenceIndex, localTimeSeconds, values)` merges `matrixSphere.*` track values over `AnimationSequence::matrixSphere` and calls `MyApp::syncMatrixSphereRuntime(settings, localTime)`; `VULKAN_ANIMATION_AUTOTEST=matrix_sphere` builds the 4 s / 30 FPS / 1280×720 project with full editable property tracks, saves `matrix_sphere.vkanim` and drives the existing offline renderer.

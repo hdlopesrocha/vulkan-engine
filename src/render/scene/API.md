@@ -74,7 +74,7 @@ its passes from `preRenderPass()`/`draw()`.
 Public state: per-frame `mainUniformBuffers`, `materialsBuffer`, `brushMapBuffer_`,
 `waterParamsBuffer_`/`waterParamsBufferSize_`, `materialManagerPtr`,
 `textureArrays_`; the owned
-sub-renderers (`skyRenderer`, `postProcessRenderer`, `volumetricSunlightRenderer`, `solidRenderer`,
+sub-renderers (`skyRenderer`, `postProcessRenderer`, `volumetricSunlightRenderer`, `matrixSphereRenderer`, `solidRenderer`,
 `waterRenderer`, `videoRenderer`, `vegetationRenderer`, `brushRenderer`,
 `octreeRaymarchRenderer`, `treeImpostorRenderer`, `foliageRenderer`,
 `debugCubeRenderer`,

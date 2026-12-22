@@ -607,6 +607,30 @@ renders 120 frames at 30\,FPS (4\,s) in Maximum graphics quality into
 \code{brick_wall_destruction.mp4}; temporal sub-samples never advance physics.
 The full design, measurements and limitations are in
 \fpath{docs/sdf_wall_destruction.tex}.
+\paragraph{Matrix Digital Rain Sphere cinematic.}
+\code{MatrixSphereSettings} (per sequence and mirrored in
+\code{sceneConfiguration.matrixSphere}) stores only logical sphere, rain,
+glyph-shadow (\code{glyphShadowsEnabled}, intensity, softness, bias,
+resolution, opacity, distance, receiver strength, on-shell, between-symbols)
+and lens-flare (enabled, intensity, threshold, halo radius, streak
+intensity/length, ghost intensity/count, chromatic strength, starburst,
+occlusion) controls plus camera distance/orbit/push-in/FOV. The Animation
+Property Registry exposes all of these as \code{matrixSphere.*} tracks.
+\code{MatrixSphereRuntime} owns the deterministic CPU stream table (rebuilt
+only on content-hash change); \code{MatrixSphereRenderer} expands thousands of
+upright glyph billboards on the GPU from the stream SSBO using absolute
+animation time, renders the analytic SDF sphere shell/background, shadow map
+and sphere-only source mask, and \code{PostProcessRenderer} adds the
+sphere-sourced lens flare at post bindings 42/43. All effects are pure
+functions of absolute time and camera state (direct seek equals sequential
+playback). \code{VULKAN_ANIMATION_AUTOTEST=matrix_sphere} builds/saves the
+4\,s / 30\,FPS / 1280$\times$720 project \code{matrix\_sphere.vkanim} with
+empty overlays and audio disabled, renders 120 frames in Maximum quality via
+the existing offline path and is verified by
+\fpath{scripts/test_matrix_sphere.sh} and
+\fpath{scripts/render_cinematics.sh matrix_sphere}. Full design and validation
+evidence are in \fpath{docs/animation_matrix_sphere.tex}.
+
 \label{sec:animation-studio-offline}
 
 The Animation Studio is an integrated editor and offline renderer built on the

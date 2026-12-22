@@ -17,10 +17,11 @@ its scene program reconstruct the scene.
 | `football_stadium_spring_flyby.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=football_stadium`) | `assets/scenes/football-stadium.vkscene` | `output/animations/football_stadium_spring_flyby.mp4` |
 | `football_stadium_night_flyby.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=football_stadium_night`) | `assets/scenes/football-stadium.vkscene` | `output/animations/football_stadium_night_flyby.mp4` |
 | `human_walk_4s.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=human_walk`; companion `human_walk_in_place_4s.vkanim`) | `assets/scenes/human-character.vkscene` | `output/animations/human_walk_4s.mp4` |
+| `matrix_sphere.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=matrix_sphere`) | `assets/scenes/matrix-sphere.vkscene` | `output/animations/matrix_sphere.mp4` (project also copied to `output/animations/matrix_sphere.vkanim`) |
 
 Rendered MP4s and render manifests remain under `output/animations/`. The
-autotest modes (`brick_text`, `procedural_biomes`, `wall_destruction`,
-`football_stadium`, `football_stadium_night`, `human_walk`) keep `VULKAN_ANIMATION_OUTPUT` as the render output
+autotest modes (`brick_text`, `procedural_biomes`, `matrix_sphere`,
+`wall_destruction`, `football_stadium`, `football_stadium_night`, `human_walk`) keep `VULKAN_ANIMATION_OUTPUT` as the render output
 directory (default `output/animations`) and save their `.vkanim` projects to
 this directory by default. Set `VULKAN_ANIMATION_PROJECT_OUTPUT=<dir>` to
 redirect saved projects (for example to a scratch log directory). The server

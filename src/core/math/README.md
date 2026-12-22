@@ -21,6 +21,8 @@ renderers.
 | `TileablePerlinNoiseSettings.hpp` | Generation settings for one seamless fBm slice (`resolution`, `baseFrequency`, `octaves`, `persistence`, `lacunarity`, `seed`). |
 | `TileablePerlinNoise.hpp` / `.cpp` | Seamless, tileable 2D Perlin/fBm generator for the material-mix masks: every octave wraps its integer lattice at its own period, and the slice is normalized to the full 8-bit range. `generate()` makes one R8 slice; `generateSlices()` makes a decorrelated family (seed/frequency/octave variation). |
 | `NoiseFieldCpu.hpp` / `.cpp` | CPU mirror of the precomputed noise array uploaded by `src/render/gpu/resources/NoiseTextureLibrary`: same 256² / 8-slice / seed-1 configuration used by the app, same slice generator, wrapping bilinear sampling in `[0, 1]`. Used by `src/geometry/materials/MaterialMixEvaluator` and the vegetation distribution so CPU placement sees the same masks as the shader. |
+| `MatrixGlyphs.hpp/.cpp` | Deterministic 90-glyph 8×8 bitmap alphabet (Katakana/Latin/digits/math/programming symbols), pixel lookup, avalanche hash and character-selection helper mirrored by `shaders/includes/matrix/MatrixGlyphs.glsl`. |
+| `MatrixSphereMath.hpp/.cpp` | CPU twin of the analytic Matrix sphere SDF/ray intersection, vertical wrap, Fresnel, screen/sphere projection, lens-flare ghost layout and source-mask threshold energy. |
 | `Math.hpp` / `Math.cpp`, `Common.hpp` | Clamp/range helpers, Euler-to-quaternion, QEF linear solve, brightness/contrast, gzip stream helpers, and the canonical `CUBE_CORNERS` table. |
 | `geometry/` | Bounding volumes, ray/cube intersection, `Transformation`, the 64-byte `Vertex`/hasher and the `Geometry` builder; see `src/core/math/geometry/README.md`. |
 

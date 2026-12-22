@@ -62,6 +62,69 @@ overlay: every visible glyph, its mask, its shadow and the lens flare are
 evaluated from project parameters and absolute animation time, and rendered by
 the real Vulkan frame graph at maximum graphics quality.
 
+\subsection*{Verified implementation status}
+The implementation follows the contract above and was validated on 22 December
+2026. The actual files are
+\fpath{src/core/settings/MatrixSphereSettings.*},
+\fpath{src/core/math/MatrixGlyphs.*},
+\fpath{src/core/math/MatrixSphereMath.*},
+\fpath{src/core/animation/MatrixSphereRain.*},
+\fpath{src/app/controllers/MatrixSphereRuntime.*},
+\fpath{src/render/gpu/ubo/MatrixSphereUniform.hpp},
+\fpath{src/render/gpu/ubo/MatrixLensFlareUniform.hpp},
+\fpath{src/render/passes/matrix/MatrixSphereRenderer.*},
+\fpath{shaders/includes/matrix/},
+\fpath{shaders/renderer/matrix/},
+\fpath{assets/scenes/matrix-sphere.vkscene},
+\fpath{assets/animations/matrix_sphere.vkanim},
+\fpath{tests/matrix_sphere_test.cpp},
+\fpath{scripts/test_matrix_sphere.sh},
+\fpath{scripts/matrix_sphere_validate.py} and the
+\code{matrix_sphere} target in \fpath{scripts/render_cinematics.sh}.
+The 90-glyph alphabet contains 25 Katakana, 26 Latin letters, 10 digits, 9
+mathematical symbols and 20 programming symbols. The tracked project
+\textbf{Matrix Digital Rain Sphere} has 4.0\,s / 30\,FPS / 120 frames /
+1280$\times$720 / empty overlays / audio disabled, 48 tracks (camera plus all
+47 editable \code{matrixSphere.*} controls) and reopens/validates through
+\code{AnimationProject::loadFromFile} (tracked-project test: 286 checks
+passing).
+
+\paragraph{Measured result.} The final Maximum-quality render produced
+\fpath{logs/matrix-sphere/render/run.log} with 120 encoded/submitted frames,
+0 skipped, 0 failed, and no Vulkan validation, VUID, device-loss or encoder
+errors; \code{ffprobe} reports H.264, 1280$\times$720, 30/1\,fps, 120 frames,
+4.000\,s, no audio. Inspection frames 0/30/60/90/119 are saved under
+\fpath{logs/matrix-sphere/frames/} and were visually inspected (sphere
+height detection 64.2\% at frame 60, centre (639.5, 359.5), projected diameter
+462\,px). The CPU contract reports 94 checks passing; the Maximum GPU preview
+validator reports 28 checks passing, including sphere/glyph visibility,
+alpha-tested shadow contribution (71.9\% of interior pixels affected with
+emission retained), outside-silhouette lens flare, outside-sphere glyph/flare
+isolation and pixel-identical direct-seek repeatability. A Maximum steady-state
+interactive benchmark on the RADV 680M (\fpath{logs/matrix-sphere/bench/final30.log},
+120-frame ablation logs alongside) reports GPU frame mean 1.322\,ms,
+median 1.314\,ms, p95 1.489\,ms at 1280$\times$720 (post composite
+0.844\,ms; matrix passes plus empty traversal residual ~0.48\,ms); disabling
+shadows/flare/glyphs changes the median only within ~0.03\,ms noise at this
+scale. Matrix-owned GPU memory is 29,933,568\,bytes (28.55\,MiB): three
+frames of six 512$\times$512 D32F shadow faces (18,874,368\,B) and three
+1280$\times$720 RGBA8 source masks (11,059,200\,B), plus ~0.13\,MiB of
+per-slot uniform/stream buffers; glyphs and shadow-map contents are never
+serialized. The optimized offline render completed 120 frames in ~59.5\,s
+including engine readback/PNG capture and encoding (~0.50\,s/frame wall).
+
+\paragraph{Known limitations.} The 8$\times$8 bitmap alphabet is compact and
+stylized (25 Katakana, not the complete syllabary). Visible glyphs use
+camera-upright billboards while shadow glyphs use light-tangent billboards
+with the same bitmap/selection masks; the shadow map is a radial linear-depth
+approximation rather than a full volumetric glyph geometry render. With the
+spherical source centred in frame, optical ghosts on the source-to-centre axis
+collapse onto the central halo (the shader and CPU tests support off-centre
+ghosts when the camera aims away from the sphere). There is no HDR bloom
+stage; emissive glyphs/shell and flare are tone-clamped by the existing sRGB
+swapchain target. Shadow/flare GPU costs at 720p are below the benchmark
+timer's run-to-run resolution on this GPU.
+
 %=============================================================================
 \section{Executive summary and art direction}
 \label{sec:summary}
@@ -306,7 +369,8 @@ count, glyph count per stream, speed, speed variation, stream length, change
 interval, glyph size, brightness, depth distribution and seed; the generated
 seed table is expanded deterministically on the GPU from those logical
 values. The typical configuration places several thousand glyphs in the
-volume (for example $\sim$120--180 streams of 24--40 glyphs), giving
+volume (the shipped default is 260 streams of 26 glyphs = 6,760 GPU-expanded
+instances, with roughly 1,500+ visible inside the sphere at once), giving
 thousands of rendered glyph instances while remaining one indirect/instanced
 draw.
 
@@ -352,7 +416,7 @@ bitmap set shared by shaders. Each character is an $8\times8$ (with optional
 5$\times$7 core cells) bitmask authored so that its silhouette is readable at
 720p. The alphabet covers:
 \begin{itemize}
-  \item Katakana (a curated set of 46 basic syllabary glyphs from the
+  \item Katakana (a curated set of 25 basic syllabary glyphs from the
         U+30A0 block, authored as compact pixel masks);
   \item Latin uppercase letters and digits;
   \item mathematical symbols ($+,-,\times,/,=,<,>,\%,\wedge$);
@@ -360,7 +424,8 @@ bitmap set shared by shaders. Each character is an $8\times8$ (with optional
         underscore, bar, backslash, hash, dollar, ampersand, at, question,
         exclamation).
 \end{itemize}
-A shared GLSL include (or generated constant table) exposes
+A shared GLSL include (\fpath{shaders/includes/matrix/MatrixGlyphs.glsl},
+mirroring \fpath{src/core/math/MatrixGlyphs.cpp}) exposes
 \code{matrixGlyphMask(uint glyph, vec2 cell)} and
 \code{matrixGlyphIndex(...)} to both the visible and shadow shaders. The CPU
 test suite validates that every glyph has a non-empty mask, distinguishable
@@ -376,9 +441,9 @@ matches the documented count.
 The green local light inside the sphere casts glyph shadows onto the inner
 spherical shell. Because the light is inside the sphere, illumination travels
 radially outward from the light; a glyph between the light and the shell
-occludes a solid-angle footprint of the inner shell. A glyph shadow map is
-rendered from the light's point of view (cube/omnidirectional depth layers or
-equivalent multi-face projection) using the exact glyph bitmap alpha test:
+occludes a solid-angle footprint of the inner shell. A six-face cube-style glyph shadow atlas (\code{D32_SFLOAT} 2D-array, one
+layer per face, configurable resolution) is rendered from the light's point of
+view using the exact glyph bitmap alpha test:
 \begin{equation}
   \text{opacity}_{i,j}(u,v) =
   \begin{cases}
@@ -389,9 +454,9 @@ equivalent multi-face projection) using the exact glyph bitmap alpha test:
 where $M_k$ is the same bitmap used by the visible pass and $k$ is the same
 hash-selected character. Fragment discard ignores transparent bitmap pixels,
 so empty billboard area never writes depth and never casts a rectangular
-shadow. Shadow pass billboards are oriented toward the light so glyph masks
-are projected coherently onto the shell; visible pass billboards are oriented
-upright toward the camera.
+shadow. Shadow pass billboards are oriented tangent to the radial light direction so
+glyph masks are projected coherently onto the shell; visible pass billboards
+are oriented upright toward the camera/world vertical.
 
 \subsection{Receiving and filtering}
 At a shell receiver point $\mathbf{p}$ the shader projects the direction
@@ -464,9 +529,11 @@ $\mathbf{o}=(0.5,0.5)$, the flare adds:
 \end{itemize}
 All terms are deterministic functions of source, camera, mask and flare
 parameters. The flare is integrated as an added path inside the existing
-\code{PostProcessRenderer} composite shader rather than extending
-\code{SkySettings::sunFlare} or adding a new post pipeline. Its source-mask
-and uniform inputs use existing descriptor/buffer mechanisms.
+\code{PostProcessRenderer} composite shader rather than extending the sky sun
+flare or adding a new post pipeline. Its source mask is bound at post binding
+43 and the 80-byte \code{MatrixLensFlareUniform} block at binding 42; both use
+the existing classic and descriptor-buffer mechanisms, and the matrix branch
+skips the general atmosphere so the isolated stage has no sky or fog.
 
 \subsection{Flare parameters}
 The serializable and Animation-Studio-editable flare parameters are:
@@ -532,7 +599,18 @@ render path (\code{AnimationStudioController} $\to$ offline capture/encoder)
 with Maximum quality at 1280$\times$720 and 30\,FPS, waits for all 120 frames
 to be encoded and exits cleanly. The runtime path is the same one used by
 interactive Animation Studio rendering; no test-only framebuffer shortcut is
-used.
+used. Implementation files: \fpath{src/core/settings/MatrixSphereSettings.*},
+\fpath{src/core/math/MatrixGlyphs.*}, \fpath{src/core/math/MatrixSphereMath.*},
+\fpath{src/core/animation/MatrixSphereRain.*},
+\fpath{src/app/controllers/MatrixSphereRuntime.*},
+\fpath{src/render/gpu/ubo/MatrixSphereUniform.hpp},
+\fpath{src/render/gpu/ubo/MatrixLensFlareUniform.hpp},
+\fpath{src/render/passes/matrix/MatrixSphereRenderer.*},
+\fpath{shaders/includes/matrix/}, \fpath{shaders/renderer/matrix/},
+\fpath{assets/scenes/matrix-sphere.vkscene},
+\fpath{assets/animations/matrix_sphere.vkanim},
+\fpath{tests/matrix_sphere_test.cpp} and
+\fpath{scripts/test_matrix_sphere.sh}.
 
 %=============================================================================
 \section{GPU resource and synchronization plan}

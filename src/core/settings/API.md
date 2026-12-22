@@ -8,6 +8,7 @@ Public header contracts for this module. Include the owning header directly.
 | `FoliageCardLod.hpp` | `foliage::FoliageCardLod` (`nearRanks`, `farRanks`, `distance`, `enabled()`, `rankLimit()`). |
 | `FoliageLeafType.hpp` | `foliage::LeafType`. |
 | `FoliageSettings.hpp` | `foliage::FoliageSettings` (`enabled`, builder density/size/jitter/cardsPerCluster/leafTypeOverride/seed/cardLod, wind/flutter/sway/cull/alphaCutoff/tint) and `foliage::hashSettings()`. |
+| `MatrixSphereSettings.hpp` | `MatrixSphereSettings` (sphere/rain/`glyphShadow*`/`lensFlare*`/camera logical fields; `clamp()`, `validate()`, `contentHash()`, `writeJson()`, `readJson()`). |
 | `SdfWallDestructionSettings.hpp` | `SdfWallDestructionSettings` (nested `Wall`, `Sphere`, `Fracture`, `Physics`, `Visual`; `clamp()`, `validate()`, `contentHash()`, `writeJson()`, `readJson()`, `substepSeconds()`, `fixedStepsForDuration()`). |
 | `document/SettingsDocument.hpp` | `SettingsDocument` — complete `.vksettings` document; see `document/API.md`. |
 | `document/SettingsSerializer.hpp` | `serializeSettings()`, `applySettingsJson()`, `validateSettings()`, `applyBuiltinGraphicsPreset()`. |

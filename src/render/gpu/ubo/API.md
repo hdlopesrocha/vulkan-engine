@@ -27,6 +27,8 @@ Block overview:
 | `WindParticlesUBO` | `WindParticlesUBO.hpp` | 224 B | particle/trail set 0, binding 0 | `../../shaders/ubo/WindParticlesUBO.glsl` |
 | `WindRaymarchUBO` | `WindRaymarchUBO.hpp` | 112 B | raymarch set 0, binding 0 | `../../shaders/ubo/WindRaymarchUBO.glsl` |
 | `VolumetricSunlightUniform` | `VolumetricSunlightUniform.hpp` | 272 B | volumetric set 3, binding 5 | `../../shaders/ubo/VolumetricSunlightUniform.glsl` |
+| `MatrixSphereUniform` | `MatrixSphereUniform.hpp` | 672 B | matrix scene set 0, binding 0 | `../../shaders/ubo/MatrixSphereUniform.glsl` |
+| `MatrixLensFlareUniform` | `MatrixLensFlareUniform.hpp` | 80 B | post-process set 0, binding 42 | `../../shaders/ubo/MatrixLensFlareUniform.glsl` |
 | `TornadoSettings` | `TornadoSettings.hpp` | CPU-only | none | none (packed into `WindTornado`) |
 | `WindFieldSettings` | `WindFieldSettings.hpp` | CPU-only | none | none (packed into `WindField`) |
 
@@ -282,3 +284,25 @@ unchanged.
 - The canonical scene block is `UniformObject`; renderers that need a subset still bind the same full block at set 0, binding 0.
 - `WindField` lives in one shared buffer at set 0, binding 27; `WindFieldSettings`/`TornadoSettings` are CPU-side widget state and are not uploaded directly.
 - Related APIs: [`../ssbo/API.md`](../ssbo/API.md), [`../resources/API.md`](../resources/API.md), [`../includes/shader/API.md`](../includes/shader/API.md), [`../../shaders/ubo/README.md`](../../shaders/ubo/README.md).
+
+### `MatrixSphereUniform` (672 B)
+
+| Offset | Field |
+|---|---|
+| 0 | `glm::mat4 viewProjection` |
+| 64 | `glm::mat4 invViewProjection` |
+| 128 | `glm::vec4 cameraPosTime` (xyz camera, w absolute time) |
+| 144 | `glm::vec4 viewportSize` (xy pixels, zw inverse) |
+| 160 | `glm::vec4 sphereCenterRadius` (xyz centre, w radius) |
+| 176 | `glm::vec4 sphereBaseParams` (rgb shell colour, w transparency) |
+| 192 | `glm::vec4 emissionParams` (rgb emission, w intensity) |
+| 208 | `glm::vec4 internalParams` (x internal light, y rim, z local light, w rain brightness) |
+| 224 | `glm::vec4 rainParams` (x trail, y glyph size, z chars/stream, w stream count) |
+| 240 | `glm::vec4 shadowParams0` (x enabled, y intensity, z softness, w bias) |
+| 256 | `glm::vec4 shadowParams1` (x opacity, y distance, z receiver strength, w on shell) |
+| 272 | `glm::vec4 shadowFlags` (x between symbols, y shadow far, z resolution, w reserved) |
+| 288 | `glm::mat4 faceViewProjection[6]` (cube face view-projections) |
+
+### `MatrixLensFlareUniform` (80 B)
+
+`sphereCenterRadius` @0, `emissionColorIntensity` @16, `flareShape0` @32 (threshold, halo radius, streak intensity, streak length), `flareShape1` @48 (ghost intensity, ghost count, chromatic strength, starburst intensity), `flareFlags` @64 (enabled, occlusion strength, matrix active, reserved).
