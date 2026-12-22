@@ -62,25 +62,26 @@ for tag in cases:
     rows.append((tag, vals))
 cols = ["gpu","post","sky","solid","traversal","water_ground","water_rain",
         "water_accumulate","water_redistribute","gpu_median","gpu_p95"]
-cells = {
-    "disabled": 65536, "no_rain": 65536, "light_rain": 65536,
-    "heavy_rain": 65536, "thunderstorm": 65536, "severe": 65536,
-    "heavy_2m": 16384, "heavy_0p5m": 262144,
-}
+# Cell count is poolTilesX * poolTilesZ * tileCells^2 (65,536 default); the
+# cell-size sweep changes the world window (128/256/512 m) at constant cells.
+cells = {t: 65536 for t in cases}
+windows = {"disabled": 256, "no_rain": 256, "light_rain": 256,
+           "heavy_rain": 256, "thunderstorm": 256, "severe": 256,
+           "heavy_2m": 512, "heavy_0p5m": 128}
 with (out / "summary.csv").open("w") as f:
-    f.write("case," + ",".join(cols) + ",cells\n")
+    f.write("case," + ",".join(cols) + ",cells,window_m\n")
     for tag, v in rows:
         f.write(tag + "," + ",".join(f"{v.get(c,0.0):.4f}" for c in cols) +
-                f",{cells[tag]}\n")
+                f",{cells[tag]},{windows[tag]}\n")
 with (out / "summary.md").open("w") as f:
     f.write("# Surface-water / thunderstorm GPU benchmark\n\n")
     f.write("Maximum graphics, assets/scenes/surface-water-weather.vkscene, "
             "VULKAN_NO_VEG=1, per-frame mean GPU ms (median/p95 for total), "
             "VULKAN_BENCH_REPORT=1.\n\n")
-    f.write("| Case | Cells | GPU total | GPU median | GPU p95 | Traversal | Solid | Post | Water ground | Water rain | Accumulate | Redistribute |\n")
-    f.write("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
+    f.write("| Case | Cells | Window (m) | GPU total | GPU median | GPU p95 | Traversal | Solid | Post | Water ground | Water rain | Accumulate | Redistribute |\n")
+    f.write("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
     for tag, v in rows:
-        f.write(f"| {tag} | {cells[tag]} | " + " | ".join(
+        f.write(f"| {tag} | {cells[tag]} | {windows[tag]} | " + " | ".join(
             f"{v.get(c,0.0):.3f}" for c in
             ["gpu","gpu_median","gpu_p95","traversal","solid","post",
              "water_ground","water_rain","water_accumulate","water_redistribute"]) + " |\n")
