@@ -1,0 +1,1342 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  xleftmargin=0.4em,
+  xrightmargin=0.4em
+}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\verified}{\textcolor{green!45!black}{\textbf{[verified]}}}
+\newcommand{\proposed}{\textcolor{blue!55!black}{\textbf{[proposed]}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Shadow-Aware Volumetric Sunlight\\\large Technical Architecture, Mathematics and Validation Specification}
+\author{Vulkan Engine}
+\date{22 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+%=============================================================================
+\section{Executive summary and baseline findings}
+\label{sec:summary}
+%=============================================================================
+
+This document specifies a complete, physically motivated, shadow-aware
+volumetric sunlight and crepuscular-ray system for Vulkan Engine. It is written
+\emph{before} implementation as the architecture contract for the feature. The
+system adds a dedicated volumetric light-transport pass to the existing
+Vulkan~1.3/1.4 renderer, integrates it with the existing directional-light,
+SDF-shadow, atmosphere, cloud, weather and post-process pipeline, exposes a
+dedicated \textbf{Volumetric Lighting} UI panel with eight presets and six debug
+views, and is validated with deterministic headless scenes covering forest
+canopy, indoor window rays, building clusters, open landscape, mountain terrain
+shadows, fog/mist, moving sunlight, dynamic occlusion and the night transition.
+
+\paragraph{Important repository findings (baseline).}
+\begin{itemize}
+  \item The engine is written in modern C++23 and targets Vulkan 1.3 with
+        runtime detection of Vulkan 1.4 extensions. It uses dynamic rendering,
+        Synchronization2, timeline semaphores and a three-frame-in-flight frame
+        graph built around async command buffers and timeline waits
+        \verified.
+  \item Terrain, water and solid geometry are rendered exclusively by a
+        full-screen SDF raymarcher over an octree node table
+        (\fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp},
+        \fpath{shaders/renderer/octree/OctreeRaymarchTrace.frag},
+        \fpath{shaders/renderer/octree/OctreeRaymarchShade.frag}). Rasterized
+        terrain and the legacy raster water pass have been removed \verified.
+  \item Directional shadows are \emph{not} shadow maps. There are no
+        per-cascade light-space matrices or cascade tiles in the scene UBO
+        (\fpath{src/render/gpu/ubo/UniformObject.hpp} explicitly documents
+        this). Sun shadows are conservative, LOD-locked SDF raymarches from the
+        shaded point toward the light through the same octree roots, with a
+        separate analytic dynamic-SDF shadow test
+        (\fpath{shaders/includes/octree/RaymarchShadow.glsl},
+        \fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl}). The
+        volumetric pass must therefore reuse the SDF shadow machinery rather
+        than invent a second shadow system \verified.
+  \item The final composite is a single full-screen fragment pass
+        (\fpath{shaders/renderer/post/PostProcessRenderer.frag}) that combines
+        sky, solid, vegetation, brush, water, video, generic SDF volumes, debug
+        overlays, atmospheric SDF, ground dust, depth/height fog, Rayleigh/Mie
+        scattering, cloud-shadowed in-scatter and climate precipitation. That
+        pass writes directly to the swapchain image
+        (\code{VK_FORMAT_B8G8R8A8_SRGB}); there is no separate HDR scene
+        attachment or dedicated tone-mapping stage in the current baseline. The
+        new system will therefore write linear volumetric radiance into an
+        HDR-capable \code{RGBA16F} intermediate and composite it in calibrated
+        scene radiance before the final swapchain write, preserving the
+        existing perceptual calibration and not inventing a second global
+        tonemapper \verified.
+  \item The existing atmosphere model
+        (\fpath{shaders/includes/weather/Atmosphere.glsl},
+        \fpath{shaders/includes/weather/MediumIntegration.glsl}) already
+        defines exponential height fog, homogeneous distance fog, Rayleigh and
+        Mie coefficients, Henyey--Greenstein phase, sun transmittance and
+        cloud-shadow transmittance
+        (\fpath{shaders/includes/weather/Clouds.glsl}). It integrates
+        analytically or with a bounded adaptive quadrature. It does
+        \emph{not} evaluate scene geometry occlusion along the view ray and it
+        uses a single cloud transmittance sample, so it cannot produce
+        geometry-driven crepuscular shafts \verified.
+  \item The renderer owns weather settings in \code{AtmosphereSettings},
+        \code{CloudSettings}, \code{SkySettings} and a shared 976-byte
+        \code{SkyUniform}; UI panels are registered \code{Widget} subclasses
+        rendered through \code{WidgetManager}; runtime settings are persisted
+        by \code{SettingsSerializer}; headless deterministic runs use
+        \code{VULKAN_BENCH_EXIT_AFTER}, \code{VULKAN_HIDE_UI},
+        \code{VULKAN_CAMERA}, \code{VULKAN_SUN}, scene selection environment
+        variables and the exit screenshot path \verified.
+\end{itemize}
+
+\paragraph{Scope of this specification.} Every feature described below is
+\proposed{} unless explicitly marked \verified. The design preserves the
+existing solid, water, vegetation, atmosphere, shadow and indirect rendering
+paths when volumetric sunlight is disabled: the master gate must ensure the
+new pass is not recorded and the post composite is byte-for-byte equivalent to
+the baseline. The feature is deliberately implemented as an additive,
+quality-gated pass with a reusable shadow library, not as radial blur, fake beam
+geometry, a second sun, a duplicate shadow map system or screen-space-only
+occlusion.
+
+\paragraph{Design principles.}
+\begin{enumerate}
+  \item \textbf{Physically motivated transport.} Every sample integrates
+        radiance along the camera ray with spectral Beer--Lambert
+        transmittance, Rayleigh and Mie scattering terms, Henyey--Greenstein
+        phase functions (with independent forward/backward weights),
+        exponential height density and conservative early out.
+  \item \textbf{Real geometry-driven shafts.} Sun visibility at each volume
+        sample is evaluated with the existing octree SDF shadow march and the
+        dynamic-SDF occluder test, using the same root table, hidden-root mask,
+        displacement bounds, compression/fallback rules and soft penumbra
+        parameters as surface shading. Depth terminates the view ray at the
+        opaque scene surface.
+  \item \textbf{Single source of truth.} The scene sun direction/colour,
+        atmosphere parameters, cloud field, wind field, weather state,
+        graphics quality tier and SDF shadow settings are consumed from their
+        existing owners. There is no duplicate sun or shadow configuration.
+  \item \textbf{Separate artistic controls.} General volumetric illumination
+        and the pronounced crepuscular shaft contribution are independently
+        tunable through shaft enable, intensity and contrast, while sharing
+        the same physical medium and visibility function.
+  \item \textbf{Temporal stability.} Per-frame jitter plus temporal history
+        accumulation with motion reprojection, depth-based disocclusion
+        rejection, sun-motion adaptation and history reset on scene/preset
+        changes prevents banding and flicker without ghosting or light
+        leakage.
+  \item \textbf{Bounded cost.} Resolution scaling, sample budgets, SDF shadow
+        distance/LOD/step budgets, early termination, three-frame-in-flight
+        persistent buffers and a dedicated async pass keep cost predictable
+        and avoid device idles in steady state.
+\end{enumerate}
+
+%=============================================================================
+\section{Existing rendering architecture}
+\label{sec:existing}
+%=============================================================================
+
+\subsection{Layer and file layout}
+
+Vulkan Engine is organised in five acyclic source layers:
+\code{src/core} (types, settings, math, events, IO, theme, audio),
+\code{src/geometry} (SDF primitives/operations/effects/composition,
+octree, text, mapping, procedural materials, brushes),
+\code{src/world} (lighting, weather, vegetation, trees, plants, landmarks,
+layers, terrain, scenes),
+\code{src/commands} and \code{src/events} (typed intents and events), and
+\code{src/render} (GPU runtime, resources, pipelines, streaming, sync, UBOs,
+SSBOs, scene renderers and passes), with \code{src/ui} and \code{src/app} as
+higher-level consumers. Shader sources mirror the pass layout under
+\code{shaders/renderer/<subsystem>/}, \code{shaders/computation/<subsystem>/}
+and shared headers under \code{shaders/includes/}, \code{shaders/ubo/},
+\code{shaders/ssbo/} and \code{shaders/types/}.
+
+A new type owns one header and a matching \code{.cpp} for non-trivial
+behaviour (for example \code{AtmosphereSettings.hpp} is a POD all-public
+struct, while \code{SkySphere.cpp} owns packing logic). Docs live next to the
+code as \code{README.md} and \code{API.md}, and the definitive technical
+handbook is \code{docs/handbook/main.tex} built by \code{make docs}.
+
+\subsection{Frame graph and render passes}
+
+The interactive and offline paths share \code{MyApp::preRenderPass()} and
+\code{MyApp::drawSceneComposite()}. The frame is split across dedicated queues
+with timeline semaphores:
+
+\begin{enumerate}
+  \item \textbf{preRenderPass} builds the projection matrix, packs the
+        per-frame \code{UniformObject} into the host-visible main UBO slot,
+        updates scene/weather state, and launches asynchronous tasks:
+        IFS aurora compute, culling and early brush preview, the sky equirect
+        offscreen probe, the solid terrain pass, vegetation, SDF volumes/fire,
+        and bounding-box/debug overlays.
+  \item \textbf{Solid pass} (on the dedicated solid queue) is itself split into
+        two queue submissions to stay below GPU watchdog limits:
+        \begin{enumerate}
+          \item \emph{traversal pass} (\code{OctreeRaymarchTrace.frag}) marches
+                the camera ray through the octree SDFs and the analytic dynamic
+                SDF layer, writes gl\_FragDepth plus three RGBA32F hit-record
+                attachments and updates the per-pixel ray-visibility buffer;
+          \item \emph{shading pass} (\code{OctreeRaymarchShade.frag},
+                \code{OctreeRaymarchWaterShade.frag}) consumes the hit record,
+                runs material/shadow/GI logic and writes the solid colour and
+                depth targets, which then hold the sky full-screen draw, tree
+                impostors, leaf cards, droplets and debug overlays.
+        \end{enumerate}
+  \item \textbf{Sky pass} renders the equirectangular sky/cloud probe on the
+        sky queue; \textbf{vegetation}, \textbf{SDF/fire}, \textbf{bounding box}
+        and \textbf{brush} passes target their own offscreen colour/depth
+        images. Timeline semaphores order every producer with its consumers.
+  \item \textbf{Main command buffer} waits on the producer timelines and
+        records the final composite in \code{PostProcessRenderer.frag}, then
+        optional wind overlays and ImGui. Offline capture records
+        \code{drawSceneComposite()} into a capture target and reads it back.
+\end{enumerate}
+
+\paragraph{Solid colour/depth targets.} \code{SolidRenderer} owns three
+per-frame-in-flight colour images (swapchain format) and three depth images
+(\code{D32_SFLOAT}) with sampled/attachment/transfer usage. Solid colour and
+depth are transitioned to \code{SHADER_READ_ONLY_OPTIMAL} after the shading
+pass and consumed by the composite, the custom sky/reflection paths and the
+synthetic water shading. Scene depth is the authoritative opaque depth used
+for depth-aware effects.
+
+\paragraph{Post-process.} \code{PostProcessRenderer} owns a single full-screen
+graphics pipeline with a 30-binding descriptor set (images, water UBO, sky
+UBO, wind field, atmospheric SDF surface resources) and supports both classic
+\code{vkUpdateDescriptorSets} and \code{VK_EXT_descriptor_buffer} paths. It
+composites the scene in a documented order:
+
+\begin{center}
+\begin{tabular}{@{}cl@{}}
+\toprule
+Step & Content \\
+\midrule
+1--2 & sky background, solid geometry \\
+2.5 & vegetation offscreen + coverage/depth test \\
+3--4 & brush overlay, water colour (optional depth-guided body blur) \\
+4b & video layer with material blend modes \\
+5--7.7 & generic SDF volume/fire, debug cubes, bounding boxes, wind debug\\
+    & volumes, atmospheric SDF weather, tree-emitter halo, ground dust \\
+8 & atmosphere: aerial perspective + cloud-shadowed in-scatter, or\\
+  & adaptive bounded medium integration \\
+8.5 & rain/snow/lightning procedural overlay \\
+9 & debug diagnostic views and final colour output \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The post pass also owns optional debug diagnostics
+(\code{DEBUG_MODE_TRANSPORT_MEDIUM}, Moon views) and receives a 80-byte
+fragment push constant block carrying wind time, sun direction, day factor,
+tree-emitter halo and precipitation.
+
+\subsection{Descriptor/resource conventions}
+
+The main scene descriptor layout (set~0) contains binding~0 (\code{UniformObject}
+UBO), binding~5 (materials SSBO), binding~6 (\code{SkyUniform} UBO), binding~7
+(water params), bindings~1--3/12--13 (material texture arrays), binding~14
+(noise), bindings~15--18 (material mix tables), bindings~19--20 (SSR colour/depth
+of the previous frame), binding~27 (shared wind-field UBO), binding~28 (brush map),
+binding~29--33 (star map, lunar maps, aurora density), bindings~42--48 (surface
+mapping tables and surface-effect sidecars).
+
+The octree pass owns set~2 (\code{OctreeRaymarchRenderer::setLayout_}): binding~0
+node table, binding~1 layer roots, binding~2 compressed scene table, bindings~3--5
+dynamic SDF bodies/planes/params, one set per frame-in-flight. Its pipeline layout
+uses sets~0--3 and a 72-byte base fragment push constant (\code{OctreeRaymarchPush}).
+The renderer's normal set~3 holds hit-record samplers plus the visibility map and
+statistics buffers. Compute and graphics work are separated by explicit
+Synchronization2 barriers; image-layout transitions are performed outside dynamic
+rendering scopes (a pipeline barrier inside a rendering instance is illegal
+without dynamic-rendering local read).
+
+%=============================================================================
+\section{Directional light and shadow implementation}
+\label{sec:shadows}
+%=============================================================================
+
+\subsection{Lighting data}
+
+The scene's active \code{LightCollection} is packed each frame by
+\code{fillLightingUniform()} into \code{UniformObject}:
+\begin{itemize}
+  \item legacy/primary sun fields \code{lightDirection} (FROM light toward the
+        scene), \code{lightElevation}, \code{lightColor}
+        (colour~$\times$~intensity) and \code{shadowsEnabled};
+  \item a bounded array of directional and point lights
+        (\code{directionalLights[4]}, \code{pointLights[32]}), where each
+        directional light stores \code{directionEnabled}, \code{colorShadow}
+        (rgb radiance and cast-shadows flag) and per-light parameters;
+  \item a derived lunar directional entry \code{moonLight}.
+\end{itemize}
+The primary sun used by the sky, atmosphere and terrain shading is the first
+enabled directional light. The viewed sun direction is
+$\hat{\mathbf{s}} = -\mathrm{normalize}(\code{lightDirection})$. The day
+factor used by the sky and fog composite is
+$d = \mathrm{smoothstep}(-0.2, 0.2, \hat{s}_y)$.
+
+The renderer-owned \code{SkyUniform} UBO (976 bytes) is uploaded by
+\code{SkySphere::fillSkyUniform()} from \code{SkySettings},
+\code{CloudSettings}, \code{AtmosphereSettings}, snow/dust/aurora/moon blocks
+and the latest derived \code{MoonRuntime}. Its atmosphere block carries:
+\code{fogColor}, \code{fogDensity}, \code{fogDistanceDensity},
+\code{fogHeightFalloff}, \code{fogReferenceAltitude}, \code{fogMaxDistance},
+\code{scatterRayleigh}, \code{scatterMie}, \code{scatterMieG},
+\code{atmosphereHeight}, \code{scatterStrength}, \code{sunScatterIntensity},
+\code{sunScatterAmbient}, \code{fogNoiseStrength}, \code{volumetricShadowSteps},
+\code{atmosphereEnabled}, \code{atmosphereQuality} and
+\code{cloudShadowSoftness}. Cloud tiers (coverage, density, scale, wind
+multiplier, base height, thickness, wind response, shadow strength, drift,
+clock, exposure, phase anisotropy) live in the same block.
+
+\subsection{SDF sun shadows}
+
+\code{shadeSolidSurface()} computes direct lighting for every enabled
+directional/point light and the Moon. For each shadow-casting light it calls
+\code{solidShadowTraceRange()}, which delegates to the LOD-locked shadow march
+in \code{RaymarchShadow.glsl}:
+
+\begin{enumerate}
+  \item The shadow ray starts at the hit position biased along the shading
+        normal and toward the light. The bias scales with the inherited primary
+        octree cell size (\code{rmInheritedLodSize}) and the material's
+        displacement bound, not a fixed world constant.
+  \item The shadow march samples the \emph{same} octree field, material
+        displacement, CSG and compression rules as the primary march. It is
+        fixed to the inherited LOD cell size: descent stops when
+        \code{nodeSize <= lodCell}, never choosing an independent LOD from
+        shadow-ray distance.
+  \item Solid roots only are scheduled front-to-back from the node table root
+        AABBs, expanded by conservative displacement bounds. Empty/Solid child
+        skips are proven using parent trilinear corner values and conservative
+        displacement bounds. The march step is bounded by the conservative
+        clearance and Lipschitz bound; early termination proves no sign change
+        remains in a root interval.
+  \item Softness implements the IQ-style penumbra bound
+        $v = \min(v, k\,d/t)$ where $k$ is the authored softness. A dynamic-SDF
+        shadow test (\code{rmDynamicOccluded()}, 36-step SDF march over
+        non-debris analytic bodies) is OR-ed with static occlusion.
+  \item The renderer's visibility-map system can reject shadow rays with
+        negligible remaining contribution weight. The volumetric pass will
+        reuse the shadow march but bypass the per-pixel visibility-map
+        rejection/stats so it never perturbs camera/shading visibility state.
+\end{enumerate}
+
+\paragraph{Open-voxel implication.} A volumetric sample is a point in air, not
+a shaded surface hit. It has no inherited surface LOD cell. The volumetric
+pass therefore chooses its own bounded shadow LOD cell from sample distance or
+an explicit shadow-cell control, sets the shared shader globals
+(\code{rmInheritedLodSize}, displacement bound, bias) and calls the same
+\code{rmShadowMarchRoot()} library with explicit per-ray step budgets,
+softness and maximum distance. This preserves the exact shadow caster
+representation while avoiding a new shadow data structure.
+
+\subsection{Existing atmosphere/cloud terms}
+
+\code{Atmosphere.glsl} defines the closed-form exponential height integral
+\begin{equation}
+I_{\rho}(\mathbf{o}, \hat{\mathbf{d}}, L)
+ = \int_0^L \exp\!\bigl(-f\,(o_y + \hat d_y t - y_{\mathrm{ref}})\bigr)\,dt
+ = e^{-f(o_y-y_{\mathrm{ref}})} L\,
+   \frac{1-e^{-f\hat d_y L}}{f\hat d_y},
+\end{equation}
+with the zero-falloff limit equal to $L$, evaluated in a numerically stable
+shape-factor form. It provides normalized Rayleigh phase
+$P_R(\mu) = \frac{3}{16\pi}(1+\mu^2)$, physical Henyey--Greenstein phase
+$P_{HG}(\mu,g)$ integrating to one over the sphere, sun transmittance
+$\mathbf{T}_{\mathrm{sun}}(\mathbf{p},\hat{\mathbf{s}})$ through the same
+exponential layer, a direction-dependent chromaticity, lunar scatter and a
+cloud-shadow quadrature. \code{Clouds.glsl} provides
+\code{cloudSunTransmittanceLite()} using the same cloud coverage/density
+fields, wind-sheared noise domain and soft shadow remap used for terrain
+cloud shadows.
+
+The existing composite applies one of two atmosphere paths:
+\code{applyAtmosphere()} (closed-form height/distance fog with a single cloud
+transmittance or N-tap cloud-only quadrature) or
+\code{rmIntegrateAtmosphereAdaptive()} (bounded equal-optical-depth segments,
+cloud-shadowed in-scatter, contribution-termination epsilon). Neither path has
+the octree SDF set available, and neither evaluates scene geometry between the
+camera and the sample. The new pass supplies exactly the missing
+shadow-aware transport and replaces the atmosphere composite when active so
+fog and sun scattering are not double counted.
+
+%=============================================================================
+\section{Proposed volumetric sunlight architecture}
+\label{sec:architecture}
+%=============================================================================
+
+\subsection{Components}
+
+The proposed system adds the following components, keeping ownership aligned
+with the existing one-type-per-header architecture:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l Y@{}}
+\toprule
+Component & Responsibility \\
+\midrule
+\code{VolumetricSunlightSettings} (\fpath{src/world/weather/}) &
+POD settings block: master gate, crepuscular controls, intensity/scattering,
+distance/density/resolution/samples, sun/shadow/shaft controls, Rayleigh/Mie/
+anisotropy/forward/backward/colour, height/fog/scale-height/local density,
+temporal controls, cloud-shadow gate and debug-view selector. Includes
+\code{VolumetricSunlightPreset} enum (Disabled, Subtle Clear Atmosphere,
+Bright Sunlight, Forest Sunbeams, Indoor Window Rays, Misty Morning, Dense Fog,
+Cinematic God Rays), preset application and sanitisation helpers. \\
+\code{VolumetricSunlightUniform} (\fpath{src/render/gpu/ubo/} + GLSL twin) &
+std140 UBO (per frame-in-flight, host-visible/coherent) carrying the prepared
+settings, previous camera matrices/position, sun direction/day factor,
+positive sun radiance and temporal history validity. Exact offsets pinned with
+\code{static_assert}. \\
+\code{VolumetricSunlightRenderer} (\fpath{src/render/passes/volumetric/}) &
+Owns the volumetric pipeline layout, one graphics pipeline, per-frame-in-flight
+descriptor sets, output/history images, dummy resources and sampler. Exposes
+\code{prepareFrame()}, \code{recordPass()}, target resize/recreation and
+\code{outputView()}. \\
+\code{VolumetricSunlight.frag} (\fpath{shaders/renderer/volumetric/}) &
+Full-screen fragment pass. Includes the shared octree raymarch prelude, field
+and shadow libraries; samples scene depth, previous history, previous depth and
+sky UBO; executes the ray march, SDF shadow marches, cloud transmittance,
+temporal accumulation and debug visualisation; writes linear in-scatter RGB and
+transmittance A plus previous linear ray depth. \\
+\code{VolumetricLightingWidget} (\fpath{src/ui/widgets/weather/}) &
+Dedicated ImGui panel with preset selector, enable/crepuscular toggles,
+intensity/scattering/distance/density/resolution/samples, sun/shadow/shaft
+controls, Rayleigh/Mie/anisotropy/forward/backward/colour, height/fog/scale
+height/local density, temporal controls, cloud shadows and debug-view selector.
+Binds directly to the live settings block; tooltips document units. \\
+Scene resource & Dedicated \code{volumetric-sunlight.vkscene} for deterministic
+indoor-window, building-cluster and related validation cases, plus a headless
+validation script \code{scripts/test_volumetric_sunlight.sh} and CPU math
+contract test. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Settings model}
+
+The settings POD is part of the runtime \code{Settings} aggregate (like
+\code{WindRaymarchSettings}) so it persists through \code{SettingsSerializer}
+and participates in profile load/validation. Defaults are disabled, preserving
+baseline output. A call to \code{applyVolumetricSunlightPreset()} sets all
+fields deterministically.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l l Y@{}}
+\toprule
+Field & Unit/range & Meaning \\
+\midrule
+\code{enabled} & bool & master gate; false skips pass recording and leaves the
+existing post-process path untouched \\
+\code{crepuscular} & bool & enables the extra shaft lobe \\
+\code{intensity} & $0\ldots 5$ & general volumetric illumination multiplier \\
+\code{scattering} & $0\ldots 4$ & global scattering/phase strength multiplier \\
+\code{maxDistance} & m, $10\ldots 30000$ & maximum integration distance \\
+\code{density} & 1/m, $0\ldots 0.2$ & exponential height-fog extinction at
+reference altitude \\
+\code{resolutionScale} & $0.25\ldots 1$ & volumetric target scale relative to
+solid target \\
+\code{samples} & $8\ldots 128$ & view-ray sample budget \\
+\code{earlyOutTransmittance} & $0\ldots 0.2$ & stop when remaining luminance
+transmittance falls below this value \\
+\code{sunScattering} & $0\ldots 8$ & sun single-scatter brightness multiplier \\
+\code{sunShadows} & bool & enable SDF scene shadow visibility at volume samples \\
+\code{shadowMaxDistance} & m & shadow ray length bound \\
+\code{shadowSoftness} & $0\ldots 100$ & SDF penumbra $k$ in
+$\min(v,k d/t)$; 0 = hard \\
+\code{shadowSteps} & $1\ldots 256$ & per-volume-sample shadow march step cap \\
+\code{shadowCellSize} & m, 0 = auto & fixed SDF shadow LOD cell; automatic mode
+uses a distance-scaled bounded cell \\
+\code{shaftIntensity} & $0\ldots 8$ & extra crepuscular forward-lobe scale \\
+\code{shaftContrast} & $0.1\ldots 8$ & exponent/contrast on shadow visibility
+for the shaft lobe \\
+\code{shaftAnisotropy} & $-0.95\ldots 0.95$ & HG $g$ of the shaft lobe \\
+\code{rayleigh} & $0\ldots 4$ & Rayleigh coefficient multiplier \\
+\code{mie} & $0\ldots 4$ & Mie coefficient multiplier \\
+\code{mieAnisotropy} & $-0.95\ldots 0.95$ & HG $g$ for Mie general phase \\
+\code{forwardScattering} & $0\ldots 4$ & forward HG lobe weight \\
+\code{backwardScattering} & $0\ldots 4$ & backward HG lobe weight \\
+\code{color} & RGB & scattering tint (\code{glm::vec3}) \\
+\code{homogeneousFog} & 1/m & altitude-independent extinction \\
+\code{scaleHeight} & m & exponential height e-fold distance \\
+\code{referenceAltitude} & m & altitude at which \code{density} applies \\
+\code{localDensity} & 1/m & near-camera local medium pocket extinction \\
+\code{localRange} & m & local pocket $e$-fold distance along view ray \\
+\code{cloudShadows} & bool & multiply sun visibility by cloud transmittance \\
+\code{cloudShadowStrength} & $0\ldots 2$ & scale on cloud shadow contribution \\
+\code{temporalEnabled} & bool & enable history accumulation \\
+\code{temporalHistory} & $0\ldots 0.97$ & history blend weight \\
+\code{depthRejection} & $0\ldots 0.5$ & relative previous-depth disocclusion
+tolerance \\
+\code{debugView} & enum & Off, Final Volumetric Output, Density,
+Sunlight Visibility, Shadow Visibility, Scattering Contribution, Accumulated
+Transmittance \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Volumetric pipeline and descriptor sets}
+
+The volumetric pipeline layout uses four descriptor sets:
+\begin{enumerate}
+  \item set~0: the existing main scene descriptor layout
+        (\code{app->getDescriptorSetLayout()}), providing \code{UniformObject}
+        (binding~0), materials (5), \code{SkyUniform} (6), textures and the
+        shared wind field (27) required by the included SDF and cloud libraries;
+  \item set~1: the existing brush-parameters layout
+        (\code{app->getBrushParamsDescriptorSetLayout()}), required by the
+        shared SDF prelude and brush field evaluation;
+  \item set~2: the existing octree descriptor layout
+        (\code{OctreeRaymarchRenderer::octreeDescriptorSetLayout()}), binding the
+        per-frame node table, root table, compressed table and dynamic-SDF
+        buffers through the exact same set objects the terrain passes use;
+  \item set~3: new volumetric layout owned by
+        \code{VolumetricSunlightRenderer}: binding~0 scene depth sampler
+        (\code{D32_SFLOAT}, depth aspect view), binding~1 previous history
+        colour sampler (\code{RGBA16F}), binding~2 previous history depth
+        sampler (\code{R32_SFLOAT}), binding~3/4 visibility dummy SSBOs
+        required by the shared \code{RayVisibility.glsl} declarations (never
+        written; visibility flags cleared), and binding~5
+        \code{VolumetricSunlightUniform} UBO. The bound sky/atmosphere data
+        comes from set~0 binding~6, so no duplicate UBO upload is needed.
+\end{enumerate}
+
+The pipeline uses the existing fullscreen vertex shader
+(\fpath{shaders/renderer/Fullscreen.vert}), a fragment shader with two colour
+attachments (\code{RGBA16F} volumetric result and \code{R32_SFLOAT} previous
+linear ray limit), cull mode none, no depth attachment, dynamic viewport and
+scissor, and a 72-byte fragment push constant copied from the octree renderer's
+per-slot revision state (root count, node count, table version, flags,
+hidden-root mask, transport settings). The pass is recorded on the solid queue
+after the solid colour/depth pass, when the opaque depth target has been
+transitioned to \code{SHADER_READ_ONLY_OPTIMAL}, and before the solid task
+signals \code{tlSolid}. Thus the main composite already waits on the solid
+timeline before sampling the volumetric result.
+
+\subsection{Synchronisation and lifetime}
+
+\begin{itemize}
+  \item \textbf{Output/history images:} three frame-in-flight slots, each with
+        a persistent \code{RGBA16F} output/history colour image and an
+        \code{R32_SFLOAT} history-depth image (both sampled and colour
+        attachment usage). Frame slot $i$ renders into slot $i$'s images and
+        samples slot $(i+2)\bmod 3$'s images as history. All writes and reads
+        are ordered on the solid queue; a barrier transitions the newly rendered
+        images from colour attachment to shader-read before the compositor
+        samples them. All queue submissions are sequential, so by the time a
+        slot's images are rewritten three frames later, all previous samples
+        have completed. No per-frame image recreation is needed in steady state.
+  \item \textbf{Layouts:} at creation images are transitioned to
+        \code{SHADER_READ_ONLY_OPTIMAL}. Each volumetric recording transitions
+        colour and history-depth attachments to
+        \code{COLOR_ATTACHMENT_OPTIMAL} with a Synchronization2 barrier
+        (colour attachment output write), renders, then transitions them back to
+        \code{SHADER_READ_ONLY_OPTIMAL} (fragment shader sampled read). Scene
+        depth is already in shader-read layout before the pass.
+  \item \textbf{Resize and scale:} \code{SceneRenderer::onSwapchainResized()}
+        calls the volumetric renderer after \code{SolidRenderer} recreates its
+        targets, passing the new depth views. A resolution-scale change is a
+        configuration change only: unlike permanent render-target rebuilds it
+        requires no device idle beyond the existing pre-render update path and
+        recreates the volumetric images under a synchronised idle guard,
+        rewrites all per-slot descriptor sets and invalidates temporal history.
+  \item \textbf{Descriptor updates:} per-slot descriptors are written once at
+        init/recreation (no steady-state descriptor updates), matching the
+        existing renderer conventions. Depth views come from the stable
+        per-slot solid target views.
+  \item \textbf{Cleanup:} images, views, buffers, sampler, descriptor sets and
+        pipeline handles are released in reverse order of creation in
+        \code{cleanup()}; the pipeline/layout and set layout are registered with
+        \code{VulkanResourceManager} like other renderers.
+\end{itemize}
+
+%=============================================================================
+\section{Mathematical models and equations}
+\label{sec:math}
+%=============================================================================
+
+\subsection{Atmospheric medium}
+
+Let the camera position be $\mathbf{o}$, the unit view direction
+$\hat{\mathbf{d}}$, and the ray segment length
+\begin{equation}
+L(\mathbf{o},\hat{\mathbf{d}}) =
+\min\!\Bigl(\max\!\bigl(L_{\mathrm{depth}},\ 0\bigr),\ L_{\max}\Bigr),
+\end{equation}
+where $L_{\mathrm{depth}}$ is the distance to the opaque scene surface
+reconstructed from scene depth (or $L_{\max}$ on sky pixels).
+
+The participating medium extinction at world point $\mathbf{p}=\mathbf{o}+t\hat{\mathbf{d}}$
+is defined as a sum of an exponential height layer, a homogeneous fog layer, a
+near-camera local pocket, and Rayleigh/Mie scattering extinction:
+\begin{align}
+\sigma_{\mathrm{fog}}(\mathbf{p}, t)
+ &= \rho_0 \exp\!\left(-f\,(p_y - y_{\mathrm{ref}})\right)
+  + \rho_{\infty}
+  + \rho_{\mathrm{local}}\,e^{-t/\ell_{\mathrm{local}}},
+ & f &= \frac{1}{H_{\mathrm{scale}}}, \\
+\boldsymbol{\beta}_R
+ &= \mathbf{k}_r\,\code{sky.scatterRayleigh},\qquad
+ \boldsymbol{\beta}_M
+ = \mathbf{k}_m\,\code{sky.scatterMie},\\
+\sigma_t(\mathbf{p},t)
+ &= \sigma_{\mathrm{fog}}(\mathbf{p},t)
+  + \bigl(\beta_{R,r}+\beta_{R,g}+\beta_{R,b}\bigr)/3
+  + \bigl(\beta_{M,r}+\beta_{M,g}+\beta_{M,b}\bigr)/3 .
+\end{align}
+Here $\rho_0$ is \code{density}, $H_{\mathrm{scale}}$ is \code{scaleHeight},
+$y_{\mathrm{ref}}$ is \code{referenceAltitude}, $\rho_\infty$ is
+\code{homogeneousFog}, and $\rho_{\mathrm{local}},\ell_{\mathrm{local}}$ are
+\code{localDensity}/\code{localRange}. $\mathbf{k}_r,\mathbf{k}_m$ are the
+Rayleigh/Mie multipliers. For the physical particulate medium we keep
+chromatic scattering vectors
+$\boldsymbol{\sigma}_R=\boldsymbol{\beta}_R$,
+$\boldsymbol{\sigma}_M=\boldsymbol{\beta}_M$ and fog scattering color scaled
+by $\code{color}$.
+
+The zero/wrong-sign height falloff is guarded: $f=\max(f,0)$ and the exponent
+is clamped to $[-60,60]$ so profiles remain finite for extreme altitudes.
+Beer--Lambert transmittance over a path segment $[t_a,t_b]$ is
+\begin{equation}
+\mathbf{T}(t_a,t_b)
+ = \exp\!\left(-\int_{t_a}^{t_b}\sigma_t(\mathbf{p}(t),t)\,dt\right)
+ \approx \exp\!\bigl(-\bar\sigma_t(t_b-t_a)\bigr),
+\end{equation}
+with the exact closed-form height integral available for homogeneous steps and
+used by the existing atmosphere library. All transmittances are clamped to
+$[0,1]$ and optical depths to the existing safety cap.
+
+\subsection{Phase functions}
+
+With view direction $\hat{\mathbf{d}}$ and sun direction
+$\hat{\mathbf{s}}$, let $\mu=\hat{\mathbf{d}}\cdot\hat{\mathbf{s}}$. The
+Rayleigh and Henyey--Greenstein phases are, as in
+\code{Atmosphere.glsl},
+\begin{align}
+P_R(\mu) &= \frac{3}{16\pi}\left(1+\mu^2\right),\\
+P_{HG}(\mu,g) &= \frac{1}{4\pi}
+  \frac{1-g^2}{\left(1+g^2-2g\mu\right)^{3/2}},\qquad |g|\le 0.95.
+\end{align}
+We add a dual-lobe Mie phase with independent forward and backward weights
+$w_f,w_b$:
+\begin{equation}
+P_M(\mu,g;w_f,w_b)
+ = \frac{w_f\,P_{HG}(\mu,g) + w_b\,P_{HG}(-\mu,g)}
+        {\max(w_f+w_b, 10^{-6})},
+\end{equation}
+normalised so the isotropic/backward mixture integrates to one over the
+sphere (choosing $w_f=1,w_b=0$ recovers the physical single-lobe HG). The
+shaft lobe uses the same physical HG form with its own anisotropy
+$g_{\mathrm{shaft}}$:
+\begin{equation}
+P_{\mathrm{shaft}}(\mu) = P_{HG}(\mu,g_{\mathrm{shaft}}).
+\end{equation}
+
+\subsection{Volumetric rendering equation}
+
+For a single-scattering participating medium with sun radiance
+$\mathbf{L}_{\odot}$ (the scene's primary directional light colour/intensity,
+attenuated by atmospheric sun transmittance and cloud transmittance), the
+in-scattered radiance along the camera ray is
+\begin{equation}
+\mathbf{L}(\mathbf{o},\hat{\mathbf{d}})
+ = \int_0^{L} \mathbf{T}(0,t)\,
+   \Bigl[
+      \boldsymbol{\sigma}_s(\mathbf{p}(t),\hat{\mathbf{d}},\hat{\mathbf{s}})\,\mathbf{L}_{\odot}
+      + \mathbf{J}_{\mathrm{amb}}(\mathbf{p}(t))
+   \Bigr]\,dt,
+\end{equation}
+where
+\begin{align}
+\boldsymbol{\sigma}_s\,\mathbf{L}_{\odot}
+ &= \mathbf{L}_{\odot}\,\chi_{\mathrm{sun}}\,
+    \Bigl[
+      \mathbf{T}_{\mathrm{atm,sun}}(\mathbf{p},\hat{\mathbf{s}})\,
+      \mathbf{L}_{\mathrm{sun}}(\hat{\mathbf{s}})\,
+      \bigl(\boldsymbol{\beta}_R P_R(\mu)
+      + \boldsymbol{\beta}_M P_M(\mu,g)\bigr)
+      + \sigma_{\mathrm{fog}}\mathbf{c}_{\mathrm{fog}} P_M(\mu,g)
+    \Bigr] \cdot V_{\mathrm{sun}},\\
+V_{\mathrm{sun}} &=
+  V_{\mathrm{geom}}(\mathbf{p},\hat{\mathbf{s}})\,
+  V_{\mathrm{cloud}}(\mathbf{p},\hat{\mathbf{s}}),
+\end{align}
+with $\chi_{\mathrm{sun}}$ the authoring/intensity calibration, $V_{\mathrm{geom}}$
+the scene SDF shadow visibility (1 lit, 0 occluded), and $V_{\mathrm{cloud}}$
+the existing cloud transmittance. Day factor $d$ from the sky composite
+multiplies the solar term so that the term vanishes below the night threshold.
+The ambient/multiple-scattering fill follows the shared atmosphere model's
+sky/fog-tinted ambient $\mathbf{J}_{\mathrm{amb}} =
+\texttt{atmosphereInscatter}$-consistent ambient term scaled by local
+scattering and blended with the sky gradient inferred from the sky UBO; it
+uses the existing $\code{scatterStrength}$/fog tint calibration so fog and
+sky remain coherent. The ambient term is not shadowed by geometry (it
+approximates multiple scattering) but is attenuated by the same view
+transmittance.
+
+The key separation between general volumetric illumination and crepuscular
+shafts is explicit. The general solar term uses $V_{\mathrm{geom}}$ directly
+at intensity $\code{intensity}\cdot\code{sunScattering}$. An additional
+forward-lobe shaft term is added when \code{crepuscular} is true:
+\begin{equation}
+\boldsymbol{\sigma}_{s,\mathrm{shaft}}\,\mathbf{L}_{\odot}
+ = \chi_{\mathrm{shaft}}\,
+   \bigl(V_{\mathrm{geom}}\bigr)^{\gamma}\,
+   P_{HG}(\mu,g_{\mathrm{shaft}})\,
+   \mathbf{L}_{\odot}\,
+   \mathbf{T}_{\mathrm{atm,sun}}\bigl(V_{\mathrm{cloud}}\bigr),
+\end{equation}
+where $\chi_{\mathrm{shaft}} = \code{shaftIntensity}$ and
+$\gamma = \code{shaftContrast}$. Raising visibility to the contrast exponent
+deepens the difference between lit and shadowed samples, producing crisp
+shafts without changing the geometry occlusion itself. When
+\code{crepuscular} is off, $\chi_{\mathrm{shaft}}=0$ and only the physically
+weighted general illumination remains.
+
+\subsection{Numerical quadrature}
+
+The ray segment $[0,L]$ is split into $N=\code{samples}$ intervals. To avoid
+banding with a finite $N$, offsets are jittered with a per-pixel, per-frame
+low-discrepancy/hash sequence:
+\begin{equation}
+t_i = \frac{i + \xi(\text{pixel},\text{frame})}{N}\,L,\qquad
+\xi\in[0,1).
+\end{equation}
+The integrator marches front-to-back with accumulated transmittance
+$\mathbf{T}_i$ and radiance $\mathbf{L}_i$:
+\begin{align}
+\Delta t_i &= t_{i+1}-t_i,\\
+\mathbf{T}_{\mathrm{seg},i}
+ &= \exp\!\bigl(-\sigma_t(\mathbf{p}_i,t_i)\,\Delta t_i\bigr),\\
+\mathbf{T}_{i+1} &= \mathbf{T}_i \odot \mathbf{T}_{\mathrm{seg},i},\\
+\mathbf{L}_{i+1} &= \mathbf{L}_i
+  + \mathbf{T}_i \odot
+    \bigl(\mathbf{1}-\mathbf{T}_{\mathrm{seg},i}\bigr)
+    \odot \bigl(\mathbf{J}_{\mathrm{amb}}(\mathbf{p}_i)
+      + \mathbf{J}_{\mathrm{sun}}(\mathbf{p}_i, V_{\mathrm{geom}}, V_{\mathrm{cloud}})\bigr).
+\end{align}
+The segment optical depth can use the mean extinction over the midpoint or a
+trapezoidal height integral; because the density profile is smooth over the
+sub-step, midpoint integration with $N$ adaptively concentrated via the
+existing optical-depth boundary logic is sufficient and cheap. Early
+termination stops when
+$\max(\mathbf{T}_i) < \code{earlyOutTransmittance}$ or
+$i=N-1$, and all results are checked for NaN/Inf and clamped finite. The final
+output is the linear in-scattered radiance $\mathbf{L}$ (RGB) with accumulated
+transmittance $\mathbf{T}$ in alpha. Shadow sampling uses the same SDF shadow
+march library; regular scene depth caps the ray so no light leaks through
+opaque solids. For sky pixels the ray is integrated to $L_{\max}$ and the
+result is composited over the sky probe.
+
+\subsection{Shadow sampling at volume points}
+
+For each volume sample $\mathbf{p}$ the shadow function is:
+\begin{equation}
+V_{\mathrm{geom}}(\mathbf{p},\hat{\mathbf{s}}) =
+\begin{cases}
+1, & \code{sunShadows}=0 \text{ or } \code{shadowsEnabled}=0,\\
+1 - \max\bigl(V_{\mathrm{static}}(\mathbf{p},\hat{\mathbf{s}}),
+                 V_{\mathrm{dynamic}}(\mathbf{p},\hat{\mathbf{s}})\bigr),
+   & \text{otherwise},
+\end{cases}
+\end{equation}
+where $V_{\mathrm{static}}$ is the existing
+\code{rmShadowMarchRoot()} root traversal (with
+\code{rmShadowMarchRoot} fixed at a chosen cell size
+$\ell_{\mathrm{cell}} = \code{shadowCellSize}$ when non-zero, else
+$\mathrm{clamp}(0.35 + 0.015\,t, 0.35, 16)\,\mathrm{m}$), bounded by the
+configured shadow distance and step budget, and $V_{\mathrm{dynamic}}$ is
+\code{rmDynamicOccluded()} over the analytic dynamic SDF body list. The shadow
+ray origin is biased by a small world-space fraction of the cell and
+displacement scale to avoid self-shadowing from trilinear reconstruction. The
+shadow softness $k$ applies the same penumbra formula
+$V \leftarrow \min(V, k\,d/t)$ inside the march. This is the same caster
+representation as surface shadows; the only difference is the explicit
+volume-sample LOD and budget, controlled by the volumetric panel.
+
+\subsection{Cloud shadow transmittance}
+
+Cloud visibility uses the existing \code{cloudSunTransmittanceLite()}
+evaluated at each volume sample (or a configurable reduction), with the
+existing cloud coverage/density/softness and shared wind drift. When
+\code{cloudShadows} is off, $V_{\mathrm{cloud}}=1$. The pass scales the cloud
+contribution by \code{cloudShadowStrength}:
+$V_{\mathrm{cloud}} = 1 -
+\code{cloudShadowStrength}\,(1-\code{cloudSunTransmittanceLite})$, clamped to
+$[0,1]$. This keeps cloud and ground shadows coherent because both read the
+same \code{SkyUniform} cloud field and time.
+
+\subsection{Temporal accumulation}
+
+Let $\mathbf{C}_n(\mathbf{p})$ be the current jittered sample colour
+(in-scatter RGB and transmittance) and $\mathbf{H}_{n-1}$ the reprojected
+history from the previous frame. We compute previous-frame UV by applying the
+previous view-projection matrix to the current opaque world point
+$\mathbf{p}_w$ reconstructed from current depth. For sky rays, a point at
+infinite distance along the current view direction is reprojected using the
+previous camera direction/position (rotation-consistent), and a sky/opaque
+state mismatch rejects history. History is valid when:
+\begin{enumerate}
+  \item the previous frame was rendered with the feature enabled and the slot
+        has a valid history flag;
+  \item the reprojected UV lies inside $[0,1]^2$;
+  \item the previous linear depth stored at that UV matches the previous camera
+        distance to the current world point within
+        $\code{depthRejection}\cdot\max(d_{\mathrm{prev}},1)$ (disocclusion
+        rejection);
+  \item the current and previous sky/opaque classifications agree.
+\end{enumerate}
+When valid, history is blended with weight $w = \code{temporalHistory}$,
+reduced by solar angular motion computed on the CPU
+($w \leftarrow w\,e^{-c\,\Delta\theta}$) and clamped to prevent stale
+brightness; otherwise $w=0$. The result is
+\begin{equation}
+\mathbf{C}_n^{\mathrm{final}} =
+ w\,\mathbf{H}_{n-1} + (1-w)\,\mathbf{C}_n,
+\end{equation}
+with a bounded clamp against extreme differences to prevent fireflies and
+ghosting. History is reset (flag cleared) on first enable, resolution/scale
+change, resize, scene change, preset or settings change that alters the medium,
+and on a large sun teleport; slow sun motion reduces $w$ continuously rather
+than resetting, preserving stability while shafts move. Because the output
+RGBA16F stores the accumulated result and transmittance, the next frame reads
+it directly without a separate temporal pass; debug views bypass temporal
+accumulation and display their individual instantaneous diagnostic.
+
+%=============================================================================
+\section{GPU resources, descriptors and shader layout}
+\label{sec:resources}
+%=============================================================================
+
+\subsection{CPU/GPU data types}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l l Y@{}}
+\toprule
+Resource & Size/format & Notes \\
+\midrule
+\code{VolumetricSunlightUniform} & 272 bytes std140 &
+mat4 \code{prevViewProjection}; vec4 \code{prevViewPosition};
+\code{sunDirectionDay}, \code{sunColor}, phase/medium/shadow/temporal/debug
+blocks. Exact offsets pinned with \code{offsetof} static asserts in both C++
+and GLSL twin. One buffer per frame-in-flight (host visible + coherent), written
+by \code{prepareFrame()} before the solid task records. \\
+Volumetric output/history colour & \code{RGBA16F} per slot &
+RGB linear in-scatter radiance, A accumulated transmittance. Color attachment
+and sampled texture. Used by post-process and as next-frame history. \\
+Volumetric history depth & \code{R32_SFLOAT} per slot &
+previous ray limit (distance to opaque surface, negative sentinel for sky).
+Used for disocclusion rejection. \\
+Dummy visibility buffers & 2$\times$\code{STORAGE_BUFFER} &
+Zeroed host/device-local buffers bound to set-3 bindings 3/4 so the shared
+\code{RayVisibility.glsl} layout remains valid while volumetric-pass
+visibility flags are zero. \\
+Sampler & linear clamp &
+Reused for depth, history and output in descriptor sets; created via
+\code{app->createSamplerLinearClamp}. \\
+Descriptor set layout & 6 bindings &
+0 depth sampler, 1 history colour sampler, 2 history depth sampler,
+3/4 visibility dummy SSBOs, 5 volumetric UBO. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Per-frame UBO packing}
+
+The CPU \code{prepareFrame()} call occurs in \code{MyApp::preRenderPass()}
+after \code{uboStatic} is finalised (sun direction/color, view projection,
+day factor) and before launching the async solid task. It:
+\begin{itemize}
+  \item sanitises settings and copies them into the current slot's mapped
+        \code{VolumetricSunlightUniform};
+  \item tracks the previous frame's view-projection matrix, camera position,
+        sun direction and settings signature; computes the sun angular delta
+        for temporal adaptation; sets \code{historyValid} when the previous
+        frame produced valid history;
+  \item writes the \code{prevViewProjection}/\code{prevViewPosition} from the
+        previous frame and the current sun data;
+  \item updates the renderer's active flag; disabled frames skip the pass and
+        leave the post composite on the existing atmosphere path.
+\end{itemize}
+The main scene UBO and \code{SkyUniform} are already uploaded/streamed by the
+existing paths and are bound through set~0; the volumetric pass reads them
+without extra copies. The existing shader libraries are reused by including
+\code{RaymarchPrelude.glsl}, \code{RaymarchField.glsl},
+\code{RaymarchRootSchedule.glsl}, \code{RaymarchShadow.glsl},
+\code{Atmosphere.glsl}, \code{Clouds.glsl} and \code{WindField.glsl}; the
+shader compiles with the same geometry-only/no-GI/no-legacy-procedural macros
+as the trace pass to keep its SPIR-V compact and avoid pulling shading-only
+procedural/material code into the volumetric pipeline. The octree table
+remains the authoritative geometry for the flat variant; compressed/procedural
+shader variants are not required for shadow visibility because the node table
+conservatively represents all geometry. A future refinement may add compressed
+variants if required, but the first implementation must remain functionally
+correct with the compressed table active by using the node table's exact SDF
+field for shadow rays.
+
+\subsection{Pipeline state}
+
+\begin{itemize}
+  \item Vertex: existing \code{Fullscreen.vert} (three-vertex full-screen
+        triangle, no vertex buffer/index).
+  \item Fragment: \code{shaders/renderer/volumetric/VolumetricSunlight.frag},
+        compiled by the generic Makefile shader rule with the octree macro flags
+        (added explicitly mirroring the trace/shade compile rule).
+  \item Dynamic rendering: two colour attachments (RGBA16F + R32F), no depth
+        attachment; depth read only as sampled texture (scene depth is D32F
+        with depth aspect view).
+  \item Blend: disabled (pass replaces output completely).
+  \item Push constants: 72-byte octree base block, filled from the octree
+        renderer's per-slot revision via a new public
+        \code{buildAuxiliaryPushConstants()} helper so table version, root
+        count, hidden roots, exact optimization flags and transport budgets are
+        identical to the terrain pass.
+\end{itemize}
+
+\subsection{Post-process integration}
+
+\code{PostProcessRenderer} gains:
+\begin{itemize}
+  \item descriptor binding~22 = volumetric result sampler (linear clamp,
+        \code{SHADER_READ_ONLY_OPTIMAL}), added to classic and
+        descriptor-buffer paths (extending arrays/caches/offsets and descriptor
+        pool counts);
+  \item a 16-byte extension of the push constant block to 96 bytes:
+        \code{volumetricParams = (enabledActive, debugViewActive, 0, 0)};
+  \item in \code{PostProcessRenderer.frag}, sampling \code{volumetricTex} at the
+        screen UV. For a normal active frame, step~8's existing atmosphere
+        block is bypassed and replaced by
+        \code{finalColor = finalColor * clamp(vol.a,0,1) + max(vol.rgb,0)};
+        for a debug view the sampled texture is output directly (and the
+        function returns before precipitation/diagnostic branches). When the
+        volumetric pass is disabled, unchanged baseline code executes (the new
+        branch tests a uniform push value and costs one compare).
+\end{itemize}
+\code{MyApp::drawSceneComposite()} passes
+\code{sceneRenderer->volumetricSunlightRenderer->outputView(frameIdx)},
+the active flag and debug-view flag to \code{PostProcessRenderer::render()}.
+No new global tone mapper is introduced: the volumetric pass outputs linear
+HDR values calibrated to the existing scene/sky exposure, and the existing
+composite/write path encodes the final image as before (preserving exact
+baseline output when disabled). The RGBA16F target prevents intermediate
+clamping/banding during temporal accumulation and multi-step scattering.
+
+%=============================================================================
+\section{Pass integration and frame-graph ordering}
+\label{sec:integration}
+%=============================================================================
+
+\subsection{Record location}
+
+The volumetric pass is recorded inside the async solid-shade command buffer
+\code{shadeCmd}, on the solid queue, after:
+
+\begin{enumerate}
+  \item the solid shading scope ends (\code{vkCmdEndRendering}) and solid
+        colour/depth have been transitioned to
+        \code{SHADER_READ_ONLY_OPTIMAL};
+  \item the tree impostors, leaf cards, droplets and debug overlays have
+        contributed their depth to the solid depth target;
+  \item the depth barrier has published the latest depth writes.
+\end{enumerate}
+Then \code{VolumetricSunlightRenderer::recordPass()}:
+\begin{itemize}
+  \item checks active state, pipeline, descriptor set and octree revision;
+  \item transitions volumetric colour/history-depth images to colour-attachment
+        layout with a Synchronization2 barrier;
+  \item begins a dynamic-rendering scope at the scaled volumetric extent with
+        two colour attachments and no depth;
+  \item binds pipeline, sets $0,1,2,3$ and the 72-byte push block, sets
+        viewport/scissor to volumetric size and draws one full-screen triangle;
+  \item ends the dynamic-rendering scope and transitions the images to
+        shader-read layout with a barrier before the solid timeline signal.
+\end{itemize}
+The pass runs after the depth pass and before the solid task signals
+\code{tlSolid}, so the main composite's existing wait on \code{tlSolid}
+guarantees visibility of both opaque depth and volumetric output. No new
+timeline semaphore or cross-queue dependency is added. The sky equirect
+texture is \emph{not} sampled by the volumetric shader (ambient sky radiance is
+reconstructed from the shared \code{SkyUniform} gradient/night/sun parameters),
+so the solid task does not gain a dependency on the asynchronous sky queue.
+
+\subsection{Disabled path and compatibility}
+
+When \code{settings.volumetricSunlight.enabled} is false (or the pipeline is
+unavailable), \code{prepareFrame()} sets the active flag false,
+\code{recordPass()} returns without recording anything, and
+\code{PostProcessRenderer} binds a valid view but never samples it in the
+branch. Solid/water/vegetation/atmosphere/shadow/indirect paths remain
+identical; all existing deterministic tests and captures keep their baseline
+output. When enabled, the existing atmospheric composite is replaced by the
+volumetric result to avoid double-counting extinction/in-scatter. Sky pixels
+are handled by the same formula using the sampled sky background and the
+volumetric pass's ambient/sun in-scatter, with transmittance applied so dense
+fog fades distant sky consistently; the pass's debug views are independent of
+the existing \code{DebugMode} enum and are selected from the Volumetric
+Lighting widget.
+
+\subsection{Headless and offline paths}
+
+Because offline capture records \code{preRenderPass()} and
+\code{drawSceneComposite()} through the same paths, the volumetric pass runs
+in Animation Studio offline renders automatically. Existing offline
+determinism does not depend on wall-clock time; the shader's jitter uses the
+frame index, and the history flag/camera matrices are deterministic per frame.
+The widget and settings are not required for offline rendering; a project can
+enable the feature by saving runtime settings or via the headless environment
+overrides.
+
+%=============================================================================
+\section{Temporal stability and robustness}
+\label{sec:temporal}
+%=============================================================================
+
+\paragraph{Anti-banding.} Per-frame jitter on sample positions converts
+deterministic step banding into noise that the temporal filter accumulates.
+Jitter uses a stable per-pixel hash plus frame index, with no dependence on
+wall time, so offline rendering is deterministic. With temporal disabled, the
+step count and jitter still hide banding reasonably at the cost of a slightly
+noisier single-frame image.
+
+\paragraph{Motion and disocclusion.} History reprojection uses the previous
+view-projection matrix stored in the UBO. For finite-depth pixels, the world
+position is reconstructed from current depth with the inverse view-projection
+matrix; for sky pixels, a far point along the current view direction is
+reprojected using the previous camera position to approximate a rotation-only
+infinite sky reprojection. The history depth buffer stores the ray limit
+(positive linear distance for opaque hits, a negative sentinel for sky).
+Validation compares the previous camera distance to the reprojected world
+point within a relative tolerance, rejects sky/opaque transitions, rejects
+out-of-bounds UVs and rejects invalid history flags. On rejection the current
+jittered sample is used directly, so newly disoccluded regions never receive
+leaked old radiance.
+
+\paragraph{Light/object motion.} Moving objects change opaque depth and SDF
+shadows every frame; their shadow changes are evaluated in the current frame's
+integral, and depth disocclusion rejects stale history where objects uncover
+background. Shadows cast by dynamic SDF bodies are included through
+\code{rmDynamicOccluded()}. Moving sunlight changes $\mu$, shadow directions
+and geometry visibility each frame; the CPU computes angular sun delta and
+decays history weight with it, while slow motion remains temporally smooth.
+Large sun jumps, scene loads, preset changes and ambient/medium edits reset
+history. Weather motion updates clouds/wind through the existing shared
+uniforms each frame; cloud shadow transmittance is sampled at volume samples
+so shadows follow the cloud field; history clamp prevents runaway brightness.
+
+\paragraph{No light leakage.} The view ray is clipped at opaque scene depth
+before integration and shadow rays test the SDF scene/dynamic bodies at every
+volume step. The output is composited only up to the same depth; there is no
+screen-space-only silhouette approximation. At night, the solar term is
+multiplied by the sky day factor and sun radiance/transmittance, so shafts
+fade to zero below the horizon rather than persisting. Numerically, every
+exponential argument is clamped, invalid samples are guarded, and the final
+composite clamps transmittance and radiance to finite non-negative values.
+
+\paragraph{Lighting calibration.} Volumetric radiance uses the same sun
+colour/intensity, atmosphere coefficients and sky/fog tint relationships as
+the rest of the engine. Intensity and shaft controls are authored to keep
+default presets below clipping in the final 8-bit sRGB output while retaining
+HDR headroom in the RGBA16F accumulation intermediate. No separate global
+tonemapper is inserted; if future engine versions add one, the linear
+volumetric result is already in the right radiance space to feed it.
+
+%=============================================================================
+\section{Performance analysis and controls}
+\label{sec:performance}
+%=============================================================================
+
+\paragraph{Dominant costs.} The pass cost is $O(W_v H_v N (C_{\mathrm{shadow}} +
+C_{\mathrm{medium}}))$, where $W_v H_v$ is the scaled volumetric resolution,
+$N$ is the view sample count, $C_{\mathrm{shadow}}$ is the number of octree
+shadow marching steps per sample (root interval scheduling + traversal/field
+evaluations), and $C_{\mathrm{medium}}$ is the extinction/sky/cloud evaluation.
+The SDF shadow marches are by far the dominant term, especially in dense
+forests or with displacement/snow active. The pass is executed on the
+dedicated solid queue and can be disabled to incur zero cost.
+
+\paragraph{Primary controls.}
+\begin{itemize}
+  \item \code{resolutionScale} reduces pixel count quadratically
+        (0.5 = one quarter of full resolution); the post composite uses
+        bilinear sampling of the smoothly varying volumetric field.
+  \item \code{samples} directly scales view-integration steps. Presets use
+        32--96; smaller values are usable with temporal accumulation.
+  \item \code{shadowSteps}, \code{shadowMaxDistance},
+        \code{shadowCellSize} and \code{sunShadows} bound the shadow cost.
+        Automatic shadow cell size coarsens with view distance, while fixed
+        cell size allows near-field quality tuning.
+  \item \code{maxDistance} bounds the integrated ray and naturally avoids
+        distant air; early termination stops dense media as soon as remaining
+        transmittance falls below the configured epsilon.
+  \item \code{temporalEnabled} can be disabled for low-cost single-frame
+        capture or temporal A/B comparisons; leaving it on allows lower sample
+        counts with equivalent smoothness.
+  \item The octree's hidden root mask and layer gates are inherited through
+        the push constants so hidden layers cast no shadows and cost no march
+        work, consistent with surface shadows.
+\end{itemize}
+
+\paragraph{Quality tiers and presets.} Minimal (default) leaves volumetric
+lighting disabled. Maximum does not silently enable a heavy new effect by
+default unless the user/profile enables it; validation runs use Maximum
+graphics mode plus explicit volumetric enablement so shadows, clouds,
+displacement and volumetric integration are all exercised. Presets provide
+starting points spanning subtle, bright, forest, indoor, misty, dense and
+cinematic configurations; all fields remain editable.
+
+\paragraph{Resource budget.} At $1920\times1080$ and a $0.5$ resolution scale
+the output/history colour costs $960\times540\times8 \approx 4.15$ MiB per
+slot and history depth $\approx 2.07$ MiB per slot; three slots total
+$\approx 18.7$ MiB. UBOs are three $\times$ ~272 B. Descriptor sets are three
+small sets per pipeline. No per-frame allocations occur in steady state; no
+device idle is performed except explicit resolution-scale reconstruction.
+Pipeline creation is done at scene renderer initialization after the octree
+descriptor layout exists; its SPIR-V is compiled with the generic shader Make
+target. Synchronization uses Synchronization2 barriers strictly outside
+dynamic rendering.
+
+%=============================================================================
+\section{UI, presets and debug visualisation}
+\label{sec:ui}
+%=============================================================================
+
+\paragraph{Volumetric Lighting panel.} A dedicated \code{VolumetricLightingWidget}
+is registered in the \code{WidgetManager} (category World/Rendering) and edits
+the live \code{settings.volumetricSunlight} block directly, consistent with
+the existing Atmosphere/Atmospheric SDF panels. It is laid out with the shared
+\code{ImGuiComponents} column/section helpers and contains:
+\begin{itemize}
+  \item Preset combo: \textbf{Disabled}, \textbf{Subtle Clear Atmosphere},
+        \textbf{Bright Sunlight}, \textbf{Forest Sunbeams}, \textbf{Indoor
+        Window Rays}, \textbf{Misty Morning}, \textbf{Dense Fog},
+        \textbf{Cinematic God Rays};
+  \item Master \textbf{Enabled} and \textbf{Crepuscular} checkboxes;
+  \item General: Intensity, Scattering, Distance, Density, Resolution,
+        Samples, Early-out;
+  \item Sun/Shadow/Shaft: Sun Scattering, Sun Shadows, Shadow Distance,
+        Shadow Softness, Shadow Steps, Shadow Cell Size, Shaft Intensity,
+        Shaft Contrast, Shaft Anisotropy;
+  \item Scattering: Rayleigh, Mie, Mie Anisotropy, Forward, Backward,
+        Scattering Colour;
+  \item Height/Fog: Scale Height, Reference Altitude, Homogeneous Fog, Local
+        Density, Local Range;
+  \item Temporal: Temporal Accumulation, History Blend, Disocclusion
+        Tolerance;
+  \item Cloud Shadows + strength;
+  \item Debug View combo (Off / Final Volumetric Output / Density / Sunlight
+        Visibility / Shadow Visibility / Scattering Contribution / Accumulated
+        Transmittance).
+\end{itemize}
+Each control carries a concise tooltip explaining units/physics. Preset
+selection writes all preset-dependent fields at once; manual edits continue
+from the resulting values. Values are sanitised on packing so headless/JSON
+input cannot create NaN or absurd densities.
+
+\paragraph{Debug views.} The pass writes selected diagnostics into the
+RGBA16F output (bypassing temporal accumulation, or using current-frame data)
+and the post composite returns that view when the push debug flag is set:
+\begin{enumerate}
+  \item \textbf{Final Volumetric Output}: accumulated linear in-scatter radiance
+        (what the pass adds), over black; useful to inspect shafts without
+        geometry.
+  \item \textbf{Density}: normalized mean optical depth/density along the ray
+        as a grayscale heatmap.
+  \item \textbf{Sunlight Visibility}: mean atmospheric sun transmittance and
+        cloud transmittance along the ray (1 = unobstructed to sun, 0 = fully
+        attenuated), isolating cloud/atmosphere effects from geometry.
+  \item \textbf{Shadow Visibility}: mean SDF scene shadow visibility along the
+        ray (1 = lit, 0 = occluded), isolating the geometry shadow march.
+  \item \textbf{Scattering Contribution}: luminance/colour heatmap of the
+        integrated in-scattering contribution, highlighting where energy is
+        accumulated along the ray.
+  \item \textbf{Accumulated Transmittance}: grayscale view transmittance
+        $T\in[0,1]$.
+\end{enumerate}
+Debug values are clamped finite so an invalid sample can never poison the
+display. The normal final composite remains unaffected unless a debug view is
+selected.
+
+%=============================================================================
+\section{Implementation phases}
+\label{sec:phases}
+%=============================================================================
+
+The implementation is staged so each phase is independently verifiable and
+commits only task-owned files:
+
+\begin{enumerate}
+  \item \textbf{Phase 0 --- specification.} This document
+        (\fpath{docs/volumetric_sunlight.tex}) is written before any code and
+        compiled with \code{pdflatex} to verify LaTeX correctness.
+  \item \textbf{Phase 1 --- settings/data model.} Add
+        \code{VolumetricSunlightSettings} (header, preset/sanitise source),
+        integrate into \code{Settings}, \code{SettingsSerializer}
+        (serialize/read/validate/extraFields), and add CPU contract tests for
+        presets, ranges and serialization identity. Add headless environment
+        overrides (\code{VULKAN_VOLUMETRIC}, preset, key tuning knobs) in
+        \code{MyApp}.
+  \item \textbf{Phase 2 --- shader and GPU pass skeleton.} Add
+        \code{VolumetricSunlightUniform} CPU/GLSL twins, the volumetric
+        fragment shader, the \code{VolumetricSunlightRenderer} class (targets,
+        descriptors, pipeline, prepare/record/resize/cleanup), Makefile shader
+        rule, and expose the octree set layout/descriptors plus auxiliary push
+        builder from \code{OctreeRaymarchRenderer}. Verify compile shader and
+        debug views first (density/transmittance) before shadow integration.
+  \item \textbf{Phase 3 --- shadow-aware transport.} Integrate the shared
+        octree shadow march and dynamic occcluder into the volume step, cloud
+        transmittance, Rayleigh/Mie/HG dual-lobe phase, height/homogeneous/
+        local density, shaft separation, depth cap and early out. Connect
+        \code{MyApp::preRenderPass} preparation and solid-shade pass recording.
+  \item \textbf{Phase 4 --- temporal accumulation and post integration.} Add
+        history buffer sampling, reprojection, disocclusion depth rejection,
+        sun-motion history adaptation, history reset logic, RGBA16F linear
+        output, post-process binding 22/push flag debug/composite branch, and
+        baseline-disabled parity test. Handle swapchain resize and
+        resolution-scale recreation/descriptor rewrites.
+  \item \textbf{Phase 5 --- UI/widget and scenes.} Add
+        \code{VolumetricLightingWidget} with all controls/presets/debug views,
+        register it, add the authored \code{volumetric-sunlight.vkscene} for
+        indoor window/building validation and update scene tests/docs.
+  \item \textbf{Phase 6 --- validation, tests, docs.} Add CPU math/contract
+        tests and \code{scripts/test_volumetric_sunlight.sh} covering all
+        required scenes/cases under Maximum graphics quality with validation
+        error checks and image assertions. Run static/validation builds,
+        inspect logs/captures, update this report to reflect the implemented
+        state, update all affected READMEs/APIs/handbook chapters and compile
+        with \code{make docs}. Commit all task changes in small logical commits
+        via \code{MSG="scope: subject" make commit}.
+\end{enumerate}
+
+%=============================================================================
+\section{Testing and validation plan}
+\label{sec:validation}
+%=============================================================================
+
+\subsection{CPU tests}
+\begin{itemize}
+  \item \textbf{Settings/preset contract:} every preset produces finite,
+        in-range values; \code{Disabled} clears the master gate; serialization
+        round-trips all fields; validation rejects out-of-range input; defaults
+        preserve baseline disabled state; preset application is deterministic.
+  \item \textbf{Phase/optics math (CPU mirror):} verify Henyey--Greenstein and
+        Rayleigh phase normalisation/integral over directions, Beer--Lambert
+        monotonicity and limits, exponential height integration, dual-lobe
+        weights, early-out bound and temporal history rejection thresholds using
+        a small CPU test compiled like \code{tests/atmosphere_math_test.cpp}.
+  \item \textbf{Scene document:} the authored volumetric validation scene loads
+        and validates in \code{SceneDocumentLibrary}, and scene document tests
+        are updated for the new built-in count.
+\end{itemize}
+
+\subsection{GPU validation matrix}
+
+All GPU runs use \code{make -j8 debug}, \code{VULKAN_GRAPHICS_QUALITY=maximum},
+\code{VULKAN_HIDE_UI=1}, \code{VULKAN_BENCH_EXIT_AFTER}, and assert zero
+occurrences of \code{Validation Error}, \code{VUID-}, \code{DEVICE_LOST} or
+\texttt{ERROR: } in logs. Logs and captures are stored under
+\code{logs/volumetric-sunlight/}. The validation script covers:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l Y l@{}}
+\toprule
+Case & Scene / setup & Primary assertions \\
+\midrule
+Baseline parity & any scene with volumetric disabled vs prior baseline &
+disabled branch changes nothing / no extra pass cost; valid post output \\
+Forest canopy & \code{main} or \code{madeira}, low sun through trees, preset
+Forest Sunbeams & shafts visible/lit only through canopy gaps; toggling
+\code{sunShadows} or \code{crepuscular} changes the image as expected; no
+uniform screen fog only \\
+Indoor window & \code{volumetric-sunlight.vkscene} indoor room with window
+opening, preset Indoor Window Rays & bright shaft beam aligned with opening;
+outside shadowed interior; depth and shadow visibility debug views show
+occlusion \\
+Multiple buildings & building cluster in validation scene (or Lisbon
+landmarks), preset Bright Sunlight & multiple shaft beams from building gaps;
+changing camera/sun moves them physically \\
+Open landscape & \code{open-world}/desert, gradient atmosphere preset &
+subtle volumetric haze/sun scatter; preserves sky/terrain look; density
+monotonicity \\
+Mountain/terrain shadows & \code{madeira} or \code{open-world} ridges, low sun &
+terrain shadow visibility debug view matches geometry; shafts absent inside
+occluded valleys \\
+Fog/mist & validation/main with Misty Morning/Dense Fog presets & stronger
+scattering/transmittance response; density increase changes frame monotonically;
+early-out/step-count A/B stable \\
+Moving sunlight & run multiple frames with animated sun / \code{VULKAN_SUN}
+variation or offline sequence & day-to-night transition removes shafts at
+night; history adapts without ghosting; no residual beams below horizon \\
+Dynamic occlusion & \code{wall-destruction} (or dynamic SDF body scene),
+moving/breaking wall & shadow visibility changes with moving dynamic SDF; depth
+disocclusion rejects stale history; no light leaks through solids \\
+Temporal stability & repeated static capture / camera pan with temporal
+on/off & temporal accumulation reduces step noise; history rejection on camera
+cuts avoids smearing; deterministic offline frames \\
+Debug views & each debug selection on forest/indoor scene & distinct,
+non-black finite visualisations; shadow visibility and sunlight visibility
+differ where clouds/geometry block sun; transmittance in [0,1] \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Image and log assertions}
+
+For deterministic cases the script compares captured PNGs with
+\code{scripts/png_diff.py} and region statistics (\code{png_region_stats.py}):
+enabling volumetric must change the image in expected regions; disabling
+\code{crepuscular} must reduce the forward shaft contribution; disabling
+\code{sunShadows} must eliminate geometry shadow shafts while preserving
+general haze; nighttime captures must have near-zero shaft/scatter contribution;
+volumetric density/scattering increases must change output monotonically; and
+temporal-enabled captures must not explode in brightness or produce invalid
+values. No test may rely only on the Minimal preset; every rendered case uses
+Maximum mode and explicitly enables the new feature.
+
+\subsection{Documentation and closure}
+
+The implemented change must update this report to match actual code names and
+findings, update \code{README.md}/\code{API.md} in every touched folder
+(\code{src/world/weather}, \code{src/render/gpu/ubo},
+\code{src/render/passes/volumetric}, \code{src/render/passes/post},
+\code{src/render/scene}, \code{src/ui/widgets/weather}, \code{src/core/settings},
+\code{src/world/scenes/document}, relevant shader include docs and handbook
+chapters), add the feature chapter/section to \code{docs/handbook} with
+cross-references, and pass \code{make docs}. All task-owned changes are
+committed in small logical commits using
+\code{MSG="scope: subject" make commit}, with no build warnings in
+\code{logs/build.log} and no validation errors in Maximum-mode runs.
+
+\end{document}
