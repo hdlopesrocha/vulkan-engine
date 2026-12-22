@@ -1,0 +1,211 @@
+#include "src/world/characters/CharacterInstance.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+#include "src/core/character/CharacterBoneId.hpp"
+#include "src/geometry/character/CharacterGeometryTemplate.hpp"
+
+CharacterInstance::~CharacterInstance() {
+    shutdown();
+}
+
+CharacterInstance::CharacterInstance(const CharacterInstance& other)
+    : definition_(other.definition_),
+      pose_(other.pose_),
+      library_(other.library_),
+      boundKeys_(other.boundKeys_),
+      acquired_{},
+      regionVisible_(other.regionVisible_) {
+    retainTemplates();
+}
+
+CharacterInstance& CharacterInstance::operator=(
+    const CharacterInstance& other) {
+    if (this == &other) return *this;
+    shutdown();
+    definition_ = other.definition_;
+    pose_ = other.pose_;
+    library_ = other.library_;
+    boundKeys_ = other.boundKeys_;
+    regionVisible_ = other.regionVisible_;
+    acquired_.fill(false);
+    retainTemplates();
+    return *this;
+}
+
+CharacterInstance::CharacterInstance(CharacterInstance&& other) noexcept
+    : definition_(std::move(other.definition_)),
+      pose_(other.pose_),
+      library_(other.library_),
+      boundKeys_(other.boundKeys_),
+      acquired_(other.acquired_),
+      regionVisible_(other.regionVisible_) {
+    other.library_ = nullptr;
+    other.acquired_.fill(false);
+}
+
+CharacterInstance& CharacterInstance::operator=(
+    CharacterInstance&& other) noexcept {
+    if (this == &other) return *this;
+    shutdown();
+    definition_ = std::move(other.definition_);
+    pose_ = other.pose_;
+    library_ = other.library_;
+    boundKeys_ = other.boundKeys_;
+    acquired_ = other.acquired_;
+    regionVisible_ = other.regionVisible_;
+    other.library_ = nullptr;
+    other.acquired_.fill(false);
+    return *this;
+}
+
+bool CharacterInstance::initialize(const CharacterDefinition& definition,
+                                   CharacterGeometryLibrary& library,
+                                   std::string* error) {
+    shutdown();
+    if (!definition.validate(error)) return false;
+    definition_ = definition;
+    library_ = &library;
+    regionVisible_.fill(true);
+    for (size_t i = 0; i < kCharacterRegionCount; ++i) {
+        const auto region = static_cast<CharacterRegion>(i);
+        if (i < definition_.regionVisible.size())
+            regionVisible_[i] = definition_.regionVisible[i];
+        GeometryTemplateKey resolved;
+        if (!resolveAndAcquire(i, definition_.regionTemplates[i], resolved)) {
+            if (error)
+                *error = std::string("missing geometry template for region ") +
+                         characterRegionId(region);
+            shutdown();
+            return false;
+        }
+        boundKeys_[i] = resolved;
+        definition_.regionTemplates[i] = resolved;
+    }
+    pose_ = SkeletonPose{};
+    return true;
+}
+
+void CharacterInstance::shutdown() {
+    releaseTemplates();
+    library_ = nullptr;
+}
+
+void CharacterInstance::retainTemplates() {
+    if (!library_) return;
+    for (size_t i = 0; i < kCharacterRegionCount; ++i) {
+        if (!boundKeys_[i].valid()) continue;
+        GeometryTemplateKey resolved;
+        if (library_->resolveKey(boundKeys_[i], resolved) &&
+            library_->acquire(resolved)) {
+            boundKeys_[i] = resolved;
+            acquired_[i] = true;
+        }
+    }
+}
+
+void CharacterInstance::releaseTemplates() {
+    if (!library_) return;
+    for (size_t i = 0; i < kCharacterRegionCount; ++i) {
+        if (acquired_[i]) {
+            library_->release(boundKeys_[i]);
+            acquired_[i] = false;
+        }
+    }
+}
+
+bool CharacterInstance::resolveAndAcquire(
+    size_t regionIndex, const GeometryTemplateKey& key,
+    GeometryTemplateKey& resolved) {
+    if (!library_) return false;
+    if (!library_->resolveKey(key, resolved)) return false;
+    if (!library_->acquire(resolved)) return false;
+    acquired_[regionIndex] = true;
+    return true;
+}
+
+void CharacterInstance::resetPose() {
+    pose_ = SkeletonPose{};
+}
+
+const GeometryTemplateKey& CharacterInstance::regionTemplate(
+    CharacterRegion region) const {
+    const size_t index = static_cast<size_t>(region);
+    return index < boundKeys_.size() ? boundKeys_[index]
+                                     : definition_.regionTemplates[index];
+}
+
+bool CharacterInstance::setRegionTemplate(CharacterRegion region,
+                                          const GeometryTemplateKey& key) {
+    if (!library_) return false;
+    const size_t index = static_cast<size_t>(region);
+    if (index >= kCharacterRegionCount) return false;
+    GeometryTemplateKey resolved;
+    if (!library_->resolveKey(key, resolved)) return false;
+    if (!library_->acquire(resolved)) return false;
+    if (acquired_[index]) library_->release(boundKeys_[index]);
+    boundKeys_[index] = resolved;
+    definition_.regionTemplates[index] = resolved;
+    acquired_[index] = true;
+    return true;
+}
+
+bool CharacterInstance::setRegionVisible(CharacterRegion region, bool visible) {
+    const size_t index = static_cast<size_t>(region);
+    if (index >= kCharacterRegionCount) return false;
+    regionVisible_[index] = visible;
+    definition_.regionVisible[index] = visible;
+    return true;
+}
+
+bool CharacterInstance::isRegionVisible(CharacterRegion region) const {
+    const size_t index = static_cast<size_t>(region);
+    return index < regionVisible_.size() ? regionVisible_[index] : false;
+}
+
+float CharacterInstance::evaluateSdf(const glm::vec3& worldPoint) const {
+    if (!library_) return 1.0e30f;
+    const float scale = std::max(definition_.heightScale, 0.5f);
+    const glm::vec3 scaledPoint = worldPoint / scale;
+    const auto world = definition_.skeleton.evaluateWorld(pose_);
+    float best = 1.0e30f;
+    for (size_t i = 0; i < kCharacterRegionCount; ++i) {
+        if (!regionVisible_[i]) continue;
+        const CharacterGeometryTemplate* geometry =
+            library_->find(boundKeys_[i]);
+        if (!geometry) continue;
+        const CharacterBoneId bone = characterRegionBone(
+            static_cast<CharacterRegion>(i));
+        const glm::mat4& boneWorld = world[static_cast<size_t>(bone)];
+        const glm::mat4 inv = glm::inverse(boneWorld);
+        const glm::vec3 local = glm::vec3(inv * glm::vec4(scaledPoint, 1.0f));
+        const float d = geometry->evaluateLocal(local) * scale;
+        best = std::min(best, d);
+    }
+    return best;
+}
+
+bool CharacterInstance::evaluateNormal(const glm::vec3& worldPoint,
+                                       glm::vec3& outNormal) const {
+    if (!initialized()) return false;
+    const float scale = std::max(definition_.heightScale, 0.5f);
+    const float eps = std::max(0.0005f, 0.001f * scale);
+    const float f0 = evaluateSdf(worldPoint);
+    const float fx = evaluateSdf(worldPoint + glm::vec3(eps, 0.0f, 0.0f));
+    const float fy = evaluateSdf(worldPoint + glm::vec3(0.0f, eps, 0.0f));
+    const float fz = evaluateSdf(worldPoint + glm::vec3(0.0f, 0.0f, eps));
+    glm::vec3 gradient(fx - f0, fy - f0, fz - f0);
+    const float len = glm::length(gradient);
+    if (!(len > 1.0e-10f)) return false;
+    outNormal = gradient / len;
+    return true;
+}
+
+float CharacterInstance::conservativeStep(float approximateDistance,
+                                          float errorBound,
+                                          float lipschitzBound) const {
+    return CharacterGeometryLibrary::conservativeStep(
+        approximateDistance, errorBound, lipschitzBound);
+}

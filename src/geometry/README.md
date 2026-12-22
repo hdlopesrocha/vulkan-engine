@@ -10,6 +10,7 @@ Tier 1 CPU geometry, material and procedural-data modules built on core: geodata
 |---|---|
 | `brushes/` | Submodule. |
 | `geodata/` | Submodule. |
+| `character/` | Shared immutable organic character SDF geometry templates and global reference-counted content-hashed `CharacterGeometryLibrary` with COW/dedup/conservative transforms ([README](character/README.md)). |
 | `mapping/` | Submodule. |
 | `materials/` | Submodule. |
 | `octree/` | Submodule. |

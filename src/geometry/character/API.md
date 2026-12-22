@@ -1,0 +1,7 @@
+# `src/geometry/character/` API
+
+- `enum class CharacterMaterialStyle : uint32_t { Skin=0, Shirt=1, Pants=2, Shoes=3, Hair=4, Eye=5, Count }`.
+- `enum class CharacterPrimitiveKind : uint32_t { TaperedCapsule=0, Ellipsoid=1, Sphere=2 }`.
+- `struct CharacterPrimitive`: `kind`, `center`, `rotation`, `radii`, `style` (capsule: `radii.x` at -Y, `radii.y` at +Y, `radii.z` half-length; ellipsoid: semi-axes; sphere: `radii.x` radius).
+- `class CharacterGeometryTemplate`: `key`, `primitives`, `localBoundsMin/Max`; `valid()`, `sanitizeAndComputeBounds()`, `evaluateLocal(point)`, `normalLocal(point)`, `conservativeWorldDistance(localDistance, scale)`, `computeContentHash()`, `static evaluatePrimitive()`, `static computePrimitiveBounds()`.
+- `class CharacterGeometryLibrary`: `clear()`, `createDefaultHumanTemplates()`, `createTemplate(nameSpace,name,schemaVersion,primitives)`, `registerTemplate(template)`, `find(key)`, `resolveKey(requested,resolved)`, `acquire(key)`, `release(key)`, `referenceCount(key)`, `cloneForEdit(source,editedPrimitives,newName={})`, `uniqueTemplateCount()`, `totalReferences()`, `reuseRatio(regionInstances)`, `keys()`, `evaluateWorld(key,worldPoint,position,rotation,scale,localDistance=nullptr)`, `normalWorld(key,worldPoint,position,rotation,scale,outNormal,localDistance=nullptr)`, `static conservativeWorldDistance(localDistance,scale)`, `static conservativeStep(distance,errorBound,lipschitzBound)`.
