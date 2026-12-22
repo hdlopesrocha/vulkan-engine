@@ -43,6 +43,9 @@ the active scene through the live mirror.
 | `AtmosphericSdfSurfaceMode.hpp` | `AtmosphericSdfSurfaceMode` enum (`Solid = 0`, `Water = 1`) selecting the atmospheric-SDF surface shading (scene material/lighting response or the water palette/Fresnel response). Packed into `SkyUniform.atmSdfMotion.z`. |
 | `AtmosphericSdfMaskMode.hpp` | `AtmosphericSdfMaskMode` enum (`Disabled = 0`, `Perlin = 1`, `RidgedPerlin = 2`) selecting the cell-space repetition mask that gates and scales each SDF cell into blobs. Packed into `SkyUniform.atmSdfMask.x`. |
 | `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier, volumetric step budget, the `raysEnabled` master for the cloud-shadow ray quadrature and the nested `AtmosphericSdfSettings atmosphericSdf` block. Read by the sky UBO fill and the Atmosphere tab. |
+| `VolumetricSunlightPreset.hpp` | `VolumetricSunlightPreset` enum (`Disabled`, `SubtleClearAtmosphere`, `BrightSunlight`, `ForestSunbeams`, `IndoorWindowRays`, `MistyMorning`, `DenseFog`, `CinematicGodRays`, `Count`) for the shadow-aware volumetric sunlight panel and headless selector. |
+| `VolumetricDebugView.hpp` | `VolumetricDebugView` enum (`Off`, `FinalVolumetricOutput`, `Density`, `SunlightVisibility`, `ShadowVisibility`, `ScatteringContribution`, `AccumulatedTransmittance`, `Count`). |
+| `VolumetricSunlightSettings.hpp/.cpp` | Plain-old-data settings for `Settings::volumetricSunlight`: master enable/crepuscular gates, intensity/scattering/max distance/density/resolution/samples/early-out, sun/shadow/shaft controls, Rayleigh/Mie/anisotropy/forward/backward/scattering colour, height/homogeneous/scale-height/reference-altitude/local density/local range, cloud-shadow gate/strength, temporal accumulation/history/depth rejection and debug view; preset application, sanitisation, stable names and settings signature. The settings persist in `.vksettings` across scenes; the weather system never writes them. |
 | `AtmosphericSdfSettings.hpp/.cpp` | Atmospheric SDF weather-mode block: master `enabled`, infinite/distance-fade repetition, `sdfType` (BrushEntry ids 0..12), shape scale/rotation/rotation speed, brush primitive parameters (capsule, torus, tapered cylinder/capsule, prism), configurable positioning (`positionMode`: 0 Fibonacci golden-ratio sequence, 1 procedural blue-noise IGN, 2 Perlin FBM with a fixed domain phase and 5× full-range fBm normalization; `jitter` 0..0.25 cell-unit offset amplitude for all modes, `seed` per-mode sequence/noise offset, `fbmFrequency` 0.01..8 cell-space frequency, `fbmOctaves` 1..8), optional motion toggles (`windDrivenPositions` default off: cell centers blend toward the shared `windSVF` wind direction inside the jitter envelope; `organicRotation` default off: per-cell noise-driven 3D tumbling replaces the uniform world-Y spin), repetition mask (`maskMode` Disabled/Perlin/RidgedPerlin; `maskFrequency` 0.25 cells^-1, `maskOctaves` 4, `maskThreshold` 0.45, `maskMinScale` 0.35; cells below threshold are skipped and surviving cells scale from the edge multiplier up to 1.0), surface shading (`surfaceMode` Solid/Water, `brushIndex` 0..255 scene brush/material index; solid samples the material/brush texture arrays, water selects the water palette layer when present), spacing and distance range (`fadeStart`, `fadeEnd`, `maxDistance`, `steps`), appearance (`opacity`, `emission`, `roughness`, `color`) and the conservative `boundRadius()` used for raymarch pruning. |
 | `WindSettings.hpp` | Shared ambient wind block: `enabled` master plus fBm velocity field terms and per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather; a false master also zeroes the shared WindField UBO. |
 | `src/world/weather/detail/WeatherSerialize.hpp` | Internal binary helpers for the scene weather block (POD value/block read-write with a byte-size guard). Not part of the public API. |
@@ -141,9 +144,12 @@ climate state.
 | Foliage | `foliageTint` and `foliageTintStrength` are uploaded in the scene UBO. `shaders/includes/weather/Foliage.glsl` applies them to grass blades/impostors, `MaterialKind::Foliage` solid materials (grass biome layers + tree leaves) and the captured leaf mask of tree impostors, preserving the albedo luminance. |
 | Wind (`WindSettings`) | `fbmAmplitude` (peak m/s) and `speed` (evolution) only; the rest of the block (`enabled`, fBm shape, per-blade sway) stays authored in the Wind tab. The single live instance is `VegetationRenderer::getWindSettings()` and feeds vegetation, clouds, water and fire; the Minimal graphics preset clears its `enabled` master. |
 
-Per-tier cloud enable flags, atmosphere quality, water refraction/blur and the
-wind field shape are intentionally *not* driven by weather; those are local
-quality/look choices authored in their tabs.
+Per-tier cloud enable flags, atmosphere quality, water refraction/blur, the
+volumetric-sunlight block and the wind field shape are intentionally *not*
+driven by weather; those are local quality/look choices authored in their tabs.
+The shadow-aware volumetric pass consumes the weather-authored sun colour,
+direction and cloud shadow field through the shared scene/sky UBOs, while its
+own medium/phase/temporal controls live in `VolumetricSunlightSettings`.
 
 ## Editing
 
@@ -151,7 +157,11 @@ quality/look choices authored in their tabs.
 Season, Snow, Dust, Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere,
 Atmospheric SDF, Water, Wind and Wind Trails. The former standalone Lights/Sky/Clouds/Atmosphere/Water/Wind
 windows are no longer registered; their content lives in
-`src/ui/widgets/weather/components/` and is reused inside the weather tabs. The Lights
+`src/ui/widgets/weather/components/` and is reused inside the weather tabs.
+`VolumetricLightingWidget` is a separate dedicated panel (also reachable from
+Environment > Atmosphere > Volumetric Lighting) editing the persisted
+`Settings::volumetricSunlight` block with eight presets and the six debug
+views. The Lights
 tab edits the active scene's whole `LightCollection` (list, create, delete,
 duplicate, rename, enable/disable and type-specific properties). The Weather
 window is rebound to each scene's own `WeatherSystem` on a tab switch. Season

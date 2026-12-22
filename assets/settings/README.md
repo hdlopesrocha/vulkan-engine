@@ -11,10 +11,12 @@ that carry the complete application settings system:
 - `graphicsMode`: `"minimal"`, `"maximum"` or `"custom"`.
 - `settings`: every field of the runtime `Settings` aggregate — rendering
   gates, quality tiers, SDF raymarch/procedural settings, droplets, wind
-  particles/raymarch, foliage, procedural-SDF material quality, surface
-  mapping, LoD, tessellation/displacement, camera, terrain/vegetation,
-  transport, SVSO, editor theme and server toggles (`defer to
-  docs/specs/settings-document.md` for the full schema).
+  particles/raymarch, shadow-aware volumetric sunlight
+  (`volumetricSunlight`, disabled by default in all shipped profiles),
+  foliage, procedural-SDF material quality, surface mapping, LoD,
+  tessellation/displacement, camera, terrain/vegetation, transport, SVSO,
+  editor theme and server toggles (`defer to docs/specs/settings-document.md`
+  for the full schema).
 
 Three built-in profiles are shipped:
 

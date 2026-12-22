@@ -4,6 +4,7 @@
 #include "src/core/types/ProceduralSdfSettings.hpp"
 #include "src/core/types/WindParticlesSettings.hpp"
 #include "src/core/types/WindRaymarchSettings.hpp"
+#include "src/world/weather/VolumetricSunlightSettings.hpp"
 
 class Settings {
 public:
@@ -79,6 +80,11 @@ public:
     // isosurface shape. Off by default (a diagnostic/visualization mode).
     bool windRaymarchEnabled = false;
     WindRaymarchSettings windRaymarch;
+    // Shadow-aware volumetric sunlight and crepuscular rays. Disabled by
+    // default so the baseline renderer output is preserved; presets, geometry
+    // shadow marching, temporal accumulation and debug views are configured in
+    // the dedicated Volumetric Lighting widget or headless environment.
+    VolumetricSunlightSettings volumetricSunlight;
     // Instanced tree leaf cards (foliage/): shared by the loader, renderer
     // and Tree Foliage editor. The tree loader snapshots this block.
     foliage::FoliageSettings foliage;

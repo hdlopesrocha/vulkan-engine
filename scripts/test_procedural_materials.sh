@@ -28,6 +28,7 @@ cd "$(dirname "$0")/.."
 CPU_BIN="${TMPDIR:-/tmp}/procedural_material_test"
 g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     $(find src/core/settings/document -name '*.cpp' | sort) \
+    src/world/weather/VolumetricSunlightSettings.cpp \
     src/core/io/DocumentJson.cpp \
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \

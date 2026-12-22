@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 
 mkdir -p logs/vkweather
 OUT="${TMPDIR:-/tmp}/weather_document_test"
-SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
 WEATHER_DOC_SRCS=$(find src/world/weather/document -name '*.cpp' | sort)
 WEATHER_STATE_SRCS="src/world/weather/WeatherState.cpp src/world/weather/WeatherSeason.cpp src/world/weather/WeatherPreset.cpp src/world/weather/NightSettings.cpp src/world/weather/StarSettings.cpp src/world/weather/MoonSettings.cpp src/world/weather/AuroraSettings.cpp src/world/weather/SnowSettings.cpp src/world/weather/DustSettings.cpp"
 

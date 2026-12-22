@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 mkdir -p logs/football-stadium
 OUT="${TMPDIR:-/tmp}/football_stadium_scene_test"
-SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
 mkdir -p "$(dirname "$OUT")"
 
 SDF_SRCS=$(find src/geometry/sdf -name '*.cpp' | sort)

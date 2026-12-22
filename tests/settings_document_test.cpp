@@ -76,6 +76,7 @@ int main() {
                       !mini->settings.cloudsEnabled &&
                       !mini->settings.rayMarchingEnabled &&
                       !mini->settings.windRaymarchEnabled &&
+                      !mini->settings.volumetricSunlight.enabled &&
                       !mini->settings.displacementEnabled &&
                       !mini->settings.tessellationEnabled &&
                       mini->settings.raycastPixelSize == 4 &&
@@ -90,6 +91,7 @@ int main() {
                       maxi->settings.cloudsEnabled &&
                       maxi->settings.rayMarchingEnabled &&
                       maxi->settings.windRaymarchEnabled &&
+                      !maxi->settings.volumetricSunlight.enabled &&
                       maxi->settings.displacementEnabled &&
                       maxi->settings.tessellationEnabled &&
                       maxi->settings.raycastPixelSize == 2 &&
@@ -141,6 +143,41 @@ int main() {
         s.windRaymarch.maxDistance = 640.0f;
         s.windRaymarch.steps = 72;
         s.windRaymarch.opacity = 0.55f;
+        s.volumetricSunlight.enabled = true;
+        s.volumetricSunlight.crepuscular = false;
+        s.volumetricSunlight.intensity = 1.7f;
+        s.volumetricSunlight.scattering = 1.3f;
+        s.volumetricSunlight.maxDistance = 420.0f;
+        s.volumetricSunlight.density = 0.0031f;
+        s.volumetricSunlight.resolutionScale = 0.75f;
+        s.volumetricSunlight.samples = 72;
+        s.volumetricSunlight.earlyOutTransmittance = 0.02f;
+        s.volumetricSunlight.sunScattering = 1.9f;
+        s.volumetricSunlight.sunShadows = false;
+        s.volumetricSunlight.shadowMaxDistance = 180.0f;
+        s.volumetricSunlight.shadowSoftness = 6.0f;
+        s.volumetricSunlight.shadowSteps = 44;
+        s.volumetricSunlight.shadowCellSize = 1.25f;
+        s.volumetricSunlight.shaftIntensity = 2.4f;
+        s.volumetricSunlight.shaftContrast = 2.1f;
+        s.volumetricSunlight.shaftAnisotropy = 0.88f;
+        s.volumetricSunlight.rayleigh = 1.4f;
+        s.volumetricSunlight.mie = 1.6f;
+        s.volumetricSunlight.mieAnisotropy = 0.72f;
+        s.volumetricSunlight.forwardScattering = 1.2f;
+        s.volumetricSunlight.backwardScattering = 0.25f;
+        s.volumetricSunlight.color = glm::vec3(0.9f, 0.95f, 1.0f);
+        s.volumetricSunlight.homogeneousFog = 0.0003f;
+        s.volumetricSunlight.scaleHeight = 210.0f;
+        s.volumetricSunlight.referenceAltitude = 12.0f;
+        s.volumetricSunlight.localDensity = 0.0007f;
+        s.volumetricSunlight.localRange = 42.0f;
+        s.volumetricSunlight.cloudShadows = false;
+        s.volumetricSunlight.cloudShadowStrength = 0.65f;
+        s.volumetricSunlight.temporalEnabled = false;
+        s.volumetricSunlight.temporalHistory = 0.72f;
+        s.volumetricSunlight.depthRejection = 0.12f;
+        s.volumetricSunlight.debugView = VolumetricDebugView::ShadowVisibility;
         s.foliage.enabled = false;
         s.foliage.density = 0.65f;
         s.foliage.size = 0.8f;
@@ -258,7 +295,12 @@ int main() {
                   reloaded.settings.proceduralSdf.quality ==
                       ProceduralSdfQuality::HighQuality &&
                   reloaded.settings.windParticles.particleCount == 123 &&
-                  reloaded.settings.dropletIor == 1.4f,
+                  reloaded.settings.dropletIor == 1.4f &&
+                  reloaded.settings.volumetricSunlight.enabled &&
+                  !reloaded.settings.volumetricSunlight.crepuscular &&
+                  reloaded.settings.volumetricSunlight.samples == 72 &&
+                  reloaded.settings.volumetricSunlight.debugView ==
+                      VolumetricDebugView::ShadowVisibility,
               "nested settings blocks match");
         Settings applied;
         reloaded.applyTo(applied);

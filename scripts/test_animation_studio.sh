@@ -22,7 +22,7 @@
 #   * deterministic video-scene repeat/direct render checks
 #   * visual reproducibility between repeated renders (png_diff tolerance)
 set -euo pipefail
-SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
 cd "$(dirname "$0")/.."
 
 RUN_GPU="${ANIMATION_STUDIO_GPU:-0}"

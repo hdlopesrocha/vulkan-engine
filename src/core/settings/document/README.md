@@ -9,7 +9,7 @@ document and the Minimal/Maximum graphics-mode profiles.
 | File | Purpose |
 |---|---|
 | `SettingsDocument.hpp/.cpp` | Top-level `vulkan-settings` v1 document: metadata, document directories/defaults, `graphicsMode` (`minimal`/`maximum`/`custom`), the complete runtime `Settings` aggregate, unknown-field preservation, validation, deterministic serialization, FNV-1a hash, atomic save/load, built-in/loaded graphics profiles and active discovery. |
-| `SettingsSerializer.hpp/.cpp` | Complete deterministic JSON codec for every field of `Settings` (nested foliage, wind-particle, wind-raymarch and procedural-SDF blocks), range validation and the authoritative built-in Minimal/Maximum preset values. |
+| `SettingsSerializer.hpp/.cpp` | Complete deterministic JSON codec for every field of `Settings` (nested foliage, wind-particle, wind-raymarch, volumetric-sunlight and procedural-SDF blocks), range validation and the authoritative built-in Minimal/Maximum preset values. |
 | `SettingsDocumentKind.hpp/.cpp` | Document families (`Weather`, `Scene`, `Animation`, `Model`) with extensions `.vkweather`, `.vkscene`, `.vkanim`, `.vkmodel` and default directories. |
 | `SettingsDocumentMetadata.hpp/.cpp` | Descriptive metadata (`name`, `description`, `engineVersion`, `createdUtc`, preserved extras). |
 | `SettingsDocumentPaths.hpp/.cpp` | Configurable filesystem directories (`weather`, `scenes`, `animations`, `models`, `animationOutput`) with validation and preserved extras. |

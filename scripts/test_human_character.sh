@@ -40,7 +40,7 @@ CORE_ANIM_SRCS=(
     src/core/animation/AnimationCommandRuntime.cpp
 )
 
-SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/human_character_test.cpp \
     src/core/character/*.cpp \

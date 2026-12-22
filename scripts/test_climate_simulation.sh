@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 mkdir -p logs/weather-simulation
 OUT="${TMPDIR:-/tmp}/climate_simulation_test"
-SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
 WEATHER_DOC_SRCS=$(find src/world/weather/document -name '*.cpp' | sort)
 WEATHER_SRCS=$(find src/world/weather -maxdepth 1 -name '*.cpp' | sort)
 LIGHTING_SRCS=$(find src/world/lighting -maxdepth 1 -name '*.cpp' | sort)

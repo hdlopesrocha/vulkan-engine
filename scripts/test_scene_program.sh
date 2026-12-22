@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 mkdir -p logs/scene-program
 OUT="${TMPDIR:-/tmp}/scene_program_test"
-SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
 mkdir -p "$(dirname "$OUT")"
 
 EXPR_SRCS=$(find src/core/expr -name '*.cpp' | sort)

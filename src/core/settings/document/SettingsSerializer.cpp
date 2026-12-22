@@ -127,6 +127,46 @@ geojson::Value serializeWindRaymarch(const WindRaymarchSettings& p) {
     return out;
 }
 
+geojson::Value serializeVolumetricSunlight(const VolumetricSunlightSettings& s) {
+    geojson::Value out = jobject();
+    set(out, "enabled", s.enabled);
+    set(out, "crepuscular", s.crepuscular);
+    set(out, "intensity", s.intensity);
+    set(out, "scattering", s.scattering);
+    set(out, "maxDistance", s.maxDistance);
+    set(out, "density", s.density);
+    set(out, "resolutionScale", s.resolutionScale);
+    set(out, "samples", s.samples);
+    set(out, "earlyOutTransmittance", s.earlyOutTransmittance);
+    set(out, "sunScattering", s.sunScattering);
+    set(out, "sunShadows", s.sunShadows);
+    set(out, "shadowMaxDistance", s.shadowMaxDistance);
+    set(out, "shadowSoftness", s.shadowSoftness);
+    set(out, "shadowSteps", s.shadowSteps);
+    set(out, "shadowCellSize", s.shadowCellSize);
+    set(out, "shaftIntensity", s.shaftIntensity);
+    set(out, "shaftContrast", s.shaftContrast);
+    set(out, "shaftAnisotropy", s.shaftAnisotropy);
+    set(out, "rayleigh", s.rayleigh);
+    set(out, "mie", s.mie);
+    set(out, "mieAnisotropy", s.mieAnisotropy);
+    set(out, "forwardScattering", s.forwardScattering);
+    set(out, "backwardScattering", s.backwardScattering);
+    set(out, "color", s.color);
+    set(out, "homogeneousFog", s.homogeneousFog);
+    set(out, "scaleHeight", s.scaleHeight);
+    set(out, "referenceAltitude", s.referenceAltitude);
+    set(out, "localDensity", s.localDensity);
+    set(out, "localRange", s.localRange);
+    set(out, "cloudShadows", s.cloudShadows);
+    set(out, "cloudShadowStrength", s.cloudShadowStrength);
+    set(out, "temporalEnabled", s.temporalEnabled);
+    set(out, "temporalHistory", s.temporalHistory);
+    set(out, "depthRejection", s.depthRejection);
+    set(out, "debugView", std::string(volumetricDebugViewName(s.debugView)));
+    return out;
+}
+
 geojson::Value serializeProceduralSdf(const ProceduralSdfSettings& p) {
     geojson::Value out = jobject();
     set(out, "quality", proceduralQualityName(p.quality));
@@ -306,6 +346,96 @@ bool applyWindRaymarchJson(const geojson::Value& node,
            readFloatRange(node, "opacity", 0.0f, 1.0f, out.opacity, context, error);
 }
 
+bool applyVolumetricSunlightJson(const geojson::Value& node,
+                                 VolumetricSunlightSettings& out,
+                                 const char* context, std::string* error) {
+    if (!node.isObject()) {
+        if (error) *error = std::string(context) + " must be an object";
+        return false;
+    }
+    if (!readBool(node, "enabled", out.enabled, context, error) ||
+        !readBool(node, "crepuscular", out.crepuscular, context, error) ||
+        !readFloatRange(node, "intensity", 0.0f, 5.0f, out.intensity, context, error) ||
+        !readFloatRange(node, "scattering", 0.0f, 4.0f, out.scattering, context, error) ||
+        !readFloatRange(node, "maxDistance", 10.0f, 30000.0f, out.maxDistance, context, error) ||
+        !readFloatRange(node, "density", 0.0f, 0.2f, out.density, context, error) ||
+        !readFloatRange(node, "resolutionScale", 0.25f, 1.0f, out.resolutionScale, context, error) ||
+        !readInt(node, "samples", 8, 128, out.samples, context, error) ||
+        !readFloatRange(node, "earlyOutTransmittance", 0.0f, 0.2f,
+                        out.earlyOutTransmittance, context, error) ||
+        !readFloatRange(node, "sunScattering", 0.0f, 8.0f, out.sunScattering, context, error) ||
+        !readBool(node, "sunShadows", out.sunShadows, context, error) ||
+        !readFloatRange(node, "shadowMaxDistance", 0.0f, 10000.0f,
+                        out.shadowMaxDistance, context, error) ||
+        !readFloatRange(node, "shadowSoftness", 0.0f, 100.0f,
+                        out.shadowSoftness, context, error) ||
+        !readInt(node, "shadowSteps", 1, 256, out.shadowSteps, context, error) ||
+        !readFloatRange(node, "shadowCellSize", 0.0f, 100.0f,
+                        out.shadowCellSize, context, error) ||
+        !readFloatRange(node, "shaftIntensity", 0.0f, 8.0f,
+                        out.shaftIntensity, context, error) ||
+        !readFloatRange(node, "shaftContrast", 0.1f, 8.0f,
+                        out.shaftContrast, context, error) ||
+        !readFloatRange(node, "shaftAnisotropy", -0.95f, 0.95f,
+                        out.shaftAnisotropy, context, error) ||
+        !readFloatRange(node, "rayleigh", 0.0f, 4.0f, out.rayleigh, context, error) ||
+        !readFloatRange(node, "mie", 0.0f, 4.0f, out.mie, context, error) ||
+        !readFloatRange(node, "mieAnisotropy", -0.95f, 0.95f,
+                        out.mieAnisotropy, context, error) ||
+        !readFloatRange(node, "forwardScattering", 0.0f, 4.0f,
+                        out.forwardScattering, context, error) ||
+        !readFloatRange(node, "backwardScattering", 0.0f, 4.0f,
+                        out.backwardScattering, context, error) ||
+        !readVec3(node, "color", out.color, context, error) ||
+        !readFloatRange(node, "homogeneousFog", 0.0f, 0.05f,
+                        out.homogeneousFog, context, error) ||
+        !readFloatRange(node, "scaleHeight", 1.0f, 20000.0f,
+                        out.scaleHeight, context, error) ||
+        !readFloatRange(node, "referenceAltitude", -1000.0f, 6000.0f,
+                        out.referenceAltitude, context, error) ||
+        !readFloatRange(node, "localDensity", 0.0f, 0.05f,
+                        out.localDensity, context, error) ||
+        !readFloatRange(node, "localRange", 1.0f, 5000.0f,
+                        out.localRange, context, error) ||
+        !readBool(node, "cloudShadows", out.cloudShadows, context, error) ||
+        !readFloatRange(node, "cloudShadowStrength", 0.0f, 2.0f,
+                        out.cloudShadowStrength, context, error) ||
+        !readBool(node, "temporalEnabled", out.temporalEnabled, context, error) ||
+        !readFloatRange(node, "temporalHistory", 0.0f, 0.97f,
+                        out.temporalHistory, context, error) ||
+        !readFloatRange(node, "depthRejection", 0.0f, 0.5f,
+                        out.depthRejection, context, error)) {
+        return false;
+    }
+    if (const geojson::Value* debugNode = documentJsonMember(node, "debugView")) {
+        if (debugNode->type != geojson::Value::Type::String) {
+            if (error) *error = std::string(context) + ".debugView must be a string";
+            return false;
+        }
+        bool found = false;
+        for (int i = 0; i < kVolumetricDebugViewCount; ++i) {
+            const auto view = static_cast<VolumetricDebugView>(i);
+            if (debugNode->string == volumetricDebugViewName(view)) {
+                out.debugView = view;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            if (error) *error = std::string(context) + ".debugView is invalid";
+            return false;
+        }
+    }
+    // Validate color channels too (readVec3 only checks finiteness/shape).
+    if (out.color.r < 0.0f || out.color.r > 4.0f ||
+        out.color.g < 0.0f || out.color.g > 4.0f ||
+        out.color.b < 0.0f || out.color.b > 4.0f) {
+        if (error) *error = std::string(context) + ".color channels must be in [0,4]";
+        return false;
+    }
+    return true;
+}
+
 bool applyProceduralSdfJson(const geojson::Value& node,
                             ProceduralSdfSettings& out, const char* context,
                             std::string* error) {
@@ -362,6 +492,7 @@ geojson::Value serializeSettings(const Settings& s) {
     set(out, "windParticles", serializeWindParticles(s.windParticles));
     set(out, "windRaymarchEnabled", s.windRaymarchEnabled);
     set(out, "windRaymarch", serializeWindRaymarch(s.windRaymarch));
+    set(out, "volumetricSunlight", serializeVolumetricSunlight(s.volumetricSunlight));
     set(out, "foliage", serializeFoliage(s.foliage));
     set(out, "grassMode", std::string(grassModeName(s.grassMode)));
     set(out, "raycastPixelSize", s.raycastPixelSize);
@@ -603,6 +734,12 @@ bool applySettingsJson(const geojson::Value& node, Settings& s,
                                    "settings.windRaymarch", error))
             return false;
     }
+    if (const geojson::Value* volumetric =
+            documentJsonMember(node, "volumetricSunlight")) {
+        if (!applyVolumetricSunlightJson(*volumetric, s.volumetricSunlight,
+                                         "settings.volumetricSunlight", error))
+            return false;
+    }
     if (const geojson::Value* procedural = documentJsonMember(node, "proceduralSdf")) {
         if (!applyProceduralSdfJson(*procedural, s.proceduralSdf,
                                     "settings.proceduralSdf", error))
@@ -626,7 +763,7 @@ bool applySettingsJson(const geojson::Value& node, Settings& s,
             "cloudsEnabled", "vegetationEnabled", "corkTreesEnabled",
             "eucalyptusTreesEnabled", "pineTreesEnabled",
             "windParticlesEnabled", "windParticles", "windRaymarchEnabled",
-            "windRaymarch", "foliage", "grassMode", "raycastPixelSize",
+            "windRaymarch", "volumetricSunlight", "foliage", "grassMode", "raycastPixelSize",
             "sdfMaxSteps", "sdfSmokeSamples", "rayMarchingEnabled",
             "normalMappingEnabled", "roughnessEnabled", "aoEnabled",
             "dropletsEnabled", "dropletCount", "dropletSpawnRadius",

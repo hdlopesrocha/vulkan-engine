@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 mkdir -p logs/vkscene
 OUT="${TMPDIR:-/tmp}/scene_document_test"
-SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     $SETTINGS_DOC_SRCS \
     tests/scene_document_test.cpp \

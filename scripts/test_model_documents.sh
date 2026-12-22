@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 mkdir -p logs/vkmodel
 OUT="${TMPDIR:-/tmp}/model_document_test"
-SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
 SDF_SRCS=$(find src/geometry/sdf -name '*.cpp' | sort)
 OCTREE_SRCS=$(find src/geometry/octree -maxdepth 1 -name '*.cpp' | sort)
 TERRAIN_SRCS=$(find src/geometry/octree/terrain -maxdepth 1 -name '*.cpp' | sort)
