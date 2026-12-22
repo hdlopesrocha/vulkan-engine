@@ -251,7 +251,11 @@ RmDisplacement rmDisplacementParams(int material) {
     const bool newConfigured = ubo.displacementEnabled != 0u &&
                                (textureConfigured || patternConfigured);
     if (!newConfigured) {
-        if (map.mappingEnabled && ubo.tessellationEnabled != 0u) {
+        // Legacy texture displacement is part of the shared displacement
+        // master: turning displacement off must suppress it even when the
+        // legacy tessellation toggle remains set.
+        if (map.mappingEnabled && ubo.displacementEnabled != 0u &&
+            ubo.tessellationEnabled != 0u) {
             d.enabled = true;
             d.legacy = true;
             d.amplitude = map.tessHeightScale;
@@ -426,7 +430,8 @@ bool rmDisplacementActive(int material) {
     const MaterialPatternNamed pat = materialPatternNamed(mRaw);
     if (!rmNewDisplacementConfigured(map, disp, pat)) {
         return geoActive ||
-               (map.mappingEnabled && ubo.tessellationEnabled != 0u);
+               (map.mappingEnabled && ubo.displacementEnabled != 0u &&
+                ubo.tessellationEnabled != 0u);
     }
     if (clamp(pat.displacementPattern, 0, RM_PATTERN_COUNT - 1) > 0)
         return geoActive || rmPatternDisplacementEnabled(pat, disp);

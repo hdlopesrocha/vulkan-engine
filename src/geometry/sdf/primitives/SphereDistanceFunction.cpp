@@ -1,5 +1,7 @@
 #include "src/geometry/sdf/primitives/SphereDistanceFunction.hpp"
 
+#include <algorithm>
+
 SphereDistanceFunction::SphereDistanceFunction(const Transformation &model, float bias)
     : SignedDistanceFunction(model.translate, model) {
     m_sphere = getSphere(model, bias);
@@ -15,6 +17,12 @@ float SphereDistanceFunction::distance(const glm::vec3 &p) const {
 }
 
 BoundingSphere SphereDistanceFunction::getSphere(const Transformation &model, float bias) const {
-    return isotropicSphere(getCenter(), model, bias);
+    // Anisotropic ellipsoids are scaled independently on each axis: the
+    // bounding sphere must use the largest semi-axis, not the isotropic
+    // |scale| * sqrt(0.5) approximation (which under-covers elongated rocks
+    // and can let Octree::shape() prune their tips).
+    const glm::vec3 a = glm::abs(model.scale);
+    const float radius = glm::max(a.x, glm::max(a.y, a.z)) + std::max(bias, 0.0f);
+    return BoundingSphere(getCenter(), radius);
 }
 

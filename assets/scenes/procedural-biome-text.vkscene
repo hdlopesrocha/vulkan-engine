@@ -154,7 +154,7 @@
       ],
       "brush": {
         "kind": "simple",
-        "index": 12
+        "index": 74
       },
       "tileSize": 1.5,
       "simplifier": 0.02
@@ -174,7 +174,7 @@
       ],
       "brush": {
         "kind": "simple",
-        "index": 15
+        "index": 47
       },
       "tileSize": 1.5,
       "simplifier": 0.02
@@ -194,7 +194,7 @@
       ],
       "brush": {
         "kind": "simple",
-        "index": 14
+        "index": 48
       },
       "tileSize": 1.5,
       "simplifier": 0.02
@@ -214,7 +214,7 @@
       ],
       "brush": {
         "kind": "simple",
-        "index": 57
+        "index": 74
       },
       "tileSize": 1.5,
       "simplifier": 0.02
