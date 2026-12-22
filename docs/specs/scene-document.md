@@ -462,8 +462,8 @@ weather/light edits) stays in the binary `.scene` bundle.
 
 ## Tests
 
-- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (299
-  checks, 0 failures): built-in library discovery (23 documents), schema/flag/
+- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (308
+  checks, 0 failures): built-in library discovery (24 documents), schema/flag/
   camera/light/layer/terrain checks, deterministic canonical round-trip and
   content hash, unknown-field preservation, future-version/malformed/
   missing-field rejection, forbidden-state/light/layer/camera/asset validation,

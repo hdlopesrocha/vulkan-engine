@@ -4018,6 +4018,89 @@ remains compatible with existing engine.
 
 %=============================================================================
 \appendix
+\section{Initial implementation status (vertical slice)}
+\label{sec:initial-implementation}
+
+This section records what Stage~B of the initial task actually implemented
+after the architecture report above was written. All items in this section are
+\emph{implemented and tested}; everything described above that is not listed
+here remains proposed future work.
+
+\paragraph{Implemented.}
+\begin{itemize}
+\item \textbf{Core character data model} in \fpath{src/core/character/}:
+  \code{AnatomicalId}, \code{GeometryTemplateKey}, 18 stable bone ids,
+  17 anatomical region ids, joint taxonomy and local Euler limits/stiffness/
+  damping, default humanoid skeleton, per-instance \code{SkeletonPose},
+  deterministic JSON \code{CharacterDefinition} and conservative joint
+  clamping.
+\item \textbf{Shared geometry library} in \fpath{src/geometry/character/}:
+  immutable content-hashed organic SDF templates (tapered capsule, ellipsoid,
+  sphere), 11 default human templates shared across 17 regions, duplicate
+  detection, stable keys, reference counting, Copy-on-Write
+  \code{cloneForEdit}, conservative local/world SDF evaluation, transformed
+  normals (rotation, non-uniform scale, mirrored instances) and conservative
+  step calculation. Symmetric left/right limb regions share exactly one
+  template key each.
+\item \textbf{Character instance and gait} in \fpath{src/world/characters/}:
+  reference-counted \code{CharacterInstance} with independent pose/visibility
+  and combined articulated SDF evaluation; deterministic \code{CharacterGait}
+  with two-bone leg IK, planted stance foot locking, heel-strike/toe-off foot
+  pitch and sole clearance, pelvis bob/sway/yaw/roll, spine/chest
+  counter-rotation, opposing arm swing, wrist compensation and head
+  stabilization; native Animation Studio project builder
+  \code{HumanWalkAnimation}.
+\item \textbf{Rendering and GPU integration}: the existing dynamic SDF scene
+  layer of \code{OctreeRaymarchRenderer} (set-2 bindings 3/4/5) is extended
+  with \code{kCapsule = 8} and \code{kEllipsoid = 9} records and skin/shirt/
+  pants/shoes/hair/eye shading in \code{RaymarchDynamicSdf.glsl} /
+  \code{RaymarchDynamicShade.glsl}. The controller uploads compact 192-byte
+  analytic instances per frame through the existing frame-slot mutable
+  dynamic-SDF buffers after the slot fence; no per-frame octree rebuild or GPU
+  template duplication occurs. Characters participate in primary trace,
+  shadows, diffuse GI and secondary reflection rays through the existing
+  dynamic body query path.
+\item \textbf{Application/editor integration}:
+  \code{HumanCharacterStudioController} owned by \code{MyApp}, scene selection
+  through \code{assets/scenes/human-character.vkscene} (\code{sceneType}
+  \code{human-character}), stable \code{Character.*} descriptors added to
+  \code{AnimationPropertyRegistry} and read/applied by
+  \code{AnimationStudioController}, and the initial
+  \code{HumanCharacterStudioWidget} panel with Overview, Body Editor
+  (region visibility/template details), Skeleton Editor, Pose Editor and
+  Diagnostics; future editor sections are listed as planned placeholders.
+\item \textbf{Four-second walking deliverable}: forward and in-place native
+  \code{.vkanim} projects (30\,FPS, 120 frames, exactly 4.0\,s), single
+  continuous fixed oblique side/front camera (so the 3 m root travel is clearly
+  visible) and daylight environment tracks. The
+  forward project is \fpath{assets/animations/human_walk_4s.vkanim}; the
+  animation is rendered through the existing offline capture/H.264 MP4
+  pipeline and validated under Maximum graphics quality.
+\item \textbf{Tests}: \fpath{tests/human_character_test.cpp} /
+  \fpath{scripts/test_human_character.sh} (698 CPU checks) covering geometry
+  semantics, template reuse/COW/refcounts, SDF transforms/conservative steps,
+  skeleton/joints/spine, gait alternating phases/foot locking/no ground
+  penetration/opposing arms/head stability, animation duration/frame count,
+  deterministic replay, JSON save/load round-trip and project validation.
+\end{itemize}
+
+\paragraph{Not yet implemented (future milestones from the roadmap).}
+The initial slice uses a neutral stylized adult humanoid rather than the
+age-30 average Portuguese male demographic target, which depends on verified
+anthropometric datasets and facial customization. The complete facial anatomy/muscle editor, individual teeth/tongue/gums,
+eyelid/lash geometry and blinking deformation, detailed hands/fingers/nails,
+detailed foot arch deformation, hair strands, regional fat/skin microdetail,
+simulated muscles/tendons/ligaments, internal organs, full secondary soft-tissue
+dynamics, server-side parameter-render endpoint, \code{.vcharacter}/
+\code{.vgeometry} binary/JSON asset files and a dedicated compressed shared
+template GPU table with a two-level dynamic BVH remain future milestones. The
+initial vertical slice deliberately uses the existing dynamic analytic SDF
+record path (still inside the octree raymarcher) rather than introducing new
+compressed character shader variants before the geometry library and skeleton
+contracts are stable. The complete anatomy architecture above remains the
+target design; the implemented slice establishes its identity, skeleton,
+shared-template, conservative-SDF, animation-property and renderer contracts.
+
 \section{Proposed file and directory layout}
 \label{app:layout}
 %=============================================================================
