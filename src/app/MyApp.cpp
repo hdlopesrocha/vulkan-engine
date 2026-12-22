@@ -10,6 +10,7 @@
 #include "src/world/scenes/components/LisbonTerrain.hpp"
 #include "src/core/expr/ExpressionValue.hpp"
 #include "src/world/scenes/program/SceneProgram.hpp"
+#include "src/core/math/GradientPerlinSurface.hpp"
 
 #include "src/core/math/geometry/Transformation.hpp"
 #include "src/world/trees/TreeLightEmitter.hpp"
@@ -453,6 +454,7 @@ void MyApp::pollRaymarchSamples() {
         if (result.generation != 0 &&
             result.generation == raymarchTable_.version) {
             raymarchSamples_ = std::move(result.buckets);
+            raymarchSamplesPublished_ = true;
             raymarchSampleTotal_ = result.totalSamples;
             if (result.dirtyBuckets == 0 && !result.reusedPrevious) {
                 raymarchGrassPatches_ = result.grassPatches;
@@ -539,6 +541,7 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
             job->generation = raymarchTable_.version;
             job->scoped = result.scoped;
             const bool samplesPending = static_cast<bool>(job->table);
+            raymarchSamplesPublished_ = !samplesPending;
             if (samplesPending) startRaymarchSamples(std::move(job));
             if (surfaceMappingManager_ && world) {
                 Scene& activeScene = world->activeScene();
@@ -1215,6 +1218,178 @@ void MyApp::refreshTreeFoliageAssets() {
     }
 }
 
+uint64_t MyApp::sdfVegetationSettingsSignature() const {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&h](uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ull;
+    };
+    auto mixF = [&mix](float v) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &v, sizeof(bits));
+        mix(bits);
+    };
+    mix(static_cast<uint64_t>(settings.grassMode));
+    mix(settings.sdfVegetation.enabled ? 1u : 0u);
+    mix(settings.sdfVegetation.sdfLeaves ? 1u : 0u);
+    mix(settings.sdfVegetation.maxPatches);
+    mixF(settings.sdfVegetation.patchSize);
+    mixF(settings.sdfVegetation.heightScale);
+    mixF(settings.sdfVegetation.density);
+    mixF(settings.sdfVegetation.windResponse);
+    mixF(settings.sdfVegetation.flowerProbability);
+    mixF(settings.sdfVegetation.smallPlantProbability);
+    mixF(settings.sdfVegetation.leafDensity);
+    mixF(settings.sdfVegetation.leafWindResponse);
+    mix(settings.foliage.enabled ? 1u : 0u);
+    return h;
+}
+
+uint64_t MyApp::sdfGrassSceneSignature() const {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&h](uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ull;
+    };
+    mix(reinterpret_cast<uintptr_t>(raymarchSamples_.get()));
+    mix(raymarchSampleTotal_);
+    mix(raymarchTable_.version);
+    if (raymarchSamples_) mix(raymarchSamples_->size());
+    return h;
+}
+
+bool MyApp::sdfGrassSceneReady() const {
+    if (settings.grassMode != Settings::GrassMode::Sdf ||
+        !settings.sdfVegetation.enabled) {
+        return true;
+    }
+    if (raymarchTable_.version == 0) return false;
+    return raymarchSamplesPublished_ && !raymarchSamplesFuture_.valid() &&
+           !raymarchPendingSamples_;
+}
+
+uint64_t MyApp::sdfLeafSceneSignature() const {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&h](uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ull;
+    };
+    if (!world) return h;
+    Scene& scene = world->activeScene();
+    mix(reinterpret_cast<uintptr_t>(&scene));
+    const scene::SceneType* activeType =
+        sceneManager_ ? sceneManager_->activeType() : nullptr;
+    const SceneDocument* document =
+        activeType && activeType->document ? activeType->document.get() : nullptr;
+    mix(reinterpret_cast<uintptr_t>(document));
+    for (size_t i = 0; i < scene.layerCount(); ++i) {
+        const Layer* layer = scene.layerAt(i);
+        if (!layer) continue;
+        const std::shared_ptr<const LayerFoliage> asset = layer->foliage();
+        if (!asset) continue;
+        mix(static_cast<uint64_t>(layer->id()));
+        mix(asset->revision);
+        mix(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(asset.get())));
+        mix(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(asset->tree.get())));
+        mix(asset->transforms.size());
+        mix(static_cast<uint64_t>(asset->family));
+        mix(asset->seedBase);
+    }
+    return h;
+}
+
+void MyApp::syncSdfVegetationScene() {
+    if (!sceneRenderer || !sceneRenderer->sdfRenderer) return;
+    const uint64_t setSig = sdfVegetationSettingsSignature();
+    if (setSig != sdfVegSettingsSig_) {
+        if (sdfVegSceneUploaded_) {
+            sdfGrassSceneBuilt_ = false;
+            sdfLeafSceneBuilt_ = false;
+        }
+        sdfVegSettingsSig_ = setSig;
+    }
+    const bool sdfGrassActive =
+        settings.grassMode == Settings::GrassMode::Sdf &&
+        settings.sdfVegetation.enabled;
+    const bool sdfLeafActive =
+        settings.sdfVegetation.enabled && settings.sdfVegetation.sdfLeaves;
+
+    bool changed = false;
+    if (!sdfGrassActive) {
+        if (sdfGrassSceneBuilt_ || !sdfGrassScene_.containers().empty() ||
+            !sdfGrassScene_.instances().empty()) {
+            sdfGrassScene_.clear();
+            sdfGrassSceneBuilt_ = false;
+            sdfGrassSceneSig_ = 0;
+            changed = true;
+        }
+    } else if (sdfGrassSceneReady()) {
+        const uint64_t sig = sdfGrassSceneSignature();
+        if (!sdfGrassSceneBuilt_ || sig != sdfGrassSceneSig_) {
+            const auto start = std::chrono::steady_clock::now();
+            sdfGrassScene_ = sdfGrassSceneReady() && raymarchSamples_
+                ? app::SdfVegetationSceneBuilder::buildGrassScene(
+                      *raymarchSamples_, settings.sdfVegetation)
+                : sdf_gpu::SdfScene{};
+            sdfGrassSceneSig_ = sig;
+            sdfGrassSceneBuilt_ = true;
+            sdfVegLastBuildMs_ = std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - start).count();
+            changed = true;
+        }
+    }
+
+    if (!sdfLeafActive) {
+        if (sdfLeafSceneBuilt_ || !sdfLeafScene_.containers().empty() ||
+            !sdfLeafScene_.instances().empty()) {
+            sdfLeafScene_.clear();
+            sdfLeafSceneBuilt_ = false;
+            sdfLeafSceneSig_ = 0;
+            changed = true;
+        }
+    } else {
+        const uint64_t sig = sdfLeafSceneSignature();
+        if (!sdfLeafSceneBuilt_ || sig != sdfLeafSceneSig_) {
+            const auto start = std::chrono::steady_clock::now();
+            Scene* scene = world ? &world->activeScene() : nullptr;
+            const scene::SceneType* activeType =
+                sceneManager_ ? sceneManager_->activeType() : nullptr;
+            const SceneDocument* document =
+                activeType && activeType->document
+                    ? activeType->document.get() : nullptr;
+            sdfLeafScene_ = app::SdfVegetationSceneBuilder::buildLeafScene(
+                scene, document, settings.sdfVegetation);
+            sdfLeafSceneSig_ = sig;
+            sdfLeafSceneBuilt_ = true;
+            sdfVegLastBuildMs_ = std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - start).count();
+            changed = true;
+        }
+    }
+
+    const bool hasGrass = !sdfGrassScene_.containers().empty();
+    const bool hasLeaves = !sdfLeafScene_.containers().empty();
+    sdfLeavesActive_ = sdfLeafActive && hasLeaves;
+    if (!changed) return;
+    sdf_gpu::SdfScene merged;
+    if (hasGrass && hasLeaves) {
+        merged = sdf_gpu::SdfScene::merge(sdfGrassScene_, sdfLeafScene_);
+    } else if (hasGrass) {
+        merged = sdfGrassScene_;
+    } else if (hasLeaves) {
+        merged = sdfLeafScene_;
+    }
+    const size_t grassInstances = sdfGrassScene_.instances().size();
+    const size_t leafInstances = sdfLeafScene_.instances().size();
+    sceneRenderer->sdfRenderer->setVegetationScene(std::move(merged));
+    sdfVegSceneUploaded_ = true;
+    sdfVegLastInstances_ = grassInstances + leafInstances;
+    std::cout << "[sdf-veg] scene: grassPatches=" << grassInstances
+              << " leafClusters=" << leafInstances
+              << " containers=" << sceneRenderer->sdfRenderer->getContainerCount()
+              << " build=" << sdfVegLastBuildMs_ << " ms" << std::endl;
+}
+
 void MyApp::generateVegetationFromRaymarchTable() {
     if (!sceneRenderer || !sceneRenderer->vegetationRenderer) return;
     VegetationRenderer* veg = sceneRenderer->vegetationRenderer.get();
@@ -1223,6 +1398,7 @@ void MyApp::generateVegetationFromRaymarchTable() {
     if (raymarchTable_.nodes.empty() || raymarchTable_.layerRoots.empty()) {
         veg->clearAllInstances();
         raymarchSamples_.reset();
+        raymarchSamplesPublished_ = false;
         raymarchSampleTotal_ = raymarchGrassPatches_ = raymarchSampledPatches_ = 0;
         return;
     }
@@ -1235,7 +1411,8 @@ void MyApp::generateVegetationFromRaymarchTable() {
     veg->clearAllInstances();
     const size_t bucketCount = raymarchSamples_ ? raymarchSamples_->size() : 0;
     size_t queued = 0;
-    if (raymarchSamples_) {
+    const bool bladed = settings.grassMode == Settings::GrassMode::Bladed;
+    if (bladed && raymarchSamples_) {
         for (const VegetationBucket& bucket : *raymarchSamples_) {
             if (!bucket.data || bucket.data->positions.empty()) continue;
             veg->generateForSamples(this, bucket.nid, bucket.data->positions,
@@ -1248,7 +1425,9 @@ void MyApp::generateVegetationFromRaymarchTable() {
               << " chunks=" << queued << "/" << bucketCount
               << " grassPatches=" << raymarchGrassPatches_
               << " sampledPatches=" << raymarchSampledPatches_
-              << " queued=" << veg->pendingChunkCount() << std::endl;
+              << " queued=" << veg->pendingChunkCount()
+              << (bladed ? "" : " (SDF grass mode: bladed placement skipped)")
+              << std::endl;
 }
 
 // Perf report 23 C1: rebuild the five material arrays at a new resolution.
@@ -1826,6 +2005,15 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
         raymarchTable_.clear();
         raymarchTableView_.reset();
         raymarchSamples_.reset();
+        raymarchSamplesPublished_ = false;
+        sdfGrassScene_.clear();
+        sdfLeafScene_.clear();
+        sdfGrassSceneBuilt_ = false;
+        sdfLeafSceneBuilt_ = false;
+        sdfVegSceneUploaded_ = false;
+        sdfLeavesActive_ = false;
+        if (sceneRenderer->sdfRenderer)
+            sceneRenderer->sdfRenderer->clearVegetationScene();
         raymarchSampleTotal_ = raymarchGrassPatches_ = raymarchSampledPatches_ = 0;
         // Hand-off state belongs to the old scene: its Layer::Ids may be
         // reused by the next one.
@@ -2797,11 +2985,19 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
         if (sceneRenderer->octreeRaymarchRenderer) {
             raymarchTable_.clear();
             raymarchTableView_.reset();
+            raymarchSamples_.reset();
+            raymarchSamplesPublished_ = false;
             impostorRealVisible_.clear();
             for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
                 sceneRenderer->octreeRaymarchRenderer->upload(f, raymarchTable_);
             clearCompressedTable();
         }
+        sdfGrassScene_.clear();
+        sdfLeafScene_.clear();
+        sdfGrassSceneBuilt_ = false;
+        sdfLeafSceneBuilt_ = false;
+        sdfVegSceneUploaded_ = false;
+        sdfLeavesActive_ = false;
         if (sceneRenderer->treeImpostorRenderer)
             sceneRenderer->treeImpostorRenderer->clearAll(this);
         if (sceneRenderer->foliageRenderer)
@@ -2811,7 +3007,10 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
         if (sceneRenderer->debugCubeRenderer) sceneRenderer->debugCubeRenderer->clearCubes();
         if (sceneRenderer->debugSDFRenderer) sceneRenderer->debugSDFRenderer->clearCubes();
         if (sceneRenderer->vegetationRenderer) sceneRenderer->vegetationRenderer->clearAllInstances();
-        if (sceneRenderer->sdfRenderer) sceneRenderer->sdfRenderer->clearLava();
+        if (sceneRenderer->sdfRenderer) {
+            sceneRenderer->sdfRenderer->clearLava();
+            sceneRenderer->sdfRenderer->clearVegetationScene();
+        }
     }
     from.world().chunkManager().removeAll();
     droplets_.destroy(this);
@@ -3767,6 +3966,8 @@ void MyApp::setLabSceneActive(bool active) {
         labSavedWind_ = settings.windParticlesEnabled;
         labSavedWindRaymarch_ = settings.windRaymarchEnabled;
         labSavedVegetation_ = settings.vegetationEnabled;
+        labSavedGrassMode_ = settings.grassMode;
+        labSavedSdfVegetation_ = settings.sdfVegetation;
         labSavedWeatherEnabled_ = activeWeather_ ? activeWeather_->enabled() : true;
         if (sceneRenderer) {
             captureLiveEnvironment(labSavedEnvironment_);
@@ -3781,6 +3982,8 @@ void MyApp::setLabSceneActive(bool active) {
         settings.windParticlesEnabled = false;
         settings.windRaymarchEnabled = false;
         settings.vegetationEnabled = false;
+        settings.grassMode = Settings::GrassMode::None;
+        settings.sdfVegetation.enabled = false;
         if (activeWeather_) activeWeather_->setEnabled(false);
         labStudioHash_ = 0;
         if (proceduralMaterials_) proceduralMaterials_->requestThumbnails();
@@ -3805,6 +4008,8 @@ void MyApp::setLabSceneActive(bool active) {
             settings.windParticlesEnabled = labSavedWind_;
             settings.windRaymarchEnabled = labSavedWindRaymarch_;
             settings.vegetationEnabled = labSavedVegetation_;
+            settings.grassMode = labSavedGrassMode_;
+            settings.sdfVegetation = labSavedSdfVegetation_;
             labSavedSettingsValid_ = false;
         }
         if (sceneRenderer && labSavedEnvironment_.initialized)
@@ -4435,6 +4640,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         settings.windParticlesEnabled = false;
         settings.windRaymarchEnabled = false;
         settings.vegetationEnabled = false;
+        settings.grassMode = Settings::GrassMode::None;
         settings.cloudsEnabled = false;
     }
     if (tab.typeId() == scene::kProceduralTextureLabType) {
@@ -4442,6 +4648,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         settings.windParticlesEnabled = false;
         settings.windRaymarchEnabled = false;
         settings.vegetationEnabled = false;
+        settings.grassMode = Settings::GrassMode::None;
         settings.cloudsEnabled = false;
         settings.raycastPixelSize = 2;
         settings.displacementEnabled = true;
@@ -4500,17 +4707,21 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
                 std::getenv("VULKAN_NO_VEG") == nullptr) {
                 if (hasPolicy("vegetation")) {
                     const bool on = boolPolicy("vegetation", true);
-                    settings.vegetationEnabled = on;
-                    settings.grassMode = on ? Settings::GrassMode::Bladed
+                    settings.vegetationEnabled = false;
+                    settings.grassMode = on ? Settings::GrassMode::Sdf
                                             : Settings::GrassMode::None;
+                    if (!on) settings.sdfVegetation.enabled = false;
                 }
                 if (const ExpressionValue* grass =
                         policy.findField("grassMode");
                     grass && grass->isString()) {
-                    settings.grassMode =
-                        grass->stringValue() == "bladed"
-                            ? Settings::GrassMode::Bladed
-                            : Settings::GrassMode::None;
+                    const std::string mode = grass->stringValue();
+                    if (mode == "sdf")
+                        settings.grassMode = Settings::GrassMode::Sdf;
+                    else if (mode == "bladed")
+                        settings.grassMode = Settings::GrassMode::Bladed;
+                    else
+                        settings.grassMode = Settings::GrassMode::None;
                 }
             }
         }
@@ -4527,6 +4738,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         settings.windParticlesEnabled = false;
         settings.windRaymarchEnabled = false;
         settings.vegetationEnabled = false;
+        settings.grassMode = Settings::GrassMode::None;
         settings.cloudsEnabled = false;
         settings.raycastPixelSize = 2;
         settings.displacementEnabled = true;
@@ -4945,6 +5157,9 @@ void MyApp::checkAnimationAutoTest() {
         if (mode == "wall_destruction") wantedType = scene::kWallDestructionType;
         else if (mode == "brick_text") wantedType = scene::kBrickTextCinematicType;
         else if (mode == "procedural_biomes") wantedType = scene::kProceduralBiomeTextType;
+        else if (mode == "main" || mode == "main_forest" ||
+                 mode == "main_grass_forest" || mode == "main-forest")
+            wantedType = scene::kMainType;
         else if (mode == "matrix_sphere" || mode == "matrix-sphere")
             wantedType = scene::kMatrixSphereType;
         else if (mode == "football_stadium" || mode == "football-stadium" ||
@@ -4975,8 +5190,22 @@ void MyApp::checkAnimationAutoTest() {
         const bool proceduralPipelinesReady =
             useRemote || !sceneRenderer || !sceneRenderer->octreeRaymarchRenderer ||
             !sceneRenderer->octreeRaymarchRenderer->proceduralPipelinesPending();
+        const bool samplesReady =
+            useRemote || !sceneRenderer || !sceneRenderer->octreeRaymarchRenderer ||
+            (raymarchSamplesPublished_ && !raymarchSamplesFuture_.valid());
+        const bool sdfGrassReady = useRemote || sdfGrassSceneReady();
+        const bool sdfLeafActiveForWait =
+            settings.sdfVegetation.enabled && settings.sdfVegetation.sdfLeaves;
+        const bool sdfLeafReady = useRemote || !sceneRenderer ||
+            !sceneRenderer->sdfRenderer || !sdfLeafActiveForWait ||
+            (sdfLeafSceneBuilt_ && sdfLeafSceneSig_ == sdfLeafSceneSignature());
+        const bool globalTreesReady =
+            useRemote || !globalTrees_ ||
+            (!globalTrees_->building() &&
+             (!globalTrees_->complete() || globalTrees_->published()));
         if (sceneContentReady() && !sceneContentLoading() && raymarchReady &&
-            proceduralPipelinesReady) {
+            proceduralPipelinesReady && samplesReady && sdfGrassReady &&
+            sdfLeafReady && globalTreesReady) {
             // Require consecutive ready frames so the first post-content frame
             // has a chance to request and adopt the live procedural shader
             // variant before the offline render starts.
@@ -5031,7 +5260,9 @@ void MyApp::startPendingAnimationAutoTest() {
     const std::string outDir = envStr("VULKAN_ANIMATION_OUTPUT",
         (mode == "wall_destruction" || mode == "brick_text" ||
          mode == "procedural_biomes" || mode == "matrix_sphere" ||
-         mode == "matrix-sphere" || mode == "football_stadium" ||
+         mode == "matrix-sphere" || mode == "main" || mode == "main_forest" ||
+         mode == "main_grass_forest" || mode == "main-forest" ||
+         mode == "football_stadium" ||
          mode == "football-stadium" || mode == "football_stadium_night" ||
          mode == "football-stadium-night" || mode == "human_walk" ||
          mode == "human-walk" || mode == "human_character_walk" ||
@@ -5319,6 +5550,370 @@ void MyApp::startPendingAnimationAutoTest() {
         }
         return;
     }
+    if (mode == "main" || mode == "main_forest" ||
+        mode == "main_grass_forest" || mode == "main-forest") {
+        const uint32_t w = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1280)));
+        const uint32_t h = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 720)));
+        RenderSettings rs = makeCinematicRenderSettings(
+            "main_grass_forest_4s.mp4", outDir, w, h);
+        applyPreviewOverride(rs);
+        // Gather the published global forest trees (roots + crown centers)
+        // and SDF grass patch centers, then frame a hero tree at eye level
+        // with grass in the foreground and neighbouring trees in view.
+        struct MainTree {
+            glm::vec3 root{0.0f};
+            glm::vec3 crown{0.0f};
+            float height = 4.0f;
+            int family = 0;
+        };
+        std::vector<MainTree> trees;
+        if (world) {
+            Scene& scene = world->activeScene();
+            for (size_t li = 0; li < scene.layerCount(); ++li) {
+                const Layer* layer = scene.layerAt(li);
+                if (!layer) continue;
+                const std::shared_ptr<const LayerFoliage> asset = layer->foliage();
+                if (!asset) continue;
+                const tree::TreeParameters* params =
+                    asset->tree ? &asset->tree->params : nullptr;
+                const float crownY = params ? params->crownCenterY : 1.3f;
+                for (const Transformation& model : asset->transforms) {
+                    MainTree info;
+                    info.root = model.translate;
+                    info.crown = model.translate +
+                        model.quaternion * (model.scale *
+                                            glm::vec3(0.0f, crownY, 0.0f));
+                    info.height = std::max(
+                        2.0f * (info.crown.y - info.root.y), 2.0f);
+                    info.family = static_cast<int>(asset->family);
+                    trees.push_back(info);
+                }
+            }
+        }
+        std::vector<glm::vec3> grassPoints;
+        for (const SdfInstance& inst : sdfGrassScene_.instances()) {
+            if (inst.defIdx < sdfGrassScene_.definitions().size() &&
+                sdfGrassScene_.definitions()[inst.defIdx].prim ==
+                    SdfPrimitiveType::Grass) {
+                grassPoints.push_back(inst.position);
+            }
+        }
+        // Spatial hash of grass patch centers for fast foreground counts.
+        constexpr float kGrassCell = 16.0f;
+        auto cellKey = [](int ix, int iz) -> long long {
+            return (static_cast<long long>(ix) << 32) ^
+                   static_cast<unsigned long long>(static_cast<uint32_t>(iz));
+        };
+        std::unordered_map<long long, std::vector<uint32_t>> grassGrid;
+        grassGrid.reserve(2048);
+        for (uint32_t i = 0; i < grassPoints.size(); ++i) {
+            const int ix = static_cast<int>(std::floor(grassPoints[i].x / kGrassCell));
+            const int iz = static_cast<int>(std::floor(grassPoints[i].z / kGrassCell));
+            grassGrid[cellKey(ix, iz)].push_back(i);
+        }
+        GradientPerlinSurface heightFunction(2048.0f, 1.0f / (256.0f * 16.0f), -64.0f);
+        auto groundHeight = [&](const glm::vec3& p) {
+            return heightFunction.getHeightAt(p.x, p.z);
+        };
+        auto familyWeight = [](int family) {
+            // Cork oak (grey fissured bark) and pine frame best; eucalyptus
+            // (red peeling bark) is only a background accent, never the hero.
+            return family == 0 ? 1.30f : (family == 2 ? 1.10f : 0.12f);
+        };
+
+        glm::vec3 focusRoot(0.0f);
+        glm::vec3 camStart(0.0f);
+        float chosenRadius = 24.0f;
+        float baseAngle = 0.0f;
+        float bestScore = -1.0e30f;
+        size_t bestFocus = 0;
+        auto evaluateCamera = [&](const glm::vec2& camXZ, size_t fi) {
+            const MainTree& focus = trees[fi];
+            if (camXZ.x * camXZ.x + camXZ.y * camXZ.y >
+                3750.0f * 3750.0f) return;
+            const float gy = heightFunction.getHeightAt(camXZ.x, camXZ.y);
+            if (gy < 18.0f) return;
+            const float gyPx = heightFunction.getHeightAt(camXZ.x + 4.0f, camXZ.y);
+            const float gyMx = heightFunction.getHeightAt(camXZ.x - 4.0f, camXZ.y);
+            const float gyPz = heightFunction.getHeightAt(camXZ.x, camXZ.y + 4.0f);
+            const float gyMz = heightFunction.getHeightAt(camXZ.x, camXZ.y - 4.0f);
+            const float localSlope = std::max(
+                std::max(std::fabs(gyPx - gy), std::fabs(gyMx - gy)),
+                std::max(std::fabs(gyPz - gy), std::fabs(gyMz - gy))) * 0.25f;
+            if (localSlope > 0.30f) return;
+            for (const MainTree& other : trees) {
+                const float dx = other.root.x - camXZ.x;
+                const float dz = other.root.z - camXZ.y;
+                if (dx * dx + dz * dz < 14.0f * 14.0f &&
+                    std::fabs(other.root.y - gy) < 30.0f) {
+                    return;
+                }
+            }
+            glm::vec2 toFocus(focus.root.x - camXZ.x,
+                              focus.root.z - camXZ.y);
+            const float dist = glm::length(toFocus);
+            if (dist < 1.0f) return;
+            toFocus /= dist;
+            const float gyMid = heightFunction.getHeightAt(
+                camXZ.x + toFocus.x * 12.0f,
+                camXZ.y + toFocus.y * 12.0f);
+            const float gyNear = heightFunction.getHeightAt(
+                camXZ.x + toFocus.x * 4.0f,
+                camXZ.y + toFocus.y * 4.0f);
+            if (std::fabs(gyMid - gy) > 4.0f ||
+                std::fabs(gyNear - gy) > 1.8f) {
+                return;
+            }
+
+            float visibleTreeWeight = 0.0f;
+            for (const MainTree& other : trees) {
+                if (&other == &focus) continue;
+                const glm::vec2 delta(other.root.x - camXZ.x,
+                                      other.root.z - camXZ.y);
+                const float od = glm::length(delta);
+                if (od < 10.0f || od > 130.0f) continue;
+                const float align = glm::dot(delta / od, toFocus);
+                if (align < 0.78f) continue; // ~38° half-FOV
+                const float proximity = 1.0f - 0.55f * (od / 130.0f);
+                visibleTreeWeight += proximity * familyWeight(other.family);
+            }
+            size_t foregroundGrass = 0;
+            size_t nearGrass = 0;
+            size_t underGrass = 0;
+            const int cx = static_cast<int>(std::floor(camXZ.x / kGrassCell));
+            const int cz = static_cast<int>(std::floor(camXZ.y / kGrassCell));
+            for (int ox = -2; ox <= 2; ++ox) {
+                for (int oz = -2; oz <= 2; ++oz) {
+                    auto it = grassGrid.find(cellKey(cx + ox, cz + oz));
+                    if (it == grassGrid.end()) continue;
+                    for (uint32_t gi : it->second) {
+                        const glm::vec3& gp = grassPoints[gi];
+                        const float dx = gp.x - camXZ.x;
+                        const float dz = gp.z - camXZ.y;
+                        const float d2 = dx * dx + dz * dz;
+                        if (d2 < 2.5f * 2.5f) {
+                            ++underGrass;
+                            continue;
+                        }
+                        if (d2 > 30.0f * 30.0f) continue;
+                        const float gd = std::sqrt(d2);
+                        if ((dx * toFocus.x + dz * toFocus.y) / gd < 0.25f)
+                            continue;
+                        ++foregroundGrass;
+                        if (gd < 11.0f) ++nearGrass;
+                    }
+                }
+            }
+            const float score = visibleTreeWeight * 11.0f +
+                static_cast<float>(foregroundGrass) * 0.9f +
+                static_cast<float>(nearGrass) * 3.0f +
+                static_cast<float>(underGrass > 0 ? 18 : 0) +
+                familyWeight(focus.family) * 16.0f -
+                std::fabs(dist - 22.0f) * 0.8f -
+                localSlope * 15.0f;
+            if (score > bestScore) {
+                bestScore = score;
+                bestFocus = fi;
+                camStart = glm::vec3(camXZ.x, gy + 1.64f, camXZ.y);
+                chosenRadius = dist;
+                baseAngle = std::atan2(camXZ.y - focus.root.z,
+                                       camXZ.x - focus.root.x);
+                focusRoot = focus.root;
+            }
+        };
+
+        for (size_t fi = 0; fi < trees.size(); ++fi) {
+            const MainTree& focus = trees[fi];
+            if (focus.root.x * focus.root.x + focus.root.z * focus.root.z >
+                3400.0f * 3400.0f) continue;
+            if (focus.root.y < 18.0f) continue;
+            const float catX = focus.root.x - 1500.0f;
+            const float catZ = focus.root.z - 500.0f;
+            if (catX * catX + catZ * catZ < 650.0f * 650.0f) continue;
+            // Orbit ring candidates.
+            for (int d = 0; d < 16; ++d) {
+                const float angle = (static_cast<float>(d) / 16.0f) * 6.28318530718f;
+                for (float radius : {18.0f, 22.0f, 26.0f, 30.0f}) {
+                    evaluateCamera(glm::vec2(
+                        focus.root.x + std::cos(angle) * radius,
+                        focus.root.z + std::sin(angle) * radius), fi);
+                }
+            }
+            // SDF grass patch centers around the focus tree: standing on a
+            // patch guarantees a lush SDF-grass foreground.
+            std::vector<uint32_t> nearPatches;
+            const int fcx = static_cast<int>(std::floor(focus.root.x / kGrassCell));
+            const int fcz = static_cast<int>(std::floor(focus.root.z / kGrassCell));
+            for (int ox = -2; ox <= 2; ++ox) {
+                for (int oz = -2; oz <= 2; ++oz) {
+                    auto it = grassGrid.find(cellKey(fcx + ox, fcz + oz));
+                    if (it == grassGrid.end()) continue;
+                    for (uint32_t gi : it->second) {
+                        const float dx = grassPoints[gi].x - focus.root.x;
+                        const float dz = grassPoints[gi].z - focus.root.z;
+                        const float d2 = dx * dx + dz * dz;
+                        if (d2 < 16.0f * 16.0f || d2 > 34.0f * 34.0f) continue;
+                        nearPatches.push_back(gi);
+                    }
+                }
+            }
+            if (nearPatches.size() > 28) {
+                std::vector<uint32_t> sampled;
+                sampled.reserve(28);
+                for (size_t i = 0; i < 28; ++i)
+                    sampled.push_back(nearPatches[(i * nearPatches.size()) / 28]);
+                nearPatches.swap(sampled);
+            }
+            for (uint32_t gi : nearPatches) {
+                evaluateCamera(glm::vec2(grassPoints[gi].x,
+                                         grassPoints[gi].z), fi);
+            }
+        }
+        if (bestScore < -1.0e29f) {
+            if (!trees.empty()) {
+                bestFocus = 0;
+                focusRoot = trees[0].root;
+                chosenRadius = 24.0f;
+                const float gy = groundHeight(focusRoot);
+                camStart = glm::vec3(focusRoot.x, gy + 1.72f,
+                                     focusRoot.z + 24.0f);
+                baseAngle = std::atan2(1.0f, 0.0f);
+            }
+        }
+        glm::vec3 lookCenter(focusRoot.x, focusRoot.y + 2.6f, focusRoot.z);
+        const MainTree& focusTree = trees[bestFocus];
+        std::cout << "[AnimationStudioTest] main shot: trees=" << trees.size()
+                  << " grassPatches=" << grassPoints.size()
+                  << " focusFamily=" << focusTree.family
+                  << " camScore=" << bestScore
+                  << " focus=(" << focusRoot.x << "," << focusRoot.y << ","
+                  << focusRoot.z << ") cam=(" << camStart.x << ","
+                  << camStart.y << "," << camStart.z << ") radius="
+                  << chosenRadius << " angle=" << baseAngle << std::endl;
+
+        AnimationProject& project = animationStudio_->project();
+        project = AnimationProject{};
+        project.name = "Main Grass and Forest Cinematic";
+        project.description =
+            "4 s Maximum-quality Main scene shot: wind-driven SDF-repetition "
+            "grass, flowers and small plants in the foreground, SDF-repetition "
+            "leaf clusters on biome-appropriate forest trees and distant "
+            "forest canopy.";
+        project.sceneRecipe.sceneType = "referenced";
+        project.sceneRecipe.sceneName = "Main";
+        project.setSceneReference(
+            SettingsDocument::loadActive().documentPath(
+                SettingsDocumentKind::Scene, "main.vkscene"),
+            "Main");
+        project.sceneRecipe.requiredFeatures =
+            {"sdf", "raymarch", "global-forest", "cinematic-camera"};
+        project.setFrameRate(30.0);
+        project.durationSeconds = 4.0;
+        project.ensureDefaultSequence();
+        AnimationSequence& seq = project.sequences[0];
+        seq.name = "Main Grass Forest";
+        seq.durationSeconds = 4.0;
+        seq.transition.type = SequenceTransition::Type::Cut;
+        seq.overlayLayers.clear();
+        seq.renderSettings = rs;
+        project.renderSettings = rs;
+
+        seq.camera.lookAtTargetActive = true;
+        auto evalPos = [&](float t) {
+            const float u = std::clamp(t / 4.0f, 0.0f, 1.0f);
+            const float angle = baseAngle + 0.075f * u;
+            const float radius = chosenRadius - 2.4f * u;
+            glm::vec3 p(focusRoot.x + std::cos(angle) * radius, 0.0f,
+                        focusRoot.z + std::sin(angle) * radius);
+            p.y = heightFunction.getHeightAt(p.x, p.z) + 1.64f + 0.10f * u;
+            return p;
+        };
+        AnimationTrack& pos = seq.ensureTrack(
+            "camera.position", InterpolationMode::CatmullRom);
+        pos.displayName = "Camera Position";
+        for (float t : {0.0f, 1.3f, 2.7f, 4.0f})
+            pos.addKeyframe(t, AnimationValue::fromVec3(evalPos(t)),
+                            InterpolationMode::CatmullRom);
+        AnimationTrack& target = seq.ensureTrack(
+            "camera.target", InterpolationMode::CatmullRom);
+        target.displayName = "Camera Target";
+        target.addKeyframe(0.0, AnimationValue::fromVec3(lookCenter),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(2.0, AnimationValue::fromVec3(
+                                    lookCenter + glm::vec3(0.0f, 0.25f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(4.0, AnimationValue::fromVec3(
+                                    lookCenter + glm::vec3(0.0f, 0.55f, 0.0f)),
+                           InterpolationMode::CatmullRom);
+        AnimationTrack& fov = seq.ensureTrack("camera.fov",
+                                               InterpolationMode::Linear);
+        fov.displayName = "Camera FOV";
+        fov.addKeyframe(0.0, AnimationValue::fromFloat(58.0f));
+        fov.addKeyframe(4.0, AnimationValue::fromFloat(54.0f));
+        AnimationTrack& roll = seq.ensureTrack("camera.roll",
+                                               InterpolationMode::Linear);
+        roll.displayName = "Camera Roll";
+        roll.addKeyframe(0.0, AnimationValue::fromFloat(-0.3f));
+        roll.addKeyframe(2.0, AnimationValue::fromFloat(0.0f));
+        roll.addKeyframe(4.0, AnimationValue::fromFloat(0.25f));
+        // Golden-hour light on the island (the climate profile starts at
+        // noon; a constant time-of-day key gives warm low sun and long
+        // shadows across the meadow).
+        AnimationTrack& tod = seq.ensureTrack("environment.timeOfDay",
+                                              InterpolationMode::Constant);
+        tod.displayName = "Time Of Day";
+        tod.addKeyframe(0.0, AnimationValue::fromFloat(4.0f),
+                        InterpolationMode::Constant); // Evening
+        auto addEnvFloat = [&](const char* id, const char* name, float value) {
+            AnimationTrack& track = seq.ensureTrack(id, InterpolationMode::Constant);
+            track.displayName = name;
+            track.addKeyframe(0.0, AnimationValue::fromFloat(value),
+                              InterpolationMode::Constant);
+        };
+        // Subtle golden-haze atmosphere and a few drifting clouds soften the
+        // distant ridge and add depth behind the savanna trees.
+        addEnvFloat("environment.atmosphere.density", "Fog Density", 0.00014f);
+        addEnvFloat("environment.atmosphere.distanceDensity", "Distance Haze",
+                    0.00011f);
+        addEnvFloat("environment.clouds.coverage", "Cloud Low Coverage", 0.34f);
+        addEnvFloat("environment.clouds.midCoverage", "Cloud Mid Coverage", 0.26f);
+        addEnvFloat("environment.clouds.highCoverage", "Cloud High Coverage", 0.18f);
+        addEnvFloat("environment.clouds.densityScale", "Cloud Density Scale", 1.0f);
+        addEnvFloat("environment.clouds.exposure", "Cloud Exposure", 0.9f);
+        addEnvFloat("environment.clouds.timeScale", "Cloud Time Scale", 0.35f);
+        // Breezy evening wind: SDF grass leans/bends and leaf clusters flutter
+        // through the shared wind field across the shot.
+        addEnvFloat("environment.wind.amplitude", "Wind Amplitude", 8.5f);
+
+        project.activeSequenceIndex = 0;
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        std::string savedProjectPath;
+        if (!saveAnimationAutoTestProject(project, "main_grass_forest_4s.vkanim",
+                                          &savedProjectPath, &saveErr)) {
+            std::cout << "[AnimationStudioTest] main save failed: "
+                      << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::cout << "[AnimationStudioTest] saved project: "
+                  << savedProjectPath << std::endl;
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] main startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
     if (mode == "brick_text") {
         AnimationProject& project = animationStudio_->project();
         project = AnimationProject{};
@@ -5340,6 +5935,7 @@ void MyApp::startPendingAnimationAutoTest() {
         seq.name = "v0.5.0 Brick Sign";
         seq.durationSeconds = 4.0;
         seq.transition.type = SequenceTransition::Type::Cut;
+        seq.overlayLayers.clear();
         const uint32_t w = static_cast<uint32_t>(
             std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1280)));
         const uint32_t h = static_cast<uint32_t>(
@@ -5386,22 +5982,11 @@ void MyApp::startPendingAnimationAutoTest() {
         roll.addKeyframe(2.0, AnimationValue::fromFloat(0.0f));
         roll.addKeyframe(4.0, AnimationValue::fromFloat(0.8f));
 
-        // Weather cycle across the 4 seconds: partly cloudy -> overcast ->
-        // rain -> storm -> clearing partly cloudy, with late-afternoon sun
-        // and rising wind driving clouds, grass, water and tree motion.
-        AnimationTrack& weather = seq.ensureTrack("environment.weatherPreset",
-                                                  InterpolationMode::Constant);
-        weather.displayName = "Weather Cycle";
-        weather.addKeyframe(0.00, AnimationValue::fromFloat(1.0f),
-                            InterpolationMode::Constant);  // Partly Cloudy
-        weather.addKeyframe(1.00, AnimationValue::fromFloat(2.0f),
-                            InterpolationMode::Constant);  // Overcast
-        weather.addKeyframe(1.90, AnimationValue::fromFloat(3.0f),
-                            InterpolationMode::Constant);  // Rain
-        weather.addKeyframe(2.80, AnimationValue::fromFloat(4.0f),
-                            InterpolationMode::Constant);  // Storm
-        weather.addKeyframe(3.45, AnimationValue::fromFloat(1.0f),
-                            InterpolationMode::Constant);  // Clearing
+        // Smooth weather drift across the 4 seconds: late-afternoon sun through
+        // a passing grey shower, with explicit linear tracks instead of
+        // Constant preset cuts. The scene disables the climate profile so no
+        // background simulation overwrites these authored values, and no
+        // preset ever forces a ground-dust slab over the alpine lake.
         AnimationTrack& sunAz = seq.ensureTrack("environment.sunAzimuth",
                                                 InterpolationMode::Linear);
         sunAz.displayName = "Sun Azimuth";
@@ -5416,40 +6001,76 @@ void MyApp::startPendingAnimationAutoTest() {
         sunEl.addKeyframe(4.0, AnimationValue::fromFloat(12.0f));
         AnimationTrack& wind = seq.ensureTrack("environment.wind.speed",
                                                InterpolationMode::Linear);
-        wind.displayName = "Wind Speed";
-        wind.addKeyframe(0.0, AnimationValue::fromFloat(1.0f));
-        wind.addKeyframe(2.0, AnimationValue::fromFloat(2.4f));
-        wind.addKeyframe(4.0, AnimationValue::fromFloat(1.4f));
+        wind.displayName = "Wind Time Scale";
+        wind.addKeyframe(0.0, AnimationValue::fromFloat(0.75f));
+        wind.addKeyframe(2.0, AnimationValue::fromFloat(1.25f));
+        wind.addKeyframe(4.0, AnimationValue::fromFloat(0.85f));
+        AnimationTrack& windAmp = seq.ensureTrack("environment.wind.amplitude",
+                                                  InterpolationMode::Linear);
+        windAmp.displayName = "Wind Amplitude";
+        windAmp.addKeyframe(0.0, AnimationValue::fromFloat(4.5f));
+        windAmp.addKeyframe(1.0, AnimationValue::fromFloat(5.8f));
+        windAmp.addKeyframe(2.7, AnimationValue::fromFloat(9.2f));
+        windAmp.addKeyframe(3.5, AnimationValue::fromFloat(6.0f));
+        windAmp.addKeyframe(4.0, AnimationValue::fromFloat(4.8f));
         AnimationTrack& wave = seq.ensureTrack("environment.water.waveAmplitude",
                                                InterpolationMode::Linear);
         wave.displayName = "Water Wave Amplitude";
-        wave.addKeyframe(0.0, AnimationValue::fromFloat(0.8f));
-        wave.addKeyframe(2.0, AnimationValue::fromFloat(2.2f));
-        wave.addKeyframe(4.0, AnimationValue::fromFloat(1.0f));
-        // Explicit cloud-deck tracks keep the three cloud tiers clearly
-        // visible and evolving through the weather cycle (the preset changes
-        // sun/fog/tint; these drive the cloud coverage envelope).
-        auto addCloudTrack = [&](const char* id, const char* name,
+        wave.addKeyframe(0.0, AnimationValue::fromFloat(0.55f));
+        wave.addKeyframe(2.0, AnimationValue::fromFloat(1.25f));
+        wave.addKeyframe(4.0, AnimationValue::fromFloat(0.65f));
+        auto addFloatTrack = [&](const char* id, const char* name,
                                  std::initializer_list<std::pair<double, float>> keys) {
             AnimationTrack& t = seq.ensureTrack(id, InterpolationMode::Linear);
             t.displayName = name;
             for (const auto& [time, value] : keys)
                 t.addKeyframe(time, AnimationValue::fromFloat(value));
         };
-        addCloudTrack("environment.clouds.coverage", "Cloud Low Coverage",
-                      {{0.0, 0.80f}, {1.0, 0.90f}, {1.9, 0.97f}, {2.8, 1.00f},
-                       {3.45, 0.70f}, {4.0, 0.78f}});
-        addCloudTrack("environment.clouds.midCoverage", "Cloud Mid Coverage",
-                      {{0.0, 0.64f}, {1.0, 0.78f}, {1.9, 0.90f}, {2.8, 0.98f},
-                       {3.45, 0.52f}, {4.0, 0.62f}});
-        addCloudTrack("environment.clouds.highCoverage", "Cloud High Coverage",
-                      {{0.0, 0.46f}, {1.0, 0.62f}, {1.9, 0.78f}, {2.8, 0.92f},
-                       {3.45, 0.36f}, {4.0, 0.46f}});
-        addCloudTrack("environment.clouds.timeScale", "Cloud Time Scale",
-                      {{0.0, 0.55f}, {2.0, 1.25f}, {4.0, 0.85f}});
-        addCloudTrack("environment.clouds.exposure", "Cloud Exposure",
-                      {{0.0, 1.12f}, {1.9, 0.95f}, {2.8, 0.80f},
-                       {3.45, 1.10f}, {4.0, 1.16f}});
+        auto addVec3Track = [&](const char* id, const char* name,
+                                std::initializer_list<std::pair<double, glm::vec3>> keys) {
+            AnimationTrack& t = seq.ensureTrack(id, InterpolationMode::Linear);
+            t.displayName = name;
+            for (const auto& [time, value] : keys)
+                t.addKeyframe(time, AnimationValue::fromVec3(value));
+        };
+        addFloatTrack("environment.clouds.coverage", "Cloud Low Coverage",
+                      {{0.0, 0.42f}, {1.0, 0.56f}, {1.9, 0.74f}, {2.7, 0.84f},
+                       {3.4, 0.68f}, {4.0, 0.48f}});
+        addFloatTrack("environment.clouds.midCoverage", "Cloud Mid Coverage",
+                      {{0.0, 0.30f}, {1.0, 0.46f}, {1.9, 0.66f}, {2.7, 0.79f},
+                       {3.4, 0.58f}, {4.0, 0.36f}});
+        addFloatTrack("environment.clouds.highCoverage", "Cloud High Coverage",
+                      {{0.0, 0.22f}, {1.0, 0.36f}, {1.9, 0.56f}, {2.7, 0.70f},
+                       {3.4, 0.48f}, {4.0, 0.28f}});
+        addFloatTrack("environment.clouds.timeScale", "Cloud Time Scale",
+                      {{0.0, 0.06f}, {2.0, 0.12f}, {4.0, 0.07f}});
+        addFloatTrack("environment.clouds.exposure", "Cloud Exposure",
+                      {{0.0, 1.12f}, {1.0, 1.04f}, {1.9, 0.90f}, {2.7, 0.78f},
+                       {3.4, 0.86f}, {4.0, 1.12f}});
+        addFloatTrack("environment.clouds.densityScale", "Cloud Density",
+                      {{0.0, 1.00f}, {1.0, 1.08f}, {1.9, 1.22f}, {2.7, 1.42f},
+                       {3.4, 1.16f}, {4.0, 1.00f}});
+        addFloatTrack("environment.atmosphere.density", "Fog Density",
+                      {{0.0, 2.4e-5f}, {1.0, 2.8e-5f}, {1.9, 4.2e-5f},
+                       {2.7, 8.5e-5f}, {3.4, 4.0e-5f}, {4.0, 2.4e-5f}});
+        addFloatTrack("environment.atmosphere.distanceDensity", "Distance Haze",
+                      {{0.0, 1.0e-6f}, {1.0, 1.3e-6f}, {1.9, 2.0e-6f},
+                       {2.7, 3.6e-6f}, {3.4, 1.8e-6f}, {4.0, 1.0e-6f}});
+        addVec3Track("environment.atmosphere.color", "Fog Color",
+                     {{0.0, {0.70f, 0.74f, 0.80f}}, {1.0, {0.66f, 0.70f, 0.77f}},
+                      {1.9, {0.58f, 0.62f, 0.70f}}, {2.7, {0.49f, 0.54f, 0.62f}},
+                      {3.4, {0.63f, 0.68f, 0.75f}}, {4.0, {0.70f, 0.74f, 0.80f}}});
+        addFloatTrack("environment.sky.warmth", "Sky Warmth",
+                      {{0.0, 0.05f}, {1.0, 0.03f}, {2.7, 0.0f},
+                       {3.4, 0.04f}, {4.0, 0.06f}});
+        addVec3Track("environment.sky.horizonColor", "Sky Horizon Color",
+                     {{0.0, {0.66f, 0.74f, 0.86f}}, {1.0, {0.60f, 0.68f, 0.80f}},
+                      {1.9, {0.52f, 0.59f, 0.70f}}, {2.7, {0.42f, 0.47f, 0.56f}},
+                      {3.4, {0.56f, 0.65f, 0.77f}}, {4.0, {0.68f, 0.74f, 0.84f}}});
+        addVec3Track("environment.sky.zenithColor", "Sky Zenith Color",
+                     {{0.0, {0.10f, 0.27f, 0.56f}}, {1.0, {0.09f, 0.23f, 0.47f}},
+                      {1.9, {0.07f, 0.17f, 0.36f}}, {2.7, {0.05f, 0.11f, 0.24f}},
+                      {3.4, {0.08f, 0.20f, 0.42f}}, {4.0, {0.10f, 0.26f, 0.52f}}});
 
         project.activeSequenceIndex = 0;
         animationStudio_->configureClockForActiveSequence();

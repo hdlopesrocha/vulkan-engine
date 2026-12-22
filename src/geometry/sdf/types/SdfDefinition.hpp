@@ -21,11 +21,17 @@
 //   Flame:      params0.x = base radius, params0.y = height; params1.x = tip
 //               radius, params1.y = spikiness, params1.z = spike frequency
 //   Smoke:      params0.x = maximum radius, params0.y = seed
-//   Grass:      params0.x = clump radius, params0.y = blade height,
-//               params0.z = blade width, params0.w = blade count;
-//               params1.x = curvature (tip offset fraction of height),
-//               params1.y = maximum wind lean (radians), params1.z = wind
-//               gain (lean radians per m/s), params1.w = tip width fraction
+//   Grass:      params0.x = patch half extent XZ, params0.y = max plant
+//               height, params0.z = repetition cell size, params0.w = cell
+//               coverage 0..1; params1.x = max wind lean radians,
+//               params1.y = lean gain (radians per m/s), params1.z = flower
+//               probability, params1.w = small-plant probability. The shader
+//               repeats grass/flower/plant clumps over the patch cell grid.
+//   LeafCluster: params0.x = crown radius XZ, params0.y = crown half height,
+//               params0.z = leaf repetition cell size, params0.w = cell
+//               density 0..1; params1.x = max wind lean radians,
+//               params1.y = lean gain, params1.z = leaf size,
+//               params1.w = shape id (0 ellipsoid, 1 cone).
 //   TextGlyph:  params0.x = extrusion half depth in local (em) units;
 //               params1 unused. The 2D field lives in the glyph atlas and the
 //               per-glyph record comes from SdfInstance::glyphIdx.

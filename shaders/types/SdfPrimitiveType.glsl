@@ -15,10 +15,13 @@
 #define SDF_PRIM_SMOKE 9u
 // 10 was SDF_PRIM_ROCK (removed); the value is retired so the remaining
 // primitive IDs stay stable.
+// Wind-reactive SDF-repetition grass/flower/small-plant patch.
 #define SDF_PRIM_GRASS 11u
 // Extruded font glyph: 2D distance sampled from the glyph atlas (set=1
 // binding=12) and combined with the local Z slab (SdfDefinition::params0.x =
 // half depth). SdfInstance::glyphIdx selects the SdfGlyphRecord.
 #define SDF_PRIM_TEXT_GLYPH 12u
+// Wind-reactive SDF-repetition leaf cluster (tree crown volume).
+#define SDF_PRIM_LEAF_CLUSTER 13u
 
 #endif // SDF_PRIMITIVE_TYPE_GLSL

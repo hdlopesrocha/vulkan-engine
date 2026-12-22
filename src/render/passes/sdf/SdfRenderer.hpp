@@ -226,6 +226,18 @@ public:
     void refreshFrameBindings(uint32_t frameIdx);
     void setRenderMode(RenderMode mode);
     void setDebugFlags(uint32_t flags);
+    // ── SDF-repetition vegetation scene ──────────────────────────────────
+    // Replaces the wind-reactive SDF grass patches / leaf clusters merged
+    // into the generic march. The scene contains SDF_PRIM_GRASS and/or
+    // SDF_PRIM_LEAF_CLUSTER instances with their own containers (built on
+    // the CPU, e.g. from biome vegetation samples). Main thread only; marks
+    // every frame slot dirty so the next prepareCull uploads the change.
+    void setVegetationScene(sdf_gpu::SdfScene scene);
+    void clearVegetationScene();
+    size_t vegetationInstanceCount() const;
+    bool hasVegetationContent() const {
+        return vegetationMarching_.load(std::memory_order_relaxed);
+    }
     // March-tier setters (perf report 25 M12, Settings::sdfMaxSteps /
     // sdfSmokeSamples). Each dedupes unchanged values and marks all params
     // slots dirty, so the per-frame MyApp wiring is cheap. No idle, no
@@ -328,6 +340,9 @@ private:
     // optional fire/smoke raymarch setting is off (the SDF pass is otherwise
     // idle). Updated under sceneMutex from rebuildTextLocked().
     std::atomic<bool> textMarching_{false};
+    // SDF-repetition vegetation is also explicit scene content: it renders
+    // independently of the optional fire/smoke ray-marching master gate.
+    std::atomic<bool> vegetationMarching_{false};
     // M10 occlusion gate: latest frame view-projection for the CPU 2D
     // container-overlap test (guarded by sceneMutex; render() takes it under
     // the same lock that reads the pending depth image).
@@ -344,6 +359,7 @@ private:
     sdf_gpu::SdfScene pendingScene_; // merged lava + smoke + text (uploaded directly)
     sdf_gpu::SdfScene lavaScene_;    // fire scene from lava anchors
     sdf_gpu::SdfScene smokeScene_;   // static-topology smoke/flame shape scene
+    sdf_gpu::SdfScene vegetationScene_; // SDF-repetition grass patches + leaf clusters
     text::TextObject textObject_;    // font-to-SDF text scene + glyph cache
     SdfParamsUBO params_ = {};
     RenderMode renderMode_ = RenderMode::Surface;

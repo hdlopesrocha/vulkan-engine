@@ -1,6 +1,7 @@
 #pragma once
 
 #include "src/core/settings/FoliageSettings.hpp"
+#include "src/core/settings/SdfVegetationSettings.hpp"
 #include "src/core/types/ProceduralSdfSettings.hpp"
 #include "src/core/types/WindParticlesSettings.hpp"
 #include "src/core/types/WindRaymarchSettings.hpp"
@@ -9,11 +10,13 @@
 class Settings {
 public:
     // Grass representation selector (Settings widget: "Grass"):
-    //   Bladed     = triangle blade tufts + captured impostors (only path)
+    //   Sdf        = wind-reactive SDF-repetition grass/flower/small-plant
+    //                patches inside biomes (default; see sdfVegetation)
+    //   Bladed     = legacy triangle blade tufts + captured impostors
     //   None       = no grass
-    // The legacy billboard quads and SDF raymarched grass are retired.
-    // Minimal selects None (trees are unaffected); Maximum restores Bladed.
-    enum class GrassMode { Bladed = 0, None = 1 };
+    // Minimal selects None (trees are unaffected); default and Maximum use
+    // Sdf. Leaf clusters can also use SDF repetition (sdfVegetation.sdfLeaves).
+    enum class GrassMode { Bladed = 0, None = 1, Sdf = 2 };
 
     // Editor visual theme. Futuristic is the project default; Classic restores
     // the stock ImGui dark style.
@@ -58,8 +61,9 @@ public:
     // Minimal preset disables; Maximum enables. Default off: the sky
     // gradient renders without the volumetric march.
     bool cloudsEnabled = false;
-    // Bladed grass (triangle tufts + impostors). Derived from grassMode every
-    // frame (MyApp): true unless GrassMode::None.
+    // Legacy bladed grass (triangle tufts + impostors). Derived from grassMode
+    // every frame (MyApp): true only for GrassMode::Bladed. SDF grass is gated
+    // by grassMode == Sdf and sdfVegetation.enabled.
     bool vegetationEnabled = false;
     // ── Procedural tree families (Main scene) ─────────────────────────────
     // Each family owns three hidden SDF layers (young/mature/old), each with
@@ -88,9 +92,13 @@ public:
     // Instanced tree leaf cards (foliage/): shared by the loader, renderer
     // and Tree Foliage editor. The tree loader snapshots this block.
     foliage::FoliageSettings foliage;
-    // Active grass representation (see GrassMode). Default: none (the Minimal
-    // preset; the tree layers stay enabled). Maximum restores bladed grass.
-    GrassMode grassMode = GrassMode::None;
+    // SDF-repetition vegetation settings: grass/flower/small-plant patches
+    // and tree leaf clusters. Active in GrassMode::Sdf (grass) and whenever
+    // sdfLeaves is enabled (leaves).
+    SdfVegetationSettings sdfVegetation;
+    // Active grass representation (see GrassMode). Default: SDF repetition
+    // inside biomes; Minimal selects None, Bladed remains selectable.
+    GrassMode grassMode = GrassMode::Sdf;
     // Ray-cast quality: the SDF raymarcher AND the sky cloud raymarcher cast
     // one ray per NxN screen-pixel block (1 = one ray per pixel).
     // 4 = the Minimal default; Maximum uses the 2x2 reference tier.

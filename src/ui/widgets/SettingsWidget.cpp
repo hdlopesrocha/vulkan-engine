@@ -58,20 +58,48 @@ void SettingsWidget::render() {
     sections.emplace_back([this]() {
         ImGuiHelpers::SectionTitle("Rendering");
         ImGuiComponents::ColSeparator();
-        // Grass representation selector: bladed tufts + impostors, or none.
+        // Grass representation selector: SDF repetition (default), bladed
+        // tufts + impostors, or none.
         {
-            const char* kGrassModes[] = { "Bladed", "None" };
+            const char* kGrassModes[] = { "Bladed", "None", "SDF Repetition" };
             int grassMode = static_cast<int>(settings.grassMode);
             ImGuiComponents::FieldLabel("Grass", "Grass representation selector");
             ImGui::SetNextItemWidth(kSettingsColWidth);
-            if (ImGui::Combo("##GrassMode", &grassMode, kGrassModes, 2)) {
+            if (ImGui::Combo("##GrassMode", &grassMode, kGrassModes, 3)) {
                 settings.grassMode = static_cast<Settings::GrassMode>(grassMode);
             }
             ImGuiComponents::TooltipOnHover("Grass representation:\n"
-                           "  Bladed = triangle blade tufts + captured impostors\n"
-                           "  None   = no grass\n"
-                           "Minimal selects None; Maximum restores Bladed. "
-                           "Tree layers are unaffected.");
+                           "  SDF Repetition = wind-reactive SDF grass, flowers and\n"
+                           "                   small plants repeated inside each biome\n"
+                           "  Bladed         = triangle blade tufts + impostors\n"
+                           "  None           = no grass\n"
+                           "Default and Maximum use SDF Repetition; Minimal selects None.");
+        }
+        if (ImGui::CollapsingHeader("SDF Vegetation")) {
+            ImGui::Checkbox("SDF Leaves", &settings.sdfVegetation.sdfLeaves);
+            ImGuiComponents::TooltipOnHover("Render tree crowns as wind-reactive SDF leaf\n"
+                           "clusters repeated in 3D instead of leaf cards.");
+            ImGuiComponents::SliderFloatField("Patch Size", &settings.sdfVegetation.patchSize,
+                0.5f, 12.0f, "%.2f m",
+                "Grass patch footprint. Each patch repeats a ~0.8 m world-space\n"
+                "plant cell grid (grass, flowers, small plants) in SDF.");
+            ImGuiComponents::SliderFloatField("Grass Height", &settings.sdfVegetation.heightScale,
+                0.35f, 1.0f, "%.2f",
+                "Grass height scale relative to the patch cell size.");
+            ImGuiComponents::SliderFloatField("Coverage", &settings.sdfVegetation.density,
+                0.0f, 1.0f, "%.2f", "Fraction of repeated cells carrying a plant.");
+            ImGuiComponents::SliderFloatField("Wind Response", &settings.sdfVegetation.windResponse,
+                0.0f, 1.5f, "%.2f", "Multiplier on wind-field lean.");
+            ImGuiComponents::SliderFloatField("Flowers", &settings.sdfVegetation.flowerProbability,
+                0.0f, 0.5f, "%.2f", "Probability a populated cell becomes a flower.");
+            ImGuiComponents::SliderFloatField("Small Plants",
+                &settings.sdfVegetation.smallPlantProbability,
+                0.0f, 0.5f, "%.2f", "Probability a populated cell becomes a small broad-leaf plant.");
+            ImGuiComponents::SliderFloatField("Leaf Density", &settings.sdfVegetation.leafDensity,
+                0.0f, 1.0f, "%.2f", "Fraction of SDF leaf cells filled.");
+            ImGuiComponents::SliderFloatField("Leaf Wind",
+                &settings.sdfVegetation.leafWindResponse,
+                0.0f, 1.5f, "%.2f", "Multiplier on SDF leaf-cluster sway and flutter.");
         }
         ImGuiComponents::SliderIntField("Raycast Pixel Size", &settings.raycastPixelSize, 1, 8, "%d px",
                 "SDF and sky-cloud raymarchers cast one ray per NxN screen-pixel\n"

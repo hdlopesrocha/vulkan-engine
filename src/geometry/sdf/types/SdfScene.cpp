@@ -103,8 +103,19 @@ glm::vec3 localHalfExtents(SdfPrimitiveType prim, const glm::vec4& p0,
                              std::max(R, 0.001f));
         }
         case SdfPrimitiveType::Grass: {
-            // SDF grass retired (bladed grass in VegetationRenderer). No instances.
-            return glm::vec3(0.001f);
+            // Finite vegetation patch: XZ half extent from params0.x, height
+            // from params0.y. The local geometry lives in y in [0, H], so a
+            // centered symmetric half extent of H covers both sides.
+            const float ext = std::max(p0.x, 0.05f) * radial;
+            const float h = std::max(p0.y, 0.05f) * height;
+            return glm::vec3(std::max(ext, 0.001f), std::max(h, 0.001f),
+                             std::max(ext, 0.001f));
+        }
+        case SdfPrimitiveType::LeafCluster: {
+            const float rad = std::max(p0.x, 0.05f) * radial;
+            const float hh = std::max(p0.y, 0.05f) * height;
+            return glm::vec3(std::max(rad, 0.001f), std::max(hh, 0.001f),
+                             std::max(rad, 0.001f));
         }
         case SdfPrimitiveType::TextGlyph: {
             // Exact bounds come from the SdfGlyphRecord in
@@ -207,6 +218,23 @@ BoundingBox SdfScene::computeInstanceBounds(const SdfInstance& in) const {
                 std::max(g.params.z * height, 0.0f),
                 std::max(def.params0.x * radial, 0.0f));
             pad = std::max(uni * 1.0e-4f, 1.0e-5f);
+        } else if (def.prim == SdfPrimitiveType::Grass) {
+            // Plants are inscribed in the patch footprint; no generic noise
+            // deformation padding (which would inflate a 2.8 m patch by ~1 m
+            // and overlap neighbouring grid cells).
+            half = localHalfExtents(def.prim, def.params0, radial, height, uni);
+            pad = std::max(uni * 0.01f, 1.0e-4f);
+        } else if (def.prim == SdfPrimitiveType::LeafCluster) {
+            // The crown leans rigidly by up to params1.x radians; cover the
+            // rotated ellipsoid with a small extra margin.
+            const float rad = std::max(def.params0.x, 0.05f) * radial;
+            const float hh = std::max(def.params0.y, 0.05f) * height;
+            const float lean = std::max(def.params1.x, 0.0f);
+            const float s = std::sin(std::min(lean, 1.2f));
+            half = glm::vec3(rad + hh * s + rad * 0.05f,
+                             hh + rad * s * 0.5f + hh * 0.05f,
+                             rad + hh * s + rad * 0.05f);
+            pad = std::max(uni * 0.01f, 1.0e-4f);
         } else {
             half = localHalfExtents(def.prim, def.params0, radial, height, uni);
             pad = deformationPadding(def, turbulence);

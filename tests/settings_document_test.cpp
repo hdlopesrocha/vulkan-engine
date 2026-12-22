@@ -51,6 +51,10 @@ int main() {
         if (def) {
             check(def->graphicsMode == "minimal", "default mode is minimal");
             check(def->hasSettings, "default document carries a settings block");
+            check(def->settings.grassMode == Settings::GrassMode::Sdf &&
+                      def->settings.sdfVegetation.enabled &&
+                      def->settings.sdfVegetation.sdfLeaves,
+                  "default profile uses SDF-repetition grass and leaves");
             check(def->directories.weather == "assets/weather" &&
                       def->directories.scenes == "assets/scenes" &&
                       def->directories.animations == "assets/animations" &&
@@ -97,7 +101,10 @@ int main() {
                       maxi->settings.raycastPixelSize == 2 &&
                       maxi->settings.sdfMaxSteps == 64 &&
                       maxi->settings.sdfSmokeSamples == 12 &&
-                      maxi->settings.grassMode == Settings::GrassMode::Bladed &&
+                      maxi->settings.grassMode == Settings::GrassMode::Sdf &&
+                      maxi->settings.sdfVegetation.enabled &&
+                      maxi->settings.sdfVegetation.sdfLeaves &&
+                      !maxi->settings.vegetationEnabled &&
                       !maxi->settings.dropletsEnabled,
                   "maximum profile enables every reference ray feature");
             const SettingsDocument builtinMax =
@@ -195,6 +202,17 @@ int main() {
         s.foliage.cullDistance = 1234.0f;
         s.foliage.alphaCutoff = 0.42f;
         s.foliage.tint = glm::vec3(0.8f, 0.9f, 0.7f);
+        s.sdfVegetation.enabled = true;
+        s.sdfVegetation.patchSize = 2.4f;
+        s.sdfVegetation.heightScale = 0.7f;
+        s.sdfVegetation.density = 0.8f;
+        s.sdfVegetation.windResponse = 1.2f;
+        s.sdfVegetation.flowerProbability = 0.2f;
+        s.sdfVegetation.smallPlantProbability = 0.15f;
+        s.sdfVegetation.maxPatches = 12345;
+        s.sdfVegetation.sdfLeaves = false;
+        s.sdfVegetation.leafDensity = 0.6f;
+        s.sdfVegetation.leafWindResponse = 0.9f;
         s.grassMode = Settings::GrassMode::Bladed;
         s.raycastPixelSize = 1;
         s.sdfMaxSteps = 111;
@@ -292,6 +310,10 @@ int main() {
               "custom graphicsMode survives");
         check(reloaded.settings.foliage.cardLod.farRanks == 4 &&
                   reloaded.settings.foliage.tint.b == 0.7f &&
+                  reloaded.settings.sdfVegetation.enabled &&
+                  reloaded.settings.sdfVegetation.maxPatches == 12345 &&
+                  !reloaded.settings.sdfVegetation.sdfLeaves &&
+                  reloaded.settings.sdfVegetation.flowerProbability == 0.2f &&
                   reloaded.settings.proceduralSdf.quality ==
                       ProceduralSdfQuality::HighQuality &&
                   reloaded.settings.windParticles.particleCount == 123 &&

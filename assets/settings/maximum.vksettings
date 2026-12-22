@@ -34,7 +34,7 @@
     "shadowMaxDistance": 2048,
     "shadowMaxSteps": 64,
     "cloudsEnabled": true,
-    "vegetationEnabled": true,
+    "vegetationEnabled": false,
     "corkTreesEnabled": true,
     "eucalyptusTreesEnabled": true,
     "pineTreesEnabled": true,
@@ -117,7 +117,20 @@
         1
       ]
     },
-    "grassMode": "bladed",
+    "sdfVegetation": {
+      "enabled": true,
+      "patchSize": 8.0,
+      "heightScale": 1.0,
+      "density": 1.0,
+      "windResponse": 1.0,
+      "flowerProbability": 0.11999999731779099,
+      "smallPlantProbability": 0.10000000149011612,
+      "maxPatches": 60000,
+      "sdfLeaves": true,
+      "leafDensity": 1.0,
+      "leafWindResponse": 1.0
+    },
+    "grassMode": "sdf",
     "raycastPixelSize": 2,
     "sdfMaxSteps": 64,
     "sdfSmokeSamples": 12,

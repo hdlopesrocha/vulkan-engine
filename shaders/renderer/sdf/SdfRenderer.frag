@@ -59,6 +59,7 @@ layout(location = VARY_BRUSHPATCH) flat in int fragContainerIndex;
 // binding 27 carries VERTEX|FRAGMENT|COMPUTE stage flags — no C++ change.
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/weather/WindField.glsl"
+#include "../../includes/sdf/SdfVegetation.glsl"
 
 layout(std430, set = 1, binding = 0) readonly buffer SdfInstanceBuffer {
     SdfInstance sdfInstances[];
@@ -196,6 +197,30 @@ vec3 sdfWorldToLocal(vec3 wpos, SdfInstance inst, out float outScale) {
     return sdfModelToLocal(sdfModelFromInstance(inst), wpos, outScale);
 }
 
+// Resolve the shared wind field at one vegetation instance into its local XZ
+// direction and clamped lean angle. The march loop and normal construction
+// cache this per instance so windSVF runs once per candidate/ray instead of
+// once per SDF sample.
+void sdfResolveVegetationWind(SdfInstance inst, SdfDefinition def, float time,
+                              out vec2 windDirL, out float windAmp) {
+    windDirL = vec2(0.0);
+    windAmp = 0.0;
+    if (def.prim != SDF_PRIM_GRASS && def.prim != SDF_PRIM_LEAF_CLUSTER) return;
+    vec3 w = windSVF(inst.position, time);
+    vec2 w2 = vec2(w.x, w.z);
+    float speed = length(w2);
+    float maxLean = clamp(def.params1.x, 0.0, 1.2);
+    float gain = max(def.params1.y, 0.0);
+    windAmp = min(speed * gain, maxLean);
+    if (speed > 1e-4) {
+        mat3 R = sdfEulerMat(inst.rotation);
+        vec3 wl = transpose(R) * vec3(w2.x, 0.0, w2.y);
+        vec2 l2 = vec2(wl.x, wl.z);
+        float len = length(l2);
+        if (len > 1e-5) windDirL = l2 / len;
+    }
+}
+
 float sdfEvalInstance(vec3 wpos, SdfInstance inst, SdfDefinition def,
                       SdfMaterial mat, float time, float lodT,
                       vec2 grassWindL, float grassWindAmp) {
@@ -225,8 +250,12 @@ float sdfEvalInstance(vec3 wpos, SdfInstance inst, SdfDefinition def,
         return smokeMarchSDF(q, def, time) * ds;
     }
     if (def.prim == SDF_PRIM_GRASS) {
-        // SDF grass retired: never hit.
-        return 1e5;
+        return sdGrassPatch(q, def.params0, def.params1, inst.seed, time,
+                            lodT, grassWindL, grassWindAmp) * ds;
+    }
+    if (def.prim == SDF_PRIM_LEAF_CLUSTER) {
+        return sdLeafCluster(q, def.params0, def.params1, inst.seed, time,
+                             lodT, ds, grassWindL, grassWindAmp) * ds;
     }
     // Optional repeat before primitive eval (SDF_DEFORM_REPEAT): period from
     // params1.xyz.
@@ -310,8 +339,10 @@ float sdfEvalInstance(vec3 wpos, SdfInstance inst, SdfDefinition def,
 vec3 sdfSurfaceNormal(vec3 p, SdfInstance inst, SdfDefinition def,
                       SdfMaterial mat, float time, float e, float lodT) {
     // Tetrahedral 4-tap (near path, H7): unchanged gradients, plus the
+    // vegetation wind resolved once for all four taps.
     vec2 gwl = vec2(0.0);
     float gwa = 0.0;
+    sdfResolveVegetationWind(inst, def, time, gwl, gwa);
     vec3 k0 = vec3(1.0, -1.0, -1.0);
     vec3 k1 = vec3(-1.0, -1.0, 1.0);
     vec3 k2 = vec3(-1.0, 1.0, -1.0);
@@ -333,6 +364,7 @@ vec3 sdfSurfaceNormalFD(vec3 p, SdfInstance inst, SdfDefinition def,
                         SdfMaterial mat, float time, float e, float dC, float lodT) {
     vec2 gwl = vec2(0.0);
     float gwa = 0.0;
+    sdfResolveVegetationWind(inst, def, time, gwl, gwa);
     float fx = sdfEvalInstance(p + vec3(e, 0.0, 0.0), inst, def, mat, time, lodT, gwl, gwa);
     float fy = sdfEvalInstance(p + vec3(0.0, e, 0.0), inst, def, mat, time, lodT, gwl, gwa);
     float fz = sdfEvalInstance(p + vec3(0.0, 0.0, e), inst, def, mat, time, lodT, gwl, gwa);
@@ -566,6 +598,14 @@ void main() {
         }
     }
 
+    // Small per-ray vegetation wind cache (4 most recently evaluated instance
+    // indices): grass/leaf evaluation needs the shared wind field, and the
+    // same candidate patch is evaluated on many consecutive march steps.
+    uint vegWindIdx[4] = uint[4](0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu);
+    vec2 vegWindDir[4] = vec2[4](vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0));
+    float vegWindAmp[4] = float[4](0.0, 0.0, 0.0, 0.0);
+    uint vegWindNext = 0u;
+
     for (int i = 0; i < SDF_MAX_STEPS_HARD; i++) {
         if (i >= maxSteps || t > tExit) break;
         steps = i + 1;
@@ -708,6 +748,25 @@ void main() {
             if (sdfProf) atomicAdd(sdfCounters[3], 1u);
             vec2 wl = vec2(0.0);
             float wa = 0.0;
+            if (dd.prim == SDF_PRIM_GRASS || dd.prim == SDF_PRIM_LEAF_CLUSTER) {
+                bool windHit = false;
+                for (int c = 0; c < 4; ++c) {
+                    if (vegWindIdx[c] == ii) {
+                        wl = vegWindDir[c];
+                        wa = vegWindAmp[c];
+                        windHit = true;
+                        break;
+                    }
+                }
+                if (!windHit) {
+                    sdfResolveVegetationWind(inst, dd, time, wl, wa);
+                    uint wslot = vegWindNext & 3u;
+                    vegWindNext++;
+                    vegWindIdx[wslot] = ii;
+                    vegWindDir[wslot] = wl;
+                    vegWindAmp[wslot] = wa;
+                }
+            }
             float d = sdfEvalInstance(p, inst, dd, m0, time, t, wl, wa);
             if (!haveBest) { dBest = d; haveBest = true; }
             // C2 (report 27): plain-union fast path — plain
@@ -743,9 +802,15 @@ void main() {
         bool smokeSolid = (bestDef.prim == SDF_PRIM_SMOKE) &&
                           (smokeGpu.tuning.shape > 0.5);
         // Text is an opaque surface in every render mode: the volumetric modes
-        // belong to the fire/smoke effect path, not to typography.
+        // belong to the fire/smoke effect path, not to typography. SDF
+        // vegetation surfaces are opaque too (grass/leaves are geometry, not
+        // fire/smoke volumes) even while the generic renderer runs in Volume
+        // mode for the active scene.
         bool textSolid = (bestDef.prim == SDF_PRIM_TEXT_GLYPH);
-        if (dBest < eps && (renderMode == 0u || renderMode == 3u || smokeSolid || textSolid)) {
+        bool vegSolid = (bestDef.prim == SDF_PRIM_GRASS ||
+                         bestDef.prim == SDF_PRIM_LEAF_CLUSTER);
+        if (dBest < eps && (renderMode == 0u || renderMode == 3u || smokeSolid ||
+                            textSolid || vegSolid)) {
             if (sdfProf) atomicAdd(sdfCounters[4], 1u);
             float e = max(eps * 2.0, 0.004);
             // H7: tiered normal reconstruction on the C3 distance uniforms
@@ -757,7 +822,35 @@ void main() {
             vec3 L = -normalize(ubo.lightDirection);
             float ndl = max(dot(nn, L), 0.0);
             float alpha = clamp(bestMat.opacity, 0.0, 1.0);
-            hitColor = bestMat.baseColor.rgb * (0.2 + ndl) * ubo.lightColor + bestMat.emission * 0.2;
+            if (vegSolid) {
+                float dLocalShade;
+                vec3 qLocalShade = sdfWorldToLocal(p, bestInst, dLocalShade);
+                vec3 baseCol;
+                if (bestDef.prim == SDF_PRIM_GRASS) {
+                    baseCol = sdfVegGrassColor(qLocalShade, bestDef, bestInst,
+                                               bestMat, ubo.foliageTint,
+                                               ubo.foliageTintStrength);
+                    // Darker roots, lighter sunlit tips: reads as blades
+                    // instead of a flat monochrome tube.
+                    float yN = clamp(qLocalShade.y / max(bestDef.params0.y, 0.05),
+                                     0.0, 1.0);
+                    baseCol *= mix(vec3(0.58, 0.68, 0.52),
+                                   vec3(1.12, 1.10, 0.94),
+                                   smoothstep(0.0, 0.90, yN));
+                } else {
+                    baseCol = sdfVegLeafColor(qLocalShade, bestDef, bestInst,
+                                              bestMat, ubo.foliageTint,
+                                              ubo.foliageTintStrength);
+                }
+                float back = max(dot(-L, nn), 0.0);
+                vec3 lightC = max(ubo.lightColor, vec3(0.0));
+                vec3 lit = baseCol * (0.24 + 0.86 * ndl + 0.16 * back) * lightC
+                         + baseCol * 0.14;
+                hitColor = lit;
+                alpha = 1.0;
+            } else {
+                hitColor = bestMat.baseColor.rgb * (0.2 + ndl) * ubo.lightColor + bestMat.emission * 0.2;
+            }
             if (renderMode == 3u) {
                 outColor = vec4(hitColor, alpha);
             } else {

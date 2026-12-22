@@ -396,9 +396,13 @@ void SdfRenderer::refreshMergedLocked() {
     // stores the canonical GPU-layout structs, so rebuild() only refreshes
     // AABBs/grids and the upload memcpys the vectors verbatim.
     pendingScene_ = sdf_gpu::SdfScene::merge(
-        sdf_gpu::SdfScene::merge(lavaScene_, smokeScene_), textObject_.scene());
+        sdf_gpu::SdfScene::merge(
+            sdf_gpu::SdfScene::merge(lavaScene_, smokeScene_),
+            vegetationScene_),
+        textObject_.scene());
     pendingScene_.rebuild();
-    // SDF grass retired: merged scene is lava + smoke + text.
+    vegetationMarching_.store(!vegetationScene_.containers().empty(),
+                              std::memory_order_relaxed);
     stats_.containerCount = static_cast<uint32_t>(pendingScene_.containers().size());
     stats_.textGlyphs = textObject_.stats().glyphCount;
     stats_.definitionCount = static_cast<uint32_t>(pendingScene_.definitions().size());
@@ -875,8 +879,30 @@ void SdfRenderer::setLavaFlameDensity(float d) {
     lavaDirty_ = true;
 }
 
-// ─── SDF grass retired ────
-// Bladed grass renders as triangle tufts in VegetationRenderer; no SDF grass.
+// ─── SDF-repetition vegetation scene ────────────────────────────────────────
+// Replaces the merged vegetation scene (grass patches, flowers/small plants,
+// leaf clusters). Called from the main thread when biome samples or tree
+// foliage anchors change; the next frame uploads the relinked scene vectors.
+void SdfRenderer::setVegetationScene(sdf_gpu::SdfScene scene) {
+    std::lock_guard<std::mutex> lock(sceneMutex);
+    vegetationScene_ = std::move(scene);
+    refreshMergedLocked();
+}
+
+void SdfRenderer::clearVegetationScene() {
+    std::lock_guard<std::mutex> lock(sceneMutex);
+    if (vegetationScene_.containers().empty() &&
+        vegetationScene_.instances().empty()) {
+        return;
+    }
+    vegetationScene_.clear();
+    refreshMergedLocked();
+}
+
+size_t SdfRenderer::vegetationInstanceCount() const {
+    std::lock_guard<std::mutex> lock(sceneMutex);
+    return vegetationScene_.instances().size();
+}
 
 void SdfRenderer::setRaycastPixelSize(int px) {
     std::lock_guard<std::mutex> lock(sceneMutex);
@@ -1870,7 +1896,8 @@ void SdfRenderer::render(VulkanApp* app, VkCommandBuffer& cmd, VkDescriptorSet m
     SdfFrameSlot& f = slots[slot];
     const bool marching = enabled &&
         (rayMarchingEnabled_.load(std::memory_order_relaxed) ||
-         textMarching_.load(std::memory_order_relaxed)) &&
+         textMarching_.load(std::memory_order_relaxed) ||
+         vegetationMarching_.load(std::memory_order_relaxed)) &&
         pipeline != VK_NULL_HANDLE && instanceCount > 0 &&
         vertexBuffer.buffer != VK_NULL_HANDLE && indexBuffer.buffer != VK_NULL_HANDLE && indexCount > 0 &&
         f.gpuInstance.buffer != VK_NULL_HANDLE;

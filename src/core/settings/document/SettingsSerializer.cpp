@@ -62,7 +62,12 @@ void set(geojson::Value& object, const char* key, geojson::Value value) {
 }
 
 const char* grassModeName(Settings::GrassMode mode) {
-    return mode == Settings::GrassMode::Bladed ? "bladed" : "none";
+    switch (mode) {
+        case Settings::GrassMode::Bladed: return "bladed";
+        case Settings::GrassMode::Sdf: return "sdf";
+        case Settings::GrassMode::None:
+        default: return "none";
+    }
 }
 const char* uiThemeName(Settings::UiTheme theme) {
     return theme == Settings::UiTheme::Classic ? "classic" : "futuristic";
@@ -103,6 +108,22 @@ geojson::Value serializeFoliage(const foliage::FoliageSettings& foliage) {
     set(out, "cullDistance", foliage.cullDistance);
     set(out, "alphaCutoff", foliage.alphaCutoff);
     set(out, "tint", foliage.tint);
+    return out;
+}
+
+geojson::Value serializeSdfVegetation(const SdfVegetationSettings& v) {
+    geojson::Value out = jobject();
+    set(out, "enabled", v.enabled);
+    set(out, "patchSize", v.patchSize);
+    set(out, "heightScale", v.heightScale);
+    set(out, "density", v.density);
+    set(out, "windResponse", v.windResponse);
+    set(out, "flowerProbability", v.flowerProbability);
+    set(out, "smallPlantProbability", v.smallPlantProbability);
+    set(out, "maxPatches", v.maxPatches);
+    set(out, "sdfLeaves", v.sdfLeaves);
+    set(out, "leafDensity", v.leafDensity);
+    set(out, "leafWindResponse", v.leafWindResponse);
     return out;
 }
 
@@ -317,6 +338,29 @@ bool applyFoliageJson(const geojson::Value& node, foliage::FoliageSettings& out,
     return true;
 }
 
+bool applySdfVegetationJson(const geojson::Value& node,
+                            SdfVegetationSettings& out, const char* context,
+                            std::string* error) {
+    if (!node.isObject()) {
+        if (error) *error = std::string(context) + " must be an object";
+        return false;
+    }
+    return readBool(node, "enabled", out.enabled, context, error) &&
+           readFloatRange(node, "patchSize", 0.5f, 12.0f, out.patchSize, context, error) &&
+           readFloatRange(node, "heightScale", 0.35f, 1.0f, out.heightScale, context, error) &&
+           readFloatRange(node, "density", 0.0f, 1.0f, out.density, context, error) &&
+           readFloatRange(node, "windResponse", 0.0f, 1.5f, out.windResponse, context, error) &&
+           readFloatRange(node, "flowerProbability", 0.0f, 0.5f,
+                          out.flowerProbability, context, error) &&
+           readFloatRange(node, "smallPlantProbability", 0.0f, 0.5f,
+                          out.smallPlantProbability, context, error) &&
+           readInt(node, "maxPatches", 0, 1000000, out.maxPatches, context, error) &&
+           readBool(node, "sdfLeaves", out.sdfLeaves, context, error) &&
+           readFloatRange(node, "leafDensity", 0.0f, 1.0f, out.leafDensity, context, error) &&
+           readFloatRange(node, "leafWindResponse", 0.0f, 1.5f,
+                          out.leafWindResponse, context, error);
+}
+
 bool applyWindParticlesJson(const geojson::Value& node,
                             WindParticlesSettings& out, const char* context,
                             std::string* error) {
@@ -494,6 +538,7 @@ geojson::Value serializeSettings(const Settings& s) {
     set(out, "windRaymarch", serializeWindRaymarch(s.windRaymarch));
     set(out, "volumetricSunlight", serializeVolumetricSunlight(s.volumetricSunlight));
     set(out, "foliage", serializeFoliage(s.foliage));
+    set(out, "sdfVegetation", serializeSdfVegetation(s.sdfVegetation));
     set(out, "grassMode", std::string(grassModeName(s.grassMode)));
     set(out, "raycastPixelSize", s.raycastPixelSize);
     set(out, "sdfMaxSteps", s.sdfMaxSteps);
@@ -588,10 +633,11 @@ bool applySettingsJson(const geojson::Value& node, Settings& s,
     }
     std::string grass = grassModeName(s.grassMode);
     if (!readString(node, "grassMode", grass, ctx, error)) return false;
-    if (grass == "bladed") s.grassMode = Settings::GrassMode::Bladed;
+    if (grass == "sdf") s.grassMode = Settings::GrassMode::Sdf;
+    else if (grass == "bladed") s.grassMode = Settings::GrassMode::Bladed;
     else if (grass == "none") s.grassMode = Settings::GrassMode::None;
     else {
-        if (error) *error = "settings.grassMode must be bladed|none";
+        if (error) *error = "settings.grassMode must be sdf|bladed|none";
         return false;
     }
     if (!readBool(node, "enableShadows", s.enableShadows, ctx, error) ||
@@ -722,6 +768,12 @@ bool applySettingsJson(const geojson::Value& node, Settings& s,
         if (!applyFoliageJson(*foliage, s.foliage, "settings.foliage", error))
             return false;
     }
+    if (const geojson::Value* sdfVegetation =
+            documentJsonMember(node, "sdfVegetation")) {
+        if (!applySdfVegetationJson(*sdfVegetation, s.sdfVegetation,
+                                    "settings.sdfVegetation", error))
+            return false;
+    }
     if (const geojson::Value* windParticles =
             documentJsonMember(node, "windParticles")) {
         if (!applyWindParticlesJson(*windParticles, s.windParticles,
@@ -763,7 +815,7 @@ bool applySettingsJson(const geojson::Value& node, Settings& s,
             "cloudsEnabled", "vegetationEnabled", "corkTreesEnabled",
             "eucalyptusTreesEnabled", "pineTreesEnabled",
             "windParticlesEnabled", "windParticles", "windRaymarchEnabled",
-            "windRaymarch", "volumetricSunlight", "foliage", "grassMode", "raycastPixelSize",
+            "windRaymarch", "volumetricSunlight", "foliage", "sdfVegetation", "grassMode", "raycastPixelSize",
             "sdfMaxSteps", "sdfSmokeSamples", "rayMarchingEnabled",
             "normalMappingEnabled", "roughnessEnabled", "aoEnabled",
             "dropletsEnabled", "dropletCount", "dropletSpawnRadius",
@@ -824,8 +876,10 @@ void applyBuiltinGraphicsPreset(Settings& s, GraphicsQuality quality) {
         s.sdfSmokeSamples = 12;
         s.raycastPixelSize = 2;
         s.vegetationRenderScale = 1.0f;
-        s.grassMode = Settings::GrassMode::Bladed;
-        s.vegetationEnabled = true;
+        s.grassMode = Settings::GrassMode::Sdf;
+        s.vegetationEnabled = false;
+        s.sdfVegetation.enabled = true;
+        s.sdfVegetation.sdfLeaves = true;
         return;
     }
     s.tessellationEnabled = false;
@@ -844,5 +898,7 @@ void applyBuiltinGraphicsPreset(Settings& s, GraphicsQuality quality) {
     s.raycastPixelSize = 4;
     s.grassMode = Settings::GrassMode::None;
     s.vegetationEnabled = false;
+    s.sdfVegetation.enabled = false;
+    s.sdfVegetation.sdfLeaves = false;
     s.vegetationRenderScale = 1.0f;
 }

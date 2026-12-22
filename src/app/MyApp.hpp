@@ -162,6 +162,7 @@
 #include "src/render/passes/matrix/MatrixSphereRenderer.hpp"
 #include "src/app/controllers/HumanCharacterStudioController.hpp"
 #include "src/app/controllers/ProceduralBiomeTextRuntime.hpp"
+#include "src/app/controllers/SdfVegetationSceneBuilder.hpp"
 #include "src/app/controllers/VegetationSampler.hpp"
 #include "src/app/controllers/CommandLine.hpp"
 #include "src/app/controllers/BlenderExportController.hpp"
@@ -453,9 +454,25 @@ public:
     // Immutable published sample set: the worker captures this snapshot and
     // returns a merged set; publish only swaps the shared_ptr.
     std::shared_ptr<const std::vector<VegetationBucket>> raymarchSamples_;
+    bool raymarchSamplesPublished_ = false;
     size_t raymarchSampleTotal_ = 0;
     size_t raymarchGrassPatches_ = 0;
     size_t raymarchSampledPatches_ = 0;
+    // SDF-repetition vegetation scene cache: grass patches from the raymarch
+    // samples and leaf clusters from the tree/foliage layers + authored
+    // canopies are rebuilt only when their inputs change, then merged into
+    // SdfRenderer::setVegetationScene().
+    sdf_gpu::SdfScene sdfGrassScene_;
+    sdf_gpu::SdfScene sdfLeafScene_;
+    uint64_t sdfGrassSceneSig_ = 0;
+    uint64_t sdfLeafSceneSig_ = 0;
+    uint64_t sdfVegSettingsSig_ = 0;
+    bool sdfGrassSceneBuilt_ = false;
+    bool sdfLeafSceneBuilt_ = false;
+    bool sdfVegSceneUploaded_ = false;
+    bool sdfLeavesActive_ = false;
+    float sdfVegLastBuildMs_ = 0.0f;
+    size_t sdfVegLastInstances_ = 0;
     // Dirty layer/AABB recorded at the paint funnel and consumed by the next
     // table build. Multiple layers (or a whole-layer edit such as undo/live
     // terrain expansion) coalesce into an invalid/wholeLayer region.
@@ -695,6 +712,8 @@ public:
     bool labSavedWind_ = false;
     bool labSavedWindRaymarch_ = false;
     bool labSavedVegetation_ = false;
+    Settings::GrassMode labSavedGrassMode_ = Settings::GrassMode::Sdf;
+    SdfVegetationSettings labSavedSdfVegetation_{};
     bool labSavedWeatherEnabled_ = true;
     // Complete live sky/cloud/atmosphere/water/wind look captured on lab
     // activation and restored on deactivation so leaving the lab never leaks
@@ -2166,12 +2185,19 @@ public:
             settings.diffuseGIEnabled = env[0] != '0';
         if (const char* env = std::getenv("VULKAN_CLOUDS"))
             settings.cloudsEnabled = env[0] != '0';
-        if (const char* env = std::getenv("VULKAN_GRASS"))
+        if (const char* em = std::getenv("VULKAN_GRASS_MODE"); em && *em) {
+            std::string m(em);
+            if (m == "sdf") settings.grassMode = Settings::GrassMode::Sdf;
+            else if (m == "bladed") settings.grassMode = Settings::GrassMode::Bladed;
+            else settings.grassMode = Settings::GrassMode::None;
+        } else if (const char* env = std::getenv("VULKAN_GRASS")) {
             settings.grassMode = env[0] != '0'
                 ? Settings::GrassMode::Bladed : Settings::GrassMode::None;
+        }
         if (std::getenv("VULKAN_NO_VEG") != nullptr) {
             settings.grassMode = Settings::GrassMode::None;
             settings.vegetationEnabled = false;
+            settings.sdfVegetation.enabled = false;
         }
         if (const char* env = std::getenv("VULKAN_DROPLETS")) {
             if (env[0] != '0') {
@@ -2619,6 +2645,8 @@ public:
             settings.windParticlesEnabled = false;
             settings.dropletsEnabled = false;
             settings.vegetationEnabled = false;
+            settings.grassMode = Settings::GrassMode::None;
+            settings.sdfVegetation.enabled = false;
             settings.cloudsEnabled = false;
             // Camera pose comes from the selected loader in
             // builder camera pose application (VULKAN_CAMERA still overrides it).
@@ -2628,6 +2656,8 @@ public:
             settings.windParticlesEnabled = false;
             settings.dropletsEnabled = false;
             settings.vegetationEnabled = false;
+            settings.grassMode = Settings::GrassMode::None;
+            settings.sdfVegetation.enabled = false;
             settings.cloudsEnabled = false;
         }
         // Headless debug view: VULKAN_DEBUG_MODE=<DebugMode int>. Used by the
@@ -2637,12 +2667,22 @@ public:
         // Headless A/B switches for layer isolation (diagnostics only):
         // solid layers are toggled through LayersWidget's Render gates, not a
         // global Settings kill switch.
-        if (std::getenv("VULKAN_NO_VEG") != nullptr) settings.vegetationEnabled = false;
+        if (std::getenv("VULKAN_NO_VEG") != nullptr) {
+            settings.grassMode = Settings::GrassMode::None;
+            settings.sdfVegetation.enabled = false;
+        }
         // Headless grass enable (the interactive default is the Settings
-        // widget's choice; tests need an explicit switch).
-        if (const char* env = std::getenv("VULKAN_GRASS"))
+        // widget's choice; tests need an explicit switch). VULKAN_GRASS=1
+        // keeps the legacy Bladed path; VULKAN_GRASS_MODE selects sdf/bladed/none.
+        if (const char* em = std::getenv("VULKAN_GRASS_MODE"); em && *em) {
+            std::string m(em);
+            if (m == "sdf") settings.grassMode = Settings::GrassMode::Sdf;
+            else if (m == "bladed") settings.grassMode = Settings::GrassMode::Bladed;
+            else settings.grassMode = Settings::GrassMode::None;
+        } else if (const char* env = std::getenv("VULKAN_GRASS")) {
             settings.grassMode = env[0] != '0'
                 ? Settings::GrassMode::Bladed : Settings::GrassMode::None;
+        }
         // Draw-only card gate: keeps the tree SDF/branch and impostor path
         // intact so an A/B can attribute the instanced leaf-card cost alone.
         if (std::getenv("VULKAN_NO_FOLIAGE") != nullptr) settings.foliage.enabled = false;
@@ -4124,6 +4164,14 @@ public:
     // Rebuild and upload the instanced leaf cards when the layer assets or
     // FoliageSettings change. Cheap no-op in the steady state.
     void refreshTreeFoliageAssets();
+    // Rebuilds/merges the SDF-repetition vegetation scene when the biome
+    // samples, tree foliage layers, scene document or SDF vegetation settings
+    // changed. Cheap no-op in the steady state.
+    void syncSdfVegetationScene();
+    uint64_t sdfVegetationSettingsSignature() const;
+    uint64_t sdfGrassSceneSignature() const;
+    uint64_t sdfLeafSceneSignature() const;
+    bool sdfGrassSceneReady() const;
     bool treeFamilyEnabled(treebiome::Family family) const;
 
     // Start the background tessellation thread for the current scene. Every
@@ -4656,6 +4704,9 @@ public:
         // Leaf-card rebuild when the Foliage editor or a content rebuild
         // changed the builder inputs. No-op in the steady state.
         refreshTreeFoliageAssets();
+        // SDF-repetition vegetation scene sync (grass patches from biome
+        // samples + leaf clusters from tree layers/authored canopies).
+        syncSdfVegetationScene();
 
         // Surface-map preprocessing pump + GPU buffer publication (descriptor
         // refresh only when a buffer capacity changes; steady state is a
@@ -5059,7 +5110,13 @@ public:
                 }
                 maxMaterialDisplacementBound = std::max(
                     maxMaterialDisplacementBound, bound + surfaceGeoBound);
-            } else if (settings.tessellationEnabled && m.mappingMode) {
+            } else if (settings.displacementEnabled &&
+                       settings.tessellationEnabled && m.mappingMode) {
+                // Legacy texture displacement stays on the legacy tessellation
+                // gate only (it never sets the new displacement master; the
+                // shader legacy branch is gated by the same shared flag), so
+                // scenes with only legacy mapping materials keep their flat
+                // octree trace instead of suddenly displacing by 32 m.
                 maxMaterialDisplacementBound = std::max(
                     maxMaterialDisplacementBound,
                     0.5f * std::abs(m.tessHeightScale) + surfaceGeoBound);
@@ -5294,12 +5351,23 @@ public:
         // per-window UBO/table refresh above.
         profiler_.times().cpuRecordUbo = cpuRecordMsSince(cpuRecordT0);
 
-        // Grass mode selector (Settings widget): bladed grass (triangle tufts
-        // + captured impostors) or none. vegetationEnabled derives from it.
+        // Grass mode selector (Settings widget): SDF repetition (default),
+        // bladed triangle tufts + impostors, or none. vegetationEnabled is the
+        // bladed gate; SDF grass/leaves are synced from settings directly.
         if (settings.grassMode != appliedGrassMode) {
+            const Settings::GrassMode previousMode = appliedGrassMode;
             appliedGrassMode = settings.grassMode;
             settings.vegetationEnabled =
                 (settings.grassMode == Settings::GrassMode::Bladed);
+            if (sceneRenderer && sceneRenderer->vegetationRenderer) {
+                if (settings.grassMode == Settings::GrassMode::Bladed &&
+                    raymarchSamplesPublished_) {
+                    generateVegetationFromRaymarchTable();
+                } else if (previousMode == Settings::GrassMode::Bladed) {
+                    sceneRenderer->vegetationRenderer->clearAllInstances();
+                }
+            }
+            syncSdfVegetationScene();
         }
         if (sceneRenderer && sceneRenderer->sdfRenderer) {
             // Ray-cast quality (1..8 px blocks; default 2) for the SDF pass.
@@ -6122,7 +6190,8 @@ public:
                     // Instanced leaf cards for the same trees. Alpha-cutout
                     // opaque cards, same colour+depth scope, drawn after the
                     // billboards so they win the depth tie at the trunk.
-                    if (this->sceneRenderer->foliageRenderer && !matrixActive) {
+                    if (this->sceneRenderer->foliageRenderer && !matrixActive &&
+                        !sdfLeavesActive_) {
                         profiler_.markTop(shadeCmd, frameIdx, 28);
                         this->sceneRenderer->foliageRenderer->draw(
                             this, shadeCmd, frameIdx, getMainDescriptorSet());

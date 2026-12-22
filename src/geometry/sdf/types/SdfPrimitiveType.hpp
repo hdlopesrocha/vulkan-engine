@@ -27,9 +27,9 @@ enum class SdfPrimitiveType : uint32_t {
     Smoke = 9,
     // 10 was Rock (Perlin-displaced boulders) — removed; the value is
     // retired so the remaining primitive IDs stay stable.
-    // Grass clump (retired): SDF grass is removed; bladed grass renders as
-    // triangle tufts in VegetationRenderer. Kept as an unused enum value so
-    // other primitive IDs stay stable; the SDF evaluator returns a miss.
+    // Wind-reactive SDF vegetation patch (SDF-repetition grass, flowers and
+    // small plants): parameters in SdfDefinition.hpp and
+    // shaders/includes/sdf/SdfVegetation.glsl (sdGrassPatch).
     Grass = 11,
     // Extruded font glyph. The 2D signed distance comes from the glyph SDF
     // atlas (set=1 binding=12) through SdfInstance::glyphIdx; local space is
@@ -37,5 +37,9 @@ enum class SdfPrimitiveType : uint32_t {
     // (params0.x = half depth in local units). One instance per glyph keeps a
     // dedicated world AABB and a dedicated container/grid cell, so the march
     // rejects each glyph independently.
-    TextGlyph = 12
+    TextGlyph = 12,
+    // Wind-reactive SDF leaf cluster (tree crown volume filled by 3D SDF
+    // repetition of leaf ellipsoids, with a smooth far-camera canopy
+    // impostor): see SdfVegetation.glsl (sdLeafCluster).
+    LeafCluster = 13
 };
