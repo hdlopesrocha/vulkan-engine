@@ -1,0 +1,343 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Surface Water Weather",
+    "description": "Thunderstorm / surface-water validation scene: flat base, shallow inclined slab, steep slope, concave carved bowl, V-valley drainage channel, multiple material slots and reflective props across multiple chunks/LODs.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-22T00:00:00Z"
+  },
+  "sceneType": "surface-water-weather",
+  "sceneName": "Surface Water Weather",
+  "worldSize": 256,
+  "chunkSize": 4,
+  "seed": "7",
+  "presentation": {
+    "displayName": "Surface Water Weather",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0,
+      34,
+      78
+    ],
+    "yawDeg": 0,
+    "pitchDeg": -22,
+    "rollDeg": 0,
+    "farPlane": 600
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Storm Key Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.95,
+        0.88
+      ],
+      "intensity": 1.05,
+      "direction": [
+        -0.45,
+        -0.62,
+        -0.64
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Wet Rim Fill",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.72,
+        0.82,
+        1.0
+      ],
+      "intensity": 12.0,
+      "position": [
+        -20,
+        18,
+        30
+      ],
+      "attenuation": [
+        1.0,
+        0.09,
+        0.032
+      ],
+      "range": 120
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "surface-water-weather",
+    "rootHalfExtent": 128,
+    "tileSize": 4,
+    "defaultMaterialBrush": 1,
+    "objects": [
+      {
+        "id": "flat-base",
+        "shape": "box",
+        "min": [
+          -63.7,
+          -12.1,
+          -63.7
+        ],
+        "max": [
+          64.3,
+          0.27,
+          63.3
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 1
+        },
+        "tileSize": 8
+      },
+      {
+        "id": "slightly-inclined-soil",
+        "shape": "box",
+        "center": [
+          -39.87,
+          -0.6,
+          -17.83
+        ],
+        "halfExtents": [
+          10,
+          3.0,
+          9
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          -10
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "steep-rock-slope",
+        "shape": "box",
+        "center": [
+          -39.87,
+          -0.6,
+          14.17
+        ],
+        "halfExtents": [
+          10,
+          3.0,
+          9
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          -36
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "concave-bowl-csg",
+        "shape": "csg",
+        "primitives": [
+          {
+            "sdfType": 0,
+            "translate": [
+              26.13,
+              1.7100000000000002,
+              -17.83
+            ],
+            "scale": [
+              14,
+              2.6,
+              12
+            ],
+            "materialIndex": 10
+          },
+          {
+            "sdfType": 1,
+            "translate": [
+              26.13,
+              4.71,
+              -17.83
+            ],
+            "scale": [
+              8.5,
+              5.0,
+              7.5
+            ],
+            "materialIndex": 1
+          }
+        ],
+        "operations": [
+          {
+            "type": "smoothSubtraction",
+            "operands": [
+              {
+                "kind": "primitive",
+                "index": 0
+              },
+              {
+                "kind": "primitive",
+                "index": 1
+              }
+            ],
+            "smoothness": 1.6
+          }
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "valley-left-slope",
+        "shape": "box",
+        "center": [
+          10.13,
+          -0.6,
+          24.17
+        ],
+        "halfExtents": [
+          8,
+          3.0,
+          18
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          24
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 23
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "valley-right-slope",
+        "shape": "box",
+        "center": [
+          32.13,
+          -0.6,
+          24.17
+        ],
+        "halfExtents": [
+          8,
+          3.0,
+          18
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          -24
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "valley-channel-floor",
+        "shape": "box",
+        "center": [
+          21.13,
+          -1.6,
+          24.17
+        ],
+        "halfExtents": [
+          5.5,
+          2.2,
+          18
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 1
+        },
+        "tileSize": 4
+      },
+      {
+        "id": "wet-stone-column",
+        "shape": "cylinder",
+        "center": [
+          -13.87,
+          3.11,
+          4.17
+        ],
+        "radius": 1.2,
+        "height": 6.0,
+        "brush": {
+          "kind": "simple",
+          "index": 19
+        },
+        "tileSize": 2
+      },
+      {
+        "id": "wet-wood-box",
+        "shape": "box",
+        "center": [
+          -5.87,
+          1.11,
+          6.17
+        ],
+        "halfExtents": [
+          1.6,
+          1.0,
+          1.2
+        ],
+        "rotationDeg": [
+          0,
+          23,
+          0
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 11
+        },
+        "tileSize": 2
+      },
+      {
+        "id": "wet-metal-sphere",
+        "shape": "sphere",
+        "center": [
+          0.13,
+          1.4100000000000001,
+          4.17
+        ],
+        "radius": 1.3,
+        "brush": {
+          "kind": "simple",
+          "index": 18
+        },
+        "tileSize": 2
+      }
+    ]
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "surface-water-weather"
+  ],
+  "dependencyVersions": {}
+}

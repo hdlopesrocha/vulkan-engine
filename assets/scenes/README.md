@@ -41,6 +41,7 @@ Files:
 | `visibility-test.vkscene` | Alpha/opacity stack and optional water continuation |
 | `lighting-test.vkscene` | Ground plus six solids with six authored lights |
 | `volumetric-sunlight.vkscene` | Validation scene for shadow-aware volumetric sunlight: indoor room with window opening plus block-building cluster |
+| `surface-water-weather.vkscene` | Thunderstorm / surface-water validation scene: flat base, shallow inclined slab, steep slope, carved concave bowl, V-valley drainage channel, multiple material slots and reflective props across multiple chunks/LODs. |
 | `surface-mapping.vkscene` | Five mapping test objects sharing one material |
 | `sdf-materials.vkscene` | Nine procedural SDF material pads |
 | `realism.vkscene` | Visual-realism shoreline, snow, masonry and pillars |

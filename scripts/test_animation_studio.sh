@@ -101,6 +101,9 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     $SETTINGS_DOC_SRCS \
     tests/animation_weather_test.cpp \
     src/world/weather/WeatherSystem.cpp \
+    src/world/weather/PrecipitationKind.cpp \
+    src/world/weather/PrecipitationSettings.cpp \
+    src/world/weather/SurfaceWaterSettings.cpp \
     src/world/weather/WeatherSimulation.cpp \
     src/world/weather/SolarCalculator.cpp \
     src/world/weather/document/ClimateHemisphere.cpp \

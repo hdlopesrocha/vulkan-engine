@@ -94,3 +94,5 @@ sources plus GLM.
 | File | Purpose |
 |---|---|
 | `human_character_test.cpp` | CPU contract test for the initial Human Character Studio vertical slice: stable bone/region ids, 18-bone skeleton and joint constraints, 11 shared templates for 17 regions with reference counting/dedup/COW, conservative ellipsoid/capsule SDF transforms (rotation, non-uniform/mirrored scale), deterministic walking gait (phase/contact, foot locking, no ground penetration, opposing arm swing, head stability) and the native four-second Animation Studio project (4.0 s, 30 FPS, 120 frames, track IDs, serialization/reopen determinism). 698 checks. Runner: `scripts/test_human_character.sh`; logs under `logs/human-character/`. |
+
+| `weather_water_test.cpp` | CPU contract test for precipitation conditions/transitions, deterministic lightning/thunder delay, WeatherSystem v7 serialization, SurfaceWaterGpu record layout, slope retention + donor-limited flux solver and shader/SPIR-V/test-scene markers. |
