@@ -1321,7 +1321,7 @@ bool AnimationStudioController::currentPropertyValue(const std::string& id, Anim
     if (id == "settings.reflections") { out = AnimationValue::fromBool(app_->settings.enableReflections); return true; }
     if (id == "settings.refractions") { out = AnimationValue::fromBool(app_->settings.enableRefractions); return true; }
     if (id == "settings.clouds") { out = AnimationValue::fromBool(app_->settings.cloudsEnabled); return true; }
-    if (id == "settings.vegetation") { out = AnimationValue::fromBool(app_->settings.grassMode == Settings::GrassMode::Bladed); return true; }
+    if (id == "settings.vegetation") { out = AnimationValue::fromBool(app_->settings.grassMode != Settings::GrassMode::None); return true; }
     if (id == "settings.debugMode") { out = AnimationValue::fromInt(app_->settings.debugMode); return true; }
     if (id == "settings.exposure" && app_->sceneRenderer) {
         out = AnimationValue::fromFloat(app_->sceneRenderer->getCloudSettings().exposure);
@@ -1997,8 +1997,10 @@ void AnimationStudioController::applyValues(const std::unordered_map<std::string
                                    0, static_cast<int>(weather::TimeOfDay::Count) - 1);
         const auto target = static_cast<weather::TimeOfDay>(idx);
         if (app_->activeWeather_->timeOfDay() != target) {
+            // Smooth transition (WeatherSystem honed transition clock); the
+            // explicit environment tracks below/after update pin any fields
+            // the shot wants deterministic.
             app_->activeWeather_->setTimeOfDay(target);
-            app_->activeWeather_->applyImmediately();
         }
     }
     if (const auto it = values.find("environment.season"); it != values.end() && app_->activeWeather_) {
@@ -2007,7 +2009,6 @@ void AnimationStudioController::applyValues(const std::unordered_map<std::string
         const auto target = static_cast<weather::Season>(idx);
         if (app_->activeWeather_->season() != target) {
             app_->activeWeather_->setSeason(target);
-            app_->activeWeather_->applyImmediately();
         }
     }
     if (const auto it = values.find("environment.weatherPreset"); it != values.end() && app_->activeWeather_) {
@@ -2016,7 +2017,6 @@ void AnimationStudioController::applyValues(const std::unordered_map<std::string
         const auto target = static_cast<weather::Preset>(idx);
         if (app_->activeWeather_->preset() != target) {
             app_->activeWeather_->setPreset(target);
-            app_->activeWeather_->applyImmediately();
         }
     }
 
@@ -2063,6 +2063,10 @@ void AnimationStudioController::applyValues(const std::unordered_map<std::string
             if (id == "environment.clouds.timeScale") { clouds.timeScale = value.component(0); continue; }
             if (id == "environment.clouds.windResponse") { clouds.windResponse = value.component(0); continue; }
             if (id == "environment.clouds.exposure") { clouds.exposure = value.component(0); continue; }
+            if (id == "environment.clouds.densityScale") {
+                clouds.densityScale = value.component(0);
+                continue;
+            }
         }
         if (app_->sceneRenderer && app_->sceneRenderer->vegetationRenderer) {
             weather::WindSettings& wind = app_->sceneRenderer->vegetationRenderer->getWindSettings();
@@ -2092,8 +2096,14 @@ void AnimationStudioController::applyValues(const std::unordered_map<std::string
         if (id == "settings.clouds") { app_->settings.cloudsEnabled = value.boolValue(); continue; }
         if (id == "settings.vegetation") {
             const bool on = value.boolValue();
-            app_->settings.grassMode = on ? Settings::GrassMode::Bladed : Settings::GrassMode::None;
-            app_->settings.vegetationEnabled = on;
+            if (on) {
+                if (app_->settings.grassMode == Settings::GrassMode::None)
+                    app_->settings.grassMode = Settings::GrassMode::Sdf;
+            } else {
+                app_->settings.grassMode = Settings::GrassMode::None;
+            }
+            app_->settings.vegetationEnabled =
+                app_->settings.grassMode == Settings::GrassMode::Bladed;
             continue;
         }
         if (id == "settings.debugMode") { app_->settings.debugMode = value.intValue(); continue; }
@@ -2262,8 +2272,9 @@ void AnimationStudioController::applyRenderSettingsOverrides(const RenderSetting
     if (rs.overrideShadows >= 0) s.enableShadows = rs.overrideShadows != 0;
     if (rs.overrideClouds >= 0) s.cloudsEnabled = rs.overrideClouds != 0;
     if (rs.overrideVegetation >= 0) {
-        s.grassMode = rs.overrideVegetation != 0 ? Settings::GrassMode::Bladed : Settings::GrassMode::None;
-        s.vegetationEnabled = rs.overrideVegetation != 0;
+        s.grassMode = rs.overrideVegetation != 0 ? Settings::GrassMode::Sdf
+                                                 : Settings::GrassMode::None;
+        s.vegetationEnabled = false;
     }
     if (rs.overrideRayMarching >= 0) s.rayMarchingEnabled = rs.overrideRayMarching != 0;
     // The wind-velocity isosurface is an interactive diagnostic overlay, not

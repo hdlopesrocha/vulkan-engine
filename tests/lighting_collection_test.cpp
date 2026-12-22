@@ -673,17 +673,19 @@ void testDustWeatherSystem() {
     check(near(system.dustSettings().density, 0.35f),
           "default season keeps the authored dust density");
 
-    // Storm and Fog enable dust; other presets leave it disabled.
+    // Temperate presets leave dust disabled: dust is owned by dry climate
+    // palettes and DustStorm events, not forced on by every storm/fog.
     system.setPreset(weather::Preset::Storm);
-    check(system.dustSettings().enabled, "storm enables the live dust block");
+    check(!system.dustSettings().enabled,
+          "storm no longer forces a ground dust slab on temperate scenes");
     check(system.dustSettings().density > 0.35f,
-          "storm increases the live dust density");
+          "storm keeps its dust density multiplier for dry climates");
     const float stormDensity = system.dustSettings().density;
     system.setPreset(weather::Preset::Fog);
-    check(system.dustSettings().enabled, "fog enables the live dust block");
-    check(system.dustSettings().density > 0.35f &&
-              system.dustSettings().density < stormDensity,
-          "fog density sits between clear and storm");
+    check(!system.dustSettings().enabled,
+          "fog does not force the live dust block");
+    check(system.dustSettings().density <= stormDensity,
+          "fog density does not exceed storm");
     system.setPreset(weather::Preset::Clear);
     check(!system.dustSettings().enabled,
           "clear leaves the live dust block disabled");

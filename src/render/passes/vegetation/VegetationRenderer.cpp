@@ -33,21 +33,12 @@ VegetationRenderer::VegetationRenderer() {}
 VegetationRenderer::~VegetationRenderer() { /* caller must call cleanup(app) */ }
 
 void VegetationRenderer::init() {
-    // Default funnel so the shared wind field visibly drives vegetation and
-    // fire out of the box (terrain near origin sits ~20-90 m; height 700
-    // spans slopes, flames and low sky). User-editable/deletable in the
-    // wind widget; TornadoSettings defaults stay inert for slots 1-3.
-    {
-        TornadoSettings& t0 = windFieldSettings.tornadoes[0];
-        t0.baseXZ = glm::vec2(0.0f, 0.0f);
-        t0.groundY = 70.0f;
-        t0.radius = 60.0f;
-        t0.height = 700.0f;
-        t0.strength = 35.0f;
-        t0.direction = 1.0f;
-        t0.deltaTime = 1.0f;
-        t0.driftVelocity = glm::vec2(1.0f, 0.0f);
-        t0.active = true;
+    // No default tornado: the shared field starts with the ambient fBm wind
+    // only (realistic m/s speeds). Funnels are opt-in from the Wind widget;
+    // the default 35 m/s funnel at the origin flattened blades and lifted dust
+    // far out of proportion in diorama-scale scenes.
+    for (TornadoSettings& t : windFieldSettings.tornadoes) {
+        t.active = false;
     }
 }
 

@@ -541,7 +541,6 @@ WeatherClimateSnapshot WeatherSimulation::evaluate(
     snap.hour = hour_;
     snap.dayOfYear = SolarCalculator::dayOfYear(year_, month_, day_, hour_);
     const double absolute = absoluteSimulatedSeconds();
-    const double step = std::max<double>(profile.simulation.fixedStepSeconds, 1.0);
 
     // ── Monthly climatology ─────────────────────────────────────────────
     const MonthlyInterp monthly = monthlyInterpolate(profile, month_, day_, hour_);
@@ -672,16 +671,21 @@ WeatherClimateSnapshot WeatherSimulation::evaluate(
     const float humidity = std::clamp(
         monthly.humidity + daily.humidityOffset + humidityOffset +
             presetHumidityDelta(preset) + eventHumidity, 0.0f, 1.0f);
+    const float windSpeedBase = std::max(
+        0.0f, monthly.windSpeed * windScale * daily.windScale * eventWindScale);
     const float windSpeed = std::max(
-        0.0f, monthly.windSpeed * windScale * daily.windScale *
-                  presetWindScale(preset) * eventWindScale);
+        0.0f, windSpeedBase * presetWindScale(preset));
+    const float cloudCoverageBase = std::clamp(
+        monthly.cloud + daily.cloudOffset + cloudOffset + eventCloudOffset,
+        0.0f, 1.0f);
     const float cloudCoverage = std::clamp(
-        monthly.cloud + daily.cloudOffset + cloudOffset +
-            presetCloudDelta(preset) + eventCloudOffset, 0.0f, 1.0f);
-    const float visibility = std::max(
-        0.05f, monthly.visibility * presetVisibilityScale(preset) *
+        cloudCoverageBase + presetCloudDelta(preset), 0.0f, 1.0f);
+    const float visibilityBase = std::max(
+        0.05f, monthly.visibility *
                    (eventDust > 0.4f ? 0.35f : 1.0f) /
                    std::max(1.0f, eventDust + 1.0f));
+    const float visibility = std::max(
+        0.05f, visibilityBase * presetVisibilityScale(preset));
 
     const bool raining = preset == weather::Preset::Rain ||
                          preset == weather::Preset::Storm ||
@@ -863,34 +867,36 @@ WeatherClimateSnapshot WeatherSimulation::evaluate(
         ac.activity.eventProbability * suitability, 0.0f, 1.0f) : 0.0f;
     snap.auroraType = ac.appearance.type;
 
-    // ── Apply existing weather preset modulation and climate overrides ──
-    weather::applyPreset(preset, state, 0.0f);
-    state.skyWarmth = std::clamp(
-        basePalette.skyWarmth + static_cast<float>(0.22 * horizonGlow), 0.0f, 1.0f);
+    // ── Climate baseline (astronomy + monthly/daily meteorology) ────────
+    // Build the unmodulated state first, then apply the weather preset once
+    // at the end so its sun dimming, cloud multiplier, fog scale, water tint
+    // and wind scale actually reach the renderer instead of being overwritten
+    // by palette resets.
     state.sunAzimuthDeg = solar.sunAzimuthDeg;
     state.sunElevationDeg = solar.sunElevationDeg;
     state.sunIntensity = std::max(0.0f, basePalette.sunIntensity *
                                              static_cast<float>(dayFactor));
+    state.skyWarmth = std::clamp(
+        basePalette.skyWarmth + static_cast<float>(0.22 * horizonGlow), 0.0f, 1.0f);
 
-    // Cloud tiers preserve palette tier ratios while following monthly/preset
-    // cloud coverage.
     const float paletteCoverage = std::max(
         {0.15f, basePalette.lowCoverage, basePalette.midCoverage,
          basePalette.highCoverage});
-    const float cloudScale = cloudCoverage / paletteCoverage;
+    const float cloudScale = cloudCoverageBase / paletteCoverage;
     state.lowCoverage = std::clamp(basePalette.lowCoverage * cloudScale, 0.0f, 1.0f);
     state.midCoverage = std::clamp(basePalette.midCoverage * cloudScale, 0.0f, 1.0f);
     state.highCoverage = std::clamp(basePalette.highCoverage * cloudScale, 0.0f, 1.0f);
 
-    // Visibility drives fog density relative to the palette baseline.
-    const float fogFactor = std::clamp(18.0f / std::max(visibility, 0.05f),
+    const float fogFactor = std::clamp(18.0f / std::max(visibilityBase, 0.05f),
                                        0.15f, 12.0f);
     state.fogDensity = std::max(0.0f, basePalette.fogDensity * fogFactor);
     state.fogDistanceDensity =
         std::max(0.0f, basePalette.fogDistanceDensity * fogFactor);
     state.fogColor = basePalette.fogColor;
 
-    state.windAmplitude = std::clamp(windSpeed * 2.5f, 0.0f, 80.0f);
+    // Realistic wind speed: the monthly wind is already m/s. The preset's
+    // windScale is applied by applyPreset() below.
+    state.windAmplitude = std::clamp(windSpeedBase, 0.0f, 30.0f);
     state.windSpeed = std::clamp(basePalette.windSpeed *
                                      (0.65f + 0.25f * profile.weatherDistribution.windGustStrength),
                                  0.05f, 4.0f);
@@ -907,8 +913,6 @@ WeatherClimateSnapshot WeatherSimulation::evaluate(
     } else {
         state.snow.amount = 0.0f;
     }
-    state.snow.freezeTempC = std::min(state.snow.freezeTempC,
-                                      state.snow.meltTempC - 0.01f);
 
     if (eventDust > 0.0f) {
         state.dust.enabled = true;
@@ -916,6 +920,12 @@ WeatherClimateSnapshot WeatherSimulation::evaluate(
         state.dust.coverage = std::max(basePalette.dust.coverage, eventDust * 0.7f);
         state.dust.height = std::max(basePalette.dust.height, 60.0f + eventDust * 120.0f);
     }
+
+    // Computed lunar phase/position (palette owns the remaining Moon look).
+    state.moon.azimuthDeg = static_cast<float>(moonAz);
+    state.moon.elevationDeg = static_cast<float>(moonEl);
+    state.moon.orbitPhaseDeg = static_cast<float>(moonPhaseDeg);
+    state.moon.autoOrbit = false;
 
     if (profile.aurora.enabled) {
         state.aurora.enabled = auroraEventActive && auroraVisibility > 0.02f &&
@@ -934,47 +944,17 @@ WeatherClimateSnapshot WeatherSimulation::evaluate(
         state.aurora.enabled = false;
     }
 
-    // Template state uses palette sun colour; preserve explicit profile palette.
-    state.sunColor = basePalette.sunColor;
-    state.cloudTint = basePalette.cloudTint;
-    state.night = basePalette.night;
-    state.stars = basePalette.stars;
-    state.moon.enabled = basePalette.moon.enabled;
-    state.moon.distanceKm = basePalette.moon.distanceKm;
-    state.moon.distanceVariationKm = basePalette.moon.distanceVariationKm;
-    state.moon.orbitInclinationDeg = basePalette.moon.orbitInclinationDeg;
-    state.moon.orbitSpeed = basePalette.moon.orbitSpeed;
-    state.moon.brightness = basePalette.moon.brightness;
-    state.moon.earthshine = basePalette.moon.earthshine;
-    state.moon.tint = basePalette.moon.tint;
-    state.moon.illusionEnabled = basePalette.moon.illusionEnabled;
-    state.moon.illusionMaxMagnification = basePalette.moon.illusionMaxMagnification;
-    state.moon.illusionHorizonInfluence = basePalette.moon.illusionHorizonInfluence;
-    state.moon.illusionCurve = basePalette.moon.illusionCurve;
-    state.moon.atmosphericRefraction = basePalette.moon.atmosphericRefraction;
-    state.moon.atmosphericCompression = basePalette.moon.atmosphericCompression;
-    state.moon.haloEnabled = basePalette.moon.haloEnabled;
-    state.moon.haloIntensity = basePalette.moon.haloIntensity;
-    state.moon.haloRadiusDeg = basePalette.moon.haloRadiusDeg;
-    state.moon.moonlightEnabled = basePalette.moon.moonlightEnabled;
-    state.moon.moonlightIntensity = basePalette.moon.moonlightIntensity;
-    state.moon.moonlightColor = basePalette.moon.moonlightColor;
-    state.moon.moonlightPhaseIntensity = basePalette.moon.moonlightPhaseIntensity;
-    state.moon.moonlightAtmosphericAttenuation =
-        basePalette.moon.moonlightAtmosphericAttenuation;
-    state.moon.moonlightShadows = basePalette.moon.moonlightShadows;
-    state.moon.moonlightShadowSoftness = basePalette.moon.moonlightShadowSoftness;
-    state.waterTint = basePalette.waterTint;
-    state.causticTint = basePalette.causticTint;
-    state.waterReflectionScale = basePalette.waterReflectionScale;
     state.foliageTint = basePalette.foliageTint;
     state.foliageTintStrength = std::clamp(
         basePalette.foliageTintStrength +
             (temperature < 5.0f ? 0.15f : 0.0f),
         0.0f, 1.0f);
-    state.dust.color = basePalette.dust.color;
-    // Keep step variable referenced for fixed-step determinism documentation.
-    (void)step;
+
+    // Apply the selected preset modulation once, on top of the baseline.
+    weather::applyPreset(preset, state, 0.0f);
+    state.snow.freezeTempC = std::min(state.snow.freezeTempC,
+                                      state.snow.meltTempC - 0.01f);
+    snap.cloudCoverage = std::clamp(state.lowCoverage, 0.0f, 1.0f);
     snap.state = state;
     return snap;
 }

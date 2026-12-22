@@ -90,11 +90,15 @@ vec3 applyWindSkew(vec3 basePos, vec3 right, float heightFactor) {
 #endif
     float windSpeed = length(windXZ);
     vec2 windDirXZ = (windSpeed > 1e-4) ? windXZ / windSpeed : vec2(1.0, 0.0);
+    // Scale absolute-metre sway by the tuft scale: the Wind widget strength
+    // is authored for 10 m reference tufts, so a 0.7-0.9 m diorama tuft must
+    // not bend several times its own height.
+    float windScale = clamp(billboardScale / 10.0, 0.05, 2.0);
     // Small direct drag offset from the field (height-weighted below).
     vec3 sharedWind = vec3(clamp(windXZ.x, -15.0, 15.0), 0.0,
-                           clamp(windXZ.y, -15.0, 15.0)) * 0.2;
+                           clamp(windXZ.y, -15.0, 15.0)) * (0.2 * windScale);
 
-    float amplitude = windParams.windStrength;
+    float amplitude = windParams.windStrength * windScale;
     float baseFreq = windParams.windBaseFrequency;
     float speed = windParams.windSpeed;
     float gustFreq = windParams.gustFrequency;

@@ -45,13 +45,15 @@ constexpr PresetProfile kPresets[kPresetCount] = {
     // melts most of the ground snow.
     {1.45f, 1.35f, 0.65f, 0.52f, 0.60f, 0.76f, 1.60f, 1.50f, 0.30f, 0.82f,
      {0.78f, 0.82f, 0.88f}, 0.30f, 8.0f, false, 0.70f, false},
-    // Storm - the darkest deck, strongest wind, heavy haze and wind-blown dust.
+    // Storm - the darkest deck, strongest wind and heavy haze. Dust is owned
+    // by dry climates/events (Sahara/DustStorm); forcing a 45 m ground-dust
+    // slab for every storm turned temperate lakes and forests into a sudden
+    // opaque beige veil.
     {1.60f, 1.60f, 0.48f, 0.35f, 0.75f, 0.62f, 2.00f, 2.40f, 0.15f, 0.72f,
-     {0.62f, 0.67f, 0.75f}, 0.60f, 2.0f, false, 1.80f, true},
-    // Fog - clouds largely irrelevant, the height fog does the work; the still
-    // humid air also carries a light ground dust layer.
+     {0.62f, 0.67f, 0.75f}, 0.60f, 2.0f, false, 1.10f, false},
+    // Fog - clouds largely irrelevant, the height fog does the work.
     {1.10f, 1.00f, 0.92f, 0.82f, 0.55f, 0.94f, 6.00f, 0.40f, 0.50f, 0.95f,
-     {0.92f, 0.94f, 0.97f}, 1.00f, 0.0f, false, 1.20f, true},
+     {0.92f, 0.94f, 0.97f}, 1.00f, 0.0f, false, 1.00f, false},
     // Snow - bright cold cloud, pale sky, crisp but hazy air. The large
     // negative temperature offset makes the preset snow even in a warm season.
     {1.35f, 1.10f, 1.05f, 0.62f, 0.45f, 0.97f, 1.80f, 1.30f, 0.60f, 0.90f,

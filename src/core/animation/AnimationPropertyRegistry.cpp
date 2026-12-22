@@ -122,6 +122,8 @@ void AnimationPropertyRegistry::registerBuiltins() {
         AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 10.0f);
     add("environment.clouds.exposure", "Cloud Exposure", "Atmosphere",
         AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f);
+    add("environment.clouds.densityScale", "Cloud Density Scale", "Atmosphere",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.1f, 4.0f);
 
     // ── Wind / water / vegetation ───────────────────────────────────────
     add("environment.wind.speed", "Wind Speed Multiplier", "Weather",
