@@ -47,6 +47,16 @@ const uint RM_DYN_CHIP = 4u;
 const uint RM_DYN_DUST = 5u;
 const uint RM_DYN_BRICK_BLOCK = 6u;
 const uint RM_DYN_MORTAR_BLOCK = 7u;
+const uint RM_DYN_CAPSULE = 8u;
+const uint RM_DYN_ELLIPSOID = 9u;
+
+// Character material styles (must match CharacterMaterialStyle).
+const uint RM_CHAR_STYLE_SKIN = 0u;
+const uint RM_CHAR_STYLE_SHIRT = 1u;
+const uint RM_CHAR_STYLE_PANTS = 2u;
+const uint RM_CHAR_STYLE_SHOES = 3u;
+const uint RM_CHAR_STYLE_HAIR = 4u;
+const uint RM_CHAR_STYLE_EYE = 5u;
 
 float rmDynSdBox(vec3 p, vec3 halfExtents) {
     vec3 q = abs(p) - halfExtents;
@@ -57,6 +67,27 @@ float rmDynSdRoundBox(vec3 p, vec3 halfExtents, float radius) {
     float r = max(0.0, min(radius,
         min(halfExtents.x, min(halfExtents.y, halfExtents.z)) * 0.45));
     return rmDynSdBox(p, max(halfExtents - vec3(r), vec3(1.0e-4))) - r;
+}
+
+// Exact round-cone / tapered capsule signed distance along local Y.
+float rmDynSdRoundCone(vec3 p, vec3 a, vec3 b, float r1, float r2) {
+    vec3 ba = b - a;
+    float l2 = dot(ba, ba);
+    if (l2 < 1.0e-10) return length(p - a) - max(r1, r2);
+    float rr = r1 - r2;
+    float a2 = l2 - rr * rr;
+    float il2 = 1.0 / l2;
+    vec3 pa = p - a;
+    float y = dot(pa, ba);
+    float z = y - l2;
+    vec3 xv = pa * l2 - ba * y;
+    float x2 = dot(xv, xv);
+    float y2 = y * y * l2;
+    float z2 = z * z * l2;
+    float k = sign(rr) * rr * rr * x2;
+    if (sign(z) * a2 * z2 > k) return sqrt(x2 + z2) * il2 - r2;
+    if (sign(y) * a2 * y2 < k) return sqrt(x2 + y2) * il2 - r1;
+    return (sqrt(max(0.0, x2 * a2 * il2)) + y * rr) * il2 - r1;
 }
 
 vec3 rmDynRotateInv(vec4 qIn, vec3 v) {
@@ -186,6 +217,19 @@ float rmDynBodySdfLocal(uint idx, vec3 local, out uint material) {
     if (type == RM_DYN_BRICK_BLOCK || type == RM_DYN_MORTAR_BLOCK) {
         return rmDynSdRoundBox(local, b.shape.yzw, b.shape.x);
     }
+    if (type == RM_DYN_CAPSULE) {
+        const float halfLength = max(b.shape.z, 1.0e-4);
+        return rmDynSdRoundCone(local, vec3(0.0, -halfLength, 0.0),
+                                vec3(0.0, halfLength, 0.0),
+                                max(b.shape.x, 1.0e-4),
+                                max(b.shape.y, 1.0e-4));
+    }
+    if (type == RM_DYN_ELLIPSOID) {
+        const vec3 r = max(b.shape.xyz, vec3(1.0e-4));
+        // Conservative ellipsoid distance (underestimates true distance by the
+        // smallest semi-axis), preserving safe ray-march steps.
+        return (length(local / r) - 1.0) * min(r.x, min(r.y, r.z));
+    }
     if (type == RM_DYN_BRICK_WALL) {
         RmDynWallSample s = rmDynWallSample(local, b);
         float d = s.distance;
@@ -248,6 +292,7 @@ int rmDynBodyMaterial(int idx, vec3 worldPos) {
     if (type == RM_DYN_BOX) return 4;
     if (type == RM_DYN_CHIP) return 4;
     if (type == RM_DYN_DUST) return 5;
+    if (type == RM_DYN_CAPSULE || type == RM_DYN_ELLIPSOID) return 0;
     if (type == RM_DYN_BRICK_BLOCK) return 1;
     if (type == RM_DYN_MORTAR_BLOCK) return 2;
     uint m = 0u;
@@ -373,6 +418,15 @@ vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
     const vec3 local = rmDynRotateInv(b.rot, worldPos - b.posType.xyz);
     if (type == RM_DYN_SPHERE) return vec3(0.30, 0.32, 0.35);
     if (type == RM_DYN_BOX) return vec3(0.42, 0.40, 0.37);
+    if (type == RM_DYN_CAPSULE || type == RM_DYN_ELLIPSOID) {
+        const uint style = b.meta.z;
+        if (style == RM_CHAR_STYLE_SHIRT) return vec3(0.12, 0.29, 0.42);
+        if (style == RM_CHAR_STYLE_PANTS) return vec3(0.10, 0.12, 0.17);
+        if (style == RM_CHAR_STYLE_SHOES) return vec3(0.055, 0.050, 0.045);
+        if (style == RM_CHAR_STYLE_HAIR) return vec3(0.050, 0.038, 0.028);
+        if (style == RM_CHAR_STYLE_EYE) return vec3(0.070, 0.058, 0.048);
+        return vec3(0.66, 0.46, 0.35);
+    }
     if (type == RM_DYN_MORTAR_BLOCK) {
         float grain = rmDynUnitHash(rmDynHashCell(
             int(floor(local.x * 113.0 + local.z * 71.0)),

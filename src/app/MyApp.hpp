@@ -91,6 +91,7 @@
 #include "src/ui/widgets/SettingsWidget.hpp"
 #include "src/ui/widgets/SdfCompressionWidget.hpp"
 #include "src/ui/widgets/OpenWorldTerrainWidget.hpp"
+#include "src/ui/widgets/HumanCharacterStudioWidget.hpp"
 #include "src/render/mapping/SurfaceMappingManager.hpp"
 #include "src/world/weather/AuroraType.hpp"
 #include "src/world/weather/CloudSettings.hpp"
@@ -155,6 +156,7 @@
 #include "src/app/controllers/SceneMaterialOverrides.hpp"
 #include "src/app/controllers/AnimationStudioController.hpp"
 #include "src/app/controllers/BrickTextRuntime.hpp"
+#include "src/app/controllers/HumanCharacterStudioController.hpp"
 #include "src/app/controllers/ProceduralBiomeTextRuntime.hpp"
 #include "src/app/controllers/VegetationSampler.hpp"
 #include "src/app/controllers/CommandLine.hpp"
@@ -576,6 +578,7 @@ public:
     std::mutex skySigMutex;
     std::shared_ptr<SettingsWidget> settingsWidget;
     std::shared_ptr<SdfCompressionWidget> sdfCompressionWidget;
+    std::shared_ptr<HumanCharacterStudioWidget> humanCharacterStudioWidget;
     std::unique_ptr<SurfaceMappingManager> surfaceMappingManager_;
     std::shared_ptr<WeatherWidget> weatherWidget;
     std::shared_ptr<GraphicsQualityWidget> graphicsQualityWidget;
@@ -662,6 +665,8 @@ public:
     ProceduralTextureLabState biomeTextLabState_;
     ProceduralBiomeTextRuntime biomeTextRuntime_;
     BrickTextRuntime brickTextRuntime_;
+    HumanCharacterStudioController humanCharacterController_;
+    bool humanCharacterStudioAutoShown_ = false;
     bool brickTextRuntimeConfigured_ = false;
     bool biomeTextLabStateReady_ = false;
     bool biomeTextLabLogged_ = false;
@@ -2949,6 +2954,10 @@ public:
                        kind == "footballstadium" ||
                        kind == "football_stadium") {
                 sceneManager_->requestGenerate(scene::kFootballStadiumType, {});
+            } else if (kind == "human-character" ||
+                       kind == "human_character" ||
+                       kind == "human" || kind == "character") {
+                sceneManager_->requestGenerate(scene::kHumanCharacterType, {});
             }
             std::cout << "[MyApp] headless scene generation requested: "
                       << kind << std::endl;
@@ -3279,6 +3288,9 @@ public:
         animationStudio_ = std::make_unique<AnimationStudioController>();
         animationStudio_->initialize(this);
         animationStudioWidget_ = std::make_shared<AnimationStudioWidget>(animationStudio_.get());
+        humanCharacterStudioWidget =
+            std::make_shared<HumanCharacterStudioWidget>(&humanCharacterController_);
+        humanCharacterStudioWidget->hide();
 
         // Radial menu (input-agnostic overlay, not a Widget subclass)
         radialMenu = std::make_shared<RadialMenu>();
@@ -3319,6 +3331,7 @@ public:
         widgetManager.addWidget(impostorWidget);
         widgetManager.addWidget(foliageWidget);
         widgetManager.addWidget(animationStudioWidget_);
+        widgetManager.addWidget(humanCharacterStudioWidget);
     }
 
     void setupInputAndCamera() {
@@ -3692,6 +3705,9 @@ public:
         } else if (std::getenv("VULKAN_FOOTBALL_STADIUM_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kFootballStadiumType, {});
             std::cout << "[MyApp::setup] Football Stadium scene selected\n";
+        } else if (std::getenv("VULKAN_HUMAN_CHARACTER_SCENE") != nullptr) {
+            sceneManager_->requestGenerate(scene::kHumanCharacterType, {});
+            std::cout << "[MyApp::setup] Human Character scene selected\n";
         } else if (std::getenv("VULKAN_SDF_MATERIALS_TEST") != nullptr ||
                    std::getenv("VULKAN_SDF_MATERIAL_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kSdfMaterialTestType, {});
@@ -3788,6 +3804,7 @@ public:
     bool activeSceneIsLab() const;
     bool activeSceneIsOpenWorld() const;
     bool activeSceneIsBrickText() const;
+    bool activeSceneIsHumanCharacter() const;
     bool activeSceneIsBiomeText() const;
     void syncCinematicSceneRuntime(float sceneTimeSeconds);
     bool applyOpenWorldTerrain(const OpenWorldTerrainSettings& terrainSettings);
@@ -4257,7 +4274,9 @@ public:
             r->setDynamicSdfSimulation(wallDestructionRenderActive_
                 ? &wallDestructionSimulation_ : nullptr);
             r->setDynamicSdfBodiesOverride(activeSceneIsBrickText()
-                ? &brickTextRuntime_.bodies() : nullptr);
+                ? &brickTextRuntime_.bodies()
+                : (activeSceneIsHumanCharacter()
+                    ? &humanCharacterController_.bodies() : nullptr));
             r->uploadDynamicSdf(static_cast<uint32_t>(getCurrentFrame()));
         }
 

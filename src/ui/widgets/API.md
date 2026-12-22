@@ -62,3 +62,6 @@ Registered as `Panels > Animation > Animation Studio`.
 
 ### `AnimationStudioUiHost` (`AnimationStudioUiHost.hpp`)
 Abstract UI-to-controller interface: project/clock/registry access, playback/preview controls, project save/load/new/validate/rebuild-from-recipe/portable export, command submission/immediate execution, deterministic frame seek, runtime undo/redo and status, recording mode, current-frame/range render, property value capture/keying, audio import, render start/cancel/encode-sequence, per-sequence MP4 render (`startRenderSequence`, `startRenderAllSequences`), effect preset creation (`addBulletAnimationSequence`, `addParticlePhysicsSequence`, `addWallDestructionSequence`), diagnostics/status/errors, FFmpeg availability and camera pose/view-projection queries. Implemented by `AnimationStudioController`.
+
+### `HumanCharacterStudioWidget` (`HumanCharacterStudioWidget.hpp`)
+- `explicit HumanCharacterStudioWidget(HumanCharacterStudioController* controller = nullptr)` — Human Character Studio panel (`WidgetCategory::World`) with Character Overview, Body Editor (per-region visibility/template info), Skeleton Editor, Pose Editor, Diagnostics and planned-milestone sections for Face/Eyes/Mouth/Hands/Feet/Skin/Hair/Muscle/Soft Tissue/Joints/Anatomy Explorer.

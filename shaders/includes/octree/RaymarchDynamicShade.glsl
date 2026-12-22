@@ -48,6 +48,45 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
         roughness = 0.85;
         specStrength = 0.04;
         envStrength = 0.04;
+    } else if (type == RM_DYN_CAPSULE || type == RM_DYN_ELLIPSOID) {
+        const uint style = body.meta.z;
+        if (style == RM_CHAR_STYLE_SKIN) {
+            // Subtle deterministic skin tone variation plus broad soft sheen;
+            // the geometric detail stays analytic SDF without extra octree data.
+            vec3 local = rmDynRotateInv(body.rot, hitPos - body.posType.xyz);
+            float tone = rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 37.0 + local.z * 19.0)),
+                int(floor(local.y * 41.0 + local.z * 23.0)),
+                body.meta.x ^ 0x51ed270bu));
+            albedo *= 0.94 + 0.12 * tone;
+            roughness = 0.62;
+            metallic = 0.0;
+            specStrength = 0.08;
+            envStrength = 0.05;
+        } else if (style == RM_CHAR_STYLE_SHIRT || style == RM_CHAR_STYLE_PANTS) {
+            vec3 local = rmDynRotateInv(body.rot, hitPos - body.posType.xyz);
+            float weave = rmDynUnitHash(rmDynHashCell(
+                int(floor(local.x * 191.0 + local.z * 97.0)),
+                int(floor(local.y * 173.0 + local.z * 89.0)),
+                body.meta.x ^ 0x9e3779b9u));
+            albedo *= 0.93 + 0.14 * weave;
+            roughness = 0.86;
+            specStrength = 0.025;
+            envStrength = 0.018;
+        } else if (style == RM_CHAR_STYLE_SHOES) {
+            roughness = 0.68;
+            specStrength = 0.08;
+            envStrength = 0.05;
+        } else if (style == RM_CHAR_STYLE_HAIR) {
+            roughness = 0.76;
+            specStrength = 0.055;
+            envStrength = 0.028;
+        } else if (style == RM_CHAR_STYLE_EYE) {
+            roughness = 0.22;
+            metallic = 0.05;
+            specStrength = 0.55;
+            envStrength = 0.22;
+        }
     } else if (type == RM_DYN_MORTAR_BLOCK) {
         // Damp lime mortar with coarse per-cell grain and a subtle surface
         // variation so the joints read as masonry rather than flat grey.

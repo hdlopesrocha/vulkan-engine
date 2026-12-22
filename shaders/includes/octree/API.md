@@ -342,3 +342,5 @@ Types/constants (GLSL std430 mirror of `src/render/passes/octree/DynamicSdfRecor
 
 ### HSV neutral check
 - `RaymarchShadeBody.glsl` applies brush HSV tints when `hsvColor != (0, 0.5, 0.5)` (hue/saturation/value differ from neutral), matching `SolidSurface.glsl`; hue-zero saturation/value tints (concrete, grass, white paint, metal) are no longer skipped.
+
+Dynamic SDF character extension (`RaymarchDynamicSdf.glsl`): `RM_DYN_CAPSULE = 8u` (tapered capsule/round cone via `rmDynSdRoundCone`), `RM_DYN_ELLIPSOID = 9u` (conservative ellipsoid distance `(length(local/r)-1)*min(r)`), and `RM_CHAR_STYLE_SKIN/SHIRT/PANTS/SHOES/HAIR/EYE = 0..5` stored in `DynamicSdfBody.meta.z` and consumed by `rmDynamicAlbedoAt` / `rmShadeDynamicHit`.

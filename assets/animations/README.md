@@ -15,12 +15,15 @@ its scene program reconstruct the scene.
 | `procedural_biomes.vkanim` | `assets/scenes/procedural-biome-text.vkscene` | `output/animations/procedural_biomes.mp4` |
 | `brick_wall_destruction.vkanim` | `assets/scenes/wall-destruction.vkscene` | `output/animations/brick_wall_destruction.mp4` |
 | `football_stadium_spring_flyby.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=football_stadium`) | `assets/scenes/football-stadium.vkscene` | `output/animations/football_stadium_spring_flyby.mp4` |
+| `football_stadium_night_flyby.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=football_stadium_night`) | `assets/scenes/football-stadium.vkscene` | `output/animations/football_stadium_night_flyby.mp4` |
+| `human_walk_4s.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=human_walk`; companion `human_walk_in_place_4s.vkanim`) | `assets/scenes/human-character.vkscene` | `output/animations/human_walk_4s.mp4` |
 
 Rendered MP4s and render manifests remain under `output/animations/`. The
 autotest modes (`brick_text`, `procedural_biomes`, `wall_destruction`,
-`football_stadium`) keep `VULKAN_ANIMATION_OUTPUT` as the render output
+`football_stadium`, `football_stadium_night`, `human_walk`) keep `VULKAN_ANIMATION_OUTPUT` as the render output
 directory (default `output/animations`) and save their `.vkanim` projects to
 this directory by default. Set `VULKAN_ANIMATION_PROJECT_OUTPUT=<dir>` to
 redirect saved projects (for example to a scratch log directory). The server
 and editor APIs still list and load legacy `output/animations/*.vkanim`
 projects as a fallback after this directory.
+

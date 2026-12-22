@@ -207,6 +207,69 @@ void AnimationPropertyRegistry::registerBuiltins() {
     add("effects.particles.substeps", "Simulation Substeps", "Effects",
         AnimationValueType::Int, InterpolationMode::Constant, true, 1.0f, 8.0f);
 
+    // ── Human Character Studio properties (stable semantic ids) ─────────
+    const char* characterCategory = "Character";
+    add("Character.Root.Position", "Root Position", characterCategory,
+        AnimationValueType::Vec3, InterpolationMode::Linear);
+    add("Character.Root.Rotation", "Root Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.Pelvis.Rotation", "Pelvis Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.Pelvis.VerticalOffset", "Pelvis Vertical Offset (m)",
+        characterCategory, AnimationValueType::Float,
+        InterpolationMode::Linear, true, -0.25f, 0.15f);
+    add("Character.Spine.Rotation", "Spine Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.Chest.Rotation", "Chest Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.Neck.Rotation", "Neck Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.Head.Rotation", "Head Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftHip.Rotation", "Left Hip Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftKnee.Rotation", "Left Knee Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftAnkle.Rotation", "Left Ankle Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.RightHip.Rotation", "Right Hip Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.RightKnee.Rotation", "Right Knee Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.RightAnkle.Rotation", "Right Ankle Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftShoulder.Rotation", "Left Shoulder Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftElbow.Rotation", "Left Elbow Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.LeftWrist.Rotation", "Left Wrist Rotation", characterCategory,
+        AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.RightShoulder.Rotation", "Right Shoulder Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.RightElbow.Rotation", "Right Elbow Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.RightWrist.Rotation", "Right Wrist Rotation",
+        characterCategory, AnimationValueType::Quat, InterpolationMode::Linear);
+    add("Character.Body.Breathing", "Breathing", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("Character.Face.Jaw.Open", "Jaw Open", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f,
+        true, "Reserved facial channel; jaw geometry is a later milestone.");
+    add("Character.Face.LeftEye.Blink", "Left Eye Blink", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f,
+        true, "Reserved eye channel; eyelid geometry is a later milestone.");
+    add("Character.Face.RightEye.Blink", "Right Eye Blink", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f,
+        true, "Reserved eye channel; eyelid geometry is a later milestone.");
+    add("Character.Muscles.BicepsLeft.Activation", "Left Biceps Activation",
+        characterCategory, AnimationValueType::Float, InterpolationMode::Linear,
+        true, 0.0f, 1.0f, false,
+        "Reserved muscular-system channel; muscle geometry is a later milestone.");
+    add("Character.Muscles.QuadricepsLeft.Activation",
+        "Left Quadriceps Activation", characterCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f,
+        false, "Reserved muscular-system channel; muscle geometry is a later milestone.");
+
     // ── SDF wall destruction (per-sequence physics/fracture controls) ───
     add("destruction.enabled", "Wall Destruction Enabled", "SDF Destruction",
         AnimationValueType::Bool, InterpolationMode::Constant);

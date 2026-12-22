@@ -1242,6 +1242,11 @@ bool AnimationStudioController::currentPropertyValue(const std::string& id, Anim
         out = AnimationValue::fromFloat(app_->sceneRenderer->getCloudSettings().exposure);
         return true;
     }
+    if (id.rfind("Character.", 0) == 0) {
+        if (app_->humanCharacterController_.currentPropertyValue(id, out))
+            return true;
+        return false;
+    }
     const std::vector<std::string> parts = splitId(id);
     if (parts.size() == 3 && parts[0] == "light") {
         int lightId = 0;
@@ -1807,6 +1812,7 @@ void AnimationStudioController::applyCameraValue(const std::unordered_map<std::s
 void AnimationStudioController::applyValues(const std::unordered_map<std::string, AnimationValue>& values) {
     if (!app_) return;
     applyAnimationEffects(values);
+    app_->humanCharacterController_.applyAnimationValues(values);
     // Weather selection changes first (they rewrite weather-driven blocks),
     // then explicit environment/light/camera tracks override the result.
     if (const auto it = values.find("environment.timeOfDay"); it != values.end() && app_->activeWeather_) {
@@ -1842,6 +1848,7 @@ void AnimationStudioController::applyValues(const std::unordered_map<std::string
         if (id.rfind("camera.", 0) == 0) continue;
         if (id.rfind("effects.", 0) == 0) continue;
         if (id.rfind("destruction.", 0) == 0) continue;
+        if (id.rfind("Character.", 0) == 0) continue;
         if (id == "environment.timeOfDay" || id == "environment.season" ||
             id == "environment.weatherPreset") continue;
         if (id == "sun.direction" || id == "light.default.direction") {

@@ -17,6 +17,7 @@
 #include "src/world/scenes/SceneCameraPose.hpp"
 #include "src/world/scenes/SceneInitialEnvironmentApplicator.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/characters/HumanWalkAnimation.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
 #include "src/core/io/DocumentJson.hpp"
 #include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
@@ -3592,6 +3593,12 @@ bool MyApp::activeSceneIsBrickText() const {
     return type != nullptr && type->id == scene::kBrickTextCinematicType;
 }
 
+bool MyApp::activeSceneIsHumanCharacter() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    return type != nullptr && type->id == scene::kHumanCharacterType;
+}
+
 bool MyApp::activeSceneIsBiomeText() const {
     if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
     const scene::SceneType* type = sceneManager_->activeType();
@@ -3618,6 +3625,22 @@ void MyApp::syncCinematicSceneRuntime(float sceneTimeSeconds) {
             sceneRenderer->vegetationRenderer->billboardScale =
                 cinematicSavedBillboardScale_;
             cinematicGrassScaleSaved_ = false;
+        }
+    }
+    if (activeSceneIsHumanCharacter()) {
+        const scene::SceneType* activeType =
+            sceneManager_ ? sceneManager_->activeType() : nullptr;
+        const SceneDocument* document =
+            activeType && activeType->document ? activeType->document.get()
+                                               : nullptr;
+        if (!humanCharacterController_.configured() ||
+            humanCharacterController_.configuredDocument() != document) {
+            humanCharacterController_.configure(document);
+        }
+        humanCharacterController_.update(sceneTimeSeconds);
+        if (!humanCharacterStudioAutoShown_ && humanCharacterStudioWidget) {
+            humanCharacterStudioAutoShown_ = true;
+            humanCharacterStudioWidget->show();
         }
     }
     if (activeSceneIsBrickText()) {
@@ -4897,6 +4920,12 @@ void MyApp::checkAnimationAutoTest() {
         else if (mode == "football_stadium" || mode == "football-stadium" ||
                  mode == "football_stadium_night" || mode == "football-stadium-night")
             wantedType = scene::kFootballStadiumType;
+        else if (mode == "human_walk" || mode == "human-walk" ||
+                 mode == "human_character_walk" ||
+                 mode == "human_character_walk_in_place" ||
+                 mode == "human_walk_in_place" ||
+                 mode == "human-walk-in-place")
+            wantedType = scene::kHumanCharacterType;
         if (wantedType) {
             animationAutoTestWallSceneRequested_ = true;
             const scene::SceneType* activeType =
@@ -4973,7 +5002,10 @@ void MyApp::startPendingAnimationAutoTest() {
         (mode == "wall_destruction" || mode == "brick_text" ||
          mode == "procedural_biomes" || mode == "football_stadium" ||
          mode == "football-stadium" || mode == "football_stadium_night" ||
-         mode == "football-stadium-night")
+         mode == "football-stadium-night" || mode == "human_walk" ||
+         mode == "human-walk" || mode == "human_character_walk" ||
+         mode == "human_walk_in_place" || mode == "human-walk-in-place" ||
+         mode == "human_character_walk_in_place")
             ? SettingsDocument::loadActive().animationOutputDirectory()
             : "animation_autotest");
     if (mode == "encode") {
@@ -5184,6 +5216,78 @@ void MyApp::startPendingAnimationAutoTest() {
         }
     };
 
+    if (mode == "human_walk" || mode == "human-walk" ||
+        mode == "human_character_walk" || mode == "human_walk_in_place" ||
+        mode == "human-walk-in-place" ||
+        mode == "human_character_walk_in_place") {
+        const bool inPlace =
+            mode == "human_walk_in_place" ||
+            mode == "human-walk-in-place" ||
+            mode == "human_character_walk_in_place";
+        const uint32_t walkW = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1280)));
+        const uint32_t walkH = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 720)));
+        RenderSettings rs = makeCinematicRenderSettings(
+            inPlace ? "human_walk_in_place_4s.mp4" : "human_walk_4s.mp4",
+            outDir, walkW, walkH);
+        applyPreviewOverride(rs);
+        const std::string scenePath =
+            SettingsDocument::loadActive().documentPath(
+                SettingsDocumentKind::Scene, "human-character.vkscene");
+        animationStudio_->project() = HumanWalkAnimation::buildProject(
+            scenePath, CharacterGaitParameters{}, inPlace, rs);
+        AnimationProject& project = animationStudio_->project();
+        if (project.sequences.empty()) {
+            std::cout << "[AnimationStudioTest] human walk project build failed\n";
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        project.activeSequenceIndex = 0;
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        std::string projectPath;
+        if (!saveAnimationAutoTestProject(
+                project,
+                inPlace ? "human_walk_in_place_4s.vkanim"
+                        : "human_walk_4s.vkanim",
+                &projectPath, &saveErr)) {
+            std::cout << "[AnimationStudioTest] human walk save failed: "
+                      << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::cout << "[AnimationStudioTest] saved recipe project: "
+                  << projectPath << " frames=" << HumanWalkAnimation::kFrameCount
+                  << " fps=" << HumanWalkAnimation::kFrameRate
+                  << " duration=" << HumanWalkAnimation::kDurationSeconds
+                  << std::endl;
+        if (!inPlace && std::getenv("VULKAN_HUMAN_WALK_WRITE_IN_PLACE")) {
+            AnimationProject inPlaceProject = HumanWalkAnimation::buildProject(
+                scenePath, CharacterGaitParameters{}, true, rs);
+            if (!inPlaceProject.sequences.empty()) {
+                std::string inPlacePath;
+                std::string inPlaceError;
+                saveAnimationAutoTestProject(inPlaceProject,
+                                             "human_walk_in_place_4s.vkanim",
+                                             &inPlacePath, &inPlaceError);
+            }
+        }
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] human walk startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
     if (mode == "brick_text") {
         AnimationProject& project = animationStudio_->project();
         project = AnimationProject{};

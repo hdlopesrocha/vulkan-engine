@@ -98,3 +98,5 @@ benchmark in-app for a selectable octree depth (1–3) and displays a measured
 table (compressed bytes, ratio, templates, instances, symbol reuse, max/RMS
 error, displacement, GPU cost estimate, CPU ms) for Recursive, Symbol, Fourier,
 Wavelet, LowRank and Hybrid.
+
+| `HumanCharacterStudioWidget.hpp/.cpp` | Human Character Studio editor panel (WidgetCategory::World): Character Overview, Body Editor region visibility/template details, Skeleton Editor bone/joint hierarchy, Pose Editor neutral reset, Diagnostics counters; planned sections for face/eyes/mouth/hands/feet/skin/hair/muscle/soft tissue document future milestones. |
