@@ -50,6 +50,12 @@ struct MusicWidget::Impl {
     bool engineReady = false;
     bool soundReady = false;
     ma_uint64 lastAnalysisCursor_ = 0;
+    // Active one-shot thunder sounds, cleaned up as they finish.
+    struct OneShot {
+        ma_sound sound{};
+        bool ready = false;
+    };
+    std::vector<OneShot> oneShots;
 };
 
 MusicWidget::MusicWidget()
@@ -78,10 +84,49 @@ MusicWidget::~MusicWidget() {
         decodeFuture_.get();
     }
     unloadSound();
+    for (auto& shot : impl_->oneShots) {
+        if (shot.ready) ma_sound_uninit(&shot.sound);
+    }
+    impl_->oneShots.clear();
     if (impl_->engineReady) {
         ma_engine_uninit(&impl_->engine);
         impl_->engineReady = false;
     }
+}
+
+bool MusicWidget::playOneShot(const std::string& path, float volume, float pitch) {
+    if (path.empty() || volume <= 0.001f) return false;
+    if (!initAudio()) return false;
+    // Clean finished one-shots first to keep the list bounded.
+    auto& shots = impl_->oneShots;
+    for (size_t i = 0; i < shots.size();) {
+        bool finished = !shots[i].ready;
+        if (!finished && ma_sound_at_end(&shots[i].sound) != MA_FALSE)
+            finished = true;
+        if (finished) {
+            if (shots[i].ready) ma_sound_uninit(&shots[i].sound);
+            shots[i] = shots.back();
+            shots.pop_back();
+        } else {
+            ++i;
+        }
+    }
+    if (shots.size() >= 8) return false;
+    Impl::OneShot shot;
+    if (ma_sound_init_from_file(&impl_->engine, path.c_str(),
+                                MA_SOUND_FLAG_NO_SPATIALIZATION,
+                                nullptr, nullptr, &shot.sound) != MA_SUCCESS) {
+        return false;
+    }
+    shot.ready = true;
+    ma_sound_set_volume(&shot.sound, std::clamp(volume, 0.0f, 1.0f));
+    ma_sound_set_pitch(&shot.sound, std::clamp(pitch, 0.5f, 2.0f));
+    if (ma_sound_start(&shot.sound) != MA_SUCCESS) {
+        ma_sound_uninit(&shot.sound);
+        return false;
+    }
+    shots.push_back(shot);
+    return true;
 }
 
 bool MusicWidget::musicPlaying() const {

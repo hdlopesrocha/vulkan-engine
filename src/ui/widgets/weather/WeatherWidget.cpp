@@ -36,6 +36,7 @@ const char* WeatherWidget::pageName(WeatherPage page) {
         case WeatherPage::Atmosphere:     return "Atmosphere & Fog";
         case WeatherPage::AtmosphericSdf: return "Atmospheric SDF";
         case WeatherPage::Dust:           return "Dust";
+        case WeatherPage::Precipitation:  return "Precipitation & Thunderstorm";
         case WeatherPage::Water:          return "Water";
         case WeatherPage::Wind:           return "Wind";
         case WeatherPage::WindTrails:     return "Wind Trails";
@@ -132,6 +133,7 @@ void WeatherWidget::render() {
         case WeatherPage::Atmosphere:     weather_ui::drawAtmosphereTab(ctx); break;
         case WeatherPage::AtmosphericSdf: weather_ui::drawAtmosphericSdfTab(ctx); break;
         case WeatherPage::Dust:           weather_ui::drawDustTab(ctx); break;
+        case WeatherPage::Precipitation:  weather_ui::drawPrecipitationTab(ctx); break;
         case WeatherPage::Water:          weather_ui::drawWaterTab(ctx); break;
         case WeatherPage::Wind:           weather_ui::drawWindTab(ctx); break;
         case WeatherPage::WindTrails:     weather_ui::drawWindParticlesTab(ctx); break;

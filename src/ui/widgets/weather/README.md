@@ -2,7 +2,7 @@
 
 The single Weather editor window and all weather-specific tab content. The
 window shell only builds the tab bar; `WeatherTabs.*` owns the Weather, Season,
-Snow and Dust layouts and wraps the twelve shared panels in
+Snow, Dust and Precipitation layouts and wraps the shared panels in
 [`components/`](components/README.md) for the remaining tabs.
 
 **API reference:** [API.md](API.md)
@@ -25,6 +25,7 @@ Snow and Dust layouts and wraps the twelve shared panels in
 | Climate | `weather_ui::drawClimateTab` — installed `.vkweather` profile selector and metadata/phase/date/time/temperature/humidity/wind/precipitation/cloud/visibility/daylight/sunrise/sunset/time-remaining/event/aurora readouts; **Day Duration** (default 24 min/day, scene-owned, independent of simulation speed), Pause/Resume/Reset, date/time setters, Auto Advance/Automatic Weather/Automatic Day/Night, manual weather preset/aurora overrides, Return to Automatic Weather, `.vkweather` import/export under new IDs/paths (refuses built-in overwrite). |
 | Season | `weather_ui::drawSeasonTab` — editable base palette for the active season. |
 | Snow | `weather_ui::drawSnowTab` — dynamic snow temperature/lapse, melt/freeze, slope, SDF height, organic noise, colour/roughness and an altitude preview. |
+| Precipitation | `weather_ui::drawPrecipitationTab` — condition selector (8 conditions), automatic/manual control, rain density/velocity/drop size, wind/turbulence, cloud coverage/darkness/visibility, lightning frequency/intensity/duration/bolt width, thunder volume/audio enable, surface-water enable + accumulation/evaporation/retention/runoff/flow resistance/drainage/puddle/ripple/wetness/grid controls. |
 | Dust | `weather_ui::drawDustTab` — procedural post-process dust volume (no particles): enable, density/coverage/brightness/colour, base height and layer thickness, 3D noise scale, FBM octaves, turbulence, animated domain warp, speed/wind response, raymarch steps and max distance; edits the active season's `dust` palette block. |
 | Lights | `LightWidget::renderContent()` — active scene's light collection: create/delete/duplicate/rename, enable/disable and type-specific directional/point properties. |
 | Sky | `SkyWidget::renderContent()` — day gradient only (mode, horizon/zenith, warmth, exponent, sun flare). |
@@ -89,3 +90,7 @@ look as a new `.vkweather` ID/path. Built-in library files are never overwritten
 implicitly. Existing Weather/Season/Snow/Dust/Lights/Sky/Night/Stars/Moon/
 Aurora/Clouds/Atmosphere/Atmospheric SDF/Water/Wind/Wind Trails pages are
 preserved; manual tab edits never write back to the `.vkweather` library.
+
+## Precipitation & Thunderstorm section
+
+`WeatherPage::Precipitation` (`Precipitation & Thunderstorm`) is drawn by `weather_ui::drawPrecipitationTab()` in `WeatherTabs.cpp`. It exposes the eight precipitation conditions, automatic/manual weather control, intensity override, rain density/velocity/drop size, wind direction/strength/turbulence, cloud coverage/darkness/visibility, lightning frequency/intensity/duration/bolt width, thunder volume/audio enable, surface-water enable, accumulation/evaporation/retention/runoff/flow resistance/drainage, puddle threshold/sensitivity, ripple intensity, wetness response/drying, max depth and grid/pool size. Controls write the live `PrecipitationSettings`/`SurfaceWaterSettings` blocks directly.

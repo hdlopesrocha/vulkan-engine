@@ -11,6 +11,7 @@ void drawClimateTab(Context& ctx);
 void drawSeasonTab(Context& ctx);
 void drawSnowTab(Context& ctx);
 void drawDustTab(Context& ctx);
+void drawPrecipitationTab(Context& ctx);
 
 // Thin tab wrappers around the shared panels.
 void drawLightTab(Context& ctx);

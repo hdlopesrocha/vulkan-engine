@@ -32,9 +32,14 @@ public:
     void render() override;
 
     // Per-frame maintenance that must run even when the widget window is
-    // hidden (decode completion + analysis). Same UI thread as render();
-    // cheap and idempotent, safe to call every frame.
+    // hidden (decode completion + analysis + one-shot cleanup). Same UI
+    // thread as render(); cheap and idempotent, safe to call every frame.
     void tick();
+
+    // Fire-and-forget one-shot (used for distance-delayed thunder). Lazily
+    // initialises the existing miniaudio engine; returns false and stays
+    // silent when no audio device/file is available.
+    bool playOneShot(const std::string& path, float volume, float pitch = 1.0f);
 
     // Compact features for the renderer (valid flag tells whether real
     // analysis data is present yet).

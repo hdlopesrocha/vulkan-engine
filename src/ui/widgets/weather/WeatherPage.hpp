@@ -17,6 +17,7 @@ enum class WeatherPage {
     Atmosphere,
     AtmosphericSdf,
     Dust,
+    Precipitation,
     Water,
     Wind,
     WindTrails,

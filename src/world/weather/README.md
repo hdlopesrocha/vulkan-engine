@@ -29,6 +29,10 @@ the active scene through the live mirror.
 | `WeatherTimeOfDay.hpp/.cpp` | `TimeOfDay` enum, `kTimeOfDayNames`/`kTimeOfDayCount` and `applyTimeOfDay()`, the diurnal sun/sky/star/temperature profile. |
 | `WeatherState.hpp/.cpp` | The `State` POD (day sky, nested `night`/`stars`/`moon`/`aurora` blocks, clouds, fog, water, wind, foliage, `snow`, `dust`) and `lerpState()`. |
 | `SnowSettings.hpp/.cpp` | Dynamic ground-snow block: temperature/lapse, melt/freeze, slope, organic noise, SDF height, colour and roughness; `lerpSnow()`. |
+| `PrecipitationKind.hpp/.cpp` | Eight-value precipitation condition selector (No rain..Severe thunderstorm), display names and case-insensitive parser; legacy `Preset` stays unchanged. |
+| `PrecipitationSettings.hpp/.cpp` | Live precipitation/thunderstorm parameter block, per-condition baselines, clamping, smooth interpolation and exponential approach; includes thunder audio enable/volume. |
+| `SurfaceWaterSettings.hpp/.cpp` | Live sparse surface-water simulation/shading tuning block (accumulation/evaporation/drainage/retention/runoff/flow resistance, puddle/ripple/wetness response, grid/pool shape) and clamping/approach. |
+| `LightningRuntime.hpp` | Deterministic strike record, bounded delayed thunder-event queue (`distance/343` delay) and RNG/counter state owned live by `WeatherSystem`. |
 | `DustSettings.hpp/.cpp` | Procedural ground flying-dust block: master enable, extinction density, coverage, layer height/base altitude, 3D noise scale/octaves/turbulence/domain warp, wind response/speed, raymarch steps/max distance, brightness and albedo colour; `lerpDust()`. |
 | `SkySettings.hpp` | Sky dome authoring block: day gradient plus the nested `NightSettings night`, `StarSettings stars`, `MoonSettings moon` and `AuroraSettings aurora` blocks. Read by the sky renderer and the Sky/Night/Stars/Moon/Aurora tabs. |
 | `NightSettings.hpp/.cpp` | Night gradient (horizon/zenith colour and intensity) the shader fades into as the sun sets; `lerpNight()`. |
@@ -49,7 +53,7 @@ the active scene through the live mirror.
 | `AtmosphericSdfSettings.hpp/.cpp` | Atmospheric SDF weather-mode block: master `enabled`, infinite/distance-fade repetition, `sdfType` (BrushEntry ids 0..12), shape scale/rotation/rotation speed, brush primitive parameters (capsule, torus, tapered cylinder/capsule, prism), configurable positioning (`positionMode`: 0 Fibonacci golden-ratio sequence, 1 procedural blue-noise IGN, 2 Perlin FBM with a fixed domain phase and 5× full-range fBm normalization; `jitter` 0..0.25 cell-unit offset amplitude for all modes, `seed` per-mode sequence/noise offset, `fbmFrequency` 0.01..8 cell-space frequency, `fbmOctaves` 1..8), optional motion toggles (`windDrivenPositions` default off: cell centers blend toward the shared `windSVF` wind direction inside the jitter envelope; `organicRotation` default off: per-cell noise-driven 3D tumbling replaces the uniform world-Y spin), repetition mask (`maskMode` Disabled/Perlin/RidgedPerlin; `maskFrequency` 0.25 cells^-1, `maskOctaves` 4, `maskThreshold` 0.45, `maskMinScale` 0.35; cells below threshold are skipped and surviving cells scale from the edge multiplier up to 1.0), surface shading (`surfaceMode` Solid/Water, `brushIndex` 0..255 scene brush/material index; solid samples the material/brush texture arrays, water selects the water palette layer when present), spacing and distance range (`fadeStart`, `fadeEnd`, `maxDistance`, `steps`), appearance (`opacity`, `emission`, `roughness`, `color`) and the conservative `boundRadius()` used for raymarch pruning. |
 | `WindSettings.hpp` | Shared ambient wind block: `enabled` master plus fBm velocity field terms and per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather; a false master also zeroes the shared WindField UBO. |
 | `src/world/weather/detail/WeatherSerialize.hpp` | Internal binary helpers for the scene weather block (POD value/block read-write with a byte-size guard). Not part of the public API. |
-| `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene legacy selection state, capture/write of the live settings, transitions, live snow and dust blocks, moon orbit plus the optional `.vkweather` climate profile, scene-owned `WeatherSimulation` clock/day duration/speed/seed, deterministic weather/aurora state, precipitation/lightning snapshot and versioned scene-bundle save/load (format 6; legacy 5 readable). `rebindTargets()` switches live blocks/light collection on scene activation without resetting authored palettes or simulation state. |
+| `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene legacy selection state, capture/write of the live settings, transitions, live snow and dust blocks, moon orbit plus the optional `.vkweather` climate profile, scene-owned `WeatherSimulation` clock/day duration/speed/seed, deterministic weather/aurora state, precipitation/lightning snapshot and versioned scene-bundle save/load (format 7; legacy 5/6 readable). Owns and smooths the live `PrecipitationSettings`, `SurfaceWaterSettings` and `LightningRuntime` blocks (`setPrecipitationKind`, `setAutomaticPrecipitation`, `setPrecipitationIntensityOverride`, `updateWeatherEffects`, `popThunderEvent`) and headless overrides for precipitation/lightning/surface-water tuning. `rebindTargets()` switches live blocks/light collection on scene activation without resetting authored palettes or simulation state. |
 | `SolarPosition.hpp`, `SolarCalculator.hpp/.cpp` | Continuous astronomical solar calculator: day-of-year, declination, equation of time, hour angle, elevation/azimuth, refraction, sunrise/sunset, civil/nautical/astronomical twilight, polar day/night, darkness factor, time remaining and artistic daylight override. |
 | `WeatherClimateSnapshot.hpp` | Derived climate/meteorology/astronomy/aurora snapshot plus computed `weather::State` look and precipitation/lightning intensities consumed by `WeatherSystem`, UI and the GPU post overlay. |
 | `WeatherSimulation.hpp/.cpp` | Deterministic per-scene simulation clock (`dayDurationMinutes` default 24, independent speed, seed, civil date/time, pause/auto/manual overrides), monthly/daily interpolation, phase palette blending, seeded weather/special-event scheduler and climate-aware aurora episode scheduler. `evaluate()` builds the climate baseline (astronomy + monthly/daily meteorology + palette) first and calls `weather::applyPreset(preset, state, 0)` once at the end so the preset's sun dimming/cloud multiplier/fog scale/water tint/wind scale reach the renderer; `windAmplitude` treats the monthly wind value directly as m/s clamped to 30 (not ×2.5), with the preset `windScale` applied once by `applyPreset`; `snap.cloudCoverage` reflects the final low-coverage after preset modulation; computed moon `azimuthDeg`/`elevationDeg`/`orbitPhaseDeg` (with `autoOrbit=false`) are written to `state.moon`; `snow.freezeTempC` is clamped below `meltTempC` after the preset is applied. |
@@ -111,7 +115,7 @@ profile reference/document, simulation clock/day duration/speed/seed, phase,
 preset, time of day, palettes, snow, dust and transition state. The complete
 authored state is written into V9 `.scene` bundles by `WeatherSystem::save()`
 and restored by `load()`; borrowed renderer targets are not serialized. The
-weather-system block is format version 6 (version 2 added the aurora block,
+weather-system block is format version 7 (version 7 appends the precipitation/thunderstorm/surface-water/lightning blocks; version 2 added the aurora block,
 version 3 added the dust block, version 4 added `AuroraSettings::type`,
 version 5 extends the moon block with Moon Illusion/refraction/halo/Moonlight
 fields, and version 6 adds the climate profile reference/document, day
@@ -125,7 +129,7 @@ wind-driven positions and organic rotation toggles, version 6 added the
 atmospheric-SDF surface mode and brush index, version 7 added the repetition
 mask settings, version 8 added `AuroraSettings::type` to the aurora blocks,
 and version 9 appends the climate profile/simulation state through the nested
-WeatherSystem format 6). Environment versions 1--8 decode with
+WeatherSystem format 7). Environment versions 1--8 decode with
 prefix-compatible blocks and receive the default Mediterranean profile and
 24-minute day; `LocalScene` bundles V1--V9 load, with V9 writing the new
 climate state.
@@ -348,7 +352,7 @@ suitability/activity/visibility into a `WeatherClimateSnapshot`, and writes its
 can be toggled independently; manual preset/aurora overrides and pause keep the
 manual weather tabs usable. `dayDurationMinutes` defaults to 24.0 (range 1..1440)
 and is independent of `simulationSpeed`; changing either never resets the clock
-or condition. `WeatherSystem::save()/load()` version 6 persists the profile,
+or condition. `WeatherSystem::save()/load()` version 7 persists the profile, precipitation/thunderstorm/surface-water/lightning live state,
 configuration and simulation state; legacy version 5 loads with Mediterranean /
 24-minute defaults. `SceneEnvironment` save format is 9; `LocalScene` bundle
 header is V9 while V1--V8 continue loading.

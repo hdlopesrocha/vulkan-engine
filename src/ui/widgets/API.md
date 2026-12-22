@@ -71,3 +71,7 @@ Abstract UI-to-controller interface: project/clock/registry access, playback/pre
 
 ### `HumanCharacterStudioWidget` (`HumanCharacterStudioWidget.hpp`)
 - `explicit HumanCharacterStudioWidget(HumanCharacterStudioController* controller = nullptr)` — Human Character Studio panel (`WidgetCategory::World`) with Character Overview, Body Editor (per-region visibility/template info), Skeleton Editor, Pose Editor, Diagnostics and planned-milestone sections for Face/Eyes/Mouth/Hands/Feet/Skin/Hair/Muscle/Soft Tissue/Joints/Anatomy Explorer.
+
+## MusicWidget::playOneShot
+
+`bool playOneShot(const std::string& path, float volume, float pitch = 1.0f)` — fire-and-forget one-shot on the existing miniaudio engine for distance-delayed thunder; safe/no-op when audio is unavailable.

@@ -65,3 +65,5 @@ operation to save a new `.vkweather` under a new ID and path (the UI refuses to
 overwrite a built-in library filename). Imported/exported documents are
 validated with the same rules as built-ins. To add a library profile, drop a
 new validated `.vkweather` file here; no C++ registration is required.
+
+Runtime audio assets: `thunder.wav` is a short procedural low-frequency thunder one-shot played by `MusicWidget::playOneShot()` for distance-delayed lightning events (skipped in deterministic offline renders).

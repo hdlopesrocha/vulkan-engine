@@ -110,6 +110,70 @@ void copyAstronomyLook(const State& from, State& to) {
     to.aurora = from.aurora;
 }
 
+
+PrecipitationKind presetPrecipitationKind(Preset preset) {
+    switch (preset) {
+        case Preset::Rain: return PrecipitationKind::ModerateRain;
+        case Preset::Storm: return PrecipitationKind::Thunderstorm;
+        case Preset::Snow: return PrecipitationKind::NoRain;
+        case Preset::Clear:
+        case Preset::PartlyCloudy:
+        case Preset::Overcast:
+        case Preset::Fog:
+        default: return PrecipitationKind::NoRain;
+    }
+}
+
+// Copies the condition-driven control fields (everything except the smoothed
+// rain intensity) from a target into the live precipitation block.
+void copyPrecipitationControls(const PrecipitationSettings& src,
+                               PrecipitationSettings& dst) {
+    dst.enabled = src.enabled;
+    dst.kind = src.kind;
+    dst.automatic = src.automatic;
+    dst.particleDensity = src.particleDensity;
+    dst.rainVelocity = src.rainVelocity;
+    dst.dropSize = src.dropSize;
+    dst.windDirectionDeg = src.windDirectionDeg;
+    dst.windStrength = src.windStrength;
+    dst.windTurbulence = src.windTurbulence;
+    dst.cloudCoverage = src.cloudCoverage;
+    dst.cloudDarkness = src.cloudDarkness;
+    dst.lightningFrequency = src.lightningFrequency;
+    dst.lightningIntensity = src.lightningIntensity;
+    dst.lightningDuration = src.lightningDuration;
+    dst.boltWidth = src.boltWidth;
+    dst.thunderVolume = src.thunderVolume;
+    dst.visibilityScale = src.visibilityScale;
+    dst.manualIntensity = src.manualIntensity;
+}
+
+// User-tunable fields preserved when a condition/preset changes the baseline.
+void preservePrecipitationTunables(const PrecipitationSettings& current,
+                                   PrecipitationSettings& target) {
+    target.enabled = current.enabled;
+    target.dropSize = current.dropSize;
+    target.windDirectionDeg = current.windDirectionDeg;
+    target.thunderVolume = current.thunderVolume;
+    target.lightningDuration = current.lightningDuration;
+    target.boltWidth = current.boltWidth;
+    target.manualIntensity = current.manualIntensity;
+    if (current.manualIntensity >= 0.0f) {
+        target.rainIntensity = std::clamp(current.manualIntensity, 0.0f, 4.0f);
+    }
+}
+
+uint64_t nextSplitMix64(uint64_t& state) {
+    uint64_t z = (state += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30u)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27u)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31u);
+}
+
+float unitFromBits(uint64_t v) {
+    return static_cast<float>((v >> 40u) & 0x00ffffffull) / 16777216.0f;
+}
+
 } // namespace
 
 WeatherSystem::WeatherSystem(Targets targets) { configure(std::move(targets)); }
@@ -147,6 +211,16 @@ void WeatherSystem::initializePalettes() {
                                   water.reflectionStrength});
         }
     }
+    // New thunderstorm/surface-water live blocks start in their safe dry
+    // defaults on a fresh scene; existing scenes behave exactly as before.
+    precipitation_ = defaultPrecipitationSettings(PrecipitationKind::NoRain);
+    precipitation_.automatic = true;
+    precipitationTarget_ = precipitation_;
+    surfaceWater_ = SurfaceWaterSettings{};
+    clampSurfaceWaterSettings(surfaceWater_);
+    lightning_ = LightningRuntime{};
+    effectClock_ = 0.0f;
+    lightningTimer_ = 0.0f;
 }
 
 void WeatherSystem::rebindTargets(Targets targets) {
@@ -446,6 +520,7 @@ void WeatherSystem::setSeasonScroll(float value) {
 void WeatherSystem::setPreset(Preset value) {
     if (value == Preset::Count || preset_ == value) return;
     preset_ = value;
+    syncPresetPrecipitationTarget();
     if (weatherProfileLoaded_) {
         simulation_.setManualPreset(value);
         climateSnapshotValid_ = false;
@@ -633,6 +708,79 @@ void WeatherSystem::applyEnvOverrides() {
     if (const char* v = std::getenv("VULKAN_DUST_DENSITY"))
         dust_.density = std::max(0.0f, static_cast<float>(std::atof(v)));
 
+    // ── Thunderstorm / GPU rain / surface water headless overrides ───────
+    if (const char* v = std::getenv("VULKAN_PRECIP")) {
+        const int kind = precipitationKindFromString(v);
+        if (kind >= 0)
+            setPrecipitationKind(static_cast<PrecipitationKind>(kind), true);
+    }
+    if (const char* v = std::getenv("VULKAN_RAIN"))
+        setPrecipitationIntensityOverride(static_cast<float>(std::atof(v)));
+    if (const char* v = std::getenv("VULKAN_RAIN_DENSITY"))
+        precipitation_.particleDensity = std::clamp(
+            static_cast<float>(std::atof(v)), 0.0f, 1.5f);
+    if (const char* v = std::getenv("VULKAN_RAIN_VELOCITY"))
+        precipitation_.rainVelocity = std::clamp(
+            static_cast<float>(std::atof(v)), 0.5f, 30.0f);
+    if (const char* v = std::getenv("VULKAN_LIGHTNING_FREQ")) {
+        precipitation_.lightningFrequency = std::clamp(
+            static_cast<float>(std::atof(v)), 0.0f, 5.0f);
+        precipitationTarget_.lightningFrequency = precipitation_.lightningFrequency;
+        lightningTimer_ = 0.0f;
+    }
+    if (const char* v = std::getenv("VULKAN_LIGHTNING_INTENSITY")) {
+        precipitation_.lightningIntensity = std::clamp(
+            static_cast<float>(std::atof(v)), 0.0f, 4.0f);
+        precipitationTarget_.lightningIntensity = precipitation_.lightningIntensity;
+    }
+    if (const char* v = std::getenv("VULKAN_LIGHTNING_DURATION")) {
+        precipitation_.lightningDuration = std::clamp(
+            static_cast<float>(std::atof(v)), 0.03f, 2.0f);
+        precipitationTarget_.lightningDuration = precipitation_.lightningDuration;
+    }
+    if (const char* v = std::getenv("VULKAN_LIGHTNING_AZIMUTH"))
+        lightningAzimuthOverrideDeg_ = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_LIGHTNING_ELEVATION"))
+        lightningElevationOverrideDeg_ = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_BOLT_WIDTH")) {
+        precipitation_.boltWidth = std::clamp(
+            static_cast<float>(std::atof(v)), 0.2f, 4.0f);
+        precipitationTarget_.boltWidth = precipitation_.boltWidth;
+    }
+    if (const char* v = std::getenv("VULKAN_THUNDER_VOLUME")) {
+        precipitation_.thunderVolume = std::clamp(
+            static_cast<float>(std::atof(v)), 0.0f, 1.0f);
+        precipitationTarget_.thunderVolume = precipitation_.thunderVolume;
+    }
+    if (const char* v = std::getenv("VULKAN_PRECIP_WIND_DIR"))
+        precipitation_.windDirectionDeg = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_PRECIP_WIND_TURB"))
+        precipitation_.windTurbulence = std::clamp(
+            static_cast<float>(std::atof(v)), 0.0f, 1.5f);
+    if (const char* v = std::getenv("VULKAN_SURFACE_WATER"))
+        surfaceWater_.enabled = v[0] != '0';
+    if (const char* v = std::getenv("VULKAN_WATER_ACCUM"))
+        surfaceWater_.accumulationRate = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_WATER_EVAP"))
+        surfaceWater_.evaporationRate = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_WATER_RETENTION"))
+        surfaceWater_.retention = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_WATER_RUNOFF"))
+        surfaceWater_.runoff = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_WATER_DRAINAGE"))
+        surfaceWater_.drainageRate = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_WATER_PUDDLE"))
+        surfaceWater_.puddleThreshold = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_WATER_RIPPLE"))
+        surfaceWater_.rippleIntensity = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_WATER_WETNESS"))
+        surfaceWater_.wetnessResponse = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_WATER_CELL"))
+        surfaceWater_.cellSize = static_cast<float>(std::atof(v));
+    clampSurfaceWaterSettings(surfaceWater_);
+    clampPrecipitationSettings(precipitation_);
+    clampPrecipitationSettings(precipitationTarget_);
+
     const AuroraSettings* aurora = targets_.sky ? &targets_.sky->aurora : nullptr;
     std::cout << "[Weather] season=" << kSeasonNames[static_cast<int>(season_)]
               << " scroll=" << seasonScroll_
@@ -652,6 +800,12 @@ void WeatherSystem::applyEnvOverrides() {
                       : kAuroraTypeNames[0])
               << " dust=" << (dust_.enabled ? 1 : 0)
               << " dustDensity=" << dust_.density
+              << " precip=" << kPrecipitationKindNames[
+                     std::clamp(static_cast<int>(precipitation_.kind), 0,
+                                kPrecipitationKindCount - 1)]
+              << " rain=" << precipitation_.rainIntensity
+              << " lightning=" << precipitation_.lightningFrequency
+              << " surfaceWater=" << (surfaceWater_.enabled ? 1 : 0)
               << std::endl;
 }
 
@@ -698,6 +852,7 @@ bool WeatherSystem::applyClimateToTargets(bool explicitApply) {
     transitionT_ = 1.0f;
     climateSnapshot_ = simulation_.evaluate(weatherDocument_);
     climateSnapshotValid_ = true;
+    syncClimatePrecipitationTarget();
     return true;
 }
 
@@ -752,6 +907,7 @@ void WeatherSystem::clearWeatherProfile() {
     weatherDocument_ = WeatherDocument{};
     simulation_.invalidateProfile();
     climateSnapshotValid_ = false;
+    syncPresetPrecipitationTarget();
 }
 
 void WeatherSystem::setDayDurationMinutes(float minutes) {
@@ -889,6 +1045,7 @@ void WeatherSystem::apply() {
         applyClimateToTargets(true);
         return;
     }
+    syncPresetPrecipitationTarget();
     if (transitionSeconds_ <= 0.001f) {
         applyImmediately();
         return;
@@ -904,6 +1061,7 @@ void WeatherSystem::applyImmediately() {
         if (enabled_) applyClimateToTargets(true);
         return;
     }
+    syncPresetPrecipitationTarget();
     to_ = computeTarget();
     from_ = to_;
     transitioning_ = false;
@@ -912,6 +1070,7 @@ void WeatherSystem::applyImmediately() {
 }
 
 void WeatherSystem::update(float deltaTime) {
+    updateWeatherEffects(deltaTime);
     if (!enabled_) return;
     if (weatherProfileLoaded_) {
         simulation_.advance(deltaTime, weatherDocument_);
@@ -964,6 +1123,249 @@ void WeatherSystem::resetSeason(Season value) {
     if (value == season_ && enabled_) applyImmediately();
 }
 
+void WeatherSystem::setPrecipitationKind(PrecipitationKind kind, bool manual) {
+    if (static_cast<int>(kind) < 0 ||
+        static_cast<int>(kind) >= kPrecipitationKindCount) {
+        kind = PrecipitationKind::NoRain;
+    }
+    PrecipitationSettings target = defaultPrecipitationSettings(kind);
+    preservePrecipitationTunables(precipitation_, target);
+    target.enabled = precipitation_.enabled;
+    target.automatic = !manual;
+    precipitationTarget_ = target;
+    precipitation_.kind = kind;
+    precipitation_.automatic = target.automatic;
+    copyPrecipitationControls(precipitationTarget_, precipitation_);
+    // Preserve the current smoothed intensity; updateWeatherEffects() moves
+    // it toward the new condition's target.
+    precipitation_.rainIntensity = std::clamp(precipitation_.rainIntensity,
+                                              0.0f, 4.0f);
+    if (precipitation_.manualIntensity >= 0.0f)
+        precipitationTarget_.rainIntensity = std::clamp(precipitation_.manualIntensity,
+                                                        0.0f, 4.0f);
+    if (precipitation_.lightningFrequency > 0.0f) lightningTimer_ = 0.0f;
+}
+
+void WeatherSystem::setAutomaticPrecipitation(bool automatic) {
+    precipitation_.automatic = automatic;
+    precipitationTarget_.automatic = automatic;
+    if (!automatic) {
+        precipitationTarget_ = precipitation_;
+        return;
+    }
+    if (weatherProfileLoaded_) {
+        climateSnapshotValid_ = false;
+        refreshClimateSnapshot();
+        syncClimatePrecipitationTarget();
+    } else {
+        syncPresetPrecipitationTarget();
+    }
+}
+
+void WeatherSystem::setPrecipitationIntensityOverride(float intensity) {
+    if (!std::isfinite(intensity)) return;
+    const float clamped = std::clamp(intensity, 0.0f, 4.0f);
+    if (clamped <= 0.0f && intensity < 0.0f) {
+        precipitation_.manualIntensity = -1.0f;
+        precipitationTarget_.manualIntensity = -1.0f;
+        const PrecipitationSettings def =
+            defaultPrecipitationSettings(precipitationTarget_.kind);
+        precipitationTarget_.rainIntensity = def.rainIntensity;
+        return;
+    }
+    precipitation_.manualIntensity = clamped;
+    precipitationTarget_.manualIntensity = clamped;
+    precipitationTarget_.rainIntensity = clamped;
+}
+
+bool WeatherSystem::popThunderEvent(ThunderEvent& out) {
+    for (int i = 0; i < lightning_.thunderCount; ++i) {
+        if (!lightning_.thunder[i].ready) continue;
+        out = lightning_.thunder[i];
+        for (int j = i + 1; j < lightning_.thunderCount; ++j)
+            lightning_.thunder[j - 1] = lightning_.thunder[j];
+        --lightning_.thunderCount;
+        return true;
+    }
+    return false;
+}
+
+void WeatherSystem::applyAutomaticPrecipitationTarget(PrecipitationKind kind,
+                                                       float targetIntensity) {
+    if (!precipitation_.automatic) return;
+    targetIntensity = std::clamp(targetIntensity, 0.0f, 4.0f);
+    if (precipitation_.manualIntensity >= 0.0f)
+        targetIntensity = std::clamp(precipitation_.manualIntensity, 0.0f, 4.0f);
+    const bool kindChanged = precipitationTarget_.kind != kind;
+    PrecipitationSettings target = kindChanged
+        ? defaultPrecipitationSettings(kind)
+        : precipitationTarget_;
+    target.automatic = true;
+    preservePrecipitationTunables(precipitation_, target);
+    target.rainIntensity = targetIntensity;
+    precipitationTarget_ = target;
+    if (kindChanged) {
+        precipitation_.kind = kind;
+        precipitation_.automatic = true;
+        copyPrecipitationControls(precipitationTarget_, precipitation_);
+        if (precipitation_.lightningFrequency > 0.0f) lightningTimer_ = 0.0f;
+    }
+}
+
+void WeatherSystem::syncPresetPrecipitationTarget() {
+    if (!precipitation_.automatic) return;
+    const PrecipitationKind kind = presetPrecipitationKind(preset_);
+    const PrecipitationSettings def = defaultPrecipitationSettings(kind);
+    applyAutomaticPrecipitationTarget(kind, def.rainIntensity);
+}
+
+void WeatherSystem::syncClimatePrecipitationTarget() {
+    if (!precipitation_.automatic) return;
+    const WeatherClimateSnapshot& snap = climateSnapshot_;
+    const std::string& event = snap.activeWeatherEvent;
+    const bool eventThunder = event.find("Thunderstorm") != std::string::npos ||
+                              event.find("Lightning") != std::string::npos;
+    const bool thunder = snap.lightningActive || snap.preset == Preset::Storm ||
+                         eventThunder;
+    PrecipitationKind kind = PrecipitationKind::NoRain;
+    float intensity = 0.0f;
+    const float rain = std::max(0.0f, snap.rainIntensity);
+    if (thunder || rain > 0.01f || snap.preset == Preset::Rain) {
+        float ri = rain;
+        if (snap.preset == Preset::Rain) ri = std::max(ri, 1.0f);
+        if (snap.preset == Preset::Storm) ri = std::max(ri, 1.35f);
+        if (eventThunder) ri = std::max(ri, 1.8f);
+        ri = std::clamp(ri, 0.05f, 4.0f);
+        if (thunder) {
+            kind = ri > 2.6f ? PrecipitationKind::SevereThunderstorm
+                             : PrecipitationKind::Thunderstorm;
+        } else if (ri < 0.30f) kind = PrecipitationKind::Drizzle;
+        else if (ri < 0.65f) kind = PrecipitationKind::LightRain;
+        else if (ri < 1.40f) kind = PrecipitationKind::ModerateRain;
+        else if (ri < 2.30f) kind = PrecipitationKind::HeavyRain;
+        else kind = PrecipitationKind::TorrentialRain;
+        intensity = ri;
+    }
+    applyAutomaticPrecipitationTarget(kind, intensity);
+}
+
+void WeatherSystem::spawnLightningStrike(float scale) {
+    LightningRuntime& rt = lightning_;
+    const float azRand = unitFromBits(nextSplitMix64(rt.rngState));
+    const float elevRand = unitFromBits(nextSplitMix64(rt.rngState));
+    const float elevDeg = lightningElevationOverrideDeg_ >= 0.0f
+        ? std::clamp(lightningElevationOverrideDeg_, 5.0f, 85.0f)
+        : 16.0f + elevRand * 54.0f;
+    const float az = lightningAzimuthOverrideDeg_ >= 0.0f
+        ? glm::radians(lightningAzimuthOverrideDeg_)
+        : azRand * 6.28318530718f;
+    const float elev = glm::radians(elevDeg);
+    glm::vec3 dir(std::cos(elev) * std::sin(az), std::sin(elev),
+                  std::cos(elev) * std::cos(az));
+    dir = glm::normalize(dir);
+    const float distance = 600.0f +
+        unitFromBits(nextSplitMix64(rt.rngState)) * 1200.0f;
+    const float intensity = std::max(0.05f,
+        precipitation_.lightningIntensity * scale *
+        (0.7f + 0.5f * unitFromBits(nextSplitMix64(rt.rngState))));
+    LightningStrike strike;
+    strike.active = true;
+    strike.id = rt.nextStrikeId++;
+    strike.seed = static_cast<uint32_t>(nextSplitMix64(rt.rngState) >> 32u);
+    strike.age = 0.0f;
+    strike.duration = std::max(0.04f,
+        precipitation_.lightningDuration *
+        (0.72f + 0.56f * unitFromBits(nextSplitMix64(rt.rngState))));
+    strike.intensity = intensity;
+    strike.distance = distance;
+    strike.color = glm::vec3(0.72f, 0.82f, 1.0f);
+    strike.direction = dir;
+    strike.flash = intensity;
+    rt.strike = strike;
+    ++rt.totalStrikes;
+    if (rt.thunderCount < LightningRuntime::kMaxThunderEvents) {
+        ThunderEvent ev;
+        ev.id = strike.id;
+        ev.seed = strike.seed;
+        ev.delaySeconds = distance / 343.0f;
+        ev.remainingSeconds = ev.delaySeconds;
+        ev.volume = std::clamp(precipitation_.thunderVolume *
+                                   std::min(intensity, 1.5f), 0.0f, 1.0f);
+        ev.intensity = intensity;
+        ev.ready = false;
+        rt.thunder[rt.thunderCount++] = ev;
+        ++rt.totalThunderEvents;
+    }
+}
+
+void WeatherSystem::updateLightning(float dt) {
+    LightningRuntime& rt = lightning_;
+    if (rt.strike.active) {
+        rt.strike.age += dt;
+        const float p = rt.strike.age / std::max(rt.strike.duration, 1.0e-4f);
+        if (p >= 1.0f) {
+            rt.strike.active = false;
+            rt.strike.flash = 0.0f;
+        } else {
+            const float seedPhase =
+                static_cast<float>((rt.strike.seed >> 8u) & 255u) * (1.0f / 255.0f);
+            const float main = std::exp(-p * 5.5f);
+            const float p2 = (p - (0.22f + 0.08f * seedPhase)) / 0.055f;
+            const float p3 = (p - (0.48f + 0.10f * seedPhase)) / 0.045f;
+            const float env = main * 0.70f + 0.45f * std::exp(-p2 * p2) +
+                              0.28f * std::exp(-p3 * p3);
+            rt.strike.flash = std::clamp(
+                rt.strike.intensity * env * (0.75f + 0.35f * seedPhase),
+                0.0f, 4.0f);
+        }
+    }
+    for (int i = 0; i < rt.thunderCount; ++i) {
+        ThunderEvent& ev = rt.thunder[i];
+        if (ev.ready) continue;
+        ev.remainingSeconds -= dt;
+        if (ev.remainingSeconds <= 0.0f) {
+            ev.remainingSeconds = 0.0f;
+            ev.ready = true;
+        }
+    }
+    const float rate = (enabled_ && precipitation_.enabled)
+        ? precipitation_.lightningFrequency : 0.0f;
+    if (rate <= 0.0001f) {
+        lightningTimer_ = std::min(lightningTimer_, 0.25f);
+        if (!precipitation_.enabled || !enabled_) {
+            rt.strike.active = false;
+            rt.strike.flash = 0.0f;
+        }
+        return;
+    }
+    lightningTimer_ -= dt;
+    if (!rt.strike.active && lightningTimer_ <= 0.0f) {
+        spawnLightningStrike(1.0f);
+        const float jitter = 0.6f + 0.8f * unitFromBits(nextSplitMix64(rt.rngState));
+        lightningTimer_ = jitter / std::max(rate, 0.01f);
+    }
+}
+
+void WeatherSystem::updateWeatherEffects(float deltaTime) {
+    const float dt = std::clamp(deltaTime, 0.0f, 0.1f);
+    effectClock_ += dt;
+    if (!precipitation_.automatic && !precipitation_.enabled) {
+        precipitationTarget_.rainIntensity = 0.0f;
+    }
+    if (transitionSeconds_ <= 0.001f) {
+        precipitation_.rainIntensity = precipitationTarget_.rainIntensity;
+    } else {
+        const float tau = std::max(transitionSeconds_ * 0.75f, 0.05f);
+        const float alpha = 1.0f - std::exp(-dt / tau);
+        precipitation_.rainIntensity +=
+            (precipitationTarget_.rainIntensity - precipitation_.rainIntensity) *
+            std::clamp(alpha, 0.0f, 1.0f);
+    }
+    clampPrecipitationSettings(precipitation_);
+    clampSurfaceWaterSettings(surfaceWater_);
+    updateLightning(dt);
+}
+
 void WeatherSystem::save(std::ostream& out) const {
     using detail::writeBlock;
     using detail::writeValue;
@@ -973,11 +1375,12 @@ void WeatherSystem::save(std::ostream& out) const {
     // added `AuroraSettings::type`; version 5 extends `MoonSettings` with the
     // Moon Illusion, refraction/compression, halo and Moonlight controls inside
     // `State::moon`; version 6 appends the climate profile/reference,
-    // simulation configuration and deterministic clock/event state. Version 5
+    // simulation configuration and deterministic clock/event state; version 7
+    // appends precipitation/thunderstorm, surface-water and lightning state. Version 5
     // streams remain readable with Mediterranean/24-minute defaults; other
     // older documents are rejected instead of being misread with the wrong
     // block size.
-    constexpr uint32_t kSaveVersion = 6;
+    constexpr uint32_t kSaveVersion = 7;
     writeValue(out, kSaveVersion);
     writeValue(out, static_cast<uint8_t>(enabled_ ? 1u : 0u));
     writeValue(out, static_cast<int32_t>(season_));
@@ -1020,6 +1423,14 @@ void WeatherSystem::save(std::ostream& out) const {
     writeValue(out, static_cast<int32_t>(simulation_.manualPreset()));
     writeValue(out, static_cast<uint8_t>(simulation_.manualAuroraOverride() ? 1u : 0u));
     writeString(out, weatherProfileLoaded_ ? weatherDocument_.serialize() : std::string());
+    // Version 7: precipitation/thunderstorm/surface-water live blocks and the
+    // deterministic lightning runtime + effect clocks.
+    writeBlock(out, precipitation_);
+    writeBlock(out, precipitationTarget_);
+    writeBlock(out, surfaceWater_);
+    writeBlock(out, lightning_);
+    writeValue(out, effectClock_);
+    writeValue(out, lightningTimer_);
 }
 
 bool WeatherSystem::load(std::istream& in) {
@@ -1040,7 +1451,8 @@ bool WeatherSystem::load(std::istream& in) {
     glm::vec3 foliageTint(0.25f, 0.48f, 0.14f);
     float foliageTintStrength = 0.0f;
 
-    if (!readValue(in, version) || (version != 5 && version != 6)) return false;
+    if (!readValue(in, version) ||
+        (version != 5 && version != 6 && version != 7)) return false;
     if (!readValue(in, enabled) || !readValue(in, season) ||
         !readValue(in, preset) || !readValue(in, timeOfDay) ||
         !readValue(in, seasonScroll) || !readValue(in, transitionSeconds)) {
@@ -1103,7 +1515,7 @@ bool WeatherSystem::load(std::istream& in) {
     simulation_ = WeatherSimulation{};
     climateSnapshotValid_ = false;
 
-    if (version == 6) {
+    if (version >= 6) {
         std::string path, refPath, refId;
         uint8_t refEnabled = 1, refAutoAdvance = 1, profileLoaded = 0;
         WeatherSimulationConfig cfg;
@@ -1163,6 +1575,29 @@ bool WeatherSystem::load(std::istream& in) {
             std::clamp(manualPreset, 0, kPresetCount - 1)));
         simulation_.setManualWeatherOverride(manualWeather != 0);
         simulation_.setManualAuroraOverride(manualAurora != 0);
+    }
+    precipitation_ = defaultPrecipitationSettings(PrecipitationKind::NoRain);
+    precipitation_.automatic = true;
+    precipitationTarget_ = precipitation_;
+    surfaceWater_ = SurfaceWaterSettings{};
+    clampSurfaceWaterSettings(surfaceWater_);
+    lightning_ = LightningRuntime{};
+    effectClock_ = 0.0f;
+    lightningTimer_ = 0.0f;
+    if (version == 7) {
+        if (!readBlock(in, precipitation_) ||
+            !readBlock(in, precipitationTarget_) ||
+            !readBlock(in, surfaceWater_) ||
+            !readBlock(in, lightning_) ||
+            !readValue(in, effectClock_) ||
+            !readValue(in, lightningTimer_)) {
+            return false;
+        }
+        clampPrecipitationSettings(precipitation_);
+        clampPrecipitationSettings(precipitationTarget_);
+        clampSurfaceWaterSettings(surfaceWater_);
+    } else {
+        syncPresetPrecipitationTarget();
     }
     return true;
 }

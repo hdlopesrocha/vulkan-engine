@@ -164,3 +164,7 @@ readouts and a **Manual Aurora Override** checkbox before the preserved
 and Season. Editing any panel never modifies the built-in profile files;
 `exportCurrentAsWeatherDocument`/UI export creates a new profile under the
 authored ID/path and refuses to overwrite built-in library filenames.
+
+## `weather_ui::drawPrecipitationTab(Context& ctx)`
+
+Draws the Precipitation & Thunderstorm Weather section (see `WeatherPage::Precipitation`): condition selector, automatic/manual controls (`setPrecipitationKind`, `setAutomaticPrecipitation`, `setPrecipitationIntensityOverride`), all rain/storm/lightning/thunder and surface-water/grid sliders bound to the live `PrecipitationSettings` and `SurfaceWaterSettings` blocks, plus lightning runtime counters.

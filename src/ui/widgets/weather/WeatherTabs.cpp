@@ -4,6 +4,9 @@
 #include "src/core/settings/document/SettingsDocument.hpp"
 #include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include "src/world/weather/DustSettings.hpp"
+#include "src/world/weather/PrecipitationKind.hpp"
+#include "src/world/weather/PrecipitationSettings.hpp"
+#include "src/world/weather/SurfaceWaterSettings.hpp"
 #include "src/world/weather/WeatherSystem.hpp"
 #include "src/ui/widgets/components/FilePicker.hpp"
 #include "src/world/weather/document/WeatherDocumentLibrary.hpp"
@@ -1115,5 +1118,147 @@ void drawAtmosphericSdfTab(Context& ctx) { ctx.atmosphericSdf.renderContent(); }
 void drawWaterTab(Context& ctx) { ctx.water.renderContent(); }
 void drawWindTab(Context& ctx) { ctx.wind.renderContent(); }
 void drawWindParticlesTab(Context& ctx) { ctx.windParticles.renderContent(); }
+
+void drawPrecipitationTab(Context& ctx) {
+    weather::WeatherSystem& weather = ctx.weather;
+    weather::PrecipitationSettings& p = weather.precipitationSettings();
+    weather::SurfaceWaterSettings& w = weather.surfaceWaterSettings();
+
+    ImGui::TextWrapped(
+        "Thunderstorm, GPU rain and dynamic surface water. The condition selector "
+        "drives the smoothed target fields; every slider below edits the live "
+        "block directly and takes effect on the next frame.");
+    ImGui::Separator();
+
+    bool weatherEnabled = weather.enabled();
+    if (ImGui::Checkbox("Weather System Enabled", &weatherEnabled))
+        weather.setEnabled(weatherEnabled);
+
+    // Condition selector row.
+    ImGui::TextUnformatted("Precipitation Condition");
+    for (int i = 0; i < weather::kPrecipitationKindCount; ++i) {
+        if (i % 4 != 0) ImGui::SameLine();
+        if (ToggleButton(weather::kPrecipitationKindDisplayNames[i],
+                         static_cast<int>(p.kind) == i)) {
+            weather.setPrecipitationKind(static_cast<weather::PrecipitationKind>(i), true);
+        }
+    }
+
+    ImGui::Spacing();
+    bool automatic = p.automatic;
+    if (ImGui::Checkbox("Automatic Weather (follow climate/preset)", &automatic))
+        weather.setAutomaticPrecipitation(automatic);
+    ImGui::SameLine();
+    if (ImGui::Button("Restore Automatic")) {
+        p.manualIntensity = -1.0f;
+        weather.setAutomaticPrecipitation(true);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Apply Manual Preset"))
+        weather.setPrecipitationKind(p.kind, true);
+    ImGuiHelpers::SetTooltipIfHovered(
+        "Manual selection holds the chosen condition until Automatic Weather is restored.");
+
+    ImGui::Text("Approach Rain Intensity: %.3f  (target %.3f)  %s",
+                p.rainIntensity,
+                weather.precipitationTarget().rainIntensity,
+                p.automatic ? "[automatic]" : "[manual]");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Clear Intensity Override"))
+        weather.setPrecipitationIntensityOverride(-1.0f);
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Rain & Wind");
+    float rainIntensity = p.rainIntensity;
+    if (ImGui::SliderFloat("Rain Intensity", &rainIntensity, 0.0f, 4.0f, "%.2f",
+                           ImGuiSliderFlags_AlwaysClamp)) {
+        weather.setPrecipitationIntensityOverride(rainIntensity);
+    }
+    ImGuiHelpers::SetTooltipIfHovered("Manual rain intensity override 0..4 (0 = dry).");
+    ImGuiComponents::SliderFloatField("Particle Density", &p.particleDensity, 0.0f, 1.5f,
+        "%.3f", "Visual streak count and GPU rain particle density multiplier.");
+    ImGuiComponents::SliderFloatField("Rain Velocity (m/s)", &p.rainVelocity, 0.5f, 30.0f,
+        "%.3f", "Baseline raindrop fall velocity before gravity/wind integration.");
+    ImGuiComponents::SliderFloatField("Drop Size", &p.dropSize, 0.2f, 4.0f,
+        "%.3f", "Visual raindrop streak scale multiplier.");
+    ImGuiComponents::SliderFloatField("Wind Direction (deg)", &p.windDirectionDeg, 0.0f, 360.0f,
+        "%.3f", "Manual precipitation wind bias; the shared weather wind is added.");
+    ImGuiComponents::SliderFloatField("Wind Strength", &p.windStrength, 0.0f, 4.0f,
+        "%.3f", "Multiplier on the shared wind field influence over raindrops.");
+    ImGuiComponents::SliderFloatField("Wind Turbulence", &p.windTurbulence, 0.0f, 1.5f,
+        "%.3f", "Per-drop direction/speed jitter and gustiness.");
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Storm & Atmosphere");
+    ImGuiComponents::SliderFloatField("Cloud Coverage", &p.cloudCoverage, 0.0f, 2.5f,
+        "%.3f", "Cloud coverage intent/multiplier for storm conditions.");
+    ImGuiComponents::SliderFloatField("Cloud Darkness", &p.cloudDarkness, 0.0f, 1.0f,
+        "%.3f", "Manual storm cloud darkening 0..1.");
+    ImGuiComponents::SliderFloatField("Visibility Scale", &p.visibilityScale, 0.05f, 1.0f,
+        "%.3f", "Atmospheric visibility multiplier (0.05 = dense storm haze/rain).");
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Lightning & Thunder");
+    ImGuiComponents::SliderFloatField("Lightning Frequency (Hz)", &p.lightningFrequency, 0.0f, 5.0f,
+        "%.3f", "Average strike rate. Strike timing is deterministic and jittered.");
+    ImGuiComponents::SliderFloatField("Lightning Intensity", &p.lightningIntensity, 0.0f, 4.0f,
+        "%.3f", "Flash envelope and procedural bolt intensity multiplier.");
+    ImGuiComponents::SliderFloatField("Lightning Duration (s)", &p.lightningDuration, 0.03f, 2.0f,
+        "%.3f", "Strike lifetime (includes multi-pulse sub-flashes).");
+    ImGuiComponents::SliderFloatField("Bolt Width", &p.boltWidth, 0.2f, 4.0f,
+        "%.3f", "Procedural lightning bolt thickness multiplier.");
+    ImGuiComponents::SliderFloatField("Thunder Volume", &p.thunderVolume, 0.0f, 1.0f,
+        "%.3f", "Distance-delayed one-shot thunder volume.");
+    ImGui::Checkbox("Thunder Audio", &p.thunderAudioEnabled);
+    ImGuiHelpers::SetTooltipIfHovered(
+        "Play distance-delayed thunder one-shots through the audio engine (skipped\n"
+        "in deterministic offline rendering and when no audio device is available).");
+    const weather::LightningRuntime& rt = weather.lightningRuntime();
+    ImGui::TextDisabled("Strikes emitted: %u  Thunder events: %u  Active: %s",
+                        rt.totalStrikes, rt.totalThunderEvents,
+                        rt.strike.active ? "yes" : "no");
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Dynamic Surface Water & Wet Materials");
+    ImGui::Checkbox("Surface Water Simulation Enabled", &w.enabled);
+    ImGui::Checkbox("Precipitation Enabled", &p.enabled);
+    ImGuiComponents::SliderFloatField("Accumulation Rate", &w.accumulationRate, 0.0f, 8.0f,
+        "%.3f", "Rainfall-to-standing-water flux multiplier.");
+    ImGuiComponents::SliderFloatField("Evaporation Rate", &w.evaporationRate, 0.0f, 0.2f,
+        "%.3f", "Explicit evaporation loss (per second fraction).");
+    ImGuiComponents::SliderFloatField("Surface Retention", &w.retention, 0.0f, 1.0f,
+        "%.3f", "Flat-ground retention capacity; steep faces drain smoothly from it.");
+    ImGuiComponents::SliderFloatField("Runoff", &w.runoff, 0.0f, 4.0f,
+        "%.3f", "Excess water and downhill gravity-driven runoff gain.");
+    ImGuiComponents::SliderFloatField("Flow Resistance", &w.flowResistance, 0.02f, 2.0f,
+        "%.3f", "Inverse flow conductance between neighbouring cells.");
+    ImGuiComponents::SliderFloatField("Drainage Rate", &w.drainageRate, 0.0f, 0.2f,
+        "%.3f", "Explicit steep-surface drainage loss.");
+    ImGuiComponents::SliderFloatField("Puddle Threshold (m)", &w.puddleThreshold, 0.0002f, 0.1f,
+        "%.3f", "Standing-depth shading scale in metres (continuous, not a hard cutoff).");
+    ImGuiComponents::SliderFloatField("Puddle Sensitivity", &w.puddleSensitivity, 0.1f, 6.0f,
+        "%.3f", "Visual puddle coverage ramp sensitivity.");
+    ImGuiComponents::SliderFloatField("Ripple Intensity", &w.rippleIntensity, 0.0f, 3.0f,
+        "%.3f", "Rain-impact ripple ring amplitude on puddles and water layers.");
+    ImGuiComponents::SliderFloatField("Wetness Response", &w.wetnessResponse, 0.0f, 3.0f,
+        "%.3f", "Wet-film accumulation speed and material darkening/reflection response.");
+    ImGuiComponents::SliderFloatField("Wetness Drying Rate", &w.wetnessDryingRate, 0.0f, 4.0f,
+        "%.3f", "Wetness drying rate per second when rain stops.");
+    ImGuiComponents::SliderFloatField("Max Depth (m)", &w.maxDepth, 0.01f, 2.0f,
+        "%.3f", "Safety clamp for standing-water depth.");
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("Simulation Grid");
+    ImGuiComponents::SliderFloatField("Cell Size (m)", &w.cellSize, 0.5f, 4.0f,
+        "%.3f", "Surface-water cell resolution in metres.");
+    ImGuiComponents::SliderIntField("Tile Cells", &w.tileCells, 8, 32,
+        "%d", "Cells per sparse tile edge.");
+    ImGuiComponents::SliderIntField("Pool Tiles X", &w.poolTilesX, 1, 48,
+        "%d", "Toroidal tile pool width (changes take effect on next reset).");
+    ImGuiComponents::SliderIntField("Pool Tiles Z", &w.poolTilesZ, 1, 48,
+        "%d", "Toroidal tile pool depth (changes take effect on next reset).");
+    weather::clampPrecipitationSettings(p);
+    weather::clampSurfaceWaterSettings(w);
+}
 
 } // namespace weather_ui

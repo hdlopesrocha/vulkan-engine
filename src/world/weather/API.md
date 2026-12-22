@@ -282,7 +282,7 @@ public:
     void setTransitionSeconds(float seconds); // clamped to [0,30]
     float transitionSeconds() const;
 
-    void save(std::ostream& out) const; // complete authored state; nested format version 6
+    void save(std::ostream& out) const; // complete authored state; nested format version 7
     bool load(std::istream& in);        // accepts format versions 5 and 6 (legacy defaults Mediterranean/24 min)
 
     void applyEnvOverrides(); // VULKAN_SEASON/SEASON_SCROLL/WEATHER/TIME/SNOW*/AURORA*/DUST* at boot
@@ -379,7 +379,7 @@ public:
   climate profile path/ID/reference/flags, serialized `WeatherDocument`,
   day duration/speed/seed/start date, simulated civil clock/elapsed time, pause
   and auto/manual override state. Version 5 streams remain readable and load as
-  no-profile/Mediterranean defaults with day duration 24; version 6 restores the
+  no-profile/Mediterranean defaults with day duration 24; version 7 restores the
   full climate state. The enclosing `SceneEnvironment` format is 9 (legacy
   versions 1..8 decode with prefix-compatible blocks); LocalScene bundles use
   header V9 while V1..V8 load. Targets are borrowed live pointers and are not
@@ -439,3 +439,70 @@ public:
 - **`WeatherClimateSnapshot`** (`WeatherClimateSnapshot.hpp`): date/time/day-of-year, phase name/type, `preset`, `activeWeatherEvent`, `weatherEventIntensity`, remaining durations, `temperatureC`/min/max, `relativeHumidity`, wind speed/gust/direction, precipitation rate/intensity, rain/snow intensities, cloud coverage, visibility, `lightningActive`/`lightningFlash`, `solar` (`SolarPosition`), moon azimuth/elevation/phase/illumination, aurora suitability/activity/event/visibility/intensity/probability/type, and computed `weather::State state`.
 - **`WeatherSimulation`** (`WeatherSimulation.hpp`): `setProfile/reset/resetClock/applyConfig`, `dayDurationMinutes()/setDayDurationMinutes` (clamp 1..1440, default 24), `simulationSpeed()/setSimulationSpeed` (clamp 0..1000), `seed()/setSeed`, `paused()/setPaused/pause/resume`, `autoAdvance/autoWeather/autoAstronomy`, `manualWeatherOverride()/setManualPreset/returnToAutomaticWeather`, `manualAuroraOverride`, `advance(realDeltaSeconds, profile)`, `simulatedSeconds()/simulatedHours()/absoluteSimulatedSeconds()`, `year()/month()/day()/hour()`, `setDate()/setTime()/restoreClockState(...)`, `evaluate(profile)/snapshot(profile)`. Formula `deltaSim = realDelta * (86400 / (dayDurationMinutes * 60)) * simulationSpeed`; fixed-step weather episode boundaries use `simulation.fixedStepSeconds`; deterministic PRNG schedules use seed/year/day. `evaluate()` constructs the unmodulated climate baseline (astronomy + monthly/daily meteorology + palette state) and calls `weather::applyPreset(preset, state, 0)` once at the end, so preset sun dimming, cloud multipliers, fog scale, water tint and wind scale survive into the renderer; `state.windAmplitude = clamp(monthly wind m/s * monthly/daily/event scales, 0, 30)` before the preset's single `windScale`; `snap.cloudCoverage` is taken from the final `state.lowCoverage`; computed `state.moon.azimuthDeg`/`elevationDeg`/`orbitPhaseDeg` are filled (with `autoOrbit=false`); `state.snow.freezeTempC` is clamped below `meltTempC` after the preset.
 - **Document module** (`document/`): see [document/API.md](document/API.md) for `WeatherDocument`, metadata/monthly/daily/distribution/event/season/astronomy/aurora/simulation types, `WeatherProfileReference`, `WeatherSimulationConfig`, `WeatherStateJson`, and `WeatherDocumentLibrary`.
+
+## Thunderstorms, lightning and surface water (2026 extension)
+
+### `weather::PrecipitationKind` (`PrecipitationKind.hpp`)
+```cpp
+enum class PrecipitationKind : int { NoRain=0, Drizzle, LightRain, ModerateRain,
+    HeavyRain, TorrentialRain, Thunderstorm, SevereThunderstorm, Count };
+extern const char* kPrecipitationKindNames[];         // canonical ids
+extern const char* kPrecipitationKindDisplayNames[];  // UI labels
+constexpr int kPrecipitationKindCount;                // 8
+int precipitationKindFromString(const char* text);    // -1 when unknown
+PrecipitationKind precipitationKindFromIndex(int index);
+```
+
+### `weather::PrecipitationSettings` (`PrecipitationSettings.hpp`)
+Live block fields: `enabled`, `kind`, `automatic`, `rainIntensity` (0..4),
+`particleDensity` (0..1.5), `rainVelocity` (m/s), `dropSize`, `windDirectionDeg`,
+`windStrength`, `windTurbulence`, `cloudCoverage`, `cloudDarkness`,
+`lightningFrequency`, `lightningIntensity`, `lightningDuration`, `boltWidth`,
+`thunderVolume`, `thunderAudioEnabled`, `visibilityScale`, `manualIntensity`.
+```cpp
+PrecipitationSettings defaultPrecipitationSettings(PrecipitationKind kind);
+void clampPrecipitationSettings(PrecipitationSettings& s);
+PrecipitationSettings lerpPrecipitationSettings(const PrecipitationSettings& from,
+                                               const PrecipitationSettings& to, float t);
+void approachPrecipitationSettings(PrecipitationSettings& current,
+                                   const PrecipitationSettings& target,
+                                   float dtSeconds, float tauSeconds);
+```
+
+### `weather::SurfaceWaterSettings` (`SurfaceWaterSettings.hpp`)
+Live block fields: `enabled`, `cellSize`, `accumulationRate`, `evaporationRate`,
+`drainageRate`, `retention`, `runoff`, `flowResistance`, `puddleThreshold`,
+`puddleSensitivity`, `rippleIntensity`, `rippleDamping`, `wetnessResponse`,
+`wetnessDryingRate`, `wetnessCapacity`, `maxDepth`, `windExposure`, `tileCells`,
+`poolTilesX`, `poolTilesZ`.
+```cpp
+void clampSurfaceWaterSettings(SurfaceWaterSettings& s);
+void approachSurfaceWaterSettings(SurfaceWaterSettings& current,
+                                  const SurfaceWaterSettings& target,
+                                  float dtSeconds, float tauSeconds);
+```
+
+### `weather::LightningStrike`, `ThunderEvent`, `LightningRuntime` (`LightningRuntime.hpp`)
+`LightningStrike` holds `active, id, seed, age, duration, flash, intensity,
+distance, color, direction`; `ThunderEvent` holds `id, seed, delaySeconds,
+remainingSeconds, volume, intensity, ready`; `LightningRuntime` holds `strike`,
+fixed `thunder[8]`, `thunderCount`, `nextStrikeId`, `rngState`,
+`cooldownRemaining`, `totalStrikes`, `totalThunderEvents`.
+
+### `weather::WeatherSystem` additions
+```cpp
+PrecipitationSettings& precipitationSettings();
+const PrecipitationSettings& precipitationSettings() const;
+const PrecipitationSettings& precipitationTarget() const;
+SurfaceWaterSettings& surfaceWaterSettings();
+const SurfaceWaterSettings& surfaceWaterSettings() const;
+LightningRuntime& lightningRuntime();
+const LightningRuntime& lightningRuntime() const;
+void setPrecipitationKind(PrecipitationKind kind, bool manual = true);
+void setAutomaticPrecipitation(bool automatic);
+void setPrecipitationIntensityOverride(float intensity); // <0 clears override
+bool popThunderEvent(ThunderEvent& out);
+void updateWeatherEffects(float deltaTime);
+```
+`update()` calls `updateWeatherEffects()`; save/load format 7 appends both
+precipitation blocks, surface-water settings, lightning runtime and effect clocks.
