@@ -189,7 +189,7 @@ rather than an $O(N^2)$ scan.
 
 The framework separates ten independent concepts through value types and
 focused free functions. The existing \code{TreeParameters} remains the single
-snapshot passed through scene loaders and \code{TreeHandler}; new configuration
+snapshot passed through scene builders and \code{TreeHandler}; new configuration
 groups are embedded in it so the whole pipeline remains copyable and
 Vulkan-free.
 
@@ -558,7 +558,7 @@ Compatibility risks and mitigations:
   widget must follow the existing component conventions and be compile-checked
   through the project's ImGui path where available.
   \item Changing public headers can affect tree tests, desert plants, scene
-  loaders and the forest cache; all call sites must be updated and the full
+  builders and the forest cache; all call sites must be updated and the full
   debug build plus standalone CPU tests must pass.
   \item Performance regressions from new distributions/growth: legacy paths
   stay unchanged; spatial acceleration replaces all-pairs operations; optional

@@ -24,7 +24,7 @@ read medians/p95 and raw logs alongside means.
 
 \code{app::BenchCameraController} turns a start pose into a deterministic
 benchmark path selected by \code{VULKAN_CAMERA_PATH}. The start pose comes
-from \code{VULKAN_CAMERA} (when set) or the scene loader's camera pose. Paths
+from \code{VULKAN_CAMERA} (when set) or the scene builder's camera pose. Paths
 advance once per update at the nominal 60\,fps cadence, not by wall-clock time,
 so the same frame count produces the same cameras regardless of frame rate.
 While content is still loading the controller holds the start pose and does not

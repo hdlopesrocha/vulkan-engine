@@ -5,20 +5,22 @@
 
 A scene in this engine is a layered document, not a subclass of a rendering
 stack. The document owns a list of octree layers, one independent light
-collection, one weather/environment record and a camera; a loader populates
-the layers from either procedural code or external geodata. Built-in scene
-definitions are authored as deterministic \file{.vkscene} recipes in
+collection, one weather/environment record and a camera; the single generic
+\code{SceneDocumentScene} builder populates the layers from the authored
+\file{.vkscene} recipe (objects, program, component configuration or runtime
+view), with landmark geometry in \file{.vkmodel} files. Built-in scene
+definitions are deterministic \file{.vkscene} recipes in
 \fpath{assets/scenes/} (schema in
-\fpath{docs/specs/scene-document.md}); the loaders consume their
-configuration/objects blocks. This separation is what lets the same scene code
+\fpath{docs/specs/scene-document.md}); application settings and document
+directories come from \file{.vksettings} (\fpath{docs/specs/settings-document.md}). This separation is what lets the same scene code
 run in the desktop application, the headless CPU server and the offline Blender
 exporter. The application adds tab
 orchestration, an async content build and the GPU host boundary on top of the
 Vulkan-free document types, while the renderer remains the sole owner of GPU
 resources.
 
-This chapter covers the \code{Scene} family, the loader and registry contracts,
-every built-in scene type, the real-world DEM/OSM loaders, the \code{World}
+This chapter covers the \code{Scene} family, the generic content-builder and registry contracts,
+every built-in scene type, the real-world DEM/OSM components, the \code{World}
 ownership boundary and chunk lifecycle, procedural forest placement, and the
 versioned \file{.scene} bundle. Water, weather/lighting, vegetation and services
 are covered in their own chapters; the folder-level file map and exact
@@ -29,7 +31,7 @@ signatures live in \fpath{src/world/scenes/README.md} and \fpath{src/world/scene
 \code{LocalScene}, \code{RemoteScene}, \code{SceneEnvironment},
 \code{SceneMaterialTable}, the \code{document/} \file{.vkscene} format library,
 the generic \code{program/} scene-program compiler/runner and
-\code{SceneLoaderFactory}) and the application-side managers
+\code{SceneDocumentScene}) and the application-side managers
 (\code{SceneManager}, \code{SceneTab}, \code{SceneTypeRegistry}), with the
 scene-program expression core in \fpath{src/core/expr/}, while
 \fpath{src/render/scene/world/} owns the \code{World} aggregate that binds a \code{LocalScene}
@@ -69,10 +71,10 @@ and by the headless server. It owns a \code{ThreadPool} and a vector of shared
 renderer calls. Its notable contracts are:
 
 \begin{itemize}
-  \item \code{loadScene()} snapshots the layer octrees, runs the loader,
-  attaches the loader's bound impostor and foliage assets to the live layers,
+  \item \code{loadScene()} snapshots the layer octrees, runs the builder,
+  attaches the builder's bound impostor and foliage assets to the live layers,
   and hands a still-running scene-local forest build to its late-binding
-  drain. It also checks the loader-side raymarch root budget
+  drain. It also checks the builder-side raymarch root budget
   (\code{kSceneRootBudget = 32}, mirror of the shader \code{RM_MAX_ROOTS}) and
   warns at 80\% of the ceiling before the tab is marked ready.
   \item \code{buildRaymarchTable()} flattens enabled solid and water layers
@@ -106,20 +108,20 @@ back to the local scene. The world itself contains no Vulkan code.
 Lights, weather and the environment document belong to exactly one scene. A
 scene switch mirrors the live blocks into the outgoing scene, restores the
 incoming scene's blocks and rebinds the weather system and Light widget; no
-collection, weather state or light instance is shared between tabs. The loader
+collection, weather state or light instance is shared between tabs. The builder
 root budget is checked before the tab becomes ready, and global layers never
 enter a saved bundle or a per-scene reset.
 \end{invariantbox}
 
-\section{Loader contract, options and scene registry}
+\section{Content-builder contract, options and scene registry}
 
-Every procedural scene type is a factory over the same loader interface.
-\code{SceneLoaderCallback} is the only contract between a loader and the
-scene lifecycle:
+Every scene type is defined by a \file{.vkscene} document and built by the
+single generic \code{SceneDocumentScene}. \code{SceneContentBuilder} is the
+only contract between content construction and the scene lifecycle:
 
 \begin{itemize}
   \item \code{setSceneLayers()} delivers a positional snapshot of the live
-  layer list (id and name) immediately before \code{loadScene()}. Loaders that
+  layer list (id and name) immediately before \code{loadScene()}. Builders that
   own named layers (the Lisbon landmark layers, the Madeira forest layers, the
   desert plant layers) locate them by name instead of assuming fixed indices.
   \item \code{loadScene()} receives the layer octrees and their update/delete
@@ -128,42 +130,42 @@ scene lifecycle:
   GPU resources.
   \item \code{layerImpostors()} and \code{layerFoliage()} return optional
   baked far-distance atlas bindings and instanced leaf-card assets keyed by
-  layer index. \code{LocalScene} attaches them after the loader returns, so
-  the loader never holds a live \code{Layer} reference.
+  layer index. \code{LocalScene} attaches them after the builder returns, so
+  the builder never holds a live \code{Layer} reference.
   \item \code{cameraPose()} supplies the preferred framing; an explicit user
   camera override wins. \code{eventHandler()}, \code{rebindEventHandlers()},
   \code{eventLayerOctree()}, \code{hasPendingEvents()} and
   \code{processPendingEvents()} support a persistent listener such as Main's
-  infinite-terrain extender. The \code{SceneTab} keeps the loader object alive
+  infinite-terrain extender. The \code{SceneTab} keeps the builder object alive
   for the tab's lifetime so that listener remains valid, and deferred octree
   work runs after a frame is submitted rather than during recording.
 \end{itemize}
 
-\code{LoadOptions} is the main-thread snapshot a factory receives. It carries
+\code{LoadOptions} is the main-thread snapshot a builder receives. It carries
 the selected test shape, reserved material indices (video, SDF-given, shared
 texture mixer, pattern block base), a pointer to live \code{Settings} for
-loaders that install main-thread listeners, copied tree parameters and
+builders that install main-thread listeners, copied tree parameters and
 single-glyph text inputs, per-role test material overrides, the foliage
 settings snapshot for scene-local forests, shared ownership of the
 \code{BiomeTreeCache} and \code{PlantCache}, the procedural texture lab viewer
 state, the shared \code{SceneDocument} attached as \code{LoadOptions::document}
-and a \code{keepCamera} flag for in-place edits. The loader build runs off the
+and a \code{keepCamera} flag for in-place edits. The builder build runs off the
 main thread, so every value it reads must be in this snapshot rather than read
 live from the UI.
 
 \begin{decisionbox}[: Scene types are document-backed records, not a class hierarchy]
 \code{SceneType} is a plain record of a stable string id, a display name, a
-category, a loader factory, an optional camera-pose factory, policy booleans
+category, a generic \code{makeBuilder} factory, an optional camera-pose factory, policy booleans
 (\code{testShapePicker}, \code{musicReactive}, \code{editable},
 \code{globalForest} and \code{sceneForest}) and the authoritative
 \code{std::shared\_ptr<const SceneDocument>}. \code{SceneTypeRegistry::builtins()}
 loads the twenty-three \file{.vkscene} files in \fpath{assets/scenes/} through
 \code{SceneDocumentLibrary}, derives each record from its document and maps
-\code{sceneType} to a builder in \code{SceneLoaderFactory} (or first to the
-generic \code{SceneProgramScene} when \code{sceneConfiguration.program} is
-present). Adding a scene is a new \file{.vkscene} document plus either a
-program or its builder, not deriving a manager subclass or adding a row of
-hardcoded metadata to \code{SceneManager}. The registry
+\code{sceneType} to the single generic \code{SceneDocumentScene} (which delegates
+\code{sceneConfiguration.program} to \code{SceneProgramScene}, dispatches
+terrain/biome components and interprets authored object lists). Adding a scene
+is a new \file{.vkscene} document (plus \file{.vkmodel} data where needed),
+not a C++ builder subclass or hardcoded manager metadata. The registry
 lives in the application-only \fpath{src/app/scenes/}; the document format and
 builder factory in \fpath{src/world/scenes/} are Vulkan-free and shared with
 the headless server.
@@ -191,24 +193,26 @@ regenerated, \code{MyApp::ensureDocumentLayers()} creates/updates the declared
 non-global dynamic layers (scene-local forest ids 3--11, Lisbon landmark ids
 12--16, Desert plant ids 17--24) by stable id/name/renderer and removes stale
 document-managed layers, while global layer declarations (Main's shared forest
-ids 3--11) are owned by \code{GlobalTrees} through \code{installGlobalLayersForTab()}, and each loader reads
+ids 3--11) are owned by \code{GlobalTrees} through \code{installGlobalLayersForTab()}, and each builder reads
 \code{sceneConfiguration}/\code{objects} through
-\code{SceneLoaderCallback::sceneDocument()}. A document with a
-\code{sceneConfiguration.program} object bypasses per-scene loader dispatch:
-\code{SceneLoaderFactory::create()} returns a generic \code{SceneProgramScene}
+\code{SceneContentBuilder::sceneDocument()}. A document with a
+\code{sceneConfiguration.program} object is executed by the generic
+\code{SceneProgramScene}
 that parses/executes the program (root/layer reset, defaults and
 detail/thickness buckets, constants, materials, \code{BrushEntryJson} brush
 graphs, user functions and steps with loops/repeat, impostor definitions and
 \code{graphicsPolicy}). The full schema is in
 \fpath{src/world/scenes/program/README.md}/\fpath{API.md}; the expression
 language and evaluator are in \fpath{src/core/expr/} (the tier-0 foundation).
-Loaders that are explicitly object-driven include Music (seven top-level
-capsule objects), Lighting Test (box, sphere, capsule, cylinder and torus
-entries under \code{sceneConfiguration.objects}), SDF Materials, Realism Test,
-Visibility Test and Surface Effects Lab; Main, Open World/Dynamic Materials,
-Lisbon, Madeira, Desert, Pattern Test, Blend Test, Displacement Test, Wall
-Destruction, Brick Text Cinematic, Procedural Biome Text and Surface Mapping
-read their terrain/bounds/brush/tile configuration blocks; Football Stadium's
+All authored object lists are interpreted by \code{SceneDocumentScene}: Music
+(seven top-level capsule objects), Lighting Test (box, sphere, capsule,
+cylinder and torus entries under \code{sceneConfiguration.objects}), SDF
+Materials, Realism Test, Visibility Test, Surface Effects Lab, Surface Mapping
+(sphere, torus, rock, CSG composite and Perlin-distorted slab), Pattern Test,
+Blend Test, Displacement Test, Wall Destruction, Brick Text Cinematic and
+Procedural Biome Text. Main, Open World/Dynamic Materials, Lisbon, Madeira and
+Desert read their complete terrain/bounds/brush/tile/model/plant recipes from
+their configuration blocks; Football Stadium's
 executable geometry/brushes/math all come from its program (its
 \code{pitch}/\code{stadium}/\code{seatLayout} blocks are descriptive
 metadata). \code{OpenWorldTerrainSettings::writeConfiguration()} /
@@ -219,7 +223,7 @@ codec for Classic fBM and Fibonacci parameter blocks.
 \file{.vkscene} recipes and legacy binary \file{.scene} V1--V9 bundles. A
 \file{.vkscene} file is parsed/validated on the main thread, resolved through
 \code{SceneTypeRegistry} by \code{sceneType}, and built asynchronously by its
-loader with the file's document attached to the tab. Binary \file{.scene}
+builder with the file's document attached to the tab. Binary \file{.scene}
 bundles remain the editable runtime snapshot format written by Save Scene
 (layers, lights, weather, compression and SurfaceEffectStore). The CPU-only
 \code{bin/server --scene <file>.vkscene} path resolves the same builder and
@@ -229,6 +233,37 @@ library, validation, deterministic round-trip, unknown fields, forbidden state
 and portable assets; the scene-light test verifies the document-backed light
 presets.
 
+\subsection{Complete settings and landmark model documents}
+
+Application settings are no longer a C++-only aggregate: the complete runtime
+\code{Settings} structure (graphics modes, SDF/cloud/raycast tiers, droplets,
+foliage, procedural-SDF material quality, surface mapping, LoD, displacement,
+transport, SVSO, theme/server flags) serializes into the \file{.vksettings}
+\code{settings} block alongside \code{directories} (weather, scenes,
+animations, models, animationOutput), \code{defaults} and \code{graphicsMode}.
+Three built-in profiles ship in \fpath{assets/settings/}: \file{default.vksettings}
+and \file{minimal.vksettings} select the flat primary-march Minimal mode;
+\file{maximum.vksettings} enables every secondary path, displacement/
+tessellation and bladed grass with reference tiers. \code{SettingsDocument}
+supports unknown-field preservation, validation, deterministic serialization,
+FNV-1a hash, atomic save/load and directory discovery; the Settings widget can
+save/reload the active file. \code{SettingsDocument::loadActive()} applies the
+complete document at boot, \code{VULKAN_GRAPHICS_QUALITY} overrides the mode
+for headless runs, and \code{GraphicsSettingsCommand} loads the corresponding
+profile (with identical built-in fallback values).
+
+Lisbon's five landmark models live in \fpath{assets/models/*.vkmodel}
+(\file{cristo-rei}, \file{ponte-25-abril}, \file{castelo-sao-jorge},
+\file{aqueduto-aguas-livres}, \file{padrao-descobrimentos}). Each
+\code{ModelDocument} holds dimensions, bounds, named materials, ordered SDF
+operations (box, ellipsoid, capsule, tapered capsule, cylinder, torus, pyramid,
+prism, robe, crenellated wall, convex hull, intersection) and canonical
+impostor solids. \code{lisbon.vkscene} \code{sceneConfiguration.models}
+entries carry layer/model type, UTM easting/northing, ground elevation, yaw,
+seed, tint and hand-off distance; \code{ModelDocument::stamp()} rebases the
+octree and executes every operation generically. There are no C++ landmark
+model classes.
+
 \code{SceneManager} owns the tab list, the deferred switch/close/new-tab/load
 requests, the background content build state and the main-thread
 \code{poll()}. It talks to the application through the \code{SceneHost}
@@ -236,14 +271,14 @@ interface (quiesce/rebuild GPU state, fill options, snapshot layer handlers and
 switch tabs); \code{LoadContext} carries the per-build snapshot to the content
 thread. A \code{SceneTab} owns one \code{World}, its persisted and initial
 cameras, the selected test shape, tree/text/material inputs, the source path
-and the retained loader. Non-active tabs keep their independent lights,
+and the retained builder. Non-active tabs keep their independent lights,
 weather, snow, dust, palettes and camera.
 
 \section{Built-in scene catalogue}
 
 The registry contains twenty-three built-in scene types, each defined by its
 \fpath{assets/scenes/<type>.vkscene} document. The table below summarises each
-loader's data source and forest policy;
+builder's data source and forest policy;
 \code{globalForest} defaults to true in the record, but isolated test, pattern,
 music, desert and lab scenes set it false so their raymarch tables stay small.
 \code{sceneForest} is true for Lisbon, Madeira, Open World and Dynamic
@@ -253,51 +288,51 @@ or Fibonacci \code{FibonacciTerrainSurface}; Classic fBM for Dynamic
 Materials).
 
 \begin{longtable}{@{}L{2.15cm}L{2.0cm}L{6.4cm}L{3.2cm}@{}}
-\caption{Built-in scene types, loader data sources and forest policy.}
-\label{tab:scene-loaders}\\
+\caption{Built-in scene types, builder/component data sources and forest policy.}
+\label{tab:scene-builders}\\
 \toprule
-Scene id / display & Loader & Content and data source & Flags\\
+Scene id / display & Builder/component & Content and data source & Flags\\
 \midrule
 \endfirsthead
 \toprule
-Scene id / display & Loader & Content and data source & Flags\\
+Scene id / display & Builder/component & Content and data source & Flags\\
 \midrule
 \endhead
 \code{empty} / Empty & none & Blank document seeded with the neutral sun preset; used for scripted construction and tests. & editable, no global forest \\
-\code{main} / Main & \code{MainSceneLoader} & Procedural heightmap island clipped to a ball, flat sea, fire, roads and shared test catalogue; camera-following \code{InfiniteTerrainListener}; global forest layers built by \code{GlobalTrees}. & editable, global forest \\
-\code{open-world} / Open World & \code{OpenWorldLoader} & Selectable Classic IQ fBM SDF or Fibonacci Curves terrain (8.192 km square, 16 m column grid, capped-cylinder columns, map box clip), coarse sea-slab water layer (64 m leaves, top at selected water level, opaque-terrain occlusion shoreline) and scene-local nine-layer forest on the same selected terrain object; per-tab algorithm/parameters via the Open World Terrain panel. & editable, scene forest \\
-\code{dynamic-materials} / Dynamic Materials & \code{DynamicMaterialsLoader} & Thin \code{OpenWorldLoader} subclass seeding Classic fBM terrain (the built-in document uses Classic fBM; a \file{.vkscene} \code{terrainConfiguration}/\code{terrainBrush} can override it) and stamping it with the procedural \code{LandBrush} index (MSB plus base 255) for live material editing, sharing the Open World terrain and scene-local forest behavior. & editable, scene forest \\
-\code{lisbon} / Lisbon & \code{LisbonLoader} & Sixteen EU-DEM zips mosaicked and warped at runtime to UTM 29N at 125 m, Tagus/Atlantic slab, OSM woodland mask and inland water stamps, five named landmark layers, scene-local nine-layer forest. & editable, scene forest \\
-\code{madeira} / Madeira & \code{MadeiraLoader} & Three Copernicus GLO-30 DSM tiles warped to UTM 28N at 200 m, Atlantic slab, OSM woodland/lake/river stamps, scene-local nine-layer forest. & editable, scene forest \\
-\code{test} / Test & \code{TestSceneLoader} & One selected \code{TestShape} at the origin with per-role materials, single-glyph text and generated tree/preset support; video entries spawn no octree geometry. & chooser, editable \\
-\code{music} / Music & \code{MusicSceneLoader} & Seven horizontal capsules on nine secondary-SDF pattern slots driven by audio analysis. & music reactive, editable \\
-\code{pattern-test} / Pattern Test & \code{PatternTestLoader} & Focused secondary-SDF pattern displacement validation composition. & editable \\
-\code{blend-test} / Blend Test & \code{BlendTestLoader} & Smooth-blending and secondary blend validation composition. & editable \\
-\code{displacement-test} / Displacement Test & \code{DisplacementTestLoader} & True-displacement and octree path validation shapes. & editable \\
-\code{visibility-test} / Visibility Test & \code{VisibilityTestLoader} & Three overlapping alpha plates and an opaque backdrop, optional water-root continuation slab behind them; exercises ray visibility and opacity accumulation. & editable \\
-\code{lighting-test} / Lighting Test & \code{LightingTestLoader} & Ground slab plus sphere, boxes, capsule, cylinder and torus for directional/point shadows and attenuation; lights come from its preset. & editable \\
-\code{desert} / Desert & \code{DesertLoader} & 1.6 km dune heightfield, nine Fibonacci-disc canyon rock outcrops, eight plant layers (four Fibonacci plant families times two generations). & editable, plant layers \\
-\code{surface-mapping} / Surface Mapping & \code{SurfaceMappingTestLoader} & Five shapes A--E sharing one material: sphere, torus, complex rock terrain, recursive CSG composite and a wavy multi-chunk slab. & editable \\
-\code{sdf-materials} / SDF Materials & \code{SdfMaterialTestLoader} & Nine world-space material pads exercising procedural brick, pebble, rock, grass/soil, snow, mud and mixed/repeat/chunk cases. & editable \\
-\code{realism} / Realism & \code{RealismTestLoader} & Lake basin and tilted beach, wet shoreline, snow and wet mud pads, imperfect brick wall, vegetation and distant haze pillars for visual-realism validation. & editable \\
-\code{procedural-texture-lab} / Procedural Texture Lab & \code{ProceduralTextureLabLoader} & Independent lab document with viewer shape, reserved lab brush and GPU procedural graph/texture composition. & isolated document \\
-\code{surface-effects-lab} / Surface Effects Lab & \code{SurfaceEffectsLabLoader} & 33 reserved material slots (254--286) sharing existing source layers across 5 columns $\times$ 6 effect rows (original, appearance, multi-layer, extra material + Graph overlay, geometric SDF, secondary rays), two comparison boards and a floor; 26 active stacks / 64 layers / 7 geometry layers. & dedicated lab stacks (app store + \file{.scene} V8) \\
-\code{brick-text-cinematic} / Brick Text Cinematic & \code{BrickTextCinematicLoader} & Alpine lake diorama: 8/16 m coarse snow-capped mountain range, rock spires/foothills, grass island with stone plinth (top y=6.1), ten layered conifers (fine-leafed bark trunks/limbs + five tapering crown tiers), sand shoreline, boulders, six high cumulus cloud banks peeking over the mountain shoulders and a 16 m-leaf transparent water slab (top y=0); animated dynamic-SDF brick sign ``v0.5.0'' is emitted by \code{BrickTextRuntime}. & editable, full Maximum weather/reflection/cloud path \\
-\code{procedural-biome-text} / Procedural Biome Text & \code{ProceduralBiomeTextLoader} + \code{ProceduralBiomeTextLayout} & Multi-glyph font-SDF word ``procedural'' (42 $\times$ 9.5 $\times$ 2 m) stamped with the reserved Lab brush over a foreground-covering stone slab and four rock outcrops; the dedicated 8-entry natural Lab composition (rotated Object mapping, deep biome palettes, tight bands, animated flow) is applied by \code{ProceduralBiomeTextRuntime}. & fixed cinematic hero, global/scene forest none \\
-\code{football-stadium} / Football Stadium & \code{SceneProgramScene} (document program; no dedicated loader) & Fully data-driven SDF/octree stadium: \code{sceneConfiguration.program} holds the 380 m root cube (min $(-190,-160,-190)$), default detail/thickness buckets, 36 constants, 31 materials, 8 composite brush graphs (\code{stadium-seat}, \code{goal-frame}, \code{scoreboard}, \code{roof-support}, \code{advertising-board}, \code{handrail}, \code{floodlight}, \code{bench}), 27 functions and 1,596 loop/expression-driven stamps (696 \code{Opaque} + 900 \code{Seats} repeat rows) with no enumerated object lists. Builds a 105x68 m marked pitch and run-off, connected two-tier rounded \code{TerracedStandDistanceFunction}/\code{StadiumBowlDistanceFunction} bowl, concrete/glass/metal facade, \code{StadiumRoofDistanceFunction} canopy with ribs/trusses/fascia/gutter/walkways/columns, 6,620 real SDF seats plus 6,620 impostor instances emitted as finite repetition of composite \code{stadium-seat} on the named id-25 \code{Seats} layer (positional index 3) sharing one baked 12x4 \code{LayerImpostorAtlas} (3072x1024 colour + 1536x512 shading, 19,922,944 bytes) at \code{impostorDistance = 15 m} (near hand-off), goals with \code{GoalNetDistanceFunction}, advertising boards, scoreboards, signage, VIP/press/hospitality/commentary facilities, gates/turnstiles/stairs/elevators, service rooms, floodlights, broadcast gantry and deterministic SDF trees/shrubs/flower beds. Spring-day \code{initialEnvironment} (Partly Cloudy afternoon, sky, soft clouds, wind, snow off) is applied by \code{SceneInitialEnvironmentApplicator}; \code{graphicsPolicy} disables droplets/wind debug/particles, generic vegetation/grass, displacement and legacy tessellation (fixing the Maximum concrete 32 m height-map displacement sky-hole artifact) while Maximum shadows/reflections/refractions/GI/clouds and live procedural shading stay on. & editable, global/scene forest none, live procedural material shading \\
+\code{main} / Main & \code{HeightmapIslandTerrain} & Procedural heightmap island clipped to a ball, flat sea, fire, roads and shared test catalogue; camera-following \code{InfiniteTerrainListener}; global forest layers built by \code{GlobalTrees}. & editable, global forest \\
+\code{open-world} / Open World & \code{OpenWorldTerrain} & Selectable Classic IQ fBM SDF or Fibonacci Curves terrain (8.192 km square, 16 m column grid, capped-cylinder columns, map box clip), coarse sea-slab water layer (64 m leaves, top at selected water level, opaque-terrain occlusion shoreline) and scene-local nine-layer forest on the same selected terrain object; per-tab algorithm/parameters via the Open World Terrain panel. & editable, scene forest \\
+\code{dynamic-materials} / Dynamic Materials & \code{OpenWorldTerrain} & Generic Open World component in dynamic-materials mode seeding Classic fBM terrain (the built-in document uses Classic fBM; a \file{.vkscene} \code{terrainConfiguration}/\code{terrainBrush} can override it) and stamping it with the procedural \code{LandBrush} index (MSB plus base 255) for live material editing, sharing the Open World terrain and scene-local forest behavior. & editable, scene forest \\
+\code{lisbon} / Lisbon & \code{LisbonTerrain} & Sixteen EU-DEM zips mosaicked and warped at runtime to UTM 29N at 125 m, Tagus/Atlantic slab, OSM woodland mask and inland water stamps, five named landmark layers, scene-local nine-layer forest. & editable, scene forest \\
+\code{madeira} / Madeira & \code{MadeiraTerrain} & Three Copernicus GLO-30 DSM tiles warped to UTM 28N at 200 m, Atlantic slab, OSM woodland/lake/river stamps, scene-local nine-layer forest. & editable, scene forest \\
+\code{test} / Test & \code{SceneDocumentScene} & One selected \code{TestShape} at the origin with per-role materials, single-glyph text and generated tree/preset support; video entries spawn no octree geometry. & chooser, editable \\
+\code{music} / Music & \code{SceneDocumentScene} & Seven horizontal capsules on nine secondary-SDF pattern slots driven by audio analysis. & music reactive, editable \\
+\code{pattern-test} / Pattern Test & \code{SceneDocumentScene} & Focused secondary-SDF pattern displacement validation composition. & editable \\
+\code{blend-test} / Blend Test & \code{SceneDocumentScene} & Smooth-blending and secondary blend validation composition. & editable \\
+\code{displacement-test} / Displacement Test & \code{SceneDocumentScene} & True-displacement and octree path validation shapes. & editable \\
+\code{visibility-test} / Visibility Test & \code{SceneDocumentScene} & Three overlapping alpha plates and an opaque backdrop, optional water-root continuation slab behind them; exercises ray visibility and opacity accumulation. & editable \\
+\code{lighting-test} / Lighting Test & \code{SceneDocumentScene} & Ground slab plus sphere, boxes, capsule, cylinder and torus for directional/point shadows and attenuation; lights come from its preset. & editable \\
+\code{desert} / Desert & \code{DesertBiome} & 1.6 km dune heightfield, nine Fibonacci-disc canyon rock outcrops, eight plant layers (four Fibonacci plant families times two generations). & editable, plant layers \\
+\code{surface-mapping} / Surface Mapping & \code{SceneDocumentScene} & Five shapes A--E sharing one material: sphere, torus, complex rock terrain, recursive CSG composite and a wavy multi-chunk slab. & editable \\
+\code{sdf-materials} / SDF Materials & \code{SceneDocumentScene} & Nine world-space material pads exercising procedural brick, pebble, rock, grass/soil, snow, mud and mixed/repeat/chunk cases. & editable \\
+\code{realism} / Realism & \code{SceneDocumentScene} & Lake basin and tilted beach, wet shoreline, snow and wet mud pads, imperfect brick wall, vegetation and distant haze pillars for visual-realism validation. & editable \\
+\code{procedural-texture-lab} / Procedural Texture Lab & \code{SceneDocumentScene} & Independent lab document with viewer shape, reserved lab brush and GPU procedural graph/texture composition. & isolated document \\
+\code{surface-effects-lab} / Surface Effects Lab & \code{SurfaceEffectLabSetup} + \code{SceneDocumentScene} objects & 33 reserved material slots (254--286) sharing existing source layers across 5 columns $\times$ 6 effect rows (original, appearance, multi-layer, extra material + Graph overlay, geometric SDF, secondary rays), two comparison boards and a floor; 26 active stacks / 64 layers / 7 geometry layers. & dedicated lab stacks (app store + \file{.scene} V8) \\
+\code{brick-text-cinematic} / Brick Text Cinematic & \code{SceneDocumentScene} & Alpine lake diorama: 8/16 m coarse snow-capped mountain range, rock spires/foothills, grass island with stone plinth (top y=6.1), ten layered conifers (fine-leafed bark trunks/limbs + five tapering crown tiers), sand shoreline, boulders, six high cumulus cloud banks peeking over the mountain shoulders and a 16 m-leaf transparent water slab (top y=0); animated dynamic-SDF brick sign ``v0.5.0'' is emitted by \code{BrickTextRuntime}. & editable, full Maximum weather/reflection/cloud path \\
+\code{procedural-biome-text} / Procedural Biome Text & \code{SceneDocumentScene} + \code{ProceduralBiomeTextLayout} & Multi-glyph font-SDF word ``procedural'' (42 $\times$ 9.5 $\times$ 2 m) stamped with the reserved Lab brush over a foreground-covering stone slab and four rock outcrops; the dedicated 8-entry natural Lab composition (rotated Object mapping, deep biome palettes, tight bands, animated flow) is applied by \code{ProceduralBiomeTextRuntime}. & fixed cinematic hero, global/scene forest none \\
+\code{football-stadium} / Football Stadium & \code{SceneProgramScene} (document program; no dedicated builder) & Fully data-driven SDF/octree stadium: \code{sceneConfiguration.program} holds the 380 m root cube (min $(-190,-160,-190)$), default detail/thickness buckets, 36 constants, 35 materials, 8 composite brush graphs (\code{stadium-seat}, \code{goal-frame}, \code{scoreboard}, \code{roof-support}, \code{advertising-board}, \code{handrail}, \code{floodlight}, \code{bench}), 27 functions, 1,883 loop/expression-driven stamps (983 \code{Opaque} + 900 \code{Seats} repeat rows) and 15 authored lights with no enumerated object lists. Builds a 105x68 m marked pitch and run-off, connected two-tier rounded \code{TerracedStandDistanceFunction}/\code{StadiumBowlDistanceFunction} bowl, concrete/glass/metal facade, \code{StadiumRoofDistanceFunction} canopy with ribs/trusses/fascia/gutter/walkways/columns, 6,620 real SDF seats plus 6,620 impostor instances emitted as finite repetition of composite \code{stadium-seat} on the named id-25 \code{Seats} layer (positional index 3) sharing one baked 12x4 \code{LayerImpostorAtlas} (3072x1024 colour + 1536x512 shading, 19,922,944 bytes) at \code{impostorDistance = 15 m} (near hand-off), goals with \code{GoalNetDistanceFunction}, advertising boards, scoreboards, signage, VIP/press/hospitality/commentary facilities, gates/turnstiles/stairs/elevators, service rooms, floodlights, broadcast gantry and deterministic SDF trees/shrubs/flower beds. Spring-day \code{initialEnvironment} (Partly Cloudy afternoon, sky, soft clouds, wind, snow off) is applied by \code{SceneInitialEnvironmentApplicator}; \code{graphicsPolicy} disables droplets/wind debug/particles, generic vegetation/grass, displacement and legacy tessellation (fixing the Maximum concrete 32 m height-map displacement sky-hole artifact) while Maximum shadows/reflections/refractions/GI/clouds and live procedural shading stay on. & editable, global/scene forest none, live procedural material shading \\
 \bottomrule
 \end{longtable}
 
 The \code{football-stadium} document is the reference large authored SDF scene
 and the reference application of the scene-program engine. It has no dedicated
-C++ loader and there is no C++ built-in brush catalog: the eight brush graphs,
+C++ builder and there is no C++ built-in brush catalog: the eight brush graphs,
 math/hash-parity expressions and the shared \code{stadium-seat} impostor
 definition are supplied by \code{sceneConfiguration.program}, executed
-generically by \code{SceneProgramScene} through \code{SceneLoaderFactory}. The
+generically by \code{SceneProgramScene} through \code{SceneDocumentScene}. The
 program resets every layer to its 380 m root cube, clears unused layers so only
-the opaque and \code{Seats} roots reach the raymarch table, stamps 1,596 times,
+the opaque and \code{Seats} roots reach the raymarch table, stamps 1,883 times,
 emits 6,620 seat instances at \code{handoffDistance = 15} and returns the
-shared atlas through \code{SceneLoaderCallback::layerImpostors()}. The file is
+shared atlas through \code{SceneContentBuilder::layerImpostors()}. The file is
 still pretty-printed but compactly authored with functions, loops and finite
 repetition, not repeated object lists. \code{graphicsPolicy} is applied by
 \code{MyApp} after the headless preset (explicit env overrides such as
@@ -310,7 +345,11 @@ same weather-first then explicit-block order through
 \code{AnimationAppSceneHost::hostReset()}; the four-second flyby clears its 2D
 overlay layers for a clean export while authored sky/atmosphere/clouds remain.
 Detailed measurements and acceptance evidence are recorded in
-\fpath{docs/reports/football_stadium_scene.tex}.
+\fpath{docs/reports/football_stadium_scene.tex}. The companion
+\code{VULKAN_ANIMATION_AUTOTEST=football_stadium_night} recipe builds the 8\,s /
+30\,FPS / 240-frame Maximum-quality night flyby: moonlit establishing shot,
+approach through the open main-entrance portal and carved entrance corridor,
+orbit under the roof lamps and pitch lights, and exit through the portal.
 
 The focused test scenes deliberately avoid loading the full catalogue or the
 nine tree roots. The Test scene stamps exactly the selected shape (the default
@@ -350,19 +389,19 @@ are in the weather and lighting chapter.
 
 \subsection{Main, Open World and Dynamic Materials}
 
-\code{MainSceneLoader} builds a procedural heightmap island clipped to a
+\code{HeightmapIslandTerrain} builds a procedural heightmap island clipped to a
 spherical map volume, with a flat sea that is the lower half of the same ball
 and a round shoreline. It stamps terrain, water, fire, roads, triangle strips
 and the shared test catalogue into layers 0, 1 and 2, logging one phase
-timing line per stage. The biome trees are not part of the loader; the
+timing line per stage. The biome trees are not part of the builder; the
 app-global \code{GlobalTrees} repeats the same height function, map sphere and
 16\,m terrain tile/gradient step independently so the shared forest lines up
 with the terrain. The
-loader's persistent listener expands the same height field in a horizontal
+builder's persistent listener expands the same height field in a horizontal
 radius around the camera in one smooth volume per update, guarded by an
 occupancy probe at the leading edge and applied after submission.
 
-\code{OpenWorldLoader} builds an 8,192 m square terrain directly as an SDF
+\code{OpenWorldTerrain} builds an 8,192 m square terrain directly as an SDF
 from \code{OpenWorldSurface} using the shared real-world
 \code{OpenWorldTerrainConfig} (including \code{kTextureCycleMeters = 1.0} and
 \code{kTextureUvScale = 1.0}, so Open World terrain, water and tree texture
@@ -373,7 +412,7 @@ ridged mountain detail (the sampled terrain peaks around 450 m with about a
 fifth of the map below 0 m, ocean depths down to about $-15.6$\,m). Its default
 map-preserving capped-cylinder column shape extends columns downward to the
 map box, avoiding detached overhangs.
-On top of the baked column height the loader enables two opt-in post-process
+On top of the baked column height the builder enables two opt-in post-process
 stages (default off in \code{OpenWorldSurface::Parameters}): a low-frequency
 biome mask flattens land above the 0 m water plane in open-field regions to
 $0.25$\,m while mountain-biome regions retain relief and may rise directly
@@ -399,7 +438,7 @@ Dynamic Materials document uses Classic fBM) on the unmasked 32 m
 eligible-cell lattice (5,000 trees per family requested, reduced by the shared memory
 guard), using realistic metre tree heights and height-scaled forest leaves, so
 trunks follow the rendered terrain rather than Main's heightmap.
-\code{DynamicMaterialsLoader} is a thin subclass that sets the terrain brush
+\code{OpenWorldTerrain} is a thin subclass that sets the terrain brush
 index to the reserved procedural Land Brush and forwards the forest inputs,
 but explicitly keeps the Classic fBM terrain configuration and never exposes
 the Fibonacci selector.
@@ -451,11 +490,11 @@ $|y-H|\big/\sqrt{1+s_{\max}^2}$ clamped to the probe radius. The map box clips
 the infinite field through \code{IntersectedDistanceFunction}, so both
 surfaces are watertight downward columns with negative distance below and
 positive above; the result is a documented conservative lower bound, not an
-exact Euclidean SDF. \code{OpenWorldLoader::setTerrainSettings()} stores a
+exact Euclidean SDF. \code{OpenWorldTerrain::setTerrainSettings()} stores a
 sanitized per-tab snapshot and \code{loadScene()} constructs the selected
 surface before clearing layers, then uses that single object for terrain
 stamping and the scene-local forest height function, while the shared
-\code{OpenWorldLoader::stampWater()} fills the water layer with the inset sea
+\code{OpenWorldTerrain::stampWater()} fills the water layer with the inset sea
 slab at the selected water level. Materials, biomes, layers, environment and
 camera are shared unchanged.
 
@@ -476,7 +515,7 @@ snapshots the sanitized settings on the main thread, stores them on the active
 algorithm/parameters across tab switches; \code{SceneManager::startLoad} uses
 the tab snapshot so menu/programmatic regeneration cannot reset it. Dynamic
 Materials always forces the Classic fBM defaults
-(\code{DynamicMaterialsLoader::defaultTerrainSettings()}) and is unaffected.
+(\code{OpenWorldTerrain::defaultTerrainSettings()}) and is unaffected.
 The CPU suite \fpath{tests/fibonacci_terrain_test.cpp} (322 checks, including
 Golden Angle/Fibonacci hierarchy, spatial-bin seams, height/SDF conservative
 behavior, per-tab settings, Dynamic Materials and fBM regression), the
@@ -486,7 +525,7 @@ results in \fpath{docs/reports/open_world_fibonacci_terrain.tex}.
 
 \subsection{Lisbon: EU-DEM, OSM water and five landmark layers}
 
-\code{LisbonLoader} covers a 40 by 50 km crop around the Tagus estuary in UTM
+\code{LisbonTerrain} covers a 40 by 50 km crop around the Tagus estuary in UTM
 zone 29N. Sixteen staged EU-DEM v1.1 zip tiles (25 m ETRS89-LAEA) are opened
 one at a time through GDAL's zipped-file system, mosaicked into a VRT and
 warped in memory to a 320 by 400 grid at 125 m. Sea and no-data samples at or
@@ -516,13 +555,15 @@ the Alcântara aqueduct trench is cut from the opaque layer, with a box
 subtraction whose floor sits 20 m below the modern ground so the large arch
 opens under the avenue.
 
-Five named Solid layers are appended by the application before a Lisbon build:
-Cristo Rei, Ponte 25 de Abril, Castelo de São Jorge, Aqueduto das Águas
-Livres and Padrão dos Descobrimentos. The loader locates them by name through
-\code{setSceneLayers()}, stamps each at its documented UTM coordinate and
-bearing, and attaches one baked static impostor instance per landmark with a
-per-landmark hand-off radius (1.4 km Cristo Rei, 7 km bridge, 2.5 km castle,
-5 km aqueduct, 2 km Padrão). Their chunk collectors are no-ops because the
+Five named Solid layers are declared in \file{lisbon.vkscene}
+(\code{dynamicLayers} ids 12--16): Cristo Rei, Ponte 25 de Abril, Castelo de
+São Jorge, Aqueduto das Águas Livres and Padrão dos Descobrimentos. Their
+geometry is authored in \fpath{assets/models/*.vkmodel}; the
+\code{sceneConfiguration.models} entries carry each layer/model type, UTM
+coordinate, ground elevation, yaw, seed, tint and hand-off radius (1.4 km
+Cristo Rei, 7 km bridge, 2.5 km castle, 5 km aqueduct, 2 km Padrão).
+\code{ModelDocument::stamp()} executes the data-driven operations and
+\code{impostorSolids()} feeds one baked static impostor per landmark. Their chunk collectors are no-ops because the
 near representation is the raymarch root. The Padrão receives a small quay
 apron because its 125 m DEM cell reads as open water; the castle is seated so
 its plinth reaches the coarse terrain. The scene opens north of Cristo Rei
@@ -531,7 +572,7 @@ provenance and dimensions are in \fpath{docs/specs/lisbon.md}.
 
 \subsection{Madeira: three DSM tiles and an Atlantic slab}
 
-\code{MadeiraLoader} covers Madeira, the Desertas and Porto Santo in UTM zone
+\code{MadeiraTerrain} covers Madeira, the Desertas and Porto Santo in UTM zone
 28N. It discovers the three staged Copernicus GLO-30 DSM GeoTIFF tiles and
 passes them to \code{SatelliteDistance} with a 112 by 88 km crop at 200 m
 (560 by 440 grid, elevation range $-200$ to 2000 m). Layer 0 is the clipped
@@ -637,14 +678,14 @@ loading.
   point for near-first ordering.
   \item \textbf{Scene-local forest.} Lisbon, Madeira, Open World and Dynamic
   Materials set \code{SceneType::sceneForest}. The application creates the same
-  nine layer slots inside each scene before the content build, and the loader
+  nine layer slots inside each scene before the content build, and the builder
   starts a \code{sceneforest::SceneForestBuild} on its own height function and
   map volume (the DEM plus 100 m OSM \code{ForestMask} for Lisbon/Madeira;
   the selected Open World terrain surface (\code{OpenWorldSurface} Classic fBM
   or \code{FibonacciTerrainSurface} Fibonacci Curves) heightmap and 8,192 m
   root cube for Open World; the built-in Dynamic Materials document uses Classic fBM, with \file{.vkscene} document overrides). The job holds shared ownership of
   the raster, surface and mask because it outlives \code{loadScene()}. The
-  loader derives from \code{sceneforest::SceneForestLateBinding} and returns
+  builder derives from \code{sceneforest::SceneForestLateBinding} and returns
   the still-running build through \code{takePendingSceneForest()};
   \code{LocalScene} drains completed units on a scene-owned thread, attaches
   the first nearest unit immediately and batches the remaining units when the
@@ -715,7 +756,7 @@ fixed order so older readers can stop at the tail they know:
   \item layer list with per-layer id, name, renderer type, octree nodes and
   chunk metadata. Global tree layers are omitted; layers carrying an impostor
   are saved as enabled because the atlas is not serialized, so a reload shows
-  the real SDF until a loader reattaches an asset.
+  the real SDF until a builder reattaches an asset.
   \item V4 and later: the scene-owned \code{LightCollection} block (typed,
   id/name/flags and type properties).
   \item V5 and later: the complete \code{SceneEnvironment} document, format
@@ -755,7 +796,7 @@ weather block is rejected as a whole without replacing the current collection
 or document; a bad file cannot destroy the live scene's lighting. Scene-local
 forest layers are ordinary saved layers and preserve their baked branch SDF
 and per-node material on reload; the baked card/impostor assets are rebuilt
-by the loader on the next content build, not stored in the bundle. Desert
+by the builder on the next content build, not stored in the bundle. Desert
 plant layers are recognized by their reserved names and restored to ids
 17..24.
 
@@ -763,7 +804,7 @@ plant layers are recognized by their reserved names and restored to ids
 Saving the app-global forest layers into every tab's bundle and loading
 separate scene manager subclasses per scene type are both retired. Global
 layers stay application-owned and are never serialized; scene variation is
-expressed by registry records, loader factories and policy flags. Legacy
+expressed by registry records, builder factories and policy flags. Legacy
 V1--V3 bundles are read for compatibility only, with missing blocks filled by
 presets or defaults, and are not a model for new features.
 \end{retiredbox}

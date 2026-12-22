@@ -96,7 +96,7 @@ above the horizon), matching the weather model and the Light widget.
 
 ## Lighting Test scene
 
-Registered as `lighting-test` (`src/world/scenes/LightingTestLoader.hpp`; `File >
+Registered as `lighting-test` (`src/world/scenes/SceneDocumentScene.hpp`; `File >
 Generate Scene > Lighting Test`, a new tab, or `VULKAN_LIGHTING_TEST=1`). The
 geometry is a 1200 x 40 x 1200 ground slab plus a sphere, an axis-aligned box, a
 tilted box, a vertical capsule, a horizontal cylinder and an upright torus, at

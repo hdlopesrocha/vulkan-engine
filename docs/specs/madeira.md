@@ -55,7 +55,7 @@ InlandWaterStamp: lake prisms + river ribbons in the transparent layer
 
 A scene-forest build publishes about 3.26M nodes across the terrain, water and
 nine scene-local forest roots, with no pruning (77.7% of the 4.19M table cap). The scene is deliberately not a
-prebuilt wide GeoTIFF: `MadeiraLoader` passes
+prebuilt wide GeoTIFF: `MadeiraTerrain` passes
 the three source tiles to `RasterHeightFunction`, which opens them one by one,
 mosaics them in a VRT and performs the UTM 28N warp in memory. The files live in
 [`assets/osm/heightmaps/madeira/`](../../assets/osm/heightmaps/madeira/README.md); the reproducible
@@ -74,7 +74,7 @@ download is `scripts/fetch_madeira_dem.sh`.
 
 World units are metres; **+X is east, +Z is south, Y is elevation**. The crop
 covers Madeira (`-17.27…-16.28 E`), the Desertas and Porto Santo
-(`≈33.07 N`). The constants live in `src/world/scenes/MadeiraGeoreference.hpp`.
+(`≈33.07 N`). The crop georeference lives in `assets/scenes/madeira.vkscene` `sceneConfiguration`.
 
 ## Terrain and water
 
@@ -109,7 +109,7 @@ and the scene renders exactly as with LandBrush.
 
 `MyApp` creates the nine scene-local biome layers (ids 3..11) before the
 content build because `SceneType::sceneForest` is true for Madeira. After the
-terrain, `MadeiraLoader` loads `assets/osm/forest/madeira_forest.geojson` through
+terrain, `MadeiraTerrain` loads `assets/osm/forest/madeira_forest.geojson` through
 `OsmForestAreas`: the 749 mapped `landuse=forest` / `natural=wood` areas
 (~160 km²) are projected to UTM 28N and rasterized into a 100 m `ForestMask`.
 That mask is handed to `sceneforest::build` as `BuildSettings::forestMask`, so
@@ -158,9 +158,9 @@ archipelago is visible and the ocean reaches the horizon.
 
 | File | Role |
 |---|---|
-| `src/world/scenes/MadeiraLoader.hpp` | Terrain/water stamping, OSM water/woodland masks, scene-forest build, tile discovery, impostor/foliage bindings and camera pose. |
+| `src/world/scenes/components/MadeiraTerrain.hpp` | Terrain/water stamping, OSM water/woodland masks, scene-forest build, tile discovery, impostor/foliage bindings and camera pose. |
 | `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
-| `src/world/scenes/MadeiraGeoreference.hpp` | UTM 28N centre, crop, grid, elevation range and `utmToWorld`. |
+| `assets/scenes/madeira.vkscene` | UTM 28N centre/crop/grid/elevation/ocean/forest configuration and `.vksettings` paths. |
 | `src/app/scenes/SceneTypeRegistry.cpp` | Registers the `madeira` scene type. |
 | `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
 | `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |

@@ -171,7 +171,7 @@ forest or the leaf-card assets — they are generated at startup.
 Lisbon, Madeira, Open World and Dynamic Materials use **scene-local** forest
 layers at the same ids/names instead of the shared layers. They are ordinary
 per-scene layers: a saved bundle stores their branch SDF, and a reload keeps
-the geometry but not the baked impostor/leaf-card assets (the loader is not
+the geometry but not the baked impostor/leaf-card assets (the builder is not
 re-run for a file load). Open World's scene-local forest uses the same
 selected terrain heightmap and map dimensions as its terrain: the preserved
 Classic fBM `OpenWorldSurface` heightfield or the new `FibonacciTerrainSurface`
@@ -360,8 +360,8 @@ atlas; per-scene `FoliageSettings` still drive the leaf-card vectors.
 `scenes/BiomeForestBuilder.hpp/.cpp` exposes the same placement and stamp
 pipeline as `GlobalTrees` without owning layers, using the cache above.
 `MyApp` creates the nine scene-local layers before the content build
-(`SceneType::sceneForest`), and the loader calls `sceneforest::build` (or
-`SceneForestBuild::launch` for the late-bound loaders) with the scene's own
+(`SceneType::sceneForest`), and the builder calls `sceneforest::build` (or
+`SceneForestBuild::launch` for the late-bound builders) with the scene's own
 height function and map volume. Lisbon and Madeira use `SatelliteDistance` and
 their real DEM/OSM mask; Open World uses the selected Classic fBM
 `OpenWorldSurface` or Fibonacci `FibonacciTerrainSurface` heightmap built from
@@ -373,7 +373,7 @@ reduced by the memory guard, so the realistic-metre trees sit on the rendered
 terrain instead of Main's heightmap. The builder resets each target octree to
 the terrain's root cube, places the groves on the heightmap, creates the
 per-scene impostor/leaf-card instances from the cached models, stamps the tree
-SDF and returns the assets as loader bindings (or late-binds through
+SDF and returns the assets as builder bindings (or late-binds through
 `SceneForestLateBinding`). `makeBuildSettings()` defaults to 36 trees per
 family; Lisbon/Madeira request 13,100 and Main/Open World 5,000, and all can be
 changed with `VULKAN_TREES_PER_FAMILY`; `VULKAN_NO_TREES=1` skips every forest.
@@ -457,7 +457,7 @@ code. The design note is [material_mixing.md](material_mixing.md); the types
 live in [src/world/vegetation/](../../vegetation/README.md).
 
 The base `BuildSettings` budget is **36 trees per family** (108 total) over
-three groves per family; scene loaders override it (Main/Open World 5,000/family
+three groves per family; scene builders override it (Main/Open World 5,000/family
 before the memory guard, Lisbon/Madeira 13,100/family). Every generation layer
 uses a lightweight forest LOD with a height-scaled octree leaf
 (`clamp(height × 0.05, 0.35, 1.70)` m for the realistic 5–34 m tree heights),
@@ -494,11 +494,11 @@ low-core host (`=6` restores the historical cap). The builder logs each unit's
 wall time, instances, tree unions/branch capsules, cards and rates, then the phase's busy time
 and effective concurrency, so a run shows whether more slots or a finer unit
 split would help. Bounding the unit slots
-leaves CPU for the Main loader and its octree pools; `VULKAN_TREE_BAKE_UNITS`
+leaves CPU for the Main builder and its octree pools; `VULKAN_TREE_BAKE_UNITS`
 and `VULKAN_TREE_STAMP_UNITS` are the diagnostic overrides. A debug run with the
 48-view atlas and the historical six-slot stamp default measures
 about **20.8–21.5 s** for the forest (**9.7–11.5 s** bake and
-**9.0–10.2 s** stamp, including the second wave of units), while the Main loader
+**9.0–10.2 s** stamp, including the second wave of units), while the Main builder
 finishes in **9.7–11.1 s** on its own thread. Those stamp numbers predate the
 one-worker-per-unit default; use the new effective-concurrency log line for the
 next comparison. The forest is published after the

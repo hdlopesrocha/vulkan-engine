@@ -2,7 +2,7 @@
 
 Status: implemented in `foliage/`, `src/render/passes/foliage/`,
 `shaders/renderer/foliage/`, `widgets/FoliageWidget.{hpp,cpp}`,
-`src/world/layers/LayerFoliage.hpp`, `src/world/scenes/GlobalTrees.hpp`, `src/world/scenes/TestSceneLoader.hpp`
+`src/world/layers/LayerFoliage.hpp`, `src/world/scenes/GlobalTrees.hpp`, `src/world/scenes/SceneDocumentScene.hpp`
 and `src/app/MyApp.cpp`.
 
 The procedural trees already own a foliage-cluster description: `tree::TreeHandler`
@@ -80,17 +80,17 @@ light into the albedo.
   default keeps every card.
 - `buildAll()` repeats the per-spot path into one flat vector for callers that
   explicitly need expanded cards; the static helpers are re-entrant, so scene
-  loaders can build tree layers on parallel workers.
+  builders can build tree layers on parallel workers.
 - The same settings/seed produce the same cards in the same order, including
   the ranks.
 
 `GlobalTrees` builds one `LayerFoliage` per biome tree layer, and
-`TestSceneLoader` builds one for the selected Test-scene tree shape. Both retain
+`SceneDocumentScene` builds one for the selected Test-scene tree shape. Both retain
 the source `TreeHandler`, the exact world transform used for the SDF stamp and
 the impostor bake, the family and a seed. `GlobalTrees::publish` attaches the
 nine global assets directly to the shared layers (they are app-owned, not
-loader bindings); `TestSceneLoader` still uses
-`SceneLoaderCallback::layerFoliage()`.
+builder bindings); `SceneDocumentScene` still uses
+`SceneContentBuilder::layerFoliage()`.
 The stamp workers fill `LayerFoliage::cards` with the one shared card set for
 that model and `LayerFoliage::transforms` with one transform per tree.
 `MyApp::refreshTreeFoliageAssets` uploads those shared sets and transforms when
@@ -99,7 +99,7 @@ content-ready path). It builds a template from the retained tree only when
 `foliageSettingsDirty_` says the editor changed a builder value, when the
 asset's `settingsHash` (`foliage::hashSettings()`) no longer matches the live
 settings (the load-time race), or when an asset carries transforms without
-cards (the Test loader). The rebuild stays on the render thread but is now the
+cards (the Test builder). The rebuild stays on the render thread but is now the
 editor-change path only. The upload is `FoliageRenderer::setForest()`.
 
 ## Rendering
@@ -198,7 +198,7 @@ all 16 ranks and the card vector, counts and `hashSettings()` are identical to
 the pre-LOD output. The env overlay is deliberately not written into
 `settings.foliage`, so `LayerFoliage::settingsHash` still matches the live
 settings and `MyApp` reuses the reduced worker-built vector instead of
-rebuilding full cards. The Test loader and the editor rebuild do not apply the
+rebuilding full cards. The Test builder and the editor rebuild do not apply the
 env knob; they use the settings snapshot as before.
 
 Expected effect (analytic, derived from the report's card breakdown; not
@@ -290,8 +290,8 @@ rebuilds the cards: it uploads the nine shared card templates and one compact
 transform per tree, not a per-card world-space vector. The old 161,664-card
 concatenate/upload timings are historical; the current upload is a few MiB of
 card/tree data. The rebuild now only runs when `foliageSettingsDirty_` or a
-`settingsHash` mismatch reports an editor change after the loader's snapshot,
-or for the Test loader's transform-only asset. `MyApp` still drains the frame
+`settingsHash` mismatch reports an editor change after the builder's snapshot,
+or for the Test builder's transform-only asset. `MyApp` still drains the frame
 slots before replacing the buffers; the build/drain/upload timers stay in the
 `[foliage] tree cards:` log line, which also reports shared sets, tree
 transforms and the rendered-card count.

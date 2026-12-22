@@ -64,12 +64,12 @@ Per-tab ownership and build flow:
    tab's snapshot for an Open World build so menu/programmatic regeneration
    cannot reset it.
 4. `SceneTypeRegistry`'s `open-world` factory calls
-   `OpenWorldLoader::setTerrainSettings(options.openWorldTerrain)`.
-5. `OpenWorldLoader::loadScene()` sanitizes its stored settings and constructs
+   `OpenWorldTerrain::setTerrainSettings(options.openWorldTerrain)`.
+5. `OpenWorldTerrain::loadScene()` sanitizes its stored settings and constructs
    the selected surface over the same map box/column step **before** clearing
    layer octrees. The same object is used for terrain stamping, the scene-local
    forest `heightFunction`, and all height/SDF queries. The water layer is
-   stamped by `OpenWorldLoader::stampWater()` as a two-tile-inset sea slab
+   stamped by `OpenWorldTerrain::stampWater()` as a two-tile-inset sea slab
    (top exactly at the selected config water level, default 0; bottom at half
    the map-box `kMinY`; four-tile / 64 m leaves). Opaque terrain above the
    plane occludes the slab naturally and supplies the shoreline and refracted
@@ -78,7 +78,7 @@ Per-tab ownership and build flow:
    field with no negative corner on the aligned 16 m lattice (zero at `y = 0`,
    terrain-excluded positive at `y = -16`) and collapses to an empty root.
    Materials/biomes/scene-layer setup are unchanged.
-6. `DynamicMaterialsLoader` derives from `OpenWorldLoader` but explicitly uses
+6. `OpenWorldTerrain` derives from `OpenWorldTerrain` but explicitly uses
    `defaultTerrainSettings()` (Classic fBM) and never exposes/consumes the
    Fibonacci selector; SceneTypeRegistry's `dynamic-materials` factory does not
    forward `LoadOptions::openWorldTerrain`.
@@ -89,8 +89,8 @@ Open World texture coordinates use real-world metre units rather than the
 historical 0.01 painter scale (100 m cycle) used by other scenes:
 
 - `OpenWorldTerrainConfig::kTextureCycleMeters = 1.0f` and `kTextureUvScale =
-  1.0f / kTextureCycleMeters = 1.0f` (mirrored by `OpenWorldLoader` aliases).
-- `OpenWorldLoader` constructs the terrain and water `TriplanarMappingPainter`
+  1.0f / kTextureCycleMeters = 1.0f` (mirrored by `OpenWorldTerrain` aliases).
+- `OpenWorldTerrain` constructs the terrain and water `TriplanarMappingPainter`
   with `glm::vec2(kTextureUvScale)`, so per-vertex triplanar UVs, SDF
   surface-following mapping and 2D texture lookups span one metre per cycle in
   X/Y/Z; height-map displacement with frequency 1 and the live 3D procedural

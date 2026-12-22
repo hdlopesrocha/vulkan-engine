@@ -10,7 +10,7 @@
   \draw[flow] (remote) -- (mgr);
   \draw[flowd] (doc) -- (remote);
   \node[note,anchor=west,text width=12.3cm] at (0.0,0.95)
-    {loaders: Main · Open World · Lisbon · Madeira · Desert · Test · Music · Lighting Test · Realism · Surface Mapping · Lab scenes};
+    {generic builder: SceneDocumentScene · objects · program · terrain/biome components};
   \node[note,anchor=west,text width=12.3cm] at (0.0,0.40)
     {DEM/OSM helpers: GDAL heightmaps, OSM forest mask, OSM lakes/rivers, scene-local biome forest, GlobalTrees for shared Main forest; Open World/Dynamic Materials scene-local forest on real-world terrain heightmap};
   \node[note,anchor=west,text width=12.3cm] at (0.0,-0.10)
@@ -19,7 +19,7 @@
 \caption{Scene and world document architecture. A scene is a layered
 document with its own environment and light collection. LocalScene owns octree
 layers and builds the raymarch table; RemoteScene consumes streamed chunks from
-the server. Loaders range from compact test scenes to real-world DEM/OSM
-worlds.}
+the server. Generic builders/components range from compact authored test
+scenes to real-world DEM/OSM worlds.}
 \label{fig:scene-system}
 \end{figure}

@@ -358,7 +358,7 @@ per family (39,300 total) before the guard reduces the count on a given host.
 The stress report in \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex} measured the
 Madeira scene-local forest across 7,200, 15,000 and higher requests. The
 series below is the measured 64 m-scatter baseline from that report; the
-current loaders use the 32 m mapped-woodland lattice and shared card sets.
+current document builders/components use the 32 m mapped-woodland lattice and shared card sets.
 The key result is that placement is cheap (about 1.2--1.3 s at every level)
 while the tree SDF stamp is about 98\% of stamp busy time and the raymarch
 node table saturates at 7,200 trees because terrain alone already occupies
@@ -590,7 +590,7 @@ the origin/+Y and scaled to world metres from their catalogue height.
 models once and bakes their twelve-by-four impostor atlases with an explicit
 leaf-cell pair base (pine cells for yucca, cork cells for sunflower; cactus
 and agave carry no leaf cards), bounded by \code{VULKAN_PLANT_BAKE_UNITS}
-(default four workers). \code{DesertLoader} creates eight scene-local layers
+(default four workers). \code{DesertBiome} creates eight scene-local layers
 with reserved ids 17..24, named from the plant catalogue. With default
 \code{VULKAN_PLANTS_PER_LAYER=10} it places eighty instances across the eight
 layers: two golden-angle showcase rings south of the origin in front of the
@@ -599,7 +599,7 @@ exclusion radii, slope (\code{normal.y >= 0.86}), height band and a 13 m
 minimum spacing. Each spot stamps one whole-plant capsule union into its
 layer's octree through \code{TreeHandler::applyToOctree(..., glm::vec2 uvScale)}
 (default 0.01 keeps the historical 100 m texture cycle; Open World sets
-\code{BuildSettings::treeUvScale = OpenWorldLoader::kTextureUvScale = 1.0} for a
+\code{BuildSettings::treeUvScale = OpenWorldTerrain::kTextureUvScale = 1.0} for a
 real-world 1 m cycle on branch SDF nodes) and shares one
 per-layer leaf-card template, layer tint and 48-byte transforms; every layer
 gets one shared twelve-by-four impostor atlas with an impostor hand-off

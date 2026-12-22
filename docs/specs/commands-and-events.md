@@ -16,7 +16,7 @@ EventManager (src/core/events/)
         │  processQueued -> onEvent
         ├── Camera (TranslateCameraEvent / RotateCameraEvent)
         ├── MyApp (scene, brush, render, world, lab, export, lifecycle events)
-        └── SceneLoaderCallback terrain listeners (CameraMovedEvent)
+        └── SceneContentBuilder terrain listeners (CameraMovedEvent)
 ```
 
 ## Contracts

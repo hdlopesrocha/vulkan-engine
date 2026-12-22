@@ -56,7 +56,7 @@ InlandWaterStamp: lake prisms + river ribbons in the transparent layer
 
 The raster extent, vertical range, landmark coordinates and regeneration
 command are documented in [`assets/osm/heightmaps/README.md`](../../assets/osm/heightmaps/README.md);
-the shared constants live in `src/world/scenes/LisbonGeoreference.hpp`. The app links
+the crop georeference and landmark placement data live in `assets/scenes/lisbon.vkscene` (`sceneConfiguration` and `models` entries). The app links
 libgdal when `pkg-config --exists gdal`, opens the 16 staged zips one by one,
 builds a VRT mosaic and warps it to the scene grid at startup. The zips are the
 only terrain source: there is no prebuilt wide GeoTIFF.
@@ -72,14 +72,14 @@ extend far enough west for Cascais/Sintra, so the crop is shifted east.
 
 The target grid is 125 m. `RasterHeightFunction::minimumCellSize()` returns the
 raster footprint, `SatelliteDistance::tileSize()` exposes it, and
-`LisbonLoader` uses that value for `Octree::apply`, the normal step and the
+`LisbonTerrain` uses that value for `Octree::apply`, the normal step and the
 water bias. The source EU-DEM is 25 m; 125 m keeps the wider map inside the
 raymarch node budget while the landmarks use their own finer SDF tiles.
 
 ## SDF construction
 
 `SatelliteDistance` is an infinite heightfield SDF exposing
-`HeightFieldSurface`; `LisbonLoader` intersects it with a finite box and stamps
+`HeightFieldSurface`; `LisbonTerrain` intersects it with a finite box and stamps
 it into layer 0 with `LisbonBrush` (OSM woodland override, LandBrush fallback) and the `TriplanarMappingPainter`.
 
 Layer 1 is the water volume: a solid map-box slab from the −200 m seabed up to
@@ -113,7 +113,7 @@ build starts:
 | `Aqueduto das Águas Livres` | documented 941 m / 35-arch arcade; modelled 384.86 m, 13-arch slice around the Arco Grande (28.86 m span, 65.29 m to the walkway), gallery, water channel and lanterns | Arco Grande over Avenida Calouste Gulbenkian, UTM `485277, 4286717`, arcade bearing 316°, yaw 2.339 rad |
 | `Padrão dos Descobrimentos` | 46 x 20 m ship-prow ensemble, 52 m roof terrace, 33 figures (Henry 9 m, 32 lateral figures 7 m), sails, north facade and 50 m compass rose | Belém waterfront UTM `482109.8, 4282796.6`, prow bearing 165°, yaw 4.974188 rad; quay apron at +5 m because the 125 m DEM cell is water |
 
-`LisbonLoader::setSceneLayers` receives the positional layer ids/names, finds
+`LisbonTerrain::setSceneLayers` receives the positional layer ids/names, finds
 those five layers and stamps them. All landmark layers use no-op chunk
 collectors: their near representation is the octree raymarch table, not chunk
 meshes. A `LayerImpostor` baked from the same canonical primitives is attached
@@ -128,9 +128,9 @@ The billboards are static (`sway = 0`) and have no foliage mask.
 The castle is shown "like new" as a working 14th-century royal fortress:
 Gothic curtain walls and towers, timber hoardings, stairs and roofs, an
 interpretative garrison/service interior, and the barbican/moat. Its 125 m DEM
-cell reads ~76 m; the loader seats it at 82 m so the stamped bedrock plinth
+cell reads ~76 m; the builder seats it at 82 m so the stamped bedrock plinth
 reaches the coarse terrain while the courtyard stays near the documented
-hilltop. The aqueduct crosses the Alcântara valley, so the loader
+hilltop. The aqueduct crosses the Alcântara valley, so the builder
 cuts a shallow trench along the real arcade (floor at 55 m). The coarse DEM
 ridge and the avenue bench would otherwise bury the Arco Grande; the 55 m floor
 exposes the arch spring/crown while the lowest piers stay buried, as they are
@@ -163,7 +163,7 @@ missing or empty extract simply means "no OSM override" — the whole scene then
 renders exactly as with LandBrush.
 
 `MyApp` creates the nine scene-local biome layers (ids 3..11) before the
-content build because `SceneType::sceneForest` is true for Lisbon. The loader
+content build because `SceneType::sceneForest` is true for Lisbon. The builder
 then calls `sceneforest::build` with the same `SatelliteDistance` that stamped
 the terrain, and with `BuildSettings::forestMask` pointing at the 100 m
 `ForestMask` built from `assets/osm/forest/lisbon_forest.geojson` (4,023 mapped
@@ -220,14 +220,14 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 
 | File | Role |
 |---|---|
-| `src/world/scenes/LisbonLoader.hpp` | Terrain/water/aqueduct-cut stamping, OSM water/woodland masks, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
+| `src/world/scenes/components/LisbonTerrain.hpp` | Terrain/water/aqueduct-cut stamping, OSM water/woodland masks, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
 | `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
-| `src/world/scenes/LisbonGeoreference.hpp` | UTM extent, landmark coordinates/yaw, bridge bearing/dimensions and `utmToWorld`. |
-| `models/statues/CristoReiModel.hpp/.cpp` | Cristo Rei SDF composition and canonical impostor solids. |
-| `models/infrastructure/Ponte25AbrilModel.hpp/.cpp` | Ponte 25 de Abril SDF composition and main-span impostor solids. |
-| `models/buildings/CasteloSaoJorgeModel.hpp/.cpp` | Castelo de São Jorge plan, walls/towers, timber structures and impostor solids. |
-| `models/infrastructure/AquedutoAguasLivresModel.hpp/.cpp` | Aqueduto das Águas Livres arcade composition and impostor solids. |
-| `models/statues/PadraoDescobrimentosModel.hpp/.cpp` | Padrão dos Descobrimentos composition, figures, compass rose and impostor solids. |
+| `assets/scenes/lisbon.vkscene` | UTM crop, raster/OSM paths, landmark placements/yaw/seeds/tints/hand-offs and document directories via `.vksettings`. |
+| `assets/models/cristo-rei.vkmodel` | Cristo Rei `.vkmodel` operations, materials and canonical impostor solids. |
+| `assets/models/ponte-25-abril.vkmodel` | Ponte 25 de Abril `.vkmodel` operations/graphs and main-span impostor solids. |
+| `assets/models/castelo-sao-jorge.vkmodel` | Castelo de São Jorge `.vkmodel` walls/towers/timber/interior operations and impostor solids. |
+| `assets/models/aqueduto-aguas-livres.vkmodel` | Aqueduto das Águas Livres `.vkmodel` arcade composition and impostor solids. |
+| `assets/models/padrao-descobrimentos.vkmodel` | Padrão dos Descobrimentos `.vkmodel` figures, compass rose and impostor solids. |
 | `sdf/primitives/SatelliteDistance.*` | Raster-backed heightfield SDF (`SignedDistanceFunction` + `HeightFieldSurface`). |
 | `sdf/primitives/CrenellatedWallDistanceFunction.*` | Crenellated curtain-wall primitive used by the castle. |
 | `math/RasterHeightFunction.*` | GDAL `/vsizip/` tile mosaic + warp, GeoTIFF/PNG decode, world mapping, bilinear sampling and pixel footprint. |

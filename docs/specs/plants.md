@@ -45,7 +45,7 @@ leaves and spines representable in the plant octrees.
 
 ## Desert biome scene
 
-`DesertLoader` (`scenes/DesertLoader.hpp/.cpp`) generates:
+`DesertBiome` (`scenes/components/DesertBiome.hpp/.cpp`) generates:
 
 - a 1.6 km square dune heightfield (`DesertDuneSurface`: low-frequency Perlin
   dunes with a flatter central showcase basin), clipped to a 1,600 × 256 ×
@@ -76,7 +76,7 @@ per plant layer:
    (explicit leaf-atlas cell-pair base 0/2/4 instead of a tree family). The
    default four bake workers finish all eight in about 1 s and are shared by
    every Desert scene load.
-2. **Placement** — `DesertLoader` places 10 spots per layer (two golden-angle
+2. **Placement** — `DesertBiome` places 10 spots per layer (two golden-angle
    showcase rings in the view ahead of the camera plus a Fibonacci-disc scatter
    over the map), rejecting spots inside rock exclusion radii, on slopes steeper
    than `normal.y < 0.86`, outside the height band, or closer than 13 m to an
@@ -102,7 +102,7 @@ per plant layer:
 ## Integration points
 
 - `scene::kDesertType = "desert"` in `SceneTypeRegistry::builtins()` creates a
-  `DesertLoader` with `globalForest = false`, `sceneForest = false` and the
+  `DesertBiome` with `globalForest = false`, `sceneForest = false` and the
   warm `Desert Sun` light preset; `LoadOptions::plantCache` shares the app-owned
   `PlantCache`.
 - `MyApp` creates `plantCache_`, adds the plant layers for `desert` in
@@ -111,7 +111,7 @@ per plant layer:
 - `src/app/controllers/VegetationSampler` skips `isPlantLayer(root.layerId)` roots alongside the
   tree roots so the grass sampler never seeds blades from plant capsules.
 - `LocalScene::load` restores the reserved plant layer ids by matching the
-  eight layer names; `SceneLoaderCallback::layerImpostors()` /
+  eight layer names; `SceneContentBuilder::layerImpostors()` /
   `layerFoliage()` attach the baked assets after the content build.
 
 ## Validation and files

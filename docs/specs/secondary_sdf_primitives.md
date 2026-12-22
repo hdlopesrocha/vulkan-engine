@@ -185,9 +185,9 @@ material panel shows the resolved fixed axis.
 - `src/app/scenes/SceneMaterialController.cpp`, `src/geometry/materials/SceneMaterialTable.cpp` — the
   pattern materials for the catalogue/test scenes (including the stellated
   icosahedron and ridged noise).
-- `src/world/scenes/PatternTestLoader.hpp` — 3x5 test grid with sphere/cone/cylinder,
+- `src/world/scenes/SceneDocumentScene.hpp` — 3x5 test grid with sphere/cone/cylinder,
   the stellated icosahedron and ridged noise.
-- `src/world/scenes/BlendTestLoader.hpp` — five-value smooth-blend scene.
+- `src/world/scenes/SceneDocumentScene.hpp` — five-value smooth-blend scene.
 - `src/ui/input/NunchukPublisher.cpp`, `space/Octree.*` — Aim surface-normal capture
   for surface-aligned orientation.
 

@@ -328,7 +328,7 @@ overrides are per material and can publish both non-triplanar tables
 together; invalid/fallback regions are visible in debug views 80--94 and
 measured by dedicated tests/benchmarks. \textbf{Evidence:}
 \fpath{src/core/types/SurfaceMappingMode.hpp}, \fpath{src/geometry/mapping/},
-\fpath{shaders/includes/SurfaceMapping.glsl}, \fpath{src/world/scenes/SurfaceMappingTestLoader.cpp},
+\fpath{shaders/includes/SurfaceMapping.glsl}, \fpath{src/world/scenes/SceneDocumentScene.cpp},
 \fpath{docs/specs/surface_texture_mapping.md}.
 
 \section{Pipeline infrastructure and experimental acceleration}
@@ -574,7 +574,7 @@ threshold selection (CPU selector has hysteresis/boundary consistency); water
 secondary compressed shading is opt-in because of cold-compile cost; brush
 edits do not automatically recompress documents; compressed field evaluation is
 not a standalone compressed spatial acceleration structure. \textbf{Evidence:}
-\fpath{tests/sdf_compression_test.cpp} (307 checks), \fpath{tests/sdf_compression_gpu_test.cpp}
+\fpath{tests/sdf_compression_test.cpp} (312 checks), \fpath{tests/sdf_compression_gpu_test.cpp}
 (4320 GPU samples, max error $8.94\times10^{-7}$, failed=0),
 \fpath{docs/advanced_sdf_compression.tex}, \fpath{docs/specs/sdf_compression.md}.
 

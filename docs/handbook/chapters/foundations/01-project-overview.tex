@@ -62,7 +62,7 @@ Octree build, LOD and offline Surface Nets export & \statusCurrent & \fpath{src/
 Weather, seasons, sky, atmosphere, Moon, clouds & \statusCurrent & \fpath{src/world/weather/}, \fpath{src/world/lighting/}, \fpath{src/render/passes/sky/}, \fpath{shaders/includes/weather/} \\
 Water rendering and droplets & \statusCurrent & \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{shaders/renderer/water/}, \fpath{services/ParticlePhysicsSim.*} \\
 Vegetation, procedural trees, foliage, impostors & \statusCurrent & \fpath{src/world/vegetation/}, \fpath{src/world/trees/}, \fpath{src/world/plants/}, \fpath{src/render/passes/foliage/}, \fpath{src/render/passes/vegetation/} \\
-Scenes, scene programs and real-world worlds & \statusCurrent & \fpath{src/world/scenes/}, \fpath{src/world/scenes/program/}, \fpath{src/core/expr/}, \fpath{scenes/LisbonLoader.*}, \fpath{scenes/MadeiraLoader.*}, \fpath{scenes/MainSceneLoader.*} \\
+Scenes, scene programs and real-world worlds & \statusCurrent & \fpath{src/world/scenes/}, \fpath{src/world/scenes/program/}, \fpath{src/core/expr/}, \fpath{scenes/LisbonTerrain.*}, \fpath{scenes/MadeiraTerrain.*}, \fpath{scenes/HeightmapIslandTerrain.*} \\
 Agent server, streaming and editor widgets & \statusCurrent & \fpath{src/server/}, \fpath{app/AgentController.*}, \fpath{src/ui/widgets/} \\
 Validation, CPU mirrors and benchmark harnesses & \statusCurrent & \fpath{tests/}, \fpath{scripts/}, \fpath{logs/} \\
 \bottomrule
@@ -130,7 +130,7 @@ as decisions, not kept as stale documentation.
 \section{Scene catalogue}
 
 Scenes are registered data records rather than a class hierarchy. Each
-\code{SceneType} provides a stable id, display name, loader factory, default
+\code{SceneType} provides a stable id, display name, generic builder factory, default
 camera pose and policy flags (editable, music reactive, global or scene-local
 forest). \Cref{tab:scenes} lists the built-in scene types.
 
@@ -165,7 +165,7 @@ Scene id & Short name & Purpose \\
 \code{realism} & Realism & Visual-realism validation scene (shoreline, foam, snow, masonry, foliage). \\
 \code{surface-effects-lab} & Surface Effects Lab & Dedicated 33-slot material showcase (appearance, multi-layer, extra material/Graph, geometric SDF, secondary rays) with two boards and a floor. \\
 \code{procedural-texture-lab} & Texture Lab & Independent lab document with GPU composition graph studio, previews and lighting. \\
-\code{football-stadium} & Football Stadium & Data-driven procedural SDF/octree stadium: the document's \code{sceneConfiguration.program} (27 functions, 31 materials, 8 composite brush graphs, 36 constants, 1,596 loop/expression-driven stamps, \code{graphicsPolicy}, impostor definition) is executed generically by \code{SceneProgramScene} with no dedicated C++ loader; 105x68 m marked pitch, connected two-tier rounded bowl, 6,620 real SDF seats plus 6,620 impostor instances sharing one 19,922,944-byte atlas at 15 m near hand-off, roof/trusses, goals, facilities, deterministic spring landscape and the four-second spring flyby animation. \\
+\code{football-stadium} & Football Stadium & Data-driven procedural SDF/octree stadium: the document's \code{sceneConfiguration.program} (27 functions, 35 materials, 8 composite brush graphs, 36 constants, 1,883 loop/expression-driven stamps, \code{graphicsPolicy}, impostor definition) is executed generically by \code{SceneProgramScene} with no dedicated C++ scene class; 105x68 m marked pitch, connected two-tier rounded bowl, 6,620 real SDF seats plus 6,620 impostor instances sharing one 19,922,944-byte atlas at 15 m near hand-off, roof/trusses, goals, facilities, deterministic spring landscape plus the four-second spring flyby and eight-second night flyby animations. \\
 \bottomrule
 \end{longtable}
 }

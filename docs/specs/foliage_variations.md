@@ -233,7 +233,7 @@ The Foliage section is now subdivided with `SeparatorText`:
   variation, material index.
 
 The existing live-debounce and "Regenerate"/"Reset" architecture is reused.
-Because the loader resets the octree before each content build, a foliage edit
+Because the generic builder resets the octree before each content build, a foliage edit
 re-stamps the tree from scratch; the deterministic generator produces the same
 branch topology for the unchanged branch parameters.
 
@@ -252,7 +252,7 @@ cell-centre SDF; a too-small sphere can mark a tip cell disjoint and drop its
 surface. The new radius uses the full local diagonal and the maximum scale
 component, with the maximum bump displacement added.
 
-The octree is reset by `TestSceneLoader`/`applySelectedShape()` before every
+The octree is reset by `SceneDocumentScene`/`applySelectedShape()` before every
 Test content build. A rebuild therefore removes obsolete foliage rather than
 accumulating old SDF nodes. The verification harness reproduced a reset +
 re-stamp and compared it with a fresh tree; node counts matched exactly.
@@ -272,7 +272,7 @@ re-stamp and compared it with a fresh tree; node counts matched exactly.
   The previous over-inflated `maxHalf` sphere was replaced by the exact box
   diagonal and max scale, reducing unnecessary checks.
 - **Regeneration**: editing foliage currently re-stamps branches and foliage
-  (the existing loader semantics), not just foliage. The branch work is
+  (the existing builder semantics), not just foliage. The branch work is
   deterministic and unavoidable with the current octree reset path.
 - **Memory**: `FoliageCluster` is ~80 bytes; 240 clusters are negligible. The
   octree nodes they create dominate, and they are reclaimed by the normal
@@ -411,7 +411,7 @@ raymarch/tessellation output.
    reconstruct the procedural foliage controls. Adding a small parameter block
    to the scene file (or a sidecar JSON) would fix this; it is a format change
    and was not done here.
-2. **Foliage edits rebuild the whole tree.** The loader resets the octree and
+2. **Foliage edits rebuild the whole tree.** The generic builder resets the octree and
    re-stamps branches plus foliage. The skeleton is deterministic, so topology
    is preserved, but larger trees pay the branch cost again. A future
    incremental path could tag foliage nodes and remove/replace only those.

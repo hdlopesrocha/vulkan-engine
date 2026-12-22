@@ -30,8 +30,8 @@ loading or GPU ownership:
   \code{draw} or one-shot interfaces.
   \item \textbf{Editor:} \fpath{src/ui/widgets/} contains ImGui panels compiled only
   with \code{USE_IMGUI}. Every panel borrows renderer, material, scene or
-  \code{Settings} handles from \code{MyApp}; no widget owns a scene loader or
-  a scene document.
+  \code{Settings} handles from \code{MyApp}; no widget owns scene geometry, a scene
+  builder or a loaded scene document.
 \end{itemize}
 
 \begin{keyidea}[Transport threads never touch scene state directly]
@@ -567,7 +567,7 @@ weather components are tabs inside \code{WeatherWidget}.
 deferred switch/close/new/load/generate requests, the background content build
 thread and the content-ready/loading state. Each \code{SceneTab} owns its
 \code{World}, camera, type id, shape/tree/text inputs, material picks and the
-loader object kept alive for persistent listeners. \code{MyApp} mirrors the
+builder object kept alive for persistent listeners. \code{MyApp} mirrors the
 active tab's camera/world into the live references used by the renderer and
 rebinds the active scene's light collection, weather system, Light widget and
 radial menu on every switch. A scene tab keeps its own light and weather

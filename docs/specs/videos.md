@@ -123,7 +123,7 @@ its explicit sRGB-to-linear step.
 
 The texture-coordinate technique is a **per-vertex** value
 (`Vertex::textureType`, `TextureType` in `src/core/math/TextureType.hpp`) painted by the
-`BrushPainter` (`paintTextureType`) and assigned per shape in `MainSceneLoader`;
+`BrushPainter` (`paintTextureType`) and assigned per shape in `HeightmapIslandTerrain`;
 the vertex carries the matching UV (`paintUV`, default `(0, 0)`). `Triplanar`
 derives its UVs from the world position on the GPU, so a triplanar vertex is
 written with `texCoord = (0, 0)`; `ProjectionX/Y/Z` and `Angular` are also
@@ -134,7 +134,7 @@ bounding volume (`center`, `radius`). Every technique is implemented in
 and video-layer shaders; the per-vertex type is threaded through the GPU octree
 topology packer too. There is no per-material technique field.
 
-All shapes in `MainSceneLoader` keep triplanar mapping (the default painter
+All shapes in `HeightmapIslandTerrain` keep triplanar mapping (the default painter
 type). The VideoSphere and VideoCube test materials use one Albedo repeat per
 40 m (the sphere radius / cube half extent): their **Spatial Scale** defaults to
 40 m and the colour UV scale is derived from that same value, so the visible

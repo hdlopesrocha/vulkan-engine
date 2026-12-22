@@ -34,7 +34,7 @@ an in-place scene rebuild.
 
 ## Scene and viewer
 
-`src/world/scenes/ProceduralTextureLabLoader.hpp` rebases layer 0 to a 512 m half-extent
+`src/world/scenes/SceneDocumentScene.hpp` rebases layer 0 to a 512 m half-extent
 root cube and stamps one viewer object at the origin with the reserved lab
 brush (`makeLabBrush()` = procedural MSB | base 253). The unused Transparent
 and Video layers are reset to the same cube and marked `SpaceType::Empty`, so

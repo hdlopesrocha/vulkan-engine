@@ -747,7 +747,7 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 | `src/ui/widgets/components/SecondarySdfControls.hpp` | Shared primitive/blend editor |
 | `src/ui/widgets/RaymarchWidget.cpp` | Global path / AO switches |
 | `src/ui/widgets/SettingsWidget.cpp` | Shadow softness / max distance / max steps |
-| `src/world/scenes/BlendTestLoader.hpp`, `src/app/scenes/SceneTypeRegistry.cpp` | Five-value blend-test scene |
+| `src/world/scenes/SceneDocumentScene.hpp`, `src/app/scenes/SceneTypeRegistry.cpp` | Five-value blend-test scene |
 | `docs/specs/secondary_sdf_blending.md` | Blend/star technical report |
 | `scripts/test_raymarch_displacement.sh` | Headless A/B + secondary-SDF/blend validation test |
 | `scripts/test_shadow_march.sh` | Directional SDF shadow-march regression (hard/soft shadows ON vs OFF) |

@@ -28,7 +28,7 @@ included by exactly one chapter with `\input{figures/tikz/<name>}`.
 | `svso-interval.tex` | Conservative cell intervals and adaptive virtual traversal/fallback. | 17 |
 | `svso-cache-protocol.tex` | 192-bit cache key, state machine, per-frame fill/barrier protocol. | 17 |
 | `text-sdf.tex` | FreeType/HarfBuzz glyph SDF pipeline and exact outline distance. | 8 |
-| `scene-system.tex` | Scene documents, local/remote scenes, loaders and world data sources. | 18 |
+| `scene-system.tex` | Scene documents, local/remote scenes, generic builders/components and world data sources. | 18 |
 | `weather-pipeline.tex` | Scene-environment weather inputs and output blocks. | 19 |
 | `sky-moon.tex` | Sky/atmosphere/Moon/cloud pipeline and physical-vs-artistic Moon model. | 19 |
 | `water-lobes.tex` | Water surface, reflection/refraction lobes, bed and composition. | 20 |

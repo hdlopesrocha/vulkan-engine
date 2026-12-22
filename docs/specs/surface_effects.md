@@ -214,7 +214,7 @@ while preserving the last valid GPU state.
   user JSON presets), preview controls, layer list and type-aware inspector.
   Edits mark the store changed and upload only changed stack/layer ranges via
   `MaterialManager::syncSurfaceEffects()`.
-- `surface-effects-lab` (`SurfaceEffectsLabLoader.hpp`, type id
+- `surface-effects-lab` (`SurfaceEffectLabSetup.hpp`, type id
   `surface-effects-lab`) demonstrates the system with 33 dedicated material
   slots (254..286): 5 material columns × 6 effect rows (Original, Appearance,
   Multi-layer, Extra Material + Graph overlay, Geometric SDF, Secondary Rays)
