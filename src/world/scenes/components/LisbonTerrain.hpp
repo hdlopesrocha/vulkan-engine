@@ -24,6 +24,7 @@
 #include "src/world/landmarks/document/ModelDocument.hpp"
 #include "src/world/landmarks/document/ModelDocumentLibrary.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/world/scenes/document/GeoReferenceDocument.hpp"
 #include "src/core/io/DocumentJson.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/geometry/octree/Simplifier.hpp"
@@ -132,37 +133,34 @@ public:
             std::cerr << "LisbonTerrain: no .vkscene document" << std::endl;
             return;
         }
-        const geojson::Value& cfg = document->sceneConfiguration;
-        site_ = document->configString("site", "Lisbon");
-        std::string forestDataPath = document->configString("forestData", "");
-        std::string waterDataPath = document->configString("waterData", "");
-        heightmapDirectory_ = document->configString("heightmapDirectory", "");
-        targetSrs_ = document->configString("targetSrs", "");
         double number = 0.0;
-        centerEasting_ = 0.0; centerNorthing_ = 0.0;
-        extentX_ = extentZ_ = pixelSize_ = 0.0f;
-        minElevation_ = maxElevation_ = minY_ = maxY_ = mapRootSize_ = 0.0f;
-        waterLevel_ = 0.0f; utmZone_ = 0;
-        documentJsonReadNumber(cfg, "centerEasting", centerEasting_);
-        documentJsonReadNumber(cfg, "centerNorthing", centerNorthing_);
-        if (documentJsonReadNumber(cfg, "extentX", number)) extentX_ = static_cast<float>(number);
-        if (documentJsonReadNumber(cfg, "extentZ", number)) extentZ_ = static_cast<float>(number);
-        if (documentJsonReadNumber(cfg, "pixelSize", number)) pixelSize_ = static_cast<float>(number);
-        if (documentJsonReadNumber(cfg, "minElevation", number)) minElevation_ = static_cast<float>(number);
-        if (documentJsonReadNumber(cfg, "maxElevation", number)) maxElevation_ = static_cast<float>(number);
-        if (documentJsonReadNumber(cfg, "minY", number)) minY_ = static_cast<float>(number);
-        if (documentJsonReadNumber(cfg, "maxY", number)) maxY_ = static_cast<float>(number);
-        if (documentJsonReadNumber(cfg, "mapRootSize", number)) mapRootSize_ = static_cast<float>(number);
-        if (documentJsonReadNumber(cfg, "waterLevel", number)) waterLevel_ = static_cast<float>(number);
-        if (documentJsonReadNumber(cfg, "utmZone", number)) utmZone_ = static_cast<int>(std::llround(number));
-        if (extentX_ <= 0.0f || extentZ_ <= 0.0f || pixelSize_ <= 0.0f ||
-            mapRootSize_ <= 0.0f || targetSrs_.empty() ||
-            forestDataPath.empty() || waterDataPath.empty() ||
-            heightmapDirectory_.empty()) {
-            std::cerr << "LisbonTerrain: incomplete satellite-dem configuration"
-                      << std::endl;
+        const std::string geoReferencePath = document->configString(
+            "georeference", "assets/geo/lisbon.vkgeo");
+        GeoReferenceDocument geo;
+        std::string geoError;
+        if (!geo.loadFromFile(
+                GeoReferenceDocument::resolvePath(geoReferencePath), &geoError)) {
+            std::cerr << "LisbonTerrain: cannot load .vkgeo georeference '"
+                      << geoReferencePath << "': " << geoError << std::endl;
             return;
         }
+        site_ = geo.site;
+        const std::string forestDataPath = geo.forestData;
+        const std::string waterDataPath = geo.waterData;
+        heightmapDirectory_ = geo.heightmapDirectory;
+        targetSrs_ = geo.targetSrs;
+        centerEasting_ = geo.centerEasting;
+        centerNorthing_ = geo.centerNorthing;
+        extentX_ = static_cast<float>(geo.extentX);
+        extentZ_ = static_cast<float>(geo.extentZ);
+        pixelSize_ = static_cast<float>(geo.pixelSize);
+        minElevation_ = static_cast<float>(geo.minElevation);
+        maxElevation_ = static_cast<float>(geo.maxElevation);
+        minY_ = static_cast<float>(geo.minY);
+        maxY_ = static_cast<float>(geo.maxY);
+        mapRootSize_ = static_cast<float>(geo.mapRootSize);
+        waterLevel_ = static_cast<float>(geo.waterLevel);
+        utmZone_ = geo.utmZone;
         if (const geojson::Value* forest = document->configMember("forest");
             forest && forest->isObject()) {
             bool enabled = true;

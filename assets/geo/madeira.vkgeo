@@ -1,0 +1,32 @@
+{
+  "format": "vulkan-georeference",
+  "version": 1,
+  "metadata": {
+    "name": "Madeira",
+    "description": "112 x 88 km Copernicus GLO-30 DSM crop of Madeira, the Desertas and Porto Santo in UTM zone 28N (EPSG:32628) at 200 m/pixel, with the Atlantic ocean slab and OSM woodland/inland-water data paths.",
+    "engineVersion": "0.1.0"
+  },
+  "site": "Madeira",
+  "targetSrs": "EPSG:32628",
+  "utmZone": 28,
+  "centerEasting": 333000,
+  "centerNorthing": 3626500,
+  "extentX": 56000,
+  "extentZ": 44000,
+  "pixelSize": 200,
+  "minElevation": -200,
+  "maxElevation": 2000,
+  "minY": -300,
+  "maxY": 2300,
+  "mapRootSize": 262144,
+  "waterLevel": 0,
+  "heightmapDirectory": "assets/osm/heightmaps/madeira",
+  "forestData": "assets/osm/forest/madeira_forest.geojson",
+  "waterData": "assets/osm/water/madeira_water.geojson",
+  "ocean": {
+    "halfExtent": 200000,
+    "tileSize": 2000,
+    "depth": -2000,
+    "rootSize": 1048576
+  }
+}

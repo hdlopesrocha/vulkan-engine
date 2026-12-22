@@ -55,19 +55,7 @@
   ],
   "sceneConfiguration": {
     "sceneKind": "satellite-dem",
-    "site": "Lisbon",
-    "utmZone": 29,
-    "heightmapDirectory": "assets/osm/heightmaps/lisbon",
-    "forestData": "assets/osm/forest/lisbon_forest.geojson",
-    "waterData": "assets/osm/water/lisbon_water.geojson",
-    "pixelSize": 125,
-    "mapRootSize": 65536,
-    "centerEasting": 493600,
-    "centerNorthing": 4283000,
-    "extentX": 20000,
-    "extentZ": 25000,
-    "targetSrs": "EPSG:32629",
-    "waterTileSize": 400,
+    "georeference": "assets/geo/lisbon.vkgeo",
     "forest": {
       "enabled": true,
       "treesPerFamily": 13100
@@ -83,7 +71,7 @@
       {
         "layer": "Cristo Rei",
         "model": "cristo-rei",
-        "file": "cristo-rei.vkmodel",
+        "file": "landmarks/cristo-rei.vkmodel",
         "layerId": 12,
         "label": "Cristo Rei",
         "easting": 485096.48,
@@ -101,7 +89,7 @@
       {
         "layer": "Ponte 25 de Abril",
         "model": "ponte-25-abril",
-        "file": "ponte-25-abril.vkmodel",
+        "file": "landmarks/ponte-25-abril.vkmodel",
         "layerId": 13,
         "label": "Ponte 25 de Abril",
         "easting": 484693.035,
@@ -119,7 +107,7 @@
       {
         "layer": "Castelo de São Jorge",
         "model": "castelo-sao-jorge",
-        "file": "castelo-sao-jorge.vkmodel",
+        "file": "landmarks/castelo-sao-jorge.vkmodel",
         "layerId": 14,
         "label": "Castelo de São Jorge",
         "easting": 488400.53,
@@ -137,7 +125,7 @@
       {
         "layer": "Aqueduto das Águas Livres",
         "model": "aqueduto-aguas-livres",
-        "file": "aqueduto-aguas-livres.vkmodel",
+        "file": "landmarks/aqueduto-aguas-livres.vkmodel",
         "layerId": 15,
         "label": "Aqueduto das Águas Livres",
         "easting": 485277.0,
@@ -155,7 +143,7 @@
       {
         "layer": "Padrão dos Descobrimentos",
         "model": "padrao-descobrimentos",
-        "file": "padrao-descobrimentos.vkmodel",
+        "file": "landmarks/padrao-descobrimentos.vkmodel",
         "layerId": 16,
         "label": "Padrão dos Descobrimentos",
         "easting": 482109.8,
@@ -171,11 +159,6 @@
         "handoffDistance": 2000.0
       }
     ],
-    "minElevation": -200,
-    "maxElevation": 600,
-    "minY": -300,
-    "maxY": 900,
-    "waterLevel": 0,
     "aqueductCut": {
       "size": [
         230,
@@ -190,7 +173,8 @@
       "tileSize": 24,
       "simplifier": 0.05,
       "radiusSamples": 24
-    }
+    },
+    "waterTileSize": 400
   },
   "terrainConfiguration": {},
   "initialEnvironment": {},
@@ -237,63 +221,81 @@
       "name": "Cork Oak - Young",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/cork-oak-young.vktree",
+      "model": "assets/models/trees/cork-oak-young.vkmodel"
     },
     {
       "id": 4,
       "name": "Cork Oak - Middle-Aged",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/cork-oak-middle-aged.vktree",
+      "model": "assets/models/trees/cork-oak-middle-aged.vkmodel"
     },
     {
       "id": 5,
       "name": "Cork Oak - Old",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/cork-oak-old.vktree",
+      "model": "assets/models/trees/cork-oak-old.vkmodel"
     },
     {
       "id": 6,
       "name": "Eucalyptus - Young",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/eucalyptus-young.vktree",
+      "model": "assets/models/trees/eucalyptus-young.vkmodel"
     },
     {
       "id": 7,
       "name": "Eucalyptus - Mature",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/eucalyptus-mature.vktree",
+      "model": "assets/models/trees/eucalyptus-mature.vkmodel"
     },
     {
       "id": 8,
       "name": "Eucalyptus - Old",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/eucalyptus-old.vktree",
+      "model": "assets/models/trees/eucalyptus-old.vkmodel"
     },
     {
       "id": 9,
       "name": "Pine - Young",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/pine-young.vktree",
+      "model": "assets/models/trees/pine-young.vkmodel"
     },
     {
       "id": 10,
       "name": "Pine - Mature",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/pine-mature.vktree",
+      "model": "assets/models/trees/pine-mature.vkmodel"
     },
     {
       "id": 11,
       "name": "Pine - Old",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/pine-old.vktree",
+      "model": "assets/models/trees/pine-old.vkmodel"
     }
   ],
   "objects": [],

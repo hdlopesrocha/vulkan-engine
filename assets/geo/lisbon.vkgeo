@@ -1,0 +1,26 @@
+{
+  "format": "vulkan-georeference",
+  "version": 1,
+  "metadata": {
+    "name": "Lisbon",
+    "description": "40 x 50 km EU-DEM crop around Lisbon in UTM zone 29N (EPSG:32629) at 125 m/pixel, with Tagus/Atlantic water and OSM woodland/inland-water data paths.",
+    "engineVersion": "0.1.0"
+  },
+  "site": "Lisbon",
+  "targetSrs": "EPSG:32629",
+  "utmZone": 29,
+  "centerEasting": 493600,
+  "centerNorthing": 4283000,
+  "extentX": 20000,
+  "extentZ": 25000,
+  "pixelSize": 125,
+  "minElevation": -200,
+  "maxElevation": 600,
+  "minY": -300,
+  "maxY": 900,
+  "mapRootSize": 65536,
+  "waterLevel": 0,
+  "heightmapDirectory": "assets/osm/heightmaps/lisbon",
+  "forestData": "assets/osm/forest/lisbon_forest.geojson",
+  "waterData": "assets/osm/water/lisbon_water.geojson"
+}

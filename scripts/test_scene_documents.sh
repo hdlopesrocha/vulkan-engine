@@ -18,6 +18,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/scenes/document/SceneDocumentLayer.cpp \
     src/world/scenes/document/SceneDocument.cpp \
     src/world/scenes/document/SceneDocumentLibrary.cpp \
+    src/world/scenes/document/GeoReferenceDocument.cpp \
     src/world/weather/document/ClimateHemisphere.cpp \
     src/world/weather/document/DailyCyclePhase.cpp \
     src/world/weather/document/DailyCycleSample.cpp \

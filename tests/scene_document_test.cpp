@@ -13,6 +13,7 @@
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
+#include "src/world/scenes/document/GeoReferenceDocument.hpp"
 #include "src/core/io/DocumentJson.hpp"
 
 namespace {
@@ -115,6 +116,15 @@ void testBuiltins() {
                   main->dynamicLayers.front().id == 3 &&
                   main->dynamicLayers.front().name == "Cork Oak - Young",
               "main declares global forest layers");
+        const geojson::Value* treeRef = documentJsonMember(
+            main->dynamicLayers.front().extraFields, "tree");
+        const geojson::Value* modelRef = documentJsonMember(
+            main->dynamicLayers.front().extraFields, "model");
+        check(treeRef && treeRef->type == geojson::Value::Type::String &&
+                  treeRef->string.find(".vktree") != std::string::npos &&
+                  modelRef && modelRef->type == geojson::Value::Type::String &&
+                  modelRef->string.find(".vkmodel") != std::string::npos,
+              "forest layers reference .vktree and generated .vkmodel");
         check(main->configFloat("terrain", 0.0f) == 0.0f &&
                   main->configMember("terrain") != nullptr,
               "main terrain configuration present");
@@ -167,6 +177,24 @@ void testBuiltins() {
               "lisbon far plane documented");
         check(lisbon->assets.assets.size() == 2,
               "lisbon asset manifest lists OSM forest/water data");
+        check(lisbon->configString("georeference", "") ==
+                  "assets/geo/lisbon.vkgeo",
+              "lisbon points at its .vkgeo georeference document");
+        check(!lisbon->configMember("centerEasting") &&
+                  !lisbon->configMember("targetSrs") &&
+                  !lisbon->configMember("heightmapDirectory"),
+              "lisbon sceneConfiguration no longer embeds georeference fields");
+    }
+
+    const SceneDocument* madeira = library.findByType("madeira");
+    if (madeira) {
+        check(madeira->configString("georeference", "") ==
+                  "assets/geo/madeira.vkgeo",
+              "madeira points at its .vkgeo georeference document");
+        check(!madeira->configMember("centerEasting") &&
+                  !madeira->configMember("oceanHalfExtent") &&
+                  !madeira->configMember("utmZone"),
+              "madeira sceneConfiguration no longer embeds georeference fields");
     }
 
     const SceneDocument* test = library.findByType("test");
@@ -408,6 +436,44 @@ void testValidationRejections() {
     check(!size.validate(&error), "chunkSize larger than worldSize rejected");
 }
 
+void testGeoReferenceDocuments() {
+    GeoReferenceDocument lisbon;
+    std::string error;
+    check(lisbon.loadFromFile("assets/geo/lisbon.vkgeo", &error),
+          "lisbon .vkgeo loads: " + error);
+    check(lisbon.validate(&error), "lisbon .vkgeo validates: " + error);
+    check(lisbon.site == "Lisbon" && lisbon.utmZone == 29 &&
+              lisbon.targetSrs == "EPSG:32629" &&
+              nearf(static_cast<float>(lisbon.pixelSize), 125.0f),
+          "lisbon .vkgeo carries UTM 29N georeference values");
+    check(lisbon.oceanHalfExtent == 0.0 && lisbon.oceanRootSize == 0.0,
+          "lisbon .vkgeo omits the ocean slab");
+    const std::string serialized = lisbon.serialize();
+    GeoReferenceDocument round;
+    check(round.deserialize(serialized, &error) &&
+              round.serialize() == serialized,
+          "lisbon .vkgeo canonical round-trip");
+    check(GeoReferenceDocument::resolvePath("assets/geo/lisbon.vkgeo").find(
+              "lisbon.vkgeo") != std::string::npos,
+          "georeference path resolves from assets/geo");
+
+    GeoReferenceDocument madeira;
+    check(madeira.loadFromFile("assets/geo/madeira.vkgeo", &error) &&
+              madeira.validate(&error),
+          "madeira .vkgeo loads/validates: " + error);
+    check(madeira.site == "Madeira" && madeira.utmZone == 28 &&
+              madeira.oceanHalfExtent == 200000.0 &&
+              madeira.oceanRootSize == 1048576.0,
+          "madeira .vkgeo carries ocean slab and UTM 28N values");
+    check(!round.deserialize("{\"format\":\"vulkan-georeference\","
+                             "\"version\":9}", &error) &&
+              error.find("newer") != std::string::npos,
+          "future .vkgeo version rejected");
+    check(!round.deserialize("{\"format\":\"other\",\"version\":1}",
+                             &error),
+          "foreign .vkgeo format rejected");
+}
+
 void testTerrainConfigurationCodec() {
     OpenWorldTerrainSettings settings;
     settings.algorithm = OpenWorldTerrainAlgorithm::FibonacciCurves;
@@ -550,6 +616,7 @@ int main() {
     testBuiltins();
     testUnknownFieldsAndVersions();
     testValidationRejections();
+    testGeoReferenceDocuments();
     testTerrainConfigurationCodec();
     testPortableExportAndAssets();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
