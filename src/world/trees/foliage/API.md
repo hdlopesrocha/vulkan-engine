@@ -8,7 +8,10 @@ deterministic scatter system.
 
 ### `FoliageSystem` (`FoliageSystem.hpp`)
 
-Deterministic CPU builder around `tree::TreeHandler`.
+Deterministic CPU builder around `tree::TreeHandler`; produces the leaf-card
+alternative to the default runtime `SDF_PRIM_LEAF_CLUSTER` leaf scene (cards
+are drawn only when `Settings::sdfVegetation.sdfLeaves` is false / SDF leaves
+are inactive).
 - `static std::shared_ptr<const std::vector<FoliageInstance>> buildTemplate(const tree::TreeHandler& tree, TreeFamily family, const FoliageSettings& settings, std::uint32_t seed = 0u, int leafTypeOverride = -1, const glm::vec3& tint = glm::vec3(1.0f))` — builds ONE immutable local-space card set for a tree model (identity model, near card-LOD tier). Every instance reuses it on the GPU; the per-instance seed is deliberately not applied.
 - `static std::vector<FoliageInstance> buildTree(const tree::TreeHandler& tree, const Transformation& model, TreeFamily family, const FoliageSettings& settings, std::uint32_t seed = 0u, int leafTypeOverride = -1, const glm::vec3& tint = glm::vec3(1.0f), float viewDistance = 0.0f)` — forwards to `appendTree` and returns the cards.
 - `static void appendTree(std::vector<FoliageInstance>& out, const tree::TreeHandler& tree, const Transformation& model, TreeFamily family, const FoliageSettings& settings, std::uint32_t seed = 0u, int leafTypeOverride = -1, const glm::vec3& tint = glm::vec3(1.0f), float viewDistance = 0.0f)` — appends one tree's cards to an existing vector. `viewDistance` selects the `FoliageSettings::cardLod` tier for this tree (metres from the view the LOD was chosen for); 0 keeps the near tier.

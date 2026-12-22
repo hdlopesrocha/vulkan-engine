@@ -8,7 +8,7 @@ None. `Dispatcher.glsl` includes every primitive and [`../../../types/SdfPrimiti
 
 ## Functions
 
-- `float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1)` — dispatch over `SDF_PRIM_*`; unknown ids return `1e5`.
+- `float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1)` — dispatch over `SDF_PRIM_*`; unknown ids return `1e5`. `SDF_PRIM_TEXT_GLYPH`, `SDF_PRIM_GRASS` and `SDF_PRIM_LEAF_CLUSTER` bypass this dispatcher and are evaluated directly from `sdfEvalInstance()` in `SdfRenderer.frag` (grass/leaf via `../SdfVegetation.glsl`).
 - `float sdSphere(vec3 p, vec4 p0, vec4 p1)` — sphere; `p0.x` = radius.
 - `float sdBox(vec3 p, vec4 p0, vec4 p1)` — axis-aligned box; `p0.xyz` = half extents.
 - `float sdRoundedBox(vec3 p, vec4 p0, vec4 p1)` — box with rounded corners; `p0.xyz` = outer half extents, `p1.x` = corner radius.
@@ -38,10 +38,12 @@ No structs; parameter packing per primitive:
 | Flame | `.x` base radius, `.y` height | `.x` tip radius |
 | Smoke | `.x` maximum radius | unused |
 | Text glyph | `.x` local half depth | unused; `SdfGlyphRecord` (binding 11) + atlas (binding 12) supply geometry |
+| Grass | `.x` patch half extent XZ, `.y` max plant height, `.z` repetition cell size, `.w` cell coverage 0..1 | `.x` max wind lean radians, `.y` lean gain (radians/m/s), `.z` flower probability, `.w` small-plant probability. Evaluated by `sdGrassPatch()` in `../SdfVegetation.glsl`, not `sdfPrimitive()`. |
+| Leaf cluster | `.x` crown radius XZ, `.y` crown half height, `.z` leaf cell size, `.w` cell density 0..1 | `.x` max wind lean radians, `.y` lean gain, `.z` leaf size, `.w` shape id (0 ellipsoid, 1 cone). Evaluated by `sdLeafCluster()` in `../SdfVegetation.glsl`, not `sdfPrimitive()`. |
 
 ## Contracts
 
-- Primitive ids are `SDF_PRIM_*` from [`../../../types/API.md`](../../../types/API.md); ids are stable and retired values (10, old rock) remain gaps.
+- Primitive ids are `SDF_PRIM_*` from [`../../../types/API.md`](../../../types/API.md); ids are stable and retired values (10, old rock) remain gaps. `GRASS` is 11, `TEXT_GLYPH` is 12 and `LEAF_CLUSTER` is 13.
 - Primitives never transform points themselves. The evaluator maps world → local with `SdfModel` first; all `p` inputs here are local.
 - Parameter packing must match `src/geometry/sdf/types/SdfDefinition.hpp` / `src/geometry/sdf/types/SdfScene.cpp`; unused components are ignored and degenerate parameters are clamped so the field stays usable.
 - Consumers: the generic SDF renderer and the volumetric cloud shader through [`../SdfPrimitives.glsl`](../SdfPrimitives.glsl), plus the brush stack for its brush shape. Related API: [`../API.md`](../API.md), [`../operations/API.md`](../operations/API.md), [`../../../types/API.md`](../../../types/API.md).

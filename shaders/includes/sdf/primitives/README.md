@@ -17,6 +17,8 @@ One file per SDF primitive plus the typed dispatcher. Every primitive shares the
 | `Smoke.glsl` | Smoke's static maximum-radius sphere; growth over time is applied by the smoke march, not the primitive. |
 | `TextGlyph.glsl` | `sdTextGlyph(p, record, halfDepth, axisScale, atlas)`: samples the R16 glyph SDF atlas through `SdfGlyphRecord`, scales the 2D/Z terms per axis into a world-unit distance and combines them with the local-Z slab. Not part of `sdfPrimitive()` (it needs the record + sampler bound in `SdfRenderer.frag`). |
 
+`SDF_PRIM_GRASS` (11) and `SDF_PRIM_LEAF_CLUSTER` (13) are also intentionally not dispatched by `Dispatcher.glsl`: they are wind-reactive vegetation primitives implemented in [`../SdfVegetation.glsl`](../SdfVegetation.glsl) and called directly from `sdfEvalInstance()` in `SdfRenderer.frag`.
+
 ## Notes
 
 - Primitive ids live in [`../../../types/SdfPrimitiveType.glsl`](../../../types/SdfPrimitiveType.glsl) (`SDF_PRIM_*`) and mirror `src/geometry/sdf/types/SdfPrimitiveType.hpp`; ids are stable, and retired values such as the old rock primitive are left as gaps.

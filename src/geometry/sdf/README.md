@@ -13,7 +13,7 @@ negative inside the solid.
 | File / folder | Purpose |
 | --- | --- |
 | `core/` | `SignedDistanceFunction` (distance, bounds, cube containment, infinite and heightfield capabilities), `SignedDistance2D` profiles, `HeightFieldSurface`, and the `SDF` lattice helpers (mass-point vertex, trilinear sampling, child corners, Empty/Surface/Solid classification). |
-| `primitives/` | Concrete fields: box, sphere, capsule, cylinder, cone, torus, capped torus, chain link, triangular/hexagonal prisms, generic N-sided prism (N >= 3), tapered capsule/cylinder, pyramid, tetrahedron, octahedron, dodecahedron, icosahedron, convex and stellated polyhedra, triangle/triangle-strip, crenellated curtain walls, revolved vesica, extruded SVG polygons, road splines, heightmap terrain and octree-difference volumes; plus 2D box/circle/vesica profiles and shared mesh/spline/SVG helpers. |
+| `primitives/` | Concrete fields: box, sphere (`SphereDistanceFunction::getSphere()` bounds anisotropic ellipsoids by the max semi-axis + max(bias,0)), capsule, cylinder, cone, torus, capped torus, chain link, triangular/hexagonal prisms, generic N-sided prism (N >= 3), tapered capsule/cylinder, pyramid, tetrahedron, octahedron, dodecahedron, icosahedron, convex and stellated polyhedra, triangle/triangle-strip, crenellated curtain walls, revolved vesica, extruded SVG polygons, road splines, heightmap terrain and octree-difference volumes; plus 2D box/circle/vesica profiles and shared mesh/spline/SVG helpers. |
 | `operations/` | Per-corner CSG operations (`Add`, `Delete`, `Paint`) and wrapper fields: `Interpolated`, `Intersected`, `Subtracted`, `United`, `MultiUnion`, `Sweep`, `Extrude`, `Revolve` (arbitrary local axis), `Bend`, `Twist` (arbitrary local axis). |
 | `composition/` | Recursive editable composite brushes (primitives + nested union/intersection/subtraction with per-operation parameters), recursive evaluation, validation, CPU→GPU flattening, serialization and caching. See [`docs/specs/composite_brush.md`](../docs/specs/composite_brush.md). |
 | `effects/` | `SignedDistanceEffect` base plus Perlin distort/carve, ridged-noise distort/carve, sine distort, Voronoi carve and seeded rock-chop displacement fields. |
@@ -21,7 +21,7 @@ negative inside the solid.
 
 ## Notes
 
-- Runtime frames evaluate the GPU SDF scene in `shaders/renderer/sdf/`, while the octree build evaluates these CPU fields corner by corner.
+- Runtime frames evaluate the GPU SDF scene in `shaders/renderer/sdf/`, while the octree build evaluates these CPU fields corner by corner. The GPU scene includes the wind-reactive SDF-repetition vegetation primitives (`Grass = 11`, `LeafCluster = 13`, evaluated by `shaders/includes/sdf/SdfVegetation.glsl` and built by `src/app/controllers/SdfVegetationSceneBuilder`), text glyphs and fire/smoke effects.
 - The `sdf/types` records are uploaded verbatim and have GLSL twins in `shaders/types/`; sizes and offsets are pinned with `static_assert`.
 - Effect and operation wrappers reference their operands; the caller must keep them alive for the lifetime of the wrapper.
 - Infinite heightfields are clipped by composing `IntersectedDistanceFunction` with a finite shape, and the octree caches one column sample per (x, z).

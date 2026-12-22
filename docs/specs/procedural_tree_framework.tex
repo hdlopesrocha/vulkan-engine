@@ -45,8 +45,10 @@ records the features actually built and tested.
 
 The framework remains CPU-only and Vulkan-independent. Generated branches keep
 the existing whole-tree SDF union and single \code{Octree::apply} stamp; leaves
-keep the existing instanced card and impostor-atlas paths. No separate renderer
-or geometry pipeline is introduced.
+keep the existing instanced card and impostor-atlas paths (the later default
+``SDF repetition'' mode builds runtime \code{SDF_PRIM_LEAF_CLUSTER}
+instances from the same clusters inside the generic SDF renderer; no separate
+renderer or geometry pipeline is introduced).
 
 \section{Existing architecture analysis}
 
@@ -113,7 +115,8 @@ owned \code{TaperedCapsuleDistanceFunction} collection and one
 \code{MultiUnionDistanceFunction} with a single enclosing AABB; the BVH inside
 the union keeps queries local. \fpath{models/tree/TreeHandler.hpp/.cpp} emits
 the flat segment list, builds the complete geometry and issues exactly one
-\code{Octree::apply} per tree. Leaves are not SDF volumes.
+\code{Octree::apply} per tree. Leaves are not octree SDF volumes (they render as
+instanced leaf cards or the default runtime SDF-repetition leaf clusters).
 
 \fpath{scenes/BiomeTreeCache.hpp/.cpp} builds and shares the nine
 (family $\times$ generation) \code{TreeHandler} + impostor-atlas models; the
@@ -225,8 +228,10 @@ Vulkan-free.
   \code{TreeGenerationLodSettings} reducing attractor budget, iterations,
   branch order, segment count and foliage clusters without changing output
   types.
-  \item \textbf{Rendering representation:} preserved exactly as the existing
-  whole-tree SDF union, instanced leaf cards and baked impostor atlas.
+  \item \textbf{Rendering representation:} preserved as the existing
+  whole-tree SDF union, instanced leaf cards (or the default runtime
+  SDF-repetition leaf clusters built from the same clusters) and baked impostor
+  atlas.
 \end{enumerate}
 
 \subsection{Species profiles and registry}
@@ -419,8 +424,10 @@ for legacy defaults and adds mode-specific placement loops; architecture
 adapts cluster extents and orientation (elongated needle/narrow clusters,
 compact scale clusters, compound sub-clusters) while still producing
 \code{FoliageCluster} records consumed unchanged by \code{FoliageSystem} and
-the impostor baker. Leaves remain instanced cards; no leaf SDF volumes are
-introduced.
+the impostor baker. Leaves remain instanced cards (the later default
+\code{sdfLeaves} pipeline renders those same clusters as runtime
+\code{SDF_PRIM_LEAF_CLUSTER} instances in \code{SdfRenderer}; no octree leaf
+SDF volumes are introduced).
 
 \code{TreeGrowthEnvironment} is an optional value type containing light
 direction/intensity, wind direction/intensity, moisture, soil quality,

@@ -1,6 +1,6 @@
 # `shaders/renderer/vegetation/`
 
-Renders the bladed-grass layer through paired depth and colour passes, and the far-distance impostor quads that replace the blades beyond a distance threshold. A separate capture pipeline bakes the impostor atlas from the same procedural blades. Blade colour is texture-driven: it adopts the hue of the terrain material under the tuft.
+Renders the legacy/selectable bladed-grass layer through paired depth and colour passes, and the far-distance impostor quads that replace the blades beyond a distance threshold. The default SDF-repetition grass path renders in `SdfRenderer.frag` instead; this renderer remains the `Bladed` `GrassMode` path. A separate capture pipeline bakes the impostor atlas from the same procedural blades. Blade colour is texture-driven: it adopts the hue of the terrain material under the tuft.
 
 **API reference:** [API.md](API.md)
 
@@ -26,4 +26,5 @@ Renders the bladed-grass layer through paired depth and colour passes, and the f
 - Wind, blade palette and tilt code live in [`weather/WindField.glsl`](../../includes/weather/WindField.glsl), [`BladeGrass.glsl`](../../includes/vegetation/BladeGrass.glsl), [`GrassShading.glsl`](../../includes/vegetation/GrassShading.glsl), [`ImpostorViews.glsl`](../../includes/vegetation/ImpostorViews.glsl) and [`NormalTilt.glsl`](../../includes/vegetation/NormalTilt.glsl).
 - `ImpostorCapture.vert` is not a source file: the Makefile builds it from `VegetationRenderer.vert` with `-DVEG_CAPTURE=1`.
 - The density that decides *where* blades spawn is material-driven and evaluated on the CPU once per surface node; the solid path's debug views 70–75 show the same densities on the terrain, so a mismatch separates a mixing problem from a placement problem. See [`docs/specs/material_mixing.md`](../../../docs/specs/material_mixing.md).
+- `VegetationRenderer.vert` scales absolute wind sway/drag by `clamp(billboardScale / 10, 0.05, 2.0)` (the wind strength is authored for 10 m reference tufts), so diorama-scale tufts do not bend metres or several times their own height; both the shared drag term and the per-blade sway amplitude use the scale factor.
 - CPU owners: [`VegetationRenderer`](../../../vulkan/renderer/vegetation/VegetationRenderer.hpp) and [`ImpostorCapture`](../../../vulkan/renderer/vegetation/ImpostorCapture.hpp).

@@ -7,16 +7,24 @@ and `src/app/MyApp.cpp`.
 
 The procedural trees already own a foliage-cluster description: `tree::TreeHandler`
 exposes the clusters that `TreeGenerator` placed on the outer branches. The
-builder turns those clusters into one local-space card set per tree model; the
-instanced leaf-card pass applies each instance's transform on the GPU, so the
-same tree has:
+default `Settings::SdfVegetationSettings::sdfLeaves=true` path (with
+`sdfVegetation.enabled`) turns those clusters into wind-reactive
+`SDF_PRIM_LEAF_CLUSTER` volumes in `SdfRenderer.frag`
+(`src/app/controllers/SdfVegetationSceneBuilder.cpp`: one cluster per
+`FoliageCluster` per tree transform, normal-aligned, shared definition/material
+per tree model, ~0.62 m world leaf cells; `sceneConfiguration.leafCanopies`
+adds authored crown volumes for diorama scenes). When SDF leaves are active the
+instanced leaf-card pass is skipped (`MyApp::sdfLeavesActive_`). The leaf-card
+path remains live for `sdfLeaves=false` (and for legacy/selectable setups). So
+a tree has:
 
-- SDF branch capsules for the near raymarched mesh (no SDF leaf volumes),
-- one impostor atlas for the far billboard hand-off, and
-- instanced leaf cards that are the sole near representation of leaves and add
-  their silhouette and motion at close range.
+- SDF branch capsules for the near raymarched mesh,
+- wind-reactive SDF leaf clusters for the near crown (default) or instanced
+  leaf cards as the alternative near leaf representation when SDF leaves are
+  disabled, and
+- one impostor atlas for the far billboard hand-off.
 
-All three representations use the same generated tree and the same world
+All representations use the same generated tree and the same world
 transform, so they line up without a separate placement pass. Species-driven
 foliage architectures (broadleaf, needles, scale, narrow leaves, compound),
 placement modes (terminal, branch-order, whorl, along-branch, cluster,

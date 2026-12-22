@@ -1,6 +1,6 @@
 # `src/render/passes/vegetation/`
 
-Procedural grass rendering. `VegetationRenderer` builds a per-chunk instance stream of bladed tufts (no billboards at close range), draws them into its own offscreen color+depth targets, and drives the shared vector-fBm wind field. Far blades are replaced by impostor quads captured from a Fibonacci view grid by `ImpostorCapture`.
+Legacy/selectable bladed-grass rendering. `VegetationRenderer` builds a per-chunk instance stream of bladed tufts (no billboards at close range), draws them into its own offscreen color+depth targets, and drives the shared vector-fBm wind field. The default `Settings::GrassMode::Sdf` renders SDF-repetition grass/flowers/small plants in `SdfRenderer.frag`; this renderer is the `Bladed` path selectable in the Settings widget/`VULKAN_GRASS=1`. Far blades are replaced by impostor quads captured from a Fibonacci view grid by `ImpostorCapture`.
 
 **API reference:** [API.md](API.md)
 
@@ -19,7 +19,7 @@ Procedural grass rendering. `VegetationRenderer` builds a per-chunk instance str
 - Vegetation records asynchronously on the vegetation queue and composites through `PostProcessRenderer`; the solid pass does not share its depth.
 - `createRenderTargets()` initializes the recreated color/depth targets with one dynamic-rendering clear (transparent color, depth 1.0). The composite samples these targets even when the vegetation task is skipped (empty/disabled layer); without the clear a fresh depth allocation reads as 0 and falsely occludes the video layer after a swapchain resize.
 - Shaders: `../../../shaders/renderer/vegetation/` and compute `../../../shaders/computation/vegetation/`.
-- `WindField` (`../../ubo/WindField.hpp`) is owned here and bound on set 0 binding 27 for every wind consumer.
+- `WindField` (`../../ubo/WindField.hpp`) is owned here and bound on set 0 binding 27 for every wind consumer. `init()` no longer activates a default tornado: all four tornado slots start inactive and the shared field begins with the ambient fBm wind only (realistic m/s speeds); funnels are opt-in from the Wind widget. `VegetationRenderer.vert` scales absolute wind sway/drag by `clamp(billboardScale/10, 0.05, 2.0)` because the wind strength is authored for 10 m reference tufts, so diorama-scale tufts (e.g. the 0.7–0.9 m cinematic billboard scales) do not bend metres or several times their height.
 - Design note for the material/vegetation coupling: [`docs/specs/material_mixing.md`](../../../docs/specs/material_mixing.md).
 
 ## Placement and LOD

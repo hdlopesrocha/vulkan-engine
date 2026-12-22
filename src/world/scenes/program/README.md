@@ -87,11 +87,13 @@ brush catalog).
   (raw `geojson::Value`) and `graphicsPolicyValue()` (`ExpressionValue`
   record). The program runner does not interpret it; `MyApp` applies the
   recognized presentation keys after the headless preset for any program
-  document: `droplets`, `windParticles`, `windRaymarch`, `vegetation`,
-  `grassMode` (`"bladed"`/`"none"`), `displacement` and `tessellation`.
+  document: `droplets`, `windParticles`, `windRaymarch`, `vegetation`
+  (`true` selects `GrassMode::Sdf` with `vegetationEnabled=false`; `false`
+  selects `None` and disables `sdfVegetation`), `grassMode`
+  (`"sdf"`/`"bladed"`/`"none"`), `displacement` and `tessellation`.
   Explicit headless env overrides win: `VULKAN_DROPLETS`/`VULKAN_NO_DROPLETS`,
   `VULKAN_WIND_RAYMARCH`, `VULKAN_DISPLACEMENT`, `VULKAN_TESSELLATION` and
-  `VULKAN_GRASS`/`VULKAN_NO_VEG`. Unknown keys are preserved as metadata (the
+  `VULKAN_GRASS_MODE`/`VULKAN_GRASS`/`VULKAN_NO_VEG`. Unknown keys are preserved as metadata (the
   Football Stadium document retains a `windRaymarchDebug` flag).
   `proceduralMaterialBases` is read from top-level first, then
   `graphicsPolicy.proceduralMaterialBases`; `MyApp::prepareLoadOptions()`

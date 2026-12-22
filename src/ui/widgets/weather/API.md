@@ -127,9 +127,11 @@ speed (0..5), wind response (0..4), raymarch steps (8..64) and max distance
 (10..2000 m). Controls clamp to those ranges after editing. Dust is a
 procedural post-process volume (3D noise/FBM/turbulence/domain warping, no
 particles) driven by the shared wind field and composited before the
-atmosphere; it is blended by weather transitions and Sky presets (Storm and
-Fog enable it). `drawWeatherTab` also shows a Dust summary line from
-`computeTarget().dust` (enabled, density, height, coverage).
+atmosphere; weather transitions blend its density (presets only multiply
+density — Storm 1.10, Fog 1.00 — and never force `enabled` on; dry climate
+palettes/events and explicit Dust-tab edits own the layer). `drawWeatherTab`
+also shows a Dust summary line from `computeTarget().dust` (enabled, density,
+height, coverage).
 
 ## Contracts
 

@@ -1,6 +1,6 @@
 # `shaders/renderer/sdf/` API
 
-Instanced unit-cube proxy and fullscreen SDF raymarch interface for generic effect volumes (fire, smoke) and font-to-SDF text with surface, volume, emissive and transparent render modes.
+Instanced unit-cube proxy and fullscreen SDF raymarch interface for generic SDF content (fire, smoke, font-to-SDF text and SDF-repetition vegetation) with surface, volume, emissive and transparent render modes.
 
 ## Entry points
 
@@ -13,8 +13,9 @@ Instanced unit-cube proxy and fullscreen SDF raymarch interface for generic effe
 
 - Set 1 binding 6, `layout(std140) SdfParamsBlock` (`SdfParamsUBO`, 80 B): `time`, `maxSteps`, `safety`, `minStep`, `maxStep`, `epsilon`, `earlyTerm`, `renderMode` (0 surface, 1 volume, 2 emissive, 3 transparent), `debugFlags`, `waterDepthEnabled`, `invScreenSize` (xy), `raycastPixelSize`, `impostorStart`, `impostorFull`, `grassImpostorDistance`, `sdfLodNear`, `sdfLodFar`, `smokeSamples`, `maxTurbulence`. Canonical layout and offsets: [`../../ubo/SdfParamsUBO.glsl`](../../ubo/SdfParamsUBO.glsl).
 - Push constant `SdfProfilerPC`: `uint profilerEnabled`; the counter buffer at set 1 binding 10 is `uint sdfCounters[]` (`0 rays`, `1 steps`, `2 cellVisits`, `3 candidates`, `4 hits`, `5 enabled`).
-- Element layouts: [`../../types/SdfContainer.glsl`](../../types/SdfContainer.glsl), [`SdfInstance.glsl`](../../types/SdfInstance.glsl), [`SdfDefinition.glsl`](../../types/SdfDefinition.glsl), [`SdfMaterial.glsl`](../../types/SdfMaterial.glsl), [`SdfGridCell.glsl`](../../types/SdfGridCell.glsl), [`SdfGlyphRecord.glsl`](../../types/SdfGlyphRecord.glsl). Material helpers: [`../../includes/sdf/SdfMaterial.glsl`](../../includes/sdf/SdfMaterial.glsl). Text primitive: [`../../includes/sdf/primitives/TextGlyph.glsl`](../../includes/sdf/primitives/TextGlyph.glsl).
+- Element layouts: [`../../types/SdfContainer.glsl`](../../types/SdfContainer.glsl), [`SdfInstance.glsl`](../../types/SdfInstance.glsl), [`SdfDefinition.glsl`](../../types/SdfDefinition.glsl), [`SdfMaterial.glsl`](../../types/SdfMaterial.glsl), [`SdfGridCell.glsl`](../../types/SdfGridCell.glsl), [`SdfGlyphRecord.glsl`](../../types/SdfGlyphRecord.glsl). Material helpers: [`../../includes/sdf/SdfMaterial.glsl`](../../includes/sdf/SdfMaterial.glsl). Text primitive: [`../../includes/sdf/primitives/TextGlyph.glsl`](../../includes/sdf/primitives/TextGlyph.glsl). Vegetation primitives: [`../../includes/sdf/SdfVegetation.glsl`](../../includes/sdf/SdfVegetation.glsl).
 - Text: `SDF_PRIM_TEXT_GLYPH` is evaluated by `sdTextGlyph()` (not `sdfPrimitive()`) using `SdfInstance::glyphIdx`, the record at binding 11 and the R16 atlas at binding 12. Text containers set `SDF_CONTAINER_TEXT`, so the smoke march-start dither is skipped; text hits are opaque in every render mode.
+- Vegetation: `SdfRenderer.frag` includes `includes/noise/Perlin.glsl`, `includes/weather/WindField.glsl` and `includes/sdf/SdfVegetation.glsl`. `sdfEvalInstance()` routes `SDF_PRIM_GRASS` to `sdGrassPatch()` and `SDF_PRIM_LEAF_CLUSTER` to `sdLeafCluster()` (not `sdfPrimitive()`); the shared `windSVF()` field is resolved once per instance into local XZ wind direction and clamped lean (per-ray 4-slot cache, also resolved per normal reconstruction), and grass/leaf hits shade opaquely in every render mode with dedicated colour helpers and a grass root-to-tip gradient.
 - Depth clamps: `sdfSceneDepth` (binding 7) and, when `waterDepthEnabled` is set, `sdfWaterDepth` (binding 9). `SmokeBlock` (binding 8) is the `std430` `SmokeFragBullet` runtime state from [`../../types/SmokeFragBullet.glsl`](../../types/SmokeFragBullet.glsl).
 
 ## Contracts

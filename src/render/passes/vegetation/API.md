@@ -6,10 +6,10 @@ Public surface of the procedural vegetation renderer and its Fibonacci-view impo
 
 ### `VegetationRenderer` (`VegetationRenderer.hpp`)
 
-Per-chunk bladed-grass instance renderer with its own offscreen targets and the shared vector-fBm wind field; derives from `Renderer`.
+Per-chunk legacy/selectable bladed-grass instance renderer with its own offscreen targets and the shared vector-fBm wind field; derives from `Renderer`. The default SDF-repetition grass/leaf path lives in `SdfRenderer`.
 - `explicit VegetationRenderer()` — constructs an empty renderer.
 - `~VegetationRenderer()` — empty destructor body; the caller must run `cleanup(app)`.
-- `void init()` — applies the default shared wind-field funnel to `WindFieldSettings` (inert defaults remain for the other tornado slots).
+- `void init()` — leaves every tornado slot inactive (`TornadoSettings::active = false` for all four) so the shared field starts with ambient fBm wind only; funnels are opt-in from the Wind widget. The legacy default 35 m/s funnel at the origin is removed. Vertex wind sway/drag scales by `clamp(billboardScale/10, 0.05, 2.0)` in `VegetationRenderer.vert`.
 - `void init(VulkanApp* app)` — stores `app` and creates the blade/impostor pipelines, VBOs, descriptor sets and wind UBOs.
 - `void cleanup(VulkanApp* app) override` — destroys per-chunk buffers, culling resources and wind buffers; the app pointer is taken from the preceding `init(VulkanApp*)`.
 - `void setTextureArrayManager(TextureArrayManager* mgr, VulkanApp* app)` — registers the billboard texture array manager and its reallocation listener.
@@ -93,4 +93,5 @@ None declared in this folder.
 - The shared `WindField` buffer (set 0 binding 27) is owned here and bound by every wind consumer; `updateWindFieldUBO()` writes only on change.
 - The retained GPU placement set is a private layout (bindings 0–3 plus 14–17) created by `ensurePlacementPipeline()`; `setMaterialMixManager()` must be called before the first dispatch so those descriptors can be written. It is not the live path: `init(VulkanApp*)` forces `useGpuPlacement = false` and live grass comes from CPU placement backed by `MaterialVegetationContext`.
 - Instance records are 32 B (`kInstanceStride = sizeof(glm::vec4) * 2`); `vec4[1].w` carries the dominant terrain material for the blade tint. Adding a per-instance field means changing `src/world/vegetation/GrassPlacement.cpp`, `VegetationPlacement.comp` and `VegetationRenderer.frag` together.
+- `init()` starts with no active tornado (ambient shared wind only); the vertex shader multiplies the shared drag offset and `windParams.windStrength` amplitude by `clamp(billboardScale/10, 0.05, 2.0)` so sub-metre diorama tufts stay proportional while normal-scale grass keeps the authored sway.
 - See [`README.md`](README.md), [`../solid/API.md`](../solid/API.md), [`../wind/API.md`](../wind/API.md), [`../../ubo/WindField.hpp`](../../ubo/WindField.hpp) and [`../../../docs/specs/material_mixing.md`](../../../docs/specs/material_mixing.md).

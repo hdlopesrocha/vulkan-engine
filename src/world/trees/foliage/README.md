@@ -2,7 +2,11 @@
 
 CPU-side instanced tree foliage. `FoliageSystem` turns the foliage clusters that
 `tree::TreeGenerator` already placed on the outer branches into deterministic
-world-space leaf cards; `FoliageRenderer` uploads and draws them. The module is
+world-space leaf cards; `FoliageRenderer` uploads and draws them. In the
+default SDF-repetition vegetation mode (`Settings::sdfVegetation.sdfLeaves =
+true`) the same clusters are converted to `SDF_PRIM_LEAF_CLUSTER` instances by
+`SdfVegetationSceneBuilder` and `MyApp::sdfLeavesActive_` skips the card draw;
+cards remain the live near-leaf path when `sdfLeaves = false`. The module is
 Vulkan-free and can be tested on the build thread.
 
 **API reference:** [API.md](API.md)
@@ -146,9 +150,11 @@ pass. The exact wiring is listed in
 ## Limits
 
 - The builder reads `generator.foliage`, so the tree must be generated with
-  `FoliageParameters::enabled = true`. The tree SDF no longer stamps those
-  clusters as volumes: `TreeHandler::applyToOctree()` emits branches only, so
-  the cards are the sole near foliage representation.
+  `FoliageParameters::enabled = true`. The tree octree SDF no longer stamps
+  those clusters as volumes: `TreeHandler::applyToOctree()` emits branches
+  only, so near leaves are either the default runtime SDF leaf clusters
+  (`SDF_PRIM_LEAF_CLUSTER`, `sdfLeaves=true`) or these leaf cards (when
+  `sdfLeaves=false`).
 - Leaves are opaque cutouts, not blended transparency. They depth-write and
   composite before the post-process pass.
 - Branch sway moves cards around static branches; a close camera can reveal the

@@ -9,9 +9,11 @@ extends these parameters with `FoliageArchitecture`, `FoliageDistributionMode`,
 cluster placement controls and the species profile registry under
 `src/world/trees/species/`; see [`procedural_tree.md`](procedural_tree.md) and
 [`src/world/trees/foliage/README.md`](../../models/tree/foliage/README.md). `TreeHandler::applyToOctree()` now emits branches
-only; the generated foliage clusters feed the instanced leaf-card system
-(see `docs/specs/foliage.md`) and the impostor bake. The placement, shape and palette
-parameters below still configure those clusters.
+only; the generated foliage clusters feed the default runtime SDF-repetition
+leaf-cluster scene (`SdfVegetationSceneBuilder`), the instanced leaf-card system
+used when `sdfVegetation.sdfLeaves=false` (see `docs/specs/foliage.md`) and the
+impostor bake. The placement, shape and palette parameters below still
+configure those clusters.
 
 Status: implemented in `src/world/trees/TreeParameters.hpp`, `src/world/trees/TreePresets.hpp`,
 `src/world/trees/TreeGenerator.hpp`,
@@ -139,7 +141,9 @@ Decay, Bell and Spikes. Changes:
 covers the rotated, anisotropic, deformed volume. Since the branch-only change,
 `TreeHandler::applyToOctree` collects every branch capsule into one
 `TreeGeometry` union and applies the complete tree once; foliage clusters are
-instanced leaf cards, not SDF volumes (see
+instanced leaf cards (or, with the default `sdfLeaves` path, converted by
+`SdfVegetationSceneBuilder` into `SDF_PRIM_LEAF_CLUSTER` SDF-repetition volumes
+in the generic SDF renderer; see [`foliage.md`](foliage.md) and
 [procedural_tree.md](procedural_tree.md#whole-tree-sdf-union)).
 
 ### 2.7 Colors and material
@@ -239,12 +243,14 @@ branch topology for the unchanged branch parameters.
 
 ## 5. SDF and octree integration
 
-Each generated `FoliageCluster` is a source for instanced leaf cards, not an
-SDF volume: `TreeHandler::applyToOctree` now packs the branch skeleton into one
-`TreeGeometry` union and stamps that complete tree once. No leaf meshes or
-GPU-generated foliage were introduced. The cluster's local axes are orthonormal
-and the world transform is the same model as the branch capsules; the retired
-SDF foliage primitive used the same frame.
+Each generated `FoliageCluster` is a source for instanced leaf cards (or the
+default SDF-repetition leaf-cluster scene built by `SdfVegetationSceneBuilder`),
+not a tree-octree SDF volume: `TreeHandler::applyToOctree` now packs the branch
+skeleton into one `TreeGeometry` union and stamps that complete tree once. No
+leaf meshes or GPU-generated foliage were introduced; the SDF leaf clusters are
+runtime `SDF_PRIM_LEAF_CLUSTER` instances in the generic SDF renderer. The
+cluster's local axes are orthonormal and the world transform is the same model
+as the branch capsules; the retired SDF foliage primitive used the same frame.
 
 The bounding sphere is now conservative for elongated volumes. This matters
 for `Octree::shape()`, which calls `function.check(cube)` after evaluating the

@@ -103,7 +103,7 @@ Live editor for `AtmosphereSettings::atmosphericSdf`: repeated brush-style SDFs 
 
 ### `WindWidget` (`WindWidget.hpp`)
 
-Shared wind field and tornado slot editor with an optional raymarched wind-surface mode.
+Shared wind field and opt-in tornado slot editor (all slots start inactive; ambient fBm wind only by default) with an optional raymarched wind-surface mode.
 
 - `explicit WindWidget(VegetationRenderer* vegetationRenderer_, Settings* settings_ = nullptr)` — binds the renderer and optional settings (none owned).
 - `void render() override` — draws the wind/tornado sections.

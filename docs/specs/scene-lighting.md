@@ -48,6 +48,9 @@ authored preset.
      phase/distance/transmittance radiance, optional cloud transmittance and a
      per-light shadow softness (`moonLight.params.y`); Moon shadows are skipped
      while the Sun is above the horizon to avoid a second shadow march.
+     Climate-simulation evaluation fills `state.moon.azimuthDeg`,
+     `elevationDeg` and `orbitPhaseDeg` (with `autoOrbit=false`) from the
+     computed lunar state before the preset modulation is applied once.
 3. Disabled lights are not uploaded and cost no shader work.
 4. Tiled scene windows upload each pane's own scene lights into that pane's UBO,
    so two open scenes never share a sun.

@@ -31,9 +31,11 @@ The existing CPU tree pipeline was extended in place: \code{TreeParameters}
 remains the copyable scene snapshot, \code{TreeHandler} remains the single-tree
 owner and \code{TreeGeometry} still packs every branch into one multi-input SDF
 union stamped with one \code{Octree::apply}. Rendering still uses branch SDF
-capsules, the shared 80-byte instanced leaf cards, and the baked impostor
-atlas. No second geometry or rendering pipeline was introduced, and all
-generation remains Vulkan-free.
+capsules and the baked impostor atlas, with near leaves rendered either as the
+shared 80-byte instanced leaf cards or (default \code{sdfLeaves}) as
+\code{SDF_PRIM_LEAF_CLUSTER} instances built from the same clusters by
+\code{SdfVegetationSceneBuilder}. No second geometry or rendering pipeline was
+introduced, and all generation remains Vulkan-free.
 
 Generation is now composed from independent data blocks:
 
@@ -189,8 +191,8 @@ impostor pipeline. Branch topology is independent of foliage seed.
 
 \code{TreeGenerationLod::Full/Medium/Coarse} reduces attractors, iterations,
 segment length, branch max order and foliage clusters while preserving
-silhouette/topology invariants; rendering LOD remains branch SDF, shared cards
-and impostor atlases. \code{treeGenerationConfig()} computes a stable FNV-1a
+silhouette/topology invariants; rendering LOD remains branch SDF, near leaf
+clusters/cards and impostor atlases. \code{treeGenerationConfig()} computes a stable FNV-1a
 hash over explicit fields (no raw struct bytes) for caching.
 \code{BiomeTreeCache} now keys individual immutable \code{BiomeTreeModel}
 entries by that hash plus atlas family/tint, synchronizes concurrent per-key
@@ -199,7 +201,8 @@ configuration. \code{BuildSettings} can select species and age stages per
 family layer via \code{useSpeciesProfiles}, \code{familySpecies} and
 \code{familyAges}; the default remains the legacy tuned nine-layer forest.
 The existing whole-tree SDF stamp, card templates and impostor bake remain the
-only geometry/rendering paths. Existing desert plant integration remains on
+only scene-geometry paths (the default SDF leaf-cluster scene is a runtime
+representation built from those same clusters). Existing desert plant integration remains on
 the shared tree geometry/foliage infrastructure.
 
 \section{Tree Lab/editor}

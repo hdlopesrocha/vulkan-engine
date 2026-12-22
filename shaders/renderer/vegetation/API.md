@@ -1,6 +1,6 @@
 # `shaders/renderer/vegetation/` API
 
-Bladed-grass rendering interface: paired depth and colour passes for procedural blades, paired depth and colour passes for far-distance impostor quads, and the impostor capture pipeline that bakes the atlas.
+Legacy/selectable bladed-grass rendering interface: paired depth and colour passes for procedural blades, paired depth and colour passes for far-distance impostor quads, and the impostor capture pipeline that bakes the atlas. The default SDF-repetition grass and leaf path lives in `shaders/renderer/sdf/SdfRenderer.frag` + `includes/sdf/SdfVegetation.glsl`.
 
 ## Entry points
 
@@ -26,6 +26,7 @@ Bladed-grass rendering interface: paired depth and colour passes for procedural 
 ## Contracts
 
 - Blade ownership is `[0, impostorDistance)`; impostor quads own `[impostorDistance, ...)`. Both vertex paths cull with the same per-instance distance (the impostor depth vertex uses `windParams.cameraPosition`), so the hand-off is a direct swap with no cross-fade.
+- Vertex wind sway and drag in `VegetationRenderer.vert` are scaled by `clamp(billboardScale / 10.0, 0.05, 2.0)` (wind strength is authored for 10 m reference tufts), preventing diorama-scale tufts from bending out of proportion while keeping the shared wind field feel at normal grass scale.
 - The instance record is exactly 32 B (`kInstanceStride = sizeof(glm::vec4) * 2`): `vec4(position, variant + rotationFraction)` and `vec4(normal, float(dominantTerrainMaterial))`. Adding new per-instance data means changing both the CPU placement (`src/world/vegetation/GrassPlacement.cpp`) and the retained `VegetationPlacement.comp`; the material deliberately rides in the normal's `.w` so no layout change was needed.
 - `VARY_VEG_MATERIAL` (27) is written by the blade vertex stage, read only by `VegetationRenderer.frag`, and declared-but-unused by the blade depth and capture fragment stages. It must stay declared there: the depth pipeline shares the vertex module with the colour pipeline, and SPIR-V interface matching requires every stage of a pipeline to agree. A sentinel `-1` means "no terrain material" and skips the tint.
 - Texture-driven tint is luminance-preserving and group-authored: `terrainColour / max(luma, 0.06)` is clamped to a 2x hue, mixed at `kTerrainColourInfluence = 0.65`, then multiplied by `materialGroups[group].vegetationTint.rgb`. There is no global green tint, and a missing group (`mixPrimaryGroup()` returns `-1`) leaves only the hue term.

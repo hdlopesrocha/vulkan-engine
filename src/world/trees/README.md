@@ -7,8 +7,11 @@ reference strategy remains space colonization. Species profiles, age stages,
 branching/taper controls, generation LOD, environmental influences and foliage
 architectures are independent data fields composed into a `TreeParameters`
 snapshot. The handler packs every branch into one tapered-capsule SDF union and
-stamps that complete tree once; leaves remain instanced cards built from the
-generated foliage clusters, never SDF volumes.
+stamps that complete tree once; the tree-octree SDF stays branches only. Leaves
+come from the generated foliage clusters as the default runtime
+SDF-repetition leaf clusters (`SDF_PRIM_LEAF_CLUSTER` built by
+`SdfVegetationSceneBuilder`) or as instanced leaf cards when
+`sdfVegetation.sdfLeaves=false`.
 
 **API reference:** [API.md](API.md)
 
@@ -40,7 +43,7 @@ generated foliage clusters, never SDF volumes.
 | `TreeGenerator.hpp/.cpp` | Species-driven generator: pre-grown trunk, composable growth strategies/environment, branch topology/angle/curvature controls, order pruning, stable taper/radius assignment, architecture-aware foliage placement and generation LOD; reports extended `Stats` including accepted/consumed attractors, max order, generation ms and geometry memory estimate. |
 | `TreeSegment.hpp` | One flat parent→child branch segment (start/end, radii, depth) in generator space. |
 | `TreeGeometry.*` | The complete tree as one SDF: owns every branch capsule in one collection, references them from one `MultiUnionDistanceFunction`, and exposes the single AABB enclosing the complete union. Species-independent packaging. |
-| `TreeHandler.*` | Turns a generated skeleton into geometry: emits the flat `TreeSegment` list (parent to child, for renderers), packs every segment into one `TreeGeometry` and applies that complete tree to the octree once. The foliage clusters are not SDF volumes, they feed the instanced leaf cards and the impostor bake. |
+| `TreeHandler.*` | Turns a generated skeleton into geometry: emits the flat `TreeSegment` list (parent to child, for renderers), packs every segment into one `TreeGeometry` and applies that complete tree to the octree once. The foliage clusters are not tree-octree SDF volumes; they feed the default SDF-repetition leaf-cluster scene (`SdfVegetationSceneBuilder`), the instanced leaf cards (`sdfLeaves=false`) and the impostor bake. |
 | `TreePresets.hpp` | Runions/Lane/Prusinkiewicz paper archetypes plus the Cork Oak age series, with names and source N/dk/di values; Cork presets also carry species/age metadata. |
 | `species/` | Immutable species profiles (10 named species + generic broadleaf/conifer/shrub), age-stage profiles, registry and parameter applicators; see [`species/README.md`](species/README.md). |
 

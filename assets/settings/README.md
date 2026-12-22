@@ -10,8 +10,11 @@ that carry the complete application settings system:
   references (IDs/stems resolved inside the configured directory).
 - `graphicsMode`: `"minimal"`, `"maximum"` or `"custom"`.
 - `settings`: every field of the runtime `Settings` aggregate — rendering
-  gates, quality tiers, SDF raymarch/procedural settings, droplets, wind
-  particles/raymarch, shadow-aware volumetric sunlight
+  gates, quality tiers, `grassMode` (`sdf`/`bladed`/`none`), `sdfVegetation`
+  (enabled, patchSize, heightScale, density, windResponse,
+  flowerProbability, smallPlantProbability, maxPatches, sdfLeaves,
+  leafDensity, leafWindResponse), SDF raymarch/procedural settings, droplets,
+  wind particles/raymarch, shadow-aware volumetric sunlight
   (`volumetricSunlight`, disabled by default in all shipped profiles),
   foliage, procedural-SDF material quality, surface mapping, LoD,
   tessellation/displacement, camera, terrain/vegetation, transport, SVSO,
@@ -22,9 +25,9 @@ Three built-in profiles are shipped:
 
 | File | Mode | Purpose |
 |---|---|---|
-| `default.vksettings` | `minimal` | Active boot document: document directories/defaults + complete Minimal settings. |
-| `minimal.vksettings` | `minimal` | **Minimal graphics mode**: primary flat octree march only, secondary rays/clouds/ray-marching/wind-ray/grass off, 32-step / 6-smoke / 4×4 tiers. |
-| `maximum.vksettings` | `maximum` | **Maximum graphics mode**: shadows, reflections, refractions, diffuse GI, clouds, ray marching, wind ray-march, displacement/tessellation, bladed grass and reference 64-step / 12-smoke / 2×2 tiers. |
+| `default.vksettings` | `minimal` | Active boot document: document directories/defaults + complete Minimal settings with `grassMode = sdf` and SDF vegetation/leaves enabled. |
+| `minimal.vksettings` | `minimal` | **Minimal graphics mode**: primary flat octree march only, secondary rays/clouds/ray-marching/wind-ray/displacement/tessellation/grass off (`grassMode = none`, `sdfVegetation.enabled = false`, `sdfLeaves = false`), 32-step / 6-smoke / 4×4 tiers. |
+| `maximum.vksettings` | `maximum` | **Maximum graphics mode**: shadows, reflections, refractions, diffuse GI, clouds, ray marching, wind ray-march, displacement/tessellation, SDF-repetition grass/leaves (`grassMode = sdf`, `sdfVegetation.enabled/sdfLeaves = true`, legacy bladed `vegetationEnabled = false`) and reference 64-step / 12-smoke / 2×2 tiers. |
 
 Discovery checks `assets/settings`, `bin/assets/settings`, `../assets/settings`
 and `../../assets/settings`. Set `VULKAN_SETTINGS`/`VULKAN_SETTINGS_FILE` to a

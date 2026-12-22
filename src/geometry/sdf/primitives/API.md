@@ -27,11 +27,12 @@ Normalized 2D circle profile; inherits `SignedDistance2D`.
 - `float maxRadius() const override`
 
 ### `SphereDistanceFunction` (`SphereDistanceFunction.hpp`)
-Unit sphere field; inherits `SignedDistanceFunction`.
+
+Unit sphere field (anisotropic model scale becomes an ellipsoid); inherits `SignedDistanceFunction`.
 - `SphereDistanceFunction(const Transformation &model, float bias)`
 - `virtual ~SphereDistanceFunction() = default`
 - `float distance(const glm::vec3 &p) const override`
-- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override` — radius `max(|scale.x|, max(|scale.y|, |scale.z|)) + max(bias, 0)` centered at `getCenter()`; uses the largest semi-axis so elongated ellipsoids (e.g. anisotropic rocks) are conservatively enclosed and `Octree::shape()` cannot prune their tips (the isotropic `|scale|*sqrt(0.5)` bound under-covered them).
 
 ### `CapsuleDistanceFunction` (`CapsuleDistanceFunction.hpp`)
 Capsule between two local points; inherits `SignedDistanceFunction`.
@@ -326,8 +327,8 @@ Dependency-free SVG loader for paths, primitives, transforms and fills.
 
 ## Contracts
 
-- `bias` is the octree leaf size: sharp polyhedra bevel their edges by roughly one cell so the trilinear lattice can reproduce the silhouette.
-- Sphere, capsule, tapered capsule, tapered cylinder, prism, capped-torus and chain-link fields multiply their local distance by the minimum model scale under non-uniform scaling; the box field evaluates `boxDistance` in scaled local space. Prism, torus and chain-link parameters are normalized local units scaled by the model transform. Cached world-space polyhedra stay exact for affine transforms.
+- `bias` is the octree leaf size: sharp polyhedra bevel their edges by roughly one cell so the trilinear lattice can reproduce the silhouette; `SphereDistanceFunction::getSphere()` (and most conservative bounds) add `max(bias, 0)` only to the bounding sphere, never to `distance()`.
+- Sphere, capsule, tapered capsule, tapered cylinder, prism, capped-torus and chain-link fields multiply their local distance by the minimum model scale under non-uniform scaling; the box field evaluates `boxDistance` in scaled local space. Prism, torus and chain-link parameters are normalized local units scaled by the model transform. Cached world-space polyhedra stay exact for affine transforms. `SphereDistanceFunction`'s bounding sphere uses the maximum semi-axis (`max(|scale|)`) rather than the isotropic diagonal approximation, preventing clipped anisotropic ellipsoid tips (procedural_biomes rock outcrops).
 - `ObjDistanceFunction` and `SvgShape` load from disk and leave the field empty on failure, making the apply a no-op. The SVG loader also tries `bin/<path>` and `../<path>`.
 - `HeightMapDistanceFunction` references its `HeightMap`; `SatelliteDistance` owns its raster and `HeightMap`; `OctreeDifferenceFunction` references its `Octree`; `RoadDistanceFunction` references its `RoadSpline`; `SvgPolygonDistanceFunction` shares ownership of its `SvgShape`. All referenced objects must outlive the field.
 - `HeightMapDistanceFunction` and `SatelliteDistance` are infinite and unbounded; clip them with a finite `IntersectedDistanceFunction` before use as an octree root bound.

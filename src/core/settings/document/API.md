@@ -13,10 +13,10 @@ Public header contracts for `.vksettings`. Include the owning header directly.
 
 ## `SettingsSerializer` (`SettingsSerializer.hpp`)
 
-- `geojson::Value serializeSettings(const Settings&)` — canonical object containing every `Settings` field.
-- `bool applySettingsJson(const geojson::Value&, Settings&, std::string* error = nullptr, geojson::Value* extraFields = nullptr)` — partial/per-key typed application with range checks; unknown keys captured.
+- `geojson::Value serializeSettings(const Settings&)` — canonical object containing every `Settings` field, including the `sdfVegetation` object (`enabled`, `patchSize`, `heightScale`, `density`, `windResponse`, `flowerProbability`, `smallPlantProbability`, `maxPatches`, `sdfLeaves`, `leafDensity`, `leafWindResponse`) and `grassMode` (`sdf|bladed|none`).
+- `bool applySettingsJson(const geojson::Value&, Settings&, std::string* error = nullptr, geojson::Value* extraFields = nullptr)` — partial/per-key typed application with range checks (including `settings.sdfVegetation` object validation and grass mode string validation); unknown keys captured.
 - `bool validateSettings(const Settings&, std::string* error = nullptr)`.
-- `void applyBuiltinGraphicsPreset(Settings&, GraphicsQuality)`.
+- `void applyBuiltinGraphicsPreset(Settings&, GraphicsQuality)` — Maximum sets `grassMode = Sdf`, `sdfVegetation.enabled = true`, `sdfVegetation.sdfLeaves = true`, `vegetationEnabled = false`; Minimal sets `grassMode = None`, `vegetationEnabled = false`, `sdfVegetation.enabled = false`.
 
 ## `SettingsDocumentKind` (`SettingsDocumentKind.hpp`)
 

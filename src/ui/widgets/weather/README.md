@@ -55,8 +55,9 @@ Season, Snow and Dust edits call `WeatherSystem::notifySeasonEdited()` while
 Live Preview is on; otherwise they wait for Apply Now. Aurora tab live edits
 sync into `activeSeasonState().aurora` and call `notifySeasonEdited()` directly;
 on a daytime target the tab offers a **Switch to Night** shortcut. Weather presets and
-transitions blend the dust block (Storm and Fog enable it; other presets leave
-it off), and the volume is driven by the shared wind field and composited
+transitions blend the dust density multiplier but never enable dust on their
+own (Storm/Fog leave it off; dry climates/events and explicit Dust edits own
+the volume), and the volume is driven by the shared wind field and composited
 before the atmosphere. Lights and the weather panels
 always edit the active scene's own document; switching tabs preserves each
 scene's light and weather configuration and clears any selected-light reference

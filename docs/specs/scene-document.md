@@ -135,6 +135,15 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-six files: `empty`,
   `SceneInitialEnvironmentApplicator` and `AnimationAppSceneHost::hostReset()`
   apply the weather preset first and then overlay the explicit blocks so
   authored look controls survive weather-driven palette rewrites.
+- `sceneConfiguration.leafCanopies` is an optional array of scene-authored
+  SDF leaf-cluster volumes consumed by `SdfVegetationSceneBuilder::buildLeafScene()`
+  (used by the brick-text diorama's 90 tree crown entries): each object has
+  `center` `[x,y,z]`, `radii` `[rx, ry, rz]`, optional `shape`
+  (`"ellipsoid"` default or `"cone"`/`"conical"`), `density` (0..1, default
+  `settings.sdfVegetation.leafDensity`) and optional `color` `[r,g,b]`
+  (default `(0.22, 0.44, 0.14)`); entries without a valid `center` are
+  skipped. The brick-text scene disables its `weatherProfile` reference so
+  explicit animation environment tracks own the look.
 - `dynamicLayers` is an array of layer declarations (`id` optional explicit
   stable `Layer::Id` above the reserved default ids 0–2, `name`, `renderer`
   in `solid|water|video`, optional `role` such as `scene-forest`,
@@ -336,11 +345,14 @@ Program schema:
 - `graphicsPolicy`: arbitrary record exposed to the host through
   `graphicsPolicy()`/`graphicsPolicyValue()`. `MyApp` applies the recognized
   keys after the headless graphics preset for any program document:
-  `droplets`, `windParticles`, `windRaymarch`, `vegetation`, `grassMode`
-  (`"bladed"`/`"none"`), `displacement` and `tessellation`; explicit env
-  overrides (`VULKAN_DROPLETS`/`VULKAN_NO_DROPLETS`, `VULKAN_WIND_RAYMARCH`,
-  `VULKAN_DISPLACEMENT`, `VULKAN_TESSELLATION`, `VULKAN_GRASS`/`VULKAN_NO_VEG`)
-  win. `proceduralMaterialBases` (top-level or inside `graphicsPolicy`) lists
+  `droplets`, `windParticles`, `windRaymarch`, `vegetation` (true selects
+  `GrassMode::Sdf` with `vegetationEnabled=false`; false selects `None` and
+  disables `sdfVegetation`), `grassMode` (`"sdf"`/`"bladed"`/`"none"`),
+  `displacement` and `tessellation`; explicit env overrides
+  (`VULKAN_DROPLETS`/`VULKAN_NO_DROPLETS`, `VULKAN_WIND_RAYMARCH`,
+  `VULKAN_DISPLACEMENT`, `VULKAN_TESSELLATION`,
+  `VULKAN_GRASS_MODE`/`VULKAN_GRASS`/`VULKAN_NO_VEG`) win.
+  `proceduralMaterialBases` (top-level or inside `graphicsPolicy`) lists
   source bases that `MyApp::prepareLoadOptions()` warms in the procedural
   material cache before the content build.
 
@@ -508,9 +520,10 @@ glyphs, shadow maps, topology or GPU state.
 - `scripts/test_scene_lights.sh` (419 checks): verifies the built-in light
   presets are loaded from `assets/scenes/*.vkscene` through
   `SceneLightPresets` and retain ownership/isolation/GPU-packing coverage.
-- `scripts/test_settings_documents.sh` (45 checks): complete `.vksettings`
-  Settings round-trip/validation, Minimal/Maximum profiles, unknown fields,
-  future-version/range/type rejection and atomic save/load.
+- `scripts/test_settings_documents.sh` (46 checks): complete `.vksettings`
+  Settings round-trip/validation (including `sdfVegetation` and `grassMode`
+  names), Minimal/Maximum profiles, unknown fields, future-version/range/type
+  rejection and atomic save/load.
 - `scripts/test_model_documents.sh` (68 checks): five `.vkmodel` documents,
   validation/round-trip/unknown fields, duplicate rejection, `.vkmodel` path
   discovery and deterministic octree stamping.

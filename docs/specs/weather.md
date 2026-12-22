@@ -26,7 +26,7 @@ their profiles live in `WeatherSeason.hpp`, `WeatherPreset.hpp` and
 |---|---|
 | **Season** | The colour identity: sun tint/intensity, horizon/zenith day and night colours, star and Milky-Way radiance, moon brightness/distance, aurora enable/type/intensity (Winter only), cloud tint, fog tint/density, water tint/caustics, wind strength, base snow temperature/amount. |
 | **Time of day** | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, air-temperature offset. The shader reveals stars and the Milky Way from the live sun elevation, so lowering the sun (Lights tab or `VULKAN_SUN`) also shows the night sky. |
-| **Weather** | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star and aurora visibility, water/caustic dimming, snow accumulation/temperature, dust density/enable (Storm and Fog enable it). |
+| **Weather** | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star and aurora visibility, water/caustic dimming, snow accumulation/temperature, dust density multiplier (presets never force dust on; dry climate palettes and DustStorm events own ground dust). |
 
 The default selection (Summer / Partly Cloudy / Afternoon) reproduces the
 engine's original values exactly, so a scene does not change until the user
@@ -506,8 +506,11 @@ widget (or via the Season palette). `lerpDust()` blends fields linearly,
 switches `enabled` at the halfway point and rounds `octaves` (1..6) and `steps`
 (8..64); `WeatherSystem::write()` sanitises the same ranges while preserving
 `enabled`. Weather presets multiply density by `dustDensityMul`: **Storm**
-(`1.8`) and **Fog** (`1.2`) force dust on (lifting a zero density to `0.35`)
-and the other presets never enable it and use multipliers `<= 1`.
+(`1.10`) and **Fog** (`1.00`) and the other presets use multipliers `<= 1`;
+`dustEnable` is `false` for every preset, so temperate Storm/Fog never force a
+ground-dust slab. Dry climate palettes (desert/Sahel/Indian semiarid profiles)
+and `DustStorm`/`Sandstorm` events own dust; explicit Dust tab edits and
+`VULKAN_DUST=1` remain overrides.
 
 The weather-system save format is version **6**: version 2 added the aurora
 block, version 3 added the dust block (the live `dust_` block is written after
@@ -562,7 +565,7 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Atmosphere | fog, scattering, cloud-shadow quality and the atmospheric-rays toggle. |
 | Atmospheric SDF | live editor for `AtmosphereSettings::atmosphericSdf`: enable, infinite/fade repetition, configurable positioning mode (Fibonacci / Blue Noise / Perlin FBM) with seed/spacing/jitter, Wind-Driven Positions toggle and FBM Frequency/Octaves controls, Mask section (Disabled / Perlin FBM / Ridged Perlin, Frequency 0.001..4, Octaves 1..8, Threshold 0..1, Min Scale 0.05..1), primitive type and parameters, shape scale/rotation/spin with Organic Rotation toggle, surface mode (Solid/Water) and brush index (0..255 scene material/water-palette index), distance fade/march range/steps, opacity/emission/roughness/colour. Weather transitions never overwrite it. |
 | Water | per-layer water look, waves, foam, refraction, reflection and caustics. |
-| Wind | shared fBm field, tornado slots, per-blade sway and optional wind isosurface. The `enabled` master also zeroes the shared field for clouds, water and fire. |
+| Wind | shared fBm field, opt-in tornado slots (all inactive by default), per-blade sway scaled by tuft billboard scale, and optional wind isosurface. The `enabled` master also zeroes the shared field for clouds, water and fire. |
 | Wind Trails | trail count/duration/width/opacity/spawn volume for the GPU wind visualisation. |
 
 The former standalone Lights/Sky/Clouds/Atmosphere/Water/Vegetation-Wind windows
@@ -595,6 +598,20 @@ all stored environment settings. The document is parsed on the content thread
 into a pending buffer and moved into the scene on the main thread after the
 build join, so an active frame never reads a half-replaced WeatherSystem.
 Borrowed renderer pointers are not saved.
+
+## Climate simulation evaluation
+
+`WeatherSimulation::evaluate()` computes the climate/astronomy baseline first
+(monthly/daily meteorology, phase palette, solar/lunar/aurora state) and calls
+`weather::applyPreset(preset, state, 0)` once at the end, so preset sun
+dimming, cloud coverage/density multipliers, fog scale, water tint and wind
+scale survive into the written look instead of being overwritten by palette
+resets. Monthly wind is interpreted directly in realistic m/s (clamped to
+`[0, 30]` for `state.windAmplitude`), the preset's `windScale` is applied once
+by `applyPreset()`, and `snap.cloudCoverage` reports the final post-preset low
+coverage. Computed Moon azimuth/elevation/orbit phase are written to
+`state.moon` (with `autoOrbit = false`), and `snow.freezeTempC` is clamped below
+`meltTempC` after the preset is applied.
 
 ## Headless overrides
 

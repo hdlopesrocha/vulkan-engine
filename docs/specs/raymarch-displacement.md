@@ -43,9 +43,15 @@ vertex displacement convention (`p + n * h`) and the field convention
 defined as `-h`.
 
 The legacy mode is still available and is bit-compatible with the previous
-tessellation bump: `mappingEnabled` plus the global tessellation toggle uses
-`(height - 0.5) * tessHeightScale` with a `0.5 * |scale|` bound. The new path
-is enabled independently per material by a non-zero
+tessellation bump: `mappingEnabled` plus `ubo.displacementEnabled` (the global
+`Settings::displacementEnabled` master) plus `ubo.tessellationEnabled` uses
+`(height - 0.5) * tessHeightScale` with a `0.5 * |scale|` bound. Both
+`rmDisplacementParams()` and `rmDisplacementActive()` require
+`displacementEnabled` for the legacy branch, so turning the displacement
+master off suppresses legacy height displacement even if the legacy
+tessellation toggle remains set; `MyApp::preRenderPass()` uses the same
+predicate for the legacy `maxMaterialDisplacementBound` contribution. The new
+path is enabled independently per material by a non-zero
 `displacementStrength`/`displacementAmplitude` and the global
 `Settings::displacementEnabled` flag.
 
@@ -602,7 +608,9 @@ before, so flat/unmapped materials pay nothing. The shadow ray stops at the
 first occluder and is capped by `shadowMaxDistance` / `shadowMaxSteps`. The new
 path can be A/B tested
 without touching materials through the global flags; the legacy path remains
-bit-compatible.
+bit-compatible with the legacy tessellation bump but now also requires
+`ubo.displacementEnabled` (the displacement master suppresses legacy height
+displacement too).
 
 `scripts/bench_raymarch_displacement.sh` runs the deterministic benchmark
 camera with displacement off/on and prints the octree march timing from

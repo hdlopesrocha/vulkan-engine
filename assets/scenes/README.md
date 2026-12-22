@@ -11,6 +11,9 @@ with a `sceneConfiguration.program` object is instead executed generically by
 `src/core/expr/`) through `SceneLoaderFactory` with no per-scene loader. Fields
 that mirror algorithm constants are explicitly listed as metadata in
 [`docs/specs/scene-document.md`](../../docs/specs/scene-document.md).
+Diorama tree crowns can be authored as `sceneConfiguration.leafCanopies`
+entries (`center`, `radii`, optional `shape`/`density`/`color`), which
+`SdfVegetationSceneBuilder` renders as wind-reactive SDF leaf clusters.
 
 A `.vkscene` file is a deterministic JSON scene recipe (`format:
 "vulkan-scene"`, `version: 1`). It never stores octree nodes, topology,
@@ -42,8 +45,8 @@ Files:
 | `sdf-materials.vkscene` | Nine procedural SDF material pads |
 | `realism.vkscene` | Visual-realism shoreline, snow, masonry and pillars |
 | `wall-destruction.vkscene` | Brick floor for the SDF wall destruction film |
-| `brick-text-cinematic.vkscene` | Alpine lake diorama and dynamic brick-sign "v0.5.0" cinematic |
-| `procedural-biome-text.vkscene` | Eight-biome natural procedural "procedural" word cinematic |
+| `brick-text-cinematic.vkscene` | Alpine lake diorama and dynamic brick-sign "v0.5.0" cinematic; ten conifers use 90 `sceneConfiguration.leafCanopies` SDF leaf-cluster volumes (no crown spheres) and the `weatherProfile` reference is disabled so autotest tracks own the look |
+| `procedural-biome-text.vkscene` | Eight-biome natural procedural "procedural" word cinematic; four rock outcrops use non-displacing natural rock brush indices 74/47/48/74 |
 | `surface-effects-lab.vkscene` | 5x6 surface-effects comparison lab |
 | `procedural-texture-lab.vkscene` | Isolated procedural material studio viewer |
 | `matrix-sphere.vkscene` | Isolated-night Matrix Digital Rain Sphere cinematic: one pure analytic SDF sphere, scene-local green point light and logical `sceneConfiguration.matrixSphere` config for translucent emissive shell, deterministic 3D glyph rain, glyph shadows and sphere-sourced lens flare. |

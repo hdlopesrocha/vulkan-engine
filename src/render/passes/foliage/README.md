@@ -114,7 +114,10 @@ normal `cp -a textures bin/` build rule, and shaders load from
   does not need a second GPU texture/descriptor.
 - Alpha-to-coverage is not enabled: the shared pipeline builder targets the
   current single-sample solid pass. The shader emits alpha 1 and uses cutout.
-- The tree SDF is branches only; the renderer is the sole near foliage
-  representation. The distant impostor bake is a separate representation.
+- The tree SDF is branches only; near foliage is either the default runtime
+  SDF-repetition leaf-cluster scene (`SDF_PRIM_LEAF_CLUSTER` built by
+  `SdfVegetationSceneBuilder`) or, when `sdfLeaves=false`, these instanced
+  leaf cards (the card draw is skipped while `MyApp::sdfLeavesActive_` is
+  true). The distant impostor bake is a separate representation.
 - Shaders: [`../../../shaders/renderer/foliage/`](../../../shaders/renderer/foliage/README.md).
 - CPU builder: [`src/world/trees/foliage/`](../../../models/tree/foliage/README.md).

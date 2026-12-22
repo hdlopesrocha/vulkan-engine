@@ -4,7 +4,8 @@ Public header contracts for this module. Include the owning header directly.
 
 | Header | Public types / contract |
 |---|---|
-| `Settings.hpp` | `Settings`, `Settings::GrassMode { Bladed, None }`, `Settings::UiTheme { Classic, Futuristic }`; fields as enumerated by `SettingsSerializer`; `resetToDefaults()` copies a default-constructed `Settings` (Minimal tier). |
+| `Settings.hpp` | `Settings`, `Settings::GrassMode { Bladed = 0, None = 1, Sdf = 2 }` (default `Sdf`), `Settings::UiTheme { Classic, Futuristic }`; fields as enumerated by `SettingsSerializer`, including `SdfVegetationSettings sdfVegetation`; `grassMode` serializes as `"sdf"`, `"bladed"` or `"none"`; `vegetationEnabled` is the legacy bladed-only gate; `resetToDefaults()` copies a default-constructed `Settings` (default-constructed field defaults; Minimal profile overrides via `applyBuiltinGraphicsPreset`). |
+| `SdfVegetationSettings.hpp` | `SdfVegetationSettings` POD: `bool enabled = true`; `float patchSize = 8.0f`, `heightScale = 1.0f`, `density = 1.0f`, `windResponse = 1.0f`, `flowerProbability = 0.12f`, `smallPlantProbability = 0.10f`; `int maxPatches = 60000`; `bool sdfLeaves = true`; `float leafDensity = 1.0f`, `leafWindResponse = 1.0f`. Serializer ranges: patchSize 0.5..12, heightScale 0.35..1, density 0..1, windResponse 0..1.5, flower/smallPlantProbability 0..0.5, maxPatches 0..1,000,000, leafDensity 0..1, leafWindResponse 0..1.5. |
 | `FoliageCardLod.hpp` | `foliage::FoliageCardLod` (`nearRanks`, `farRanks`, `distance`, `enabled()`, `rankLimit()`). |
 | `FoliageLeafType.hpp` | `foliage::LeafType`. |
 | `FoliageSettings.hpp` | `foliage::FoliageSettings` (`enabled`, builder density/size/jitter/cardsPerCluster/leafTypeOverride/seed/cardLod, wind/flutter/sway/cull/alphaCutoff/tint) and `foliage::hashSettings()`. |

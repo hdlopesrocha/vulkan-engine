@@ -23,7 +23,7 @@ The generic SDF renderer's descriptor layout is declared by its own shaders: set
 
 ### `SdfPrimitives.glsl`
 
-- `float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1)` — dispatch over `SDF_PRIM_*`; unknown ids return `1e5` (empty space). `SDF_PRIM_TEXT_GLYPH` bypasses this dispatcher.
+- `float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1)` — dispatch over `SDF_PRIM_*`; unknown ids return `1e5` (empty space). `SDF_PRIM_TEXT_GLYPH`, `SDF_PRIM_GRASS` and `SDF_PRIM_LEAF_CLUSTER` bypass this dispatcher and are evaluated directly by `sdfEvalInstance()` in `SdfRenderer.frag`.
 - `float sdTextGlyph(vec3 p, SdfGlyphRecord rec, float halfDepth, vec3 axisScale, sampler2D atlas)` — atlas-backed text primitive (`primitives/TextGlyph.glsl`); returns a world-unit distance from the anisotropic 2D/Z terms.
 
 ### `SdfOps.glsl`
@@ -53,6 +53,14 @@ The generic SDF renderer's descriptor layout is declared by its own shaders: set
 - `float sdfUnpackSmoothK(SdfDefinition def)` — returns `def.smoothK`.
 - `vec3 sdfTemperatureColor(float t)` — black-body-ish ramp for `t` in [0,1].
 - `vec4 sdfEvaluateVolume(float sdfDist, float height01, float noiseVal, SdfMaterial mat, float temperature)` — returns `(emission.rgb, density)`.
+
+### `SdfVegetation.glsl`
+
+Wind-reactive SDF-repetition vegetation primitives (`SDF_PRIM_GRASS` / `SDF_PRIM_LEAF_CLUSTER`). No descriptor bindings; the caller resolves the shared wind field (`windSVF`) and passes the resulting local wind direction/amplitude. Constants/self-contained helpers: `sdfVegHash1(float n)`, `sdfVegHash2(float n)`, `sdfVegHash3(float n)`, `sdfVegEllipsoid(vec3 p, vec3 r)`, `sdfVegRoundCone(vec3 p, vec3 a, vec3 b, float r1, float r2)`, `sdfVegTaper(...)`, `sdfVegBlade(...)`, `sdfVegLeanedUp(vec2 windDir, float lean)`, `sdfVegLeanPoint(vec3 q, vec2 windDir, float lean)`, `sdfVegFrame(vec3 up, out vec3 ux, out vec3 uz)`, `sdfVegGrassCell(...)`, `sdfVegCrownEnvelope(vec3 q, vec4 p0, float shapeId)`, `sdfVegLeafCell(...)`, `sdfVegSeasonTint(...)`, `sdfVegGrassColor(...)` and `sdfVegLeafColor(...)`.
+
+- `float sdGrassPatch(vec3 p, vec4 p0, vec4 p1, float seed, float time, float lodT, vec2 windDir, float windAmp)` — finite patch (`p0.x` XZ half extent, `p0.y` max plant height, `p0.z` repetition cell size, `p0.w` coverage) evaluated one cell at a time over the patch grid, returning `min(cellPlant, cellBoundary)` as a conservative lower bound. Each cell deterministically selects empty, one of four meadow grass variants, a radial five-petal flower (`p1.z` flower probability) or a five-leaf broad-leaf rosette (`p1.w` small-plant probability). Uniform cell margin keeps cell walls out of the zero set; outside the patch footprint returns distance to the bounding rectangle plus margin. `p1.x` = max lean radians, `p1.y` = lean gain (radians per m/s).
+- `float sdLeafCluster(vec3 q, vec4 p0, vec4 p1, float seed, float time, float lodT, float instWorldScale, vec2 windDir, float windAmp)` — tree-crown volume: `p0 = (radiusXZ, halfHeightY, leaf cell size, density)`, `p1 = (max lean radians, lean gain, leaf size, shapeId 0 ellipsoid / 1 cone)`. The crown leans rigidly into the local wind (distance-preserving), evaluates 3D repeated cells inside the local box, and fills each occupied cell with up to sixteen oriented leaf ellipsoids culled individually outside the crown envelope. It has no solid inner core. Beyond ~160 crown radii (`camScale`) the smooth conservative crown envelope is returned as the far-camera impostor; steps inside the leaf cloud are capped at `0.45 * cell`.
+- `vec3 sdfVegGrassColor(vec3 qLocal, SdfDefinition def, SdfInstance inst, SdfMaterial mat, vec3 foliageTint, float foliageStrength)` / `vec3 sdfVegLeafColor(...)` — deterministic per-cell variant/flower/plant/leaf colours modulated by the shared seasonal foliage tint (`sdfVegSeasonTint`).
 
 ### `SdfSmoke.glsl`
 
@@ -84,8 +92,8 @@ No structs are declared here; the API consumes `SdfDefinition`, `SdfInstance`, `
 ## Contracts
 
 - Every primitive follows `float sdfX(vec3 p, vec4 p0, vec4 p1)` and is evaluated in its own local frame; the evaluator applies `SdfModel` first. Parameter packing is documented in [`primitives/API.md`](primitives/API.md).
-- Include order: `SdfOps.glsl` before `SdfModel.glsl` (`sdfEulerMat`); `SdfNoise.glsl` before `SdfSmoke.glsl`; `SdfPrimitives.glsl` / `SdfOps.glsl` before any evaluator.
+- Include order: `SdfOps.glsl` before `SdfModel.glsl` (`sdfEulerMat`); `SdfNoise.glsl` before `SdfSmoke.glsl`; `SdfPrimitives.glsl` / `SdfOps.glsl` before any evaluator. `SdfVegetation.glsl` is included directly by `SdfRenderer.frag` after `Perlin.glsl` and `Weather/WindField.glsl` (it uses `SdfDefinition`, `SdfInstance`, `SdfMaterial` and the caller-resolved wind parameters but declares no bindings).
 - `SdfSmoke.glsl` requires the exact `SmokeBlock` layout and ownership (set 1 binding 8, declared once). Its functions read `smokeGpu` implicitly.
 - `SdfMaterial`/`SdfDefinition`/`SdfInstance` layouts are canonical std430 records with CPU twins; do not reorder fields.
 - Consumers: [`../../renderer/sdf/SdfRenderer.frag`](../../renderer/sdf/SdfRenderer.frag), [`../weather/Clouds.glsl`](../weather/Clouds.glsl), [`../brush/BrushSdf.glsl`](../brush/BrushSdf.glsl).
-- Related API: [`primitives/API.md`](primitives/API.md), [`operations/API.md`](operations/API.md), [`effects/API.md`](effects/API.md), [`../../types/API.md`](../../types/API.md), [`../noise/API.md`](../noise/API.md).
+- Related API: [`primitives/API.md`](primitives/API.md), [`operations/API.md`](operations/API.md), [`effects/API.md`](effects/API.md), [`../../types/API.md`](../../types/API.md), [`../noise/API.md`](../noise/API.md), [`../../renderer/sdf/API.md`](../../renderer/sdf/API.md).

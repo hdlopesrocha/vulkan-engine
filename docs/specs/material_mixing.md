@@ -354,6 +354,13 @@ spelling of the blend weights.
 
 ### Live path: CPU placement, texture-driven blade colour
 
+`app::VegetationSampler::buildVegetationSamples()` produces the immutable
+placement buckets consumed by both grass representations: the default
+`GrassMode::Sdf` path groups them into SDF-repetition patches in
+`SdfVegetationSceneBuilder` (source-material palettes, wind-reactive
+`SDF_PRIM_GRASS`), while the legacy/selectable `GrassMode::Bladed` path runs
+`grass::placeInstances()` and the bladed renderer described below.
+
 ```
 OctreeRaymarchTable (surface nodes)
   -> app::VegetationSampler::buildVegetationSamples(): resolveVertexMaterial + sceneGrassBrushMask

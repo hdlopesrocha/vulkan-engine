@@ -23,7 +23,7 @@ helpers with consistent labels, widths, IDs and tooltips).
 |---|---|
 | Scene & Objects | Camera View, Scene Layers, Test Object Selector, SDF Compression |
 | World & Environment | Weather & Environment (with Environment menu sections), Open World Terrain (available only while the active scene type is `open-world`), Tree Foliage Settings, Tree Generator, Grass Settings, Water Droplets |
-| Rendering | Renderer Settings, Graphics Quality Presets, Render Target Viewer, Raymarch Quality, Impostor Atlas Viewer |
+| Rendering | Renderer Settings (Grass mode selector `Bladed`/`None`/`SDF Repetition`, **SDF Vegetation** section with SDF Leaves, Patch Size, Grass Height, Coverage, Wind Response, Flowers, Small Plants, Leaf Density and Leaf Wind, plus render/SDF/raycast/mapping controls), Graphics Quality Presets, Render Target Viewer, Raymarch Quality, Impostor Atlas Viewer |
 | Materials & Textures | Texture & Material Editor, Procedural Material Generator, Procedural Texture Lab (default Plane test shape with left→right rock/sand/water biome bands; selected entry Biome Region drag/slider interval, Size/Center drag inputs, Intensity and Edge Softness sliders), Video Texture Manager, Texture Mixer Editor |
 | Geometry & Procedural | Octree Inspector, Text SDF Editor, Brush Editor (per-entry Render Brush toggle plus Opacity), Composite Brush Editor |
 | Input & Controls | Controller Bindings, Gamepad & Nunchuk |

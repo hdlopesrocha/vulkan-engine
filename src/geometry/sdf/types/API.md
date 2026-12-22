@@ -15,7 +15,7 @@ CPU scene builder owning the canonical GPU-layout vectors; namespace `sdf_gpu`.
 - `void clear()`
 - Accessors: `const std::vector<SdfDefinition>& definitions() const`, `std::vector<SdfDefinition>& definitions()` (and the same const/non-const pair for `materials()`, `glyphs()`, `instances()`, `containers()`); `const std::vector<SdfGridCell>& cells() const`; `const std::vector<uint32_t>& indices() const`; `const std::shared_ptr<const SdfGlyphAtlas>& glyphAtlas() const`; `void setGlyphAtlas(std::shared_ptr<const SdfGlyphAtlas>)`.
 - `void rebuild()` — refreshes every instance AABB and rebuilds container grids/cells and each `cellStart`.
-- `BoundingBox computeInstanceBounds(const SdfInstance& in) const` — conservative world AABB for one instance.
+- `BoundingBox computeInstanceBounds(const SdfInstance& in) const` — conservative world AABB for one instance. `Grass` uses its finite XZ footprint (`params0.x * radiusScale`) and height (`params0.y * heightScale`) with only `max(scale * 0.01, 1e-4)` padding (no generic noise inflation); `LeafCluster` covers the rigid wind lean up to `params1.x` radians with `half.x/z = rad + hh*sin(lean) + 0.05*rad`, `half.y = hh + 0.5*rad*sin(lean) + 0.05*hh`.
 - `static SdfScene merge(const SdfScene& a, const SdfScene& b)` — concatenates with index remapping.
 - `static SdfScene createSmokeBomb(const glm::vec3& center, float scale, float seed = 0.0f)` — one Smoke definition, one gray volumetric material, one container, one instance.
 - `static SdfScene createFireFromAnchors(const std::vector<FlameAnchor>& anchors, const FlameShape& shape)` — tapered flames with auto-fit containers (~6 m cells); empty input yields no containers.
@@ -39,7 +39,7 @@ CPU scene builder owning the canonical GPU-layout vectors; namespace `sdf_gpu`.
 
 | Type | Header | Values | Notes |
 | --- | --- | --- | --- |
-| `SdfPrimitiveType` | `SdfPrimitiveType.hpp` | `Sphere=0`, `Box=1`, `RoundedBox=2`, `Capsule=3`, `Cylinder=4`, `Cone=5`, `Torus=6`, `Plane=7`, `Flame=8`, `Smoke=9`, `Grass=11`, `TextGlyph=12` | `10` is retired; `Grass` is retained unused so later IDs stay stable. `TextGlyph` samples the glyph atlas and extrudes along local Z. |
+| `SdfPrimitiveType` | `SdfPrimitiveType.hpp` | `Sphere=0`, `Box=1`, `RoundedBox=2`, `Capsule=3`, `Cylinder=4`, `Cone=5`, `Torus=6`, `Plane=7`, `Flame=8`, `Smoke=9`, `Grass=11`, `TextGlyph=12`, `LeafCluster=13` | `10` is retired; `Grass=11` is active as the wind-reactive SDF-repetition grass/flower/small-plant patch and `LeafCluster=13` is the wind-reactive repeated leaf crown (both evaluated by `shaders/includes/sdf/SdfVegetation.glsl` directly from `SdfRenderer.frag`; shader macro `SDF_PRIM_LEAF_CLUSTER 13u`). `SdfDefinition.hpp` packs `Grass params0/p1` and `LeafCluster params0/p1` (see folder README); `SdfScene.cpp` computes finite Grass bounds and lean-padded LeafCluster bounds. `TextGlyph` samples the glyph atlas and extrudes along local Z. |
 | `SdfOpType` | `SdfOpType.hpp` | `Union=0`, `Intersection=1`, `Subtraction=2`, `SmoothUnion=3`, `SmoothIntersection=4`, `SmoothSubtraction=5`, `Interpolation=6` | `Interpolation` blends `mix(accumulated, primitive, smoothK)` with `smoothK` clamped to `[0,1]`. |
 | `SdfMaterialType` | `SdfMaterialType.hpp` | `Surface=0`, `Emissive=1`, `Volume=2`, `Transparent=3` | Shading mode. |
 | `SdfDeformFlags` | `SdfDeformFlags.hpp` | `None=0`, `Noise=1<<0`, `Twist=1<<1`, `Bend=1<<2`, `Taper=1<<3`, `Repeat=1<<4` | Bit flags stored in `SdfDefinition::deformFlags`. |

@@ -42,16 +42,21 @@ document references, the selected graphics mode and every field of the runtime
   `assets/settings/default.vksettings` (minimal), `minimal.vksettings`
   (Minimal graphics mode) and `maximum.vksettings` (Maximum graphics mode).
 - `settings` is complete: serialization covers every public field of
-  `Settings`, including enum names (`uiTheme`, `grassMode`,
-  `proceduralSdf.quality`), nested `foliage` (with `cardLod`), `windParticles`,
+  `Settings`, including enum names (`uiTheme`, `grassMode` = `sdf|bladed|none`,
+  `proceduralSdf.quality`), nested `sdfVegetation` (`enabled`, `patchSize`
+  0.5..12, `heightScale` 0.35..1, `density` 0..1, `windResponse` 0..1.5,
+  `flowerProbability` 0..0.5, `smallPlantProbability` 0..0.5, `maxPatches`
+  0..1,000,000, `sdfLeaves`, `leafDensity` 0..1, `leafWindResponse` 0..1.5),
+  nested `foliage` (with `cardLod`), `windParticles`,
   `windRaymarch`, `volumetricSunlight` (volumetric enable/preset-independent
   fields, Rayleigh/Mie phase, height/local density, SDF/cloud shadow and shaft
   controls, temporal history/disocclusion and debug-view name), `proceduralSdf`,
   vector fields `tint`, and all render,
   droplet, surface-mapping, spline-mapping, LoD, tessellation/displacement,
   camera, infinite-terrain, impostor, render-scale, texture-array, ray-transport
-  and SVSO controls. Missing fields keep defaults; wrong types, non-finite
-  numbers and out-of-range values are rejected.
+  and SVSO controls. `vegetationEnabled` is the legacy bladed-only gate (false
+  in Maximum now that `grassMode = "sdf"`). Missing fields keep defaults; wrong
+  types, non-finite numbers and out-of-range values are rejected.
 - Unknown top-level and unknown `settings` keys are preserved on round-trip.
 
 ## Minimal and Maximum graphics modes
@@ -59,12 +64,17 @@ document references, the selected graphics mode and every field of the runtime
 `minimal.vksettings` sets the primary octree solid/water march on the flat base
 surface with all secondary paths off: shadows, reflections, refractions,
 diffuse GI, volumetric clouds, generic ray marching, wind ray-march, droplets,
-true displacement, tessellation and bladed grass; march tiers are 32 steps,
+true displacement, tessellation, grass (`grassMode = "none"`, `vegetationEnabled = false`,
+`sdfVegetation.enabled = false`, `sdfLeaves = false`); march tiers are 32 steps,
 6 smoke samples and 4×4 raycast.
 
 `maximum.vksettings` enables shadows, reflections, refractions, diffuse GI,
-clouds, ray marching, wind ray-march, true displacement, tessellation and
-bladed grass, with reference tiers 64 steps, 12 smoke samples and 2×2 raycast.
+clouds, ray marching, wind ray-march, true displacement and tessellation, with
+reference tiers 64 steps, 12 smoke samples and 2×2 raycast; grass uses the
+default `grassMode = "sdf"` with `sdfVegetation.enabled = true` and
+`sdfLeaves = true` while the legacy bladed gate `vegetationEnabled` is false.
+The shipped `default.vksettings` (minimal graphics mode) also selects
+`grassMode = "sdf"` with SDF vegetation/leaves enabled.
 Droplets remain disabled in the main scene (Animation Studio owns particle
 tracks). `GraphicsSettingsCommand` loads the corresponding profile file and
 falls back to the identical built-in preset values.

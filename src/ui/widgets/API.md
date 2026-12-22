@@ -24,6 +24,9 @@
 `RadioField`, `SelectionMenuField`, `FieldLabel`, `SeparatorField`,
 `TooltipOnHover`.
 
+### `SettingsWidget` (`SettingsWidget.hpp`)
+- `explicit SettingsWidget(Settings&, AtmosphereSettings* = nullptr, CloudSettings* = nullptr, SkySettings* = nullptr, SurfaceMappingManager* = nullptr, SettingsDocument* = nullptr)` — **Renderer Settings** panel (`WidgetCategory::Rendering`). `render()` includes the **Grass** representation combo (`Bladed`, `None`, `SDF Repetition`) bound to `Settings::grassMode`, and a collapsible **SDF Vegetation** header editing `Settings::sdfVegetation` (`SDF Leaves` checkbox; `Patch Size` 0.5..12 m; `Grass Height` 0.35..1; `Coverage` 0..1; `Wind Response` 0..1.5; `Flowers` 0..0.5; `Small Plants` 0..0.5; `Leaf Density` 0..1; `Leaf Wind` 0..1.5), alongside the existing rendering/SDF/raycast/mapping controls.
+
 ### Volumetric Lighting panel (`weather/VolumetricLightingWidget.hpp`)
 - `explicit VolumetricLightingWidget(VolumetricSunlightSettings& settings)` — dedicated panel editing the persisted `Settings::volumetricSunlight` block; `renderContent()` exposes eight presets, enable/crepuscular, intensity/scattering/distance/density/resolution/samples/early-out, sun/shadow/shaft controls, Rayleigh/Mie/anisotropy/forward/backward/colour, height/homogeneous/scale-height/local density, cloud shadows, temporal history/disocclusion and the six volumetric debug views.
 

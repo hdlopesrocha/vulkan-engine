@@ -1,7 +1,8 @@
 # `src/render/passes/sdf/` API
 
 Generic GPU-driven SDF renderer: one proxy-cube instanced draw per container,
-with per-frame slot buffers, offscreen targets and lava/smoke effect state.
+with per-frame slot buffers, offscreen targets, lava/smoke effect state and the
+merged SDF-repetition vegetation scene.
 
 ## Classes
 
@@ -57,6 +58,10 @@ per-slot glyph atlas and the offscreen color/depth targets.
 - `void setFrame(uint32_t frame)` — set the unmodded frame index and the slot as `frame % SDF_FRAMES`.
 - `void refreshFrameBindings(uint32_t frameIdx)` — rewrite the per-slot depth bindings (bindings 7/9) before any command buffer binds the SDF set for that frame.
 - `void setRenderMode(RenderMode mode)` / `void setDebugFlags(uint32_t flags)`
+- `void setVegetationScene(sdf_gpu::SdfScene scene)` — main-thread replacement of the dedicated SDF vegetation scene (`SDF_PRIM_GRASS`/`SDF_PRIM_LEAF_CLUSTER` instances); takes the scene mutex, stores `vegetationScene_`, refreshes the merged scene (`lava + smoke + vegetation + text`), and marks every frame slot dirty so the next `prepareCull()` uploads it.
+- `void clearVegetationScene()` — clears `vegetationScene_` and refreshes the merged scene; early-out when already empty.
+- `size_t vegetationInstanceCount() const` — instance count in `vegetationScene_` (scene-mutex guarded).
+- `bool hasVegetationContent() const` — atomic `vegetationMarching_` gate, true when the vegetation scene has containers. Vegetation containers enable the generic SDF march even when `rayMarchingEnabled_` is off (like text), while `render()` still requires `enabled`, valid pipeline/buffers and `instanceCount > 0`.
 - `void setMaxSteps(int steps)` / `void setSmokeSamples(int n)` — march-tier setters; dedupe unchanged values and mark all param slots dirty.
 - `void setSceneDepth(VkImageView view, VkImageLayout layout, VkImage image = VK_NULL_HANDLE, uint32_t width = 0, uint32_t height = 0)` — external solid depth for occlusion and for the depth preload copy; descriptors refresh only when the view changes.
 - `void setWaterDepth(VkImageView view, VkImageLayout layout, bool enabled)` — rasterized water-surface depth for the march exit clamp; `enabled` must be false when no valid water geometry depth exists this frame.
@@ -94,5 +99,6 @@ None. GPU-layout structs (`SdfScene`, `SdfDefinition`, `SdfInstance`,
 - **Target initialization** — `createRenderTargets()` synchronously clears every slot color/depth image to transparent black/depth 1.0 and leaves both in `SHADER_READ_ONLY_OPTIMAL` (layouts tracked), so an elided SDF task cannot expose stale GPU memory to the composite.
 - **Pipeline variants** — the generic `SdfRenderer.frag` and the surface variant (`SdfRendererSurface.frag`, `-DSDF_VARIANT=1`) share the vertex module, descriptor layout and pipeline layout. Surface/Transparent use the variant when its SPIR-V exists and fall back to the generic pipeline otherwise.
 - **Lava collection** — anchors are collected per chunk from published brush-4 geometry/SDFs on the main thread and coalesced into one rebuild per frame; replace/remove semantics keep edits and deletions consistent.
-- **Text** — `TextObject` produces one container + instance per glyph and one record per unique glyph. `refreshMergedLocked()` merges lava + smoke + text (glyph indices remapped). The atlas is uploaded per slot when `SdfGlyphAtlas::revision` changes; text containers skip the smoke march dither (`SDF_CONTAINER_TEXT`) and shade opaquely in every render mode.
+- **Text** — `TextObject` produces one container + instance per glyph and one record per unique glyph. `refreshMergedLocked()` merges lava + smoke + vegetation + text (glyph indices remapped). The atlas is uploaded per slot when `SdfGlyphAtlas::revision` changes; text containers skip the smoke march dither (`SDF_CONTAINER_TEXT`) and shade opaquely in every render mode.
+- **SDF vegetation** — `setVegetationScene()`/`clearVegetationScene()` own `vegetationScene_`; `refreshMergedLocked()` updates the `vegetationMarching_` atomic from its container list. In `SdfRenderer.frag`, `Perlin.glsl`, `WindField.glsl` and `SdfVegetation.glsl` are included after the glyph declarations; `sdfResolveVegetationWind()` samples `windSVF(inst.position, time)` once per candidate instance, converts to local XZ direction (`transpose(R)`) and clamps `speed * gain` to `params1.x`, cached in a 4-slot per-ray cache for march samples and resolved once for normal taps. `SDF_PRIM_GRASS` evaluates `sdGrassPatch()` and `SDF_PRIM_LEAF_CLUSTER` evaluates `sdLeafCluster()`; both are opaque (`vegSolid`) surfaces in every render mode even when the generic pass runs in Volume mode, and shade with `sdfVegGrassColor()`/`sdfVegLeafColor()` plus the grass dark-root to sunlit-tip gradient. The CPU scene builder is `app::SdfVegetationSceneBuilder` (grass patch grid from biome samples, leaf clusters from `LayerFoliage` clusters and `sceneConfiguration.leafCanopies`).
 - **Related API** — [`../API.md`](../API.md), [`../post/API.md`](../post/API.md), [`../brush/API.md`](../brush/API.md); GLSL interface mirrored in [`../../../shaders/types/`](../../../shaders/types/) and [`../../../shaders/includes/sdf/`](../../../shaders/includes/sdf/); overview in [`README.md`](README.md).

@@ -77,9 +77,9 @@ queue roles below when the device exposes them.
    The optional shadow-aware volumetric sunlight pass follows the solid
    color/depth transition inside the same solid command buffer, before
    `tlSolid` is signaled; its `RGBA16F` result is consumed by the composite.
-5. **Vegetation** — blade color/depth and impostor color/depth into separate
-   vegetation targets.
-6. **SDF effects and debug** — the generic SDF renderer and debug SDF cubes on
+5. **Vegetation** — legacy/selectable blade color/depth and impostor color/depth into separate
+   vegetation targets (the default SDF-repetition grass/leaves render in the SDF pass).
+6. **SDF and debug** — the generic SDF renderer (fire, smoke, text and SDF-repetition vegetation) and debug SDF cubes on
    the SDF queue; bounding boxes on the bbox queue.
 7. **Video layer** — analytic displaced video shapes into their own color/depth targets; skipped entirely while no video shape is active.
 8. **Composite** — `PostProcessRenderer` resolves solid, vegetation, SDF/debug,
@@ -97,7 +97,7 @@ falls back to the single graphics queue when fewer queues are exposed.
 
 | Role | Work |
 |------|------|
-| `vegetation` | Bladed grass + impostor color/depth |
+| `vegetation` | Legacy/selectable bladed grass + impostor color/depth (default SDF-repetition grass/leaves render in the SDF pass) |
 | `sdf` | Generic SDF effect renderer |
 | `bbox` | Debug bounding-box overlay |
 | `brush` | SDF brush preview (color + front depth) |

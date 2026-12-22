@@ -18,11 +18,11 @@ Index of the graphics-stage interfaces exposed by the per-subsystem renderer sha
 | `octree/` | [octree/API.md](octree/API.md) | Octree SDF terrain/water raymarch, split into traversal and shading passes. |
 | `post/` | [post/API.md](post/API.md) | Final scene/sky/overlay composite to the swapchain colour target. |
 | `sceneview/` | [sceneview/API.md](sceneview/API.md) | Per-window terrain+sky composite for tiled scene windows. |
-| `src/geometry/sdf/` | [src/geometry/sdf/API.md](src/geometry/sdf/API.md) | Generic SDF effect-volume raymarch (fire, smoke, surface modes). |
+| `src/geometry/sdf/` | [src/geometry/sdf/API.md](src/geometry/sdf/API.md) | Generic SDF raymarch (fire, smoke, text and SDF-repetition vegetation, surface modes). |
 | `sky/` | [sky/API.md](sky/API.md) | Procedural sky, debug grid and equirectangular reflection probe. |
 | `solid/` | [solid/API.md](solid/API.md) | Solid terrain vertex/TCS/TES family and the non-tessellated vertex variant. |
 | `tree/` | [tree/API.md](tree/API.md) | Far-distance tree impostor billboards. |
-| `src/world/vegetation/` | [src/world/vegetation/API.md](src/world/vegetation/API.md) | Bladed grass, grass/impostor depth prepasses and impostor capture. |
+| `src/world/vegetation/` | [src/world/vegetation/API.md](src/world/vegetation/API.md) | Legacy/selectable bladed grass, grass/impostor depth prepasses and impostor capture (default grass/leaves use the SDF renderer). |
 | `video/` | [video/API.md](video/API.md) | Video-material layer shading with the Albedo-derived bump/carving normal and the blend mode packed in alpha. |
 | `volumetric/` | [volumetric/API.md](volumetric/API.md) | Shadow-aware volumetric sunlight/crepuscular-ray integration with SDF/cloud shadows, temporal history and debug views. |
 | `water/` | [water/API.md](water/API.md) | Analytic water-droplet lens pass. |

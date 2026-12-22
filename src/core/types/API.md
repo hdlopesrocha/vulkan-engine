@@ -4,15 +4,15 @@ Plain-data structs and enums shared across the application (settings, brush auth
 
 ## Classes
 
-### `Settings` (`Settings.hpp`)
+### `Settings` (`src/core/settings/Settings.hpp`; moved out of `src/core/types/`)
 
 Global runtime settings written as a raw struct into `.scene` bundles.
-- `enum class GrassMode { Bladed = 0, None = 1 }` — active grass representation.
+- `enum class GrassMode { Bladed = 0, None = 1, Sdf = 2 }` — active grass representation (`Sdf` default SDF-repetition grass, `Bladed` legacy triangle tufts + impostors, `None` off). `SdfVegetationSettings sdfVegetation` holds SDF grass/leaf controls (`src/core/settings/SdfVegetationSettings.hpp`); `vegetationEnabled` is the legacy bladed-only gate.
 - `enum class UiTheme { Classic = 0, Futuristic = 1 }`; `UiTheme uiTheme = Futuristic` — editor visual theme.
 - `void resetToDefaults()` — assigns a default-constructed `Settings` (the default UI theme is `Futuristic`; the render defaults are the Minimal preset).
 - Global gates (Minimal defaults: only the primary octree Solid/Water march runs): `bool enableShadows = false`, `enableReflections = false`, `enableRefractions = false`, `diffuseGIEnabled = false`; `int diffuseGISamples = 4`, `diffuseGISteps = 48`; `float diffuseGIDistance = 128.0f`, `diffuseGIIntensity = 1.0f`, `shadowSoftness = 8.0f`, `shadowMaxDistance = 2048.0f`; `int shadowMaxSteps = 64`; `bool cloudsEnabled = false`, `vegetationEnabled = false`; tree families `bool corkTreesEnabled = true`, `eucalyptusTreesEnabled = true`, `pineTreesEnabled = true`.
 - Wind: `bool windParticlesEnabled = false`; `WindParticlesSettings windParticles`; `bool windRaymarchEnabled = false`; `WindRaymarchSettings windRaymarch`.
-- Quality (Minimal defaults): `GrassMode grassMode = GrassMode::None`; `int raycastPixelSize = 4`, `sdfMaxSteps = 32`, `sdfSmokeSamples = 6`; `bool rayMarchingEnabled = false`, `windRaymarchEnabled = false`, `dropletsEnabled = false`, `normalMappingEnabled = true`, `roughnessEnabled = true`, `aoEnabled = true`.
+- Quality (Minimal defaults): `GrassMode grassMode = GrassMode::Sdf` (SDF-repetition grass; the Minimal graphics preset selects `None` and disables `sdfVegetation`); `int raycastPixelSize = 4`, `sdfMaxSteps = 32`, `sdfSmokeSamples = 6`; `bool rayMarchingEnabled = false`, `windRaymarchEnabled = false`, `dropletsEnabled = false`, `normalMappingEnabled = true`, `roughnessEnabled = true`, `aoEnabled = true`.
 - Universal procedural SDF quality (appended at the end for bundle-prefix compatibility): `ProceduralSdfSettings proceduralSdf` (preset values, detail/shading multipliers, noise octaves, pebble candidate radius, LOD filter, evaluation budget; persisted by `LocalScene` V6 and applied to `ProceduralMaterialGenerator::setQuality`).
 - Droplets: `bool dropletsEnabled = false`, `dropletStats = false`; `int dropletCount = 2048`, `dropletSolverIterations = 3`, `dropletSubsteps = 4`; `float dropletSpawnRadius = 128.0f`, `dropletSpawnHeight = 600.0f`, `dropletRadius = 2.5f`, `dropletResetSeconds = 30.0f`, `dropletGravity = 9.81f`, `dropletRestitution = 0.25f`, `dropletFriction = 0.35f`, `dropletDamping = 0.02f`, `dropletIor = 1.333f`.
 - Scene server: `bool serveScene = false`; `int serveScenePort = 8090`.

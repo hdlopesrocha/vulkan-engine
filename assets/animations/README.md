@@ -13,6 +13,7 @@ its scene program reconstruct the scene.
 |---|---|---|
 | `brick_text_v050.vkanim` | `assets/scenes/brick-text-cinematic.vkscene` | `output/animations/brick_text_v050.mp4` |
 | `procedural_biomes.vkanim` | `assets/scenes/procedural-biome-text.vkscene` | `output/animations/procedural_biomes.mp4` |
+| `main_grass_forest_4s.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=main|main_forest|main_grass_forest|main-forest`) | `assets/scenes/main.vkscene` | `output/animations/main_grass_forest_4s.mp4` (project also copied to `output/animations/main_grass_forest_4s.vkanim`) |
 | `brick_wall_destruction.vkanim` | `assets/scenes/wall-destruction.vkscene` | `output/animations/brick_wall_destruction.mp4` |
 | `football_stadium_spring_flyby.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=football_stadium`) | `assets/scenes/football-stadium.vkscene` | `output/animations/football_stadium_spring_flyby.mp4` |
 | `football_stadium_night_flyby.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=football_stadium_night`) | `assets/scenes/football-stadium.vkscene` | `output/animations/football_stadium_night_flyby.mp4` |
@@ -20,10 +21,13 @@ its scene program reconstruct the scene.
 | `matrix_sphere.vkanim` (written by `VULKAN_ANIMATION_AUTOTEST=matrix_sphere`) | `assets/scenes/matrix-sphere.vkscene` | `output/animations/matrix_sphere.mp4` (project also copied to `output/animations/matrix_sphere.vkanim`) |
 
 Rendered MP4s and render manifests remain under `output/animations/`. The
-autotest modes (`brick_text`, `procedural_biomes`, `matrix_sphere`,
-`wall_destruction`, `football_stadium`, `football_stadium_night`, `human_walk`) keep `VULKAN_ANIMATION_OUTPUT` as the render output
+autotest modes (`brick_text`, `procedural_biomes`, `matrix_sphere`, `main` /
+`main_forest` / `main_grass_forest` / `main-forest`, `wall_destruction`,
+`football_stadium`, `football_stadium_night`, `human_walk`) keep
+`VULKAN_ANIMATION_OUTPUT` as the render output
 directory (default `output/animations`) and save their `.vkanim` projects to
-this directory by default. Set `VULKAN_ANIMATION_PROJECT_OUTPUT=<dir>` to
+this directory by default. `scripts/render_cinematics.sh` (with no arguments)
+renders the four tracked MP4s and refreshes their project copies. Set `VULKAN_ANIMATION_PROJECT_OUTPUT=<dir>` to
 redirect saved projects (for example to a scratch log directory). The server
 and editor APIs still list and load legacy `output/animations/*.vkanim`
 projects as a fallback after this directory.
