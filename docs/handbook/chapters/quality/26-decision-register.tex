@@ -769,6 +769,20 @@ editors remain future work. \textbf{Evidence:}
 \fpath{docs/specs/animation-graph-editor.md},
 \fpath{logs/animation-graph/}.
 
+
+\paragraph{Volumetric sunlight: SDF-shadowed post pass instead of fake beams.}
+The volumetric sunlight implementation is a dedicated full-screen pass that
+reuses the existing scene/sky UBOs, cloud transmittance, octree SDF shadow
+library and dynamic-SDF occluders; it integrates Beer--Lambert extinction and
+Rayleigh/Mie phase in linear HDR targets and composites in step 8 instead of
+the analytic atmosphere. It does not introduce radial blur, beam geometry, a
+second sun, shadow maps or screen-space-only occlusion, and stays disabled by
+default so existing frame output is unchanged. Temporal history uses
+reprojection with depth disocclusion rejection and debug views bypass history.
+\textbf{Evidence:} \fpath{src/render/passes/volumetric/},
+\fpath{shaders/renderer/volumetric/}, \fpath{docs/volumetric_sunlight.tex},
+\fpath{scripts/test_volumetric_sunlight.sh}.
+
 \section{Retired and rejected approaches}
 
 \begin{retiredbox}[History only]

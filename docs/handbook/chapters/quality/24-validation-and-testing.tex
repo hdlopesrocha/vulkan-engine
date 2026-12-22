@@ -192,8 +192,8 @@ Test source & Checks & Scope and runner \\
 \code{settings_document_test.cpp} & 45 & Complete \code{.vksettings} v1 runtime Settings codec/round-trip, document metadata/directories/defaults, unknown-field preservation, type/range/future-version rejection, deterministic serialization/content hash, atomic save/load and the built-in \code{default}/\code{minimal}/\code{maximum} graphics profiles. Runner \code{test_settings_documents.sh}. \\
 \code{human_character_test.cpp} & 698 & Human Character Studio CPU contract: stable anatomical/bone ids, skeleton hierarchy and joint constraints, 11 shared geometry templates for 17 regions with refcounts/dedup/COW, conservative SDF transforms (rotation, uniform/non-uniform/mirrored scale) and steps, deterministic walking gait with locked stance feet/no penetration/opposing arms/head stability, and native 4.0 s / 30 FPS / 120-frame Animation Studio project build, validation, serialization/reopen determinism. Runner \code{test_human_character.sh}. \\
 \code{model_document_test.cpp} & 68 & \code{.vkmodel} v1 landmark documents: library discovery/duplicate rejection, validation/round-trip/unknown fields, local-frame stamping of all primitive operations into an octree, canonical impostor solids and Lisbon model placement resolution. Runner \code{test_model_documents.sh}. \\
-\code{scene_document_test.cpp} & 308 & \file{.vkscene} scene document format and built-in library: all 24 \fpath{assets/scenes/*.vkscene} documents (including the data-driven \code{football-stadium} program document) load/validate; presentation/camera/lights/layer declarations/terrain configuration; deterministic canonical serialization and content hash; unknown-field preservation; future-version/malformed/missing-field rejection; forbidden octree/topology/SDF-array/GPU/cache keys and asset types; light/layer/camera/strict-seed validation; referenced/portable export with asset copying, nested configuration asset-path rewrites and missing required/optional handling; Open World \code{terrainConfiguration} codec round-trip. Runner \code{test_scene_documents.sh}. \\
-\code{weather_document_test.cpp} & 882 & \code{.vkweather} v1 climate document/library contract: sorted discovery, duplicate-ID rejection and \code{VULKAN_WEATHER_LIBRARY} override, validation/metadata/K\"oppen classification/12-month samples/seasonal phases/full State palettes/events/daily cycle/astronomy/aurora/simulation of all 19 built-in profiles, profile-to-profile climate differentiation, canonical round-trip/content hash, unknown-field preservation, future/malformed/invalid rejection, atomic save/load, and \code{.vkscene} Mediterranean defaults/custom \code{weatherProfile} references/portable dependency export/missing-profile failures. Runner \code{test_weather_documents.sh}. \\
+\code{scene_document_test.cpp} & 317 & \file{.vkscene} scene document format and built-in library: all 25 \fpath{assets/scenes/*.vkscene} documents (including the data-driven \code{football-stadium} program document and \code{volumetric-sunlight}) load/validate; presentation/camera/lights/layer declarations/terrain configuration; deterministic canonical serialization and content hash; unknown-field preservation; future-version/malformed/missing-field rejection; forbidden octree/topology/SDF-array/GPU/cache keys and asset types; light/layer/camera/strict-seed validation; referenced/portable export with asset copying, nested configuration asset-path rewrites and missing required/optional handling; Open World \code{terrainConfiguration} codec round-trip. Runner \code{test_scene_documents.sh}. \\
+\code{weather_document_test.cpp} & 883 & \code{.vkweather} v1 climate document/library contract: sorted discovery, duplicate-ID rejection and \code{VULKAN_WEATHER_LIBRARY} override, validation/metadata/K\"oppen classification/12-month samples/seasonal phases/full State palettes/events/daily cycle/astronomy/aurora/simulation of all 19 built-in profiles, profile-to-profile climate differentiation, canonical round-trip/content hash, unknown-field preservation, future/malformed/invalid rejection, atomic save/load, and \code{.vkscene} Mediterranean defaults/custom \code{weatherProfile} references/portable dependency export/missing-profile failures. Runner \code{test_weather_documents.sh}. \\
 \code{climate_simulation_test.cpp} & 119 & Deterministic climate/solar/aurora simulation contract: clock day-duration/speed formulas, pause/reset/date-time/leap rollover, delta-time slicing determinism, seed reproducibility, monthly/daily/annual interpolation continuity, synthetic Heatwave/DustStorm/Thunderstorm+lightning events, continuous solar elevation/azimuth/daylight/twilight/hemisphere/polar-day-night/artistic override/Moon inputs, aurora suitability/night/cloud attenuation/fade/manual override, per-scene \code{WeatherSystem} independence, WeatherSystem v6 profile/simulation round-trip and legacy v5 weather/v8 environment migration. Runner \code{test_climate_simulation.sh}. \\
 \code{scene_program_test.cpp} & 176 & Scene-program expression core and JSON runner (\fpath{src/core/expr/} + \fpath{src/world/scenes/program/}): expression parsing/evaluation (numbers/vectors/swizzles/arrays/records/strings, built-in math/hash/noise/quaternion functions, short-circuiting, bounded parse/eval/call budgets, error paths, hash parity with the historical stadium helpers), user expression/statement functions with loops/conditionals/returns/action stamps, generic shapes/composites, finite repetition and impostor atlas/instances, layer reset semantics, \code{VULKAN_SCENE_LOADED_MATERIALS} loaded/procedural override, determinism, \file{.vkscene} \code{sceneConfiguration.program} integration and structured errors. Runner \code{test_scene_program.sh}. \\
 \code{football_stadium_sdf_test.cpp} & 168 & Stadium SDF fields (bowl, terraced stand, finite repetition, goal net, roof), the eight composite brush graphs parsed directly from \code{sceneConfiguration.program.brushes} through \code{BrushEntryJson} (validation/compile/CPU evaluation/binary serializer/JSON round-trips; no C++ brush catalog), and the generic \code{bakeSdfModelImpostorAtlas} (layout, mips, solid mask, determinism). Runner \code{test_football_stadium_sdf.sh}. \\
@@ -603,7 +603,7 @@ population through \code{SceneProgramScene}, unused-layer clearing, the
 7,340,032-node budget (the built scene uses about 1.7M nodes across two roots),
 one shared 19,922,944-byte impostor atlas for 6,620 real SDF seats and 6,620
 impostor instances at 15 m near hand-off distance, and deterministic
-regeneration. The document suite reports 308 checks. The full architecture is
+regeneration. The document suite reports 317 checks. The full architecture is
 documented in \fpath{docs/specs/scene-document.md} and
 \fpath{src/world/scenes/program/README.md}; \code{VULKAN_ANIMATION_AUTOTEST=football_stadium}
 renders the 4 s / 30 FPS / 120-frame Maximum-quality spring flyby (with its 2D
@@ -611,9 +611,29 @@ overlay layers cleared for a clean branding-free export while authored
 sky/atmosphere/clouds remain). Measurements, ffprobe checks and frame
 inspection are recorded in \fpath{docs/reports/football_stadium_scene.tex}. \code{VULKAN_ANIMATION_AUTOTEST=football_stadium_night} builds the 8\,s / 30\,FPS / 240-frame Maximum-quality night flyby (moonlit establishing shot, approach through the open main-entrance portal and carved corridor, under-roof lamp/seat/pitch orbit and exit); previews at frames 0 and 138 were validation-clean under \fpath{logs/football-stadium/night-smoke/} and \fpath{logs/football-stadium/night-refactor/}.
 
+
+\paragraph{Volumetric sunlight validation.}
+\fpath{scripts/test_volumetric_sunlight.sh} compiles and runs the 60-check
+\fpath{tests/volumetric_sunlight_test.cpp} (settings defaults/sanitisation,
+eight presets, signatures, Rayleigh/HG/dual-lobe phase normalisation,
+Beer--Lambert monotonicity, closed-form height integral and temporal
+disocclusion math) plus the settings-document serializer round-trip, then
+drives Maximum-mode headless GPU captures with validation-error and
+pass-active assertions. Paired captures cover indoor window rays (enabled and
+SDF-shadow-off A/B), multiple-building shafts, misty and dense fog, Maximum
+clouds with a frozen cloud clock, moving sunlight, dynamic SDF occlusion on
+the human-character scene, forest canopy/terrain shadow visibility on Main,
+open landscape on Desert, night crepuscular on/off equivalence, clipped-white
+exposure-budget guards and all six volumetric debug views. The weather clock
+is paused and the wind-raymarch debug overlay disabled so the captures isolate
+volumetric sunlight in Maximum mode. Logs and captures are stored under
+\fpath{logs/volumetric-sunlight/}; the scene
+\fpath{assets/scenes/volumetric-sunlight.vkscene} provides the deterministic
+indoor room/window and building-cluster geometry.
+
 \paragraph{Weather climate document, simulation, astronomy and aurora tests.}
 \fpath{scripts/test_weather_documents.sh} runs
-\fpath{tests/weather_document_test.cpp} (**881 checks, 0 failures**) against the
+\fpath{tests/weather_document_test.cpp} (**883 checks, 0 failures**) against the
 Vulkan-free weather document sources and the 19 built-in
 \fpath{assets/weather/*.vkweather} profiles: library discovery/sorting,
 duplicate-ID diagnostics and library-directory override, metadata and

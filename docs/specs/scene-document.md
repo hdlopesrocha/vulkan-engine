@@ -462,14 +462,15 @@ weather/light edits) stays in the binary `.scene` bundle.
 
 ## Tests
 
-- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (308
-  checks, 0 failures): built-in library discovery (24 documents), schema/flag/
+- `tests/scene_document_test.cpp` / `scripts/test_scene_documents.sh` (317
+  checks, 0 failures): built-in library discovery (25 documents, including
+  `volumetric-sunlight`), schema/flag/
   camera/light/layer/terrain checks, deterministic canonical round-trip and
   content hash, unknown-field preservation, future-version/malformed/
   missing-field rejection, forbidden-state/light/layer/camera/asset validation,
   portable/referenced export and asset availability, and the Open World
   terrain configuration codec. Weather document/profile coupling is covered by
-  `tests/weather_document_test.cpp` / `scripts/test_weather_documents.sh` (881
+  `tests/weather_document_test.cpp` / `scripts/test_weather_documents.sh` (883
   checks) and `tests/climate_simulation_test.cpp` /
   `scripts/test_climate_simulation.sh` (119 checks).
 - `tests/scene_program_test.cpp` / `scripts/test_scene_program.sh` (176

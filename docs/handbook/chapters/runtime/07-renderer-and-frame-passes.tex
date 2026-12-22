@@ -752,3 +752,27 @@ and the swapchain image's previous timeline value; the frame timeline value
 then advances for CPU pacing and deferred destruction. No \code{vkDeviceWaitIdle}
 or \code{vkQueueWaitIdle} occurs on this path.
 \end{metricbox}
+
+\section{Volumetric sunlight pass integration}
+\label{sec:volumetric-pass}
+
+When \code{Settings::volumetricSunlight.enabled} is true,
+\code{MyApp::preRenderPass()} prepares the current frame slot's
+\code{VolumetricSunlightUniform} and the async solid-shade command buffer
+records \code{VolumetricSunlightRenderer::recordPass()} after the solid colour
+and depth have been transitioned to \code{SHADER_READ_ONLY_OPTIMAL} and before
+\code{tlSolid} is signaled. The pass uses sets 0/1/2 of the scene, brush and
+octree layouts plus its own set 3 (scene depth, history colour/depth, dummy
+visibility SSBOs and the volumetric UBO), renders into its per-slot scaled
+\code{RGBA16F} output/history and \code{R32F} history-depth targets, and
+publishes them back to shader-read layout with Synchronization2 barriers
+outside any dynamic rendering scope. \code{PostProcessRenderer::render()}
+receives the slot's output view, binds it at post descriptor binding 22 and
+passes a 96-byte push block (the volumetric active/debug flags occupy offset
+80); when active, step 8 replaces the analytic atmosphere with
+\code{finalColor * clamp(vol.a,0,1) + max(vol.rgb,0)}. The disabled path skips
+recording and leaves the existing composite unchanged. Resolution-scale
+changes recreate targets through an idle-guarded
+\code{SceneRenderer::recreateVolumetricTargets()} call; swapchain resize
+recreation forwards the recreated solid depth views from
+\code{SceneRenderer::onSwapchainResized()}.

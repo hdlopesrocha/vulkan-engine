@@ -787,8 +787,20 @@ Visible precipitation is rendered by a lightweight GPU procedural overlay in
 snapshot), avoiding CPU particle simulation or duplicate GPU buffers. Lightning
 events additionally modulate CPU sunlight/sky flash values in `WeatherSystem`.
 The full climate and solar/aurora contract is tested by
-`scripts/test_weather_documents.sh` (881 checks) and
+`scripts/test_weather_documents.sh` (883 checks) and
 `scripts/test_climate_simulation.sh` (119 checks).
 
 
 Application directories and defaults for `.vkweather` discovery come from the active `.vksettings` document (`docs/specs/settings-document.md`); `VULKAN_WEATHER_LIBRARY` still overrides the configured directory.
+
+## Volumetric sunlight integration
+
+`VolumetricSunlightSettings` (declared in `src/world/weather/`, stored as
+`Settings::volumetricSunlight` and serialized in `.vksettings`) configures the
+shadow-aware volumetric sunlight/crepuscular-ray pass. It consumes the
+weather-authored directional sun colour/direction and the shared cloud
+transmittance/wind field but is deliberately not weather-owned: weather
+capture/write never modifies it, and its eight presets and per-field controls
+are edited in the dedicated Volumetric Lighting panel (or headless
+`VULKAN_VOLUMETRIC*` overrides). See `docs/volumetric_sunlight.tex` and
+`shaders/renderer/volumetric/README.md`.

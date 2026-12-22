@@ -306,3 +306,14 @@ Additional routing details are worth keeping in mind when adding a view:
   labels do not imply hardware ray tracing or shadow maps exist in the current
   renderer.
 \end{itemize}
+
+\paragraph{Volumetric sunlight debug views.}
+The shadow-aware volumetric sunlight pass has its own selector
+(\code{VolumetricSunlightSettings::debugView}, independent of the global
+\code{VULKAN_DEBUG_MODE} index): Final Volumetric Output, Density, Sunlight
+Visibility, Shadow Visibility, Scattering Contribution and Accumulated
+Transmittance. They are implemented in
+\fpath{shaders/renderer/volumetric/VolumetricSunlight.frag} and exposed by the
+Volumetric Lighting panel and \code{VULKAN_VOLUMETRIC_DEBUG}; debug views
+bypass temporal history and return their diagnostic colour directly through
+the post-process composite.

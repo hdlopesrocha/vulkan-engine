@@ -262,3 +262,15 @@ Lighting Test uses five. CPU preparation stays around 0.05 ms for the UBO pack
 and 0.5 ms for the per-frame update across every configuration. Cold
 compilation of the 704 KB split shading module after a shader edit was 259.9 s
 on this APU; the warm pipeline cache reduces it to a few milliseconds.
+
+## Volumetric sunlight pass
+
+Directional-light shadows are also consumed by the optional volumetric sunlight
+pass (`src/render/passes/volumetric/VolumetricSunlightRenderer.*`): it calls
+the shared octree SDF shadow march and dynamic-SDF occluder test at air samples
+between the camera and opaque depth, using the scene's first directional light
+and `SkyUniform` atmosphere/cloud fields, then composites linear HDR in-scatter
+and transmittance in `PostProcessRenderer` step 8 instead of the analytic
+atmosphere when active. It is disabled by default and documented in
+`docs/volumetric_sunlight.tex`; `assets/scenes/volumetric-sunlight.vkscene`
+provides the indoor-window/building validation geometry.

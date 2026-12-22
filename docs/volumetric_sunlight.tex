@@ -46,6 +46,39 @@
 \maketitle
 \tableofcontents
 
+\section*{Implementation status}
+\label{sec:implementation-status}
+
+The architecture in this report was written before implementation and is now
+implemented in the repository:
+\fpath{src/world/weather/VolumetricSunlightSettings.hpp/.cpp},
+\fpath{VolumetricSunlightPreset.hpp}, \fpath{VolumetricDebugView.hpp},
+\fpath{src/render/gpu/ubo/VolumetricSunlightUniform.hpp} and its GLSL twin,
+\fpath{src/render/passes/volumetric/VolumetricSunlightRenderer.hpp/.cpp},
+\fpath{shaders/renderer/volumetric/VolumetricSunlight.frag},
+\fpath{src/ui/widgets/weather/VolumetricLightingWidget.hpp/.cpp},
+\fpath{assets/scenes/volumetric-sunlight.vkscene},
+\fpath{tests/volumetric_sunlight_test.cpp} and
+\fpath{scripts/test_volumetric_sunlight.sh}. The pass is disabled by default
+in the runtime settings and all shipped graphics profiles so existing output
+is preserved. The implemented renderer uses the flat octree field for shadow
+samples (reusing the exact published node/root and dynamic-SDF descriptors);
+resolution-scale recreation is explicitly idle-guarded through
+\code{SceneRenderer::recreateVolumetricTargets()}; the volumetric UBO is 272
+bytes and the post-process push block is 96 bytes with binding 22 carrying the
+RGBA16F result. The implemented shader calibrates sun radiance with a 0.5 display
+reference matched to the un-tonemapped atmosphere defaults and applies a
+sky-radiance-referenced rational source cap (tighter on sky rays than finite
+scene rays) so sharp Mie/HG forward peaks cannot clip the frame while shadowed
+vs. lit shaft contrast is preserved; automatic shadow LOD cells snap down to
+octree power-of-two cell sizes. Validation covers the CPU
+settings/math/serialization contracts
+and the Maximum-mode GPU scene/debug matrix described in
+Section~\ref{sec:validation}. The original pre-implementation design sections
+below are retained as the architecture contract; implementation details that
+refine them are noted in this status section and the updated folder/shader
+README/API files.
+
 %=============================================================================
 \section{Executive summary and baseline findings}
 \label{sec:summary}
@@ -568,11 +601,12 @@ timeline before sampling the volumetric result.
         depth is already in shader-read layout before the pass.
   \item \textbf{Resize and scale:} \code{SceneRenderer::onSwapchainResized()}
         calls the volumetric renderer after \code{SolidRenderer} recreates its
-        targets, passing the new depth views. A resolution-scale change is a
-        configuration change only: unlike permanent render-target rebuilds it
-        requires no device idle beyond the existing pre-render update path and
-        recreates the volumetric images under a synchronised idle guard,
-        rewrites all per-slot descriptor sets and invalidates temporal history.
+        targets, passing the new depth views. A resolution-scale change is an
+        idle-guarded configuration change in \code{MyApp::preRenderPass()}
+        (\code{vkDeviceWaitIdle} then
+        \code{SceneRenderer::recreateVolumetricTargets()}) that recreates the
+        volumetric images, rewrites all per-slot descriptor sets and
+        invalidates temporal history.
   \item \textbf{Descriptor updates:} per-slot descriptors are written once at
         init/recreation (no steady-state descriptor updates), matching the
         existing renderer conventions. Depth views come from the stable
@@ -1246,84 +1280,106 @@ commits only task-owned files:
 %=============================================================================
 
 \subsection{CPU tests}
+The CPU contract lives in \code{tests/volumetric_sunlight_test.cpp} (60 checks,
+run by \code{scripts/test_volumetric_sunlight.sh}):
 \begin{itemize}
-  \item \textbf{Settings/preset contract:} every preset produces finite,
-        in-range values; \code{Disabled} clears the master gate; serialization
-        round-trips all fields; validation rejects out-of-range input; defaults
-        preserve baseline disabled state; preset application is deterministic.
-  \item \textbf{Phase/optics math (CPU mirror):} verify Henyey--Greenstein and
-        Rayleigh phase normalisation/integral over directions, Beer--Lambert
-        monotonicity and limits, exponential height integration, dual-lobe
-        weights, early-out bound and temporal history rejection thresholds using
-        a small CPU test compiled like \code{tests/atmosphere_math_test.cpp}.
-  \item \textbf{Scene document:} the authored volumetric validation scene loads
-        and validates in \code{SceneDocumentLibrary}, and scene document tests
-        are updated for the new built-in count.
+  \item \textbf{Settings/preset contract:} defaults disabled, sanitisation of
+        non-finite and out-of-range fields, all eight presets finite/in-range
+        and deterministic, active presets enabling the master gate, the
+        Disabled preset clearing it, and signature sensitivity to field edits.
+        \code{scripts/test_settings_documents.sh} (45 checks) additionally
+        round-trips the complete \code{settings.volumetricSunlight} block,
+        rejects out-of-range values and checks all three shipped profiles keep
+        it disabled.
+  \item \textbf{Phase/optics math (CPU mirror):} Rayleigh and Henyey--Greenstein
+        phase normalisation over the sphere, forward HG peak direction,
+        dual-lobe Mie normalisation and zero-weight safety, Beer--Lambert
+        monotonicity/limits/multiplicativity, closed-form exponential-height
+        integration against numerical quadrature and its horizontal/homogeneous
+        limits, height-extinction monotonicity and temporal history
+        depth-disocclusion/sun-decay rules.
+  \item \textbf{Scene/weather documents:} the 25-document scene library
+        includes \code{volumetric-sunlight.vkscene}
+        (\code{scripts/test_scene_documents.sh}, 317 checks) and the weather
+        profile/simulation tests (\code{scripts/test_weather_documents.sh},
+        883 checks) continue to pass with the new weather settings type.
 \end{itemize}
 
 \subsection{GPU validation matrix}
 
 All GPU runs use \code{make -j8 debug}, \code{VULKAN_GRAPHICS_QUALITY=maximum},
-\code{VULKAN_HIDE_UI=1}, \code{VULKAN_BENCH_EXIT_AFTER}, and assert zero
+\code{VULKAN_HIDE_UI=1}, \code{VULKAN_BENCH_EXIT_AFTER=2}, and assert zero
 occurrences of \code{Validation Error}, \code{VUID-}, \code{DEVICE_LOST} or
-\texttt{ERROR: } in logs. Logs and captures are stored under
-\code{logs/volumetric-sunlight/}. The validation script covers:
+\texttt{ERROR: } in logs. The weather clock is paused (\code{VULKAN_SIM_PAUSED=1})
+so \code{VULKAN_SUN} stays authoritative and captures are deterministic; the
+wind-velocity debug overlay is disabled (\code{VULKAN_WIND_RAYMARCH=0}) so
+it cannot tint the scene, while Maximum shadows, reflections, refractions,
+diffuse GI, atmosphere and tessellation/procedural gates remain enabled. The
+validation scene uses loaded materials without legacy height displacement so
+the small-scale room is not destroyed by the 8--32\,m relief scales
+tuned for large outdoor worlds; the Main and Desert validation cases still
+exercise Maximum displacement/tessellation. Logs and captures are stored under
+\code{logs/volumetric-sunlight/}. The script covers:
 
 \begin{center}
 \begin{tabularx}{\linewidth}{@{}l Y l@{}}
 \toprule
 Case & Scene / setup & Primary assertions \\
 \midrule
-Baseline parity & any scene with volumetric disabled vs prior baseline &
-disabled branch changes nothing / no extra pass cost; valid post output \\
-Forest canopy & \code{main} or \code{madeira}, low sun through trees, preset
-Forest Sunbeams & shafts visible/lit only through canopy gaps; toggling
-\code{sunShadows} or \code{crepuscular} changes the image as expected; no
-uniform screen fog only \\
-Indoor window & \code{volumetric-sunlight.vkscene} indoor room with window
-opening, preset Indoor Window Rays & bright shaft beam aligned with opening;
-outside shadowed interior; depth and shadow visibility debug views show
-occlusion \\
-Multiple buildings & building cluster in validation scene (or Lisbon
-landmarks), preset Bright Sunlight & multiple shaft beams from building gaps;
-changing camera/sun moves them physically \\
-Open landscape & \code{open-world}/desert, gradient atmosphere preset &
-subtle volumetric haze/sun scatter; preserves sky/terrain look; density
-monotonicity \\
-Mountain/terrain shadows & \code{madeira} or \code{open-world} ridges, low sun &
-terrain shadow visibility debug view matches geometry; shafts absent inside
-occluded valleys \\
-Fog/mist & validation/main with Misty Morning/Dense Fog presets & stronger
-scattering/transmittance response; density increase changes frame monotonically;
-early-out/step-count A/B stable \\
-Moving sunlight & run multiple frames with animated sun / \code{VULKAN_SUN}
-variation or offline sequence & day-to-night transition removes shafts at
-night; history adapts without ghosting; no residual beams below horizon \\
-Dynamic occlusion & \code{wall-destruction} (or dynamic SDF body scene),
-moving/breaking wall & shadow visibility changes with moving dynamic SDF; depth
-disocclusion rejects stale history; no light leaks through solids \\
-Temporal stability & repeated static capture / camera pan with temporal
-on/off & temporal accumulation reduces step noise; history rejection on camera
-cuts avoids smearing; deterministic offline frames \\
-Debug views & each debug selection on forest/indoor scene & distinct,
-non-black finite visualisations; shadow visibility and sunlight visibility
-differ where clouds/geometry block sun; transmittance in [0,1] \\
+Indoor window & \code{volumetric-sunlight.vkscene} room/window, preset Indoor
+Window Rays, volumetric off/on & pass active with zero validation errors;
+enabled changes $>2\%$ of pixels; SDF-shadow-off A/B changes $>0.2\%$;
+shadow-visibility debug non-blank with contrast \\
+Multiple buildings & building cluster in validation scene, preset Cinematic
+God Rays, baseline off & pass active; enabled changes $>1\%$ of pixels;
+shafts and shadows visible around the blocks \\
+Fog/mist & validation scene with Misty Morning and Dense Fog presets &
+presets differ ($>0.5\%$ of pixels) and both remain finite/non-blank \\
+Clouds & validation scene with Maximum volumetric clouds and a frozen cloud
+clock, volumetric active & pass active, validation-clean log and finite
+non-blank output with exposure-budget check \\
+Moving sunlight & validation scene, Cinematic God Rays with
+\code{VULKAN_SUN_DRIFT=25} vs static & moving sun changes $>0.2\%$ of pixels
+without validation errors; history decay/reset path exercised \\
+Night transition & same scene, paused simulation at 00:00, sun below horizon
+with zero intensity, crepuscular on vs off & night luminance $<140$,
+day/night difference $>1\%$, night crepuscular on/off difference $<0.5\%$
+(no persistent beams) \\
+Dynamic occlusion & \code{human-character.vkscene}, preset Indoor Window Rays,
+shadow-visibility debug & dynamic SDF occluder debug is non-blank with
+contrast; no validation errors \\
+Forest canopy \& terrain & \code{VULKAN_GENERATE_SCENE=main}, low sun, preset
+Forest Sunbeams and shadow-visibility debug & pass active; shadow debug has
+contrast from trees/terrain; no validation errors \\
+Open landscape & \code{VULKAN_GENERATE_SCENE=desert}, preset Bright Sunlight vs
+baseline & open-landscape volumetric lighting changes $>0.2\%$ of pixels;
+no validation errors \\
+Debug views & six views on the building cluster (Final Volumetric Output,
+Density, Sunlight Visibility, Shadow Visibility, Scattering Contribution,
+Accumulated Transmittance) & every view is finite; diagnostic views are
+non-blank with contrast; final output and scattering contribution have positive
+luminance \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
 \subsection{Image and log assertions}
 
-For deterministic cases the script compares captured PNGs with
-\code{scripts/png_diff.py} and region statistics (\code{png_region_stats.py}):
-enabling volumetric must change the image in expected regions; disabling
-\code{crepuscular} must reduce the forward shaft contribution; disabling
-\code{sunShadows} must eliminate geometry shadow shafts while preserving
-general haze; nighttime captures must have near-zero shaft/scatter contribution;
-volumetric density/scattering increases must change output monotonically; and
-temporal-enabled captures must not explode in brightness or produce invalid
-values. No test may rely only on the Minimal preset; every rendered case uses
-Maximum mode and explicitly enables the new feature.
+The script compares captured PNGs with \code{scripts/png_diff.py} and region
+statistics (\code{scripts/png_region_stats.py}). Every capture is checked for
+validation errors and, when volumetric is enabled, for the
+\code{[VolumetricSunlightRenderer] pass active} log line. Enabling volumetric
+must change the image in expected regions; toggling \code{sunShadows} must
+change the shadowed indoor result; nighttime crepuscular on/off must be
+equivalent while daytime and night differ; debug views must not be blank; and
+preset captures must stay within the display exposure budget (no large
+clipped-white regions). The weather clock is paused and the wind-raymarch debug
+overlay disabled for deterministic isolation while Maximum shadows,
+reflections, refractions, diffuse GI, clouds, atmosphere and
+tessellation/procedural gates remain enabled; no capture relies only on the
+Minimal preset. The
+scene-description and report status in this section were updated after
+implementation to match the actual code names and validation runs.
 
 \subsection{Documentation and closure}
 

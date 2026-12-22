@@ -44,7 +44,10 @@ document references, the selected graphics mode and every field of the runtime
 - `settings` is complete: serialization covers every public field of
   `Settings`, including enum names (`uiTheme`, `grassMode`,
   `proceduralSdf.quality`), nested `foliage` (with `cardLod`), `windParticles`,
-  `windRaymarch`, `proceduralSdf`, vector fields `tint`, and all render,
+  `windRaymarch`, `volumetricSunlight` (volumetric enable/preset-independent
+  fields, Rayleigh/Mie phase, height/local density, SDF/cloud shadow and shaft
+  controls, temporal history/disocclusion and debug-view name), `proceduralSdf`,
+  vector fields `tint`, and all render,
   droplet, surface-mapping, spline-mapping, LoD, tessellation/displacement,
   camera, infinite-terrain, impostor, render-scale, texture-array, ray-transport
   and SVSO controls. Missing fields keep defaults; wrong types, non-finite

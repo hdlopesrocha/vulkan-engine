@@ -762,7 +762,7 @@ per-scene weather state, aurora/dust blends and sanitization, GPU packing,
 scene light presets, bundle serialization and malformed-input safety, plus
 the Moon physics, phase, Lambert curve, distance, refraction, compression,
 presets, sanitization and lerp tests. The climate document/library contract is
-guarded by \fpath{scripts/test_weather_documents.sh} (881 checks: 19 profiles,
+guarded by \fpath{scripts/test_weather_documents.sh} (883 checks: 19 profiles,
 validation, canonical round-trip/content hash, atomic save, unknown fields and
 scene reference/portable export), and deterministic climate/astronomy/aurora
 behavior by \fpath{scripts/test_climate_simulation.sh} (119 checks: clock/day
@@ -800,3 +800,54 @@ physical view direction, and only the Moon disc and halo receive the artistic
 illusion curve. The former standalone sky/atmosphere/water/cloud widgets are
 also retired, their controls now live inside the weather tabs.
 \end{retiredbox}
+
+\section{Shadow-aware volumetric sunlight and crepuscular rays}
+\label{sec:volumetric-sunlight}
+
+The baseline atmosphere step is analytic/adaptive and has no access to the
+scene octree, so it cannot form geometry-driven crepuscular shafts. The
+\textbf{Volumetric Lighting} subsystem adds a dedicated post pass
+(\fpath{src/render/passes/volumetric/VolumetricSunlightRenderer.hpp/.cpp} and
+\fpath{shaders/renderer/volumetric/VolumetricSunlight.frag}) that reuses the
+existing scene UBO, \code{SkyUniform}, cloud transmittance, shared wind field,
+octree node/root/dynamic-SDF descriptors and the LOD-locked
+\code{RaymarchShadow.glsl} library. It is disabled by default in
+\code{Settings::volumetricSunlight} so baseline rendering is preserved; the
+dedicated panel \fpath{src/ui/widgets/weather/VolumetricLightingWidget.hpp/.cpp}
+or the headless overrides select one of eight presets and any individual
+control.
+
+The pass marches from the camera to opaque scene depth (or the configured
+maximum distance on sky rays) with $N$ jittered segments. Per segment it
+evaluates a medium combining exponential height fog, homogeneous distance fog
+and a near-camera local density pocket, Rayleigh and dual-lobe
+Henyey--Greenstein Mie coefficients, Beer--Lambert transmittance, atmospheric
+sun transmittance and the shared cloud transmittance. At each sample it runs
+\code{rmShadowMarchRoot()} with an explicit volume-sample LOD cell and step
+budget plus the analytic dynamic-SDF occluder test, then separates general
+shadow-aware illumination from an optional crepuscular forward lobe controlled
+by shaft intensity, visibility contrast and anisotropy. The result is stored
+in a per-frame-in-flight \code{RGBA16F} target (RGB linear in-scatter, A
+luminance transmittance) and composited in \code{PostProcessRenderer.frag}
+step 8 instead of the analytic atmosphere, avoiding double-counted fog. All
+temporal history is re-projected with the previous view-projection, rejected
+on depth/state disocclusion and debug views, decayed on sun motion and reset
+when the medium/settings/scene changes; history is confirmed only after a pass
+actually records. Because the composite writes linear HDR straight to the
+sRGB swapchain without a tonemap stage, the shader scales the sun radiance by
+a 0.5 display reference relative to the atmosphere's 0.25 default and caps the
+forward Mie/HG source
+with a rational shoulder relative to local sky radiance (tighter on sky rays
+than on finite scene rays), preserving lit/shadow shaft contrast without
+clipping; automatic shadow LOD cells snap to octree power-of-two sizes.
+
+The pass also writes an \code{R32F} previous ray limit for disocclusion and
+offers six debug views (final volumetric output, density, sunlight visibility,
+shadow visibility, scattering contribution and accumulated transmittance).
+Headless validation \fpath{scripts/test_volumetric_sunlight.sh} runs CPU
+contract tests and Maximum-mode captures for indoor window rays, buildings,
+forest/terrain shadows, open landscape, fog/mist, Maximum clouds, moving
+sunlight, dynamic SDF occlusion, night transition, exposure-budget guards and
+the debug view sweep under \fpath{logs/volumetric-sunlight/}. The complete architecture, equations, GPU
+layouts and validation plan are documented in
+\fpath{docs/volumetric_sunlight.tex}.
