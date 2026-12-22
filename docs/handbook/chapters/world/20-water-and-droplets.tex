@@ -478,3 +478,13 @@ holds the parameter service and \code{DropletRenderer}; the water shaders are
 \fpath{shaders/renderer/water/}. Parameter and proxy types are documented in
 \fpath{src/world/weather/}, \fpath{src/core/types/WaterSettings.hpp} and \fpath{src/render/gpu/ssbo/}.
 \end{modulebox}
+
+\paragraph{Dynamic surface water and rain ripples.}
+Beyond the authored water layers, thunderstorms accumulate a sparse
+world-space surface-water field shaded inside the existing solid/water paths
+(no puddle meshes or separate pipeline): see
+Section~\ref{sec:thunderstorms-surface-water} and
+\fpath{docs/specs/surface_water_thunderstorm.md}. Existing water surfaces also
+receive rain-driven procedural ripples and lightning specular/reflection terms
+through \code{waterLayerRainRipple()} and \code{lightningSkyRadiance()} in
+\fpath{RaymarchShadeBody.glsl} / \fpath{RaymarchWaterReflection.glsl}.

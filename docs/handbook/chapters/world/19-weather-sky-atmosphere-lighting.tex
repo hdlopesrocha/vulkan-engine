@@ -875,3 +875,82 @@ sunlight, dynamic SDF occlusion, night transition, exposure-budget guards and
 the debug view sweep under \fpath{logs/volumetric-sunlight/}. The complete architecture, equations, GPU
 layouts and validation plan are documented in
 \fpath{docs/volumetric_sunlight.tex}.
+
+\subsection{Thunderstorms, GPU rain, lightning and dynamic surface water}
+\label{sec:thunderstorms-surface-water}
+\code{weather::PrecipitationKind} adds eight precipitation conditions (No
+rain, Drizzle, Light rain, Moderate rain, Heavy rain, Torrential rain,
+Thunderstorm, Severe thunderstorm) without changing the legacy seven-value
+\code{Preset} enum or the 19 \code{.vkweather} documents. The live
+\code{PrecipitationSettings}, \code{SurfaceWaterSettings} and deterministic
+\code{LightningRuntime} blocks are owned by \code{WeatherSystem}; condition,
+preset and climate-automatic targets are filtered with a frame-rate-independent
+exponential approach in \code{updateWeatherEffects()}. Manual condition and
+intensity overrides hold until automatic weather is restored. Lightning
+strikes are generated from a seeded counter RNG with azimuth/elevation in the
+upper sky dome, 600--1800\,m distance, a multi-pulse flash envelope and a
+bounded speed-of-sound-delayed thunder queue (\code{distance/343}\,m/s);
+\code{MyApp} pops ready events into \code{MusicWidget::playOneShot()} using
+\fpath{assets/weather/thunder.wav} (skipped in deterministic offline renders).
+WeatherSystem scene serialization is format 7, appending the new blocks while
+keeping v5/v6 readable.
+
+The GPU surface-water simulation is a sparse toroidal world-space tile pool
+(\code{src/render/passes/weather/SurfaceWaterSim.*}, coordinated by
+\code{app::SurfaceWaterController}). A main std430 SSBO holds a 160-byte
+\code{SurfaceWaterParams} header, 16-byte tile headers (world coordinates,
+generation, preserve flag) and 48-byte cells (ground height/normal, independent
+depth/wetness/ripple energy/phase, slope/material proxy/tile generation); a
+scratch buffer mirrors the word layout, a 32-byte rain particle buffer and
+\code{uvec2} per-cell impact counters complete the state. Four compute passes
+run before solid shading: on-demand \code{SurfaceWaterGround} resamples the
+flattened \code{OctreeGpuNode} world SDF (shared \code{WorldSdf.glsl}) when new
+tiles enter or terrain edits bump generations; \code{RainParticles} advects
+deterministically respawned drops with gravity, configured fall velocity, the
+shared \code{windSVF} wind field and manual wind/turbulence, substeps SDF
+collision and aggregates integer impact atomics; \code{SurfaceWaterAccumulate}
+adds direct rainfall and impacts with the continuous slope rain factor
+\code{mix(1,0.35,s)}, updates the independent wetness film and applies
+wind-modulated evaporation and slope drainage into scratch;
+\code{SurfaceWaterRedistribute} evaluates a canonical-pair donor-limited
+Jacobi flux over the 8-neighbourhood (head difference plus excess-retention
+downhill term, \code{theta=0.2} donor limit) so the update is dispatch-order
+independent and conserves mass except explicit losses/boundary outflow. The
+torus window is keyed by world tile coordinates, not octree chunks or LOD;
+terrain edits preserve dynamic water and only clamp depth where the new ground
+rises above it. Params/headers upload on the GPU timeline with
+\code{vkCmdUpdateBuffer}, impacts clear with \code{vkCmdFillBuffer}, and
+Synchronization2 barriers connect transfer, compute passes and fragment shading.
+
+The persistent SSBO binds at octree set 2 binding 6 (impact sidecar at 7;
+zeroed dummy when disabled), while a \code{SkyUniform} tail (1104\,B total)
+carries lightning colour/direction/seed/age, precipitation density/fall
+speed/turbulence/latitude-independent grid and puddle/ripple/wetness visual
+parameters. \fpath{shaders/includes/weather/SurfaceWater.glsl} provides bilinear
+tagged cell lookup, continuous wetness/puddle coverage and procedural ripple
+normals. \code{SolidSurface.glsl} combines wetness with existing material
+wetness, darkens albedo, lowers roughness/fresnel response and blends deeper
+standing water toward a reflective shallow layer with absorption tint;
+existing water layers get procedural rain ripples via
+\code{waterLayerRainRipple()}. \code{Lightning.glsl} feeds directional
+diffuse/specular and sky-reflection flash into solid/water/grass shading,
+\code{Clouds.glsl} adds cloud-interior glow toward the strike and
+\code{PostProcessRenderer.frag} upgrades the rain overlay (density, speed,
+wind tilt, turbulence) and draws a procedural branching bolt, halo and flash
+(bolt width in the existing precipitation push \code{.w}). The Weather panel's
+new \emph{Precipitation \& Thunderstorm} section edits every live field
+directly; headless overrides (\code{VULKAN\_PRECIP}, \code{VULKAN\_RAIN},
+\code{VULKAN\_LIGHTNING\_*}, \code{VULKAN\_SURFACE\_WATER},
+\code{VULKAN\_WATER\_*}) mirror the same controls.
+
+Validation uses \fpath{tests/weather_water_test.cpp} /
+\fpath{scripts/test_weather_water.sh} (CPU contracts plus Maximum-mode captures
+with debug view 114 extended to R wetness, G puddle coverage, B ripple) on
+\fpath{assets/scenes/surface-water-weather.vkscene} (flat, inclined, steep,
+concave bowl, valley channel, multiple materials and multi-chunk tiles).
+\code{GpuProfiler} slots 32--39 report per-pass ground/rain/accumulate/
+redistribute timings in \code{[Bench]}; \fpath{scripts/bench_weather_water.sh}
+records the condition/cell-size matrix under
+\fpath{logs/surface-water-weather/bench/}. Full data, equations, layouts and
+measured results are in \fpath{docs/surface_water_thunderstorm.tex} and the
+runtime specification \fpath{docs/specs/surface_water_thunderstorm.md}.

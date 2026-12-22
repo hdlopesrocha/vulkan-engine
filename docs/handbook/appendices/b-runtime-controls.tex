@@ -400,3 +400,21 @@ Panel & State edited & Persistence / notes \\
 \code{CameraWidget}, \code{ControllerParametersWidget}, \code{GamepadWidget} & Camera pose/speed; controller page/speed/brush apply mode; live input state. & Runtime only (camera pose saved per tab; controller tunables not in Settings). \\
 \bottomrule
 \end{longtable}
+
+\paragraph{Thunderstorm / surface-water runtime controls.}
+Condition: \code{VULKAN\_PRECIP=NoRain|Drizzle|LightRain|ModerateRain|HeavyRain|TorrentialRain|Thunderstorm|SevereThunderstorm};
+manual intensity \code{VULKAN\_RAIN=0..4}; rain density/fall speed
+\code{VULKAN\_RAIN\_DENSITY}, \code{VULKAN\_RAIN\_VELOCITY}; wind bias
+\code{VULKAN\_PRECIP\_WIND\_DIR}, \code{VULKAN\_PRECIP\_WIND\_TURB};
+lightning \code{VULKAN\_LIGHTNING\_FREQ}, \code{VULKAN\_LIGHTNING\_INTENSITY},
+\code{VULKAN\_LIGHTNING\_DURATION}, \code{VULKAN\_LIGHTNING\_AZIMUTH}, \code{VULKAN\_LIGHTNING\_ELEVATION}, \code{VULKAN\_BOLT\_WIDTH},
+\code{VULKAN\_THUNDER\_VOLUME}; surface water \code{VULKAN\_SURFACE\_WATER=0|1},
+\code{VULKAN\_WATER\_ACCUM}, \code{VULKAN\_WATER\_EVAP},
+\code{VULKAN\_WATER\_RETENTION}, \code{VULKAN\_WATER\_RUNOFF},
+\code{VULKAN\_WATER\_DRAINAGE}, \code{VULKAN\_WATER\_PUDDLE},
+\code{VULKAN\_WATER\_RIPPLE}, \code{VULKAN\_WATER\_WETNESS},
+\code{VULKAN\_WATER\_CELL}. Debug view 114 reports R wetness, G standing puddle
+coverage, B ripple. Validation/benchmark scripts: \fpath{scripts/test_weather_water.sh},
+\fpath{scripts/bench_weather_water.sh}. Thunder audio is enabled by
+\code{PrecipitationSettings::thunderAudioEnabled} and plays
+\fpath{assets/weather/thunder.wav}.

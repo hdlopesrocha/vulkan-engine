@@ -47,9 +47,12 @@
 
 \section*{Implementation status}
 \label{sec:implementation-status}
-This document is the \emph{pre-implementation} architecture contract for the
-thunderstorm, GPU rainfall, wet-surface and dynamic surface-water simulation
-feature. It was written and committed before implementation so that the
+This document originated as the \emph{pre-implementation} architecture contract
+for the thunderstorm, GPU rainfall, wet-surface and dynamic surface-water
+simulation feature; it is now implemented and validated, with implementation
+deltas, validation evidence and measured performance recorded in
+Section~\ref{sec:implementation-outcome}. It was written and committed before
+implementation so that the
 weather data model, GPU data structures, compute passes, slope-aware water
 model, SDF renderer integration, chunk/LOD contract, UI surface and
 validation strategy are explicit before code changes begin. Every component
@@ -886,5 +889,135 @@ solid/post overhead, memory usage and frame-rate behavior, saved under
 limitations (SDF region table refresh window, shallow-water approximation,
 media boundaries, audio-device availability) are documented in the updated
 specification, handbook chapters and implementation status.
+
+
+
+\section{Implementation outcome, validation and measurements}
+\label{sec:implementation-outcome}
+The feature was implemented in the existing layers without a second weather,
+material, physics or rendering architecture:
+\begin{itemize}
+\item \textbf{Weather data/runtime.} New one-type-per-header files
+\fpath{src/world/weather/PrecipitationKind.hpp/.cpp},
+\fpath{PrecipitationSettings.hpp/.cpp},
+\fpath{SurfaceWaterSettings.hpp/.cpp} and
+\fpath{LightningRuntime.hpp}; \code{WeatherSystem} owns the live blocks,
+condition/preset/climate targets, exponential smoothing, deterministic
+lightning/thunder queue, UI accessors, headless overrides and binary scene
+format version~7 (v5/v6 remain readable). The legacy seven-value \code{Preset}
+enum and all 19 \code{.vkweather} documents are unchanged.
+\item \textbf{GPU compute.} \fpath{src/render/gpu/ssbo/SurfaceWaterGpu.hpp}
+mirrors the std430 records pinned by \code{static_assert}s;
+\fpath{src/render/passes/weather/SurfaceWaterSim.*} owns the persistent
+buffers, shared descriptor set, four compute pipelines and Synchronization2
+barriers; \fpath{src/app/controllers/SurfaceWaterController.*} owns the
+toroidal world-space tile window, flattened world-SDF region refresh and
+chunk/LOD-independent state. Implementation deltas from the pre-implementation
+sketch: \code{SurfaceWaterParams} is 160\,B (ten \code{vec4}, adding
+\code{wind} and \code{rates} plus raw uint offsets), the header region is 40
+words, cells are word-accessed through a single shared layout and wetness /
+ripple evolution is folded into the accumulate and redistribute passes (four
+compute passes total); params/tile headers upload on the GPU timeline with
+\code{vkCmdUpdateBuffer} and impacts clear with \code{vkCmdFillBuffer}.
+\item \textbf{Shaders and rendering.} \code{SkyUniform} is 1104\,B with eight
+appended \code{vec4} fields (lightning, precipitationFx and four surface-water
+vectors); octree set-2 bindings 6/7 bind the persistent surface-water SSBO and
+impact sidecar with a zeroed dummy when disabled. New
+\fpath{shaders/includes/weather/SurfaceWaterCommon.glsl},
+\fpath{SurfaceWater.glsl}, \fpath{Lightning.glsl} and four compute shaders
+under \fpath{shaders/computation/weather/} provide sampling, wetness/puddle
+coverage, ripple normals, lightning direct/specular/sky-reflection terms and
+cloud-interior glow. \code{SolidSurface.glsl} reuses the existing
+Fresnel/sky/cloud reflection and procedural wetness path; existing water layers
+receive rain ripples and lightning specular; \code{PostProcessRenderer.frag}
+upgrades the rain overlay and draws the procedural branching bolt. Debug view
+114 now reports R wetness, G standing puddle coverage, B ripple (enabled with
+\code{VULKAN\_DEBUG\_MODE=114}, re-asserted after the Maximum preset).
+\item \textbf{UI, audio, scene and profiling.} The Weather panel gains the
+\emph{Precipitation \& Thunderstorm} section (all eight conditions,
+automatic/manual controls and every rain/storm/lightning/thunder/surface-water
+slider); \code{MusicWidget::playOneShot()} plays
+\fpath{assets/weather/thunder.wav} for distance-delayed thunder;
+\fpath{assets/scenes/surface-water-weather.vkscene} is the 27th built-in scene
+(flat, inclined, steep, carved bowl, V-valley channel, multiple material slots
+and small tiles); \code{GpuProfiler} slots 32--39 report ground/rain/accumulate/
+redistribute timings in \code{[Bench]} and include them in \code{gpuTotal()}.
+\end{itemize}
+
+\paragraph{CPU validation.}
+\fpath{tests/weather_water_test.cpp} (runner \fpath{scripts/test_weather_water.sh})
+passes 254 checks: condition defaults/parsing/clamping/smooth approach,
+deterministic lightning scheduling/pulse/thunder delay queue, WeatherSystem v7
+serialization round-trip, GPU record sizes/offsets, continuous slope retention,
+donor-limited mass-conserving flux reference solver and shader/SPIR-V/test-scene
+markers. Updated regression suites pass: weather documents (885 checks),
+scene documents (326), climate simulation (119) and scene lights (419).
+
+\paragraph{GPU acceptance (Maximum).}
+\fpath{scripts/test_weather_water.sh} runs headless Maximum captures under
+\fpath{logs/surface-water-weather/gpu/} for dry, no-rain, light rain, heavy
+rain, thunderstorm, severe thunderstorm, debug wetness view 114, puddle
+growth/evaporation time series, lightning (forced long strike for a visible
+bolt), 2\,m cell size and multi-material wetness, checking every log for
+validation errors/VUIDs/device loss and comparing paired captures with
+\fpath{scripts/png_diff.py}. Result: all 15 GPU cases exited 0 with zero
+validation diagnostics; key assertions: thunderstorm differs from dry on
+59.6\% of pixels, wet/dry debug view 114 differs on 51.4\%, puddle growth
+(3/8/14 frames) on 55.0\% and evaporation on 40.4\%. The lightning capture
+shows the procedural branching bolt against the storm sky with flash
+illumination on terrain and rain; see
+\fpath{logs/surface-water-weather/validation.log}. An additional dolly-camera
+capture (18 ready frames, heavy rain) crosses a tile boundary at runtime and
+rebuilds the world-SDF region table while preserving surviving tile slots; it
+exits clean with zero validation errors (\fpath{logs/surface-water-weather/gpu/window_shift.log}).
+
+\paragraph{Measured performance.}
+\fpath{scripts/bench_weather_water.sh} runs the condition/cell-size matrix
+with \code{VULKAN\_BENCH\_REPORT=1}, saving raw logs and
+\fpath{logs/surface-water-weather/bench/summary.md} / \fpath{summary.csv}.
+The per-pass compute costs are reported by \code{GpuProfiler} slots 32--39.
+Measured means (ms per frame, Maximum, 1280$\times$720, 10 ready frames, fixed
+pool 65{,}536 cells; cell size changes the world window 128/256/512\,m at
+constant cell count):
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Case & GPU total & Traversal & Solid & Post & Rain & Accum. & Redist. & Window\\
+\midrule
+Disabled (A/B) & 455.19 & 179.07 & 272.19 & 1.34 & 0.00 & 0.00 & 0.00 & 256\\
+No rain & 458.72 & 178.29 & 276.18 & 1.33 & 0.00 & 0.12 & 0.19 & 256\\
+Light rain & 469.77 & 180.65 & 283.89 & 2.29 & 0.04 & 0.12 & 0.19 & 256\\
+Heavy rain & 463.39 & 179.25 & 278.79 & 2.29 & 0.17 & 0.12 & 0.18 & 256\\
+Thunderstorm & 468.48 & 180.48 & 282.57 & 2.29 & 0.21 & 0.13 & 0.19 & 256\\
+Severe storm & 470.11 & 182.07 & 282.52 & 2.29 & 0.33 & 0.12 & 0.19 & 256\\
+Heavy 2\,m cells & 470.29 & 180.22 & 284.71 & 2.29 & 0.17 & 0.13 & 0.19 & 512\\
+Heavy 0.5\,m cells & 466.03 & 179.84 & 280.79 & 2.29 & 0.17 & 0.13 & 0.21 & 128\\
+\bottomrule
+\end{tabular}
+\end{center}
+The sparse simulation compute passes total at most $\sim 0.65$\,ms/frame
+(rain advect/collide 0.04--0.33\,ms, accumulation 0.12--0.13\,ms,
+redistribution 0.18--0.21\,ms; the on-demand ground bake runs only on tile
+allocation/terrain edits and is outside the steady-state ready-frame window),
+under 0.15\% of the host's ~460\,ms SDF-raymarch frame at Maximum (the test
+machine is dominated by the existing 179\,ms traversal + 278--285\,ms solid
+shading; run-to-run host noise on the solid column is larger than the water
+compute cost). Post-process rain/bolt overlay adds ~0.96\,ms when raining
+(1.33 -> 2.29\,ms). The disabled and no-rain rows show no rain pass and only
+the constant-cost accumulation/redistribution compute (no-rain still advances
+evaporation/drainage/ripple for accumulated water). Steady state has zero CPU
+readbacks and zero per-frame allocations; sparse state memory is bounded at
+3.15\,MiB main + 3.15\,MiB scratch + 0.52\,MiB impacts + 1.05\,MiB rain at the
+default pool. Raw logs and \fpath{summary.md}/\fpath{summary.csv} live under
+\fpath{logs/surface-water-weather/bench/}.
+
+\paragraph{Known limitations.}
+The simulation domain is the camera-centred toroidal tile window; leaving the
+window is an explicit outflow boundary. The world-SDF region table refreshes
+when the window or terrain changes (a large-region rebuild can cost a frame).
+Water is a 2D column per cell without vertical stratification, and thunder
+audio requires an available audio device and is skipped in deterministic
+offline rendering.
 
 \end{document}

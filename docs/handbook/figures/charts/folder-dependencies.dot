@@ -17,10 +17,10 @@ digraph G {
   "app" -> "core" [penwidth="2.00", label="92"];
   "app" -> "events" [penwidth="2.04", label="112"];
   "app" -> "geometry" [penwidth="1.99", label="90"];
-  "app" -> "render" [penwidth="1.97", label="82"];
+  "app" -> "render" [penwidth="1.99", label="87"];
   "app" -> "server" [penwidth="1.56", label="12"];
   "app" -> "ui" [penwidth="1.91", label="61"];
-  "app" -> "world" [penwidth="2.03", label="107"];
+  "app" -> "world" [penwidth="2.04", label="111"];
   "commands" -> "core" [penwidth="1.98", label="86"];
   "commands" -> "geometry" [penwidth="1.24", label="2"];
   "commands" -> "world" [penwidth="1.51", label="9"];
@@ -28,8 +28,8 @@ digraph G {
   "events" -> "world" [penwidth="1.51", label="9"];
   "geometry" -> "core" [penwidth="2.15", label="188"];
   "render" -> "core" [penwidth="1.91", label="62"];
-  "render" -> "geometry" [penwidth="1.89", label="55"];
-  "render" -> "world" [penwidth="1.78", label="33"];
+  "render" -> "geometry" [penwidth="1.89", label="56"];
+  "render" -> "world" [penwidth="1.79", label="35"];
   "server" -> "core" [penwidth="1.58", label="13"];
   "server" -> "geometry" [penwidth="1.46", label="7"];
   "server" -> "world" [penwidth="1.62", label="16"];
@@ -37,14 +37,14 @@ digraph G {
   "tests" -> "commands" [penwidth="1.30", label="3"];
   "tests" -> "core" [penwidth="2.08", label="136"];
   "tests" -> "geometry" [penwidth="2.18", label="210"];
-  "tests" -> "render" [penwidth="1.79", label="35"];
+  "tests" -> "render" [penwidth="1.79", label="36"];
   "tests" -> "server" [penwidth="1.30", label="3"];
-  "tests" -> "world" [penwidth="2.03", label="109"];
+  "tests" -> "world" [penwidth="2.05", label="116"];
   "ui" -> "commands" [penwidth="1.70", label="23"];
   "ui" -> "core" [penwidth="1.99", label="87"];
   "ui" -> "geometry" [penwidth="1.91", label="63"];
   "ui" -> "render" [penwidth="1.89", label="55"];
-  "ui" -> "world" [penwidth="1.91", label="61"];
+  "ui" -> "world" [penwidth="1.92", label="64"];
   "world" -> "core" [penwidth="2.16", label="194"];
   "world" -> "geometry" [penwidth="2.23", label="262"];
 }

@@ -515,7 +515,7 @@ and `DustStorm`/`Sandstorm` events own dust; explicit Dust tab edits and
 The weather-system save format is version **6**: version 2 added the aurora
 block, version 3 added the dust block (the live `dust_` block is written after
 `snow_`), version 4 added `AuroraSettings::type`, version 5 extended the moon
-block with Moon Illusion/refraction/halo/Moonlight fields, and version 6
+block with Moon Illusion/refraction/halo/Moonlight fields, and version 7
 appends the climate profile reference/document, day duration/simulation
 speed/seed and deterministic simulation clock/event state. Version 5 blocks
 remain accepted and default to the Mediterranean climate and a 24-minute
@@ -591,7 +591,7 @@ and dust blocks, transition settings, snow, dust, foliage tint, climate profile
 reference/document, day duration, simulation speed, seed, deterministic clock/
 event progress, pause and override flags). The scene-environment block is
 format version 9, adding the climate profile/simulation state through the
-nested WeatherSystem format 6 after the V8 aurora-type fields. V1--V8 bundle
+nested WeatherSystem format 7 after the V8 aurora-type fields. V1--V8 bundle
 headers remain readable; V5--V8 environments load with prefix-compatible block
 reads and receive default Mediterranean climate / 24-minute day while keeping
 all stored environment settings. The document is parsed on the content thread
@@ -821,3 +821,7 @@ capture/write never modifies it, and its eight presets and per-field controls
 are edited in the dedicated Volumetric Lighting panel (or headless
 `VULKAN_VOLUMETRIC*` overrides). See `docs/volumetric_sunlight.tex` and
 `shaders/renderer/volumetric/README.md`.
+
+## Thunderstorms, lightning and dynamic surface water (2026 extension)
+
+`WeatherSystem` also owns live `weather::PrecipitationSettings`, `weather::SurfaceWaterSettings` and a deterministic `weather::LightningRuntime` (format v7 serialization; v5/v6 readable). `PrecipitationKind` adds eight conditions while the legacy `Preset`/`.vkweather` contract stays compatible. Continuous fields approach their condition/climate targets exponentially; manual selection holds until automatic weather is restored. Lightning strikes are deterministic (seed/RNG, multi-pulse envelope) and enqueue a bounded speed-of-sound-delayed thunder queue consumed by `MyApp` for `MusicWidget::playOneShot()` (`assets/weather/thunder.wav`). The sparse world-space surface-water GPU simulation, slope-aware retention/flux model, octree set-2 bindings 6/7, SkyUniform tail and shader integration are specified in [`surface_water_thunderstorm.md`](surface_water_thunderstorm.md).
