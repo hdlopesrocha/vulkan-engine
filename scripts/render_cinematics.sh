@@ -3,11 +3,19 @@
 # acceptance checks for:
 #   - brick_text         -> logs/brick-text-cinematic/render + output/animations/brick_text_v050.mp4 + assets/animations/brick_text_v050.vkanim
 #   - procedural_biomes  -> logs/procedural-biomes/render      + output/animations/procedural_biomes.mp4 + assets/animations/procedural_biomes.vkanim
+#   - matrix_sphere      -> logs/matrix-sphere/render          + output/animations/matrix_sphere.mp4 + output/animations/matrix_sphere.vkanim + assets/animations/matrix_sphere.vkanim
+#
+# Optional positional targets select one or more cinematics independently
+# (e.g. `scripts/render_cinematics.sh matrix_sphere`); with no arguments all
+# three targets are rendered. Existing outputs of unselected targets are left
+# untouched.
 #
 # The app is run headlessly with Maximum graphics quality and its output is
 # logged under each task's logs/<task>/render/run.log. After rendering the
 # script verifies the MP4 stream (H.264, 1280x720, 30 FPS, 120 frames, 4.0 s)
-# and scans the log for Vulkan validation errors / device loss.
+# and scans the log for Vulkan validation errors / device loss. For the Matrix
+# cinematic it also extracts inspection frames 0/30/60/90/119 under
+# logs/matrix-sphere/.
 #
 # Environment:
 #   CINEMATIC_SKIP_BUILD=1        use the existing bin/app (default: make -j8 debug)
@@ -115,10 +123,47 @@ render_one() {
 
     mkdir -p "$ROOT/output/animations"
     cp -f "$mp4" "$ROOT/output/animations/$video"
-    echo "exported output/animations/$video and assets/animations/$project"
+    cp -f "$project_path" "$ROOT/output/animations/$project"
+    echo "exported output/animations/$video, output/animations/$project and assets/animations/$project"
+
+    if [ "$mode" = "matrix_sphere" ]; then
+        local frames_dir="$ROOT/logs/matrix-sphere/frames"
+        mkdir -p "$frames_dir"
+        for frame in 0 30 60 90 119; do
+            local frame_path
+            frame_path=$(printf "%s/frame_%03d.png" "$frames_dir" "$frame")
+            ffmpeg -v error -y -i "$mp4" -vf "select=eq(n\,${frame})" -frames:v 1 "$frame_path"
+            if [ ! -s "$frame_path" ]; then
+                echo "failed to extract inspection frame $frame" >&2
+                exit 1
+            fi
+        done
+        echo "saved inspection frames 0/30/60/90/119 under logs/matrix-sphere/frames/"
+    fi
 }
 
-render_one brick_text brick-text-cinematic brick_text_v050.mp4 brick_text_v050.vkanim
-render_one procedural_biomes procedural-biomes procedural_biomes.mp4 procedural_biomes.vkanim
+if [ "$#" -eq 0 ]; then
+    set -- brick_text procedural_biomes matrix_sphere
+fi
 
-echo "Cinematic renders verified: 2 x H.264 1280x720 30 FPS 120 frames 4.0 s, validation clean."
+rendered=0
+for target in "$@"; do
+    case "$target" in
+        brick_text)
+            render_one brick_text brick-text-cinematic brick_text_v050.mp4 brick_text_v050.vkanim
+            ;;
+        procedural_biomes)
+            render_one procedural_biomes procedural-biomes procedural_biomes.mp4 procedural_biomes.vkanim
+            ;;
+        matrix_sphere)
+            render_one matrix_sphere matrix-sphere matrix_sphere.mp4 matrix_sphere.vkanim
+            ;;
+        *)
+            echo "unknown cinematic target: $target (expected brick_text, procedural_biomes, matrix_sphere)" >&2
+            exit 2
+            ;;
+    esac
+    rendered=$((rendered + 1))
+done
+
+echo "Cinematic renders verified: $rendered target(s) x H.264 1280x720 30 FPS 120 frames 4.0 s, validation clean."

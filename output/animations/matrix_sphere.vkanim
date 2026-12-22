@@ -1,0 +1,2292 @@
+{
+  "format": "vulkan-animation",
+  "compatibilityFormat": "vulkan-engine-animation-project",
+  "version": 2,
+  "metadata": {
+    "name": "Matrix Digital Rain Sphere",
+    "description": "4 s isolated-night cinematic: pure analytic SDF sphere with a translucent green emissive shell, thousands of deterministic world-vertical 3D glyphs, real alpha-tested glyph shadows and a sphere-sourced cinematic lens flare (120 frames at 30 FPS).",
+    "engineVersion": "0.1.0",
+    "createdUtc": ""
+  },
+  "name": "Matrix Digital Rain Sphere",
+  "scene": {
+    "path": "assets/scenes/matrix-sphere.vkscene",
+    "title": "Matrix Digital Rain Sphere",
+    "contentVersion": "0"
+  },
+  "timeline": {
+    "frameRate": {
+      "numerator": 30,
+      "denominator": 1,
+      "value": 30
+    },
+    "duration": 4,
+    "looping": false
+  },
+  "frameRate": {
+    "numerator": 30,
+    "denominator": 1,
+    "value": 30
+  },
+  "duration": 4,
+  "looping": false,
+  "resolution": {
+    "width": 1280,
+    "height": 720
+  },
+  "renderSettings": {
+    "outputMode": "mp4",
+    "imageFormat": "png",
+    "videoCodec": "h264",
+    "streamingEncode": false,
+    "keepImageSequence": false,
+    "width": 1280,
+    "height": 720,
+    "qualityPreset": "Custom",
+    "temporalSamples": 1,
+    "motionBlur": false,
+    "shutterAngleDeg": 180,
+    "frameRangeAll": true,
+    "frameStart": -1,
+    "frameEnd": -1,
+    "outputDirectory": "output/animations",
+    "videoPath": "matrix_sphere.mp4",
+    "manifestPath": "manifest.json",
+    "encoderQueueCapacity": 2,
+    "readbackRingSize": 3,
+    "resume": false,
+    "overwriteExisting": true,
+    "cacheEnabled": false,
+    "crf": 18,
+    "bitrateKbps": 0,
+    "preset": "medium",
+    "audioEnabled": false,
+    "audioBitrateKbps": 192,
+    "debugPass": 0,
+    "overrideRaycastPixelSize": -1,
+    "overrideSdfMaxSteps": -1,
+    "overrideSdfSmokeSamples": -1,
+    "overrideShadowMaxSteps": -1,
+    "overrideVegetationRenderScalePercent": -1,
+    "overrideCloudRaymarchSteps": -1,
+    "overrideCloudLightSteps": -1,
+    "overrideReflections": -1,
+    "overrideRefractions": -1,
+    "overrideShadows": -1,
+    "overrideClouds": -1,
+    "overrideVegetation": -1,
+    "overrideRayMarching": -1
+  },
+  "activeSequence": 0,
+  "sceneRecipe": {
+    "sceneType": "referenced",
+    "sceneName": "Matrix Digital Rain Sphere",
+    "worldSize": 128,
+    "chunkSize": 32,
+    "seed": "0",
+    "sceneConfiguration": {
+      "sourceScene": {
+        "path": "assets/scenes/matrix-sphere.vkscene",
+        "title": "Matrix Digital Rain Sphere",
+        "contentVersion": "0"
+      }
+    },
+    "terrainConfiguration": {},
+    "initialEnvironment": {},
+    "proceduralSeeds": {},
+    "materials": {},
+    "dynamicLayers": [],
+    "objects": [],
+    "assets": [],
+    "requiredFeatures": [
+      "scene-document-v1",
+      "sdf-geometry",
+      "matrix-rain-sphere",
+      "glyph-shadows",
+      "lens-flare",
+      "cinematic-camera"
+    ],
+    "dependencyVersions": {}
+  },
+  "commandLog": {
+    "schemaVersion": 1,
+    "nextSequence": "1",
+    "commands": []
+  },
+  "simulation": {
+    "fixedTimeStep": 0,
+    "seed": "0",
+    "deterministic": true,
+    "checkpointsEnabled": true,
+    "weather": {},
+    "wind": {},
+    "water": {},
+    "clouds": {},
+    "fog": {},
+    "snow": {},
+    "dayNight": {},
+    "particles": {}
+  },
+  "sequences": [
+    {
+      "name": "Matrix Digital Rain Sphere",
+      "duration": 4,
+      "camera": {
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "sensorHeightMm": 24,
+        "defaultFocalLengthMm": 35,
+        "defaultFovDegrees": 42,
+        "useFocalLength": false,
+        "lookAtTargetActive": true,
+        "autoOrientAlongSpline": false,
+        "bankInTurns": false,
+        "bankStrength": 0.5,
+        "showPath": true
+      },
+      "renderSettings": {
+        "outputMode": "mp4",
+        "imageFormat": "png",
+        "videoCodec": "h264",
+        "streamingEncode": false,
+        "keepImageSequence": false,
+        "width": 1280,
+        "height": 720,
+        "qualityPreset": "Custom",
+        "temporalSamples": 1,
+        "motionBlur": false,
+        "shutterAngleDeg": 180,
+        "frameRangeAll": true,
+        "frameStart": -1,
+        "frameEnd": -1,
+        "outputDirectory": "output/animations",
+        "videoPath": "matrix_sphere.mp4",
+        "manifestPath": "manifest.json",
+        "encoderQueueCapacity": 2,
+        "readbackRingSize": 3,
+        "resume": false,
+        "overwriteExisting": true,
+        "cacheEnabled": false,
+        "crf": 18,
+        "bitrateKbps": 0,
+        "preset": "medium",
+        "audioEnabled": false,
+        "audioBitrateKbps": 192,
+        "debugPass": 0,
+        "overrideRaycastPixelSize": -1,
+        "overrideSdfMaxSteps": -1,
+        "overrideSdfSmokeSamples": -1,
+        "overrideShadowMaxSteps": -1,
+        "overrideVegetationRenderScalePercent": -1,
+        "overrideCloudRaymarchSteps": -1,
+        "overrideCloudLightSteps": -1,
+        "overrideReflections": -1,
+        "overrideRefractions": -1,
+        "overrideShadows": -1,
+        "overrideClouds": -1,
+        "overrideVegetation": -1,
+        "overrideRayMarching": -1
+      },
+      "transition": {
+        "type": "cut",
+        "duration": 1
+      },
+      "wallDestruction": {
+        "enabled": false,
+        "wall": {
+          "width": 4,
+          "height": 3,
+          "thickness": 0.550000011920929,
+          "brickWidth": 0.41999998688697815,
+          "brickHeight": 0.1899999976158142,
+          "mortar": 0.014999999664723873,
+          "mortarRecess": 0.006000000052154064,
+          "brickDensity": 1850,
+          "mortarDensity": 2100,
+          "irregularity": 0.18000000715255737,
+          "seed": 1337
+        },
+        "sphere": {
+          "radius": 0.1599999964237213,
+          "density": 11340,
+          "startPosition": [
+            0,
+            1.2999999523162842,
+            -5
+          ],
+          "initialVelocity": [
+            0,
+            2.700000047683716,
+            12
+          ],
+          "initialAngularVelocity": [
+            0,
+            0,
+            0
+          ]
+        },
+        "fracture": {
+          "seedCount": 24,
+          "resolution": 24,
+          "randomSeed": 4242,
+          "irregularity": 0.3499999940395355,
+          "materialAwareStrength": 0.6499999761581421,
+          "affectedWidth": 1.5,
+          "affectedHeight": 1.149999976158142,
+          "impactImpulseFraction": 1
+        },
+        "physics": {
+          "gravity": 9.8100004196167,
+          "simulationFrequency": 120,
+          "solverIterations": 8,
+          "substeps": 1,
+          "restitution": 0.18000000715255737,
+          "staticFriction": 0.6499999761581421,
+          "dynamicFriction": 0.44999998807907104,
+          "contactTolerance": 0.001500000013038516,
+          "sleepingLinearThreshold": 0.03999999910593033,
+          "sleepingAngularThreshold": 0.07999999821186066,
+          "sleepTime": 0.44999998807907104,
+          "continuousCollision": true
+        },
+        "visual": {
+          "fragmentDetail": 1,
+          "dustIntensity": 0.800000011920929,
+          "secondaryDebris": 1,
+          "shadowQuality": 1,
+          "dustEnabled": true,
+          "debrisEnabled": true,
+          "shadowsEnabled": true
+        }
+      },
+      "matrixSphere": {
+        "sphereRadius": 1.5,
+        "sphereTransparency": 0.7200000286102295,
+        "sphereEmissionIntensity": 1.149999976158142,
+        "sphereEmissionColor": [
+          0.07999999821186066,
+          0.8999999761581421,
+          0.23999999463558197
+        ],
+        "sphereRimIntensity": 0.8500000238418579,
+        "sphereInternalIllumination": 1,
+        "sphereColor": [
+          0.00800000037997961,
+          0.054999999701976776,
+          0.019999999552965164
+        ],
+        "rainDepthDistribution": 0.5,
+        "rainDensity": 1,
+        "rainStreamCount": 260,
+        "rainCharsPerStream": 26,
+        "rainSpeed": 1.0499999523162842,
+        "rainSpeedVariation": 0.44999998807907104,
+        "rainStreamLength": 3.200000047683716,
+        "rainChangeInterval": 0.14000000059604645,
+        "rainGlyphSize": 0.11500000208616257,
+        "rainBrightness": 1.350000023841858,
+        "rainSeed": 196883,
+        "rainTrailIntensity": 1,
+        "glyphShadowsEnabled": true,
+        "glyphShadowIntensity": 1,
+        "glyphShadowSoftness": 0.550000011920929,
+        "glyphShadowBias": 0.006000000052154064,
+        "glyphShadowResolution": 512,
+        "glyphShadowOpacity": 0.8199999928474426,
+        "glyphShadowDistance": 3.5,
+        "glyphShadowReceiverStrength": 1,
+        "glyphShadowOnShell": true,
+        "glyphShadowBetweenSymbols": true,
+        "lensFlareEnabled": true,
+        "lensFlareIntensity": 1,
+        "lensFlareThreshold": 0.3499999940395355,
+        "lensFlareHaloRadius": 0.1599999964237213,
+        "lensFlareStreakIntensity": 0.550000011920929,
+        "lensFlareStreakLength": 0.30000001192092896,
+        "lensFlareGhostIntensity": 0.25,
+        "lensFlareGhostCount": 4,
+        "lensFlareChromaticStrength": 0.20000000298023224,
+        "lensFlareStarburstIntensity": 0.11999999731779099,
+        "lensFlareOcclusionStrength": 0.800000011920929,
+        "cameraDistance": 6.5,
+        "cameraOrbitDegrees": 5,
+        "cameraPushIn": 0.699999988079071,
+        "cameraFovDegrees": 42
+      },
+      "overlayLayers": [],
+      "tracks": [
+        {
+          "propertyId": "camera.position",
+          "targetId": "camera.position",
+          "displayName": "Camera Position",
+          "enabled": true,
+          "valueType": "vec3",
+          "defaultInterpolation": "catmull_rom",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  -0.5665122866630554,
+                  0.10000000149011612,
+                  6.4752655029296875
+                ],
+                "raw": [
+                  -0.5665122866630554,
+                  0.10000000149011612,
+                  6.4752655029296875,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 2,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0,
+                  0.10000000149011612,
+                  6.150000095367432
+                ],
+                "raw": [
+                  0,
+                  0.10000000149011612,
+                  6.150000095367432,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0.5055032968521118,
+                  0.10000000149011612,
+                  5.777929782867432
+                ],
+                "raw": [
+                  0.5055032968521118,
+                  0.10000000149011612,
+                  5.777929782867432,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "camera.target",
+          "targetId": "camera.target",
+          "displayName": "Camera Target",
+          "enabled": true,
+          "valueType": "vec3",
+          "defaultInterpolation": "catmull_rom",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0,
+                  0,
+                  0
+                ],
+                "raw": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 2,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0,
+                  0,
+                  0
+                ],
+                "raw": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "vec3",
+                "components": [
+                  0,
+                  0,
+                  0
+                ],
+                "raw": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "catmull_rom",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "camera.fov",
+          "targetId": "camera.fov",
+          "displayName": "Camera FOV",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "linear",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  42
+                ],
+                "raw": [
+                  42,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            },
+            {
+              "time": 4,
+              "value": {
+                "type": "float",
+                "components": [
+                  41.5
+                ],
+                "raw": [
+                  41.5,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "inherit",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "camera.roll",
+          "targetId": "camera.roll",
+          "displayName": "Camera Roll",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0
+                ],
+                "raw": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.sphereRadius",
+          "targetId": "matrixSphere.sphereRadius",
+          "displayName": "Sphere Radius",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  1.5
+                ],
+                "raw": [
+                  1.5,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.sphereTransparency",
+          "targetId": "matrixSphere.sphereTransparency",
+          "displayName": "Shell Transparency",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.7200000286102295
+                ],
+                "raw": [
+                  0.7200000286102295,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.sphereEmissionIntensity",
+          "targetId": "matrixSphere.sphereEmissionIntensity",
+          "displayName": "Shell Emission Intensity",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  1.149999976158142
+                ],
+                "raw": [
+                  1.149999976158142,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.sphereEmissionColor",
+          "targetId": "matrixSphere.sphereEmissionColor",
+          "displayName": "Shell Emission Colour",
+          "enabled": true,
+          "valueType": "color",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "color",
+                "components": [
+                  0.07999999821186066,
+                  0.8999999761581421,
+                  0.23999999463558197,
+                  1
+                ],
+                "raw": [
+                  0.07999999821186066,
+                  0.8999999761581421,
+                  0.23999999463558197,
+                  1
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.sphereRimIntensity",
+          "targetId": "matrixSphere.sphereRimIntensity",
+          "displayName": "Shell Rim Intensity",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.8500000238418579
+                ],
+                "raw": [
+                  0.8500000238418579,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.sphereInternalIllumination",
+          "targetId": "matrixSphere.sphereInternalIllumination",
+          "displayName": "Sphere Internal Illumination",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  1
+                ],
+                "raw": [
+                  1,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.sphereColor",
+          "targetId": "matrixSphere.sphereColor",
+          "displayName": "Shell Base Colour",
+          "enabled": true,
+          "valueType": "color",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "color",
+                "components": [
+                  0.00800000037997961,
+                  0.054999999701976776,
+                  0.019999999552965164,
+                  1
+                ],
+                "raw": [
+                  0.00800000037997961,
+                  0.054999999701976776,
+                  0.019999999552965164,
+                  1
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainDepthDistribution",
+          "targetId": "matrixSphere.rainDepthDistribution",
+          "displayName": "Rain Depth Distribution",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.5
+                ],
+                "raw": [
+                  0.5,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainDensity",
+          "targetId": "matrixSphere.rainDensity",
+          "displayName": "Rain Volume Density",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  1
+                ],
+                "raw": [
+                  1,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainStreamCount",
+          "targetId": "matrixSphere.rainStreamCount",
+          "displayName": "Rain Stream Count",
+          "enabled": true,
+          "valueType": "int",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "int",
+                "components": [
+                  260
+                ],
+                "raw": [
+                  260,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainCharsPerStream",
+          "targetId": "matrixSphere.rainCharsPerStream",
+          "displayName": "Chars Per Stream",
+          "enabled": true,
+          "valueType": "int",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "int",
+                "components": [
+                  26
+                ],
+                "raw": [
+                  26,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainSpeed",
+          "targetId": "matrixSphere.rainSpeed",
+          "displayName": "Rain Speed",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  1.0499999523162842
+                ],
+                "raw": [
+                  1.0499999523162842,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainSpeedVariation",
+          "targetId": "matrixSphere.rainSpeedVariation",
+          "displayName": "Rain Speed Variation",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.44999998807907104
+                ],
+                "raw": [
+                  0.44999998807907104,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainStreamLength",
+          "targetId": "matrixSphere.rainStreamLength",
+          "displayName": "Rain Stream Length",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  3.200000047683716
+                ],
+                "raw": [
+                  3.200000047683716,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainChangeInterval",
+          "targetId": "matrixSphere.rainChangeInterval",
+          "displayName": "Glyph Change Interval",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.14000000059604645
+                ],
+                "raw": [
+                  0.14000000059604645,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainGlyphSize",
+          "targetId": "matrixSphere.rainGlyphSize",
+          "displayName": "Glyph Size",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.11500000208616257
+                ],
+                "raw": [
+                  0.11500000208616257,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainBrightness",
+          "targetId": "matrixSphere.rainBrightness",
+          "displayName": "Glyph Brightness",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  1.350000023841858
+                ],
+                "raw": [
+                  1.350000023841858,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainSeed",
+          "targetId": "matrixSphere.rainSeed",
+          "displayName": "Rain Seed",
+          "enabled": true,
+          "valueType": "int",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "int",
+                "components": [
+                  196883
+                ],
+                "raw": [
+                  196883,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.rainTrailIntensity",
+          "targetId": "matrixSphere.rainTrailIntensity",
+          "displayName": "Rain Trail Intensity",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  1
+                ],
+                "raw": [
+                  1,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.glyphShadowsEnabled",
+          "targetId": "matrixSphere.glyphShadowsEnabled",
+          "displayName": "Glyph Shadows Enabled",
+          "enabled": true,
+          "valueType": "bool",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "bool",
+                "components": [
+                  1
+                ],
+                "raw": [
+                  1,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.glyphShadowIntensity",
+          "targetId": "matrixSphere.glyphShadowIntensity",
+          "displayName": "Glyph Shadow Intensity",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  1
+                ],
+                "raw": [
+                  1,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.glyphShadowSoftness",
+          "targetId": "matrixSphere.glyphShadowSoftness",
+          "displayName": "Glyph Shadow Softness",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.550000011920929
+                ],
+                "raw": [
+                  0.550000011920929,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.glyphShadowBias",
+          "targetId": "matrixSphere.glyphShadowBias",
+          "displayName": "Glyph Shadow Bias",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.006000000052154064
+                ],
+                "raw": [
+                  0.006000000052154064,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.glyphShadowResolution",
+          "targetId": "matrixSphere.glyphShadowResolution",
+          "displayName": "Glyph Shadow Resolution",
+          "enabled": true,
+          "valueType": "int",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "int",
+                "components": [
+                  512
+                ],
+                "raw": [
+                  512,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.glyphShadowOpacity",
+          "targetId": "matrixSphere.glyphShadowOpacity",
+          "displayName": "Glyph Shadow Opacity",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.8199999928474426
+                ],
+                "raw": [
+                  0.8199999928474426,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.glyphShadowDistance",
+          "targetId": "matrixSphere.glyphShadowDistance",
+          "displayName": "Glyph Shadow Distance",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  3.5
+                ],
+                "raw": [
+                  3.5,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.glyphShadowReceiverStrength",
+          "targetId": "matrixSphere.glyphShadowReceiverStrength",
+          "displayName": "Glyph Shadow Receiver Strength",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  1
+                ],
+                "raw": [
+                  1,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.glyphShadowOnShell",
+          "targetId": "matrixSphere.glyphShadowOnShell",
+          "displayName": "Glyph Shadows On Shell",
+          "enabled": true,
+          "valueType": "bool",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "bool",
+                "components": [
+                  1
+                ],
+                "raw": [
+                  1,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.glyphShadowBetweenSymbols",
+          "targetId": "matrixSphere.glyphShadowBetweenSymbols",
+          "displayName": "Glyph Shadows Between Symbols",
+          "enabled": true,
+          "valueType": "bool",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "bool",
+                "components": [
+                  1
+                ],
+                "raw": [
+                  1,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.lensFlareEnabled",
+          "targetId": "matrixSphere.lensFlareEnabled",
+          "displayName": "Lens Flare Enabled",
+          "enabled": true,
+          "valueType": "bool",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "bool",
+                "components": [
+                  1
+                ],
+                "raw": [
+                  1,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.lensFlareIntensity",
+          "targetId": "matrixSphere.lensFlareIntensity",
+          "displayName": "Lens Flare Intensity",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  1
+                ],
+                "raw": [
+                  1,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.lensFlareThreshold",
+          "targetId": "matrixSphere.lensFlareThreshold",
+          "displayName": "Lens Flare Threshold",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.3499999940395355
+                ],
+                "raw": [
+                  0.3499999940395355,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.lensFlareHaloRadius",
+          "targetId": "matrixSphere.lensFlareHaloRadius",
+          "displayName": "Lens Flare Halo Radius",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.1599999964237213
+                ],
+                "raw": [
+                  0.1599999964237213,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.lensFlareStreakIntensity",
+          "targetId": "matrixSphere.lensFlareStreakIntensity",
+          "displayName": "Lens Flare Streak Intensity",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.550000011920929
+                ],
+                "raw": [
+                  0.550000011920929,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.lensFlareStreakLength",
+          "targetId": "matrixSphere.lensFlareStreakLength",
+          "displayName": "Lens Flare Streak Length",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.30000001192092896
+                ],
+                "raw": [
+                  0.30000001192092896,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.lensFlareGhostIntensity",
+          "targetId": "matrixSphere.lensFlareGhostIntensity",
+          "displayName": "Lens Flare Ghost Intensity",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.25
+                ],
+                "raw": [
+                  0.25,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.lensFlareGhostCount",
+          "targetId": "matrixSphere.lensFlareGhostCount",
+          "displayName": "Lens Flare Ghost Count",
+          "enabled": true,
+          "valueType": "int",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "int",
+                "components": [
+                  4
+                ],
+                "raw": [
+                  4,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.lensFlareChromaticStrength",
+          "targetId": "matrixSphere.lensFlareChromaticStrength",
+          "displayName": "Lens Flare Chromatic Strength",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.20000000298023224
+                ],
+                "raw": [
+                  0.20000000298023224,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.lensFlareStarburstIntensity",
+          "targetId": "matrixSphere.lensFlareStarburstIntensity",
+          "displayName": "Lens Flare Starburst Intensity",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.11999999731779099
+                ],
+                "raw": [
+                  0.11999999731779099,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.lensFlareOcclusionStrength",
+          "targetId": "matrixSphere.lensFlareOcclusionStrength",
+          "displayName": "Lens Flare Occlusion Strength",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.800000011920929
+                ],
+                "raw": [
+                  0.800000011920929,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.cameraDistance",
+          "targetId": "matrixSphere.cameraDistance",
+          "displayName": "Matrix Camera Distance",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  6.5
+                ],
+                "raw": [
+                  6.5,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.cameraOrbitDegrees",
+          "targetId": "matrixSphere.cameraOrbitDegrees",
+          "displayName": "Matrix Camera Orbit",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  5
+                ],
+                "raw": [
+                  5,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.cameraPushIn",
+          "targetId": "matrixSphere.cameraPushIn",
+          "displayName": "Matrix Camera Push-In",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  0.699999988079071
+                ],
+                "raw": [
+                  0.699999988079071,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        },
+        {
+          "propertyId": "matrixSphere.cameraFovDegrees",
+          "targetId": "matrixSphere.cameraFovDegrees",
+          "displayName": "Matrix Camera FOV",
+          "enabled": true,
+          "valueType": "float",
+          "defaultInterpolation": "constant",
+          "extrapolation": "hold",
+          "keyframes": [
+            {
+              "time": 0,
+              "value": {
+                "type": "float",
+                "components": [
+                  42
+                ],
+                "raw": [
+                  42,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "interpolation": "constant",
+              "useCustomTangents": false,
+              "bezierIn": [
+                0.3333333432674408,
+                0.3333333432674408
+              ],
+              "bezierOut": [
+                0.3333333432674408,
+                0.3333333432674408
+              ]
+            }
+          ],
+          "modifiers": [],
+          "constraints": []
+        }
+      ]
+    }
+  ],
+  "audioTracks": []
+}

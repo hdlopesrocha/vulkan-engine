@@ -927,6 +927,7 @@ void testSceneReferenceAndProjectPaths() {
     const char* trackedProjects[] = {
         "brick_text_v050.vkanim",
         "procedural_biomes.vkanim",
+        "matrix_sphere.vkanim",
         "brick_wall_destruction.vkanim",
     };
     for (const char* name : trackedProjects) {

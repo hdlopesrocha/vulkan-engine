@@ -50,6 +50,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \
     src/core/settings/SdfWallDestructionSettings.cpp \
+    src/core/settings/MatrixSphereSettings.cpp \
     $SETTINGS_DOC_SRCS \
     "${CORE_ANIM_SRCS[@]}" \
     -o "$OUT"
