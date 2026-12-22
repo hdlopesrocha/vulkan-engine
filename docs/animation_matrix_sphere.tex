@@ -1,0 +1,660 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  xleftmargin=0.4em,
+  xrightmargin=0.4em
+}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\verified}{\textcolor{green!45!black}{\textbf{[verified]}}}
+\newcommand{\proposed}{\textcolor{blue!55!black}{\textbf{[proposed]}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Matrix Digital Rain Sphere\\\large Technical Architecture, Mathematics and Validation Specification}
+\author{Vulkan Engine}
+\date{22 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section*{Implementation status}
+\label{sec:implementation-status}
+
+This report is the architecture contract for the \textbf{Matrix Digital Rain
+Sphere} cinematic. It was written \emph{before} implementation so that the
+scene, GPU architecture, deterministic animation model, shadow and lens-flare
+semantics, Animation Studio project, offline renderer integration and
+acceptance tests are explicit before code is changed. The design deliberately
+reuses the engine's existing SDF raymarcher, instanced drawing infrastructure,
+descriptor/synchronization primitives, \code{PostProcessRenderer}, Animation
+Studio property/track/serialization model and deterministic offline capture
+and FFmpeg encoder. The cinematic is not a pre-rendered image sequence or an
+overlay: every visible glyph, its mask, its shadow and the lens flare are
+evaluated from project parameters and absolute animation time, and rendered by
+the real Vulkan frame graph at maximum graphics quality.
+
+%=============================================================================
+\section{Executive summary and art direction}
+\label{sec:summary}
+%=============================================================================
+
+The deliverable is a four-second, 1280$\times$720, 30\,FPS (120 frames)
+cinematic of a luminous, translucent dark-green sphere floating in an isolated
+near-black night space. Inside and through the sphere, thousands of upright
+green glyphs fall vertically in independent three-dimensional columns at
+varied depths. The sphere shell emits a restrained green boundary glow and an
+interior green light that illuminates the sphere, the glyphs and their
+surroundings. Every glyph is rendered from a compact deterministic bitmap and
+casts a real bitmap-shaped shadow onto the inner spherical shell from the
+sphere-local light. A dedicated sphere-sourced cinematic lens flare is
+composited by the existing post-process pass. All motion, character changes,
+lighting, shadows, flare response and camera motion are functions of absolute
+animation time, so direct seek and sequential rendering agree exactly.
+
+The art-direction contract is intentionally strict:
+\begin{itemize}
+  \item \textbf{One pure SDF sphere.} The only solid geometry is the analytic
+        sphere $d(\mathbf{p}) = \lVert\mathbf{p}-\mathbf{c}\rVert - R$. It has no
+        deformation, displacement, tessellation, noise modification or mesh
+        approximation. The sphere occupies roughly 60--70\% of the image height
+        and is centred in the frame.
+  \item \textbf{Isolated night stage.} The background is nearly black with only
+        a subtle dark-green gradient/vignette. There is no sky, sun, horizon,
+        ground, terrain, building, vegetation, grid or branding. Negative space
+        is preserved around the sphere.
+  \item \textbf{Translucent emissive shell.} The shell is dark-green
+        glass-like, transparent enough to reveal glyphs behind it, with a soft
+        green emissive boundary, restrained Fresnel rim, subtle internal
+        scattering and low-amplitude reflections. It does not look like an
+        opaque green ball.
+  \item \textbf{Genuine 3D digital rain.} Glyphs live at world positions
+        $\mathbf{p}_{i,j}(t)=(x_i,y_{i,j}(t),z_i)$ inside
+        $\lVert\mathbf{p}-\mathbf{c}\rVert<R$. Their columns are independent in
+        $X/Z$, have different depths, speeds, phases, lengths and brightness,
+        and fall along \emph{world vertical} $-Y$. Their trajectory is
+        independent of sphere curvature, geodesics, surface mapping, camera
+        orbit or rotation. The result has foreground, central and rear layers
+        with real perspective and occlusion. A flat wall, screen-space
+        particle overlay, surface UV scroll or texture animation is
+        unacceptable.
+  \item \textbf{Recognizable glyphs.} Characters come from a compact
+        deterministic bitmap alphabet containing Katakana, Latin letters,
+        digits, mathematical and programming symbols. Glyphs are upright in
+        world vertical alignment and large enough to be individually
+        recognizable at 720p. They are GPU-instanced/procedural billboards (one
+        GPU draw, no CPU object or allocation per glyph).
+  \item \textbf{Real glyph shadows.} A shadow-casting green local light
+        produces recognizable glyph-shaped shadows on the inner shell, with
+        gamma/alpha-test sharpness of the glyph bitmap. Empty billboard pixels
+        must never cast rectangular shadows. The same bitmap and character
+        selection function is used by the visible and shadow passes.
+  \item \textbf{Dedicated cinematic lens flare.} A sphere-emission-sourced lens
+        flare -- primary green glow, anamorphic horizontal streak, optical
+        ghosts on the source-to-image-centre line, subtle circular halos, a
+        restrained starburst and weak chromatic dispersion -- is projected from
+        the actual camera-visible sphere and composited by
+        \code{PostProcessRenderer}. It is not \code{SkySettings::sunFlare} and
+        is not a separate post-processing engine. Glyphs never emit a lens
+        flare.
+\end{itemize}
+
+%=============================================================================
+\section{Baseline architecture and reuse map}
+\label{sec:baseline}
+%=============================================================================
+
+The implementation builds on the following existing engine paths rather than
+introducing parallel engines:
+\begin{itemize}
+  \item \textbf{SDF scene and raymarch.} Scene documents in
+        \fpath{assets/scenes/*.vkscene} are discovered by
+        \code{SceneDocumentLibrary} and instantiated by the generic scene
+        document host. The octree/SDF raymarcher renders the pure analytic
+        sphere; a scene-local point light provides the green interior
+        illumination through the existing light collection and shading
+        architecture.
+  \item \textbf{GPU resources and uploads.} Buffer/image creation, staging
+        uploads, descriptor allocation, timeline synchronization, dynamic
+        rendering and resource deferral use the existing renderer managers.
+        Per-stream data is uploaded once into a storage buffer; none of the
+        glyph positions or bitmaps are rebuilt on the CPU each frame.
+  \item \textbf{Instanced billboard rendering.} The glyph volume is rendered as
+        GPU-instanced quads driven from a per-stream storage buffer and a
+        shared bitmap function. Vertex/fragment stages evaluate absolute time
+        and the glyph index on the GPU; the shadow pass and visible pass share
+        the exact same bitmap lookup and character-selection include.
+  \item \textbf{Post-processing.} The existing \code{PostProcessRenderer}
+        composites the scene and its optional fullscreen effects. The Matrix
+        lens flare is added as a new option of this renderer, fed by a
+        sphere-only emissive source mask and camera data so glyphs cannot
+        become flare sources.
+  \item \textbf{Animation Studio.} The project uses the existing
+        \code{AnimationProject} v2 format, camera tracks, render configuration,
+        animation property registry and deterministic offline frame capture.
+        \code{VULKAN_ANIMATION_AUTOTEST=matrix_sphere} drives the same public
+        project/render API used by the interactive studio, then
+        \code{OfflineEncoder}/FFmpeg encodes H.264.
+  \item \textbf{Cinematic render scripts.} \fpath{scripts/render_cinematics.sh}
+        remains the single Maximum-quality cinematic render entry point and
+        gains an independently invocable \code{matrix_sphere} target while
+        preserving the existing \code{brick_text} and \code{procedural_biomes}
+        targets and outputs.
+\end{itemize}
+
+No system or third-party library is modified. No mutable global state is
+introduced. All new C++ types follow the one-public-type-per-header rule and
+the explicit dependency rules in \fpath{docs/specs/coding-rules.md}.
+
+%=============================================================================
+\section{Scene, rendering pass and frame composition}
+\label{sec:scene}
+%=============================================================================
+
+\subsection{Analytic SDF sphere}
+Let world space point be $\mathbf{p}\in\mathbb{R}^3$, sphere centre
+$\mathbf{c}\in\mathbb{R}^3$ and radius $R>0$. The signed distance is
+\begin{equation}
+  d(\mathbf{p}) = \lVert \mathbf{p}-\mathbf{c}\rVert - R .
+  \label{eq:sphere-sdf}
+\end{equation}
+A ray $\mathbf{x}(t)=\mathbf{o}+t\mathbf{d}$, $\lVert\mathbf{d}\rVert=1$, is
+intersected in closed form:
+\begin{equation}
+  b = (\mathbf{o}-\mathbf{c})\cdot\mathbf{d},\quad
+  q = \lVert\mathbf{o}-\mathbf{c}\rVert^2 - R^2,\quad
+  \Delta = b^2-q .
+\end{equation}
+When $\Delta\ge0$, the near and far shell distances are
+$t_{\pm}=-b\mp\sqrt{\Delta}$; only $t_-\ge0$ is visible. The outward normal at
+$\mathbf{p}$ is $\mathbf{n}=(\mathbf{p}-\mathbf{c})/R$. No displacement,
+tessellation, texture height, CSG operation or octree-generated deformation
+is applied to this sphere. The cinematic scene contains this object only and
+sets the background/atmosphere to the isolated dark stage described in
+Section~\ref{sec:shell}.
+
+\subsection{Depth and layer order}
+The sphere raymarch writes an opaque interior/world depth consistent with
+equation~\eqref{eq:sphere-sdf}, allowing the instanced glyph volume to be
+depth-tested against the sphere volume. The translucent shell is composed in
+layers: the rear shell contribution is attenuated by the glyph volume and the
+front shell contribution is blended over the interior glyphs. Sphere depth,
+shell transparency, glyph alpha and the post-process lens flare are therefore
+integrated in one coherent scene rather than composited in disconnected
+images. Glyphs are emission-like elements with bitmap alpha masks; empty
+pixels are discarded/blended away, so they never occlude the scene with opaque
+rectangle cards.
+
+\subsection{Isolated dark stage}
+The stage has no sky/horizon/ground/terrain/buildings/vegetation geometry.
+The clear/background value is near black, with a very subtle dark-green
+vertical/radial gradient and vignette supplied by the stage shading. The
+lighting system contains the green scene-local point light inside the sphere
+(without a bright visible point sprite) and negligible ambient fill. Care is
+taken that the local light illuminates the interior, glyphs, shell boundary
+and nearby atmospheric/scattering halo without drawing a hard bright centre
+dot.
+
+%=============================================================================
+\section{Translucent emissive shell and green scene illumination}
+\label{sec:shell}
+%=============================================================================
+
+\subsection{Shell shading model}
+For a shell hit at $\mathbf{p}$ with normal $\mathbf{n}$ and view vector
+$\mathbf{v}$ (from point to camera), the Fresnel term is
+\begin{equation}
+  F(\mathbf{n},\mathbf{v}) = F_0 + (1-F_0)
+  \bigl(1-\max(\mathbf{n}\cdot\mathbf{v},0)\bigr)^5 .
+\end{equation}
+The shell combines a dark-green base tint, view-dependent opacity,
+Fresnel-weighted restrained rim emission, an emissive boundary term and a
+subtle internally scattered glow. The composited colour is schematically
+\begin{equation}
+  C_{\text{shell}} =
+    (1-\alpha)\bigl(C_{\text{transmission}} + C_{\text{internal scatter}}\bigr)
+    + \alpha C_{\text{rim}} + E_{\text{boundary}} ,
+\end{equation}
+where $\alpha$ increases toward grazing angles but remains low near the
+centre, ensuring the glyphs inside and behind the shell remain legible.
+Emission is kept controllable by \code{sphereEmissionIntensity}; it remains
+visible even where the incoming local illumination is shadowed.
+
+\subsection{Green local illumination}
+A scene-local point light at/near the sphere interior supplies the visible
+green illumination. It is cast into the existing scene lighting path rather
+than added as an unrelated screen-space tint. The shell shader evaluates the
+spherical shell receiver against this light, including the glyph shadow map
+(Section~\ref{sec:shadows}). The light also supplies a restrained green
+halo/scatter around the sphere. The light's own visible source is hidden or
+kept extremely small/subtle so the composition reads as a glowing shell and
+interior rain rather than a bright light bulb.
+
+%=============================================================================
+\section{Deterministic three-dimensional digital rain}
+\label{sec:rain}
+%=============================================================================
+
+\subsection{Stream model}
+The rain is a set of $N_s$ independent streams. Stream $i$ is defined by the
+logical parameters
+\begin{itemize}
+  \item fixed horizontal position $(x_i,z_i)$ sampled inside a disk/box
+        bounded by the sphere interior with margin, independent of $y$;
+  \item speed $v_i$ (with global speed range/variation), phase $\phi_i$,
+        vertical length / glyph count $C_i$, glyph size $s_i$,
+        brightness $b_i$, character change interval
+        $\tau_i\in[0.10,0.18]$\,s, trail intensity and seed $s_i$.
+\end{itemize}
+Each stream's anchor falls at constant world speed along world $-Y$:
+\begin{equation}
+  y_i(t) = y_{\text{ref}} + \operatorname{wrap}
+  \bigl(y_{0,i} - v_i t,\; -H,\; H\bigr),
+\end{equation}
+where $\operatorname{wrap}$ is a deterministic modulo into a fixed vertical
+interval tall enough to cover the sphere cross-section at $(x_i,z_i)$ (plus
+margin). Glyph $j=0,\dots,C_i-1$ of the stream occupies
+\begin{equation}
+  \mathbf{p}_{i,j}(t) =
+  \bigl(x_i,\; y_i(t) - j\,\Delta y_i,\; z_i\bigr),
+  \qquad
+  \Delta y_i = \text{line spacing}.
+  \label{eq:glyph-pos}
+\end{equation}
+A glyph is visible only when it lies inside the sphere volume with a small
+boundary margin,
+\begin{equation}
+  \lVert \mathbf{p}_{i,j}(t)-\mathbf{c}\rVert < R - \epsilon .
+  \label{eq:inside-sphere}
+\end{equation}
+Near the boundary the glyph fades/clips continuously using the analytic
+containment distance, avoiding popping; wrapping itself is continuous and
+exactly reproducible. There is no dependency on the sphere surface normal,
+curvature, geodesic arc length, camera rotation or screen projection.
+
+Streams are distributed across foreground, central and rear depth bands by
+seeded stratified sampling of $(x_i,z_i)$. Operators pick density, stream
+count, glyph count per stream, speed, speed variation, stream length, change
+interval, glyph size, brightness, depth distribution and seed; the generated
+seed table is expanded deterministically on the GPU from those logical
+values. The typical configuration places several thousand glyphs in the
+volume (for example $\sim$120--180 streams of 24--40 glyphs), giving
+thousands of rendered glyph instances while remaining one indirect/instanced
+draw.
+
+\subsection{Deterministic glyph selection and change schedule}
+Characters are stored in a compact deterministic bitmap alphabet. Each glyph's
+character index is a pure hash
+\begin{equation}
+  k_{i,j}(t) = H\bigl(\text{combinedSeed},\; i,\; j,\;
+  \bigl\lfloor (t+\phi_i)/\tau_i \bigr\rfloor\bigr) \bmod N_{\text{glyphs}} ,
+  \label{eq:glyph-select}
+\end{equation}
+where $H$ is an integer avalanche hash implemented identically (or mirrored
+exactly) on CPU and GPU. Time is sampled only at absolute animation time; no
+frame counter, accumulated random state or wall-clock time enters the hash.
+A character therefore remains stable for $\tau_i$ seconds, changes
+independently per stream, never flickers randomly between frames, and yields
+the exact same character for direct seek and sequential playback. The trail
+profile selects a bright lime/near-white leading glyph, saturated green main
+glyphs and progressively darker trailing glyphs; distant layers are subdued.
+The same selection and bitmap function are used by the visible pass and the
+shadow pass.
+
+\subsection{Billboard placement and appearance}
+For each stream the GPU expands $C_i$ glyph instances (or a fixed maximum
+capacity via instancing/culling) from the stream storage buffer. A glyph
+billboard faces the camera around the world-vertical axis: its right vector is
+the camera right vector projected onto the horizontal plane and its up vector
+is world $+Y$. This keeps characters readable and upright/vertical in world
+space while preserving perspective scaling and parallax. World-space glyph
+size depends on physical stream parameters; projection automatically
+provides depth-scaled size, and shading applies distance/brightness hierarchy.
+Fragment coverage samples the 8$\times$8 (or 5$\times$7) bitmap and discards or
+alpha-blends transparent pixels. No CPU allocation or per-glyph draw call is
+created per frame.
+
+%=============================================================================
+\section{Glyph bitmap representation}
+\label{sec:glyphs}
+%=============================================================================
+
+The glyph atlas is not a texture-quad wall; it is a compact source-level
+bitmap set shared by shaders. Each character is an $8\times8$ (with optional
+5$\times$7 core cells) bitmask authored so that its silhouette is readable at
+720p. The alphabet covers:
+\begin{itemize}
+  \item Katakana (a curated set of 46 basic syllabary glyphs from the
+        U+30A0 block, authored as compact pixel masks);
+  \item Latin uppercase letters and digits;
+  \item mathematical symbols ($+,-,\times,/,=,<,>,\%,\wedge$);
+  \item programming symbols (brackets, braces, parentheses, semicolon, colon,
+        underscore, bar, backslash, hash, dollar, ampersand, at, question,
+        exclamation).
+\end{itemize}
+A shared GLSL include (or generated constant table) exposes
+\code{matrixGlyphMask(uint glyph, vec2 cell)} and
+\code{matrixGlyphIndex(...)} to both the visible and shadow shaders. The CPU
+test suite validates that every glyph has a non-empty mask, distinguishable
+rows/columns, no all-filled rectangle fallback, and that the parser/table
+matches the documented count.
+
+%=============================================================================
+\section{Real glyph shadows}
+\label{sec:shadows}
+%=============================================================================
+
+\subsection{Shadow-casting local light and receiver}
+The green local light inside the sphere casts glyph shadows onto the inner
+spherical shell. Because the light is inside the sphere, illumination travels
+radially outward from the light; a glyph between the light and the shell
+occludes a solid-angle footprint of the inner shell. A glyph shadow map is
+rendered from the light's point of view (cube/omnidirectional depth layers or
+equivalent multi-face projection) using the exact glyph bitmap alpha test:
+\begin{equation}
+  \text{opacity}_{i,j}(u,v) =
+  \begin{cases}
+    1, & M_{k_{i,j}(t)}(\lfloor u\,\cdot 8\rfloor,\lfloor v\,\cdot 8\rfloor)=1,\\
+    0, & \text{otherwise},
+  \end{cases}
+\end{equation}
+where $M_k$ is the same bitmap used by the visible pass and $k$ is the same
+hash-selected character. Fragment discard ignores transparent bitmap pixels,
+so empty billboard area never writes depth and never casts a rectangular
+shadow. Shadow pass billboards are oriented toward the light so glyph masks
+are projected coherently onto the shell; visible pass billboards are oriented
+upright toward the camera.
+
+\subsection{Receiving and filtering}
+At a shell receiver point $\mathbf{p}$ the shader projects the direction
+$(\mathbf{p}-\mathbf{c}_{\text{light}})$ into the shadow map and compares the
+receiver radial distance against the stored occluder depth. PCF filtering
+samples a small neighbourhood whose radius grows with
+\code{glyphShadowSoftness}; occluders near the receiver give sharper shadows
+and deeper occluders give softer penumbrae. \code{glyphShadowBias} offsets
+the depth comparison to prevent self-shadow acne on the analytic shell.
+Because the receiver is a smooth analytic sphere and the shadow map stores
+glyph-only depth, there is no self-shadowing geometry acne and no temporal
+jitter. Deterministic PCF is evaluated identically for direct seek and
+sequential frames, without per-frame random noise or TAA flicker.
+
+Shadow strength is split into controlled terms: \code{glyphShadowOnShell}
+enables shell reception, \code{glyphShadowBetweenSymbols} enables optional
+glyph-to-glyph shadow reception, \code{glyphShadowIntensity},
+\code{glyphShadowOpacity}, \code{glyphShadowReceiverStrength} and
+\code{glyphShadowDistance} tune visibility, and \code{glyphShadowResolution}
+selects the shadow map resolution (logical setting; resources are created by
+the renderer through existing image/descriptor management). Reducing incoming
+illumination darkens only the lit component; the shell/glyph emissive
+component remains visible, so shadowed glyphs and shell regions do not turn
+black and their emission never disappears behind a rectangular card shadow.
+
+\subsection{Shadow parameters}
+The serializable and Animation-Studio-editable shadow parameters are exactly:
+\code{glyphShadowsEnabled}, \code{glyphShadowIntensity},
+\code{glyphShadowSoftness}, \code{glyphShadowBias},
+\code{glyphShadowResolution}, \code{glyphShadowOpacity},
+\code{glyphShadowDistance}, \code{glyphShadowReceiverStrength},
+\code{glyphShadowOnShell} and \code{glyphShadowBetweenSymbols}. They are
+logical values stored in the project/scene recipe and runtime configuration;
+no shadow-map pixels or GPU buffers are serialized.
+
+%=============================================================================
+\section{Cinematic lens flare}
+\label{sec:flare}
+%=============================================================================
+
+\subsection{Source and projection}
+The lens flare is dedicated to the sphere shell emission. A low-resolution
+(or full-resolution) sphere-only source mask is produced from the emissive
+sphere response \emph{without} the glyph layer, and the sphere centre/emission
+is projected with the current camera view-projection matrix:
+\begin{equation}
+  \mathbf{s} = \Pi\bigl(\mathbf{M}_{\text{view}}\,\mathbf{c}\bigr),\qquad
+  \mathbf{s}\in[0,1]^2 .
+\end{equation}
+The flare therefore moves with the camera, changes size/intensity with
+distance/foreshortening and emitted intensity, is absent when the sphere is
+off-screen, and respects occlusion/visibility of the source mask. It never
+hardcodes the screen centre. Glyph pixels cannot contribute because the source
+mask is isolated from the glyph pass.
+
+\subsection{Optical components}
+In screen space, with source position $\mathbf{s}$ and image centre
+$\mathbf{o}=(0.5,0.5)$, the flare adds:
+\begin{itemize}
+  \item a soft primary green glow around the projected source;
+  \item a horizontal anamorphic streak through the source, with exponential
+        falloff and configurable length/intensity;
+  \item $N$ optical ghosts positioned along the line from $\mathbf{s}$ through
+        $\mathbf{o}$ (typically reflected through the centre, e.g.\
+        $\mathbf{g}_k=(1-\lambda_k)\mathbf{s}+\lambda_k(2\mathbf{o}-\mathbf{s})$
+        or explicitly mirrored across the centre depending on the used
+        convention), tinted green/cyan with subtle circular halo rings;
+  \item a restrained radial starburst with low amplitude;
+  \item subtle chromatic dispersion (slightly offset R/G/B samples).
+\end{itemize}
+All terms are deterministic functions of source, camera, mask and flare
+parameters. The flare is integrated as an added path inside the existing
+\code{PostProcessRenderer} composite shader rather than extending
+\code{SkySettings::sunFlare} or adding a new post pipeline. Its source-mask
+and uniform inputs use existing descriptor/buffer mechanisms.
+
+\subsection{Flare parameters}
+The serializable and Animation-Studio-editable flare parameters are:
+\code{lensFlareEnabled}, \code{lensFlareIntensity},
+\code{lensFlareThreshold}, \code{lensFlareHaloRadius},
+\code{lensFlareStreakIntensity}, \code{lensFlareStreakLength},
+\code{lensFlareGhostIntensity}, \code{lensFlareGhostCount},
+\code{lensFlareChromaticStrength}, \code{lensFlareStarburstIntensity} and
+\code{lensFlareOcclusionStrength}.
+
+%=============================================================================
+\section{Animation Studio project and editable property registry}
+\label{sec:studio}
+%=============================================================================
+
+\subsection{Project timeline}
+The tracked project is named \textbf{Matrix Digital Rain Sphere} with a
+4.0\,s timeline at 30\,FPS (120 frames), 1280$\times$720 output, H.264 MP4,
+Maximum quality and audio disabled. Frame timestamps are absolute:
+frame 0 = 0.000\,s, frame 30 = 1.000\,s, frame 60 = 2.000\,s, frame 90 =
+3.000\,s and frame 119 $\approx$ 3.967\,s (the last sample before the 4.0\,s
+exclusive end). Camera tracks create a subtle perspective orbit/push-in with
+smooth deterministic interpolation while keeping world $+Y$ vertical; the
+sphere remains centred at roughly 60--70\% of image height. \code{overlayLayers}
+is empty: there is no overlay branding, text, logo, subtitle, watermark or
+audio. The scene is a single reference to the authoring scene; only logic
+parameters, tracks, seeds and camera/project configuration are serialized.
+
+All effects are driven by the absolute animation time passed to the runtime:
+stream fall positions, speeds, character updates, brightness, shell emission,
+shadow phase (from glyph motion), silhouettes, lens flare and camera. There is
+no wall-clock dependency, accumulated delta latch or random sequence state
+that depends on frame history. Seeking directly to frame $k$ computes the same
+frame as playing sequentially to $k$.
+
+\subsection{Property registry configuration}
+The Animation Property Registry gains a Matrix Sphere category with editable
+properties covering:
+\begin{itemize}
+  \item \textbf{Sphere:} radius, transparency, emission/shell intensity,
+        shell colour, rim, internal illumination/local light.
+  \item \textbf{Rain volume:} density, stream count, characters per stream,
+        speed, speed variation, stream length, character change interval,
+        glyph size, brightness, depth distribution, seed.
+  \item \textbf{Shadows:} the ten \code{glyphShadow*} controls of
+        Section~\ref{sec:shadows}.
+  \item \textbf{Lens flare:} the eleven \code{lensFlare*} controls of
+        Section~\ref{sec:flare}.
+  \item \textbf{Camera:} position/orientation, orbit/push-in amplitude and
+        FOV.
+\end{itemize}
+Each descriptor has stable ID, type, default, range/units and UI category so
+Animation Studio can edit and serialize it. The registry stores logical
+configuration and procedural seeds only, never generated octree nodes,
+topology, GPU buffers, shadow maps or cached geometry. Resulting projects are
+portable and reproducible on another machine.
+
+\subsection{Autotest and offline render}
+\code{VULKAN_ANIMATION_AUTOTEST=matrix_sphere} requests the Matrix scene,
+waits for scene/GPU readiness, constructs the 120-frame Animation Studio
+project and saves the \code{.vkanim}; it then invokes the existing offline
+render path (\code{AnimationStudioController} $\to$ offline capture/encoder)
+with Maximum quality at 1280$\times$720 and 30\,FPS, waits for all 120 frames
+to be encoded and exits cleanly. The runtime path is the same one used by
+interactive Animation Studio rendering; no test-only framebuffer shortcut is
+used.
+
+%=============================================================================
+\section{GPU resource and synchronization plan}
+\label{sec:gpu}
+%=============================================================================
+
+\begin{enumerate}
+  \item \textbf{Stream storage.} One immutable logical stream descriptor buffer
+        is created on scene/parameter changes from CPU structs (no per-frame
+        allocation). A compact GPU instance/stream buffer is bound to the glyph
+        pipelines via descriptor set / storage buffer / push constants in the
+        existing descriptor architecture.
+  \item \textbf{Visible glyph pass.} Instanced quads are generated in the
+        vertex shader from stream entries and absolute time, sampled from the
+        shared glyph bitmap function in the fragment shader, and blended with
+        the existing transparent/alpha-friendly pipeline state and sphere depth
+        test. The pass records after the sphere depth producers so depth is
+        valid; barriers document exactly the depth/color dependencies.
+  \item \textbf{Shadow pass.} A depth-only cube/omnidirectional glyph pass
+        renders the same bitmap alpha-tested billboards into the shadow map
+        resource from the local light. It runs before the shell/shadow
+        receiver shading and transitions the depth resource to a shader-read
+        layout with an explicit Synchronization2 barrier. The shadow map is
+        re-rendered only when needed per frame/time (deterministically), using
+        existing dynamic rendering; no legacy render pass is introduced.
+  \item \textbf{Sphere/shell pass.} The pure SDF sphere is raymarched and
+        shaded through the existing scene raymarcher/lighting path, augmented
+        with the shell transparency/emission model and the glyph-shadow lookup.
+        The sphere depth is available for glyph depth testing; transparent
+        shell layers are composed in the correct order.
+  \item \textbf{Post-process integration.} The sphere-only emissive mask is
+        produced before post-processing (or as part of the sphere pass) and
+        consumed by \code{PostProcessRenderer} via a new descriptor binding or
+        dedicated uniform block. Layout/binding numbers, formats and sync
+        barriers are validated by Khronos validation. Optional half/quarter
+        resolution flare evaluation is deterministic and resolution-independent.
+  \item \textbf{Lifetime.} All images/buffers/pipelines are destroyed in
+        reverse creation order using existing deferred-destruction helpers;
+        recreation on shadow-resolution changes is idle-guarded.
+\end{enumerate}
+
+%=============================================================================
+\section{Verification, acceptance criteria and deliverables}
+\label{sec:validation}
+%=============================================================================
+
+\subsection{CPU and GPU test matrix}
+The test suite covers every required contract:
+\begin{enumerate}
+  \item \textbf{Sphere:} analytic SDF/intersection, pure single sphere, shell
+        translucency/emission/rim, green illumination and visible glyphs;
+        parameter registry and serialization round-trip.
+  \item \textbf{3D rain:} independent X/Z columns, varied depth, world-vertical
+        trajectory, curvature/geodesic/camera independence, sphere containment
+       /clipping/wrap continuity, depth ordering and perspective; direct seek
+        equals sequential time; timestamps 0, 30, 60, 90, 119.
+  \item \textbf{Glyphs:} bitmap recognizability/alignment, scheduled independent
+        character changes, transparent empty pixels, no flicker and
+        deterministic hash values.
+  \item \textbf{Shadows:} mask-accurate glyph shadows, no billboard rectangles,
+        shell receiver, moving and character-changing shadows, softness/PCF and
+        bias behaviour, no acne/flicker, emission remains visible in shadow.
+  \item \textbf{Flare:} primary glow, horizontal streak, ghosts on the optical
+        axis, circular halos, screen follow with camera update, source
+        visibility/off-screen absence, source-mask isolation from glyphs and no
+        glyph flares.
+  \item \textbf{Animation/offline:} deterministic project tracks/camera/flare,
+        no interactive timing dependency, 120 frames, clean validation and
+        encoder logs.
+\end{enumerate}
+
+\subsection{Maximum-quality render acceptance}
+The final render is executed through
+\code{VULKAN_GRAPHICS_QUALITY=maximum} using
+\fpath{scripts/render_cinematics.sh} with target \code{matrix_sphere}. Logs
+are saved under \fpath{logs/matrix-sphere/render/}. One representative frame
+each at frames 0, 30, 60, 90 and 119 is saved and visually inspected under
+\fpath{logs/matrix-sphere/}. \code{ffprobe} must report:
+\begin{itemize}
+  \item \code{codec_name=h264}, \code{width=1280}, \code{height=720},
+        \code{r_frame_rate=30/1}, \code{nb_read_frames=120}, duration
+        $\approx4.0$\,s, audio disabled;
+  \item nonzero-size output at \fpath{output/animations/matrix_sphere.mp4};
+  \item reopenable project at \fpath{output/animations/matrix_sphere.vkanim}
+        (and the tracked project under \fpath{assets/animations/}).
+\end{itemize}
+Logs must contain no Vulkan validation errors, VUIDs, device loss, failed
+frame/shadow/encoder errors. Performance measurements (GPU/frame time, shadow
+and flare cost, memory usage) and any limitations are recorded with evidence.
+
+%=============================================================================
+\section{Implementation phases}
+\label{sec:phases}
+%=============================================================================
+
+\begin{enumerate}
+  \item \textbf{Phase 1 -- Report and contracts.} Write this report and update
+        \fpath{docs/README.md}; define parameter names/serialization and test
+        expectations before code changes.
+  \item \textbf{Phase 2 -- Scene/runtime data and deterministic math.}
+        Implement the Matrix scene document, pure SDF sphere setup, logical
+        stream/parameter model, deterministic hashes/positions/glyph table and
+        Animation Property Registry descriptors.
+  \item \textbf{Phase 3 -- GPU visible rain and translucent shell.} Implement
+        stream upload, instanced glyph pipeline, shared glyph bitmap shader,
+        shell emission/translucency and local green lighting integrated with
+        depth composition.
+  \item \textbf{Phase 4 -- Glyph shadow map.} Implement cube/omnidirectional
+        alpha-tested glyph shadow rendering, PCF receiver on the shell,
+        bias/softness/resolution controls and emission-preserving shadow
+        response, with validation-clean synchronization.
+  \item \textbf{Phase 5 -- Lens flare in PostProcessRenderer.} Add the
+        sphere-source mask, camera-aware screen projection and optical flare
+        terms inside the existing post pass with all eleven parameters.
+  \item \textbf{Phase 6 -- Animation Studio/autotest/script.} Add the tracked
+        project/scene, \code{matrix_sphere} autotest mode, deterministic direct
+        seek, offline 120-frame render and \fpath{scripts/render_cinematics.sh}
+        target; update docs/handbooks/tests.
+  \item \textbf{Phase 7 -- Verification and delivery.} Build with
+        \code{make -j8 debug} (zero warnings), run CPU/GPU Maximum validation,
+        inspect frames, render the final MP4, verify with \code{ffprobe}, record
+        measurements/limitations, build report PDF and commit all task changes.
+\end{enumerate}
+
+\end{document}
