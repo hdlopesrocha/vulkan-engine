@@ -129,8 +129,9 @@ only contract between content construction and the scene lifecycle:
   It stamps geometry into the octrees; it does not create renderers or touch
   GPU resources.
   \item \code{layerImpostors()} and \code{layerFoliage()} return optional
-  baked far-distance atlas bindings and instanced leaf-card assets keyed by
-  layer index. \code{LocalScene} attaches them after the builder returns, so
+  baked far-distance atlas bindings and foliage layer assets keyed by layer
+  index (shared leaf-card templates/transforms, and the clusters consumed by
+  the default runtime SDF leaf-cluster scene). \code{LocalScene} attaches them after the builder returns, so
   the builder never holds a live \code{Layer} reference.
   \item \code{cameraPose()} supplies the preferred framing; an explicit user
   camera override wins. \code{eventHandler()}, \code{rebindEventHandlers()},
@@ -236,18 +237,25 @@ presets.
 \subsection{Complete settings and landmark model documents}
 
 Application settings are no longer a C++-only aggregate: the complete runtime
-\code{Settings} structure (graphics modes, SDF/cloud/raycast tiers, droplets,
-foliage, procedural-SDF material quality, surface mapping, LoD, displacement,
-transport, SVSO, theme/server flags) serializes into the \file{.vksettings}
-\code{settings} block alongside \code{directories} (weather, scenes,
-animations, models, animationOutput), \code{defaults} and \code{graphicsMode}.
-Three built-in profiles ship in \fpath{assets/settings/}: \file{default.vksettings}
-and \file{minimal.vksettings} select the flat primary-march Minimal mode;
-\file{maximum.vksettings} enables every secondary path, displacement/
-tessellation and bladed grass with reference tiers. \code{SettingsDocument}
+\code{Settings} structure (graphics modes, grass mode + \code{sdfVegetation},
+SDF/cloud/raycast tiers, droplets, foliage, procedural-SDF material quality,
+surface mapping, LoD, displacement, transport, SVSO, theme/server flags)
+serializes into the \file{.vksettings} \code{settings} block alongside
+\code{directories} (weather, scenes, animations, models, animationOutput),
+\code{defaults} and \code{graphicsMode}. Three built-in profiles ship in
+\fpath{assets/settings/}: \file{default.vksettings} (Minimal graphics mode)
+selects SDF-repetition grass and SDF leaves; \file{minimal.vksettings} selects
+the flat primary-march Minimal mode with grass/vegetation off and
+\code{sdfVegetation.enabled=false}; \file{maximum.vksettings} enables every
+secondary path, displacement/tessellation and SDF-repetition grass/leaves
+(\code{grassMode="sdf"}, \code{sdfLeaves=true}, legacy bladed
+\code{vegetationEnabled=false}) with reference tiers. \code{SettingsDocument}
 supports unknown-field preservation, validation, deterministic serialization,
-FNV-1a hash, atomic save/load and directory discovery; the Settings widget can
-save/reload the active file. \code{SettingsDocument::loadActive()} applies the
+FNV-1a hash, atomic save/load and directory discovery; the Settings widget
+(Grass selector \code{Bladed}/\code{None}/\code{SDF Repetition} plus the
+\textbf{SDF Vegetation} header with SDF Leaves, Patch Size, Grass Height,
+Coverage, Wind Response, Flowers, Small Plants, Leaf Density and Leaf Wind)
+can save/reload the active file. \code{SettingsDocument::loadActive()} applies the
 complete document at boot, \code{VULKAN_GRAPHICS_QUALITY} overrides the mode
 for headless runs, and \code{GraphicsSettingsCommand} loads the corresponding
 profile (with identical built-in fallback values).
@@ -317,8 +325,8 @@ Scene id / display & Builder/component & Content and data source & Flags\\
 \code{realism} / Realism & \code{SceneDocumentScene} & Lake basin and tilted beach, wet shoreline, snow and wet mud pads, imperfect brick wall, vegetation and distant haze pillars for visual-realism validation. & editable \\
 \code{procedural-texture-lab} / Procedural Texture Lab & \code{SceneDocumentScene} & Independent lab document with viewer shape, reserved lab brush and GPU procedural graph/texture composition. & isolated document \\
 \code{surface-effects-lab} / Surface Effects Lab & \code{SurfaceEffectLabSetup} + \code{SceneDocumentScene} objects & 33 reserved material slots (254--286) sharing existing source layers across 5 columns $\times$ 6 effect rows (original, appearance, multi-layer, extra material + Graph overlay, geometric SDF, secondary rays), two comparison boards and a floor; 26 active stacks / 64 layers / 7 geometry layers. & dedicated lab stacks (app store + \file{.scene} V8) \\
-\code{brick-text-cinematic} / Brick Text Cinematic & \code{SceneDocumentScene} & Alpine lake diorama: 8/16 m coarse snow-capped mountain range, rock spires/foothills, grass island with stone plinth (top y=6.1), ten layered conifers (fine-leafed bark trunks/limbs + five tapering crown tiers), sand shoreline, boulders, six high cumulus cloud banks peeking over the mountain shoulders and a 16 m-leaf transparent water slab (top y=0); animated dynamic-SDF brick sign ``v0.5.0'' is emitted by \code{BrickTextRuntime}. & editable, full Maximum weather/reflection/cloud path \\
-\code{procedural-biome-text} / Procedural Biome Text & \code{SceneDocumentScene} + \code{ProceduralBiomeTextLayout} & Multi-glyph font-SDF word ``procedural'' (42 $\times$ 9.5 $\times$ 2 m) stamped with the reserved Lab brush over a foreground-covering stone slab and four rock outcrops; the dedicated 8-entry natural Lab composition (rotated Object mapping, deep biome palettes, tight bands, animated flow) is applied by \code{ProceduralBiomeTextRuntime}. & fixed cinematic hero, global/scene forest none \\
+\code{brick-text-cinematic} / Brick Text Cinematic & \code{SceneDocumentScene} & Alpine lake diorama: 8/16 m coarse snow-capped mountain range, rock spires/foothills, grass island with stone plinth (top y=6.1), ten layered conifers (fine-leafed bark trunks/limbs; crowns are 90 scene-authored \code{sceneConfiguration.leafCanopies} SDF leaf-cluster volumes instead of stamped crown spheres, and the scene disables its \code{weatherProfile} so autotest environment tracks own the look), sand shoreline, boulders, six high cumulus cloud banks peeking over the mountain shoulders and a 16 m-leaf transparent water slab (top y=0); animated dynamic-SDF brick sign ``v0.5.0'' is emitted by \code{BrickTextRuntime}. & editable, full Maximum weather/reflection/cloud path \\
+\code{procedural-biome-text} / Procedural Biome Text & \code{SceneDocumentScene} + \code{ProceduralBiomeTextLayout} & Multi-glyph font-SDF word ``procedural'' (42 $\times$ 9.5 $\times$ 2 m) stamped with the reserved Lab brush over a foreground-covering stone slab and four natural rock outcrops (non-displacing simple rock brushes 74/47/48/74; legacy displacement is gated by \code{ubo.displacementEnabled}, and \code{SphereDistanceFunction::getSphere} conservatively bounds anisotropic ellipsoids so rock tips are not clipped); the dedicated 8-entry natural Lab composition (rotated Object mapping, deep biome palettes, tight bands, animated flow) is applied by \code{ProceduralBiomeTextRuntime}. & fixed cinematic hero, global/scene forest none \\
 \code{matrix-sphere} / Matrix Digital Rain Sphere & \code{SceneDocumentScene} + \code{MatrixSphereRenderer} & Isolated-night cinematic with one pure analytic SDF sphere ($d(p)=\lVert p-c\rVert-R$), translucent dark-green emissive shell, scene-local green point light, deterministic 3D world-vertical glyph volume (instanced billboards from a logical stream SSBO; shared 90-glyph 8$\times$8 bitmap table), real alpha-tested six-face glyph shadow map on the inner shell and sphere-only emissive source mask for the \code{PostProcessRenderer} lens flare. Logical parameters/tracks live under \code{sceneConfiguration.matrixSphere}/\code{AnimationSequence::matrixSphere}; no generated glyph/shadow/GPU state is serialized. & fixed cinematic hero, global/scene forest none \\
 \code{football-stadium} / Football Stadium & \code{SceneProgramScene} (document program; no dedicated builder) & Fully data-driven SDF/octree stadium: \code{sceneConfiguration.program} holds the 380 m root cube (min $(-190,-160,-190)$), default detail/thickness buckets, 36 constants, 35 materials, 8 composite brush graphs (\code{stadium-seat}, \code{goal-frame}, \code{scoreboard}, \code{roof-support}, \code{advertising-board}, \code{handrail}, \code{floodlight}, \code{bench}), 27 functions, 1,883 loop/expression-driven stamps (983 \code{Opaque} + 900 \code{Seats} repeat rows) and 15 authored lights with no enumerated object lists. Builds a 105x68 m marked pitch and run-off, connected two-tier rounded \code{TerracedStandDistanceFunction}/\code{StadiumBowlDistanceFunction} bowl, concrete/glass/metal facade, \code{StadiumRoofDistanceFunction} canopy with ribs/trusses/fascia/gutter/walkways/columns, 6,620 real SDF seats plus 6,620 impostor instances emitted as finite repetition of composite \code{stadium-seat} on the named id-25 \code{Seats} layer (positional index 3) sharing one baked 12x4 \code{LayerImpostorAtlas} (3072x1024 colour + 1536x512 shading, 19,922,944 bytes) at \code{impostorDistance = 15 m} (near hand-off), goals with \code{GoalNetDistanceFunction}, advertising boards, scoreboards, signage, VIP/press/hospitality/commentary facilities, gates/turnstiles/stairs/elevators, service rooms, floodlights, broadcast gantry and deterministic SDF trees/shrubs/flower beds. Spring-day \code{initialEnvironment} (Partly Cloudy afternoon, sky, soft clouds, wind, snow off) is applied by \code{SceneInitialEnvironmentApplicator}; \code{graphicsPolicy} disables droplets/wind debug/particles, generic vegetation/grass, displacement and legacy tessellation (fixing the Maximum concrete 32 m height-map displacement sky-hole artifact) while Maximum shadows/reflections/refractions/GI/clouds and live procedural shading stay on. & editable, global/scene forest none, live procedural material shading \\
 \code{human-character} / Human Character & \code{HumanCharacterStudioController} + \file{.vkscene} ground & Initial Human Character Studio slice: 17 regions sharing 11 immutable organic SDF templates, 18-bone skeleton/joint constraints, 30 analytic capsule/ellipsoid dynamic-SDF bodies with skin/cloth/shoe/hair shading; companion four-second walk project \file{human_walk_4s.vkanim}. & editable, no forest \\
@@ -352,6 +360,13 @@ Detailed measurements and acceptance evidence are recorded in
 30\,FPS / 240-frame Maximum-quality night flyby: moonlit establishing shot,
 approach through the open main-entrance portal and carved entrance corridor,
 orbit under the roof lamps and pitch lights, and exit through the portal.
+Separately, \code{VULKAN_ANIMATION_AUTOTEST=main|main_forest|main_grass_forest|main-forest}
+builds the 4\,s / 30\,FPS / 1280$\times$720 \textbf{Main Grass and Forest}
+cinematic from Main's global trees and SDF grass patches (hero cork/pine tree,
+eye-level 18--30\,m orbit, golden-hour \code{environment.timeOfDay=4}, SDF
+grass/flowers foreground, empty overlays), saved as
+\fpath{assets/animations/main_grass_forest_4s.vkanim} and rendered to
+\fpath{output/animations/main_grass_forest_4s.mp4}.
 
 The focused test scenes deliberately avoid loading the full catalogue or the
 nine tree roots. The Test scene stamps exactly the selected shape (the default

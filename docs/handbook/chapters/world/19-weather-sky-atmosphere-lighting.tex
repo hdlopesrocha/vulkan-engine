@@ -40,7 +40,10 @@ by a discrete switch, so lowering the sun anywhere reveals them. \code{Preset}
 (Clear, Partly Cloudy, Overcast, Rain, Storm, Fog, Snow) modulates cloud
 coverage/density/exposure/tint, sunlight dimming, sky desaturation and
 darkening, fog scale, wind scale, star/aurora visibility, water/caustic
-dimming, snow accumulation and dust. Storm and Fog force dust on; Rain warms
+dimming, snow accumulation and dust density. Presets never force dust on:
+Storm multiplies dust density by 1.10, Fog by 1.00 and every preset leaves
+\code{dustEnable=false}; dry climate palettes and DustStorm/Sandstorm events
+own ground dust, with explicit Dust-tab edits as overrides. Rain warms
 the air and melts snow; Snow forces the snow layer on with a lower
 temperature.
 
@@ -86,8 +89,10 @@ deliberately live and excluded from the weather write:
   weather capture/write and stays live across transitions, although it is
   saved as part of the scene environment document.
   \item The shared wind block's shape, per-blade sway and tornado slots stay
-  user-owned; weather only writes the fBm amplitude (peak metres per second)
-  and evolution speed.
+  user-owned (all tornado slots start inactive; the ambient fBm field is the
+  default wind, funnels are opt-in from the Wind widget); weather only writes
+  the fBm amplitude (realistic m/s, clamped 30 in climate simulation) and
+  evolution speed.
   \item Snow amount/density and dust density fade continuously so the layers
   grow and shrink instead of popping; boolean-like fields switch at the
   halfway point of a blend.
@@ -246,6 +251,21 @@ light, sun colour/intensity, sky gradient, stars/Milky Way, Moon position and
 night gate; profile/date changes can therefore cross sunrise and sunset
 continuously without a discrete time-of-day switch.
 
+\paragraph{Climate look evaluation order.}
+\code{WeatherSimulation::evaluate()} builds the unmodulated climate baseline
+first (astronomy, monthly/daily meteorology, phase palette, solar/lunar/aurora
+state) and calls \code{weather::applyPreset(preset, state, 0)} once at the end,
+so preset sun dimming, cloud coverage/density multipliers, fog scale, water
+tint and wind scale survive into the written \code{State} instead of being
+overwritten by palette resets. The monthly wind speed is interpreted directly
+in realistic m/s: \code{state.windAmplitude} is clamped to $[0,30]$ before the
+preset's single \code{windScale} multiplication (the old $\times 2.5$
+inflation is gone), \code{snap.cloudCoverage} reports the final post-preset
+\code{state.lowCoverage}, computed Moon azimuth/elevation/orbit phase are
+written into \code{state.moon} with \code{autoOrbit=false}, and
+\code{snow.freezeTempC} is clamped below \code{meltTempC} after the preset is
+applied.
+
 Climate-aware aurora reuses the five existing GPU \code{AuroraType} patterns.
 Suitability combines profile propensity and geomagnetic latitude; deterministic
 seeded episodes choose base/max activity, probability and bounded duration;
@@ -380,7 +400,7 @@ when \code{moonlightPhaseIntensity} is disabled. Earthshine is excluded.
 the four scene directional slots in \code{UniformObject}; its direction is
 the physical direction, its colour is the derived linear lunar radiance and
 its parameters carry the shadow flag and softness. The solid and compact
-water-secondary shading loops, grass, leaf cards, tree impostors, water
+water-secondary shading loops, grass/SDF vegetation, leaf cards, tree impostors, water
 specular/volume/foam, clouds, atmospheric SDF, dust and the atmosphere lunar
 single-scatter term all consume it. Moon shadows reuse the existing
 LOD-locked SDF shadow march with a per-light softness override and are gated
@@ -582,9 +602,12 @@ $\sigma=\text{shape}\cdot\text{heightProfile}\cdot\text{windGain}\cdot
 \text{density}\cdot0.6$ with early transmittance termination, and returns
 premultiplied radiance plus opacity. Ambient sky mixing has a small night
 floor so dust stays readable at night; a sun forward-scattering lobe scales
-with day. Storm and Fog presets enable dust and lift a zero density; it is
-composited as post-process step 7.7, immediately before the atmosphere step,
-so fog and aerial perspective apply to it as well. The six appended
+with day. Weather presets only scale dust density (Storm 1.10, Fog 1.00,
+others $\le 1$) and never enable it; temperate Storm/Fog therefore keep the
+dust layer off, while dry climate palettes and DustStorm/Sandstorm events own
+the volume (explicit Dust-tab edits remain overrides). It is composited as
+post-process step 7.7, immediately before the atmosphere step, so fog and
+aerial perspective apply to it as well. The six appended
 \code{SkyUniform} dust fields and a host-integrated drift vector are packed
 alongside the atmosphere and atmospheric-SDF fields; disabling dust costs one
 uniform compare.
@@ -758,10 +781,11 @@ own pass because those fields are intentionally not weather-owned.
 Validation is split between CPU mirrors and headless GPU captures. The CPU
 suite \fpath{scripts/test_scene_lights.sh} runs 419 checks covering light
 ownership, isolation, duplication, attenuation, tree emitter/extra light,
-per-scene weather state, aurora/dust blends and sanitization, GPU packing,
-scene light presets, bundle serialization and malformed-input safety, plus
-the Moon physics, phase, Lambert curve, distance, refraction, compression,
-presets, sanitization and lerp tests. The climate document/library contract is
+per-scene weather state, aurora/dust blends and sanitization (including that
+temperate Storm/Fog presets leave dust disabled while scaling density), GPU
+packing, scene light presets, bundle serialization and malformed-input safety,
+plus the Moon physics, phase, Lambert curve, distance, refraction,
+compression, presets, sanitization and lerp tests. The climate document/library contract is
 guarded by \fpath{scripts/test_weather_documents.sh} (884 checks: 19 profiles,
 validation, canonical round-trip/content hash, atomic save, unknown fields and
 scene reference/portable export), and deterministic climate/astronomy/aurora

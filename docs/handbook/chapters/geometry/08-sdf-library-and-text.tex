@@ -191,7 +191,10 @@ bounding sphere, so \code{Octree::expand()} keeps an aligned finite map root
 \code{SphereDistanceFunction}, \code{CapsuleDistanceFunction},
 \code{TaperedCapsuleDistanceFunction} &
 Closed-form analytic solids. Sphere and capsule multiply local distance by the
-minimum model scale under non-uniform scaling. Tapered capsule caches inverse
+minimum model scale under non-uniform scaling. \code{SphereDistanceFunction::getSphere()}
+uses the largest model semi-axis plus $\max(\mathrm{bias},0)$, not the isotropic
+diagonal approximation, so anisotropic ellipsoids (elongated rocks) keep their
+tips through \code{Octree::shape()} pruning. Tapered capsule caches inverse
 rotation, axis and derived scale in the constructor; treat its public fields as
 read-only after construction. \\
 \code{CylinderDistanceFunction}, \code{TaperedCylinderDistanceFunction},
@@ -624,9 +627,10 @@ distance range plus tight outline half extents. Set 1 binding 11. \\
 \end{table}
 
 Enum values mirror the GLSL constants. \code{SdfPrimitiveType} has Sphere,
-Box, RoundedBox, Capsule, Cylinder, Cone, Torus, Plane, Flame, Smoke, Grass
-(11, retained unused so later ids stay stable), TextGlyph (12) and the retired
-id 10. \code{SdfOpType} has Union, Intersection, Subtraction, SmoothUnion,
+Box, RoundedBox, Capsule, Cylinder, Cone, Torus, Plane, Flame, Smoke,
+Grass (11, active wind-reactive SDF-repetition patch), TextGlyph (12),
+LeafCluster (13, wind-reactive tree-crown volume) and the retired id 10
+(rock). \code{SdfOpType} has Union, Intersection, Subtraction, SmoothUnion,
 SmoothIntersection, SmoothSubtraction and Interpolation.
 \code{SdfMaterialType} has Surface, Emissive, Volume and Transparent;
 \code{SdfDeformFlags} has Noise, Twist, Bend, Taper and Repeat bits.
@@ -635,8 +639,11 @@ rounded-box extents and corner radius; Y-aligned capsule radius and half
 height; cylinder radius and half height; cone base radius and height; torus
 major/minor radii; plane normal and offset; flame base radius, height, tip
 radius, spikiness and spike frequency; smoke maximum radius and seed; grass
-clump radius, blade height/width/count, curvature, wind lean/gain and tip
-width; and text glyph extrusion half depth in local em units.
+patch half extent XZ, max plant height, repetition cell size, cell coverage,
+max lean, lean gain, flower/small-plant probabilities; leaf-cluster crown
+radius XZ, crown half height, leaf cell size, density, max lean, lean gain,
+leaf size and shape id (0 ellipsoid, 1 cone); and text glyph extrusion half
+depth in local em units.
 
 The CPU \code{sdf_gpu::SdfScene} builder owns definitions, materials, glyph
 records, containers, instances, grid cells and the global index buffer, plus a
@@ -717,6 +724,95 @@ The GPU-facing SDF records for one scene instance are compact and fixed:
 eight bullet slots. Any layout change requires editing the CPU header, the
 GLSL twin and the \code{static_assert}s in the same change.
 \end{metricbox}
+
+\subsection{SDF-repetition vegetation}
+\label{sec:sdf-vegetation}
+
+The default grass and near-leaf representations render through the same generic
+SDF raymarcher. \code{Settings::GrassMode} selects \code{Sdf} (default),
+\code{Bladed} (legacy triangle tufts and Fibonacci impostors) or \code{None}
+(Minimal profile); \code{Settings::sdfVegetation} (\code{SdfVegetationSettings})
+carries \code{enabled}, \code{patchSize} (0.5--12\,m, default 8), \code{heightScale}
+(0.35--1), \code{density}, \code{windResponse}, \code{flowerProbability},
+\code{smallPlantProbability}, \code{maxPatches} (60{,}000 default), \code{sdfLeaves},
+\code{leafDensity} and \code{leafWindResponse}. Default and Maximum enable SDF
+grass/leaves; Minimal selects \code{None} and disables \code{sdfVegetation}.
+Headless selection uses \code{VULKAN\_GRASS\_MODE=sdf|bladed|none},
+\code{VULKAN\_GRASS=1} (legacy \code{Bladed}) and \code{VULKAN\_NO\_VEG}, which
+also clears \code{sdfVegetation.enabled}. The Settings widget's Renderer
+Settings panel exposes the Grass selector and an \textbf{SDF Vegetation} header
+with SDF Leaves, Patch Size, Grass Height, Coverage, Wind Response, Flowers,
+Small Plants, Leaf Density and Leaf Wind sliders.
+
+\paragraph{CPU scene builder.} \code{app::SdfVegetationSceneBuilder}
+(\fpath{src/app/controllers/SdfVegetationSceneBuilder.cpp}) is Vulkan-free.
+\code{buildGrassScene()} groups published \code{VegetationBucket} samples into
+\code{patchSize} grid cells, averages each cell's position/normal, rejects
+slopes below $n_y=0.25$, chooses one of five biome palettes from the dominant
+source material indices (meadow, default, forest floor, dry/rock, dune/sand)
+and emits one \code{SDF\_PRIM\_GRASS} instance per occupied cell (deterministic
+sampling when the cell count exceeds \code{maxPatches}). The definition keeps a
+$\sim$0.8\,m world plant cell regardless of patch footprint
+($\mathrm{extent}=0.55\,\mathrm{patchSize}$, grid cell
+$\approx 2\,\mathrm{extent}/\lceil 2\,\mathrm{extent}/0.8\rceil$, plant height
+$=0.7\,\mathrm{cell}\cdot\mathrm{heightScale}$), with occupancy
+$\mathrm{density}\cdot0.92$ and flower/plant probabilities. \code{buildLeafScene()}
+walks every \code{LayerFoliage} tree's \code{TreeHandler::generator.foliage}
+clusters and emits one \code{SDF\_PRIM\_LEAF\_CLUSTER} per cluster per tree
+transform: the cluster centre and normal are transformed, the instance is
+aligned with \code{eulerAlignYToNormal}, one shared definition/material is
+created per tree model, the leaf cell stays near 0.62\,m in world space
+(\code{cellLocal = 0.62 / avgPlaneWorld}), and crown radius/height expand the
+cluster footprint slightly to match card protrusion. Scene-authored
+\code{sceneConfiguration.leafCanopies} entries (\code{center}, \code{radii},
+optional \code{shape} ellipsoid/cone, \code{density}, \code{color}) are added
+the same way (used by the brick-text diorama's 90 crown volumes). Both builders
+pack instances into deterministic spatial containers (cell targets scaled from
+patch/leaf size, capped resolutions); \code{buildScene()} merges grass+leaves.
+\code{MyApp::syncSdfVegetationScene()} caches \code{sdfGrassScene_} and
+\code{sdfLeafScene_} behind FNV-1a input/settings signatures, rebuilds only
+when biome samples, tree layers, the scene document or SDF settings change,
+requires published raymarch samples for grass, and uploads the merged scene via
+\code{SdfRenderer::setVegetationScene()}. While SDF leaf clusters are active
+\code{MyApp::sdfLeavesActive_} skips the instanced leaf-card draw. The Lab
+saves/restores \code{grassMode}+\code{sdfVegetation} and forces both off;
+deterministic test-scene overrides do the same.
+
+\paragraph{GPU primitives and wind.} \code{shaders/includes/sdf/SdfVegetation.glsl}
+is included directly by \code{SdfRenderer.frag} after \code{Perlin.glsl} and
+\code{Weather/WindField.glsl}; it declares no bindings. \code{sdGrassPatch()}
+evaluates a finite patch cell by cell on a 4$\times$4-style repetition grid
+(one plant inscribed in each cell with a positive margin): deterministic hashes
+choose an empty slot, one of four meadow grass variants (lush tuft, tall reed,
+broad short grass, dry straw; 18--26 curved blades each), a radial five-petal
+flower on a tapered stem, or a five-leaf broad-leaf rosette. The returned field
+is $\min(\text{cellPlant},\text{cellBoundary})$, a conservative lower bound for
+the repeated field; outside the patch footprint it returns distance to the
+bounding rectangle plus margin. \code{sdLeafCluster()} leans the crown rigidly
+into the local wind (distance-preserving rotation, clamped to \code{params1.x}),
+caps the step inside the leaf cloud at $0.45\,\text{cell}$, and evaluates 3D
+repeated cells clipped to the local crown box; each occupied cell fills up to
+sixteen hash-oriented leaf ellipsoids (with time-driven flutter), dropping
+leaves whose centre lies outside the crown envelope. There is no solid inner
+core, so the silhouette is formed by leaves; beyond about 160 crown radii the
+smooth conservative crown envelope becomes the far-camera impostor.
+\code{SdfRenderer.frag} resolves the shared wind field once per vegetation
+instance through \code{sdfResolveVegetationWind()} into local XZ wind direction
+and clamped lean (\code{min(speed * gain, maxLean)}), cached in a four-slot
+per-ray cache for repeated march samples and resolved once for normal taps.
+Both primitives are opaque in every render mode (even when the generic SDF
+renderer runs in Volume mode for smoke/fire); grass shades with a deterministic
+variant/flower/plant palette plus a darker root to sunlit-tip gradient, leaves
+with per-cell variation and height shading, both modulated by the seasonal
+foliage tint. \code{SdfScene::localHalfExtents()} and
+\code{computeInstanceBounds()} give Grass a finite footprint with only
+$\max(0.01\,\text{scale},10^{-4})$ padding (no generic noise inflation that
+would overlap neighbouring grid cells) and LeafCluster lean-padded bounds
+covering \code{params1.x} radians. \code{SdfRenderer::setVegetationScene()},
+\code{clearVegetationScene()}, \code{vegetationInstanceCount()} and
+\code{hasVegetationContent()} own/query the merged scene; the atomic
+\code{vegetationMarching_} gate enables the SDF march independently of the
+optional fire/smoke master gate.
 
 \section{Font-to-SDF text}
 

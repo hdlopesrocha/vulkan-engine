@@ -376,9 +376,12 @@ scene (AMD Radeon 680M, RADV, debug build, warm flat cache).}
   median from 257.5 to 571.2\,ms. Wet snow at $0.8^\circ$C measures within
   noise of dry snow (567.4 versus 571.2\,ms median), so the added melt-crust
   wetness shading is not measurable against the snow-shell march.
-  \item Bladed grass adds 0.73\,ms mean and 1.26\,ms median in the overview;
-  the default Minimal preset leaves bladed grass off and the grass case enables
-  it on the snow-disabled scene. CPU update stays below 1\,ms in all cases.
+  \item Legacy bladed grass (\code{VULKAN\_GRASS=1}) adds 0.73\,ms mean and
+  1.26\,ms median in the overview; the Minimal preset disables grass/SDF
+  vegetation and this historical grass case enables the legacy bladed path on
+  the snow-disabled scene (the default SDF-repetition grass renders in the
+  SDF pass and is measured separately). CPU update stays below 1\,ms in all
+  cases.
   \item These are feature-cost measurements only. The foam, melt-crust,
   masonry-chip and clump behaviours were previously absent or inert, so there
   is no old-implementation speedup claim. The benchmark intentionally uses the

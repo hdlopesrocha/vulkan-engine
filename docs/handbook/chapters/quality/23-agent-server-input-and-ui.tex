@@ -384,7 +384,8 @@ Controller / file & Responsibility and invariant \\
 \code{ProceduralTextureLabGpu} (\fpath{app/ProceduralTextureLabGpu.*}) & Owns the fixed-size host-coherent composition/graph table at set 0 binding 46 (215{,}632 bytes). Revision-gated packing; uploads only changed header/entry blocks, the definition-graph block on first publish and changed 1760-byte entry graphs; records last hash/byte/upload counters for the Lab profile bar. No descriptor set or pipeline is rebuilt for material edits. \\
 \code{ProceduralTextureSettings} / Lab state & \fpath{src/geometry/procedural/lab/} owns the document model: composition entries, distribution/noise/style settings, mapping space, viewer settings, studio light, preview modes, left-to-right biome regions/intensity controls and preset v3 serialization (\code{PTLABP01}). Editing a material or graph never rebuilds the octree; shape/object transform edits use the normal in-place rebuild path. \\
 Sampling results (\fpath{src/app/controllers/RaymarchBuildResult.hpp}, \fpath{RaymarchSamplesResult.hpp}, \fpath{PendingRaymarchSamples.hpp}) & Header-only result/POD records for the two-stage table build and grass-sampling pipeline. Stage 1 publishes an immutable table revision; stage 2 samples against that revision without blocking terrain availability and merges/replaces buckets atomically. \\
-\code{VegetationSampler} (\fpath{app/VegetationSampler.*}) & Pure CPU grass sampler over the published raymarch table: produces immutable bucket payloads, evaluates the world-space deterministic clump field and skips tree/plant roots so vegetation never seeds itself from its own capsules. It owns no Vulkan state and can be used by headless validation. \\
+\code{VegetationSampler} (\fpath{app/VegetationSampler.*}) & Pure CPU grass sampler over the published raymarch table: produces immutable bucket payloads consumed by the default SDF-repetition grass builder (\code{SdfVegetationSceneBuilder}) and the legacy bladed path, evaluates the world-space deterministic clump field and skips tree/plant roots so vegetation never seeds itself from its own capsules. It owns no Vulkan state and can be used by headless validation. \\
+\code{SdfVegetationSceneBuilder} (\fpath{app/SdfVegetationSceneBuilder.*}) & Vulkan-free CPU builder turning biome buckets into \code{SDF\_PRIM\_GRASS} patches and tree/\code{leafCanopies} clusters into \code{SDF\_PRIM\_LEAF\_CLUSTER} volumes, merged and uploaded through \code{SdfRenderer::setVegetationScene()}. \\
 Brush controllers & \code{BrushUndoHistory} stores a compressed base snapshot per layer plus ordered brush events; undo restores the base and replays remaining events for exact non-invertible edits. \code{BrushMaterialSync} pushes brush secondary-SDF authoring state into the material table and re-uploads only the changed material. \code{BrushPreviewController} streams the selected brush (including a revision-cached compiled composite) into preview buffers, or publishes zero-radius bounds when the entry has \code{renderEnabled=false}. \code{BrushSdfFactory} centralises SDF primitive dispatch, SVG caching, effect application and conservative bounds. \\
 \code{SceneMaterialOverrides} (\fpath{app/SceneMaterialOverrides.*}) & Applies headless A/B overrides for pattern materials (\code{VULKAN_PATTERN_*}, \code{VULKAN_SECONDARY_SDF_OP}) and the blend test (\code{VULKAN_BLEND_TEST*}) directly to the material table, updating only affected material records. \\
 \bottomrule
@@ -479,6 +480,11 @@ the atmosphere, cloud and sky blocks and the optional
 \code{SurfaceMappingManager} diagnostics. It includes:
 
 \begin{itemize}
+  \item \textbf{Grass and SDF vegetation:} the Grass representation selector
+  (Bladed, None, SDF Repetition) bound to \code{Settings::grassMode}, and a
+  collapsible SDF Vegetation header with SDF Leaves, Patch Size (0.5--12 m),
+  Grass Height, Coverage, Wind Response, Flowers, Small Plants, Leaf Density and
+  Leaf Wind controls bound to \code{Settings::sdfVegetation}.
   \item \textbf{Surface Texture Mapping:} per-material requested SDF/spline
   indicators, mapping diagnostic shortcuts (debug views 80--94), collapsible
   shared SDF/spline parameter editors shown only when requested by the
@@ -499,8 +505,10 @@ preset buttons, \emph{Maximum} and \emph{Minimal}, that queue a
 applies the preset command and also sets the renderer-owned atmospheric-ray
 and wind masters; explicit headless gate overrides win over the preset.
 Minimal is the startup default and keeps only the primary octree Solid/Water
-march on the flat base SDF, while Maximum enables true displacement, live 3D
-procedural SDF CSG, every secondary technique, bladed grass and wind features.
+march on the flat base SDF with grass/SDF vegetation off, while Maximum enables
+true displacement, live 3D procedural SDF CSG, every secondary technique,
+SDF-repetition grass/leaves (\code{grassMode="sdf"}) and wind features
+(legacy bladed grass remains selectable).
 
 \code{WeatherWidget} is the single environment editor. Its window owns the
 tab bar (\code{WeatherTabs}) and the twelve shared component panels under

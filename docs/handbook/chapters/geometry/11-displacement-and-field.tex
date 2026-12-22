@@ -138,9 +138,16 @@ through the brush map. \code{displacementFrequency} multiplies the UV scale and
 participates in the height-field Lipschitz bound.
 
 The legacy mode is bit-compatible with the previous tessellation bump: when the
-new path is not configured and mapping plus global tessellation are enabled,
+new path is not configured and mapping plus the global displacement master and
+global tessellation are enabled,
 $h=(h_{\mathrm{tex}}-0.5)\cdot\mathrm{tessHeightScale}$ with bound
-$0.5|\mathrm{tessHeightScale}|$. The legacy Angular mode applies a pole fade:
+$0.5|\mathrm{tessHeightScale}|$. Both \code{rmDisplacementParams()} and
+\code{rmDisplacementActive()} require \code{ubo.displacementEnabled} for the
+legacy arm (and \code{MyApp} matches that predicate for the legacy
+\code{maxMaterialDisplacementBound} contribution), so disabling displacement
+suppresses legacy height offsets even with the legacy tessellation toggle still
+set; this fixed the non-displacing natural rock outcrops in the procedural\_biomes
+cinematic. The legacy Angular mode applies a pole fade:
 given the displacement vector $a=p-\mathrm{mappingOrigin}$ and radius $r=|a|$,
 the offset is multiplied by
 \begin{equation}

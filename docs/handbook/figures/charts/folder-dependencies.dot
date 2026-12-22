@@ -14,13 +14,13 @@ digraph G {
   "app" [fillcolor="#eef2f7", color="#18202e"];
   "tests" [fillcolor="#eef2f7", color="#a07020"];
   "app" -> "commands" [penwidth="2.09", label="140"];
-  "app" -> "core" [penwidth="1.99", label="89"];
+  "app" -> "core" [penwidth="2.00", label="92"];
   "app" -> "events" [penwidth="2.04", label="112"];
-  "app" -> "geometry" [penwidth="1.99", label="89"];
+  "app" -> "geometry" [penwidth="1.99", label="90"];
   "app" -> "render" [penwidth="1.97", label="82"];
   "app" -> "server" [penwidth="1.56", label="12"];
   "app" -> "ui" [penwidth="1.91", label="61"];
-  "app" -> "world" [penwidth="2.02", label="102"];
+  "app" -> "world" [penwidth="2.03", label="107"];
   "commands" -> "core" [penwidth="1.98", label="86"];
   "commands" -> "geometry" [penwidth="1.24", label="2"];
   "commands" -> "world" [penwidth="1.51", label="9"];

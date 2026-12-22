@@ -25,11 +25,11 @@ Water & \code{water/WaterRenderer}, \code{DropletRenderer} & Per-layer water par
 Sky & \code{sky/SkyRenderer} & Procedural sky, clouds, atmosphere, stars, Moon, selectable aurora, 2048x1024 equirect probe, IFS aurora compute chain. & sky probe/aurora on sky queue; on-screen sky in solid scope \\
 Post & \code{post/PostProcessRenderer} & Single fullscreen composite, video blend decoding, depth-tested overlays, atmospheric SDF, emitter halo, ground dust, atmosphere. & main command buffer \\
 Scene views & \code{sceneview/SceneViewRenderer} & Per-pane private octree renderer, shared immutable table, per-view UBO/descriptors, private targets and sky composite. & graphics queue; waits sky \\
-Vegetation & \code{vegetation/VegetationRenderer}, \code{ImpostorCapture} & Bladed grass instances, impostor capture, wind field owner, offscreen colour/depth targets. & vegetation queue \\
+Vegetation & \code{vegetation/VegetationRenderer}, \code{ImpostorCapture} & Legacy/selectable bladed grass instances, impostor capture, wind field owner, offscreen colour/depth targets (default SDF grass/leaves render in the SDF pass). & vegetation queue \\
 Foliage & \code{foliage/FoliageRenderer} & Shared leaf-card templates and instanced card draw inside the solid scope. & solid command buffer \\
 Tree & \code{tree/TreeImpostorRenderer} & Instanced atlas billboards with hand-off distance and wind. & solid command buffer \\
 Video & \code{video/VideoRenderer} & Analytic displaced video shapes into private colour/depth targets; skipped when no shape is active. & main command buffer \\
-SDF & \code{sdf/SdfRenderer} & Generic GPU-driven SDF surface/volume/emissive/transparent renderer; fire, smoke and text consumers. & sdf queue \\
+SDF & \code{sdf/SdfRenderer} & Generic GPU-driven SDF surface/volume/emissive/transparent renderer; fire, smoke, text and SDF-repetition vegetation consumers. & sdf queue \\
 Brush & \code{brush/BrushSdfRenderer} & SDF brush preview into offscreen colour/front-depth targets; parameters shared with solid shader. & brush queue \\
 Debug & \code{debug/DebugCubeRenderer}, \code{DebugSDFRenderer} & Wireframe bounding boxes, SDF sign cubes and octree-explorer overlay. & bbox queue / SDF queue / solid overlay \\
 Wind & \code{wind/WindRenderer}, \code{WindRaymarchRenderer} & GPU particle trails and depth-clipped wind-speed isosurface overlay. & simulation / prep in preRenderPass; draw after composite \\
@@ -278,10 +278,12 @@ after the preview captures its transform so a pending stroke is present in the
 same frame's raymarch table rebuild.
 
 \paragraph{Vegetation.}
-\code{VegetationRenderer} draws bladed grass tufts into its own colour and
-depth targets at the optional vegetation render scale, decoupled from the
-solid pass; occlusion against solid geometry is resolved by the composite's
-depth test. \code{beginVegPass(wantDraw, hasContent)} is the single decision
+\code{VegetationRenderer} draws legacy/selectable bladed grass tufts into its
+own colour and depth targets at the optional vegetation render scale, decoupled
+from the solid pass; the default SDF-repetition grass, flowers and leaf clusters
+render through the generic SDF pass instead (merging into its fire/smoke/text
+scene and gating its own march when vegetation containers exist). Occlusion
+against solid geometry is resolved by the composite's depth test. \code{beginVegPass(wantDraw, hasContent)} is the single decision
 point on the main thread. When it runs with blades, a depth prepass writes
 vegetation depth and a colour+depth pass loads that depth and draws blades
 and/or captured impostors; impostor-only frames use one colour+depth clear
@@ -297,7 +299,8 @@ Fibonacci impostor capture.
 \paragraph{SDF and bounding boxes.}
 The SDF task shares one command buffer for the debug SDF-cube pass
 (\code{DebugSDFRenderer}) and the generic GPU-driven \code{SdfRenderer}
-(surface/volume/emissive/transparent modes, fire, smoke and font-to-SDF text).
+(surface/volume/emissive/transparent modes, fire, smoke, font-to-SDF text and
+wind-reactive SDF-repetition vegetation merged by the host).
 Both render into private offscreen colour/depth targets and transition them
 back for the composite. The task waits on \code{tlCull@v} for the debug-cube
 cull outputs and on \code{tlSolid@v} for the solid depth it preloads as its

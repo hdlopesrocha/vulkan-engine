@@ -69,7 +69,8 @@ ADR-14 & \statusCurrent & Every scene owns its light collection, weather system 
 ADR-15 & \statusCurrent & Per-scene light collections support directional and point lights; Moon physical direction/Moonlight is separated from artistic Moon Illusion disc/halo magnification. & \fpath{src/world/lighting/}, \fpath{weather/Moon*}, \fpath{src/world/scenes/SceneLightPresets}. \\
 ADR-16 & \statusCurrent & The sky renders through a view-independent equirectangular probe cached by input signature; stars/Milky Way/Moon share the physical view direction. & \fpath{src/render/passes/sky/}, \fpath{src/app/MyApp.hpp}. \\
 ADR-17 & \statusCurrent & Water layers are octree roots shaded in the shared raymarch body; compact secondary water hits and explicit lobes replace a raster water pass. & \fpath{shaders/includes/octree/RaymarchShadeBody.glsl}, \fpath{src/render/passes/water/}. \\
-ADR-18 & \statusCurrent & Live grass placement is the CPU \code{VegetationSampler} over the published raymarch table; the GPU placement compute shader is retained as a reference path, not dispatched. & \fpath{src/app/controllers/VegetationSampler}, \fpath{shaders/computation/vegetation/VegetationPlacement.comp}. \\
+ADR-18 & \statusCurrent & Live grass placement is the CPU \code{VegetationSampler} over the published raymarch table (feeding both default SDF-repetition grass patches and legacy bladed tufts); the GPU placement compute shader is retained as a reference path, not dispatched. & \fpath{src/app/controllers/VegetationSampler}, \fpath{src/app/controllers/SdfVegetationSceneBuilder}, \fpath{shaders/computation/vegetation/VegetationPlacement.comp}. \\
+ADR-22 & \statusCurrent & Default \code{GrassMode::Sdf}: wind-reactive \code{SDF\_PRIM\_GRASS} patches (four meadow variants, radial flower, broad-leaf plant) and \code{SDF\_PRIM\_LEAF\_CLUSTER} tree crowns render in the generic SDF pass with a per-ray wind cache; legacy bladed tufts and leaf cards remain selectable (\code{Bladed}, \code{sdfLeaves=false}). & \fpath{shaders/includes/sdf/SdfVegetation.glsl}, \fpath{src/app/controllers/SdfVegetationSceneBuilder}, \fpath{src/render/passes/sdf/SdfRenderer}, \fpath{src/core/settings/SdfVegetationSettings.hpp}. \\
 ADR-19 & \statusCurrent & Trees use a shared local-space leaf-card template per model plus a 12$\times$4 impostor atlas per family/generation for near/far hand-off; card bytes scale with models, not trees. & \fpath{src/world/trees/TreeImpostor}, \fpath{src/render/passes/foliage/}, \fpath{src/world/layers/LayerImpostor}. \\
 ADR-20 & \statusCurrent & Forest ownership splits app-global trees (Main) from scene-local forests (Lisbon/Madeira/Open World/Dynamic Materials on their own heightmaps), bounded by a node cap, a 32\,m placement lattice, realistic metre tree heights/height-scaled leaves and a RAM guard with a 15{,}000 measured ceiling. & \fpath{src/world/scenes/GlobalTrees}, \fpath{src/world/scenes/BiomeForestBuilder}, \fpath{src/world/scenes/OpenWorldTerrainConfig}, \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex}. \\
 ADR-21 & \statusCurrent & GPU Surface Nets places cell vertices at the conserved mass point; QEF/mass-point solving remains in the CPU/export path. & \fpath{shaders/includes/octree/SdfCell.glsl}, \fpath{shaders/computation/octree/OctreeTriangles.comp}. \\
@@ -429,6 +430,27 @@ rebuilds remain identical to full builds; no GPU chunk geometry is required.
 \textbf{Evidence:} \fpath{app/VegetationSampler.*},
 \fpath{src/world/vegetation/VegetationClump.hpp}, \fpath{src/render/passes/vegetation/README.md},
 \fpath{shaders/computation/vegetation/README.md}.
+
+\paragraph{ADR-22 --- SDF-repetition vegetation is the default grass/leaf representation (\statusCurrent).}
+\textbf{Context:} bladed triangle grass and instanced leaf cards were CPU/GPU
+placement- and card-bound in dense scenes, and diorama-scale wind exposed
+absolute sway scaling. \textbf{Decision:} \code{Settings::GrassMode::Sdf}
+(default and Maximum) builds wind-reactive \code{SDF\_PRIM\_GRASS} patches
+(grass variants, flowers, small plants) from the shared biome sample buckets and
+\code{SDF\_PRIM\_LEAF\_CLUSTER} crowns from tree foliage clusters/authored
+\code{leafCanopies}, merged into the generic SDF raymarcher with a per-ray wind
+cache and opaque vegetation shading; legacy bladed grass remains selectable
+(\code{Bladed}, \code{VULKAN\_GRASS=1}) and leaf cards remain the
+\code{sdfLeaves=false} fallback. \textbf{Consequences:} grass/leaves share the
+SDF pass and its march budget; Minimal selects \code{None} with SDF vegetation
+off; leaf cards are skipped while SDF leaves are active; the shared wind field
+starts with ambient fBm only (no default tornado) and bladed sway scales with
+\code{billboardScale/10}. \textbf{Evidence:}
+\fpath{src/core/settings/SdfVegetationSettings.hpp},
+\fpath{src/app/controllers/SdfVegetationSceneBuilder.*},
+\fpath{shaders/includes/sdf/SdfVegetation.glsl},
+\fpath{src/render/passes/sdf/README.md},
+\fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex}.
 
 \paragraph{ADR-19 --- Shared leaf-card template and three-level impostor hand-off (\statusCurrent).}
 \textbf{Context:} per-tree world-space leaf-card streams made memory and
@@ -809,7 +831,7 @@ R-04 & \statusRetired & Legacy composite water blur inputs (\code{WaterSettings:
 R-05 & \statusRetired & Legacy vertex-refinement dispatch (\code{OctreeVirtualRefine.comp}) writing refined positions; \code{VULKAN_VIRTUAL_REFINE} and \code{VULKAN_REFINE_*}. & The shader is a no-op that writes zeros so \code{OctreeTriangles.comp} falls through to the Surface-Nets mass point; controls are parsed but have no positional effect. Remove dispatch/buffer/shader together when the service is next touched. \fpath{shaders/computation/octree/OctreeVirtualRefine.comp}, the archived legacy-refinement note (removed). \\
 R-06 & \statusRetired & Old pipeline audit proposals: per-worker \code{VkPipelineCache} merging, blanket conversion of static state to dynamic state, GPL/binary as default creation paths, global compile mutex as the primary throttle. & Per-worker cache merging would duplicate large blobs without measured benefit; dynamic-state conversion needs \code{vkCmdSet*} in every pass and was not justified without measurement; GPL measured slower on RADV and binaries have unavailable device entry points; compile credit is now a configurable semaphore in the registry. \fpath{docs/handbook/chapters/runtime/06-pipeline-management.tex}, \fpath{src/render/gpu/pipeline/}. \\
 R-07 & \statusRetired & Pre-studio material generator/table counts and the older five-view displacement telemetry description in historical reports. & Superseded by the 215{,}776-byte binding-46 table with 113 authored graph definitions plus 8 live entry graphs, and by 13 march-local telemetry views (the dedicated \code{OctreeRaymarchTelemetry.frag}); old standalone reports and stale counts are not current documentation. \fpath{docs/specs/procedural_sdf_studio.md}, \fpath{shaders/renderer/octree/README.md}. \\
-R-08 & \statusRetired & Legacy grass billboard quads and SDF-raymarched grass representation. & Replaced by bladed triangle tufts plus Fibonacci-captured impostors (the only live grass path) or grass disabled; Minimal selects off, Maximum restores bladed grass. \fpath{src/core/settings/Settings.hpp}, \fpath{src/render/passes/vegetation/README.md}. \\
+R-08 & \statusRetired & Legacy billboard grass quads and the old clump-based SDF grass primitive/octree representation. & Superseded first by bladed triangle tufts plus Fibonacci-captured impostors; the current default is the separate SDF-repetition vegetation pipeline (\code{SDF\_PRIM\_GRASS}/\code{SDF\_PRIM\_LEAF\_CLUSTER} in the generic SDF renderer, see ADR-22), with legacy bladed grass selectable (\code{GrassMode::Bladed}) and Minimal selecting grass/vegetation off. \fpath{src/core/settings/Settings.hpp}, \fpath{shaders/includes/sdf/SdfVegetation.glsl}, \fpath{src/render/passes/vegetation/README.md}. \\
 R-09 & \statusRetired & Hardware ray tracing acceleration structures, ray-query pipelines and RT renderer paths. & No acceleration structures, ray queries or RT pipelines exist in the renderer; terrain/water visibility and shadows are SDF ray marching. Debug names mentioning CSM/RT are retained legacy labels for stable IDs, not hardware-RT features. \fpath{src/render/gpu/core/VulkanApp.cpp} comment, \fpath{src/render/gpu/includes/debug/DebugMode.hpp}. \\
 R-10 & \statusRetired & Standalone baked-texture \code{TextureMixerWidget} editor and the old two-SDF interpolation window. & Baked texture mixing was replaced by \code{MaterialMixLibrary}/\code{TextureMaterialMixer} edited through \fpath{src/ui/widgets/mixer/}; compositional SDF editing moved to \code{CompositeBrushWidget} and the recursive composite brush model. \fpath{src/ui/widgets/README.md}. \\
 R-11 & \statusRetired & Default Morton-ordered dense payloads and unconditional wavelet/Lorenzo predecoding. & Timestamp A/B measured Morton $0.26$ vs linear $0.19$\,ns/eval at equal table size (kept opt-in/off), while wavelet direct $42.13$ and Lorenzo $115.10$\,ns/eval justify automatic predecoding to $0.19$\,ns/eval for those encodings; cheap Fourier/LowRank/BlockFloat/AdaptiveQuant keep their smaller direct payloads through the cost selector. \\

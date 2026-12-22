@@ -7,12 +7,16 @@ Vegetation is driven by the same hierarchical material mix that paints the
 terrain. A material group id owns authored vegetation rules; the CPU
 \code{VegetationDistribution} turns a blended material sample into grass,
 bush, ground-cover and tree densities, a tint and a forest configuration;
-placement turns those densities into blade tufts and procedural tree
-instances. Three representations cover the distance range: instanced bladed
-grass and its Fibonacci-view impostor quads, branch SDF capsules for near
-trees, shared instanced leaf cards for near foliage, and a twelve-by-four-view
-baked impostor atlas for far trees. Desert plants reuse the same whole-plant
-capsule stamp, card template and impostor atlas pipeline.
+placement turns those densities into SDF-repetition grass patches, procedural
+tree instances and whole-plant capsule stamps. The default representations are wind-reactive
+\code{SDF\_PRIM\_GRASS} patches (grass, flowers, small plants) and
+\code{SDF\_PRIM\_LEAF\_CLUSTER} tree crowns rendered by the generic SDF
+raymarcher, plus branch SDF capsules for near trunks and a twelve-by-four-view
+baked impostor atlas for far trees. The legacy/selectable \code{Bladed} grass
+mode renders triangle tufts with Fibonacci-view impostor quads; when
+\code{sdfLeaves=false} instanced leaf cards render tree foliage instead of SDF
+clusters. Desert plants reuse the same whole-plant capsule stamp, card/SDF
+cluster path and impostor atlas pipeline.
 
 \section{Material-driven vegetation rules}
 
@@ -115,14 +119,154 @@ GPU terrain density, CPU grass sampling and forest placement cannot drift
 apart.
 \end{invariantbox}
 
-\section{Bladed grass pipeline}
+\section{SDF-repetition vegetation pipeline (default)}
+\label{sec:sdf-repetition-vegetation}
+
+\subsection{Settings and representation selection}
+
+\code{Settings::GrassMode} selects \code{Sdf} (the class default and the
+default/Maximum shipped profiles), \code{Bladed} (legacy triangle tufts) or
+\code{None} (Minimal profile and clean-test overrides). \code{Sdf} grass is
+active when \code{grassMode == Sdf} and \code{Settings::sdfVegetation.enabled};
+leaves are active whenever \code{sdfVegetation.enabled \&\& sdfLeaves}. The
+\code{SdfVegetationSettings} block carries \code{patchSize} (0.5--12\,m,
+default 8), \code{heightScale} (0.35--1), \code{density} (0--1),
+\code{windResponse} (0--1.5), \code{flowerProbability} and
+\code{smallPlantProbability} (0--0.5, defaults 0.12/0.10), \code{maxPatches}
+(default 60000, 0 = unlimited), \code{sdfLeaves}, \code{leafDensity} (0--1) and
+\code{leafWindResponse} (0--1.5). The shipped \code{default.vksettings} and
+\code{maximum.vksettings} select \code{grassMode="sdf"} with SDF vegetation and
+leaves enabled; Maximum clears the legacy bladed gate \code{vegetationEnabled}.
+Minimal selects \code{grassMode="none"}, \code{vegetationEnabled=false} and
+\code{sdfVegetation.enabled=false}. Headless selection:
+\code{VULKAN\_GRASS\_MODE=sdf|bladed|none}, \code{VULKAN\_GRASS=1} keeps the
+legacy \code{Bladed} path, and \code{VULKAN\_NO\_VEG} disables grass and sets
+\code{sdfVegetation.enabled=false}. Lab activation saves/restores
+\code{grassMode}+\code{sdfVegetation} and forces both off;
+\code{VULKAN\_DISPLACEMENT\_TEST}, \code{VULKAN\_VISIBILITY\_TEST},
+\code{VULKAN\_PATTERN\_TEST}, \code{VULKAN\_BLEND\_TEST} and
+\code{VULKAN\_TEST\_SCENE\_CLEAN} do the same.
+
+\subsection{CPU scene building and change detection}
+
+\code{app::SdfVegetationSceneBuilder}
+(\fpath{src/app/controllers/SdfVegetationSceneBuilder.cpp}) is pure CPU/GLM.
+Its three entry points are \code{buildGrassScene()}, \code{buildLeafScene()} and
+\code{buildScene()} (merge). Grass: the published biome
+\code{VegetationBucket} samples are grouped by \code{patchSize} grid cell; each
+occupied cell averages position/normal, is rejected when $n_y<0.25$, sinks
+0.02\,m along the normal and picks one of five biome palettes from the dominant
+source-material indices (meadow/lush, default, forest floor, dry/rock, dune/sand).
+When more cells exist than \code{maxPatches}, deterministic strided sampling
+keeps \code{maxPatches} cells. One shared definition keeps a $\sim$0.8\,m world
+plant cell independent of patch size: patch half extent $0.55\,\text{patchSize}$,
+grid $N=\lceil 2\,\text{extent}/0.8\rceil$, cell $=2\,\text{extent}/N$, plant
+height $=0.7\,\text{cell}\cdot\text{heightScale}$, occupancy
+$\text{density}\cdot0.92$, max lean $\min(0.30\,\text{windResponse},0.32)$ and
+lean gain $0.025\,\text{windResponse}$. One \code{SDF\_PRIM\_GRASS} instance
+per cell is packed into deterministic spatial containers (region
+$\text{clamp}(20\,\text{patchSize},24,128)$\,m, cell target
+$\max(1.4\,\text{patchSize},1.5)$\,m, resolution capped at $20^3$/4096 cells).
+
+Leaf clusters: for every scene layer with a \code{LayerFoliage} asset and
+\code{TreeHandler} foliage enabled, \code{buildLeafScene()} computes the average
+cluster plane/thickness ratio and average model scale to keep leaf cells near
+a constant $\sim$0.62\,m world size across young/mature/old trees. One shared
+definition/material is added per tree model (colour mixes the tree foliage
+primary/secondary colours and the layer tint; density is
+$\text{leafDensity}\cdot(0.85+0.15\,\text{foliage.density})$). Every
+\code{tree::FoliageCluster} of every tree transform becomes one
+\code{SDF\_PRIM\_LEAF\_CLUSTER} instance: centre and normal are transformed,
+rotation aligns the local $+Y$ to the cluster normal, radius is
+$1.15\cdot$ average plane half-extent, height is $1.25\times$ thickness and
+\code{heightScale} restores the ratio. Scene-authored
+\code{sceneConfiguration.leafCanopies} entries (each with \code{center},
+\code{radii}, optional \code{shape}, \code{density} and \code{color}; used by
+the brick-text diorama's 90 crown volumes) are converted the same way with
+\code{shape="cone"} selecting the conical envelope.
+Layer clusters use spatial containers at 64\,m regions; each pending instance's
+container target cell is derived from its world radius.
+
+\code{MyApp::syncSdfVegetationScene()} runs every update after
+\code{refreshTreeFoliageAssets()}. It hashes the SDF settings/grass mode, the
+published raymarch sample pointer/version and each layer's foliage asset
+revision/transforms into FNV-1a signatures; unchanged inputs are a no-op. Grass
+readiness (\code{sdfGrassSceneReady()}) requires a raymarch table version and
+\code{raymarchSamplesPublished_} with no pending/future sampling job. When a
+scene clears or settings change, the builder regenerates the affected scene;
+inactive grass/leaf scenes are cleared. The merged scene is uploaded through
+\code{SdfRenderer::setVegetationScene()}; \code{sdfLeavesActive_} becomes true
+when SDF leaf clusters exist, and \code{MyApp} then skips the instanced leaf-card
+draw. Scene reset and tab switches clear both cached scenes and call
+\code{SdfRenderer::clearVegetationScene()}. The log line
+\code{[sdf-veg] scene: grassPatches=... leafClusters=... containers=... build=... ms}
+reports build size/time.
+
+\subsection{GPU primitives, bounds and shading}
+
+\code{shaders/includes/sdf/SdfVegetation.glsl} is included directly by
+\code{SdfRenderer.frag} after \code{Perlin.glsl} and
+\code{Weather/WindField.glsl}; it has no bindings. The primitive ids are stable:
+\code{SDF\_PRIM\_GRASS = 11} (active again after retirement) and
+\code{SDF\_PRIM\_LEAF\_CLUSTER = 13}; both bypass \code{sdfPrimitive()} and are
+dispatched from \code{sdfEvalInstance()}. Parameter packing matches
+\code{SdfDefinition.hpp}: Grass \code{p0=(halfExtentXZ,maxHeight,cell,coverage)},
+\code{p1=(maxLean,leanGain,flowerProbability,smallPlantProbability)};
+LeafCluster \code{p0=(radiusXZ,halfHeight,cell,density)},
+\code{p1=(maxLean,leanGain,leafSize,shapeId)}.
+
+Grass (\code{sdGrassPatch()}) repeats a finite cell grid and evaluates only the
+current cell, returning $\min(\text{plantInCell},\text{cellBoundary}+\text{margin})$,
+a conservative lower bound because every plant is inscribed in its cell and the
+positive margin keeps cell walls out of the zero set. Each cell hashes to an
+empty slot, one of four meadow grass variants (lush tuft, tall reed, broad
+short grass, dry straw; 18--26 two-segment curved blades built from tapered
+round-cone segments), a radial five-petal flower on a tapered stem, or a
+five-leaf broad-leaf rosette. A cheap vertical round-cone envelope skips full
+blade/petal evaluation when the sample is far from the plant. Outside the patch
+footprint the distance to the bounding rectangle plus margin is returned.
+
+Leaf clusters (\code{sdLeafCluster()}) apply a rigid distance-preserving wind
+lean to the crown frame, then evaluate a smooth crown envelope (ellipsoid or
+conical round cone). Beyond roughly 160 crown radii (\code{camScale}) the
+envelope itself is returned as the far-camera impostor. Otherwise the local
+crown box is divided into 3D cells; cells whose centre lies outside the envelope
+are skipped, occupied cells (hash $\le$ density) fill up to sixteen
+hash-oriented leaf ellipsoids across the cell (individual leaves outside the
+crown envelope are dropped), with time-driven flutter scaled by
+\code{leafWindResponse}. There is no solid inner core: the silhouette is formed
+by leaves and gaps remain open. Outside the leaf cloud the envelope offset by
+$0.36\,\text{cell}$ is a conservative bound, and steps inside the cloud are
+capped at $0.45\,\text{cell}$ so sphere tracing visits enough cells.
+
+\code{SdfRenderer.frag} resolves the shared wind field once per vegetation
+instance through \code{sdfResolveVegetationWind()}: \code{windSVF(inst.position,
+time)} gives a world velocity; its XZ direction is rotated into local space with
+the inverse instance matrix and the lean angle is
+$\min(\text{speed}\cdot\text{gain},\text{maxLean})$. The result is cached in a
+four-slot per-ray cache keyed by instance index (so many march samples of the
+same patch reuse it) and resolved once for all four normal taps. Grass and leaf
+hits are opaque in every render mode, including Volume mode used for smoke/fire.
+Grass uses \code{sdfVegGrassColor()} (deterministic variant/flower/plant colour
+with seasonal foliage tint) multiplied by a dark-root to sunlit-tip gradient;
+leaves use \code{sdfVegLeafColor()} (per-cell variation and height shading) with
+the same seasonal tint. \code{SdfScene.cpp} gives Grass finite footprint bounds
+with minimal padding and LeafCluster lean-padded bounds covering the rotated
+crown, keeping container grids tight. \code{SdfRenderer} merges the vegetation
+scene between lava/smoke and text, and its atomic \code{vegetationMarching_}
+gate lets vegetation enable the SDF march independently of the optional
+fire/smoke raymarch master.
+
+\section{Legacy/selectable bladed grass pipeline}
 
 \subsection{Live CPU sampling and placement buckets}
 
-The live bladed-grass path is \code{app::VegetationSampler::buildVegetationSamples()},
-a pure CPU pass over the published octree raymarch table. It produces a new
-immutable bucket set and statistics for the host without touching Vulkan or
-application state. Samples are partitioned into immutable 512 m spatial
+The shared placement sampler \code{app::VegetationSampler::buildVegetationSamples()}
+is a pure CPU pass over the published octree raymarch table; it feeds both the
+default SDF grass patches (source-material palettes and spatial patching in
+\code{SdfVegetationSceneBuilder}) and, for \code{GrassMode::Bladed}, the legacy
+blade placement described in this section. It produces a new immutable bucket
+set and statistics for the host without touching Vulkan or application state. Samples are partitioned into immutable 512 m spatial
 buckets keyed by integer chunk coordinates and the node id (the current sampler
 has no fixed seven-bucket partition; the 512 m bucket coordinate is the
 content-addressed unit); a scoped dirty
@@ -203,10 +347,14 @@ The vegetation pass is a depth prepass followed by a colour pass:
 \code{drawColor()} tests \code{LESS_OR_EQUAL} against that depth and does not
 write depth. Wind sway and skew use the shared vector fBm field at set 0
 binding 27 (\code{WindField.glsl}); the vertex shader leans and twists each
-blade along the local wind with gust modulation, and \code{NormalTilt.glsl}
-tilts the blade onto the terrain normal. Instance records carry the terrain
-material as a flat integer, and generated chunks carry a baked height scale
-auxiliary buffer. Far tufts beyond \code{impostorDistance} are replaced by
+blade along the local wind with gust modulation, scales absolute wind sway/drag
+by \code{clamp(billboardScale/10, 0.05, 2.0)} (the field is authored for 10\,m
+reference tufts, so sub-metre diorama tufts stay proportional), and
+\code{NormalTilt.glsl} tilts the blade onto the terrain normal. All tornado
+slots start inactive in \code{VegetationRenderer::init()} (ambient fBm wind
+only; funnels are opt-in from the Wind widget). Instance records carry the
+terrain material as a flat integer, and generated chunks carry a baked height
+scale auxiliary buffer. Far tufts beyond \code{impostorDistance} are replaced by
 camera-facing impostor quads rendered through the impostor vertex/fragment
 twins and depth prepass; those quads sample the captured albedo, normal and
 depth arrays and reconstruct the captured surface depth.
@@ -241,10 +389,13 @@ eucalyptus and pine age series used by the biome forest. Crown shapes include
 ellipsoid, sphere, cylinder, cone, inverted cone, teardrop, umbrella, fan and
 box; taper modes include exponential, linear, inverse power, sigmoid, discrete
 branch order, pipe model and Da Vinci pipe model. Foliage clusters are
-generated on outer branches by a deterministic weighted sampler and drive
-leaf cards and impostor captions; they are not stamped as SDF leaf volumes.
-The old \code{FoliageDistanceFunction} SDF foliage primitive was removed as
-dead code, and \code{TreeHandler::applyToOctree()} emits branches only.
+generated on outer branches by a deterministic weighted sampler and drive the
+default SDF leaf clusters, the alternative leaf cards and impostor captions;
+they are not stamped into the tree octree as leaf volumes.
+\code{TreeHandler::applyToOctree()} emits branches only, and the old
+\code{FoliageDistanceFunction} tree-octree primitive was removed as dead code
+(the current default \code{SDF\_PRIM\_LEAF\_CLUSTER} scene is a runtime
+representation built from the clusters by \code{SdfVegetationSceneBuilder}).
 
 The species-driven framework keeps the same topology/geometry pipeline while
 separating generation inputs. \fpath{src/world/trees/species/} provides immutable
@@ -457,7 +608,9 @@ Bake quality tier & Pitch rows 1 (22 degrees) and 3 (90 degrees) bake at full 25
 transforms once per scene publish into two storage buffers; \code{draw()}
 composes them in the vertex shader and records one indexed instanced draw per
 shared set inside the active solid colour/depth scope after terrain and tree
-impostors. Cards are two-sided (\code{VK_CULL_MODE_NONE}) with depth test and
+impostors. When the default SDF leaf clusters are active
+(\code{MyApp::sdfLeavesActive_}), the leaf-card draw is skipped; setting
+\code{sdfVegetation.sdfLeaves=false} restores the card path below. Cards are two-sided (\code{VK_CULL_MODE_NONE}) with depth test and
 depth write, alpha cutout and no blending. Alpha-to-coverage is intentionally
 not enabled because the solid target is single-sample; the fragment shader
 emits alpha 1 and discards below the cutoff. The vertex stage applies a
@@ -516,8 +669,9 @@ atlas is sampled with explicit LOD 0 because averaging opposite-facing leaf
 normals across cells would cancel the canopy normal.
 
 Near and far representations share the same tree model, world transform and
-leaf art. The SDF tree and leaf cards own the near range; the billboard owns
-the far range. \code{MyApp} computes the per-frame hidden-root bitmask (a
+leaf art. The SDF tree and near leaf representation (default SDF leaf clusters,
+or leaf cards when \code{sdfLeaves=false}) own the near range; the billboard
+owns the far range. \code{MyApp} computes the per-frame hidden-root bitmask (a
 32-bit push constant in the raymarch renderer) and the matching billboard/card
 hand-off in the same frame, so no frame can show both a stale SDF root and no
 billboard. A layer with Render on and Impostor off keeps the real SDF at all
@@ -581,7 +735,8 @@ golden-angle spike, and the sunflower places flower clusters on a
 Fibonacci/Vogel disc and stem leaves on a spiral. \code{plantbiome::generatePlant()}
 returns a species-neutral \code{tree::TreeHandler} built from standalone
 capsules with two-node branches, so \code{TreeGeometry}, whole-plant union
-stamping, \code{FoliageSystem} card templates and \code{treeimpostor::bakeAtlas}
+stamping, \code{FoliageSystem} card templates (or SDF leaf-cluster conversion through the
+same \code{FoliageCluster} records) and \code{treeimpostor::bakeAtlas}
 operate unchanged. The near plant SDF uses the green \code{Abstract_Organic_004}
 material (index 82) and a 0.35 m minimum mesh size; models are normalised to
 the origin/+Y and scaled to world metres from their catalogue height.
@@ -620,22 +775,28 @@ atlas cell families and \code{FoliageSystem}; \fpath{src/world/plants/} owns the
 Fibonacci plant catalogue and generator; \fpath{src/world/scenes/} owns
 \code{GlobalTrees}, \code{PlantCache}, \code{BiomeForestBuilder} and forest
 placement; \fpath{src/core/io/} owns \code{TreeImpostor}, \code{LayerImpostor} and
-\code{GrassPlacement}; \fpath{src/app/} owns the live \code{VegetationSampler};
-\fpath{src/render/passes/vegetation/}, \fpath{foliage/} and \fpath{tree/} own
-the GPU passes; \fpath{shaders/renderer/vegetation/},
+\code{GrassPlacement}; \fpath{src/app/} owns the live \code{VegetationSampler}
+and \code{SdfVegetationSceneBuilder}; \fpath{src/render/passes/sdf/} owns the
+merged SDF vegetation scene, \fpath{src/render/passes/vegetation/},
+\fpath{foliage/} and \fpath{tree/} own the legacy bladed/card/impostor passes;
+\fpath{shaders/includes/sdf/SdfVegetation.glsl} and
+\fpath{shaders/renderer/sdf/SdfRenderer.frag} implement the SDF grass/leaf
+primitives and wind-cached shading; \fpath{shaders/renderer/vegetation/},
 \fpath{shaders/renderer/foliage/}, \fpath{shaders/renderer/tree/} and
-\fpath{shaders/includes/vegetation/} hold the corresponding shader code.
+\fpath{shaders/includes/vegetation/} hold the legacy/card/impostor shader code.
 \end{modulebox}
 
 \begin{retiredbox}[: Retired foliage SDF, per-segment stamps and per-instance cards]
-The old \code{FoliageDistanceFunction} SDF foliage volume is removed; tree
-SDFs contain branch capsules only and leaf cards are the sole near leaf
-representation. The per-branch \code{Octree::apply()} stamp loop is replaced
-by one whole-tree union stamp per instance. The old world-space per-instance
-leaf-card vector (80 bytes per card per tree, copied and concatenated per
-scene) is replaced by shared local-space card sets and 48-byte per-tree
-transforms. The retained GPU grass placement compute path is a reference
-implementation only, not the live grass path. Forest density numbers from the
-early per-segment baseline are historical; the shared-card and 32 m lattice
-update supersedes them.
+The old \code{FoliageDistanceFunction} tree-octree SDF foliage primitive is
+removed; the tree octree SDF contains branch capsules only. The current default
+near leaves are runtime \code{SDF\_PRIM\_LEAF\_CLUSTER} instances in the
+generic SDF renderer (not an octree stamp), with instanced leaf cards as the
+\code{sdfLeaves=false} alternative. The per-branch \code{Octree::apply()} stamp
+loop is replaced by one whole-tree union stamp per instance. The old
+world-space per-instance leaf-card vector (80 bytes per card per tree, copied
+and concatenated per scene) is replaced by shared local-space card sets and
+48-byte per-tree transforms. The retained GPU grass placement compute path is a
+reference implementation only, not the live grass path. Forest density numbers
+from the early per-segment baseline are historical; the shared-card and 32 m
+lattice update supersedes them.
 \end{retiredbox}
