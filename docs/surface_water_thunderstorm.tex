@@ -1,0 +1,890 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  xleftmargin=0.4em,
+  xrightmargin=0.4em
+}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\proposed}{\textcolor{blue!55!black}{\textbf{[design]}}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Dynamic Thunderstorms, GPU Rainfall,\\Surface-Water Accumulation and Slope-Aware Puddles}
+\author{Vulkan Engine}
+\date{22 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section*{Implementation status}
+\label{sec:implementation-status}
+This document is the \emph{pre-implementation} architecture contract for the
+thunderstorm, GPU rainfall, wet-surface and dynamic surface-water simulation
+feature. It was written and committed before implementation so that the
+weather data model, GPU data structures, compute passes, slope-aware water
+model, SDF renderer integration, chunk/LOD contract, UI surface and
+validation strategy are explicit before code changes begin. Every component
+described below reuses the existing engine architecture: the scene-owned
+\code{weather::WeatherSystem} and \code{.vkweather} profile model, the
+\code{SkyUniform} weather/sky block, the octree SDF raymarcher and
+\code{OctreeGpuNode} world-SDF tables already used by particle physics, the
+existing solid/water/cloud shaders and reflection path, the existing
+procedural material and Surface Effects wetness channels, the existing GPU
+compute/descriptor/barrier conventions, and the Animation Studio/headless
+capture stack. No second weather, material, physics or rendering architecture
+is introduced.
+
+\begin{center}
+\fbox{\parbox{0.94\linewidth}{\small
+\textbf{Design invariants.}
+(1) Water mass is conserved except through explicitly integrated evaporation,
+drainage and flow leaving the active simulation domain.
+(2) Wetness and standing-water depth are independent continuous fields.
+(3) Slope retention, runoff and drainage are continuous functions of the
+normalised SDF gradient, never binary slope thresholds.
+(4) Water fields are stored in world-space tiles independent of octree chunk
+and LOD identity so LOD transitions never reset or duplicate water.
+(5) Surface water is shaded inside the existing terrain/water shading path;
+no puddle meshes, Marching Cubes, Surface Nets or QEF are used.
+(6) Disabled precipitation/surface water adds no compute dispatches,
+allocations or shader work beyond a uniform gate.
+}}
+\end{center}
+
+% ---------------------------------------------------------------------------
+\section{Existing architecture}
+\label{sec:existing-architecture}
+
+\subsection{Weather system and climate simulation}
+The weather system lives in \fpath{src/world/weather/} and is owned per scene
+by \code{Scene::environment().weather} (\code{scene::SceneEnvironment}). It
+never renders directly: it writes the active scene's directional light,
+\code{SkySettings}, \code{CloudSettings}, \code{AtmosphereSettings},
+per-layer \code{WaterSettings}, the shared \code{WindSettings} block, snow
+and dust live blocks, and the existing foliage tint.
+
+\begin{itemize}
+\item \code{WeatherPreset} (\fpath{src/world/weather/WeatherPreset.hpp/.cpp})
+defines seven presets: \code{Clear}, \code{PartlyCloudy}, \code{Overcast},
+\code{Rain}, \code{Storm}, \code{Fog}, \code{Snow}. Each preset is a row in
+\code{PresetProfile} modifying sun dimming, cloud coverage/density/exposure,
+sky desaturation, fog scale, wind scale and water tint; the table has no
+precipitation, lightning, wetness or surface-water fields.
+\item \code{.vkweather} documents
+(\fpath{src/world/weather/document/}) hold twelve monthly climate samples,
+seasonal phases, seasonal \code{weather::State} palettes, weather
+distribution probabilities and durations, special event definitions
+(including \code{Thunderstorm}/\code{Lightning} with a \code{lightning} flag),
+daily cycle samples, astronomy and simulation defaults. Nineteen built-in
+profiles live in \fpath{assets/weather/}.
+\item \code{WeatherSimulation}
+(\fpath{src/world/weather/WeatherSimulation.hpp/.cpp}) deterministically
+schedules daily weather episodes and special events, interpolates monthly and
+daily meteorology, computes sun/moon/aurora state and evaluates
+\code{WeatherClimateSnapshot}. It exposes \code{rainIntensity},
+\code{snowIntensity}, \code{precipitationIntensity}, \code{lightningActive}
+and \code{lightningFlash}. Lightning today is a single exponential pulse in a
+1.75\,s simulated slot while a special event with \code{lightning=true} is
+active; there is no strike identity, sky direction, distance, branching bolt,
+thunder delay or per-strike audio trigger.
+\item \code{WeatherSystem}
+(\fpath{src/world/weather/WeatherSystem.hpp/.cpp}) owns legacy season
+palettes, live snow/dust blocks, the active profile simulation and smooth
+legacy transitions (\code{transitionSeconds}, default 1.5\,s, smoothstep).
+In profile mode \code{applyClimateToTargets()} writes evaluated states
+immediately (with event fades and monthly/daily interpolation) rather than
+using the legacy transition blend. Weather look state \code{weather::State}
+(\fpath{src/world/weather/WeatherState.hpp}) is a POD copied/blended by
+\code{lerpState()}, serialized inside palette documents and binary scene
+blocks (WeatherSystem save version 6, SceneEnvironment version 9).
+\end{itemize}
+
+\subsection{Sky, clouds, precipitation, lightning and audio}
+\code{SkyUniform} (976\,B std140, CPU twin
+\fpath{src/render/gpu/ubo/SkyUniform.hpp}, GLSL twin
+\fpath{shaders/ubo/SkyUniform.glsl}, packed by
+\fpath{src/render/gpu/resources/SkySphere.cpp}) is the canonical per-frame
+sky/weather parameter block at set 0 binding 6 (post set binding 21). It
+already carries clouds, atmosphere, moon, aurora, snow, dust and the shared
+wind clock. Cloud shading in \fpath{shaders/includes/weather/Clouds.glsl}
+sums sun and moon illumination only.
+
+Visible rain and snow are a screen-space procedural overlay in
+\fpath{shaders/renderer/post/PostProcessRenderer.frag} step 8.5, fed through a
+96\,B fragment push-constant block: \code{windPush.precipitation} at offset
+64 carries $(rain, snow, lightningFlash, reserved)$. There are no GPU rain
+particles, no surface collision and no depth interaction. Lightning is only a
+global additive tint plus CPU modulation of live sun/sky/cloud values in
+\code{WeatherSystem::applyClimateToTargets()}; no bolt geometry or cloud
+interior illumination exists.
+
+The engine already uses GPU compute and SDF collision in
+\code{ParticlePhysicsSim} (\fpath{src/render/passes/wind/ParticlePhysicsSim.*},
+\fpath{shaders/computation/physics/ParticlePhysics.comp}) with
+\fpath{shaders/includes/physics/WorldSdf.glsl} querying a flattened
+\code{OctreeGpuNode} table (set 0 bindings 4--9) for the water-droplet
+simulation. The same world-SDF table is produced by
+\code{Scene::buildSdfRegionTable(Layer\&, min, max, out, maxNodes)}
+(\fpath{src/world/scenes/LocalScene.cpp}) and built from the live octree, not
+from a mesh. This is the reusable SDF query/collision substrate for rain and
+surface-water ground sampling.
+
+\subsection{SDF terrain, water shading, materials and wetness}
+Terrain and water are rendered by the split octree SDF raymarcher
+(\fpath{src/render/passes/octree/OctreeRaymarchRenderer.*} and
+\fpath{shaders/includes/octree/**}):
+\begin{itemize}
+\item Pass 1 (\code{OctreeRaymarchTrace.frag}) marches every solid and water
+root in the compact raymarch table (\code{OctreeRaymarchNode}, 96\,B;
+\code{OctreeRaymarchRoot}, 48\,B) and writes hit records.
+\item Pass 2 solid/water shading (\code{OctreeRaymarchShade.frag},
+\code{OctreeRaymarchWaterShade.frag}) resolves hit records through
+\code{RaymarchShadeBody.glsl}. Set 2 owns the octree node/root/dynamic SDF
+buffers (bindings 0--5), shared by all trace/shade pipeline variants and
+per-pane scene views; set 0 owns scene-wide textures, material, sky, water
+parameters, mixing, mapping, procedural and Surface Effects SSBOs (bindings up
+to 48; the 0..48 range is fixed by the descriptor-buffer layout).
+\item Solid shading is centralised in
+\fpath{shaders/includes/solid/SolidSurface.glsl}: it evaluates mixed materials
+via \fpath{MaterialMixSample.glsl}, dynamic snow, direct lighting over
+directional/point/Moon lights, environment sky reflection with Schlick Fresnel
+and roughness prefiltering, and debug views. The water hit path in
+\code{RaymarchShadeBody.glsl} composes Fresnel refraction/reflection lobes
+from \code{RaymarchWaterSurface/Reflection/Refraction.glsl},
+\code{Gerstner.glsl} and \code{WaterFoam.glsl}; all SDF water hits currently
+use layer index 0's \code{WaterParams} SSBO at set 0 binding 7.
+\item Static/authored wetness already exists in the material pipeline:
+procedural \code{Proc3Water} produces \code{wet}/\code{water} masks from
+\code{surfaceA.w}; \code{MaterialMixSample.glsl::CornerMix} exposes
+\code{water} and \code{wet} and boosts reflection strength; Surface Effects
+provides the \code{WetFilm} effect and its final composition formula
+\code{reflectionStrength = max(reflectionStrength, wetness*0.72 + water*0.88)}
+with roughness lowered toward 0.06. Snow melt wetness
+(\code{snowWetness()}) is the only weather-driven wetness today. There is no
+dynamic rainfall wetness or puddle-depth field.
+\end{itemize}
+
+\subsection{Chunks, LOD, compute and UI}
+The terrain octree stores corner SDFs in axis-aligned cubes (child bit order
+\code{bit2=x, bit1=y, bit0=z}, roots can have arbitrary world min/size and
+are not assumed to be at the origin; chunk definitions use
+\code{Octree::isChunkNode}). Rendering LOD is implicit in node cube size and
+material resolution is stored separately; the compact raymarch table stores
+surface nodes only, while the topology/world-SDF table stores all node types
+and child indices. Dynamic terrain edits rebuild the raymarch table; chunk
+LOD changes affect meshing/traversal detail, not world-space surface
+positions.
+
+Compute passes follow a uniform convention: dedicated descriptor
+layout/pool/set, \code{VulkanApp::createComputePipeline}, push constants,
+\code{VkPipelineBarrier2}/Synchronization2 barriers outside dynamic-rendering
+scopes, and deterministic offline stepping. The main command buffer records
+compute work in \code{MyApp::preRenderPass()} before rendering scopes; complex
+scenes can record compute in the solid command buffer before traversal.
+
+The weather UI is a tab-free section selector in
+\fpath{src/ui/widgets/weather/WeatherWidget.cpp}/\code{WeatherTabs.cpp} with
+pages for Overview, Climate/Simulation, Season, Snow, Lights, Sky, Night,
+Stars, Moon, Aurora, Clouds, Atmosphere, Atmospheric SDF, Dust, Water and
+Wind. Preset buttons loop \code{weather::kPresetNames}; no precipitation,
+lightning or wetness controls exist. The only audio playback engine is the
+private miniaudio \code{ma_engine} inside
+\fpath{src/ui/widgets/MusicWidget.cpp}; \fpath{src/core/audio/} is analysis
+only. No sound-effect assets exist under \fpath{assets/}; \fpath{assets/weather}
+is already staged by the build.
+
+% ---------------------------------------------------------------------------
+\section{Proposed architecture}
+\label{sec:proposed-architecture}
+
+The feature is split into four layers that fit the existing ownership:
+
+\begin{enumerate}
+\item \textbf{Weather data and runtime extensions.} New POD blocks
+\code{PrecipitationSettings} and \code{SurfaceWaterSettings}, plus a
+deterministic \code{LightningRuntime}, owned live by \code{WeatherSystem}
+(like the existing live snow/dust blocks) and exposed to UI, app, GPU and
+serialization. The existing 7-value legacy \code{weather::Preset} enum and
+all 19 \code{.vkweather} documents stay compatible; a new
+\code{PrecipitationKind} selector adds the eight requested precipitation
+conditions (No rain, Drizzle, Light rain, Moderate rain, Heavy rain,
+Torrential rain, Thunderstorm, Severe thunderstorm). Existing weather presets
+map into these conditions automatically (\code{Rain}~$\to$~Moderate rain,
+\code{Storm}~$\to$~Thunderstorm, \code{Clear/Partly Cloudy/Overcast/Fog}~$\to$
+No rain or light rain/humidity-dependent, \code{Snow}~$\to$~snow with no
+rain), while manual selection in the new Weather UI section and headless
+overrides can choose any condition directly. Automatic weather profiles
+continue to drive cloud/wind/snow via the existing simulation and also derive
+precipitation intensity/lightning opportunity from snapshot rain intensity,
+preset and active thunderstorm/lightning events. All new continuous fields
+(precipitation, wetness targets, lightning, water tuning) are smoothed by a
+frame-rate-independent first-order/smoothstep filter inside
+\code{WeatherSystem::update()}, including profile mode, so condition changes
+never jump.
+\item \textbf{GPU rain and sparse surface-water simulation.} A new
+\code{SurfaceWaterSim} service (Vulkan compute pipelines/buffers/passes) and
+\code{SurfaceWaterController} app helper build a camera/window-bounded
+\code{OctreeGpuNode} SDF region table for the active terrain layer, upload a
+bounded sparse tile pool and dispatch compute passes for terrain ground
+sampling, GPU rain particle advection/SDF collision/impact aggregation,
+accumulation/evaporation/drainage, mass-conserving redistribution and
+wetness/ripple evolution. Rain particles query the same SDF used for terrain
+rendering; impacts feed quantised per-cell counters in the surface-water
+buffer without CPU readbacks. No new weather/water/particle architecture is
+created: this follows the existing \code{ParticlePhysicsSim} and
+\code{WorldSdf.glsl} patterns, and existing water/droplet systems remain
+untouched.
+\item \textbf{Renderer integration.} The surface-water SSBO is bound as a new
+binding 6 on the existing octree set 2 descriptor layout (shared by trace and
+both shading passes), while scalar weather/lightning fields are appended to
+\code{SkyUniform}. A compact \fpath{shaders/includes/weather/SurfaceWater.glsl}
+and a lightning/weather helper provide sampling and shading hooks in
+\code{SolidSurface.glsl}, the compact secondary solid path in
+\code{RaymarchShadeBody.glsl}, the water surface shading path and
+\code{Clouds.glsl}; the existing post-process rain overlay is upgraded to use
+the shared precipitation parameters, wind tilt/turbulence and a procedural
+branching lightning bolt, and all existing solid/water/vegetation/SDF shaders
+receive the lightning flash term. Wet material response reuses the existing
+\code{CornerMix}/\code{SurfaceEffectShading} wetness composition and the
+existing sky-reflection/Fresnel block of \code{SolidSurface.glsl} --- no new
+BRDF, render target or puddle mesh pipeline.
+\item \textbf{Interface, test scene and validation.} New Weather UI controls
+(Precipitation \& Thunderstorm section plus surface-water/advanced controls,
+manual preset selection and automatic-weather toggle), headless overrides
+(\code{VULKAN_PRECIP}, \code{VULKAN_RAIN}, \code{VULKAN_LIGHTNING}, wetness
+knobs), a new \fpath{assets/scenes/surface-water-weather.vkscene} test scene
+with flat, slightly inclined, steep, concave, valley, multi-material,
+multi-chunk and multi-LOD regions, CPU contract tests and Maximum-quality GPU
+capture/benchmark scripts.
+\end{enumerate}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\small, inner sep=4pt},
+  arr/.style={-{Latex[length=2mm]}, thick},
+  node distance=5mm and 7mm
+]
+\node[box] (weather) {WeatherSimulation / WeatherSystem\\precip.\ settings, lightning runtime,\\surface-water settings};
+\node[box, right=of weather] (ui) {Weather UI\\Precipitation / Water tabs\\manual presets};
+\node[box, below=of weather] (ctrl) {SurfaceWaterController\\SDF region table, tile window,\\fixed-step timing};
+\node[box, below=of ctrl] (compute) {Compute passes\\ground sample / rain particles + SDF collision\\accumulate + runoff / wetness + ripple};
+\node[box, right=of compute] (buffers) {GPU buffers\\sparse tile pool (SSBO)\\rain particles + impacts};
+\node[box, below of=buffers, yshift=-2mm] (octree) {Octree set 2 binding 6\\SurfaceWater SSBO};
+\node[box, left=of octree, xshift=-2mm] (shade) {SolidSurface / RaymarchShadeBody\\wetness, puddles, reflections,\\ripples, lightning};
+\node[box, right=of octree, xshift=2mm] (sky) {SkyUniform append\\lightning + precip params\\Clouds, post bolt, water,\\vegetation, SDF flash};
+\draw[arr] (ui) -- (weather);
+\draw[arr] (weather) -- (ctrl);
+\draw[arr] (ctrl) -- (compute);
+\draw[arr] (compute) -- (buffers);
+\draw[arr] (buffers) -- (octree);
+\draw[arr] (octree) -- (shade);
+\draw[arr] (weather) -- (sky);
+\draw[arr] (buffers) -- (sky);
+\end{tikzpicture}
+\caption{Integration overview. Weather owns the data; GPU compute owns the
+world-space sparse water/rain state; existing render paths consume it through
+one octree set binding and appended SkyUniform fields.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Thunderstorm presets and smooth transitions}
+The precipitation condition table below defines baseline intensity, density,
+velocity and lightning opportunity; all values remain user-editable and are
+smoothed toward their target.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}lYrrr@{}}
+\toprule
+Condition & Rain intensity (0--4) & Density & Fall speed (m/s) & Lightning (Hz) \\
+\midrule
+No rain             & 0.00 & 0.00 & --   & 0 \\
+Drizzle             & 0.25 & 0.25 & 6.0  & 0 \\
+Light rain          & 0.55 & 0.45 & 7.5  & 0 \\
+Moderate rain       & 1.00 & 0.65 & 9.0  & 0 \\
+Heavy rain          & 1.70 & 0.85 & 10.0 & 0 \\
+Torrential rain     & 2.60 & 1.00 & 11.0 & 0 \\
+Thunderstorm        & 2.00 & 0.90 & 9.5  & 0.12--0.35 \\
+Severe thunderstorm & 3.40 & 1.00 & 12.0 & 0.35--0.80 \\
+\bottomrule
+\end{tabularx}
+\caption{Precipitation condition baseline table. Rain intensity matches the
+existing 0--4 post precipitation scale.}
+\end{table}
+
+Transitions use the existing \code{WeatherSystem::transitionSeconds()}.
+When the user selects a preset/condition, a target precipitation state is
+computed and the live block moves toward it with smoothstep/linear ramp;
+in profile mode the automatic target is recomputed every frame from the
+climate snapshot and filtered against the live block with the same
+time-constant so episode/event boundaries do not produce hard rain or
+lightning jumps. Manual override controls hold their selected condition and
+intensity until automatic weather is restored.
+
+\subsection{Lightning, cloud illumination and thunder}
+\code{WeatherSystem} maintains a deterministic strike clock advanced by the
+animation/scene delta (or fixed simulation delta offline), seeded from the
+weather simulation seed. At a rate derived from condition/lightning frequency,
+a strike is spawned with azimuth/elevation in the upper sky dome, distance
+(600--2000\,m), lifetime/duration, multi-stroke pulse envelope, branch seed
+and intensity. The live \code{LightningRuntime} exposes:
+\begin{itemize}
+\item current strike id and age (for the procedural branched bolt drawn in
+the post-process/sky path),
+\item sky direction/distance/seed and flash intensity/color for \code{SkyUniform},
+\item a bounded queue of new strikes with a thunder delay equal to
+\code{distance / 343.0} (speed of sound), intensity-scaled volume and seed.
+\end{itemize}
+Existing sun/sky/cloud modulation is retained, but environmental flash now
+also feeds every lit surface through \code{SkyUniform} (solid terrain,
+buildings, SDF vegetation, bladed grass, water surfaces and their
+reflections) and cloud scattering through \code{Clouds.glsl} internal glow
+near the bolt direction. The post-process shader draws a procedural branched
+bolt (hash-segmented main channel and recursive branches) only when the
+strike direction lies in the visible sky and fog/cloud visibility permits,
+with brief multi-pulse envelope and additive glow. No CPU per-bolt geometry or
+extra render pass is added.
+
+Thunder audio reuses the existing miniaudio engine owned by
+\code{MusicWidget}: a small one-shot thunder method is added to that widget
+(lazy engine init, error-tolerant when no audio device/headless, cleanup of
+finished sounds), and a short procedural/low-frequency thunder WAV asset is
+added under \fpath{assets/weather/}. \code{MyApp} polls new thunder events
+from \code{WeatherSystem} each update and schedules one-shots with the
+distance delay and volume; deterministic offline video rendering skips
+realtime audio playback. If no audio device is available, visual lightning
+continues normally and the event is ignored gracefully.
+
+% ---------------------------------------------------------------------------
+\section{Water representation and simulation strategy}
+\label{sec:water-representation}
+
+\subsection{Two independent fields}
+Surface water is a world-space, spatially sparse field of 2D surface columns
+anchored to the terrain's XZ projection:
+\begin{itemize}
+\item \textbf{Wetness} $w \in [0,1]$: a thin film within/on the material. It
+changes albedo, roughness and reflectivity through the existing wet-material
+response; it never creates standing-water geometry or high Fresnel mirror
+coverage on its own.
+\item \textbf{Standing-water depth} $d \ge 0$ (metres): retained free water
+above the local terrain surface. Puddles are regions with $d>0$; visual
+puddle coverage is a continuous function of $d$, wetness and local geometry,
+not a separate object or hard threshold.
+\item A third per-cell value $r$ stores aggregated rain-impact ripple energy
+and an animation phase; ripples are evaluated procedurally from $r$, phase,
+cell hash and view distance in shading rather than as meshes.
+\end{itemize}
+
+\subsection{Sparse world-space tiles}
+The simulation uses a fixed pool of tiles with world keys, not per-chunk
+octree storage. A tile covers $N_t \times N_t$ cells (default 16$\times$16)
+with configurable cell size $h$ (default 1.0\,m, range 0.5--4.0\,m), giving a
+bounded total memory independent of world size. The pool is indexed
+toroidally by tile coordinates
+$s = (\lfloor x_{tile}\rfloor \bmod N_{tx},\lfloor z_{tile}\rfloor \bmod N_{tz})$
+and each tile header stores its world coordinate tag and generation. Lookups
+test the tag and return dry/no-water on a mismatch. The controller chooses the
+window of active tiles around the camera (or the whole small test scene) and
+updates tile headers only when the camera crosses a tile boundary or terrain
+changes; tiles whose world coordinate remains in the pool keep their water
+depth, wetness and ripple state. Tiles leaving and later re-entering the
+toroidal window retain data until overwritten; flow leaving the active window
+is an explicit mass-loss boundary condition. This gives chunk/LOD
+independence: octree chunk creation, unloading or LOD refinement does not
+move or clear any water cell.
+
+Each cell stores its cached ground surface sample (height, SDF normal,
+retention/capacity proxies) plus the dynamic water/wetness/ripple state.
+Ground sampling runs through the same \code{OctreeGpuNode} region table and
+\code{sdfAt}/\code{sdfGradient} functions as particle physics. When the
+terrain mesh or SDF changes, a ground-resample pass updates ground heights and
+normals while preserving the dynamic water depth/wetness (unless the new
+terrain surface is above the old water surface, in which case depth is
+clamped to the new surface); a newly allocated tile initialises dry.
+
+\subsection{Dynamic puddles and merging}
+Puddles are not seeded objects. Depth starts at zero, increases from direct
+rainfall and aggregated raindrop impacts, and redistributes under gravity.
+Depressions collect water because outflow requires a higher neighbouring
+surface head; neighbouring wet regions connect as depth spreads across cells,
+so puddles grow and merge purely through the depth field. Evaporation and
+drainage continuously reduce depth; when depth approaches zero the standing
+water shading coverage smoothly fades to the wet-film response and then dry
+ground. The visual standing threshold
+$d_p = \text{puddleSensitivity}^{-1}\cdot\text{puddleThreshold}$ is only a
+continuous shading parameter, independent of the wetness saturation curve.
+
+% ---------------------------------------------------------------------------
+\section{Slope-aware accumulation model}
+\label{sec:slope-model}
+
+\subsection{Local slope from the SDF gradient}
+For a hit/ground point $p$ the existing SDF gradient gives the outward unit
+normal $N=\nabla F(p)/\lVert\nabla F(p)\rVert$, with gravity
+$G=(0,-1,0)$. The gravity component tangent to the surface and its magnitude
+are
+\begin{equation}
+G_t = G - (G\cdot N)N, \qquad
+s = \lVert G_t\rVert = \sqrt{1 - N_y^2} \in [0,1].
+\label{eq:gtangent}
+\end{equation}
+$s=0$ is flat ground, $s\to1$ a vertical face. The downhill tangent direction
+in the horizontal plane is proportional to $G_{t,xz}/\|G_{t,xz}\|$ with
+$G_{t,xz}=(-N_x N_y,\,-N_z N_y)$ (zero on flat surfaces).
+
+\subsection{Continuous retention capacity}
+Retention capacity is a smooth function of slope:
+\begin{equation}
+R(s) = \exp\!\left(-k_r\,\frac{s}{r_0}\right)\,\in(0,1],
+\qquad
+d_{cap}(p) = d_{\max}\,R(s)\,\rho_{material}(p),
+\label{eq:retention}
+\end{equation}
+where $r_0$ is the surface-water ``Surface Retention'' control, $k_r$ a
+fixed calibration (default 2.5), $d_{\max}$ is the maximum film/puddle
+capacity and $\rho_{material}\in[0.4,1.0]$ is a permeability class derived
+from the existing terrain material (porous soil/sand lower than rock/stone,
+wetness response configurable). There is no slope threshold: steep faces
+approach $d_{cap}\to0$ smoothly, flat faces retain efficiently. A second
+continuous factor
+\begin{equation}
+E_{rain}(s)=\mathrm{mix}(1,\;0.35,\;s)
+\end{equation}
+reduces direct accumulation on steeper faces while still permitting wetness
+and transient runoff.
+
+\subsection{Accumulation, wetness, evaporation and drainage}
+For each step $\Delta t$ (clamped and sub-stepped for stability), with rain
+intensity $I_r$ (normalised 0--4) converted to a water flux
+$q_{rain}=a_{rain}I_r$ in m/s:
+\begin{align}
+d &\leftarrow d + \Delta t\, q_{rain} E_{rain}(s) \rho_{wet} + \Delta V_{impact},\\
+w &\leftarrow \mathrm{clamp}\Big(w + \Delta t\big[
+   \beta_w I_r \rho_{mat}E_{rain}(s) - \gamma_d w - \gamma_e w\big],0,1\Big),\\
+d &\leftarrow \max\!\big(0,\; d - \Delta t [e_d + e_{slope}(s)]\,d\big),
+\end{align}
+where $\Delta V_{impact}$ is the water depth contributed by rain-drop impacts
+in that cell during the step, $\beta_w$ is the wetness response, $\gamma_d$
+wetness drying, $e_d$ the explicit evaporation rate (modulated by wind and
+temperature if available) and $e_{slope}(s)$ the explicit drainage rate on
+steep ground. Drainage is an explicitly modelled loss; wetness and standing
+depth are integrated separately.
+
+\subsection{Mass-conserving redistribution}
+After accumulation, water moves between neighbouring cells (8-neighbourhood)
+using a finite-volume pairwise flux formulation. For neighbouring cells
+$a,b$ with terrain heights $z_a,z_b$ and depths $d_a,d_b$, the surface heads
+are $H_a=z_a+d_a$, $H_b=z_b+d_b$. In a Jacobi step each cell reads the old
+state and writes only its own new depth; both cells of a pair evaluate the
+same antisymmetric exchange:
+\begin{equation}
+F_{ab} = k_{flow}\,\Delta t\,
+  \big[(H_a-H_b)\;+\;\eta_s\,E_{excess,a}\,\mathbf{dir}_a\cdot\hat{e}_{ab}\big],
+\label{eq:flux}
+\end{equation}
+where $k_{flow}$ scales with Runoff/Flow Resistance, $E_{excess,a}=\max(d_a-d_{cap,a},0)$
+is the excess above local retention, $\mathbf{dir}_a$ is the downhill
+projection from Eq.~\ref{eq:gtangent} and $\hat{e}_{ab}$ is the unit
+neighbour direction. The flux is symmetrically donor-limited:
+\[
+q = \operatorname{sign}(F_{ab})\min\!\big(|F_{ab}|,\;\theta\, d_{donor}\big),
+\]
+with $d_{donor}$ the depth of the higher-head cell and $\theta\le0.25$ the
+per-step transfer fraction; because both cells know $a,b$ from world
+coordinates, the limit is identical from either side and the pair updates
+cancel in the global sum. Each cell applies
+$d_a' = d_a - \sum_b q_{ab}$, plus accumulation/evaporation/drainage. The
+result is independent of dispatch order and preserves mass to floating-point
+round-off; depth is clamped only as a safety guard against numerical
+overshoot and the tiny clipping residual is documented in validation. The
+excess-retention term drives sheet flow downhill and into depressions;
+depth-head differences spread water across local flat basins and merge
+neighbouring puddles. Flow resistance controls the exchange rate; retention
+controls how much water must accumulate before gravity-driven excess runoff
+dominates. This model is evaluated on the GPU for every active cell with
+neighbour lookups that cross tile boundaries by world coordinate/tag.
+
+\subsection{Numerical stability}
+All steps use a fixed/clamped $\Delta t$ (maximum 1/30\,s per simulation
+step, sub-stepped up to 4 times for slow frames or high intensity). The
+donor limit bounds depth change per step; evaporation/drainage are
+non-negative loss terms; accumulation clamps to \code{maxDepth}. The solver is
+Jacobi-style and deterministic for a given frame sequence and seed.
+
+% ---------------------------------------------------------------------------
+\section{GPU data structures and compute passes}
+\label{sec:gpu-data-structures}
+
+\subsection{Shared GPU records}
+The surface-water state is a single std430 SSBO shared by compute and shading
+layouts; CPU and GLSL definitions are pinned with \code{static_assert} size/offset
+checks in \fpath{src/render/gpu/ssbo/SurfaceWaterGpu.hpp} and
+\fpath{shaders/ssbo/SurfaceWater.glsl}:
+\begin{lstlisting}[language=C++]
+struct SurfaceWaterParams {      // 16-byte aligned
+  vec4 grid;       // originX, originZ, cellSize, invCellSize
+  vec4 dims;       // poolTilesX, poolTilesZ, tileCells, activeTileCount
+  vec4 weather;    // rainIntensity, accumulationRate, evaporationRate, windTurbulence
+  vec4 physics;    // retention, runoff, flowResistance, drainage
+  vec4 wetness;    // wetnessResponse, wetnessDrying, wetnessCapacity, puddleThreshold
+  vec4 visual;     // puddleSensitivity, rippleIntensity, rippleDamping, maxDepth
+  vec4 simTime;    // time, dt, terrainVersion, flags
+};
+struct SurfaceWaterTile {  // 16 B, array of poolTilesX * poolTilesZ
+  ivec2 coord;     // world tile coordinate
+  int generation;  // incremented on reuse; 0 = inactive
+  int needsBake;   // ground resample / clear request
+};
+struct SurfaceWaterCell { // 48 B per cell (poolTiles * tileCells^2)
+  vec4 ground;     // groundY, normal(x,y,z)
+  vec4 dynamic;    // depth, wetness, rippleEnergy, ripplePhase
+  vec4 extra;      // retention, slopeSin, materialProxy, tileTag
+};
+\end{lstlisting}
+Additionally a rain-particle state buffer (\code{RainParticle}: position,
+velocity/age, seed/flags; 32--48\,B) and a quantised per-cell impact buffer
+(\code{uvec2 impact[]}: integer hit count and energy quanta) support GPU
+collision. Integer atomics are used so no device float-atomic extension is
+required. A small host-visible per-frame parameter block (already in the
+SurfaceWater struct header) avoids extra descriptor bindings.
+
+\subsection{Descriptor bindings}
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}lllY@{}}
+\toprule
+Layout & Binding & Type & Contents / stage \\
+\midrule
+Compute set 0 & 0 & SSBO (R/W) & Surface-water SSBO (params/tiles/cells), compute \\
+Compute set 0 & 1 & SSBO (W) & Scratch next-cell buffer, compute \\
+Compute set 0 & 2 & SSBO (R/W) & Rain particle state, compute \\
+Compute set 0 & 3 & SSBO (R/W) & Impact counters, compute \\
+Compute set 0 & 4--9 & SSBO (R) & OctreeGpuNode world-SDF tables (WorldSdf.glsl), compute \\
+Compute set 0 & 10 & SSBO (R/W) & Compute counters (diagnostics/validation), compute \\
+Compute set 0 & 27 & UBO (R) & Shared WindFieldBlock (WindField.glsl), compute \\
+Octree set 2 & 6 & SSBO (R) & Surface-water params/tiles/cells, fragment shading \\
+Octree set 2 & 7 & SSBO (R) & Impact/ripple sidecar if split (dummy otherwise) \\
+Scene set 0 & 6 & UBO & SkyUniform append: lightning/rain/water scalar fields \\
+\bottomrule
+\end{tabularx}
+\caption{New and reused bindings. Set 0 bindings 0..48 remain unchanged in
+the scene layout (descriptor-buffer contract); surface water is added to the
+octree set 2 layout as binding 6 (with a valid dummy buffer for every frame
+slot and for scene-pane renderers).}
+\end{table}
+
+\subsection{Compute pipeline passes}
+All passes are one compute module/pipeline each or pass IDs in a shared
+pipeline; the implementation uses distinct shader files under
+\fpath{shaders/computation/weather/} for clean profiling and validation:
+\begin{enumerate}
+\item \textbf{SurfaceWaterGround.comp} (on demand, active tiles only):
+descends the uploaded \code{OctreeGpuNode} table for each cell centre,
+marching down from the region top to find the first \code{sdfAt} sign change
+and using \code{sdfGradient} for the normal; stores \code{ground},
+\code{slopeSin} and retention; clears/preserves dynamic fields according to
+tile generation/tag. Dispatched only when tiles are allocated or terrain
+revision changes.
+\item \textbf{RainParticles.comp}: deterministic hash respawn within a
+camera-centred box/region above terrain when particles are inactive/escape;
+semi-implicit/RK2 advection with gravity, shared wind via \code{windSVF},
+wind direction/strength/turbulence and per-particle speed/direction jitter;
+SDF collision via \code{sdfAt}/\code{sdfGradient} with conservative step or
+substeps so fast drops do not tunnel; on impact compute surface point,
+accumulate impact count/energy into the cell's quantised impact slot via
+integer atomicAdd, increment stats, and respawn. Rain density/intensity/
+velocity come from the smoothed precipitation block, not CPU per-drop data.
+\item \textbf{SurfaceWaterAccumulate.comp}: resolves per-cell impacts,
+direct rainfall, slope/moisture exposure, wetness update, evaporation and
+drainage; writes intermediate depth and ripple/wetness values to scratch.
+Converts wetness continuously and keeps it separate from depth.
+\item \textbf{SurfaceWaterRedistribute.comp}: reads the old/intermediate
+state and 8 neighbours across world tiles using the tag lookup; applies the
+pairwise donor-limited flux in Eq.~\ref{eq:flux}, including slope excess
+runoff and head-gradient spreading; writes the final depth to scratch and
+decays/advances ripple phase. A small resolve copy (or final pass write)
+publishes the scratch state into the stable shading buffer.
+\item \textbf{SurfaceWaterWetnessRipple.comp} (optional separate step if not
+folded): updates wetness decay/ripple energy maps, validates non-negative
+finite values and records debug counters. The implementation exposes
+per-pass GPU timestamp intervals so the performance report can list rain,
+collision, accumulation, redistribution, wetness and ripple times separately.
+\end{enumerate}
+
+\subsection{Synchronisation and frame timing}
+Compute passes are recorded on the main/solid command buffer before dynamic
+rendering scopes. Host-visible header uploads are protected by the frame-slot
+fence; \code{vkCmdPipelineBarrier2} memory barriers are placed between
+compute passes (\code{COMPUTE_SHADER SHADER_WRITE -> COMPUTE_SHADER
+SHADER_READ|SHADER_WRITE}), after host writes (\code{HOST HOST_WRITE ->
+COMPUTE_SHADER SHADER_READ}) and before shading (\code{COMPUTE_SHADER
+SHADER_WRITE -> FRAGMENT_SHADER SHADER_STORAGE_READ}). Tile clears use
+\code{vkCmdFillBuffer} or the ground pass with transfer barriers. The
+surface-water SSBO is persistent; no per-frame allocations or readbacks occur
+in the steady state. A deterministic offline reset/step API mirrors
+\code{DropletController}: one fixed simulation step per output frame and no
+extra step during temporal sub-samples. The octree set-2 binding is updated
+only when the buffer handle changes and after the frame slot fence wait.
+
+% ---------------------------------------------------------------------------
+\section{Integration with SDF rendering}
+\label{sec:render-integration}
+
+\subsection{Surface-water sampling and shading}
+\fpath{shaders/includes/weather/SurfaceWater.glsl} declares the set-2
+binding 6 SSBO and provides \code{surfaceWaterSample(vec3 worldPos)}. The
+lookup converts world XZ to cell/tile coordinates, maps to the toroidal pool
+slot, checks tile coordinate/generation tags and returns bilinearly
+interpolated depth, wetness, ripple energy and a gradient-derived ripple
+normal. It returns all zeros when disabled or out of domain, making the
+shader cost auniform branch + one/two buffer reads when active and negligible
+when dry. The helper is included in the octree prelude so both full solid
+shading and the compact secondary hit path can use it.
+
+In \code{SolidSurface.glsl} after the existing material/snow blend:
+\begin{itemize}
+\item \textbf{Wet material response:} weather wetness combines with the
+existing intrinsic/procedural wetness (\code{max} / soft blend) and feeds the
+same response as Surface Effects: albedo darkening by material class
+(soil/dirt/stone/sand/wood/grass factors), roughness reduction toward the
+existing wet-film value, ambient occlusion lift, and a smooth reflection
+boost. Snow retains its own melt-wet path; steep rock can be wet with
+$d\approx0$ because wetness and depth are independent.
+\item \textbf{Standing water/puddles:} coverage
+$c_p = \mathrm{smoothstep}(0, w_p, d/d_p)$ (continuous with depth sensitivity)
+blends the surface toward a shallow water layer: albedo shifts toward water
+absorption tint/darkening with depth, roughness approaches water's low value,
+Fresnel reflection strength rises smoothly, and the mirror reflection uses the
+ripple-perturbed normal before the existing \code{proceduralSkyGradient} /
+cloud reflection / environment reflection code. The existing Fresnel formula
+and lighting remain authoritative; deeper water retains less underlying
+material and shows stronger reflection. The compact secondary solid path in
+\code{RaymarchShadeBody.glsl} uses a shared helper implementing the same
+formula to keep reflections/refraction consistent.
+\item \textbf{Ripples:} the cell ripple energy/phase and cell hash generate
+expanding damped rings in the normal/height of puddle surfaces, faded by
+distance and ripple intensity; no per-ripple geometry is created. Stronger
+rain increases impact energy and ring amplitude.
+\end{itemize}
+
+\subsection{Existing water layers and lightning reflections}
+Existing water layers keep their own refraction/reflection/Fresnel path. Rain
+adds a procedural ripple normal/foam contribution to
+\code{rmWaterSurface()}/\code{shadeRaymarchWaterSDF()} driven by the shared
+precipitation intensity and wind/time (reusing \code{Gerstner.glsl} and
+\code{WaterFoam.glsl} helpers). Lightning flash is appended to the sky
+reflection/cloud approximation and added as a directional direct/specular
+term in both solid and water paths, so puddles and existing water surfaces
+show the strike reflection along with terrain/buildings/vegetation.
+
+\subsection{SkyUniform append and atmosphere/clouds/post}
+\code{SkyUniform} gains a 16-byte-aligned tail:
+\begin{lstlisting}[language=C++]
+vec4 lightningColorFlash;      // rgb flash colour, w intensity
+vec4 lightningDirectionDist;   // xyz sky direction, w distance (m)
+vec4 lightningParams;          // x seed, y age01, z duration, w bolt visibility
+vec4 precipitationFx;          // rain density, velocity, wind turb, lightning glow
+\end{lstlisting}
+(The C++ mirror and GLSL twin are updated together, with offset
+\code{static_assert}s and \code{fillSkyUniform} packing from live
+\code{WeatherSystem} settings.) \code{Clouds.glsl} adds an internal lightning
+glow term attenuated by cloud density near the strike direction.
+\code{PostProcessRenderer.frag} keeps the existing precipitation overlay but
+uses the precipitation parameters for streak density/speed/wind tilt/
+turbulence and draws the procedural branching bolt/flash when a strike is
+active. Solid, vegetation, SDF vegetation and water shaders add the lightning
+direct/specular/reflection term using the shared sky fields. All new shader
+branches early-out when the flash/precipitation intensity is zero, preserving
+existing scenes exactly.
+
+\subsection{Weather UI and controls}
+The existing Weather widget gains a ``Precipitation \& Thunderstorm'' section
+(and surface-water/advanced simulation controls grouped separately):
+weather-system enable, manual precipitation-condition selector (all eight
+conditions), manual/automatic weather toggle and manual override buttons,
+rain intensity/slider (auto or manual), particle density, rain velocity,
+wind direction/strength/turbulence, cloud coverage/darkness, visibility,
+lightning frequency/intensity/duration/thunder volume, surface-water enabled,
+accumulation rate, evaporation, retention, runoff, flow resistance, drainage,
+puddle threshold/sensitivity, ripple intensity, wet material response,
+simulation cell resolution/tile window and thunder audio enable/volume.
+Controls write directly to the live \code{PrecipitationSettings}/
+\code{SurfaceWaterSettings} blocks, so changes apply on the next frame; no
+apply button is required. Headless overrides mirror the key controls.
+
+% ---------------------------------------------------------------------------
+\section{Chunk and LOD handling}
+\label{sec:chunk-lod}
+\begin{itemize}
+\item \textbf{Stable world-space association:} tile coordinates are derived
+from world XZ coordinates and the scene terrain root lattice / configured grid
+origin; no data is keyed by octree pointer, chunk mesh id or LOD. Octree LOD
+changes and chunk create/unload/swap leave existing cell values untouched.
+\item \textbf{Ground sampling and edits:} ground heights/normals come from the
+flattened world-SDF region table built for the active terrain layer over the
+tile window. When the table revision changes (terrain edit), the controller
+re-uploads the region table and requests a ground-resample pass; dynamic water
+fields are preserved on tiles whose coordinate tags still match, and depths
+are clamped only where terrain rises above the water surface. Grouped edits
+invalidate only the affected tile window when the table is rebuilt.
+\item \textbf{Cross-tile flow:} neighbour lookups work in world cell
+coordinates and map each neighbour through the toroidal tile table with tag
+validation, so flow crosses cell/tile/seam boundaries seamlessly. Missing
+neighbours at the active window edge are treated as outflow (explicit mass
+loss leaving the simulated domain). Shading uses the same lookup, so tile
+boundaries produce no seams.
+\item \textbf{Simulation region:} the SDF region table covers the active
+simulation window plus vertical terrain bounds (built through
+\code{Scene::buildSdfRegionTable} with the existing node cap; fallback to a
+smaller window if the cap would truncate). It is rebuilt only when the camera
+crosses the precomputed window margin or the scene revision changes, never
+per frame. Tile pool wrap-around and LOD changes never reset water; only a
+new world tile initialises dry.
+\item \textbf{Adaptive resolution:} cell size is configurable; distant/low-
+detail windows use a coarser cell size if configured without changing world
+coordinates, and all new fields are continuous functions of depth/wetness so
+tile/chunk seams stay visually continuous.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Performance considerations}
+\label{sec:performance}
+\begin{itemize}
+\item \textbf{Zero cost when disabled:} precipitation and surface-water
+compute dispatches and shader loops are skipped when disabled/dry; the
+\code{SkyUniform} flash/precipitation branches early-out; the octree binding
+still points to a tiny dummy buffer, so existing scenes behave and measure
+identically apart from the new uniform fields.
+\item \textbf{Bounded memory:} default pool 256 tiles $\times$ 16$\times$16
+cells = 65,536 cells; at 48\,B/cell plus scratch/buffers, total device memory
+is a few MiB (headers, cells, rain state/impacts, SDF region table). Sparse
+tile keys keep large-world windows bounded; no per-chunk dense allocation.
+\item \textbf{Compute occupancy:} ground sampling is on-demand (new tiles /
+terrain edits); rain particles are one lightweight advect+collision pass over
+active drops; surface-water passes are one invocation per active pool cell
+(65,536 invocations; tile-inactive early-out) and neighbour accesses are
+coalesced across tiles. Separate passes allow profiling and future adaptive
+resolution/LOD thinning; no per-frame CPU readbacks; no host-side particle
+arrays or per-impact geometry.
+\item \textbf{Synchronisation:} compute recorded before rendering scopes,
+explicit Synchronization2 memory barriers only between dependent passes and
+before shading; persistent buffers and descriptor sets; compute->compute
+barriers do not stall the CPU.
+\item \textbf{Measured budgets:} GPU timestamp intervals record each pass
+(rain update/collision/impact, ground bake, accumulation/evaporation/drainage,
+redistribution, wetness, ripple) and the existing benchmark harness reports
+total frame/solid/post times with feature off/on and at different resolutions/
+rain conditions. Performance measurements and limitations are added to the
+implementation report after measured validation.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Validation and testing strategy}
+\label{sec:validation-strategy}
+
+\subsection{CPU contract tests}
+A new \fpath{tests/weather_water_test.cpp} (runner
+\fpath{scripts/test_weather_water.sh}) validates:
+\begin{itemize}
+\item precipitation condition table/parsing/range validation and smooth
+transition math; settings serialization/round-trip; preset-to-condition
+mapping and automatic weather override semantics;
+\item deterministic lightning strike scheduling/pulse/distance/thunder delay,
+bounded queue and pause/seed reproducibility;
+\item GPU record sizes/offsets (\code{static_assert}s), slope retention/rainfall/
+evaporation/drainage formulas and a small CPU reference of the pairwise flux
+solver verifying non-negative depths and mass conservation except explicit
+loss;
+\item shader/source/SPIR-V checks and new default/settings/docs counts.
+\end{itemize}
+Existing tests affected by serialization or new fields
+(\code{settings_document_test}, \code{weather_document_test},
+\code{climate_simulation_test}, \code{scene_document_test},
+\code{lighting_collection_test}, \code{animation_studio}) are updated and
+must pass.
+
+\subsection{Test scene}
+\fpath{assets/scenes/surface-water-weather.vkscene} contains authored objects
+using the existing \code{SceneDocumentScene} object/material system:
+\begin{enumerate}
+\item a large flat surface,
+\item a slightly inclined surface,
+\item a steep slope,
+\item a concave depression/bowl,
+\item a valley/drainage-channel arrangement,
+\item several material types (soil, sand, rock, grass, wood/stone families via
+existing material slots/procedural profiles),
+\item a surface spanning multiple chunk-sized regions and multiple LOD
+depths,
+\item test lighting plus reflective/wet sample props.
+\end{enumerate}
+The scene uses deterministic weather simulation settings and a headless
+environment override to select precipitation conditions (including
+Thunderstorm and Severe thunderstorm) so GPU captures are reproducible. A
+matching scene view/camera path and debug outputs expose wetness/puddle depth/
+runoff/ripple channels for verification.
+
+\subsection{GPU acceptance captures (Maximum quality)}
+\fpath{scripts/test_water_weather.sh} runs headless Maximum-quality captures
+with isolated warm CWD, validation-error grep and \code{png_diff}/
+\code{png_region_stats} checks under \fpath{logs/surface-water-weather/}:
+\begin{itemize}
+\item dry baseline, light rain, heavy rain, thunderstorm and severe
+thunderstorm captures (plus feature-disabled A/B);
+\item time series at fixed intervals showing puddle growth/merging,
+evaporation shrinking/disappearance, flat vs inclined vs steep vs depressed
+water accumulation, and downhill runoff;
+\item multiple-material wetness response and debug views (existing
+\code{SurfaceWetness} 114 extended plus surface-water/rill debug channels);
+\item lightning captures (bolt visible, flash illumination on terrain/
+buildings/water and cloud interior, reflection on accumulated water);
+\item multi-chunk/multi-LOD camera or terrain-edit sequence confirming no
+water reset/duplication/visible seam;
+\item rain impacts/ripples on puddles and existing water; validation clean,
+exit 0, expected markers in logs.
+\end{itemize}
+
+\subsection{Performance measurement}
+A benchmark matrix over disabled, no rain, light rain, heavy rain,
+thunderstorm and severe thunderstorm at configured simulation resolutions
+(0.5/1.0/2.0\,m cells) records per-pass GPU timestamps, total frame time,
+solid/post overhead, memory usage and frame-rate behavior, saved under
+\fpath{logs/surface-water-weather/bench/}. Results, comparisons and any
+limitations (SDF region table refresh window, shallow-water approximation,
+media boundaries, audio-device availability) are documented in the updated
+specification, handbook chapters and implementation status.
+
+\end{document}
