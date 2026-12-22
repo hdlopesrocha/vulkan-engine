@@ -6885,6 +6885,93 @@ public:
         static const bool hideUiMenu = std::getenv("VULKAN_HIDE_UI") != nullptr;
         if (!hideUiMenu && ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("File")) {
+                if (ImGui::BeginMenu("New Scene Tab",
+                                     !contentBusy && !useRemote)) {
+                    if (ImGui::MenuItem("Empty Tab"))
+                        commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kEmptyType, scene::LoadOptions{}, false));
+                    if (ImGui::BeginMenu("Procedural Worlds")) {
+                        if (ImGui::MenuItem("Main Scene"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kMainType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("Open World"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kOpenWorldType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("Dynamic Materials"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kDynamicMaterialsType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("Lisbon"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kLisbonType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("Madeira"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kMadeiraType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("Desert"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kDesertType, scene::LoadOptions{}, true));
+                        ImGui::EndMenu();
+                    }
+                    if (ImGui::BeginMenu("Test & Tools")) {
+                        if (ImGui::MenuItem("Test Shape")) {
+                            scene::LoadOptions options;
+                            options.testShape = selectedTestShape_;
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kTestType, options, true));
+                        }
+                        if (ImGui::MenuItem("Music Scene"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kMusicType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("Lighting Test"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kLightingTestType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("SDF Materials"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kSdfMaterialTestType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("Procedural Texture Lab")) {
+                            scene::LoadOptions options;
+                            options.labViewer = labState_.viewer;
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kProceduralTextureLabType, options, true));
+                        }
+                        if (ImGui::MenuItem("Surface Effects Lab"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kSurfaceEffectsLabType, scene::LoadOptions{}, true));
+                        ImGui::EndMenu();
+                    }
+                    ImGui::Separator();
+                    if (ImGui::MenuItem("Close Current Tab", nullptr, false,
+                                        sceneManager_ && sceneManager_->tabCount() > 1))
+                        commandManager.queue(std::make_shared<CloseSceneTabCommand>(
+                            sceneManager_->activeIndex()));
+                    ImGui::EndMenu();
+                }
+                if (ImGui::BeginMenu("Generate Scene",
+                                     !contentBusy && !useRemote)) {
+                    if (ImGui::BeginMenu("Procedural Worlds")) {
+                        if (ImGui::MenuItem("Main Scene"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kMainType, scene::LoadOptions{}));
+                        if (ImGui::MenuItem("Open World"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kOpenWorldType, scene::LoadOptions{}));
+                        if (ImGui::MenuItem("Dynamic Materials"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kDynamicMaterialsType, scene::LoadOptions{}));
+                        if (ImGui::MenuItem("Lisbon"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kLisbonType, scene::LoadOptions{}));
+                        if (ImGui::MenuItem("Madeira"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kMadeiraType, scene::LoadOptions{}));
+                        if (ImGui::MenuItem("Desert"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kDesertType, scene::LoadOptions{}));
+                        ImGui::EndMenu();
+                    }
+                    if (ImGui::BeginMenu("Test & Tools")) {
+                        if (ImGui::MenuItem("Test Shape")) {
+                            scene::LoadOptions options;
+                            options.testShape = selectedTestShape_;
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kTestType, options));
+                        }
+                        if (ImGui::MenuItem("Music Scene"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kMusicType, scene::LoadOptions{}));
+                        if (ImGui::MenuItem("Lighting Test"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kLightingTestType, scene::LoadOptions{}));
+                        if (ImGui::MenuItem("SDF Materials"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kSdfMaterialTestType, scene::LoadOptions{}));
+                        if (ImGui::MenuItem("Procedural Texture Lab")) {
+                            scene::LoadOptions options;
+                            options.labViewer = labState_.viewer;
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kProceduralTextureLabType, options));
+                        }
+                        if (ImGui::MenuItem("Surface Effects Lab"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kSurfaceEffectsLabType, scene::LoadOptions{}));
+                        ImGui::EndMenu();
+                    }
+                    ImGui::EndMenu();
+                }
                 if (ImGui::BeginMenu("Scene File", !contentBusy)) {
                     if (ImGui::MenuItem("Save Scene..."))
                         scenePicker_.open(sceneFolderBuf, true, "Mode: Save");
