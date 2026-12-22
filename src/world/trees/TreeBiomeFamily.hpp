@@ -66,4 +66,42 @@ inline const char* layerName(Family family, size_t generation) {
     }
 }
 
+inline const char* familySlug(Family family) {
+    switch (family) {
+        case Family::Cork: return "cork-oak";
+        case Family::Eucalyptus: return "eucalyptus";
+        case Family::Pine: return "pine";
+        default: return "tree";
+    }
+}
+
+inline const char* generationSlug(Family family, size_t generation) {
+    generation = std::min(generation, kGenerations - 1);
+    if (family == Family::Cork) {
+        return generation == 0 ? "young"
+             : generation == 1 ? "middle-aged" : "old";
+    }
+    return generation == 0 ? "young"
+         : generation == 1 ? "mature" : "old";
+}
+
+inline const char* treeTypeName(Family family, size_t generation) {
+    switch (family) {
+        case Family::Cork:
+            return generation == 0 ? "cork-oak-young"
+                 : generation == 1 ? "cork-oak-middle-aged"
+                                   : "cork-oak-old";
+        case Family::Eucalyptus:
+            return generation == 0 ? "eucalyptus-young"
+                 : generation == 1 ? "eucalyptus-mature"
+                                   : "eucalyptus-old";
+        case Family::Pine:
+            return generation == 0 ? "pine-young"
+                 : generation == 1 ? "pine-mature"
+                                   : "pine-old";
+        default:
+            return "tree";
+    }
+}
+
 } // namespace treebiome

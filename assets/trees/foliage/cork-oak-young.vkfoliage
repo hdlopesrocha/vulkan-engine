@@ -1,0 +1,60 @@
+{
+  "format": "vulkan-foliage",
+  "version": 1,
+  "metadata": {
+    "name": "cork-oak-young Foliage",
+    "description": "Foliage parameter set referenced by cork-oak-young.vktree.",
+    "engineVersion": "0.1.0"
+  },
+  "foliage": {
+    "enabled": true,
+    "materialIndex": 3,
+    "density": 0.949999988079071,
+    "minDepthFraction": 0.6800000071525574,
+    "minBranchOrder": 2,
+    "size": 0.10999999940395355,
+    "sizeJitter": 0.3499999940395355,
+    "lengthScale": 1.2999999523162842,
+    "widthScale": 0.949999988079071,
+    "thickness": 0.5,
+    "outwardOffset": 0.029999999329447746,
+    "surfaceOnly": false,
+    "surfaceThreshold": 0.550000011920929,
+    "maxClusters": 120,
+    "seed": 7,
+    "architecture": 0,
+    "distribution": 0,
+    "whorlCount": 5,
+    "whorlSpacing": 0.11999999731779099,
+    "alongBranchSpacing": 0.07999999821186066,
+    "clusterRadius": 0.18000000715255737,
+    "clusterGroupCount": 3,
+    "orientationVariation": 0.3499999940395355,
+    "droop": 0,
+    "windResponse": 1,
+    "seasonalDrop": 0,
+    "autumnColor": [
+      0.6200000047683716,
+      0.30000001192092896,
+      0.05999999865889549
+    ],
+    "autumnMix": 0,
+    "shape": 1,
+    "bump": 1,
+    "bumpFrequency": 7,
+    "bumpAmplitude": 0.20000000298023224,
+    "bumpRotationDeg": 0,
+    "primaryColor": [
+      0.10999999940395355,
+      0.3100000023841858,
+      0.07000000029802322
+    ],
+    "secondaryColor": [
+      0.3199999928474426,
+      0.5,
+      0.11999999731779099
+    ],
+    "colorNoiseFrequency": 3,
+    "colorVariation": 0.550000011920929
+  }
+}

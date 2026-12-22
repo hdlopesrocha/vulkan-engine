@@ -118,7 +118,8 @@ the flat segment list, builds the complete geometry and issues exactly one
 \code{Octree::apply} per tree. Leaves are not octree SDF volumes (they render as
 instanced leaf cards or the default runtime SDF-repetition leaf clusters).
 
-\fpath{scenes/BiomeTreeCache.hpp/.cpp} builds and shares the nine
+\fpath{scenes/BiomeTreeCache.hpp/.cpp} loads the nine authored
+\fpath{assets/trees/*.vktree} models (falling back to generation) and shares
 (family $\times$ generation) \code{TreeHandler} + impostor-atlas models; the
 current cache is a single \code{ModelSet} keyed only by "first build wins", not
 by a generation configuration identifier. \fpath{scenes/BiomeForestBuilder.hpp/.cpp}

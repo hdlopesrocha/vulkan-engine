@@ -1,0 +1,60 @@
+{
+  "format": "vulkan-foliage",
+  "version": 1,
+  "metadata": {
+    "name": "pine-young Foliage",
+    "description": "Foliage parameter set referenced by pine-young.vktree.",
+    "engineVersion": "0.1.0"
+  },
+  "foliage": {
+    "enabled": true,
+    "materialIndex": 3,
+    "density": 0.8500000238418579,
+    "minDepthFraction": 0.3400000035762787,
+    "minBranchOrder": 1,
+    "size": 0.10999999940395355,
+    "sizeJitter": 0.2800000011920929,
+    "lengthScale": 2,
+    "widthScale": 1.25,
+    "thickness": 0.7200000286102295,
+    "outwardOffset": 0.029999999329447746,
+    "surfaceOnly": false,
+    "surfaceThreshold": 0.550000011920929,
+    "maxClusters": 110,
+    "seed": 23,
+    "architecture": 0,
+    "distribution": 0,
+    "whorlCount": 5,
+    "whorlSpacing": 0.11999999731779099,
+    "alongBranchSpacing": 0.07999999821186066,
+    "clusterRadius": 0.18000000715255737,
+    "clusterGroupCount": 3,
+    "orientationVariation": 0.3499999940395355,
+    "droop": 0,
+    "windResponse": 1,
+    "seasonalDrop": 0,
+    "autumnColor": [
+      0.6200000047683716,
+      0.30000001192092896,
+      0.05999999865889549
+    ],
+    "autumnMix": 0,
+    "shape": 4,
+    "bump": 1,
+    "bumpFrequency": 9,
+    "bumpAmplitude": 0.30000001192092896,
+    "bumpRotationDeg": 90,
+    "primaryColor": [
+      0.05999999865889549,
+      0.23999999463558197,
+      0.054999999701976776
+    ],
+    "secondaryColor": [
+      0.18000000715255737,
+      0.4000000059604645,
+      0.09000000357627869
+    ],
+    "colorNoiseFrequency": 3.200000047683716,
+    "colorVariation": 0.550000011920929
+  }
+}

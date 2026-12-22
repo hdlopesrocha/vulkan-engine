@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -115,6 +116,9 @@ private:
     void drawBranchControls(bool& changed);
     void drawEnvironmentControls(bool& changed);
     void drawStatistics();
+    void importTreeAsset();
+    void exportTreeAsset();
+    void exportTreeModel();
 
     ApplyCallback onApply_;
     ShapeCallback onSelectShape_;
@@ -144,4 +148,10 @@ private:
     bool live_ = true;
     bool dirty_ = false;
     double lastChangeTime_ = -1.0;
+
+    // Authored tree asset import/export (.vktree / .vkmodel).
+    std::array<char, 512> treeAssetPath_{};
+    std::array<char, 512> modelAssetPath_{};
+    float exportWorldHeight_ = 12.0f;
+    std::string assetStatus_;
 };

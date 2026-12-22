@@ -100,7 +100,9 @@
       "renderer": "solid",
       "role": "global-forest",
       "enabled": true,
-      "global": true
+      "global": true,
+      "tree": "assets/trees/cork-oak-young.vktree",
+      "model": "assets/models/trees/cork-oak-young.vkmodel"
     },
     {
       "id": 4,
@@ -108,7 +110,9 @@
       "renderer": "solid",
       "role": "global-forest",
       "enabled": true,
-      "global": true
+      "global": true,
+      "tree": "assets/trees/cork-oak-middle-aged.vktree",
+      "model": "assets/models/trees/cork-oak-middle-aged.vkmodel"
     },
     {
       "id": 5,
@@ -116,7 +120,9 @@
       "renderer": "solid",
       "role": "global-forest",
       "enabled": true,
-      "global": true
+      "global": true,
+      "tree": "assets/trees/cork-oak-old.vktree",
+      "model": "assets/models/trees/cork-oak-old.vkmodel"
     },
     {
       "id": 6,
@@ -124,7 +130,9 @@
       "renderer": "solid",
       "role": "global-forest",
       "enabled": true,
-      "global": true
+      "global": true,
+      "tree": "assets/trees/eucalyptus-young.vktree",
+      "model": "assets/models/trees/eucalyptus-young.vkmodel"
     },
     {
       "id": 7,
@@ -132,7 +140,9 @@
       "renderer": "solid",
       "role": "global-forest",
       "enabled": true,
-      "global": true
+      "global": true,
+      "tree": "assets/trees/eucalyptus-mature.vktree",
+      "model": "assets/models/trees/eucalyptus-mature.vkmodel"
     },
     {
       "id": 8,
@@ -140,7 +150,9 @@
       "renderer": "solid",
       "role": "global-forest",
       "enabled": true,
-      "global": true
+      "global": true,
+      "tree": "assets/trees/eucalyptus-old.vktree",
+      "model": "assets/models/trees/eucalyptus-old.vkmodel"
     },
     {
       "id": 9,
@@ -148,7 +160,9 @@
       "renderer": "solid",
       "role": "global-forest",
       "enabled": true,
-      "global": true
+      "global": true,
+      "tree": "assets/trees/pine-young.vktree",
+      "model": "assets/models/trees/pine-young.vkmodel"
     },
     {
       "id": 10,
@@ -156,7 +170,9 @@
       "renderer": "solid",
       "role": "global-forest",
       "enabled": true,
-      "global": true
+      "global": true,
+      "tree": "assets/trees/pine-mature.vktree",
+      "model": "assets/models/trees/pine-mature.vkmodel"
     },
     {
       "id": 11,
@@ -164,7 +180,9 @@
       "renderer": "solid",
       "role": "global-forest",
       "enabled": true,
-      "global": true
+      "global": true,
+      "tree": "assets/trees/pine-old.vktree",
+      "model": "assets/models/trees/pine-old.vkmodel"
     }
   ],
   "objects": [],

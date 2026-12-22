@@ -20,6 +20,7 @@ struct BiomeTreeModel {
     std::shared_ptr<const LayerImpostorAtlas> atlas;
     uint32_t seedBase = 0;
     float worldHeight = 1.0f;
+    int trunkMaterial = -1;
 };
 
 } // namespace sceneforest

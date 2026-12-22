@@ -17,6 +17,8 @@
 #include "src/world/trees/TreeBiomeCatalog.hpp"
 #include "src/world/trees/TreeBiomeFamily.hpp"
 #include "src/world/trees/TreeImpostor.hpp"
+#include "src/world/trees/document/TreeDocument.hpp"
+#include "src/world/trees/document/TreeDocumentLibrary.hpp"
 
 namespace sceneforest {
 namespace {
@@ -32,6 +34,24 @@ void mix64(std::uint64_t& hash, std::uint64_t value) {
 
 void mixFloat(std::uint64_t& hash, float value) {
     mix64(hash, static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(value)));
+}
+
+std::uint64_t authoredModelKey(const TreeDocument& document,
+                               treebiome::Family family,
+                               const BuildSettings& settings) {
+    std::uint64_t key = 1469598103934665603ull;
+    for (unsigned char c : document.treeType) {
+        key ^= c;
+        key *= 1099511628211ull;
+    }
+    mix64(key, static_cast<std::uint64_t>(document.nodes.size()));
+    mix64(key, static_cast<std::uint64_t>(document.clusters.size()));
+    mix64(key, static_cast<std::uint64_t>(document.parameters.seed));
+    mix64(key, static_cast<std::uint64_t>(family));
+    mixFloat(key, settings.foliage.tint.x);
+    mixFloat(key, settings.foliage.tint.y);
+    mixFloat(key, settings.foliage.tint.z);
+    return key;
 }
 
 std::uint64_t modelKeyFor(const tree::TreeParameters& params,
@@ -184,6 +204,67 @@ std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::getOrBuildModel(
     }
 }
 
+std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::getOrBuildAuthoredModel(
+    const TreeDocument& document, treebiome::Family family,
+    const BuildSettings& settings, std::atomic<bool>* cancel,
+    const char* logName) {
+    const char* name = logName ? logName : "BiomeTreeCache";
+    const std::uint64_t key = authoredModelKey(document, family, settings);
+    for (;;) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (const auto it = modelCache_.find(key); it != modelCache_.end()) {
+            return it->second;
+        }
+        if (buildingModels_.count(key) != 0u) {
+            cv_.wait(lock, [this, key]() {
+                return modelCache_.count(key) != 0u ||
+                       buildingModels_.count(key) == 0u;
+            });
+            continue;
+        }
+        buildingModels_.insert(key);
+        lock.unlock();
+
+        std::shared_ptr<BiomeTreeModel> built;
+        try {
+            auto treeHandler = std::make_shared<tree::TreeHandler>();
+            document.applyToHandler(*treeHandler);
+            if (!cancelled(cancel)) {
+                const std::uint32_t seedBase = document.impostorSeed != 0u
+                    ? document.impostorSeed
+                    : static_cast<std::uint32_t>(std::max(1, treeHandler->params.seed)) * 2654435761u;
+                auto atlas = treeimpostor::bakeAtlas(
+                    *treeHandler, seedBase,
+                    treebiome::trunkBarkColor(family),
+                    settings.foliage.tint *
+                        foliage::defaultFamilyTint(
+                            static_cast<foliage::TreeFamily>(family)),
+                    family);
+                if (atlas) {
+                    built = std::make_shared<BiomeTreeModel>();
+                    built->tree = std::move(treeHandler);
+                    built->atlas = std::move(atlas);
+                    built->seedBase = seedBase;
+                    built->worldHeight = document.worldHeight;
+                    built->trunkMaterial = document.trunkMaterial;
+                }
+            }
+        } catch (const std::exception& e) {
+            std::cerr << "[" << name << "] authored model build failed: "
+                      << e.what() << std::endl;
+        } catch (...) {
+            std::cerr << "[" << name << "] authored model build failed (unknown error)"
+                      << std::endl;
+        }
+
+        lock.lock();
+        if (built) modelCache_[key] = built;
+        buildingModels_.erase(key);
+        cv_.notify_all();
+        return built;
+    }
+}
+
 bool BiomeTreeCache::ready() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return models_ != nullptr;
@@ -219,6 +300,28 @@ std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::build(
                                                 ? ", species profiles" : "")
               << ")" << std::endl;
 
+    // Authored `.vktree` assets are authoritative for the nine canonical
+    // biome units. Their skeleton/cluster snapshots are loaded directly; the
+    // generator only runs as a fallback when an asset is absent, a species
+    // override is active, or explicit tree overrides request a new bake.
+    TreeDocumentLibrary authoredLibrary;
+    std::string authoredError;
+    const bool hasAuthoredTrees =
+        !settings.useSpeciesProfiles &&
+        authoredLibrary.loadBuiltins(&authoredError);
+    if (hasAuthoredTrees) {
+        std::cout << "[" << name << "] authored trees: "
+                  << authoredLibrary.documents().size()
+                  << " .vktree asset(s)" << std::endl;
+    } else if (!settings.useSpeciesProfiles && !authoredError.empty()) {
+        std::cout << "[" << name << "] authored tree library unavailable ("
+                  << authoredError << "); using generator fallback"
+                  << std::endl;
+    }
+    const bool explicitTreeOverrides =
+        settings.treeLeafSize > 0.0f || settings.treeNodeCap > 0 ||
+        settings.treeClusterCap > 0 || settings.treeFoliageSize > 0.0f;
+
     std::vector<std::thread> workers;
     workers.reserve(kLayerCount);
     for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
@@ -226,17 +329,30 @@ std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::build(
              ++generation) {
             const size_t index = family * treebiome::kGenerations + generation;
             workers.emplace_back([this, &models, &settings, &slots, cancel,
-                                  index, family, generation, name]() {
+                                  &authoredLibrary, hasAuthoredTrees,
+                                  explicitTreeOverrides, index, family,
+                                  generation, name]() {
                 SlotGuard slot(slots);
                 if (cancelled(cancel)) return;
                 const auto familyId =
                     static_cast<treebiome::Family>(family);
                 const auto unitStart = std::chrono::steady_clock::now();
-                const tree::TreeParameters params =
-                    parametersForUnit(settings, familyId, generation);
-                auto model = getOrBuildModel(
-                    params, treebiome::worldHeight(familyId, generation),
-                    familyId, settings, cancel, name);
+                const TreeDocument* authored = nullptr;
+                if (hasAuthoredTrees && !explicitTreeOverrides) {
+                    authored = authoredLibrary.findByType(
+                        treebiome::treeTypeName(familyId, generation));
+                }
+                std::shared_ptr<const BiomeTreeModel> model;
+                if (authored) {
+                    model = getOrBuildAuthoredModel(
+                        *authored, familyId, settings, cancel, name);
+                } else {
+                    const tree::TreeParameters params =
+                        parametersForUnit(settings, familyId, generation);
+                    model = getOrBuildModel(
+                        params, treebiome::worldHeight(familyId, generation),
+                        familyId, settings, cancel, name);
+                }
                 if (!model || cancelled(cancel)) return;
 
                 (*models)[index] = *model;
@@ -246,7 +362,9 @@ std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::build(
                           << treebiome::layerName(familyId, generation)
                           << ": " << model->tree->stats.nodes
                           << " nodes, " << model->tree->stats.foliageClusters
-                          << " clusters, model+atlas " << seconds << " s"
+                          << " clusters, "
+                          << (authored ? "authored .vktree" : "generated")
+                          << ", model+atlas " << seconds << " s"
                           << std::endl;
             });
         }

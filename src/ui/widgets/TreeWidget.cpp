@@ -6,6 +6,9 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
 #include <random>
 #include <string>
 #include <utility>
@@ -26,6 +29,10 @@
 #include "src/world/trees/TreeNoiseType.hpp"
 #include "src/world/trees/TreeParameters.hpp"
 #include "src/world/trees/TreeNode.hpp"
+#include "src/world/trees/TreeHandler.hpp"
+#include "src/world/trees/TreeBiomeFamily.hpp"
+#include "src/world/trees/document/FoliageDocument.hpp"
+#include "src/world/trees/document/TreeDocument.hpp"
 #include "src/world/trees/species/TreeAgeStage.hpp"
 #include "src/world/trees/species/TreeSpeciesId.hpp"
 
@@ -101,6 +108,10 @@ TreeWidget::TreeWidget(ApplyCallback onApply, ShapeCallback onSelectShape,
       onSelectShape_(std::move(onSelectShape)),
       onPresetSelected_(std::move(onPresetSelected)) {
     open_ = false;
+    std::snprintf(treeAssetPath_.data(), treeAssetPath_.size(), "%s",
+                  "assets/trees/custom-tree.vktree");
+    std::snprintf(modelAssetPath_.data(), modelAssetPath_.size(), "%s",
+                  "assets/models/trees/custom-tree.vkmodel");
 }
 
 void TreeWidget::setParams(const tree::TreeParameters& params) {
@@ -1121,6 +1132,104 @@ void TreeWidget::drawStatistics() {
     }
 }
 
+void TreeWidget::importTreeAsset() {
+    const std::string path(treeAssetPath_.data());
+    TreeDocument document;
+    std::string error;
+    if (!document.loadFromFile(path, &error)) {
+        assetStatus_ = "Import failed: " + error;
+        return;
+    }
+    params_ = document.parameters;
+    params_.foliage = document.foliage.parameters;
+    previewValid_ = false;
+    comparisonValid_ = false;
+    dirty_ = false;
+    lastChangeTime_ = -1.0;
+    assetStatus_ = "Imported " + document.treeType + " (" +
+                   std::to_string(document.nodes.size()) + " nodes, " +
+                   std::to_string(document.clusters.size()) + " clusters)";
+    if (onApply_) onApply_(params_);
+}
+
+void TreeWidget::exportTreeAsset() {
+    namespace fs = std::filesystem;
+    const std::string path(treeAssetPath_.data());
+    if (path.empty()) {
+        assetStatus_ = "Export failed: empty .vktree path";
+        return;
+    }
+    const fs::path treePath(path);
+    const fs::path treeDir = treePath.has_parent_path() ? treePath.parent_path() : fs::path(".");
+    const std::string stem = treePath.stem().string();
+    const std::string type = stem.empty() ? "custom-tree" : stem;
+    const fs::path foliageRelative = fs::path("foliage") / (stem + ".vkfoliage");
+    const fs::path foliageFile = treeDir / foliageRelative;
+
+    tree::TreeHandler handler;
+    handler.params = params_;
+    handler.generate();
+
+    std::string family = "cork-oak";
+    switch (params_.species) {
+        case tree::TreeSpeciesId::MaritimePine:
+        case tree::TreeSpeciesId::StonePine:
+        case tree::TreeSpeciesId::Cypress:
+        case tree::TreeSpeciesId::GenericConifer:
+            family = "pine";
+            break;
+        case tree::TreeSpeciesId::Willow:
+        case tree::TreeSpeciesId::Olive:
+            family = "eucalyptus";
+            break;
+        default:
+            family = "cork-oak";
+            break;
+    }
+    TreeDocument document = TreeDocument::fromHandler(
+        handler, type, type, family, exportWorldHeight_, 30, {3, 22},
+        foliageRelative.generic_string());
+    document.foliage.name = type + " Foliage";
+    document.foliage.parameters = params_.foliage;
+    document.hasFoliage = true;
+    std::string error;
+    if (!document.foliage.saveToFile(foliageFile.generic_string(), &error)) {
+        assetStatus_ = "Export failed: " + error;
+        return;
+    }
+    if (!document.saveToFile(path, &error)) {
+        assetStatus_ = "Export failed: " + error;
+        return;
+    }
+    assetStatus_ = "Exported " + path + " + " + foliageRelative.generic_string() +
+                   " (" + std::to_string(document.nodes.size()) + " nodes)";
+}
+
+void TreeWidget::exportTreeModel() {
+    const std::string path(modelAssetPath_.data());
+    if (path.empty()) {
+        assetStatus_ = "Export failed: empty .vkmodel path";
+        return;
+    }
+    tree::TreeHandler handler;
+    handler.params = params_;
+    handler.generate();
+    TreeDocument document = TreeDocument::fromHandler(
+        handler, std::filesystem::path(path).stem().string(),
+        std::filesystem::path(path).stem().string(), "cork-oak",
+        exportWorldHeight_, 30, {3, 22}, "foliage/custom-tree.vkfoliage");
+    document.foliage.parameters = params_.foliage;
+    document.hasFoliage = true;
+    ModelDocument model = document.toModel();
+    std::string error;
+    if (!model.saveToFile(path, &error)) {
+        assetStatus_ = "Model export failed: " + error;
+        return;
+    }
+    assetStatus_ = "Exported procedural model " + path + " (" +
+                   std::to_string(model.operations.size()) + " operations)";
+}
+
 void TreeWidget::render() {
     if (!sceneActive_) return;
     ImGui::SetNextWindowPos(ImVec2(348.0f, 48.0f), ImGuiCond_FirstUseEver);
@@ -1315,6 +1424,25 @@ void TreeWidget::render() {
             changed |= ImGuiComponents::SliderFloatField(
                 "Light glow", &params_.lightGlow, 0.0f, 5.0f, "%.2f");
         }
+    }
+    if (ImGui::CollapsingHeader("Authored tree assets",
+                                ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextDisabled(".vktree references a .vkfoliage; .vkmodel export is model-only.");
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        ImGui::InputText("##treeAssetPath", treeAssetPath_.data(),
+                         treeAssetPath_.size());
+        if (ImGui::Button("Import .vktree")) importTreeAsset();
+        ImGui::SameLine();
+        if (ImGui::Button("Export .vktree")) exportTreeAsset();
+        ImGui::Spacing();
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        ImGui::InputText("##modelAssetPath", modelAssetPath_.data(),
+                         modelAssetPath_.size());
+        if (ImGui::Button("Export .vkmodel")) exportTreeModel();
+        ImGuiComponents::SliderFloatField(
+            "Export world height", &exportWorldHeight_, 1.0f, 80.0f, "%.1f m");
+        if (!assetStatus_.empty())
+            ImGui::TextWrapped("%s", assetStatus_.c_str());
     }
     if (ImGui::CollapsingHeader("Statistics", ImGuiTreeNodeFlags_DefaultOpen)) {
         drawStatistics();

@@ -1,0 +1,60 @@
+{
+  "format": "vulkan-foliage",
+  "version": 1,
+  "metadata": {
+    "name": "eucalyptus-mature Foliage",
+    "description": "Foliage parameter set referenced by eucalyptus-mature.vktree.",
+    "engineVersion": "0.1.0"
+  },
+  "foliage": {
+    "enabled": true,
+    "materialIndex": 3,
+    "density": 0.8500000238418579,
+    "minDepthFraction": 0.5199999809265137,
+    "minBranchOrder": 1,
+    "size": 0.0949999988079071,
+    "sizeJitter": 0.3199999928474426,
+    "lengthScale": 1.25,
+    "widthScale": 0.8999999761581421,
+    "thickness": 0.5,
+    "outwardOffset": 0.03500000014901161,
+    "surfaceOnly": true,
+    "surfaceThreshold": 0.5,
+    "maxClusters": 100,
+    "seed": 19,
+    "architecture": 0,
+    "distribution": 0,
+    "whorlCount": 5,
+    "whorlSpacing": 0.11999999731779099,
+    "alongBranchSpacing": 0.07999999821186066,
+    "clusterRadius": 0.18000000715255737,
+    "clusterGroupCount": 3,
+    "orientationVariation": 0.3499999940395355,
+    "droop": 0,
+    "windResponse": 1,
+    "seasonalDrop": 0,
+    "autumnColor": [
+      0.6200000047683716,
+      0.30000001192092896,
+      0.05999999865889549
+    ],
+    "autumnMix": 0,
+    "shape": 1,
+    "bump": 1,
+    "bumpFrequency": 6,
+    "bumpAmplitude": 0.30000001192092896,
+    "bumpRotationDeg": 0,
+    "primaryColor": [
+      0.1599999964237213,
+      0.4000000059604645,
+      0.23999999463558197
+    ],
+    "secondaryColor": [
+      0.3799999952316284,
+      0.5799999833106995,
+      0.36000001430511475
+    ],
+    "colorNoiseFrequency": 2.4000000953674316,
+    "colorVariation": 0.6000000238418579
+  }
+}

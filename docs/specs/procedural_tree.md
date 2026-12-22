@@ -250,7 +250,13 @@ composed from independent configuration stages:
   cancellation, so different species/ages/noise/growth cannot collide.
   `BuildSettings::useSpeciesProfiles`, `familySpecies` and `familyAges` allow
   biome/forest callers to select species and age per family layer while the
-  default nine-layer forest stays on its legacy tuned catalogue.
+  default nine-layer forest stays on its legacy tuned catalogue. Authored
+  `.vktree` assets in `assets/trees/` (with referenced `.vkfoliage` files and
+  generated `.vkmodel` tree documents referenced by scenes' `dynamicLayers`)
+  are preferred by `BiomeTreeCache`: `TreeDocument::applyToHandler` restores the
+  authored skeleton/clusters directly without running space colonization, while
+  the generator remains the fallback for missing assets or species overrides
+  (see [tree-document.md](tree-document.md)).
 - **Tree Lab (`TreeWidget`).** The editor adds Species/Age/variation controls,
   crown extras, all distribution and noise/mask editors, growth/environment/
   branch/foliage controls, statistics (requested/accepted/consumed attractors,
@@ -260,7 +266,10 @@ composed from independent configuration stages:
   iteration) and a comparison laboratory generating six synchronized previews
   by distribution, growth strategy or species with same/independent seeds.
   A point-cloud-only rebuild button inspects distribution/noise changes without
-  running the full skeleton.
+  running the full skeleton. An **Authored tree assets** section imports a
+  `.vktree` plus its referenced `.vkfoliage`, exports the current tree as
+  `.vktree` + `foliage/<id>.vkfoliage`, and exports a procedural `.vkmodel`
+  only (no `.vkfoliage`).
 
 `tests/procedural_tree_framework_test.cpp` /
 `scripts/test_procedural_tree_framework.sh` cover the distributions, noise,
@@ -335,9 +344,10 @@ historical detail ratio.
 ### Shared tree-model cache
 
 `MyApp` owns one `sceneforest::BiomeTreeCache` for the app lifetime. The first
-forest that needs trees—Main, Lisbon, Madeira or Open World—generates the nine
-family/generation `TreeHandler` models and bakes their `LayerImpostorAtlas`
-data once (about 10–12 s on the Renoir host, bounded by
+forest that needs trees—Main, Lisbon, Madeira or Open World—loads the nine
+authored `.vktree` family/generation `TreeHandler` models (falling back to
+generation when an asset/species override is absent) and bakes their
+`LayerImpostorAtlas` data once (about 10–12 s on the Renoir host, bounded by
 `VULKAN_TREE_BAKE_UNITS`). Every later scene forest reuses the same immutable
 atlas:
 

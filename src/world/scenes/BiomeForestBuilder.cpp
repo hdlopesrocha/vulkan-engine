@@ -44,6 +44,8 @@ struct Unit {
     size_t index = 0;
     std::vector<treeimpostor::Spot> spots;
     std::shared_ptr<LayerFoliage> foliage;
+    int trunkMaterial = -1;
+    float worldHeight = 0.0f;
     std::string log;
     // Stamp measurement, filled by the worker that owns the unit. The tree
     // SDF apply and the leaf-card builder are timed separately; their sum is
@@ -318,6 +320,8 @@ Assets build(const HeightFunction& heightFunction,
                 static_cast<uint64_t>(unit.generation + 1u);
             assets.foliage[unit.index] = foliageAsset;
             unit.foliage = std::move(foliageAsset);
+            unit.trunkMaterial = model.trunkMaterial;
+            unit.worldHeight = model.worldHeight;
         }
         const double instanceSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - instanceStart).count();
@@ -369,8 +373,9 @@ Assets build(const HeightFunction& heightFunction,
                 const auto sdfStart = std::chrono::steady_clock::now();
                 treeHandler.applyToOctree(
                     treeLayer, noop, noop, treeModel,
-                    treebiome::trunkMaterial(familyId), Simplifier(0.05f),
-                    settings.treeUvScale);
+                    unit.trunkMaterial >= 0 ? unit.trunkMaterial
+                                            : treebiome::trunkMaterial(familyId),
+                    Simplifier(0.05f), settings.treeUvScale);
                 unit.sdfSeconds += std::chrono::duration<double>(
                     std::chrono::steady_clock::now() - sdfStart).count();
                 foliageAsset->transforms.push_back(treeModel);
@@ -391,7 +396,10 @@ Assets build(const HeightFunction& heightFunction,
                 << " foliage clusters, " << sharedCards
                 << " shared cards x " << instanceCount << " = "
                 << unit.cards << " rendered cards, height "
-                << treebiome::worldHeight(familyId, generation) << " m, leaf "
+                << (unit.worldHeight > 0.0f
+                        ? unit.worldHeight
+                        : treebiome::worldHeight(familyId, generation))
+                << " m, leaf "
                 << treeHandler.params.meshMinSize << " m, stamped in "
                 << stampSeconds << " s (sdf " << unit.sdfSeconds
                 << " s, foliage " << unit.foliageSeconds << " s, "

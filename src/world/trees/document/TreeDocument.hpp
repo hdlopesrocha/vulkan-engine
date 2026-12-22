@@ -1,0 +1,80 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "src/core/io/GeoJsonValue.hpp"
+#include "src/world/landmarks/document/ModelDocument.hpp"
+#include "src/world/trees/FoliageCluster.hpp"
+#include "src/world/trees/TreeParameters.hpp"
+#include "src/world/trees/TreeNode.hpp"
+#include "src/world/trees/document/FoliageDocument.hpp"
+
+namespace tree {
+class TreeHandler;
+}
+
+// Versioned `.vktree` authored tree document (format "vulkan-tree", v1).
+// A tree asset stores its typed growth parameters (foliage externalised to a
+// referenced `.vkfoliage`), the authored skeleton/foliage-cluster snapshot
+// exported from the Tree Lab (so scenes load it without re-simulating space
+// colonization), optional rendered `.vkmodel` reference and impostor metadata.
+class TreeDocument {
+public:
+    static constexpr int kFormatVersion = 1;
+    static constexpr const char* kFormatIdentifier = "vulkan-tree";
+    static constexpr const char* kExtension = ".vktree";
+
+    std::string name = "Untitled Tree";
+    std::string description;
+    std::string engineVersion = "0.1.0";
+    int formatVersion = kFormatVersion;
+
+    std::string treeType;
+    std::string layerName;
+    std::string family = "cork-oak";
+    float worldHeight = 10.0f;
+    int trunkMaterial = 30;
+    std::vector<int> placementMaterials;
+    uint32_t impostorSeed = 0;
+    float impostorHandoffDistance = 120.0f;
+    glm::vec3 impostorFallbackTint{0.32f, 0.42f, 0.22f};
+
+    // Referenced `.vkfoliage` document (resolved by loadFromFile) and its
+    // authored relative path.
+    std::string foliagePath;
+    FoliageDocument foliage;
+    bool hasFoliage = false;
+
+    // Optional relative/asset path to the generated `.vkmodel`.
+    std::string modelPath;
+
+    tree::TreeParameters parameters;
+    std::vector<tree::TreeNode> nodes;
+    std::vector<tree::FoliageCluster> clusters;
+
+    std::string sourcePath;
+
+    bool validate(std::string* error = nullptr) const;
+    std::string serialize() const;
+    bool deserialize(const std::string& json, std::string* error = nullptr);
+    bool saveToFile(const std::string& path, std::string* error = nullptr) const;
+    bool loadFromFile(const std::string& path, std::string* error = nullptr);
+
+    // Builds a TreeHandler directly from the authored skeleton (no generator).
+    tree::TreeHandler buildHandler() const;
+    void applyToHandler(tree::TreeHandler& handler) const;
+
+    // Generates the procedural-model description (branch capsules, leaf
+    // cluster blobs, comments, procedural materials and impostor solids).
+    ModelDocument toModel() const;
+
+    // Captures a TreeHandler's generated skeleton for authoring/export.
+    static TreeDocument fromHandler(const tree::TreeHandler& handler,
+                                    const std::string& treeType,
+                                    const std::string& layerName,
+                                    const std::string& family,
+                                    float worldHeight, int trunkMaterial,
+                                    const std::vector<int>& placementMaterials,
+                                    const std::string& foliagePath);
+};

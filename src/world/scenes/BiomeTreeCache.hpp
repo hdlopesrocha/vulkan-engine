@@ -17,6 +17,7 @@
 namespace tree {
 struct TreeParameters;
 }
+class TreeDocument;
 
 namespace sceneforest {
 
@@ -58,6 +59,14 @@ public:
         const tree::TreeParameters& params, float worldHeight,
         treebiome::Family family, const BuildSettings& settings,
         std::atomic<bool>* cancel, const char* logName);
+
+    // Builds (or reuses) one immutable model from an authored `.vktree`
+    // document. The authored skeleton is loaded directly; the space
+    // colonization generator is never run.
+    std::shared_ptr<const BiomeTreeModel> getOrBuildAuthoredModel(
+        const TreeDocument& document, treebiome::Family family,
+        const BuildSettings& settings, std::atomic<bool>* cancel,
+        const char* logName);
 
     bool ready() const;
 

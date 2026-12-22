@@ -165,63 +165,81 @@
       "name": "Cork Oak - Young",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/cork-oak-young.vktree",
+      "model": "assets/models/trees/cork-oak-young.vkmodel"
     },
     {
       "id": 4,
       "name": "Cork Oak - Middle-Aged",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/cork-oak-middle-aged.vktree",
+      "model": "assets/models/trees/cork-oak-middle-aged.vkmodel"
     },
     {
       "id": 5,
       "name": "Cork Oak - Old",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/cork-oak-old.vktree",
+      "model": "assets/models/trees/cork-oak-old.vkmodel"
     },
     {
       "id": 6,
       "name": "Eucalyptus - Young",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/eucalyptus-young.vktree",
+      "model": "assets/models/trees/eucalyptus-young.vkmodel"
     },
     {
       "id": 7,
       "name": "Eucalyptus - Mature",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/eucalyptus-mature.vktree",
+      "model": "assets/models/trees/eucalyptus-mature.vkmodel"
     },
     {
       "id": 8,
       "name": "Eucalyptus - Old",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/eucalyptus-old.vktree",
+      "model": "assets/models/trees/eucalyptus-old.vkmodel"
     },
     {
       "id": 9,
       "name": "Pine - Young",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/pine-young.vktree",
+      "model": "assets/models/trees/pine-young.vkmodel"
     },
     {
       "id": 10,
       "name": "Pine - Mature",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/pine-mature.vktree",
+      "model": "assets/models/trees/pine-mature.vkmodel"
     },
     {
       "id": 11,
       "name": "Pine - Old",
       "renderer": "solid",
       "role": "scene-forest",
-      "enabled": true
+      "enabled": true,
+      "tree": "assets/trees/pine-old.vktree",
+      "model": "assets/models/trees/pine-old.vkmodel"
     }
   ],
   "objects": [],

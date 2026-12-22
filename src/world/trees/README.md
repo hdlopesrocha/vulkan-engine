@@ -19,6 +19,7 @@ SDF-repetition leaf clusters (`SDF_PRIM_LEAF_CLUSTER` built by
 
 | File / folder | Purpose |
 | --- | --- |
+| `document/` | Authored `.vktree` / `.vkfoliage` documents and recursive `TreeDocumentLibrary` discovery ([README](document/README.md)). |
 | `CrownShape.hpp` | Crown envelope shape enum and its `crownShapeName()` display names. |
 | `AttractorDistribution.hpp` | Distribution enum: volume, shell, blue noise, uniform random, stratified, Perlin/fBm density, clustered and hybrid, with display names. |
 | `AttractorDistributionParameters.hpp` | Sampling controls: blue-noise separation/attempts, stratified cells/jitter, cluster controls, hybrid weights, budget/target limits, separate displacement and density noise blocks and `AttractorMask`. |
