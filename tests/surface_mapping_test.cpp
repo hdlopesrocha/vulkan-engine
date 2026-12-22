@@ -18,6 +18,8 @@
 #include "src/geometry/mapping/detail/SurfaceMappingChartBuilder.hpp"
 #include "src/geometry/mapping/detail/SurfaceMappingBuild.hpp"
 #include "src/geometry/materials/SceneMaterialTable.hpp"
+#include "src/geometry/materials/TextureSetDocument.hpp"
+#include "src/geometry/materials/MixerSetDocument.hpp"
 #include "src/core/types/SurfaceMappingMode.hpp"
 
 namespace {
@@ -307,6 +309,9 @@ void testMaterialDefaults() {
         check(mats[index].surfaceMappingMode == Mode::Triplanar,
               "man-made material defaults to Triplanar");
     }
+    check(mats[99].surfaceOpacity > 0.6f && mats[99].surfaceOpacity < 0.7f &&
+              mats[99].reflectionStrength >= 0.35f,
+          "material 99 is authored as translucent acrylic roof");
     // Terrain-mix layers combine natural packs and use SDF as well.
     const size_t sourceCount = sceneTextureTriples().size();
     for (const SceneMixerDesc& mixer : sceneMixerDescs()) {
@@ -316,6 +321,38 @@ void testMaterialDefaults() {
               "terrain-mix layer defaults to SDF Surface-Following");
         (void)sourceCount;
     }
+}
+
+void testMaterialDocuments() {
+    TextureSetDocument textures;
+    std::string error;
+    const std::string texturesPath =
+        TextureSetDocument::resolvePath("assets/materials/scene.vktextures");
+    check(textures.loadFromFile(texturesPath, &error),
+          "scene.vktextures loads from assets/materials");
+    check(textures.validate(&error),
+          "scene.vktextures validates");
+    check(textures.textures.size() == sceneTextureTriples().size() &&
+              textures.textures.size() >= 113,
+          "scene.vktextures supplies the ordered source triples");
+    const std::string texturesJson = textures.serialize();
+    TextureSetDocument texturesRound;
+    check(texturesRound.deserialize(texturesJson, &error) &&
+              texturesRound.serialize() == texturesJson,
+          "scene.vktextures canonical round-trip");
+
+    MixerSetDocument mixers;
+    const std::string mixersPath =
+        MixerSetDocument::resolvePath("assets/materials/scene.vkmixers");
+    check(mixers.loadFromFile(mixersPath, &error),
+          "scene.vkmixers loads from assets/materials");
+    check(mixers.validate(&error) && mixers.mixers.size() == 33,
+          "scene.vkmixers supplies the 33 ordered terrain mixers");
+    const std::string mixersJson = mixers.serialize();
+    MixerSetDocument mixersRound;
+    check(mixersRound.deserialize(mixersJson, &error) &&
+              mixersRound.serialize() == mixersJson,
+          "scene.vkmixers canonical round-trip");
 }
 
 void testCombineGpuTables() {
@@ -361,6 +398,7 @@ int main() {
     testChartAlignment();
     testModeResolution();
     testMaterialDefaults();
+    testMaterialDocuments();
     testCombineGpuTables();
     std::printf("surface mapping test: %d checks, %d failure(s)\n",
                 g_checks, g_failures);

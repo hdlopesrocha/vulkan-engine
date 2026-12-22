@@ -5,6 +5,7 @@
 #include <string>
 
 #include "src/geometry/procedural/ProceduralSdfBounds.hpp"
+#include "src/geometry/procedural/ProceduralTextureDocument.hpp"
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
 #include "src/geometry/procedural/ProceduralTextureFamily.hpp"
 
@@ -655,10 +656,17 @@ void applyAuthoredTextureOverrides(ProceduralTextureSettings& s,
         s.patternScale = 3.0f; s.jointWidth = 0.03f;
         s.roughness = 0.60f; s.metallic = 0.55f; s.accentAmount = 0.15f;
     } else if (std::strcmp(name, "Metal_Panels_009") == 0) {
-        setColors(s, {0.15f, 0.16f, 0.17f}, {0.30f, 0.32f, 0.34f},
-                  {0.035f, 0.04f, 0.04f}, {0.24f, 0.25f, 0.26f});
-        s.patternScale = 2.0f; s.roughness = 0.50f;
-        s.metallic = 0.65f; s.accentAmount = 0.15f;
+        // Dedicated stadium acrylic panel profile: light translucent polymer
+        // plates with deeper seams and raised panel normals (the surface
+        // opacity multiplier itself lives on material 99 in SceneMaterialTable).
+        setColors(s, {0.62f, 0.74f, 0.80f}, {0.78f, 0.86f, 0.90f},
+                  {0.24f, 0.34f, 0.40f}, {0.55f, 0.72f, 0.80f});
+        s.patternScale = 6.0f; s.patternAspect = 1.7f;
+        s.jointWidth = 0.055f; s.jointDepth = 0.85f;
+        s.bumpAmplitude = 1.25f; s.relief = 0.85f; s.bevel = 0.36f;
+        s.roughness = 0.18f; s.shininess = 0.85f; s.metallic = 0.0f;
+        s.glaze = 0.85f; s.accentAmount = 0.05f; s.mossAmount = 0.0f;
+        s.porosity = 0.02f; s.crackAmount = 0.0f; s.erosion = 0.05f;
     } else if (std::strcmp(name, "Sci-fi_Armor_001") == 0) {
         setColors(s, {0.06f, 0.065f, 0.07f}, {0.16f, 0.17f, 0.18f},
                   {0.015f, 0.015f, 0.018f}, {0.28f, 0.32f, 0.34f});
@@ -1241,17 +1249,20 @@ void applyAnalysisOverrides(ProceduralTextureSettings& s, const char* name) {
         s.roughnessVariation = 0.25f; s.macroScale = 1.3f; s.cellJitter = 0.15f; s.hueJitter = 0.12f;
         pct(54, 24, 14, 8); s.organicBlend = 0.15f; s.sdfRelief = 0.75f;
     } else if (std::strcmp(name, "Metal_Panels_009") == 0) {
-        setColors(s, {0.125f, 0.130f, 0.139f}, {0.173f, 0.177f, 0.186f},
-                  {0.045f, 0.047f, 0.052f}, {0.18f, 0.17f, 0.15f});
-        s.colorVariation = 0.35f; s.secondaryMix = 0.40f; s.jointTint = 0.55f; s.accentAmount = 0.08f;
-        s.patternScale = 5.0f; s.patternAspect = 0.8f; s.jointWidth = 0.030f; s.jointDepth = 0.35f;
-        s.detailScale = 7.0f; s.grainScale = 48.0f; s.fiberScale = 12.0f; s.warp = 0.20f;
-        s.erosion = 0.22f; s.bumpAmplitude = 0.60f; s.porosity = 0.12f; s.crackAmount = 0.05f;
-        s.mossAmount = 0.0f; s.bevel = 0.28f; s.edgeWear = 0.25f; s.relief = 0.45f;
-        s.roughness = 0.72f; s.shininess = 0.25f; s.metallic = 0.60f; s.glaze = 0.15f;
-        s.wetness = 0.0f; s.aoStrength = 0.55f; s.microDetail = 0.50f;
-        s.roughnessVariation = 0.35f; s.macroScale = 1.6f; s.cellJitter = 0.45f; s.hueJitter = 0.12f;
-        pct(72, 14, 10, 4); s.organicBlend = 0.20f; s.sdfRelief = 0.55f;
+        // Acrylic roof-plate profile overrides the historical dark metal pack:
+        // pale translucent polymer panels, crisp recessed seams, glossy low
+        // roughness and strong geometric panel relief for normal/bump detail.
+        setColors(s, {0.58f, 0.72f, 0.79f}, {0.78f, 0.87f, 0.92f},
+                  {0.20f, 0.31f, 0.38f}, {0.66f, 0.80f, 0.86f});
+        s.colorVariation = 0.30f; s.secondaryMix = 0.42f; s.jointTint = 0.70f; s.accentAmount = 0.05f;
+        s.patternScale = 6.0f; s.patternAspect = 1.7f; s.jointWidth = 0.055f; s.jointDepth = 0.85f;
+        s.detailScale = 8.0f; s.grainScale = 60.0f; s.fiberScale = 12.0f; s.warp = 0.06f;
+        s.erosion = 0.05f; s.bumpAmplitude = 1.25f; s.porosity = 0.02f; s.crackAmount = 0.0f;
+        s.mossAmount = 0.0f; s.bevel = 0.36f; s.edgeWear = 0.08f; s.relief = 0.85f;
+        s.roughness = 0.18f; s.shininess = 0.85f; s.metallic = 0.0f; s.glaze = 0.85f;
+        s.wetness = 0.0f; s.aoStrength = 0.55f; s.microDetail = 0.35f;
+        s.roughnessVariation = 0.18f; s.macroScale = 1.2f; s.cellJitter = 0.25f; s.hueJitter = 0.04f;
+        pct(78, 10, 10, 2); s.organicBlend = 0.08f; s.sdfRelief = 0.65f;
     } else if (std::strcmp(name, "Greeble_Techno_002") == 0) {
         setColors(s, {0.619f, 0.175f, 0.032f}, {0.872f, 0.258f, 0.006f},
                   {0.075f, 0.040f, 0.026f}, {0.843f, 0.749f, 0.680f});
@@ -2187,6 +2198,14 @@ ProceduralCompositionTechnique defaultTechnique(F family, uint32_t subtype,
 
 void resetProceduralTextureSettings(uint32_t baseIndex,
                                     ProceduralTextureSettings& settings) {
+    // `.vkprocedural` is the authored source of truth for the catalogue and
+    // every procedural variable. Fall back to the compiled family defaults
+    // only when the asset cannot be loaded.
+    const ProceduralTextureDocument& document = ProceduralTextureDocument::builtin();
+    if (const ProceduralTextureEntry* entry = document.find(baseIndex)) {
+        settings = entry->settings;
+        return;
+    }
     settings = ProceduralTextureSettings{};
     const ProceduralTextureInfo* info = proceduralTextureInfo(baseIndex);
     if (!info) {

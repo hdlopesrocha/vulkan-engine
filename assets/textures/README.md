@@ -65,15 +65,20 @@ assets/textures/
 
 ## Layer model and material selection
 
-- `scenes/SceneMaterialTable.cpp` lists the 113 source packs in
-  `sceneTextureTriples()`; the vector position is both the texture-array layer
-  (0–112) and the default material index. New packs are appended, never
-  inserted, so the terrain biome indices and the stable `kSceneLayerBark*`
-  constants in `scenes/SceneMaterialTable.hpp` do not move. Importing a pack
-  also means bumping `LAND_SOURCE_COUNT` in
-  `shaders/includes/octree/LandBrush.glsl` and `kSourceCount` in
-  `utils/LandBrush.cpp`: both must mirror the triple count because they offset
-  every land biome seam mixer layer.
+- `geometry/materials/SceneMaterialTable.cpp` loads the ordered 113 source
+  packs from the single `assets/materials/scene.vktextures` document (via
+  `TextureSetDocument`), and the 33 terrain-mixer slots from
+  `assets/materials/scene.vkmixers`; the vector position is both the
+  texture-array layer (0–112) and the default material index. New packs are
+  appended to both `scene.vktextures` and `scene.vkprocedural`, never inserted,
+  so the terrain biome indices and the stable `kSceneLayerBark*` constants in
+  `SceneMaterialTable.hpp` do not move. Importing a pack also means bumping
+  `LAND_SOURCE_COUNT` in `shaders/includes/octree/LandBrush.glsl` and
+  `kSourceCount` in `utils/LandBrush.cpp`: both must mirror the triple count
+  because they offset every land biome seam mixer layer. Every procedural
+  material variable (palette, pattern, micro-detail, shading response, SDF
+  composition/technique and enable switch) lives in
+  `assets/materials/scene.vkprocedural`.
 - The arrays are allocated with 148 layers: 113 source packs, 33 generated
   TextureMixer blend layers (113–145), one editable paint layer (146) and one
   spare (147). `sceneMixerDescs()` names the source pairs blended into the

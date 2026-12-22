@@ -79,13 +79,16 @@ fit simultaneously in the 41-layer cache.
 
 | File | Role |
 |---|---|
-| `services/ProceduralTextureFamily.hpp/.cpp` | 13 families and their subtype name tables |
-| `services/ProceduralTextureSettings.hpp/.cpp` | Complete profile struct (colours, structure, imperfections, surface, component percentages/organic mix/3D relief), reset/pack/equality helpers |
-| `services/ProceduralTextureCatalog.hpp/.cpp` | 113-entry catalogue in `SceneMaterialTable` order (name, family, default subtype) |
+| `src/geometry/procedural/ProceduralTextureFamily.hpp/.cpp` | 13 families and their subtype name tables |
+| `src/geometry/procedural/ProceduralTextureDocument.hpp/.cpp`, `ProceduralTextureEntry.hpp` | Versioned `.vkprocedural` document (`assets/materials/scene.vkprocedural`) holding the 113-entry catalogue and all authored procedural variables (every `ProceduralTextureSettings` field); `builtin()` caches the asset and `resolvePath()` handles repo-root/`bin/` asset locations. |
+| `src/geometry/procedural/ProceduralTextureSettings.hpp/.cpp` | Complete profile struct (colours, structure, imperfections, surface, component percentages/organic mix/3D relief), reset/pack/equality helpers; `resetProceduralTextureSettings()` reads the `.vkprocedural` entry (fallback compiled defaults only if the asset is absent) |
+| `src/geometry/procedural/ProceduralTextureCatalog.hpp/.cpp` | 113-entry catalogue in `SceneMaterialTable` order (name, family, default subtype), loaded from `.vkprocedural` with the compiled table as fallback |
 | `src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp` | 288-byte std430 mirror (`header`, `colorA-D`, `shapeA-D`, `surfaceA-B`, `extraA`, `componentA-B`, `qualityParams`, `lipParams`, `cellParams`, `cellOffset`) |
 | `services/ProceduralSdfBounds.hpp/.cpp` | Conservative Lipschitz derivation `lipschitzBoundQ()` and geometry `proc3Cell` lattice metadata `cellLattice()` packed into the record |
 | `services/ProceduralCompositionTechnique.hpp/.cpp` | `Union` / `Intersection` / `SurfaceShift` composition technique enum and names |
 
+The `.vkprocedural` source of truth lives next to `.vktextures` and `.vkmixers`
+in `assets/materials/`; see [`material-documents.md`](material-documents.md).
 Every profile exposes: subtype, seed; four colour roles (primary, secondary,
 joint/crevice, accent/moss/rust/glaze); colour variation, secondary mix, joint
 tint, accent amount; pattern scale/aspect, junction width/depth, detail scale,

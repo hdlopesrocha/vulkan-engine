@@ -670,7 +670,7 @@ with its components in `src/ui/widgets/mixer/components/` (`PerlinMixControls`,
 
 ### Add a material
 
-1. Add the layer to the scene texture table (`src/geometry/materials/SceneMaterialTable.cpp`) —
+1. Add the layer to `assets/materials/scene.vktextures` (loaded by `sceneTextureTriples()`) and its procedural variables to `assets/materials/scene.vkprocedural` (`src/geometry/materials/SceneMaterialTable.cpp`) —
    the creator, blend and PBR triple must keep the existing layer order, because
    `BrushMap`/`brushLayer()` and the Land Brush palettes index by it.
 2. Append it to the owning group's `variations` in

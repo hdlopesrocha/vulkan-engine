@@ -11,7 +11,14 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/geometry/mapping/detail/SurfaceMappingChartBuilder.cpp \
     src/geometry/mapping/detail/SurfaceMappingBuild.cpp \
     src/geometry/materials/SceneMaterialTable.cpp \
+    src/core/settings/document/SettingsDocumentKind.cpp \
     src/geometry/procedural/ProceduralTextureCatalog.cpp \
     src/geometry/procedural/ProceduralTextureFamily.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/io/JsonWriter.cpp \
+    src/core/io/DocumentJson.cpp \
+    src/geometry/materials/MixerSetDocument.cpp \
+    src/geometry/materials/TextureSetDocument.cpp \
+    src/geometry/procedural/ProceduralTextureDocument.cpp \
     -Wl,--gc-sections -o "$BIN"
 "$BIN"

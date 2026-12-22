@@ -1,0 +1,915 @@
+{
+  "format": "vulkan-textures",
+  "version": 1,
+  "metadata": {
+    "name": "Scene Textures",
+    "description": "Ordered source texture groups loaded into the scene material texture arrays. Layer indices follow array order; append new packs, never reorder.",
+    "engineVersion": "0.1.0"
+  },
+  "textures": [
+    {
+      "name": "Wall_Stone_010",
+      "albedo": "assets/textures/Wall_Stone_010/COLOR.jpg",
+      "normal": "assets/textures/Wall_Stone_010/NORMAL.jpg",
+      "height": "assets/textures/Wall_Stone_010/HEIGHT.jpg",
+      "roughness": "assets/textures/Wall_Stone_010/ROUGH.jpg",
+      "ao": "assets/textures/Wall_Stone_010/OCC.jpg"
+    },
+    {
+      "name": "Ground_Dirt_007",
+      "albedo": "assets/textures/Ground_Dirt_007/COLOR.jpg",
+      "normal": "assets/textures/Ground_Dirt_007/NORMAL.jpg",
+      "height": "assets/textures/Ground_Dirt_007/HEIGHT.jpg",
+      "roughness": "assets/textures/Ground_Dirt_007/ROUGH.jpg",
+      "ao": "assets/textures/Ground_Dirt_007/OCC.jpg"
+    },
+    {
+      "name": "Dead_leaves_001",
+      "albedo": "assets/textures/Dead_leaves_001/COLOR.jpg",
+      "normal": "assets/textures/Dead_leaves_001/NORMAL.jpg",
+      "height": "assets/textures/Dead_leaves_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Dead_leaves_001/ROUGH.jpg",
+      "ao": "assets/textures/Dead_leaves_001/OCC.jpg"
+    },
+    {
+      "name": "Grass_001",
+      "albedo": "assets/textures/Grass_001/COLOR.jpg",
+      "normal": "assets/textures/Grass_001/NORMAL.jpg",
+      "height": "assets/textures/Grass_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Grass_001/ROUGH.jpg",
+      "ao": "assets/textures/Grass_001/OCC.jpg"
+    },
+    {
+      "name": "Lava_005",
+      "albedo": "assets/textures/Lava_005/COLOR.jpg",
+      "normal": "assets/textures/Lava_005/NORMAL.jpg",
+      "height": "assets/textures/Lava_005/HEIGHT.jpg",
+      "roughness": "assets/textures/Lava_005/ROUGH.jpg",
+      "ao": "assets/textures/Lava_005/OCC.jpg"
+    },
+    {
+      "name": "Metal_Pattern_008",
+      "albedo": "assets/textures/Metal_Pattern_008/COLOR.jpg",
+      "normal": "assets/textures/Metal_Pattern_008/NORMAL.jpg",
+      "height": "assets/textures/Metal_Pattern_008/HEIGHT.jpg",
+      "roughness": "assets/textures/Metal_Pattern_008/ROUGH.jpg",
+      "ao": "assets/textures/Metal_Pattern_008/OCC.jpg"
+    },
+    {
+      "name": "Linoleum_Floor_001",
+      "albedo": "assets/textures/Linoleum_Floor_001/COLOR.jpg",
+      "normal": "assets/textures/Linoleum_Floor_001/NORMAL.jpg",
+      "height": "assets/textures/Linoleum_Floor_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Linoleum_Floor_001/ROUGH.jpg",
+      "ao": "assets/textures/Linoleum_Floor_001/OCC.jpg"
+    },
+    {
+      "name": "Rough_rock_021",
+      "albedo": "assets/textures/Rough_rock_021/COLOR.jpg",
+      "normal": "assets/textures/Rough_rock_021/NORMAL.jpg",
+      "height": "assets/textures/Rough_rock_021/HEIGHT.jpg",
+      "roughness": "assets/textures/Rough_rock_021/ROUGH.jpg",
+      "ao": "assets/textures/Rough_rock_021/OCC.jpg"
+    },
+    {
+      "name": "Sand_007",
+      "albedo": "assets/textures/Sand_007/COLOR.jpg",
+      "normal": "assets/textures/Sand_007/NORMAL.jpg",
+      "height": "assets/textures/Sand_007/HEIGHT.jpg",
+      "roughness": "assets/textures/Sand_007/ROUGH.jpg",
+      "ao": "assets/textures/Sand_007/OCC.jpg"
+    },
+    {
+      "name": "Snow_001",
+      "albedo": "assets/textures/Snow_001/COLOR.jpg",
+      "normal": "assets/textures/Snow_001/NORMAL.jpg",
+      "height": "assets/textures/Snow_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Snow_001/ROUGH.jpg",
+      "ao": "assets/textures/Snow_001/OCC.jpg"
+    },
+    {
+      "name": "Sand_002",
+      "albedo": "assets/textures/Sand_002/COLOR.jpg",
+      "normal": "assets/textures/Sand_002/NORMAL.jpg",
+      "height": "assets/textures/Sand_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Sand_002/ROUGH.jpg",
+      "ao": "assets/textures/Sand_002/OCC.jpg"
+    },
+    {
+      "name": "Bark_001",
+      "albedo": "assets/textures/Bark_001/COLOR.jpg",
+      "normal": "assets/textures/Bark_001/NORMAL.jpg",
+      "height": "assets/textures/Bark_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Bark_001/ROUGH.jpg",
+      "ao": "assets/textures/Bark_001/OCC.jpg"
+    },
+    {
+      "name": "Concrete_Blocks_013",
+      "albedo": "assets/textures/Concrete_Blocks_013/COLOR.jpg",
+      "normal": "assets/textures/Concrete_Blocks_013/NORMAL.jpg",
+      "height": "assets/textures/Concrete_Blocks_013/HEIGHT.jpg",
+      "roughness": "assets/textures/Concrete_Blocks_013/ROUGH.jpg",
+      "ao": "assets/textures/Concrete_Blocks_013/OCC.jpg"
+    },
+    {
+      "name": "Asphalt_001",
+      "albedo": "assets/textures/Asphalt_001/COLOR.jpg",
+      "normal": "assets/textures/Asphalt_001/NORMAL.jpg",
+      "height": "assets/textures/Asphalt_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Asphalt_001/ROUGH.jpg",
+      "ao": "assets/textures/Asphalt_001/OCC.jpg"
+    },
+    {
+      "name": "Stone_Floor_002",
+      "albedo": "assets/textures/Stone_Floor_002/COLOR.jpg",
+      "normal": "assets/textures/Stone_Floor_002/NORMAL.jpg",
+      "height": "assets/textures/Stone_Floor_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Stone_Floor_002/ROUGH.jpg",
+      "ao": "assets/textures/Stone_Floor_002/OCC.jpg"
+    },
+    {
+      "name": "Canyon_Rock_001",
+      "albedo": "assets/textures/Canyon_Rock_001/COLOR.jpg",
+      "normal": "assets/textures/Canyon_Rock_001/NORMAL.jpg",
+      "height": "assets/textures/Canyon_Rock_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Canyon_Rock_001/ROUGH.jpg",
+      "ao": "assets/textures/Canyon_Rock_001/OCC.jpg"
+    },
+    {
+      "name": "Sapphire_001",
+      "albedo": "assets/textures/Sapphire_001/COLOR.jpg",
+      "normal": "assets/textures/Sapphire_001/NORMAL.jpg",
+      "height": "assets/textures/Sapphire_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Sapphire_001/ROUGH.jpg",
+      "ao": "assets/textures/Sapphire_001/OCC.jpg"
+    },
+    {
+      "name": "Rough_rock_006",
+      "albedo": "assets/textures/Rough_rock_006/COLOR.jpg",
+      "normal": "assets/textures/Rough_rock_006/NORMAL.jpg",
+      "height": "assets/textures/Rough_rock_006/HEIGHT.jpg",
+      "roughness": "assets/textures/Rough_rock_006/ROUGH.jpg",
+      "ao": "assets/textures/Rough_rock_006/OCC.jpg"
+    },
+    {
+      "name": "Crystal_Metal_001",
+      "albedo": "assets/textures/Crystal_Metal_001/COLOR.jpg",
+      "normal": "assets/textures/Crystal_Metal_001/NORMAL.jpg",
+      "height": "assets/textures/Crystal_Metal_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Crystal_Metal_001/ROUGH.jpg",
+      "ao": "assets/textures/Crystal_Metal_001/OCC.jpg"
+    },
+    {
+      "name": "Sci-fi_Armor_001",
+      "albedo": "assets/textures/Sci-fi_Armor_001/COLOR.jpg",
+      "normal": "assets/textures/Sci-fi_Armor_001/NORMAL.jpg",
+      "height": "assets/textures/Sci-fi_Armor_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Sci-fi_Armor_001/ROUGH.jpg",
+      "ao": "assets/textures/Sci-fi_Armor_001/OCC.jpg"
+    },
+    {
+      "name": "Greeble_Techno_002",
+      "albedo": "assets/textures/Greeble_Techno_002/COLOR.jpg",
+      "normal": "assets/textures/Greeble_Techno_002/NORMAL.jpg",
+      "height": "assets/textures/Greeble_Techno_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Greeble_Techno_002/ROUGH.jpg",
+      "ao": "assets/textures/Greeble_Techno_002/OCC.jpg"
+    },
+    {
+      "name": "Ground_Dirt_008",
+      "albedo": "assets/textures/Ground_Dirt_008/COLOR.jpg",
+      "normal": "assets/textures/Ground_Dirt_008/NORMAL.jpg",
+      "height": "assets/textures/Ground_Dirt_008/HEIGHT.jpg",
+      "roughness": "assets/textures/Ground_Dirt_008/ROUGH.jpg",
+      "ao": "assets/textures/Ground_Dirt_008/OCC.jpg"
+    },
+    {
+      "name": "Ground_Grass_001",
+      "albedo": "assets/textures/Ground_Grass_001/COLOR.jpg",
+      "normal": "assets/textures/Ground_Grass_001/NORMAL.jpg",
+      "height": "assets/textures/Ground_Grass_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Ground_Grass_001/ROUGH.jpg",
+      "ao": "assets/textures/Ground_Grass_001/OCC.jpg"
+    },
+    {
+      "name": "Terracotta_Floor_Tiles_005",
+      "albedo": "assets/textures/Terracotta_Floor_Tiles_005/COLOR.jpg",
+      "normal": "assets/textures/Terracotta_Floor_Tiles_005/NORMAL.jpg",
+      "height": "assets/textures/Terracotta_Floor_Tiles_005/HEIGHT.jpg",
+      "roughness": "assets/textures/Terracotta_Floor_Tiles_005/ROUGH.jpg",
+      "ao": "assets/textures/Terracotta_Floor_Tiles_005/OCC.jpg"
+    },
+    {
+      "name": "Rough_rock_018",
+      "albedo": "assets/textures/Rough_rock_018/COLOR.jpg",
+      "normal": "assets/textures/Rough_rock_018/NORMAL.jpg",
+      "height": "assets/textures/Rough_rock_018/HEIGHT.jpg",
+      "roughness": "assets/textures/Rough_rock_018/ROUGH.jpg",
+      "ao": "assets/textures/Rough_rock_018/OCC.jpg"
+    },
+    {
+      "name": "Rough_rock_001",
+      "albedo": "assets/textures/Rough_rock_001/COLOR.jpg",
+      "normal": "assets/textures/Rough_rock_001/NORMAL.jpg",
+      "height": "assets/textures/Rough_rock_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Rough_rock_001/ROUGH.jpg",
+      "ao": "assets/textures/Rough_rock_001/OCC.jpg"
+    },
+    {
+      "name": "Bark_003",
+      "albedo": "assets/textures/Bark_003/COLOR.jpg",
+      "normal": "assets/textures/Bark_003/NORMAL.jpg",
+      "height": "assets/textures/Bark_003/HEIGHT.jpg",
+      "roughness": "assets/textures/Bark_003/ROUGH.jpg",
+      "ao": "assets/textures/Bark_003/OCC.jpg"
+    },
+    {
+      "name": "Bark_004",
+      "albedo": "assets/textures/Bark_004/COLOR.jpg",
+      "normal": "assets/textures/Bark_004/NORMAL.jpg",
+      "height": "assets/textures/Bark_004/HEIGHT.jpg",
+      "roughness": "assets/textures/Bark_004/ROUGH.jpg",
+      "ao": "assets/textures/Bark_004/OCC.jpg"
+    },
+    {
+      "name": "Bark_005",
+      "albedo": "assets/textures/Bark_005/COLOR.jpg",
+      "normal": "assets/textures/Bark_005/NORMAL.jpg",
+      "height": "assets/textures/Bark_005/HEIGHT.jpg",
+      "roughness": "assets/textures/Bark_005/ROUGH.jpg",
+      "ao": "assets/textures/Bark_005/OCC.jpg"
+    },
+    {
+      "name": "Bark_006",
+      "albedo": "assets/textures/Bark_006/COLOR.jpg",
+      "normal": "assets/textures/Bark_006/NORMAL.jpg",
+      "height": "assets/textures/Bark_006/HEIGHT.jpg",
+      "roughness": "assets/textures/Bark_006/ROUGH.jpg",
+      "ao": "assets/textures/Bark_006/OCC.jpg"
+    },
+    {
+      "name": "Bark_006_Grey",
+      "albedo": "assets/textures/Bark_006_Grey/COLOR.jpg",
+      "normal": "assets/textures/Bark_006_Grey/NORMAL.jpg",
+      "height": "assets/textures/Bark_006_Grey/HEIGHT.jpg",
+      "roughness": "assets/textures/Bark_006_Grey/ROUGH.jpg",
+      "ao": "assets/textures/Bark_006_Grey/OCC.jpg"
+    },
+    {
+      "name": "Bark_Pine_003",
+      "albedo": "assets/textures/Bark_Pine_003/COLOR.jpg",
+      "normal": "assets/textures/Bark_Pine_003/NORMAL.jpg",
+      "height": "assets/textures/Bark_Pine_003/HEIGHT.jpg",
+      "roughness": "assets/textures/Bark_Pine_003/ROUGH.jpg",
+      "ao": "assets/textures/Bark_Pine_003/OCC.jpg"
+    },
+    {
+      "name": "Wood_015",
+      "albedo": "assets/textures/Wood_015/COLOR.jpg",
+      "normal": "assets/textures/Wood_015/NORMAL.jpg",
+      "height": "assets/textures/Wood_015/HEIGHT.jpg",
+      "roughness": "assets/textures/Wood_015/ROUGH.jpg",
+      "ao": "assets/textures/Wood_015/OCC.jpg"
+    },
+    {
+      "name": "Bark_Pine_002",
+      "albedo": "assets/textures/Bark_Pine_002/COLOR.jpg",
+      "normal": "assets/textures/Bark_Pine_002/NORMAL.jpg",
+      "height": "assets/textures/Bark_Pine_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Bark_Pine_002/ROUGH.jpg",
+      "ao": "assets/textures/Bark_Pine_002/OCC.jpg"
+    },
+    {
+      "name": "Bark_Pine_001",
+      "albedo": "assets/textures/Bark_Pine_001/COLOR.jpg",
+      "normal": "assets/textures/Bark_Pine_001/NORMAL.jpg",
+      "height": "assets/textures/Bark_Pine_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Bark_Pine_001/ROUGH.jpg",
+      "ao": "assets/textures/Bark_Pine_001/OCC.jpg"
+    },
+    {
+      "name": "Stylized_Roof_Tiles_001",
+      "albedo": "assets/textures/Stylized_Roof_Tiles_001/COLOR.jpg",
+      "normal": "assets/textures/Stylized_Roof_Tiles_001/NORMAL.jpg",
+      "height": "assets/textures/Stylized_Roof_Tiles_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Stylized_Roof_Tiles_001/ROUGH.jpg",
+      "ao": "assets/textures/Stylized_Roof_Tiles_001/OCC.jpg"
+    },
+    {
+      "name": "Roof_Tiles_Terracotta_003",
+      "albedo": "assets/textures/Roof_Tiles_Terracotta_003/COLOR.jpg",
+      "normal": "assets/textures/Roof_Tiles_Terracotta_003/NORMAL.jpg",
+      "height": "assets/textures/Roof_Tiles_Terracotta_003/HEIGHT.jpg",
+      "roughness": "assets/textures/Roof_Tiles_Terracotta_003/ROUGH.jpg",
+      "ao": "assets/textures/Roof_Tiles_Terracotta_003/OCC.jpg"
+    },
+    {
+      "name": "Roof_Tiles_Terracota_002",
+      "albedo": "assets/textures/Roof_Tiles_Terracota_002/COLOR.jpg",
+      "normal": "assets/textures/Roof_Tiles_Terracota_002/NORMAL.jpg",
+      "height": "assets/textures/Roof_Tiles_Terracota_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Roof_Tiles_Terracota_002/ROUGH.jpg",
+      "ao": "assets/textures/Roof_Tiles_Terracota_002/OCC.jpg"
+    },
+    {
+      "name": "Wood_007",
+      "albedo": "assets/textures/Wood_007/COLOR.jpg",
+      "normal": "assets/textures/Wood_007/NORMAL.jpg",
+      "height": "assets/textures/Wood_007/HEIGHT.jpg",
+      "roughness": "assets/textures/Wood_007/ROUGH.jpg",
+      "ao": "assets/textures/Wood_007/OCC.jpg"
+    },
+    {
+      "name": "Roof_Tiles_Terracotta_005",
+      "albedo": "assets/textures/Roof_Tiles_Terracotta_005/COLOR.jpg",
+      "normal": "assets/textures/Roof_Tiles_Terracotta_005/NORMAL.jpg",
+      "height": "assets/textures/Roof_Tiles_Terracotta_005/HEIGHT.jpg",
+      "roughness": "assets/textures/Roof_Tiles_Terracotta_005/ROUGH.jpg",
+      "ao": "assets/textures/Roof_Tiles_Terracotta_005/OCC.jpg"
+    },
+    {
+      "name": "Roof_Tiles_Terracotta_004",
+      "albedo": "assets/textures/Roof_Tiles_Terracotta_004/COLOR.jpg",
+      "normal": "assets/textures/Roof_Tiles_Terracotta_004/NORMAL.jpg",
+      "height": "assets/textures/Roof_Tiles_Terracotta_004/HEIGHT.jpg",
+      "roughness": "assets/textures/Roof_Tiles_Terracotta_004/ROUGH.jpg",
+      "ao": "assets/textures/Roof_Tiles_Terracotta_004/OCC.jpg"
+    },
+    {
+      "name": "Terracotta_Tiles_002",
+      "albedo": "assets/textures/Terracotta_Tiles_002/COLOR.jpg",
+      "normal": "assets/textures/Terracotta_Tiles_002/NORMAL.jpg",
+      "height": "assets/textures/Terracotta_Tiles_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Terracotta_Tiles_002/ROUGH.jpg",
+      "ao": "assets/textures/Terracotta_Tiles_002/OCC.jpg"
+    },
+    {
+      "name": "Wood_012_Tiles",
+      "albedo": "assets/textures/Wood_012_Tiles/COLOR.jpg",
+      "normal": "assets/textures/Wood_012_Tiles/NORMAL.jpg",
+      "height": "assets/textures/Wood_012_Tiles/HEIGHT.jpg",
+      "roughness": "assets/textures/Wood_012_Tiles/ROUGH.jpg",
+      "ao": "assets/textures/Wood_012_Tiles/OCC.jpg"
+    },
+    {
+      "name": "Terracota_floor_tiles_001",
+      "albedo": "assets/textures/Terracota_floor_tiles_001/COLOR.jpg",
+      "normal": "assets/textures/Terracota_floor_tiles_001/NORMAL.jpg",
+      "height": "assets/textures/Terracota_floor_tiles_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Terracota_floor_tiles_001/ROUGH.jpg",
+      "ao": "assets/textures/Terracota_floor_tiles_001/OCC.jpg"
+    },
+    {
+      "name": "Tiles_002",
+      "albedo": "assets/textures/Tiles_002/COLOR.jpg",
+      "normal": "assets/textures/Tiles_002/NORMAL.jpg",
+      "height": "assets/textures/Tiles_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Tiles_002/ROUGH.jpg",
+      "ao": "assets/textures/Tiles_002/OCC.jpg"
+    },
+    {
+      "name": "Stylized_Roof_Tiles_002",
+      "albedo": "assets/textures/Stylized_Roof_Tiles_002/COLOR.jpg",
+      "normal": "assets/textures/Stylized_Roof_Tiles_002/NORMAL.jpg",
+      "height": "assets/textures/Stylized_Roof_Tiles_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Stylized_Roof_Tiles_002/ROUGH.jpg",
+      "ao": "assets/textures/Stylized_Roof_Tiles_002/OCC.jpg"
+    },
+    {
+      "name": "Terracotta_Tiles_007",
+      "albedo": "assets/textures/Terracotta_Tiles_007/COLOR.jpg",
+      "normal": "assets/textures/Terracotta_Tiles_007/NORMAL.jpg",
+      "height": "assets/textures/Terracotta_Tiles_007/HEIGHT.jpg",
+      "roughness": "assets/textures/Terracotta_Tiles_007/ROUGH.jpg",
+      "ao": "assets/textures/Terracotta_Tiles_007/OCC.jpg"
+    },
+    {
+      "name": "Ground_Wet_Rocks_001",
+      "albedo": "assets/textures/Ground_Wet_Rocks_001/COLOR.jpg",
+      "normal": "assets/textures/Ground_Wet_Rocks_001/NORMAL.jpg",
+      "height": "assets/textures/Ground_Wet_Rocks_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Ground_Wet_Rocks_001/ROUGH.jpg",
+      "ao": "assets/textures/Ground_Wet_Rocks_001/OCC.jpg"
+    },
+    {
+      "name": "Mud_Rocks_001",
+      "albedo": "assets/textures/Mud_Rocks_001/COLOR.jpg",
+      "normal": "assets/textures/Mud_Rocks_001/NORMAL.jpg",
+      "height": "assets/textures/Mud_Rocks_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Mud_Rocks_001/ROUGH.jpg",
+      "ao": "assets/textures/Mud_Rocks_001/OCC.jpg"
+    },
+    {
+      "name": "Pebbles_005",
+      "albedo": "assets/textures/Pebbles_005/COLOR.jpg",
+      "normal": "assets/textures/Pebbles_005/NORMAL.jpg",
+      "height": "assets/textures/Pebbles_005/HEIGHT.jpg",
+      "roughness": "assets/textures/Pebbles_005/ROUGH.jpg",
+      "ao": "assets/textures/Pebbles_005/OCC.jpg"
+    },
+    {
+      "name": "Pebbles_006",
+      "albedo": "assets/textures/Pebbles_006/COLOR.jpg",
+      "normal": "assets/textures/Pebbles_006/NORMAL.jpg",
+      "height": "assets/textures/Pebbles_006/HEIGHT.jpg",
+      "roughness": "assets/textures/Pebbles_006/ROUGH.jpg",
+      "ao": "assets/textures/Pebbles_006/OCC.jpg"
+    },
+    {
+      "name": "Stone_Tiles_003",
+      "albedo": "assets/textures/Stone_Tiles_003/COLOR.jpg",
+      "normal": "assets/textures/Stone_Tiles_003/NORMAL.jpg",
+      "height": "assets/textures/Stone_Tiles_003/HEIGHT.jpg",
+      "roughness": "assets/textures/Stone_Tiles_003/ROUGH.jpg",
+      "ao": "assets/textures/Stone_Tiles_003/OCC.jpg"
+    },
+    {
+      "name": "Stone_Floor_003",
+      "albedo": "assets/textures/Stone_Floor_003/COLOR.jpg",
+      "normal": "assets/textures/Stone_Floor_003/NORMAL.jpg",
+      "height": "assets/textures/Stone_Floor_003/HEIGHT.jpg",
+      "roughness": "assets/textures/Stone_Floor_003/ROUGH.jpg",
+      "ao": "assets/textures/Stone_Floor_003/OCC.jpg"
+    },
+    {
+      "name": "Wood_Planks_009",
+      "albedo": "assets/textures/Wood_Planks_009/COLOR.jpg",
+      "normal": "assets/textures/Wood_Planks_009/NORMAL.jpg",
+      "height": "assets/textures/Wood_Planks_009/HEIGHT.jpg",
+      "roughness": "assets/textures/Wood_Planks_009/ROUGH.jpg",
+      "ao": "assets/textures/Wood_Planks_009/OCC.jpg"
+    },
+    {
+      "name": "Wood_Planks_008",
+      "albedo": "assets/textures/Wood_Planks_008/COLOR.jpg",
+      "normal": "assets/textures/Wood_Planks_008/NORMAL.jpg",
+      "height": "assets/textures/Wood_Planks_008/HEIGHT.jpg",
+      "roughness": "assets/textures/Wood_Planks_008/ROUGH.jpg",
+      "ao": "assets/textures/Wood_Planks_008/OCC.jpg"
+    },
+    {
+      "name": "Wood_Planks_010",
+      "albedo": "assets/textures/Wood_Planks_010/COLOR.jpg",
+      "normal": "assets/textures/Wood_Planks_010/NORMAL.jpg",
+      "height": "assets/textures/Wood_Planks_010/HEIGHT.jpg",
+      "roughness": "assets/textures/Wood_Planks_010/ROUGH.jpg",
+      "ao": "assets/textures/Wood_Planks_010/OCC.jpg"
+    },
+    {
+      "name": "Plastic_Mesh_001",
+      "albedo": "assets/textures/Plastic_Mesh_001/COLOR.jpg",
+      "normal": "assets/textures/Plastic_Mesh_001/NORMAL.jpg",
+      "height": "assets/textures/Plastic_Mesh_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Plastic_Mesh_001/ROUGH.jpg",
+      "ao": "assets/textures/Plastic_Mesh_001/OCC.jpg"
+    },
+    {
+      "name": "Pavement_Brick_001",
+      "albedo": "assets/textures/Pavement_Brick_001/COLOR.jpg",
+      "normal": "assets/textures/Pavement_Brick_001/NORMAL.jpg",
+      "height": "assets/textures/Pavement_Brick_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Pavement_Brick_001/ROUGH.jpg",
+      "ao": "assets/textures/Pavement_Brick_001/OCC.jpg"
+    },
+    {
+      "name": "Portuguese_Floor_001",
+      "albedo": "assets/textures/Portuguese_Floor_001/COLOR.jpg",
+      "normal": "assets/textures/Portuguese_Floor_001/NORMAL.jpg",
+      "height": "assets/textures/Portuguese_Floor_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Portuguese_Floor_001/ROUGH.jpg",
+      "ao": "assets/textures/Portuguese_Floor_001/OCC.jpg"
+    },
+    {
+      "name": "Pavement_005",
+      "albedo": "assets/textures/Pavement_005/COLOR.jpg",
+      "normal": "assets/textures/Pavement_005/NORMAL.jpg",
+      "height": "assets/textures/Pavement_005/HEIGHT.jpg",
+      "roughness": "assets/textures/Pavement_005/ROUGH.jpg",
+      "ao": "assets/textures/Pavement_005/OCC.jpg"
+    },
+    {
+      "name": "Pavement_006",
+      "albedo": "assets/textures/Pavement_006/COLOR.jpg",
+      "normal": "assets/textures/Pavement_006/NORMAL.jpg",
+      "height": "assets/textures/Pavement_006/HEIGHT.jpg",
+      "roughness": "assets/textures/Pavement_006/ROUGH.jpg",
+      "ao": "assets/textures/Pavement_006/OCC.jpg"
+    },
+    {
+      "name": "Wood_floor_004",
+      "albedo": "assets/textures/Wood_floor_004/COLOR.jpg",
+      "normal": "assets/textures/Wood_floor_004/NORMAL.jpg",
+      "height": "assets/textures/Wood_floor_004/HEIGHT.jpg",
+      "roughness": "assets/textures/Wood_floor_004/ROUGH.jpg",
+      "ao": "assets/textures/Wood_floor_004/OCC.jpg"
+    },
+    {
+      "name": "Wood_floor_002",
+      "albedo": "assets/textures/Wood_floor_002/COLOR.jpg",
+      "normal": "assets/textures/Wood_floor_002/NORMAL.jpg",
+      "height": "assets/textures/Wood_floor_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Wood_floor_002/ROUGH.jpg",
+      "ao": "assets/textures/Wood_floor_002/OCC.jpg"
+    },
+    {
+      "name": "Grass_003",
+      "albedo": "assets/textures/Grass_003/COLOR.jpg",
+      "normal": "assets/textures/Grass_003/NORMAL.jpg",
+      "height": "assets/textures/Grass_003/HEIGHT.jpg",
+      "roughness": "assets/textures/Grass_003/ROUGH.jpg",
+      "ao": "assets/textures/Grass_003/OCC.jpg"
+    },
+    {
+      "name": "Grass_004",
+      "albedo": "assets/textures/Grass_004/COLOR.jpg",
+      "normal": "assets/textures/Grass_004/NORMAL.jpg",
+      "height": "assets/textures/Grass_004/HEIGHT.jpg",
+      "roughness": "assets/textures/Grass_004/ROUGH.jpg",
+      "ao": "assets/textures/Grass_004/OCC.jpg"
+    },
+    {
+      "name": "Grass_005",
+      "albedo": "assets/textures/Grass_005/COLOR.jpg",
+      "normal": "assets/textures/Grass_005/NORMAL.jpg",
+      "height": "assets/textures/Grass_005/HEIGHT.jpg",
+      "roughness": "assets/textures/Grass_005/ROUGH.jpg",
+      "ao": "assets/textures/Grass_005/OCC.jpg"
+    },
+    {
+      "name": "Dirt_006",
+      "albedo": "assets/textures/Dirt_006/COLOR.jpg",
+      "normal": "assets/textures/Dirt_006/NORMAL.jpg",
+      "height": "assets/textures/Dirt_006/HEIGHT.jpg",
+      "roughness": "assets/textures/Dirt_006/ROUGH.jpg",
+      "ao": "assets/textures/Dirt_006/OCC.jpg"
+    },
+    {
+      "name": "Forest_Floor_004",
+      "albedo": "assets/textures/Forest_Floor_004/COLOR.jpg",
+      "normal": "assets/textures/Forest_Floor_004/NORMAL.jpg",
+      "height": "assets/textures/Forest_Floor_004/HEIGHT.jpg",
+      "roughness": "assets/textures/Forest_Floor_004/ROUGH.jpg",
+      "ao": "assets/textures/Forest_Floor_004/OCC.jpg"
+    },
+    {
+      "name": "Ground_Forest_002",
+      "albedo": "assets/textures/Ground_Forest_002/COLOR.jpg",
+      "normal": "assets/textures/Ground_Forest_002/NORMAL.jpg",
+      "height": "assets/textures/Ground_Forest_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Ground_Forest_002/ROUGH.jpg",
+      "ao": "assets/textures/Ground_Forest_002/OCC.jpg"
+    },
+    {
+      "name": "Ground_Forest_003",
+      "albedo": "assets/textures/Ground_Forest_003/COLOR.jpg",
+      "normal": "assets/textures/Ground_Forest_003/NORMAL.jpg",
+      "height": "assets/textures/Ground_Forest_003/HEIGHT.jpg",
+      "roughness": "assets/textures/Ground_Forest_003/ROUGH.jpg",
+      "ao": "assets/textures/Ground_Forest_003/OCC.jpg"
+    },
+    {
+      "name": "Mud_001",
+      "albedo": "assets/textures/Mud_001/COLOR.jpg",
+      "normal": "assets/textures/Mud_001/NORMAL.jpg",
+      "height": "assets/textures/Mud_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Mud_001/ROUGH.jpg",
+      "ao": "assets/textures/Mud_001/OCC.jpg"
+    },
+    {
+      "name": "Ground_Wet_002",
+      "albedo": "assets/textures/Ground_Wet_002/COLOR.jpg",
+      "normal": "assets/textures/Ground_Wet_002/NORMAL.jpg",
+      "height": "assets/textures/Ground_Wet_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Ground_Wet_002/ROUGH.jpg",
+      "ao": "assets/textures/Ground_Wet_002/OCC.jpg"
+    },
+    {
+      "name": "Ground_Wet_Pebbles_001",
+      "albedo": "assets/textures/Ground_Wet_Pebbles_001/COLOR.jpg",
+      "normal": "assets/textures/Ground_Wet_Pebbles_001/NORMAL.jpg",
+      "height": "assets/textures/Ground_Wet_Pebbles_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Ground_Wet_Pebbles_001/ROUGH.jpg",
+      "ao": "assets/textures/Ground_Wet_Pebbles_001/OCC.jpg"
+    },
+    {
+      "name": "Ground_Wet_003",
+      "albedo": "assets/textures/Ground_Wet_003/COLOR.jpg",
+      "normal": "assets/textures/Ground_Wet_003/NORMAL.jpg",
+      "height": "assets/textures/Ground_Wet_003/HEIGHT.jpg",
+      "roughness": "assets/textures/Ground_Wet_003/ROUGH.jpg",
+      "ao": "assets/textures/Ground_Wet_003/OCC.jpg"
+    },
+    {
+      "name": "Rock_Moss_001",
+      "albedo": "assets/textures/Rock_Moss_001/COLOR.jpg",
+      "normal": "assets/textures/Rock_Moss_001/NORMAL.jpg",
+      "height": "assets/textures/Rock_Moss_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Rock_Moss_001/ROUGH.jpg",
+      "ao": "assets/textures/Rock_Moss_001/OCC.jpg"
+    },
+    {
+      "name": "Stone_Path_001",
+      "albedo": "assets/textures/Stone_Path_001/COLOR.jpg",
+      "normal": "assets/textures/Stone_Path_001/NORMAL.jpg",
+      "height": "assets/textures/Stone_Path_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Stone_Path_001/ROUGH.jpg",
+      "ao": "assets/textures/Stone_Path_001/OCC.jpg"
+    },
+    {
+      "name": "Stone_Path_002",
+      "albedo": "assets/textures/Stone_Path_002/COLOR.jpg",
+      "normal": "assets/textures/Stone_Path_002/NORMAL.jpg",
+      "height": "assets/textures/Stone_Path_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Stone_Path_002/ROUGH.jpg",
+      "ao": "assets/textures/Stone_Path_002/OCC.jpg"
+    },
+    {
+      "name": "Stone_Path_003",
+      "albedo": "assets/textures/Stone_Path_003/COLOR.jpg",
+      "normal": "assets/textures/Stone_Path_003/NORMAL.jpg",
+      "height": "assets/textures/Stone_Path_003/HEIGHT.jpg",
+      "roughness": "assets/textures/Stone_Path_003/ROUGH.jpg",
+      "ao": "assets/textures/Stone_Path_003/OCC.jpg"
+    },
+    {
+      "name": "Roof_Tiles_Terracotta_007",
+      "albedo": "assets/textures/Roof_Tiles_Terracotta_007/COLOR.jpg",
+      "normal": "assets/textures/Roof_Tiles_Terracotta_007/NORMAL.jpg",
+      "height": "assets/textures/Roof_Tiles_Terracotta_007/HEIGHT.jpg",
+      "roughness": "assets/textures/Roof_Tiles_Terracotta_007/ROUGH.jpg",
+      "ao": "assets/textures/Roof_Tiles_Terracotta_007/OCC.jpg"
+    },
+    {
+      "name": "Roof_Tiles_Japanese_001",
+      "albedo": "assets/textures/Roof_Tiles_Japanese_001/COLOR.jpg",
+      "normal": "assets/textures/Roof_Tiles_Japanese_001/NORMAL.jpg",
+      "height": "assets/textures/Roof_Tiles_Japanese_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Roof_Tiles_Japanese_001/ROUGH.jpg",
+      "ao": "assets/textures/Roof_Tiles_Japanese_001/OCC.jpg"
+    },
+    {
+      "name": "Roof_Tiles_Japanese_002",
+      "albedo": "assets/textures/Roof_Tiles_Japanese_002/COLOR.jpg",
+      "normal": "assets/textures/Roof_Tiles_Japanese_002/NORMAL.jpg",
+      "height": "assets/textures/Roof_Tiles_Japanese_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Roof_Tiles_Japanese_002/ROUGH.jpg",
+      "ao": "assets/textures/Roof_Tiles_Japanese_002/OCC.jpg"
+    },
+    {
+      "name": "Wood_Roof_Tiles_001",
+      "albedo": "assets/textures/Wood_Roof_Tiles_001/COLOR.jpg",
+      "normal": "assets/textures/Wood_Roof_Tiles_001/NORMAL.jpg",
+      "height": "assets/textures/Wood_Roof_Tiles_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Wood_Roof_Tiles_001/ROUGH.jpg",
+      "ao": "assets/textures/Wood_Roof_Tiles_001/OCC.jpg"
+    },
+    {
+      "name": "Abstract_Organic_004",
+      "albedo": "assets/textures/Abstract_Organic_004/COLOR.jpg",
+      "normal": "assets/textures/Abstract_Organic_004/NORMAL.jpg",
+      "height": "assets/textures/Abstract_Organic_004/HEIGHT.jpg",
+      "roughness": "assets/textures/Abstract_Organic_004/ROUGH.jpg",
+      "ao": "assets/textures/Abstract_Organic_004/OCC.jpg"
+    },
+    {
+      "name": "Abstract_Organic_005",
+      "albedo": "assets/textures/Abstract_Organic_005/COLOR.jpg",
+      "normal": "assets/textures/Abstract_Organic_005/NORMAL.jpg",
+      "height": "assets/textures/Abstract_Organic_005/HEIGHT.jpg",
+      "roughness": "assets/textures/Abstract_Organic_005/ROUGH.jpg",
+      "ao": "assets/textures/Abstract_Organic_005/OCC.jpg"
+    },
+    {
+      "name": "Abstract_005",
+      "albedo": "assets/textures/Abstract_005/COLOR.jpg",
+      "normal": "assets/textures/Abstract_005/NORMAL.jpg",
+      "height": "assets/textures/Abstract_005/HEIGHT.jpg",
+      "roughness": "assets/textures/Abstract_005/ROUGH.jpg",
+      "ao": "assets/textures/Abstract_005/OCC.jpg"
+    },
+    {
+      "name": "Abstract_006",
+      "albedo": "assets/textures/Abstract_006/COLOR.jpg",
+      "normal": "assets/textures/Abstract_006/NORMAL.jpg",
+      "height": "assets/textures/Abstract_006/HEIGHT.jpg",
+      "roughness": "assets/textures/Abstract_006/ROUGH.jpg",
+      "ao": "assets/textures/Abstract_006/OCC.jpg"
+    },
+    {
+      "name": "Abstract_004",
+      "albedo": "assets/textures/Abstract_004/COLOR.jpg",
+      "normal": "assets/textures/Abstract_004/NORMAL.jpg",
+      "height": "assets/textures/Abstract_004/HEIGHT.jpg",
+      "roughness": "assets/textures/Abstract_004/ROUGH.jpg",
+      "ao": "assets/textures/Abstract_004/OCC.jpg"
+    },
+    {
+      "name": "Alien_Flesh_002",
+      "albedo": "assets/textures/Alien_Flesh_002/COLOR.jpg",
+      "normal": "assets/textures/Alien_Flesh_002/NORMAL.jpg",
+      "height": "assets/textures/Alien_Flesh_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Alien_Flesh_002/ROUGH.jpg",
+      "ao": "assets/textures/Alien_Flesh_002/OCC.jpg"
+    },
+    {
+      "name": "Metal_Alien_001",
+      "albedo": "assets/textures/Metal_Alien_001/COLOR.jpg",
+      "normal": "assets/textures/Metal_Alien_001/NORMAL.jpg",
+      "height": "assets/textures/Metal_Alien_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Metal_Alien_001/ROUGH.jpg",
+      "ao": "assets/textures/Metal_Alien_001/OCC.jpg"
+    },
+    {
+      "name": "Wall_Stone_027",
+      "albedo": "assets/textures/Wall_Stone_027/COLOR.jpg",
+      "normal": "assets/textures/Wall_Stone_027/NORMAL.jpg",
+      "height": "assets/textures/Wall_Stone_027/HEIGHT.jpg",
+      "roughness": "assets/textures/Wall_Stone_027/ROUGH.jpg",
+      "ao": "assets/textures/Wall_Stone_027/OCC.jpg"
+    },
+    {
+      "name": "Wall_Plaster_001",
+      "albedo": "assets/textures/Wall_Plaster_001/COLOR.jpg",
+      "normal": "assets/textures/Wall_Plaster_001/NORMAL.jpg",
+      "height": "assets/textures/Wall_Plaster_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Wall_Plaster_001/ROUGH.jpg",
+      "ao": "assets/textures/Wall_Plaster_001/OCC.jpg"
+    },
+    {
+      "name": "Plaster_Rough_001",
+      "albedo": "assets/textures/Plaster_Rough_001/COLOR.jpg",
+      "normal": "assets/textures/Plaster_Rough_001/NORMAL.jpg",
+      "height": "assets/textures/Plaster_Rough_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Plaster_Rough_001/ROUGH.jpg",
+      "ao": "assets/textures/Plaster_Rough_001/OCC.jpg"
+    },
+    {
+      "name": "Plaster_002",
+      "albedo": "assets/textures/Plaster_002/COLOR.jpg",
+      "normal": "assets/textures/Plaster_002/NORMAL.jpg",
+      "height": "assets/textures/Plaster_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Plaster_002/ROUGH.jpg",
+      "ao": "assets/textures/Plaster_002/OCC.jpg"
+    },
+    {
+      "name": "Plaster_001",
+      "albedo": "assets/textures/Plaster_001/COLOR.jpg",
+      "normal": "assets/textures/Plaster_001/NORMAL.jpg",
+      "height": "assets/textures/Plaster_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Plaster_001/ROUGH.jpg",
+      "ao": "assets/textures/Plaster_001/OCC.jpg"
+    },
+    {
+      "name": "Sci-fi_Floor_002",
+      "albedo": "assets/textures/Sci-fi_Floor_002/COLOR.jpg",
+      "normal": "assets/textures/Sci-fi_Floor_002/NORMAL.jpg",
+      "height": "assets/textures/Sci-fi_Floor_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Sci-fi_Floor_002/ROUGH.jpg",
+      "ao": "assets/textures/Sci-fi_Floor_002/OCC.jpg"
+    },
+    {
+      "name": "Sci-fi_Floor_001",
+      "albedo": "assets/textures/Sci-fi_Floor_001/COLOR.jpg",
+      "normal": "assets/textures/Sci-fi_Floor_001/NORMAL.jpg",
+      "height": "assets/textures/Sci-fi_Floor_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Sci-fi_Floor_001/ROUGH.jpg",
+      "ao": "assets/textures/Sci-fi_Floor_001/OCC.jpg"
+    },
+    {
+      "name": "Metal_Plate_Sci-fi_002",
+      "albedo": "assets/textures/Metal_Plate_Sci-fi_002/COLOR.jpg",
+      "normal": "assets/textures/Metal_Plate_Sci-fi_002/NORMAL.jpg",
+      "height": "assets/textures/Metal_Plate_Sci-fi_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Metal_Plate_Sci-fi_002/ROUGH.jpg",
+      "ao": "assets/textures/Metal_Plate_Sci-fi_002/OCC.jpg"
+    },
+    {
+      "name": "Metal_Plate_011",
+      "albedo": "assets/textures/Metal_Plate_011/COLOR.jpg",
+      "normal": "assets/textures/Metal_Plate_011/NORMAL.jpg",
+      "height": "assets/textures/Metal_Plate_011/HEIGHT.jpg",
+      "roughness": "assets/textures/Metal_Plate_011/ROUGH.jpg",
+      "ao": "assets/textures/Metal_Plate_011/OCC.jpg"
+    },
+    {
+      "name": "Sci-Fi_Wall_014",
+      "albedo": "assets/textures/Sci-Fi_Wall_014/COLOR.jpg",
+      "normal": "assets/textures/Sci-Fi_Wall_014/NORMAL.jpg",
+      "height": "assets/textures/Sci-Fi_Wall_014/HEIGHT.jpg",
+      "roughness": "assets/textures/Sci-Fi_Wall_014/ROUGH.jpg",
+      "ao": "assets/textures/Sci-Fi_Wall_014/OCC.jpg"
+    },
+    {
+      "name": "Metal_Panels_009",
+      "albedo": "assets/textures/Metal_Panels_009/COLOR.jpg",
+      "normal": "assets/textures/Metal_Panels_009/NORMAL.jpg",
+      "height": "assets/textures/Metal_Panels_009/HEIGHT.jpg",
+      "roughness": "assets/textures/Metal_Panels_009/ROUGH.jpg",
+      "ao": "assets/textures/Metal_Panels_009/OCC.jpg"
+    },
+    {
+      "name": "Tiles_Stone_006",
+      "albedo": "assets/textures/Tiles_Stone_006/COLOR.jpg",
+      "normal": "assets/textures/Tiles_Stone_006/NORMAL.jpg",
+      "height": "assets/textures/Tiles_Stone_006/HEIGHT.jpg",
+      "roughness": "assets/textures/Tiles_Stone_006/ROUGH.jpg",
+      "ao": "assets/textures/Tiles_Stone_006/OCC.jpg"
+    },
+    {
+      "name": "Wall_Stone_031",
+      "albedo": "assets/textures/Wall_Stone_031/COLOR.jpg",
+      "normal": "assets/textures/Wall_Stone_031/NORMAL.jpg",
+      "height": "assets/textures/Wall_Stone_031/HEIGHT.jpg",
+      "roughness": "assets/textures/Wall_Stone_031/ROUGH.jpg",
+      "ao": "assets/textures/Wall_Stone_031/OCC.jpg"
+    },
+    {
+      "name": "Portuguese_Tiles_006",
+      "albedo": "assets/textures/Portuguese_Tiles_006/COLOR.jpg",
+      "normal": "assets/textures/Portuguese_Tiles_006/NORMAL.jpg",
+      "height": "assets/textures/Portuguese_Tiles_006/HEIGHT.jpg",
+      "roughness": "assets/textures/Portuguese_Tiles_006/ROUGH.jpg",
+      "ao": "assets/textures/Portuguese_Tiles_006/OCC.jpg"
+    },
+    {
+      "name": "Stone_Tiles_004",
+      "albedo": "assets/textures/Stone_Tiles_004/COLOR.jpg",
+      "normal": "assets/textures/Stone_Tiles_004/NORMAL.jpg",
+      "height": "assets/textures/Stone_Tiles_004/HEIGHT.jpg",
+      "roughness": "assets/textures/Stone_Tiles_004/ROUGH.jpg",
+      "ao": "assets/textures/Stone_Tiles_004/OCC.jpg"
+    },
+    {
+      "name": "Tiles_028",
+      "albedo": "assets/textures/Tiles_028/COLOR.jpg",
+      "normal": "assets/textures/Tiles_028/NORMAL.jpg",
+      "height": "assets/textures/Tiles_028/HEIGHT.jpg",
+      "roughness": "assets/textures/Tiles_028/ROUGH.jpg",
+      "ao": "assets/textures/Tiles_028/OCC.jpg"
+    },
+    {
+      "name": "Azulejos_005",
+      "albedo": "assets/textures/Azulejos_005/COLOR.jpg",
+      "normal": "assets/textures/Azulejos_005/NORMAL.jpg",
+      "height": "assets/textures/Azulejos_005/HEIGHT.jpg",
+      "roughness": "assets/textures/Azulejos_005/ROUGH.jpg",
+      "ao": "assets/textures/Azulejos_005/OCC.jpg"
+    },
+    {
+      "name": "Tiles_027",
+      "albedo": "assets/textures/Tiles_027/COLOR.jpg",
+      "normal": "assets/textures/Tiles_027/NORMAL.jpg",
+      "height": "assets/textures/Tiles_027/HEIGHT.jpg",
+      "roughness": "assets/textures/Tiles_027/ROUGH.jpg",
+      "ao": "assets/textures/Tiles_027/OCC.jpg"
+    },
+    {
+      "name": "Tiles_Azulejos_004",
+      "albedo": "assets/textures/Tiles_Azulejos_004/COLOR.jpg",
+      "normal": "assets/textures/Tiles_Azulejos_004/NORMAL.jpg",
+      "height": "assets/textures/Tiles_Azulejos_004/HEIGHT.jpg",
+      "roughness": "assets/textures/Tiles_Azulejos_004/ROUGH.jpg",
+      "ao": "assets/textures/Tiles_Azulejos_004/OCC.jpg"
+    },
+    {
+      "name": "Tiles_Azulejos_004a",
+      "albedo": "assets/textures/Tiles_Azulejos_004a/COLOR.jpg",
+      "normal": "assets/textures/Tiles_Azulejos_004a/NORMAL.jpg",
+      "height": "assets/textures/Tiles_Azulejos_004a/HEIGHT.jpg",
+      "roughness": "assets/textures/Tiles_Azulejos_004a/ROUGH.jpg",
+      "ao": "assets/textures/Tiles_Azulejos_004a/OCC.jpg"
+    },
+    {
+      "name": "Tiles_015",
+      "albedo": "assets/textures/Tiles_015/COLOR.jpg",
+      "normal": "assets/textures/Tiles_015/NORMAL.jpg",
+      "height": "assets/textures/Tiles_015/HEIGHT.jpg",
+      "roughness": "assets/textures/Tiles_015/ROUGH.jpg",
+      "ao": "assets/textures/Tiles_015/OCC.jpg"
+    },
+    {
+      "name": "Azulejos_003",
+      "albedo": "assets/textures/Azulejos_003/COLOR.jpg",
+      "normal": "assets/textures/Azulejos_003/NORMAL.jpg",
+      "height": "assets/textures/Azulejos_003/HEIGHT.jpg",
+      "roughness": "assets/textures/Azulejos_003/ROUGH.jpg",
+      "ao": "assets/textures/Azulejos_003/OCC.jpg"
+    },
+    {
+      "name": "Azulejos_001",
+      "albedo": "assets/textures/Azulejos_001/COLOR.jpg",
+      "normal": "assets/textures/Azulejos_001/NORMAL.jpg",
+      "height": "assets/textures/Azulejos_001/HEIGHT.jpg",
+      "roughness": "assets/textures/Azulejos_001/ROUGH.jpg",
+      "ao": "assets/textures/Azulejos_001/OCC.jpg"
+    },
+    {
+      "name": "Azulejos_002",
+      "albedo": "assets/textures/Azulejos_002/COLOR.jpg",
+      "normal": "assets/textures/Azulejos_002/NORMAL.jpg",
+      "height": "assets/textures/Azulejos_002/HEIGHT.jpg",
+      "roughness": "assets/textures/Azulejos_002/ROUGH.jpg",
+      "ao": "assets/textures/Azulejos_002/OCC.jpg"
+    }
+  ]
+}

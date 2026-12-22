@@ -34,6 +34,7 @@ precomputed seamless noise slices.
 | `MaterialGroup.hpp` | Level-1 family (Grass, Rock, Soil, Sand, Mud, Forest Floor, Moss, Gravel, Leaves, Snow, Paving, ...): authored `variations`, its `mixer`, `variationInfluence`, `textureScale`, stable group `id`, aggregate `vegetationDensity` and `vegetationTint`/canopy vector. |
 | `TerrainGroupEntry.hpp` | One participating Material Group in a Terrain Group Mixer: `group`, pinned `primaryMaterial`, relative `weight`, reserved `flags`. |
 | `TerrainGroupMixer.hpp` | Level-2 mixer: up to `kMaxGroups` (4) `TerrainGroupEntry` entries and its own `GroupMixerSettings` noise. |
+| `TextureSetDocument.hpp/.cpp`, `MixerSetDocument.hpp/.cpp` | Versioned `.vktextures`/`.vkmixers` documents (`assets/materials/`): ordered 113 source texture triples and ordered 33 terrain-mixer brush descriptors; validation, `.vktextures` -> `SceneTextureTriple` / `.vkmixers` -> `SceneMixerDesc`, deterministic JSON, atomic save/load and asset path resolution. |
 | `MaterialMixDefinition.hpp` | Compact reusable definition used by brush registration: `terrainMixer`, `fallbackMaterial`, reserved `flags`, stable `id` and a name. |
 | `MaterialMixMode.hpp` | Resolution paths (`Direct`, `Group`, `TerrainMix`, `TextureMix`). |
 | `TextureMaterialMixer.hpp` / `.cpp` | Reusable explicit-weight blend of existing material ids (≤4 contributions), with add/remove/weight/normalize/query/merge/replace and content-key dedup. No texture data. |

@@ -1,4 +1,5 @@
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/ProceduralTextureDocument.hpp"
 
 #include <array>
 
@@ -137,6 +138,18 @@ const ProceduralTextureInfo* proceduralTextureInfo(uint32_t baseIndex) {
     static std::array<ProceduralTextureInfo, kProceduralTextureBaseCount> infos =
         [] {
             std::array<ProceduralTextureInfo, kProceduralTextureBaseCount> out{};
+            const ProceduralTextureDocument& document =
+                ProceduralTextureDocument::builtin();
+            bool loadedAny = false;
+            for (const ProceduralTextureEntry& entry : document.entries) {
+                if (entry.baseIndex >= kProceduralTextureBaseCount) continue;
+                out[entry.baseIndex].name = entry.name.c_str();
+                out[entry.baseIndex].family = entry.family;
+                out[entry.baseIndex].defaultSubtype = entry.settings.subtype;
+                loadedAny = true;
+            }
+            if (loadedAny) return out;
+            // Fallback catalogue table if the `.vkprocedural` asset is missing.
             for (uint32_t i = 0; i < kProceduralTextureBaseCount; ++i) {
                 out[i].name = kTable[i].name;
                 out[i].family = kTable[i].family;

@@ -37,6 +37,10 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/geometry/procedural/ProceduralTextureQualityTier.cpp \
     src/geometry/procedural/ProceduralSdfBounds.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/io/JsonWriter.cpp \
+    src/core/io/DocumentJson.cpp \
+    src/geometry/procedural/ProceduralTextureDocument.cpp \
     -o "$CPU_BIN"
 "$CPU_BIN"
 

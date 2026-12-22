@@ -13,7 +13,8 @@ Lab state (`lab/`). No Vulkan calls live here; GPU dispatch lives in
 | Path | Contents |
 |---|---|
 | `ProceduralSdfGraph*`, `ProceduralSdfNodeOp*`, `ProceduralSdfGraphValidation*`, `ProceduralSdfGraphCompiler*` | Graph model, node operator definitions and validation, plus the CPU compiler (`compileProceduralSdfGraphProgram()`): validation, backward dependency pruning of dead/disabled nodes, node/input/output compaction and deterministic packing into `ProceduralSdfGraphGpu` (`ProceduralSdfGraphCompileStats`). Used by `lab/LabGpuPack.cpp` for definition and entry graphs with raw-pack fallback; no constant folding or shader specialization. |
-| `ProceduralTextureCatalog*`, `ProceduralTextureFamily*`, `ProceduralTextureQuality*`, `ProceduralTextureSource*` | Texture-pack catalogue, families, quality tiers, reference maps and source metrics. |
+| `ProceduralTextureDocument*`, `ProceduralTextureEntry.hpp` | Versioned `.vkprocedural` document (`assets/materials/scene.vkprocedural`): catalogue identity and **all** `ProceduralTextureSettings` variables for the 113 bases, validated JSON, atomic save/load, cached `builtin()`, path resolution. |
+| `ProceduralTextureCatalog*`, `ProceduralTextureFamily*`, `ProceduralTextureQuality*`, `ProceduralTextureSource*` | Texture-pack catalogue (loaded from `.vkprocedural` with the compiled table as fallback), families, quality tiers, reference maps and source metrics. |
 | `ProceduralTextureStudio*`, `ProceduralCompositionTechnique*` | Authored studio definitions/catalogue and composition techniques. |
 | `ProceduralTextureSettings*`, `ProceduralSdfBounds*`, `ProceduralSdfGraphGpuPack*` | Packed settings, bounds helpers and deterministic GPU packing. |
 | `gpu_types/` | std430 layout mirrors shared with shaders. |

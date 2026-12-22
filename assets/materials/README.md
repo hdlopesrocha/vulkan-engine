@@ -1,0 +1,16 @@
+# Material group assets
+
+Single-source material documents loaded at startup and staged to
+`bin/assets/materials/`.
+
+| File | Format | Purpose |
+|---|---|---|
+| `scene.vktextures` | `vulkan-textures` v1 | Ordered source texture groups (113 five-map packs) loaded into the scene texture arrays by `TextureSetDocument`; array order defines stable layer/material indices. |
+| `scene.vkmixers` | `vulkan-mixers` v1 | Ordered 33 terrain-mixer brush slots placed after the source texture groups; loaded by `MixerSetDocument` for the Blender exporter's CPU fallback and runtime slot mapping. |
+| `scene.vkprocedural` | `vulkan-procedural` v1 | Complete procedural texture catalogue and every `ProceduralTextureSettings` variable (family/subtype, seed, colours, pattern, micro-detail, shading response, SDF composition, technique, enabled switch) for all 113 source bases. Loaded by `ProceduralTextureDocument`; `resetProceduralTextureSettings()` and `proceduralTextureInfo()` read it as the source of truth. |
+
+`SceneMaterialTable.cpp` resolves all three from `assets/materials/` (trying
+the CWD, `bin/assets/materials/`, `assets/materials/` and parent asset roots so
+repo-root CPU tests and `bin/` runtime runs share the same files). Existing
+source indices and mixer slot positions are part of the scene contract: append
+new entries, never reorder.

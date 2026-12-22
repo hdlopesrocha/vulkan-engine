@@ -586,3 +586,42 @@ transactionally and uses `generation`/dirty state to refresh descriptors.
   [../vulkan/ssbo/API.md](../vulkan/ssbo/API.md).
 
 - `SurfaceEffectLabSetup` (`SurfaceEffectLabSetup.hpp`): `kBase = kSurfaceEffectLabMaterialBase`, `kColumns = 5`, `kRows = 6`, `kExtraSlots = 2`, `kSourceByColumn[5]`, `slotFor(column,row)`, `materialIndexForSlot(slot)`, `static configureLabMaterials(std::vector<MaterialProperties>&, std::vector<BrushImage>&)`, `static configureStacks(SurfaceEffectStore&)`.
+
+## `TextureSetDocument` (`TextureSetDocument.hpp`) / `MixerSetDocument` (`MixerSetDocument.hpp`)
+
+```cpp
+class TextureSetDocument {
+public:
+    static constexpr int kFormatVersion = 1;
+    static constexpr const char* kFormatIdentifier = "vulkan-textures";
+    static constexpr const char* kExtension = ".vktextures";
+    std::string name, description, engineVersion, sourcePath;
+    int formatVersion = kFormatVersion;
+    std::vector<SceneTextureTriple> textures;
+    bool validate(std::string* error = nullptr) const;
+    std::string serialize() const;
+    bool deserialize(const std::string& json, std::string* error = nullptr);
+    bool saveToFile(const std::string& path, std::string* error = nullptr) const;
+    bool loadFromFile(const std::string& path, std::string* error = nullptr);
+    static std::string resolvePath(const std::string& configured);
+};
+
+class MixerSetDocument {
+public:
+    static constexpr int kFormatVersion = 1;
+    static constexpr const char* kFormatIdentifier = "vulkan-mixers";
+    static constexpr const char* kExtension = ".vkmixers";
+    std::string name, description, engineVersion, sourcePath;
+    int formatVersion = kFormatVersion;
+    std::vector<SceneMixerDesc> mixers;
+    bool validate(std::string* error = nullptr) const;
+    std::string serialize() const;
+    bool deserialize(const std::string& json, std::string* error = nullptr);
+    bool saveToFile(const std::string& path, std::string* error = nullptr) const;
+    bool loadFromFile(const std::string& path, std::string* error = nullptr);
+    static std::string resolvePath(const std::string& configured);
+};
+```
+
+`SceneMaterialTable` loads `assets/materials/scene.vktextures` and
+`assets/materials/scene.vkmixers` once and caches the ordered vectors.

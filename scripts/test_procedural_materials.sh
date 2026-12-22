@@ -38,6 +38,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/geometry/procedural/ProceduralTextureFamily.cpp \
     src/geometry/procedural/ProceduralSdfBounds.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/ProceduralTextureDocument.cpp \
     -o "$CPU_BIN"
 "$CPU_BIN"
 

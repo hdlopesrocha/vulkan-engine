@@ -11,6 +11,7 @@
 
 #include "src/geometry/procedural/ProceduralCompositionTechnique.hpp"
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/ProceduralTextureDocument.hpp"
 #include "src/geometry/procedural/ProceduralTextureFamily.hpp"
 #include "src/geometry/procedural/ProceduralTextureSettings.hpp"
 #include "src/core/types/BrushIndex.hpp"
@@ -335,6 +336,33 @@ int main() {
     resetProceduralTextureSettings(57, reset);
     check(reset.subtype == 2 && reset.seed != 0,
           "reset restores catalogue defaults");
+    {
+        const ProceduralTextureDocument& document =
+            ProceduralTextureDocument::builtin();
+        std::string docError;
+        check(document.entries.size() == kProceduralTextureBaseCount,
+              ".vkprocedural loads all 113 procedural texture entries");
+        check(document.validate(&docError),
+              ".vkprocedural validates: " + docError);
+        const ProceduralTextureEntry* entry = document.find(57);
+        check(entry != nullptr && entry->name == "Pavement_Brick_001" &&
+                  proceduralTextureSettingsEqual(reset, entry->settings),
+              "reset reads every procedural variable from .vkprocedural");
+        const std::string text = document.serialize();
+        check(text.find("\"primaryColor\"") != std::string::npos &&
+                  text.find("\"patternScale\"") != std::string::npos &&
+                  text.find("\"roughness\"") != std::string::npos &&
+                  text.find("\"primaryFraction\"") != std::string::npos &&
+                  text.find("\"sdfRelief\"") != std::string::npos &&
+                  text.find("\"sdfEnabled\"") != std::string::npos &&
+                  text.find("\"technique\"") != std::string::npos,
+              ".vkprocedural serializes all procedural variable groups");
+        ProceduralTextureDocument round;
+        check(round.deserialize(text, &docError) &&
+                  round.entries.size() == document.entries.size() &&
+                  round.serialize() == text,
+              ".vkprocedural canonical round-trip");
+    }
 
     // Graphics presets: Minimal ray-marches the flat base octree surface;
     // Maximum restores tessellation, true displacement and live 3D SDF CSG.

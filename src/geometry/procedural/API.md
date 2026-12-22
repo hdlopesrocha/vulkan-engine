@@ -47,3 +47,38 @@ folding, parameter sanitization beyond validation, or shader specialization;
 the GPU binding remains the existing binding-46 table (no binding 49). The GPU
 interpreter that consumes the packed record lives in
 [`shaders/includes/procedural/`](../../../shaders/includes/procedural/README.md).
+
+## `ProceduralTextureDocument` (`ProceduralTextureDocument.hpp`) / `ProceduralTextureEntry` (`ProceduralTextureEntry.hpp`)
+
+```cpp
+struct ProceduralTextureEntry {
+    uint32_t baseIndex = 0;
+    std::string name;
+    ProceduralTextureFamily family = ProceduralTextureFamily::Ground;
+    ProceduralTextureSettings settings;
+};
+
+class ProceduralTextureDocument {
+public:
+    static constexpr int kFormatVersion = 1;
+    static constexpr const char* kFormatIdentifier = "vulkan-procedural";
+    static constexpr const char* kExtension = ".vkprocedural";
+    std::string name, description, engineVersion, sourcePath;
+    int formatVersion = kFormatVersion;
+    std::vector<ProceduralTextureEntry> entries;
+    bool validate(std::string* error = nullptr) const;
+    std::string serialize() const;
+    bool deserialize(const std::string& json, std::string* error = nullptr);
+    bool saveToFile(const std::string& path, std::string* error = nullptr) const;
+    bool loadFromFile(const std::string& path, std::string* error = nullptr);
+    const ProceduralTextureEntry* find(uint32_t baseIndex) const;
+    const ProceduralTextureEntry* findByName(const std::string& entryName) const;
+    static const ProceduralTextureDocument& builtin();
+    static std::string resolvePath(const std::string& configured);
+};
+```
+
+`ProceduralTextureDocument::builtin()` loads `assets/materials/scene.vkprocedural`
+(or the staged/parent copies). `resetProceduralTextureSettings()` and
+`proceduralTextureInfo()` read it as the source of truth; the compiled family
+recipes remain a fallback if the asset is absent.
