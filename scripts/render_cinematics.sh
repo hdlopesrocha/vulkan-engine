@@ -4,18 +4,19 @@
 #   - brick_text         -> logs/brick-text-cinematic/render + output/animations/brick_text_v050.mp4 + assets/animations/brick_text_v050.vkanim
 #   - procedural_biomes  -> logs/procedural-biomes/render      + output/animations/procedural_biomes.mp4 + assets/animations/procedural_biomes.vkanim
 #   - matrix_sphere      -> logs/matrix-sphere/render          + output/animations/matrix_sphere.mp4 + output/animations/matrix_sphere.vkanim + assets/animations/matrix_sphere.vkanim
+#   - main               -> logs/main-grass-forest/render      + output/animations/main_grass_forest_4s.mp4 + output/animations/main_grass_forest_4s.vkanim + assets/animations/main_grass_forest_4s.vkanim
 #
 # Optional positional targets select one or more cinematics independently
 # (e.g. `scripts/render_cinematics.sh matrix_sphere`); with no arguments all
-# three targets are rendered. Existing outputs of unselected targets are left
+# four targets are rendered. Existing outputs of unselected targets are left
 # untouched.
 #
 # The app is run headlessly with Maximum graphics quality and its output is
 # logged under each task's logs/<task>/render/run.log. After rendering the
 # script verifies the MP4 stream (H.264, 1280x720, 30 FPS, 120 frames, 4.0 s)
 # and scans the log for Vulkan validation errors / device loss. For the Matrix
-# cinematic it also extracts inspection frames 0/30/60/90/119 under
-# logs/matrix-sphere/.
+# and Main cinematics it also extracts inspection frames 0/30/60/90/119 under
+# logs/matrix-sphere/frames/ and logs/main-grass-forest/frames/.
 #
 # Environment:
 #   CINEMATIC_SKIP_BUILD=1        use the existing bin/app (default: make -j8 debug)
@@ -126,8 +127,10 @@ render_one() {
     cp -f "$project_path" "$ROOT/output/animations/$project"
     echo "exported output/animations/$video, output/animations/$project and assets/animations/$project"
 
-    if [ "$mode" = "matrix_sphere" ]; then
-        local frames_dir="$ROOT/logs/matrix-sphere/frames"
+    if [ "$mode" = "matrix_sphere" ] || [ "$mode" = "main" ]; then
+        local frames_task="matrix-sphere"
+        if [ "$mode" = "main" ]; then frames_task="main-grass-forest"; fi
+        local frames_dir="$ROOT/logs/$frames_task/frames"
         mkdir -p "$frames_dir"
         for frame in 0 30 60 90 119; do
             local frame_path
@@ -138,12 +141,12 @@ render_one() {
                 exit 1
             fi
         done
-        echo "saved inspection frames 0/30/60/90/119 under logs/matrix-sphere/frames/"
+        echo "saved inspection frames 0/30/60/90/119 under logs/$frames_task/frames/"
     fi
 }
 
 if [ "$#" -eq 0 ]; then
-    set -- brick_text procedural_biomes matrix_sphere
+    set -- brick_text procedural_biomes matrix_sphere main
 fi
 
 rendered=0
@@ -158,8 +161,11 @@ for target in "$@"; do
         matrix_sphere)
             render_one matrix_sphere matrix-sphere matrix_sphere.mp4 matrix_sphere.vkanim
             ;;
+        main)
+            render_one main main-grass-forest main_grass_forest_4s.mp4 main_grass_forest_4s.vkanim
+            ;;
         *)
-            echo "unknown cinematic target: $target (expected brick_text, procedural_biomes, matrix_sphere)" >&2
+            echo "unknown cinematic target: $target (expected brick_text, procedural_biomes, matrix_sphere, main)" >&2
             exit 2
             ;;
     esac
