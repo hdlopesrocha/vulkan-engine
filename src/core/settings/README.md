@@ -1,15 +1,22 @@
 # `src/core/settings/`
 
-Shared configuration aggregates and pure POD settings types moved down from `types/` and tree foliage so core modules never include world headers.
+Shared configuration aggregates, pure POD settings types and the complete
+`.vksettings` application settings document system.
 
-**API reference:** [API.md](API.md)
+**API reference:** [API.md](API.md) · **Format specification:**
+[docs/specs/settings-document.md](../../../docs/specs/settings-document.md)
 
 ## Contents
 
 | File / folder | Purpose |
 |---|---|
-| `FoliageCardLod.hpp` | Optional builder-side leaf-card density tier, used by the card-overdraw |
-| `FoliageLeafType.hpp` | Leaf-card atlas cells. The three source leaf sets from AmbientCG are packed |
-| `FoliageSettings.hpp` | CPU-side knobs shared by the card builder and the renderer. The builder uses |
-| `SdfWallDestructionSettings.hpp/.cpp` | Per-sequence serializable SDF brick-wall destruction controls (wall/brick/mortar, dense projectile sphere, Voronoi fracture, physics/solver/sleeping, visual dust/debris/shadows), clamp/validate/contentHash, JSON write/read and fixed-step helpers (`substepSeconds`, `fixedStepsForDuration`). Default disabled; 120 Hz / 1 substep fixed step. |
-| `Settings.hpp` | Grass representation selector (Settings widget: "Grass"): |
+| `Settings.hpp` | Complete runtime settings aggregate: graphics gates, grass mode/theme enums, diffuse GI, shadows, clouds, tree families, wind particles/raymarch, `foliage::FoliageSettings`, SDF/cloud/raycast march tiers, droplets, server, debug, triplanar, SDF/spline surface mapping, LoD, tessellation/displacement, camera, infinite terrain, impostor distance, vegetation render scale, texture array size, `ProceduralSdfSettings`, ray transport and SVSO controls. |
+| `document/` | Complete `.vksettings` v1 document model/library/serializer and Minimal/Maximum graphics profiles. See [document/README.md](document/README.md). |
+| `FoliageSettings.hpp`, `FoliageCardLod.hpp`, `FoliageLeafType.hpp` | Shared foliage builder/renderer settings, optional card rank cap and leaf atlas types. |
+| `SdfWallDestructionSettings.hpp/.cpp` | Per-sequence serializable SDF brick-wall destruction controls (wall/brick/mortar, sphere, fracture, physics, visual), clamp/validate/hash, JSON codec and fixed-step helpers. Default disabled; 120 Hz fixed step. |
+
+`Settings` is nested inside `SettingsDocument` (`settings` block) rather than
+being persisted through standalone path literals. `assets/settings/` ships
+`default.vksettings`, `minimal.vksettings` and `maximum.vksettings`; every
+application setting (including graphics mode) is loaded/saved through
+`SettingsDocument`.

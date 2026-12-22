@@ -5,11 +5,10 @@
 #include <filesystem>
 #include <system_error>
 
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
+
 namespace {
-std::string envDirectory() {
-    const char* value = std::getenv("VULKAN_WEATHER_LIBRARY");
-    return value ? std::string(value) : std::string();
-}
 bool isRegular(const std::filesystem::path& p) {
     std::error_code ec;
     return std::filesystem::is_regular_file(p, ec) && !ec;
@@ -17,17 +16,8 @@ bool isRegular(const std::filesystem::path& p) {
 } // namespace
 
 std::string WeatherDocumentLibrary::findBuiltinDirectory() {
-    const std::string overrideDir = envDirectory();
-    if (!overrideDir.empty()) return overrideDir;
-    namespace fs = std::filesystem;
-    static const char* candidates[] = {
-        "assets/weather", "bin/assets/weather", "../assets/weather",
-        "../../assets/weather"};
-    for (const char* candidate : candidates) {
-        std::error_code ec;
-        if (fs::is_directory(candidate, ec)) return candidate;
-    }
-    return "assets/weather";
+    const SettingsDocument settings = SettingsDocument::loadActive();
+    return settings.resolveDirectory(SettingsDocumentKind::Weather);
 }
 
 void WeatherDocumentLibrary::clear() {
@@ -54,7 +44,9 @@ bool WeatherDocumentLibrary::loadDirectory(const std::string& directory,
     for (const auto& entry : it) {
         std::error_code entryEc;
         if (!entry.is_regular_file(entryEc) || entryEc) continue;
-        if (entry.path().extension() != ".vkweather") continue;
+        if (entry.path().extension() !=
+            settingsDocumentKindExtension(SettingsDocumentKind::Weather))
+            continue;
         paths.push_back(entry.path());
     }
     std::sort(paths.begin(), paths.end());
@@ -142,6 +134,9 @@ const std::string* WeatherDocumentLibrary::filenameFor(
 std::string WeatherDocumentLibrary::resolveReferencePath(
     const WeatherProfileReference& reference, const std::string& sceneDirectory) {
     namespace fs = std::filesystem;
+    const SettingsDocument settings = SettingsDocument::loadActive();
+    const std::string extension = settingsDocumentKindExtension(
+        SettingsDocumentKind::Weather);
     std::vector<fs::path> candidates;
     const fs::path raw(reference.path);
     if (raw.is_absolute()) {
@@ -154,16 +149,23 @@ std::string WeatherDocumentLibrary::resolveReferencePath(
         candidates.push_back(raw);
         candidates.push_back(fs::path("assets") / raw);
     }
+    const std::string weatherDir = settings.directory(SettingsDocumentKind::Weather);
     if (!reference.profileId.empty()) {
-        const std::string file = reference.profileId + ".vkweather";
-        candidates.push_back(fs::path("assets/weather") / file);
-        candidates.push_back(fs::path("bin/assets/weather") / file);
-        if (!sceneDirectory.empty()) {
-            candidates.push_back(fs::path(sceneDirectory) / "../weather" / file);
-            candidates.push_back(fs::path(sceneDirectory) / "weather" / file);
+        const std::string file = reference.profileId + extension;
+        std::vector<std::string> extraFiles{file};
+        if (reference.path.empty())
+            extraFiles.push_back(settings.defaultDocumentName(
+                SettingsDocumentKind::Weather));
+        for (const std::string& fileName : extraFiles) {
+            for (const std::string& dir : settings.searchDirectories(
+                     SettingsDocumentKind::Weather))
+                candidates.push_back(fs::path(dir) / fileName);
+            if (!sceneDirectory.empty()) {
+                candidates.push_back(fs::path(sceneDirectory) /
+                                     fs::path("..") / weatherDir / fileName);
+                candidates.push_back(fs::path(sceneDirectory) / "weather" / fileName);
+            }
         }
-        candidates.push_back(fs::path("../assets/weather") / file);
-        candidates.push_back(fs::path("../../assets/weather") / file);
     }
     for (const fs::path& candidate : candidates) {
         if (!candidate.empty() && isRegular(candidate))
@@ -203,27 +205,33 @@ bool WeatherDocumentLibrary::resolveReference(
         if (resolvedPath) *resolvedPath = path;
         return true;
     }
+    const SettingsDocument settings = SettingsDocument::loadActive();
+    auto resolvedDocumentPath = [&](const WeatherDocument* found) {
+        if (!resolvedPath) return;
+        const std::string* name = filenameFor(found);
+        if (name) {
+            *resolvedPath = settings.documentPath(
+                SettingsDocumentKind::Weather, *name);
+        } else {
+            resolvedPath->clear();
+        }
+    };
     if (const WeatherDocument* found = findById(reference.profileId)) {
         out = *found;
-        if (resolvedPath) {
-            const std::string* name = filenameFor(found);
-            *resolvedPath = name ? ("assets/weather/" + *name) : std::string();
-        }
+        resolvedDocumentPath(found);
         return true;
     }
     if (const WeatherDocument* found = findByFilename(reference.path)) {
         out = *found;
-        if (resolvedPath) {
-            const std::string* name = filenameFor(found);
-            *resolvedPath = name ? ("assets/weather/" + *name) : std::string();
-        }
+        resolvedDocumentPath(found);
         return true;
     }
     if (error) {
         *error = "weather profile not found: path='" + reference.path +
                  "' id='" + reference.profileId +
-                 "' (searched scene directory, assets/weather and "
-                 "VULKAN_WEATHER_LIBRARY)";
+                 "' (searched scene directory, " +
+                 settings.directory(SettingsDocumentKind::Weather) +
+                 " and VULKAN_WEATHER_LIBRARY)";
     }
     return false;
 }

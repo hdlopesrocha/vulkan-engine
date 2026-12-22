@@ -4,30 +4,12 @@
 #include <cstdlib>
 #include <filesystem>
 
-namespace {
-
-std::string envDirectory() {
-    const char* value = std::getenv("VULKAN_SCENE_LIBRARY");
-    return value ? std::string(value) : std::string();
-}
-
-} // namespace
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 
 std::string SceneDocumentLibrary::findBuiltinDirectory() {
-    const std::string overrideDir = envDirectory();
-    if (!overrideDir.empty()) return overrideDir;
-    namespace fs = std::filesystem;
-    static const char* candidates[] = {
-        "assets/scenes",          // CWD = repo root or staged bin/assets/scenes
-        "bin/assets/scenes",      // CWD = repo root with bin staged
-        "../assets/scenes",       // CWD = bin, source tree assets
-        "../../assets/scenes"     // CWD = build subdirectory
-    };
-    for (const char* candidate : candidates) {
-        std::error_code ec;
-        if (fs::is_directory(candidate, ec)) return candidate;
-    }
-    return "assets/scenes";
+    const SettingsDocument settings = SettingsDocument::loadActive();
+    return settings.resolveDirectory(SettingsDocumentKind::Scene);
 }
 
 bool SceneDocumentLibrary::loadDirectory(const std::string& directory,
@@ -55,7 +37,9 @@ bool SceneDocumentLibrary::loadDirectory(const std::string& directory,
         const fs::directory_entry& entry = *it;
         std::error_code entryEc;
         if (!entry.is_regular_file(entryEc) || entryEc) continue;
-        if (entry.path().extension() != ".vkscene") continue;
+        if (entry.path().extension() !=
+            settingsDocumentKindExtension(SettingsDocumentKind::Scene))
+            continue;
         paths.push_back(entry.path());
     }
     if (ec) {
@@ -93,7 +77,9 @@ bool SceneDocumentLibrary::loadBuiltins(std::string* error) {
     const std::string directory = findBuiltinDirectory();
     if (!loadDirectory(directory, error)) return false;
     if (documents_.empty()) {
-        if (error) *error = "no .vkscene documents found in " + directory;
+        if (error) *error = std::string("no ") +
+                            settingsDocumentKindExtension(SettingsDocumentKind::Scene) +
+                            " documents found in " + directory;
         return false;
     }
     return true;

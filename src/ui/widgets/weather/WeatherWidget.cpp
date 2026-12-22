@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "src/ui/widgets/weather/WeatherWidget.hpp"
 
 #include "src/ui/widgets/weather/Context.hpp"
@@ -14,6 +15,8 @@
 #include "src/ui/widgets/weather/components/WindWidget.hpp"
 #include "src/ui/widgets/weather/components/WindParticlesWidget.hpp"
 #include "src/ui/widgets/components/ColumnLayout.hpp"
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include "src/ui/widgets/components/InputHelpers.hpp"
 #include "src/world/weather/document/WeatherDocumentLibrary.hpp"
 
@@ -64,6 +67,16 @@ WeatherWidget::WeatherWidget(weather::WeatherSystem* weatherSystem,
     windWidget = std::make_unique<WindWidget>(vegetationRenderer, settings);
     windParticlesWidget =
         std::make_unique<WindParticlesWidget>(settings, vegetationRenderer);
+    const SettingsDocument appSettings = SettingsDocument::loadActive();
+    const std::string defaultWeatherDir =
+        appSettings.directory(SettingsDocumentKind::Weather);
+    const std::string importDefault = appSettings.documentPath(
+        SettingsDocumentKind::Weather, "custom.vkweather");
+    const std::string exportDefault = appSettings.documentPath(
+        SettingsDocumentKind::Weather, "custom-climate.vkweather");
+    (void)defaultWeatherDir;
+    std::snprintf(importPath, sizeof(importPath), "%s", importDefault.c_str());
+    std::snprintf(exportPath, sizeof(exportPath), "%s", exportDefault.c_str());
 }
 
 WeatherWidget::~WeatherWidget() = default;

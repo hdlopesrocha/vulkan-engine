@@ -4,8 +4,15 @@ Public header contracts for this module. Include the owning header directly.
 
 | Header | Public types / contract |
 |---|---|
-| `FoliageCardLod.hpp` | `FoliageCardLod` |
-| `FoliageLeafType.hpp` | `LeafType` |
-| `FoliageSettings.hpp` | `FoliageSettings` |
-| `Settings.hpp` | `Settings`, `GrassMode`, `UiTheme` |
-| `SdfWallDestructionSettings.hpp` | `SdfWallDestructionSettings` (`enabled`, nested `Wall`, `Sphere`, `Fracture`, `Physics`, `Visual`; `clamp()`, `validate(error)`, `contentHash()`, `writeJson()`, `readJson(node,out,error)`, `substepSeconds()`, `fixedStepsForDuration(seconds)`). |
+| `Settings.hpp` | `Settings`, `Settings::GrassMode { Bladed, None }`, `Settings::UiTheme { Classic, Futuristic }`; fields as enumerated by `SettingsSerializer`; `resetToDefaults()` copies a default-constructed `Settings` (Minimal tier). |
+| `FoliageCardLod.hpp` | `foliage::FoliageCardLod` (`nearRanks`, `farRanks`, `distance`, `enabled()`, `rankLimit()`). |
+| `FoliageLeafType.hpp` | `foliage::LeafType`. |
+| `FoliageSettings.hpp` | `foliage::FoliageSettings` (`enabled`, builder density/size/jitter/cardsPerCluster/leafTypeOverride/seed/cardLod, wind/flutter/sway/cull/alphaCutoff/tint) and `foliage::hashSettings()`. |
+| `SdfWallDestructionSettings.hpp` | `SdfWallDestructionSettings` (nested `Wall`, `Sphere`, `Fracture`, `Physics`, `Visual`; `clamp()`, `validate()`, `contentHash()`, `writeJson()`, `readJson()`, `substepSeconds()`, `fixedStepsForDuration()`). |
+| `document/SettingsDocument.hpp` | `SettingsDocument` — complete `.vksettings` document; see `document/API.md`. |
+| `document/SettingsSerializer.hpp` | `serializeSettings()`, `applySettingsJson()`, `validateSettings()`, `applyBuiltinGraphicsPreset()`. |
+| `document/SettingsDocumentKind.hpp` | `SettingsDocumentKind { Weather, Scene, Animation, Model }` and key/extension/directory helpers. |
+| `document/SettingsDocumentPaths.hpp` | Directories (`weather`, `scenes`, `animations`, `models`, `animationOutput`). |
+| `document/SettingsDocumentDefaults.hpp` | Default references (`weatherProfile`, `scene`, `animation`, `model`). |
+| `document/SettingsDocumentMetadata.hpp` | Document metadata. |
+| `document/SettingsDocumentLibrary.hpp` | Sorted `.vksettings` discovery and lookup. |

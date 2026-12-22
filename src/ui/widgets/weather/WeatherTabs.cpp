@@ -1,8 +1,11 @@
 #include "src/ui/widgets/weather/WeatherTabs.hpp"
 #include "src/ui/widgets/weather/Context.hpp"
 
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include "src/world/weather/DustSettings.hpp"
 #include "src/world/weather/WeatherSystem.hpp"
+#include "src/ui/widgets/components/FilePicker.hpp"
 #include "src/world/weather/document/WeatherDocumentLibrary.hpp"
 #include "src/world/weather/document/WeatherDocument.hpp"
 #include "src/ui/widgets/weather/components/LightWidget.hpp"
@@ -339,9 +342,12 @@ void drawClimateTab(Context& ctx) {
                 if (ImGui::Selectable((candidate.metadata.name + " (" +
                                        candidate.metadata.id + ")").c_str(), selected)) {
                     WeatherProfileReference ref = weather.weatherProfileReference();
+                    const SettingsDocument settings = SettingsDocument::loadActive();
                     const std::string* filename = ctx.weatherLibrary->filenameFor(&candidate);
-                    ref.path = filename ? ("assets/weather/" + *filename)
-                                        : ("assets/weather/" + candidate.metadata.id + ".vkweather");
+                    ref.path = settings.documentPath(
+                        SettingsDocumentKind::Weather,
+                        filename ? *filename : candidate.metadata.id +
+                            settingsDocumentKindExtension(SettingsDocumentKind::Weather));
                     ref.profileId = candidate.metadata.id;
                     ref.enabled = true;
                     std::string error;
@@ -433,9 +439,17 @@ void drawClimateTab(Context& ctx) {
 
     if (ctx.importPath && ctx.exportPath && ctx.exportId && ctx.exportName &&
         ctx.climateStatus) {
+        static FilePicker importPicker("Import Weather Profile",
+            settingsDocumentKindExtension(SettingsDocumentKind::Weather));
+        static FilePicker exportPicker("Export Weather Profile",
+            settingsDocumentKindExtension(SettingsDocumentKind::Weather));
         ImGui::SeparatorText("Import / Export Weather Profile");
         ImGuiComponents::InputTextField("Import Path", ctx.importPath,
                                         ctx.importPathSize);
+        ImGui::SameLine();
+        if (ImGui::Button("Browse Import...")) {
+            importPicker.open(ctx.importPath, false, "Mode: Import Weather Profile");
+        }
         ImGui::SameLine();
         if (ImGui::Button("Import Profile")) {
             WeatherDocument imported;
@@ -463,6 +477,21 @@ void drawClimateTab(Context& ctx) {
         ImGuiComponents::InputTextField("New Profile ID", ctx.exportId, ctx.exportIdSize);
         ImGuiComponents::InputTextField("New Profile Name", ctx.exportName, ctx.exportNameSize);
         ImGuiComponents::InputTextField("Export Path", ctx.exportPath, ctx.exportPathSize);
+        ImGui::SameLine();
+        if (ImGui::Button("Browse Export...")) {
+            exportPicker.open(ctx.exportPath, true, "Mode: Export Weather Profile");
+        }
+        {
+            std::filesystem::path chosen;
+            if (importPicker.render(chosen)) {
+                const std::string text = chosen.generic_string();
+                std::snprintf(ctx.importPath, ctx.importPathSize, "%s", text.c_str());
+            }
+            if (exportPicker.render(chosen)) {
+                const std::string text = chosen.generic_string();
+                std::snprintf(ctx.exportPath, ctx.exportPathSize, "%s", text.c_str());
+            }
+        }
         if (ImGui::Button("Export Current Climate")) {
             bool builtInTarget = false;
             if (ctx.weatherLibrary) {

@@ -2,6 +2,8 @@
 
 #include <filesystem>
 
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include "src/world/scenes/document/SceneJson.hpp"
 
 namespace {
@@ -13,10 +15,24 @@ geojson::Value jbool(bool v) {
 }
 } // namespace
 
+std::string defaultWeatherProfileId() {
+    const SettingsDocument settings = SettingsDocument::loadActive();
+    std::filesystem::path name(settings.defaults.weatherProfile);
+    if (name.extension() == settingsDocumentKindExtension(
+                              SettingsDocumentKind::Weather))
+        return name.stem().string();
+    return settings.defaults.weatherProfile;
+}
+
+std::string defaultWeatherProfilePath() {
+    const SettingsDocument settings = SettingsDocument::loadActive();
+    return settings.sceneRelativeWeatherPath();
+}
+
 WeatherProfileReference WeatherProfileReference::mediterraneanDefault() {
     WeatherProfileReference ref;
-    ref.path = "../weather/mediterranean.vkweather";
-    ref.profileId = "mediterranean";
+    ref.path = defaultWeatherProfilePath();
+    ref.profileId = defaultWeatherProfileId();
     ref.enabled = true;
     ref.autoAdvance = true;
     return ref;

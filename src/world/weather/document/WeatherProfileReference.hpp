@@ -6,9 +6,14 @@
 
 // Typed reference from a `.vkscene` document to an external `.vkweather`
 // climate profile. The weather document is never duplicated inside the scene.
+// Returns the configured default weather profile reference fields from the
+// active `.vksettings` document (fallback: Mediterranean).
+std::string defaultWeatherProfilePath();
+std::string defaultWeatherProfileId();
+
 struct WeatherProfileReference {
-    std::string path = "../weather/mediterranean.vkweather";
-    std::string profileId = "mediterranean";
+    std::string path = defaultWeatherProfilePath();
+    std::string profileId = defaultWeatherProfileId();
     bool enabled = true;
     bool autoAdvance = true;
 

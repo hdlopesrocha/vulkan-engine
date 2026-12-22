@@ -249,7 +249,7 @@ public:
     float farPlane = 8092.0f;
 
     // ── Infinite terrain (Main scene) ──────────────────────────────────────
-    // MainSceneLoader installs a camera listener that keeps the procedural
+    // HeightmapIslandTerrain installs a camera listener that keeps the procedural
     // heightmap populated in a horizontal radius around the camera. Only
     // never-generated cells are stamped, and every stamp is a boolean union
     // with the existing octree, so props and brush edits are never replaced.

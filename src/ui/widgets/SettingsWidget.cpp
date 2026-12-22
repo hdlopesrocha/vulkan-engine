@@ -1,5 +1,6 @@
 #include "src/ui/widgets/SettingsWidget.hpp"
 #include "src/core/theme/ImGuiTheme.hpp"
+#include "src/core/settings/document/SettingsDocument.hpp"
 #include "src/world/weather/AtmosphereSettings.hpp"
 #include "src/world/weather/CloudSettings.hpp"
 #include "src/world/weather/SkySettings.hpp"
@@ -15,13 +16,15 @@ SettingsWidget::SettingsWidget(Settings& settingsRef,
                                AtmosphereSettings* atmosphereRef,
                                CloudSettings* cloudsRef,
                                SkySettings* skyRef,
-                               SurfaceMappingManager* mappingRef)
+                               SurfaceMappingManager* mappingRef,
+                               SettingsDocument* documentRef)
     : Widget("Renderer Settings", WidgetCategory::Rendering, u8"\uf013"),
       settings(settingsRef),
       atmosphere(atmosphereRef),
       clouds(cloudsRef),
       sky(skyRef),
-      surfaceMapping(mappingRef) {
+      surfaceMapping(mappingRef),
+      document(documentRef) {
     open_ = false;
 }
 
@@ -152,6 +155,44 @@ void SettingsWidget::render() {
         if (ImGui::Button("Reset to Defaults")) {
             resetToDefaults();
         }
+        if (document) {
+            ImGui::SameLine();
+            if (ImGui::Button("Save .vksettings")) {
+                document->captureFrom(settings, document->graphicsMode);
+                std::string saveError;
+                if (document->save(&saveError)) {
+                    documentStatus = "Saved " + document->sourcePath;
+                } else {
+                    documentStatus = "Save failed: " + saveError;
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Reload .vksettings")) {
+                SettingsDocument loaded;
+                std::string loadError;
+                bool ok = !document->sourcePath.empty()
+                    ? loaded.loadFromFile(document->sourcePath, &loadError)
+                    : false;
+                if (!ok && document->sourcePath.empty()) {
+                    loaded = SettingsDocument::loadActive(&loadError);
+                    ok = true;
+                }
+                if (ok) {
+                    *document = loaded;
+                    document->applyTo(settings);
+                    ImGuiTheme::apply(settings.uiTheme);
+                    documentStatus = "Loaded " + document->sourcePath;
+                } else {
+                    documentStatus = "Load failed: " + loadError;
+                }
+            }
+            if (!document->sourcePath.empty())
+                ImGui::TextDisabled("Document: %s (mode: %s)",
+                                    document->sourcePath.c_str(),
+                                    document->graphicsMode.c_str());
+            if (!documentStatus.empty())
+                ImGui::TextDisabled("%s", documentStatus.c_str());
+        }
     });
 
     // 5: Lighting & Shadows (direct shadow + the global secondary-ray gates)
@@ -253,7 +294,7 @@ void SettingsWidget::render() {
         ImGui::DragFloat("##Far Plane", &settings.farPlane, 10.0f, 100.0f, 100000.0f, "%.1f");
         ImGuiComponents::TooltipOnHover("Far clip plane distance (view distance)");
 
-        // MainSceneLoader's camera listener extends the procedural heightmap
+        // HeightmapIslandTerrain's camera listener extends the procedural heightmap
         // around the camera. Only never-loaded cells are stamped, and the
         // stamp is a union with the existing octree, so prior shapes survive.
         ImGui::Checkbox("Infinite Terrain", &settings.infiniteTerrainEnabled);

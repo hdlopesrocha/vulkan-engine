@@ -1,4 +1,6 @@
 #include "src/ui/widgets/AnimationStudioWidget.hpp"
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -119,7 +121,11 @@ bool editAnimationValue(const char* id, AnimationValue& value) {
 
 AnimationStudioWidget::AnimationStudioWidget(AnimationStudioUiHost* controller)
     : Widget("Animation Studio", WidgetCategory::Animation, u8"\uf008"),
-      controller_(controller) {}
+      controller_(controller) {    const SettingsDocument appSettings = SettingsDocument::loadActive();
+    projectPath_ = appSettings.documentPath(
+        SettingsDocumentKind::Animation, "animation_project.vkanim");
+    saveAsPath_ = projectPath_;
+}
 
 bool AnimationStudioWidget::selectionHas(int track, int key) const {
     for (const auto& s : selectedKeys_)
@@ -388,6 +394,11 @@ void AnimationStudioWidget::renderProjectSection(bool locked) {
 
     ImGui::SeparatorText("Project File");
     inputString("Project Path", projectPath_);
+    if (ImGui::Button("Browse Load...")) {
+        projectPickerSave_ = false;
+        projectPicker_.open(projectPath_, false, "Mode: Load Animation Project");
+    }
+    ImGui::SameLine();
     if (ImGui::Button("Save Project")) {
         std::string err;
         if (controller_->saveProject(projectPath_, &err)) {
@@ -428,6 +439,11 @@ void AnimationStudioWidget::renderProjectSection(bool locked) {
         actionInspectId_.clear();
     }
     inputString("Save As (.vkanim)", saveAsPath_);
+    if (ImGui::Button("Browse Save As...")) {
+        projectPickerSave_ = true;
+        projectPicker_.open(saveAsPath_, true, "Mode: Save Animation Project");
+    }
+    ImGui::SameLine();
     if (ImGui::Button("Save As")) {
         std::string err;
         if (controller_->saveProject(saveAsPath_, &err)) {
@@ -449,6 +465,14 @@ void AnimationStudioWidget::renderProjectSection(bool locked) {
         } else {
             localStatus_ = "Portable export failed: " + err;
             localStatusError_ = true;
+        }
+    }
+    {
+        std::filesystem::path chosen;
+        if (projectPicker_.render(chosen)) {
+            const std::string chosenText = chosen.generic_string();
+            if (projectPickerSave_) saveAsPath_ = chosenText;
+            else projectPath_ = chosenText;
         }
     }
     if (ImGui::Button("Validate Project")) {

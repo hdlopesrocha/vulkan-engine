@@ -12,6 +12,7 @@
 #include <sstream>
 
 #include "src/core/io/JsonWriter.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include "src/world/scenes/document/SceneJson.hpp"
 #include "src/world/weather/document/WeatherDocumentLibrary.hpp"
 #include "src/world/weather/document/WeatherDocument.hpp"
@@ -830,8 +831,9 @@ bool SceneDocument::exportPortable(const std::string& directory,
                 return false;
             }
             std::string filename = fs::path(weatherPath).filename().string();
-            if (fs::path(filename).extension() != ".vkweather")
-                filename += ".vkweather";
+            if (fs::path(filename).extension() !=
+                settingsDocumentKindExtension(SettingsDocumentKind::Weather))
+                filename += settingsDocumentKindExtension(SettingsDocumentKind::Weather);
             const fs::path targetDir = fs::path(directory) / "assets" / "weather";
             fs::create_directories(targetDir, ec);
             if (ec) {

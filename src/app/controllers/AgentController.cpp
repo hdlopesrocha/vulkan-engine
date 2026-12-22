@@ -1,4 +1,5 @@
 #include "src/app/controllers/AgentController.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -876,7 +877,8 @@ std::string AgentController::execute(const std::string& payload,
         if (!e.empty()) return error(e);
         const std::string path = command.getString("path");
         if (path.empty()) return error("path is required");
-        if (std::filesystem::path(path).extension() == ".vkscene") {
+        if (std::filesystem::path(path).extension() ==
+            settingsDocumentKindExtension(SettingsDocumentKind::Scene)) {
             if (!ctx_.sceneManager) return error("no scene manager");
             const auto& document = ctx_.sceneManager->activeTab().document();
             if (!document) {

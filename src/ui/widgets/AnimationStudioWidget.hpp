@@ -9,6 +9,8 @@
 #include "src/core/animation/AnimationProject.hpp"
 #include "src/ui/widgets/Widget.hpp"
 #include "src/ui/widgets/AnimationStudioUiHost.hpp"
+#include "src/ui/widgets/components/FilePicker.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 
 // Editor panel for the Animation Studio: project/sequence management,
 // timeline with zoom/scroll and multi-keyframe selection, keyframe/track/
@@ -61,8 +63,11 @@ private:
 
     AnimationStudioUiHost* controller_ = nullptr;
 
-    std::string projectPath_ = "assets/animations/animation_project.vkanim";
-    std::string saveAsPath_ = "assets/animations/animation_project.vkanim";
+    std::string projectPath_ = "animation_project.vkanim";
+    std::string saveAsPath_ = "animation_project.vkanim";
+    FilePicker projectPicker_{"Animation Project Picker",
+                              settingsDocumentKindExtension(SettingsDocumentKind::Animation)};
+    bool projectPickerSave_ = false;
     std::string portableDirectory_ = "portable_project";
     std::string actionSearch_;
     std::string actionTargetFilter_;

@@ -1,5 +1,8 @@
 #include "src/core/animation/AnimationProject.hpp"
 
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -1046,7 +1049,7 @@ std::filesystem::path detectAnimationRepositoryRoot(
     auto isRoot = [&](const fs::path& candidate) {
         std::error_code markerEc;
         return fs::exists(candidate / ".git", markerEc) ||
-               (fs::exists(candidate / "assets" / "scenes", markerEc) &&
+               (fs::exists(candidate / "assets", markerEc) &&
                 fs::exists(candidate / "src" / "server" / "web", markerEc));
     };
     for (fs::path cur = p; !cur.empty(); cur = cur.parent_path()) {
@@ -1089,9 +1092,13 @@ std::string AnimationProject::canonicalSceneReferencePath(
     std::filesystem::path p(path);
     if (p.is_absolute()) return p.lexically_normal().generic_string();
     if (p.has_parent_path()) return p.lexically_normal().generic_string();
-    if (p.extension() == ".vkscene")
-        return (std::filesystem::path("assets/scenes") / p.filename())
-            .lexically_normal().generic_string();
+    const SettingsDocument settings = SettingsDocument::loadActive();
+    const std::string extension = settingsDocumentKindExtension(
+        SettingsDocumentKind::Scene);
+    const std::filesystem::path sceneDir =
+        settings.directory(SettingsDocumentKind::Scene);
+    if (p.extension() == extension)
+        return (sceneDir / p.filename()).lexically_normal().generic_string();
     if (p.extension().empty()) {
         std::error_code ec;
         const std::filesystem::path root = repositoryRoot.empty()
@@ -1099,10 +1106,9 @@ std::string AnimationProject::canonicalSceneReferencePath(
             : std::filesystem::path(repositoryRoot);
         const std::filesystem::path name = p.filename();
         const std::filesystem::path candidate =
-            root / "assets" / "scenes" / (name.string() + ".vkscene");
+            root / sceneDir / (name.string() + extension);
         if (std::filesystem::is_regular_file(candidate, ec)) {
-            return (std::filesystem::path("assets/scenes") /
-                    (name.string() + ".vkscene"))
+            return (sceneDir / (name.string() + extension))
                 .lexically_normal().generic_string();
         }
     }
@@ -1148,7 +1154,10 @@ std::string AnimationProject::animationProjectDirectory(
         if (!p.is_absolute()) p = root / p;
         return p.lexically_normal().generic_string();
     }
-    return (root / "assets" / "animations").lexically_normal().generic_string();
+    const SettingsDocument settings = SettingsDocument::loadActive();
+    fs::path configured(settings.directory(SettingsDocumentKind::Animation));
+    if (!configured.is_absolute()) configured = root / configured;
+    return configured.lexically_normal().generic_string();
 }
 
 std::string AnimationProject::animationProjectPath(

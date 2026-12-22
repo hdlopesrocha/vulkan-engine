@@ -1,4 +1,5 @@
 #include "src/geometry/materials/SceneMaterialTable.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 
 #include <cctype>
 #include <cstdlib>
@@ -37,7 +38,7 @@ bool visibilityTestRequestedAtStartup() {
     const char* scenePath = std::getenv("VULKAN_SCENE");
     if (!scenePath || !*scenePath) return false;
     const std::string path(scenePath);
-    if (!path.ends_with(".vkscene")) return false;
+    if (!path.ends_with(settingsDocumentKindExtension(SettingsDocumentKind::Scene))) return false;
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
     const std::string text((std::istreambuf_iterator<char>(in)),

@@ -789,3 +789,6 @@ events additionally modulate CPU sunlight/sky flash values in `WeatherSystem`.
 The full climate and solar/aurora contract is tested by
 `scripts/test_weather_documents.sh` (881 checks) and
 `scripts/test_climate_simulation.sh` (119 checks).
+
+
+Application directories and defaults for `.vkweather` discovery come from the active `.vksettings` document (`docs/specs/settings-document.md`); `VULKAN_WEATHER_LIBRARY` still overrides the configured directory.

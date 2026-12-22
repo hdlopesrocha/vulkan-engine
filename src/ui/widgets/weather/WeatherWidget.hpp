@@ -84,10 +84,10 @@ private:
     bool livePreview = true;
     WeatherPage page_ = WeatherPage::Overview;
     const WeatherDocumentLibrary* weatherLibrary = nullptr;
-    char importPath[512] = "assets/weather/custom.vkweather";
+    char importPath[512] = "custom.vkweather";
     char exportId[128] = "custom-climate";
     char exportName[256] = "Custom Climate";
-    char exportPath[512] = "assets/weather/custom-climate.vkweather";
+    char exportPath[512] = "custom-climate.vkweather";
     std::string climateStatus;
     bool climateStatusError = false;
 };

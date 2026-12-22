@@ -1,4 +1,6 @@
 #include "src/app/controllers/AnimationStudioController.hpp"
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -705,8 +707,11 @@ std::string AnimationStudioController::resolvedProjectScenePath(
         if (!root.empty() && std::filesystem::is_regular_file(root / p, ec))
             p = (root / p).lexically_normal();
     }
-    if (p.extension() != ".vkscene") {
-        if (error) *error = "scene reference is not a .vkscene document: " + reference;
+    if (p.extension() !=
+        settingsDocumentKindExtension(SettingsDocumentKind::Scene)) {
+        if (error) *error = std::string("scene reference is not a ") +
+                            settingsDocumentKindExtension(SettingsDocumentKind::Scene) +
+                            " document: " + reference;
         return {};
     }
     if (!std::filesystem::is_regular_file(p, ec)) {

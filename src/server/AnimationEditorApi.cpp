@@ -1,4 +1,6 @@
 #include "src/server/AnimationEditorApi.hpp"
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -732,7 +734,8 @@ std::filesystem::path AnimationEditorApi::detectRoot() const {
     std::filesystem::path p = cur;
     for (int i = 0; i < 6; ++i) {
         if (std::filesystem::exists(p / ".git", ec) ||
-            (std::filesystem::exists(p / "assets/scenes", ec) &&
+            (std::filesystem::exists(p / SettingsDocument::loadActive().directory(
+                    SettingsDocumentKind::Scene), ec) &&
              std::filesystem::exists(p / "src/server/web", ec))) {
             return p;
         }
@@ -754,7 +757,7 @@ std::filesystem::path AnimationEditorApi::resolveInputPath(const std::string& pa
         std::filesystem::path r = root_ / p;
         if (std::filesystem::exists(r, ec)) return r.lexically_normal();
         if (p.parent_path().empty()) {
-            std::filesystem::path library = root_ / "assets" / "animations" / p;
+            std::filesystem::path library = root_ / SettingsDocument::loadActive().directory(SettingsDocumentKind::Animation) / p;
             if (std::filesystem::exists(library, ec)) return library.lexically_normal();
             std::filesystem::path legacy = root_ / "output" / "animations" / p;
             if (std::filesystem::exists(legacy, ec)) return legacy.lexically_normal();
@@ -762,7 +765,7 @@ std::filesystem::path AnimationEditorApi::resolveInputPath(const std::string& pa
         return r.lexically_normal();
     }
     std::filesystem::path r;
-    if (p.parent_path().empty()) r = root_ / "assets" / "animations" / p;
+    if (p.parent_path().empty()) r = root_ / SettingsDocument::loadActive().directory(SettingsDocumentKind::Animation) / p;
     else r = root_ / p;
     return r.lexically_normal();
 }
@@ -916,7 +919,7 @@ std::string AnimationEditorApi::handleProjectsList(const agentjson::Value& comma
     if (const char* env = std::getenv("VULKAN_ANIMATION_PROJECTS_DIR"); env && *env)
         dirs.emplace_back(env);
     else {
-        dirs.push_back(root_ / "assets" / "animations");
+        dirs.push_back(root_ / SettingsDocument::loadActive().directory(SettingsDocumentKind::Animation));
         dirs.push_back(root_ / "output" / "animations");
         dirs.push_back(root_ / "output");
     }
@@ -928,7 +931,9 @@ std::string AnimationEditorApi::handleProjectsList(const agentjson::Value& comma
             if (ec) break;
             if (!entry.is_regular_file(ec)) continue;
             const std::filesystem::path p = entry.path();
-            if (lowerString(p.extension().string()) != ".vkanim") continue;
+            if (lowerString(p.extension().string()) !=
+                settingsDocumentKindExtension(SettingsDocumentKind::Animation))
+                continue;
             const std::filesystem::path canon = std::filesystem::weakly_canonical(p, ec);
             if (!seen.insert(canon).second) continue;
             Value item = jObj();
@@ -1076,7 +1081,7 @@ bool AnimationEditorApi::validateProjectDocument(const std::string& rawJson,
                 std::filesystem::path p(projectPath);
                 if (p.has_parent_path()) base = p.parent_path().string();
             }
-            if (base.empty()) base = (root_ / "assets" / "animations").string();
+            if (base.empty()) base = (root_ / SettingsDocument::loadActive().directory(SettingsDocumentKind::Animation)).string();
             std::string assetError;
             if (!model.validateAssetAvailability(base, &assetError, &out.warnings)) {
                 out.valid = false;
@@ -1459,8 +1464,8 @@ std::string AnimationEditorApi::handleRenderStart(const agentjson::Value& comman
     if (!sourcePath.empty() && sourcePath.has_parent_path() &&
         std::filesystem::is_directory(sourcePath.parent_path(), ec))
         baseDir = sourcePath.parent_path();
-    else if (std::filesystem::is_directory(root_ / "assets" / "animations", ec))
-        baseDir = root_ / "assets" / "animations";
+    else if (std::filesystem::is_directory(root_ / SettingsDocument::loadActive().directory(SettingsDocumentKind::Animation), ec))
+        baseDir = root_ / SettingsDocument::loadActive().directory(SettingsDocumentKind::Animation);
     else if (std::filesystem::is_directory(root_ / "output" / "animations", ec))
         baseDir = root_ / "output" / "animations";
     const std::filesystem::path jobProjectPath = baseDir / (".animation-editor-" + jobId + ".vkanim");
