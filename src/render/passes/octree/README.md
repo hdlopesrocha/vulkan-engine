@@ -28,6 +28,17 @@ Set-2 binding 3/4/5 carry a separate dynamic SDF scene layer built from `Dynamic
 
 The trace shader runs the static octree march and then `rmDynamicIntersect()` over the dynamic body list, keeps the nearest hit and records dynamic hits with `meta.z = 3.0` (HIT | DYNAMIC) and the body index in `normalNode.w`. The solid shading pass branches on `meta.z >= 2.5` to `rmShadeDynamicHit()`, and the water pass explicitly ignores dynamic hits even when table root 0 is a water root. Dynamic bodies participate in directional/point lighting, SDF shadows (`rmDynamicOccluded()` added to `solidShadowTraceRange()`), one-bounce diffuse GI, water reflection/refraction secondary lobes and the metallic sphere's dynamic-SDF reflection ray. Brick/mortar blocks (`kBrickBlock`/`kMortarBlock`) are opaque non-debris geometry: their rounded-box SDF is shaded with per-brick fired-clay variation/pore grain and damp lime-mortar grain, cast and receive SDF shadows, and contribute real albedo to GI and water reflection lobes. The dedicated wall-destruction scene keeps the flat octree variant: its procedural brush 57 floor still samples the generated procedural texture cache layer through the BrushMap MSB remap, while avoiding the large live-procedural shader variant that mixes with the dynamic-SDF module. The brick-text cinematic shares the same flat trace/shade path with the dynamic `"v0.5.0"` sign bodies.
 
+## Auxiliary shadow-library consumers
+
+`octreeDescriptorSetLayout()`, `octreeDescriptorSet(frameIndex)` and
+`buildAuxiliaryPushConstants(frameIndex, width, height, out)` expose the exact
+published set-2 table descriptors and 72-byte push block (root count, table
+version, node count, optimization flags, hidden-root mask, transport controls)
+to auxiliary full-screen passes that include the shared SDF shadow library.
+The volumetric sunlight pass uses them for shadow-aware air samples; the
+auxiliary builder clears `visibilityFlags` so those passes never touch the
+per-pixel ray-visibility map or statistics buffer.
+
 ## Compressed SDF GPU table
 
 Set-2 layout has three bindings: 0 = node table (fragment + derive compute),

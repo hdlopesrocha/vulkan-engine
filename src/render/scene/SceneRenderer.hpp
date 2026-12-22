@@ -51,6 +51,7 @@ class MaterialMixManager;
 class Octree;
 class OctreeRaymarchRenderer;
 class PostProcessRenderer;
+class VolumetricSunlightRenderer;
 class Scene;
 struct SceneLayerState;
 class SdfRenderer;
@@ -106,6 +107,10 @@ public:
 
     std::unique_ptr<SkyRenderer> skyRenderer;
     std::unique_ptr<PostProcessRenderer> postProcessRenderer;
+    // Shadow-aware volumetric sunlight / crepuscular rays (own RGBA16F output
+    // and history targets; recorded in the solid-shade command buffer after
+    // opaque depth is published, composited by PostProcessRenderer).
+    std::unique_ptr<VolumetricSunlightRenderer> volumetricSunlightRenderer;
     std::unique_ptr<SolidRenderer> solidRenderer;
     std::unique_ptr<WaterRenderer> waterRenderer;
     // Video layer (MaterialKind::Video geometry): rendered after solid/water
@@ -375,6 +380,11 @@ public:
 
     // Resize offscreen resources when the swapchain changes
     void onSwapchainResized(VulkanApp* app, uint32_t width, uint32_t height);
+
+    // Recreate the volumetric sunlight targets for a new resolution scale.
+    // Caller must ensure the device is idle (idle-guarded configuration change,
+    // same contract as setVegetationRenderScale).
+    void recreateVolumetricTargets(VulkanApp* app, float resolutionScale);
 
     // Vegetation offscreen render scale (Settings::vegetationRenderScale): the
     // vegetation color + depth targets are created at width*scale x

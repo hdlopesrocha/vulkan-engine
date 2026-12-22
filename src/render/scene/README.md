@@ -32,7 +32,8 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 | [`debug/`](debug/README.md) | Wireframe bounding-box and SDF-sign cube overlays. |
 | [`indirect/`](indirect/README.md) | Slotted packed-pool mesh renderer, GPU culling and upload integration. |
 | [`octree/`](octree/README.md) | Octree SDF raymarch terrain path. |
-| [`post/`](post/README.md) | Final composite of solid/water, vegetation, SDF, debug, video and brush targets. |
+| [`post/`](post/README.md) | Final composite of solid/water, vegetation, SDF, debug, video, brush and volumetric-sunlight targets. |
+| [`volumetric/`](../passes/volumetric/README.md) | Shadow-aware volumetric sunlight / crepuscular-ray pass and HDR temporal history targets. |
 | [`sceneview/`](sceneview/README.md) | Per-scene-window terrain and sky render path. |
 | [`src/geometry/sdf/`](src/geometry/sdf/README.md) | Generic GPU-driven SDF renderer (surface, volume, emissive, transparent). |
 | [`sky/`](sky/README.md) | Procedural sky, clouds, atmosphere, stars, moon and the GPU IFS aurora density compute chain. |
@@ -73,6 +74,9 @@ queue roles below when the device exposes them.
 4. **Solid** — the fullscreen sky, the octree trace pass (depth + hit record),
    the octree shade pass (color), tree impostors, leaf-card foliage and
    droplets, all in the solid color/depth scope (waits `tlAurora` when active).
+   The optional shadow-aware volumetric sunlight pass follows the solid
+   color/depth transition inside the same solid command buffer, before
+   `tlSolid` is signaled; its `RGBA16F` result is consumed by the composite.
 5. **Vegetation** — blade color/depth and impostor color/depth into separate
    vegetation targets.
 6. **SDF effects and debug** — the generic SDF renderer and debug SDF cubes on

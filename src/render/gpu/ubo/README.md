@@ -25,6 +25,7 @@ CPU mirrors of the engine's `std140` uniform blocks. The GPU block structs here 
 | `WindParamsUBO.hpp` | Vegetation/impostor sway parameters (80 B, set 2 binding 0). |
 | `WindParticlesUBO.hpp` | Wind-trail particle parameters (224 B), read by both the simulation and the trail draw. |
 | `WindRaymarchUBO.hpp` | Wind-isosurface overlay parameters (112 B): target speed, march distance, steps, opacity. |
+| `VolumetricSunlightUniform.hpp` | Per-frame volumetric-sunlight UBO (272 B std140, set 3 binding 5): previous view-projection/camera, sun direction/day factor and radiance, phase/medium/range/shadow/temporal/debug/scattering-colour parameter vectors; offsets pinned by `static_assert`, GLSL twin `shaders/ubo/VolumetricSunlightUniform.glsl`. |
 | `LightingUpload.hpp/.cpp` | Packs a scene's `LightCollection` into `UniformObject` (enabled lights only, first enabled directional mirrored into the legacy single-sun fields), with optional extra unshadowed point light (tree emitter) appended when its radiance is non-zero and a slot is free. |
 
 ## Notes

@@ -22,6 +22,7 @@
 #include "src/render/passes/water/WaterRenderer.hpp"
 #include "src/render/passes/post/PostProcessRenderer.hpp"
 #include "src/render/passes/post/PostProcessSurfaceResources.hpp"
+#include "src/render/passes/volumetric/VolumetricSunlightRenderer.hpp"
 #include "src/render/passes/sky/SkyRenderer.hpp"
 #include "src/render/passes/debug/DebugCubeRenderer.hpp"
 #include "src/render/passes/debug/DebugSDFRenderer.hpp"
@@ -139,6 +140,9 @@ void SceneRenderer::cleanup(VulkanApp* app) {
     if (postProcessRenderer && app) {
         postProcessRenderer->cleanup(app);
     }
+    if (volumetricSunlightRenderer && app) {
+        volumetricSunlightRenderer->cleanup(app);
+    }
     if (waterRenderer && app) {
         waterRenderer->cleanup(app);
     }
@@ -202,6 +206,7 @@ void SceneRenderer::setCmdState(CommandBufferState* state) {
     if (skyRenderer) skyRenderer->setCmdState(state);
     if (vegetationRenderer) vegetationRenderer->setCmdState(state);
     if (postProcessRenderer) postProcessRenderer->setCmdState(state);
+    if (volumetricSunlightRenderer) volumetricSunlightRenderer->setCmdState(state);
     if (debugCubeRenderer) debugCubeRenderer->setCmdState(state);
     if (boundingBoxRenderer) boundingBoxRenderer->setCmdState(state);
     if (debugSDFRenderer) debugSDFRenderer->setCmdState(state);
@@ -394,6 +399,13 @@ void SceneRenderer::onSwapchainResized(VulkanApp* app, uint32_t width, uint32_t 
     if (postProcessRenderer) {
         postProcessRenderer->setRenderSize(width, height);
     }
+    if (volumetricSunlightRenderer && solidRenderer) {
+        std::array<VkImageView, VolumetricSunlightRenderer::FRAMES> depthViews{};
+        for (uint32_t i = 0; i < VolumetricSunlightRenderer::FRAMES; ++i)
+            depthViews[i] = solidRenderer->getDepthView(i);
+        volumetricSunlightRenderer->onSwapchainResized(app, width, height,
+                                                       depthViews);
+    }
     if (skyRenderer) {
         skyRenderer->destroyOffscreenTargets(app);
         skyRenderer->createOffscreenTargets(app);
@@ -403,9 +415,21 @@ void SceneRenderer::onSwapchainResized(VulkanApp* app, uint32_t width, uint32_t 
     writeSSRBindings(app);
 }
 
+void SceneRenderer::recreateVolumetricTargets(VulkanApp* app,
+                                              float resolutionScale) {
+    if (!app || !volumetricSunlightRenderer || !solidRenderer) return;
+    std::array<VkImageView, VolumetricSunlightRenderer::FRAMES> depthViews{};
+    for (uint32_t i = 0; i < VolumetricSunlightRenderer::FRAMES; ++i)
+        depthViews[i] = solidRenderer->getDepthView(i);
+    volumetricSunlightRenderer->recreateTargets(
+        app, solidRenderer->getRenderWidth(), solidRenderer->getRenderHeight(),
+        resolutionScale, depthViews);
+}
+
 SceneRenderer::SceneRenderer() :
     skyRenderer(std::make_unique<SkyRenderer>()),
     postProcessRenderer(std::make_unique<PostProcessRenderer>()),
+    volumetricSunlightRenderer(std::make_unique<VolumetricSunlightRenderer>()),
     solidRenderer(std::make_unique<SolidRenderer>()),
     waterRenderer(std::make_unique<WaterRenderer>()),
     videoRenderer(std::make_unique<VideoRenderer>()),
@@ -991,6 +1015,19 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     // attachments) and stays idle until MyApp uploads a node table.
     if (octreeRaymarchRenderer) {
         octreeRaymarchRenderer->init(app);
+    }
+
+    // ── Initialize the shadow-aware volumetric sunlight pass ──
+    // Needs the octree set-2 layout/sets and the per-slot solid depth views;
+    // initialized after the octree renderer and before the post-process
+    // renderer so its output view is available on the first composite.
+    if (volumetricSunlightRenderer && solidRenderer && octreeRaymarchRenderer) {
+        std::array<VkImageView, VolumetricSunlightRenderer::FRAMES> depthViews{};
+        for (uint32_t i = 0; i < VolumetricSunlightRenderer::FRAMES; ++i)
+            depthViews[i] = solidRenderer->getDepthView(i);
+        volumetricSunlightRenderer->init(
+            app, app->getWidth(), app->getHeight(),
+            octreeRaymarchRenderer->octreeDescriptorSetLayout(), depthViews);
     }
 
     if (app) app->noteScenePipelinesReady();

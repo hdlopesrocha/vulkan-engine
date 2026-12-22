@@ -26,6 +26,7 @@ Block overview:
 | `WindParamsUBO` | `WindParamsUBO.hpp` | 80 B | set 2, binding 0 | `../../shaders/ubo/WindParamsUBO.glsl` |
 | `WindParticlesUBO` | `WindParticlesUBO.hpp` | 224 B | particle/trail set 0, binding 0 | `../../shaders/ubo/WindParticlesUBO.glsl` |
 | `WindRaymarchUBO` | `WindRaymarchUBO.hpp` | 112 B | raymarch set 0, binding 0 | `../../shaders/ubo/WindRaymarchUBO.glsl` |
+| `VolumetricSunlightUniform` | `VolumetricSunlightUniform.hpp` | 272 B | volumetric set 3, binding 5 | `../../shaders/ubo/VolumetricSunlightUniform.glsl` |
 | `TornadoSettings` | `TornadoSettings.hpp` | CPU-only | none | none (packed into `WindTornado`) |
 | `WindFieldSettings` | `WindFieldSettings.hpp` | CPU-only | none | none (packed into `WindField`) |
 
@@ -228,6 +229,10 @@ All fields are `glm::vec4` unless noted; offsets are sequential from 0 in 16-byt
 | `spawn` | `glm::vec4` @176 | x near distance, y far plane, z width (px), w height (px). |
 | `cameraPosition` | `glm::vec4` @192 | xyz camera world position, w unused. |
 | `extra` | `glm::vec4` @208 | x frustum margin, y fade-in, z wind enabled, w reserved. |
+
+### `VolumetricSunlightUniform` (272 B, std140)
+
+`prevViewProjection` (`glm::mat4` @0); `prevViewPosition` @64; `sunDirectionDay` @80; `sunColor` @96 (rgb scene sun radiance, w sunScattering); `phase` @112 (rayleigh, mie, mieAnisotropy, forwardScattering); `phase2` @128 (backwardScattering, shaftAnisotropy, shaftIntensity, shaftContrast); `medium0` @144 (density, homogeneousFog, scaleHeight, referenceAltitude); `medium1` @160 (localDensity, localRange, intensity, scattering); `rangeParams` @176 (maxDistance, earlyOutTransmittance, samples, crepuscular); `shadowParams` @192 (sunShadows, shadowMaxDistance, shadowSoftness, shadowSteps); `shadowParams2` @208 (shadowCellSize, cloudShadows, cloudShadowStrength, temporalEnabled); `temporalParams` @224 (historyWeight, depthRejection, historyValid, frameIndex); `debugParams` @240 (debugView, jitterStrength, reserved, reserved); `scatteringColor` @256 (rgb, reserved). All offsets are pinned by `static_assert` in both C++ and GLSL.
 
 ### `WindRaymarchUBO` (112 B)
 

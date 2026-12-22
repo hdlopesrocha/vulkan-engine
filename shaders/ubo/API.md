@@ -18,6 +18,7 @@ No stage entry points or functions. Each file declares one struct; the block dec
 | `WindParamsUBO` | set 2 binding 0 | vegetation shaders, as `windParams` |
 | `WindParticlesUBO` | `WindParticlesBlock`, set 0 binding 0 | wind particle/trail shaders, as `wp` |
 | `WindRaymarchUBO` | `WindRaymarchBlock`, set 0 binding 0 | [`../renderer/wind/WindRaymarchRenderer.frag`](../renderer/wind/WindRaymarchRenderer.frag) as `wr` |
+| `VolumetricSunlightUniform` | `VolumetricBlock`, set 3 binding 5 | [`../renderer/volumetric/VolumetricSunlight.frag`](../renderer/volumetric/VolumetricSunlight.frag) as `v` |
 
 All blocks are `std140`. Include the type header, then declare the block yourself unless the table names `SceneBindings.glsl` as the owner.
 
@@ -103,6 +104,10 @@ Field groups and offsets, in declaration order:
 ### `WindRaymarchUBO` — 112 B, CPU twin `src/render/gpu/ubo/WindRaymarchUBO.hpp`
 
 `mat4 invViewProjection` 0, `vec4 surface` 64, `vec4 viewport` 80, `vec4 cameraPosition` 96.
+
+### `VolumetricSunlightUniform` — 272 B, CPU twin `src/render/gpu/ubo/VolumetricSunlightUniform.hpp`
+
+`mat4 prevViewProjection` 0, `prevViewPosition` 64, `sunDirectionDay` 80, `sunColor` 96, `phase` 112, `phase2` 128, `medium0` 144, `medium1` 160, `rangeParams` 176, `shadowParams` 192, `shadowParams2` 208, `temporalParams` 224, `debugParams` 240, `scatteringColor` 256. The CPU header documents each component letter and both sides pin the same byte offsets.
 
 ## Contracts
 

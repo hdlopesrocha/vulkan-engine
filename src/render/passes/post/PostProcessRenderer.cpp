@@ -74,7 +74,7 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
     // was removed with the brush octree: the solid shader tests
     // brushDistance() directly instead of sampling a rasterized
     // front/back depth pair.
-    std::array<VkDescriptorSetLayoutBinding, 30> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 31> bindings{};
 
     for (int i = 0; i < 6; ++i) {
         bindings[i].binding = i;
@@ -207,6 +207,13 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
         bindings[27 + i].descriptorCount = 1;
         bindings[27 + i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     }
+    // Volumetric sunlight result (shadow-aware in-scatter RGB + transmittance
+    // A from the dedicated volumetric pass). Sampling is gated by the
+    // volumetricParams push block so the disabled path is baseline-identical.
+    bindings[30].binding = 22;
+    bindings[30].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[30].descriptorCount = 1;
+    bindings[30].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
     DescriptorAllocator descAlloc{device, app};
     // Descriptor-buffer path: the layout must carry DESCRIPTOR_BUFFER_BIT_EXT
@@ -236,7 +243,7 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
     VkPushConstantRange windPushRange{};
     windPushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     windPushRange.offset = 0;
-    windPushRange.size = 80; // windTime + sun/atmosphere + emitter halo + precipitation
+    windPushRange.size = 96; // windTime + atmosphere + emitter + precipitation + volumetric
     pipelineLayout = app->createPipelineLayout(
         &descriptorSetLayout, 1, &windPushRange, 1, 0,
         "PostProcessRenderer: pipelineLayout");
@@ -275,7 +282,7 @@ void PostProcessRenderer::createDescriptorSets(VulkanApp* app) {
     DescriptorAllocator descAlloc{app->getDevice(), app};
 
     VkDescriptorPoolSize poolSizesDesc[] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 24 * FRAMES_IN_FLIGHT},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 26 * FRAMES_IN_FLIGHT},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4 * FRAMES_IN_FLIGHT},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * FRAMES_IN_FLIGHT}
     };
@@ -338,6 +345,12 @@ void PostProcessRenderer::createDescriptorBuffers(VulkanApp* app) {
         app->fpGetDescriptorSetLayoutBindingOffsetEXT(device, descriptorSetLayout, binding, &off);
         descBindingOffsets_[binding] = off;
     }
+    // Volumetric binding 22 lives past the dense 0..21 loop.
+    {
+        VkDeviceSize off = 0;
+        app->fpGetDescriptorSetLayoutBindingOffsetEXT(device, descriptorSetLayout, 22, &off);
+        descBindingOffsets_[22] = off;
+    }
     // Binding 27 lives past the dense range; query it explicitly.
     {
         VkDeviceSize off = 0;
@@ -383,7 +396,7 @@ void PostProcessRenderer::destroyDescriptorBuffers(VulkanApp* app) {
 }
 
 bool PostProcessRenderer::writeSlotToDescriptorBuffer(VulkanApp* app, uint32_t slot,
-                                    const std::array<VkDescriptorImageInfo, 21>& imageInfos,
+                                    const std::array<VkDescriptorImageInfo, 22>& imageInfos,
                                     const VkDescriptorImageInfo& skyImageInfo,
                                     const VkDescriptorBufferInfo& bufferInfo,
                                     const VkDescriptorBufferInfo& windBufferInfo,
@@ -422,6 +435,7 @@ bool PostProcessRenderer::writeSlotToDescriptorBuffer(VulkanApp* app, uint32_t s
     wImg(18, imageInfos[18]);
     wImg(19, imageInfos[19]);
     wImg(20, imageInfos[20]);
+    wImg(22, imageInfos[21]); // volumetric result
     // Dynamic binding 5 (UBO): address written once per slot; contents stream
     // via memcpy. vkGetDescriptorEXT forbids VK_WHOLE_SIZE, so the exact range
     // is passed.
@@ -523,7 +537,10 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
                                    float emitterRadius,
                                    float rainIntensity,
                                    float snowIntensity,
-                                   float lightningFlash) {
+                                   float lightningFlash,
+                                   VkImageView volumetricView,
+                                   bool volumetricActive,
+                                   bool volumetricDebugView) {
     assert(skyView != VK_NULL_HANDLE);
     if (pipeline == VK_NULL_HANDLE) {
         std::cerr << "[PostProcessRenderer::render] pipeline is VK_NULL_HANDLE, skipping." << std::endl;
@@ -558,7 +575,7 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     uniformBuffer.unmap(); // VMA persistent mapping
 
     // Prepare image infos and only write descriptors for valid image views
-    std::array<VkDescriptorImageInfo, 21> imageInfos{};
+    std::array<VkDescriptorImageInfo, 22> imageInfos{};
     {
         static bool diagPrinted = false;
         if (!diagPrinted) {
@@ -607,6 +624,8 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     // Video layer color (encoded blend mode in A) + depth.
     imageInfos[19] = {linearSampler, videoColorView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     imageInfos[20] = {linearSampler, videoDepthView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    // Volumetric sunlight output (binding 22).
+    imageInfos[21] = {linearSampler, volumetricView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 
     VkDescriptorBufferInfo bufferInfo{uniformBuffer.buffer, 0, sizeof(WaterUBO)};
     // Wind field UBO (binding 27): owned + streamed by VegetationRenderer;
@@ -647,7 +666,7 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     // updates. UBO contents stream via mapped memcpy above. `valid` starts
     // false, so the first frame always writes.
     FrameDescriptorSignature sig;
-    for (int i = 0; i < 21; ++i) {
+    for (int i = 0; i < 22; ++i) {
         if (i == 5) continue; // binding 5 is the UBO, stored separately below
         sig.samplers[i] = imageInfos[i].sampler;
         sig.views[i] = imageInfos[i].imageView;
@@ -799,6 +818,14 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
             writer.writeBuffer(currentDs, 21, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
                                skyBuffer, 0, sizeof(SkyUniform));
         }
+        // Volumetric sunlight result (binding 22).
+        if (imageInfos[21].imageView != VK_NULL_HANDLE &&
+            imageInfos[21].sampler != VK_NULL_HANDLE) {
+            writer.writeImage(currentDs, 22,
+                              VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                              imageInfos[21].sampler, imageInfos[21].imageView,
+                              imageInfos[21].imageLayout);
+        }
         // Shared wind field (binding 27) for the wind debug raymarch overlay.
         if (windFieldBuffer != VK_NULL_HANDLE) {
             writer.writeBuffer(currentDs, 27, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
@@ -897,8 +924,9 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
         glm::vec4 emitterPositionRadius;    // xyz world center, w halo radius
         glm::vec4 emitterColorIntensity;    // rgb color, w glow/intensity
         glm::vec4 precipitation;            // x rain, y snow, z lightning flash, w reserved
+        glm::vec4 volumetricParams;         // x active, y debug output, zw reserved
     } push{};
-    static_assert(sizeof(PostPush) == 80, "PostPush must match the 80 B shader push block");
+    static_assert(sizeof(PostPush) == 96, "PostPush must match the 96 B shader push block");
     push.windTime = windTime;
     push.sunDirection = sunDirection;
     push.dayFactor = dayFactor;
@@ -911,6 +939,9 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
         std::clamp(rainIntensity, 0.0f, 4.0f),
         std::clamp(snowIntensity, 0.0f, 4.0f),
         std::clamp(lightningFlash, 0.0f, 4.0f), 0.0f);
+    push.volumetricParams = glm::vec4(
+        volumetricActive ? 1.0f : 0.0f,
+        volumetricDebugView ? 1.0f : 0.0f, 0.0f, 0.0f);
     vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostPush), &push);
 
     // Draw fullscreen triangle (3 vertices, no vertex buffer needed)

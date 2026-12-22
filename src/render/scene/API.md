@@ -62,7 +62,8 @@ its passes from `preRenderPass()`/`draw()`.
 - `void processChunkSwapQueue()` — drain the swap queue and publish new mesh versions; call once per frame.
 - `size_t getTransparentModelCount()`
 - `void initSSRSamplers(VulkanApp* app)` / `void writeSSRBindings(VulkanApp* app)` / `void destroySSRSamplers(VulkanApp* app)` — manage the previous-frame solid color/depth (bindings 19/20) samplers and bindings.
-- `void onSwapchainResized(VulkanApp* app, uint32_t width, uint32_t height)` — resize offscreen resources.
+- `void onSwapchainResized(VulkanApp* app, uint32_t width, uint32_t height)` — resize offscreen resources, including recreating the volumetric sunlight targets/descriptors with the new solid depth views.
+- `void recreateVolumetricTargets(VulkanApp* app, float resolutionScale)` — idle-guarded recreation of the volumetric sunlight targets at the requested scale using the current solid render size/depth views.
 - `void setVegetationRenderScale(float scale)` / `float vegetationRenderScale() const` — offscreen vegetation scale.
 - `void recreateVegetationTargets(VulkanApp* app, uint32_t width, uint32_t height)` — idle-recreate the vegetation targets.
 - `void drainPendingMeshes(std::deque<PendingMeshData>& out, size_t maxCount)` — drain the shared pending queue into a caller batch (main thread, before recording).
@@ -73,7 +74,7 @@ its passes from `preRenderPass()`/`draw()`.
 Public state: per-frame `mainUniformBuffers`, `materialsBuffer`, `brushMapBuffer_`,
 `waterParamsBuffer_`/`waterParamsBufferSize_`, `materialManagerPtr`,
 `textureArrays_`; the owned
-sub-renderers (`skyRenderer`, `postProcessRenderer`, `solidRenderer`,
+sub-renderers (`skyRenderer`, `postProcessRenderer`, `volumetricSunlightRenderer`, `solidRenderer`,
 `waterRenderer`, `videoRenderer`, `vegetationRenderer`, `brushRenderer`,
 `octreeRaymarchRenderer`, `treeImpostorRenderer`, `foliageRenderer`,
 `debugCubeRenderer`,

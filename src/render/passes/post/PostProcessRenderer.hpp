@@ -76,7 +76,10 @@ public:
                 float emitterRadius = 0.0f,
                 float rainIntensity = 0.0f,
                 float snowIntensity = 0.0f,
-                float lightningFlash = 0.0f);
+                float lightningFlash = 0.0f,
+                VkImageView volumetricView = VK_NULL_HANDLE,
+                bool volumetricActive = false,
+                bool volumetricDebugView = false);
 
     VkSampler getLinearSampler() const { return linearSampler; }
 
@@ -93,7 +96,7 @@ private:
     // Write one frame slot's descriptor-buffer memory (bindings 0-7, 9-18 + 27).
     // Returns false when the DB path cannot be used (caller falls back).
     bool writeSlotToDescriptorBuffer(VulkanApp* app, uint32_t slot,
-                                     const std::array<VkDescriptorImageInfo, 21>& imageInfos,
+                                     const std::array<VkDescriptorImageInfo, 22>& imageInfos,
                                      const VkDescriptorImageInfo& skyImageInfo,
                                      const VkDescriptorBufferInfo& bufferInfo,
                                      const VkDescriptorBufferInfo& windBufferInfo,
@@ -128,9 +131,9 @@ private:
     // vkCmdBindDescriptorBuffersEXT): cache miss triggers direct
     // DescriptorBufferHelper host writes (plain memcpys, no driver validation).
     struct FrameDescriptorSignature {
-        std::array<VkSampler, 21> samplers{};
-        std::array<VkImageView, 21> views{};
-        std::array<VkImageLayout, 21> layouts{};
+        std::array<VkSampler, 22> samplers{};
+        std::array<VkImageView, 22> views{};
+        std::array<VkImageLayout, 22> layouts{};
         VkBuffer uboBuffer = VK_NULL_HANDLE;
         VkDeviceSize uboOffset = 0;
         VkDeviceSize uboRange = 0;

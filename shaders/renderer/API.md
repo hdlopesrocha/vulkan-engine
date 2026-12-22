@@ -24,6 +24,7 @@ Index of the graphics-stage interfaces exposed by the per-subsystem renderer sha
 | `tree/` | [tree/API.md](tree/API.md) | Far-distance tree impostor billboards. |
 | `src/world/vegetation/` | [src/world/vegetation/API.md](src/world/vegetation/API.md) | Bladed grass, grass/impostor depth prepasses and impostor capture. |
 | `video/` | [video/API.md](video/API.md) | Video-material layer shading with the Albedo-derived bump/carving normal and the blend mode packed in alpha. |
+| `volumetric/` | [volumetric/API.md](volumetric/API.md) | Shadow-aware volumetric sunlight/crepuscular-ray integration with SDF/cloud shadows, temporal history and debug views. |
 | `water/` | [water/API.md](water/API.md) | Analytic water-droplet lens pass. |
 | `wind/` | [wind/API.md](wind/API.md) | Wind trail ribbons and wind-speed isosurface raymarch. |
 

@@ -18,6 +18,7 @@ Canonical std140 uniform-block structs. Each file mirrors one CPU struct in [`sr
 | `WindParamsUBO.glsl` | Vegetation/impostor wind block (80 B): strength, frequencies, gust, skew, stiffness, flutter, density LOD and camera position. |
 | `WindParticlesUBO.glsl` | Wind-trail block (224 B): view/inverse view-projection, timing, trail duration/interval, colour, spawn range and camera. |
 | `WindRaymarchUBO.glsl` | Wind isosurface block (112 B): inverse view-projection, target speed/max distance/steps/opacity, viewport and camera position. |
+| `VolumetricSunlightUniform.glsl` | Volumetric sunlight block (272 B std140): previous view-projection/camera, sun direction/day factor/radiance, phase/medium/range/shadow/temporal/debug/scattering-colour vectors; mirrors `src/render/gpu/ubo/VolumetricSunlightUniform.hpp` and is bound at set 3 binding 5. |
 
 ## Notes
 

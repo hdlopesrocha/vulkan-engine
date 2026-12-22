@@ -556,6 +556,20 @@ public:
     uint32_t exactOptimizationFlags() const { return exactOptFlags_; }
     bool shadeDepthRejectionEnabled() const { return shadeDepthReject_; }
 
+    // Accessors for auxiliary full-screen passes that reuse the octree shadow
+    // library (currently the volumetric sunlight pass). The returned set-2
+    // layout/sets are the exact node/root/compressed/dynamic tables bound to
+    // the terrain march; buildAuxiliaryPushConstants() fills the shared 72-byte
+    // push block with the slot's published revision state (visibility-map
+    // flags cleared so the auxiliary pass never writes ray-visibility data).
+    VkDescriptorSetLayout octreeDescriptorSetLayout() const { return setLayout_; }
+    VkDescriptorSet octreeDescriptorSet(uint32_t frameIndex) const {
+        return sets_[frameIndex % RAYMARCH_FRAMES];
+    }
+    bool buildAuxiliaryPushConstants(uint32_t frameIndex, uint32_t width,
+                                     uint32_t height,
+                                     PushConstants& out) const;
+
     // Destroys and recreates the per-frame hit-record images for the new solid
     // target size. Called from SceneRenderer::onSwapchainResized, which is
     // idle-safe, so in-flight frames never reference a destroyed image.

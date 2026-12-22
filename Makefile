@@ -368,6 +368,11 @@ $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetry.frag.spv: shaders/ren
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTelemetry.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchVirtualTrace.frag.spv: shaders/renderer/octree/OctreeRaymarchVirtualTrace.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchVirtualTrace.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
+# Shadow-aware volumetric sunlight pass: shares the octree prelude/shadow
+# libraries, so it compiles with the same legacy-procedural exclusion as the
+# terrain trace/shade modules.
+$(OUT_DIR)/shaders/renderer/volumetric/VolumetricSunlight.frag.spv: shaders/renderer/volumetric/VolumetricSunlight.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/volumetric/VolumetricSunlight.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 
 # Flat octree SDF raymarch variants: OCTREE_NO_PROCEDURAL_SDF compiles out the
 # live 3D procedural evaluator (ProceduralMaterialScene/ProceduralMaterial3D)

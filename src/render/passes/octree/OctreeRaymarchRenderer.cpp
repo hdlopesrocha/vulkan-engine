@@ -3869,6 +3869,23 @@ void OctreeRaymarchRenderer::destroyHitRecordTargets(VulkanApp* app) {
     destroyVisibilityTargets(app);
 }
 
+bool OctreeRaymarchRenderer::buildAuxiliaryPushConstants(
+        uint32_t frameIndex, uint32_t width, uint32_t height,
+        PushConstants& out) const {
+    const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
+    if (slotRevision_[fi] < 0 ||
+        static_cast<size_t>(slotRevision_[fi]) >= revisions_.size())
+        return false;
+    const SharedRevision& rev = revisions_[slotRevision_[fi]];
+    if (rev.node.buffer == VK_NULL_HANDLE || rev.root.buffer == VK_NULL_HANDLE)
+        return false;
+    out = buildPushConstants(rev, width, height, 0u, 0xFFFFFFFFu);
+    // The auxiliary pass only calls rmShadowMarchRoot(); never touch the
+    // per-pixel visibility map or its stats counters from a volume sample.
+    out.visibilityFlags = 0u;
+    return true;
+}
+
 void OctreeRaymarchRenderer::onSwapchainResized(VulkanApp* app, uint32_t width,
                                                 uint32_t height) {
     if (!app || width == 0 || height == 0) return;
