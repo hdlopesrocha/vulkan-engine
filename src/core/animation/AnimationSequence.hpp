@@ -10,6 +10,7 @@
 #include "src/core/animation/RenderSettings.hpp"
 #include "src/core/animation/SequenceTransition.hpp"
 #include "src/core/settings/SdfWallDestructionSettings.hpp"
+#include "src/core/settings/MatrixSphereSettings.hpp"
 
 // One named sequence (shot) of an animation project with its own duration,
 // camera configuration, render settings, transition and multi-track data.
@@ -24,6 +25,10 @@ public:
     // Per-sequence SDF brick-wall destruction controls (disabled by default;
     // owned and serialized with this sequence, never global to the app).
     SdfWallDestructionSettings wallDestruction;
+    // Per-sequence Matrix Digital Rain Sphere logical configuration (sphere,
+    // rain, glyph shadows, lens flare, camera controls); only logical values
+    // and seeds are stored, never generated GPU payloads.
+    MatrixSphereSettings matrixSphere;
     // Per-sequence editable 2D image/text overlay layers composited over the
     // final exported frames (default: bottom-left logo + two-line credit).
     std::vector<OverlayLayer> overlayLayers;

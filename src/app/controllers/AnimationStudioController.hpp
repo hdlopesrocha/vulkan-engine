@@ -176,6 +176,10 @@ private:
         const std::unordered_map<std::string, AnimationValue>& values);
     static void applyDestructionOverrides(SdfWallDestructionSettings& settings,
         const std::unordered_map<std::string, AnimationValue>& values);
+    void syncMatrixSphereRuntime(int sequenceIndex, double localTimeSeconds,
+        const std::unordered_map<std::string, AnimationValue>& values);
+    static void applyMatrixSphereOverrides(MatrixSphereSettings& settings,
+        const std::unordered_map<std::string, AnimationValue>& values);
     RenderSettings sequenceMp4Settings(int sequenceIndex, bool forceMp4) const;
     bool startRenderPlan(int sequenceIndex, RenderSettings settings);
     void continueBatchRenderIfIdle();

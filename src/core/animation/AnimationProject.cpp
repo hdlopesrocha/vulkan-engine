@@ -698,6 +698,8 @@ void writeSequence(JsonWriter& w, const AnimationSequence& s) {
     w.endObject();
     w.key("wallDestruction");
     s.wallDestruction.writeJson(w);
+    w.key("matrixSphere");
+    s.matrixSphere.writeJson(w);
     w.key("overlayLayers");
     writeOverlayLayers(w, s.overlayLayers);
     w.key("tracks");
@@ -732,6 +734,11 @@ bool readSequence(const geojson::Value& node, AnimationSequence& s, std::string*
         std::string destructionError;
         if (!SdfWallDestructionSettings::readJson(*wd, s.wallDestruction,
                                                   &destructionError))
+            return false;
+    }
+    if (const auto* ms = node.find("matrixSphere")) {
+        std::string matrixError;
+        if (!MatrixSphereSettings::readJson(*ms, s.matrixSphere, &matrixError))
             return false;
     }
     // Older documents have no overlayLayers member: keep the constructor's
@@ -1307,6 +1314,14 @@ bool AnimationProject::validate(std::string* error,
             if (!seq.wallDestruction.validate(&destructionError)) {
                 if (error) *error = "sequence '" + seq.name +
                     "' wall destruction invalid: " + destructionError;
+                return false;
+            }
+        }
+        {
+            std::string matrixError;
+            if (!seq.matrixSphere.validate(&matrixError)) {
+                if (error) *error = "sequence '" + seq.name +
+                    "' matrix sphere invalid: " + matrixError;
                 return false;
             }
         }

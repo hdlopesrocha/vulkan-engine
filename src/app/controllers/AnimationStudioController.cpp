@@ -588,6 +588,12 @@ void AnimationStudioController::beginInteractiveFrame(float wallDeltaSeconds) {
             syncWallDestructionRuntime(project_.activeSequenceIndex,
                                        clock_.time(), values);
         }
+        if (app_->activeSceneIsMatrixSphere()) {
+            std::unordered_map<std::string, AnimationValue> values;
+            project_.activeSequence().evaluate(clock_.time(), values);
+            syncMatrixSphereRuntime(project_.activeSequenceIndex,
+                                    clock_.time(), values);
+        }
         return;
     }
     app_->deterministicAnimationActive_ = true;
@@ -630,6 +636,7 @@ void AnimationStudioController::applyInteractiveState() {
     seq.evaluate(localTime, values);
     applyValues(values);
     syncWallDestructionRuntime(project_.activeSequenceIndex, localTime, values);
+    syncMatrixSphereRuntime(project_.activeSequenceIndex, localTime, values);
     app_->deterministicAnimationActive_ = true;
     app_->deterministicFrameDelta_ = static_cast<float>(clock_.frameDurationSeconds());
     app_->deterministicSceneTime_ = static_cast<float>(clock_.time());
@@ -1174,6 +1181,84 @@ bool AnimationStudioController::currentPropertyValue(const std::string& id, Anim
         if (id == "environment.water.waveAmplitude") { out = AnimationValue::fromFloat(app_->waterParams[0].waveAmplitude); return true; }
         if (id == "environment.water.waveSpeed") { out = AnimationValue::fromFloat(app_->waterParams[0].waveSpeed); return true; }
     }
+    if (id.rfind("matrixSphere.", 0) == 0) {
+        const MatrixSphereSettings& s = project_.activeSequence().matrixSphere;
+        auto f = [&](const char* leaf, float v) {
+            if (id == std::string("matrixSphere.") + leaf) {
+                out = AnimationValue::fromFloat(v);
+                return true;
+            }
+            return false;
+        };
+        auto b = [&](const char* leaf, bool v) {
+            if (id == std::string("matrixSphere.") + leaf) {
+                out = AnimationValue::fromBool(v);
+                return true;
+            }
+            return false;
+        };
+        auto i = [&](const char* leaf, int v) {
+            if (id == std::string("matrixSphere.") + leaf) {
+                out = AnimationValue::fromInt(v);
+                return true;
+            }
+            return false;
+        };
+        auto c = [&](const char* leaf, const glm::vec3& v) {
+            if (id == std::string("matrixSphere.") + leaf) {
+                out = makeColor(v);
+                return true;
+            }
+            return false;
+        };
+        if (f("sphereRadius", s.sphereRadius) ||
+            f("sphereTransparency", s.sphereTransparency) ||
+            f("sphereEmissionIntensity", s.sphereEmissionIntensity) ||
+            c("sphereEmissionColor", s.sphereEmissionColor) ||
+            f("sphereRimIntensity", s.sphereRimIntensity) ||
+            f("sphereInternalIllumination", s.sphereInternalIllumination) ||
+            c("sphereColor", s.sphereColor) ||
+            f("rainDepthDistribution", s.rainDepthDistribution) ||
+            f("rainDensity", s.rainDensity) ||
+            i("rainStreamCount", s.rainStreamCount) ||
+            i("rainCharsPerStream", s.rainCharsPerStream) ||
+            f("rainSpeed", s.rainSpeed) ||
+            f("rainSpeedVariation", s.rainSpeedVariation) ||
+            f("rainStreamLength", s.rainStreamLength) ||
+            f("rainChangeInterval", s.rainChangeInterval) ||
+            f("rainGlyphSize", s.rainGlyphSize) ||
+            f("rainBrightness", s.rainBrightness) ||
+            i("rainSeed", static_cast<int>(std::min<uint32_t>(s.rainSeed, 2147483647u))) ||
+            f("rainTrailIntensity", s.rainTrailIntensity) ||
+            b("glyphShadowsEnabled", s.glyphShadowsEnabled) ||
+            f("glyphShadowIntensity", s.glyphShadowIntensity) ||
+            f("glyphShadowSoftness", s.glyphShadowSoftness) ||
+            f("glyphShadowBias", s.glyphShadowBias) ||
+            i("glyphShadowResolution", s.glyphShadowResolution) ||
+            f("glyphShadowOpacity", s.glyphShadowOpacity) ||
+            f("glyphShadowDistance", s.glyphShadowDistance) ||
+            f("glyphShadowReceiverStrength", s.glyphShadowReceiverStrength) ||
+            b("glyphShadowOnShell", s.glyphShadowOnShell) ||
+            b("glyphShadowBetweenSymbols", s.glyphShadowBetweenSymbols) ||
+            b("lensFlareEnabled", s.lensFlareEnabled) ||
+            f("lensFlareIntensity", s.lensFlareIntensity) ||
+            f("lensFlareThreshold", s.lensFlareThreshold) ||
+            f("lensFlareHaloRadius", s.lensFlareHaloRadius) ||
+            f("lensFlareStreakIntensity", s.lensFlareStreakIntensity) ||
+            f("lensFlareStreakLength", s.lensFlareStreakLength) ||
+            f("lensFlareGhostIntensity", s.lensFlareGhostIntensity) ||
+            i("lensFlareGhostCount", s.lensFlareGhostCount) ||
+            f("lensFlareChromaticStrength", s.lensFlareChromaticStrength) ||
+            f("lensFlareStarburstIntensity", s.lensFlareStarburstIntensity) ||
+            f("lensFlareOcclusionStrength", s.lensFlareOcclusionStrength) ||
+            f("cameraDistance", s.cameraDistance) ||
+            f("cameraOrbitDegrees", s.cameraOrbitDegrees) ||
+            f("cameraPushIn", s.cameraPushIn) ||
+            f("cameraFovDegrees", s.cameraFovDegrees)) {
+            return true;
+        }
+        return false;
+    }
     if (id.rfind("destruction.", 0) == 0) {
         SdfWallDestructionSettings s = project_.activeSequence().wallDestruction;
         if (id == "destruction.enabled") { out = AnimationValue::fromBool(s.enabled); return true; }
@@ -1509,6 +1594,98 @@ void AnimationStudioController::syncWallDestructionRuntime(
         project_.sequences[static_cast<size_t>(idx)].wallDestruction;
     applyDestructionOverrides(settings, values);
     app_->syncWallDestruction(settings, localTimeSeconds);
+}
+
+void AnimationStudioController::applyMatrixSphereOverrides(
+        MatrixSphereSettings& s,
+        const std::unordered_map<std::string, AnimationValue>& values) {
+    auto fval = [&](const char* leaf, float& out) {
+        const std::string id = std::string("matrixSphere.") + leaf;
+        if (auto it = values.find(id); it != values.end())
+            out = it->second.component(0);
+    };
+    auto ival = [&](const char* leaf, int& out) {
+        const std::string id = std::string("matrixSphere.") + leaf;
+        if (auto it = values.find(id); it != values.end())
+            out = it->second.intValue();
+    };
+    auto bval = [&](const char* leaf, bool& out) {
+        const std::string id = std::string("matrixSphere.") + leaf;
+        if (auto it = values.find(id); it != values.end())
+            out = it->second.boolValue();
+    };
+    auto cval = [&](const char* leaf, glm::vec3& out) {
+        const std::string id = std::string("matrixSphere.") + leaf;
+        if (auto it = values.find(id); it != values.end())
+            out = glm::vec3(it->second.v.x, it->second.v.y, it->second.v.z);
+    };
+    fval("sphereRadius", s.sphereRadius);
+    fval("sphereTransparency", s.sphereTransparency);
+    fval("sphereEmissionIntensity", s.sphereEmissionIntensity);
+    cval("sphereEmissionColor", s.sphereEmissionColor);
+    fval("sphereRimIntensity", s.sphereRimIntensity);
+    fval("sphereInternalIllumination", s.sphereInternalIllumination);
+    cval("sphereColor", s.sphereColor);
+
+    fval("rainDepthDistribution", s.rainDepthDistribution);
+    fval("rainDensity", s.rainDensity);
+    ival("rainStreamCount", s.rainStreamCount);
+    ival("rainCharsPerStream", s.rainCharsPerStream);
+    fval("rainSpeed", s.rainSpeed);
+    fval("rainSpeedVariation", s.rainSpeedVariation);
+    fval("rainStreamLength", s.rainStreamLength);
+    fval("rainChangeInterval", s.rainChangeInterval);
+    fval("rainGlyphSize", s.rainGlyphSize);
+    fval("rainBrightness", s.rainBrightness);
+    if (auto it = values.find("matrixSphere.rainSeed"); it != values.end()) {
+        const float v = it->second.component(0);
+        if (std::isfinite(v) && v >= 0.0f)
+            s.rainSeed = static_cast<uint32_t>(std::llround(v));
+    }
+    fval("rainTrailIntensity", s.rainTrailIntensity);
+
+    bval("glyphShadowsEnabled", s.glyphShadowsEnabled);
+    fval("glyphShadowIntensity", s.glyphShadowIntensity);
+    fval("glyphShadowSoftness", s.glyphShadowSoftness);
+    fval("glyphShadowBias", s.glyphShadowBias);
+    ival("glyphShadowResolution", s.glyphShadowResolution);
+    fval("glyphShadowOpacity", s.glyphShadowOpacity);
+    fval("glyphShadowDistance", s.glyphShadowDistance);
+    fval("glyphShadowReceiverStrength", s.glyphShadowReceiverStrength);
+    bval("glyphShadowOnShell", s.glyphShadowOnShell);
+    bval("glyphShadowBetweenSymbols", s.glyphShadowBetweenSymbols);
+
+    bval("lensFlareEnabled", s.lensFlareEnabled);
+    fval("lensFlareIntensity", s.lensFlareIntensity);
+    fval("lensFlareThreshold", s.lensFlareThreshold);
+    fval("lensFlareHaloRadius", s.lensFlareHaloRadius);
+    fval("lensFlareStreakIntensity", s.lensFlareStreakIntensity);
+    fval("lensFlareStreakLength", s.lensFlareStreakLength);
+    fval("lensFlareGhostIntensity", s.lensFlareGhostIntensity);
+    ival("lensFlareGhostCount", s.lensFlareGhostCount);
+    fval("lensFlareChromaticStrength", s.lensFlareChromaticStrength);
+    fval("lensFlareStarburstIntensity", s.lensFlareStarburstIntensity);
+    fval("lensFlareOcclusionStrength", s.lensFlareOcclusionStrength);
+
+    fval("cameraDistance", s.cameraDistance);
+    fval("cameraOrbitDegrees", s.cameraOrbitDegrees);
+    fval("cameraPushIn", s.cameraPushIn);
+    fval("cameraFovDegrees", s.cameraFovDegrees);
+    s.clamp();
+}
+
+void AnimationStudioController::syncMatrixSphereRuntime(
+        int sequenceIndex, double localTimeSeconds,
+        const std::unordered_map<std::string, AnimationValue>& values) {
+    if (!app_) return;
+    int idx = sequenceIndex;
+    if (idx < 0 || idx >= static_cast<int>(project_.sequences.size()))
+        idx = project_.activeSequenceIndex;
+    if (idx < 0 || idx >= static_cast<int>(project_.sequences.size())) return;
+    MatrixSphereSettings settings =
+        project_.sequences[static_cast<size_t>(idx)].matrixSphere;
+    applyMatrixSphereOverrides(settings, values);
+    app_->syncMatrixSphereRuntime(settings, localTimeSeconds);
 }
 
 void AnimationStudioController::addConstEffectTrack(AnimationSequence& seq,
@@ -1848,6 +2025,7 @@ void AnimationStudioController::applyValues(const std::unordered_map<std::string
         if (id.rfind("camera.", 0) == 0) continue;
         if (id.rfind("effects.", 0) == 0) continue;
         if (id.rfind("destruction.", 0) == 0) continue;
+        if (id.rfind("matrixSphere.", 0) == 0) continue;
         if (id.rfind("Character.", 0) == 0) continue;
         if (id == "environment.timeOfDay" || id == "environment.season" ||
             id == "environment.weatherPreset") continue;
@@ -2475,6 +2653,8 @@ bool AnimationStudioController::startRenderPlan(int sequenceIndex, RenderSetting
         applyValues(initialValues);
         syncWallDestructionRuntime(initialSequence, initialLocalTime,
                                    initialValues);
+        syncMatrixSphereRuntime(initialSequence, initialLocalTime,
+                                initialValues);
     }
     app_->prepareAnimationRenderSession();
     if (app_->videoTextureService)
@@ -2605,6 +2785,7 @@ bool AnimationStudioController::prepareOutputFrame(int outputFrameIndex, double 
     lastEvaluationTimeSeconds_ = localTime;
     applyValues(values);
     syncWallDestructionRuntime(seqIndex, localTime, values);
+    syncMatrixSphereRuntime(seqIndex, localTime, values);
     if (app_->settings.dropletsEnabled && !app_->droplets_.ready()) {
         app_->deviceWaitIdle();
         app_->ensureDroplets();
@@ -2635,6 +2816,7 @@ void AnimationStudioController::applySequenceShot(int sequenceIndex, double loca
     project_.sequences[static_cast<size_t>(sequenceIndex)].evaluate(localTime, values);
     applyValues(values);
     syncWallDestructionRuntime(sequenceIndex, localTime, values);
+    syncMatrixSphereRuntime(sequenceIndex, localTime, values);
     app_->deterministicAnimationActive_ = true;
     app_->animationOfflineRenderActive_ = true;
     app_->deterministicSceneTime_ = static_cast<float>(sampleTime);
@@ -3480,6 +3662,7 @@ bool AnimationStudioController::applyActiveSequenceAtTime(double localTimeSecond
     project_.activeSequence().evaluate(localTimeSeconds, values);
     applyValues(values);
     syncWallDestructionRuntime(project_.activeSequenceIndex, localTimeSeconds, values);
+    syncMatrixSphereRuntime(project_.activeSequenceIndex, localTimeSeconds, values);
     app_->deterministicSceneTime_ = sceneTimeSeconds;
     return true;
 }

@@ -270,6 +270,101 @@ void AnimationPropertyRegistry::registerBuiltins() {
         AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f,
         false, "Reserved muscular-system channel; muscle geometry is a later milestone.");
 
+    // ── Matrix Digital Rain Sphere (logical scene/effect controls) ───────
+    const char* matrixCategory = "Matrix Sphere";
+    add("matrixSphere.sphereRadius", "Sphere Radius (m)", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.25f, 8.0f);
+    add("matrixSphere.sphereTransparency", "Shell Transparency", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("matrixSphere.sphereEmissionIntensity", "Shell Emission Intensity", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 8.0f);
+    add("matrixSphere.sphereEmissionColor", "Shell Emission Colour", matrixCategory,
+        AnimationValueType::Color, InterpolationMode::Linear);
+    add("matrixSphere.sphereRimIntensity", "Shell Rim Intensity", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f);
+    add("matrixSphere.sphereInternalIllumination", "Sphere Internal Illumination", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 8.0f);
+    add("matrixSphere.sphereColor", "Shell Base Colour", matrixCategory,
+        AnimationValueType::Color, InterpolationMode::Linear);
+
+    add("matrixSphere.rainDepthDistribution", "Rain Depth Distribution", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("matrixSphere.rainDensity", "Rain Volume Density", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.05f, 2.0f);
+    add("matrixSphere.rainStreamCount", "Rain Stream Count", matrixCategory,
+        AnimationValueType::Int, InterpolationMode::Constant, true, 1.0f, 512.0f);
+    add("matrixSphere.rainCharsPerStream", "Chars Per Stream", matrixCategory,
+        AnimationValueType::Int, InterpolationMode::Constant, true, 1.0f, 64.0f);
+    add("matrixSphere.rainSpeed", "Rain Speed (m/s)", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.05f, 8.0f);
+    add("matrixSphere.rainSpeedVariation", "Rain Speed Variation", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("matrixSphere.rainStreamLength", "Rain Stream Length (m)", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.25f, 12.0f);
+    add("matrixSphere.rainChangeInterval", "Glyph Change Interval (s)", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Constant, true, 0.10f, 0.18f);
+    add("matrixSphere.rainGlyphSize", "Glyph Size (m)", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.025f, 0.5f);
+    add("matrixSphere.rainBrightness", "Glyph Brightness", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 8.0f);
+    add("matrixSphere.rainSeed", "Rain Deterministic Seed", matrixCategory,
+        AnimationValueType::Int, InterpolationMode::Constant, true, 0.0f, 2147483647.0f);
+    add("matrixSphere.rainTrailIntensity", "Rain Trail Intensity", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 2.0f);
+
+    add("matrixSphere.glyphShadowsEnabled", "Glyph Shadows Enabled", matrixCategory,
+        AnimationValueType::Bool, InterpolationMode::Constant);
+    add("matrixSphere.glyphShadowIntensity", "Glyph Shadow Intensity", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f);
+    add("matrixSphere.glyphShadowSoftness", "Glyph Shadow Softness", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f);
+    add("matrixSphere.glyphShadowBias", "Glyph Shadow Bias", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 0.1f);
+    add("matrixSphere.glyphShadowResolution", "Glyph Shadow Resolution", matrixCategory,
+        AnimationValueType::Int, InterpolationMode::Constant, true, 64.0f, 2048.0f);
+    add("matrixSphere.glyphShadowOpacity", "Glyph Shadow Opacity", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("matrixSphere.glyphShadowDistance", "Glyph Shadow Distance (m)", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.05f, 32.0f);
+    add("matrixSphere.glyphShadowReceiverStrength", "Glyph Shadow Receiver Strength", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f);
+    add("matrixSphere.glyphShadowOnShell", "Glyph Shadows On Shell", matrixCategory,
+        AnimationValueType::Bool, InterpolationMode::Constant);
+    add("matrixSphere.glyphShadowBetweenSymbols", "Glyph Shadows Between Symbols", matrixCategory,
+        AnimationValueType::Bool, InterpolationMode::Constant);
+
+    add("matrixSphere.lensFlareEnabled", "Lens Flare Enabled", matrixCategory,
+        AnimationValueType::Bool, InterpolationMode::Constant);
+    add("matrixSphere.lensFlareIntensity", "Lens Flare Intensity", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 6.0f);
+    add("matrixSphere.lensFlareThreshold", "Lens Flare Threshold", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+    add("matrixSphere.lensFlareHaloRadius", "Lens Flare Halo Radius", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.01f, 1.0f);
+    add("matrixSphere.lensFlareStreakIntensity", "Lens Flare Streak Intensity", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f);
+    add("matrixSphere.lensFlareStreakLength", "Lens Flare Streak Length", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.02f, 2.0f);
+    add("matrixSphere.lensFlareGhostIntensity", "Lens Flare Ghost Intensity", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f);
+    add("matrixSphere.lensFlareGhostCount", "Lens Flare Ghost Count", matrixCategory,
+        AnimationValueType::Int, InterpolationMode::Constant, true, 0.0f, 8.0f);
+    add("matrixSphere.lensFlareChromaticStrength", "Lens Flare Chromatic Strength", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 2.0f);
+    add("matrixSphere.lensFlareStarburstIntensity", "Lens Flare Starburst Intensity", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f);
+    add("matrixSphere.lensFlareOcclusionStrength", "Lens Flare Occlusion Strength", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 1.0f);
+
+    add("matrixSphere.cameraDistance", "Matrix Camera Distance", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 2.0f, 64.0f);
+    add("matrixSphere.cameraOrbitDegrees", "Matrix Camera Orbit (deg)", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 90.0f);
+    add("matrixSphere.cameraPushIn", "Matrix Camera Push-In (m)", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 8.0f);
+    add("matrixSphere.cameraFovDegrees", "Matrix Camera FOV (deg)", matrixCategory,
+        AnimationValueType::Float, InterpolationMode::Linear, true, 10.0f, 120.0f);
+
     // ── SDF wall destruction (per-sequence physics/fracture controls) ───
     add("destruction.enabled", "Wall Destruction Enabled", "SDF Destruction",
         AnimationValueType::Bool, InterpolationMode::Constant);
