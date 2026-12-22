@@ -142,8 +142,9 @@ one `<scene-type>.vkscene` file per built-in scene (twenty-six files: `empty`,
   (`"ellipsoid"` default or `"cone"`/`"conical"`), `density` (0..1, default
   `settings.sdfVegetation.leafDensity`) and optional `color` `[r,g,b]`
   (default `(0.22, 0.44, 0.14)`); entries without a valid `center` are
-  skipped. The brick-text scene disables its `weatherProfile` reference so
-  explicit animation environment tracks own the look.
+  skipped. The brick-text scene keeps the default Mediterranean
+  `weatherProfile` reference enabled with `initialEnvironment.snow` disabled;
+  explicit animation environment tracks pin its look.
 - `dynamicLayers` is an array of layer declarations (`id` optional explicit
   stable `Layer::Id` above the reserved default ids 0–2, `name`, `renderer`
   in `solid|water|video`, optional `role` such as `scene-forest`,

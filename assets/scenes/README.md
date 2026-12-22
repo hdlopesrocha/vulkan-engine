@@ -45,7 +45,7 @@ Files:
 | `sdf-materials.vkscene` | Nine procedural SDF material pads |
 | `realism.vkscene` | Visual-realism shoreline, snow, masonry and pillars |
 | `wall-destruction.vkscene` | Brick floor for the SDF wall destruction film |
-| `brick-text-cinematic.vkscene` | Alpine lake diorama and dynamic brick-sign "v0.5.0" cinematic; ten conifers use 90 `sceneConfiguration.leafCanopies` SDF leaf-cluster volumes (no crown spheres) and the `weatherProfile` reference is disabled so autotest tracks own the look |
+| `brick-text-cinematic.vkscene` | Alpine lake diorama and dynamic brick-sign "v0.5.0" cinematic; ten conifers use 90 `sceneConfiguration.leafCanopies` SDF leaf-cluster volumes (no crown spheres); the default Mediterranean `weatherProfile` stays enabled with `initialEnvironment.snow` disabled, and the autotest overlays smooth explicit environment tracks |
 | `procedural-biome-text.vkscene` | Eight-biome natural procedural "procedural" word cinematic; four rock outcrops use non-displacing natural rock brush indices 74/47/48/74 |
 | `surface-effects-lab.vkscene` | 5x6 surface-effects comparison lab |
 | `procedural-texture-lab.vkscene` | Isolated procedural material studio viewer |
