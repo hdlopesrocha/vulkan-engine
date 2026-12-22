@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "src/world/scenes/OpenWorldTerrainConfig.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 
@@ -118,26 +118,26 @@ void setNumber(geojson::Value& object, const char* key, double value) {
     geojson::Value number;
     number.type = geojson::Value::Type::Number;
     number.number = value;
-    sceneJsonSetMember(object, key, std::move(number));
+    documentJsonSetMember(object, key, std::move(number));
 }
 
 void setBool(geojson::Value& object, const char* key, bool value) {
     geojson::Value flag;
     flag.type = geojson::Value::Type::Bool;
     flag.boolean = value;
-    sceneJsonSetMember(object, key, std::move(flag));
+    documentJsonSetMember(object, key, std::move(flag));
 }
 
 void setString(geojson::Value& object, const char* key, const char* value) {
     geojson::Value text;
     text.type = geojson::Value::Type::String;
     text.string = value;
-    sceneJsonSetMember(object, key, std::move(text));
+    documentJsonSetMember(object, key, std::move(text));
 }
 
 // Returns true when the member is a finite number, writing it to out.
 bool readNumber(const geojson::Value& object, const char* key, double& out) {
-    return sceneJsonReadNumber(object, key, out);
+    return documentJsonReadNumber(object, key, out);
 }
 
 void readFloatField(const geojson::Value& object, const char* key, float& field) {
@@ -159,7 +159,7 @@ void readUintField(const geojson::Value& object, const char* key,
 
 void readBoolField(const geojson::Value& object, const char* key, bool& field) {
     bool value = field;
-    if (sceneJsonReadBool(object, key, value)) field = value;
+    if (documentJsonReadBool(object, key, value)) field = value;
 }
 
 void writeClassic(const OpenWorldSurface::Parameters& p, geojson::Value& out) {
@@ -255,7 +255,7 @@ void readClassic(const geojson::Value& node, OpenWorldSurface::Parameters& p) {
     readFloatField(node, "inflation", p.inflation);
     readFloatField(node, "smoothness", p.smoothness);
     std::string shape;
-    if (sceneJsonReadString(node, "baseShape", shape)) {
+    if (documentJsonReadString(node, "baseShape", shape)) {
         if (shape == "sphere") p.baseShape = OpenWorldSurface::BaseShape::Sphere;
         else if (shape == "capped-cylinder" || shape == "capped_cylinder")
             p.baseShape = OpenWorldSurface::BaseShape::CappedCylinder;
@@ -323,7 +323,7 @@ void readFibonacci(const geojson::Value& node, FibonacciTerrainParameters& p) {
     readFloatField(node, "childAmplitudeScale", p.childAmplitudeScale);
     readFloatField(node, "branchCurvatureVariation", p.branchCurvatureVariation);
     std::string profile;
-    if (sceneJsonReadString(node, "ridgeProfile", profile)) {
+    if (documentJsonReadString(node, "ridgeProfile", profile)) {
         if (profile == "sharp-crest" || profile == "sharpcrest")
             p.ridgeProfile = FibonacciRidgeProfile::SharpCrest;
         else if (profile == "broad-shoulder" || profile == "broadshoulder")
@@ -362,7 +362,7 @@ void readFibonacci(const geojson::Value& node, FibonacciTerrainParameters& p) {
 void OpenWorldTerrainSettings::readConfiguration(const geojson::Value& node) {
     if (!node.isObject()) return;
     std::string name;
-    if (sceneJsonReadString(node, "algorithm", name)) {
+    if (documentJsonReadString(node, "algorithm", name)) {
         algorithm = (name == "fibonacci-curves" || name == "fibonacci" ||
                      name == "fibonacci_curves")
                         ? OpenWorldTerrainAlgorithm::FibonacciCurves
@@ -386,10 +386,10 @@ geojson::Value OpenWorldTerrainSettings::writeConfiguration() const {
     geojson::Value classic;
     classic.type = geojson::Value::Type::Object;
     writeClassic(classicFbm, classic);
-    sceneJsonSetMember(root, "classicFbm", std::move(classic));
+    documentJsonSetMember(root, "classicFbm", std::move(classic));
     geojson::Value fib;
     fib.type = geojson::Value::Type::Object;
     writeFibonacci(fibonacci, fib);
-    sceneJsonSetMember(root, "fibonacci", std::move(fib));
+    documentJsonSetMember(root, "fibonacci", std::move(fib));
     return root;
 }

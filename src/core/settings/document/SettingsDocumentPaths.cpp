@@ -1,6 +1,6 @@
 #include "src/core/settings/document/SettingsDocumentPaths.hpp"
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value jstr(const std::string& s) {
@@ -60,17 +60,17 @@ bool SettingsDocumentPaths::validate(std::string* error) const {
 geojson::Value SettingsDocumentPaths::toJson() const {
     geojson::Value out;
     out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "weather", jstr(weather));
-    sceneJsonSetMember(out, "scenes", jstr(scenes));
-    sceneJsonSetMember(out, "animations", jstr(animations));
-    sceneJsonSetMember(out, "models", jstr(models));
-    sceneJsonSetMember(out, "animationOutput", jstr(animationOutput));
+    documentJsonSetMember(out, "weather", jstr(weather));
+    documentJsonSetMember(out, "scenes", jstr(scenes));
+    documentJsonSetMember(out, "animations", jstr(animations));
+    documentJsonSetMember(out, "models", jstr(models));
+    documentJsonSetMember(out, "animationOutput", jstr(animationOutput));
     if (extraFields.isObject()) {
         static const char* known[] = {"weather", "scenes", "animations", "models", "animationOutput"};
         for (const auto& [key, value] : extraFields.object) {
             bool skip = false;
             for (const char* k : known) if (key == k) { skip = true; break; }
-            if (!skip) sceneJsonSetMember(out, key, value);
+            if (!skip) documentJsonSetMember(out, key, value);
         }
     }
     return out;
@@ -84,43 +84,43 @@ bool SettingsDocumentPaths::fromJson(const geojson::Value& node,
         return false;
     }
     SettingsDocumentPaths loaded;
-    if (const geojson::Value* v = sceneJsonMember(node, "weather")) {
-        if (!sceneJsonReadString(node, "weather", loaded.weather)) {
+    if (const geojson::Value* v = documentJsonMember(node, "weather")) {
+        if (!documentJsonReadString(node, "weather", loaded.weather)) {
             if (error) *error = "settings directories.weather must be a string";
             return false;
         }
         (void)v;
     }
-    if (sceneJsonMember(node, "scenes")) {
-        if (!sceneJsonReadString(node, "scenes", loaded.scenes)) {
+    if (documentJsonMember(node, "scenes")) {
+        if (!documentJsonReadString(node, "scenes", loaded.scenes)) {
             if (error) *error = "settings directories.scenes must be a string";
             return false;
         }
-    } else if (sceneJsonMember(node, "scene")) {
-        if (!sceneJsonReadString(node, "scene", loaded.scenes)) {
+    } else if (documentJsonMember(node, "scene")) {
+        if (!documentJsonReadString(node, "scene", loaded.scenes)) {
             if (error) *error = "settings directories.scene must be a string";
             return false;
         }
     }
-    if (sceneJsonMember(node, "animations")) {
-        if (!sceneJsonReadString(node, "animations", loaded.animations)) {
+    if (documentJsonMember(node, "animations")) {
+        if (!documentJsonReadString(node, "animations", loaded.animations)) {
             if (error) *error = "settings directories.animations must be a string";
             return false;
         }
-    } else if (sceneJsonMember(node, "animation")) {
-        if (!sceneJsonReadString(node, "animation", loaded.animations)) {
+    } else if (documentJsonMember(node, "animation")) {
+        if (!documentJsonReadString(node, "animation", loaded.animations)) {
             if (error) *error = "settings directories.animation must be a string";
             return false;
         }
     }
-    if (sceneJsonMember(node, "models")) {
-        if (!sceneJsonReadString(node, "models", loaded.models)) {
+    if (documentJsonMember(node, "models")) {
+        if (!documentJsonReadString(node, "models", loaded.models)) {
             if (error) *error = "settings directories.models must be a string";
             return false;
         }
     }
-    if (sceneJsonMember(node, "animationOutput")) {
-        if (!sceneJsonReadString(node, "animationOutput", loaded.animationOutput)) {
+    if (documentJsonMember(node, "animationOutput")) {
+        if (!documentJsonReadString(node, "animationOutput", loaded.animationOutput)) {
             if (error) *error = "settings directories.animationOutput must be a string";
             return false;
         }
@@ -131,7 +131,7 @@ bool SettingsDocumentPaths::fromJson(const geojson::Value& node,
     for (const auto& [key, value] : node.object) {
         bool skip = false;
         for (const char* k : known) if (key == k) { skip = true; break; }
-        if (!skip) sceneJsonSetMember(extras, key, value);
+        if (!skip) documentJsonSetMember(extras, key, value);
     }
     loaded.extraFields = std::move(extras);
     std::string validationError;

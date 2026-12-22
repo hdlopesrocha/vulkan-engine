@@ -60,7 +60,7 @@
 #include "src/world/scenes/components/MadeiraTerrain.hpp"
 #include "src/world/scenes/components/OpenWorldTerrain.hpp"
 #include "src/world/scenes/document/SceneDocumentCamera.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 #include "src/world/scenes/program/SceneProgramScene.hpp"
 #include "src/world/trees/foliage/FoliageTreeFamily.hpp"
 #include "src/world/trees/LayerFoliage.hpp"
@@ -79,7 +79,7 @@ SceneCameraPose poseFromDocument(const SceneDocumentCamera& camera) {
 
 bool readVec3Member(const geojson::Value& obj, const char* key,
                     glm::vec3& out) {
-    return sceneJsonReadVec3(sceneJsonMember(obj, key), out);
+    return documentJsonReadVec3(documentJsonMember(obj, key), out);
 }
 
 bool readConfigBool(const SceneDocument* document, const char* key,
@@ -87,7 +87,7 @@ bool readConfigBool(const SceneDocument* document, const char* key,
     if (!document) return fallback;
     bool value = fallback;
     if (document->configMember(key) &&
-        sceneJsonReadBool(document->sceneConfiguration, key, value))
+        documentJsonReadBool(document->sceneConfiguration, key, value))
         return value;
     return fallback;
 }
@@ -96,7 +96,7 @@ double readConfigNumber(const SceneDocument* document, const char* key,
                         double fallback) {
     if (!document) return fallback;
     double value = fallback;
-    if (sceneJsonReadNumber(document->sceneConfiguration, key, value))
+    if (documentJsonReadNumber(document->sceneConfiguration, key, value))
         return value;
     return fallback;
 }
@@ -114,13 +114,13 @@ int terrainBrushFromDocument(const SceneDocument& document, int fallback) {
     const geojson::Value* brush = document.configMember("terrainBrush");
     if (!brush || !brush->isObject()) return fallback;
     std::string kind;
-    sceneJsonReadString(*brush, "kind", kind);
+    documentJsonReadString(*brush, "kind", kind);
     double number = 0.0;
     if (kind == "land" || kind == "land-brush" || kind == "landbrush")
         return -1;
-    if (sceneJsonReadNumber(*brush, "index", number))
+    if (documentJsonReadNumber(*brush, "index", number))
         return static_cast<int>(std::llround(number));
-    if (sceneJsonReadNumber(*brush, "base", number)) {
+    if (documentJsonReadNumber(*brush, "base", number)) {
         const int base = static_cast<int>(std::llround(number));
         if (kind == "procedural" || kind == "procedural-brush" ||
             kind == "proceduralbrush")
@@ -133,8 +133,8 @@ int terrainBrushFromDocument(const SceneDocument& document, int fallback) {
 int layerIndexFromObject(const geojson::Value& object,
                          const std::vector<SceneContentBuilder::SceneLayerInfo>& layers,
                          int fallback = 0) {
-    if (const geojson::Value* layer = sceneJsonMember(object, "layer")) {
-        if (sceneJsonIsFiniteNumber(*layer))
+    if (const geojson::Value* layer = documentJsonMember(object, "layer")) {
+        if (documentJsonIsFiniteNumber(*layer))
             return static_cast<int>(std::llround(layer->number));
         if (layer->type == geojson::Value::Type::String) {
             for (size_t i = 0; i < layers.size(); ++i)
@@ -142,8 +142,8 @@ int layerIndexFromObject(const geojson::Value& object,
                     return static_cast<int>(i);
         }
     }
-    if (const geojson::Value* layer = sceneJsonMember(object, "layerIndex")) {
-        if (sceneJsonIsFiniteNumber(*layer))
+    if (const geojson::Value* layer = documentJsonMember(object, "layerIndex")) {
+        if (documentJsonIsFiniteNumber(*layer))
             return static_cast<int>(std::llround(layer->number));
     }
     return fallback;
@@ -210,7 +210,7 @@ struct SceneDocumentScene::Impl {
                     *doc, makeProceduralBrush(LAND_BRUSH_INDEX)));
             } else {
                 OpenWorldTerrainSettings terrain = options.openWorldTerrain;
-                if (const geojson::Value* cfg = sceneJsonMember(
+                if (const geojson::Value* cfg = documentJsonMember(
                         doc->terrainConfiguration, "algorithm");
                     !cfg) {
                     // Document terrainConfiguration may override the tab
@@ -228,7 +228,7 @@ struct SceneDocumentScene::Impl {
             activeComponent = openWorld.get();
         } else if (kind == "satellite-dem") {
             std::string site;
-            sceneJsonReadString(doc->sceneConfiguration, "site", site);
+            documentJsonReadString(doc->sceneConfiguration, "site", site);
             const bool madeiraScene =
                 doc->sceneType == "madeira" || site == "Madeira";
             if (madeiraScene) {
@@ -257,10 +257,10 @@ struct SceneDocumentScene::Impl {
             if (index < 0) index = 7;
             brushOut = std::make_unique<SimpleBrush>(index);
         };
-        if (const geojson::Value* brushNode = sceneJsonMember(object, "brush")) {
+        if (const geojson::Value* brushNode = documentJsonMember(object, "brush")) {
             if (brushNode->isObject()) {
                 std::string kind;
-                sceneJsonReadString(*brushNode, "kind", kind);
+                documentJsonReadString(*brushNode, "kind", kind);
                 double number = 0.0;
                 if (kind == "testDefault") {
                     int index = 7;
@@ -268,7 +268,7 @@ struct SceneDocumentScene::Impl {
                         index = options.testMaterialBrushes[0];
                     else if (doc) {
                         double configured = 7.0;
-                        if (sceneJsonReadNumber(doc->sceneConfiguration,
+                        if (documentJsonReadNumber(doc->sceneConfiguration,
                                                 "defaultMaterialBrush",
                                                 configured))
                             index = static_cast<int>(std::llround(configured));
@@ -287,7 +287,7 @@ struct SceneDocumentScene::Impl {
                     return true;
                 }
                 if (kind == "procedural") {
-                    if (sceneJsonReadNumber(*brushNode, "base", number))
+                    if (documentJsonReadNumber(*brushNode, "base", number))
                         brushOut = std::make_unique<SimpleBrush>(
                             makeProceduralBrush(static_cast<int>(std::llround(number))));
                     else
@@ -299,40 +299,40 @@ struct SceneDocumentScene::Impl {
                     return true;
                 }
                 if (kind == "pattern") {
-                    const int slot = sceneJsonReadNumber(*brushNode, "slot", number)
+                    const int slot = documentJsonReadNumber(*brushNode, "slot", number)
                         ? static_cast<int>(std::llround(number)) : 0;
                     makeSimple(static_cast<int>(options.patternMaterialBase) + slot);
                     return true;
                 }
                 if (kind == "slot") {
                     double base = 0.0;
-                    sceneJsonReadNumber(*brushNode, "materialBase", base);
+                    documentJsonReadNumber(*brushNode, "materialBase", base);
                     if (number == 0.0)
-                        sceneJsonReadNumber(*brushNode, "slot", number);
+                        documentJsonReadNumber(*brushNode, "slot", number);
                     makeSimple(static_cast<int>(std::llround(base + number)));
                     return true;
                 }
-                if (sceneJsonReadNumber(*brushNode, "index", number)) {
+                if (documentJsonReadNumber(*brushNode, "index", number)) {
                     makeSimple(static_cast<int>(std::llround(number)));
                     return true;
                 }
-            } else if (sceneJsonIsFiniteNumber(*brushNode)) {
+            } else if (documentJsonIsFiniteNumber(*brushNode)) {
                 makeSimple(static_cast<int>(std::llround(brushNode->number)));
                 return true;
             }
         }
         double number = 0.0;
-        if (sceneJsonReadNumber(object, "materialSlot", number)) {
+        if (documentJsonReadNumber(object, "materialSlot", number)) {
             double base = 0.0;
             if (doc &&
-                sceneJsonReadNumber(doc->sceneConfiguration, "materialBase",
+                documentJsonReadNumber(doc->sceneConfiguration, "materialBase",
                                     base)) {
                 makeSimple(static_cast<int>(std::llround(base + number)));
                 return true;
             }
             if (sceneKind == "music-capsules" || sceneKind == "blend-test" ||
                 sceneKind == "pattern-test") {
-                if (sceneJsonReadNumber(object, "pattern", number)) {
+                if (documentJsonReadNumber(object, "pattern", number)) {
                     const int count = std::max(1, static_cast<int>(
                         std::llround(readConfigNumber(doc, "patternSlotCount", 9.0))));
                     const int slot = (static_cast<int>(std::llround(number)) - 1) %
@@ -349,7 +349,7 @@ struct SceneDocumentScene::Impl {
             makeSimple(static_cast<int>(std::llround(base + number)));
             return true;
         }
-        if (sceneJsonReadNumber(object, "pattern", number)) {
+        if (documentJsonReadNumber(object, "pattern", number)) {
             const int count = std::max(1, static_cast<int>(
                 std::llround(readConfigNumber(doc, "patternSlotCount", 9.0))));
             int slot = (static_cast<int>(std::llround(number)) - 1) % count;
@@ -357,7 +357,7 @@ struct SceneDocumentScene::Impl {
             makeSimple(static_cast<int>(options.patternMaterialBase) + slot);
             return true;
         }
-        if (sceneJsonReadNumber(object, "materialBase", number)) {
+        if (documentJsonReadNumber(object, "materialBase", number)) {
             const bool procedural =
                 readConfigBool(doc, "proceduralMaterials", false) ||
                 std::getenv("VULKAN_REALISM_PROCEDURAL") != nullptr;
@@ -437,16 +437,16 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
     (void)waterTree;
     if (!defaultTree) return false;
     std::string shapeName;
-    if (!sceneJsonReadString(object, "shape", shapeName) ||
+    if (!documentJsonReadString(object, "shape", shapeName) ||
         shapeName.empty()) {
-        sceneJsonReadString(object, "type", shapeName);
+        documentJsonReadString(object, "type", shapeName);
     }
     if (shapeName.empty()) {
         error = "object is missing shape";
         return false;
     }
-    const bool optionalWater = sceneJsonMember(object, "optionalWater") != nullptr &&
-        sceneJsonMember(object, "optionalWater")->boolean;
+    const bool optionalWater = documentJsonMember(object, "optionalWater") != nullptr &&
+        documentJsonMember(object, "optionalWater")->boolean;
     if (optionalWater && std::getenv("VULKAN_VISIBILITY_TEST_WATER") == nullptr &&
         !readConfigBool(document, "optionalWater", false))
         return true;
@@ -463,18 +463,18 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         remove = deleteHandlers[layerIndex];
 
     float tileSize = 8.0f;
-    if (const geojson::Value* tile = sceneJsonMember(object, "tileSize"))
-        if (sceneJsonIsFiniteNumber(*tile))
+    if (const geojson::Value* tile = documentJsonMember(object, "tileSize"))
+        if (documentJsonIsFiniteNumber(*tile))
             tileSize = static_cast<float>(tile->number);
     double tileNumber = 0.0;
-    if (sceneJsonReadNumber(object, "tile", tileNumber))
+    if (documentJsonReadNumber(object, "tile", tileNumber))
         tileSize = static_cast<float>(tileNumber);
     double simplifierValue = 0.05;
-    sceneJsonReadNumber(object, "simplifier", simplifierValue);
+    documentJsonReadNumber(object, "simplifier", simplifierValue);
     const Simplifier simplifier(static_cast<float>(simplifierValue));
     std::unique_ptr<BrushPainter> brush;
     std::string sceneKind;
-    if (document) sceneJsonReadString(document->sceneConfiguration, "sceneKind", sceneKind);
+    if (document) documentJsonReadString(document->sceneConfiguration, "sceneKind", sceneKind);
     applyBrush(object, document, sceneKind, brush);
     const TriplanarMappingPainter painter(
         glm::vec2(static_cast<float>(readConfigNumber(document, "painterScale", 0.01))));
@@ -504,11 +504,11 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         double perlinAmplitude = 0.0, perlinFrequency = 0.0;
         double perlinBrightness = 0.0, perlinContrast = 1.0;
         bool hasPerlin = false;
-        if (sceneJsonReadNumber(object, "perlinAmplitude", perlinAmplitude) &&
-            sceneJsonReadNumber(object, "perlinFrequency", perlinFrequency)) {
+        if (documentJsonReadNumber(object, "perlinAmplitude", perlinAmplitude) &&
+            documentJsonReadNumber(object, "perlinFrequency", perlinFrequency)) {
             hasPerlin = true;
-            sceneJsonReadNumber(object, "perlinBrightness", perlinBrightness);
-            sceneJsonReadNumber(object, "perlinContrast", perlinContrast);
+            documentJsonReadNumber(object, "perlinBrightness", perlinBrightness);
+            documentJsonReadNumber(object, "perlinContrast", perlinContrast);
         }
         glm::vec3 perlinOffset(0.0f);
         readVec3Member(object, "perlinOffset", perlinOffset);
@@ -524,7 +524,7 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         glm::vec3 radii(1.0f);
         double radius = 0.0;
         if (readVec3Member(object, "radii", radii)) {
-        } else if (sceneJsonReadNumber(object, "radius", radius) && radius > 0.0) {
+        } else if (documentJsonReadNumber(object, "radius", radius) && radius > 0.0) {
             radii = glm::vec3(static_cast<float>(radius));
         } else {
             error = "sphere object missing radius/radii";
@@ -538,7 +538,7 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         glm::vec3 a, b;
         double radius = 0.0;
         if (!readVec3Member(object, "a", a) || !readVec3Member(object, "b", b) ||
-            !sceneJsonReadNumber(object, "radius", radius) || radius <= 0.0) {
+            !documentJsonReadNumber(object, "radius", radius) || radius <= 0.0) {
             error = "capsule object requires a/b/radius";
             return false;
         }
@@ -550,11 +550,11 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         glm::vec3 a, b;
         double radiusA = 0.0, radiusB = 0.0;
         if (!readVec3Member(object, "a", a) || !readVec3Member(object, "b", b) ||
-            !sceneJsonReadNumber(object, "radiusA", radiusA) || radiusA < 0.0) {
+            !documentJsonReadNumber(object, "radiusA", radiusA) || radiusA < 0.0) {
             error = "taperedCapsule object requires a/b/radiusA";
             return false;
         }
-        if (!sceneJsonReadNumber(object, "radiusB", radiusB) || radiusB <= 0.0)
+        if (!documentJsonReadNumber(object, "radiusB", radiusB) || radiusB <= 0.0)
             radiusB = radiusA;
         const Transformation model;
         owned.push_back(std::make_unique<TaperedCapsuleDistanceFunction>(
@@ -568,8 +568,8 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         } else if (readVec3Member(object, "scale", scale)) {
         } else {
             double radius = 0.5, height = 1.0;
-            if (sceneJsonReadNumber(object, "radius", radius) &&
-                sceneJsonReadNumber(object, "height", height)) {
+            if (documentJsonReadNumber(object, "radius", radius) &&
+                documentJsonReadNumber(object, "height", height)) {
                 scale = glm::vec3(static_cast<float>(2.0 * radius),
                                   static_cast<float>(0.5 * height),
                                   static_cast<float>(2.0 * radius));
@@ -581,15 +581,15 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         shapePtr = owned.back().get();
     } else if (shapeName == "torus") {
         glm::vec2 radii(0.60f, 0.18f);
-        const geojson::Value* radiiNode = sceneJsonMember(object, "normalizedRadii");
-        if (!radiiNode) radiiNode = sceneJsonMember(object, "radii");
+        const geojson::Value* radiiNode = documentJsonMember(object, "normalizedRadii");
+        if (!radiiNode) radiiNode = documentJsonMember(object, "radii");
         if (radiiNode && radiiNode->isArray() && radiiNode->array.size() >= 2) {
             radii = glm::vec2(
                 static_cast<float>(radiiNode->array[0].number),
                 static_cast<float>(radiiNode->array[1].number));
         }
         double radius = 1.0;
-        sceneJsonReadNumber(object, "radius", radius);
+        documentJsonReadNumber(object, "radius", radius);
         if (radius <= 0.0) radius = 1.0;
         const Transformation model(glm::vec3(static_cast<float>(radius)),
                                    center, rotation.x, rotation.y, rotation.z);
@@ -600,7 +600,7 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         glm::vec3 half(1.0f);
         readVec3Member(object, "halfExtents", half);
         double corner = 0.0;
-        sceneJsonReadNumber(object, "cornerRadius", corner);
+        documentJsonReadNumber(object, "cornerRadius", corner);
         const Transformation model(half, center, rotation.x, rotation.y,
                                    rotation.z);
         owned.push_back(std::make_unique<RoundedBoxDistanceFunction>(
@@ -617,14 +617,14 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         double rockAmplitude = 26.0, rockFrequency = 0.045;
         double rockSmooth = 2.4, rockInset = 0.2;
         int rockCuts = 14;
-        sceneJsonReadNumber(object, "noiseAmplitude", noiseAmplitude);
-        sceneJsonReadNumber(object, "noiseFrequency", noiseFrequency);
-        sceneJsonReadNumber(object, "rockAmplitude", rockAmplitude);
-        sceneJsonReadNumber(object, "rockFrequency", rockFrequency);
-        sceneJsonReadNumber(object, "rockSmoothRadius", rockSmooth);
-        sceneJsonReadNumber(object, "rockInset", rockInset);
+        documentJsonReadNumber(object, "noiseAmplitude", noiseAmplitude);
+        documentJsonReadNumber(object, "noiseFrequency", noiseFrequency);
+        documentJsonReadNumber(object, "rockAmplitude", rockAmplitude);
+        documentJsonReadNumber(object, "rockFrequency", rockFrequency);
+        documentJsonReadNumber(object, "rockSmoothRadius", rockSmooth);
+        documentJsonReadNumber(object, "rockInset", rockInset);
         double cuts = rockCuts;
-        if (sceneJsonReadNumber(object, "rockCuts", cuts))
+        if (documentJsonReadNumber(object, "rockCuts", cuts))
             rockCuts = static_cast<int>(std::llround(cuts));
         effects.push_back(std::make_unique<PerlinDistortDistanceEffect>(
             *owned.back(), static_cast<float>(noiseAmplitude),
@@ -637,8 +637,8 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         shapePtr = effects.back().get();
     } else if (shapeName == "csg") {
         CompositeBrush composite;
-        const geojson::Value* prims = sceneJsonMember(object, "primitives");
-        const geojson::Value* ops = sceneJsonMember(object, "operations");
+        const geojson::Value* prims = documentJsonMember(object, "primitives");
+        const geojson::Value* ops = documentJsonMember(object, "operations");
         if (!prims || !prims->isArray() || !ops || !ops->isArray()) {
             error = "csg object requires primitives/operations";
             return false;
@@ -646,22 +646,22 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         for (const geojson::Value& p : prims->array) {
             CompositePrimitive primitive;
             double number = 0.0;
-            if (sceneJsonReadNumber(p, "sdfType", number))
+            if (documentJsonReadNumber(p, "sdfType", number))
                 primitive.sdfType = static_cast<int>(std::llround(number));
             readVec3Member(p, "translate", primitive.translate);
             readVec3Member(p, "scale", primitive.scale);
             if (readVec3Member(p, "capsuleA", primitive.capsuleA) &&
                 readVec3Member(p, "capsuleB", primitive.capsuleB) &&
-                sceneJsonReadNumber(p, "capsuleRadius", number))
+                documentJsonReadNumber(p, "capsuleRadius", number))
                 primitive.capsuleRadius = static_cast<float>(number);
             if (const geojson::Value* tr =
-                    sceneJsonMember(p, "torusRadii");
+                    documentJsonMember(p, "torusRadii");
                 tr && tr->isArray() && tr->array.size() >= 2) {
                 primitive.torusRadii = glm::vec2(
                     static_cast<float>(tr->array[0].number),
                     static_cast<float>(tr->array[1].number));
             }
-            if (sceneJsonReadNumber(p, "materialIndex", number))
+            if (documentJsonReadNumber(p, "materialIndex", number))
                 primitive.materialIndex = static_cast<int>(std::llround(number));
             composite.addPrimitive(primitive);
         }
@@ -669,15 +669,15 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         bool haveRoot = false;
         for (const geojson::Value& o : ops->array) {
             std::string opName;
-            sceneJsonReadString(o, "type", opName);
+            documentJsonReadString(o, "type", opName);
             std::vector<BrushOperand> operands;
-            if (const geojson::Value* opsNode = sceneJsonMember(o, "operands");
+            if (const geojson::Value* opsNode = documentJsonMember(o, "operands");
                 opsNode && opsNode->isArray()) {
                 for (const geojson::Value& operand : opsNode->array) {
                     std::string kind;
-                    sceneJsonReadString(operand, "kind", kind);
+                    documentJsonReadString(operand, "kind", kind);
                     double index = 0.0;
-                    sceneJsonReadNumber(operand, "index", index);
+                    documentJsonReadNumber(operand, "index", index);
                     if (kind == "primitive")
                         operands.push_back(BrushOperand::primitive(
                             static_cast<uint32_t>(std::llround(index))));
@@ -689,7 +689,7 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
             if (operands.size() != 2) continue;
             const std::span<const BrushOperand> operandSpan(operands);
             double smooth = 0.0;
-            sceneJsonReadNumber(o, "smoothness", smooth);
+            documentJsonReadNumber(o, "smoothness", smooth);
             if (opName == "smoothUnion") {
                 rootOperation = composite.addOperation(
                     CompositeOperationType::SmoothUnion, operandSpan,
@@ -724,16 +724,16 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         auto& cfg = textObject.config();
         cfg.enabled = true;
         std::string textValue;
-        sceneJsonReadString(object, "text", textValue);
+        documentJsonReadString(object, "text", textValue);
         std::string fontPath;
-        sceneJsonReadString(object, "fontPath", fontPath);
+        documentJsonReadString(object, "fontPath", fontPath);
         if (fontPath.empty()) fontPath = "assets/fonts/Rajdhani-SemiBold.ttf";
         cfg.fontPath = fontPath;
         cfg.text = textValue;
         double number = 0.0;
-        if (sceneJsonReadNumber(object, "heightMeters", number))
+        if (documentJsonReadNumber(object, "heightMeters", number))
             cfg.heightMeters = static_cast<float>(number);
-        else if (sceneJsonReadNumber(object, "fitHeightMeters", number)) {
+        else if (documentJsonReadNumber(object, "fitHeightMeters", number)) {
             cfg.heightMeters = 10.0f;
             if (textObject.rebuild()) {
                 const text::TextStats probe = textObject.stats();
@@ -741,13 +741,13 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
                     std::max(probe.naturalHeightEm, 1.0e-4f);
             }
         }
-        if (sceneJsonReadNumber(object, "widthMeters", number))
+        if (documentJsonReadNumber(object, "widthMeters", number))
             cfg.widthMeters = static_cast<float>(number);
-        if (sceneJsonReadNumber(object, "depthMeters", number))
+        if (documentJsonReadNumber(object, "depthMeters", number))
             cfg.depthMeters = static_cast<float>(number);
         cfg.position = center;
-        if (const geojson::Value* pos = sceneJsonMember(object, "position"))
-            sceneJsonReadVec3(pos, cfg.position);
+        if (const geojson::Value* pos = documentJsonMember(object, "position"))
+            documentJsonReadVec3(pos, cfg.position);
         if (!textObject.rebuild()) {
             error = "text object build failed: " + textObject.error();
             return false;
@@ -760,7 +760,7 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
         // Apply while `textObject` (which owns the SDF) is still alive.
         shapePtr = field;
         std::string opName = "add";
-        sceneJsonReadString(object, "operation", opName);
+        documentJsonReadString(object, "operation", opName);
         Octree::OctreeNodeDataHandler u = update ? update : Handler([](const OctreeNodeData&) {});
         Octree::OctreeNodeDataHandler r = remove ? remove : Handler([](const OctreeNodeData&) {});
         // Apply immediately while textObject is still alive.
@@ -782,10 +782,10 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
     }
 
     std::string opName = "add";
-    sceneJsonReadString(object, "operation", opName);
+    documentJsonReadString(object, "operation", opName);
     std::string label;
-    if (!sceneJsonReadString(object, "label", label))
-        sceneJsonReadString(object, "id", label);
+    if (!documentJsonReadString(object, "label", label))
+        documentJsonReadString(object, "id", label);
     Octree::OctreeNodeDataHandler u =
         update ? update : Handler([](const OctreeNodeData&) {});
     Octree::OctreeNodeDataHandler r =
@@ -913,11 +913,11 @@ bool SceneDocumentScene::Impl::loadLabScene(Octree* opaque, Handler& update,
             if (const geojson::Value* plane = document->configMember("plane");
                 plane && plane->isObject()) {
                 double number = 0.0;
-                sceneJsonReadNumber(*plane, "halfExtentXZ", number);
+                documentJsonReadNumber(*plane, "halfExtentXZ", number);
                 if (number > 0.0) halfXZ = number;
-                sceneJsonReadNumber(*plane, "halfThickness", number);
+                documentJsonReadNumber(*plane, "halfThickness", number);
                 if (number > 0.0) halfThickness = number;
-                sceneJsonReadNumber(*plane, "cornerRadius", number);
+                documentJsonReadNumber(*plane, "cornerRadius", number);
                 if (number >= 0.0) corner = number;
             }
             const Transformation model(
@@ -992,7 +992,7 @@ void SceneDocumentScene::setSceneLayers(
     impl_->layers = layers;
     std::string sceneKind;
     if (const SceneDocument* doc = sceneDocument()) {
-        sceneJsonReadString(doc->sceneConfiguration, "sceneKind", sceneKind);
+        documentJsonReadString(doc->sceneConfiguration, "sceneKind", sceneKind);
         impl_->ensureComponent(doc, sceneKind, sceneDocumentRef());
     }
     if (impl_->activeComponent &&
@@ -1018,7 +1018,7 @@ void SceneDocumentScene::loadScene(
         return;
     }
     std::string sceneKind;
-    sceneJsonReadString(doc->sceneConfiguration, "sceneKind", sceneKind);
+    documentJsonReadString(doc->sceneConfiguration, "sceneKind", sceneKind);
     impl_->ensureComponent(doc, sceneKind, sceneDocumentRef());
     if (impl_->program) {
         impl_->program->loadScene(octrees, updateHandlers, deleteHandlers);
@@ -1085,7 +1085,7 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
     const SceneDocument* doc = sceneDocument();
     if (!doc) return {};
     std::string sceneKind;
-    sceneJsonReadString(doc->sceneConfiguration, "sceneKind", sceneKind);
+    documentJsonReadString(doc->sceneConfiguration, "sceneKind", sceneKind);
     const auto& opt = impl_->options;
     if (sceneKind == "test-shape") {
         return TestScene::cameraPose(opt.testShape, opt.testText);
@@ -1102,9 +1102,9 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
             if (const geojson::Value* plane = doc->configMember("plane");
                 plane && plane->isObject()) {
                 double number = 0.0;
-                sceneJsonReadNumber(*plane, "halfExtentXZ", number);
+                documentJsonReadNumber(*plane, "halfExtentXZ", number);
                 if (number > 0.0) halfXZ = number;
-                sceneJsonReadNumber(*plane, "halfThickness", number);
+                documentJsonReadNumber(*plane, "halfThickness", number);
                 if (number > 0.0) halfThickness = number;
             }
             const float pitch = glm::radians(kPitchDownDeg);
@@ -1152,11 +1152,11 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
         float yawDeg = 0.0f, pitchDeg = -25.0f, rollDeg = 0.0f;
         if (const geojson::Value* cam = doc->configMember("waterCamera");
             cam && cam->isObject()) {
-            sceneJsonReadVec3(sceneJsonMember(*cam, "position"), position);
+            documentJsonReadVec3(documentJsonMember(*cam, "position"), position);
             double number = 0.0;
-            if (sceneJsonReadNumber(*cam, "yawDeg", number)) yawDeg = static_cast<float>(number);
-            if (sceneJsonReadNumber(*cam, "pitchDeg", number)) pitchDeg = static_cast<float>(number);
-            if (sceneJsonReadNumber(*cam, "rollDeg", number)) rollDeg = static_cast<float>(number);
+            if (documentJsonReadNumber(*cam, "yawDeg", number)) yawDeg = static_cast<float>(number);
+            if (documentJsonReadNumber(*cam, "pitchDeg", number)) pitchDeg = static_cast<float>(number);
+            if (documentJsonReadNumber(*cam, "rollDeg", number)) rollDeg = static_cast<float>(number);
         }
         if (water)
             return makeSceneCameraPose(position, yawDeg, pitchDeg, rollDeg);
@@ -1176,11 +1176,11 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
         float padYaw = 45.0f, padPitch = -32.0f;
         if (const geojson::Value* padCamera = doc->configMember("padCamera");
             padCamera && padCamera->isObject()) {
-            sceneJsonReadVec3(sceneJsonMember(*padCamera, "offset"), padOffset);
+            documentJsonReadVec3(documentJsonMember(*padCamera, "offset"), padOffset);
             double number = 0.0;
-            if (sceneJsonReadNumber(*padCamera, "yawDeg", number))
+            if (documentJsonReadNumber(*padCamera, "yawDeg", number))
                 padYaw = static_cast<float>(number);
-            if (sceneJsonReadNumber(*padCamera, "pitchDeg", number))
+            if (documentJsonReadNumber(*padCamera, "pitchDeg", number))
                 padPitch = static_cast<float>(number);
         }
         SceneCameraPose pose = poseFromDocument(doc->camera);
@@ -1210,11 +1210,11 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
             const geojson::Value& entry = views->array[static_cast<size_t>(view)];
             if (entry.isObject()) {
                 glm::vec3 position(0.0f);
-                sceneJsonReadVec3(sceneJsonMember(entry, "position"), position);
+                documentJsonReadVec3(documentJsonMember(entry, "position"), position);
                 double yaw = 0.0, pitch = 0.0, roll = 0.0;
-                sceneJsonReadNumber(entry, "yawDeg", yaw);
-                sceneJsonReadNumber(entry, "pitchDeg", pitch);
-                sceneJsonReadNumber(entry, "rollDeg", roll);
+                documentJsonReadNumber(entry, "yawDeg", yaw);
+                documentJsonReadNumber(entry, "pitchDeg", pitch);
+                documentJsonReadNumber(entry, "rollDeg", roll);
                 SceneCameraPose pose = makeSceneCameraPose(
                     position, static_cast<float>(yaw), static_cast<float>(pitch),
                     static_cast<float>(roll));

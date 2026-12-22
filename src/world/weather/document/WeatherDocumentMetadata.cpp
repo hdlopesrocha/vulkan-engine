@@ -3,7 +3,7 @@
 #include <cmath>
 #include <utility>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value gvString(const std::string& text) {
@@ -92,37 +92,37 @@ bool WeatherDocumentMetadata::validate(std::string* error) const {
 geojson::Value WeatherDocumentMetadata::toJson() const {
     geojson::Value out;
     out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "id", gvString(id));
-    sceneJsonSetMember(out, "name", gvString(name));
-    sceneJsonSetMember(out, "description", gvString(description));
+    documentJsonSetMember(out, "id", gvString(id));
+    documentJsonSetMember(out, "name", gvString(name));
+    documentJsonSetMember(out, "description", gvString(description));
     geojson::Value classification;
     classification.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(classification, "system", gvString(classificationSystem));
-    sceneJsonSetMember(classification, "codes", gvArray(classificationCodes));
-    sceneJsonSetMember(classification, "regions", gvArray(regions));
-    sceneJsonSetMember(out, "classification", std::move(classification));
-    if (latitudeDeg) sceneJsonSetMember(out, "latitudeDeg", gvNumber(*latitudeDeg));
-    if (longitudeDeg) sceneJsonSetMember(out, "longitudeDeg", gvNumber(*longitudeDeg));
+    documentJsonSetMember(classification, "system", gvString(classificationSystem));
+    documentJsonSetMember(classification, "codes", gvArray(classificationCodes));
+    documentJsonSetMember(classification, "regions", gvArray(regions));
+    documentJsonSetMember(out, "classification", std::move(classification));
+    if (latitudeDeg) documentJsonSetMember(out, "latitudeDeg", gvNumber(*latitudeDeg));
+    if (longitudeDeg) documentJsonSetMember(out, "longitudeDeg", gvNumber(*longitudeDeg));
     if (elevationMeters)
-        sceneJsonSetMember(out, "elevationMeters", gvNumber(*elevationMeters));
-    sceneJsonSetMember(out, "hemisphere", gvString(climateHemisphereName(hemisphere)));
-    sceneJsonSetMember(out, "annualTemperatureRangeC", [&] {
+        documentJsonSetMember(out, "elevationMeters", gvNumber(*elevationMeters));
+    documentJsonSetMember(out, "hemisphere", gvString(climateHemisphereName(hemisphere)));
+    documentJsonSetMember(out, "annualTemperatureRangeC", [&] {
         geojson::Value range;
         range.type = geojson::Value::Type::Object;
-        sceneJsonSetMember(range, "min", gvNumber(annualTemperatureMinC));
-        sceneJsonSetMember(range, "max", gvNumber(annualTemperatureMaxC));
+        documentJsonSetMember(range, "min", gvNumber(annualTemperatureMinC));
+        documentJsonSetMember(range, "max", gvNumber(annualTemperatureMaxC));
         return range;
     }());
-    sceneJsonSetMember(out, "annualPrecipitationMm", [&] {
+    documentJsonSetMember(out, "annualPrecipitationMm", [&] {
         geojson::Value range;
         range.type = geojson::Value::Type::Object;
-        sceneJsonSetMember(range, "min", gvNumber(annualPrecipitationMinMm));
-        sceneJsonSetMember(range, "max", gvNumber(annualPrecipitationMaxMm));
+        documentJsonSetMember(range, "min", gvNumber(annualPrecipitationMinMm));
+        documentJsonSetMember(range, "max", gvNumber(annualPrecipitationMaxMm));
         return range;
     }());
-    sceneJsonSetMember(out, "humidityCharacteristics",
+    documentJsonSetMember(out, "humidityCharacteristics",
                        gvString(humidityCharacteristics));
-    sceneJsonSetMember(out, "characteristics", gvString(characteristics));
+    documentJsonSetMember(out, "characteristics", gvString(characteristics));
     if (extraFields.isObject()) {
         static const char* known[] = {
             "id", "name", "description", "classification", "latitudeDeg",
@@ -132,7 +132,7 @@ geojson::Value WeatherDocumentMetadata::toJson() const {
         for (const auto& [key, value] : extraFields.object) {
             bool skip = false;
             for (const char* k : known) if (key == k) { skip = true; break; }
-            if (!skip) sceneJsonSetMember(out, key, value);
+            if (!skip) documentJsonSetMember(out, key, value);
         }
     }
     return out;
@@ -146,75 +146,75 @@ bool WeatherDocumentMetadata::fromJson(const geojson::Value& node,
         return false;
     }
     WeatherDocumentMetadata loaded;
-    sceneJsonReadString(node, "id", loaded.id);
-    sceneJsonReadString(node, "name", loaded.name);
-    sceneJsonReadString(node, "description", loaded.description);
-    if (const geojson::Value* cls = sceneJsonMember(node, "classification")) {
+    documentJsonReadString(node, "id", loaded.id);
+    documentJsonReadString(node, "name", loaded.name);
+    documentJsonReadString(node, "description", loaded.description);
+    if (const geojson::Value* cls = documentJsonMember(node, "classification")) {
         if (!cls->isObject()) {
             if (error) *error = "metadata.classification must be a JSON object";
             return false;
         }
-        sceneJsonReadString(*cls, "system", loaded.classificationSystem);
-        if (!readStringArray(sceneJsonMember(*cls, "codes"),
+        documentJsonReadString(*cls, "system", loaded.classificationSystem);
+        if (!readStringArray(documentJsonMember(*cls, "codes"),
                              loaded.classificationCodes, "classification.codes",
                              error))
             return false;
-        if (!readStringArray(sceneJsonMember(*cls, "regions"),
+        if (!readStringArray(documentJsonMember(*cls, "regions"),
                              loaded.regions, "classification.regions", error))
             return false;
     }
     double number = 0.0;
-    if (sceneJsonReadNumber(node, "latitudeDeg", number)) {
+    if (documentJsonReadNumber(node, "latitudeDeg", number)) {
         loaded.latitudeDeg = number;
-    } else if (sceneJsonMember(node, "latitudeDeg")) {
+    } else if (documentJsonMember(node, "latitudeDeg")) {
         if (error) *error = "metadata.latitudeDeg must be a number";
         return false;
     }
-    if (sceneJsonReadNumber(node, "longitudeDeg", number)) {
+    if (documentJsonReadNumber(node, "longitudeDeg", number)) {
         loaded.longitudeDeg = number;
-    } else if (sceneJsonMember(node, "longitudeDeg")) {
+    } else if (documentJsonMember(node, "longitudeDeg")) {
         if (error) *error = "metadata.longitudeDeg must be a number";
         return false;
     }
-    if (sceneJsonReadNumber(node, "elevationMeters", number)) {
+    if (documentJsonReadNumber(node, "elevationMeters", number)) {
         loaded.elevationMeters = number;
-    } else if (sceneJsonMember(node, "elevationMeters")) {
+    } else if (documentJsonMember(node, "elevationMeters")) {
         if (error) *error = "metadata.elevationMeters must be a number";
         return false;
     }
     std::string hemisphereName;
-    if (sceneJsonReadString(node, "hemisphere", hemisphereName)) {
+    if (documentJsonReadString(node, "hemisphere", hemisphereName)) {
         if (!climateHemisphereFromName(hemisphereName, loaded.hemisphere)) {
             if (error) *error = "metadata.hemisphere is invalid: " + hemisphereName;
             return false;
         }
     }
     if (const geojson::Value* range =
-            sceneJsonMember(node, "annualTemperatureRangeC")) {
+            documentJsonMember(node, "annualTemperatureRangeC")) {
         if (!range->isObject() ||
-            !sceneJsonReadNumber(*range, "min", loaded.annualTemperatureMinC) ||
-            !sceneJsonReadNumber(*range, "max", loaded.annualTemperatureMaxC)) {
+            !documentJsonReadNumber(*range, "min", loaded.annualTemperatureMinC) ||
+            !documentJsonReadNumber(*range, "max", loaded.annualTemperatureMaxC)) {
             if (error) *error = "metadata.annualTemperatureRangeC invalid";
             return false;
         }
     }
     if (const geojson::Value* range =
-            sceneJsonMember(node, "annualPrecipitationMm")) {
+            documentJsonMember(node, "annualPrecipitationMm")) {
         if (!range->isObject() ||
-            !sceneJsonReadNumber(*range, "min", loaded.annualPrecipitationMinMm) ||
-            !sceneJsonReadNumber(*range, "max", loaded.annualPrecipitationMaxMm)) {
+            !documentJsonReadNumber(*range, "min", loaded.annualPrecipitationMinMm) ||
+            !documentJsonReadNumber(*range, "max", loaded.annualPrecipitationMaxMm)) {
             if (error) *error = "metadata.annualPrecipitationMm invalid";
             return false;
         }
     } else {
-        if (sceneJsonReadNumber(node, "annualPrecipitationMm",
+        if (documentJsonReadNumber(node, "annualPrecipitationMm",
                                 loaded.annualPrecipitationMinMm)) {
             loaded.annualPrecipitationMaxMm = loaded.annualPrecipitationMinMm;
         }
     }
-    sceneJsonReadString(node, "humidityCharacteristics",
+    documentJsonReadString(node, "humidityCharacteristics",
                         loaded.humidityCharacteristics);
-    sceneJsonReadString(node, "characteristics", loaded.characteristics);
+    documentJsonReadString(node, "characteristics", loaded.characteristics);
     geojson::Value extras;
     extras.type = geojson::Value::Type::Object;
     static const char* known[] = {
@@ -225,7 +225,7 @@ bool WeatherDocumentMetadata::fromJson(const geojson::Value& node,
     for (const auto& [key, value] : node.object) {
         bool skip = false;
         for (const char* k : known) if (key == k) { skip = true; break; }
-        if (!skip) sceneJsonSetMember(extras, key, value);
+        if (!skip) documentJsonSetMember(extras, key, value);
     }
     loaded.extraFields = std::move(extras);
     std::string validationError;

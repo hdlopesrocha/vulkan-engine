@@ -14,7 +14,7 @@
 #include "src/world/scenes/OpenWorldTerrainConfig.hpp"
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/core/types/BrushIndex.hpp"
 #include "src/core/types/BrushMode.hpp"
@@ -313,15 +313,15 @@ public:
             if (const geojson::Value* water = document->configMember("water");
                 water && water->isObject()) {
                 bool enabled = true;
-                if (sceneJsonReadBool(*water, "enabled", enabled)) {
+                if (documentJsonReadBool(*water, "enabled", enabled)) {
                     stampWaterLayer = enabled;
                 }
                 double number = 0.0;
-                if (sceneJsonReadNumber(*water, "marginTiles", number) &&
+                if (documentJsonReadNumber(*water, "marginTiles", number) &&
                     number >= 0.0) {
                     waterMarginTiles = static_cast<float>(number);
                 }
-                if (sceneJsonReadNumber(*water, "tileMultiplier", number) &&
+                if (documentJsonReadNumber(*water, "tileMultiplier", number) &&
                     number > 0.0) {
                     waterTileMultiplier = static_cast<float>(number);
                 }
@@ -370,13 +370,13 @@ private:
             if (const geojson::Value* forest = document->configMember("forest");
                 forest && forest->isObject()) {
                 bool enabled = true;
-                if (sceneJsonReadBool(*forest, "enabled", enabled) && !enabled)
+                if (documentJsonReadBool(*forest, "enabled", enabled) && !enabled)
                     return;
                 bool fullDensity = fullDensityForest;
-                if (sceneJsonReadBool(*forest, "fullDensity", fullDensity))
+                if (documentJsonReadBool(*forest, "fullDensity", fullDensity))
                     fullDensityForest = fullDensity;
                 double number = 0.0;
-                if (sceneJsonReadNumber(*forest, "treesPerFamily", number)) {
+                if (documentJsonReadNumber(*forest, "treesPerFamily", number)) {
                     authoredTreesPerFamily = std::max(
                         0, static_cast<int>(std::llround(number)));
                 }

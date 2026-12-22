@@ -29,9 +29,9 @@ and scene helpers. Include the owning header directly.
 - `SceneDocumentScene` (`SceneDocumentScene.hpp`): generic `SceneContentBuilder`
   for every `.vkscene` document (see `document/API.md` for the full method and
   authored-object schema).
-- `SceneJson`: `sceneJsonWrite/String/Member/MutableMember/SetMember/Vec3/
-  Vec4/ReadNumber/ReadString/ReadBool/ReadVec3/Equal/ParseOrNull/Hash/
-  IsFiniteNumber`.
+- JSON helpers (`DocumentJson.hpp` in `core/io/`): `documentJsonWrite/String/
+  Member/MutableMember/SetMember/Vec3/Vec4/ReadNumber/ReadString/ReadBool/
+  ReadVec3/Equal/ParseOrNull/Hash/IsFiniteNumber`.
 
 ## Core interfaces and containers
 

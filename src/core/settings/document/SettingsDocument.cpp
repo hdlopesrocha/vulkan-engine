@@ -11,7 +11,7 @@
 #include "src/core/io/JsonWriter.hpp"
 #include "src/core/settings/document/SettingsDocumentLibrary.hpp"
 #include "src/core/settings/document/SettingsSerializer.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 std::string envValue(const char* name) {
@@ -198,22 +198,22 @@ std::string SettingsDocument::serialize() const {
     w.beginObject();
     w.key("format"); w.string(kFormatIdentifier);
     w.key("version"); w.number(static_cast<double>(kFormatVersion));
-    w.key("metadata"); sceneJsonWrite(w, metadata.toJson());
-    w.key("directories"); sceneJsonWrite(w, directories.toJson());
-    w.key("defaults"); sceneJsonWrite(w, defaults.toJson());
+    w.key("metadata"); documentJsonWrite(w, metadata.toJson());
+    w.key("directories"); documentJsonWrite(w, directories.toJson());
+    w.key("defaults"); documentJsonWrite(w, defaults.toJson());
     w.key("graphicsMode"); w.string(graphicsMode);
     geojson::Value settingsJson = serializeSettings(settings);
     if (settingsExtra.isObject()) {
         for (const auto& [key, value] : settingsExtra.object) {
-            if (!sceneJsonMember(settingsJson, key.c_str()))
-                sceneJsonSetMember(settingsJson, key, value);
+            if (!documentJsonMember(settingsJson, key.c_str()))
+                documentJsonSetMember(settingsJson, key, value);
         }
     }
-    w.key("settings"); sceneJsonWrite(w, settingsJson);
+    w.key("settings"); documentJsonWrite(w, settingsJson);
     if (extraFields.isObject()) {
         for (const auto& [key, value] : extraFields.object) {
             if (knownTopLevelKey(key)) continue;
-            w.key(key); sceneJsonWrite(w, value);
+            w.key(key); documentJsonWrite(w, value);
         }
     }
     w.endObject();
@@ -233,15 +233,15 @@ bool SettingsDocument::deserialize(const std::string& json,
         return false;
     }
     std::string format;
-    if (!sceneJsonReadString(root, "format", format) ||
+    if (!documentJsonReadString(root, "format", format) ||
         format != kFormatIdentifier) {
         if (error) *error = "unrecognized settings format: " +
                             (format.empty() ? std::string("<missing>") : format);
         return false;
     }
     int sourceVersion = kFormatVersion;
-    if (const geojson::Value* version = sceneJsonMember(root, "version")) {
-        if (!sceneJsonIsFiniteNumber(*version) || version->number < 1.0 ||
+    if (const geojson::Value* version = documentJsonMember(root, "version")) {
+        if (!documentJsonIsFiniteNumber(*version) || version->number < 1.0 ||
             std::floor(version->number) != version->number) {
             if (error) *error = "settings version is invalid";
             return false;
@@ -256,35 +256,35 @@ bool SettingsDocument::deserialize(const std::string& json,
     }
     SettingsDocument loaded;
     loaded.formatVersion = kFormatVersion;
-    if (const geojson::Value* meta = sceneJsonMember(root, "metadata")) {
+    if (const geojson::Value* meta = documentJsonMember(root, "metadata")) {
         if (!SettingsDocumentMetadata::fromJson(*meta, loaded.metadata, error))
             return false;
     }
-    if (const geojson::Value* pathsNode = sceneJsonMember(root, "directories")) {
+    if (const geojson::Value* pathsNode = documentJsonMember(root, "directories")) {
         if (!SettingsDocumentPaths::fromJson(*pathsNode, loaded.directories, error))
             return false;
-    } else if (const geojson::Value* legacyPaths = sceneJsonMember(root, "paths")) {
+    } else if (const geojson::Value* legacyPaths = documentJsonMember(root, "paths")) {
         if (!SettingsDocumentPaths::fromJson(*legacyPaths, loaded.directories, error))
             return false;
     } else {
         if (error) *error = "settings directories are missing";
         return false;
     }
-    if (const geojson::Value* defaultsNode = sceneJsonMember(root, "defaults")) {
+    if (const geojson::Value* defaultsNode = documentJsonMember(root, "defaults")) {
         if (!SettingsDocumentDefaults::fromJson(*defaultsNode, loaded.defaults, error))
             return false;
     }
-    if (const geojson::Value* modeNode = sceneJsonMember(root, "graphicsMode")) {
+    if (const geojson::Value* modeNode = documentJsonMember(root, "graphicsMode")) {
         if (modeNode->type != geojson::Value::Type::String) {
             if (error) *error = "settings graphicsMode must be a string";
             return false;
         }
         loaded.graphicsMode = modeNode->string;
-    } else if (const geojson::Value* legacyMode = sceneJsonMember(root, "mode")) {
+    } else if (const geojson::Value* legacyMode = documentJsonMember(root, "mode")) {
         if (legacyMode->type == geojson::Value::Type::String)
             loaded.graphicsMode = legacyMode->string;
     }
-    if (const geojson::Value* settingsNode = sceneJsonMember(root, "settings")) {
+    if (const geojson::Value* settingsNode = documentJsonMember(root, "settings")) {
         Settings loadedSettings = Settings{};
         geojson::Value extras;
         std::string settingsError;
@@ -301,7 +301,7 @@ bool SettingsDocument::deserialize(const std::string& json,
     extras.type = geojson::Value::Type::Object;
     for (const auto& [key, value] : root.object) {
         if (knownTopLevelKey(key)) continue;
-        sceneJsonSetMember(extras, key, value);
+        documentJsonSetMember(extras, key, value);
     }
     loaded.extraFields = std::move(extras);
     std::string validationError;

@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value num(double v) {
@@ -11,7 +11,7 @@ geojson::Value num(double v) {
 bool readNum(const geojson::Value& node, const char* key, float& out,
              bool required, std::string* error) {
     double v = 0.0;
-    if (sceneJsonReadNumber(node, key, v)) { out = static_cast<float>(v); return true; }
+    if (documentJsonReadNumber(node, key, v)) { out = static_cast<float>(v); return true; }
     if (required) {
         if (error) *error = std::string("weatherDistribution field '") + key +
                             "' is missing or not a number";
@@ -75,25 +75,25 @@ geojson::Value WeatherDistribution::toJson() const {
     geojson::Value out; out.type = geojson::Value::Type::Object;
     geojson::Value presets; presets.type = geojson::Value::Type::Object;
     for (int i = 0; i < weather::kPresetCount; ++i) {
-        sceneJsonSetMember(presets, weather::kPresetNames[i],
+        documentJsonSetMember(presets, weather::kPresetNames[i],
                            num(presetProbabilities[static_cast<size_t>(i)]));
     }
-    sceneJsonSetMember(out, "presets", presets);
-    sceneJsonSetMember(out, "minDurationMinutes", num(minDurationMinutes));
-    sceneJsonSetMember(out, "maxDurationMinutes", num(maxDurationMinutes));
-    sceneJsonSetMember(out, "changeProbability", num(changeProbability));
-    sceneJsonSetMember(out, "transitionSeconds", num(transitionSeconds));
+    documentJsonSetMember(out, "presets", presets);
+    documentJsonSetMember(out, "minDurationMinutes", num(minDurationMinutes));
+    documentJsonSetMember(out, "maxDurationMinutes", num(maxDurationMinutes));
+    documentJsonSetMember(out, "changeProbability", num(changeProbability));
+    documentJsonSetMember(out, "transitionSeconds", num(transitionSeconds));
     geojson::Value rain; rain.type = geojson::Value::Type::Array;
     rain.array.push_back(num(minRainIntensity));
     rain.array.push_back(num(maxRainIntensity));
-    sceneJsonSetMember(out, "rainIntensityRange", rain);
+    documentJsonSetMember(out, "rainIntensityRange", rain);
     geojson::Value snow; snow.type = geojson::Value::Type::Array;
     snow.array.push_back(num(minSnowIntensity));
     snow.array.push_back(num(maxSnowIntensity));
-    sceneJsonSetMember(out, "snowIntensityRange", snow);
-    sceneJsonSetMember(out, "windGustStrength", num(windGustStrength));
-    sceneJsonSetMember(out, "humidityChange", num(humidityChange));
-    sceneJsonSetMember(out, "temperatureVariationC", num(temperatureVariationC));
+    documentJsonSetMember(out, "snowIntensityRange", snow);
+    documentJsonSetMember(out, "windGustStrength", num(windGustStrength));
+    documentJsonSetMember(out, "humidityChange", num(humidityChange));
+    documentJsonSetMember(out, "temperatureVariationC", num(temperatureVariationC));
     return out;
 }
 
@@ -105,7 +105,7 @@ bool WeatherDistribution::fromJson(const geojson::Value& node,
         return false;
     }
     WeatherDistribution loaded;
-    if (const geojson::Value* presets = sceneJsonMember(node, "presets")) {
+    if (const geojson::Value* presets = documentJsonMember(node, "presets")) {
         if (!presets->isObject()) {
             if (error) *error = "weatherDistribution.presets must be an object";
             return false;
@@ -113,7 +113,7 @@ bool WeatherDistribution::fromJson(const geojson::Value& node,
         loaded.presetProbabilities.fill(0.0f);
         for (int i = 0; i < weather::kPresetCount; ++i) {
             double v = 0.0;
-            if (!sceneJsonReadNumber(*presets, weather::kPresetNames[i], v)) {
+            if (!documentJsonReadNumber(*presets, weather::kPresetNames[i], v)) {
                 if (error) *error = std::string("weatherDistribution missing preset '") +
                                     weather::kPresetNames[i] + "'";
                 return false;
@@ -131,11 +131,11 @@ bool WeatherDistribution::fromJson(const geojson::Value& node,
         !readNum(node, "temperatureVariationC", loaded.temperatureVariationC, false, error))
         return false;
     auto readRange = [&](const char* key, float& lo, float& hi) -> bool {
-        const geojson::Value* range = sceneJsonMember(node, key);
+        const geojson::Value* range = documentJsonMember(node, key);
         if (!range) return true;
         if (!range->isArray() || range->array.size() != 2 ||
-            !sceneJsonIsFiniteNumber(range->array[0]) ||
-            !sceneJsonIsFiniteNumber(range->array[1])) {
+            !documentJsonIsFiniteNumber(range->array[0]) ||
+            !documentJsonIsFiniteNumber(range->array[1])) {
             if (error) *error = std::string("weatherDistribution.") + key +
                                 " must be a two-number array";
             return false;

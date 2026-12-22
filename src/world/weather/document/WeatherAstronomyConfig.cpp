@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value num(double v) {
@@ -53,18 +53,18 @@ bool WeatherAstronomyConfig::validate(std::string* error) const {
 
 geojson::Value WeatherAstronomyConfig::toJson() const {
     geojson::Value out; out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "latitudeDeg", num(latitudeDeg));
-    sceneJsonSetMember(out, "longitudeDeg", num(longitudeDeg));
-    sceneJsonSetMember(out, "elevationMeters", num(elevationMeters));
-    sceneJsonSetMember(out, "hemisphere", str(climateHemisphereName(hemisphere)));
-    sceneJsonSetMember(out, "atmosphericRefractionDeg", num(atmosphericRefractionDeg));
-    sceneJsonSetMember(out, "civilTwilightDeg", num(civilTwilightDeg));
-    sceneJsonSetMember(out, "nauticalTwilightDeg", num(nauticalTwilightDeg));
-    sceneJsonSetMember(out, "astronomicalTwilightDeg", num(astronomicalTwilightDeg));
+    documentJsonSetMember(out, "latitudeDeg", num(latitudeDeg));
+    documentJsonSetMember(out, "longitudeDeg", num(longitudeDeg));
+    documentJsonSetMember(out, "elevationMeters", num(elevationMeters));
+    documentJsonSetMember(out, "hemisphere", str(climateHemisphereName(hemisphere)));
+    documentJsonSetMember(out, "atmosphericRefractionDeg", num(atmosphericRefractionDeg));
+    documentJsonSetMember(out, "civilTwilightDeg", num(civilTwilightDeg));
+    documentJsonSetMember(out, "nauticalTwilightDeg", num(nauticalTwilightDeg));
+    documentJsonSetMember(out, "astronomicalTwilightDeg", num(astronomicalTwilightDeg));
     geojson::Value artistic; artistic.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(artistic, "enabled", boolean(artisticOverride));
-    sceneJsonSetMember(artistic, "daylightHours", num(artificialDaylightHours));
-    sceneJsonSetMember(out, "artisticOverride", artistic);
+    documentJsonSetMember(artistic, "enabled", boolean(artisticOverride));
+    documentJsonSetMember(artistic, "daylightHours", num(artificialDaylightHours));
+    documentJsonSetMember(out, "artisticOverride", artistic);
     return out;
 }
 
@@ -78,8 +78,8 @@ bool WeatherAstronomyConfig::fromJson(const geojson::Value& node,
     WeatherAstronomyConfig loaded;
     auto readNumber = [&](const char* key, double& dst) -> bool {
         double v = 0.0;
-        if (sceneJsonReadNumber(node, key, v)) { dst = v; return true; }
-        if (sceneJsonMember(node, key)) {
+        if (documentJsonReadNumber(node, key, v)) { dst = v; return true; }
+        if (documentJsonMember(node, key)) {
             if (error) *error = std::string("astronomy.") + key + " must be a number";
             return false;
         }
@@ -90,7 +90,7 @@ bool WeatherAstronomyConfig::fromJson(const geojson::Value& node,
         !readNumber("elevationMeters", loaded.elevationMeters))
         return false;
     std::string hemi;
-    if (sceneJsonReadString(node, "hemisphere", hemi)) {
+    if (documentJsonReadString(node, "hemisphere", hemi)) {
         if (!climateHemisphereFromName(hemi, loaded.hemisphere)) {
             if (error) *error = "astronomy.hemisphere invalid: " + hemi;
             return false;
@@ -98,8 +98,8 @@ bool WeatherAstronomyConfig::fromJson(const geojson::Value& node,
     }
     auto readFloat = [&](const char* key, float& dst) -> bool {
         double v = 0.0;
-        if (sceneJsonReadNumber(node, key, v)) { dst = static_cast<float>(v); return true; }
-        if (sceneJsonMember(node, key)) {
+        if (documentJsonReadNumber(node, key, v)) { dst = static_cast<float>(v); return true; }
+        if (documentJsonMember(node, key)) {
             if (error) *error = std::string("astronomy.") + key + " must be a number";
             return false;
         }
@@ -110,16 +110,16 @@ bool WeatherAstronomyConfig::fromJson(const geojson::Value& node,
         !readFloat("nauticalTwilightDeg", loaded.nauticalTwilightDeg) ||
         !readFloat("astronomicalTwilightDeg", loaded.astronomicalTwilightDeg))
         return false;
-    if (const geojson::Value* artistic = sceneJsonMember(node, "artisticOverride")) {
+    if (const geojson::Value* artistic = documentJsonMember(node, "artisticOverride")) {
         if (!artistic->isObject()) {
             if (error) *error = "astronomy.artisticOverride must be an object";
             return false;
         }
-        sceneJsonReadBool(*artistic, "enabled", loaded.artisticOverride);
+        documentJsonReadBool(*artistic, "enabled", loaded.artisticOverride);
         double hours = 12.0;
-        if (sceneJsonReadNumber(*artistic, "daylightHours", hours))
+        if (documentJsonReadNumber(*artistic, "daylightHours", hours))
             loaded.artificialDaylightHours = static_cast<float>(hours);
-        else if (sceneJsonMember(*artistic, "daylightHours")) {
+        else if (documentJsonMember(*artistic, "daylightHours")) {
             if (error) *error = "astronomy.artisticOverride.daylightHours must be a number";
             return false;
         }

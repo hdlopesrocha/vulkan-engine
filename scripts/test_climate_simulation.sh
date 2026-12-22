@@ -18,7 +18,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     $SETTINGS_DOC_SRCS \
     tests/climate_simulation_test.cpp \
     src/world/scenes/SceneEnvironment.cpp \
-    src/world/scenes/document/SceneJson.cpp \
+    src/core/io/DocumentJson.cpp \
     src/world/scenes/document/SceneDocumentCamera.cpp \
     src/world/scenes/document/SceneDocumentLight.cpp \
     src/world/scenes/document/SceneDocumentLayer.cpp \

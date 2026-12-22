@@ -83,7 +83,7 @@ The existing engine already owns a per-scene weather model and renderer stack:
 \item \code{SceneDocument} is a deterministic, validated, versioned JSON recipe
   with sorted library loading, unknown-field preservation, atomic saving,
   content hashing and portable asset export. Its JSON helpers in
-  \code{SceneJson} are reused for the weather document format.
+  \code{DocumentJson} are reused for the weather document format.
 \item \code{LocalScene} persists per-scene environments and lights in the
   binary \code{.scene} bundle (V1--V8); legacy bundles must stay readable.
 \end{itemize}
@@ -118,7 +118,7 @@ future versions are rejected with a diagnostic naming the maximum supported
 version. Unknown top-level fields are preserved in an \code{extraFields} object
 and emitted deterministically after known keys. All numeric fields are finite;
 JSON string, number, boolean and array accessors reuse the existing
-\code{SceneJson} helpers. Serialization uses fixed key ordering, two-space
+\code{DocumentJson} helpers. Serialization uses fixed key ordering, two-space
 indentation, shortest round-trip numbers and a trailing newline on file save.
 
 \subsection{Metadata and classification}

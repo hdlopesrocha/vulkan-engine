@@ -13,7 +13,7 @@
 
 #include "src/core/io/JsonWriter.hpp"
 #include "src/core/settings/document/SettingsDocumentKind.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 #include "src/world/weather/document/WeatherDocumentLibrary.hpp"
 #include "src/world/weather/document/WeatherDocument.hpp"
 
@@ -101,12 +101,12 @@ uint64_t fnvString(uint64_t h, const std::string& text) {
 }
 
 void writeObjectBlock(JsonWriter& w, const geojson::Value& value) {
-    sceneJsonWrite(w, value);
+    documentJsonWrite(w, value);
 }
 
 bool readObjectBlock(const geojson::Value& node, const char* key,
                      geojson::Value& dst, std::string* error) {
-    const geojson::Value* value = sceneJsonMember(node, key);
+    const geojson::Value* value = documentJsonMember(node, key);
     if (!value) return true;
     if (!value->isObject()) {
         if (error) *error = std::string(key) + " must be a JSON object";
@@ -131,40 +131,40 @@ SceneDocument::SceneDocument() {
 }
 
 const geojson::Value* SceneDocument::configMember(const char* key) const {
-    return sceneJsonMember(sceneConfiguration, key);
+    return documentJsonMember(sceneConfiguration, key);
 }
 
 bool SceneDocument::configNumber(const char* key, double& out) const {
-    return sceneJsonReadNumber(sceneConfiguration, key, out);
+    return documentJsonReadNumber(sceneConfiguration, key, out);
 }
 
 float SceneDocument::configFloat(const char* key, float fallback) const {
     double value = 0.0;
-    if (!sceneJsonReadNumber(sceneConfiguration, key, value)) return fallback;
+    if (!documentJsonReadNumber(sceneConfiguration, key, value)) return fallback;
     return static_cast<float>(value);
 }
 
 int SceneDocument::configInt(const char* key, int fallback) const {
     double value = 0.0;
-    if (!sceneJsonReadNumber(sceneConfiguration, key, value)) return fallback;
+    if (!documentJsonReadNumber(sceneConfiguration, key, value)) return fallback;
     return static_cast<int>(std::llround(value));
 }
 
 bool SceneDocument::configBool(const char* key, bool fallback) const {
     bool value = fallback;
-    if (!sceneJsonReadBool(sceneConfiguration, key, value)) return fallback;
+    if (!documentJsonReadBool(sceneConfiguration, key, value)) return fallback;
     return value;
 }
 
 std::string SceneDocument::configString(const char* key,
                                         const std::string& fallback) const {
     std::string value;
-    if (!sceneJsonReadString(sceneConfiguration, key, value)) return fallback;
+    if (!documentJsonReadString(sceneConfiguration, key, value)) return fallback;
     return value;
 }
 
 const geojson::Value* SceneDocument::configObject(const char* key) const {
-    const geojson::Value* value = sceneJsonMember(sceneConfiguration, key);
+    const geojson::Value* value = documentJsonMember(sceneConfiguration, key);
     return value && value->isObject() ? value : nullptr;
 }
 
@@ -391,9 +391,9 @@ std::string SceneDocument::serialize() const {
     w.key("initialEnvironment");
     writeObjectBlock(w, initialEnvironment);
     w.key("weatherProfile");
-    sceneJsonWrite(w, weatherProfile.toJson());
+    documentJsonWrite(w, weatherProfile.toJson());
     w.key("weatherSimulation");
-    sceneJsonWrite(w, weatherSimulation.toJson());
+    documentJsonWrite(w, weatherSimulation.toJson());
     w.key("proceduralSeeds");
     writeObjectBlock(w, proceduralSeeds);
     w.key("materials");
@@ -404,7 +404,7 @@ std::string SceneDocument::serialize() const {
     w.endArray();
     w.key("objects");
     w.beginArray();
-    for (const geojson::Value& object : objects) sceneJsonWrite(w, object);
+    for (const geojson::Value& object : objects) documentJsonWrite(w, object);
     w.endArray();
     w.key("assets");
     assets.writeJson(w);
@@ -418,7 +418,7 @@ std::string SceneDocument::serialize() const {
         for (const auto& [key, value] : extraFields.object) {
             if (knownTopLevelKey(key)) continue;
             w.key(key);
-            sceneJsonWrite(w, value);
+            documentJsonWrite(w, value);
         }
     }
     w.endObject();
@@ -436,7 +436,7 @@ bool SceneDocument::deserialize(const std::string& json, std::string* error) {
         if (error) *error = "scene root must be a JSON object";
         return false;
     }
-    const geojson::Value* format = sceneJsonMember(root, "format");
+    const geojson::Value* format = documentJsonMember(root, "format");
     if (!format || format->type != geojson::Value::Type::String) {
         if (error) *error = "scene format identifier is missing";
         return false;
@@ -448,8 +448,8 @@ bool SceneDocument::deserialize(const std::string& json, std::string* error) {
     }
     SceneDocument loaded;
     int sourceVersion = kFormatVersion;
-    if (const geojson::Value* version = sceneJsonMember(root, "version")) {
-        if (!sceneJsonIsFiniteNumber(*version) || version->number < 1.0) {
+    if (const geojson::Value* version = documentJsonMember(root, "version")) {
+        if (!documentJsonIsFiniteNumber(*version) || version->number < 1.0) {
             if (error) *error = "scene version is invalid";
             return false;
         }
@@ -465,44 +465,44 @@ bool SceneDocument::deserialize(const std::string& json, std::string* error) {
     }
     loaded.formatVersion = kFormatVersion;
 
-    if (const geojson::Value* metadata = sceneJsonMember(root, "metadata")) {
+    if (const geojson::Value* metadata = documentJsonMember(root, "metadata")) {
         if (metadata->isObject()) {
-            sceneJsonReadString(*metadata, "name", loaded.name);
-            sceneJsonReadString(*metadata, "description", loaded.description);
-            sceneJsonReadString(*metadata, "engineVersion", loaded.engineVersion);
-            sceneJsonReadString(*metadata, "createdUtc", loaded.createdUtc);
+            documentJsonReadString(*metadata, "name", loaded.name);
+            documentJsonReadString(*metadata, "description", loaded.description);
+            documentJsonReadString(*metadata, "engineVersion", loaded.engineVersion);
+            documentJsonReadString(*metadata, "createdUtc", loaded.createdUtc);
         }
     }
-    if (!sceneJsonReadString(root, "sceneType", loaded.sceneType) ||
+    if (!documentJsonReadString(root, "sceneType", loaded.sceneType) ||
         loaded.sceneType.empty()) {
         if (error) *error = "scene type is missing";
         return false;
     }
-    if (!sceneJsonReadString(root, "sceneName", loaded.sceneName) ||
+    if (!documentJsonReadString(root, "sceneName", loaded.sceneName) ||
         loaded.sceneName.empty()) {
         if (error) *error = "scene name is missing";
         return false;
     }
-    if (const geojson::Value* nameNode = sceneJsonMember(root, "name");
+    if (const geojson::Value* nameNode = documentJsonMember(root, "name");
         nameNode && nameNode->type == geojson::Value::Type::String) {
         loaded.name = nameNode->string;
     }
     double number = 0.0;
-    if (sceneJsonReadNumber(root, "worldSize", number)) {
+    if (documentJsonReadNumber(root, "worldSize", number)) {
         if (number <= 0.0) {
             if (error) *error = "scene worldSize must be positive";
             return false;
         }
         loaded.worldSize = static_cast<float>(number);
     }
-    if (sceneJsonReadNumber(root, "chunkSize", number)) {
+    if (documentJsonReadNumber(root, "chunkSize", number)) {
         if (number <= 0.0) {
             if (error) *error = "scene chunkSize must be positive";
             return false;
         }
         loaded.chunkSize = static_cast<float>(number);
     }
-    if (const geojson::Value* seedNode = sceneJsonMember(root, "seed")) {
+    if (const geojson::Value* seedNode = documentJsonMember(root, "seed")) {
         if (seedNode->type == geojson::Value::Type::String) {
             const std::string& text = seedNode->string;
             bool digitsOnly = !text.empty();
@@ -521,7 +521,7 @@ bool SceneDocument::deserialize(const std::string& json, std::string* error) {
                 return false;
             }
             loaded.seed = static_cast<uint64_t>(parsed);
-        } else if (sceneJsonIsFiniteNumber(*seedNode) &&
+        } else if (documentJsonIsFiniteNumber(*seedNode) &&
                    seedNode->number >= 0.0 &&
                    std::floor(seedNode->number) == seedNode->number &&
                    seedNode->number < 18446744073709551616.0) {
@@ -531,24 +531,24 @@ bool SceneDocument::deserialize(const std::string& json, std::string* error) {
             return false;
         }
     }
-    if (const geojson::Value* presentation = sceneJsonMember(root, "presentation")) {
+    if (const geojson::Value* presentation = documentJsonMember(root, "presentation")) {
         if (!presentation->isObject()) {
             if (error) *error = "scene presentation must be an object";
             return false;
         }
-        sceneJsonReadString(*presentation, "displayName", loaded.displayName);
-        sceneJsonReadString(*presentation, "category", loaded.category);
-        sceneJsonReadBool(*presentation, "testShapePicker", loaded.testShapePicker);
-        sceneJsonReadBool(*presentation, "musicReactive", loaded.musicReactive);
-        sceneJsonReadBool(*presentation, "editable", loaded.editable);
-        sceneJsonReadBool(*presentation, "globalForest", loaded.globalForest);
-        sceneJsonReadBool(*presentation, "sceneForest", loaded.sceneForest);
+        documentJsonReadString(*presentation, "displayName", loaded.displayName);
+        documentJsonReadString(*presentation, "category", loaded.category);
+        documentJsonReadBool(*presentation, "testShapePicker", loaded.testShapePicker);
+        documentJsonReadBool(*presentation, "musicReactive", loaded.musicReactive);
+        documentJsonReadBool(*presentation, "editable", loaded.editable);
+        documentJsonReadBool(*presentation, "globalForest", loaded.globalForest);
+        documentJsonReadBool(*presentation, "sceneForest", loaded.sceneForest);
     }
-    if (const geojson::Value* cameraNode = sceneJsonMember(root, "camera")) {
+    if (const geojson::Value* cameraNode = documentJsonMember(root, "camera")) {
         if (!SceneDocumentCamera::readJson(*cameraNode, loaded.camera, error))
             return false;
     }
-    if (const geojson::Value* lightsNode = sceneJsonMember(root, "lights")) {
+    if (const geojson::Value* lightsNode = documentJsonMember(root, "lights")) {
         if (!lightsNode->isArray()) {
             if (error) *error = "scene lights must be an array";
             return false;
@@ -573,18 +573,18 @@ bool SceneDocument::deserialize(const std::string& json, std::string* error) {
         return false;
     }
     if (const geojson::Value* weatherProfileNode =
-            sceneJsonMember(root, "weatherProfile")) {
+            documentJsonMember(root, "weatherProfile")) {
         if (!WeatherProfileReference::fromJson(*weatherProfileNode,
                                                loaded.weatherProfile, error))
             return false;
     }
     if (const geojson::Value* weatherSimulationNode =
-            sceneJsonMember(root, "weatherSimulation")) {
+            documentJsonMember(root, "weatherSimulation")) {
         if (!WeatherSimulationConfig::fromJson(*weatherSimulationNode,
                                                loaded.weatherSimulation, error))
             return false;
     }
-    if (const geojson::Value* layers = sceneJsonMember(root, "dynamicLayers")) {
+    if (const geojson::Value* layers = documentJsonMember(root, "dynamicLayers")) {
         if (!layers->isArray()) {
             if (error) *error = "scene dynamicLayers must be an array";
             return false;
@@ -595,7 +595,7 @@ bool SceneDocument::deserialize(const std::string& json, std::string* error) {
             loaded.dynamicLayers.push_back(std::move(layer));
         }
     }
-    if (const geojson::Value* objectsNode = sceneJsonMember(root, "objects")) {
+    if (const geojson::Value* objectsNode = documentJsonMember(root, "objects")) {
         if (!objectsNode->isArray()) {
             if (error) *error = "scene objects must be an array";
             return false;
@@ -608,11 +608,11 @@ bool SceneDocument::deserialize(const std::string& json, std::string* error) {
             loaded.objects.push_back(object);
         }
     }
-    if (const geojson::Value* assetsNode = sceneJsonMember(root, "assets")) {
+    if (const geojson::Value* assetsNode = documentJsonMember(root, "assets")) {
         if (!AnimationAssetManifest::readJson(*assetsNode, loaded.assets, error))
             return false;
     }
-    if (const geojson::Value* features = sceneJsonMember(root, "requiredFeatures")) {
+    if (const geojson::Value* features = documentJsonMember(root, "requiredFeatures")) {
         if (features->isArray()) {
             for (const geojson::Value& item : features->array) {
                 if (item.type == geojson::Value::Type::String) {
@@ -637,7 +637,7 @@ bool SceneDocument::deserialize(const std::string& json, std::string* error) {
     extras.type = geojson::Value::Type::Object;
     for (const auto& [key, value] : root.object) {
         if (knownTopLevelKey(key)) continue;
-        sceneJsonSetMember(extras, key, value);
+        documentJsonSetMember(extras, key, value);
     }
     loaded.extraFields = std::move(extras);
     loaded.normalize();

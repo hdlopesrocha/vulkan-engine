@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value num(double v) {
@@ -11,7 +11,7 @@ geojson::Value num(double v) {
 bool readFloat(const geojson::Value& node, const char* key, float& out,
                bool required, std::string* error) {
     double number = 0.0;
-    if (sceneJsonReadNumber(node, key, number)) {
+    if (documentJsonReadNumber(node, key, number)) {
         out = static_cast<float>(number);
         return true;
     }
@@ -68,20 +68,20 @@ bool MonthlyClimateSample::validate(std::string* error) const {
 
 geojson::Value MonthlyClimateSample::toJson() const {
     geojson::Value out; out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "month", num(month));
-    sceneJsonSetMember(out, "averageTemperatureC", num(averageTemperatureC));
-    sceneJsonSetMember(out, "minTemperatureC", num(minTemperatureC));
-    sceneJsonSetMember(out, "maxTemperatureC", num(maxTemperatureC));
-    sceneJsonSetMember(out, "precipitationMm", num(precipitationMm));
-    sceneJsonSetMember(out, "rainyDays", num(rainyDays));
-    sceneJsonSetMember(out, "relativeHumidity", num(relativeHumidity));
-    sceneJsonSetMember(out, "cloudCoverage", num(cloudCoverage));
-    sceneJsonSetMember(out, "windSpeedMps", num(windSpeedMps));
-    sceneJsonSetMember(out, "windDirectionDeg", num(windDirectionDeg));
-    sceneJsonSetMember(out, "stormProbability", num(stormProbability));
-    sceneJsonSetMember(out, "snowProbability", num(snowProbability));
-    sceneJsonSetMember(out, "frostProbability", num(frostProbability));
-    sceneJsonSetMember(out, "visibilityKm", num(visibilityKm));
+    documentJsonSetMember(out, "month", num(month));
+    documentJsonSetMember(out, "averageTemperatureC", num(averageTemperatureC));
+    documentJsonSetMember(out, "minTemperatureC", num(minTemperatureC));
+    documentJsonSetMember(out, "maxTemperatureC", num(maxTemperatureC));
+    documentJsonSetMember(out, "precipitationMm", num(precipitationMm));
+    documentJsonSetMember(out, "rainyDays", num(rainyDays));
+    documentJsonSetMember(out, "relativeHumidity", num(relativeHumidity));
+    documentJsonSetMember(out, "cloudCoverage", num(cloudCoverage));
+    documentJsonSetMember(out, "windSpeedMps", num(windSpeedMps));
+    documentJsonSetMember(out, "windDirectionDeg", num(windDirectionDeg));
+    documentJsonSetMember(out, "stormProbability", num(stormProbability));
+    documentJsonSetMember(out, "snowProbability", num(snowProbability));
+    documentJsonSetMember(out, "frostProbability", num(frostProbability));
+    documentJsonSetMember(out, "visibilityKm", num(visibilityKm));
     return out;
 }
 
@@ -94,7 +94,7 @@ bool MonthlyClimateSample::fromJson(const geojson::Value& node,
     }
     MonthlyClimateSample loaded;
     double monthValue = 1.0;
-    if (!sceneJsonReadNumber(node, "month", monthValue) ||
+    if (!documentJsonReadNumber(node, "month", monthValue) ||
         std::floor(monthValue) != monthValue) {
         if (error) *error = "monthly climate sample month is missing or invalid";
         return false;
@@ -114,9 +114,9 @@ bool MonthlyClimateSample::fromJson(const geojson::Value& node,
         !readFloat(node, "frostProbability", loaded.frostProbability, true, error) ||
         !readFloat(node, "visibilityKm", loaded.visibilityKm, true, error))
         return false;
-    if (!sceneJsonMember(node, "minTemperatureC"))
+    if (!documentJsonMember(node, "minTemperatureC"))
         loaded.minTemperatureC = loaded.averageTemperatureC;
-    if (!sceneJsonMember(node, "maxTemperatureC"))
+    if (!documentJsonMember(node, "maxTemperatureC"))
         loaded.maxTemperatureC = loaded.averageTemperatureC;
     std::string validationError;
     if (!loaded.validate(&validationError)) {

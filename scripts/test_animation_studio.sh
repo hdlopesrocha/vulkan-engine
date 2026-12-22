@@ -83,14 +83,14 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
 "$OUT_DIR/animation_clock_test" | tee logs/animation-studio/animation_clock_test.log
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
-    $SETTINGS_DOC_SRCS src/world/scenes/document/SceneJson.cpp \
+    $SETTINGS_DOC_SRCS src/core/io/DocumentJson.cpp \
     tests/animation_project_test.cpp \
     "${CORE_SRCS[@]}" \
     -o "$OUT_DIR/animation_project_test"
 "$OUT_DIR/animation_project_test" | tee logs/animation-command-lab/animation_project_test.log
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. -Ithird_party \
-    $SETTINGS_DOC_SRCS src/world/scenes/document/SceneJson.cpp \
+    $SETTINGS_DOC_SRCS src/core/io/DocumentJson.cpp \
     tests/animation_command_test.cpp \
     "${CORE_SRCS[@]}" "${COMMAND_SRCS[@]}" \
     -o "$OUT_DIR/animation_command_test"
@@ -120,7 +120,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/weather/document/WeatherSimulationConfig.cpp \
     src/world/weather/document/WeatherSimulationProfile.cpp \
     src/world/weather/document/WeatherStateJson.cpp \
-    src/world/scenes/document/SceneJson.cpp \
+    src/core/io/DocumentJson.cpp \
     src/world/weather/WeatherState.cpp \
     src/world/weather/WeatherPreset.cpp \
     src/world/weather/WeatherSeason.cpp \

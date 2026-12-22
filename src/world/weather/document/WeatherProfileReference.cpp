@@ -4,7 +4,7 @@
 
 #include "src/core/settings/document/SettingsDocument.hpp"
 #include "src/core/settings/document/SettingsDocumentKind.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value jstr(const std::string& s) {
@@ -53,10 +53,10 @@ bool WeatherProfileReference::validate(std::string* error) const {
 
 geojson::Value WeatherProfileReference::toJson() const {
     geojson::Value out; out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "path", jstr(path));
-    sceneJsonSetMember(out, "profileId", jstr(profileId));
-    sceneJsonSetMember(out, "enabled", jbool(enabled));
-    sceneJsonSetMember(out, "autoAdvance", jbool(autoAdvance));
+    documentJsonSetMember(out, "path", jstr(path));
+    documentJsonSetMember(out, "profileId", jstr(profileId));
+    documentJsonSetMember(out, "enabled", jbool(enabled));
+    documentJsonSetMember(out, "autoAdvance", jbool(autoAdvance));
     return out;
 }
 
@@ -68,11 +68,11 @@ bool WeatherProfileReference::fromJson(const geojson::Value& node,
         return false;
     }
     WeatherProfileReference loaded = mediterraneanDefault();
-    sceneJsonReadString(node, "path", loaded.path);
-    sceneJsonReadString(node, "profileId", loaded.profileId);
-    bool hasProfileId = sceneJsonMember(node, "profileId") != nullptr;
-    sceneJsonReadBool(node, "enabled", loaded.enabled);
-    sceneJsonReadBool(node, "autoAdvance", loaded.autoAdvance);
+    documentJsonReadString(node, "path", loaded.path);
+    documentJsonReadString(node, "profileId", loaded.profileId);
+    bool hasProfileId = documentJsonMember(node, "profileId") != nullptr;
+    documentJsonReadBool(node, "enabled", loaded.enabled);
+    documentJsonReadBool(node, "autoAdvance", loaded.autoAdvance);
     if (!hasProfileId && !loaded.path.empty()) {
         try {
             loaded.profileId =

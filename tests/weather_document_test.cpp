@@ -14,7 +14,7 @@
 #include "src/core/io/GeoJsonValue.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 #include "src/world/weather/document/WeatherDocument.hpp"
 #include "src/world/weather/document/WeatherDocumentLibrary.hpp"
 #include "src/world/weather/document/WeatherStateJson.hpp"
@@ -148,7 +148,7 @@ void testLibrary() {
         for (const auto& [name, palette] : document.seasonalPalettes) {
             const weather::State* restored = roundtrip.findPalette(name);
             check(restored != nullptr &&
-                      sceneJsonEqual(weatherStateToJson(*restored), weatherStateToJson(palette)),
+                      documentJsonEqual(weatherStateToJson(*restored), weatherStateToJson(palette)),
                   "palette values round-trip: " + id + "/" + name);
         }
     }
@@ -254,7 +254,7 @@ void setNumber(geojson::Value& object, const char* key, double value) {
     geojson::Value v;
     v.type = geojson::Value::Type::Number;
     v.number = value;
-    sceneJsonSetMember(object, key, v);
+    documentJsonSetMember(object, key, v);
 }
 
 void testValidationAndPersistence() {
@@ -274,7 +274,7 @@ void testValidationAndPersistence() {
                        const std::string& expectFragment = {}) {
         WeatherDocument document;
         std::string errorText;
-        const bool ok = document.deserialize(sceneJsonString(mutated), &errorText);
+        const bool ok = document.deserialize(documentJsonString(mutated), &errorText);
         check(!ok, what);
         if (!ok && !expectFragment.empty())
             check(errorText.find(expectFragment) != std::string::npos,
@@ -291,7 +291,7 @@ void testValidationAndPersistence() {
         geojson::Value format;
         format.type = geojson::Value::Type::String;
         format.string = "other-weather";
-        sceneJsonSetMember(badFormat, "format", format);
+        documentJsonSetMember(badFormat, "format", format);
         rejects(badFormat, "unknown weather format rejected");
     }
     {
@@ -308,20 +308,20 @@ void testValidationAndPersistence() {
     }
     {
         geojson::Value badMeta = root;
-        geojson::Value* meta = sceneJsonMutableMember(badMeta, "metadata");
+        geojson::Value* meta = documentJsonMutableMember(badMeta, "metadata");
         if (meta) {
             geojson::Value id;
             id.type = geojson::Value::Type::String;
             id.string = "";
-            sceneJsonSetMember(*meta, "id", id);
+            documentJsonSetMember(*meta, "id", id);
         }
         rejects(badMeta, "empty profile id rejected", "id");
     }
     {
         geojson::Value badMonthly = root;
-        geojson::Value* climate = sceneJsonMutableMember(badMonthly, "climate");
+        geojson::Value* climate = documentJsonMutableMember(badMonthly, "climate");
         if (climate) {
-            geojson::Value* monthly = sceneJsonMutableMember(*climate, "monthly");
+            geojson::Value* monthly = documentJsonMutableMember(*climate, "monthly");
             if (monthly && monthly->isArray() && !monthly->array.empty())
                 monthly->array.pop_back();
         }
@@ -329,9 +329,9 @@ void testValidationAndPersistence() {
     }
     {
         geojson::Value badTemp = root;
-        geojson::Value* climate = sceneJsonMutableMember(badTemp, "climate");
+        geojson::Value* climate = documentJsonMutableMember(badTemp, "climate");
         if (climate) {
-            geojson::Value* monthly = sceneJsonMutableMember(*climate, "monthly");
+            geojson::Value* monthly = documentJsonMutableMember(*climate, "monthly");
             if (monthly && monthly->isArray() && !monthly->array.empty()) {
                 setNumber(monthly->array[0], "minTemperatureC", 99.0);
             }
@@ -341,9 +341,9 @@ void testValidationAndPersistence() {
     }
     {
         geojson::Value badHumidity = root;
-        geojson::Value* climate = sceneJsonMutableMember(badHumidity, "climate");
+        geojson::Value* climate = documentJsonMutableMember(badHumidity, "climate");
         if (climate) {
-            geojson::Value* monthly = sceneJsonMutableMember(*climate, "monthly");
+            geojson::Value* monthly = documentJsonMutableMember(*climate, "monthly");
             if (monthly && monthly->isArray() && !monthly->array.empty())
                 setNumber(monthly->array[0], "relativeHumidity", 1.5);
         }
@@ -351,9 +351,9 @@ void testValidationAndPersistence() {
     }
     {
         geojson::Value badPrecip = root;
-        geojson::Value* climate = sceneJsonMutableMember(badPrecip, "climate");
+        geojson::Value* climate = documentJsonMutableMember(badPrecip, "climate");
         if (climate) {
-            geojson::Value* monthly = sceneJsonMutableMember(*climate, "monthly");
+            geojson::Value* monthly = documentJsonMutableMember(*climate, "monthly");
             if (monthly && monthly->isArray() && !monthly->array.empty())
                 setNumber(monthly->array[0], "precipitationMm", -4.0);
         }
@@ -361,27 +361,27 @@ void testValidationAndPersistence() {
     }
     {
         geojson::Value badDaily = root;
-        geojson::Value* daily = sceneJsonMutableMember(badDaily, "dailyCycle");
+        geojson::Value* daily = documentJsonMutableMember(badDaily, "dailyCycle");
         if (daily && daily->isArray() && daily->array.size() > 2)
             setNumber(daily->array[2], "hour", 1.0);
         rejects(badDaily, "unordered daily cycle rejected", "ordered");
     }
     {
         geojson::Value badDist = root;
-        geojson::Value* dist = sceneJsonMutableMember(badDist, "weatherDistribution");
+        geojson::Value* dist = documentJsonMutableMember(badDist, "weatherDistribution");
         if (dist) {
-            geojson::Value* presets = sceneJsonMutableMember(*dist, "presets");
+            geojson::Value* presets = documentJsonMutableMember(*dist, "presets");
             if (presets) setNumber(*presets, "Clear", -1.0);
         }
         rejects(badDist, "negative preset probability rejected", "probability");
     }
     {
         geojson::Value badPhases = root;
-        geojson::Value* calendar = sceneJsonMutableMember(badPhases, "calendar");
+        geojson::Value* calendar = documentJsonMutableMember(badPhases, "calendar");
         if (calendar) {
-            geojson::Value* phases = sceneJsonMutableMember(*calendar, "seasonalPhases");
+            geojson::Value* phases = documentJsonMutableMember(*calendar, "seasonalPhases");
             if (phases && phases->isArray() && !phases->array.empty()) {
-                geojson::Value* phase = sceneJsonMutableMember(phases->array[0], "palette");
+                geojson::Value* phase = documentJsonMutableMember(phases->array[0], "palette");
                 geojson::Value missing;
                 missing.type = geojson::Value::Type::String;
                 missing.string = "Missing Palette";
@@ -392,7 +392,7 @@ void testValidationAndPersistence() {
     }
     {
         geojson::Value badAurora = root;
-        geojson::Value* aurora = sceneJsonMutableMember(badAurora, "aurora");
+        geojson::Value* aurora = documentJsonMutableMember(badAurora, "aurora");
         if (aurora) {
             setNumber(*aurora, "propensity", 2.0);
         }
@@ -400,10 +400,10 @@ void testValidationAndPersistence() {
     }
     {
         geojson::Value badAstronomy = root;
-        geojson::Value* astronomy = sceneJsonMutableMember(badAstronomy, "astronomy");
+        geojson::Value* astronomy = documentJsonMutableMember(badAstronomy, "astronomy");
         if (astronomy) {
             geojson::Value* artistic =
-                sceneJsonMutableMember(*astronomy, "artisticOverride");
+                documentJsonMutableMember(*astronomy, "artisticOverride");
             if (artistic) setNumber(*artistic, "daylightHours", 30.0);
         }
         rejects(badAstronomy, "invalid artistic daylight override rejected",
@@ -411,7 +411,7 @@ void testValidationAndPersistence() {
     }
     {
         geojson::Value badSimulation = root;
-        geojson::Value* simulation = sceneJsonMutableMember(badSimulation, "simulation");
+        geojson::Value* simulation = documentJsonMutableMember(badSimulation, "simulation");
         if (simulation) setNumber(*simulation, "fixedStepSeconds", 0.0);
         rejects(badSimulation, "invalid profile simulation rejected", "fixedStepSeconds");
     }
@@ -422,11 +422,11 @@ void testValidationAndPersistence() {
         geojson::Value note;
         note.type = geojson::Value::Type::String;
         note.string = "keep-this-extension";
-        sceneJsonSetMember(extra, "note", note);
-        sceneJsonSetMember(unknown, "vendorWeatherExtension", extra);
+        documentJsonSetMember(extra, "note", note);
+        documentJsonSetMember(unknown, "vendorWeatherExtension", extra);
         WeatherDocument document;
         std::string docError;
-        check(document.deserialize(sceneJsonString(unknown), &docError),
+        check(document.deserialize(documentJsonString(unknown), &docError),
               "unknown top-level weather field accepted: " + docError);
         check(document.serialize().find("keep-this-extension") != std::string::npos,
               "unknown weather field preserved on export");
@@ -560,9 +560,9 @@ void testSceneWeatherIntegration() {
     geojson::Value a = parsed(custom.serialize());
     geojson::Value b = parsed(beforeWeatherChange.serialize());
     auto sameField = [&](const char* key) {
-        const geojson::Value* va = sceneJsonMember(a, key);
-        const geojson::Value* vb = sceneJsonMember(b, key);
-        return va && vb && sceneJsonEqual(*va, *vb);
+        const geojson::Value* va = documentJsonMember(a, key);
+        const geojson::Value* vb = documentJsonMember(b, key);
+        return va && vb && documentJsonEqual(*va, *vb);
     };
     check(sameField("sceneConfiguration") && sameField("sceneType") &&
               sameField("camera") && sameField("lights") &&

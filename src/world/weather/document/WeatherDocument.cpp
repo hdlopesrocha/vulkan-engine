@@ -8,7 +8,7 @@
 #include <sstream>
 
 #include "src/core/io/JsonWriter.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 #include "src/world/weather/document/WeatherStateJson.hpp"
 #include "src/world/weather/document/WeatherSimulationConfig.hpp"
 #include "src/world/weather/WeatherSeason.hpp"
@@ -160,13 +160,13 @@ std::string WeatherDocument::serialize() const {
     w.beginObject();
     w.key("format"); w.string(kFormatIdentifier);
     w.key("version"); w.integer(formatVersion);
-    w.key("metadata"); sceneJsonWrite(w, metadata.toJson());
+    w.key("metadata"); documentJsonWrite(w, metadata.toJson());
     w.key("climate");
     w.beginObject();
     w.key("monthly");
     w.beginArray();
     for (const MonthlyClimateSample& sample : monthly)
-        sceneJsonWrite(w, sample.toJson());
+        documentJsonWrite(w, sample.toJson());
     w.endArray();
     w.endObject();
     w.key("calendar");
@@ -178,33 +178,33 @@ std::string WeatherDocument::serialize() const {
     w.key("seasonalPhases");
     w.beginArray();
     for (const WeatherSeasonalPhase& phase : seasonalPhases)
-        sceneJsonWrite(w, phase.toJson());
+        documentJsonWrite(w, phase.toJson());
     w.endArray();
     w.endObject();
     w.key("seasonalPalettes");
     w.beginObject();
     for (const auto& [name, palette] : seasonalPalettes) {
-        w.key(name); sceneJsonWrite(w, weatherStateToJson(palette));
+        w.key(name); documentJsonWrite(w, weatherStateToJson(palette));
     }
     w.endObject();
-    w.key("weatherDistribution"); sceneJsonWrite(w, weatherDistribution.toJson());
+    w.key("weatherDistribution"); documentJsonWrite(w, weatherDistribution.toJson());
     w.key("weatherEvents");
     w.beginArray();
     for (const WeatherEventDefinition& event : weatherEvents)
-        sceneJsonWrite(w, event.toJson());
+        documentJsonWrite(w, event.toJson());
     w.endArray();
     w.key("dailyCycle");
     w.beginArray();
     for (const DailyCycleSample& sample : dailyCycle)
-        sceneJsonWrite(w, sample.toJson());
+        documentJsonWrite(w, sample.toJson());
     w.endArray();
-    w.key("astronomy"); sceneJsonWrite(w, astronomy.toJson());
-    w.key("aurora"); sceneJsonWrite(w, aurora.toJson());
-    w.key("simulation"); sceneJsonWrite(w, simulation.toJson());
+    w.key("astronomy"); documentJsonWrite(w, astronomy.toJson());
+    w.key("aurora"); documentJsonWrite(w, aurora.toJson());
+    w.key("simulation"); documentJsonWrite(w, simulation.toJson());
     if (extraFields.isObject()) {
         for (const auto& [key, value] : extraFields.object) {
             if (knownTopLevelKey(key)) continue;
-            w.key(key); sceneJsonWrite(w, value);
+            w.key(key); documentJsonWrite(w, value);
         }
     }
     w.endObject();
@@ -223,15 +223,15 @@ bool WeatherDocument::deserialize(const std::string& json, std::string* error) {
         return false;
     }
     std::string format;
-    if (!sceneJsonReadString(root, "format", format) ||
+    if (!documentJsonReadString(root, "format", format) ||
         format != kFormatIdentifier) {
         if (error) *error = "unrecognized weather format: " +
                             (format.empty() ? std::string("<missing>") : format);
         return false;
     }
     int sourceVersion = kFormatVersion;
-    if (const geojson::Value* version = sceneJsonMember(root, "version")) {
-        if (!sceneJsonIsFiniteNumber(*version) || version->number < 1.0 ||
+    if (const geojson::Value* version = documentJsonMember(root, "version")) {
+        if (!documentJsonIsFiniteNumber(*version) || version->number < 1.0 ||
             std::floor(version->number) != version->number) {
             if (error) *error = "weather version is invalid";
             return false;
@@ -251,19 +251,19 @@ bool WeatherDocument::deserialize(const std::string& json, std::string* error) {
     loaded.seasonalPalettes.clear();
     loaded.weatherEvents.clear();
     loaded.dailyCycle.clear();
-    if (const geojson::Value* meta = sceneJsonMember(root, "metadata")) {
+    if (const geojson::Value* meta = documentJsonMember(root, "metadata")) {
         if (!WeatherDocumentMetadata::fromJson(*meta, loaded.metadata, error))
             return false;
     } else {
         if (error) *error = "weather metadata is missing";
         return false;
     }
-    if (const geojson::Value* climate = sceneJsonMember(root, "climate")) {
+    if (const geojson::Value* climate = documentJsonMember(root, "climate")) {
         if (!climate->isObject()) {
             if (error) *error = "weather climate must be a JSON object";
             return false;
         }
-        const geojson::Value* monthlyNode = sceneJsonMember(*climate, "monthly");
+        const geojson::Value* monthlyNode = documentJsonMember(*climate, "monthly");
         if (!monthlyNode || !monthlyNode->isArray() ||
             monthlyNode->array.size() != 12) {
             if (error) *error = "climate.monthly must contain exactly 12 samples";
@@ -278,15 +278,15 @@ bool WeatherDocument::deserialize(const std::string& json, std::string* error) {
         if (error) *error = "weather climate is missing";
         return false;
     }
-    if (const geojson::Value* calendar = sceneJsonMember(root, "calendar")) {
+    if (const geojson::Value* calendar = documentJsonMember(root, "calendar")) {
         if (!calendar->isObject()) {
             if (error) *error = "weather calendar must be a JSON object";
             return false;
         }
         auto readInt = [&](const char* key, int& dst) -> bool {
-            const geojson::Value* v = sceneJsonMember(*calendar, key);
+            const geojson::Value* v = documentJsonMember(*calendar, key);
             if (!v) return true;
-            if (!sceneJsonIsFiniteNumber(*v) || std::floor(v->number) != v->number) {
+            if (!documentJsonIsFiniteNumber(*v) || std::floor(v->number) != v->number) {
                 if (error) *error = std::string("calendar.") + key +
                                     " must be an integer";
                 return false;
@@ -299,13 +299,13 @@ bool WeatherDocument::deserialize(const std::string& json, std::string* error) {
             !readInt("defaultDay", loaded.defaultDay))
             return false;
         double hour = loaded.defaultHour;
-        if (sceneJsonReadNumber(*calendar, "defaultHour", hour))
+        if (documentJsonReadNumber(*calendar, "defaultHour", hour))
             loaded.defaultHour = hour;
-        else if (sceneJsonMember(*calendar, "defaultHour")) {
+        else if (documentJsonMember(*calendar, "defaultHour")) {
             if (error) *error = "calendar.defaultHour must be a number";
             return false;
         }
-        const geojson::Value* phases = sceneJsonMember(*calendar, "seasonalPhases");
+        const geojson::Value* phases = documentJsonMember(*calendar, "seasonalPhases");
         if (!phases || !phases->isArray() || phases->array.empty()) {
             if (error) *error = "calendar.seasonalPhases must be a non-empty array";
             return false;
@@ -320,7 +320,7 @@ bool WeatherDocument::deserialize(const std::string& json, std::string* error) {
         if (error) *error = "weather calendar is missing";
         return false;
     }
-    if (const geojson::Value* palettes = sceneJsonMember(root, "seasonalPalettes")) {
+    if (const geojson::Value* palettes = documentJsonMember(root, "seasonalPalettes")) {
         if (!palettes->isObject()) {
             if (error) *error = "seasonalPalettes must be a JSON object";
             return false;
@@ -338,14 +338,14 @@ bool WeatherDocument::deserialize(const std::string& json, std::string* error) {
         if (error) *error = "seasonalPalettes is missing";
         return false;
     }
-    if (const geojson::Value* dist = sceneJsonMember(root, "weatherDistribution")) {
+    if (const geojson::Value* dist = documentJsonMember(root, "weatherDistribution")) {
         if (!WeatherDistribution::fromJson(*dist, loaded.weatherDistribution, error))
             return false;
     } else {
         if (error) *error = "weatherDistribution is missing";
         return false;
     }
-    if (const geojson::Value* events = sceneJsonMember(root, "weatherEvents")) {
+    if (const geojson::Value* events = documentJsonMember(root, "weatherEvents")) {
         if (!events->isArray()) {
             if (error) *error = "weatherEvents must be an array";
             return false;
@@ -357,7 +357,7 @@ bool WeatherDocument::deserialize(const std::string& json, std::string* error) {
             loaded.weatherEvents.push_back(std::move(event));
         }
     }
-    if (const geojson::Value* daily = sceneJsonMember(root, "dailyCycle")) {
+    if (const geojson::Value* daily = documentJsonMember(root, "dailyCycle")) {
         if (!daily->isArray() || daily->array.size() < 2) {
             if (error) *error = "dailyCycle must be an array of ordered samples";
             return false;
@@ -372,7 +372,7 @@ bool WeatherDocument::deserialize(const std::string& json, std::string* error) {
         if (error) *error = "dailyCycle is missing";
         return false;
     }
-    if (const geojson::Value* astro = sceneJsonMember(root, "astronomy")) {
+    if (const geojson::Value* astro = documentJsonMember(root, "astronomy")) {
         if (!WeatherAstronomyConfig::fromJson(*astro, loaded.astronomy, error))
             return false;
     } else {
@@ -386,14 +386,14 @@ bool WeatherDocument::deserialize(const std::string& json, std::string* error) {
         loaded.metadata.longitudeDeg = loaded.astronomy.longitudeDeg;
     if (!loaded.metadata.elevationMeters)
         loaded.metadata.elevationMeters = loaded.astronomy.elevationMeters;
-    if (const geojson::Value* auroraNode = sceneJsonMember(root, "aurora")) {
+    if (const geojson::Value* auroraNode = documentJsonMember(root, "aurora")) {
         if (!WeatherAuroraConfig::fromJson(*auroraNode, loaded.aurora, error))
             return false;
     } else {
         if (error) *error = "aurora is missing";
         return false;
     }
-    if (const geojson::Value* sim = sceneJsonMember(root, "simulation")) {
+    if (const geojson::Value* sim = documentJsonMember(root, "simulation")) {
         if (!WeatherSimulationProfile::fromJson(*sim, loaded.simulation, error))
             return false;
     } else {
@@ -404,7 +404,7 @@ bool WeatherDocument::deserialize(const std::string& json, std::string* error) {
     extras.type = geojson::Value::Type::Object;
     for (const auto& [key, value] : root.object) {
         if (knownTopLevelKey(key)) continue;
-        sceneJsonSetMember(extras, key, value);
+        documentJsonSetMember(extras, key, value);
     }
     loaded.extraFields = std::move(extras);
     std::string validationError;

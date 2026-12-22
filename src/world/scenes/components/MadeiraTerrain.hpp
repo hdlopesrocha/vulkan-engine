@@ -36,7 +36,7 @@
 #include "src/world/scenes/InlandWaterStamp.hpp"
 #include "src/world/scenes/SceneContentBuilder.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 // Madeira archipelago scene: Madeira, the Desertas and Porto Santo.
 //
@@ -129,21 +129,21 @@ public:
         mapRootSize_ = 0.0f; utmZone_ = 0;
         float oceanHalfExtent = 0.0f, oceanTileSize = 0.0f;
         float oceanDepth = 0.0f, oceanRootSize = 0.0f;
-        sceneJsonReadNumber(cfg, "centerEasting", centerEasting_);
-        sceneJsonReadNumber(cfg, "centerNorthing", centerNorthing_);
-        if (sceneJsonReadNumber(cfg, "extentX", number)) extentX_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "extentZ", number)) extentZ_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "pixelSize", number)) pixelSize_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "minElevation", number)) minElevation_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "maxElevation", number)) maxElevation_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "minY", number)) minY_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "maxY", number)) maxY_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "mapRootSize", number)) mapRootSize_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "utmZone", number)) utmZone_ = static_cast<int>(std::llround(number));
-        if (sceneJsonReadNumber(cfg, "oceanHalfExtent", number)) oceanHalfExtent = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "oceanTileSize", number)) oceanTileSize = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "oceanDepth", number)) oceanDepth = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "oceanRootSize", number)) oceanRootSize = static_cast<float>(number);
+        documentJsonReadNumber(cfg, "centerEasting", centerEasting_);
+        documentJsonReadNumber(cfg, "centerNorthing", centerNorthing_);
+        if (documentJsonReadNumber(cfg, "extentX", number)) extentX_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "extentZ", number)) extentZ_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "pixelSize", number)) pixelSize_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "minElevation", number)) minElevation_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "maxElevation", number)) maxElevation_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "minY", number)) minY_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "maxY", number)) maxY_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "mapRootSize", number)) mapRootSize_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "utmZone", number)) utmZone_ = static_cast<int>(std::llround(number));
+        if (documentJsonReadNumber(cfg, "oceanHalfExtent", number)) oceanHalfExtent = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "oceanTileSize", number)) oceanTileSize = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "oceanDepth", number)) oceanDepth = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "oceanRootSize", number)) oceanRootSize = static_cast<float>(number);
         if (extentX_ <= 0.0f || extentZ_ <= 0.0f || pixelSize_ <= 0.0f ||
             mapRootSize_ <= 0.0f || targetSrs_.empty() || forestDataPath.empty() ||
             waterDataPath.empty() || heightmapDirectory_.empty() ||
@@ -156,9 +156,9 @@ public:
         if (const geojson::Value* forest = document->configMember("forest");
             forest && forest->isObject()) {
             bool enabled = true;
-            if (sceneJsonReadBool(*forest, "enabled", enabled))
+            if (documentJsonReadBool(*forest, "enabled", enabled))
                 forestEnabled_ = enabled;
-            if (sceneJsonReadNumber(*forest, "treesPerFamily", number)) {
+            if (documentJsonReadNumber(*forest, "treesPerFamily", number)) {
                 authoredTreesPerFamily_ = std::max(
                     0, static_cast<int>(std::llround(number)));
             }

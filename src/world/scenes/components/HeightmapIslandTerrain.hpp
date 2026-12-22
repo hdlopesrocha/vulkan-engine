@@ -15,7 +15,7 @@
 #include "src/world/scenes/SceneContentBuilder.hpp"
 #include "src/world/scenes/TestObjectCatalog.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 // Additional content used by the full procedural loader's terrain/water/fire/
 // road sections (the shared catalogue lives in TestObjectCatalog.hpp).
@@ -138,26 +138,26 @@ public:
             if (const geojson::Value* terrain = document->configMember("terrain");
                 terrain && terrain->isObject()) {
                 double number = 0.0;
-                if (sceneJsonReadNumber(*terrain, "tileSize", number))
+                if (documentJsonReadNumber(*terrain, "tileSize", number))
                     tileSize = std::max(1, static_cast<int>(std::llround(number)));
-                if (sceneJsonReadNumber(*terrain, "height", number))
+                if (documentJsonReadNumber(*terrain, "height", number))
                     height = std::max(1, static_cast<int>(std::llround(number)));
-                if (sceneJsonReadNumber(*terrain, "frequency", number) && number > 0.0)
+                if (documentJsonReadNumber(*terrain, "frequency", number) && number > 0.0)
                     noiseFrequency = static_cast<float>(number);
                 else
                     noiseFrequency = 1.0f / (256.0f * static_cast<float>(tileSize));
-                if (sceneJsonReadNumber(*terrain, "offset", number))
+                if (documentJsonReadNumber(*terrain, "offset", number))
                     noiseOffset = static_cast<float>(number);
-                sceneJsonReadVec3(sceneJsonMember(*terrain, "mapCenter"), mapCenter);
+                documentJsonReadVec3(documentJsonMember(*terrain, "mapCenter"), mapCenter);
             }
             double number = 0.0;
-            if (sceneJsonReadNumber(document->sceneConfiguration, "waterLevel", number))
+            if (documentJsonReadNumber(document->sceneConfiguration, "waterLevel", number))
                 waterLevel = static_cast<float>(number);
             if (const geojson::Value* infinite =
                     document->configMember("infiniteTerrain");
                 infinite && infinite->isObject()) {
                 bool enabled = infiniteTerrainEnabled;
-                if (sceneJsonReadBool(*infinite, "enabled", enabled))
+                if (documentJsonReadBool(*infinite, "enabled", enabled))
                     infiniteTerrainEnabled = enabled;
             }
         }
@@ -170,7 +170,7 @@ public:
             if (const geojson::Value* terrain = document->configMember("terrain");
                 terrain && terrain->isObject()) {
                 double number = 0.0;
-                if (sceneJsonReadNumber(*terrain, "mapRadius", number) && number > 0.0)
+                if (documentJsonReadNumber(*terrain, "mapRadius", number) && number > 0.0)
                     mapRadius = static_cast<float>(number);
             }
         }
@@ -209,9 +209,9 @@ public:
             if (const geojson::Value* catalogue =
                     document->configMember("testCatalogue");
                 catalogue && catalogue->isObject()) {
-                sceneJsonReadVec3(sceneJsonMember(*catalogue, "origin"),
+                documentJsonReadVec3(documentJsonMember(*catalogue, "origin"),
                                   minTestObject);
-                sceneJsonReadVec3(sceneJsonMember(*catalogue, "objectSize"),
+                documentJsonReadVec3(documentJsonMember(*catalogue, "objectSize"),
                                   lenTestObject);
             }
         }
@@ -337,12 +337,12 @@ public:
         if (const SceneDocument* document = sceneDocument()) {
             if (const geojson::Value* fire = document->configMember("fire");
                 fire && fire->isObject()) {
-                sceneJsonReadVec3(sceneJsonMember(*fire, "position"),
+                documentJsonReadVec3(documentJsonMember(*fire, "position"),
                                   fireSpotPosition);
                 double value = 0.0;
-                if (sceneJsonReadNumber(*fire, "radius", value) && value > 0.0)
+                if (documentJsonReadNumber(*fire, "radius", value) && value > 0.0)
                     fireRadius = static_cast<float>(value);
-                if (sceneJsonReadNumber(*fire, "spotRadius", value) && value > 0.0)
+                if (documentJsonReadNumber(*fire, "spotRadius", value) && value > 0.0)
                     fireSpotRadius = static_cast<float>(value);
             }
         }

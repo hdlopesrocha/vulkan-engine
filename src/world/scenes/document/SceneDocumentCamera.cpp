@@ -5,7 +5,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include "src/core/io/JsonWriter.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 
@@ -72,24 +72,24 @@ bool SceneDocumentCamera::readJson(const geojson::Value& node,
     };
     if (!node.isObject()) return fail("camera must be an object");
     SceneDocumentCamera camera;
-    sceneJsonReadBool(node, "valid", camera.valid);
-    const geojson::Value* position = sceneJsonMember(node, "position");
+    documentJsonReadBool(node, "valid", camera.valid);
+    const geojson::Value* position = documentJsonMember(node, "position");
     if (position) {
-        if (!sceneJsonReadVec3(position, camera.position)) {
+        if (!documentJsonReadVec3(position, camera.position)) {
             return fail("camera position must be an array of three numbers");
         }
     }
     double number = 0.0;
-    if (sceneJsonReadNumber(node, "yawDeg", number)) {
+    if (documentJsonReadNumber(node, "yawDeg", number)) {
         camera.yawDeg = static_cast<float>(number);
     }
-    if (sceneJsonReadNumber(node, "pitchDeg", number)) {
+    if (documentJsonReadNumber(node, "pitchDeg", number)) {
         camera.pitchDeg = static_cast<float>(number);
     }
-    if (sceneJsonReadNumber(node, "rollDeg", number)) {
+    if (documentJsonReadNumber(node, "rollDeg", number)) {
         camera.rollDeg = static_cast<float>(number);
     }
-    if (sceneJsonReadNumber(node, "farPlane", number)) {
+    if (documentJsonReadNumber(node, "farPlane", number)) {
         camera.farPlane = static_cast<float>(number);
     }
     if (camera.valid && !position) {

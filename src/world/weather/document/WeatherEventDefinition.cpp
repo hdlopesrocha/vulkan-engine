@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value num(double v) {
@@ -17,7 +17,7 @@ geojson::Value boolean(bool v) {
 bool readNum(const geojson::Value& node, const char* key, float& out,
              bool required, std::string* error) {
     double v = 0.0;
-    if (sceneJsonReadNumber(node, key, v)) { out = static_cast<float>(v); return true; }
+    if (documentJsonReadNumber(node, key, v)) { out = static_cast<float>(v); return true; }
     if (required) {
         if (error) *error = std::string("weather event field '") + key +
                             "' is missing or not a number";
@@ -57,20 +57,20 @@ bool WeatherEventDefinition::validate(std::string* error) const {
 
 geojson::Value WeatherEventDefinition::toJson() const {
     geojson::Value out; out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "type", str(weatherEventTypeName(type)));
-    sceneJsonSetMember(out, "enabled", boolean(enabled));
-    sceneJsonSetMember(out, "probability", num(probability));
-    sceneJsonSetMember(out, "minDurationHours", num(minDurationHours));
-    sceneJsonSetMember(out, "maxDurationHours", num(maxDurationHours));
-    sceneJsonSetMember(out, "temperatureOffsetC", num(temperatureOffsetC));
-    sceneJsonSetMember(out, "humidityOffset", num(humidityOffset));
-    sceneJsonSetMember(out, "windScale", num(windScale));
-    sceneJsonSetMember(out, "precipitationScale", num(precipitationScale));
-    sceneJsonSetMember(out, "cloudOffset", num(cloudOffset));
-    sceneJsonSetMember(out, "dustAmount", num(dustAmount));
-    sceneJsonSetMember(out, "snowScale", num(snowScale));
-    sceneJsonSetMember(out, "lightning", boolean(lightning));
-    sceneJsonSetMember(out, "description", str(description));
+    documentJsonSetMember(out, "type", str(weatherEventTypeName(type)));
+    documentJsonSetMember(out, "enabled", boolean(enabled));
+    documentJsonSetMember(out, "probability", num(probability));
+    documentJsonSetMember(out, "minDurationHours", num(minDurationHours));
+    documentJsonSetMember(out, "maxDurationHours", num(maxDurationHours));
+    documentJsonSetMember(out, "temperatureOffsetC", num(temperatureOffsetC));
+    documentJsonSetMember(out, "humidityOffset", num(humidityOffset));
+    documentJsonSetMember(out, "windScale", num(windScale));
+    documentJsonSetMember(out, "precipitationScale", num(precipitationScale));
+    documentJsonSetMember(out, "cloudOffset", num(cloudOffset));
+    documentJsonSetMember(out, "dustAmount", num(dustAmount));
+    documentJsonSetMember(out, "snowScale", num(snowScale));
+    documentJsonSetMember(out, "lightning", boolean(lightning));
+    documentJsonSetMember(out, "description", str(description));
     return out;
 }
 
@@ -83,12 +83,12 @@ bool WeatherEventDefinition::fromJson(const geojson::Value& node,
     }
     WeatherEventDefinition loaded;
     std::string typeName;
-    if (!sceneJsonReadString(node, "type", typeName) ||
+    if (!documentJsonReadString(node, "type", typeName) ||
         !weatherEventTypeFromName(typeName, loaded.type)) {
         if (error) *error = "weather event type is missing or invalid";
         return false;
     }
-    if (!sceneJsonReadBool(node, "enabled", loaded.enabled))
+    if (!documentJsonReadBool(node, "enabled", loaded.enabled))
         loaded.enabled = true;
     if (!readNum(node, "probability", loaded.probability, true, error) ||
         !readNum(node, "minDurationHours", loaded.minDurationHours, false, error) ||
@@ -101,8 +101,8 @@ bool WeatherEventDefinition::fromJson(const geojson::Value& node,
         !readNum(node, "dustAmount", loaded.dustAmount, false, error) ||
         !readNum(node, "snowScale", loaded.snowScale, false, error))
         return false;
-    sceneJsonReadBool(node, "lightning", loaded.lightning);
-    sceneJsonReadString(node, "description", loaded.description);
+    documentJsonReadBool(node, "lightning", loaded.lightning);
+    documentJsonReadString(node, "description", loaded.description);
     std::string validationError;
     if (!loaded.validate(&validationError)) {
         if (error) *error = validationError;

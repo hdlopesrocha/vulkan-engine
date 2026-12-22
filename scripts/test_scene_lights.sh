@@ -24,7 +24,7 @@ g++ -std=c++20 -O2 -Wall -Wextra -I. \
     src/world/trees/TreeLightEmitter.cpp \
     src/world/scenes/SceneEnvironment.cpp \
     src/world/scenes/SceneLightPresets.cpp \
-    src/world/scenes/document/SceneJson.cpp \
+    src/core/io/DocumentJson.cpp \
     src/world/scenes/document/SceneDocumentCamera.cpp \
     src/world/scenes/document/SceneDocumentLight.cpp \
     src/world/scenes/document/SceneDocumentLayer.cpp \

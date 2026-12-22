@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value num(double v) {
@@ -15,7 +15,7 @@ geojson::Value str(const std::string& s) {
 bool readNum(const geojson::Value& node, const char* key, float& out,
              bool required, std::string* error) {
     double v = 0.0;
-    if (sceneJsonReadNumber(node, key, v)) { out = static_cast<float>(v); return true; }
+    if (documentJsonReadNumber(node, key, v)) { out = static_cast<float>(v); return true; }
     if (required) {
         if (error) *error = std::string("seasonal phase field '") + key +
                             "' is missing or not a number";
@@ -82,22 +82,22 @@ bool WeatherSeasonalPhase::validate(std::string* error) const {
 
 geojson::Value WeatherSeasonalPhase::toJson() const {
     geojson::Value out; out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "name", str(name));
-    sceneJsonSetMember(out, "type", str(weatherSeasonPhaseTypeName(type)));
-    sceneJsonSetMember(out, "startMonth", num(startMonth));
-    sceneJsonSetMember(out, "startDay", num(startDay));
-    sceneJsonSetMember(out, "endMonth", num(endMonth));
-    sceneJsonSetMember(out, "endDay", num(endDay));
-    sceneJsonSetMember(out, "palette", str(paletteName));
-    sceneJsonSetMember(out, "temperatureOffsetC", num(temperatureOffsetC));
-    sceneJsonSetMember(out, "precipitationMultiplier", num(precipitationMultiplier));
-    sceneJsonSetMember(out, "humidityOffset", num(humidityOffset));
-    sceneJsonSetMember(out, "cloudOffset", num(cloudOffset));
-    sceneJsonSetMember(out, "windScale", num(windScale));
-    sceneJsonSetMember(out, "phaseTransitionDays", num(phaseTransitionDays));
-    sceneJsonSetMember(out, "eventProbabilityScale", num(eventProbabilityScale));
+    documentJsonSetMember(out, "name", str(name));
+    documentJsonSetMember(out, "type", str(weatherSeasonPhaseTypeName(type)));
+    documentJsonSetMember(out, "startMonth", num(startMonth));
+    documentJsonSetMember(out, "startDay", num(startDay));
+    documentJsonSetMember(out, "endMonth", num(endMonth));
+    documentJsonSetMember(out, "endDay", num(endDay));
+    documentJsonSetMember(out, "palette", str(paletteName));
+    documentJsonSetMember(out, "temperatureOffsetC", num(temperatureOffsetC));
+    documentJsonSetMember(out, "precipitationMultiplier", num(precipitationMultiplier));
+    documentJsonSetMember(out, "humidityOffset", num(humidityOffset));
+    documentJsonSetMember(out, "cloudOffset", num(cloudOffset));
+    documentJsonSetMember(out, "windScale", num(windScale));
+    documentJsonSetMember(out, "phaseTransitionDays", num(phaseTransitionDays));
+    documentJsonSetMember(out, "eventProbabilityScale", num(eventProbabilityScale));
     if (hasWeatherDistribution)
-        sceneJsonSetMember(out, "weatherDistribution", weatherDistribution.toJson());
+        documentJsonSetMember(out, "weatherDistribution", weatherDistribution.toJson());
     return out;
 }
 
@@ -109,19 +109,19 @@ bool WeatherSeasonalPhase::fromJson(const geojson::Value& node,
         return false;
     }
     WeatherSeasonalPhase loaded;
-    if (!sceneJsonReadString(node, "name", loaded.name) || loaded.name.empty()) {
+    if (!documentJsonReadString(node, "name", loaded.name) || loaded.name.empty()) {
         if (error) *error = "seasonal phase name is missing";
         return false;
     }
     std::string typeName;
-    if (!sceneJsonReadString(node, "type", typeName) ||
+    if (!documentJsonReadString(node, "type", typeName) ||
         !weatherSeasonPhaseTypeFromName(typeName, loaded.type)) {
         if (error) *error = "seasonal phase type is missing or invalid";
         return false;
     }
     auto readInt = [&](const char* key, int& outValue) -> bool {
         double v = 0.0;
-        if (!sceneJsonReadNumber(node, key, v) || std::floor(v) != v) {
+        if (!documentJsonReadNumber(node, key, v) || std::floor(v) != v) {
             if (error) *error = std::string("seasonal phase field '") + key +
                                 "' must be an integer";
             return false;
@@ -134,7 +134,7 @@ bool WeatherSeasonalPhase::fromJson(const geojson::Value& node,
         !readInt("endMonth", loaded.endMonth) ||
         !readInt("endDay", loaded.endDay))
         return false;
-    if (!sceneJsonReadString(node, "palette", loaded.paletteName) ||
+    if (!documentJsonReadString(node, "palette", loaded.paletteName) ||
         loaded.paletteName.empty()) {
         if (error) *error = "seasonal phase palette reference is missing";
         return false;
@@ -147,7 +147,7 @@ bool WeatherSeasonalPhase::fromJson(const geojson::Value& node,
         !readNum(node, "phaseTransitionDays", loaded.phaseTransitionDays, false, error) ||
         !readNum(node, "eventProbabilityScale", loaded.eventProbabilityScale, false, error))
         return false;
-    if (const geojson::Value* dist = sceneJsonMember(node, "weatherDistribution")) {
+    if (const geojson::Value* dist = documentJsonMember(node, "weatherDistribution")) {
         if (!WeatherDistribution::fromJson(*dist, loaded.weatherDistribution, error))
             return false;
         loaded.hasWeatherDistribution = true;

@@ -24,7 +24,7 @@
 #include "src/world/scenes/SceneType.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 #include "src/world/scenes/program/SceneProgram.hpp"
 #include "src/world/scenes/program/SceneProgramScene.hpp"
 
@@ -167,23 +167,23 @@ void testDocumentAndRegistrySurface(const SceneDocument* document) {
           "document enables procedural materials by default");
     const geojson::Value* layout = document->configObject("seatLayout");
     std::string layerName;
-    check(layout && sceneJsonReadString(*layout, "layer", layerName) &&
+    check(layout && documentJsonReadString(*layout, "layer", layerName) &&
               layerName == "Seats",
           "seatLayout names the Seats layer");
     double spacing = 0.0;
     double impostorDistance = 0.0;
-    check(layout && sceneJsonReadNumber(*layout, "spacing", spacing) &&
+    check(layout && documentJsonReadNumber(*layout, "spacing", spacing) &&
               std::fabs(spacing - 1.25) < 1.0e-4,
           "seatLayout documents 1.25 m spacing");
-    check(layout && sceneJsonReadNumber(*layout, "impostorDistance",
+    check(layout && documentJsonReadNumber(*layout, "impostorDistance",
                                         impostorDistance) &&
               impostorDistance > 0.0,
           "seatLayout documents an impostor hand-off distance");
     const geojson::Value* pitch = document->configObject("pitch");
     double length = 0.0;
     double width = 0.0;
-    check(pitch && sceneJsonReadNumber(*pitch, "length", length) &&
-              sceneJsonReadNumber(*pitch, "width", width) &&
+    check(pitch && documentJsonReadNumber(*pitch, "length", length) &&
+              documentJsonReadNumber(*pitch, "width", width) &&
               std::fabs(length - 105.0) < 1.0e-4 &&
               std::fabs(width - 68.0) < 1.0e-4,
           "pitch configuration is 105 x 68 m");
@@ -192,33 +192,33 @@ void testDocumentAndRegistrySurface(const SceneDocument* document) {
     check(brushes && brushes->isArray() && brushes->array.size() == 8u,
           "document references the 8 reusable composite brushes");
     const geojson::Value* weather =
-        sceneJsonMember(document->initialEnvironment, "weather");
+        documentJsonMember(document->initialEnvironment, "weather");
     std::string season;
-    check(weather && sceneJsonReadString(*weather, "season", season) &&
+    check(weather && documentJsonReadString(*weather, "season", season) &&
               season == "Spring",
           "initialEnvironment selects spring daylight");
-    const geojson::Value* snow = sceneJsonMember(document->initialEnvironment,
+    const geojson::Value* snow = documentJsonMember(document->initialEnvironment,
                                                  "snow");
     bool snowEnabled = true;
-    check(snow && sceneJsonReadBool(*snow, "enabled", snowEnabled) &&
+    check(snow && documentJsonReadBool(*snow, "enabled", snowEnabled) &&
               !snowEnabled,
           "initialEnvironment explicitly disables snow");
     const geojson::Value* clouds =
-        sceneJsonMember(document->initialEnvironment, "clouds");
+        documentJsonMember(document->initialEnvironment, "clouds");
     bool cloudsEnabled = false;
-    check(clouds && sceneJsonReadBool(*clouds, "enabled", cloudsEnabled) &&
+    check(clouds && documentJsonReadBool(*clouds, "enabled", cloudsEnabled) &&
               cloudsEnabled,
           "initialEnvironment enables soft daylight clouds");
     const geojson::Value* program = document->configObject("program");
     check(program && program->isObject(),
           "document embeds the complete scene program (no C++ loader)");
     if (program) {
-        const geojson::Value* functions = sceneJsonMember(*program, "functions");
-        const geojson::Value* steps = sceneJsonMember(*program, "steps");
-        const geojson::Value* brushes = sceneJsonMember(*program, "brushes");
-        const geojson::Value* impostors = sceneJsonMember(*program, "impostors");
+        const geojson::Value* functions = documentJsonMember(*program, "functions");
+        const geojson::Value* steps = documentJsonMember(*program, "steps");
+        const geojson::Value* brushes = documentJsonMember(*program, "brushes");
+        const geojson::Value* impostors = documentJsonMember(*program, "impostors");
         const geojson::Value* policy =
-            sceneJsonMember(*program, "graphicsPolicy");
+            documentJsonMember(*program, "graphicsPolicy");
         check(functions && functions->isObject() &&
                   functions->object.size() >= 8u,
               "program carries reusable math functions");
@@ -228,12 +228,12 @@ void testDocumentAndRegistrySurface(const SceneDocument* document) {
                   brushes->object.size() == 8u,
               "program embeds the eight composite brush graphs");
         check(impostors && impostors->isObject() &&
-                  sceneJsonMember(*impostors, "seat") != nullptr,
+                  documentJsonMember(*impostors, "seat") != nullptr,
               "program declares the shared seat impostor definition");
         bool tessellation = true;
         bool displacement = true;
-        check(policy && sceneJsonReadBool(*policy, "tessellation", tessellation) &&
-                  !tessellation && sceneJsonReadBool(*policy, "displacement",
+        check(policy && documentJsonReadBool(*policy, "tessellation", tessellation) &&
+                  !tessellation && documentJsonReadBool(*policy, "displacement",
                                                      displacement) &&
                   !displacement,
               "program graphicsPolicy disables legacy tessellation and true displacement");

@@ -25,7 +25,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     -Ithird_party/harfbuzz/include/harfbuzz \
     tests/scene_program_test.cpp \
     $PROGRAM_SRCS $EXPR_SRCS \
-    src/world/scenes/document/SceneJson.cpp \
+    src/core/io/DocumentJson.cpp \
     src/world/scenes/document/SceneDocumentCamera.cpp \
     src/world/scenes/document/SceneDocumentLight.cpp \
     src/world/scenes/document/SceneDocumentLayer.cpp \

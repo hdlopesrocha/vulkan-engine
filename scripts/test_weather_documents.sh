@@ -13,7 +13,7 @@ WEATHER_STATE_SRCS="src/world/weather/WeatherState.cpp src/world/weather/Weather
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     $SETTINGS_DOC_SRCS \
     tests/weather_document_test.cpp \
-    src/world/scenes/document/SceneJson.cpp \
+    src/core/io/DocumentJson.cpp \
     src/world/scenes/document/SceneDocumentCamera.cpp \
     src/world/scenes/document/SceneDocumentLight.cpp \
     src/world/scenes/document/SceneDocumentLayer.cpp \

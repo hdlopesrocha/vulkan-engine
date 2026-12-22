@@ -4,7 +4,7 @@
 #include <cmath>
 #include <string>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value num(double v) {
@@ -68,15 +68,15 @@ double WeatherSimulationConfig::simulatedSecondsPerRealSecond() const {
 
 geojson::Value WeatherSimulationConfig::toJson() const {
     geojson::Value out; out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "dayDurationMinutes", num(dayDurationMinutes));
-    sceneJsonSetMember(out, "simulationSpeed", num(simulationSpeed));
+    documentJsonSetMember(out, "dayDurationMinutes", num(dayDurationMinutes));
+    documentJsonSetMember(out, "simulationSpeed", num(simulationSpeed));
     geojson::Value seedNode; seedNode.type = geojson::Value::Type::String;
     seedNode.string = std::to_string(seed);
-    sceneJsonSetMember(out, "seed", seedNode);
-    sceneJsonSetMember(out, "startYear", num(startYear));
-    sceneJsonSetMember(out, "startMonth", num(startMonth));
-    sceneJsonSetMember(out, "startDay", num(startDay));
-    sceneJsonSetMember(out, "startHour", num(startHour));
+    documentJsonSetMember(out, "seed", seedNode);
+    documentJsonSetMember(out, "startYear", num(startYear));
+    documentJsonSetMember(out, "startMonth", num(startMonth));
+    documentJsonSetMember(out, "startDay", num(startDay));
+    documentJsonSetMember(out, "startHour", num(startHour));
     return out;
 }
 
@@ -89,19 +89,19 @@ bool WeatherSimulationConfig::fromJson(const geojson::Value& node,
     }
     WeatherSimulationConfig loaded;
     double number = 0.0;
-    if (sceneJsonReadNumber(node, "dayDurationMinutes", number))
+    if (documentJsonReadNumber(node, "dayDurationMinutes", number))
         loaded.dayDurationMinutes = static_cast<float>(number);
-    else if (sceneJsonMember(node, "dayDurationMinutes")) {
+    else if (documentJsonMember(node, "dayDurationMinutes")) {
         if (error) *error = "weatherSimulation.dayDurationMinutes must be a number";
         return false;
     }
-    if (sceneJsonReadNumber(node, "simulationSpeed", number))
+    if (documentJsonReadNumber(node, "simulationSpeed", number))
         loaded.simulationSpeed = static_cast<float>(number);
-    else if (sceneJsonMember(node, "simulationSpeed")) {
+    else if (documentJsonMember(node, "simulationSpeed")) {
         if (error) *error = "weatherSimulation.simulationSpeed must be a number";
         return false;
     }
-    if (const geojson::Value* seedNode = sceneJsonMember(node, "seed")) {
+    if (const geojson::Value* seedNode = documentJsonMember(node, "seed")) {
         if (seedNode->type == geojson::Value::Type::String) {
             try {
                 loaded.seed = std::stoull(seedNode->string);
@@ -109,7 +109,7 @@ bool WeatherSimulationConfig::fromJson(const geojson::Value& node,
                 if (error) *error = "weatherSimulation.seed invalid";
                 return false;
             }
-        } else if (sceneJsonIsFiniteNumber(*seedNode) && seedNode->number >= 0.0) {
+        } else if (documentJsonIsFiniteNumber(*seedNode) && seedNode->number >= 0.0) {
             loaded.seed = static_cast<uint64_t>(seedNode->number);
         } else {
             if (error) *error = "weatherSimulation.seed invalid";
@@ -117,9 +117,9 @@ bool WeatherSimulationConfig::fromJson(const geojson::Value& node,
         }
     }
     auto readInt = [&](const char* key, int& dst) -> bool {
-        const geojson::Value* v = sceneJsonMember(node, key);
+        const geojson::Value* v = documentJsonMember(node, key);
         if (!v) return true;
-        if (!sceneJsonIsFiniteNumber(*v) || std::floor(v->number) != v->number) {
+        if (!documentJsonIsFiniteNumber(*v) || std::floor(v->number) != v->number) {
             if (error) *error = std::string("weatherSimulation.") + key +
                                 " must be an integer";
             return false;
@@ -131,9 +131,9 @@ bool WeatherSimulationConfig::fromJson(const geojson::Value& node,
         !readInt("startMonth", loaded.startMonth) ||
         !readInt("startDay", loaded.startDay))
         return false;
-    if (sceneJsonReadNumber(node, "startHour", number))
+    if (documentJsonReadNumber(node, "startHour", number))
         loaded.startHour = number;
-    else if (sceneJsonMember(node, "startHour")) {
+    else if (documentJsonMember(node, "startHour")) {
         if (error) *error = "weatherSimulation.startHour must be a number";
         return false;
     }

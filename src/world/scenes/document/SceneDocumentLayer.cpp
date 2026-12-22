@@ -5,7 +5,7 @@
 #include <limits>
 
 #include "src/core/io/JsonWriter.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 bool SceneDocumentLayer::validate(std::string* error) const {
     auto fail = [&](const std::string& message) {
@@ -50,7 +50,7 @@ void SceneDocumentLayer::writeJson(JsonWriter& w) const {
                 continue;
             }
             w.key(key);
-            sceneJsonWrite(w, value);
+            documentJsonWrite(w, value);
         }
     }
     w.endObject();
@@ -65,11 +65,11 @@ bool SceneDocumentLayer::readJson(const geojson::Value& node,
     };
     if (!node.isObject()) return fail("dynamic layer entry must be an object");
     SceneDocumentLayer layer;
-    if (!sceneJsonReadString(node, "name", layer.name)) {
+    if (!documentJsonReadString(node, "name", layer.name)) {
         return fail("dynamic layer entry requires string name");
     }
-    if (const geojson::Value* id = sceneJsonMember(node, "id")) {
-        if (sceneJsonIsFiniteNumber(*id)) {
+    if (const geojson::Value* id = documentJsonMember(node, "id")) {
+        if (documentJsonIsFiniteNumber(*id)) {
             if (std::floor(id->number) != id->number ||
                 id->number < -1.0 ||
                 id->number > static_cast<double>(std::numeric_limits<int>::max())) {
@@ -89,7 +89,7 @@ bool SceneDocumentLayer::readJson(const geojson::Value& node,
             return fail("dynamic layer id must be an integer or string");
         }
     }
-    if (const geojson::Value* renderer = sceneJsonMember(node, "renderer")) {
+    if (const geojson::Value* renderer = documentJsonMember(node, "renderer")) {
         if (renderer->type != geojson::Value::Type::String ||
             (renderer->string != "solid" && renderer->string != "water" &&
              renderer->string != "video")) {
@@ -97,13 +97,13 @@ bool SceneDocumentLayer::readJson(const geojson::Value& node,
         }
         layer.renderer = renderer->string;
     }
-    if (const geojson::Value* role = sceneJsonMember(node, "role")) {
+    if (const geojson::Value* role = documentJsonMember(node, "role")) {
         if (role->type != geojson::Value::Type::String)
             return fail("dynamic layer role must be a string");
         layer.role = role->string;
     }
     auto readStrictBool = [&](const char* key, bool& target) {
-        const geojson::Value* value = sceneJsonMember(node, key);
+        const geojson::Value* value = documentJsonMember(node, key);
         if (!value) return true;
         if (value->type != geojson::Value::Type::Bool) {
             return fail(std::string("dynamic layer ") + key +
@@ -123,7 +123,7 @@ bool SceneDocumentLayer::readJson(const geojson::Value& node,
             key == "role" || key == "enabled" || key == "global") {
             continue;
         }
-        sceneJsonSetMember(extra, key, value);
+        documentJsonSetMember(extra, key, value);
     }
     layer.extraFields = std::move(extra);
     if (!layer.validate(error)) return false;

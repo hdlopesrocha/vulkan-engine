@@ -18,7 +18,7 @@
 #include "src/world/scenes/SceneInitialEnvironmentApplicator.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 #include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
 #include "src/geometry/octree/compression/gpu_types/SdfCompressedGpuEncoding.hpp"
 #include "src/geometry/octree/compression/gpu_types/SdfCompressedSceneGpuPacker.hpp"
@@ -2141,7 +2141,7 @@ void MyApp::ensureDocumentLayers(Scene& scene, const SceneDocument& document,
                 if (const geojson::Value* forest = document.configMember("forest");
                     forest && forest->isObject()) {
                     bool enabled = true;
-                    if (sceneJsonReadBool(*forest, "enabled", enabled) && !enabled)
+                    if (documentJsonReadBool(*forest, "enabled", enabled) && !enabled)
                         return false;
                 }
             }
@@ -2154,10 +2154,10 @@ void MyApp::ensureDocumentLayers(Scene& scene, const SceneDocument& document,
             if (const geojson::Value* plants = document.configMember("plants");
                 plants && plants->isObject()) {
                 bool enabled = true;
-                if (sceneJsonReadBool(*plants, "enabled", enabled) && !enabled)
+                if (documentJsonReadBool(*plants, "enabled", enabled) && !enabled)
                     return false;
                 double number = 0.0;
-                if (sceneJsonReadNumber(*plants, "perLayer", number) &&
+                if (documentJsonReadNumber(*plants, "perLayer", number) &&
                     number <= 0.0) {
                     return false;
                 }
@@ -4028,16 +4028,16 @@ bool MyApp::applyDocumentWeatherProfile(scene::SceneTab& tab, bool preserveLook)
     }
     if (document && document->initialEnvironment.isObject()) {
         if (const geojson::Value* weatherBlock =
-                sceneJsonMember(document->initialEnvironment, "weather");
+                documentJsonMember(document->initialEnvironment, "weather");
             weatherBlock && weatherBlock->isObject()) {
             std::string seasonName, timeName;
-            if (sceneJsonReadString(*weatherBlock, "season", seasonName)) {
+            if (documentJsonReadString(*weatherBlock, "season", seasonName)) {
                 if (seasonName == "Spring") { config.startMonth = 3; config.startDay = 21; }
                 else if (seasonName == "Summer") { config.startMonth = 6; config.startDay = 21; }
                 else if (seasonName == "Autumn") { config.startMonth = 9; config.startDay = 22; }
                 else if (seasonName == "Winter") { config.startMonth = 12; config.startDay = 21; }
             }
-            if (sceneJsonReadString(*weatherBlock, "timeOfDay", timeName)) {
+            if (documentJsonReadString(*weatherBlock, "timeOfDay", timeName)) {
                 if (timeName == "Dawn") config.startHour = 6.0;
                 else if (timeName == "Morning") config.startHour = 9.0;
                 else if (timeName == "Noon") config.startHour = 12.0;

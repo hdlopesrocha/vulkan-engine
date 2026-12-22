@@ -37,7 +37,7 @@
 #include "src/world/scenes/BiomeTreeModel.hpp"
 #include "src/world/scenes/PlantCache.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 
@@ -148,12 +148,12 @@ void DesertBiome::loadScene(
     double number = 0.0;
     float halfExtent = 0.0f, minY = 0.0f, maxY = 0.0f, tileSize = 0.0f;
     float rootSize = 0.0f, rootMinY = 0.0f;
-    if (sceneJsonReadNumber(cfg, "halfExtent", number)) halfExtent = static_cast<float>(number);
-    if (sceneJsonReadNumber(cfg, "minY", number)) minY = static_cast<float>(number);
-    if (sceneJsonReadNumber(cfg, "maxY", number)) maxY = static_cast<float>(number);
-    if (sceneJsonReadNumber(cfg, "tileSize", number)) tileSize = static_cast<float>(number);
-    if (sceneJsonReadNumber(cfg, "rootSize", number)) rootSize = static_cast<float>(number);
-    if (sceneJsonReadNumber(cfg, "rootMinY", number)) rootMinY = static_cast<float>(number);
+    if (documentJsonReadNumber(cfg, "halfExtent", number)) halfExtent = static_cast<float>(number);
+    if (documentJsonReadNumber(cfg, "minY", number)) minY = static_cast<float>(number);
+    if (documentJsonReadNumber(cfg, "maxY", number)) maxY = static_cast<float>(number);
+    if (documentJsonReadNumber(cfg, "tileSize", number)) tileSize = static_cast<float>(number);
+    if (documentJsonReadNumber(cfg, "rootSize", number)) rootSize = static_cast<float>(number);
+    if (documentJsonReadNumber(cfg, "rootMinY", number)) rootMinY = static_cast<float>(number);
     if (halfExtent <= 0.0f || tileSize <= 0.0f || rootSize <= 0.0f) {
         std::cerr << "DesertBiome: incomplete scene configuration" << std::endl;
         return;
@@ -161,14 +161,14 @@ void DesertBiome::loadScene(
     DesertDuneParams dune;
     if (const geojson::Value* dn = document->configMember("dune");
         dn && dn->isObject()) {
-        if (sceneJsonReadNumber(*dn, "broadScale", number)) dune.broadScale = static_cast<float>(number);
-        if (sceneJsonReadNumber(*dn, "detailScale", number)) dune.detailScale = static_cast<float>(number);
-        if (sceneJsonReadNumber(*dn, "base", number)) dune.base = static_cast<float>(number);
-        if (sceneJsonReadNumber(*dn, "broadAmplitude", number)) dune.broadAmplitude = static_cast<float>(number);
-        if (sceneJsonReadNumber(*dn, "detailAmplitude", number)) dune.detailAmplitude = static_cast<float>(number);
-        if (sceneJsonReadNumber(*dn, "basinRadiusMin", number)) dune.basinRadiusMin = static_cast<float>(number);
-        if (sceneJsonReadNumber(*dn, "basinRadiusMax", number)) dune.basinRadiusMax = static_cast<float>(number);
-        if (sceneJsonReadNumber(*dn, "basinBase", number)) dune.basinBase = static_cast<float>(number);
+        if (documentJsonReadNumber(*dn, "broadScale", number)) dune.broadScale = static_cast<float>(number);
+        if (documentJsonReadNumber(*dn, "detailScale", number)) dune.detailScale = static_cast<float>(number);
+        if (documentJsonReadNumber(*dn, "base", number)) dune.base = static_cast<float>(number);
+        if (documentJsonReadNumber(*dn, "broadAmplitude", number)) dune.broadAmplitude = static_cast<float>(number);
+        if (documentJsonReadNumber(*dn, "detailAmplitude", number)) dune.detailAmplitude = static_cast<float>(number);
+        if (documentJsonReadNumber(*dn, "basinRadiusMin", number)) dune.basinRadiusMin = static_cast<float>(number);
+        if (documentJsonReadNumber(*dn, "basinRadiusMax", number)) dune.basinRadiusMax = static_cast<float>(number);
+        if (documentJsonReadNumber(*dn, "basinBase", number)) dune.basinBase = static_cast<float>(number);
     }
     const BoundingBox mapBox(
         glm::vec3(-halfExtent, minY, -halfExtent),
@@ -209,25 +209,25 @@ void DesertBiome::loadScene(
     float plantImpostorDistance = 65.0f;
     if (const geojson::Value* rocksConfig = document->configMember("rocks");
         rocksConfig && rocksConfig->isObject()) {
-        if (sceneJsonReadNumber(*rocksConfig, "count", number))
+        if (documentJsonReadNumber(*rocksConfig, "count", number))
             rockCount = std::clamp(static_cast<int>(std::llround(number)), 0, 64);
-        if (sceneJsonReadNumber(*rocksConfig, "fibonacciRadiusFactor", number)) rockRadiusFactor = static_cast<float>(number);
-        if (sceneJsonReadNumber(*rocksConfig, "radiusMin", number)) rockRadiusMin = static_cast<float>(number);
-        if (sceneJsonReadNumber(*rocksConfig, "radiusRange", number)) rockRadiusRange = static_cast<float>(number);
-        if (sceneJsonReadNumber(*rocksConfig, "material", number)) rockMaterial = static_cast<int>(std::llround(number));
+        if (documentJsonReadNumber(*rocksConfig, "fibonacciRadiusFactor", number)) rockRadiusFactor = static_cast<float>(number);
+        if (documentJsonReadNumber(*rocksConfig, "radiusMin", number)) rockRadiusMin = static_cast<float>(number);
+        if (documentJsonReadNumber(*rocksConfig, "radiusRange", number)) rockRadiusRange = static_cast<float>(number);
+        if (documentJsonReadNumber(*rocksConfig, "material", number)) rockMaterial = static_cast<int>(std::llround(number));
     }
     if (const geojson::Value* plantsConfig = document->configMember("plants");
         plantsConfig && plantsConfig->isObject()) {
         bool enabled = true;
-        if (sceneJsonReadBool(*plantsConfig, "enabled", enabled))
+        if (documentJsonReadBool(*plantsConfig, "enabled", enabled))
             plantsEnabled = enabled;
-        if (sceneJsonReadNumber(*plantsConfig, "perLayer", number))
+        if (documentJsonReadNumber(*plantsConfig, "perLayer", number))
             authoredPlantsPerLayer = std::clamp(static_cast<int>(std::llround(number)), 0, 64);
-        if (sceneJsonReadNumber(*plantsConfig, "minSpacing", number)) plantMinSpacing = static_cast<float>(number);
-        if (sceneJsonReadNumber(*plantsConfig, "candidateCount", number))
+        if (documentJsonReadNumber(*plantsConfig, "minSpacing", number)) plantMinSpacing = static_cast<float>(number);
+        if (documentJsonReadNumber(*plantsConfig, "candidateCount", number))
             plantCandidateCount = static_cast<size_t>(std::max(0.0, number));
-        if (sceneJsonReadNumber(*plantsConfig, "impostorDistance", number)) plantImpostorDistance = static_cast<float>(number);
-        if (const geojson::Value* sc = sceneJsonMember(*plantsConfig, "showcaseCenter");
+        if (documentJsonReadNumber(*plantsConfig, "impostorDistance", number)) plantImpostorDistance = static_cast<float>(number);
+        if (const geojson::Value* sc = documentJsonMember(*plantsConfig, "showcaseCenter");
             sc && sc->isArray() && sc->array.size() >= 2) {
             plantShowcaseX = static_cast<float>(sc->array[0].number);
             plantShowcaseZ = static_cast<float>(sc->array[1].number);

@@ -24,7 +24,7 @@
 #include "src/world/landmarks/document/ModelDocument.hpp"
 #include "src/world/landmarks/document/ModelDocumentLibrary.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/geometry/octree/Simplifier.hpp"
 #include "src/world/trees/TreeHandler.hpp"
@@ -143,18 +143,18 @@ public:
         extentX_ = extentZ_ = pixelSize_ = 0.0f;
         minElevation_ = maxElevation_ = minY_ = maxY_ = mapRootSize_ = 0.0f;
         waterLevel_ = 0.0f; utmZone_ = 0;
-        sceneJsonReadNumber(cfg, "centerEasting", centerEasting_);
-        sceneJsonReadNumber(cfg, "centerNorthing", centerNorthing_);
-        if (sceneJsonReadNumber(cfg, "extentX", number)) extentX_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "extentZ", number)) extentZ_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "pixelSize", number)) pixelSize_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "minElevation", number)) minElevation_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "maxElevation", number)) maxElevation_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "minY", number)) minY_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "maxY", number)) maxY_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "mapRootSize", number)) mapRootSize_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "waterLevel", number)) waterLevel_ = static_cast<float>(number);
-        if (sceneJsonReadNumber(cfg, "utmZone", number)) utmZone_ = static_cast<int>(std::llround(number));
+        documentJsonReadNumber(cfg, "centerEasting", centerEasting_);
+        documentJsonReadNumber(cfg, "centerNorthing", centerNorthing_);
+        if (documentJsonReadNumber(cfg, "extentX", number)) extentX_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "extentZ", number)) extentZ_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "pixelSize", number)) pixelSize_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "minElevation", number)) minElevation_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "maxElevation", number)) maxElevation_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "minY", number)) minY_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "maxY", number)) maxY_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "mapRootSize", number)) mapRootSize_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "waterLevel", number)) waterLevel_ = static_cast<float>(number);
+        if (documentJsonReadNumber(cfg, "utmZone", number)) utmZone_ = static_cast<int>(std::llround(number));
         if (extentX_ <= 0.0f || extentZ_ <= 0.0f || pixelSize_ <= 0.0f ||
             mapRootSize_ <= 0.0f || targetSrs_.empty() ||
             forestDataPath.empty() || waterDataPath.empty() ||
@@ -166,9 +166,9 @@ public:
         if (const geojson::Value* forest = document->configMember("forest");
             forest && forest->isObject()) {
             bool enabled = true;
-            if (sceneJsonReadBool(*forest, "enabled", enabled))
+            if (documentJsonReadBool(*forest, "enabled", enabled))
                 forestEnabled_ = enabled;
-            if (sceneJsonReadNumber(*forest, "treesPerFamily", number)) {
+            if (documentJsonReadNumber(*forest, "treesPerFamily", number)) {
                 authoredTreesPerFamily_ = std::max(
                     0, static_cast<int>(std::llround(number)));
             }
@@ -585,23 +585,23 @@ private:
         for (const geojson::Value& entry : list->array) {
             if (!entry.isObject()) continue;
             LandmarkConfig config;
-            if (!sceneJsonReadString(entry, "layer", config.layer) ||
-                !sceneJsonReadString(entry, "model", config.model))
+            if (!documentJsonReadString(entry, "layer", config.layer) ||
+                !documentJsonReadString(entry, "model", config.model))
                 continue;
-            sceneJsonReadString(entry, "label", config.label);
+            documentJsonReadString(entry, "label", config.label);
             double number = 0.0;
-            sceneJsonReadNumber(entry, "easting", config.easting);
-            sceneJsonReadNumber(entry, "northing", config.northing);
-            if (sceneJsonReadNumber(entry, "groundY", number))
+            documentJsonReadNumber(entry, "easting", config.easting);
+            documentJsonReadNumber(entry, "northing", config.northing);
+            if (documentJsonReadNumber(entry, "groundY", number))
                 config.groundY = static_cast<float>(number);
-            if (sceneJsonReadNumber(entry, "yawRadians", number))
+            if (documentJsonReadNumber(entry, "yawRadians", number))
                 config.yawRadians = static_cast<float>(number);
-            if (sceneJsonReadNumber(entry, "seed", number))
+            if (documentJsonReadNumber(entry, "seed", number))
                 config.seed = static_cast<uint32_t>(number);
-            if (sceneJsonReadNumber(entry, "handoffDistance", number))
+            if (documentJsonReadNumber(entry, "handoffDistance", number))
                 config.handoffDistance = static_cast<float>(number);
-            if (const geojson::Value* tint = sceneJsonMember(entry, "fallbackTint"))
-                sceneJsonReadVec3(tint, config.fallbackTint);
+            if (const geojson::Value* tint = documentJsonMember(entry, "fallbackTint"))
+                documentJsonReadVec3(tint, config.fallbackTint);
             for (size_t i = 0; i < layers_.size(); ++i)
                 if (layers_[i].name == config.layer)
                     config.layerIndex = i;

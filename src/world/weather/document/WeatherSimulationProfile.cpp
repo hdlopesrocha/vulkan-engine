@@ -3,7 +3,7 @@
 #include <cmath>
 #include <string>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value num(double v) {
@@ -27,13 +27,13 @@ bool WeatherSimulationProfile::validate(std::string* error) const {
 
 geojson::Value WeatherSimulationProfile::toJson() const {
     geojson::Value out; out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "fixedStepSeconds", num(fixedStepSeconds));
-    sceneJsonSetMember(out, "transitionSeconds", num(transitionSeconds));
+    documentJsonSetMember(out, "fixedStepSeconds", num(fixedStepSeconds));
+    documentJsonSetMember(out, "transitionSeconds", num(transitionSeconds));
     geojson::Value seed; seed.type = geojson::Value::Type::String;
     seed.string = std::to_string(defaultSeed);
-    sceneJsonSetMember(out, "defaultSeed", seed);
-    sceneJsonSetMember(out, "weatherAuto", boolean(weatherAuto));
-    sceneJsonSetMember(out, "astronomyAuto", boolean(astronomyAuto));
+    documentJsonSetMember(out, "defaultSeed", seed);
+    documentJsonSetMember(out, "weatherAuto", boolean(weatherAuto));
+    documentJsonSetMember(out, "astronomyAuto", boolean(astronomyAuto));
     return out;
 }
 
@@ -46,19 +46,19 @@ bool WeatherSimulationProfile::fromJson(const geojson::Value& node,
     }
     WeatherSimulationProfile loaded;
     double value = 0.0;
-    if (sceneJsonReadNumber(node, "fixedStepSeconds", value))
+    if (documentJsonReadNumber(node, "fixedStepSeconds", value))
         loaded.fixedStepSeconds = static_cast<float>(value);
-    else if (sceneJsonMember(node, "fixedStepSeconds")) {
+    else if (documentJsonMember(node, "fixedStepSeconds")) {
         if (error) *error = "simulation.fixedStepSeconds must be a number";
         return false;
     }
-    if (sceneJsonReadNumber(node, "transitionSeconds", value))
+    if (documentJsonReadNumber(node, "transitionSeconds", value))
         loaded.transitionSeconds = static_cast<float>(value);
-    else if (sceneJsonMember(node, "transitionSeconds")) {
+    else if (documentJsonMember(node, "transitionSeconds")) {
         if (error) *error = "simulation.transitionSeconds must be a number";
         return false;
     }
-    if (const geojson::Value* seedNode = sceneJsonMember(node, "defaultSeed")) {
+    if (const geojson::Value* seedNode = documentJsonMember(node, "defaultSeed")) {
         if (seedNode->type == geojson::Value::Type::String) {
             try {
                 loaded.defaultSeed = std::stoull(seedNode->string);
@@ -66,15 +66,15 @@ bool WeatherSimulationProfile::fromJson(const geojson::Value& node,
                 if (error) *error = "simulation.defaultSeed invalid";
                 return false;
             }
-        } else if (sceneJsonIsFiniteNumber(*seedNode) && seedNode->number >= 0.0) {
+        } else if (documentJsonIsFiniteNumber(*seedNode) && seedNode->number >= 0.0) {
             loaded.defaultSeed = static_cast<uint64_t>(seedNode->number);
         } else {
             if (error) *error = "simulation.defaultSeed invalid";
             return false;
         }
     }
-    sceneJsonReadBool(node, "weatherAuto", loaded.weatherAuto);
-    sceneJsonReadBool(node, "astronomyAuto", loaded.astronomyAuto);
+    documentJsonReadBool(node, "weatherAuto", loaded.weatherAuto);
+    documentJsonReadBool(node, "astronomyAuto", loaded.astronomyAuto);
     std::string validationError;
     if (!loaded.validate(&validationError)) {
         if (error) *error = validationError;

@@ -10,7 +10,7 @@
 #     render-client tests via Node's built-in test runner.
 # With --build: also run `npm run build` for the existing Vue app.
 set -euo pipefail
-SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/scenes/document/SceneJson.cpp"
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/core/io/DocumentJson.cpp"
 cd "$(dirname "$0")/.."
 
 RUN_BUILD=0

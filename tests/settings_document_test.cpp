@@ -14,7 +14,7 @@
 #include "src/core/settings/document/SettingsDocumentLibrary.hpp"
 #include "src/core/settings/document/SettingsSerializer.hpp"
 #include "src/core/types/GraphicsQuality.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 int g_checks = 0;
@@ -248,8 +248,8 @@ int main() {
         check(reloaded.deserialize(json, &error),
               "complete custom document round-trips");
         check(serializeSettings(reloaded.settings).isObject() &&
-                  sceneJsonString(serializeSettings(reloaded.settings)) ==
-                      sceneJsonString(serializeSettings(s)),
+                  documentJsonString(serializeSettings(reloaded.settings)) ==
+                      documentJsonString(serializeSettings(s)),
               "every Settings field survives JSON round-trip");
         check(reloaded.graphicsMode == "custom",
               "custom graphicsMode survives");
@@ -262,8 +262,8 @@ int main() {
               "nested settings blocks match");
         Settings applied;
         reloaded.applyTo(applied);
-        check(sceneJsonString(serializeSettings(applied)) ==
-                  sceneJsonString(serializeSettings(s)),
+        check(documentJsonString(serializeSettings(applied)) ==
+                  documentJsonString(serializeSettings(s)),
               "applyTo restores the complete Settings aggregate");
         check(bits(applied.rayTransportContributionEpsilon) ==
                   bits(s.rayTransportContributionEpsilon),
@@ -292,10 +292,10 @@ int main() {
         check(doc.deserialize(patched, &error),
               "unknown fields inside settings and top-level accepted");
         check(doc.extraFields.isObject() &&
-                  sceneJsonMember(doc.extraFields, "futureTopLevel") != nullptr,
+                  documentJsonMember(doc.extraFields, "futureTopLevel") != nullptr,
               "unknown top-level field preserved");
         check(doc.settingsExtra.isObject() &&
-                  sceneJsonMember(doc.settingsExtra, "futureSetting") != nullptr,
+                  documentJsonMember(doc.settingsExtra, "futureSetting") != nullptr,
               "unknown settings field preserved");
         const std::string resaved = doc.serialize();
         check(resaved.find("futureTopLevel") != std::string::npos &&

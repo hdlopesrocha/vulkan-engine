@@ -13,7 +13,7 @@
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 
@@ -119,7 +119,7 @@ void testBuiltins() {
               "main terrain configuration present");
         const geojson::Value* terrain = main->configMember("terrain");
         double radius = 0.0;
-        check(terrain && sceneJsonReadNumber(*terrain, "mapRadius", radius) &&
+        check(terrain && documentJsonReadNumber(*terrain, "mapRadius", radius) &&
                   nearf(static_cast<float>(radius), 4096.0f),
               "main terrain mapRadius documented");
         check(main->configMember("waterLevel") != nullptr &&
@@ -227,14 +227,14 @@ void testUnknownFieldsAndVersions() {
     geojson::Value text;
     text.type = geojson::Value::Type::String;
     text.string = "preserve-me";
-    sceneJsonSetMember(custom, "note", text);
-    sceneJsonSetMember(root, "vendorExtension", custom);
+    documentJsonSetMember(custom, "note", text);
+    documentJsonSetMember(root, "vendorExtension", custom);
 
     SceneDocument loaded;
-    check(loaded.deserialize(sceneJsonString(root), &error),
+    check(loaded.deserialize(documentJsonString(root), &error),
           "unknown top-level scene field accepted");
     geojson::Value node = parsed(loaded.serialize());
-    check(sceneJsonMember(node, "vendorExtension") != nullptr,
+    check(documentJsonMember(node, "vendorExtension") != nullptr,
           "unknown top-level scene field preserved on export");
     check(loaded.serialize().find("preserve-me") != std::string::npos,
           "unknown field payload preserved");
@@ -242,14 +242,14 @@ void testUnknownFieldsAndVersions() {
           "unknown field changes content hash");
 
     geojson::Value future = parsed(main->serialize());
-    sceneJsonSetMember(future, "version", [&] {
+    documentJsonSetMember(future, "version", [&] {
         geojson::Value v;
         v.type = geojson::Value::Type::Number;
         v.number = 2;
         return v;
     }());
     SceneDocument bad;
-    check(!bad.deserialize(sceneJsonString(future), &error) &&
+    check(!bad.deserialize(documentJsonString(future), &error) &&
               error.find("newer") != std::string::npos,
           "future scene version rejected");
 
@@ -260,9 +260,9 @@ void testUnknownFieldsAndVersions() {
                            &error),
           "missing sceneType/sceneName rejected");
     geojson::Value missingName = parsed(main->serialize());
-    if (geojson::Value* member = sceneJsonMutableMember(missingName, "sceneName"))
+    if (geojson::Value* member = documentJsonMutableMember(missingName, "sceneName"))
         member->type = geojson::Value::Type::Null;
-    check(!bad.deserialize(sceneJsonString(missingName), &error),
+    check(!bad.deserialize(documentJsonString(missingName), &error),
           "missing sceneName rejected");
 }
 
@@ -285,10 +285,10 @@ void testValidationRejections() {
     geojson::Value nested = objectValue();
     geojson::Value nodes;
     nodes.type = geojson::Value::Type::Array;
-    sceneJsonSetMember(nested, "nodes", nodes);
-    sceneJsonSetMember(config, "nested", nested);
-    sceneJsonSetMember(root, "sceneConfiguration", config);
-    check(!document.deserialize(sceneJsonString(root), &error),
+    documentJsonSetMember(nested, "nodes", nodes);
+    documentJsonSetMember(config, "nested", nested);
+    documentJsonSetMember(root, "sceneConfiguration", config);
+    check(!document.deserialize(documentJsonString(root), &error),
           "nested forbidden nodes key rejected");
 
     // Allowed similarly named keys are not false positives.
@@ -296,9 +296,9 @@ void testValidationRejections() {
     geojson::Value allowedConfig = objectValue();
     geojson::Value allowedList;
     allowedList.type = geojson::Value::Type::Array;
-    sceneJsonSetMember(allowedConfig, "sdfMaterials", allowedList);
-    sceneJsonSetMember(allowedRoot, "sceneConfiguration", allowedConfig);
-    check(document.deserialize(sceneJsonString(allowedRoot), &error),
+    documentJsonSetMember(allowedConfig, "sdfMaterials", allowedList);
+    documentJsonSetMember(allowedRoot, "sceneConfiguration", allowedConfig);
+    check(document.deserialize(documentJsonString(allowedRoot), &error),
           "non-forbidden configuration key accepted");
 
     // Invalid layer duplicates/renderer.
@@ -468,10 +468,10 @@ void testPortableExportAndAssets() {
     geojson::Value sourcePathValue;
     sourcePathValue.type = geojson::Value::Type::String;
     sourcePathValue.string = sourceAsset.generic_string();
-    sceneJsonSetMember(portableConfig, "fontPath", sourcePathValue);
+    documentJsonSetMember(portableConfig, "fontPath", sourcePathValue);
     geojson::Value nestedConfig = objectValue();
-    sceneJsonSetMember(nestedConfig, "heightmapDirectory", sourcePathValue);
-    sceneJsonSetMember(portableConfig, "terrain", nestedConfig);
+    documentJsonSetMember(nestedConfig, "heightmapDirectory", sourcePathValue);
+    documentJsonSetMember(portableConfig, "terrain", nestedConfig);
     document.sceneConfiguration = portableConfig;
 
     std::string error;
@@ -500,15 +500,15 @@ void testPortableExportAndAssets() {
     check(loadedAsset && loadedAsset->path == "assets/demo_texture/texture.bin",
           "portable asset path round-trips");
     std::string rewrittenFontPath;
-    check(sceneJsonReadString(loaded.sceneConfiguration, "fontPath",
+    check(documentJsonReadString(loaded.sceneConfiguration, "fontPath",
                               rewrittenFontPath) &&
               rewrittenFontPath == "assets/demo_texture/texture.bin",
           "portable export rewrites sceneConfiguration asset path");
     const geojson::Value* terrainConfig =
-        sceneJsonMember(loaded.sceneConfiguration, "terrain");
+        documentJsonMember(loaded.sceneConfiguration, "terrain");
     std::string rewrittenHeightmap;
     check(terrainConfig &&
-              sceneJsonReadString(*terrainConfig, "heightmapDirectory",
+              documentJsonReadString(*terrainConfig, "heightmapDirectory",
                                   rewrittenHeightmap) &&
               rewrittenHeightmap == "assets/demo_texture/texture.bin",
           "portable export rewrites nested configuration asset path");

@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value num(double v) {
@@ -14,7 +14,7 @@ geojson::Value str(const std::string& s) {
 bool readNum(const geojson::Value& node, const char* key, float& out,
              bool required, std::string* error) {
     double v = 0.0;
-    if (sceneJsonReadNumber(node, key, v)) { out = static_cast<float>(v); return true; }
+    if (documentJsonReadNumber(node, key, v)) { out = static_cast<float>(v); return true; }
     if (required) {
         if (error) *error = std::string("daily cycle field '") + key +
                             "' is missing or not a number";
@@ -49,13 +49,13 @@ bool DailyCycleSample::validate(std::string* error) const {
 
 geojson::Value DailyCycleSample::toJson() const {
     geojson::Value out; out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "phase", str(dailyCyclePhaseName(phase)));
-    sceneJsonSetMember(out, "hour", num(hour));
-    sceneJsonSetMember(out, "temperatureOffsetC", num(temperatureOffsetC));
-    sceneJsonSetMember(out, "humidityOffset", num(humidityOffset));
-    sceneJsonSetMember(out, "windSpeedScale", num(windSpeedScale));
-    sceneJsonSetMember(out, "cloudOffset", num(cloudOffset));
-    sceneJsonSetMember(out, "precipitationScale", num(precipitationScale));
+    documentJsonSetMember(out, "phase", str(dailyCyclePhaseName(phase)));
+    documentJsonSetMember(out, "hour", num(hour));
+    documentJsonSetMember(out, "temperatureOffsetC", num(temperatureOffsetC));
+    documentJsonSetMember(out, "humidityOffset", num(humidityOffset));
+    documentJsonSetMember(out, "windSpeedScale", num(windSpeedScale));
+    documentJsonSetMember(out, "cloudOffset", num(cloudOffset));
+    documentJsonSetMember(out, "precipitationScale", num(precipitationScale));
     return out;
 }
 
@@ -68,7 +68,7 @@ bool DailyCycleSample::fromJson(const geojson::Value& node,
     }
     DailyCycleSample loaded;
     std::string phaseName;
-    if (!sceneJsonReadString(node, "phase", phaseName) ||
+    if (!documentJsonReadString(node, "phase", phaseName) ||
         !dailyCyclePhaseFromName(phaseName, loaded.phase)) {
         if (error) *error = "daily cycle sample phase is missing or invalid";
         return false;

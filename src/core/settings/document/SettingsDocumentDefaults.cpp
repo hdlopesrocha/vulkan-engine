@@ -1,6 +1,6 @@
 #include "src/core/settings/document/SettingsDocumentDefaults.hpp"
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value jstr(const std::string& s) {
@@ -52,16 +52,16 @@ bool SettingsDocumentDefaults::validate(std::string* error) const {
 geojson::Value SettingsDocumentDefaults::toJson() const {
     geojson::Value out;
     out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "weatherProfile", jstr(weatherProfile));
-    sceneJsonSetMember(out, "scene", jstr(scene));
-    sceneJsonSetMember(out, "animation", jstr(animation));
-    sceneJsonSetMember(out, "model", jstr(model));
+    documentJsonSetMember(out, "weatherProfile", jstr(weatherProfile));
+    documentJsonSetMember(out, "scene", jstr(scene));
+    documentJsonSetMember(out, "animation", jstr(animation));
+    documentJsonSetMember(out, "model", jstr(model));
     if (extraFields.isObject()) {
         static const char* known[] = {"weatherProfile", "scene", "animation", "model"};
         for (const auto& [key, value] : extraFields.object) {
             bool skip = false;
             for (const char* k : known) if (key == k) { skip = true; break; }
-            if (!skip) sceneJsonSetMember(out, key, value);
+            if (!skip) documentJsonSetMember(out, key, value);
         }
     }
     return out;
@@ -75,26 +75,26 @@ bool SettingsDocumentDefaults::fromJson(const geojson::Value& node,
         return false;
     }
     SettingsDocumentDefaults loaded;
-    if (sceneJsonMember(node, "weatherProfile")) {
-        if (!sceneJsonReadString(node, "weatherProfile", loaded.weatherProfile)) {
+    if (documentJsonMember(node, "weatherProfile")) {
+        if (!documentJsonReadString(node, "weatherProfile", loaded.weatherProfile)) {
             if (error) *error = "settings defaults.weatherProfile must be a string";
             return false;
         }
     }
-    if (sceneJsonMember(node, "scene")) {
-        if (!sceneJsonReadString(node, "scene", loaded.scene)) {
+    if (documentJsonMember(node, "scene")) {
+        if (!documentJsonReadString(node, "scene", loaded.scene)) {
             if (error) *error = "settings defaults.scene must be a string";
             return false;
         }
     }
-    if (sceneJsonMember(node, "animation")) {
-        if (!sceneJsonReadString(node, "animation", loaded.animation)) {
+    if (documentJsonMember(node, "animation")) {
+        if (!documentJsonReadString(node, "animation", loaded.animation)) {
             if (error) *error = "settings defaults.animation must be a string";
             return false;
         }
     }
-    if (sceneJsonMember(node, "model")) {
-        if (!sceneJsonReadString(node, "model", loaded.model)) {
+    if (documentJsonMember(node, "model")) {
+        if (!documentJsonReadString(node, "model", loaded.model)) {
             if (error) *error = "settings defaults.model must be a string";
             return false;
         }
@@ -105,7 +105,7 @@ bool SettingsDocumentDefaults::fromJson(const geojson::Value& node,
     for (const auto& [key, value] : node.object) {
         bool skip = false;
         for (const char* k : known) if (key == k) { skip = true; break; }
-        if (!skip) sceneJsonSetMember(extras, key, value);
+        if (!skip) documentJsonSetMember(extras, key, value);
     }
     loaded.extraFields = std::move(extras);
     std::string validationError;

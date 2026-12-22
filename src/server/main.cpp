@@ -31,7 +31,7 @@
 #include "src/world/scenes/SceneType.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/world/scenes/document/SceneDocumentLayer.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 std::atomic<bool> g_run{true};
@@ -210,7 +210,7 @@ int main(int argc, char** argv) {
                         sceneDocument->configMember("forest");
                     forest && forest->isObject()) {
                     bool enabled = true;
-                    if (sceneJsonReadBool(*forest, "enabled", enabled) && !enabled)
+                    if (documentJsonReadBool(*forest, "enabled", enabled) && !enabled)
                         return false;
                 }
             } else if (declaration.role == "plant") {
@@ -223,10 +223,10 @@ int main(int argc, char** argv) {
                         sceneDocument->configMember("plants");
                     plants && plants->isObject()) {
                     bool enabled = true;
-                    if (sceneJsonReadBool(*plants, "enabled", enabled) && !enabled)
+                    if (documentJsonReadBool(*plants, "enabled", enabled) && !enabled)
                         return false;
                     double number = 0.0;
-                    if (sceneJsonReadNumber(*plants, "perLayer", number) &&
+                    if (documentJsonReadNumber(*plants, "perLayer", number) &&
                         number <= 0.0) {
                         return false;
                     }

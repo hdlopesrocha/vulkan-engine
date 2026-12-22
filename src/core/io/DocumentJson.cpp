@@ -1,11 +1,11 @@
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 #include <cmath>
 #include <utility>
 
 #include "src/core/io/JsonWriter.hpp"
 
-void sceneJsonWrite(JsonWriter& w, const geojson::Value& value) {
+void documentJsonWrite(JsonWriter& w, const geojson::Value& value) {
     switch (value.type) {
         case geojson::Value::Type::Null:
             w.nullValue();
@@ -21,27 +21,27 @@ void sceneJsonWrite(JsonWriter& w, const geojson::Value& value) {
             break;
         case geojson::Value::Type::Array:
             w.beginArray();
-            for (const geojson::Value& item : value.array) sceneJsonWrite(w, item);
+            for (const geojson::Value& item : value.array) documentJsonWrite(w, item);
             w.endArray();
             break;
         case geojson::Value::Type::Object:
             w.beginObject();
             for (const auto& [key, item] : value.object) {
                 w.key(key);
-                sceneJsonWrite(w, item);
+                documentJsonWrite(w, item);
             }
             w.endObject();
             break;
     }
 }
 
-std::string sceneJsonString(const geojson::Value& value) {
+std::string documentJsonString(const geojson::Value& value) {
     JsonWriter w;
-    sceneJsonWrite(w, value);
+    documentJsonWrite(w, value);
     return w.str();
 }
 
-const geojson::Value* sceneJsonMember(const geojson::Value& object,
+const geojson::Value* documentJsonMember(const geojson::Value& object,
                                       const char* key) {
     if (!object.isObject() || !key) return nullptr;
     for (const auto& [name, value] : object.object) {
@@ -50,7 +50,7 @@ const geojson::Value* sceneJsonMember(const geojson::Value& object,
     return nullptr;
 }
 
-geojson::Value* sceneJsonMutableMember(geojson::Value& object, const char* key) {
+geojson::Value* documentJsonMutableMember(geojson::Value& object, const char* key) {
     if (!object.isObject() || !key) return nullptr;
     for (auto& [name, value] : object.object) {
         if (name == key) return &value;
@@ -58,7 +58,7 @@ geojson::Value* sceneJsonMutableMember(geojson::Value& object, const char* key) 
     return nullptr;
 }
 
-void sceneJsonSetMember(geojson::Value& object, const std::string& key,
+void documentJsonSetMember(geojson::Value& object, const std::string& key,
                         geojson::Value value) {
     if (!object.isObject()) {
         object = geojson::Value{};
@@ -73,7 +73,7 @@ void sceneJsonSetMember(geojson::Value& object, const std::string& key,
     object.object.emplace_back(key, std::move(value));
 }
 
-geojson::Value sceneJsonVec3(const glm::vec3& value) {
+geojson::Value documentJsonVec3(const glm::vec3& value) {
     geojson::Value out;
     out.type = geojson::Value::Type::Array;
     for (int i = 0; i < 3; ++i) {
@@ -85,7 +85,7 @@ geojson::Value sceneJsonVec3(const glm::vec3& value) {
     return out;
 }
 
-geojson::Value sceneJsonVec4(const glm::vec4& value) {
+geojson::Value documentJsonVec4(const glm::vec4& value) {
     geojson::Value out;
     out.type = geojson::Value::Type::Array;
     for (int i = 0; i < 4; ++i) {
@@ -97,34 +97,34 @@ geojson::Value sceneJsonVec4(const glm::vec4& value) {
     return out;
 }
 
-bool sceneJsonReadNumber(const geojson::Value& object, const char* key,
+bool documentJsonReadNumber(const geojson::Value& object, const char* key,
                          double& out) {
-    const geojson::Value* value = sceneJsonMember(object, key);
-    if (!value || !sceneJsonIsFiniteNumber(*value)) return false;
+    const geojson::Value* value = documentJsonMember(object, key);
+    if (!value || !documentJsonIsFiniteNumber(*value)) return false;
     out = value->number;
     return true;
 }
 
-bool sceneJsonReadString(const geojson::Value& object, const char* key,
+bool documentJsonReadString(const geojson::Value& object, const char* key,
                          std::string& out) {
-    const geojson::Value* value = sceneJsonMember(object, key);
+    const geojson::Value* value = documentJsonMember(object, key);
     if (!value || value->type != geojson::Value::Type::String) return false;
     out = value->string;
     return true;
 }
 
-bool sceneJsonReadBool(const geojson::Value& object, const char* key, bool& out) {
-    const geojson::Value* value = sceneJsonMember(object, key);
+bool documentJsonReadBool(const geojson::Value& object, const char* key, bool& out) {
+    const geojson::Value* value = documentJsonMember(object, key);
     if (!value || value->type != geojson::Value::Type::Bool) return false;
     out = value->boolean;
     return true;
 }
 
-bool sceneJsonReadVec3(const geojson::Value* node, glm::vec3& out) {
+bool documentJsonReadVec3(const geojson::Value* node, glm::vec3& out) {
     if (!node || !node->isArray() || node->array.size() < 3) return false;
     glm::vec3 result{0.0f};
     for (size_t i = 0; i < 3; ++i) {
-        if (!sceneJsonIsFiniteNumber(node->array[i])) return false;
+        if (!documentJsonIsFiniteNumber(node->array[i])) return false;
         result[static_cast<glm::length_t>(i)] =
             static_cast<float>(node->array[i].number);
     }
@@ -132,7 +132,7 @@ bool sceneJsonReadVec3(const geojson::Value* node, glm::vec3& out) {
     return true;
 }
 
-bool sceneJsonEqual(const geojson::Value& a, const geojson::Value& b) {
+bool documentJsonEqual(const geojson::Value& a, const geojson::Value& b) {
     if (a.type != b.type) return false;
     switch (a.type) {
         case geojson::Value::Type::Null:
@@ -146,21 +146,21 @@ bool sceneJsonEqual(const geojson::Value& a, const geojson::Value& b) {
         case geojson::Value::Type::Array:
             if (a.array.size() != b.array.size()) return false;
             for (size_t i = 0; i < a.array.size(); ++i) {
-                if (!sceneJsonEqual(a.array[i], b.array[i])) return false;
+                if (!documentJsonEqual(a.array[i], b.array[i])) return false;
             }
             return true;
         case geojson::Value::Type::Object:
             if (a.object.size() != b.object.size()) return false;
             for (const auto& [key, value] : a.object) {
-                const geojson::Value* other = sceneJsonMember(b, key.c_str());
-                if (!other || !sceneJsonEqual(value, *other)) return false;
+                const geojson::Value* other = documentJsonMember(b, key.c_str());
+                if (!other || !documentJsonEqual(value, *other)) return false;
             }
             return true;
     }
     return false;
 }
 
-geojson::Value sceneJsonParseOrNull(const std::string& text) {
+geojson::Value documentJsonParseOrNull(const std::string& text) {
     geojson::Value value;
     std::string error;
     if (!geojson::parse(text, value, error)) {
@@ -170,8 +170,8 @@ geojson::Value sceneJsonParseOrNull(const std::string& text) {
     return value;
 }
 
-uint64_t sceneJsonHash(const geojson::Value& value) {
-    const std::string text = sceneJsonString(value);
+uint64_t documentJsonHash(const geojson::Value& value) {
+    const std::string text = documentJsonString(value);
     uint64_t hash = 1469598103934665603ull;
     for (unsigned char c : text) {
         hash ^= c;
@@ -180,7 +180,7 @@ uint64_t sceneJsonHash(const geojson::Value& value) {
     return hash;
 }
 
-bool sceneJsonIsFiniteNumber(const geojson::Value& value) {
+bool documentJsonIsFiniteNumber(const geojson::Value& value) {
     return value.type == geojson::Value::Type::Number &&
            std::isfinite(value.number);
 }

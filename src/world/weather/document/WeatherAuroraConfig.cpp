@@ -4,7 +4,7 @@
 #include <cctype>
 #include <cmath>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 geojson::Value num(double v) {
@@ -24,7 +24,7 @@ geojson::Value vec3(const glm::vec3& v) {
 bool readVec3(const geojson::Value* node, glm::vec3& out) {
     if (!node || !node->isArray() || node->array.size() < 3) return false;
     for (int i = 0; i < 3; ++i) {
-        if (!sceneJsonIsFiniteNumber(node->array[static_cast<size_t>(i)]))
+        if (!documentJsonIsFiniteNumber(node->array[static_cast<size_t>(i)]))
             return false;
         out[i] = static_cast<float>(node->array[static_cast<size_t>(i)].number);
     }
@@ -121,35 +121,35 @@ bool WeatherAuroraConfig::validate(std::string* error) const {
 
 geojson::Value WeatherAuroraConfig::toJson() const {
     geojson::Value out; out.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(out, "enabled", boolean(enabled));
-    sceneJsonSetMember(out, "propensity", num(propensity));
-    sceneJsonSetMember(out, "geomagneticLatitudeDeg", num(geomagneticLatitudeDeg));
-    sceneJsonSetMember(out, "minimumSunElevationDeg", num(minimumSunElevationDeg));
+    documentJsonSetMember(out, "enabled", boolean(enabled));
+    documentJsonSetMember(out, "propensity", num(propensity));
+    documentJsonSetMember(out, "geomagneticLatitudeDeg", num(geomagneticLatitudeDeg));
+    documentJsonSetMember(out, "minimumSunElevationDeg", num(minimumSunElevationDeg));
     geojson::Value act; act.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(act, "baseLevel", num(activity.baseLevel));
-    sceneJsonSetMember(act, "maximumLevel", num(activity.maximumLevel));
-    sceneJsonSetMember(act, "eventProbability", num(activity.eventProbability));
-    sceneJsonSetMember(act, "minimumDurationMinutes", num(activity.minDurationMinutes));
-    sceneJsonSetMember(act, "maximumDurationMinutes", num(activity.maxDurationMinutes));
-    sceneJsonSetMember(out, "activity", act);
+    documentJsonSetMember(act, "baseLevel", num(activity.baseLevel));
+    documentJsonSetMember(act, "maximumLevel", num(activity.maximumLevel));
+    documentJsonSetMember(act, "eventProbability", num(activity.eventProbability));
+    documentJsonSetMember(act, "minimumDurationMinutes", num(activity.minDurationMinutes));
+    documentJsonSetMember(act, "maximumDurationMinutes", num(activity.maxDurationMinutes));
+    documentJsonSetMember(out, "activity", act);
     geojson::Value vis; vis.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(vis, "cloudAttenuation", boolean(visibility.cloudAttenuation));
-    sceneJsonSetMember(vis, "atmosphericAttenuation",
+    documentJsonSetMember(vis, "cloudAttenuation", boolean(visibility.cloudAttenuation));
+    documentJsonSetMember(vis, "atmosphericAttenuation",
                        boolean(visibility.atmosphericAttenuation));
-    sceneJsonSetMember(vis, "minimumDarkness", num(visibility.minimumDarkness));
-    sceneJsonSetMember(out, "visibility", vis);
+    documentJsonSetMember(vis, "minimumDarkness", num(visibility.minimumDarkness));
+    documentJsonSetMember(out, "visibility", vis);
     geojson::Value app; app.type = geojson::Value::Type::Object;
-    sceneJsonSetMember(app, "type", str(auroraTypeSlug(appearance.type)));
-    sceneJsonSetMember(app, "intensity", num(appearance.intensity));
-    sceneJsonSetMember(app, "speed", num(appearance.speed));
-    sceneJsonSetMember(app, "coverage", num(appearance.coverage));
-    sceneJsonSetMember(app, "height", num(appearance.height));
-    sceneJsonSetMember(app, "twist", num(appearance.twist));
-    sceneJsonSetMember(app, "iterations", num(appearance.iterations));
-    sceneJsonSetMember(app, "glow", num(appearance.glow));
-    sceneJsonSetMember(app, "colorLow", vec3(appearance.colorLow));
-    sceneJsonSetMember(app, "colorHigh", vec3(appearance.colorHigh));
-    sceneJsonSetMember(out, "appearance", app);
+    documentJsonSetMember(app, "type", str(auroraTypeSlug(appearance.type)));
+    documentJsonSetMember(app, "intensity", num(appearance.intensity));
+    documentJsonSetMember(app, "speed", num(appearance.speed));
+    documentJsonSetMember(app, "coverage", num(appearance.coverage));
+    documentJsonSetMember(app, "height", num(appearance.height));
+    documentJsonSetMember(app, "twist", num(appearance.twist));
+    documentJsonSetMember(app, "iterations", num(appearance.iterations));
+    documentJsonSetMember(app, "glow", num(appearance.glow));
+    documentJsonSetMember(app, "colorLow", vec3(appearance.colorLow));
+    documentJsonSetMember(app, "colorHigh", vec3(appearance.colorHigh));
+    documentJsonSetMember(out, "appearance", app);
     return out;
 }
 
@@ -161,11 +161,11 @@ bool WeatherAuroraConfig::fromJson(const geojson::Value& node,
         return false;
     }
     WeatherAuroraConfig loaded;
-    sceneJsonReadBool(node, "enabled", loaded.enabled);
+    documentJsonReadBool(node, "enabled", loaded.enabled);
     auto readNumber = [&](const geojson::Value& obj, const char* key, double& dst) -> bool {
         double v = 0.0;
-        if (sceneJsonReadNumber(obj, key, v)) { dst = v; return true; }
-        if (sceneJsonMember(obj, key)) {
+        if (documentJsonReadNumber(obj, key, v)) { dst = v; return true; }
+        if (documentJsonMember(obj, key)) {
             if (error) *error = std::string("aurora field '") + key +
                                 "' must be a number";
             return false;
@@ -179,7 +179,7 @@ bool WeatherAuroraConfig::fromJson(const geojson::Value& node,
     loaded.geomagneticLatitudeDeg = static_cast<float>(number);
     if (!readNumber(node, "minimumSunElevationDeg", number)) return false;
     loaded.minimumSunElevationDeg = static_cast<float>(number);
-    if (const geojson::Value* act = sceneJsonMember(node, "activity")) {
+    if (const geojson::Value* act = documentJsonMember(node, "activity")) {
         if (!act->isObject()) {
             if (error) *error = "aurora.activity must be an object";
             return false;
@@ -195,24 +195,24 @@ bool WeatherAuroraConfig::fromJson(const geojson::Value& node,
         if (!readNumber(*act, "maximumDurationMinutes", number)) return false;
         loaded.activity.maxDurationMinutes = static_cast<float>(number);
     }
-    if (const geojson::Value* vis = sceneJsonMember(node, "visibility")) {
+    if (const geojson::Value* vis = documentJsonMember(node, "visibility")) {
         if (!vis->isObject()) {
             if (error) *error = "aurora.visibility must be an object";
             return false;
         }
-        sceneJsonReadBool(*vis, "cloudAttenuation", loaded.visibility.cloudAttenuation);
-        sceneJsonReadBool(*vis, "atmosphericAttenuation",
+        documentJsonReadBool(*vis, "cloudAttenuation", loaded.visibility.cloudAttenuation);
+        documentJsonReadBool(*vis, "atmosphericAttenuation",
                           loaded.visibility.atmosphericAttenuation);
         if (!readNumber(*vis, "minimumDarkness", number)) return false;
         loaded.visibility.minimumDarkness = static_cast<float>(number);
     }
-    if (const geojson::Value* app = sceneJsonMember(node, "appearance")) {
+    if (const geojson::Value* app = documentJsonMember(node, "appearance")) {
         if (!app->isObject()) {
             if (error) *error = "aurora.appearance must be an object";
             return false;
         }
         std::string typeName;
-        if (sceneJsonReadString(*app, "type", typeName)) {
+        if (documentJsonReadString(*app, "type", typeName)) {
             if (!parseAuroraType(typeName, loaded.appearance.type)) {
                 if (error) *error = "aurora.appearance.type invalid: " + typeName;
                 return false;
@@ -231,20 +231,20 @@ bool WeatherAuroraConfig::fromJson(const geojson::Value& node,
         if (!readNumber(*app, "glow", number)) return false;
         loaded.appearance.glow = static_cast<float>(number);
         double iterations = 32.0;
-        if (sceneJsonReadNumber(*app, "iterations", iterations) &&
+        if (documentJsonReadNumber(*app, "iterations", iterations) &&
             std::floor(iterations) == iterations)
             loaded.appearance.iterations = static_cast<int>(iterations);
-        else if (sceneJsonMember(*app, "iterations")) {
+        else if (documentJsonMember(*app, "iterations")) {
             if (error) *error = "aurora.appearance.iterations must be an integer";
             return false;
         }
-        if (const geojson::Value* lo = sceneJsonMember(*app, "colorLow")) {
+        if (const geojson::Value* lo = documentJsonMember(*app, "colorLow")) {
             if (!readVec3(lo, loaded.appearance.colorLow)) {
                 if (error) *error = "aurora.appearance.colorLow must be a vec3";
                 return false;
             }
         }
-        if (const geojson::Value* hi = sceneJsonMember(*app, "colorHigh")) {
+        if (const geojson::Value* hi = documentJsonMember(*app, "colorHigh")) {
             if (!readVec3(hi, loaded.appearance.colorHigh)) {
                 if (error) *error = "aurora.appearance.colorHigh must be a vec3";
                 return false;

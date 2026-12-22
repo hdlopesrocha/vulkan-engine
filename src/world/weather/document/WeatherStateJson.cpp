@@ -4,7 +4,7 @@
 #include <cctype>
 #include <cmath>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 
@@ -27,7 +27,7 @@ geojson::Value jobject() {
 }
 bool readVec3Field(const geojson::Value& obj, const char* key, glm::vec3& out,
                    std::string* error) {
-    const geojson::Value* node = sceneJsonMember(obj, key);
+    const geojson::Value* node = documentJsonMember(obj, key);
     if (!node) return true;
     if (!node->isArray() || node->array.size() < 3) {
         if (error) *error = std::string("weather palette field '") + key +
@@ -35,7 +35,7 @@ bool readVec3Field(const geojson::Value& obj, const char* key, glm::vec3& out,
         return false;
     }
     for (int i = 0; i < 3; ++i) {
-        if (!sceneJsonIsFiniteNumber(node->array[static_cast<size_t>(i)])) {
+        if (!documentJsonIsFiniteNumber(node->array[static_cast<size_t>(i)])) {
             if (error) *error = std::string("weather palette field '") + key +
                                 "' must contain finite numbers";
             return false;
@@ -46,9 +46,9 @@ bool readVec3Field(const geojson::Value& obj, const char* key, glm::vec3& out,
 }
 bool readNumField(const geojson::Value& obj, const char* key, float& out,
                   std::string* error) {
-    const geojson::Value* node = sceneJsonMember(obj, key);
+    const geojson::Value* node = documentJsonMember(obj, key);
     if (!node) return true;
-    if (!sceneJsonIsFiniteNumber(*node)) {
+    if (!documentJsonIsFiniteNumber(*node)) {
         if (error) *error = std::string("weather palette field '") + key +
                             "' must be a finite number";
         return false;
@@ -58,7 +58,7 @@ bool readNumField(const geojson::Value& obj, const char* key, float& out,
 }
 bool readBoolField(const geojson::Value& obj, const char* key, bool& out,
                    std::string* error) {
-    const geojson::Value* node = sceneJsonMember(obj, key);
+    const geojson::Value* node = documentJsonMember(obj, key);
     if (!node) return true;
     if (node->type != geojson::Value::Type::Bool) {
         if (error) *error = std::string("weather palette field '") + key +
@@ -71,7 +71,7 @@ bool readBoolField(const geojson::Value& obj, const char* key, bool& out,
 
 bool readGroup(const geojson::Value& root, const char* name,
                const geojson::Value*& out, std::string* error) {
-    out = sceneJsonMember(root, name);
+    out = documentJsonMember(root, name);
     if (out && !out->isObject()) {
         if (error) *error = std::string("weather palette group '") + name +
                             "' must be an object";
@@ -123,161 +123,161 @@ geojson::Value weatherStateToJson(const weather::State& s) {
     geojson::Value root = jobject();
 
     geojson::Value sun = jobject();
-    sceneJsonSetMember(sun, "color", jvec3(s.sunColor));
-    sceneJsonSetMember(sun, "intensity", jnum(s.sunIntensity));
-    sceneJsonSetMember(sun, "azimuthDeg", jnum(s.sunAzimuthDeg));
-    sceneJsonSetMember(sun, "elevationDeg", jnum(s.sunElevationDeg));
-    sceneJsonSetMember(root, "sun", sun);
+    documentJsonSetMember(sun, "color", jvec3(s.sunColor));
+    documentJsonSetMember(sun, "intensity", jnum(s.sunIntensity));
+    documentJsonSetMember(sun, "azimuthDeg", jnum(s.sunAzimuthDeg));
+    documentJsonSetMember(sun, "elevationDeg", jnum(s.sunElevationDeg));
+    documentJsonSetMember(root, "sun", sun);
 
     geojson::Value sky = jobject();
-    sceneJsonSetMember(sky, "horizon", jvec3(s.skyHorizon));
-    sceneJsonSetMember(sky, "zenith", jvec3(s.skyZenith));
-    sceneJsonSetMember(sky, "warmth", jnum(s.skyWarmth));
-    sceneJsonSetMember(sky, "exponent", jnum(s.skyExponent));
-    sceneJsonSetMember(sky, "sunFlare", jnum(s.sunFlare));
-    sceneJsonSetMember(root, "sky", sky);
+    documentJsonSetMember(sky, "horizon", jvec3(s.skyHorizon));
+    documentJsonSetMember(sky, "zenith", jvec3(s.skyZenith));
+    documentJsonSetMember(sky, "warmth", jnum(s.skyWarmth));
+    documentJsonSetMember(sky, "exponent", jnum(s.skyExponent));
+    documentJsonSetMember(sky, "sunFlare", jnum(s.sunFlare));
+    documentJsonSetMember(root, "sky", sky);
 
     geojson::Value night = jobject();
-    sceneJsonSetMember(night, "horizon", jvec3(s.night.horizon));
-    sceneJsonSetMember(night, "zenith", jvec3(s.night.zenith));
-    sceneJsonSetMember(night, "intensity", jnum(s.night.intensity));
-    sceneJsonSetMember(root, "night", night);
+    documentJsonSetMember(night, "horizon", jvec3(s.night.horizon));
+    documentJsonSetMember(night, "zenith", jvec3(s.night.zenith));
+    documentJsonSetMember(night, "intensity", jnum(s.night.intensity));
+    documentJsonSetMember(root, "night", night);
 
     geojson::Value stars = jobject();
-    sceneJsonSetMember(stars, "intensity", jnum(s.stars.intensity));
-    sceneJsonSetMember(stars, "mapEnabled", jbool(s.stars.mapEnabled));
-    sceneJsonSetMember(stars, "mapIntensity", jnum(s.stars.mapIntensity));
-    sceneJsonSetMember(stars, "mapTiltDeg", jnum(s.stars.mapTiltDeg));
-    sceneJsonSetMember(stars, "mapYawDeg", jnum(s.stars.mapYawDeg));
-    sceneJsonSetMember(root, "stars", stars);
+    documentJsonSetMember(stars, "intensity", jnum(s.stars.intensity));
+    documentJsonSetMember(stars, "mapEnabled", jbool(s.stars.mapEnabled));
+    documentJsonSetMember(stars, "mapIntensity", jnum(s.stars.mapIntensity));
+    documentJsonSetMember(stars, "mapTiltDeg", jnum(s.stars.mapTiltDeg));
+    documentJsonSetMember(stars, "mapYawDeg", jnum(s.stars.mapYawDeg));
+    documentJsonSetMember(root, "stars", stars);
 
     geojson::Value moon = jobject();
-    sceneJsonSetMember(moon, "enabled", jbool(s.moon.enabled));
-    sceneJsonSetMember(moon, "azimuthDeg", jnum(s.moon.azimuthDeg));
-    sceneJsonSetMember(moon, "elevationDeg", jnum(s.moon.elevationDeg));
-    sceneJsonSetMember(moon, "distanceKm", jnum(s.moon.distanceKm));
-    sceneJsonSetMember(moon, "distanceVariationKm", jnum(s.moon.distanceVariationKm));
-    sceneJsonSetMember(moon, "autoOrbit", jbool(s.moon.autoOrbit));
-    sceneJsonSetMember(moon, "orbitPhaseDeg", jnum(s.moon.orbitPhaseDeg));
-    sceneJsonSetMember(moon, "orbitInclinationDeg", jnum(s.moon.orbitInclinationDeg));
-    sceneJsonSetMember(moon, "orbitSpeed", jnum(s.moon.orbitSpeed));
-    sceneJsonSetMember(moon, "brightness", jnum(s.moon.brightness));
-    sceneJsonSetMember(moon, "earthshine", jnum(s.moon.earthshine));
-    sceneJsonSetMember(moon, "tint", jvec3(s.moon.tint));
-    sceneJsonSetMember(moon, "illusionEnabled", jbool(s.moon.illusionEnabled));
-    sceneJsonSetMember(moon, "illusionMaxMagnification",
+    documentJsonSetMember(moon, "enabled", jbool(s.moon.enabled));
+    documentJsonSetMember(moon, "azimuthDeg", jnum(s.moon.azimuthDeg));
+    documentJsonSetMember(moon, "elevationDeg", jnum(s.moon.elevationDeg));
+    documentJsonSetMember(moon, "distanceKm", jnum(s.moon.distanceKm));
+    documentJsonSetMember(moon, "distanceVariationKm", jnum(s.moon.distanceVariationKm));
+    documentJsonSetMember(moon, "autoOrbit", jbool(s.moon.autoOrbit));
+    documentJsonSetMember(moon, "orbitPhaseDeg", jnum(s.moon.orbitPhaseDeg));
+    documentJsonSetMember(moon, "orbitInclinationDeg", jnum(s.moon.orbitInclinationDeg));
+    documentJsonSetMember(moon, "orbitSpeed", jnum(s.moon.orbitSpeed));
+    documentJsonSetMember(moon, "brightness", jnum(s.moon.brightness));
+    documentJsonSetMember(moon, "earthshine", jnum(s.moon.earthshine));
+    documentJsonSetMember(moon, "tint", jvec3(s.moon.tint));
+    documentJsonSetMember(moon, "illusionEnabled", jbool(s.moon.illusionEnabled));
+    documentJsonSetMember(moon, "illusionMaxMagnification",
                        jnum(s.moon.illusionMaxMagnification));
-    sceneJsonSetMember(moon, "illusionHorizonInfluence",
+    documentJsonSetMember(moon, "illusionHorizonInfluence",
                        jnum(s.moon.illusionHorizonInfluence));
-    sceneJsonSetMember(moon, "illusionCurve", jnum(s.moon.illusionCurve));
-    sceneJsonSetMember(moon, "atmosphericRefraction",
+    documentJsonSetMember(moon, "illusionCurve", jnum(s.moon.illusionCurve));
+    documentJsonSetMember(moon, "atmosphericRefraction",
                        jbool(s.moon.atmosphericRefraction));
-    sceneJsonSetMember(moon, "atmosphericCompression",
+    documentJsonSetMember(moon, "atmosphericCompression",
                        jnum(s.moon.atmosphericCompression));
-    sceneJsonSetMember(moon, "haloEnabled", jbool(s.moon.haloEnabled));
-    sceneJsonSetMember(moon, "haloIntensity", jnum(s.moon.haloIntensity));
-    sceneJsonSetMember(moon, "haloRadiusDeg", jnum(s.moon.haloRadiusDeg));
-    sceneJsonSetMember(moon, "moonlightEnabled", jbool(s.moon.moonlightEnabled));
-    sceneJsonSetMember(moon, "moonlightIntensity", jnum(s.moon.moonlightIntensity));
-    sceneJsonSetMember(moon, "moonlightColor", jvec3(s.moon.moonlightColor));
-    sceneJsonSetMember(moon, "moonlightPhaseIntensity",
+    documentJsonSetMember(moon, "haloEnabled", jbool(s.moon.haloEnabled));
+    documentJsonSetMember(moon, "haloIntensity", jnum(s.moon.haloIntensity));
+    documentJsonSetMember(moon, "haloRadiusDeg", jnum(s.moon.haloRadiusDeg));
+    documentJsonSetMember(moon, "moonlightEnabled", jbool(s.moon.moonlightEnabled));
+    documentJsonSetMember(moon, "moonlightIntensity", jnum(s.moon.moonlightIntensity));
+    documentJsonSetMember(moon, "moonlightColor", jvec3(s.moon.moonlightColor));
+    documentJsonSetMember(moon, "moonlightPhaseIntensity",
                        jbool(s.moon.moonlightPhaseIntensity));
-    sceneJsonSetMember(moon, "moonlightAtmosphericAttenuation",
+    documentJsonSetMember(moon, "moonlightAtmosphericAttenuation",
                        jbool(s.moon.moonlightAtmosphericAttenuation));
-    sceneJsonSetMember(moon, "moonlightShadows", jbool(s.moon.moonlightShadows));
-    sceneJsonSetMember(moon, "moonlightShadowSoftness",
+    documentJsonSetMember(moon, "moonlightShadows", jbool(s.moon.moonlightShadows));
+    documentJsonSetMember(moon, "moonlightShadowSoftness",
                        jnum(s.moon.moonlightShadowSoftness));
-    sceneJsonSetMember(root, "moon", moon);
+    documentJsonSetMember(root, "moon", moon);
 
     geojson::Value aurora = jobject();
-    sceneJsonSetMember(aurora, "enabled", jbool(s.aurora.enabled));
-    sceneJsonSetMember(aurora, "type", jstr(weatherAuroraTypeSlug(s.aurora.type)));
-    sceneJsonSetMember(aurora, "intensity", jnum(s.aurora.intensity));
-    sceneJsonSetMember(aurora, "speed", jnum(s.aurora.speed));
-    sceneJsonSetMember(aurora, "coverage", jnum(s.aurora.coverage));
-    sceneJsonSetMember(aurora, "height", jnum(s.aurora.height));
-    sceneJsonSetMember(aurora, "twist", jnum(s.aurora.twist));
-    sceneJsonSetMember(aurora, "iterations", jnum(s.aurora.iterations));
-    sceneJsonSetMember(aurora, "glow", jnum(s.aurora.glow));
-    sceneJsonSetMember(aurora, "colorLow", jvec3(s.aurora.colorLow));
-    sceneJsonSetMember(aurora, "colorHigh", jvec3(s.aurora.colorHigh));
-    sceneJsonSetMember(root, "aurora", aurora);
+    documentJsonSetMember(aurora, "enabled", jbool(s.aurora.enabled));
+    documentJsonSetMember(aurora, "type", jstr(weatherAuroraTypeSlug(s.aurora.type)));
+    documentJsonSetMember(aurora, "intensity", jnum(s.aurora.intensity));
+    documentJsonSetMember(aurora, "speed", jnum(s.aurora.speed));
+    documentJsonSetMember(aurora, "coverage", jnum(s.aurora.coverage));
+    documentJsonSetMember(aurora, "height", jnum(s.aurora.height));
+    documentJsonSetMember(aurora, "twist", jnum(s.aurora.twist));
+    documentJsonSetMember(aurora, "iterations", jnum(s.aurora.iterations));
+    documentJsonSetMember(aurora, "glow", jnum(s.aurora.glow));
+    documentJsonSetMember(aurora, "colorLow", jvec3(s.aurora.colorLow));
+    documentJsonSetMember(aurora, "colorHigh", jvec3(s.aurora.colorHigh));
+    documentJsonSetMember(root, "aurora", aurora);
 
     geojson::Value clouds = jobject();
-    sceneJsonSetMember(clouds, "tint", jvec3(s.cloudTint));
-    sceneJsonSetMember(clouds, "exposure", jnum(s.cloudExposure));
-    sceneJsonSetMember(clouds, "densityScale", jnum(s.cloudDensityScale));
-    sceneJsonSetMember(clouds, "lowCoverage", jnum(s.lowCoverage));
-    sceneJsonSetMember(clouds, "midCoverage", jnum(s.midCoverage));
-    sceneJsonSetMember(clouds, "highCoverage", jnum(s.highCoverage));
-    sceneJsonSetMember(clouds, "lowDensity", jnum(s.lowDensity));
-    sceneJsonSetMember(clouds, "midDensity", jnum(s.midDensity));
-    sceneJsonSetMember(clouds, "highDensity", jnum(s.highDensity));
-    sceneJsonSetMember(clouds, "shadowStrength", jnum(s.cloudShadowStrength));
-    sceneJsonSetMember(clouds, "silverLining", jnum(s.cloudSilverLining));
-    sceneJsonSetMember(clouds, "ambientBoost", jnum(s.cloudAmbientBoost));
-    sceneJsonSetMember(clouds, "sunForwardG", jnum(s.cloudSunForwardG));
-    sceneJsonSetMember(root, "clouds", clouds);
+    documentJsonSetMember(clouds, "tint", jvec3(s.cloudTint));
+    documentJsonSetMember(clouds, "exposure", jnum(s.cloudExposure));
+    documentJsonSetMember(clouds, "densityScale", jnum(s.cloudDensityScale));
+    documentJsonSetMember(clouds, "lowCoverage", jnum(s.lowCoverage));
+    documentJsonSetMember(clouds, "midCoverage", jnum(s.midCoverage));
+    documentJsonSetMember(clouds, "highCoverage", jnum(s.highCoverage));
+    documentJsonSetMember(clouds, "lowDensity", jnum(s.lowDensity));
+    documentJsonSetMember(clouds, "midDensity", jnum(s.midDensity));
+    documentJsonSetMember(clouds, "highDensity", jnum(s.highDensity));
+    documentJsonSetMember(clouds, "shadowStrength", jnum(s.cloudShadowStrength));
+    documentJsonSetMember(clouds, "silverLining", jnum(s.cloudSilverLining));
+    documentJsonSetMember(clouds, "ambientBoost", jnum(s.cloudAmbientBoost));
+    documentJsonSetMember(clouds, "sunForwardG", jnum(s.cloudSunForwardG));
+    documentJsonSetMember(root, "clouds", clouds);
 
     geojson::Value fog = jobject();
-    sceneJsonSetMember(fog, "color", jvec3(s.fogColor));
-    sceneJsonSetMember(fog, "density", jnum(s.fogDensity));
-    sceneJsonSetMember(fog, "distanceDensity", jnum(s.fogDistanceDensity));
-    sceneJsonSetMember(fog, "scatteringScale", jnum(s.scatteringScale));
-    sceneJsonSetMember(fog, "sunScattering", jnum(s.sunScattering));
-    sceneJsonSetMember(fog, "ambientTinting", jnum(s.ambientTinting));
-    sceneJsonSetMember(root, "fog", fog);
+    documentJsonSetMember(fog, "color", jvec3(s.fogColor));
+    documentJsonSetMember(fog, "density", jnum(s.fogDensity));
+    documentJsonSetMember(fog, "distanceDensity", jnum(s.fogDistanceDensity));
+    documentJsonSetMember(fog, "scatteringScale", jnum(s.scatteringScale));
+    documentJsonSetMember(fog, "sunScattering", jnum(s.sunScattering));
+    documentJsonSetMember(fog, "ambientTinting", jnum(s.ambientTinting));
+    documentJsonSetMember(root, "fog", fog);
 
     geojson::Value water = jobject();
-    sceneJsonSetMember(water, "tint", jvec3(s.waterTint));
-    sceneJsonSetMember(water, "causticTint", jvec3(s.causticTint));
-    sceneJsonSetMember(water, "reflectionScale", jnum(s.waterReflectionScale));
-    sceneJsonSetMember(root, "water", water);
+    documentJsonSetMember(water, "tint", jvec3(s.waterTint));
+    documentJsonSetMember(water, "causticTint", jvec3(s.causticTint));
+    documentJsonSetMember(water, "reflectionScale", jnum(s.waterReflectionScale));
+    documentJsonSetMember(root, "water", water);
 
     geojson::Value wind = jobject();
-    sceneJsonSetMember(wind, "amplitude", jnum(s.windAmplitude));
-    sceneJsonSetMember(wind, "speed", jnum(s.windSpeed));
-    sceneJsonSetMember(root, "wind", wind);
+    documentJsonSetMember(wind, "amplitude", jnum(s.windAmplitude));
+    documentJsonSetMember(wind, "speed", jnum(s.windSpeed));
+    documentJsonSetMember(root, "wind", wind);
 
     geojson::Value foliage = jobject();
-    sceneJsonSetMember(foliage, "tint", jvec3(s.foliageTint));
-    sceneJsonSetMember(foliage, "strength", jnum(s.foliageTintStrength));
-    sceneJsonSetMember(root, "foliage", foliage);
+    documentJsonSetMember(foliage, "tint", jvec3(s.foliageTint));
+    documentJsonSetMember(foliage, "strength", jnum(s.foliageTintStrength));
+    documentJsonSetMember(root, "foliage", foliage);
 
     geojson::Value snow = jobject();
-    sceneJsonSetMember(snow, "enabled", jbool(s.snow.enabled));
-    sceneJsonSetMember(snow, "amount", jnum(s.snow.amount));
-    sceneJsonSetMember(snow, "temperatureC", jnum(s.snow.temperatureC));
-    sceneJsonSetMember(snow, "lapseRateCPerKm", jnum(s.snow.lapseRateCPerKm));
-    sceneJsonSetMember(snow, "referenceAltitude", jnum(s.snow.referenceAltitude));
-    sceneJsonSetMember(snow, "maxHeight", jnum(s.snow.maxHeight));
-    sceneJsonSetMember(snow, "meltTempC", jnum(s.snow.meltTempC));
-    sceneJsonSetMember(snow, "freezeTempC", jnum(s.snow.freezeTempC));
-    sceneJsonSetMember(snow, "slopeStart", jnum(s.snow.slopeStart));
-    sceneJsonSetMember(snow, "slopeFull", jnum(s.snow.slopeFull));
-    sceneJsonSetMember(snow, "temperatureJitterC", jnum(s.snow.temperatureJitterC));
-    sceneJsonSetMember(snow, "noiseScale", jnum(s.snow.noiseScale));
-    sceneJsonSetMember(snow, "color", jvec3(s.snow.color));
-    sceneJsonSetMember(snow, "roughness", jnum(s.snow.roughness));
-    sceneJsonSetMember(root, "snow", snow);
+    documentJsonSetMember(snow, "enabled", jbool(s.snow.enabled));
+    documentJsonSetMember(snow, "amount", jnum(s.snow.amount));
+    documentJsonSetMember(snow, "temperatureC", jnum(s.snow.temperatureC));
+    documentJsonSetMember(snow, "lapseRateCPerKm", jnum(s.snow.lapseRateCPerKm));
+    documentJsonSetMember(snow, "referenceAltitude", jnum(s.snow.referenceAltitude));
+    documentJsonSetMember(snow, "maxHeight", jnum(s.snow.maxHeight));
+    documentJsonSetMember(snow, "meltTempC", jnum(s.snow.meltTempC));
+    documentJsonSetMember(snow, "freezeTempC", jnum(s.snow.freezeTempC));
+    documentJsonSetMember(snow, "slopeStart", jnum(s.snow.slopeStart));
+    documentJsonSetMember(snow, "slopeFull", jnum(s.snow.slopeFull));
+    documentJsonSetMember(snow, "temperatureJitterC", jnum(s.snow.temperatureJitterC));
+    documentJsonSetMember(snow, "noiseScale", jnum(s.snow.noiseScale));
+    documentJsonSetMember(snow, "color", jvec3(s.snow.color));
+    documentJsonSetMember(snow, "roughness", jnum(s.snow.roughness));
+    documentJsonSetMember(root, "snow", snow);
 
     geojson::Value dust = jobject();
-    sceneJsonSetMember(dust, "enabled", jbool(s.dust.enabled));
-    sceneJsonSetMember(dust, "density", jnum(s.dust.density));
-    sceneJsonSetMember(dust, "coverage", jnum(s.dust.coverage));
-    sceneJsonSetMember(dust, "height", jnum(s.dust.height));
-    sceneJsonSetMember(dust, "baseHeight", jnum(s.dust.baseHeight));
-    sceneJsonSetMember(dust, "noiseScale", jnum(s.dust.noiseScale));
-    sceneJsonSetMember(dust, "octaves", jnum(s.dust.octaves));
-    sceneJsonSetMember(dust, "turbulence", jnum(s.dust.turbulence));
-    sceneJsonSetMember(dust, "domainWarp", jnum(s.dust.domainWarp));
-    sceneJsonSetMember(dust, "windResponse", jnum(s.dust.windResponse));
-    sceneJsonSetMember(dust, "speed", jnum(s.dust.speed));
-    sceneJsonSetMember(dust, "steps", jnum(s.dust.steps));
-    sceneJsonSetMember(dust, "maxDistance", jnum(s.dust.maxDistance));
-    sceneJsonSetMember(dust, "brightness", jnum(s.dust.brightness));
-    sceneJsonSetMember(dust, "color", jvec3(s.dust.color));
-    sceneJsonSetMember(root, "dust", dust);
+    documentJsonSetMember(dust, "enabled", jbool(s.dust.enabled));
+    documentJsonSetMember(dust, "density", jnum(s.dust.density));
+    documentJsonSetMember(dust, "coverage", jnum(s.dust.coverage));
+    documentJsonSetMember(dust, "height", jnum(s.dust.height));
+    documentJsonSetMember(dust, "baseHeight", jnum(s.dust.baseHeight));
+    documentJsonSetMember(dust, "noiseScale", jnum(s.dust.noiseScale));
+    documentJsonSetMember(dust, "octaves", jnum(s.dust.octaves));
+    documentJsonSetMember(dust, "turbulence", jnum(s.dust.turbulence));
+    documentJsonSetMember(dust, "domainWarp", jnum(s.dust.domainWarp));
+    documentJsonSetMember(dust, "windResponse", jnum(s.dust.windResponse));
+    documentJsonSetMember(dust, "speed", jnum(s.dust.speed));
+    documentJsonSetMember(dust, "steps", jnum(s.dust.steps));
+    documentJsonSetMember(dust, "maxDistance", jnum(s.dust.maxDistance));
+    documentJsonSetMember(dust, "brightness", jnum(s.dust.brightness));
+    documentJsonSetMember(dust, "color", jvec3(s.dust.color));
+    documentJsonSetMember(root, "dust", dust);
 
     return root;
 }
@@ -369,15 +369,15 @@ bool weatherStateFromJson(const geojson::Value& node,
             !readVec3Field(*group, "colorHigh", s.aurora.colorHigh, error))
             return false;
         std::string typeName;
-        if (sceneJsonReadString(*group, "type", typeName)) {
+        if (documentJsonReadString(*group, "type", typeName)) {
             if (!weatherAuroraTypeFromString(typeName, s.aurora.type)) {
                 if (error) *error = "weather palette aurora.type invalid: " + typeName;
                 return false;
             }
         }
-        const geojson::Value* iter = sceneJsonMember(*group, "iterations");
+        const geojson::Value* iter = documentJsonMember(*group, "iterations");
         if (iter) {
-            if (!sceneJsonIsFiniteNumber(*iter) ||
+            if (!documentJsonIsFiniteNumber(*iter) ||
                 std::floor(iter->number) != iter->number) {
                 if (error) *error = "weather palette aurora.iterations must be an integer";
                 return false;
@@ -466,9 +466,9 @@ bool weatherStateFromJson(const geojson::Value& node,
             !readVec3Field(*group, "color", s.dust.color, error))
             return false;
         auto readInt = [&](const char* key, int& dst) -> bool {
-            const geojson::Value* v = sceneJsonMember(*group, key);
+            const geojson::Value* v = documentJsonMember(*group, key);
             if (!v) return true;
-            if (!sceneJsonIsFiniteNumber(*v) || std::floor(v->number) != v->number) {
+            if (!documentJsonIsFiniteNumber(*v) || std::floor(v->number) != v->number) {
                 if (error) *error = std::string("weather palette dust.") + key +
                                     " must be an integer";
                 return false;

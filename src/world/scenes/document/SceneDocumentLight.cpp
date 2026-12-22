@@ -3,7 +3,7 @@
 #include <cmath>
 
 #include "src/core/io/JsonWriter.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 
@@ -90,7 +90,7 @@ bool SceneDocumentLight::readJson(const geojson::Value& node,
     if (!node.isObject()) return fail("light entry must be an object");
     SceneDocumentLight light;
     std::string typeName;
-    if (!sceneJsonReadString(node, "type", typeName)) {
+    if (!documentJsonReadString(node, "type", typeName)) {
         return fail("light entry requires a string type");
     }
     if (typeName == "directional") {
@@ -101,7 +101,7 @@ bool SceneDocumentLight::readJson(const geojson::Value& node,
         return fail("unknown light type: " + typeName);
     }
     auto readStrictBool = [&](const char* key, bool& target) {
-        const geojson::Value* value = sceneJsonMember(node, key);
+        const geojson::Value* value = documentJsonMember(node, key);
         if (!value) return true;
         if (value->type != geojson::Value::Type::Bool) {
             return fail(std::string("light ") + key + " must be a boolean");
@@ -109,7 +109,7 @@ bool SceneDocumentLight::readJson(const geojson::Value& node,
         target = value->boolean;
         return true;
     };
-    if (const geojson::Value* name = sceneJsonMember(node, "name")) {
+    if (const geojson::Value* name = documentJsonMember(node, "name")) {
         if (name->type != geojson::Value::Type::String)
             return fail("light name must be a string");
         light.name = name->string;
@@ -118,28 +118,28 @@ bool SceneDocumentLight::readJson(const geojson::Value& node,
         !readStrictBool("castShadows", light.castShadows)) {
         return false;
     }
-    if (const geojson::Value* color = sceneJsonMember(node, "color")) {
-        if (!sceneJsonReadVec3(color, light.color)) {
+    if (const geojson::Value* color = documentJsonMember(node, "color")) {
+        if (!documentJsonReadVec3(color, light.color)) {
             return fail("light color must be an array of three numbers");
         }
     }
-    if (const geojson::Value* intensity = sceneJsonMember(node, "intensity")) {
-        if (!sceneJsonIsFiniteNumber(*intensity) || intensity->number < 0.0)
+    if (const geojson::Value* intensity = documentJsonMember(node, "intensity")) {
+        if (!documentJsonIsFiniteNumber(*intensity) || intensity->number < 0.0)
             return fail("light intensity must be a finite non-negative number");
         light.intensity = static_cast<float>(intensity->number);
     }
     if (light.type == Type::Directional) {
-        const geojson::Value* direction = sceneJsonMember(node, "direction");
+        const geojson::Value* direction = documentJsonMember(node, "direction");
         if (direction) {
-            if (!sceneJsonReadVec3(direction, light.direction)) {
+            if (!documentJsonReadVec3(direction, light.direction)) {
                 return fail("directional light direction must be three numbers");
             }
         } else {
             double azimuth = 0.0;
             double elevation = 0.0;
-            const bool hasAzimuth = sceneJsonReadNumber(node, "azimuthDeg", azimuth);
+            const bool hasAzimuth = documentJsonReadNumber(node, "azimuthDeg", azimuth);
             const bool hasElevation =
-                sceneJsonReadNumber(node, "elevationDeg", elevation);
+                documentJsonReadNumber(node, "elevationDeg", elevation);
             if (!hasAzimuth || !hasElevation) {
                 return fail("directional light requires direction or azimuthDeg/elevationDeg");
             }
@@ -150,19 +150,19 @@ bool SceneDocumentLight::readJson(const geojson::Value& node,
                                         std::cos(el) * std::cos(az));
         }
     } else {
-        if (const geojson::Value* position = sceneJsonMember(node, "position")) {
-            if (!sceneJsonReadVec3(position, light.position)) {
+        if (const geojson::Value* position = documentJsonMember(node, "position")) {
+            if (!documentJsonReadVec3(position, light.position)) {
                 return fail("point light position must be three numbers");
             }
         }
         if (const geojson::Value* attenuation =
-                sceneJsonMember(node, "attenuation")) {
-            if (!sceneJsonReadVec3(attenuation, light.attenuation)) {
+                documentJsonMember(node, "attenuation")) {
+            if (!documentJsonReadVec3(attenuation, light.attenuation)) {
                 return fail("point light attenuation must be three numbers");
             }
         }
-        if (const geojson::Value* range = sceneJsonMember(node, "range")) {
-            if (!sceneJsonIsFiniteNumber(*range) || range->number < 0.0)
+        if (const geojson::Value* range = documentJsonMember(node, "range")) {
+            if (!documentJsonIsFiniteNumber(*range) || range->number < 0.0)
                 return fail("point light range must be a finite non-negative number");
             light.range = static_cast<float>(range->number);
         }

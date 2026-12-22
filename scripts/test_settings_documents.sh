@@ -13,7 +13,7 @@ SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     $SETTINGS_DOC_SRCS \
     tests/settings_document_test.cpp \
-    src/world/scenes/document/SceneJson.cpp \
+    src/core/io/DocumentJson.cpp \
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \
     -o "$OUT"

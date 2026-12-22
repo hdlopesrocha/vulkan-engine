@@ -5,7 +5,7 @@
 #include <string>
 #include <utility>
 
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 
@@ -37,28 +37,28 @@ geojson::Value jobject() {
 }
 
 void set(geojson::Value& object, const char* key, bool value) {
-    sceneJsonSetMember(object, key, jbool(value));
+    documentJsonSetMember(object, key, jbool(value));
 }
 void set(geojson::Value& object, const char* key, int value) {
-    sceneJsonSetMember(object, key, jnum(static_cast<double>(value)));
+    documentJsonSetMember(object, key, jnum(static_cast<double>(value)));
 }
 void set(geojson::Value& object, const char* key, uint32_t value) {
-    sceneJsonSetMember(object, key, jnum(static_cast<double>(value)));
+    documentJsonSetMember(object, key, jnum(static_cast<double>(value)));
 }
 void set(geojson::Value& object, const char* key, float value) {
-    sceneJsonSetMember(object, key, jnum(static_cast<double>(value)));
+    documentJsonSetMember(object, key, jnum(static_cast<double>(value)));
 }
 void set(geojson::Value& object, const char* key, const std::string& value) {
-    sceneJsonSetMember(object, key, jstr(value));
+    documentJsonSetMember(object, key, jstr(value));
 }
 void set(geojson::Value& object, const char* key, const char* value) {
-    sceneJsonSetMember(object, key, jstr(value ? value : ""));
+    documentJsonSetMember(object, key, jstr(value ? value : ""));
 }
 void set(geojson::Value& object, const char* key, const glm::vec3& value) {
-    sceneJsonSetMember(object, key, sceneJsonVec3(value));
+    documentJsonSetMember(object, key, documentJsonVec3(value));
 }
 void set(geojson::Value& object, const char* key, geojson::Value value) {
-    sceneJsonSetMember(object, key, std::move(value));
+    documentJsonSetMember(object, key, std::move(value));
 }
 
 const char* grassModeName(Settings::GrassMode mode) {
@@ -141,7 +141,7 @@ geojson::Value serializeProceduralSdf(const ProceduralSdfSettings& p) {
 
 bool readBool(const geojson::Value& obj, const char* key, bool& out,
               const char* context, std::string* error) {
-    const geojson::Value* node = sceneJsonMember(obj, key);
+    const geojson::Value* node = documentJsonMember(obj, key);
     if (!node) return true;
     if (node->type != geojson::Value::Type::Bool) {
         if (error) *error = std::string(context) + "." + key + " must be a bool";
@@ -154,9 +154,9 @@ bool readBool(const geojson::Value& obj, const char* key, bool& out,
 bool readNumber(const geojson::Value& obj, const char* key, double lo,
                 double hi, double& out, const char* context,
                 std::string* error) {
-    const geojson::Value* node = sceneJsonMember(obj, key);
+    const geojson::Value* node = documentJsonMember(obj, key);
     if (!node) return true;
-    if (!sceneJsonIsFiniteNumber(*node)) {
+    if (!documentJsonIsFiniteNumber(*node)) {
         if (error) *error = std::string(context) + "." + key +
                             " must be a finite number";
         return false;
@@ -175,7 +175,7 @@ bool readInt(const geojson::Value& obj, const char* key, int lo, int hi,
     double value = 0.0;
     if (!readNumber(obj, key, -9.0e15, 9.0e15, value, context, error))
         return false;
-    const geojson::Value* node = sceneJsonMember(obj, key);
+    const geojson::Value* node = documentJsonMember(obj, key);
     if (!node) return true;
     if (std::floor(value) != value || value < lo || value > hi) {
         if (error) *error = std::string(context) + "." + key +
@@ -188,9 +188,9 @@ bool readInt(const geojson::Value& obj, const char* key, int lo, int hi,
 
 bool readUInt32(const geojson::Value& obj, const char* key, uint32_t& out,
                 const char* context, std::string* error) {
-    const geojson::Value* node = sceneJsonMember(obj, key);
+    const geojson::Value* node = documentJsonMember(obj, key);
     if (!node) return true;
-    if (!sceneJsonIsFiniteNumber(*node) || node->number < 0.0 ||
+    if (!documentJsonIsFiniteNumber(*node) || node->number < 0.0 ||
         node->number > 4294967295.0 ||
         std::floor(node->number) != node->number) {
         if (error) *error = std::string(context) + "." + key +
@@ -206,15 +206,15 @@ bool readFloatRange(const geojson::Value& obj, const char* key, float lo,
                     std::string* error) {
     double value = 0.0;
     if (!readNumber(obj, key, lo, hi, value, context, error)) return false;
-    if (sceneJsonMember(obj, key)) out = static_cast<float>(value);
+    if (documentJsonMember(obj, key)) out = static_cast<float>(value);
     return true;
 }
 
 bool readVec3(const geojson::Value& obj, const char* key, glm::vec3& out,
               const char* context, std::string* error) {
-    const geojson::Value* node = sceneJsonMember(obj, key);
+    const geojson::Value* node = documentJsonMember(obj, key);
     if (!node) return true;
-    if (!sceneJsonReadVec3(node, out)) {
+    if (!documentJsonReadVec3(node, out)) {
         if (error) *error = std::string(context) + "." + key +
                             " must be a [x,y,z] number array";
         return false;
@@ -224,7 +224,7 @@ bool readVec3(const geojson::Value& obj, const char* key, glm::vec3& out,
 
 bool readString(const geojson::Value& obj, const char* key, std::string& out,
                 const char* context, std::string* error) {
-    const geojson::Value* node = sceneJsonMember(obj, key);
+    const geojson::Value* node = documentJsonMember(obj, key);
     if (!node) return true;
     if (node->type != geojson::Value::Type::String) {
         if (error) *error = std::string(context) + "." + key +
@@ -270,7 +270,7 @@ bool applyFoliageJson(const geojson::Value& node, foliage::FoliageSettings& out,
         !readVec3(node, "tint", out.tint, context, error)) {
         return false;
     }
-    if (const geojson::Value* cardLod = sceneJsonMember(node, "cardLod")) {
+    if (const geojson::Value* cardLod = documentJsonMember(node, "cardLod")) {
         if (!applyFoliageCardLodJson(*cardLod, out.cardLod, context, error))
             return false;
     }
@@ -313,7 +313,7 @@ bool applyProceduralSdfJson(const geojson::Value& node,
         if (error) *error = std::string(context) + " must be an object";
         return false;
     }
-    if (const geojson::Value* q = sceneJsonMember(node, "quality")) {
+    if (const geojson::Value* q = documentJsonMember(node, "quality")) {
         if (q->type != geojson::Value::Type::String) {
             if (error) *error = std::string(context) +
                                 ".quality must be a string";
@@ -587,23 +587,23 @@ bool applySettingsJson(const geojson::Value& node, Settings& s,
         !readBool(node, "proceduralVirtualStats", s.proceduralVirtualStats, ctx, error)) {
         return false;
     }
-    if (const geojson::Value* foliage = sceneJsonMember(node, "foliage")) {
+    if (const geojson::Value* foliage = documentJsonMember(node, "foliage")) {
         if (!applyFoliageJson(*foliage, s.foliage, "settings.foliage", error))
             return false;
     }
     if (const geojson::Value* windParticles =
-            sceneJsonMember(node, "windParticles")) {
+            documentJsonMember(node, "windParticles")) {
         if (!applyWindParticlesJson(*windParticles, s.windParticles,
                                     "settings.windParticles", error))
             return false;
     }
     if (const geojson::Value* windRaymarch =
-            sceneJsonMember(node, "windRaymarch")) {
+            documentJsonMember(node, "windRaymarch")) {
         if (!applyWindRaymarchJson(*windRaymarch, s.windRaymarch,
                                    "settings.windRaymarch", error))
             return false;
     }
-    if (const geojson::Value* procedural = sceneJsonMember(node, "proceduralSdf")) {
+    if (const geojson::Value* procedural = documentJsonMember(node, "proceduralSdf")) {
         if (!applyProceduralSdfJson(*procedural, s.proceduralSdf,
                                     "settings.proceduralSdf", error))
             return false;
@@ -657,7 +657,7 @@ bool applySettingsJson(const geojson::Value& node, Settings& s,
             "proceduralVirtualMaxNodes", "proceduralVirtualMinCellSize",
             "proceduralVirtualStrategy", "proceduralVirtualStats"};
         for (const auto& [key, value] : node.object) {
-            if (!known.count(key)) sceneJsonSetMember(extras, key, value);
+            if (!known.count(key)) documentJsonSetMember(extras, key, value);
         }
         *extraFields = std::move(extras);
     }

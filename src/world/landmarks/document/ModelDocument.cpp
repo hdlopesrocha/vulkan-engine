@@ -27,7 +27,7 @@
 #include "src/geometry/sdf/primitives/SphereDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/TorusDistanceFunction.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 
@@ -51,7 +51,7 @@ geojson::Value jnum(double n) {
     return v;
 }
 void writeJsonField(JsonWriter& w, const geojson::Value& value) {
-    sceneJsonWrite(w, value);
+    documentJsonWrite(w, value);
 }
 
 uint64_t fnv(uint64_t h, const void* data, size_t size) {
@@ -68,7 +68,7 @@ uint64_t fnvString(uint64_t h, const std::string& text) {
 bool readVec3(const geojson::Value& node, const char* key, glm::vec3& out,
               const std::string& context, std::string* error,
               bool required = true) {
-    const geojson::Value* v = sceneJsonMember(node, key);
+    const geojson::Value* v = documentJsonMember(node, key);
     if (!v) {
         if (required) {
             if (error) *error = context + ": missing '" + key + "'";
@@ -76,7 +76,7 @@ bool readVec3(const geojson::Value& node, const char* key, glm::vec3& out,
         }
         return true;
     }
-    if (!sceneJsonReadVec3(v, out)) {
+    if (!documentJsonReadVec3(v, out)) {
         if (error) *error = context + "." + key + " must be a vec3";
         return false;
     }
@@ -86,7 +86,7 @@ bool readVec3(const geojson::Value& node, const char* key, glm::vec3& out,
 bool readNumber(const geojson::Value& node, const char* key, double& out,
                 const std::string& context, std::string* error,
                 bool required = true) {
-    const geojson::Value* v = sceneJsonMember(node, key);
+    const geojson::Value* v = documentJsonMember(node, key);
     if (!v) {
         if (required) {
             if (error) *error = context + ": missing '" + key + "'";
@@ -94,7 +94,7 @@ bool readNumber(const geojson::Value& node, const char* key, double& out,
         }
         return true;
     }
-    if (!sceneJsonIsFiniteNumber(*v)) {
+    if (!documentJsonIsFiniteNumber(*v)) {
         if (error) *error = context + "." + key + " must be finite";
         return false;
     }
@@ -105,8 +105,8 @@ bool readNumber(const geojson::Value& node, const char* key, double& out,
 bool readRotation(const geojson::Value& node, glm::vec3& out,
                   const std::string& context, std::string* error) {
     out = glm::vec3(0.0f);
-    if (const geojson::Value* r = sceneJsonMember(node, "rotationDeg")) {
-        if (!sceneJsonReadVec3(r, out)) {
+    if (const geojson::Value* r = documentJsonMember(node, "rotationDeg")) {
+        if (!documentJsonReadVec3(r, out)) {
             if (error) *error = context + ".rotationDeg must be a vec3";
             return false;
         }
@@ -116,7 +116,7 @@ bool readRotation(const geojson::Value& node, glm::vec3& out,
 
 std::string shapeType(const geojson::Value& shape) {
     std::string type;
-    sceneJsonReadString(shape, "type", type);
+    documentJsonReadString(shape, "type", type);
     return type;
 }
 
@@ -126,8 +126,8 @@ bool validateShape(const geojson::Value& shape, const std::string& context,
         if (error) *error = context + " must be an object";
         return false;
     }
-    if (const geojson::Value* bias = sceneJsonMember(shape, "bias")) {
-        if (!sceneJsonIsFiniteNumber(*bias) || bias->number < 0.0) {
+    if (const geojson::Value* bias = documentJsonMember(shape, "bias")) {
+        if (!documentJsonIsFiniteNumber(*bias) || bias->number < 0.0) {
             if (error) *error = context + ".bias must be non-negative";
             return false;
         }
@@ -138,32 +138,32 @@ bool validateShape(const geojson::Value& shape, const std::string& context,
         return false;
     }
     auto vecOk = [&](const char* key, bool required) {
-        const geojson::Value* v = sceneJsonMember(shape, key);
+        const geojson::Value* v = documentJsonMember(shape, key);
         if (!v) return !required || (error && (*error = context + " missing " + key, false));
         glm::vec3 tmp;
-        if (!sceneJsonReadVec3(v, tmp)) {
+        if (!documentJsonReadVec3(v, tmp)) {
             if (error) *error = context + "." + key + " must be a vec3";
             return false;
         }
         return true;
     };
     auto numOk = [&](const char* key, bool required, double lo) {
-        const geojson::Value* v = sceneJsonMember(shape, key);
+        const geojson::Value* v = documentJsonMember(shape, key);
         if (!v) {
             if (!required) return true;
             if (error) *error = context + " missing " + key;
             return false;
         }
-        if (!sceneJsonIsFiniteNumber(*v) || v->number < lo) {
+        if (!documentJsonIsFiniteNumber(*v) || v->number < lo) {
             if (error) *error = context + "." + key + " invalid";
             return false;
         }
         return true;
     };
     auto rotOk = [&]() {
-        if (const geojson::Value* r = sceneJsonMember(shape, "rotationDeg")) {
+        if (const geojson::Value* r = documentJsonMember(shape, "rotationDeg")) {
             glm::vec3 tmp;
-            if (!sceneJsonReadVec3(r, tmp)) {
+            if (!documentJsonReadVec3(r, tmp)) {
                 if (error) *error = context + ".rotationDeg must be a vec3";
                 return false;
             }
@@ -174,8 +174,8 @@ bool validateShape(const geojson::Value& shape, const std::string& context,
         return vecOk("center", true) && vecOk("half", true) && rotOk();
     }
     if (type == "sphere" || type == "ellipsoid") {
-        const bool hasRadii = sceneJsonMember(shape, "radii") != nullptr;
-        const bool hasRadius = sceneJsonMember(shape, "radius") != nullptr;
+        const bool hasRadii = documentJsonMember(shape, "radii") != nullptr;
+        const bool hasRadius = documentJsonMember(shape, "radius") != nullptr;
         if (!hasRadii && !hasRadius) {
             if (error) *error = context + " requires radius or radii";
             return false;
@@ -193,7 +193,7 @@ bool validateShape(const geojson::Value& shape, const std::string& context,
                numOk("r1", true, 0.0) && numOk("r2", true, 0.0);
     }
     if (type == "cylinder") {
-        const bool hasScale = sceneJsonMember(shape, "scale") != nullptr;
+        const bool hasScale = documentJsonMember(shape, "scale") != nullptr;
         if (hasScale) return vecOk("center", false) && vecOk("scale", true) && rotOk();
         return vecOk("center", false) && numOk("radius", true, 0.0) &&
                numOk("height", true, 0.0) && rotOk();
@@ -231,14 +231,14 @@ bool validateShape(const geojson::Value& shape, const std::string& context,
                numOk("innerParapet", false, 0.0);
     }
     if (type == "convexHull") {
-        const geojson::Value* points = sceneJsonMember(shape, "points");
+        const geojson::Value* points = documentJsonMember(shape, "points");
         if (!points || !points->isArray() || points->array.size() < 4) {
             if (error) *error = context + ".points needs at least 4 points";
             return false;
         }
         for (const geojson::Value& p : points->array) {
             glm::vec3 tmp;
-            if (!sceneJsonReadVec3(&p, tmp)) {
+            if (!documentJsonReadVec3(&p, tmp)) {
                 if (error) *error = context + ".points entries must be vec3";
                 return false;
             }
@@ -246,7 +246,7 @@ bool validateShape(const geojson::Value& shape, const std::string& context,
         return true;
     }
     if (type == "intersection") {
-        const geojson::Value* shapes = sceneJsonMember(shape, "shapes");
+        const geojson::Value* shapes = documentJsonMember(shape, "shapes");
         if (!shapes || !shapes->isArray() || shapes->array.size() != 2) {
             if (error) *error = context + ".shapes must contain exactly 2 shapes";
             return false;
@@ -277,7 +277,7 @@ bool parseMaterial(const geojson::Value& materials, const std::string& name,
             return false;
         out.base = static_cast<int>(std::llround(base));
         out.procedural = false;
-        if (const geojson::Value* p = sceneJsonMember(value, "procedural")) {
+        if (const geojson::Value* p = documentJsonMember(value, "procedural")) {
             if (p->type != geojson::Value::Type::Bool) {
                 if (error) *error = "material." + name + ".procedural must be bool";
                 return false;
@@ -323,8 +323,8 @@ std::unique_ptr<SignedDistanceFunction> buildShape(
     const geojson::Value& shape, const Placement& placement, float bias,
     std::vector<std::unique_ptr<SignedDistanceFunction>>& pool,
     const std::string& context, std::string* error) {
-    if (const geojson::Value* biasNode = sceneJsonMember(shape, "bias")) {
-        if (sceneJsonIsFiniteNumber(*biasNode) && biasNode->number >= 0.0)
+    if (const geojson::Value* biasNode = documentJsonMember(shape, "bias")) {
+        if (documentJsonIsFiniteNumber(*biasNode) && biasNode->number >= 0.0)
             bias = static_cast<float>(biasNode->number);
     }
     const std::string type = shapeType(shape);
@@ -345,7 +345,7 @@ std::unique_ptr<SignedDistanceFunction> buildShape(
     if (type == "sphere" || type == "ellipsoid") {
         glm::vec3 center(0.0f), radii(1.0f), rot;
         readVec3(shape, "center", center, context, error, false);
-        if (sceneJsonMember(shape, "radii")) {
+        if (documentJsonMember(shape, "radii")) {
             readVec3(shape, "radii", radii, context, error);
         } else {
             double radius = 1.0;
@@ -383,7 +383,7 @@ std::unique_ptr<SignedDistanceFunction> buildShape(
     if (type == "cylinder") {
         glm::vec3 center(0.0f), scale(1.0f), rot;
         readVec3(shape, "center", center, context, error, false);
-        if (sceneJsonMember(shape, "scale")) {
+        if (documentJsonMember(shape, "scale")) {
             readVec3(shape, "scale", scale, context, error);
         } else {
             double radius = 0.5, height = 1.0;
@@ -476,7 +476,7 @@ std::unique_ptr<SignedDistanceFunction> buildShape(
         readNumber(shape, "merlonWidth", merlonWidth, context, error, false);
         readNumber(shape, "merlonGap", merlonGap, context, error, false);
         readNumber(shape, "innerParapet", innerParapet, context, error, false);
-        if (const geojson::Value* p = sceneJsonMember(shape, "parapetPositiveZ")) {
+        if (const geojson::Value* p = documentJsonMember(shape, "parapetPositiveZ")) {
             if (p->type == geojson::Value::Type::Bool) positiveZ = p->boolean;
         }
         const Transformation model(glm::vec3(1.0f), placement.apply(base),
@@ -489,13 +489,13 @@ std::unique_ptr<SignedDistanceFunction> buildShape(
             static_cast<float>(innerParapet));
     }
     if (type == "convexHull") {
-        const geojson::Value* points = sceneJsonMember(shape, "points");
+        const geojson::Value* points = documentJsonMember(shape, "points");
         glm::vec3 lo(1.0e30f), hi(-1.0e30f);
         std::vector<glm::vec3> worldPoints;
         worldPoints.reserve(points->array.size());
         for (const geojson::Value& p : points->array) {
             glm::vec3 local;
-            sceneJsonReadVec3(&p, local);
+            documentJsonReadVec3(&p, local);
             const glm::vec3 w = placement.apply(local);
             worldPoints.push_back(w);
             lo = glm::min(lo, w);
@@ -516,7 +516,7 @@ std::unique_ptr<SignedDistanceFunction> buildShape(
                                                                   mesh);
     }
     if (type == "intersection") {
-        const geojson::Value* shapes = sceneJsonMember(shape, "shapes");
+        const geojson::Value* shapes = documentJsonMember(shape, "shapes");
         auto a = buildShape(shapes->array[0], placement, bias, pool,
                             context + ".shapes[0]", error);
         auto b = buildShape(shapes->array[1], placement, bias, pool,
@@ -539,7 +539,7 @@ bool validateSolid(const geojson::Value& solid, const std::string& context,
         return false;
     }
     std::string type;
-    if (!sceneJsonReadString(solid, "type", type)) {
+    if (!documentJsonReadString(solid, "type", type)) {
         if (error) *error = context + " missing type";
         return false;
     }
@@ -586,14 +586,14 @@ double ModelDocument::dimension(const char* key, double fallback) const {
 
 uint32_t ModelDocument::impostorSeed() const {
     double value = 0.0;
-    if (sceneJsonReadNumber(impostor, "seed", value) && value >= 0.0)
+    if (documentJsonReadNumber(impostor, "seed", value) && value >= 0.0)
         return static_cast<uint32_t>(value);
     return 0u;
 }
 
 float ModelDocument::impostorHeight() const {
     double value = 1.0;
-    if (sceneJsonReadNumber(impostor, "height", value) && value > 0.0)
+    if (documentJsonReadNumber(impostor, "height", value) && value > 0.0)
         return static_cast<float>(value);
     auto it = dimensions.find("totalHeight");
     return it != dimensions.end() && it->second > 0.0
@@ -602,14 +602,14 @@ float ModelDocument::impostorHeight() const {
 
 glm::vec3 ModelDocument::impostorFallbackTint() const {
     glm::vec3 tint(1.0f);
-    if (const geojson::Value* node = sceneJsonMember(impostor, "fallbackTint"))
-        sceneJsonReadVec3(node, tint);
+    if (const geojson::Value* node = documentJsonMember(impostor, "fallbackTint"))
+        documentJsonReadVec3(node, tint);
     return tint;
 }
 
 float ModelDocument::impostorHandoffDistance() const {
     double value = 0.0;
-    if (sceneJsonReadNumber(impostor, "handoffDistance", value) &&
+    if (documentJsonReadNumber(impostor, "handoffDistance", value) &&
         value >= 0.0)
         return static_cast<float>(value);
     return 0.0f;
@@ -674,7 +674,7 @@ bool ModelDocument::validate(std::string* error,
             return false;
         }
         std::string kind;
-        if (!sceneJsonReadString(op, "op", kind)) {
+        if (!documentJsonReadString(op, "op", kind)) {
             if (error) *error = ctx + " missing op";
             return false;
         }
@@ -683,7 +683,7 @@ bool ModelDocument::validate(std::string* error,
             return false;
         }
         std::string material;
-        if (!sceneJsonReadString(op, "material", material)) {
+        if (!documentJsonReadString(op, "material", material)) {
             if (error) *error = ctx + " missing material";
             return false;
         }
@@ -703,7 +703,7 @@ bool ModelDocument::validate(std::string* error,
             if (error) *error = ctx + ".painterScale must be positive";
             return false;
         }
-        const geojson::Value* shape = sceneJsonMember(op, "shape");
+        const geojson::Value* shape = documentJsonMember(op, "shape");
         if (!shape) {
             if (error) *error = ctx + " missing shape";
             return false;
@@ -714,7 +714,7 @@ bool ModelDocument::validate(std::string* error,
         if (error) *error = "impostor must be an object";
         return false;
     }
-    const geojson::Value* solids = sceneJsonMember(impostor, "solids");
+    const geojson::Value* solids = documentJsonMember(impostor, "solids");
     if (!solids || !solids->isArray() || solids->array.empty()) {
         if (error) *error = "impostor.solids must be a non-empty array";
         return false;
@@ -734,24 +734,24 @@ std::string ModelDocument::serialize() const {
     w.key("format"); w.string(kFormatIdentifier);
     w.key("version"); w.number(static_cast<double>(kFormatVersion));
     geojson::Value meta = jobject();
-    sceneJsonSetMember(meta, "name", jstr(name));
+    documentJsonSetMember(meta, "name", jstr(name));
     if (!description.empty())
-        sceneJsonSetMember(meta, "description", jstr(description));
-    sceneJsonSetMember(meta, "engineVersion", jstr(engineVersion));
+        documentJsonSetMember(meta, "description", jstr(description));
+    documentJsonSetMember(meta, "engineVersion", jstr(engineVersion));
     if (!createdUtc.empty())
-        sceneJsonSetMember(meta, "createdUtc", jstr(createdUtc));
+        documentJsonSetMember(meta, "createdUtc", jstr(createdUtc));
     w.key("metadata"); writeJsonField(w, meta);
     w.key("modelType"); w.string(modelType);
     geojson::Value dims = jobject();
     for (const auto& [key, value] : dimensions)
-        sceneJsonSetMember(dims, key, jnum(value));
+        documentJsonSetMember(dims, key, jnum(value));
     w.key("dimensions"); writeJsonField(w, dims);
     geojson::Value bounds = jobject();
-    sceneJsonSetMember(bounds, "rootOffset", sceneJsonVec3(rootOffset));
-    sceneJsonSetMember(bounds, "rootLength", jnum(rootLength));
-    sceneJsonSetMember(bounds, "simplifier", jnum(simplifier));
-    sceneJsonSetMember(bounds, "defaultPainterScale", jnum(defaultPainterScale));
-    sceneJsonSetMember(bounds, "defaultTile", jnum(defaultTile));
+    documentJsonSetMember(bounds, "rootOffset", documentJsonVec3(rootOffset));
+    documentJsonSetMember(bounds, "rootLength", jnum(rootLength));
+    documentJsonSetMember(bounds, "simplifier", jnum(simplifier));
+    documentJsonSetMember(bounds, "defaultPainterScale", jnum(defaultPainterScale));
+    documentJsonSetMember(bounds, "defaultTile", jnum(defaultTile));
     w.key("bounds"); writeJsonField(w, bounds);
     w.key("materials"); writeJsonField(w, materials);
     w.key("operations");
@@ -784,15 +784,15 @@ bool ModelDocument::deserialize(const std::string& json, std::string* error) {
         return false;
     }
     std::string format;
-    if (!sceneJsonReadString(root, "format", format) ||
+    if (!documentJsonReadString(root, "format", format) ||
         format != kFormatIdentifier) {
         if (error) *error = "unrecognized model format: " +
                             (format.empty() ? std::string("<missing>") : format);
         return false;
     }
     int sourceVersion = kFormatVersion;
-    if (const geojson::Value* version = sceneJsonMember(root, "version")) {
-        if (!sceneJsonIsFiniteNumber(*version) || version->number < 1.0 ||
+    if (const geojson::Value* version = documentJsonMember(root, "version")) {
+        if (!documentJsonIsFiniteNumber(*version) || version->number < 1.0 ||
             std::floor(version->number) != version->number) {
             if (error) *error = "model version is invalid";
             return false;
@@ -807,33 +807,33 @@ bool ModelDocument::deserialize(const std::string& json, std::string* error) {
     }
     ModelDocument loaded;
     loaded.formatVersion = kFormatVersion;
-    const geojson::Value* meta = sceneJsonMember(root, "metadata");
+    const geojson::Value* meta = documentJsonMember(root, "metadata");
     if (!meta || !meta->isObject()) {
         if (error) *error = "metadata must be an object";
         return false;
     }
-    sceneJsonReadString(*meta, "name", loaded.name);
-    sceneJsonReadString(*meta, "description", loaded.description);
-    sceneJsonReadString(*meta, "engineVersion", loaded.engineVersion);
-    sceneJsonReadString(*meta, "createdUtc", loaded.createdUtc);
-    if (!sceneJsonReadString(root, "modelType", loaded.modelType)) {
+    documentJsonReadString(*meta, "name", loaded.name);
+    documentJsonReadString(*meta, "description", loaded.description);
+    documentJsonReadString(*meta, "engineVersion", loaded.engineVersion);
+    documentJsonReadString(*meta, "createdUtc", loaded.createdUtc);
+    if (!documentJsonReadString(root, "modelType", loaded.modelType)) {
         if (error) *error = "modelType is required";
         return false;
     }
-    if (const geojson::Value* dims = sceneJsonMember(root, "dimensions")) {
+    if (const geojson::Value* dims = documentJsonMember(root, "dimensions")) {
         if (!dims->isObject()) {
             if (error) *error = "dimensions must be an object";
             return false;
         }
         for (const auto& [key, value] : dims->object) {
-            if (!sceneJsonIsFiniteNumber(value)) {
+            if (!documentJsonIsFiniteNumber(value)) {
                 if (error) *error = "dimension '" + key + "' must be finite";
                 return false;
             }
             loaded.dimensions[key] = value.number;
         }
     }
-    if (const geojson::Value* bounds = sceneJsonMember(root, "bounds")) {
+    if (const geojson::Value* bounds = documentJsonMember(root, "bounds")) {
         if (!bounds->isObject()) {
             if (error) *error = "bounds must be an object";
             return false;
@@ -853,17 +853,17 @@ bool ModelDocument::deserialize(const std::string& json, std::string* error) {
         if (readNumber(*bounds, "defaultTile", value, "bounds", error, false))
             loaded.defaultTile = static_cast<float>(value);
     }
-    if (const geojson::Value* mats = sceneJsonMember(root, "materials")) {
+    if (const geojson::Value* mats = documentJsonMember(root, "materials")) {
         loaded.materials = *mats;
     }
-    if (const geojson::Value* ops = sceneJsonMember(root, "operations")) {
+    if (const geojson::Value* ops = documentJsonMember(root, "operations")) {
         if (!ops->isArray()) {
             if (error) *error = "operations must be an array";
             return false;
         }
         loaded.operations = ops->array;
     }
-    if (const geojson::Value* imp = sceneJsonMember(root, "impostor")) {
+    if (const geojson::Value* imp = documentJsonMember(root, "impostor")) {
         loaded.impostor = *imp;
     }
     geojson::Value extras = jobject();
@@ -871,7 +871,7 @@ bool ModelDocument::deserialize(const std::string& json, std::string* error) {
         "format", "version", "metadata", "modelType", "dimensions",
         "bounds", "materials", "operations", "impostor"};
     for (const auto& [key, value] : root.object) {
-        if (!known.count(key)) sceneJsonSetMember(extras, key, value);
+        if (!known.count(key)) documentJsonSetMember(extras, key, value);
     }
     loaded.extraFields = std::move(extras);
     std::string validationError;
@@ -968,15 +968,15 @@ bool ModelDocument::stamp(Octree& octree, Handler& updateHandler,
     for (size_t i = 0; i < operations.size(); ++i) {
         const geojson::Value& op = operations[i];
         const std::string ctx = "operations[" + std::to_string(i) + "]";
-        const geojson::Value* shape = sceneJsonMember(op, "shape");
+        const geojson::Value* shape = documentJsonMember(op, "shape");
         if (!shape) {
             if (error) *error = ctx + " missing shape";
             return false;
         }
         std::vector<std::unique_ptr<SignedDistanceFunction>> pool;
         float bias = 0.25f;
-        if (const geojson::Value* biasNode = sceneJsonMember(op, "sdfBias")) {
-            if (sceneJsonIsFiniteNumber(*biasNode))
+        if (const geojson::Value* biasNode = documentJsonMember(op, "sdfBias")) {
+            if (documentJsonIsFiniteNumber(*biasNode))
                 bias = static_cast<float>(biasNode->number);
         }
         auto fn = buildShape(*shape, placement, bias, pool, ctx + ".shape",
@@ -986,7 +986,7 @@ bool ModelDocument::stamp(Octree& octree, Handler& updateHandler,
             return false;
         }
         std::string materialName;
-        if (!sceneJsonReadString(op, "material", materialName)) {
+        if (!documentJsonReadString(op, "material", materialName)) {
             if (error) *error = ctx + " missing material";
             return false;
         }
@@ -994,13 +994,13 @@ bool ModelDocument::stamp(Octree& octree, Handler& updateHandler,
         if (!parseMaterial(materials, materialName, material, error))
             return false;
         double tile = defaultTile;
-        sceneJsonReadNumber(op, "tile", tile);
+        documentJsonReadNumber(op, "tile", tile);
         double painterScale = defaultPainterScale;
-        sceneJsonReadNumber(op, "painterScale", painterScale);
+        documentJsonReadNumber(op, "painterScale", painterScale);
         double localSimplifier = simplifier;
-        sceneJsonReadNumber(op, "simplifier", localSimplifier);
+        documentJsonReadNumber(op, "simplifier", localSimplifier);
         std::string kind;
-        sceneJsonReadString(op, "op", kind);
+        documentJsonReadString(op, "op", kind);
         const Simplifier simplifierObj(static_cast<float>(localSimplifier));
         const TriplanarMappingPainter painter(
             glm::vec2(static_cast<float>(painterScale)));
@@ -1021,7 +1021,7 @@ bool ModelDocument::stamp(Octree& octree, Handler& updateHandler,
 std::vector<treeimpostor::Solid> ModelDocument::impostorSolids(
     std::string* error) const {
     std::vector<treeimpostor::Solid> solids;
-    const geojson::Value* list = sceneJsonMember(impostor, "solids");
+    const geojson::Value* list = documentJsonMember(impostor, "solids");
     if (!list || !list->isArray()) {
         if (error) *error = "impostor.solids missing";
         return solids;
@@ -1031,7 +1031,7 @@ std::vector<treeimpostor::Solid> ModelDocument::impostorSolids(
         const geojson::Value& node = list->array[i];
         const std::string ctx = "impostor.solids[" + std::to_string(i) + "]";
         std::string type;
-        sceneJsonReadString(node, "type", type);
+        documentJsonReadString(node, "type", type);
         treeimpostor::Solid solid;
         glm::vec3 color(0.7f);
         if (!readColor(node, "color", color, ctx, error)) return {};

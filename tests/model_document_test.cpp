@@ -12,7 +12,7 @@
 #include "src/geometry/octree/Octree.hpp"
 #include "src/world/landmarks/document/ModelDocument.hpp"
 #include "src/world/landmarks/document/ModelDocumentLibrary.hpp"
-#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/core/io/DocumentJson.hpp"
 
 namespace {
 int g_checks = 0;
@@ -97,7 +97,7 @@ int main() {
             ModelDocument doc;
             check(doc.deserialize(json, &error),
                   "unknown top-level model field accepted");
-            check(sceneJsonMember(doc.extraFields, "futureModelField") != nullptr,
+            check(documentJsonMember(doc.extraFields, "futureModelField") != nullptr,
                   "unknown model field preserved");
             check(doc.serialize().find("futureModelField") != std::string::npos,
                   "unknown model field re-serialized");
