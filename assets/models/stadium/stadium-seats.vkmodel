@@ -1,0 +1,1653 @@
+{
+  "format": "vulkan-model",
+  "version": 1,
+  "metadata": {
+    "name": "Stadium Seats",
+    "description": "Individual two-tier stadium seats (6,620 real SDF seats) with one shared seat impostor definition.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-22T00:00:00Z"
+  },
+  "comments": [
+    "Seat rows: lower and upper tier composite stadium-seat rows following the rounded bowl contour.",
+    "Seat families: home red, away blue, neutral white and VIP gold finish material assignments.",
+    "Impostor definition: canonical composite stadium-seat model, bounds, atlas seed and near hand-off distance for 6,620 billboard instances."
+  ],
+  "modelType": "stadium-seats",
+  "dimensions": {
+    "seatCount": 6620,
+    "seatSpacing": 1.25
+  },
+  "bounds": {
+    "rootOffset": [
+      -190,
+      -160,
+      -190
+    ],
+    "rootLength": 380,
+    "simplifier": 0.05,
+    "defaultPainterScale": 0.25,
+    "defaultTile": 1.0
+  },
+  "materials": {
+    "grass": {
+      "base": 3,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.52
+      ]
+    },
+    "grassAlt": {
+      "base": 63,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.46
+      ]
+    },
+    "grassDeep": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.52,
+        0.38
+      ]
+    },
+    "concrete": {
+      "base": 12,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.42,
+        0.48
+      ]
+    },
+    "paving": {
+      "base": 57,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.36,
+        0.52
+      ]
+    },
+    "asphalt": {
+      "base": 13,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.4
+      ]
+    },
+    "white": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.57
+      ]
+    },
+    "metal": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.15,
+        0.62
+      ]
+    },
+    "darkSteel": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.62
+      ]
+    },
+    "darkSteelTint": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.22
+      ]
+    },
+    "glass": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        210.0,
+        0.72,
+        0.4
+      ]
+    },
+    "led": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.3
+      ]
+    },
+    "ledGreen": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.32
+      ]
+    },
+    "ledBlue": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.5,
+        0.32
+      ]
+    },
+    "ledPale": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.42
+      ]
+    },
+    "ledCyan": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        160.0,
+        0.6,
+        0.34
+      ]
+    },
+    "ledRibbon0": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.34
+      ]
+    },
+    "ledRibbon1": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.5,
+        0.34
+      ]
+    },
+    "seatRed": {
+      "base": 41,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.8,
+        0.5
+      ]
+    },
+    "seatBlue": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.48,
+        0.34
+      ]
+    },
+    "seatWhite": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.5
+      ]
+    },
+    "seatGold": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.6,
+        0.48
+      ]
+    },
+    "bark": {
+      "base": 29,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "foliage": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.58,
+        0.43
+      ]
+    },
+    "foliageAlt": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.52,
+        0.38
+      ]
+    },
+    "flowerRed": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.75,
+        0.55
+      ]
+    },
+    "flowerBlue": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.7,
+        0.55
+      ]
+    },
+    "flowerWhite": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.62
+      ]
+    },
+    "flowerGreen": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        120.0,
+        0.55,
+        0.45
+      ]
+    },
+    "textLED": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.72
+      ]
+    },
+    "yellowPaint": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.72,
+        0.52
+      ]
+    },
+    "acrylic": {
+      "base": 99,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.18,
+        0.78
+      ]
+    },
+    "lampWarm": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        42.0,
+        0.12,
+        0.95
+      ]
+    },
+    "lampHousing": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.28
+      ]
+    },
+    "roofConcrete": {
+      "base": 12,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.42,
+        0.54
+      ]
+    }
+  },
+  "program": {
+    "root": {
+      "min": [
+        -190,
+        -160,
+        -190
+      ],
+      "length": 380
+    },
+    "defaults": {
+      "layer": "Opaque",
+      "simplifier": 0.035,
+      "painterScale": 0.25,
+      "sdfBias": 0.25,
+      "tile": 1.0,
+      "detailBuckets": [
+        {
+          "max": 0.12,
+          "minSize": 0.12
+        },
+        {
+          "max": 0.36,
+          "minSize": 0.05
+        },
+        {
+          "max": 0.62,
+          "minSize": 0.12
+        },
+        {
+          "max": 0.95,
+          "minSize": 0.22
+        },
+        {
+          "max": 1.7,
+          "minSize": 0.4
+        },
+        {
+          "max": 2.2,
+          "minSize": 0.8
+        },
+        {
+          "max": 3.5,
+          "minSize": 1.5
+        },
+        {
+          "max": 6.5,
+          "minSize": 3.0
+        },
+        {
+          "minSize": 8.0
+        }
+      ],
+      "thicknessBuckets": [
+        {
+          "min": 7.0,
+          "minSize": 8.0
+        },
+        {
+          "min": 3.4,
+          "minSize": 3.0
+        },
+        {
+          "min": 1.7,
+          "minSize": 1.5
+        },
+        {
+          "min": 0.42,
+          "minSize": 0.4
+        },
+        {
+          "min": 0.2,
+          "minSize": 0.22
+        },
+        {
+          "min": 0.1,
+          "minSize": 0.12
+        },
+        {
+          "min": 0.0,
+          "minSize": 0.05
+        }
+      ]
+    },
+    "constants": {
+      "rootHalfExtent": 190.0,
+      "rootMinY": -160.0,
+      "pitchHalfX": 52.5,
+      "pitchHalfZ": 34.0,
+      "pitchTopY": 0.1,
+      "apronTopY": 0.03,
+      "innerHalfX": 62.0,
+      "innerHalfZ": 43.5,
+      "innerCorner": 18.0,
+      "lowerRows": 8,
+      "upperRows": 12,
+      "treadDepth": 0.95,
+      "lowerRowHeight": 0.45,
+      "upperRowHeight": 0.62,
+      "upperInnerOffset": 10.0,
+      "upperBaseHeight": 6.0,
+      "roofCenterY": 23.5,
+      "roofHalfThickness": 0.65,
+      "facadeOuterOffset": 22.8,
+      "roofOuterOffset": 26.5,
+      "roofInnerOffset": -4.0,
+      "seatSpacing": 1.25,
+      "seatTile": 1.0,
+      "textTile": 0.28,
+      "sdfBias": 0.25,
+      "font": "assets/fonts/Rajdhani-SemiBold.ttf",
+      "landscapeSeed": 85597456,
+      "atlasSeed": 387701,
+      "gateAxis": [
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ]
+      ],
+      "gateTan": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "gateRot": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          3.141592653589793,
+          0
+        ],
+        [
+          0,
+          1.5707963267948966,
+          0
+        ],
+        [
+          0,
+          -1.5707963267948966,
+          0
+        ]
+      ],
+      "ribbonPos": [
+        [
+          0,
+          5,
+          66.55
+        ],
+        [
+          0,
+          5,
+          -66.55
+        ],
+        [
+          85.05,
+          5,
+          0
+        ],
+        [
+          -85.05,
+          5,
+          0
+        ]
+      ],
+      "floodPos": [
+        [
+          110,
+          0,
+          92
+        ],
+        [
+          -110,
+          0,
+          92
+        ],
+        [
+          110,
+          0,
+          -92
+        ],
+        [
+          -110,
+          0,
+          -92
+        ]
+      ],
+      "beds": [
+        [
+          112,
+          0,
+          62
+        ],
+        [
+          118,
+          0,
+          -48
+        ],
+        [
+          -114,
+          0,
+          58
+        ],
+        [
+          -118,
+          0,
+          -57
+        ],
+        [
+          52,
+          0,
+          103
+        ],
+        [
+          -54,
+          0,
+          104
+        ],
+        [
+          58,
+          0,
+          -103
+        ],
+        [
+          -58,
+          0,
+          -102
+        ]
+      ],
+      "flowerMats": [
+        "flowerRed",
+        "flowerBlue",
+        "flowerWhite",
+        "flowerGreen"
+      ],
+      "ledTintMats": [
+        "ledGreen",
+        "ledBlue",
+        "ledPale",
+        "ledCyan"
+      ],
+      "facadeX": 84.8,
+      "facadeZ": 66.3
+    },
+    "materials": {
+      "grass": {
+        "base": 3,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.52
+        ]
+      },
+      "grassAlt": {
+        "base": 63,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.46
+        ]
+      },
+      "grassDeep": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.52,
+          0.38
+        ]
+      },
+      "concrete": {
+        "base": 12,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.42,
+          0.48
+        ]
+      },
+      "paving": {
+        "base": 57,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.36,
+          0.52
+        ]
+      },
+      "asphalt": {
+        "base": 13,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.4
+        ]
+      },
+      "white": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.57
+        ]
+      },
+      "metal": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.15,
+          0.62
+        ]
+      },
+      "darkSteel": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.62
+        ]
+      },
+      "darkSteelTint": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.22
+        ]
+      },
+      "glass": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          210.0,
+          0.72,
+          0.4
+        ]
+      },
+      "led": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.3
+        ]
+      },
+      "ledGreen": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.32
+        ]
+      },
+      "ledBlue": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.5,
+          0.32
+        ]
+      },
+      "ledPale": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.42
+        ]
+      },
+      "ledCyan": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          160.0,
+          0.6,
+          0.34
+        ]
+      },
+      "ledRibbon0": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.34
+        ]
+      },
+      "ledRibbon1": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.5,
+          0.34
+        ]
+      },
+      "seatRed": {
+        "base": 41,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.8,
+          0.5
+        ]
+      },
+      "seatBlue": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.48,
+          0.34
+        ]
+      },
+      "seatWhite": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.5
+        ]
+      },
+      "seatGold": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.6,
+          0.48
+        ]
+      },
+      "bark": {
+        "base": 29,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "foliage": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.58,
+          0.43
+        ]
+      },
+      "foliageAlt": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.52,
+          0.38
+        ]
+      },
+      "flowerRed": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.75,
+          0.55
+        ]
+      },
+      "flowerBlue": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.7,
+          0.55
+        ]
+      },
+      "flowerWhite": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.62
+        ]
+      },
+      "flowerGreen": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          120.0,
+          0.55,
+          0.45
+        ]
+      },
+      "textLED": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.72
+        ]
+      },
+      "yellowPaint": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.72,
+          0.52
+        ]
+      },
+      "acrylic": {
+        "base": 99,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.18,
+          0.78
+        ]
+      },
+      "lampWarm": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          42.0,
+          0.12,
+          0.95
+        ]
+      },
+      "lampHousing": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.28
+        ]
+      },
+      "roofConcrete": {
+        "base": 12,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.42,
+          0.54
+        ]
+      }
+    },
+    "brushes": {
+      "stadium-seat": {
+        "useComposite": true,
+        "composite": {
+          "primitives": [
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0.4,
+                0.02
+              ],
+              "scale": [
+                0.27,
+                0.2,
+                0.24
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0.78,
+                -0.22
+              ],
+              "scale": [
+                0.27,
+                0.28,
+                0.2
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0.2,
+                -0.05
+              ],
+              "scale": [
+                0.18,
+                0.2,
+                0.16
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0.04,
+                -0.02
+              ],
+              "scale": [
+                0.21,
+                0.04,
+                0.19
+              ],
+              "minSize": 0.02
+            }
+          ],
+          "operations": [
+            {
+              "type": 3,
+              "operands": [
+                {
+                  "index": 0,
+                  "isOperation": false
+                },
+                {
+                  "index": 1,
+                  "isOperation": false
+                },
+                {
+                  "index": 2,
+                  "isOperation": false
+                },
+                {
+                  "index": 3,
+                  "isOperation": false
+                }
+              ],
+              "k": 0.03
+            }
+          ],
+          "root": {
+            "index": 0,
+            "isOperation": true
+          },
+          "hasRoot": true
+        }
+      }
+    },
+    "functions": {
+      "seatRun": {
+        "params": [
+          "center",
+          "outward",
+          "length",
+          "y",
+          "m",
+          "tint"
+        ],
+        "steps": [
+          {
+            "op": "if",
+            "cond": "length <= 0.25",
+            "then": [
+              {
+                "op": "return",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "count": {
+                "expr": "max(1, floor(length / seatSpacing))"
+              },
+              "actualSpacing": {
+                "expr": "length / count"
+              },
+              "yaw": {
+                "expr": "atan2(-outward.x, -outward.y)"
+              },
+              "mid": {
+                "expr": "vec3(center.x, y, center.y)"
+              },
+              "firstX": {
+                "expr": "-0.5 * (count - 1) * actualSpacing"
+              }
+            }
+          },
+          {
+            "op": "repeat",
+            "layer": "Seats",
+            "shape": {
+              "composite": {
+                "brush": "stadium-seat"
+              }
+            },
+            "count": "count",
+            "spacing": "vec3(actualSpacing, 1.0, 1.0)",
+            "origin": "vec3(firstX, 0, 0)",
+            "transform": {
+              "translate": "mid",
+              "yawRad": "yaw"
+            },
+            "material": {
+              "expr": "m"
+            },
+            "tile": "seatTile",
+            "impostor": {
+              "definition": "seat",
+              "normal": [
+                0,
+                1,
+                0
+              ],
+              "yawRad": "yaw",
+              "scale": 1.0,
+              "sway": 0.0,
+              "tint": "tint"
+            }
+          }
+        ]
+      },
+      "side3": {
+        "params": [
+          "midpoint",
+          "outward",
+          "length",
+          "y",
+          "g0",
+          "g1",
+          "g2",
+          "gw",
+          "m",
+          "tint"
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "vars": {
+              "tng": {
+                "expr": "vec2(-outward.y, outward.x)"
+              },
+              "g0a": {
+                "expr": "g0 - 0.5 * gw"
+              },
+              "g0b": {
+                "expr": "g0 + 0.5 * gw"
+              },
+              "g1a": {
+                "expr": "g1 - 0.5 * gw"
+              },
+              "g1b": {
+                "expr": "g1 + 0.5 * gw"
+              },
+              "g2a": {
+                "expr": "g2 - 0.5 * gw"
+              },
+              "g2b": {
+                "expr": "g2 + 0.5 * gw"
+              },
+              "a0": {
+                "expr": "-0.5 * length"
+              },
+              "a1": {
+                "expr": "0.5 * length"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "seatRun",
+            "args": [
+              "midpoint + tng * (0.5 * (a0 + g0a))",
+              "outward",
+              "g0a - a0",
+              "y",
+              "m",
+              "tint"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "seatRun",
+            "args": [
+              "midpoint + tng * (0.5 * (g0b + g1a))",
+              "outward",
+              "g1a - g0b",
+              "y",
+              "m",
+              "tint"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "seatRun",
+            "args": [
+              "midpoint + tng * (0.5 * (g1b + g2a))",
+              "outward",
+              "g2a - g1b",
+              "y",
+              "m",
+              "tint"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "seatRun",
+            "args": [
+              "midpoint + tng * (0.5 * (g2b + a1))",
+              "outward",
+              "a1 - g2b",
+              "y",
+              "m",
+              "tint"
+            ]
+          }
+        ]
+      },
+      "side2": {
+        "params": [
+          "midpoint",
+          "outward",
+          "length",
+          "y",
+          "g0",
+          "g1",
+          "gw",
+          "m",
+          "tint"
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "vars": {
+              "tng": {
+                "expr": "vec2(-outward.y, outward.x)"
+              },
+              "g0a": {
+                "expr": "g0 - 0.5 * gw"
+              },
+              "g0b": {
+                "expr": "g0 + 0.5 * gw"
+              },
+              "g1a": {
+                "expr": "g1 - 0.5 * gw"
+              },
+              "g1b": {
+                "expr": "g1 + 0.5 * gw"
+              },
+              "a0": {
+                "expr": "-0.5 * length"
+              },
+              "a1": {
+                "expr": "0.5 * length"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "seatRun",
+            "args": [
+              "midpoint + tng * (0.5 * (a0 + g0a))",
+              "outward",
+              "g0a - a0",
+              "y",
+              "m",
+              "tint"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "seatRun",
+            "args": [
+              "midpoint + tng * (0.5 * (g0b + g1a))",
+              "outward",
+              "g1a - g0b",
+              "y",
+              "m",
+              "tint"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "seatRun",
+            "args": [
+              "midpoint + tng * (0.5 * (g1b + a1))",
+              "outward",
+              "a1 - g1b",
+              "y",
+              "m",
+              "tint"
+            ]
+          }
+        ]
+      },
+      "cornerRow": {
+        "params": [
+          "cx",
+          "cz",
+          "startAngle",
+          "finish",
+          "rowOffset",
+          "rowTopY"
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "vars": {
+              "radius": {
+                "expr": "innerCorner + rowOffset"
+              },
+              "segAngle": {
+                "expr": "halfPi / 8.0"
+              }
+            }
+          },
+          {
+            "op": "for",
+            "var": "seg",
+            "from": 0,
+            "to": 8,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "a0": {
+                    "expr": "startAngle + seg * segAngle"
+                  },
+                  "a1": {
+                    "expr": "a0 + segAngle"
+                  },
+                  "am": {
+                    "expr": "0.5 * (a0 + a1)"
+                  },
+                  "p0": {
+                    "expr": "vec2(cx, cz) + radius * vec2(cos(a0), sin(a0))"
+                  },
+                  "p1": {
+                    "expr": "vec2(cx, cz) + radius * vec2(cos(a1), sin(a1))"
+                  },
+                  "n": {
+                    "expr": "vec2(cos(am), sin(am))"
+                  },
+                  "mid": {
+                    "expr": "0.5 * (p0 + p1)"
+                  },
+                  "chord": {
+                    "expr": "length(p1 - p0)"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "seatRun",
+                "args": [
+                  "mid",
+                  "n",
+                  "chord",
+                  "rowTopY",
+                  "finish.m",
+                  "finish.tint"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "finishRed": {
+        "params": [],
+        "expr": "{m: \"seatRed\", tint: [0.74, 0.08, 0.09]}"
+      },
+      "finishBlue": {
+        "params": [],
+        "expr": "{m: \"seatBlue\", tint: [0.08, 0.17, 0.68]}"
+      },
+      "finishWhite": {
+        "params": [],
+        "expr": "{m: \"seatWhite\", tint: [0.86, 0.86, 0.83]}"
+      },
+      "finishGold": {
+        "params": [],
+        "expr": "{m: \"seatGold\", tint: [0.84, 0.62, 0.12]}"
+      },
+      "seatRow": {
+        "params": [
+          "tier",
+          "rowOffset",
+          "rowTopY"
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "vars": {
+              "sx": {
+                "expr": "innerHalfX - innerCorner"
+              },
+              "sz": {
+                "expr": "innerHalfZ - innerCorner"
+              },
+              "topFinish": {
+                "expr": "tier == 1 && rowTopY > upperBaseHeight + 9.0 * upperRowHeight ? finishGold() : finishRed()"
+              },
+              "fRed": {
+                "expr": "finishRed()"
+              },
+              "fBlue": {
+                "expr": "finishBlue()"
+              },
+              "fWhite": {
+                "expr": "finishWhite()"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "side3",
+            "args": [
+              "vec2(0.0, innerHalfZ + rowOffset)",
+              "vec2(0.0, 1.0)",
+              "2.0 * sx",
+              "rowTopY",
+              -22,
+              0,
+              22,
+              1.8,
+              "topFinish.m",
+              "topFinish.tint"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "side2",
+            "args": [
+              "vec2(0.0, -(innerHalfZ + rowOffset))",
+              "vec2(0.0, -1.0)",
+              "2.0 * sx",
+              "rowTopY",
+              -22,
+              22,
+              1.8,
+              "fRed.m",
+              "fRed.tint"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "side2",
+            "args": [
+              "vec2(innerHalfX + rowOffset, 0.0)",
+              "vec2(1.0, 0.0)",
+              "2.0 * sz",
+              "rowTopY",
+              -12,
+              12,
+              1.8,
+              "fBlue.m",
+              "fBlue.tint"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "side2",
+            "args": [
+              "vec2(-(innerHalfX + rowOffset), 0.0)",
+              "vec2(-1.0, 0.0)",
+              "2.0 * sz",
+              "rowTopY",
+              -12,
+              12,
+              1.8,
+              "fWhite.m",
+              "fWhite.tint"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "cornerRow",
+            "args": [
+              "sx",
+              "sz",
+              0.0,
+              "fRed",
+              "rowOffset",
+              "rowTopY"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "cornerRow",
+            "args": [
+              "sx",
+              "-sz",
+              "-halfPi",
+              "fBlue",
+              "rowOffset",
+              "rowTopY"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "cornerRow",
+            "args": [
+              "-(sx)",
+              "-(sz)",
+              "pi",
+              "fRed",
+              "rowOffset",
+              "rowTopY"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "cornerRow",
+            "args": [
+              "-(sx)",
+              "sz",
+              "halfPi",
+              "fWhite",
+              "rowOffset",
+              "rowTopY"
+            ]
+          }
+        ]
+      }
+    },
+    "steps": [
+      {
+        "op": "let",
+        "vars": {
+          "redF": {
+            "expr": "finishRed()"
+          },
+          "blueF": {
+            "expr": "finishBlue()"
+          },
+          "whiteF": {
+            "expr": "finishWhite()"
+          }
+        }
+      },
+      {
+        "op": "for",
+        "var": "row",
+        "from": 0,
+        "to": 8,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "offset": {
+                "expr": "(row + 0.5) * treadDepth"
+              },
+              "topY": {
+                "expr": "(row + 1.0) * lowerRowHeight"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "seatRow",
+            "args": [
+              0,
+              "offset",
+              "topY"
+            ]
+          }
+        ]
+      },
+      {
+        "op": "for",
+        "var": "row",
+        "from": 0,
+        "to": 12,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "offset": {
+                "expr": "upperInnerOffset + (row + 0.5) * treadDepth"
+              },
+              "topY": {
+                "expr": "upperBaseHeight + (row + 1.0) * upperRowHeight"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "seatRow",
+            "args": [
+              1,
+              "offset",
+              "topY"
+            ]
+          }
+        ]
+      }
+    ],
+    "impostors": {
+      "seat": {
+        "layer": "Seats",
+        "model": {
+          "composite": {
+            "brush": "stadium-seat"
+          }
+        },
+        "boundsMin": [
+          -0.34,
+          0.0,
+          -0.46
+        ],
+        "boundsMax": [
+          0.34,
+          1.08,
+          0.3
+        ],
+        "linearAlbedo": [
+          0.78,
+          0.78,
+          0.78
+        ],
+        "seed": 387701,
+        "maxSteps": 44,
+        "surfaceEpsilon": 0.006,
+        "tileResolution": 128,
+        "handoffDistance": 15.0
+      }
+    }
+  },
+  "operations": [],
+  "impostor": {
+    "seed": 387701,
+    "height": 30.0,
+    "fallbackTint": [
+      0.55,
+      0.58,
+      0.62
+    ],
+    "handoffDistance": 15.0,
+    "solids": [
+      {
+        "type": "box",
+        "center": [
+          0,
+          0.55,
+          0
+        ],
+        "half": [
+          1.2,
+          0.55,
+          1.2
+        ],
+        "color": [
+          0.75,
+          0.75,
+          0.75
+        ]
+      }
+    ]
+  }
+}

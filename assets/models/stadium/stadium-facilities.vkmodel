@@ -1,0 +1,2511 @@
+{
+  "format": "vulkan-model",
+  "version": 1,
+  "metadata": {
+    "name": "Stadium Facilities",
+    "description": "Press, broadcast, hospitality, dugout, bench, gate, turnstile and service-room objects around and inside the stadium.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-22T00:00:00Z"
+  },
+  "comments": [
+    "Dugouts and benches: composite bench rows for player and staff seating.",
+    "Press/commentary/hospitality buildings: glass, metal and dark-steel pavilions on the +Z and -Z facades including corner towers.",
+    "Gates and entrance/exit signage: stepped gate stairs, framed portals, doors and ENTRANCE/EXIT labels.",
+    "Facade panels and service rooms: contour facade panels and service/media door housings."
+  ],
+  "modelType": "stadium-facilities",
+  "dimensions": {
+    "facilityFootprint": 44,
+    "gateCount": 4
+  },
+  "bounds": {
+    "rootOffset": [
+      -190,
+      -160,
+      -190
+    ],
+    "rootLength": 380,
+    "simplifier": 0.05,
+    "defaultPainterScale": 0.25,
+    "defaultTile": 1.0
+  },
+  "materials": {
+    "grass": {
+      "base": 3,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.52
+      ]
+    },
+    "grassAlt": {
+      "base": 63,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.46
+      ]
+    },
+    "grassDeep": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.52,
+        0.38
+      ]
+    },
+    "concrete": {
+      "base": 12,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.42,
+        0.48
+      ]
+    },
+    "paving": {
+      "base": 57,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.36,
+        0.52
+      ]
+    },
+    "asphalt": {
+      "base": 13,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.4
+      ]
+    },
+    "white": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.57
+      ]
+    },
+    "metal": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.15,
+        0.62
+      ]
+    },
+    "darkSteel": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.62
+      ]
+    },
+    "darkSteelTint": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.22
+      ]
+    },
+    "glass": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        210.0,
+        0.72,
+        0.4
+      ]
+    },
+    "led": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.3
+      ]
+    },
+    "ledGreen": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.32
+      ]
+    },
+    "ledBlue": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.5,
+        0.32
+      ]
+    },
+    "ledPale": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.42
+      ]
+    },
+    "ledCyan": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        160.0,
+        0.6,
+        0.34
+      ]
+    },
+    "ledRibbon0": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.34
+      ]
+    },
+    "ledRibbon1": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.5,
+        0.34
+      ]
+    },
+    "seatRed": {
+      "base": 41,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.8,
+        0.5
+      ]
+    },
+    "seatBlue": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.48,
+        0.34
+      ]
+    },
+    "seatWhite": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.5
+      ]
+    },
+    "seatGold": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.6,
+        0.48
+      ]
+    },
+    "bark": {
+      "base": 29,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "foliage": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.58,
+        0.43
+      ]
+    },
+    "foliageAlt": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.52,
+        0.38
+      ]
+    },
+    "flowerRed": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.75,
+        0.55
+      ]
+    },
+    "flowerBlue": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.7,
+        0.55
+      ]
+    },
+    "flowerWhite": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.62
+      ]
+    },
+    "flowerGreen": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        120.0,
+        0.55,
+        0.45
+      ]
+    },
+    "textLED": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.72
+      ]
+    },
+    "yellowPaint": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.72,
+        0.52
+      ]
+    },
+    "acrylic": {
+      "base": 99,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.18,
+        0.78
+      ]
+    },
+    "lampWarm": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        42.0,
+        0.12,
+        0.95
+      ]
+    },
+    "lampHousing": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.28
+      ]
+    },
+    "roofConcrete": {
+      "base": 12,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.42,
+        0.54
+      ]
+    }
+  },
+  "program": {
+    "root": {
+      "min": [
+        -190,
+        -160,
+        -190
+      ],
+      "length": 380
+    },
+    "defaults": {
+      "layer": "Opaque",
+      "simplifier": 0.035,
+      "painterScale": 0.25,
+      "sdfBias": 0.25,
+      "tile": 1.0,
+      "detailBuckets": [
+        {
+          "max": 0.12,
+          "minSize": 0.12
+        },
+        {
+          "max": 0.36,
+          "minSize": 0.05
+        },
+        {
+          "max": 0.62,
+          "minSize": 0.12
+        },
+        {
+          "max": 0.95,
+          "minSize": 0.22
+        },
+        {
+          "max": 1.7,
+          "minSize": 0.4
+        },
+        {
+          "max": 2.2,
+          "minSize": 0.8
+        },
+        {
+          "max": 3.5,
+          "minSize": 1.5
+        },
+        {
+          "max": 6.5,
+          "minSize": 3.0
+        },
+        {
+          "minSize": 8.0
+        }
+      ],
+      "thicknessBuckets": [
+        {
+          "min": 7.0,
+          "minSize": 8.0
+        },
+        {
+          "min": 3.4,
+          "minSize": 3.0
+        },
+        {
+          "min": 1.7,
+          "minSize": 1.5
+        },
+        {
+          "min": 0.42,
+          "minSize": 0.4
+        },
+        {
+          "min": 0.2,
+          "minSize": 0.22
+        },
+        {
+          "min": 0.1,
+          "minSize": 0.12
+        },
+        {
+          "min": 0.0,
+          "minSize": 0.05
+        }
+      ]
+    },
+    "constants": {
+      "rootHalfExtent": 190.0,
+      "rootMinY": -160.0,
+      "pitchHalfX": 52.5,
+      "pitchHalfZ": 34.0,
+      "pitchTopY": 0.1,
+      "apronTopY": 0.03,
+      "innerHalfX": 62.0,
+      "innerHalfZ": 43.5,
+      "innerCorner": 18.0,
+      "lowerRows": 8,
+      "upperRows": 12,
+      "treadDepth": 0.95,
+      "lowerRowHeight": 0.45,
+      "upperRowHeight": 0.62,
+      "upperInnerOffset": 10.0,
+      "upperBaseHeight": 6.0,
+      "roofCenterY": 23.5,
+      "roofHalfThickness": 0.65,
+      "facadeOuterOffset": 22.8,
+      "roofOuterOffset": 26.5,
+      "roofInnerOffset": -4.0,
+      "seatSpacing": 1.25,
+      "seatTile": 1.0,
+      "textTile": 0.28,
+      "sdfBias": 0.25,
+      "font": "assets/fonts/Rajdhani-SemiBold.ttf",
+      "landscapeSeed": 85597456,
+      "atlasSeed": 387701,
+      "gateAxis": [
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ]
+      ],
+      "gateTan": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "gateRot": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          3.141592653589793,
+          0
+        ],
+        [
+          0,
+          1.5707963267948966,
+          0
+        ],
+        [
+          0,
+          -1.5707963267948966,
+          0
+        ]
+      ],
+      "ribbonPos": [
+        [
+          0,
+          5,
+          66.55
+        ],
+        [
+          0,
+          5,
+          -66.55
+        ],
+        [
+          85.05,
+          5,
+          0
+        ],
+        [
+          -85.05,
+          5,
+          0
+        ]
+      ],
+      "floodPos": [
+        [
+          110,
+          0,
+          92
+        ],
+        [
+          -110,
+          0,
+          92
+        ],
+        [
+          110,
+          0,
+          -92
+        ],
+        [
+          -110,
+          0,
+          -92
+        ]
+      ],
+      "beds": [
+        [
+          112,
+          0,
+          62
+        ],
+        [
+          118,
+          0,
+          -48
+        ],
+        [
+          -114,
+          0,
+          58
+        ],
+        [
+          -118,
+          0,
+          -57
+        ],
+        [
+          52,
+          0,
+          103
+        ],
+        [
+          -54,
+          0,
+          104
+        ],
+        [
+          58,
+          0,
+          -103
+        ],
+        [
+          -58,
+          0,
+          -102
+        ]
+      ],
+      "flowerMats": [
+        "flowerRed",
+        "flowerBlue",
+        "flowerWhite",
+        "flowerGreen"
+      ],
+      "ledTintMats": [
+        "ledGreen",
+        "ledBlue",
+        "ledPale",
+        "ledCyan"
+      ],
+      "facadeX": 84.8,
+      "facadeZ": 66.3
+    },
+    "materials": {
+      "grass": {
+        "base": 3,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.52
+        ]
+      },
+      "grassAlt": {
+        "base": 63,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.46
+        ]
+      },
+      "grassDeep": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.52,
+          0.38
+        ]
+      },
+      "concrete": {
+        "base": 12,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.42,
+          0.48
+        ]
+      },
+      "paving": {
+        "base": 57,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.36,
+          0.52
+        ]
+      },
+      "asphalt": {
+        "base": 13,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.4
+        ]
+      },
+      "white": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.57
+        ]
+      },
+      "metal": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.15,
+          0.62
+        ]
+      },
+      "darkSteel": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.62
+        ]
+      },
+      "darkSteelTint": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.22
+        ]
+      },
+      "glass": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          210.0,
+          0.72,
+          0.4
+        ]
+      },
+      "led": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.3
+        ]
+      },
+      "ledGreen": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.32
+        ]
+      },
+      "ledBlue": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.5,
+          0.32
+        ]
+      },
+      "ledPale": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.42
+        ]
+      },
+      "ledCyan": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          160.0,
+          0.6,
+          0.34
+        ]
+      },
+      "ledRibbon0": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.34
+        ]
+      },
+      "ledRibbon1": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.5,
+          0.34
+        ]
+      },
+      "seatRed": {
+        "base": 41,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.8,
+          0.5
+        ]
+      },
+      "seatBlue": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.48,
+          0.34
+        ]
+      },
+      "seatWhite": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.5
+        ]
+      },
+      "seatGold": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.6,
+          0.48
+        ]
+      },
+      "bark": {
+        "base": 29,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "foliage": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.58,
+          0.43
+        ]
+      },
+      "foliageAlt": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.52,
+          0.38
+        ]
+      },
+      "flowerRed": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.75,
+          0.55
+        ]
+      },
+      "flowerBlue": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.7,
+          0.55
+        ]
+      },
+      "flowerWhite": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.62
+        ]
+      },
+      "flowerGreen": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          120.0,
+          0.55,
+          0.45
+        ]
+      },
+      "textLED": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.72
+        ]
+      },
+      "yellowPaint": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.72,
+          0.52
+        ]
+      },
+      "acrylic": {
+        "base": 99,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.18,
+          0.78
+        ]
+      },
+      "lampWarm": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          42.0,
+          0.12,
+          0.95
+        ]
+      },
+      "lampHousing": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.28
+        ]
+      },
+      "roofConcrete": {
+        "base": 12,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.42,
+          0.54
+        ]
+      }
+    },
+    "brushes": {
+      "bench": {
+        "useComposite": true,
+        "composite": {
+          "primitives": [
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0.45,
+                0.04
+              ],
+              "scale": [
+                1.5,
+                0.07,
+                0.22
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0.83,
+                -0.2
+              ],
+              "scale": [
+                1.5,
+                0.21,
+                0.065
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                -1.3,
+                0.225,
+                0
+              ],
+              "scale": [
+                0.07,
+                0.225,
+                0.21
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0.225,
+                0
+              ],
+              "scale": [
+                0.07,
+                0.225,
+                0.21
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                1.3,
+                0.225,
+                0
+              ],
+              "scale": [
+                0.07,
+                0.225,
+                0.21
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                -1.48,
+                0.64,
+                0
+              ],
+              "scale": [
+                0.065,
+                0.065,
+                0.24
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                1.48,
+                0.64,
+                0
+              ],
+              "scale": [
+                0.065,
+                0.065,
+                0.24
+              ],
+              "minSize": 0.02
+            }
+          ],
+          "operations": [
+            {
+              "type": 0,
+              "operands": [
+                {
+                  "index": 0,
+                  "isOperation": false
+                },
+                {
+                  "index": 1,
+                  "isOperation": false
+                },
+                {
+                  "index": 2,
+                  "isOperation": false
+                },
+                {
+                  "index": 3,
+                  "isOperation": false
+                },
+                {
+                  "index": 4,
+                  "isOperation": false
+                },
+                {
+                  "index": 5,
+                  "isOperation": false
+                },
+                {
+                  "index": 6,
+                  "isOperation": false
+                }
+              ]
+            }
+          ],
+          "root": {
+            "index": 0,
+            "isOperation": true
+          },
+          "hasRoot": true
+        }
+      }
+    },
+    "functions": {
+      "compMin": {
+        "params": [
+          "tile"
+        ],
+        "expr": "tile <= 0.36 ? 0.05 : tile <= 0.95 ? 0.12 : 0.40"
+      },
+      "contourLen": {
+        "params": [
+          "off"
+        ],
+        "expr": "2.0 * (2.0 * (innerHalfX - innerCorner) + 2.0 * (innerHalfZ - innerCorner)) + 2.0 * pi * (innerCorner + off)"
+      },
+      "contourAt": {
+        "params": [
+          "off",
+          "s"
+        ],
+        "steps": [
+          {
+            "op": "let",
+            "vars": {
+              "sx": {
+                "expr": "innerHalfX - innerCorner"
+              },
+              "sz": {
+                "expr": "innerHalfZ - innerCorner"
+              },
+              "radius": {
+                "expr": "innerCorner + off"
+              },
+              "arcLen": {
+                "expr": "0.5 * pi * radius"
+              },
+              "topLen": {
+                "expr": "2.0 * sx"
+              },
+              "sideLen": {
+                "expr": "2.0 * sz"
+              },
+              "L": {
+                "expr": "contourLen(off)"
+              },
+              "raw": {
+                "expr": "mod(s, L)"
+              },
+              "d": {
+                "expr": "raw < 0.0 ? raw + L : raw"
+              }
+            }
+          },
+          {
+            "op": "if",
+            "cond": "d <= topLen",
+            "then": [
+              {
+                "op": "let",
+                "vars": {
+                  "t": {
+                    "expr": "d / max(topLen, 1.0e-5)"
+                  }
+                }
+              },
+              {
+                "op": "return",
+                "expr": "{position: vec2(-sx + t * topLen, innerHalfZ + off), normal: vec2(0, 1), tangent: vec2(1, 0)}"
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "d2": {
+                "expr": "d - topLen"
+              }
+            }
+          },
+          {
+            "op": "if",
+            "cond": "d2 <= arcLen",
+            "then": [
+              {
+                "op": "let",
+                "vars": {
+                  "t": {
+                    "expr": "d2 / max(arcLen, 1.0e-5)"
+                  },
+                  "a": {
+                    "expr": "halfPi * (1.0 - t)"
+                  },
+                  "n": {
+                    "expr": "vec2(cos(a), sin(a))"
+                  }
+                }
+              },
+              {
+                "op": "return",
+                "expr": "{position: vec2(sx, sz) + radius * n, normal: n, tangent: vec2(n.y, -n.x)}"
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "d3": {
+                "expr": "d2 - arcLen"
+              }
+            }
+          },
+          {
+            "op": "if",
+            "cond": "d3 <= sideLen",
+            "then": [
+              {
+                "op": "let",
+                "vars": {
+                  "t": {
+                    "expr": "d3 / max(sideLen, 1.0e-5)"
+                  }
+                }
+              },
+              {
+                "op": "return",
+                "expr": "{position: vec2(innerHalfX + off, sz - t * sideLen), normal: vec2(1, 0), tangent: vec2(0, -1)}"
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "d4": {
+                "expr": "d3 - sideLen"
+              }
+            }
+          },
+          {
+            "op": "if",
+            "cond": "d4 <= arcLen",
+            "then": [
+              {
+                "op": "let",
+                "vars": {
+                  "t": {
+                    "expr": "d4 / max(arcLen, 1.0e-5)"
+                  },
+                  "a": {
+                    "expr": "-halfPi * t"
+                  },
+                  "n": {
+                    "expr": "vec2(cos(a), sin(a))"
+                  }
+                }
+              },
+              {
+                "op": "return",
+                "expr": "{position: vec2(sx, -sz) + radius * n, normal: n, tangent: vec2(n.y, -n.x)}"
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "d5": {
+                "expr": "d4 - arcLen"
+              }
+            }
+          },
+          {
+            "op": "if",
+            "cond": "d5 <= topLen",
+            "then": [
+              {
+                "op": "let",
+                "vars": {
+                  "t": {
+                    "expr": "d5 / max(topLen, 1.0e-5)"
+                  }
+                }
+              },
+              {
+                "op": "return",
+                "expr": "{position: vec2(sx - t * topLen, -(innerHalfZ + off)), normal: vec2(0, -1), tangent: vec2(-1, 0)}"
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "d6": {
+                "expr": "d5 - topLen"
+              }
+            }
+          },
+          {
+            "op": "if",
+            "cond": "d6 <= arcLen",
+            "then": [
+              {
+                "op": "let",
+                "vars": {
+                  "t": {
+                    "expr": "d6 / max(arcLen, 1.0e-5)"
+                  },
+                  "a": {
+                    "expr": "-halfPi - halfPi * t"
+                  },
+                  "n": {
+                    "expr": "vec2(cos(a), sin(a))"
+                  }
+                }
+              },
+              {
+                "op": "return",
+                "expr": "{position: vec2(-sx, -sz) + radius * n, normal: n, tangent: vec2(n.y, -n.x)}"
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "d7": {
+                "expr": "d6 - arcLen"
+              }
+            }
+          },
+          {
+            "op": "if",
+            "cond": "d7 <= sideLen",
+            "then": [
+              {
+                "op": "let",
+                "vars": {
+                  "t": {
+                    "expr": "d7 / max(sideLen, 1.0e-5)"
+                  }
+                }
+              },
+              {
+                "op": "return",
+                "expr": "{position: vec2(-(innerHalfX + off), -sz + t * sideLen), normal: vec2(-1, 0), tangent: vec2(0, 1)}"
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "d8": {
+                "expr": "d7 - sideLen"
+              },
+              "t": {
+                "expr": "clamp(d8 / max(arcLen, 1.0e-5), 0.0, 1.0)"
+              },
+              "a": {
+                "expr": "pi - halfPi * t"
+              },
+              "n": {
+                "expr": "vec2(cos(a), sin(a))"
+              }
+            }
+          },
+          {
+            "op": "return",
+            "expr": "{position: vec2(-sx, sz) + radius * n, normal: n, tangent: vec2(n.y, -n.x)}"
+          }
+        ]
+      },
+      "box": {
+        "params": [
+          "center",
+          "half",
+          "m",
+          "tile",
+          "yaw",
+          "pitch",
+          "roll"
+        ],
+        "steps": [
+          {
+            "op": "stamp",
+            "shape": {
+              "box": {
+                "center": "center",
+                "half": "half",
+                "yawDeg": "yaw",
+                "pitchDeg": "pitch",
+                "rollDeg": "roll"
+              }
+            },
+            "material": {
+              "expr": "m"
+            },
+            "tile": "tile"
+          }
+        ]
+      },
+      "box0": {
+        "params": [
+          "center",
+          "half",
+          "m",
+          "tile"
+        ],
+        "steps": [
+          {
+            "op": "call",
+            "name": "box",
+            "args": [
+              "center",
+              "half",
+              "m",
+              "tile",
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "boxY": {
+        "params": [
+          "center",
+          "half",
+          "m",
+          "tile",
+          "yaw"
+        ],
+        "steps": [
+          {
+            "op": "call",
+            "name": "box",
+            "args": [
+              "center",
+              "half",
+              "m",
+              "tile",
+              "yaw",
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "capsule": {
+        "params": [
+          "a",
+          "b",
+          "radius",
+          "m",
+          "tile"
+        ],
+        "steps": [
+          {
+            "op": "stamp",
+            "shape": {
+              "capsule": {
+                "a": "a",
+                "b": "b",
+                "radius": "radius"
+              }
+            },
+            "material": {
+              "expr": "m"
+            },
+            "tile": "tile"
+          }
+        ]
+      },
+      "composite": {
+        "params": [
+          "brush",
+          "pos",
+          "yaw",
+          "scale",
+          "m",
+          "tile"
+        ],
+        "steps": [
+          {
+            "op": "stamp",
+            "shape": {
+              "composite": {
+                "brush": {
+                  "expr": "brush"
+                },
+                "position": "pos",
+                "yawDeg": "yaw",
+                "scale": "scale"
+              }
+            },
+            "material": {
+              "expr": "m"
+            },
+            "minSize": "compMin(tile)",
+            "tile": "tile"
+          }
+        ]
+      },
+      "label": {
+        "params": [
+          "content",
+          "pos",
+          "rot",
+          "height",
+          "width",
+          "depth",
+          "m",
+          "tile"
+        ],
+        "steps": [
+          {
+            "op": "stamp",
+            "shape": {
+              "text": {
+                "text": {
+                  "expr": "content"
+                },
+                "fontPath": "assets/fonts/Rajdhani-SemiBold.ttf",
+                "heightMeters": "height",
+                "widthMeters": "width",
+                "depthMeters": "depth",
+                "position": "pos",
+                "rotationDeg": "rot"
+              }
+            },
+            "material": {
+              "expr": "m"
+            },
+            "tile": "tile"
+          }
+        ]
+      },
+      "degreesVec": {
+        "params": [
+          "v"
+        ],
+        "expr": "vec3(degrees(v.x), degrees(v.y), degrees(v.z))"
+      },
+      "v3": {
+        "params": [
+          "a"
+        ],
+        "expr": "vec3(a[0], a[1], a[2])"
+      },
+      "rotY": {
+        "params": [
+          "v",
+          "deg"
+        ],
+        "expr": "vec3(cos(radians(deg)) * v.x + sin(radians(deg)) * v.z, v.y, -sin(radians(deg)) * v.x + cos(radians(deg)) * v.z)"
+      }
+    },
+    "steps": [
+      {
+        "op": "for",
+        "var": "side",
+        "from": 0,
+        "to": 2,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "sgn": {
+                "expr": "side == 0 ? 1.0 : -1.0"
+              },
+              "zBack": {
+                "expr": "sgn * 39.35"
+              },
+              "yaw": {
+                "expr": "side == 0 ? 180.0 : 0.0"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(0.0, 0.85, zBack)",
+              "vec3(5.2, 0.85, 0.22)",
+              {
+                "value": "glass"
+              },
+              0.9
+            ]
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(0.0, 0.50, zBack - sgn * 0.12)",
+              "vec3(5.4, 0.5, 0.16)",
+              {
+                "value": "concrete"
+              },
+              0.9
+            ]
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(0.0, 2.45, sgn * 38.45)",
+              "vec3(5.5, 0.12, 1.45)",
+              {
+                "value": "metal"
+              },
+              0.9
+            ]
+          },
+          {
+            "op": "for",
+            "var": "sxi",
+            "from": 0,
+            "to": 2,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "sx": {
+                    "expr": "sxi == 0 ? -1.0 : 1.0"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "box0",
+                "args": [
+                  "vec3(sx * 5.35, 1.25, sgn * 38.4)",
+                  "vec3(0.10, 1.25, 1.15)",
+                  {
+                    "value": "metal"
+                  },
+                  0.9
+                ]
+              }
+            ]
+          },
+          {
+            "op": "for",
+            "var": "benchi",
+            "from": 0,
+            "to": 2,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "bench": {
+                    "expr": "benchi == 0 ? -1.0 : 1.0"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "composite",
+                "args": [
+                  {
+                    "value": "bench"
+                  },
+                  "vec3(bench * 2.25, apronTopY, sgn * 38.7)",
+                  "yaw",
+                  0.95,
+                  {
+                    "value": "metal"
+                  },
+                  0.55
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": 0,
+        "to": 6,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "s": {
+                "expr": "(0.08 + 0.14 * i) * contourLen(11.0)"
+              },
+              "fp": {
+                "expr": "contourAt(11.0, s)"
+              },
+              "yaw": {
+                "expr": "atan2(-fp.tangent.y, fp.tangent.x)"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "composite",
+            "args": [
+              {
+                "value": "bench"
+              },
+              "vec3(fp.position.x, upperBaseHeight + 0.10, fp.position.y)",
+              "degrees(yaw)",
+              0.9,
+              {
+                "value": "metal"
+              },
+              0.55
+            ]
+          }
+        ]
+      },
+      {
+        "op": "let",
+        "vars": {
+          "facadeX": {
+            "expr": "innerHalfX + facadeOuterOffset"
+          },
+          "facadeZ": {
+            "expr": "innerHalfZ + facadeOuterOffset"
+          }
+        }
+      },
+      {
+        "op": "let",
+        "vars": {
+          "center": {
+            "expr": "vec3(28.0, 7.2, 70.6)"
+          }
+        }
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          "center",
+          "vec3(18.0, 7.2, 3.4)",
+          {
+            "value": "glass"
+          },
+          1.4
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          "vec3(center.x, 14.75, center.z)",
+          "vec3(19.0, 0.35, 4.2)",
+          {
+            "value": "metal"
+          },
+          1.4
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          "vec3(center.x, 0.5, center.z)",
+          "vec3(18.4, 0.5, 3.8)",
+          {
+            "value": "concrete"
+          },
+          1.4
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": -5,
+        "to": 6,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "x": {
+                "expr": "center.x + i * 3.3"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(x, 7.6, 74.08)",
+              "vec3(0.16, 7.4, 0.14)",
+              {
+                "value": "darkSteel"
+              },
+              1.1
+            ]
+          }
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          "vec3(center.x, 7.5, 74.06)",
+          "vec3(18.0, 0.12, 0.10)",
+          {
+            "value": "darkSteel"
+          },
+          1.1
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          "vec3(center.x, 14.0, 74.03)",
+          "vec3(18.0, 0.12, 0.10)",
+          {
+            "value": "darkSteel"
+          },
+          1.1
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          "vec3(center.x, 1.8, 74.12)",
+          "vec3(1.2, 1.8, 0.10)",
+          {
+            "value": "darkSteel"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": -4,
+        "to": 5,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "x": {
+                "expr": "center.x + i * 3.4"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(x, 1.1, 68.1)",
+              "vec3(1.3, 0.08, 0.55)",
+              {
+                "value": "paving"
+              },
+              0.8
+            ]
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(x, 0.55, 68.1)",
+              "vec3(0.10, 0.55, 0.36)",
+              {
+                "value": "metal"
+              },
+              0.8
+            ]
+          }
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": 0,
+        "to": 3,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "x": {
+                "expr": "center.x - 11.0 + i * 11.0"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(x, 16.5, 70.2)",
+              "vec3(3.1, 1.55, 1.8)",
+              {
+                "value": "glass"
+              },
+              1.0
+            ]
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(x, 18.25, 70.2)",
+              "vec3(3.4, 0.22, 2.05)",
+              {
+                "value": "metal"
+              },
+              1.0
+            ]
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(x, 16.2, 72.1)",
+              "vec3(2.8, 0.9, 0.12)",
+              {
+                "value": "darkSteel"
+              },
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "op": "let",
+        "vars": {
+          "hc": {
+            "expr": "vec3(-26.0, 5.75, -70.8)"
+          }
+        }
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          "hc",
+          "vec3(16.0, 5.75, 3.1)",
+          {
+            "value": "glass"
+          },
+          1.4
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          "vec3(hc.x, 11.8, hc.z)",
+          "vec3(17.0, 0.32, 3.8)",
+          {
+            "value": "metal"
+          },
+          1.4
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          "vec3(hc.x, 0.45, hc.z)",
+          "vec3(16.4, 0.45, 3.4)",
+          {
+            "value": "concrete"
+          },
+          1.4
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": -4,
+        "to": 5,
+        "step": 1,
+        "body": [
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(hc.x + i * 3.5, 6.2, -74.02)",
+              "vec3(0.15, 5.7, 0.13)",
+              {
+                "value": "darkSteel"
+              },
+              1.1
+            ]
+          }
+        ]
+      },
+      {
+        "op": "call",
+        "name": "box0",
+        "args": [
+          "vec3(hc.x, 2.0, -74.08)",
+          "vec3(1.2, 1.8, 0.10)",
+          {
+            "value": "darkSteel"
+          },
+          0.8
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": -2,
+        "to": 3,
+        "step": 1,
+        "body": [
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(hc.x + i * 5.0, 4.0, -68.4)",
+              "vec3(1.4, 0.75, 0.6)",
+              {
+                "value": "paving"
+              },
+              0.9
+            ]
+          }
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": 0,
+        "to": 2,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "x": {
+                "expr": "i == 0 ? -32.0 : 32.0"
+              },
+              "z": {
+                "expr": "i == 0 ? 70.8 : -70.8"
+              },
+              "sgn": {
+                "expr": "i == 0 ? 1.0 : -1.0"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(x, 7.8, z)",
+              "vec3(2.2, 7.8, 2.2)",
+              {
+                "value": "glass"
+              },
+              1.0
+            ]
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(x, 15.8, z)",
+              "vec3(2.5, 0.25, 2.5)",
+              {
+                "value": "metal"
+              },
+              1.0
+            ]
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "vec3(x, 1.7, z + sgn * 2.22)",
+              "vec3(0.9, 1.6, 0.10)",
+              {
+                "value": "darkSteel"
+              },
+              0.8
+            ]
+          }
+        ]
+      },
+      {
+        "op": "for",
+        "var": "gi",
+        "from": 0,
+        "to": 4,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "axis": {
+                "expr": "v3(gateAxis[gi])"
+              },
+              "tng": {
+                "expr": "v3(gateTan[gi])"
+              },
+              "facadeOffset": {
+                "expr": "gi < 2 ? facadeZ : facadeX"
+              },
+              "label": {
+                "expr": "gi < 2 ? \"ENTRANCE\" : \"EXIT\""
+              },
+              "rot": {
+                "expr": "v3(gateRot[gi])"
+              },
+              "start": {
+                "expr": "facadeOffset + 0.6"
+              },
+              "stepsN": {
+                "value": 12
+              },
+              "rise": {
+                "expr": "(upperBaseHeight - 0.15) / 12.0"
+              },
+              "run": {
+                "value": 1.35
+              },
+              "yaw": {
+                "expr": "gi >= 2 ? 90.0 : 0.0"
+              }
+            }
+          },
+          {
+            "op": "for",
+            "var": "i",
+            "from": 0,
+            "to": 12,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "topY": {
+                    "expr": "(i + 1.0) * rise"
+                  },
+                  "dist": {
+                    "expr": "start + 0.5 * run + (11 - i) * run"
+                  },
+                  "center": {
+                    "expr": "axis * dist + vec3(0, 0.5 * topY, 0)"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "boxY",
+                "args": [
+                  "center",
+                  "vec3(5.2, 0.5 * topY, 0.5 * run)",
+                  {
+                    "value": "concrete"
+                  },
+                  1.6,
+                  "yaw"
+                ]
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "gateDist": {
+                "expr": "start + 12.0 * run + 0.8"
+              },
+              "gateCenter": {
+                "expr": "axis * gateDist"
+              }
+            }
+          },
+          {
+            "op": "for",
+            "var": "si",
+            "from": 0,
+            "to": 2,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "sideSign": {
+                    "expr": "si == 0 ? -1.0 : 1.0"
+                  },
+                  "p": {
+                    "expr": "gateCenter + tng * (sideSign * 5.9) + vec3(0, 3.4, 0)"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "boxY",
+                "args": [
+                  "p",
+                  "vec3(0.55, 3.4, 0.7)",
+                  {
+                    "value": "concrete"
+                  },
+                  1.2,
+                  "yaw"
+                ]
+              }
+            ]
+          },
+          {
+            "op": "call",
+            "name": "boxY",
+            "args": [
+              "gateCenter + vec3(0, 7.0, 0)",
+              "vec3(6.5, 0.55, 0.85)",
+              {
+                "value": "concrete"
+              },
+              1.2,
+              "yaw"
+            ]
+          },
+          {
+            "op": "for",
+            "var": "si",
+            "from": 0,
+            "to": 2,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "sideSign": {
+                    "expr": "si == 0 ? -1.0 : 1.0"
+                  },
+                  "p": {
+                    "expr": "gateCenter + tng * (sideSign * 1.5) + vec3(0, 1.9, 0)"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "boxY",
+                "args": [
+                  "p",
+                  "vec3(1.35, 1.9, 0.20)",
+                  {
+                    "value": "darkSteel"
+                  },
+                  0.9,
+                  "yaw"
+                ]
+              }
+            ]
+          },
+          {
+            "op": "for",
+            "var": "t",
+            "from": -1,
+            "to": 2,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "p": {
+                    "expr": "gateCenter + tng * (t * 1.7) + axis * 2.2 + vec3(0, 0.55, 0)"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "boxY",
+                "args": [
+                  "p",
+                  "vec3(0.28, 0.55, 0.42)",
+                  {
+                    "value": "metal"
+                  },
+                  0.7,
+                  "yaw"
+                ]
+              },
+              {
+                "op": "call",
+                "name": "capsule",
+                "args": [
+                  "p + vec3(0, 0.55, 0)",
+                  "p + vec3(0, 1.25, 0)",
+                  0.055,
+                  {
+                    "value": "darkSteel"
+                  },
+                  0.6
+                ]
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "signCenter": {
+                "expr": "gateCenter + vec3(0, 8.1, 0) + axis * 0.30"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "boxY",
+            "args": [
+              "signCenter",
+              "vec3(4.8, 0.8, 0.16)",
+              {
+                "value": "led"
+              },
+              0.8,
+              "yaw"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "label",
+            "args": [
+              "label",
+              "signCenter + axis * 0.17",
+              "degreesVec(rot)",
+              1.05,
+              5.2,
+              0.08,
+              {
+                "value": "textLED"
+              },
+              0.24
+            ]
+          }
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": 0,
+        "to": 8,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "s": {
+                "expr": "(i / 8.0) * contourLen(facadeOuterOffset + 0.08)"
+              },
+              "fp": {
+                "expr": "contourAt(facadeOuterOffset + 0.08, s)"
+              },
+              "yaw": {
+                "expr": "atan2(fp.normal.x, fp.normal.y)"
+              },
+              "pos": {
+                "expr": "vec3(fp.position.x, 2.0, fp.position.y)"
+              },
+              "tng": {
+                "expr": "rotY(vec3(1, 0, 0), degrees(yaw))"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "boxY",
+            "args": [
+              "pos",
+              "vec3(1.65, 1.85, 0.10)",
+              {
+                "value": "darkSteelTint"
+              },
+              0.9,
+              "degrees(yaw)"
+            ]
+          },
+          {
+            "op": "for",
+            "var": "si",
+            "from": 0,
+            "to": 2,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "side": {
+                    "expr": "si == 0 ? -1.0 : 1.0"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "boxY",
+                "args": [
+                  "pos + tng * (side * 2.0) + vec3(0, 0.2, 0)",
+                  "vec3(0.22, 2.15, 0.28)",
+                  {
+                    "value": "concrete"
+                  },
+                  0.9,
+                  "degrees(yaw)"
+                ]
+              }
+            ]
+          },
+          {
+            "op": "call",
+            "name": "boxY",
+            "args": [
+              "pos + vec3(0, 2.15, 0)",
+              "vec3(2.25, 0.22, 0.28)",
+              {
+                "value": "concrete"
+              },
+              0.9,
+              "degrees(yaw)"
+            ]
+          }
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": 0,
+        "to": 6,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "s": {
+                "expr": "(0.06 + 0.16 * i) * contourLen(facadeOuterOffset + 0.9)"
+              },
+              "fp": {
+                "expr": "contourAt(facadeOuterOffset + 0.9, s)"
+              },
+              "yaw": {
+                "expr": "atan2(fp.normal.x, fp.normal.y)"
+              },
+              "p": {
+                "expr": "vec3(fp.position.x, 2.0, fp.position.y)"
+              },
+              "r": {
+                "expr": "rotY(vec3(1, 0, 0), degrees(yaw))"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "boxY",
+            "args": [
+              "p",
+              "vec3(2.8, 2.0, 1.2)",
+              {
+                "value": "concrete"
+              },
+              1.1,
+              "degrees(yaw)"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "boxY",
+            "args": [
+              "p + r * vec3(0, -0.6, 1.22)",
+              "vec3(0.75, 1.35, 0.08)",
+              {
+                "value": "darkSteel"
+              },
+              0.8,
+              "degrees(yaw)"
+            ]
+          },
+          {
+            "op": "call",
+            "name": "boxY",
+            "args": [
+              "p + r * vec3(1.6, 0.9, 1.22)",
+              "vec3(0.55, 0.22, 0.08)",
+              {
+                "value": "metal"
+              },
+              0.8,
+              "degrees(yaw)"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "operations": [],
+  "impostor": {
+    "seed": 387701,
+    "height": 30.0,
+    "fallbackTint": [
+      0.55,
+      0.58,
+      0.62
+    ],
+    "handoffDistance": 15.0,
+    "solids": [
+      {
+        "type": "box",
+        "center": [
+          0,
+          6.8,
+          0
+        ],
+        "half": [
+          22,
+          7,
+          16
+        ],
+        "color": [
+          0.55,
+          0.58,
+          0.62
+        ]
+      }
+    ]
+  }
+}

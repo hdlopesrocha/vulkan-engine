@@ -60,6 +60,11 @@ struct MaterialProperties {
     float roughnessFactor = 1.0f;
     float aoFactor = 1.0f;
     bool useAO = true;
+    // Surface coverage/transparency multiplier [0..1], default fully opaque.
+    // The raymarcher continues through hits whose accumulated opacity is below
+    // 1 (layered transparent continuation), letting acrylic/glass materials
+    // show what is behind them while keeping their procedural panels.
+    float surfaceOpacity = 1.0f;
 
     // ── Material kind / texture selection ────────────────────────────────
     // Textures: samples the material's own layer in the scene arrays.

@@ -3,8 +3,8 @@
 ## `ModelDocument` (`ModelDocument.hpp`)
 
 - `static constexpr int kFormatVersion = 1`; `kFormatIdentifier = "vulkan-model"`; `kExtension = ".vkmodel"`.
-- Fields: `name`, `description`, `engineVersion`, `createdUtc`, `formatVersion`, `modelType`, `std::map<std::string,double> dimensions`, `glm::vec3 rootOffset`, `float rootLength`, `float simplifier`, `float defaultPainterScale`, `float defaultTile`, raw validated `materials` (`geojson::Value`), `std::vector<geojson::Value> operations`, `impostor` (`geojson::Value`), `extraFields`, `sourcePath`.
-- `ModelDocument()`; `double dimension(const char* key, double fallback = 0.0) const`; `uint32_t impostorSeed() const`; `float impostorHeight() const`; `glm::vec3 impostorFallbackTint() const`; `float impostorHandoffDistance() const`.
+- Fields: `name`, `description`, `engineVersion`, `createdUtc`, `formatVersion`, `modelType`, `std::map<std::string,double> dimensions`, `glm::vec3 rootOffset`, `float rootLength`, `float simplifier`, `float defaultPainterScale`, `float defaultTile`, raw validated `materials` (`geojson::Value`; all entries must set `procedural: true` with base 0..112), `std::vector<geojson::Value> operations`, required `std::vector<std::string> comments` (element-group descriptions), optional embedded `program` (`geojson::Value`), `impostor` (`geojson::Value`), `extraFields`, `sourcePath`.
+- `ModelDocument()`; `bool hasProgram() const`; `double dimension(const char* key, double fallback = 0.0) const`; `uint32_t impostorSeed() const`; `float impostorHeight() const`; `glm::vec3 impostorFallbackTint() const`; `float impostorHandoffDistance() const`.
 - `bool validate(std::string* error = nullptr, std::vector<std::string>* warnings = nullptr) const`; `std::string serialize() const`; `bool deserialize(const std::string& json, std::string* error = nullptr)`; `bool saveToFile(const std::string& path, std::string* error = nullptr) const`; `bool loadFromFile(const std::string& path, std::string* error = nullptr)`; `uint64_t contentHash() const`.
 - `bool stamp(Octree&, Octree::OctreeNodeDataHandler&, Octree::OctreeNodeDataHandler&, const glm::vec3& base, float yawRadians = 0.0f, std::string* error = nullptr) const` — rebases/resets the octree to `base + rootOffset` / `rootLength` and applies all operations in order in the local frame transformed by `base` + yaw.
 - `std::vector<treeimpostor::Solid> impostorSolids(std::string* error = nullptr) const`.
@@ -12,7 +12,7 @@
 
 ## `ModelDocumentLibrary` (`ModelDocumentLibrary.hpp`)
 
-- `bool loadDirectory(directory, error)` — sorted `*.vkmodel` load, duplicate `modelType` rejection.
+- `bool loadDirectory(directory, error)` — recursively sorted `*.vkmodel` load across category folders, duplicate `modelType` rejection.
 - `bool loadBuiltins(error)` — resolves the `.vksettings` models directory and loads every document.
 - `void clear()`, `bool empty()`, `documents()`, `findByType(modelType)`, `findByName(name)`.
 - `static std::string findBuiltinDirectory()`; `static std::string resolveDocumentPath(const std::string& configured)`.

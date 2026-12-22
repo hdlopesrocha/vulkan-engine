@@ -25,6 +25,7 @@ struct MaterialSurfaceNamed {
     int kind;
     int textureIndex;
     int blendMode;
+    float surfaceOpacity;
 };
 
 MaterialSurfaceNamed materialSurfaceNamed(Material m) {
@@ -43,6 +44,10 @@ MaterialSurfaceNamed materialSurfaceNamed(Material m) {
     n.kind = int(m.layerParams.x + 0.5);
     n.textureIndex = int(m.layerParams.y + (m.layerParams.y >= 0.0 ? 0.5 : -0.5));
     n.blendMode = int(m.layerParams.w + 0.5);
+    // videoBumpParams3.z carries the per-material coverage multiplier
+    // (0 = transparent, 1 = opaque); legacy zeroed buffers decode to 0, so
+    // treat an exact zero as opaque unless explicitly authored below 0.001.
+    n.surfaceOpacity = m.videoBumpParams3.z <= 0.0 ? 1.0 : clamp(m.videoBumpParams3.z, 0.0, 1.0);
     return n;
 }
 

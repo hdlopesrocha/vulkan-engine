@@ -7,6 +7,13 @@
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-22T00:00:00Z"
   },
+  "comments": [
+    "Plinth and stepped pedestal: tall rectangular base, access stair flights and terrace slab.",
+    "Statue body and robe: robed figure with folded drapery, waist, shoulders and raised arms forming the cross silhouette.",
+    "Head, face and crown of thorns: head, neck, beard and crown detail meshes.",
+    "Cross and mount: vertical cross column behind the figure and its structural tie to the pedestal.",
+    "Impostor solids: box/ellipsoid/capsule envelope proxies baked into the far billboard atlas."
+  ],
   "modelType": "cristo-rei",
   "dimensions": {
     "baseWidth": 25,
@@ -32,7 +39,7 @@
   "materials": {
     "mat_7_0": {
       "base": 7,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.08,
         0.24,
@@ -41,7 +48,7 @@
     },
     "mat_14_1": {
       "base": 14,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.02,
         0.05,
@@ -50,7 +57,7 @@
     },
     "mat_12_2": {
       "base": 12,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.08,
         0.08,
@@ -59,7 +66,7 @@
     },
     "mat_12_3": {
       "base": 12,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.07,
         0.08,
@@ -68,7 +75,7 @@
     },
     "mat_12_4": {
       "base": 12,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.09,
         0.45,
@@ -77,7 +84,7 @@
     },
     "mat_5_5": {
       "base": 5,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.06,
         0.55,
@@ -86,7 +93,7 @@
     },
     "mat_14_6": {
       "base": 14,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.08,
         0.05,
@@ -95,7 +102,7 @@
     },
     "mat_14_7": {
       "base": 14,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.58,
         0.55,
@@ -104,7 +111,7 @@
     },
     "mat_12_8": {
       "base": 12,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.07,
         0.12,

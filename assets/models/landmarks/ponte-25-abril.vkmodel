@@ -7,6 +7,13 @@
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-22T00:00:00Z"
   },
+  "comments": [
+    "Main span and truss: approach spans, central suspension truss and deck girder boxes.",
+    "Towers: north and south steel portal towers with cross bracing and wind bracing.",
+    "Suspension cables: main catenary cables, hanger groups and anchorage frames.",
+    "Piers and foundations: concrete river piers and abutment blocks.",
+    "Impostor solids: box/capsule/ellipsoid proxies for the far bridge billboard."
+  ],
   "modelType": "ponte-25-abril",
   "dimensions": {
     "mainSpan": 1012.88,
@@ -35,7 +42,7 @@
   "materials": {
     "mat_1_0": {
       "base": 1,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0,
         0,
@@ -44,7 +51,7 @@
     },
     "mat_4_1": {
       "base": 4,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         25,
         0.95,
@@ -53,7 +60,7 @@
     },
     "mat_5_2": {
       "base": 5,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.55,
         0.05,
@@ -62,7 +69,7 @@
     },
     "mat_12_3": {
       "base": 12,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.07,
         0.08,
@@ -71,7 +78,7 @@
     },
     "mat_4_4": {
       "base": 4,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         22,
         0.95,

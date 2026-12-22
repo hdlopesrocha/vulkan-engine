@@ -39,8 +39,8 @@ int main() {
     std::string error;
     check(library.loadBuiltins(&error), "built-in .vkmodel library loads");
     if (!error.empty()) std::fprintf(stderr, "library error: %s\n", error.c_str());
-    check(library.documents().size() == 5,
-          "five landmark .vkmodel documents discovered");
+    check(library.documents().size() == 23,
+          "23 categorized .vkmodel documents discovered (5 landmarks + 9 stadium + 9 trees)");
     const char* types[] = {
         "cristo-rei", "ponte-25-abril", "castelo-sao-jorge",
         "aqueduto-aguas-livres", "padrao-descobrimentos"};
@@ -71,6 +71,64 @@ int main() {
               std::string("model '") + type + "' canonical serialization/hash");
         check(model->sourcePath.find(".vkmodel") != std::string::npos,
               std::string("model '") + type + "' source path is .vkmodel");
+    }
+
+    for (const char* type : {
+             "football-stadium", "stadium-entrances", "stadium-seats",
+             "stadium-goals", "stadium-advertising", "stadium-scoreboards",
+             "stadium-facilities", "stadium-floodlights",
+             "stadium-landscaping", "cork-oak-young", "eucalyptus-mature",
+             "pine-old"}) {
+        const ModelDocument* model = library.findByType(type);
+        check(model != nullptr, std::string("categorized model '") + type +
+                                    "' found");
+        if (!model) continue;
+        check(model->validate(&error), std::string("categorized model '") +
+                                            type + "' validates: " + error);
+        check(!model->comments.empty(),
+              std::string("categorized model '") + type +
+                  "' has group comments");
+        bool proceduralOnly = true;
+        for (const auto& [name, material] : model->materials.object) {
+            bool procedural = false;
+            if (!documentJsonReadBool(material, "procedural", procedural) ||
+                !procedural)
+                proceduralOnly = false;
+            (void)name;
+        }
+        check(proceduralOnly, std::string("categorized model '") + type +
+                                  "' uses procedural materials only");
+        check(model->sourcePath.find(".vkmodel") != std::string::npos,
+              std::string("categorized model '") + type +
+                  "' source path is .vkmodel");
+        if (std::string(type).rfind("stadium-", 0) == 0) {
+            check(model->hasProgram(),
+                  std::string("stadium part '") + type +
+                      "' embeds a scene program");
+        }
+    }
+    {
+        const ModelDocument* main = library.findByType("football-stadium");
+        check(main && main->hasProgram(), "football stadium has a program");
+        if (main) {
+            const std::string programJson = documentJsonString(main->program);
+            check(programJson.find("torus") != std::string::npos &&
+                      programJson.find("centre") == std::string::npos,
+                  "main stadium program carries the centre-circle torus");
+        }
+        const ModelDocument* entrances =
+            library.findByType("stadium-entrances");
+        if (entrances) {
+            const std::string programJson =
+                documentJsonString(entrances->program);
+            check(programJson.find("secondary-exit-tunnel") !=
+                          std::string::npos &&
+                      programJson.find("secondary-wing-tunnel") !=
+                          std::string::npos &&
+                      programJson.find("secondary-exit-tunnel") !=
+                          std::string::npos,
+                  "entrances model adds secondary tunnels and staircases");
+        }
     }
 
     // Dimensions and explicit model paths.
@@ -109,24 +167,24 @@ int main() {
                   "future model version rejected");
             check(!doc.deserialize(
                       "{\"format\":\"vulkan-model\",\"version\":1,"
-                      "\"metadata\":{\"name\":\"Bad\"},\"modelType\":\"bad\","
-                      "\"materials\":{\"m\":{\"base\":1}},\"operations\":[{\"op\":\"add\","
+                      "\"metadata\":{\"name\":\"Bad\"},\"comments\":[\"test group\"],\"modelType\":\"bad\","
+                      "\"comments\":[\"test group\"],\"materials\":{\"m\":{\"base\":1,\"procedural\":true}},\"operations\":[{\"op\":\"add\","
                       "\"material\":\"m\",\"shape\":{\"type\":\"unknownShape\"}}],"
                       "\"impostor\":{\"solids\":[{\"type\":\"box\",\"center\":[0,0,0],\"half\":[1,1,1],\"color\":[1,1,1]}]}}",
                       &error),
                   "unknown model shape rejected");
             check(!doc.deserialize(
                       "{\"format\":\"vulkan-model\",\"version\":1,"
-                      "\"metadata\":{\"name\":\"Bad\"},\"modelType\":\"bad\","
-                      "\"materials\":{\"m\":{\"base\":1}},\"operations\":[{\"op\":\"add\","
+                      "\"metadata\":{\"name\":\"Bad\"},\"comments\":[\"test group\"],\"modelType\":\"bad\","
+                      "\"comments\":[\"test group\"],\"materials\":{\"m\":{\"base\":1,\"procedural\":true}},\"operations\":[{\"op\":\"add\","
                       "\"material\":\"missing\",\"shape\":{\"type\":\"box\",\"center\":[0,0,0],\"half\":[1,1,1]}}],"
                       "\"impostor\":{\"solids\":[{\"type\":\"box\",\"center\":[0,0,0],\"half\":[1,1,1],\"color\":[1,1,1]}]}}",
                       &error),
                   "unknown material reference rejected");
             check(!doc.deserialize(
                       "{\"format\":\"vulkan-model\",\"version\":1,"
-                      "\"metadata\":{\"name\":\"Bad\"},\"modelType\":\"bad\","
-                      "\"materials\":{\"m\":{\"base\":1}},\"operations\":[{\"op\":\"add\","
+                      "\"metadata\":{\"name\":\"Bad\"},\"comments\":[\"test group\"],\"modelType\":\"bad\","
+                      "\"comments\":[\"test group\"],\"materials\":{\"m\":{\"base\":1,\"procedural\":true}},\"operations\":[{\"op\":\"add\","
                       "\"material\":\"m\",\"shape\":{\"type\":\"box\",\"center\":[0,0,0],\"half\":[1,1,1]}}],"
                       "\"impostor\":{\"solids\":[]}}",
                       &error),
@@ -134,6 +192,27 @@ int main() {
             check(!doc.deserialize("{\"format\":\"vulkan-synapse\",\"version\":1}",
                                    &error),
                   "foreign model format rejected");
+            check(!doc.deserialize(
+                      "{\"format\":\"vulkan-model\",\"version\":1,"
+                      "\"metadata\":{\"name\":\"Bad\"},\"modelType\":\"bad\","
+                      "\"materials\":{\"m\":{\"base\":1,\"procedural\":true}},"
+                      "\"operations\":[{\"op\":\"add\",\"material\":\"m\","
+                      "\"shape\":{\"type\":\"box\",\"center\":[0,0,0],\"half\":[1,1,1]}}],"
+                      "\"impostor\":{\"solids\":[{\"type\":\"box\",\"center\":[0,0,0],"
+                      "\"half\":[1,1,1],\"color\":[1,1,1]}]}}",
+                      &error) && error.find("comments") != std::string::npos,
+                  "model without element-group comments rejected");
+            check(!doc.deserialize(
+                      "{\"format\":\"vulkan-model\",\"version\":1,"
+                      "\"metadata\":{\"name\":\"Bad\"},\"comments\":[\"group\"],"
+                      "\"modelType\":\"bad\","
+                      "\"materials\":{\"m\":{\"base\":1,\"procedural\":false}},"
+                      "\"operations\":[{\"op\":\"add\",\"material\":\"m\","
+                      "\"shape\":{\"type\":\"box\",\"center\":[0,0,0],\"half\":[1,1,1]}}],"
+                      "\"impostor\":{\"solids\":[{\"type\":\"box\",\"center\":[0,0,0],"
+                      "\"half\":[1,1,1],\"color\":[1,1,1]}]}}",
+                      &error) && error.find("procedural") != std::string::npos,
+                  "non-procedural model material rejected");
         }
     }
 
@@ -178,10 +257,10 @@ int main() {
         std::filesystem::remove_all(temp, ec);
         std::filesystem::create_directories(temp, ec);
         std::filesystem::copy_file(
-            "assets/models/cristo-rei.vkmodel", temp / "a.vkmodel",
+            "assets/models/landmarks/cristo-rei.vkmodel", temp / "a.vkmodel",
             std::filesystem::copy_options::overwrite_existing, ec);
         std::filesystem::copy_file(
-            "assets/models/cristo-rei.vkmodel", temp / "b.vkmodel",
+            "assets/models/landmarks/cristo-rei.vkmodel", temp / "b.vkmodel",
             std::filesystem::copy_options::overwrite_existing, ec);
         ModelDocumentLibrary dup;
         check(!dup.loadDirectory(temp.string(), &error) &&

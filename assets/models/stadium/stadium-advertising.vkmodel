@@ -1,0 +1,1308 @@
+{
+  "format": "vulkan-model",
+  "version": 1,
+  "metadata": {
+    "name": "Stadium Advertising Boards",
+    "description": "Perimeter LED advertising boards and facade ribbon display strips.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-22T00:00:00Z"
+  },
+  "comments": [
+    "Pitch-side boards: composite advertising-board panels along both touchlines and goal lines, skipping the player tunnels.",
+    "Ribbon displays: four long LED ribbon strips mounted around the facade."
+  ],
+  "modelType": "stadium-advertising",
+  "dimensions": {
+    "boardCount": 40,
+    "ribbonLength": 84,
+    "ribbonWidth": 0.76
+  },
+  "bounds": {
+    "rootOffset": [
+      -190,
+      -160,
+      -190
+    ],
+    "rootLength": 380,
+    "simplifier": 0.05,
+    "defaultPainterScale": 0.25,
+    "defaultTile": 1.0
+  },
+  "materials": {
+    "grass": {
+      "base": 3,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.52
+      ]
+    },
+    "grassAlt": {
+      "base": 63,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.46
+      ]
+    },
+    "grassDeep": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.52,
+        0.38
+      ]
+    },
+    "concrete": {
+      "base": 12,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.42,
+        0.48
+      ]
+    },
+    "paving": {
+      "base": 57,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.36,
+        0.52
+      ]
+    },
+    "asphalt": {
+      "base": 13,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.4
+      ]
+    },
+    "white": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.57
+      ]
+    },
+    "metal": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.15,
+        0.62
+      ]
+    },
+    "darkSteel": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.62
+      ]
+    },
+    "darkSteelTint": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.22
+      ]
+    },
+    "glass": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        210.0,
+        0.72,
+        0.4
+      ]
+    },
+    "led": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.3
+      ]
+    },
+    "ledGreen": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.32
+      ]
+    },
+    "ledBlue": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.5,
+        0.32
+      ]
+    },
+    "ledPale": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.42
+      ]
+    },
+    "ledCyan": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        160.0,
+        0.6,
+        0.34
+      ]
+    },
+    "ledRibbon0": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.34
+      ]
+    },
+    "ledRibbon1": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.5,
+        0.34
+      ]
+    },
+    "seatRed": {
+      "base": 41,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.8,
+        0.5
+      ]
+    },
+    "seatBlue": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.48,
+        0.34
+      ]
+    },
+    "seatWhite": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.5
+      ]
+    },
+    "seatGold": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.6,
+        0.48
+      ]
+    },
+    "bark": {
+      "base": 29,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "foliage": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.58,
+        0.43
+      ]
+    },
+    "foliageAlt": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.52,
+        0.38
+      ]
+    },
+    "flowerRed": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.75,
+        0.55
+      ]
+    },
+    "flowerBlue": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.7,
+        0.55
+      ]
+    },
+    "flowerWhite": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.62
+      ]
+    },
+    "flowerGreen": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        120.0,
+        0.55,
+        0.45
+      ]
+    },
+    "textLED": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.72
+      ]
+    },
+    "yellowPaint": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.72,
+        0.52
+      ]
+    },
+    "acrylic": {
+      "base": 99,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.18,
+        0.78
+      ]
+    },
+    "lampWarm": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        42.0,
+        0.12,
+        0.95
+      ]
+    },
+    "lampHousing": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.28
+      ]
+    },
+    "roofConcrete": {
+      "base": 12,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.42,
+        0.54
+      ]
+    }
+  },
+  "program": {
+    "root": {
+      "min": [
+        -190,
+        -160,
+        -190
+      ],
+      "length": 380
+    },
+    "defaults": {
+      "layer": "Opaque",
+      "simplifier": 0.035,
+      "painterScale": 0.25,
+      "sdfBias": 0.25,
+      "tile": 1.0,
+      "detailBuckets": [
+        {
+          "max": 0.12,
+          "minSize": 0.12
+        },
+        {
+          "max": 0.36,
+          "minSize": 0.05
+        },
+        {
+          "max": 0.62,
+          "minSize": 0.12
+        },
+        {
+          "max": 0.95,
+          "minSize": 0.22
+        },
+        {
+          "max": 1.7,
+          "minSize": 0.4
+        },
+        {
+          "max": 2.2,
+          "minSize": 0.8
+        },
+        {
+          "max": 3.5,
+          "minSize": 1.5
+        },
+        {
+          "max": 6.5,
+          "minSize": 3.0
+        },
+        {
+          "minSize": 8.0
+        }
+      ],
+      "thicknessBuckets": [
+        {
+          "min": 7.0,
+          "minSize": 8.0
+        },
+        {
+          "min": 3.4,
+          "minSize": 3.0
+        },
+        {
+          "min": 1.7,
+          "minSize": 1.5
+        },
+        {
+          "min": 0.42,
+          "minSize": 0.4
+        },
+        {
+          "min": 0.2,
+          "minSize": 0.22
+        },
+        {
+          "min": 0.1,
+          "minSize": 0.12
+        },
+        {
+          "min": 0.0,
+          "minSize": 0.05
+        }
+      ]
+    },
+    "constants": {
+      "rootHalfExtent": 190.0,
+      "rootMinY": -160.0,
+      "pitchHalfX": 52.5,
+      "pitchHalfZ": 34.0,
+      "pitchTopY": 0.1,
+      "apronTopY": 0.03,
+      "innerHalfX": 62.0,
+      "innerHalfZ": 43.5,
+      "innerCorner": 18.0,
+      "lowerRows": 8,
+      "upperRows": 12,
+      "treadDepth": 0.95,
+      "lowerRowHeight": 0.45,
+      "upperRowHeight": 0.62,
+      "upperInnerOffset": 10.0,
+      "upperBaseHeight": 6.0,
+      "roofCenterY": 23.5,
+      "roofHalfThickness": 0.65,
+      "facadeOuterOffset": 22.8,
+      "roofOuterOffset": 26.5,
+      "roofInnerOffset": -4.0,
+      "seatSpacing": 1.25,
+      "seatTile": 1.0,
+      "textTile": 0.28,
+      "sdfBias": 0.25,
+      "font": "assets/fonts/Rajdhani-SemiBold.ttf",
+      "landscapeSeed": 85597456,
+      "atlasSeed": 387701,
+      "gateAxis": [
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ]
+      ],
+      "gateTan": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "gateRot": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          3.141592653589793,
+          0
+        ],
+        [
+          0,
+          1.5707963267948966,
+          0
+        ],
+        [
+          0,
+          -1.5707963267948966,
+          0
+        ]
+      ],
+      "ribbonPos": [
+        [
+          0,
+          5,
+          66.55
+        ],
+        [
+          0,
+          5,
+          -66.55
+        ],
+        [
+          85.05,
+          5,
+          0
+        ],
+        [
+          -85.05,
+          5,
+          0
+        ]
+      ],
+      "floodPos": [
+        [
+          110,
+          0,
+          92
+        ],
+        [
+          -110,
+          0,
+          92
+        ],
+        [
+          110,
+          0,
+          -92
+        ],
+        [
+          -110,
+          0,
+          -92
+        ]
+      ],
+      "beds": [
+        [
+          112,
+          0,
+          62
+        ],
+        [
+          118,
+          0,
+          -48
+        ],
+        [
+          -114,
+          0,
+          58
+        ],
+        [
+          -118,
+          0,
+          -57
+        ],
+        [
+          52,
+          0,
+          103
+        ],
+        [
+          -54,
+          0,
+          104
+        ],
+        [
+          58,
+          0,
+          -103
+        ],
+        [
+          -58,
+          0,
+          -102
+        ]
+      ],
+      "flowerMats": [
+        "flowerRed",
+        "flowerBlue",
+        "flowerWhite",
+        "flowerGreen"
+      ],
+      "ledTintMats": [
+        "ledGreen",
+        "ledBlue",
+        "ledPale",
+        "ledCyan"
+      ],
+      "facadeX": 84.8,
+      "facadeZ": 66.3
+    },
+    "materials": {
+      "grass": {
+        "base": 3,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.52
+        ]
+      },
+      "grassAlt": {
+        "base": 63,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.46
+        ]
+      },
+      "grassDeep": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.52,
+          0.38
+        ]
+      },
+      "concrete": {
+        "base": 12,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.42,
+          0.48
+        ]
+      },
+      "paving": {
+        "base": 57,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.36,
+          0.52
+        ]
+      },
+      "asphalt": {
+        "base": 13,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.4
+        ]
+      },
+      "white": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.57
+        ]
+      },
+      "metal": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.15,
+          0.62
+        ]
+      },
+      "darkSteel": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.62
+        ]
+      },
+      "darkSteelTint": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.22
+        ]
+      },
+      "glass": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          210.0,
+          0.72,
+          0.4
+        ]
+      },
+      "led": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.3
+        ]
+      },
+      "ledGreen": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.32
+        ]
+      },
+      "ledBlue": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.5,
+          0.32
+        ]
+      },
+      "ledPale": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.42
+        ]
+      },
+      "ledCyan": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          160.0,
+          0.6,
+          0.34
+        ]
+      },
+      "ledRibbon0": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.34
+        ]
+      },
+      "ledRibbon1": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.5,
+          0.34
+        ]
+      },
+      "seatRed": {
+        "base": 41,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.8,
+          0.5
+        ]
+      },
+      "seatBlue": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.48,
+          0.34
+        ]
+      },
+      "seatWhite": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.5
+        ]
+      },
+      "seatGold": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.6,
+          0.48
+        ]
+      },
+      "bark": {
+        "base": 29,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "foliage": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.58,
+          0.43
+        ]
+      },
+      "foliageAlt": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.52,
+          0.38
+        ]
+      },
+      "flowerRed": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.75,
+          0.55
+        ]
+      },
+      "flowerBlue": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.7,
+          0.55
+        ]
+      },
+      "flowerWhite": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.62
+        ]
+      },
+      "flowerGreen": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          120.0,
+          0.55,
+          0.45
+        ]
+      },
+      "textLED": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.72
+        ]
+      },
+      "yellowPaint": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.72,
+          0.52
+        ]
+      },
+      "acrylic": {
+        "base": 99,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.18,
+          0.78
+        ]
+      },
+      "lampWarm": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          42.0,
+          0.12,
+          0.95
+        ]
+      },
+      "lampHousing": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.28
+        ]
+      },
+      "roofConcrete": {
+        "base": 12,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.42,
+          0.54
+        ]
+      }
+    },
+    "brushes": {
+      "advertising-board": {
+        "useComposite": true,
+        "composite": {
+          "primitives": [
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0.64,
+                0
+              ],
+              "scale": [
+                1.5,
+                0.44,
+                0.09
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0.18,
+                0
+              ],
+              "scale": [
+                1.53,
+                0.07,
+                0.16
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                -1.1,
+                0.09,
+                0
+              ],
+              "scale": [
+                0.12,
+                0.09,
+                0.34
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                1.1,
+                0.09,
+                0
+              ],
+              "scale": [
+                0.12,
+                0.09,
+                0.34
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0.98,
+                0.09
+              ],
+              "scale": [
+                1.42,
+                0.07,
+                0.06
+              ],
+              "minSize": 0.02
+            }
+          ],
+          "operations": [
+            {
+              "type": 0,
+              "operands": [
+                {
+                  "index": 0,
+                  "isOperation": false
+                },
+                {
+                  "index": 1,
+                  "isOperation": false
+                },
+                {
+                  "index": 2,
+                  "isOperation": false
+                },
+                {
+                  "index": 3,
+                  "isOperation": false
+                },
+                {
+                  "index": 4,
+                  "isOperation": false
+                }
+              ]
+            }
+          ],
+          "root": {
+            "index": 0,
+            "isOperation": true
+          },
+          "hasRoot": true
+        }
+      }
+    },
+    "functions": {
+      "compMin": {
+        "params": [
+          "tile"
+        ],
+        "expr": "tile <= 0.36 ? 0.05 : tile <= 0.95 ? 0.12 : 0.40"
+      },
+      "composite": {
+        "params": [
+          "brush",
+          "pos",
+          "yaw",
+          "scale",
+          "m",
+          "tile"
+        ],
+        "steps": [
+          {
+            "op": "stamp",
+            "shape": {
+              "composite": {
+                "brush": {
+                  "expr": "brush"
+                },
+                "position": "pos",
+                "yawDeg": "yaw",
+                "scale": "scale"
+              }
+            },
+            "material": {
+              "expr": "m"
+            },
+            "minSize": "compMin(tile)",
+            "tile": "tile"
+          }
+        ]
+      },
+      "board": {
+        "params": [
+          "x",
+          "y",
+          "z",
+          "yaw",
+          "m"
+        ],
+        "steps": [
+          {
+            "op": "call",
+            "name": "composite",
+            "args": [
+              {
+                "value": "advertising-board"
+              },
+              "vec3(x, y, z)",
+              "yaw",
+              1.05,
+              "m",
+              0.55
+            ]
+          }
+        ]
+      },
+      "v3": {
+        "params": [
+          "a"
+        ],
+        "expr": "vec3(a[0], a[1], a[2])"
+      }
+    },
+    "steps": [
+      {
+        "op": "for",
+        "var": "side",
+        "from": 0,
+        "to": 2,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "z": {
+                "expr": "side == 0 ? 36.2 : -36.2"
+              },
+              "yaw": {
+                "expr": "side == 0 ? 0.0 : 180.0"
+              }
+            }
+          },
+          {
+            "op": "for",
+            "var": "i",
+            "from": 0,
+            "to": 12,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "x": {
+                    "expr": "-48.0 + i * 8.7"
+                  }
+                }
+              },
+              {
+                "op": "if",
+                "cond": "abs(x) < 7.5",
+                "then": [
+                  {
+                    "op": "continue"
+                  }
+                ]
+              },
+              {
+                "op": "let",
+                "vars": {
+                  "boardIndex": {
+                    "expr": "side * 10 + (i < 5 ? i : i - 2)"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "board",
+                "args": [
+                  "x",
+                  "apronTopY",
+                  "z",
+                  "yaw",
+                  "ledTintMats[boardIndex % 4]"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "op": "for",
+        "var": "end",
+        "from": 0,
+        "to": 2,
+        "step": 1,
+        "body": [
+          {
+            "op": "for",
+            "var": "i",
+            "from": 0,
+            "to": 8,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "x": {
+                    "expr": "end == 0 ? 57.5 : -57.5"
+                  },
+                  "yaw": {
+                    "expr": "end == 0 ? 90.0 : -90.0"
+                  },
+                  "z": {
+                    "expr": "-28.0 + i * 8.0"
+                  },
+                  "boardIndex": {
+                    "expr": "20 + end * 8 + i"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "board",
+                "args": [
+                  "x",
+                  "apronTopY",
+                  "z",
+                  "yaw",
+                  "ledTintMats[boardIndex % 4]"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": 0,
+        "to": 4,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "onX": {
+                "expr": "i >= 2"
+              },
+              "pos": {
+                "expr": "v3(ribbonPos[i])"
+              },
+              "half": {
+                "expr": "onX ? vec3(0.10, 0.38, 24.0) : vec3(42.0, 0.38, 0.10)"
+              }
+            }
+          },
+          {
+            "op": "stamp",
+            "shape": {
+              "box": {
+                "center": "pos",
+                "half": "half",
+                "yawDeg": "0",
+                "pitchDeg": "0",
+                "rollDeg": "0"
+              }
+            },
+            "material": {
+              "expr": "i % 2 == 0 ? \"ledRibbon0\" : \"ledRibbon1\""
+            },
+            "tile": 0.9
+          }
+        ]
+      }
+    ]
+  },
+  "operations": [],
+  "impostor": {
+    "seed": 387701,
+    "height": 30.0,
+    "fallbackTint": [
+      0.55,
+      0.58,
+      0.62
+    ],
+    "handoffDistance": 15.0,
+    "solids": [
+      {
+        "type": "box",
+        "center": [
+          0,
+          0.7,
+          0
+        ],
+        "half": [
+          4.6,
+          0.7,
+          0.4
+        ],
+        "color": [
+          0.1,
+          0.12,
+          0.16
+        ]
+      }
+    ]
+  }
+}

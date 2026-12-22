@@ -47,6 +47,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/geometry/sdf/primitives/StadiumRoofDistanceFunction.cpp \
     src/world/layers/SdfModelImpostor.cpp \
     src/core/animation/AnimationJson.cpp \
+    src/core/io/DocumentJson.cpp \
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \
     src/core/math/geometry/Transformation.cpp \

@@ -315,6 +315,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         }
 
         const Material mat = materials[brushBaseIndex(m)];
+        albedoAlpha.a *= clamp(materialSurfaceNamed(mat).surfaceOpacity, 0.0, 1.0);
         const float allowNormal = sampleNormal && cw >= normalCutoff ? 1.0 : 0.0;
         vec3 sampleNormal = normalize(surfaceN);
         if (allowNormal > 0.5) {

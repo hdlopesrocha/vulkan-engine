@@ -34,6 +34,20 @@ std::string ModelDocumentLibrary::resolveDocumentPath(
     std::error_code ec;
     if (fs::is_regular_file(candidate, ec) && !ec)
         return candidate.lexically_normal().generic_string();
+    // Models are organised in category folders; accept a bare type/file name
+    // by searching the model root recursively for a matching filename.
+    if (fs::is_directory(dir, ec) && !ec) {
+        for (fs::recursive_directory_iterator it(
+                 dir, fs::directory_options::skip_permission_denied, ec),
+             end;
+             !ec && it != end; it.increment(ec)) {
+            std::error_code entryEc;
+            if (!it->is_regular_file(entryEc) || entryEc) continue;
+            if (it->path().extension() != ModelDocument::kExtension) continue;
+            if (it->path().filename() == p.filename())
+                return it->path().lexically_normal().generic_string();
+        }
+    }
     return (fs::path(settings.directory(SettingsDocumentKind::Model)) / p)
         .lexically_normal()
         .generic_string();
@@ -49,7 +63,7 @@ bool ModelDocumentLibrary::loadDirectory(const std::string& directory,
     }
     clear();
     std::vector<fs::path> paths;
-    for (fs::directory_iterator it(
+    for (fs::recursive_directory_iterator it(
              directory, fs::directory_options::skip_permission_denied, ec),
          end;
          !ec && it != end; it.increment(ec)) {

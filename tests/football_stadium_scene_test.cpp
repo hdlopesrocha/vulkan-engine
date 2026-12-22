@@ -5,6 +5,7 @@
 //
 // Build/run: scripts/test_football_stadium_scene.sh
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -27,6 +28,8 @@
 #include "src/core/io/DocumentJson.hpp"
 #include "src/world/scenes/program/SceneProgram.hpp"
 #include "src/world/scenes/program/SceneProgramScene.hpp"
+#include "src/world/landmarks/document/ModelDocument.hpp"
+#include "src/world/landmarks/document/ModelDocumentLibrary.hpp"
 
 namespace {
 
@@ -100,12 +103,13 @@ LoadResult runLoad(const SceneDocument& document, bool checkImpostor) {
 
     const auto bindings = loader.layerImpostors();
     result.bindingCount = bindings.size();
-    if (!bindings.empty()) {
-        result.bindingLayerIndex = bindings[0].layerIndex;
-        if (bindings[0].impostor) {
-            result.instances = bindings[0].impostor->instances;
-            result.atlas = bindings[0].impostor->atlasData;
-            result.impostorDistance = bindings[0].impostor->impostorDistance;
+    for (const SceneContentBuilder::LayerImpostorBinding& binding : bindings) {
+        if (binding.layerIndex != 3u) continue;
+        result.bindingLayerIndex = binding.layerIndex;
+        if (binding.impostor) {
+            result.instances = binding.impostor->instances;
+            result.atlas = binding.impostor->atlasData;
+            result.impostorDistance = binding.impostor->impostorDistance;
         }
     }
     if (checkImpostor) {
@@ -117,18 +121,62 @@ LoadResult runLoad(const SceneDocument& document, bool checkImpostor) {
         check(finiteVec3(document.camera.position) &&
                   document.camera.farPlane >= 1000.0f,
               "document camera pose is finite with a long far plane");
-        const geojson::Value* programNode =
-            document.configObject("program");
-        check(programNode != nullptr,
-              "document contains the full scene program");
+        check(document.configObject("program") == nullptr,
+              "sceneConfiguration no longer embeds the inline stadium program");
+        const geojson::Value* models =
+            document.configMember("models");
+        check(document.configBool("modelPrograms", false) &&
+                  models && models->isArray() &&
+                  models->array.size() == 9u,
+              "sceneConfiguration references the nine stadium .vkmodel models");
         std::vector<int> bases;
-        if (programNode) {
-            SceneProgram program = SceneProgram::parse(*programNode);
-            check(program.valid(), "document scene program parses");
-            bases = program.proceduralMaterialBases();
+        size_t programModels = 0;
+        for (size_t i = 0; i < models->array.size(); ++i) {
+            const geojson::Value& entry = models->array[i];
+            std::string file;
+            check(entry.isObject() &&
+                      documentJsonReadString(entry, "file", file) &&
+                      file.ends_with(".vkmodel"),
+                  "stadium model entry " + std::to_string(i) +
+                      " references a .vkmodel");
+            ModelDocument model;
+            std::string modelError;
+            const std::string resolved =
+                ModelDocumentLibrary::resolveDocumentPath(file);
+            check(model.loadFromFile(resolved, &modelError),
+                  "stadium model '" + file + "' loads: " + modelError);
+            check(!model.comments.empty(),
+                  "stadium model '" + file + "' has group comments");
+            if (model.hasProgram()) {
+                ++programModels;
+                SceneProgram program = SceneProgram::parse(model.program);
+                check(program.valid(),
+                      "stadium model program parses: " + file + " " +
+                          program.error());
+                for (int base : program.proceduralMaterialBases())
+                    bases.push_back(base);
+                const std::string programText =
+                    documentJsonString(model.program);
+                if (model.modelType == "football-stadium")
+                    check(programText.find("torus") != std::string::npos &&
+                              programText.find("centre") == std::string::npos,
+                          "main stadium program includes the centre circle torus");
+                if (model.modelType == "stadium-entrances")
+                    check(programText.find("secondary-exit-tunnel") !=
+                                  std::string::npos &&
+                              programText.find("secondary-wing-tunnel") !=
+                                  std::string::npos &&
+                              programText.find("secondary-exit-tunnel") !=
+                                  std::string::npos,
+                          "entrances model adds secondary tunnels and interior stairs");
+            }
         }
+        check(programModels >= 1u,
+              "at least one stadium model embeds a scene program");
+        std::sort(bases.begin(), bases.end());
+        bases.erase(std::unique(bases.begin(), bases.end()), bases.end());
         check(!bases.empty() && bases.size() >= 8u,
-              "program declares reusable procedural material bases");
+              "model programs declare reusable procedural material bases");
         bool materialBasesValid = true;
         for (int base : bases) {
             if (base < 0 || base >= 113) materialBasesValid = false;
@@ -209,35 +257,35 @@ void testDocumentAndRegistrySurface(const SceneDocument* document) {
     check(clouds && documentJsonReadBool(*clouds, "enabled", cloudsEnabled) &&
               cloudsEnabled,
           "initialEnvironment enables soft daylight clouds");
-    const geojson::Value* program = document->configObject("program");
-    check(program && program->isObject(),
-          "document embeds the complete scene program (no C++ loader)");
-    if (program) {
-        const geojson::Value* functions = documentJsonMember(*program, "functions");
-        const geojson::Value* steps = documentJsonMember(*program, "steps");
-        const geojson::Value* brushes = documentJsonMember(*program, "brushes");
-        const geojson::Value* impostors = documentJsonMember(*program, "impostors");
-        const geojson::Value* policy =
-            documentJsonMember(*program, "graphicsPolicy");
-        check(functions && functions->isObject() &&
-                  functions->object.size() >= 8u,
-              "program carries reusable math functions");
-        check(steps && steps->isArray() && steps->array.size() < 300u,
-              "program steps stay compact via functions/loops/repeat");
-        check(brushes && brushes->isObject() &&
-                  brushes->object.size() == 8u,
-              "program embeds the eight composite brush graphs");
-        check(impostors && impostors->isObject() &&
-                  documentJsonMember(*impostors, "seat") != nullptr,
-              "program declares the shared seat impostor definition");
-        bool tessellation = true;
-        bool displacement = true;
-        check(policy && documentJsonReadBool(*policy, "tessellation", tessellation) &&
-                  !tessellation && documentJsonReadBool(*policy, "displacement",
-                                                     displacement) &&
-                  !displacement,
-              "program graphicsPolicy disables legacy tessellation and true displacement");
+    const geojson::Value* models = document->configMember("models");
+    check(document->configBool("modelPrograms", false) &&
+              models && models->isArray() && models->array.size() == 9u,
+          "document references nine stadium .vkmodel documents");
+    check(document->configObject("program") == nullptr,
+          "document embeds no inline scene program");
+    const geojson::Value* features = document->configMember("features");
+    bool hasTunnelFeature = false;
+    bool hasAcrylicFeature = false;
+    if (features && features->isArray()) {
+        for (const geojson::Value& f : features->array) {
+            if (f.type != geojson::Value::Type::String) continue;
+            if (f.string.find("secondary") != std::string::npos) hasTunnelFeature = true;
+            if (f.string.find("acrylic") != std::string::npos) hasAcrylicFeature = true;
+        }
     }
+    check(hasTunnelFeature, "document lists secondary entrance tunnel feature");
+    check(hasAcrylicFeature, "document lists acrylic roof feature");
+    bool lightsToned = true;
+    bool fieldFocusFound = false;
+    for (const SceneDocumentLight& light : document->lights) {
+        if (light.name.find("Roof Lamp") != std::string::npos &&
+            (light.intensity > 4.0f || light.range > 100.0f))
+            lightsToned = false;
+        if (light.name.find("Field Focus") != std::string::npos)
+            fieldFocusFound = true;
+    }
+    check(lightsToned && fieldFocusFound,
+          "stadium lights are reduced and retain field-focused lights");
 }
 
 }  // namespace
@@ -266,8 +314,8 @@ int main() {
     check(totalNodes < 7340032u,
           "stadium octree table fits the 7,340,032-node budget (" +
               std::to_string(totalNodes) + ")");
-    check(first.bindingCount == 1u && first.bindingLayerIndex == 3u,
-          "scene program binds one impostor asset to the Seats layer");
+    check(first.bindingCount == 2u && first.bindingLayerIndex == 3u,
+          "model programs bind stadium + seat impostors (one per layer)");
     check(first.instances.size() == 6620u,
           "Seats layer has 6620 individual impostor/real-SDF instances (" +
               std::to_string(first.instances.size()) + ")");

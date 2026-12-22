@@ -1,5 +1,7 @@
 #include "src/geometry/sdf/primitives/TorusDistanceFunction.hpp"
 
+#include <cmath>
+
 TorusDistanceFunction::TorusDistanceFunction(glm::vec2 radius_, const Transformation &model, float bias)
     : SignedDistanceFunction(model.translate, model), radius(radius_) {
     m_sphere = getSphere(model, bias);
@@ -18,6 +20,14 @@ float TorusDistanceFunction::distance(const glm::vec3 &p) const {
 }
 
 BoundingSphere TorusDistanceFunction::getSphere(const Transformation &model, float bias) const {
-    return isotropicSphere(getCenter(), model, bias);
+    // A torus extends (major + minor) radii from its centre; the isotropic
+    // scale-only helper ignored the radii, so octree apply culled the whole
+    // ring except a tiny sphere around the centre (this dropped the stadium
+    // centre circle).
+    const float maxScale = glm::max(glm::max(std::abs(model.scale.x),
+                                             std::abs(model.scale.y)),
+                                    std::abs(model.scale.z));
+    return BoundingSphere(getCenter(),
+                          (radius.x + radius.y) * maxScale + bias);
 }
 

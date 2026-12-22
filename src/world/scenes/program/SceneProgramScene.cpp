@@ -52,6 +52,9 @@
 #include "src/world/layers/LayerImpostor.hpp"
 #include "src/world/layers/SdfModelImpostor.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
+#include "src/core/io/DocumentJson.hpp"
+#include "src/world/landmarks/document/ModelDocument.hpp"
+#include "src/world/landmarks/document/ModelDocumentLibrary.hpp"
 #include "src/world/scenes/program/detail/SceneProgramData.hpp"
 
 namespace {
@@ -317,8 +320,17 @@ public:
         std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
         std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers);
 
-    bool run();
+    bool run(bool resetLayers = true);
     std::vector<SceneContentBuilder::LayerImpostorBinding> takeBindings();
+    const std::vector<std::size_t>& layerStampCounts() const { return layerStampCounts_; }
+    std::vector<std::string> referencedLayers() const {
+        std::vector<std::string> names;
+        scanBlockLayers(data_.steps, names);
+        for (const SceneProgramFunctionData& function : data_.functions) {
+            if (!function.expressionBody) scanBlockLayers(function.steps, names);
+        }
+        return names;
+    }
     const std::string& error() const { return error_; }
 
 private:
@@ -3200,7 +3212,7 @@ bool ProgramExecutor::bakeImpostors(std::string& error) {
     return true;
 }
 
-bool ProgramExecutor::run() {
+bool ProgramExecutor::run(bool resetLayers) {
     evaluator_.resetBudget();
     evaluator_.setHostCall(
         [this](std::string_view name, std::span<const ExpressionValue> args,
@@ -3215,7 +3227,12 @@ bool ProgramExecutor::run() {
     }
 
     std::vector<bool> targeted;
-    if (!resetLayers(targetNames, targeted, error_)) return false;
+    if (resetLayers) {
+        if (!this->resetLayers(targetNames, targeted, error_)) return false;
+    } else {
+        targeted.assign(octrees_.size(), false);
+        precleared_.assign(octrees_.size(), false);
+    }
     targeted_ = targeted;
     layerUsed_.assign(octrees_.size(), false);
     layerStampCounts_.assign(octrees_.size(), 0);
@@ -3342,42 +3359,240 @@ void SceneProgramScene::loadScene(
     impl_->error.clear();
     impl_->succeeded = false;
 
+    auto reportError = [&](const std::string& message) {
+        impl_->error = message;
+        std::cerr << "[SceneProgram] " << message << "\n";
+    };
+
     if (!impl_->hasExplicitProgram) {
         if (!sceneDocument()) {
-            impl_->error = "no scene program set and no SceneDocument attached";
-            std::cerr << "[SceneProgram] " << impl_->error << "\n";
+            reportError("no scene program set and no SceneDocument attached");
             return;
         }
         const geojson::Value* programNode =
             sceneDocument()->configObject("program");
-        if (!programNode) {
-            impl_->error =
-                "scene document has no sceneConfiguration.program object";
-            std::cerr << "[SceneProgram] " << impl_->error << "\n";
-            return;
-        }
-        std::string parseError;
-        impl_->program = SceneProgram::parse(*programNode, &parseError);
-        if (!impl_->program.valid()) {
-            impl_->error = "invalid scene program: " +
-                           (parseError.empty() ? impl_->program.error()
-                                               : parseError);
-            std::cerr << "[SceneProgram] " << impl_->error << "\n";
+        if (programNode) {
+            std::string parseError;
+            impl_->program = SceneProgram::parse(*programNode, &parseError);
+            if (!impl_->program.valid()) {
+                reportError("invalid scene program: " +
+                            (parseError.empty() ? impl_->program.error()
+                                                : parseError));
+                return;
+            }
+        } else {
+            // Model-program scene: sceneConfiguration.models lists `.vkmodel`
+            // references. Program-bearing models execute sequentially into the
+            // shared octrees; flat operation models stamp normally.
+            const geojson::Value* modelsNode =
+                sceneDocument()->configMember("models");
+            if (!modelsNode || !modelsNode->isArray()) {
+                reportError("scene document has no sceneConfiguration.program "
+                            "or sceneConfiguration.models array");
+                return;
+            }
+            struct ModelEntry {
+                std::string file;
+                std::string modelType;
+                std::string layer;
+                geojson::Value program;
+                bool hasProgram = false;
+                ModelDocument flatModel;
+                bool hasFlatModel = false;
+            };
+            std::vector<ModelEntry> entries;
+            ModelDocumentLibrary fallbackLibrary;
+            bool fallbackLoaded = false;
+            for (size_t i = 0; i < modelsNode->array.size(); ++i) {
+                const geojson::Value& node = modelsNode->array[i];
+                if (!node.isObject()) {
+                    reportError("sceneConfiguration.models[" +
+                                std::to_string(i) + "] must be an object");
+                    return;
+                }
+                ModelEntry entry;
+                documentJsonReadString(node, "file", entry.file);
+                documentJsonReadString(node, "model", entry.modelType);
+                documentJsonReadString(node, "layer", entry.layer);
+                ModelDocument model;
+                std::string loadError;
+                bool loaded = false;
+                if (!entry.file.empty()) {
+                    ModelDocumentLibrary::resolveDocumentPath(entry.file);
+                    const std::string resolved =
+                        ModelDocumentLibrary::resolveDocumentPath(entry.file);
+                    loaded = model.loadFromFile(resolved, &loadError);
+                } else if (!entry.modelType.empty()) {
+                    if (!fallbackLoaded) {
+                        fallbackLibrary.loadBuiltins();
+                        fallbackLoaded = true;
+                    }
+                    const ModelDocument* found =
+                        fallbackLibrary.findByType(entry.modelType);
+                    if (found) {
+                        model = *found;
+                        loaded = true;
+                    } else {
+                        loadError = "model type not found";
+                    }
+                } else {
+                    loadError = "entry requires 'file' or 'model'";
+                }
+                if (!loaded) {
+                    reportError("sceneConfiguration.models[" +
+                                std::to_string(i) + "]: " + loadError);
+                    return;
+                }
+                if (model.hasProgram()) {
+                    entry.program = model.program;
+                    entry.hasProgram = true;
+                } else {
+                    entry.flatModel = std::move(model);
+                    entry.hasFlatModel = true;
+                }
+                entries.push_back(std::move(entry));
+            }
+
+            // Determine the shared root cube from the first program model (or
+            // sceneConfiguration rootHalfExtent/rootMinY as a fallback).
+            glm::vec3 rootMin(-512.0f, -512.0f, -512.0f);
+            float rootLength = 1024.0f;
+            bool haveRoot = false;
+            for (const ModelEntry& entry : entries) {
+                if (!entry.hasProgram) continue;
+                const geojson::Value* root =
+                    documentJsonMember(entry.program, "root");
+                if (!root || !root->isObject()) continue;
+                glm::vec3 minValue(0.0f);
+                double length = 0.0;
+                if (documentJsonReadVec3(documentJsonMember(*root, "min"),
+                                         minValue) &&
+                    documentJsonReadNumber(*root, "length", length) &&
+                    length > 0.0) {
+                    rootMin = minValue;
+                    rootLength = static_cast<float>(length);
+                    haveRoot = true;
+                    break;
+                }
+            }
+            if (!haveRoot && sceneDocument()) {
+                const geojson::Value& cfg = sceneDocument()->sceneConfiguration;
+                double half = 512.0;
+                documentJsonReadNumber(cfg, "rootHalfExtent", half);
+                double minY = -half;
+                documentJsonReadNumber(cfg, "rootMinY", minY);
+                rootMin = glm::vec3(static_cast<float>(-half),
+                                    static_cast<float>(minY),
+                                    static_cast<float>(-half));
+                rootLength = static_cast<float>(2.0 * half);
+            }
+            if (octrees.empty() || !octrees[0]) {
+                reportError("octree layer 0 is null");
+                return;
+            }
+            for (Octree* tree : octrees) {
+                if (!tree) continue;
+                tree->setMin(rootMin);
+                tree->setLength(rootLength);
+                tree->reset();
+            }
+            std::vector<bool> layerUsed(octrees.size(), false);
+            for (const ModelEntry& entry : entries) {
+                if (entry.hasFlatModel) {
+                    if (entry.layer.empty()) continue; // resolved below
+                    int layerIndex = -1;
+                    for (size_t l = 0; l < impl_->layers.size(); ++l)
+                        if (impl_->layers[l].name == entry.layer) layerIndex = static_cast<int>(l);
+                    if (layerIndex >= 0 &&
+                        static_cast<size_t>(layerIndex) < octrees.size() &&
+                        octrees[static_cast<size_t>(layerIndex)]) {
+                        Octree& tree = *octrees[static_cast<size_t>(layerIndex)];
+                        tree.setMin(rootMin);
+                        tree.setLength(rootLength);
+                        tree.reset();
+                        Octree::OctreeNodeDataHandler noop =
+                            [](const OctreeNodeData&) {};
+                        std::string stampError;
+                        if (!entry.flatModel.stamp(tree, noop, noop,
+                                                   glm::vec3(0.0f), 0.0f,
+                                                   &stampError)) {
+                            reportError("model stamp failed: " + stampError);
+                            return;
+                        }
+                        layerUsed[static_cast<size_t>(layerIndex)] = true;
+                    }
+                }
+                if (!entry.hasProgram) continue;
+                SceneProgram program =
+                    SceneProgram::parse(entry.program);
+                if (!program.valid()) {
+                    reportError("model program parse failed: " + program.error());
+                    return;
+                }
+                ProgramExecutor executor(*program.data_, impl_->layers, octrees,
+                                         updateHandlers, deleteHandlers);
+                for (const std::string& layerName : executor.referencedLayers()) {
+                    for (size_t l = 0; l < impl_->layers.size(); ++l) {
+                        if (impl_->layers[l].name != layerName) continue;
+                        if (l < octrees.size() && octrees[l] &&
+                            (!octrees[l]->root ||
+                             octrees[l]->root->getType() == SpaceType::Empty)) {
+                            octrees[l]->setMin(rootMin);
+                            octrees[l]->setLength(rootLength);
+                            octrees[l]->reset();
+                        }
+                        break;
+                    }
+                }
+                if (!executor.run(false)) {
+                    reportError(executor.error().empty()
+                                    ? "model program failed"
+                                    : executor.error());
+                    return;
+                }
+                for (size_t l = 0; l < octrees.size(); ++l) {
+                    if (executor.layerStampCounts()[l] > 0) layerUsed[l] = true;
+                }
+                std::vector<SceneContentBuilder::LayerImpostorBinding> bindings =
+                    executor.takeBindings();
+                for (auto& binding : bindings) {
+                    bool replaced = false;
+                    for (auto& existing : impl_->bindings) {
+                        if (existing.layerIndex == binding.layerIndex) {
+                            existing = std::move(binding);
+                            replaced = true;
+                            break;
+                        }
+                    }
+                    if (!replaced) impl_->bindings.push_back(std::move(binding));
+                }
+            }
+            for (size_t l = 0; l < octrees.size(); ++l) {
+                if (!octrees[l]) continue;
+                if (!layerUsed[l] && octrees[l]->root) {
+                    octrees[l]->root->setType(SpaceType::Empty);
+                    octrees[l]->root->setBrush(DISCARD_BRUSH_INDEX);
+                }
+            }
+            std::sort(impl_->bindings.begin(), impl_->bindings.end(),
+                      [](const SceneContentBuilder::LayerImpostorBinding& a,
+                         const SceneContentBuilder::LayerImpostorBinding& b) {
+                          return a.layerIndex < b.layerIndex;
+                      });
+            impl_->succeeded = true;
             return;
         }
     }
     if (!impl_->program.valid()) {
-        impl_->error = "invalid scene program: " + impl_->program.error();
-        std::cerr << "[SceneProgram] " << impl_->error << "\n";
+        reportError("invalid scene program: " + impl_->program.error());
         return;
     }
     const SceneProgramData& data = *impl_->program.data_;
     ProgramExecutor executor(data, impl_->layers, octrees, updateHandlers,
                              deleteHandlers);
     if (!executor.run()) {
-        impl_->error = executor.error();
-        if (impl_->error.empty()) impl_->error = "scene program failed";
-        std::cerr << "[SceneProgram] " << impl_->error << "\n";
+        reportError(executor.error().empty() ? "scene program failed"
+                                             : executor.error());
         return;
     }
     impl_->bindings = executor.takeBindings();

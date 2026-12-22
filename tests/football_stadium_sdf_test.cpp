@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -14,6 +15,7 @@
 #include "src/core/math/geometry/BoundingCube.hpp"
 #include "src/core/math/geometry/BoundingSphere.hpp"
 #include "src/core/math/geometry/Transformation.hpp"
+#include "src/core/io/DocumentJson.hpp"
 #include "src/core/io/GeoJsonValue.hpp"
 #include "src/geometry/sdf/composition/BrushEntryJson.hpp"
 #include "src/geometry/sdf/composition/CompositeBrushCompiler.hpp"
@@ -24,6 +26,7 @@
 #include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/GoalNetDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/SphereDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/TorusDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/StadiumBowlDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/StadiumRoofDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/TerracedStandDistanceFunction.hpp"
@@ -295,21 +298,31 @@ const geojson::Value* jsonMember(const geojson::Value& object,
 }
 
 bool loadDocumentBrushes(geojson::Value& brushesOut, std::string& error) {
-    geojson::Value document;
-    if (!geojson::parseFile("assets/scenes/football-stadium.vkscene", document,
-                            error))
-        return false;
-    const geojson::Value* config =
-        jsonMember(document, "sceneConfiguration");
-    const geojson::Value* program = config ? jsonMember(*config, "program")
-                                           : nullptr;
-    const geojson::Value* brushes = program ? jsonMember(*program, "brushes")
-                                            : nullptr;
-    if (!brushes || !brushes->isObject()) {
-        error = "document has no sceneConfiguration.program.brushes";
+    namespace fs = std::filesystem;
+    brushesOut.type = geojson::Value::Type::Object;
+    std::error_code ec;
+    const fs::path dir("assets/models/stadium");
+    if (!fs::is_directory(dir, ec) || ec) {
+        error = "missing assets/models/stadium model directory";
         return false;
     }
-    brushesOut = *brushes;
+    for (const fs::directory_entry& entry : fs::directory_iterator(dir, ec)) {
+        if (ec) break;
+        if (entry.path().extension() != ".vkmodel") continue;
+        geojson::Value document;
+        if (!geojson::parseFile(entry.path().string(), document, error))
+            return false;
+        const geojson::Value* program = jsonMember(document, "program");
+        const geojson::Value* brushes = program ? jsonMember(*program, "brushes")
+                                                : nullptr;
+        if (!brushes || !brushes->isObject()) continue;
+        for (const auto& [name, value] : brushes->object)
+            documentJsonSetMember(brushesOut, name, value);
+    }
+    if (brushesOut.object.empty()) {
+        error = "stadium .vkmodel programs declare no composite brushes";
+        return false;
+    }
     return true;
 }
 
@@ -446,6 +459,19 @@ int main() {
     testGoalNet();
     testRoof();
     testCompositeCatalog();
+    {
+        const Transformation model(glm::vec3(1.0f), glm::vec3(0.0f, 0.11f, 0.0f),
+                                   0.0f, 0.0f, 0.0f);
+        TorusDistanceFunction torus(glm::vec2(9.15f, 0.085f), model, 0.1f);
+        const BoundingSphere bound = torus.getBoundingSphere();
+        check(bound.radius >= 9.15f,
+              "torus: bounding sphere encloses the full ring radius");
+        const glm::vec3 ringPoint(9.15f, 0.11f, 0.0f);
+        check(torus.distance(ringPoint) < 0.05f,
+              "torus: centre-circle ring point lies on the field surface");
+        check(bound.center.y == 0.11f,
+              "torus: bounding sphere stays at the torus centre");
+    }
     testImpostorBaker();
     std::printf("football stadium SDF test: %d checks, %d failure(s)\n",
                 gChecks, gFailures);

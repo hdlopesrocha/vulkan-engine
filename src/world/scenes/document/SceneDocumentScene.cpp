@@ -187,7 +187,9 @@ struct SceneDocumentScene::Impl {
         desert.reset();
         activeComponent = nullptr;
         if (!doc) return;
-        if (doc->configObject("program")) {
+        if (doc->configObject("program") ||
+            (doc->configBool("modelPrograms", false) &&
+             doc->configMember("models") != nullptr)) {
             program = std::make_unique<SceneProgramScene>();
             if (sharedDoc) program->setSceneDocument(sharedDoc);
             activeComponent = program.get();

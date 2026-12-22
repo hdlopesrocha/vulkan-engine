@@ -204,7 +204,9 @@ static Material toGPU(const MaterialProperties &m) {
     out.videoBumpParams2 = glm::vec4(m.videoBump.levelsMin, m.videoBump.levelsMax,
                                      m.videoBump.contrast, m.videoBump.bumpStrength);
     out.videoBumpParams3 = glm::vec4(m.videoBump.worldHeightScale,
-                                     m.videoBump.spatialScale, 0.0f, 0.0f);
+                                     m.videoBump.spatialScale,
+                                     std::clamp(m.surfaceOpacity, 0.0f, 1.0f),
+                                     0.0f);
     return out;
 }
 

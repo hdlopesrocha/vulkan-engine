@@ -2,11 +2,18 @@
   "format": "vulkan-model",
   "version": 1,
   "metadata": {
-    "name": "Padr\u00e3o dos Descobrimentos",
-    "description": "Padr\u00e3o dos Descobrimentos, Bel\u00e9m: 46 x 20 m caravel ensemble rising to the 52 m roof terrace, 33 figures (Henry the Navigator plus 32 lateral figures), sails, north facade and the 50 m compass rose.",
+    "name": "Padrão dos Descobrimentos",
+    "description": "Padrão dos Descobrimentos, Belém: 46 x 20 m caravel ensemble rising to the 52 m roof terrace, 33 figures (Henry the Navigator plus 32 lateral figures), sails, north facade and the 50 m compass rose.",
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-22T00:00:00Z"
   },
+  "comments": [
+    "Prow and pedestal: ship-shaped base, stepped platform and front prow.",
+    "Sails and central wall: twin curved sail planes and the tall central slab.",
+    "Figure frieze: standing navigators, monarchs and flag bearers along the ramp sides.",
+    "Cross and finial: forward cross and top ornament.",
+    "Impostor solids: box/ellipsoid/capsule proxies for the far monument billboard."
+  ],
   "modelType": "padrao-descobrimentos",
   "dimensions": {
     "length": 46,
@@ -35,7 +42,7 @@
   "materials": {
     "mat_14_0": {
       "base": 14,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.08,
         0.05,
@@ -44,7 +51,7 @@
     },
     "mat_12_1": {
       "base": 12,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.09,
         0.1,
@@ -53,7 +60,7 @@
     },
     "mat_12_2": {
       "base": 12,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.1,
         0.06,
@@ -62,7 +69,7 @@
     },
     "mat_5_3": {
       "base": 5,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.55,
         0.08,
@@ -71,7 +78,7 @@
     },
     "mat_14_4": {
       "base": 14,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.08,
         0.12,
@@ -80,7 +87,7 @@
     },
     "mat_5_5": {
       "base": 5,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.07,
         0.48,
@@ -89,7 +96,7 @@
     },
     "mat_14_6": {
       "base": 14,
-      "procedural": false,
+      "procedural": true,
       "hsv": [
         0.02,
         0.22,

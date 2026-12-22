@@ -9,6 +9,8 @@
 #include <sstream>
 
 #include "src/core/io/JsonWriter.hpp"
+#include "src/core/types/BrushIndex.hpp"
+#include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
 #include "src/core/math/geometry/Transformation.hpp"
 #include "src/geometry/brushes/brush/SimpleBrush.hpp"
 #include "src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.hpp"
@@ -575,8 +577,13 @@ bool readColor(const geojson::Value& node, const char* key, glm::vec3& out,
 
 ModelDocument::ModelDocument() {
     materials = jobject();
+    program = jobject();
     impostor = jobject();
     extraFields = jobject();
+}
+
+bool ModelDocument::hasProgram() const {
+    return program.isObject() && !program.object.empty();
 }
 
 double ModelDocument::dimension(const char* key, double fallback) const {
@@ -643,6 +650,16 @@ bool ModelDocument::validate(std::string* error,
         if (error) *error = "model root/simplifier/defaults invalid";
         return false;
     }
+    if (comments.empty()) {
+        if (error) *error = "comments must describe each model element group";
+        return false;
+    }
+    for (const std::string& comment : comments) {
+        if (comment.empty()) {
+            if (error) *error = "comments entries must not be empty";
+            return false;
+        }
+    }
     if (!materials.isObject()) {
         if (error) *error = "materials must be an object";
         return false;
@@ -658,12 +675,43 @@ bool ModelDocument::validate(std::string* error,
             if (error && base < 0.0) *error = "material '" + key + "' invalid base";
             return false;
         }
+        if (base >= static_cast<double>(kProceduralTextureBaseCount)) {
+            if (error) *error = "material '" + key + "' base is outside the procedural catalogue";
+            return false;
+        }
+        const geojson::Value* procedural = documentJsonMember(value, "procedural");
+        if (!procedural || procedural->type != geojson::Value::Type::Bool ||
+            !procedural->boolean) {
+            if (error) *error = "material '" + key + "' must use a procedural texture (procedural: true)";
+            return false;
+        }
         glm::vec3 hsv;
         if (!readVec3(value, "hsv", hsv, "material." + key, error, false))
             return false;
     }
-    if (operations.empty()) {
-        if (error) *error = "operations must not be empty";
+    if (hasProgram()) {
+        if (!program.isObject()) {
+            if (error) *error = "program must be an object";
+            return false;
+        }
+        const geojson::Value* programMaterials = documentJsonMember(program, "materials");
+        if (programMaterials && programMaterials->isObject()) {
+            for (const auto& [key, value] : programMaterials->object) {
+                if (!value.isObject()) continue;
+                const geojson::Value* procedural =
+                    documentJsonMember(value, "procedural");
+                if (procedural &&
+                    (procedural->type != geojson::Value::Type::Bool ||
+                     !procedural->boolean)) {
+                    if (error) *error = "program material '" + key +
+                                        "' must use a procedural texture (procedural: true)";
+                    return false;
+                }
+            }
+        }
+    }
+    if (operations.empty() && !hasProgram()) {
+        if (error) *error = "operations must not be empty (or provide a program)";
         return false;
     }
     for (size_t i = 0; i < operations.size(); ++i) {
@@ -741,6 +789,10 @@ std::string ModelDocument::serialize() const {
     if (!createdUtc.empty())
         documentJsonSetMember(meta, "createdUtc", jstr(createdUtc));
     w.key("metadata"); writeJsonField(w, meta);
+    w.key("comments");
+    w.beginArray();
+    for (const std::string& comment : comments) w.string(comment);
+    w.endArray();
     w.key("modelType"); w.string(modelType);
     geojson::Value dims = jobject();
     for (const auto& [key, value] : dimensions)
@@ -754,6 +806,9 @@ std::string ModelDocument::serialize() const {
     documentJsonSetMember(bounds, "defaultTile", jnum(defaultTile));
     w.key("bounds"); writeJsonField(w, bounds);
     w.key("materials"); writeJsonField(w, materials);
+    if (hasProgram()) {
+        w.key("program"); writeJsonField(w, program);
+    }
     w.key("operations");
     w.beginArray();
     for (const geojson::Value& op : operations) writeJsonField(w, op);
@@ -761,8 +816,9 @@ std::string ModelDocument::serialize() const {
     w.key("impostor"); writeJsonField(w, impostor);
     if (extraFields.isObject()) {
         static const std::set<std::string> known = {
-            "format", "version", "metadata", "modelType", "dimensions",
-            "bounds", "materials", "operations", "impostor"};
+            "format", "version", "metadata", "comments", "modelType",
+            "dimensions", "bounds", "materials", "program", "operations",
+            "impostor"};
         for (const auto& [key, value] : extraFields.object) {
             if (known.count(key)) continue;
             w.key(key); writeJsonField(w, value);
@@ -856,6 +912,26 @@ bool ModelDocument::deserialize(const std::string& json, std::string* error) {
     if (const geojson::Value* mats = documentJsonMember(root, "materials")) {
         loaded.materials = *mats;
     }
+    if (const geojson::Value* commentsNode = documentJsonMember(root, "comments")) {
+        if (!commentsNode->isArray()) {
+            if (error) *error = "comments must be an array of strings";
+            return false;
+        }
+        for (const geojson::Value& item : commentsNode->array) {
+            if (item.type != geojson::Value::Type::String || item.string.empty()) {
+                if (error) *error = "comments entries must be non-empty strings";
+                return false;
+            }
+            loaded.comments.push_back(item.string);
+        }
+    }
+    if (const geojson::Value* programNode = documentJsonMember(root, "program")) {
+        if (!programNode->isObject()) {
+            if (error) *error = "program must be an object";
+            return false;
+        }
+        loaded.program = *programNode;
+    }
     if (const geojson::Value* ops = documentJsonMember(root, "operations")) {
         if (!ops->isArray()) {
             if (error) *error = "operations must be an array";
@@ -868,8 +944,9 @@ bool ModelDocument::deserialize(const std::string& json, std::string* error) {
     }
     geojson::Value extras = jobject();
     static const std::set<std::string> known = {
-        "format", "version", "metadata", "modelType", "dimensions",
-        "bounds", "materials", "operations", "impostor"};
+        "format", "version", "metadata", "comments", "modelType",
+        "dimensions", "bounds", "materials", "program", "operations",
+        "impostor"};
     for (const auto& [key, value] : root.object) {
         if (!known.count(key)) documentJsonSetMember(extras, key, value);
     }
@@ -1004,7 +1081,10 @@ bool ModelDocument::stamp(Octree& octree, Handler& updateHandler,
         const Simplifier simplifierObj(static_cast<float>(localSimplifier));
         const TriplanarMappingPainter painter(
             glm::vec2(static_cast<float>(painterScale)));
-        const SimpleBrush brush(material.base, material.hsv);
+        const int brushIndex = material.procedural
+            ? makeProceduralBrush(material.base)
+            : material.base;
+        const SimpleBrush brush(brushIndex, material.hsv);
         if (kind == "cut") {
             octree.apply(DeleteSignedDistanceOperation(), *fn, brush, painter,
                          static_cast<float>(tile), simplifierObj, updateHandler,

@@ -24,6 +24,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     -Ithird_party/freetype/include/freetype2 \
     -Ithird_party/harfbuzz/include/harfbuzz \
     tests/scene_program_test.cpp \
+    src/world/landmarks/document/ModelDocument.cpp \
+    src/world/landmarks/document/ModelDocumentLibrary.cpp \
     $PROGRAM_SRCS $EXPR_SRCS \
     src/core/io/DocumentJson.cpp \
     src/world/scenes/document/SceneDocumentCamera.cpp \

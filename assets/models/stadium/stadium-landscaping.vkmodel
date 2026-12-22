@@ -1,0 +1,1320 @@
+{
+  "format": "vulkan-model",
+  "version": 1,
+  "metadata": {
+    "name": "Stadium Landscaping",
+    "description": "Deterministic perimeter trees, shrubs and flower beds around the stadium apron.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-22T00:00:00Z"
+  },
+  "comments": [
+    "Perimeter trees: seeded trunks and multi-lobe foliage crowns on the outer ring.",
+    "Outer shrubs: rounded low-polypody clumps around the approach ring and flower beds.",
+    "Flower beds: dark soil beds with red, blue, white and green flower balls."
+  ],
+  "modelType": "stadium-landscaping",
+  "dimensions": {
+    "treeCount": 24,
+    "shrubCount": 28,
+    "flowerBedCount": 8
+  },
+  "bounds": {
+    "rootOffset": [
+      -190,
+      -160,
+      -190
+    ],
+    "rootLength": 380,
+    "simplifier": 0.05,
+    "defaultPainterScale": 0.25,
+    "defaultTile": 1.0
+  },
+  "materials": {
+    "grass": {
+      "base": 3,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.52
+      ]
+    },
+    "grassAlt": {
+      "base": 63,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.46
+      ]
+    },
+    "grassDeep": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.52,
+        0.38
+      ]
+    },
+    "concrete": {
+      "base": 12,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.42,
+        0.48
+      ]
+    },
+    "paving": {
+      "base": 57,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.36,
+        0.52
+      ]
+    },
+    "asphalt": {
+      "base": 13,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.4
+      ]
+    },
+    "white": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.57
+      ]
+    },
+    "metal": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.15,
+        0.62
+      ]
+    },
+    "darkSteel": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.62
+      ]
+    },
+    "darkSteelTint": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.22
+      ]
+    },
+    "glass": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        210.0,
+        0.72,
+        0.4
+      ]
+    },
+    "led": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.3
+      ]
+    },
+    "ledGreen": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.32
+      ]
+    },
+    "ledBlue": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.5,
+        0.32
+      ]
+    },
+    "ledPale": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.42
+      ]
+    },
+    "ledCyan": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        160.0,
+        0.6,
+        0.34
+      ]
+    },
+    "ledRibbon0": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.34
+      ]
+    },
+    "ledRibbon1": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.5,
+        0.34
+      ]
+    },
+    "seatRed": {
+      "base": 41,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.8,
+        0.5
+      ]
+    },
+    "seatBlue": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.48,
+        0.34
+      ]
+    },
+    "seatWhite": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.5
+      ]
+    },
+    "seatGold": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.6,
+        0.48
+      ]
+    },
+    "bark": {
+      "base": 29,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "foliage": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.58,
+        0.43
+      ]
+    },
+    "foliageAlt": {
+      "base": 64,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.52,
+        0.38
+      ]
+    },
+    "flowerRed": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.75,
+        0.55
+      ]
+    },
+    "flowerBlue": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.7,
+        0.55
+      ]
+    },
+    "flowerWhite": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.62
+      ]
+    },
+    "flowerGreen": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        120.0,
+        0.55,
+        0.45
+      ]
+    },
+    "textLED": {
+      "base": 93,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.0,
+        0.72
+      ]
+    },
+    "yellowPaint": {
+      "base": 16,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.72,
+        0.52
+      ]
+    },
+    "acrylic": {
+      "base": 99,
+      "procedural": true,
+      "hsv": [
+        200.0,
+        0.18,
+        0.78
+      ]
+    },
+    "lampWarm": {
+      "base": 94,
+      "procedural": true,
+      "hsv": [
+        42.0,
+        0.12,
+        0.95
+      ]
+    },
+    "lampHousing": {
+      "base": 19,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.45,
+        0.28
+      ]
+    },
+    "roofConcrete": {
+      "base": 12,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.42,
+        0.54
+      ]
+    }
+  },
+  "program": {
+    "root": {
+      "min": [
+        -190,
+        -160,
+        -190
+      ],
+      "length": 380
+    },
+    "defaults": {
+      "layer": "Opaque",
+      "simplifier": 0.035,
+      "painterScale": 0.25,
+      "sdfBias": 0.25,
+      "tile": 1.0,
+      "detailBuckets": [
+        {
+          "max": 0.12,
+          "minSize": 0.12
+        },
+        {
+          "max": 0.36,
+          "minSize": 0.05
+        },
+        {
+          "max": 0.62,
+          "minSize": 0.12
+        },
+        {
+          "max": 0.95,
+          "minSize": 0.22
+        },
+        {
+          "max": 1.7,
+          "minSize": 0.4
+        },
+        {
+          "max": 2.2,
+          "minSize": 0.8
+        },
+        {
+          "max": 3.5,
+          "minSize": 1.5
+        },
+        {
+          "max": 6.5,
+          "minSize": 3.0
+        },
+        {
+          "minSize": 8.0
+        }
+      ],
+      "thicknessBuckets": [
+        {
+          "min": 7.0,
+          "minSize": 8.0
+        },
+        {
+          "min": 3.4,
+          "minSize": 3.0
+        },
+        {
+          "min": 1.7,
+          "minSize": 1.5
+        },
+        {
+          "min": 0.42,
+          "minSize": 0.4
+        },
+        {
+          "min": 0.2,
+          "minSize": 0.22
+        },
+        {
+          "min": 0.1,
+          "minSize": 0.12
+        },
+        {
+          "min": 0.0,
+          "minSize": 0.05
+        }
+      ]
+    },
+    "constants": {
+      "rootHalfExtent": 190.0,
+      "rootMinY": -160.0,
+      "pitchHalfX": 52.5,
+      "pitchHalfZ": 34.0,
+      "pitchTopY": 0.1,
+      "apronTopY": 0.03,
+      "innerHalfX": 62.0,
+      "innerHalfZ": 43.5,
+      "innerCorner": 18.0,
+      "lowerRows": 8,
+      "upperRows": 12,
+      "treadDepth": 0.95,
+      "lowerRowHeight": 0.45,
+      "upperRowHeight": 0.62,
+      "upperInnerOffset": 10.0,
+      "upperBaseHeight": 6.0,
+      "roofCenterY": 23.5,
+      "roofHalfThickness": 0.65,
+      "facadeOuterOffset": 22.8,
+      "roofOuterOffset": 26.5,
+      "roofInnerOffset": -4.0,
+      "seatSpacing": 1.25,
+      "seatTile": 1.0,
+      "textTile": 0.28,
+      "sdfBias": 0.25,
+      "font": "assets/fonts/Rajdhani-SemiBold.ttf",
+      "landscapeSeed": 85597456,
+      "atlasSeed": 387701,
+      "gateAxis": [
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ]
+      ],
+      "gateTan": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "gateRot": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          3.141592653589793,
+          0
+        ],
+        [
+          0,
+          1.5707963267948966,
+          0
+        ],
+        [
+          0,
+          -1.5707963267948966,
+          0
+        ]
+      ],
+      "ribbonPos": [
+        [
+          0,
+          5,
+          66.55
+        ],
+        [
+          0,
+          5,
+          -66.55
+        ],
+        [
+          85.05,
+          5,
+          0
+        ],
+        [
+          -85.05,
+          5,
+          0
+        ]
+      ],
+      "floodPos": [
+        [
+          110,
+          0,
+          92
+        ],
+        [
+          -110,
+          0,
+          92
+        ],
+        [
+          110,
+          0,
+          -92
+        ],
+        [
+          -110,
+          0,
+          -92
+        ]
+      ],
+      "beds": [
+        [
+          112,
+          0,
+          62
+        ],
+        [
+          118,
+          0,
+          -48
+        ],
+        [
+          -114,
+          0,
+          58
+        ],
+        [
+          -118,
+          0,
+          -57
+        ],
+        [
+          52,
+          0,
+          103
+        ],
+        [
+          -54,
+          0,
+          104
+        ],
+        [
+          58,
+          0,
+          -103
+        ],
+        [
+          -58,
+          0,
+          -102
+        ]
+      ],
+      "flowerMats": [
+        "flowerRed",
+        "flowerBlue",
+        "flowerWhite",
+        "flowerGreen"
+      ],
+      "ledTintMats": [
+        "ledGreen",
+        "ledBlue",
+        "ledPale",
+        "ledCyan"
+      ],
+      "facadeX": 84.8,
+      "facadeZ": 66.3
+    },
+    "materials": {
+      "grass": {
+        "base": 3,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.52
+        ]
+      },
+      "grassAlt": {
+        "base": 63,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.46
+        ]
+      },
+      "grassDeep": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.52,
+          0.38
+        ]
+      },
+      "concrete": {
+        "base": 12,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.42,
+          0.48
+        ]
+      },
+      "paving": {
+        "base": 57,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.36,
+          0.52
+        ]
+      },
+      "asphalt": {
+        "base": 13,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.4
+        ]
+      },
+      "white": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.57
+        ]
+      },
+      "metal": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.15,
+          0.62
+        ]
+      },
+      "darkSteel": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.62
+        ]
+      },
+      "darkSteelTint": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.22
+        ]
+      },
+      "glass": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          210.0,
+          0.72,
+          0.4
+        ]
+      },
+      "led": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.3
+        ]
+      },
+      "ledGreen": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.32
+        ]
+      },
+      "ledBlue": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.5,
+          0.32
+        ]
+      },
+      "ledPale": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.42
+        ]
+      },
+      "ledCyan": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          160.0,
+          0.6,
+          0.34
+        ]
+      },
+      "ledRibbon0": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.34
+        ]
+      },
+      "ledRibbon1": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.5,
+          0.34
+        ]
+      },
+      "seatRed": {
+        "base": 41,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.8,
+          0.5
+        ]
+      },
+      "seatBlue": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.48,
+          0.34
+        ]
+      },
+      "seatWhite": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.5
+        ]
+      },
+      "seatGold": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.6,
+          0.48
+        ]
+      },
+      "bark": {
+        "base": 29,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "foliage": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.58,
+          0.43
+        ]
+      },
+      "foliageAlt": {
+        "base": 64,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.52,
+          0.38
+        ]
+      },
+      "flowerRed": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.75,
+          0.55
+        ]
+      },
+      "flowerBlue": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.7,
+          0.55
+        ]
+      },
+      "flowerWhite": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.62
+        ]
+      },
+      "flowerGreen": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          120.0,
+          0.55,
+          0.45
+        ]
+      },
+      "textLED": {
+        "base": 93,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.0,
+          0.72
+        ]
+      },
+      "yellowPaint": {
+        "base": 16,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.72,
+          0.52
+        ]
+      },
+      "acrylic": {
+        "base": 99,
+        "procedural": true,
+        "hsv": [
+          200.0,
+          0.18,
+          0.78
+        ]
+      },
+      "lampWarm": {
+        "base": 94,
+        "procedural": true,
+        "hsv": [
+          42.0,
+          0.12,
+          0.95
+        ]
+      },
+      "lampHousing": {
+        "base": 19,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.45,
+          0.28
+        ]
+      },
+      "roofConcrete": {
+        "base": 12,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.42,
+          0.54
+        ]
+      }
+    },
+    "brushes": {},
+    "functions": {
+      "box": {
+        "params": [
+          "center",
+          "half",
+          "m",
+          "tile",
+          "yaw",
+          "pitch",
+          "roll"
+        ],
+        "steps": [
+          {
+            "op": "stamp",
+            "shape": {
+              "box": {
+                "center": "center",
+                "half": "half",
+                "yawDeg": "yaw",
+                "pitchDeg": "pitch",
+                "rollDeg": "roll"
+              }
+            },
+            "material": {
+              "expr": "m"
+            },
+            "tile": "tile"
+          }
+        ]
+      },
+      "box0": {
+        "params": [
+          "center",
+          "half",
+          "m",
+          "tile"
+        ],
+        "steps": [
+          {
+            "op": "call",
+            "name": "box",
+            "args": [
+              "center",
+              "half",
+              "m",
+              "tile",
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "capsule": {
+        "params": [
+          "a",
+          "b",
+          "radius",
+          "m",
+          "tile"
+        ],
+        "steps": [
+          {
+            "op": "stamp",
+            "shape": {
+              "capsule": {
+                "a": "a",
+                "b": "b",
+                "radius": "radius"
+              }
+            },
+            "material": {
+              "expr": "m"
+            },
+            "tile": "tile"
+          }
+        ]
+      },
+      "ball": {
+        "params": [
+          "center",
+          "radii",
+          "m",
+          "tile"
+        ],
+        "steps": [
+          {
+            "op": "stamp",
+            "shape": {
+              "sphere": {
+                "center": "center",
+                "radii": "radii"
+              }
+            },
+            "material": {
+              "expr": "m"
+            },
+            "tile": "tile"
+          }
+        ]
+      },
+      "v3": {
+        "params": [
+          "a"
+        ],
+        "expr": "vec3(a[0], a[1], a[2])"
+      }
+    },
+    "steps": [
+      {
+        "op": "let",
+        "vars": {
+          "seed": {
+            "expr": "landscapeSeed"
+          }
+        }
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": 0,
+        "to": 24,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "angle": {
+                "expr": "(i / 24.0) * tau + (hash01(seed + i * 17) - 0.5) * 0.10"
+              },
+              "rx": {
+                "expr": "166.0 + 6.0 * (hash01(seed + i * 31) - 0.5)"
+              },
+              "rz": {
+                "expr": "150.0 + 6.0 * (hash01(seed + i * 47) - 0.5)"
+              },
+              "p": {
+                "expr": "vec2(cos(angle) * rx, sin(angle) * rz)"
+              },
+              "ax": {
+                "expr": "abs(p.x)"
+              },
+              "az": {
+                "expr": "abs(p.y)"
+              }
+            }
+          },
+          {
+            "op": "if",
+            "cond": "ax > 178.0 || az > 178.0 || ax < 22.0 || az < 22.0 || (ax < 140.0 && az < 132.0)",
+            "then": [
+              {
+                "op": "continue"
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "height": {
+                "expr": "8.5 + 4.0 * hash01(seed + i * 97)"
+              },
+              "trunkR": {
+                "expr": "0.22 + 0.10 * hash01(seed + i * 131)"
+              },
+              "base": {
+                "expr": "vec3(p.x, -0.05, p.y)"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "capsule",
+            "args": [
+              "base",
+              "base + vec3(0, height * 0.52, 0)",
+              "trunkR",
+              {
+                "value": "bark"
+              },
+              1.0
+            ]
+          },
+          {
+            "op": "for",
+            "var": "b",
+            "from": 0,
+            "to": 4,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "a": {
+                    "expr": "b * (tau / 4.0) + hash01(seed + i * 211 + b * 13) * 0.8"
+                  },
+                  "spread": {
+                    "expr": "b == 0 ? 0.0 : 1.1"
+                  },
+                  "radius": {
+                    "expr": "(2.3 + 0.9 * hash01(seed + i * 313 + b * 7)) * (height / 10.0)"
+                  },
+                  "center": {
+                    "expr": "vec3(p.x + cos(a) * spread, -0.05 + height * (0.72 + 0.12 * (b == 0 ? 0.5 : hash01(seed + i * 17 + b))) + (b == 0 ? 0.0 : 0.8), p.y + sin(a) * spread)"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "ball",
+                "args": [
+                  "center",
+                  "vec3(radius, radius * 0.78, radius)",
+                  "b % 2 == 0 ? \"foliage\" : \"grassDeep\"",
+                  2.0
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "op": "for",
+        "var": "i",
+        "from": 0,
+        "to": 28,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "a": {
+                "expr": "(i / 28.0) * tau"
+              },
+              "rx": {
+                "expr": "139.0 + 4.0 * hash01(seed + i * 19)"
+              },
+              "rz": {
+                "expr": "129.0 + 4.0 * hash01(seed + i * 23)"
+              },
+              "p": {
+                "expr": "vec3(cos(a) * rx, 0.0, sin(a) * rz)"
+              }
+            }
+          },
+          {
+            "op": "if",
+            "cond": "abs(p.x) < 12.0 || abs(p.z) < 12.0",
+            "then": [
+              {
+                "op": "continue"
+              }
+            ]
+          },
+          {
+            "op": "let",
+            "vars": {
+              "r": {
+                "expr": "0.9 + 0.7 * hash01(seed + i * 37)"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "ball",
+            "args": [
+              "p + vec3(0, 0.35, 0)",
+              "vec3(r * 1.3, r * 0.75, r * 1.3)",
+              {
+                "value": "grassDeep"
+              },
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "op": "for",
+        "var": "bi",
+        "from": 0,
+        "to": 8,
+        "step": 1,
+        "body": [
+          {
+            "op": "let",
+            "vars": {
+              "bedCenter": {
+                "expr": "v3(beds[bi])"
+              },
+              "bedCenterY": {
+                "expr": "bedCenter.y"
+              }
+            }
+          },
+          {
+            "op": "call",
+            "name": "box0",
+            "args": [
+              "bedCenter + vec3(0, -0.40, 0)",
+              "vec3(4.2, 0.60, 2.6)",
+              {
+                "value": "asphalt"
+              },
+              0.9
+            ]
+          },
+          {
+            "op": "for",
+            "var": "k",
+            "from": 0,
+            "to": 10,
+            "step": 1,
+            "body": [
+              {
+                "op": "let",
+                "vars": {
+                  "fx": {
+                    "expr": "-3.2 + 6.4 * hash01(seed + bi * 101 + k * 7)"
+                  },
+                  "fz": {
+                    "expr": "-1.8 + 3.6 * hash01(seed + bi * 173 + k * 11)"
+                  },
+                  "fr": {
+                    "expr": "0.18 + 0.10 * hash01(seed + bi * 251 + k * 13)"
+                  }
+                }
+              },
+              {
+                "op": "call",
+                "name": "ball",
+                "args": [
+                  "bedCenter + vec3(fx, 0.42, fz)",
+                  "vec3(fr, fr * 0.8, fr)",
+                  "flowerMats[bi % 4]",
+                  0.55
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "operations": [],
+  "impostor": {
+    "seed": 387701,
+    "height": 30.0,
+    "fallbackTint": [
+      0.55,
+      0.58,
+      0.62
+    ],
+    "handoffDistance": 15.0,
+    "solids": [
+      {
+        "type": "ellipsoid",
+        "center": [
+          0,
+          5,
+          0
+        ],
+        "radii": [
+          5,
+          5,
+          5
+        ],
+        "color": [
+          0.22,
+          0.38,
+          0.16
+        ]
+      }
+    ]
+  }
+}
