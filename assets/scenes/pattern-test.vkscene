@@ -63,14 +63,343 @@
     "gridSpacingX": 150,
     "gridSpacingZ": 140,
     "patternCount": 14,
-    "displacementDefault": true
+    "displacementDefault": true,
+    "rootHalfExtent": 1024
   },
   "terrainConfiguration": {},
   "initialEnvironment": {},
   "proceduralSeeds": {},
   "materials": {},
   "dynamicLayers": [],
-  "objects": [],
+  "objects": [
+    {
+      "id": "slab",
+      "shape": "box",
+      "min": [
+        -256,
+        -64,
+        -256
+      ],
+      "max": [
+        256,
+        0,
+        256
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-0",
+      "label": "swept sphere triangles",
+      "shape": "taperedCapsule",
+      "a": [
+        -150.0,
+        0,
+        -280.0
+      ],
+      "b": [
+        -150.0,
+        128,
+        -280.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 0
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-1",
+      "label": "swept sphere hexagons",
+      "shape": "taperedCapsule",
+      "a": [
+        0.0,
+        0,
+        -280.0
+      ],
+      "b": [
+        0.0,
+        128,
+        -280.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 1
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-2",
+      "label": "swept sphere perlin",
+      "shape": "taperedCapsule",
+      "a": [
+        150.0,
+        0,
+        -280.0
+      ],
+      "b": [
+        150.0,
+        128,
+        -280.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 2
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-3",
+      "label": "swept sphere voronoi",
+      "shape": "taperedCapsule",
+      "a": [
+        -150.0,
+        0,
+        -140.0
+      ],
+      "b": [
+        -150.0,
+        128,
+        -140.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 3
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-4",
+      "label": "swept sphere tetrahedron",
+      "shape": "taperedCapsule",
+      "a": [
+        0.0,
+        0,
+        -140.0
+      ],
+      "b": [
+        0.0,
+        128,
+        -140.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 4
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-5",
+      "label": "swept sphere cube",
+      "shape": "taperedCapsule",
+      "a": [
+        150.0,
+        0,
+        -140.0
+      ],
+      "b": [
+        150.0,
+        128,
+        -140.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 5
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-6",
+      "label": "swept sphere octahedron",
+      "shape": "taperedCapsule",
+      "a": [
+        -150.0,
+        0,
+        0.0
+      ],
+      "b": [
+        -150.0,
+        128,
+        0.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 6
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-7",
+      "label": "swept sphere dodecahedron",
+      "shape": "taperedCapsule",
+      "a": [
+        0.0,
+        0,
+        0.0
+      ],
+      "b": [
+        0.0,
+        128,
+        0.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 7
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-8",
+      "label": "swept sphere icosahedron",
+      "shape": "taperedCapsule",
+      "a": [
+        150.0,
+        0,
+        0.0
+      ],
+      "b": [
+        150.0,
+        128,
+        0.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 8
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-9",
+      "label": "swept sphere sphere",
+      "shape": "taperedCapsule",
+      "a": [
+        -150.0,
+        0,
+        140.0
+      ],
+      "b": [
+        -150.0,
+        128,
+        140.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 9
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-10",
+      "label": "swept sphere cone",
+      "shape": "taperedCapsule",
+      "a": [
+        0.0,
+        0,
+        140.0
+      ],
+      "b": [
+        0.0,
+        128,
+        140.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 10
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-11",
+      "label": "swept sphere cylinder",
+      "shape": "taperedCapsule",
+      "a": [
+        150.0,
+        0,
+        140.0
+      ],
+      "b": [
+        150.0,
+        128,
+        140.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 11
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-12",
+      "label": "swept sphere stellated icosahedron",
+      "shape": "taperedCapsule",
+      "a": [
+        -150.0,
+        0,
+        280.0
+      ],
+      "b": [
+        -150.0,
+        128,
+        280.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 12
+      },
+      "tileSize": 24
+    },
+    {
+      "id": "pattern-13",
+      "label": "swept sphere ridged noise",
+      "shape": "taperedCapsule",
+      "a": [
+        0.0,
+        0,
+        280.0
+      ],
+      "b": [
+        0.0,
+        128,
+        280.0
+      ],
+      "radiusA": 0.0,
+      "radiusB": 64,
+      "brush": {
+        "kind": "pattern",
+        "slot": 13
+      },
+      "tileSize": 24
+    }
+  ],
   "assets": [],
   "requiredFeatures": [
     "scene-document-v1",

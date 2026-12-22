@@ -79,3 +79,10 @@ sources plus GLM.
 - See `docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex` for the atmosphere model, `src/geometry/materials/README.md` + `src/world/vegetation/README.md` for the mixing/vegetation design and `docs/specs/procedural_materials.md` for the per-texture GPU procedural material generator.
 
 - Football stadium / scene program CPU runners: `scripts/test_football_stadium_sdf.sh` (168 checks) and `scripts/test_football_stadium_scene.sh` (50 checks) share logs under `logs/football-stadium/`; the scene test performs the full `SceneProgramScene` octree build twice to verify deterministic regeneration. `scripts/test_scene_program.sh` (176 checks) covers the generic expression engine and program runner under `logs/scene-program/`; `scripts/test_scene_documents.sh` reports 299 checks under `logs/vkscene/`. Climate document/library and climate/astronomy/aurora simulation runners report 881 and 119 checks respectively under `logs/vkweather/`.
+
+## Settings and landmark model documents
+
+| File | Purpose |
+|---|---|
+| `settings_document_test.cpp` | Complete `.vksettings` Settings round-trip/validation, Minimal/Maximum profiles, unknown fields, future/type/range rejection and atomic save. Runner: `scripts/test_settings_documents.sh` (45 checks). |
+| `model_document_test.cpp` | `.vkmodel` library/validation/round-trip, unknown fields, duplicate rejection, `.vkmodel` path resolution and deterministic octree stamping. Runner: `scripts/test_model_documents.sh` (68 checks). |

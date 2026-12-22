@@ -74,7 +74,11 @@
     "forest": {
       "enabled": true,
       "treesPerFamily": 13100
-    }
+    },
+    "minElevation": -200,
+    "maxElevation": 2000,
+    "minY": -300,
+    "maxY": 2300
   },
   "terrainConfiguration": {},
   "initialEnvironment": {},

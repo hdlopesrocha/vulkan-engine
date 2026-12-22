@@ -1,11 +1,13 @@
 #include <filesystem>
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include "src/server/AnimationEditorApi.hpp"
 #include "src/app/MyApp.hpp"
 #include <zlib.h>
 #include <algorithm>
 #include <cctype>
-#include "src/world/scenes/MainSceneLoader.hpp"
-#include "src/world/scenes/LisbonLoader.hpp"
+#include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
+#include "src/world/scenes/components/LisbonTerrain.hpp"
 #include "src/core/expr/ExpressionValue.hpp"
 #include "src/world/scenes/program/SceneProgram.hpp"
 
@@ -55,7 +57,7 @@ std::string animationAutoTestRepositoryRoot() {
     auto isRoot = [&](const fs::path& candidate) {
         std::error_code markerEc;
         return fs::exists(candidate / ".git", markerEc) ||
-               (fs::exists(candidate / "assets" / "scenes", markerEc) &&
+               (fs::exists(candidate / "assets", markerEc) &&
                 fs::exists(candidate / "src" / "server" / "web", markerEc));
     };
     auto search = [&](fs::path p) -> std::string {
@@ -89,9 +91,11 @@ bool saveAnimationAutoTestProject(const AnimationProject& project,
                                   std::string* savedPath,
                                   std::string* error) {
     AnimationProject copy = project;
-    copy.renderSettings.outputDirectory = "output/animations";
+    const std::string outputDir =
+        SettingsDocument::loadActive().animationOutputDirectory();
+    copy.renderSettings.outputDirectory = outputDir;
     for (AnimationSequence& seq : copy.sequences)
-        seq.renderSettings.outputDirectory = "output/animations";
+        seq.renderSettings.outputDirectory = outputDir;
     const std::string path = animationAutoTestProjectPath(fileName);
     if (savedPath) *savedPath = path;
     return copy.saveToFile(path, error);
@@ -2383,38 +2387,6 @@ void MyApp::ensureSceneForestLayers(Scene& scene) {
     }
 }
 
-void MyApp::ensureLisbonLayers(Scene& scene) {
-    auto* local = dynamic_cast<LocalScene*>(&scene);
-    if (!local) return;
-    // Landmarks keep ids 12..16 and are appended before the scene forest so
-    // the nine forest roots are the trailing root entries. The visibility
-    // gate can then trim the root count when the camera is outside the groves.
-    constexpr LandmarkLayer kLayers[] = {
-        {12, LisbonLoader::kCristoReiLayerName},
-        {13, LisbonLoader::kBridgeLayerName},
-        {14, LisbonLoader::kCasteloLayerName},
-        {15, LisbonLoader::kAquedutoLayerName},
-        {16, LisbonLoader::kPadraoLayerName},
-    };
-    for (const LandmarkLayer& def : kLayers) {
-        bool present = false;
-        for (size_t i = 0; i < local->layerCount(); ++i) {
-            const Layer* layer = local->layerAt(i);
-            if (layer && layer->name() == def.name) {
-                present = true;
-                break;
-            }
-        }
-        if (!present) {
-            if (local->addLayerWithId(def.id, def.name,
-                                      LayerRendererType::Solid) == nullptr) {
-                std::cerr << "[MyApp] Lisbon landmark layer '" << def.name
-                          << "' could not take id " << def.id
-                          << " (already in use)\n";
-            }
-        }
-    }
-}
 
 void MyApp::tabCreated(scene::SceneTab& tab) {
     // Only terrain scenes adopt the app-global synthetic forest. Madeira is a
@@ -2516,7 +2488,7 @@ bool MyApp::gpuBusy() const {
 void MyApp::attachTerrainListener(scene::SceneTab* tab) {
     detachTerrainListener();
     if (!tab || useRemote) return;
-    SceneLoaderCallback* loader = tab->loader();
+    SceneContentBuilder* loader = tab->builder();
     IEventHandler* handler = loader ? loader->eventHandler() : nullptr;
     if (!handler) return;
 
@@ -2568,7 +2540,7 @@ void MyApp::processTerrainListenerWork() {
     if (!world || useRemote || sceneContentLoading()) return;
     if (!terrainEventHandler_) return;
     scene::SceneTab* tab = activeSceneTab();
-    SceneLoaderCallback* loader = tab ? tab->loader() : nullptr;
+    SceneContentBuilder* loader = tab ? tab->builder() : nullptr;
     if (!loader || !loader->hasPendingEvents()) return;
 
     // The layer list is editable. If the opaque layer the loader built into was
@@ -2639,13 +2611,6 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
     if (const auto& document = tab.document()) {
         ensureDocumentLayers(tab.world().scene(), *document,
                              tab.previousDocument().get());
-    } else {
-        if (type != nullptr && type->id == scene::kLisbonType)
-            ensureLisbonLayers(tab.world().scene());
-        if (type != nullptr && type->id == scene::kDesertType)
-            ensureDesertPlantLayers(tab.world().scene());
-        if (type != nullptr && type->sceneForest)
-            ensureSceneForestLayers(tab.world().scene());
     }
 
     // Authored initialEnvironment blocks apply to a fresh scene build (the
@@ -2885,7 +2850,7 @@ TreeLightEmitter MyApp::treeLightEmitterForTab(
     if (!type || !sceneTestShapePicker(tab) || !isTreeShape(tab.testShape())) {
         return {};
     }
-    // Same model transform as TestSceneLoader/TestObjectCatalog: the tree's
+    // Same model transform as the Test scene document/TestObjectCatalog: the tree's
     // normalized root sits on the bottom face of the 128-unit test box.
     const glm::vec3 treeRoot(
         0.0f, -TestObjectCatalog::kObjectSize.y * 0.5f, 0.0f);
@@ -4016,8 +3981,11 @@ bool MyApp::applyDocumentWeatherProfile(scene::SceneTab& tab, bool preserveLook)
     if (const char* profileOverride = std::getenv("VULKAN_WEATHER_PROFILE");
         profileOverride && *profileOverride) {
         reference.profileId = profileOverride;
-        reference.path = std::string("assets/weather/") + profileOverride +
-                         ".vkweather";
+        const SettingsDocument appSettings = SettingsDocument::loadActive();
+        reference.path = appSettings.documentPath(
+            SettingsDocumentKind::Weather,
+            std::string(profileOverride) + settingsDocumentKindExtension(
+                SettingsDocumentKind::Weather));
         reference.enabled = true;
     }
     if (!reference.enabled) {
@@ -4629,7 +4597,7 @@ void MyApp::loadRemoteScene() {
     ensureLayerHandlers();
     // The loader callback is meaningless remotely (no local octree to build);
     // RemoteScene ignores it and replays the server snapshot instead.
-    MainSceneLoader loader;
+    HeightmapIslandTerrain loader;
     std::vector<Octree::OctreeNodeDataHandler> ups, dels;
     {
         std::lock_guard<std::mutex> lock(layersSyncMutex_);
@@ -4926,7 +4894,8 @@ void MyApp::checkAnimationAutoTest() {
         if (mode == "wall_destruction") wantedType = scene::kWallDestructionType;
         else if (mode == "brick_text") wantedType = scene::kBrickTextCinematicType;
         else if (mode == "procedural_biomes") wantedType = scene::kProceduralBiomeTextType;
-        else if (mode == "football_stadium" || mode == "football-stadium")
+        else if (mode == "football_stadium" || mode == "football-stadium" ||
+                 mode == "football_stadium_night" || mode == "football-stadium-night")
             wantedType = scene::kFootballStadiumType;
         if (wantedType) {
             animationAutoTestWallSceneRequested_ = true;
@@ -4992,9 +4961,9 @@ void MyApp::startPendingAnimationAutoTest() {
         const char* v = std::getenv(name);
         return v && *v ? std::atoi(v) : fallback;
     };
-    auto envStr = [](const char* name, const char* fallback) {
+    auto envStr = [](const char* name, const std::string& fallback) {
         const char* v = std::getenv(name);
-        return std::string(v && *v ? v : fallback);
+        return std::string(v && *v ? v : fallback.c_str());
     };
     const int frames = std::max(1, envInt("VULKAN_ANIMATION_FRAMES", 3));
     const int start = std::max(0, envInt("VULKAN_ANIMATION_START", 0));
@@ -5003,8 +4972,10 @@ void MyApp::startPendingAnimationAutoTest() {
     const std::string outDir = envStr("VULKAN_ANIMATION_OUTPUT",
         (mode == "wall_destruction" || mode == "brick_text" ||
          mode == "procedural_biomes" || mode == "football_stadium" ||
-         mode == "football-stadium") ? "output/animations"
-                                     : "animation_autotest");
+         mode == "football-stadium" || mode == "football_stadium_night" ||
+         mode == "football-stadium-night")
+            ? SettingsDocument::loadActive().animationOutputDirectory()
+            : "animation_autotest");
     if (mode == "encode") {
         std::string loadError;
         if (!animationStudio_->loadProject(outDir + "/animation_project.anim.json", &loadError)) {
@@ -5223,7 +5194,7 @@ void MyApp::startPendingAnimationAutoTest() {
             "trees, grass, clouds and a 4 s weather cycle.";
         project.sceneRecipe.sceneType = "referenced";
         project.sceneRecipe.sceneName = "Brick Text Cinematic";
-        project.setSceneReference("assets/scenes/brick-text-cinematic.vkscene",
+        project.setSceneReference(SettingsDocument::loadActive().documentPath(SettingsDocumentKind::Scene, "brick-text-cinematic.vkscene"),
                                   "Brick Text Cinematic");
         project.sceneRecipe.requiredFeatures =
             {"sdf", "raymarch", "dynamic-sdf", "water", "cinematic-camera"};
@@ -5382,7 +5353,7 @@ void MyApp::startPendingAnimationAutoTest() {
             "with time-evolving bands and flowing surface detail.";
         project.sceneRecipe.sceneType = "referenced";
         project.sceneRecipe.sceneName = "Procedural Biome Text";
-        project.setSceneReference("assets/scenes/procedural-biome-text.vkscene",
+        project.setSceneReference(SettingsDocument::loadActive().documentPath(SettingsDocumentKind::Scene, "procedural-biome-text.vkscene"),
                                   "Procedural Biome Text");
         project.sceneRecipe.requiredFeatures =
             {"procedural-materials", "procedural-sdf-studio", "text-sdf",
@@ -5594,7 +5565,7 @@ void MyApp::startPendingAnimationAutoTest() {
                                        "football-stadium", "composite-brushes",
                                        "layer-impostors"};
         }
-        project.setSceneReference("assets/scenes/football-stadium.vkscene",
+        project.setSceneReference(SettingsDocument::loadActive().documentPath(SettingsDocumentKind::Scene, "football-stadium.vkscene"),
                                   "Football Stadium", 0, "football-stadium");
         project.setFrameRate(30.0);
         project.durationSeconds = 4.0;
@@ -5771,6 +5742,349 @@ void MyApp::startPendingAnimationAutoTest() {
         }
         return;
     }
+    if (mode == "football_stadium_night" || mode == "football-stadium-night") {
+        AnimationProject& project = animationStudio_->project();
+        project = AnimationProject{};
+        project.name = "Football Stadium \xE2\x80\x94 Night Flyby";
+        project.description =
+            "Deterministic 8 s night SDF stadium flyby: moonlit sky establishing "
+            "shot, open main entrance pass, interior corridor into the bowl, "
+            "seat/field orbit and exit through the open entrance (240 frames at "
+            "30 FPS, 1920x1080 H.264).";
+        AnimationSceneRecipe& recipe = project.sceneRecipe;
+        recipe.sceneType = "football-stadium";
+        recipe.sceneName = "Football Stadium";
+        recipe.worldSize = 512.0f;
+        recipe.chunkSize = 16.0f;
+        recipe.seed = 20261221ull;
+        auto jsonNumber = [](double value) {
+            geojson::Value v;
+            v.type = geojson::Value::Type::Number;
+            v.number = value;
+            return v;
+        };
+        auto jsonString = [](const std::string& value) {
+            geojson::Value v;
+            v.type = geojson::Value::Type::String;
+            v.string = value;
+            return v;
+        };
+        auto jsonBool = [](bool value) {
+            geojson::Value v;
+            v.type = geojson::Value::Type::Bool;
+            v.boolean = value;
+            return v;
+        };
+        auto jsonObject = [] {
+            geojson::Value v;
+            v.type = geojson::Value::Type::Object;
+            return v;
+        };
+        auto jsonVec3 = [&](const glm::vec3& value) {
+            geojson::Value v;
+            v.type = geojson::Value::Type::Array;
+            for (int i = 0; i < 3; ++i) v.array.push_back(jsonNumber(value[i]));
+            return v;
+        };
+        if (const scene::SceneType* stadiumType =
+                sceneTypes_.find(scene::kFootballStadiumType);
+            stadiumType && stadiumType->document) {
+            const SceneDocument& doc = *stadiumType->document;
+            recipe.worldSize = doc.worldSize;
+            recipe.chunkSize = doc.chunkSize;
+            recipe.seed = doc.seed;
+            recipe.sceneConfiguration = doc.sceneConfiguration;
+            recipe.terrainConfiguration = doc.terrainConfiguration;
+            recipe.initialEnvironment = doc.initialEnvironment;
+            recipe.proceduralSeeds = doc.proceduralSeeds;
+            recipe.materials = doc.materials;
+            recipe.dependencyVersions = doc.dependencyVersions;
+            recipe.requiredFeatures = doc.requiredFeatures;
+            recipe.objects = doc.objects;
+            recipe.assets = doc.assets;
+            recipe.dynamicLayers.clear();
+            for (const SceneDocumentLayer& layer : doc.dynamicLayers) {
+                geojson::Value entry = jsonObject();
+                if (layer.id >= 0) {
+                    animationJsonSetMember(
+                        entry, "layerId", jsonString(std::to_string(layer.id)));
+                }
+                animationJsonSetMember(entry, "id",
+                                       jsonNumber(static_cast<double>(layer.id)));
+                animationJsonSetMember(entry, "name", jsonString(layer.name));
+                animationJsonSetMember(entry, "renderer",
+                                       jsonString(layer.renderer));
+                if (!layer.role.empty())
+                    animationJsonSetMember(entry, "role",
+                                           jsonString(layer.role));
+                animationJsonSetMember(entry, "enabled",
+                                       jsonBool(layer.enabled));
+                recipe.dynamicLayers.push_back(std::move(entry));
+            }
+        } else {
+            recipe.requiredFeatures = {"scene-document-v1", "procedural-sdf",
+                                       "football-stadium", "composite-brushes",
+                                       "layer-impostors"};
+        }
+        // Night recipe environment (used by AnimationAppSceneHost::hostReset
+        // before commands/tracks; tracks below reassert the live values).
+        geojson::Value nightEnv = jsonObject();
+        {
+            geojson::Value weather = jsonObject();
+            animationJsonSetMember(weather, "enabled", jsonBool(true));
+            animationJsonSetMember(weather, "preset", jsonString("Clear"));
+            animationJsonSetMember(weather, "season", jsonString("Spring"));
+            animationJsonSetMember(weather, "timeOfDay", jsonString("Night"));
+            animationJsonSetMember(nightEnv, "weather", std::move(weather));
+            geojson::Value snow = jsonObject();
+            animationJsonSetMember(snow, "enabled", jsonBool(false));
+            animationJsonSetMember(snow, "amount", jsonNumber(0.0));
+            animationJsonSetMember(nightEnv, "snow", std::move(snow));
+            geojson::Value sky = jsonObject();
+            animationJsonSetMember(sky, "horizonColor", jsonVec3(glm::vec3(0.025f, 0.040f, 0.070f)));
+            animationJsonSetMember(sky, "zenithColor", jsonVec3(glm::vec3(0.002f, 0.010f, 0.045f)));
+            animationJsonSetMember(sky, "warmth", jsonNumber(0.0));
+            animationJsonSetMember(sky, "exponent", jsonNumber(1.05));
+            animationJsonSetMember(sky, "sunFlare", jsonNumber(0.35));
+            animationJsonSetMember(sky, "starIntensity", jsonNumber(1.0));
+            animationJsonSetMember(sky, "milkyWayIntensity", jsonNumber(0.9));
+            animationJsonSetMember(sky, "starMapEnabled", jsonBool(true));
+            animationJsonSetMember(sky, "moonEnabled", jsonBool(true));
+            animationJsonSetMember(sky, "moonBrightness", jsonNumber(1.15));
+            animationJsonSetMember(sky, "auroraIntensity", jsonNumber(0.0));
+            animationJsonSetMember(sky, "auroraEnabled", jsonBool(false));
+            animationJsonSetMember(nightEnv, "sky", std::move(sky));
+            geojson::Value moon = jsonObject();
+            animationJsonSetMember(moon, "enabled", jsonBool(true));
+            animationJsonSetMember(moon, "azimuthDeg", jsonNumber(190.0));
+            animationJsonSetMember(moon, "elevationDeg", jsonNumber(17.0));
+            animationJsonSetMember(moon, "brightness", jsonNumber(1.15));
+            animationJsonSetMember(moon, "orbitSpeed", jsonNumber(0.0));
+            animationJsonSetMember(moon, "moonlightEnabled", jsonBool(true));
+            animationJsonSetMember(moon, "moonlightIntensity", jsonNumber(1.0));
+            animationJsonSetMember(nightEnv, "moon", std::move(moon));
+            geojson::Value clouds = jsonObject();
+            animationJsonSetMember(clouds, "enabled", jsonBool(true));
+            animationJsonSetMember(clouds, "lowCoverage", jsonNumber(0.12));
+            animationJsonSetMember(clouds, "midCoverage", jsonNumber(0.08));
+            animationJsonSetMember(clouds, "highCoverage", jsonNumber(0.06));
+            animationJsonSetMember(clouds, "densityScale", jsonNumber(1.0));
+            animationJsonSetMember(clouds, "timeScale", jsonNumber(0.32));
+            animationJsonSetMember(clouds, "windResponse", jsonNumber(1.0));
+            animationJsonSetMember(clouds, "exposure", jsonNumber(0.62));
+            animationJsonSetMember(clouds, "shadowStrength", jsonNumber(0.45));
+            animationJsonSetMember(clouds, "raymarchSteps", jsonNumber(24));
+            animationJsonSetMember(clouds, "lightSteps", jsonNumber(5));
+            animationJsonSetMember(clouds, "cloudTint", jsonVec3(glm::vec3(0.55f, 0.62f, 0.78f)));
+            animationJsonSetMember(nightEnv, "clouds", std::move(clouds));
+            geojson::Value atmosphere = jsonObject();
+            animationJsonSetMember(atmosphere, "enabled", jsonBool(true));
+            animationJsonSetMember(atmosphere, "density", jsonNumber(3.8e-5));
+            animationJsonSetMember(atmosphere, "distanceDensity", jsonNumber(1.8e-6));
+            animationJsonSetMember(atmosphere, "scatteringScale", jsonNumber(1.0));
+            animationJsonSetMember(atmosphere, "sunScattering", jsonNumber(0.25));
+            animationJsonSetMember(atmosphere, "ambientTinting", jsonNumber(0.25));
+            animationJsonSetMember(atmosphere, "color", jsonVec3(glm::vec3(0.26f, 0.34f, 0.48f)));
+            animationJsonSetMember(nightEnv, "atmosphere", std::move(atmosphere));
+            geojson::Value wind = jsonObject();
+            animationJsonSetMember(wind, "enabled", jsonBool(true));
+            animationJsonSetMember(wind, "speed", jsonNumber(0.35));
+            animationJsonSetMember(wind, "fbmAmplitude", jsonNumber(4.0));
+            animationJsonSetMember(wind, "strength", jsonNumber(2.0));
+            animationJsonSetMember(wind, "fbmFrequency", jsonNumber(0.002));
+            animationJsonSetMember(wind, "fbmSeed", jsonNumber(12.0));
+            animationJsonSetMember(nightEnv, "wind", std::move(wind));
+            geojson::Value sun = jsonObject();
+            animationJsonSetMember(sun, "azimuth", jsonNumber(300.0));
+            animationJsonSetMember(sun, "elevation", jsonNumber(-35.0));
+            animationJsonSetMember(sun, "intensity", jsonNumber(0.12));
+            animationJsonSetMember(sun, "color", jsonVec3(glm::vec3(0.55f, 0.68f, 1.0f)));
+            animationJsonSetMember(nightEnv, "sun", std::move(sun));
+        }
+        recipe.initialEnvironment = std::move(nightEnv);
+
+        project.setSceneReference(
+            SettingsDocument::loadActive().documentPath(
+                SettingsDocumentKind::Scene, "football-stadium.vkscene"),
+            "Football Stadium", 0, "football-stadium");
+        project.setFrameRate(30.0);
+        project.durationSeconds = 8.0;
+        project.ensureDefaultSequence();
+        AnimationSequence& seq = project.sequences[0];
+        seq.name = "Night Stadium Flyby";
+        seq.durationSeconds = 8.0;
+        seq.transition.type = SequenceTransition::Type::Cut;
+        seq.overlayLayers.clear();
+        const uint32_t nightW = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1920)));
+        const uint32_t nightH = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 1080)));
+        RenderSettings rs = makeCinematicRenderSettings(
+            "football_stadium_night_flyby.mp4", outDir, nightW, nightH);
+        applyPreviewOverride(rs);
+        seq.renderSettings = rs;
+        project.renderSettings = rs;
+
+        seq.camera.lookAtTargetActive = true;
+        seq.camera.showPath = true;
+        AnimationTrack& pos = seq.ensureTrack("camera.position",
+                                              InterpolationMode::CatmullRom);
+        pos.displayName = "Camera Position";
+        struct CamKey { double t; glm::vec3 p; InterpolationMode interp; };
+        const CamKey posKeys[] = {
+            {0.0,  {38.0f, 44.0f, 172.0f}, InterpolationMode::CatmullRom},
+            {1.1,  {24.0f, 32.0f, 138.0f}, InterpolationMode::CatmullRom},
+            {2.0,  {6.0f, 18.0f, 112.0f},  InterpolationMode::CatmullRom},
+            {2.7,  {0.0f, 7.0f, 94.0f},    InterpolationMode::Linear},
+            {3.15, {0.0f, 4.4f, 83.5f},    InterpolationMode::Linear},
+            {3.5,  {0.0f, 4.2f, 67.0f},    InterpolationMode::Linear},
+            {4.0,  {0.0f, 5.8f, 44.0f},    InterpolationMode::CatmullRom},
+            {4.6,  {-26.0f, 10.5f, 28.0f}, InterpolationMode::CatmullRom},
+            {5.2,  {-42.0f, 13.5f, 2.0f},  InterpolationMode::CatmullRom},
+            {5.8,  {-14.0f, 15.5f, -30.0f}, InterpolationMode::CatmullRom},
+            {6.4,  {30.0f, 13.0f, -18.0f}, InterpolationMode::CatmullRom},
+            {6.9,  {18.0f, 9.5f, 14.0f},   InterpolationMode::CatmullRom},
+            {7.3,  {0.0f, 5.6f, 38.0f},    InterpolationMode::Linear},
+            {7.65, {0.0f, 4.4f, 67.0f},    InterpolationMode::Linear},
+            {8.0,  {0.0f, 7.0f, 104.0f},   InterpolationMode::CatmullRom},
+        };
+        for (const CamKey& key : posKeys)
+            pos.addKeyframe(key.t, AnimationValue::fromVec3(key.p), key.interp);
+        AnimationTrack& target = seq.ensureTrack("camera.target",
+                                                 InterpolationMode::CatmullRom);
+        target.displayName = "Camera Target";
+        const CamKey targetKeys[] = {
+            {0.0,  {0.0f, 58.0f, 0.0f},    InterpolationMode::CatmullRom},
+            {1.1,  {0.0f, 34.0f, 0.0f},    InterpolationMode::CatmullRom},
+            {2.0,  {0.0f, 18.0f, 10.0f},   InterpolationMode::CatmullRom},
+            {2.7,  {0.0f, 6.5f, 20.0f},    InterpolationMode::Linear},
+            {3.15, {0.0f, 4.4f, 20.0f},    InterpolationMode::Linear},
+            {3.5,  {0.0f, 4.6f, 10.0f},    InterpolationMode::Linear},
+            {4.0,  {0.0f, 5.5f, 0.0f},     InterpolationMode::CatmullRom},
+            {4.6,  {-44.0f, 10.0f, 16.0f}, InterpolationMode::CatmullRom},
+            {5.2,  {-50.0f, 11.0f, -12.0f}, InterpolationMode::CatmullRom},
+            {5.8,  {12.0f, 12.0f, -38.0f}, InterpolationMode::CatmullRom},
+            {6.4,  {44.0f, 11.0f, -8.0f},  InterpolationMode::CatmullRom},
+            {6.9,  {0.0f, 7.0f, 36.0f},    InterpolationMode::CatmullRom},
+            {7.3,  {0.0f, 5.0f, 80.0f},    InterpolationMode::Linear},
+            {7.65, {0.0f, 4.6f, 100.0f},   InterpolationMode::Linear},
+            {8.0,  {0.0f, 11.0f, 20.0f},   InterpolationMode::CatmullRom},
+        };
+        for (const CamKey& key : targetKeys)
+            target.addKeyframe(key.t, AnimationValue::fromVec3(key.p), key.interp);
+        AnimationTrack& fov = seq.ensureTrack("camera.fov",
+                                              InterpolationMode::Linear);
+        fov.displayName = "Camera FOV";
+        fov.addKeyframe(0.0, AnimationValue::fromFloat(58.0f));
+        fov.addKeyframe(1.1, AnimationValue::fromFloat(56.0f));
+        fov.addKeyframe(2.0, AnimationValue::fromFloat(52.0f));
+        fov.addKeyframe(3.5, AnimationValue::fromFloat(48.0f));
+        fov.addKeyframe(4.6, AnimationValue::fromFloat(43.0f));
+        fov.addKeyframe(6.4, AnimationValue::fromFloat(44.0f));
+        fov.addKeyframe(7.3, AnimationValue::fromFloat(50.0f));
+        fov.addKeyframe(8.0, AnimationValue::fromFloat(58.0f));
+        AnimationTrack& roll = seq.ensureTrack("camera.roll",
+                                               InterpolationMode::Linear);
+        roll.displayName = "Camera Roll";
+        roll.addKeyframe(0.0, AnimationValue::fromFloat(0.0f));
+        roll.addKeyframe(1.1, AnimationValue::fromFloat(-1.0f));
+        roll.addKeyframe(3.5, AnimationValue::fromFloat(0.4f));
+        roll.addKeyframe(5.2, AnimationValue::fromFloat(1.0f));
+        roll.addKeyframe(6.4, AnimationValue::fromFloat(-0.6f));
+        roll.addKeyframe(8.0, AnimationValue::fromFloat(0.6f));
+
+        auto constantTrack = [&](const char* id, const char* name,
+                                 const AnimationValue& value) {
+            AnimationTrack& t = seq.ensureTrack(id, InterpolationMode::Constant);
+            t.displayName = name;
+            t.addKeyframe(0.0, value, InterpolationMode::Constant);
+            t.addKeyframe(8.0, value, InterpolationMode::Constant);
+        };
+        constantTrack("environment.season", "Season (Spring)",
+                      AnimationValue::fromFloat(0.0f));
+        constantTrack("environment.timeOfDay", "Time Of Day (Night)",
+                      AnimationValue::fromFloat(5.0f));
+        constantTrack("environment.weatherPreset", "Weather (Clear Night)",
+                      AnimationValue::fromFloat(0.0f));
+        constantTrack("environment.sunAzimuth", "Sun Azimuth",
+                      AnimationValue::fromFloat(300.0f));
+        constantTrack("environment.sunElevation", "Sun Elevation",
+                      AnimationValue::fromFloat(-35.0f));
+        constantTrack("environment.atmosphere.density", "Fog Density",
+                      AnimationValue::fromFloat(3.8e-5f));
+        constantTrack("environment.atmosphere.distanceDensity", "Distance Haze",
+                      AnimationValue::fromFloat(1.8e-6f));
+        constantTrack("environment.atmosphere.color", "Fog Color",
+                      AnimationValue::fromVec3(glm::vec3(0.26f, 0.34f, 0.48f)));
+        constantTrack("environment.sky.horizonColor", "Night Horizon Color",
+                      AnimationValue::fromVec3(glm::vec3(0.025f, 0.040f, 0.070f)));
+        constantTrack("environment.sky.zenithColor", "Night Zenith Color",
+                      AnimationValue::fromVec3(glm::vec3(0.002f, 0.010f, 0.045f)));
+        constantTrack("environment.sky.warmth", "Sky Warmth",
+                      AnimationValue::fromFloat(0.0f));
+        constantTrack("environment.clouds.coverage", "Cloud Low Coverage",
+                      AnimationValue::fromFloat(0.12f));
+        constantTrack("environment.clouds.midCoverage", "Cloud Mid Coverage",
+                      AnimationValue::fromFloat(0.08f));
+        constantTrack("environment.clouds.highCoverage", "Cloud High Coverage",
+                      AnimationValue::fromFloat(0.06f));
+        constantTrack("environment.clouds.exposure", "Cloud Exposure",
+                      AnimationValue::fromFloat(0.62f));
+        {
+            AnimationTrack& t = seq.ensureTrack("environment.clouds.timeScale",
+                                                InterpolationMode::Linear);
+            t.displayName = "Cloud Time Scale";
+            t.addKeyframe(0.0, AnimationValue::fromFloat(0.28f));
+            t.addKeyframe(8.0, AnimationValue::fromFloat(0.38f));
+            AnimationTrack& w = seq.ensureTrack("environment.wind.speed",
+                                                InterpolationMode::Linear);
+            w.displayName = "Wind Speed";
+            w.addKeyframe(0.0, AnimationValue::fromFloat(0.30f));
+            w.addKeyframe(4.0, AnimationValue::fromFloat(0.40f));
+            w.addKeyframe(8.0, AnimationValue::fromFloat(0.34f));
+        }
+        {
+            geojson::Value simWeather = jsonObject();
+            animationJsonSetMember(simWeather, "enabled", jsonBool(true));
+            animationJsonSetMember(simWeather, "preset", jsonNumber(0.0));
+            animationJsonSetMember(simWeather, "season", jsonNumber(0.0));
+            animationJsonSetMember(simWeather, "timeOfDay", jsonNumber(5.0));
+            animationJsonSetMember(simWeather, "snow", jsonNumber(0.0));
+            animationJsonSetMember(simWeather, "temperatureC", jsonNumber(14.0));
+            project.simulation.weather = simWeather;
+            geojson::Value simSnow = jsonObject();
+            animationJsonSetMember(simSnow, "enabled", jsonBool(false));
+            animationJsonSetMember(simSnow, "amount", jsonNumber(0.0));
+            project.simulation.snow = simSnow;
+        }
+        project.activeSequenceIndex = 0;
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        std::string projectPath;
+        if (!saveAnimationAutoTestProject(project,
+                                          "football_stadium_night_flyby.vkanim",
+                                          &projectPath, &saveErr)) {
+            std::cout << "[AnimationStudioTest] football stadium night save failed: "
+                      << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::cout << "[AnimationStudioTest] saved recipe project: "
+                  << projectPath << std::endl;
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] football_stadium_night startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
     if (mode == "wall_destruction") {
         AnimationProject& project = animationStudio_->project();
         project = AnimationProject{};
@@ -5780,7 +6094,7 @@ void MyApp::startPendingAnimationAutoTest() {
             "(120 frames at 30 FPS, 480 fixed 120 Hz steps).";
         project.sceneRecipe.sceneType = "referenced";
         project.sceneRecipe.sceneName = "Wall Destruction";
-        project.setSceneReference("assets/scenes/wall-destruction.vkscene",
+        project.setSceneReference(SettingsDocument::loadActive().documentPath(SettingsDocumentKind::Scene, "wall-destruction.vkscene"),
                                   "Wall Destruction");
         project.sceneRecipe.requiredFeatures = {"sdf", "raymarch", "dynamic-sdf"};
         project.setFrameRate(30.0);

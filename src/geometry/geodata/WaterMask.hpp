@@ -15,7 +15,7 @@
 // are not modelled; the extract keeps them for provenance, and the water
 // surface is a single union layer.
 //
-// Fast coverage/statistics view of the extract. The scene loaders stamp the
+// Fast coverage/statistics view of the extract. The scene components stamp the
 // retained rings/centrelines as individual water SDFs (src/world/scenes/InlandWaterStamp)
 // and use this mask only for the reported coverage and feature counts.
 class WaterMask {

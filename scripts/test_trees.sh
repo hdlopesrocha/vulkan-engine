@@ -5,7 +5,7 @@
 # generation layers (young/mature/old), every layer stamps ONE generated tree
 # and bakes its own impostor atlas, and the generations are mixed inside each
 # family's groves. The fixed cameras are derived from the deterministic patch
-# centroids printed by MainSceneLoader.
+# centroids printed by HeightmapIslandTerrain.
 #
 # Checks:
 #   * 3 families x 3 generations = 9 tree layers are baked and stamped,
@@ -50,7 +50,7 @@ if [ -f bin/pipeline_cache.bin ]; then
     cp -f bin/pipeline_cache.bin "${RUN_CWD}/pipeline_cache.bin"
 fi
 
-# Deterministic patch 0 centroids from MainSceneLoader's layout log.
+# Deterministic patch 0 centroids from HeightmapIslandTerrain's layout log.
 CAM_CORK="-1102,300,850,0,-15,0"
 CAM_EUCALYPTUS="-531,300,500,0,-15,0"
 CAM_PINE="-1760,300,2000,0,-15,0"

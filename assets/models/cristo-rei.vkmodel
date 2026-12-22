@@ -1,0 +1,2356 @@
+{
+  "format": "vulkan-model",
+  "version": 1,
+  "metadata": {
+    "name": "Cristo Rei",
+    "description": "Sanctuary of Christ the King (Cristo Rei), Almada: 25 m square four-arch pedestal, 82 m statue platform and 28 m Christ figure with a 28 m arm span; procedural SDF operations and canonical far-impostor solids.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-22T00:00:00Z"
+  },
+  "modelType": "cristo-rei",
+  "dimensions": {
+    "baseWidth": 25,
+    "topWidth": 20.5,
+    "archCrown": 75,
+    "terraceY": 79.3,
+    "statuePlatformY": 82,
+    "statueHeight": 28,
+    "totalHeight": 110,
+    "armSpan": 28
+  },
+  "bounds": {
+    "rootOffset": [
+      -256,
+      -256,
+      -256
+    ],
+    "rootLength": 512,
+    "simplifier": 0.05,
+    "defaultPainterScale": 0.25,
+    "defaultTile": 1.0
+  },
+  "materials": {
+    "mat_7_0": {
+      "base": 7,
+      "procedural": false,
+      "hsv": [
+        0.08,
+        0.24,
+        0.48
+      ]
+    },
+    "mat_14_1": {
+      "base": 14,
+      "procedural": false,
+      "hsv": [
+        0.02,
+        0.05,
+        0.78
+      ]
+    },
+    "mat_12_2": {
+      "base": 12,
+      "procedural": false,
+      "hsv": [
+        0.08,
+        0.08,
+        0.74
+      ]
+    },
+    "mat_12_3": {
+      "base": 12,
+      "procedural": false,
+      "hsv": [
+        0.07,
+        0.08,
+        0.6
+      ]
+    },
+    "mat_12_4": {
+      "base": 12,
+      "procedural": false,
+      "hsv": [
+        0.09,
+        0.45,
+        0.68
+      ]
+    },
+    "mat_5_5": {
+      "base": 5,
+      "procedural": false,
+      "hsv": [
+        0.06,
+        0.55,
+        0.35
+      ]
+    },
+    "mat_14_6": {
+      "base": 14,
+      "procedural": false,
+      "hsv": [
+        0.08,
+        0.05,
+        0.86
+      ]
+    },
+    "mat_14_7": {
+      "base": 14,
+      "procedural": false,
+      "hsv": [
+        0.58,
+        0.55,
+        0.62
+      ]
+    },
+    "mat_12_8": {
+      "base": 12,
+      "procedural": false,
+      "hsv": [
+        0.07,
+        0.12,
+        0.52
+      ]
+    }
+  },
+  "operations": [
+    {
+      "op": "add",
+      "shape": {
+        "type": "cylinder",
+        "bias": 3,
+        "center": [
+          0,
+          -12,
+          0
+        ],
+        "scale": [
+          156,
+          12,
+          156
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_7_0",
+      "tile": 6
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "cylinder",
+        "bias": 3,
+        "center": [
+          0,
+          -21,
+          0
+        ],
+        "scale": [
+          200,
+          5,
+          200
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_7_0",
+      "tile": 6
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "cylinder",
+        "bias": 2,
+        "center": [
+          0,
+          -0.8,
+          0
+        ],
+        "scale": [
+          116,
+          0.8,
+          116
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_1",
+      "tile": 4,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "cylinder",
+        "bias": 2,
+        "center": [
+          0,
+          -1.5,
+          0
+        ],
+        "scale": [
+          102,
+          0.8,
+          102
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_1",
+      "tile": 4,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "cylinder",
+        "bias": 2,
+        "center": [
+          0,
+          -2.2,
+          0
+        ],
+        "scale": [
+          88,
+          0.8,
+          88
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_1",
+      "tile": 4,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "cylinder",
+        "bias": 2,
+        "center": [
+          0,
+          -0.35,
+          0
+        ],
+        "scale": [
+          116,
+          0.35,
+          116
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_1",
+      "tile": 3,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "convexHull",
+        "bias": 1.1,
+        "points": [
+          [
+            -12.5,
+            0,
+            -12.5
+          ],
+          [
+            -4.5,
+            0,
+            -12.5
+          ],
+          [
+            -4.5,
+            0,
+            -4.5
+          ],
+          [
+            -12.5,
+            0,
+            -4.5
+          ],
+          [
+            -11.75,
+            75,
+            -11.75
+          ],
+          [
+            -5.25,
+            75,
+            -11.75
+          ],
+          [
+            -5.25,
+            75,
+            -5.25
+          ],
+          [
+            -11.75,
+            75,
+            -5.25
+          ]
+        ]
+      },
+      "material": "mat_12_2",
+      "tile": 1.2,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "convexHull",
+        "bias": 1.1,
+        "points": [
+          [
+            -12.5,
+            0,
+            4.5
+          ],
+          [
+            -4.5,
+            0,
+            4.5
+          ],
+          [
+            -4.5,
+            0,
+            12.5
+          ],
+          [
+            -12.5,
+            0,
+            12.5
+          ],
+          [
+            -11.75,
+            75,
+            5.25
+          ],
+          [
+            -5.25,
+            75,
+            5.25
+          ],
+          [
+            -5.25,
+            75,
+            11.75
+          ],
+          [
+            -11.75,
+            75,
+            11.75
+          ]
+        ]
+      },
+      "material": "mat_12_2",
+      "tile": 1.2,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "convexHull",
+        "bias": 1.1,
+        "points": [
+          [
+            4.5,
+            0,
+            -12.5
+          ],
+          [
+            12.5,
+            0,
+            -12.5
+          ],
+          [
+            12.5,
+            0,
+            -4.5
+          ],
+          [
+            4.5,
+            0,
+            -4.5
+          ],
+          [
+            5.25,
+            75,
+            -11.75
+          ],
+          [
+            11.75,
+            75,
+            -11.75
+          ],
+          [
+            11.75,
+            75,
+            -5.25
+          ],
+          [
+            5.25,
+            75,
+            -5.25
+          ]
+        ]
+      },
+      "material": "mat_12_2",
+      "tile": 1.2,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "convexHull",
+        "bias": 1.1,
+        "points": [
+          [
+            4.5,
+            0,
+            4.5
+          ],
+          [
+            12.5,
+            0,
+            4.5
+          ],
+          [
+            12.5,
+            0,
+            12.5
+          ],
+          [
+            4.5,
+            0,
+            12.5
+          ],
+          [
+            5.25,
+            75,
+            5.25
+          ],
+          [
+            11.75,
+            75,
+            5.25
+          ],
+          [
+            11.75,
+            75,
+            11.75
+          ],
+          [
+            5.25,
+            75,
+            11.75
+          ]
+        ]
+      },
+      "material": "mat_12_2",
+      "tile": 1.2,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1,
+        "center": [
+          0,
+          72.75,
+          0
+        ],
+        "half": [
+          10.25,
+          2.25,
+          10.25
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_2",
+      "tile": 1.2,
+      "painterScale": 0.35
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "cylinder",
+        "bias": 0.8,
+        "center": [
+          0,
+          70.5,
+          0
+        ],
+        "scale": [
+          9,
+          16,
+          9
+        ],
+        "rotationDeg": [
+          0,
+          89.980217,
+          0
+        ]
+      },
+      "material": "mat_12_3",
+      "tile": 0.8,
+      "painterScale": 0.5
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "cylinder",
+        "bias": 0.8,
+        "center": [
+          0,
+          70.5,
+          0
+        ],
+        "scale": [
+          9,
+          16,
+          9
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          90
+        ]
+      },
+      "material": "mat_12_3",
+      "tile": 0.8,
+      "painterScale": 0.5
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          0,
+          77.150002,
+          0
+        ],
+        "half": [
+          10.25,
+          2.15,
+          10.25
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_2",
+      "tile": 1.2,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1,
+        "center": [
+          0,
+          8.2,
+          0
+        ],
+        "half": [
+          9,
+          8.2,
+          9
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_4",
+      "tile": 1.5,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          0,
+          4.2,
+          -9.1
+        ],
+        "half": [
+          3.2,
+          4.2,
+          1.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_5_5",
+      "tile": 1,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.6,
+        "center": [
+          0,
+          5.2,
+          -9.2
+        ],
+        "half": [
+          4.4,
+          5.2,
+          1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_6",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          0,
+          4.2,
+          9.1
+        ],
+        "half": [
+          3.2,
+          4.2,
+          1.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_5_5",
+      "tile": 1,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.6,
+        "center": [
+          0,
+          5.2,
+          9.2
+        ],
+        "half": [
+          4.4,
+          5.2,
+          1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_6",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.7,
+        "center": [
+          0,
+          79.650002,
+          0
+        ],
+        "half": [
+          10.25,
+          0.35,
+          10.25
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_2",
+      "tile": 1,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.4,
+        "center": [
+          0,
+          80.400002,
+          -10.05
+        ],
+        "half": [
+          10.25,
+          0.6,
+          0.18
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.4,
+        "center": [
+          -10.05,
+          80.400002,
+          0
+        ],
+        "half": [
+          0.18,
+          0.6,
+          10.25
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.4,
+        "center": [
+          0,
+          80.400002,
+          -10.05
+        ],
+        "half": [
+          10.25,
+          0.6,
+          0.18
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.4,
+        "center": [
+          -10.05,
+          80.400002,
+          0
+        ],
+        "half": [
+          0.18,
+          0.6,
+          10.25
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.4,
+        "center": [
+          0,
+          80.400002,
+          10.05
+        ],
+        "half": [
+          10.25,
+          0.6,
+          0.18
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.4,
+        "center": [
+          10.05,
+          80.400002,
+          0
+        ],
+        "half": [
+          0.18,
+          0.6,
+          10.25
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.4,
+        "center": [
+          0,
+          80.400002,
+          10.05
+        ],
+        "half": [
+          10.25,
+          0.6,
+          0.18
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.4,
+        "center": [
+          10.05,
+          80.400002,
+          0
+        ],
+        "half": [
+          0.18,
+          0.6,
+          10.25
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          0,
+          80.650002,
+          0
+        ],
+        "half": [
+          4,
+          1.35,
+          4
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.9,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.5,
+        "center": [
+          -5.2,
+          79.900002,
+          0
+        ],
+        "half": [
+          1.2,
+          0.6,
+          1.4
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.5,
+        "center": [
+          5.2,
+          79.900002,
+          0
+        ],
+        "half": [
+          1.2,
+          0.6,
+          1.4
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.8,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "cylinder",
+        "bias": 0.5,
+        "center": [
+          0,
+          82.5,
+          0
+        ],
+        "scale": [
+          5.6,
+          0.5,
+          5.6
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_14_7",
+      "tile": 0.9,
+      "painterScale": 0.35
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "robe",
+        "bias": 0.8,
+        "center": [
+          0,
+          92,
+          0
+        ],
+        "scale": [
+          4.3,
+          18,
+          3.4
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ],
+        "bottomRadius": 0.98,
+        "waistRadius": 0.72,
+        "topRadius": 0.8,
+        "waistHeight": 0.58,
+        "foldAmount": 0.085,
+        "foldCount": 14,
+        "foldTwist": 0.55
+      },
+      "material": "mat_12_8",
+      "tile": 1,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 1,
+        "center": [
+          0,
+          101.199997,
+          0
+        ],
+        "radii": [
+          4.2,
+          2.6,
+          2.9
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 1,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 1,
+        "center": [
+          0,
+          102.800003,
+          0
+        ],
+        "radii": [
+          5,
+          1.7,
+          2.8
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 1,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.9,
+        "a": [
+          0,
+          102.599998,
+          0
+        ],
+        "b": [
+          0,
+          104.199997,
+          0
+        ],
+        "radius": 1.6
+      },
+      "material": "mat_12_8",
+      "tile": 0.9,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 0.8,
+        "center": [
+          0,
+          106.199997,
+          -0.15
+        ],
+        "radii": [
+          1.95,
+          2.6,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 0.8,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 0.8,
+        "center": [
+          0,
+          106.699997,
+          0.65
+        ],
+        "radii": [
+          2.2,
+          2.45,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 0.8,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 0.7,
+        "center": [
+          0,
+          105.099998,
+          -1.35
+        ],
+        "radii": [
+          1.25,
+          1.55,
+          1.05
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 0.7,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.6,
+        "a": [
+          0,
+          106.5,
+          -2.05
+        ],
+        "b": [
+          0,
+          105.800003,
+          -2.45
+        ],
+        "radius": 0.29
+      },
+      "material": "mat_12_8",
+      "tile": 0.6,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 0.7,
+        "center": [
+          -1.55,
+          105.599998,
+          -0.6
+        ],
+        "radii": [
+          0.55,
+          1.1,
+          0.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 0.7,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 0.5,
+        "center": [
+          -0.72,
+          106.900002,
+          -1.95
+        ],
+        "radii": [
+          0.3,
+          0.2,
+          0.16
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 0.5,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 0.7,
+        "center": [
+          1.55,
+          105.599998,
+          -0.6
+        ],
+        "radii": [
+          0.55,
+          1.1,
+          0.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 0.7,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 0.5,
+        "center": [
+          0.72,
+          106.900002,
+          -1.95
+        ],
+        "radii": [
+          0.3,
+          0.2,
+          0.16
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 0.5,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 1,
+        "a": [
+          -4.2,
+          102.800003,
+          0
+        ],
+        "b": [
+          -8.5,
+          103,
+          -0.15
+        ],
+        "r1": 2.15,
+        "r2": 1.55
+      },
+      "material": "mat_12_8",
+      "tile": 1,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.9,
+        "a": [
+          -8.5,
+          103,
+          -0.15
+        ],
+        "b": [
+          -12.8,
+          103.199997,
+          -0.35
+        ],
+        "r1": 1.25,
+        "r2": 0.85
+      },
+      "material": "mat_12_8",
+      "tile": 0.9,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.9,
+        "a": [
+          -5.275,
+          102.850006,
+          -0.0375
+        ],
+        "b": [
+          -5.275,
+          98.650009,
+          0.3125
+        ],
+        "radius": 0.65
+      },
+      "material": "mat_12_8",
+      "tile": 0.9,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.9,
+        "a": [
+          -6.78,
+          102.919998,
+          -0.09
+        ],
+        "b": [
+          -6.78,
+          97.720001,
+          0.26
+        ],
+        "radius": 0.65
+      },
+      "material": "mat_12_8",
+      "tile": 0.9,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 0.8,
+        "center": [
+          -13.45,
+          103.199997,
+          -0.35
+        ],
+        "radii": [
+          1.05,
+          0.55,
+          1.35
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 0.8,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          -13.85,
+          103.25,
+          -1.05
+        ],
+        "b": [
+          -14.860001,
+          103.099998,
+          -1.27
+        ],
+        "r1": 0.17,
+        "r2": 0.12
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          -13.85,
+          103.25,
+          -0.7
+        ],
+        "b": [
+          -14.93,
+          103.099998,
+          -0.81
+        ],
+        "r1": 0.17,
+        "r2": 0.12
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          -13.85,
+          103.25,
+          -0.35
+        ],
+        "b": [
+          -15,
+          103.099998,
+          -0.35
+        ],
+        "r1": 0.17,
+        "r2": 0.12
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          -13.85,
+          103.25,
+          0
+        ],
+        "b": [
+          -14.93,
+          103.099998,
+          0.11
+        ],
+        "r1": 0.17,
+        "r2": 0.12
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          -13.85,
+          103.25,
+          0.35
+        ],
+        "b": [
+          -14.860001,
+          103.099998,
+          0.57
+        ],
+        "r1": 0.17,
+        "r2": 0.12
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          -13.35,
+          103,
+          -1.35
+        ],
+        "b": [
+          -13.900001,
+          102.550003,
+          -1.9
+        ],
+        "r1": 0.22,
+        "r2": 0.14
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 1,
+        "a": [
+          4.2,
+          102.800003,
+          0
+        ],
+        "b": [
+          8.5,
+          103,
+          -0.15
+        ],
+        "r1": 2.15,
+        "r2": 1.55
+      },
+      "material": "mat_12_8",
+      "tile": 1,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.9,
+        "a": [
+          8.5,
+          103,
+          -0.15
+        ],
+        "b": [
+          12.8,
+          103.199997,
+          -0.35
+        ],
+        "r1": 1.25,
+        "r2": 0.85
+      },
+      "material": "mat_12_8",
+      "tile": 0.9,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.9,
+        "a": [
+          5.275,
+          102.850006,
+          -0.0375
+        ],
+        "b": [
+          5.275,
+          98.650009,
+          0.3125
+        ],
+        "radius": 0.65
+      },
+      "material": "mat_12_8",
+      "tile": 0.9,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.9,
+        "a": [
+          6.78,
+          102.919998,
+          -0.09
+        ],
+        "b": [
+          6.78,
+          97.720001,
+          0.26
+        ],
+        "radius": 0.65
+      },
+      "material": "mat_12_8",
+      "tile": 0.9,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 0.8,
+        "center": [
+          13.45,
+          103.199997,
+          -0.35
+        ],
+        "radii": [
+          1.05,
+          0.55,
+          1.35
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 0.8,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          13.85,
+          103.25,
+          -1.05
+        ],
+        "b": [
+          14.860001,
+          103.099998,
+          -1.27
+        ],
+        "r1": 0.17,
+        "r2": 0.12
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          13.85,
+          103.25,
+          -0.7
+        ],
+        "b": [
+          14.93,
+          103.099998,
+          -0.81
+        ],
+        "r1": 0.17,
+        "r2": 0.12
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          13.85,
+          103.25,
+          -0.35
+        ],
+        "b": [
+          15,
+          103.099998,
+          -0.35
+        ],
+        "r1": 0.17,
+        "r2": 0.12
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          13.85,
+          103.25,
+          0
+        ],
+        "b": [
+          14.93,
+          103.099998,
+          0.11
+        ],
+        "r1": 0.17,
+        "r2": 0.12
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          13.85,
+          103.25,
+          0.35
+        ],
+        "b": [
+          14.860001,
+          103.099998,
+          0.57
+        ],
+        "r1": 0.17,
+        "r2": 0.12
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "taperedCapsule",
+        "bias": 0.55,
+        "a": [
+          13.35,
+          103,
+          -1.35
+        ],
+        "b": [
+          13.900001,
+          102.550003,
+          -1.9
+        ],
+        "r1": 0.22,
+        "r2": 0.14
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "ellipsoid",
+        "bias": 0.7,
+        "center": [
+          0,
+          99.5,
+          -2.15
+        ],
+        "radii": [
+          0.95,
+          0.95,
+          0.55
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_12_8",
+      "tile": 0.7,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.55,
+        "a": [
+          0.75,
+          99.5,
+          -2.57
+        ],
+        "b": [
+          1.55,
+          99.5,
+          -2.57
+        ],
+        "radius": 0.075
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.55,
+        "a": [
+          0.53033,
+          100.030327,
+          -2.57
+        ],
+        "b": [
+          1.096015,
+          100.596016,
+          -2.57
+        ],
+        "radius": 0.075
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.55,
+        "a": [
+          0,
+          100.25,
+          -2.57
+        ],
+        "b": [
+          0,
+          101.050003,
+          -2.57
+        ],
+        "radius": 0.075
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.55,
+        "a": [
+          -0.53033,
+          100.030327,
+          -2.57
+        ],
+        "b": [
+          -1.096015,
+          100.596016,
+          -2.57
+        ],
+        "radius": 0.075
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.55,
+        "a": [
+          -0.75,
+          99.5,
+          -2.57
+        ],
+        "b": [
+          -1.55,
+          99.5,
+          -2.57
+        ],
+        "radius": 0.075
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.55,
+        "a": [
+          -0.53033,
+          98.969673,
+          -2.57
+        ],
+        "b": [
+          -1.096015,
+          98.403984,
+          -2.57
+        ],
+        "radius": 0.075
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.55,
+        "a": [
+          0,
+          98.75,
+          -2.57
+        ],
+        "b": [
+          0,
+          97.949997,
+          -2.57
+        ],
+        "radius": 0.075
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.55,
+        "a": [
+          0.53033,
+          98.969673,
+          -2.57
+        ],
+        "b": [
+          1.096016,
+          98.403984,
+          -2.57
+        ],
+        "radius": 0.075
+      },
+      "material": "mat_12_8",
+      "tile": 0.55,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.55,
+        "a": [
+          0,
+          109,
+          0
+        ],
+        "b": [
+          0,
+          110,
+          0
+        ],
+        "radius": 0.05
+      },
+      "material": "mat_5_5",
+      "tile": 0.55,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.55,
+        "a": [
+          -14,
+          103.199997,
+          -0.4
+        ],
+        "b": [
+          -14.2,
+          104.599998,
+          -0.4
+        ],
+        "radius": 0.04
+      },
+      "material": "mat_5_5",
+      "tile": 0.55,
+      "painterScale": 0.9
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "capsule",
+        "bias": 0.55,
+        "a": [
+          14,
+          103.199997,
+          -0.4
+        ],
+        "b": [
+          14.2,
+          104.599998,
+          -0.4
+        ],
+        "radius": 0.04
+      },
+      "material": "mat_5_5",
+      "tile": 0.55,
+      "painterScale": 0.9
+    }
+  ],
+  "impostor": {
+    "seed": 1592594996,
+    "height": 110,
+    "fallbackTint": [
+      0.68,
+      0.66,
+      0.61
+    ],
+    "handoffDistance": 1400,
+    "solids": [
+      {
+        "type": "box",
+        "center": [
+          -8.5,
+          37.5,
+          -8.5
+        ],
+        "half": [
+          4,
+          37.5,
+          4
+        ],
+        "color": [
+          0.68,
+          0.66,
+          0.61
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -8.5,
+          37.5,
+          8.5
+        ],
+        "half": [
+          4,
+          37.5,
+          4
+        ],
+        "color": [
+          0.68,
+          0.66,
+          0.61
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          8.5,
+          37.5,
+          -8.5
+        ],
+        "half": [
+          4,
+          37.5,
+          4
+        ],
+        "color": [
+          0.68,
+          0.66,
+          0.61
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          8.5,
+          37.5,
+          8.5
+        ],
+        "half": [
+          4,
+          37.5,
+          4
+        ],
+        "color": [
+          0.68,
+          0.66,
+          0.61
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          0,
+          77.150002,
+          0
+        ],
+        "half": [
+          10.25,
+          2.15,
+          10.25
+        ],
+        "color": [
+          0.68,
+          0.66,
+          0.61
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          0,
+          80.650002,
+          0
+        ],
+        "half": [
+          4,
+          1.35,
+          4
+        ],
+        "color": [
+          0.68,
+          0.66,
+          0.61
+        ]
+      },
+      {
+        "type": "ellipsoid",
+        "center": [
+          0,
+          86.5,
+          0
+        ],
+        "radii": [
+          4.25,
+          4.5,
+          3.35
+        ],
+        "color": [
+          0.47,
+          0.45,
+          0.41
+        ]
+      },
+      {
+        "type": "ellipsoid",
+        "center": [
+          0,
+          92.5,
+          0
+        ],
+        "radii": [
+          3.35,
+          5,
+          2.85
+        ],
+        "color": [
+          0.47,
+          0.45,
+          0.41
+        ]
+      },
+      {
+        "type": "ellipsoid",
+        "center": [
+          0,
+          100.800003,
+          0
+        ],
+        "radii": [
+          4.6,
+          3.1,
+          2.85
+        ],
+        "color": [
+          0.47,
+          0.45,
+          0.41
+        ]
+      },
+      {
+        "type": "ellipsoid",
+        "center": [
+          0,
+          104.400002,
+          -0.15
+        ],
+        "radii": [
+          2,
+          2.6,
+          2.15
+        ],
+        "color": [
+          0.47,
+          0.45,
+          0.41
+        ]
+      },
+      {
+        "type": "capsule",
+        "a": [
+          -4.2,
+          101,
+          0
+        ],
+        "b": [
+          -8.5,
+          101.199997,
+          -0.15
+        ],
+        "r1": 1.9,
+        "r2": 1.5,
+        "color": [
+          0.47,
+          0.45,
+          0.41
+        ]
+      },
+      {
+        "type": "capsule",
+        "a": [
+          -8.5,
+          101.199997,
+          -0.15
+        ],
+        "b": [
+          -13.9,
+          101.400002,
+          -0.35
+        ],
+        "r1": 1.1,
+        "r2": 0.55,
+        "color": [
+          0.47,
+          0.45,
+          0.41
+        ]
+      },
+      {
+        "type": "capsule",
+        "a": [
+          4.2,
+          101,
+          0
+        ],
+        "b": [
+          8.5,
+          101.199997,
+          -0.15
+        ],
+        "r1": 1.9,
+        "r2": 1.5,
+        "color": [
+          0.47,
+          0.45,
+          0.41
+        ]
+      },
+      {
+        "type": "capsule",
+        "a": [
+          8.5,
+          101.199997,
+          -0.15
+        ],
+        "b": [
+          13.9,
+          101.400002,
+          -0.35
+        ],
+        "r1": 1.1,
+        "r2": 0.55,
+        "color": [
+          0.47,
+          0.45,
+          0.41
+        ]
+      },
+      {
+        "type": "capsule",
+        "a": [
+          0,
+          107,
+          0
+        ],
+        "b": [
+          0,
+          110,
+          0
+        ],
+        "r1": 0.05,
+        "r2": 0.03,
+        "color": [
+          0.47,
+          0.45,
+          0.41
+        ]
+      }
+    ]
+  }
+}

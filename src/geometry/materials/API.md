@@ -584,3 +584,5 @@ transactionally and uses `generation`/dirty state to refresh descriptors.
   [../math/API.md](../math/API.md), [../services/API.md](../services/API.md),
   [../vulkan/resources/API.md](../vulkan/resources/API.md),
   [../vulkan/ssbo/API.md](../vulkan/ssbo/API.md).
+
+- `SurfaceEffectLabSetup` (`SurfaceEffectLabSetup.hpp`): `kBase = kSurfaceEffectLabMaterialBase`, `kColumns = 5`, `kRows = 6`, `kExtraSlots = 2`, `kSourceByColumn[5]`, `slotFor(column,row)`, `materialIndexForSlot(slot)`, `static configureLabMaterials(std::vector<MaterialProperties>&, std::vector<BrushImage>&)`, `static configureStacks(SurfaceEffectStore&)`.

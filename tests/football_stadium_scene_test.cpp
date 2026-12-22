@@ -73,7 +73,7 @@ LoadResult runLoad(const SceneDocument& document, bool checkImpostor) {
     auto doc = std::make_shared<SceneDocument>(document);
     SceneProgramScene loader;
     loader.setSceneDocument(doc);
-    const std::vector<SceneLoaderCallback::SceneLayerInfo> layerInfo = {
+    const std::vector<SceneContentBuilder::SceneLayerInfo> layerInfo = {
         {0, "Opaque"}, {1, "Transparent"}, {2, "Water"}, {25, "Seats"}};
     loader.setSceneLayers(layerInfo);
 

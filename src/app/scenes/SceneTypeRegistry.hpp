@@ -19,7 +19,7 @@ public:
 
     // Loads the built-in `.vkscene` library (`assets/scenes/*.vkscene`),
     // derives each SceneType record from its document and maps its sceneType
-    // through SceneLoaderFactory. Performs filesystem/document I/O and throws
+    // through the generic document builder. Performs filesystem/document I/O and throws
     // std::runtime_error when the library is missing or invalid.
     static SceneTypeRegistry builtins();
 

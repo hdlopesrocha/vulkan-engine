@@ -190,3 +190,5 @@ scenes documentation).
   [`../scripts/test_material_mix.sh`](../scripts/README.md)
 - Design note: [`../docs/specs/material_mixing.md`](../docs/specs/material_mixing.md)
 - Organisation rules: [`../docs/specs/coding-rules.md`](../docs/specs/coding-rules.md)
+
+| `SurfaceEffectLabSetup.hpp/.cpp` | Dedicated Surface Effects Lab material-slot and stack preset setup (`configureLabMaterials`, `configureStacks`) shared with the app; lab geometry is authored in `assets/scenes/surface-effects-lab.vkscene`. |

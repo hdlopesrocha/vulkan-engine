@@ -25,7 +25,7 @@ class TreeHandler;
 // transform in `transforms` reuses it; the renderer composes a card with its
 // tree's Transformation on the GPU. The vector is built once per model from
 // the loader's FoliageSettings snapshot and never per instance. It may be
-// empty for a transform-only asset (TestSceneLoader); MyApp then builds a
+// empty for a transform-only asset (Test scene document); MyApp then builds a
 // template once on the render thread. `settingsHash` covers the template
 // settings.
 struct LayerFoliage {
@@ -39,7 +39,7 @@ struct LayerFoliage {
     std::shared_ptr<const std::vector<foliage::FoliageInstance>> cards;
     // foliage::hashSettings() of the loader's builder snapshot. MyApp reuses
     // `instances` only when this matches the current settings and the asset is
-    // otherwise current; 0 marks a transform-only asset (TestSceneLoader).
+    // otherwise current; 0 marks a transform-only transform asset.
     uint64_t settingsHash = 0;
     uint64_t revision = 0;
 };

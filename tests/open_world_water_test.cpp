@@ -12,7 +12,7 @@
 
 #include <glm/glm.hpp>
 
-#include "src/world/scenes/OpenWorldLoader.hpp"
+#include "src/world/scenes/components/OpenWorldTerrain.hpp"
 #include "src/world/scenes/OpenWorldTerrainConfig.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/geometry/octree/OctreeNode.hpp"
@@ -53,17 +53,17 @@ void countNodes(const Octree& tree, OctreeNode* node, NodeCounts& out) {
 } // namespace
 
 int main() {
-    const float tileSize = OpenWorldLoader::kTileSize;
+    const float tileSize = OpenWorldTerrain::kTileSize;
     const glm::vec3 rootMin(-256.0f, OpenWorldTerrainConfig::kMinY, -256.0f);
     const float rootSize = 512.0f;
     const BoundingBox mapBox(
         glm::vec3(-256.0f, OpenWorldTerrainConfig::kMinY, -256.0f),
         glm::vec3(256.0f, OpenWorldTerrainConfig::kMaxY, 256.0f));
-    const glm::vec3 rootMinConfig(-OpenWorldLoader::kHalfExtent,
-                                  OpenWorldLoader::kMinY,
-                                  -OpenWorldLoader::kHalfExtent);
+    const glm::vec3 rootMinConfig(-OpenWorldTerrain::kHalfExtent,
+                                  OpenWorldTerrain::kMinY,
+                                  -OpenWorldTerrain::kHalfExtent);
     const BoundingCube mapRootCube(rootMinConfig,
-                                   OpenWorldLoader::kMapRootSize);
+                                   OpenWorldTerrain::kMapRootSize);
 
     // Box clip containment must follow the box, not its diagonal bounding
     // sphere: otherwise Octree::expand grows the aligned 8,192 m Open World
@@ -103,7 +103,7 @@ int main() {
         Octree::OctreeNodeDataHandler update = [](const OctreeNodeData&) {};
         Octree::OctreeNodeDataHandler remove = [](const OctreeNodeData&) {};
 
-        OpenWorldLoader::stampWater(transparent, mapBox, waterLevel, tileSize,
+        OpenWorldTerrain::stampWater(transparent, mapBox, waterLevel, tileSize,
                                     update, remove);
 
         check(std::fabs(transparent.getMin().x - rootMin.x) < 1.0e-5f &&

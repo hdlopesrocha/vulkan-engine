@@ -11,4 +11,4 @@ See each submodule's `API.md` and the owning headers:
 | `plants/PlantGenerator.hpp` | Desert plant model generation. |
 | `layers/Layer.hpp` | Scene layer identity, renderer kind, gates and octree ownership. |
 | `terrain/` (`OpenWorldSurface.hpp`, `FibonacciTerrainSurface.hpp`, `FibonacciCurveNetwork.hpp`, `FibonacciTerrainParameters.hpp`, `TerrainColumnGrid.hpp`, `OpenWorldTerrainAlgorithm.hpp`) | Open World Classic fBM and Fibonacci Curves height/SDF surfaces, parameters, spatial curve network and shared conservative column grid; see [`terrain/API.md`](terrain/API.md). |
-| `scenes/Scene.hpp` | Abstract scene document, layers, environment and loaders. |
+| `scenes/Scene.hpp` | Abstract scene document, layers, environment and generic builder contract. |

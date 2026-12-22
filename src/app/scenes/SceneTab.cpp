@@ -1,6 +1,6 @@
 #include "src/app/scenes/SceneTab.hpp"
 
-#include "src/world/scenes/SceneLoaderCallback.hpp"
+#include "src/world/scenes/SceneContentBuilder.hpp"
 
 namespace scene {
 
@@ -18,8 +18,8 @@ SceneTab::SceneTab(std::string typeId, std::string name,
 
 SceneTab::~SceneTab() = default;
 
-void SceneTab::setLoader(std::unique_ptr<SceneLoaderCallback> loader) {
-    loader_ = std::move(loader);
+void SceneTab::setBuilder(std::unique_ptr<SceneContentBuilder> loader) {
+    builder_ = std::move(loader);
 }
 
 } // namespace scene

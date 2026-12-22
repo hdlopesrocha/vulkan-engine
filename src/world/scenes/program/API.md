@@ -38,7 +38,7 @@ See [README.md](README.md) for the full schema and host-applied policy keys.
 ## `SceneProgramScene`
 
 ```cpp
-class SceneProgramScene : public SceneLoaderCallback {
+class SceneProgramScene : public SceneContentBuilder {
 public:
     SceneProgramScene();
     explicit SceneProgramScene(SceneProgram program);
@@ -48,7 +48,7 @@ public:
     bool setProgramJson(const std::string& json, std::string* error = nullptr);
     const SceneProgram& program() const;
 
-    void setSceneLayers(const std::vector<SceneLoaderCallback::SceneLayerInfo>& layers) override;
+    void setSceneLayers(const std::vector<SceneContentBuilder::SceneLayerInfo>& layers) override;
     void loadScene(std::vector<Octree*>& octrees,
                    std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
                    std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override;
@@ -66,7 +66,7 @@ public:
 
 If `setProgram`/`setProgramJson` was not called, `loadScene` reads
 `sceneConfiguration.program` from `sceneDocument()` via
-`SceneDocument::configObject("program")`. `SceneLoaderFactory::create()`
+`SceneDocument::configObject("program")`. `SceneDocumentScene`
 returns a `SceneProgramScene` before per-scene loader dispatch whenever the
 `LoadOptions::document` has a `program` object (so `football-stadium` needs no
 dedicated loader). `layerImpostors()` is populated after a successful

@@ -192,6 +192,26 @@
         "index": 7
       },
       "tileSize": 8
+    },
+    {
+      "id": "water-continuation-slab",
+      "layer": 1,
+      "shape": "box",
+      "min": [
+        -400,
+        -200,
+        -150
+      ],
+      "max": [
+        400,
+        0,
+        -100
+      ],
+      "brush": {
+        "kind": "normal"
+      },
+      "tileSize": 8,
+      "optionalWater": true
     }
   ],
   "assets": [],

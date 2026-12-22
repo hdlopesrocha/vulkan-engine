@@ -20,7 +20,7 @@
 // hidden scene layer and one baked impostor atlas, so all nine tree assets can
 // be toggled and baked independently while sharing the same placement code.
 //
-// The catalogue is deliberately Vulkan-free: MainSceneLoader uses it to stamp
+// The catalogue is deliberately Vulkan-free: HeightmapIslandTerrain uses it to stamp
 // geometry, LocalScene uses the layer names, and the headless tree tests use
 // the placement profiles and world heights. The family type and its names live
 // in TreeBiomeFamily.hpp; the profile type lives in

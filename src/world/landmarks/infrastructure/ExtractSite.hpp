@@ -10,8 +10,7 @@
 //
 //     world = (easting - centerEasting, y, centerNorthing - northing)
 //
-// which is exactly what src/world/scenes/LisbonGeoreference.hpp and
-// src/world/scenes/MadeiraGeoreference.hpp expose as `utmToWorld`.
+// which matches the UTM conversion in the satellite-DEM document component.
 struct ExtractSite {
     // Log label and the prefix of the tuning environment variables, e.g.
     // "LISBON" enables VULKAN_LISBON_ROADS / VULKAN_LISBON_ROAD_TILE.

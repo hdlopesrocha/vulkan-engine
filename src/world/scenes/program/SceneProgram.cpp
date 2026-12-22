@@ -762,8 +762,8 @@ bool validateStep(const geojson::Value& stepNode, const std::string& context,
                 return false;
             }
         }
-        if (const geojson::Value* stepNode = member(step, "step")) {
-            if (!validateNumericNode(*stepNode, ctx + ".step",
+        if (const geojson::Value* stepSizeNode = member(step, "step")) {
+            if (!validateNumericNode(*stepSizeNode, ctx + ".step",
                                      data.expressionLimits, error)) {
                 return false;
             }
@@ -895,6 +895,17 @@ bool validateStep(const geojson::Value& stepNode, const std::string& context,
                                           data.expressionLimits, error))
                 return false;
         }
+        if (const geojson::Value* operation = member(step, "operation")) {
+            if (!validateStringOrExprNode(*operation, ctx + ".operation",
+                                          data.expressionLimits, error))
+                return false;
+            if (operation->type == geojson::Value::Type::String &&
+                operation->string != "add" && operation->string != "delete" &&
+                operation->string != "subtract" && operation->string != "remove") {
+                error = ctx + ".operation must be 'add' or 'delete'";
+                return false;
+            }
+        }
     } else if (op == "repeat" || op == "emitInstances") {
         if (op == "repeat") {
             const geojson::Value* shape = member(step, "shape");
@@ -905,6 +916,17 @@ bool validateStep(const geojson::Value& stepNode, const std::string& context,
             }
             if (!validateShapeNode(*shape, data, ctx + ".shape", error))
                 return false;
+            if (const geojson::Value* operation = member(step, "operation")) {
+                if (!validateStringOrExprNode(*operation, ctx + ".operation",
+                                              data.expressionLimits, error))
+                    return false;
+                if (operation->type == geojson::Value::Type::String &&
+                    operation->string != "add" && operation->string != "delete" &&
+                    operation->string != "subtract" && operation->string != "remove") {
+                    error = ctx + ".operation must be 'add' or 'delete'";
+                    return false;
+                }
+            }
         }
         if (const geojson::Value* layer = member(step, "layer")) {
             if (!validateStringOrExprNode(*layer, ctx + ".layer",

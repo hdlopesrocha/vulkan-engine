@@ -1,11 +1,11 @@
 #include "src/app/scenes/SceneManager.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 
 #include "src/world/trees/TreeParameters.hpp"
 #include "src/world/scenes/LoadContext.hpp"
 #include "src/world/scenes/LoadOptions.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
 #include "src/world/scenes/SceneLightPresets.hpp"
-#include "src/world/scenes/SceneLoaderFactory.hpp"
 #include "src/world/scenes/SceneType.hpp"
 #include "src/app/scenes/SceneTypeRegistry.hpp"
 #include "src/world/scenes/TestShapeMaterials.hpp"
@@ -25,7 +25,8 @@ namespace scene {
 namespace {
 
 bool looksLikeSceneDocument(const std::string& path) {
-    if (std::filesystem::path(path).extension() == ".vkscene") return true;
+    if (std::filesystem::path(path).extension() ==
+        settingsDocumentKindExtension(SettingsDocumentKind::Scene)) return true;
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
     char ch = 0;
@@ -474,7 +475,7 @@ void SceneManager::startLoad(const PendingLoad& load) {
         std::cerr << "[SceneManager] " << contentError_ << "\n";
         return;
     }
-    if (!fromBinaryFile && effectiveTypeId != kEmptyType && !type->makeLoader) {
+    if (!fromBinaryFile && effectiveTypeId != kEmptyType && !type->makeBuilder) {
         contentError_ = "scene type has no builder: " + effectiveTypeId;
         tab.setContentReady(false);
         std::cerr << "[SceneManager] " << contentError_ << "\n";
@@ -487,12 +488,7 @@ void SceneManager::startLoad(const PendingLoad& load) {
     float requestedFarPlane = 0.0f;
     if (!fromBinaryFile && !cameraPoseOverride_ && !options.keepCamera) {
         SceneCameraPose pose;
-        const bool dynamicCamera =
-            type && SceneLoaderFactory::hasDynamicCamera(type->id);
-        if (activeDocument && type && !dynamicCamera) {
-            pose = poseFromDocument(activeDocument->camera);
-            if (!pose.valid && type->cameraPose) pose = type->cameraPose(options);
-        } else if (type && type->cameraPose) {
+        if (type && type->cameraPose) {
             pose = type->cameraPose(options);
         } else if (activeDocument) {
             pose = poseFromDocument(activeDocument->camera);
@@ -607,26 +603,26 @@ void SceneManager::startLoad(const PendingLoad& load) {
                                    std::move(context.deleteHandlers), &loaded);
                         // A file replaces the procedural document, so no
                         // procedural event listener may survive it.
-                        tabs_[tabIndex]->setLoader(nullptr);
+                        tabs_[tabIndex]->setBuilder(nullptr);
                         loadedSettings_ = loaded;
                         hasLoadedSettings_ = true;
                     } else if (typeId != kEmptyType) {
                         const SceneType* sceneType = registry_.find(typeId);
-                        if (!sceneType || !sceneType->makeLoader) {
+                        if (!sceneType || !sceneType->makeBuilder) {
                             throw std::runtime_error("unknown scene type " + typeId);
                         }
-                        auto loader = sceneType->makeLoader(options);
-                        if (!loader) {
+                        auto builder = sceneType->makeBuilder(options);
+                        if (!builder) {
                             throw std::runtime_error(
-                                "scene type produced no loader: " + typeId);
+                                "scene type produced no builder: " + typeId);
                         }
-                        scene.loadScene(*loader, std::move(context.updateHandlers),
+                        scene.loadScene(*builder, std::move(context.updateHandlers),
                                         std::move(context.deleteHandlers));
-                        // Keep the loader alive: its camera listener and the
+                        // Keep the builder alive: its event listener and the
                         // height-field objects it owns must outlive the build.
-                        tabs_[tabIndex]->setLoader(std::move(loader));
+                        tabs_[tabIndex]->setBuilder(std::move(builder));
                     } else {
-                        tabs_[tabIndex]->setLoader(nullptr);
+                        tabs_[tabIndex]->setBuilder(nullptr);
                     }
                 } catch (const std::exception& e) {
                     ok = false;

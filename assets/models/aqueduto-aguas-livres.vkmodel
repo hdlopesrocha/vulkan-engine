@@ -1,0 +1,6761 @@
+{
+  "format": "vulkan-model",
+  "version": 1,
+  "metadata": {
+    "name": "Aqueduto das \u00c1guas Livres",
+    "description": "Aqueduto das \u00c1guas Livres monumental Alc\u00e2ntara arcade: representative 13-arch slice of the documented 941 m / 35-arch aqueduct with piers, cornice, gallery, water channel and ventilation lanterns.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-22T00:00:00Z"
+  },
+  "modelType": "aqueduto-aguas-livres",
+  "dimensions": {
+    "realArcadeLength": 941,
+    "realArchCount": 35,
+    "arcoGrandeSpan": 28.86,
+    "arcoGrandeHeight": 65.29,
+    "structureWidth": 3.5,
+    "modelledArchCount": 13,
+    "pierWidth": 5,
+    "arcadeLength": 372.86,
+    "abutmentLength": 6,
+    "modelledLength": 384.86,
+    "corniceY": 62,
+    "atticTopY": 65,
+    "walkwayY": 65.29,
+    "lanternTopY": 68.5,
+    "totalHeight": 68.5
+  },
+  "bounds": {
+    "rootOffset": [
+      -256,
+      -128,
+      -256
+    ],
+    "rootLength": 512,
+    "simplifier": 0.05,
+    "defaultPainterScale": 0.25,
+    "defaultTile": 1.0
+  },
+  "materials": {
+    "mat_0_0": {
+      "base": 0,
+      "procedural": false,
+      "hsv": [
+        0.105,
+        0.26,
+        0.78
+      ]
+    },
+    "mat_0_1": {
+      "base": 0,
+      "procedural": false,
+      "hsv": [
+        0.1,
+        0.3,
+        0.6
+      ]
+    },
+    "mat_0_2": {
+      "base": 0,
+      "procedural": false,
+      "hsv": [
+        0.1,
+        0.34,
+        0.56
+      ]
+    },
+    "mat_0_3": {
+      "base": 0,
+      "procedural": false,
+      "hsv": [
+        0.105,
+        0.18,
+        0.88
+      ]
+    },
+    "mat_0_4": {
+      "base": 0,
+      "procedural": false,
+      "hsv": [
+        0.1,
+        0.24,
+        0.84
+      ]
+    },
+    "mat_0_5": {
+      "base": 0,
+      "procedural": false,
+      "hsv": [
+        0.085,
+        0.3,
+        0.62
+      ]
+    }
+  },
+  "operations": [
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -172.429993,
+          53.75,
+          0
+        ],
+        "half": [
+          11.5,
+          8.25,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -148.429993,
+          53.5,
+          0
+        ],
+        "half": [
+          12.5,
+          8.5,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -122.179993,
+          48,
+          0
+        ],
+        "half": [
+          13.75,
+          14,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -93.929993,
+          47.5,
+          0
+        ],
+        "half": [
+          14.5,
+          14.5,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -64.179993,
+          47,
+          0
+        ],
+        "half": [
+          15.25,
+          15,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -32.929993,
+          46.5,
+          0
+        ],
+        "half": [
+          16,
+          15.5,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          8e-06,
+          46,
+          0
+        ],
+        "half": [
+          16.93,
+          16,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          32.930008,
+          46.5,
+          0
+        ],
+        "half": [
+          16,
+          15.5,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          64.180008,
+          47,
+          0
+        ],
+        "half": [
+          15.25,
+          15,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          93.930008,
+          47.5,
+          0
+        ],
+        "half": [
+          14.5,
+          14.5,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          122.180008,
+          48,
+          0
+        ],
+        "half": [
+          13.75,
+          14,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          148.430008,
+          53.5,
+          0
+        ],
+        "half": [
+          12.5,
+          8.5,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          172.430008,
+          53.75,
+          0
+        ],
+        "half": [
+          11.5,
+          8.25,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "cylinder",
+        "bias": 1.5,
+        "center": [
+          -172.429993,
+          45.5,
+          0
+        ],
+        "scale": [
+          18,
+          3.25,
+          18
+        ],
+        "rotationDeg": [
+          0,
+          89.980217,
+          0
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "cylinder",
+        "bias": 1.5,
+        "center": [
+          -148.429993,
+          45,
+          0
+        ],
+        "scale": [
+          20,
+          3.25,
+          20
+        ],
+        "rotationDeg": [
+          0,
+          89.980217,
+          0
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              -108.204994,
+              34,
+              0
+            ],
+            "scale": [
+              50.450001,
+              3.25,
+              50.450001
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              -129.054993,
+              49,
+              0
+            ],
+            "half": [
+              13.75,
+              15,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              -136.154999,
+              34,
+              0
+            ],
+            "scale": [
+              50.450001,
+              3.25,
+              50.450001
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              -115.304993,
+              49,
+              0
+            ],
+            "half": [
+              13.75,
+              15,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              -78.836243,
+              33,
+              0
+            ],
+            "scale": [
+              54.1875,
+              3.25,
+              54.1875
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              -101.179993,
+              48.5,
+              0
+            ],
+            "half": [
+              14.5,
+              15.5,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              -109.023743,
+              33,
+              0
+            ],
+            "scale": [
+              54.1875,
+              3.25,
+              54.1875
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              -86.679993,
+              48.5,
+              0
+            ],
+            "half": [
+              14.5,
+              15.5,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              -47.015778,
+              32,
+              0
+            ],
+            "scale": [
+              59.82843,
+              3.25,
+              59.82843
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              -71.804993,
+              48,
+              0
+            ],
+            "half": [
+              15.25,
+              16,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              -81.344208,
+              32,
+              0
+            ],
+            "scale": [
+              59.82843,
+              3.25,
+              59.82843
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              -56.554993,
+              48,
+              0
+            ],
+            "half": [
+              15.25,
+              16,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              -13.670734,
+              31,
+              0
+            ],
+            "scale": [
+              65.518517,
+              3.25,
+              65.518517
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              -40.929993,
+              47.5,
+              0
+            ],
+            "half": [
+              16,
+              16.5,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              -52.189251,
+              31,
+              0
+            ],
+            "scale": [
+              65.518517,
+              3.25,
+              65.518517
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              -24.929993,
+              47.5,
+              0
+            ],
+            "half": [
+              16,
+              16.5,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              21.925686,
+              30,
+              0
+            ],
+            "scale": [
+              72.711357,
+              3.25,
+              72.711357
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              -8.464993,
+              47,
+              0
+            ],
+            "half": [
+              16.93,
+              17,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              -21.925671,
+              30,
+              0
+            ],
+            "scale": [
+              72.711357,
+              3.25,
+              72.711357
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              8.465008,
+              47,
+              0
+            ],
+            "half": [
+              16.93,
+              17,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              52.189266,
+              31,
+              0
+            ],
+            "scale": [
+              65.518517,
+              3.25,
+              65.518517
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              24.930008,
+              47.5,
+              0
+            ],
+            "half": [
+              16,
+              16.5,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              13.67075,
+              31,
+              0
+            ],
+            "scale": [
+              65.518517,
+              3.25,
+              65.518517
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              40.930008,
+              47.5,
+              0
+            ],
+            "half": [
+              16,
+              16.5,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              81.344223,
+              32,
+              0
+            ],
+            "scale": [
+              59.82843,
+              3.25,
+              59.82843
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              56.555008,
+              48,
+              0
+            ],
+            "half": [
+              15.25,
+              16,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              47.015793,
+              32,
+              0
+            ],
+            "scale": [
+              59.82843,
+              3.25,
+              59.82843
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              71.805008,
+              48,
+              0
+            ],
+            "half": [
+              15.25,
+              16,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              109.023758,
+              33,
+              0
+            ],
+            "scale": [
+              54.1875,
+              3.25,
+              54.1875
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              86.680008,
+              48.5,
+              0
+            ],
+            "half": [
+              14.5,
+              15.5,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              78.836258,
+              33,
+              0
+            ],
+            "scale": [
+              54.1875,
+              3.25,
+              54.1875
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              101.180008,
+              48.5,
+              0
+            ],
+            "half": [
+              14.5,
+              15.5,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              136.155014,
+              34,
+              0
+            ],
+            "scale": [
+              50.450001,
+              3.25,
+              50.450001
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              115.305008,
+              49,
+              0
+            ],
+            "half": [
+              13.75,
+              15,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "intersection",
+        "bias": 0,
+        "shapes": [
+          {
+            "type": "cylinder",
+            "bias": 1.5,
+            "center": [
+              108.205009,
+              34,
+              0
+            ],
+            "scale": [
+              50.450001,
+              3.25,
+              50.450001
+            ],
+            "rotationDeg": [
+              0,
+              89.980217,
+              0
+            ]
+          },
+          {
+            "type": "box",
+            "bias": 1.5,
+            "center": [
+              129.055008,
+              49,
+              0
+            ],
+            "half": [
+              13.75,
+              15,
+              2.75
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "cylinder",
+        "bias": 1.5,
+        "center": [
+          148.430008,
+          45,
+          0
+        ],
+        "scale": [
+          20,
+          3.25,
+          20
+        ],
+        "rotationDeg": [
+          0,
+          89.980217,
+          0
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "cylinder",
+        "bias": 1.5,
+        "center": [
+          172.430008,
+          45.5,
+          0
+        ],
+        "scale": [
+          18,
+          3.25,
+          18
+        ],
+        "rotationDeg": [
+          0,
+          89.980217,
+          0
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          -183.929993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -183.929993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -183.929993,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          -183.929993,
+          45.5,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          -160.929993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -160.929993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -160.929993,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          -160.929993,
+          45,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          -135.929993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -135.929993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -135.929993,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          -135.929993,
+          34,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          -108.429993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -108.429993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -108.429993,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          -108.429993,
+          33,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          -79.429993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -79.429993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -79.429993,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          -79.429993,
+          32,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          -48.929993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -48.929993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -48.929993,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          -48.929993,
+          31,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          -16.929993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -16.929993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          -16.929993,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          -16.929993,
+          30,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          16.930008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          16.930008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          16.930008,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          16.930008,
+          30,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          48.930008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          48.930008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          48.930008,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          48.930008,
+          31,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          79.430008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          79.430008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          79.430008,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          79.430008,
+          32,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          108.430008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          108.430008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          108.430008,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          108.430008,
+          33,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          135.930008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          135.930008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          135.930008,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          135.930008,
+          34,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          160.930008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          160.930008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          160.930008,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          160.930008,
+          45,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          183.930008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          183.930008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.5,
+        "center": [
+          183.930008,
+          1.7,
+          0
+        ],
+        "half": [
+          2.75,
+          0.5,
+          2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 1.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          183.930008,
+          45.5,
+          0
+        ],
+        "half": [
+          2.85,
+          0.22,
+          2.1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2.5,
+        "center": [
+          -189.429993,
+          31,
+          0
+        ],
+        "half": [
+          3,
+          31,
+          2.25
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 2.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2.5,
+        "center": [
+          189.429993,
+          31,
+          0
+        ],
+        "half": [
+          3,
+          31,
+          2.25
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_2",
+      "tile": 2.5,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          0,
+          62.150002,
+          0
+        ],
+        "half": [
+          192.429993,
+          0.15,
+          2.15
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          0,
+          62.5,
+          0
+        ],
+        "half": [
+          192.429993,
+          0.2,
+          2.4
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 2,
+        "center": [
+          0,
+          63.849998,
+          0
+        ],
+        "half": [
+          192.429993,
+          1.15,
+          1.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_0",
+      "tile": 2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          0,
+          65.144997,
+          0
+        ],
+        "half": [
+          192.429993,
+          0.145,
+          1.95
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 1.2,
+      "painterScale": 0.34
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "box",
+        "bias": 1.2,
+        "center": [
+          0,
+          65.264999,
+          0
+        ],
+        "half": [
+          192.929993,
+          0.525,
+          0.75
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 1.2,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.9,
+        "center": [
+          -135.929993,
+          65.470001,
+          0
+        ],
+        "half": [
+          1.4,
+          0.18,
+          1.4
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 0.9,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          -135.929993,
+          66.5,
+          0
+        ],
+        "half": [
+          1,
+          0.85,
+          1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_4",
+      "tile": 0.8,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          -135.929993,
+          67.474998,
+          0
+        ],
+        "half": [
+          1.15,
+          0.125,
+          1.15
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 0.8,
+      "painterScale": 0.34
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "box",
+        "bias": 0.7,
+        "center": [
+          -135.929993,
+          66.400002,
+          0
+        ],
+        "half": [
+          0.35,
+          0.55,
+          1.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 0.7,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "convexHull",
+        "bias": 0.8,
+        "points": [
+          [
+            -137.079987,
+            67.600006,
+            -1.15
+          ],
+          [
+            -134.779999,
+            67.600006,
+            -1.15
+          ],
+          [
+            -134.779999,
+            67.600006,
+            1.15
+          ],
+          [
+            -137.079987,
+            67.600006,
+            1.15
+          ],
+          [
+            -135.929993,
+            68.5,
+            0
+          ]
+        ]
+      },
+      "material": "mat_0_5",
+      "tile": 0.8,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.9,
+        "center": [
+          -48.93,
+          65.470001,
+          0
+        ],
+        "half": [
+          1.4,
+          0.18,
+          1.4
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 0.9,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          -48.93,
+          66.5,
+          0
+        ],
+        "half": [
+          1,
+          0.85,
+          1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_4",
+      "tile": 0.8,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          -48.93,
+          67.474998,
+          0
+        ],
+        "half": [
+          1.15,
+          0.125,
+          1.15
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 0.8,
+      "painterScale": 0.34
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "box",
+        "bias": 0.7,
+        "center": [
+          -48.93,
+          66.400002,
+          0
+        ],
+        "half": [
+          0.35,
+          0.55,
+          1.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 0.7,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "convexHull",
+        "bias": 0.8,
+        "points": [
+          [
+            -50.080002,
+            67.600006,
+            -1.15
+          ],
+          [
+            -47.779999,
+            67.600006,
+            -1.15
+          ],
+          [
+            -47.779999,
+            67.600006,
+            1.15
+          ],
+          [
+            -50.080002,
+            67.600006,
+            1.15
+          ],
+          [
+            -48.93,
+            68.5,
+            0
+          ]
+        ]
+      },
+      "material": "mat_0_5",
+      "tile": 0.8,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.9,
+        "center": [
+          48.93,
+          65.470001,
+          0
+        ],
+        "half": [
+          1.4,
+          0.18,
+          1.4
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 0.9,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          48.93,
+          66.5,
+          0
+        ],
+        "half": [
+          1,
+          0.85,
+          1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_4",
+      "tile": 0.8,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          48.93,
+          67.474998,
+          0
+        ],
+        "half": [
+          1.15,
+          0.125,
+          1.15
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 0.8,
+      "painterScale": 0.34
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "box",
+        "bias": 0.7,
+        "center": [
+          48.93,
+          66.400002,
+          0
+        ],
+        "half": [
+          0.35,
+          0.55,
+          1.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 0.7,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "convexHull",
+        "bias": 0.8,
+        "points": [
+          [
+            47.779999,
+            67.600006,
+            -1.15
+          ],
+          [
+            50.080002,
+            67.600006,
+            -1.15
+          ],
+          [
+            50.080002,
+            67.600006,
+            1.15
+          ],
+          [
+            47.779999,
+            67.600006,
+            1.15
+          ],
+          [
+            48.93,
+            68.5,
+            0
+          ]
+        ]
+      },
+      "material": "mat_0_5",
+      "tile": 0.8,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.9,
+        "center": [
+          135.929993,
+          65.470001,
+          0
+        ],
+        "half": [
+          1.4,
+          0.18,
+          1.4
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 0.9,
+      "painterScale": 0.34
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          135.929993,
+          66.5,
+          0
+        ],
+        "half": [
+          1,
+          0.85,
+          1
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_4",
+      "tile": 0.8,
+      "painterScale": 0.55
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "box",
+        "bias": 0.8,
+        "center": [
+          135.929993,
+          67.474998,
+          0
+        ],
+        "half": [
+          1.15,
+          0.125,
+          1.15
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_3",
+      "tile": 0.8,
+      "painterScale": 0.34
+    },
+    {
+      "op": "cut",
+      "shape": {
+        "type": "box",
+        "bias": 0.7,
+        "center": [
+          135.929993,
+          66.400002,
+          0
+        ],
+        "half": [
+          0.35,
+          0.55,
+          1.2
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": "mat_0_1",
+      "tile": 0.7,
+      "painterScale": 0.22
+    },
+    {
+      "op": "add",
+      "shape": {
+        "type": "convexHull",
+        "bias": 0.8,
+        "points": [
+          [
+            134.779999,
+            67.600006,
+            -1.15
+          ],
+          [
+            137.079987,
+            67.600006,
+            -1.15
+          ],
+          [
+            137.079987,
+            67.600006,
+            1.15
+          ],
+          [
+            134.779999,
+            67.600006,
+            1.15
+          ],
+          [
+            135.929993,
+            68.5,
+            0
+          ]
+        ]
+      },
+      "material": "mat_0_5",
+      "tile": 0.8,
+      "painterScale": 0.55
+    }
+  ],
+  "impostor": {
+    "seed": 1592627378,
+    "height": 68.5,
+    "fallbackTint": [
+      0.72,
+      0.69,
+      0.61
+    ],
+    "handoffDistance": 5000,
+    "solids": [
+      {
+        "type": "box",
+        "center": [
+          -183.929993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -183.929993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -160.929993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -160.929993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -135.929993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -135.929993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -108.429993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -108.429993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -79.429993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -79.429993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -48.929993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -48.929993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -16.929993,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -16.929993,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          16.930008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          16.930008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          48.930008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          48.930008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          79.430008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          79.430008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          108.430008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          108.430008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          135.930008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          135.930008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          160.930008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          160.930008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          183.930008,
+          31,
+          0
+        ],
+        "half": [
+          2.5,
+          31,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          183.930008,
+          0.6,
+          0
+        ],
+        "half": [
+          3,
+          0.6,
+          2.2
+        ],
+        "color": [
+          0.54,
+          0.5,
+          0.42
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -189.429993,
+          31,
+          0
+        ],
+        "half": [
+          3,
+          31,
+          2.25
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          189.429993,
+          31,
+          0
+        ],
+        "half": [
+          3,
+          31,
+          2.25
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          0,
+          62.5,
+          0
+        ],
+        "half": [
+          192.429993,
+          0.5,
+          2.4
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          0,
+          63.849998,
+          0
+        ],
+        "half": [
+          192.429993,
+          1.15,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          0,
+          65.144997,
+          0
+        ],
+        "half": [
+          192.429993,
+          0.145,
+          1.95
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -182.644699,
+          46.625,
+          0
+        ],
+        "half": [
+          1.285295,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -162.215286,
+          46.625,
+          0
+        ],
+        "half": [
+          1.285295,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -182.351608,
+          48.875,
+          0
+        ],
+        "half": [
+          1.578388,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -162.508377,
+          48.875,
+          0
+        ],
+        "half": [
+          1.578388,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -181.69281,
+          51.125,
+          0
+        ],
+        "half": [
+          2.237189,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -163.167175,
+          51.125,
+          0
+        ],
+        "half": [
+          2.237189,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -180.358551,
+          53.375,
+          0
+        ],
+        "half": [
+          3.571447,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -164.501434,
+          53.375,
+          0
+        ],
+        "half": [
+          3.571447,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -172.429993,
+          58.25,
+          0
+        ],
+        "half": [
+          11.5,
+          3.75,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -159.640778,
+          46.25,
+          0
+        ],
+        "half": [
+          1.289217,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -137.219208,
+          46.25,
+          0
+        ],
+        "half": [
+          1.289217,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -159.315125,
+          48.75,
+          0
+        ],
+        "half": [
+          1.614876,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -137.544861,
+          48.75,
+          0
+        ],
+        "half": [
+          1.614876,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -158.583115,
+          51.25,
+          0
+        ],
+        "half": [
+          2.346876,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -138.276871,
+          51.25,
+          0
+        ],
+        "half": [
+          2.346876,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -157.100601,
+          53.75,
+          0
+        ],
+        "half": [
+          3.829386,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -139.759384,
+          53.75,
+          0
+        ],
+        "half": [
+          3.829386,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -148.429993,
+          58.5,
+          0
+        ],
+        "half": [
+          12.5,
+          3.5,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -134.611511,
+          36.625,
+          0
+        ],
+        "half": [
+          1.318478,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -109.748474,
+          36.625,
+          0
+        ],
+        "half": [
+          1.318478,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -134.049622,
+          41.875,
+          0
+        ],
+        "half": [
+          1.880378,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -110.310371,
+          41.875,
+          0
+        ],
+        "half": [
+          1.880378,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -132.838226,
+          47.125,
+          0
+        ],
+        "half": [
+          3.091764,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -111.521759,
+          47.125,
+          0
+        ],
+        "half": [
+          3.091764,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -130.708389,
+          52.375,
+          0
+        ],
+        "half": [
+          5.221608,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -113.651604,
+          52.375,
+          0
+        ],
+        "half": [
+          5.221608,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -122.179993,
+          58.5,
+          0
+        ],
+        "half": [
+          13.75,
+          3.5,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -107.106804,
+          35.8125,
+          0
+        ],
+        "half": [
+          1.323187,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -80.753181,
+          35.8125,
+          0
+        ],
+        "half": [
+          1.323187,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -106.506348,
+          41.4375,
+          0
+        ],
+        "half": [
+          1.923648,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -81.353638,
+          41.4375,
+          0
+        ],
+        "half": [
+          1.923648,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -105.212379,
+          47.0625,
+          0
+        ],
+        "half": [
+          3.217611,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -82.647606,
+          47.0625,
+          0
+        ],
+        "half": [
+          3.217611,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -102.940018,
+          52.6875,
+          0
+        ],
+        "half": [
+          5.489974,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -84.919968,
+          52.6875,
+          0
+        ],
+        "half": [
+          5.489974,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -93.929993,
+          58.75,
+          0
+        ],
+        "half": [
+          14.5,
+          3.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -78.101402,
+          35.0625,
+          0
+        ],
+        "half": [
+          1.328588,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -50.258579,
+          35.0625,
+          0
+        ],
+        "half": [
+          1.328588,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -77.457092,
+          41.1875,
+          0
+        ],
+        "half": [
+          1.972904,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -50.902897,
+          41.1875,
+          0
+        ],
+        "half": [
+          1.972904,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -76.071892,
+          47.3125,
+          0
+        ],
+        "half": [
+          3.358104,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -52.288097,
+          47.3125,
+          0
+        ],
+        "half": [
+          3.358104,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -73.654732,
+          53.4375,
+          0
+        ],
+        "half": [
+          5.775259,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -54.705254,
+          53.4375,
+          0
+        ],
+        "half": [
+          5.775259,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -64.179993,
+          59.25,
+          0
+        ],
+        "half": [
+          15.25,
+          2.75,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -47.596039,
+          34.3125,
+          0
+        ],
+        "half": [
+          1.333952,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -18.263945,
+          34.3125,
+          0
+        ],
+        "half": [
+          1.333952,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -46.908173,
+          40.9375,
+          0
+        ],
+        "half": [
+          2.021818,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -18.951811,
+          40.9375,
+          0
+        ],
+        "half": [
+          2.021818,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -45.432354,
+          47.5625,
+          0
+        ],
+        "half": [
+          3.49764,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -20.427631,
+          47.5625,
+          0
+        ],
+        "half": [
+          3.49764,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -42.870895,
+          54.1875,
+          0
+        ],
+        "half": [
+          6.059097,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -22.98909,
+          54.1875,
+          0
+        ],
+        "half": [
+          6.059097,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -32.929993,
+          59.75,
+          0
+        ],
+        "half": [
+          16,
+          2.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -15.589405,
+          33.625,
+          0
+        ],
+        "half": [
+          1.340588,
+          3.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          15.58942,
+          33.625,
+          0
+        ],
+        "half": [
+          1.340588,
+          3.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -14.847685,
+          40.875,
+          0
+        ],
+        "half": [
+          2.082308,
+          3.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          14.8477,
+          40.875,
+          0
+        ],
+        "half": [
+          2.082308,
+          3.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -13.259848,
+          48.125,
+          0
+        ],
+        "half": [
+          3.670145,
+          3.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          13.259863,
+          48.125,
+          0
+        ],
+        "half": [
+          3.670145,
+          3.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -10.519879,
+          55.375,
+          0
+        ],
+        "half": [
+          6.410113,
+          3.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          10.519895,
+          55.375,
+          0
+        ],
+        "half": [
+          6.410113,
+          3.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          8e-06,
+          60.5,
+          0
+        ],
+        "half": [
+          16.93,
+          1.5,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          18.26396,
+          34.3125,
+          0
+        ],
+        "half": [
+          1.333952,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          47.596054,
+          34.3125,
+          0
+        ],
+        "half": [
+          1.333952,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          18.951826,
+          40.9375,
+          0
+        ],
+        "half": [
+          2.021818,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          46.908188,
+          40.9375,
+          0
+        ],
+        "half": [
+          2.021818,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          20.427647,
+          47.5625,
+          0
+        ],
+        "half": [
+          3.49764,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          45.432369,
+          47.5625,
+          0
+        ],
+        "half": [
+          3.49764,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          22.989105,
+          54.1875,
+          0
+        ],
+        "half": [
+          6.059097,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          42.870911,
+          54.1875,
+          0
+        ],
+        "half": [
+          6.059097,
+          3.3125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          32.930008,
+          59.75,
+          0
+        ],
+        "half": [
+          16,
+          2.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          50.258595,
+          35.0625,
+          0
+        ],
+        "half": [
+          1.328588,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          78.101417,
+          35.0625,
+          0
+        ],
+        "half": [
+          1.328588,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          50.902912,
+          41.1875,
+          0
+        ],
+        "half": [
+          1.972904,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          77.457108,
+          41.1875,
+          0
+        ],
+        "half": [
+          1.972904,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          52.288113,
+          47.3125,
+          0
+        ],
+        "half": [
+          3.358104,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          76.071907,
+          47.3125,
+          0
+        ],
+        "half": [
+          3.358104,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          54.705269,
+          53.4375,
+          0
+        ],
+        "half": [
+          5.775259,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          73.654747,
+          53.4375,
+          0
+        ],
+        "half": [
+          5.775259,
+          3.0625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          64.180008,
+          59.25,
+          0
+        ],
+        "half": [
+          15.25,
+          2.75,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          80.753197,
+          35.8125,
+          0
+        ],
+        "half": [
+          1.323187,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          107.106819,
+          35.8125,
+          0
+        ],
+        "half": [
+          1.323187,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          81.353653,
+          41.4375,
+          0
+        ],
+        "half": [
+          1.923648,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          106.506363,
+          41.4375,
+          0
+        ],
+        "half": [
+          1.923648,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          82.647621,
+          47.0625,
+          0
+        ],
+        "half": [
+          3.217611,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          105.212395,
+          47.0625,
+          0
+        ],
+        "half": [
+          3.217611,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          84.919983,
+          52.6875,
+          0
+        ],
+        "half": [
+          5.489974,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          102.940033,
+          52.6875,
+          0
+        ],
+        "half": [
+          5.489974,
+          2.8125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          93.930008,
+          58.75,
+          0
+        ],
+        "half": [
+          14.5,
+          3.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          109.748489,
+          36.625,
+          0
+        ],
+        "half": [
+          1.318478,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          134.611526,
+          36.625,
+          0
+        ],
+        "half": [
+          1.318478,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          110.310387,
+          41.875,
+          0
+        ],
+        "half": [
+          1.880378,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          134.049637,
+          41.875,
+          0
+        ],
+        "half": [
+          1.880378,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          111.521774,
+          47.125,
+          0
+        ],
+        "half": [
+          3.091764,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          132.838242,
+          47.125,
+          0
+        ],
+        "half": [
+          3.091764,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          113.651619,
+          52.375,
+          0
+        ],
+        "half": [
+          5.221608,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          130.708405,
+          52.375,
+          0
+        ],
+        "half": [
+          5.221608,
+          2.625,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          122.180008,
+          58.5,
+          0
+        ],
+        "half": [
+          13.75,
+          3.5,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          137.219223,
+          46.25,
+          0
+        ],
+        "half": [
+          1.289217,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          159.640793,
+          46.25,
+          0
+        ],
+        "half": [
+          1.289217,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          137.544891,
+          48.75,
+          0
+        ],
+        "half": [
+          1.614876,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          159.315125,
+          48.75,
+          0
+        ],
+        "half": [
+          1.614876,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          138.276886,
+          51.25,
+          0
+        ],
+        "half": [
+          2.346876,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          158.58313,
+          51.25,
+          0
+        ],
+        "half": [
+          2.346876,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          139.759399,
+          53.75,
+          0
+        ],
+        "half": [
+          3.829386,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          157.100616,
+          53.75,
+          0
+        ],
+        "half": [
+          3.829386,
+          1.25,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          148.430008,
+          58.5,
+          0
+        ],
+        "half": [
+          12.5,
+          3.5,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          162.215302,
+          46.625,
+          0
+        ],
+        "half": [
+          1.285295,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          182.644714,
+          46.625,
+          0
+        ],
+        "half": [
+          1.285295,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          162.508392,
+          48.875,
+          0
+        ],
+        "half": [
+          1.578388,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          182.351624,
+          48.875,
+          0
+        ],
+        "half": [
+          1.578388,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          163.167191,
+          51.125,
+          0
+        ],
+        "half": [
+          2.237189,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          181.692825,
+          51.125,
+          0
+        ],
+        "half": [
+          2.237189,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          164.50145,
+          53.375,
+          0
+        ],
+        "half": [
+          3.571447,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          180.358566,
+          53.375,
+          0
+        ],
+        "half": [
+          3.571447,
+          1.125,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          172.430008,
+          58.25,
+          0
+        ],
+        "half": [
+          11.5,
+          3.75,
+          1.75
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -135.929993,
+          65.470001,
+          0
+        ],
+        "half": [
+          1.4,
+          0.18,
+          1.4
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -135.929993,
+          66.5,
+          0
+        ],
+        "half": [
+          1,
+          0.85,
+          1
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -135.929993,
+          67.474998,
+          0
+        ],
+        "half": [
+          1.15,
+          0.125,
+          1.15
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -135.929993,
+          67.720001,
+          0
+        ],
+        "half": [
+          1.05,
+          0.12,
+          1.05
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -135.929993,
+          67.959999,
+          0
+        ],
+        "half": [
+          0.72,
+          0.12,
+          0.72
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -135.929993,
+          68.199997,
+          0
+        ],
+        "half": [
+          0.38,
+          0.12,
+          0.38
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -135.929993,
+          68.419998,
+          0
+        ],
+        "half": [
+          0.1,
+          0.08,
+          0.1
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -48.93,
+          65.470001,
+          0
+        ],
+        "half": [
+          1.4,
+          0.18,
+          1.4
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -48.93,
+          66.5,
+          0
+        ],
+        "half": [
+          1,
+          0.85,
+          1
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -48.93,
+          67.474998,
+          0
+        ],
+        "half": [
+          1.15,
+          0.125,
+          1.15
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -48.93,
+          67.720001,
+          0
+        ],
+        "half": [
+          1.05,
+          0.12,
+          1.05
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -48.93,
+          67.959999,
+          0
+        ],
+        "half": [
+          0.72,
+          0.12,
+          0.72
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -48.93,
+          68.199997,
+          0
+        ],
+        "half": [
+          0.38,
+          0.12,
+          0.38
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          -48.93,
+          68.419998,
+          0
+        ],
+        "half": [
+          0.1,
+          0.08,
+          0.1
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          48.93,
+          65.470001,
+          0
+        ],
+        "half": [
+          1.4,
+          0.18,
+          1.4
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          48.93,
+          66.5,
+          0
+        ],
+        "half": [
+          1,
+          0.85,
+          1
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          48.93,
+          67.474998,
+          0
+        ],
+        "half": [
+          1.15,
+          0.125,
+          1.15
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          48.93,
+          67.720001,
+          0
+        ],
+        "half": [
+          1.05,
+          0.12,
+          1.05
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          48.93,
+          67.959999,
+          0
+        ],
+        "half": [
+          0.72,
+          0.12,
+          0.72
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          48.93,
+          68.199997,
+          0
+        ],
+        "half": [
+          0.38,
+          0.12,
+          0.38
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          48.93,
+          68.419998,
+          0
+        ],
+        "half": [
+          0.1,
+          0.08,
+          0.1
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          135.929993,
+          65.470001,
+          0
+        ],
+        "half": [
+          1.4,
+          0.18,
+          1.4
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          135.929993,
+          66.5,
+          0
+        ],
+        "half": [
+          1,
+          0.85,
+          1
+        ],
+        "color": [
+          0.73,
+          0.68,
+          0.57
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          135.929993,
+          67.474998,
+          0
+        ],
+        "half": [
+          1.15,
+          0.125,
+          1.15
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          135.929993,
+          67.720001,
+          0
+        ],
+        "half": [
+          1.05,
+          0.12,
+          1.05
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          135.929993,
+          67.959999,
+          0
+        ],
+        "half": [
+          0.72,
+          0.12,
+          0.72
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          135.929993,
+          68.199997,
+          0
+        ],
+        "half": [
+          0.38,
+          0.12,
+          0.38
+        ],
+        "color": [
+          0.48,
+          0.44,
+          0.37
+        ]
+      },
+      {
+        "type": "box",
+        "center": [
+          135.929993,
+          68.419998,
+          0
+        ],
+        "half": [
+          0.1,
+          0.08,
+          0.1
+        ],
+        "color": [
+          0.81,
+          0.76,
+          0.64
+        ]
+      }
+    ]
+  }
+}

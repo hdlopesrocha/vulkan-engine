@@ -82,7 +82,7 @@ constexpr size_t plantGenerationOfLayer(Layer::Id id) {
     return static_cast<size_t>(id - LAYER_PLANTS) % kPlantGenerations;
 }
 
-#include "src/world/scenes/SceneLoaderCallback.hpp"
+#include "src/world/scenes/SceneContentBuilder.hpp"
 
 // Forward declaration: optional pools may be supplied to the debug/SDF walks
 // so a caller (e.g. brush editing) does not serialize on the scene pool.
@@ -174,7 +174,7 @@ public:
 
     bool validLayer(Layer::Id id) const;
 
-    virtual void loadScene(SceneLoaderCallback& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) = 0;
+    virtual void loadScene(SceneContentBuilder& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) = 0;
     // Re-emit every chunk of one layer into updateHandler (used to repopulate
     // GPU meshes after a layer is re-enabled or its renderer is switched).
     // Only the update side is needed: the GPU slots were freed, so every

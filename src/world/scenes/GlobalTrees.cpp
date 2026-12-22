@@ -61,7 +61,7 @@ void GlobalTrees::start(const Settings &settings) {
     // The app-global forest has no loader camera: it is built once for Main
     // before/independently of the tab's content and only Main (and Open World,
     // which uses the same map) adopts it. Order the units from the map origin,
-    // the default Main view's framing point (MainSceneLoader's camera sits
+    // the default Main view's framing point (HeightmapIslandTerrain's camera sits
     // 512 m from it, 2048 m up), so the families inside the default view stamp
     // and publish before the ones it culls.
     parameters.prioritizeView = true;
@@ -103,7 +103,7 @@ void GlobalTrees::run(sceneforest::BuildSettings settings, bool progressive) {
         constexpr int kMainTerrainHeight = 2048;
         constexpr float kMainMapRadius = 4096.0f;
 
-        // The global trees line up with MainSceneLoader's terrain. Both use
+        // The global trees line up with HeightmapIslandTerrain's terrain. Both use
         // the same GradientPerlinSurface parameters and map sphere (the Main
         // terrain stamps 16 m heightmap leaves).
         GradientPerlinSurface heightFunction(

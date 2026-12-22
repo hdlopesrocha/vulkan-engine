@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# CPU contract test for the versioned `.vkmodel` landmark model documents,
+# library discovery and generic SDF stamp/impostor execution. No Vulkan.
+#
+# Usage: scripts/test_model_documents.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+mkdir -p logs/vkmodel
+OUT="${TMPDIR:-/tmp}/model_document_test"
+SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
+SDF_SRCS=$(find src/geometry/sdf -name '*.cpp' | sort)
+OCTREE_SRCS=$(find src/geometry/octree -maxdepth 1 -name '*.cpp' | sort)
+TERRAIN_SRCS=$(find src/geometry/octree/terrain -maxdepth 1 -name '*.cpp' | sort)
+MATH_SRCS=$(find src/core/math -maxdepth 1 -name '*.cpp' | sort)
+GEOM_SRCS=$(find src/core/math/geometry -maxdepth 1 -name '*.cpp' | sort)
+
+g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+    $SETTINGS_DOC_SRCS \
+    tests/model_document_test.cpp \
+    src/world/landmarks/document/ModelDocument.cpp \
+    src/world/landmarks/document/ModelDocumentLibrary.cpp \
+    src/world/scenes/document/SceneJson.cpp \
+    src/world/scenes/document/SceneDocumentCamera.cpp \
+    src/world/scenes/document/SceneDocumentLight.cpp \
+    src/world/scenes/document/SceneDocumentLayer.cpp \
+    src/world/scenes/document/SceneDocument.cpp \
+    src/world/scenes/OpenWorldTerrainSettings.cpp \
+    src/world/scenes/OpenWorldTerrainConfig.cpp \
+    src/world/terrain/FibonacciTerrainParameters.cpp \
+    src/world/weather/document/ClimateHemisphere.cpp \
+    src/world/weather/document/DailyCyclePhase.cpp \
+    src/world/weather/document/DailyCycleSample.cpp \
+    src/world/weather/document/MonthlyClimateSample.cpp \
+    src/world/weather/document/WeatherAstronomyConfig.cpp \
+    src/world/weather/document/WeatherAuroraConfig.cpp \
+    src/world/weather/document/WeatherDistribution.cpp \
+    src/world/weather/document/WeatherDocument.cpp \
+    src/world/weather/document/WeatherDocumentLibrary.cpp \
+    src/world/weather/document/WeatherDocumentMetadata.cpp \
+    src/world/weather/document/WeatherEventDefinition.cpp \
+    src/world/weather/document/WeatherEventType.cpp \
+    src/world/weather/document/WeatherProfileReference.cpp \
+    src/world/weather/document/WeatherSeasonPhaseType.cpp \
+    src/world/weather/document/WeatherSeasonalPhase.cpp \
+    src/world/weather/document/WeatherSimulationConfig.cpp \
+    src/world/weather/document/WeatherSimulationProfile.cpp \
+    src/world/weather/document/WeatherStateJson.cpp \
+    src/world/weather/WeatherState.cpp \
+    src/world/weather/WeatherSeason.cpp \
+    src/world/weather/WeatherPreset.cpp \
+    src/world/weather/NightSettings.cpp \
+    src/world/weather/StarSettings.cpp \
+    src/world/weather/MoonSettings.cpp \
+    src/world/weather/AuroraSettings.cpp \
+    src/world/weather/SnowSettings.cpp \
+    src/world/weather/DustSettings.cpp \
+    src/geometry/brushes/brush/SimpleBrush.cpp \
+    src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.cpp \
+    $SDF_SRCS $OCTREE_SRCS $TERRAIN_SRCS $MATH_SRCS $GEOM_SRCS \
+    src/core/animation/AnimationAsset.cpp \
+    src/core/animation/AnimationAssetManifest.cpp \
+    src/core/animation/AnimationJson.cpp \
+    src/core/io/GeoJsonValue.cpp \
+    src/core/io/JsonWriter.cpp \
+    src/core/io/FileReader.cpp \
+    -Wl,--allow-multiple-definition \
+    -lstb -lz -lpthread \
+    -o "$OUT"
+
+"$OUT" | tee logs/vkmodel/model_document_test.log

@@ -13,7 +13,7 @@
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/render/scene/world/World.hpp"
 
-class SceneLoaderCallback;
+class SceneContentBuilder;
 class SceneDocument;
 
 namespace scene {
@@ -101,12 +101,12 @@ public:
         document_ = std::move(document);
     }
 
-    // Procedural loaders can own live event listeners that outlive the content
+    // Builders can own live event listeners that outlive the content
     // build (e.g. the Main scene's infinite-terrain camera listener). The tab
     // keeps the loader alive so that handler stays valid while the tab exists.
     // File/empty tabs have no loader.
-    SceneLoaderCallback* loader() const { return loader_.get(); }
-    void setLoader(std::unique_ptr<SceneLoaderCallback> loader);
+    SceneContentBuilder* builder() const { return builder_.get(); }
+    void setBuilder(std::unique_ptr<SceneContentBuilder> loader);
 
 private:
     std::string typeId_;
@@ -123,7 +123,7 @@ private:
     OpenWorldTerrainSettings openWorldTerrain_;
     std::shared_ptr<const SceneDocument> document_;
     std::shared_ptr<const SceneDocument> previousDocument_;
-    std::unique_ptr<SceneLoaderCallback> loader_;
+    std::unique_ptr<SceneContentBuilder> builder_;
     std::atomic<bool> contentReady_{false};
 };
 

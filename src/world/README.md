@@ -17,7 +17,7 @@ Vulkan-free world/domain layer (tier 2). Depends only on `src/core` and
 | [`landmarks/`](landmarks/README.md) | Building/infrastructure/statue SDF models and OSM forest/water area readers. |
 | [`layers/`](layers/README.md) | Scene `Layer` container, renderer type and impostor/foliage layer descriptors. |
 | [`terrain/`](terrain/README.md) | Open World terrain generators and shared heightfield/SDF helpers: Classic fBM `OpenWorldSurface`, independent `FibonacciTerrainSurface`/`FibonacciCurveNetwork`, parameters, and `TerrainColumnGrid`. |
-| [`scenes/`](scenes/README.md) | Scene documents (`Scene`, `LocalScene`, `RemoteScene`), loaders, forest builders/caches, test catalogue and offline Blender export. |
+| [`scenes/`](scenes/README.md) | Scene documents (`Scene`, `LocalScene`, `RemoteScene`), generic document builders/components, `.vkmodel` landmark documents, forest builders/caches, test catalogue and offline Blender export. |
 
 `SceneManager`, `SceneTab`, `SceneTypeRegistry` and `SceneMaterialController`
 live in `src/app/scenes/`; `SceneMaterialTable` lives in

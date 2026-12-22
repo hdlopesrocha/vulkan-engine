@@ -199,7 +199,7 @@ void testBuiltins() {
 
     const SceneDocument* lab = library.findByType("surface-effects-lab");
     if (lab) {
-        check(lab->objects.size() == 32, "surface-effects-lab 32 objects");
+        check(lab->objects.size() == 33, "surface-effects-lab 33 objects (32 samples + floor)");
         check(lab->configInt("materialBase", 0) == 254 &&
                   lab->configInt("materialCount", 0) == 33,
               "surface-effects-lab reserved material range");

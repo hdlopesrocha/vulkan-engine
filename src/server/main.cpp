@@ -1,4 +1,6 @@
 #include <atomic>
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -22,10 +24,10 @@
 #include "src/world/scenes/export/BlenderExport.hpp"
 #include "src/world/scenes/LocalScene.hpp"
 #include "src/world/scenes/LoadOptions.hpp"
-#include "src/world/scenes/MainSceneLoader.hpp"
+#include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
 #include "src/world/scenes/SceneLightPresets.hpp"
-#include "src/world/scenes/SceneLoaderCallback.hpp"
-#include "src/world/scenes/SceneLoaderFactory.hpp"
+#include "src/world/scenes/SceneContentBuilder.hpp"
+#include "src/world/scenes/document/SceneDocumentScene.hpp"
 #include "src/world/scenes/SceneType.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
 #include "src/world/scenes/document/SceneDocumentLayer.hpp"
@@ -52,7 +54,7 @@ uint16_t parsePort(int argc, char** argv) {
     return port;
 }
 
-// --generate forces the procedural MainSceneLoader scene even when a saved
+// --generate forces the procedural HeightmapIslandTerrain scene even when a saved
 // scene bundle exists (headless scene/brush testing).
 bool parseGenerateArg(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
@@ -135,20 +137,22 @@ std::string parseSceneArg(int argc, char** argv) {
 
 std::string findDefaultScene(const std::string& overridePath) {
     if (!overridePath.empty()) return overridePath;
-    static const char* kCandidates[] = {
-        "default.scene",       // CWD = bin/
-        "../default.scene",    // CWD = bin/, source tree scenes
-        "bin/default.scene"    // CWD = repo root
-    };
-    for (const char* p : kCandidates) {
+    const SettingsDocument settings = SettingsDocument::loadActive();
+    std::vector<std::string> candidates{
+        settings.defaultDocumentPath(SettingsDocumentKind::Scene)};
+    for (const char* legacy : {"default.scene", "../default.scene", "bin/default.scene"})
+        candidates.push_back(legacy);
+    for (const std::string& p : candidates) {
         std::error_code ec;
-        if (std::filesystem::exists(p, ec)) return p;
+        if (!p.empty() && std::filesystem::is_regular_file(p, ec)) return p;
     }
     return {};
 }
 
 bool looksLikeSceneDocument(const std::string& path) {
-    if (std::filesystem::path(path).extension() == ".vkscene") return true;
+    if (std::filesystem::path(path).extension() ==
+        settingsDocumentKindExtension(SettingsDocumentKind::Scene))
+        return true;
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
     char ch = 0;
@@ -188,12 +192,7 @@ int main(int argc, char** argv) {
                       << "': " << loadError << "\n";
             return 1;
         }
-        if (!SceneLoaderFactory::isKnownType(sceneDocument->sceneType)) {
-            std::cerr << "server: unknown scene builder '"
-                      << sceneDocument->sceneType << "' in " << scenePath
-                      << "\n";
-            return 1;
-        }
+
     }
 
     LocalScene mainScene;
@@ -318,7 +317,7 @@ int main(int argc, char** argv) {
     // Load AFTER the web server is up so live octree updates stream to
     // browsers that are already connected.
     if (forceGenerate) {
-        std::cout << "server: --generate: building the procedural MainSceneLoader scene\n";
+        std::cout << "server: --generate: building the procedural HeightmapIslandTerrain scene\n";
     }
     auto t0 = std::chrono::steady_clock::now();
     if (!scenePath.empty()) {
@@ -330,22 +329,18 @@ int main(int argc, char** argv) {
                 options.openWorldTerrain.readConfiguration(
                     sceneDocument->terrainConfiguration);
             }
-            std::unique_ptr<SceneLoaderCallback> loader =
-                SceneLoaderFactory::create(sceneDocument->sceneType, options);
-            if (!loader && sceneDocument->sceneType != scene::kEmptyType) {
-                std::cerr << "server: scene builder produced no loader: "
-                          << sceneDocument->sceneType << "\n";
-                mainScene.stopPools();
-                return 1;
+            SceneDocumentScene builder(options);
+            builder.setSceneDocument(sceneDocument);
+            if (sceneDocument->sceneType != scene::kEmptyType) {
+                mainScene.loadScene(builder, upserts, erases);
             }
-            if (loader) mainScene.loadScene(*loader, upserts, erases);
         } else {
             mainScene.load(scenePath, upserts, erases, nullptr);
         }
     } else {
         std::cout << "server: no scene file found, generating procedural map\n";
-        MainSceneLoader mainSceneLoader;
-        mainScene.loadScene(mainSceneLoader, upserts, erases);
+        HeightmapIslandTerrain mainTerrainBuilder;
+        mainScene.loadScene(mainTerrainBuilder, upserts, erases);
     }
     auto t1 = std::chrono::steady_clock::now();
     double secs = std::chrono::duration<double>(t1 - t0).count();

@@ -1,6 +1,30 @@
 # `src/world/scenes/document/` API
 
-Public header contracts for the `.vkscene` scene document format. Include the owning header directly.
+Public header contracts for the `.vkscene` scene document format and generic
+builder. Include the owning header directly.
+
+## `SceneDocumentScene` (`SceneDocumentScene.hpp`)
+
+`SceneDocumentScene : public SceneContentBuilder, public sceneforest::SceneForestLateBinding`
+
+- `SceneDocumentScene()`, `explicit SceneDocumentScene(scene::LoadOptions options)`, `~SceneDocumentScene()`.
+- `void setSceneLayers(const std::vector<SceneContentBuilder::SceneLayerInfo>&) override`.
+- `void loadScene(std::vector<Octree*>&, std::vector<Octree::OctreeNodeDataHandler>&, std::vector<Octree::OctreeNodeDataHandler>&) override` — dispatches the document: program → `SceneProgramScene`; terrain/forest/landmark/plant scene kinds → component; `test-shape`/`procedural-texture-lab` → runtime view; otherwise executes authored `objects`.
+- `std::vector<LayerImpostorBinding> layerImpostors() const override`; `std::vector<LayerFoliageBinding> layerFoliage() const override`; `SceneCameraPose cameraPose() const override`.
+- `IEventHandler* eventHandler() override`; `void rebindEventHandlers(...) override`; `Octree* eventLayerOctree() const override`; `bool hasPendingEvents() const override`; `std::vector<size_t> processPendingEvents() override`; `std::shared_ptr<sceneforest::SceneForestBuild> takePendingSceneForest() override`.
+- `const std::string& error() const`.
+
+Object records in `objects` support `shape` = `box`, `sphere`/`ellipsoid`
+(radius or radii), `capsule`, `taperedCapsule` (radiusA/radiusB), `cylinder`
+(halfExtents scale or radius/height), `torus` (radius scale + normalizedRadii/
+radii), `roundedBox`, `rock` (halfExtents/radii + Perlin/RockChop parameters),
+`csg` (`primitives` + `operations`), and `text` (`text`, `fontPath`,
+`heightMeters`/`fitHeightMeters`, `widthMeters`, `depthMeters`, `position`).
+Common fields: `id`/`label`, `layer` (index or name), `operation`
+(`add|cut|delete|paint`), `tileSize`/`tile`, `simplifier`, `rotationDeg`
+`[yaw,pitch,roll]`, `center`/`min`/`max`, and brushes `brush: {kind: simple|
+procedural|alpha|normal|pattern|lab|slot|testDefault, ...}` or
+`materialSlot`/`materialBase`/`pattern`.
 
 ## `SceneDocument` (`SceneDocument.hpp`)
 

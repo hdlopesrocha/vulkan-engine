@@ -22,6 +22,7 @@
 #   * deterministic video-scene repeat/direct render checks
 #   * visual reproducibility between repeated renders (png_diff tolerance)
 set -euo pipefail
+SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
 cd "$(dirname "$0")/.."
 
 RUN_GPU="${ANIMATION_STUDIO_GPU:-0}"
@@ -82,18 +83,21 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
 "$OUT_DIR/animation_clock_test" | tee logs/animation-studio/animation_clock_test.log
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+    $SETTINGS_DOC_SRCS src/world/scenes/document/SceneJson.cpp \
     tests/animation_project_test.cpp \
     "${CORE_SRCS[@]}" \
     -o "$OUT_DIR/animation_project_test"
 "$OUT_DIR/animation_project_test" | tee logs/animation-command-lab/animation_project_test.log
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. -Ithird_party \
+    $SETTINGS_DOC_SRCS src/world/scenes/document/SceneJson.cpp \
     tests/animation_command_test.cpp \
     "${CORE_SRCS[@]}" "${COMMAND_SRCS[@]}" \
     -o "$OUT_DIR/animation_command_test"
 "$OUT_DIR/animation_command_test" | tee logs/animation-command-lab/animation_command_test.log
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+    $SETTINGS_DOC_SRCS \
     tests/animation_weather_test.cpp \
     src/world/weather/WeatherSystem.cpp \
     src/world/weather/WeatherSimulation.cpp \

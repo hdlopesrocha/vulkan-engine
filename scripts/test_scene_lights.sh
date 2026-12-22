@@ -7,7 +7,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 OUT="${TMPDIR:-/tmp}/scene_lights_test"
+SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
 g++ -std=c++20 -O2 -Wall -Wextra -I. \
+    $SETTINGS_DOC_SRCS \
     tests/lighting_collection_test.cpp \
     src/world/lighting/Light.cpp \
     src/world/lighting/DirectionalLight.cpp \

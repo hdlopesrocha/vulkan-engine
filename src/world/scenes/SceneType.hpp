@@ -7,7 +7,7 @@
 #include "src/world/scenes/LoadOptions.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
 
-class SceneLoaderCallback;
+class SceneContentBuilder;
 class SceneDocument;
 
 namespace scene {
@@ -44,7 +44,7 @@ inline constexpr const char* kFootballStadiumType = "football-stadium";
 struct SceneType {
     std::string id;
     std::string displayName;
-    std::function<std::unique_ptr<SceneLoaderCallback>(const LoadOptions&)> makeLoader;
+    std::function<std::unique_ptr<SceneContentBuilder>(const LoadOptions&)> makeBuilder;
     std::function<SceneCameraPose(const LoadOptions&)> cameraPose;
     bool testShapePicker = false; // exposes the TestShape dropdown
     bool musicReactive = false;   // secondary-SDF materials follow music

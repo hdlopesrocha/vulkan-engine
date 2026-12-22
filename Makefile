@@ -463,7 +463,7 @@ runtime-resources: web
 	@echo "Copying runtime resources to $(OUT_DIR)/"
 	@mkdir -p $(OUT_DIR)/shaders $(OUT_DIR)/assets $(OUT_DIR)/assets/videos
 	@if [ -d src/server/web/dist ]; then rm -rf $(OUT_DIR)/web && mkdir -p $(OUT_DIR)/web && cp -a src/server/web/dist/. $(OUT_DIR)/web/ || true; fi
-	@for d in models fonts osm svg textures scenes branding animations weather; do \
+	@for d in models fonts osm svg textures scenes branding animations weather settings; do \
 		if [ -d assets/$$d ]; then cp -a assets/$$d $(OUT_DIR)/assets/ || true; fi; \
 	done
 	@if [ -f assets/README.md ]; then cp -a assets/README.md $(OUT_DIR)/assets/ || true; fi

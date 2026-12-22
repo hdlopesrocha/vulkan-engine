@@ -110,14 +110,135 @@
     "wordHeight": 9.5,
     "wordDepth": 2,
     "biomeCount": 8,
-    "mappingScale": 14
+    "mappingScale": 14,
+    "painterScale": 0.01
   },
   "terrainConfiguration": {},
   "initialEnvironment": {},
   "proceduralSeeds": {},
   "materials": {},
   "dynamicLayers": [],
-  "objects": [],
+  "objects": [
+    {
+      "id": "ground",
+      "shape": "box",
+      "center": [
+        0,
+        0.2,
+        6
+      ],
+      "halfExtents": [
+        50,
+        1.2,
+        44
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 57
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.02
+    },
+    {
+      "id": "rock-west",
+      "shape": "sphere",
+      "center": [
+        -29,
+        2.4,
+        -14
+      ],
+      "radii": [
+        9,
+        6,
+        8
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 12
+      },
+      "tileSize": 1.5,
+      "simplifier": 0.02
+    },
+    {
+      "id": "rock-east",
+      "shape": "sphere",
+      "center": [
+        30,
+        3,
+        -17
+      ],
+      "radii": [
+        11,
+        7.5,
+        9.5
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 15
+      },
+      "tileSize": 1.5,
+      "simplifier": 0.02
+    },
+    {
+      "id": "rock-back",
+      "shape": "sphere",
+      "center": [
+        12,
+        1.4,
+        -24
+      ],
+      "radii": [
+        14,
+        5,
+        8
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 14
+      },
+      "tileSize": 1.5,
+      "simplifier": 0.02
+    },
+    {
+      "id": "rock-west2",
+      "shape": "sphere",
+      "center": [
+        -38,
+        1,
+        -26
+      ],
+      "radii": [
+        16,
+        5.5,
+        9
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 57
+      },
+      "tileSize": 1.5,
+      "simplifier": 0.02
+    },
+    {
+      "id": "biome-word",
+      "shape": "text",
+      "text": "procedural",
+      "fontPath": "assets/fonts/Rajdhani-SemiBold.ttf",
+      "fitHeightMeters": 9.5,
+      "widthMeters": 42,
+      "depthMeters": 2,
+      "position": [
+        0,
+        6.15,
+        0.0
+      ],
+      "brush": {
+        "kind": "lab"
+      },
+      "tileSize": 0.5,
+      "simplifier": 0.02
+    }
+  ],
   "assets": [],
   "requiredFeatures": [
     "scene-document-v1",

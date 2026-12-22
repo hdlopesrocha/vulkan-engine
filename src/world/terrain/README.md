@@ -21,7 +21,7 @@ Open-world height surface math, terrain generators and SDF integration helpers.
 
 Both generators implement the same `HeightFunction` and
 `SignedDistanceFunction` interfaces over the 8,192 m Open World map box and
-feed the same `OpenWorldLoader` pipeline. The bounded surface bakes a
+feed the same `OpenWorldTerrain` component pipeline. The bounded surface bakes a
 $513\times513$ grid at 16 m spacing and stores a local upper bound on
 $|\nabla H|$; its SDF scales the vertical height gap by
 $1/\sqrt{1+s_{\max}^2}$ and clamps to a four-cell probe radius, which is a

@@ -7,7 +7,7 @@
 // own three generations; every (family, generation) pair is one hidden scene
 // layer and one baked impostor atlas (see TreeBiomeCatalog.hpp).
 //
-// The family is deliberately Vulkan-free: MainSceneLoader stamps its geometry,
+// The family is deliberately Vulkan-free: HeightmapIslandTerrain stamps its geometry,
 // LocalScene uses its layer names and the headless tree tests use its
 // dimensions.
 namespace treebiome {

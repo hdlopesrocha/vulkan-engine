@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 
 mkdir -p logs/football-stadium
 OUT="${TMPDIR:-/tmp}/football_stadium_scene_test"
+SETTINGS_DOC_SRCS=$(find src/core/settings/document -name '*.cpp' | sort)
 mkdir -p "$(dirname "$OUT")"
 
 SDF_SRCS=$(find src/geometry/sdf -name '*.cpp' | sort)
@@ -20,6 +21,7 @@ MATH_SRCS=$(find src/core/math -maxdepth 1 -name '*.cpp' | sort)
 GEOM_SRCS=$(find src/core/math/geometry -maxdepth 1 -name '*.cpp' | sort)
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+    $SETTINGS_DOC_SRCS \
     -Ithird_party/freetype/include/freetype2 \
     -Ithird_party/harfbuzz/include/harfbuzz \
     tests/football_stadium_scene_test.cpp \

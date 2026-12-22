@@ -113,7 +113,29 @@
   "proceduralSeeds": {},
   "materials": {},
   "dynamicLayers": [],
-  "objects": [],
+  "objects": [
+    {
+      "id": "brick-floor",
+      "label": "procedural brick floor stamped (top y=0, static octree preserved)",
+      "shape": "box",
+      "center": [
+        0,
+        -1.5,
+        0
+      ],
+      "halfExtents": [
+        15.0,
+        1.5,
+        15.0
+      ],
+      "brush": {
+        "kind": "procedural",
+        "base": 57
+      },
+      "tileSize": 2,
+      "simplifier": 0.005
+    }
+  ],
   "assets": [],
   "requiredFeatures": [
     "scene-document-v1",

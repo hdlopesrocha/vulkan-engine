@@ -661,6 +661,23 @@
         0.4
       ],
       "materialSlot": 31
+    },
+    {
+      "id": "lab-floor",
+      "shape": "box",
+      "center": [
+        0,
+        -0.25,
+        0.3
+      ],
+      "halfExtents": [
+        5.5,
+        0.25,
+        5.5
+      ],
+      "materialSlot": 32,
+      "tileSize": 0.45,
+      "simplifier": 0.008
     }
   ],
   "assets": [],

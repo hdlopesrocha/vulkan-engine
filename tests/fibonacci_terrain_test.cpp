@@ -19,9 +19,8 @@
 #include "src/world/terrain/FibonacciTerrainParameters.hpp"
 #include "src/world/terrain/FibonacciTerrainSurface.hpp"
 #include "src/world/terrain/OpenWorldSurface.hpp"
-#include "src/world/scenes/DynamicMaterialsLoader.hpp"
+#include "src/world/scenes/components/OpenWorldTerrain.hpp"
 #include "src/world/scenes/LoadOptions.hpp"
-#include "src/world/scenes/OpenWorldLoader.hpp"
 #include "src/world/scenes/OpenWorldTerrainConfig.hpp"
 #include "src/world/scenes/OpenWorldTerrainSettings.hpp"
 #include "src/world/scenes/SceneType.hpp"
@@ -966,14 +965,14 @@ int main() {
           "Open World terrain snapshots sanitize per-scene Fibonacci settings");
 
     const OpenWorldTerrainSettings dynamicDefaults =
-        DynamicMaterialsLoader::defaultTerrainSettings();
+        OpenWorldTerrain::defaultTerrainSettings();
     check(dynamicDefaults.algorithm ==
               OpenWorldTerrainAlgorithm::ClassicFbm &&
               dynamicDefaults.classicFbm.amplitude == configFbm.amplitude &&
               dynamicDefaults.classicFbm.ridgedMountains &&
               dynamicDefaults.classicFbm.flattenOpenFields &&
               dynamicDefaults.fibonacci.seed == configFib.seed,
-          "DynamicMaterialsLoader keeps Classic fBM terrain unchanged");
+          "OpenWorldTerrain keeps Classic fBM terrain unchanged");
 
     // Classic fBM surface still behaves after the shared grid extraction.
     const OpenWorldSurface fbmSurface(configFbm, mapBox, 16.0f);

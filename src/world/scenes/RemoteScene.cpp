@@ -233,7 +233,7 @@ RemoteScene::Stub* RemoteScene::findByNode(OctreeNode* node) {
 
 // ---------------------------------------------------------------- snapshot
 
-void RemoteScene::loadScene(SceneLoaderCallback& /*callback*/,
+void RemoteScene::loadScene(SceneContentBuilder& /*callback*/,
                             std::vector<Octree::OctreeNodeDataHandler> updateHandlers,
                             std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) {
     {

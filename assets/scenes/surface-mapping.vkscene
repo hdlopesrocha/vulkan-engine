@@ -95,7 +95,282 @@
   "proceduralSeeds": {},
   "materials": {},
   "dynamicLayers": [],
-  "objects": [],
+  "objects": [
+    {
+      "id": "A sphere",
+      "label": "A sphere",
+      "shape": "sphere",
+      "center": [
+        -112,
+        45,
+        -92
+      ],
+      "radius": 50,
+      "brush": {
+        "kind": "testDefault"
+      },
+      "tileSize": 8,
+      "simplifier": 0.05
+    },
+    {
+      "id": "B torus",
+      "label": "B torus",
+      "shape": "torus",
+      "center": [
+        112,
+        45,
+        -92
+      ],
+      "radius": 66,
+      "normalizedRadii": [
+        0.5,
+        0.25
+      ],
+      "brush": {
+        "kind": "testDefault"
+      },
+      "tileSize": 8,
+      "simplifier": 0.05
+    },
+    {
+      "id": "C complex rock terrain",
+      "label": "C complex rock terrain",
+      "shape": "rock",
+      "center": [
+        -112,
+        45,
+        92
+      ],
+      "halfExtents": [
+        52,
+        48,
+        52
+      ],
+      "noiseAmplitude": 12,
+      "noiseFrequency": 0.018,
+      "rockAmplitude": 26,
+      "rockFrequency": 0.045,
+      "rockSmoothRadius": 2.4,
+      "rockCuts": 14,
+      "rockInset": 0.2,
+      "brush": {
+        "kind": "testDefault"
+      },
+      "tileSize": 8,
+      "simplifier": 0.05
+    },
+    {
+      "id": "D recursive SDF CSG",
+      "label": "D SDF CSG combinations",
+      "shape": "csg",
+      "primitives": [
+        {
+          "sdfType": 0,
+          "translate": [
+            90.0,
+            45.0,
+            84.0
+          ],
+          "scale": [
+            40,
+            40,
+            40
+          ],
+          "materialIndex": 7
+        },
+        {
+          "sdfType": 1,
+          "translate": [
+            134.0,
+            49.0,
+            100.0
+          ],
+          "scale": [
+            30,
+            24,
+            26
+          ],
+          "materialIndex": 7
+        },
+        {
+          "sdfType": 5,
+          "translate": [
+            110.0,
+            37.0,
+            112.0
+          ],
+          "scale": [
+            42,
+            42,
+            42
+          ],
+          "torusRadii": [
+            0.5,
+            0.2
+          ],
+          "materialIndex": 7
+        },
+        {
+          "sdfType": 2,
+          "translate": [
+            74.0,
+            63.0,
+            76.0
+          ],
+          "scale": [
+            16,
+            16,
+            16
+          ],
+          "capsuleA": [
+            0,
+            -1,
+            0
+          ],
+          "capsuleB": [
+            0,
+            1,
+            0
+          ],
+          "capsuleRadius": 0.35,
+          "materialIndex": 7
+        },
+        {
+          "sdfType": 0,
+          "translate": [
+            120.0,
+            53.0,
+            104.0
+          ],
+          "scale": [
+            20,
+            20,
+            20
+          ],
+          "materialIndex": 7
+        },
+        {
+          "sdfType": 1,
+          "translate": [
+            112.0,
+            45.0,
+            92.0
+          ],
+          "scale": [
+            52,
+            46,
+            50
+          ],
+          "materialIndex": 7
+        }
+      ],
+      "operations": [
+        {
+          "type": "smoothUnion",
+          "operands": [
+            {
+              "kind": "primitive",
+              "index": 0
+            },
+            {
+              "kind": "primitive",
+              "index": 1
+            }
+          ],
+          "smoothness": 14.0
+        },
+        {
+          "type": "smoothUnion",
+          "operands": [
+            {
+              "kind": "operation",
+              "index": 0
+            },
+            {
+              "kind": "primitive",
+              "index": 2
+            }
+          ],
+          "smoothness": 8.0
+        },
+        {
+          "type": "smoothSubtraction",
+          "operands": [
+            {
+              "kind": "operation",
+              "index": 1
+            },
+            {
+              "kind": "primitive",
+              "index": 4
+            }
+          ],
+          "smoothness": 6.0
+        },
+        {
+          "type": "smoothUnion",
+          "operands": [
+            {
+              "kind": "operation",
+              "index": 2
+            },
+            {
+              "kind": "primitive",
+              "index": 3
+            }
+          ],
+          "smoothness": 4.0
+        },
+        {
+          "type": "intersection",
+          "operands": [
+            {
+              "kind": "operation",
+              "index": 3
+            },
+            {
+              "kind": "primitive",
+              "index": 5
+            }
+          ]
+        }
+      ],
+      "brush": {
+        "kind": "testDefault"
+      },
+      "tileSize": 8,
+      "simplifier": 0.05
+    },
+    {
+      "id": "E terrain slab",
+      "label": "E terrain slab (chunk/LoD)",
+      "shape": "box",
+      "min": [
+        -340,
+        -72,
+        -210
+      ],
+      "max": [
+        340,
+        -32,
+        210
+      ],
+      "perlinAmplitude": 8,
+      "perlinFrequency": 0.01,
+      "perlinOffset": [
+        0,
+        0,
+        0
+      ],
+      "perlinBrightness": 0,
+      "perlinContrast": 1,
+      "brush": {
+        "kind": "testDefault"
+      },
+      "tileSize": 16,
+      "simplifier": 0.05
+    }
+  ],
   "assets": [],
   "requiredFeatures": [
     "scene-document-v1",

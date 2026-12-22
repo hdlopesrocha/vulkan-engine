@@ -18,7 +18,7 @@ public:
     // Main thread, before a build starts: quiesce/evict GPU state and prepare
     // layer handlers for the tab that is about to be rebuilt.
     virtual void prepareContentLoad(SceneTab& tab) = 0;
-    // Main thread: fill material indices/options for the loader factory.
+    // Main thread: fill material indices/options for the scene builder factory.
     virtual void prepareLoadOptions(LoadOptions& options) = 0;
     // Main thread: snapshot per-layer handlers and current settings.
     virtual LoadContext makeLoadContext(SceneTab& tab) = 0;

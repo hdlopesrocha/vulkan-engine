@@ -393,7 +393,7 @@ bool AnimationAppSceneHost::hostConfigureScene(const std::string& domain,
     if (domain == "terrain") {
         if (app_->world) {
             // Persist logical terrain settings for deterministic inspection;
-            // scene geometry rebuild remains owned by MyApp's scene loaders.
+            // scene geometry rebuild remains owned by MyApp's scene builders.
         }
         return true;
     }

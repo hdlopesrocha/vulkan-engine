@@ -78,7 +78,119 @@
       "Castelo de São Jorge",
       "Aqueduto das Águas Livres",
       "Padrão dos Descobrimentos"
-    ]
+    ],
+    "models": [
+      {
+        "layer": "Cristo Rei",
+        "model": "cristo-rei",
+        "file": "cristo-rei.vkmodel",
+        "layerId": 12,
+        "label": "Cristo Rei",
+        "easting": 485096.48,
+        "northing": 4281126.5,
+        "groundY": 113.0,
+        "yawRadians": 0.0,
+        "seed": 1592594996,
+        "fallbackTint": [
+          0.68,
+          0.66,
+          0.61
+        ],
+        "handoffDistance": 1400.0
+      },
+      {
+        "layer": "Ponte 25 de Abril",
+        "model": "ponte-25-abril",
+        "file": "ponte-25-abril.vkmodel",
+        "layerId": 13,
+        "label": "Ponte 25 de Abril",
+        "easting": 484693.035,
+        "northing": 4282340.115,
+        "groundY": 0.0,
+        "yawRadians": 1.6527147,
+        "seed": 1592612472,
+        "fallbackTint": [
+          0.86,
+          0.27,
+          0.07
+        ],
+        "handoffDistance": 7000.0
+      },
+      {
+        "layer": "Castelo de São Jorge",
+        "model": "castelo-sao-jorge",
+        "file": "castelo-sao-jorge.vkmodel",
+        "layerId": 14,
+        "label": "Castelo de São Jorge",
+        "easting": 488400.53,
+        "northing": 4285002.79,
+        "groundY": 82.0,
+        "yawRadians": 0.0,
+        "seed": 1592627361,
+        "fallbackTint": [
+          0.62,
+          0.6,
+          0.55
+        ],
+        "handoffDistance": 2500.0
+      },
+      {
+        "layer": "Aqueduto das Águas Livres",
+        "model": "aqueduto-aguas-livres",
+        "file": "aqueduto-aguas-livres.vkmodel",
+        "layerId": 15,
+        "label": "Aqueduto das Águas Livres",
+        "easting": 485277.0,
+        "northing": 4286717.0,
+        "groundY": 35.0,
+        "yawRadians": 2.339,
+        "seed": 1592627378,
+        "fallbackTint": [
+          0.72,
+          0.69,
+          0.61
+        ],
+        "handoffDistance": 5000.0
+      },
+      {
+        "layer": "Padrão dos Descobrimentos",
+        "model": "padrao-descobrimentos",
+        "file": "padrao-descobrimentos.vkmodel",
+        "layerId": 16,
+        "label": "Padrão dos Descobrimentos",
+        "easting": 482109.8,
+        "northing": 4282796.6,
+        "groundY": 5.0,
+        "yawRadians": 4.974188,
+        "seed": 1592627395,
+        "fallbackTint": [
+          0.78,
+          0.75,
+          0.66
+        ],
+        "handoffDistance": 2000.0
+      }
+    ],
+    "minElevation": -200,
+    "maxElevation": 600,
+    "minY": -300,
+    "maxY": 900,
+    "waterLevel": 0,
+    "aqueductCut": {
+      "size": [
+        230,
+        38,
+        35
+      ],
+      "offset": [
+        0,
+        58,
+        0
+      ],
+      "tileSize": 24,
+      "simplifier": 0.05,
+      "radiusSamples": 24
+    }
   },
   "terrainConfiguration": {},
   "initialEnvironment": {},

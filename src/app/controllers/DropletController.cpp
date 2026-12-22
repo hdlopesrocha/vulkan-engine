@@ -170,7 +170,7 @@ uint32_t DropletController::dispatch(VulkanApp* app, VkCommandBuffer cmd,
     config.restitution = settings.dropletRestitution;
     config.friction = settings.dropletFriction;
     config.damping = settings.dropletDamping;
-    config.waterLevel = 0.0f; // MainSceneLoader sea-level clip top
+    config.waterLevel = 0.0f; // HeightmapIslandTerrain sea-level clip top
     config.particleRadius = settings.dropletRadius;
     config.solverIterations = settings.dropletSolverIterations;
     config.substeps = settings.dropletSubsteps;

@@ -51,7 +51,7 @@ int main() {
     const OpenWorldSurface surface;
     const OpenWorldSurface::Parameters defaults = surface.parameters();
 
-    // ── Parameters mirror MainSceneLoader's HeightMap noise constants ─────
+    // ── Parameters mirror HeightmapIslandTerrain's HeightMap noise constants ─────
     check(OpenWorldSurface::kMainHeightMapTileSize == 16,
           "constant: kMainHeightMapTileSize == 16");
     check(OpenWorldSurface::kMainHeightMapAmplitude == 2048.0f,

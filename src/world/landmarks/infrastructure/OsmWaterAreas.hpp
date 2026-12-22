@@ -20,7 +20,7 @@
 // below `minInlandHeight` are dropped: the sea slabs already cover the coast
 // and the Tagus estuary, and carving a second surface there would duplicate
 // the water. The extracted rings/centrelines are exposed as callbacks so the
-// loaders can stamp real water SDFs into the TRANSPARENT layer with
+// components can stamp real water SDFs into the TRANSPARENT layer with
 // SimpleBrush(1); the mask remains the fast coverage/statistics view.
 class OsmWaterAreas {
 public:

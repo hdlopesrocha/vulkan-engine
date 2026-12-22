@@ -1,0 +1,1279 @@
+#include "src/world/scenes/document/SceneDocumentScene.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "src/core/math/geometry/BoundingBox.hpp"
+#include "src/core/math/geometry/BoundingSphere.hpp"
+#include "src/core/math/geometry/Transformation.hpp"
+#include "src/core/types/BrushIndex.hpp"
+#include "src/core/types/SecondarySdfPattern.hpp"
+#include "src/core/types/TestShape.hpp"
+#include "src/geometry/brushes/brush/NormalBrush.hpp"
+#include "src/geometry/brushes/brush/SimpleBrush.hpp"
+#include "src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.hpp"
+#include "src/geometry/materials/SceneMaterialTable.hpp"
+#include "src/geometry/octree/Octree.hpp"
+#include "src/geometry/octree/Simplifier.hpp"
+#include "src/geometry/procedural/lab/LabViewerSettings.hpp"
+#include "src/geometry/sdf/composition/CompositeBrush.hpp"
+#include "src/geometry/sdf/composition/CompositeBrushCompiler.hpp"
+#include "src/geometry/sdf/composition/CompositeBrushSdf.hpp"
+#include "src/geometry/sdf/composition/CompositeOperationType.hpp"
+#include "src/geometry/sdf/composition/CompositePrimitive.hpp"
+#include "src/geometry/sdf/composition/IntersectionParameters.hpp"
+#include "src/geometry/sdf/composition/SmoothOperationParameters.hpp"
+#include "src/geometry/sdf/composition/UnionParameters.hpp"
+#include "src/geometry/sdf/effects/PerlinDistortDistanceEffect.hpp"
+#include "src/geometry/sdf/effects/RockChopDistanceEffect.hpp"
+#include "src/geometry/sdf/operations/AddSignedDistanceOperation.hpp"
+#include "src/geometry/sdf/operations/DeleteSignedDistanceOperation.hpp"
+#include "src/geometry/sdf/operations/IntersectedDistanceFunction.hpp"
+#include "src/geometry/sdf/operations/PaintSignedDistanceOperation.hpp"
+#include "src/geometry/sdf/operations/SubtractedDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/CapsuleDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/CylinderDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/PyramidDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/RoundedBoxDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/SphereDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/TorusDistanceFunction.hpp"
+#include "src/geometry/text/TextObject.hpp"
+#include "src/world/scenes/LoadOptions.hpp"
+#include "src/world/scenes/MusicScene.hpp"
+#include "src/world/scenes/SceneCameraPose.hpp"
+#include "src/world/scenes/TestObjectCatalog.hpp"
+#include "src/world/scenes/TestScene.hpp"
+#include "src/world/scenes/components/DesertBiome.hpp"
+#include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
+#include "src/world/scenes/components/LisbonTerrain.hpp"
+#include "src/world/scenes/components/MadeiraTerrain.hpp"
+#include "src/world/scenes/components/OpenWorldTerrain.hpp"
+#include "src/world/scenes/document/SceneDocumentCamera.hpp"
+#include "src/world/scenes/document/SceneJson.hpp"
+#include "src/world/scenes/program/SceneProgramScene.hpp"
+#include "src/world/trees/foliage/FoliageTreeFamily.hpp"
+#include "src/world/trees/LayerFoliage.hpp"
+
+namespace {
+
+using Handler = Octree::OctreeNodeDataHandler;
+
+SceneCameraPose poseFromDocument(const SceneDocumentCamera& camera) {
+    if (!camera.valid) return {};
+    SceneCameraPose pose = makeSceneCameraPose(
+        camera.position, camera.yawDeg, camera.pitchDeg, camera.rollDeg);
+    pose.farPlane = camera.farPlane;
+    return pose;
+}
+
+bool readVec3Member(const geojson::Value& obj, const char* key,
+                    glm::vec3& out) {
+    return sceneJsonReadVec3(sceneJsonMember(obj, key), out);
+}
+
+bool readConfigBool(const SceneDocument* document, const char* key,
+                    bool fallback) {
+    if (!document) return fallback;
+    bool value = fallback;
+    if (document->configMember(key) &&
+        sceneJsonReadBool(document->sceneConfiguration, key, value))
+        return value;
+    return fallback;
+}
+
+double readConfigNumber(const SceneDocument* document, const char* key,
+                        double fallback) {
+    if (!document) return fallback;
+    double value = fallback;
+    if (sceneJsonReadNumber(document->sceneConfiguration, key, value))
+        return value;
+    return fallback;
+}
+
+int visibilityAlphaMaterialIndex() {
+    const std::vector<SceneTextureTriple> triples = sceneTextureTriples();
+    if (!triples.empty() &&
+        triples.back().albedo.find("VisibilityTest/") != std::string::npos) {
+        return static_cast<int>(triples.size()) - 1;
+    }
+    return -1;
+}
+
+int terrainBrushFromDocument(const SceneDocument& document, int fallback) {
+    const geojson::Value* brush = document.configMember("terrainBrush");
+    if (!brush || !brush->isObject()) return fallback;
+    std::string kind;
+    sceneJsonReadString(*brush, "kind", kind);
+    double number = 0.0;
+    if (kind == "land" || kind == "land-brush" || kind == "landbrush")
+        return -1;
+    if (sceneJsonReadNumber(*brush, "index", number))
+        return static_cast<int>(std::llround(number));
+    if (sceneJsonReadNumber(*brush, "base", number)) {
+        const int base = static_cast<int>(std::llround(number));
+        if (kind == "procedural" || kind == "procedural-brush" ||
+            kind == "proceduralbrush")
+            return makeProceduralBrush(base);
+        return base;
+    }
+    return fallback;
+}
+
+int layerIndexFromObject(const geojson::Value& object,
+                         const std::vector<SceneContentBuilder::SceneLayerInfo>& layers,
+                         int fallback = 0) {
+    if (const geojson::Value* layer = sceneJsonMember(object, "layer")) {
+        if (sceneJsonIsFiniteNumber(*layer))
+            return static_cast<int>(std::llround(layer->number));
+        if (layer->type == geojson::Value::Type::String) {
+            for (size_t i = 0; i < layers.size(); ++i)
+                if (layers[i].name == layer->string)
+                    return static_cast<int>(i);
+        }
+    }
+    if (const geojson::Value* layer = sceneJsonMember(object, "layerIndex")) {
+        if (sceneJsonIsFiniteNumber(*layer))
+            return static_cast<int>(std::llround(layer->number));
+    }
+    return fallback;
+}
+
+} // namespace
+
+struct SceneDocumentScene::Impl {
+    scene::LoadOptions options;
+    const SceneDocument* document = nullptr;
+    std::vector<SceneContentBuilder::SceneLayerInfo> layers;
+    std::vector<Octree*> octrees;
+    std::vector<Handler> updateHandlers;
+    std::vector<Handler> deleteHandlers;
+    std::string error;
+
+    std::unique_ptr<SceneProgramScene> program;
+    std::unique_ptr<HeightmapIslandTerrain> heightmap;
+    std::unique_ptr<OpenWorldTerrain> openWorld;
+    std::unique_ptr<LisbonTerrain> lisbon;
+    std::unique_ptr<MadeiraTerrain> madeira;
+    std::unique_ptr<DesertBiome> desert;
+    SceneContentBuilder* activeComponent = nullptr;
+
+    // Test scene foliage binding.
+    std::shared_ptr<LayerFoliage> testTreeFoliage;
+    bool testTreeShape = false;
+
+    void ensureComponent(const SceneDocument* doc,
+                         const std::string& kind,
+                         std::shared_ptr<const SceneDocument> sharedDoc) {
+        if (document == doc && (program || heightmap || openWorld || lisbon ||
+                                madeira || desert))
+            return;
+        document = doc;
+        program.reset();
+        heightmap.reset();
+        openWorld.reset();
+        lisbon.reset();
+        madeira.reset();
+        desert.reset();
+        activeComponent = nullptr;
+        if (!doc) return;
+        if (doc->configObject("program")) {
+            program = std::make_unique<SceneProgramScene>();
+            if (sharedDoc) program->setSceneDocument(sharedDoc);
+            activeComponent = program.get();
+            return;
+        }
+        if (kind == "heightmap-island") {
+            heightmap = std::make_unique<HeightmapIslandTerrain>(options.settings);
+            if (sharedDoc) heightmap->setSceneDocument(sharedDoc);
+            activeComponent = heightmap.get();
+        } else if (kind == "open-world" || kind == "dynamic-materials") {
+            openWorld = std::make_unique<OpenWorldTerrain>(
+                options.foliage, options.treeCache);
+            if (sharedDoc) openWorld->setSceneDocument(sharedDoc);
+            if (kind == "dynamic-materials") {
+                OpenWorldTerrainSettings terrain =
+                    OpenWorldTerrain::defaultTerrainSettings();
+                terrain.readConfiguration(doc->terrainConfiguration);
+                openWorld->setTerrainSettings(terrain);
+                openWorld->setTerrainBrushIndex(terrainBrushFromDocument(
+                    *doc, makeProceduralBrush(LAND_BRUSH_INDEX)));
+            } else {
+                OpenWorldTerrainSettings terrain = options.openWorldTerrain;
+                if (const geojson::Value* cfg = sceneJsonMember(
+                        doc->terrainConfiguration, "algorithm");
+                    !cfg) {
+                    // Document terrainConfiguration may override the tab
+                    // snapshot when present.
+                    OpenWorldTerrainSettings docTerrain;
+                    docTerrain.readConfiguration(doc->terrainConfiguration);
+                    if (doc->terrainConfiguration.isObject() &&
+                        !doc->terrainConfiguration.object.empty())
+                        terrain = docTerrain;
+                }
+                openWorld->setTerrainSettings(terrain);
+                openWorld->setTerrainBrushIndex(
+                    terrainBrushFromDocument(*doc, -1));
+            }
+            activeComponent = openWorld.get();
+        } else if (kind == "satellite-dem") {
+            std::string site;
+            sceneJsonReadString(doc->sceneConfiguration, "site", site);
+            const bool madeiraScene =
+                doc->sceneType == "madeira" || site == "Madeira";
+            if (madeiraScene) {
+                madeira = std::make_unique<MadeiraTerrain>(
+                    options.foliage, options.treeCache);
+                if (sharedDoc) madeira->setSceneDocument(sharedDoc);
+                activeComponent = madeira.get();
+            } else {
+                lisbon = std::make_unique<LisbonTerrain>(
+                    options.foliage, options.treeCache);
+                if (sharedDoc) lisbon->setSceneDocument(sharedDoc);
+                activeComponent = lisbon.get();
+            }
+        } else if (kind == "desert") {
+            desert = std::make_unique<DesertBiome>(
+                options.foliage, options.plantCache);
+            if (sharedDoc) desert->setSceneDocument(sharedDoc);
+            activeComponent = desert.get();
+        }
+    }
+
+    bool applyBrush(const geojson::Value& object, const SceneDocument* doc,
+                    const std::string& sceneKind,
+                    std::unique_ptr<BrushPainter>& brushOut) {
+        auto makeSimple = [&](int index) {
+            if (index < 0) index = 7;
+            brushOut = std::make_unique<SimpleBrush>(index);
+        };
+        if (const geojson::Value* brushNode = sceneJsonMember(object, "brush")) {
+            if (brushNode->isObject()) {
+                std::string kind;
+                sceneJsonReadString(*brushNode, "kind", kind);
+                double number = 0.0;
+                if (kind == "testDefault") {
+                    int index = 7;
+                    if (options.testMaterialBrushes[0] != kNoTestMaterialOverride)
+                        index = options.testMaterialBrushes[0];
+                    else if (doc) {
+                        double configured = 7.0;
+                        if (sceneJsonReadNumber(doc->sceneConfiguration,
+                                                "defaultMaterialBrush",
+                                                configured))
+                            index = static_cast<int>(std::llround(configured));
+                    }
+                    makeSimple(index);
+                    return true;
+                }
+                if (kind == "alpha") {
+                    const int alpha = visibilityAlphaMaterialIndex();
+                    makeSimple(alpha >= 0 ? alpha : 7);
+                    return true;
+                }
+                if (kind == "normal") {
+                    brushOut = std::make_unique<NormalBrush>(
+                        0, glm::vec3(0.5f, 0.5f, 0.5f));
+                    return true;
+                }
+                if (kind == "procedural") {
+                    if (sceneJsonReadNumber(*brushNode, "base", number))
+                        brushOut = std::make_unique<SimpleBrush>(
+                            makeProceduralBrush(static_cast<int>(std::llround(number))));
+                    else
+                        makeSimple(7);
+                    return true;
+                }
+                if (kind == "lab") {
+                    brushOut = std::make_unique<SimpleBrush>(makeLabBrush());
+                    return true;
+                }
+                if (kind == "pattern") {
+                    const int slot = sceneJsonReadNumber(*brushNode, "slot", number)
+                        ? static_cast<int>(std::llround(number)) : 0;
+                    makeSimple(static_cast<int>(options.patternMaterialBase) + slot);
+                    return true;
+                }
+                if (kind == "slot") {
+                    double base = 0.0;
+                    sceneJsonReadNumber(*brushNode, "materialBase", base);
+                    if (number == 0.0)
+                        sceneJsonReadNumber(*brushNode, "slot", number);
+                    makeSimple(static_cast<int>(std::llround(base + number)));
+                    return true;
+                }
+                if (sceneJsonReadNumber(*brushNode, "index", number)) {
+                    makeSimple(static_cast<int>(std::llround(number)));
+                    return true;
+                }
+            } else if (sceneJsonIsFiniteNumber(*brushNode)) {
+                makeSimple(static_cast<int>(std::llround(brushNode->number)));
+                return true;
+            }
+        }
+        double number = 0.0;
+        if (sceneJsonReadNumber(object, "materialSlot", number)) {
+            double base = 0.0;
+            if (doc &&
+                sceneJsonReadNumber(doc->sceneConfiguration, "materialBase",
+                                    base)) {
+                makeSimple(static_cast<int>(std::llround(base + number)));
+                return true;
+            }
+            if (sceneKind == "music-capsules" || sceneKind == "blend-test" ||
+                sceneKind == "pattern-test") {
+                if (sceneJsonReadNumber(object, "pattern", number)) {
+                    const int count = std::max(1, static_cast<int>(
+                        std::llround(readConfigNumber(doc, "patternSlotCount", 9.0))));
+                    const int slot = (static_cast<int>(std::llround(number)) - 1) %
+                                     count;
+                    if (slot < 0) {}
+                    makeSimple(static_cast<int>(options.patternMaterialBase) +
+                               (slot < 0 ? slot + count : slot));
+                    return true;
+                }
+                makeSimple(static_cast<int>(options.patternMaterialBase) +
+                           static_cast<int>(std::llround(number)));
+                return true;
+            }
+            makeSimple(static_cast<int>(std::llround(base + number)));
+            return true;
+        }
+        if (sceneJsonReadNumber(object, "pattern", number)) {
+            const int count = std::max(1, static_cast<int>(
+                std::llround(readConfigNumber(doc, "patternSlotCount", 9.0))));
+            int slot = (static_cast<int>(std::llround(number)) - 1) % count;
+            if (slot < 0) slot += count;
+            makeSimple(static_cast<int>(options.patternMaterialBase) + slot);
+            return true;
+        }
+        if (sceneJsonReadNumber(object, "materialBase", number)) {
+            const bool procedural =
+                readConfigBool(doc, "proceduralMaterials", false) ||
+                std::getenv("VULKAN_REALISM_PROCEDURAL") != nullptr;
+            const int base = static_cast<int>(std::llround(number));
+            if (procedural)
+                brushOut = std::make_unique<SimpleBrush>(makeProceduralBrush(base));
+            else
+                brushOut = std::make_unique<SimpleBrush>(base);
+            return true;
+        }
+        makeSimple(7);
+        return true;
+    }
+
+    bool stampObject(const geojson::Value& object, Octree* defaultTree,
+                     Octree* waterTree);
+
+    bool stampObjects(const std::vector<geojson::Value>& objects,
+                      const SceneDocument* doc, const std::string& sceneKind) {
+        if (octrees.empty() || !octrees[0]) {
+            error = "no octree layers provided";
+            return false;
+        }
+        const float rootHalf = static_cast<float>(
+            readConfigNumber(doc, "rootHalfExtent", 512.0));
+        if (rootHalf <= 0.0f) {
+            error = "rootHalfExtent must be positive";
+            return false;
+        }
+        // Determine the layers targeted by the objects so unused base layers
+        // can be cleared rather than published as all-INFINITY roots.
+        std::vector<bool> used(octrees.size(), false);
+        auto targetLayer = [&](const geojson::Value& obj) {
+            const int index = layerIndexFromObject(obj, layers, 0);
+            return index >= 0 && static_cast<size_t>(index) < octrees.size()
+                ? index : 0;
+        };
+        for (const geojson::Value& obj : objects)
+            if (obj.isObject()) used[static_cast<size_t>(targetLayer(obj))] = true;
+        for (size_t i = 0; i < octrees.size(); ++i) {
+            Octree* tree = octrees[i];
+            if (!tree) continue;
+            tree->setMin(glm::vec3(-rootHalf));
+            tree->setLength(2.0f * rootHalf);
+            tree->reset();
+            if (!used[i] && tree->root) {
+                tree->root->setType(SpaceType::Empty);
+                tree->root->setBrush(DISCARD_BRUSH_INDEX);
+            }
+        }
+        for (const geojson::Value& obj : objects) {
+            if (!obj.isObject()) continue;
+            const int index = targetLayer(obj);
+            if (index < 0 || static_cast<size_t>(index) >= octrees.size() ||
+                !octrees[index]) {
+                error = "object targets missing layer " + std::to_string(index);
+                return false;
+            }
+            if (!stampObject(obj, octrees[index],
+                             octrees.size() > 1 ? octrees[1] : nullptr)) {
+                if (error.empty()) error = "object stamp failed";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool loadTestScene(Octree* opaque, Handler& update, Handler& remove);
+    bool loadLabScene(Octree* opaque, Handler& update, Handler& remove);
+};
+
+// Generic document object stamping. Shape records are data authored in the
+// `.vkscene`; this interpreter only maps them to the engine SDF primitives.
+bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
+                                           Octree* defaultTree,
+                                           Octree* waterTree) {
+    (void)waterTree;
+    if (!defaultTree) return false;
+    std::string shapeName;
+    if (!sceneJsonReadString(object, "shape", shapeName) ||
+        shapeName.empty()) {
+        sceneJsonReadString(object, "type", shapeName);
+    }
+    if (shapeName.empty()) {
+        error = "object is missing shape";
+        return false;
+    }
+    const bool optionalWater = sceneJsonMember(object, "optionalWater") != nullptr &&
+        sceneJsonMember(object, "optionalWater")->boolean;
+    if (optionalWater && std::getenv("VULKAN_VISIBILITY_TEST_WATER") == nullptr &&
+        !readConfigBool(document, "optionalWater", false))
+        return true;
+    const int layerIndex = layerIndexFromObject(object, layers, 0);
+    Octree* target = defaultTree;
+    if (layerIndex >= 0 && static_cast<size_t>(layerIndex) < octrees.size() &&
+        octrees[layerIndex])
+        target = octrees[layerIndex];
+    Handler update;
+    Handler remove;
+    if (layerIndex >= 0 && static_cast<size_t>(layerIndex) < updateHandlers.size())
+        update = updateHandlers[layerIndex];
+    if (layerIndex >= 0 && static_cast<size_t>(layerIndex) < deleteHandlers.size())
+        remove = deleteHandlers[layerIndex];
+
+    float tileSize = 8.0f;
+    if (const geojson::Value* tile = sceneJsonMember(object, "tileSize"))
+        if (sceneJsonIsFiniteNumber(*tile))
+            tileSize = static_cast<float>(tile->number);
+    double tileNumber = 0.0;
+    if (sceneJsonReadNumber(object, "tile", tileNumber))
+        tileSize = static_cast<float>(tileNumber);
+    double simplifierValue = 0.05;
+    sceneJsonReadNumber(object, "simplifier", simplifierValue);
+    const Simplifier simplifier(static_cast<float>(simplifierValue));
+    std::unique_ptr<BrushPainter> brush;
+    std::string sceneKind;
+    if (document) sceneJsonReadString(document->sceneConfiguration, "sceneKind", sceneKind);
+    applyBrush(object, document, sceneKind, brush);
+    const TriplanarMappingPainter painter(
+        glm::vec2(static_cast<float>(readConfigNumber(document, "painterScale", 0.01))));
+
+    glm::vec3 center(0.0f), rotation(0.0f);
+    readVec3Member(object, "center", center);
+    readVec3Member(object, "rotationDeg", rotation);
+
+    std::vector<std::unique_ptr<SignedDistanceFunction>> owned;
+    std::vector<std::unique_ptr<SignedDistanceEffect>> effects;
+    const SignedDistanceFunction* shapePtr = nullptr;
+
+    if (shapeName == "box") {
+        glm::vec3 half(1.0f), mn(0.0f), mx(0.0f);
+        if (readVec3Member(object, "min", mn) &&
+            readVec3Member(object, "max", mx)) {
+            center = 0.5f * (mn + mx);
+            half = 0.5f * (mx - mn);
+        } else if (!readVec3Member(object, "halfExtents", half)) {
+            error = "box object missing halfExtents or min/max";
+            return false;
+        }
+        const Transformation model(glm::max(glm::abs(half), glm::vec3(0.002f)),
+                                   center, rotation.x, rotation.y, rotation.z);
+        owned.push_back(std::make_unique<BoxDistanceFunction>(model, tileSize));
+        shapePtr = owned.back().get();
+        double perlinAmplitude = 0.0, perlinFrequency = 0.0;
+        double perlinBrightness = 0.0, perlinContrast = 1.0;
+        bool hasPerlin = false;
+        if (sceneJsonReadNumber(object, "perlinAmplitude", perlinAmplitude) &&
+            sceneJsonReadNumber(object, "perlinFrequency", perlinFrequency)) {
+            hasPerlin = true;
+            sceneJsonReadNumber(object, "perlinBrightness", perlinBrightness);
+            sceneJsonReadNumber(object, "perlinContrast", perlinContrast);
+        }
+        glm::vec3 perlinOffset(0.0f);
+        readVec3Member(object, "perlinOffset", perlinOffset);
+        if (hasPerlin) {
+            effects.push_back(std::make_unique<PerlinDistortDistanceEffect>(
+                *owned.back(), static_cast<float>(perlinAmplitude),
+                static_cast<float>(perlinFrequency), perlinOffset,
+                static_cast<float>(perlinBrightness),
+                static_cast<float>(perlinContrast), model, tileSize));
+            shapePtr = effects.back().get();
+        }
+    } else if (shapeName == "sphere" || shapeName == "ellipsoid") {
+        glm::vec3 radii(1.0f);
+        double radius = 0.0;
+        if (readVec3Member(object, "radii", radii)) {
+        } else if (sceneJsonReadNumber(object, "radius", radius) && radius > 0.0) {
+            radii = glm::vec3(static_cast<float>(radius));
+        } else {
+            error = "sphere object missing radius/radii";
+            return false;
+        }
+        const Transformation model(glm::max(glm::abs(radii), glm::vec3(0.01f)),
+                                   center, rotation.x, rotation.y, rotation.z);
+        owned.push_back(std::make_unique<SphereDistanceFunction>(model, tileSize));
+        shapePtr = owned.back().get();
+    } else if (shapeName == "capsule") {
+        glm::vec3 a, b;
+        double radius = 0.0;
+        if (!readVec3Member(object, "a", a) || !readVec3Member(object, "b", b) ||
+            !sceneJsonReadNumber(object, "radius", radius) || radius <= 0.0) {
+            error = "capsule object requires a/b/radius";
+            return false;
+        }
+        const Transformation model;
+        owned.push_back(std::make_unique<CapsuleDistanceFunction>(
+            a, b, static_cast<float>(radius), model, tileSize));
+        shapePtr = owned.back().get();
+    } else if (shapeName == "taperedCapsule") {
+        glm::vec3 a, b;
+        double radiusA = 0.0, radiusB = 0.0;
+        if (!readVec3Member(object, "a", a) || !readVec3Member(object, "b", b) ||
+            !sceneJsonReadNumber(object, "radiusA", radiusA) || radiusA < 0.0) {
+            error = "taperedCapsule object requires a/b/radiusA";
+            return false;
+        }
+        if (!sceneJsonReadNumber(object, "radiusB", radiusB) || radiusB <= 0.0)
+            radiusB = radiusA;
+        const Transformation model;
+        owned.push_back(std::make_unique<TaperedCapsuleDistanceFunction>(
+            a, b, static_cast<float>(radiusA), static_cast<float>(radiusB),
+            model, tileSize));
+        shapePtr = owned.back().get();
+    } else if (shapeName == "cylinder") {
+        glm::vec3 scale(1.0f);
+        if (readVec3Member(object, "halfExtents", scale)) {
+            // Lighting-test legacy halfExtents are the raw model scale.
+        } else if (readVec3Member(object, "scale", scale)) {
+        } else {
+            double radius = 0.5, height = 1.0;
+            if (sceneJsonReadNumber(object, "radius", radius) &&
+                sceneJsonReadNumber(object, "height", height)) {
+                scale = glm::vec3(static_cast<float>(2.0 * radius),
+                                  static_cast<float>(0.5 * height),
+                                  static_cast<float>(2.0 * radius));
+            }
+        }
+        const Transformation model(scale, center, rotation.x, rotation.y,
+                                   rotation.z);
+        owned.push_back(std::make_unique<CylinderDistanceFunction>(model, tileSize));
+        shapePtr = owned.back().get();
+    } else if (shapeName == "torus") {
+        glm::vec2 radii(0.60f, 0.18f);
+        const geojson::Value* radiiNode = sceneJsonMember(object, "normalizedRadii");
+        if (!radiiNode) radiiNode = sceneJsonMember(object, "radii");
+        if (radiiNode && radiiNode->isArray() && radiiNode->array.size() >= 2) {
+            radii = glm::vec2(
+                static_cast<float>(radiiNode->array[0].number),
+                static_cast<float>(radiiNode->array[1].number));
+        }
+        double radius = 1.0;
+        sceneJsonReadNumber(object, "radius", radius);
+        if (radius <= 0.0) radius = 1.0;
+        const Transformation model(glm::vec3(static_cast<float>(radius)),
+                                   center, rotation.x, rotation.y, rotation.z);
+        owned.push_back(std::make_unique<TorusDistanceFunction>(radii, model,
+                                                                tileSize));
+        shapePtr = owned.back().get();
+    } else if (shapeName == "roundedBox") {
+        glm::vec3 half(1.0f);
+        readVec3Member(object, "halfExtents", half);
+        double corner = 0.0;
+        sceneJsonReadNumber(object, "cornerRadius", corner);
+        const Transformation model(half, center, rotation.x, rotation.y,
+                                   rotation.z);
+        owned.push_back(std::make_unique<RoundedBoxDistanceFunction>(
+            model, static_cast<float>(corner), tileSize));
+        shapePtr = owned.back().get();
+    } else if (shapeName == "rock") {
+        glm::vec3 half(1.0f);
+        if (!readVec3Member(object, "halfExtents", half))
+            readVec3Member(object, "radii", half);
+        const Transformation model(half, center, rotation.x, rotation.y,
+                                   rotation.z);
+        owned.push_back(std::make_unique<BoxDistanceFunction>(model, tileSize));
+        double noiseAmplitude = 12.0, noiseFrequency = 0.018;
+        double rockAmplitude = 26.0, rockFrequency = 0.045;
+        double rockSmooth = 2.4, rockInset = 0.2;
+        int rockCuts = 14;
+        sceneJsonReadNumber(object, "noiseAmplitude", noiseAmplitude);
+        sceneJsonReadNumber(object, "noiseFrequency", noiseFrequency);
+        sceneJsonReadNumber(object, "rockAmplitude", rockAmplitude);
+        sceneJsonReadNumber(object, "rockFrequency", rockFrequency);
+        sceneJsonReadNumber(object, "rockSmoothRadius", rockSmooth);
+        sceneJsonReadNumber(object, "rockInset", rockInset);
+        double cuts = rockCuts;
+        if (sceneJsonReadNumber(object, "rockCuts", cuts))
+            rockCuts = static_cast<int>(std::llround(cuts));
+        effects.push_back(std::make_unique<PerlinDistortDistanceEffect>(
+            *owned.back(), static_cast<float>(noiseAmplitude),
+            static_cast<float>(noiseFrequency), glm::vec3(0.0f), 0.0f, 1.0f,
+            model, tileSize));
+        effects.push_back(std::make_unique<RockChopDistanceEffect>(
+            *effects.back(), static_cast<float>(rockAmplitude),
+            static_cast<float>(rockFrequency), static_cast<float>(rockSmooth),
+            rockCuts, static_cast<float>(rockInset), model, tileSize));
+        shapePtr = effects.back().get();
+    } else if (shapeName == "csg") {
+        CompositeBrush composite;
+        const geojson::Value* prims = sceneJsonMember(object, "primitives");
+        const geojson::Value* ops = sceneJsonMember(object, "operations");
+        if (!prims || !prims->isArray() || !ops || !ops->isArray()) {
+            error = "csg object requires primitives/operations";
+            return false;
+        }
+        for (const geojson::Value& p : prims->array) {
+            CompositePrimitive primitive;
+            double number = 0.0;
+            if (sceneJsonReadNumber(p, "sdfType", number))
+                primitive.sdfType = static_cast<int>(std::llround(number));
+            readVec3Member(p, "translate", primitive.translate);
+            readVec3Member(p, "scale", primitive.scale);
+            if (readVec3Member(p, "capsuleA", primitive.capsuleA) &&
+                readVec3Member(p, "capsuleB", primitive.capsuleB) &&
+                sceneJsonReadNumber(p, "capsuleRadius", number))
+                primitive.capsuleRadius = static_cast<float>(number);
+            if (const geojson::Value* tr =
+                    sceneJsonMember(p, "torusRadii");
+                tr && tr->isArray() && tr->array.size() >= 2) {
+                primitive.torusRadii = glm::vec2(
+                    static_cast<float>(tr->array[0].number),
+                    static_cast<float>(tr->array[1].number));
+            }
+            if (sceneJsonReadNumber(p, "materialIndex", number))
+                primitive.materialIndex = static_cast<int>(std::llround(number));
+            composite.addPrimitive(primitive);
+        }
+        uint32_t rootOperation = 0;
+        bool haveRoot = false;
+        for (const geojson::Value& o : ops->array) {
+            std::string opName;
+            sceneJsonReadString(o, "type", opName);
+            std::vector<BrushOperand> operands;
+            if (const geojson::Value* opsNode = sceneJsonMember(o, "operands");
+                opsNode && opsNode->isArray()) {
+                for (const geojson::Value& operand : opsNode->array) {
+                    std::string kind;
+                    sceneJsonReadString(operand, "kind", kind);
+                    double index = 0.0;
+                    sceneJsonReadNumber(operand, "index", index);
+                    if (kind == "primitive")
+                        operands.push_back(BrushOperand::primitive(
+                            static_cast<uint32_t>(std::llround(index))));
+                    else
+                        operands.push_back(BrushOperand::operation(
+                            static_cast<uint32_t>(std::llround(index))));
+                }
+            }
+            if (operands.size() != 2) continue;
+            const std::span<const BrushOperand> operandSpan(operands);
+            double smooth = 0.0;
+            sceneJsonReadNumber(o, "smoothness", smooth);
+            if (opName == "smoothUnion") {
+                rootOperation = composite.addOperation(
+                    CompositeOperationType::SmoothUnion, operandSpan,
+                    SmoothOperationParameters{static_cast<float>(smooth)});
+                haveRoot = true;
+            } else if (opName == "smoothSubtraction") {
+                rootOperation = composite.addOperation(
+                    CompositeOperationType::SmoothSubtraction, operandSpan,
+                    SmoothOperationParameters{static_cast<float>(smooth)});
+                haveRoot = true;
+            } else if (opName == "intersection") {
+                rootOperation = composite.addOperation(
+                    CompositeOperationType::Intersection, operandSpan,
+                    IntersectionParameters{});
+                haveRoot = true;
+            } else {
+                rootOperation = composite.addOperation(
+                    CompositeOperationType::Union, operandSpan,
+                    UnionParameters{});
+                haveRoot = true;
+            }
+        }
+        if (haveRoot) composite.setRoot(BrushOperand::operation(rootOperation));
+        if (!validateCompositeBrush(composite)) {
+            error = "invalid csg composite";
+            return false;
+        }
+        owned.push_back(std::make_unique<CompositeBrushSdf>(composite));
+        shapePtr = owned.back().get();
+    } else if (shapeName == "text") {
+        text::TextObject textObject;
+        auto& cfg = textObject.config();
+        cfg.enabled = true;
+        std::string textValue;
+        sceneJsonReadString(object, "text", textValue);
+        std::string fontPath;
+        sceneJsonReadString(object, "fontPath", fontPath);
+        if (fontPath.empty()) fontPath = "assets/fonts/Rajdhani-SemiBold.ttf";
+        cfg.fontPath = fontPath;
+        cfg.text = textValue;
+        double number = 0.0;
+        if (sceneJsonReadNumber(object, "heightMeters", number))
+            cfg.heightMeters = static_cast<float>(number);
+        else if (sceneJsonReadNumber(object, "fitHeightMeters", number)) {
+            cfg.heightMeters = 10.0f;
+            if (textObject.rebuild()) {
+                const text::TextStats probe = textObject.stats();
+                cfg.heightMeters = static_cast<float>(number) /
+                    std::max(probe.naturalHeightEm, 1.0e-4f);
+            }
+        }
+        if (sceneJsonReadNumber(object, "widthMeters", number))
+            cfg.widthMeters = static_cast<float>(number);
+        if (sceneJsonReadNumber(object, "depthMeters", number))
+            cfg.depthMeters = static_cast<float>(number);
+        cfg.position = center;
+        if (const geojson::Value* pos = sceneJsonMember(object, "position"))
+            sceneJsonReadVec3(pos, cfg.position);
+        if (!textObject.rebuild()) {
+            error = "text object build failed: " + textObject.error();
+            return false;
+        }
+        const text::TextDistanceFunction* field = textObject.cpuSdf();
+        if (!field) {
+            error = "text object produced no SDF";
+            return false;
+        }
+        // Apply while `textObject` (which owns the SDF) is still alive.
+        shapePtr = field;
+        std::string opName = "add";
+        sceneJsonReadString(object, "operation", opName);
+        Octree::OctreeNodeDataHandler u = update ? update : Handler([](const OctreeNodeData&) {});
+        Octree::OctreeNodeDataHandler r = remove ? remove : Handler([](const OctreeNodeData&) {});
+        // Apply immediately while textObject is still alive.
+        if (opName == "cut") {
+            target->apply(DeleteSignedDistanceOperation(), *field, *brush,
+                          painter, tileSize, simplifier, u, r);
+        } else if (opName == "paint") {
+            target->apply(PaintSignedDistanceOperation(), *field, *brush,
+                          painter, tileSize, simplifier, u, r);
+        } else {
+            target->apply(AddSignedDistanceOperation(), *field, *brush,
+                          painter, tileSize, simplifier, u, r);
+        }
+        std::cout << "\tscene object: text '" << textValue << "'" << std::endl;
+        return true;
+    } else {
+        error = "unsupported object shape '" + shapeName + "'";
+        return false;
+    }
+
+    std::string opName = "add";
+    sceneJsonReadString(object, "operation", opName);
+    std::string label;
+    if (!sceneJsonReadString(object, "label", label))
+        sceneJsonReadString(object, "id", label);
+    Octree::OctreeNodeDataHandler u =
+        update ? update : Handler([](const OctreeNodeData&) {});
+    Octree::OctreeNodeDataHandler r =
+        remove ? remove : Handler([](const OctreeNodeData&) {});
+    if (!shapePtr) {
+        error = "object produced no SDF";
+        return false;
+    }
+    if (opName == "cut" || opName == "delete" || opName == "subtract") {
+        target->apply(DeleteSignedDistanceOperation(), *shapePtr, *brush,
+                      painter, tileSize, simplifier, u, r);
+    } else if (opName == "paint") {
+        target->apply(PaintSignedDistanceOperation(), *shapePtr, *brush,
+                      painter, tileSize, simplifier, u, r);
+    } else {
+        target->apply(AddSignedDistanceOperation(), *shapePtr, *brush,
+                      painter, tileSize, simplifier, u, r);
+    }
+    if (!label.empty())
+        std::cout << "\tscene object: " << label << std::endl;
+    return true;
+}
+
+bool SceneDocumentScene::Impl::loadTestScene(Octree* opaque, Handler& update,
+                                             Handler& remove) {
+    if (!opaque || !document) return false;
+    constexpr float kRootHalfExtent = 512.0f;
+    auto rebase = [](Octree& tree) {
+        tree.setMin(glm::vec3(-kRootHalfExtent));
+        tree.setLength(2.0f * kRootHalfExtent);
+        tree.reset();
+    };
+    Octree& video = octrees.size() > 2 && octrees[2] ? *octrees[2] : *opaque;
+    Handler videoUpdate = octrees.size() > 2 && updateHandlers.size() > 2
+        ? updateHandlers[2] : update;
+    Handler videoRemove = octrees.size() > 2 && deleteHandlers.size() > 2
+        ? deleteHandlers[2] : remove;
+    rebase(*opaque);
+    if (&video != opaque) rebase(video);
+    TestObjectCatalog catalog;
+    catalog.setMaterialBrushes(options.testMaterialBrushes);
+    catalog.setTextConfig(options.testText);
+    TestScene scene(options.testShape);
+    testTreeFoliage.reset();
+    catalog.applySelectedShape(scene.shape(), *opaque, update, remove, video,
+                               videoUpdate, videoRemove);
+    testTreeShape = isTreeShape(options.testShape);
+    if (testTreeShape) {
+        const tree::TreePreset preset = treePresetForShape(options.testShape);
+        tree::TreeParameters params = options.treeParams;
+        if (preset != tree::TreePreset::Count &&
+            params == tree::TreeParameters{}) {
+            params = tree::treePresetParameters(preset);
+        }
+        auto handler = std::make_shared<tree::TreeHandler>();
+        handler->params = params;
+        handler->generate();
+        const glm::vec3 treeRoot(-0.0f, -TestObjectCatalog::kObjectSize.y * 0.5f,
+                                 0.0f);
+        const Transformation treeModel(TestObjectCatalog::kObjectSize * 0.5f,
+                                       treeRoot, 0.0f, 0.0f, 0.0f);
+        auto asset = std::make_shared<LayerFoliage>();
+        asset->tree = std::move(handler);
+        switch (preset) {
+            case tree::TreePreset::Paper8:
+                asset->family = foliage::TreeFamily::Eucalyptus;
+                break;
+            case tree::TreePreset::Paper6a:
+            case tree::TreePreset::Paper6b:
+                asset->family = foliage::TreeFamily::Pine;
+                break;
+            default:
+                asset->family = foliage::TreeFamily::CorkOak;
+                break;
+        }
+        asset->seedBase = static_cast<uint32_t>(params.seed) * 2654435761u;
+        asset->revision = static_cast<uint64_t>(params.seed) << 32;
+        asset->transforms.push_back(treeModel);
+        testTreeFoliage = std::move(asset);
+    }
+    return true;
+}
+
+bool SceneDocumentScene::Impl::loadLabScene(Octree* opaque, Handler& update,
+                                            Handler& remove) {
+    if (!opaque || !document) return false;
+    const float rootHalf = static_cast<float>(
+        readConfigNumber(document, "rootHalfExtent", 512.0));
+    const glm::vec3 rootMin(-rootHalf);
+    opaque->setMin(rootMin);
+    opaque->setLength(2.0f * rootHalf);
+    opaque->reset();
+    for (size_t i = 1; i < octrees.size(); ++i) {
+        Octree* extra = octrees[i];
+        if (!extra) continue;
+        extra->setMin(rootMin);
+        extra->setLength(2.0f * rootHalf);
+        extra->reset();
+        if (extra->root) {
+            extra->root->setType(SpaceType::Empty);
+            extra->root->setBrush(DISCARD_BRUSH_INDEX);
+        }
+    }
+    const glm::vec3 scale(std::clamp(options.labViewer.objectScale, 0.1f, 4.0f));
+    const glm::vec3 rot = options.labViewer.objectRotationDeg;
+    const int tileSize = TestObjectCatalog::kTileSize;
+    const Simplifier simplifier(0.05f);
+    const int brush = makeLabBrush();
+    bool custom = false;
+    switch (options.labViewer.shape) {
+        case LabShape::RoundedCube: {
+            const Transformation model(glm::vec3(64.0f) * scale,
+                                       glm::vec3(0.0f), rot.x, rot.y, rot.z);
+            RoundedBoxDistanceFunction shape(model, 9.0f * scale.x, tileSize);
+            opaque->apply(AddSignedDistanceOperation(), shape, SimpleBrush(brush),
+                          TriplanarMappingPainter(), tileSize, simplifier, update,
+                          remove);
+            custom = true;
+            break;
+        }
+        case LabShape::Plane: {
+            double halfXZ = 128.0;
+            double halfThickness = 4.0;
+            double corner = 2.0;
+            if (const geojson::Value* plane = document->configMember("plane");
+                plane && plane->isObject()) {
+                double number = 0.0;
+                sceneJsonReadNumber(*plane, "halfExtentXZ", number);
+                if (number > 0.0) halfXZ = number;
+                sceneJsonReadNumber(*plane, "halfThickness", number);
+                if (number > 0.0) halfThickness = number;
+                sceneJsonReadNumber(*plane, "cornerRadius", number);
+                if (number >= 0.0) corner = number;
+            }
+            const Transformation model(
+                glm::vec3(static_cast<float>(halfXZ),
+                          static_cast<float>(halfThickness),
+                          static_cast<float>(halfXZ)) * scale,
+                glm::vec3(0.0f), rot.x, rot.y, rot.z);
+            RoundedBoxDistanceFunction shape(
+                model, static_cast<float>(corner) * scale.x, tileSize);
+            opaque->apply(AddSignedDistanceOperation(), shape, SimpleBrush(brush),
+                          TriplanarMappingPainter(), tileSize, simplifier, update,
+                          remove);
+            custom = true;
+            break;
+        }
+        case LabShape::Extend: {
+            const Transformation model(glm::vec3(92.0f, 26.0f, 40.0f) * scale,
+                                       glm::vec3(0.0f), rot.x, rot.y, rot.z);
+            RoundedBoxDistanceFunction shape(model, 11.0f * scale.x, tileSize);
+            opaque->apply(AddSignedDistanceOperation(), shape, SimpleBrush(brush),
+                          TriplanarMappingPainter(), tileSize, simplifier, update,
+                          remove);
+            custom = true;
+            break;
+        }
+        case LabShape::Sphere: {
+            const Transformation model(glm::vec3(64.0f) * scale,
+                                       glm::vec3(0.0f), rot.x, rot.y, rot.z);
+            SphereDistanceFunction shape(model, tileSize);
+            opaque->apply(AddSignedDistanceOperation(), shape, SimpleBrush(brush),
+                          TriplanarMappingPainter(), tileSize, simplifier, update,
+                          remove);
+            custom = true;
+            break;
+        }
+        default:
+            break;
+    }
+    if (!custom) {
+        TestObjectCatalog catalog;
+        catalog.setCatalogObjectTransform(scale, rot);
+        catalog.setMaterialBrushes({brush, kNoTestMaterialOverride});
+        TestShape shape = TestShape::Cube;
+        switch (options.labViewer.shape) {
+            case LabShape::Torus: shape = TestShape::Torus; break;
+            case LabShape::Cone: shape = TestShape::Cone; break;
+            case LabShape::Cylinder: shape = TestShape::Cylinder; break;
+            case LabShape::Pyramid: shape = TestShape::Pyramid; break;
+            case LabShape::Rock: shape = TestShape::Rock; break;
+            case LabShape::Tetrahedron: shape = TestShape::Tetrahedron; break;
+            case LabShape::Octahedron: shape = TestShape::Octrahedron; break;
+            case LabShape::Dodecahedron: shape = TestShape::Dodecahedron; break;
+            case LabShape::Icosahedron: shape = TestShape::Icosahedron; break;
+            case LabShape::StarIcosahedron: shape = TestShape::StarIcosahedron; break;
+            default: shape = TestShape::Cube; break;
+        }
+        catalog.applySelectedShape(shape, *opaque, update, remove, *opaque,
+                                   update, remove);
+    }
+    return true;
+}
+
+SceneDocumentScene::SceneDocumentScene() : impl_(std::make_unique<Impl>()) {}
+SceneDocumentScene::SceneDocumentScene(scene::LoadOptions options)
+    : impl_(std::make_unique<Impl>()) {
+    impl_->options = std::move(options);
+}
+SceneDocumentScene::~SceneDocumentScene() = default;
+
+void SceneDocumentScene::setSceneLayers(
+    const std::vector<SceneContentBuilder::SceneLayerInfo>& layers) {
+    impl_->layers = layers;
+    std::string sceneKind;
+    if (const SceneDocument* doc = sceneDocument()) {
+        sceneJsonReadString(doc->sceneConfiguration, "sceneKind", sceneKind);
+        impl_->ensureComponent(doc, sceneKind, sceneDocumentRef());
+    }
+    if (impl_->activeComponent &&
+        impl_->activeComponent != impl_->program.get())
+        impl_->activeComponent->setSceneLayers(layers);
+    else if (impl_->program)
+        impl_->program->setSceneLayers(layers);
+}
+
+void SceneDocumentScene::loadScene(
+    std::vector<Octree*>& octrees,
+    std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
+    std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) {
+    impl_->error.clear();
+    impl_->octrees = octrees;
+    impl_->updateHandlers = updateHandlers;
+    impl_->deleteHandlers = deleteHandlers;
+    impl_->testTreeFoliage.reset();
+    const SceneDocument* doc = sceneDocument();
+    if (!doc) {
+        impl_->error = "SceneDocumentScene has no SceneDocument";
+        std::cerr << "[SceneDocument] " << impl_->error << "\n";
+        return;
+    }
+    std::string sceneKind;
+    sceneJsonReadString(doc->sceneConfiguration, "sceneKind", sceneKind);
+    impl_->ensureComponent(doc, sceneKind, sceneDocumentRef());
+    if (impl_->program) {
+        impl_->program->loadScene(octrees, updateHandlers, deleteHandlers);
+        impl_->error = impl_->program->error();
+        return;
+    }
+    if (impl_->activeComponent) {
+        impl_->activeComponent->loadScene(octrees, updateHandlers,
+                                          deleteHandlers);
+        return;
+    }
+    if (sceneKind == "test-shape") {
+        Handler update = updateHandlers.empty() ? Handler([](const OctreeNodeData&){}) : updateHandlers[0];
+        Handler remove = deleteHandlers.empty() ? Handler([](const OctreeNodeData&){}) : deleteHandlers[0];
+        if (!octrees.empty() && octrees[0])
+            impl_->loadTestScene(octrees[0], update, remove);
+        return;
+    }
+    if (sceneKind == "procedural-texture-lab") {
+        Handler update = updateHandlers.empty() ? Handler([](const OctreeNodeData&){}) : updateHandlers[0];
+        Handler remove = deleteHandlers.empty() ? Handler([](const OctreeNodeData&){}) : deleteHandlers[0];
+        if (!octrees.empty() && octrees[0])
+            impl_->loadLabScene(octrees[0], update, remove);
+        return;
+    }
+    if (sceneKind == "empty") return;
+    // Generic authored object list: config objects override top-level objects.
+    std::vector<geojson::Value> objects;
+    if (const geojson::Value* configObjects = doc->configMember("objects");
+        configObjects && configObjects->isArray() && !configObjects->array.empty())
+        objects = configObjects->array;
+    else
+        objects = doc->objects;
+    if (objects.empty()) {
+        impl_->error = "scene '" + doc->sceneType +
+                       "' has no authored objects for kind '" + sceneKind + "'";
+        std::cerr << "[SceneDocument] " << impl_->error << "\n";
+        return;
+    }
+    if (!impl_->stampObjects(objects, doc, sceneKind)) {
+        std::cerr << "[SceneDocument] scene '" << doc->sceneType << "' failed: "
+                  << impl_->error << "\n";
+    }
+}
+
+std::vector<SceneContentBuilder::LayerImpostorBinding>
+SceneDocumentScene::layerImpostors() const {
+    if (impl_->program) return impl_->program->layerImpostors();
+    if (impl_->activeComponent) return impl_->activeComponent->layerImpostors();
+    return {};
+}
+
+std::vector<SceneContentBuilder::LayerFoliageBinding>
+SceneDocumentScene::layerFoliage() const {
+    if (impl_->program) return impl_->program->layerFoliage();
+    if (impl_->activeComponent) return impl_->activeComponent->layerFoliage();
+    std::vector<LayerFoliageBinding> bindings;
+    if (impl_->testTreeFoliage)
+        bindings.push_back({0, impl_->testTreeFoliage});
+    return bindings;
+}
+
+SceneCameraPose SceneDocumentScene::cameraPose() const {
+    const SceneDocument* doc = sceneDocument();
+    if (!doc) return {};
+    std::string sceneKind;
+    sceneJsonReadString(doc->sceneConfiguration, "sceneKind", sceneKind);
+    const auto& opt = impl_->options;
+    if (sceneKind == "test-shape") {
+        return TestScene::cameraPose(opt.testShape, opt.testText);
+    }
+    if (sceneKind == "procedural-texture-lab") {
+        const float s = std::clamp(opt.labViewer.objectScale, 0.1f, 4.0f);
+        SceneCameraPose pose;
+        if (opt.labViewer.shape == LabShape::Plane) {
+            constexpr float kPitchDownDeg = 32.5f;
+            constexpr float kVerticalFovDeg = 60.0f;
+            constexpr float kAspect = 16.0f / 9.0f;
+            constexpr float kFitMargin = 0.82f;
+            double halfXZ = 128.0, halfThickness = 4.0;
+            if (const geojson::Value* plane = doc->configMember("plane");
+                plane && plane->isObject()) {
+                double number = 0.0;
+                sceneJsonReadNumber(*plane, "halfExtentXZ", number);
+                if (number > 0.0) halfXZ = number;
+                sceneJsonReadNumber(*plane, "halfThickness", number);
+                if (number > 0.0) halfThickness = number;
+            }
+            const float pitch = glm::radians(kPitchDownDeg);
+            const float sinPitch = std::sin(pitch);
+            const float cosPitch = std::cos(pitch);
+            const float tanY = std::tan(glm::radians(kVerticalFovDeg * 0.5f));
+            const float tanX = tanY * kAspect;
+            const glm::quat rotation = Transformation::getRotation(
+                opt.labViewer.objectRotationDeg.x,
+                opt.labViewer.objectRotationDeg.y,
+                opt.labViewer.objectRotationDeg.z);
+            const glm::mat3 rotationMatrix = glm::mat3_cast(rotation);
+            const glm::vec3 halfExtents(static_cast<float>(halfXZ) * s,
+                                        static_cast<float>(halfThickness) * s,
+                                        static_cast<float>(halfXZ) * s);
+            float distance = 0.0f;
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2)
+                    for (int sz = -1; sz <= 1; sz += 2) {
+                        const glm::vec3 p = rotationMatrix *
+                            glm::vec3(sx * halfExtents.x, sy * halfExtents.y,
+                                      sz * halfExtents.z);
+                        const float depthOffset = p.y * sinPitch + p.z * cosPitch;
+                        const float viewY = p.y * cosPitch - p.z * sinPitch;
+                        const float needX = std::abs(p.x) / (kFitMargin * tanX);
+                        const float needY = std::abs(viewY) / (kFitMargin * tanY);
+                        distance = std::max(distance,
+                            std::max(needX, needY) + depthOffset);
+                    }
+            distance = std::max(distance, 1.0f);
+            pose = makeSceneCameraPose(
+                glm::vec3(0.0f, distance * sinPitch, distance * cosPitch),
+                0.0f, -kPitchDownDeg, 0.0f);
+        } else {
+            pose = makeSceneCameraPose(
+                glm::vec3(120.0f, 100.0f, 150.0f) * s, 38.7f, -30.7f, 0.0f);
+        }
+        pose.farPlane = 8000.0f;
+        return pose;
+    }
+    if (sceneKind == "visibility-test") {
+        bool water = std::getenv("VULKAN_VISIBILITY_TEST_WATER") != nullptr ||
+                     readConfigBool(doc, "optionalWater", false);
+        glm::vec3 position(0.0f, 300.0f, 520.0f);
+        float yawDeg = 0.0f, pitchDeg = -25.0f, rollDeg = 0.0f;
+        if (const geojson::Value* cam = doc->configMember("waterCamera");
+            cam && cam->isObject()) {
+            sceneJsonReadVec3(sceneJsonMember(*cam, "position"), position);
+            double number = 0.0;
+            if (sceneJsonReadNumber(*cam, "yawDeg", number)) yawDeg = static_cast<float>(number);
+            if (sceneJsonReadNumber(*cam, "pitchDeg", number)) pitchDeg = static_cast<float>(number);
+            if (sceneJsonReadNumber(*cam, "rollDeg", number)) rollDeg = static_cast<float>(number);
+        }
+        if (water)
+            return makeSceneCameraPose(position, yawDeg, pitchDeg, rollDeg);
+        return makeSceneCameraPose(glm::vec3(0.0f), 0.0f, 0.0f, 0.0f);
+    }
+    if (sceneKind == "sdf-materials") {
+        int selected = -1;
+        if (const char* env = std::getenv("VULKAN_SDF_MATERIALS_TEST"))
+            selected = std::atoi(env);
+        else if (const char* envAlt = std::getenv("VULKAN_SDF_MATERIAL_TEST"))
+            selected = std::atoi(envAlt);
+        const float gridSpacing = static_cast<float>(
+            readConfigNumber(doc, "gridSpacing", 215.0));
+        const int padCount = static_cast<int>(
+            std::llround(readConfigNumber(doc, "padCount", 9.0)));
+        glm::vec3 padOffset(240.0f, 185.0f, 240.0f);
+        float padYaw = 45.0f, padPitch = -32.0f;
+        if (const geojson::Value* padCamera = doc->configMember("padCamera");
+            padCamera && padCamera->isObject()) {
+            sceneJsonReadVec3(sceneJsonMember(*padCamera, "offset"), padOffset);
+            double number = 0.0;
+            if (sceneJsonReadNumber(*padCamera, "yawDeg", number))
+                padYaw = static_cast<float>(number);
+            if (sceneJsonReadNumber(*padCamera, "pitchDeg", number))
+                padPitch = static_cast<float>(number);
+        }
+        SceneCameraPose pose = poseFromDocument(doc->camera);
+        if (!pose.valid)
+            pose = makeSceneCameraPose(glm::vec3(860.0f, 700.0f, 860.0f),
+                                       45.0f, -36.0f, 0.0f);
+        pose.farPlane = 8000.0f;
+        if (selected >= 0 && selected < padCount) {
+            const float gx = static_cast<float>(selected % 3 - 1) * gridSpacing;
+            const float gz = static_cast<float>(selected / 3 - 1) * gridSpacing;
+            SceneCameraPose pad = makeSceneCameraPose(
+                glm::vec3(gx + padOffset.x, padOffset.y, gz + padOffset.z),
+                padYaw, padPitch, 0.0f);
+            pad.farPlane = 8000.0f;
+            return pad;
+        }
+        return pose;
+    }
+    if (sceneKind == "realism") {
+        int view = 0;
+        if (const char* env = std::getenv("VULKAN_REALISM_VIEW"))
+            view = std::atoi(env);
+        if (const geojson::Value* views = doc->configMember("views");
+            views && views->isArray() && !views->array.empty()) {
+            if (view < 0 || static_cast<size_t>(view) >= views->array.size())
+                view = 0;
+            const geojson::Value& entry = views->array[static_cast<size_t>(view)];
+            if (entry.isObject()) {
+                glm::vec3 position(0.0f);
+                sceneJsonReadVec3(sceneJsonMember(entry, "position"), position);
+                double yaw = 0.0, pitch = 0.0, roll = 0.0;
+                sceneJsonReadNumber(entry, "yawDeg", yaw);
+                sceneJsonReadNumber(entry, "pitchDeg", pitch);
+                sceneJsonReadNumber(entry, "rollDeg", roll);
+                SceneCameraPose pose = makeSceneCameraPose(
+                    position, static_cast<float>(yaw), static_cast<float>(pitch),
+                    static_cast<float>(roll));
+                pose.farPlane = 8000.0f;
+                return pose;
+            }
+        }
+    }
+    if (sceneKind == "music-capsules") {
+        SceneCameraPose pose = poseFromDocument(doc->camera);
+        return pose.valid ? pose : MusicScene::cameraPose();
+    }
+    if (sceneKind == "blend-test" || sceneKind == "pattern-test" ||
+        sceneKind == "displacement-test" || sceneKind == "surface-mapping") {
+        // Legacy dynamic camera poses are preserved in the document camera;
+        // fall back to the historical framing when absent.
+        SceneCameraPose pose = poseFromDocument(doc->camera);
+        if (pose.valid) return pose;
+    }
+    if (impl_->activeComponent &&
+        impl_->activeComponent != impl_->program.get()) {
+        SceneCameraPose pose = poseFromDocument(doc->camera);
+        if (pose.valid) return pose;
+        return impl_->activeComponent->cameraPose();
+    }
+    SceneCameraPose pose = poseFromDocument(doc->camera);
+    if (pose.valid) return pose;
+    return impl_->program ? impl_->program->cameraPose() : SceneCameraPose{};
+}
+
+IEventHandler* SceneDocumentScene::eventHandler() {
+    return impl_->activeComponent
+        ? impl_->activeComponent->eventHandler() : nullptr;
+}
+void SceneDocumentScene::rebindEventHandlers(
+    const std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
+    const std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) {
+    if (impl_->activeComponent)
+        impl_->activeComponent->rebindEventHandlers(updateHandlers,
+                                                    deleteHandlers);
+}
+Octree* SceneDocumentScene::eventLayerOctree() const {
+    return impl_->activeComponent
+        ? impl_->activeComponent->eventLayerOctree() : nullptr;
+}
+bool SceneDocumentScene::hasPendingEvents() const {
+    return impl_->activeComponent &&
+           impl_->activeComponent->hasPendingEvents();
+}
+std::vector<size_t> SceneDocumentScene::processPendingEvents() {
+    return impl_->activeComponent
+        ? impl_->activeComponent->processPendingEvents()
+        : std::vector<size_t>{};
+}
+std::shared_ptr<sceneforest::SceneForestBuild>
+SceneDocumentScene::takePendingSceneForest() {
+    if (auto* late = dynamic_cast<sceneforest::SceneForestLateBinding*>(
+            impl_->activeComponent))
+        return late->takePendingSceneForest();
+    return nullptr;
+}
+const std::string& SceneDocumentScene::error() const { return impl_->error; }

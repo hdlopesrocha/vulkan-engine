@@ -12,6 +12,7 @@ struct CommandLineOptions {
     bool serveRequested = false;
     std::string servePort;
     std::string scenePath;
+    std::string settingsPath;
     bool headless = false;
 };
 

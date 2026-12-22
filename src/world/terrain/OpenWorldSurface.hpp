@@ -36,7 +36,7 @@
 //     heightfield SDF, so finite scenes clip it with a box/sphere through
 //     IntersectedDistanceFunction.
 //
-// The noise parameters mirror MainSceneLoader's HeightMap noise
+// The noise parameters mirror HeightmapIslandTerrain's HeightMap noise
 // (GradientPerlinSurface(height, 1 / (256 * tileSize), -64) with
 // tileSize = 16, 16 octaves and weight decay 0.5): amplitude 2048, frequency
 // 1/4096, offset -64, 16 octaves, gain 0.5. The default parameter values are
@@ -44,8 +44,8 @@
 class OpenWorldSurface : public HeightFunction,
                          public SignedDistanceFunction {
 public:
-    // MainSceneLoader's HeightMap noise constants
-    // (MainSceneLoader.hpp: GradientPerlinSurface(height, 1/(256*tileSize), -64),
+    // HeightmapIslandTerrain's HeightMap noise constants
+    // (HeightmapIslandTerrain.hpp: GradientPerlinSurface(height, 1/(256*tileSize), -64),
     // tileSize = 16, GradientPerlinSurface's 16 octaves and weight *= 0.5).
     static constexpr int kMainHeightMapTileSize = 16;
     static constexpr float kMainHeightMapAmplitude = 2048.0f;
@@ -68,7 +68,7 @@ public:
         // `frequency` is the lattice base frequency; `offset` places the host
         // plane (the sea/lowland base height); `octaves` and `gain` are the
         // octave count and per-octave amplitude/weight decay. Defaults match
-        // MainSceneLoader's GradientPerlinSurface arguments exactly.
+        // HeightmapIslandTerrain's GradientPerlinSurface arguments exactly.
         float amplitude = kMainHeightMapAmplitude;
         float frequency = kMainHeightMapFrequency;
         float offset = kMainHeightMapOffset;

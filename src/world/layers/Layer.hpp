@@ -61,7 +61,7 @@ public:
 
     // ── Far-distance impostor ──────────────────────────────────────────────
     // A loader that can represent its layer as billboards attaches the baked
-    // CPU asset here (via SceneLoaderCallback::layerImpostors). With both
+    // CPU asset here (via SceneContentBuilder::layerImpostors). With both
     // gates on the layer's real octree keeps rendering near the camera and the
     // renderer culls it past the impostor distance, streaming these instances
     // instead. See the Render gate contract above for the independent modes.

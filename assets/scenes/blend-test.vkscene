@@ -67,14 +67,110 @@
       0.75,
       1.0
     ],
-    "displacementDefault": true
+    "displacementDefault": true,
+    "rootHalfExtent": 1280
   },
   "terrainConfiguration": {},
   "initialEnvironment": {},
   "proceduralSeeds": {},
   "materials": {},
   "dynamicLayers": [],
-  "objects": [],
+  "objects": [
+    {
+      "id": "slab",
+      "shape": "box",
+      "min": [
+        -1100,
+        -40,
+        -300
+      ],
+      "max": [
+        1100,
+        0,
+        500
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 8
+    },
+    {
+      "id": "blend-0",
+      "shape": "sphere",
+      "center": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "radius": 49.5,
+      "brush": {
+        "kind": "pattern",
+        "slot": 8
+      },
+      "tileSize": 8
+    },
+    {
+      "id": "blend-1",
+      "shape": "sphere",
+      "center": [
+        300.0,
+        100.0,
+        100.0
+      ],
+      "radius": 49.5,
+      "brush": {
+        "kind": "pattern",
+        "slot": 9
+      },
+      "tileSize": 8
+    },
+    {
+      "id": "blend-2",
+      "shape": "sphere",
+      "center": [
+        500.0,
+        100.0,
+        100.0
+      ],
+      "radius": 49.5,
+      "brush": {
+        "kind": "pattern",
+        "slot": 10
+      },
+      "tileSize": 8
+    },
+    {
+      "id": "blend-3",
+      "shape": "sphere",
+      "center": [
+        700.0,
+        100.0,
+        100.0
+      ],
+      "radius": 49.5,
+      "brush": {
+        "kind": "pattern",
+        "slot": 11
+      },
+      "tileSize": 8
+    },
+    {
+      "id": "blend-4",
+      "shape": "sphere",
+      "center": [
+        900.0,
+        100.0,
+        100.0
+      ],
+      "radius": 49.5,
+      "brush": {
+        "kind": "pattern",
+        "slot": 12
+      },
+      "tileSize": 8
+    }
+  ],
   "assets": [],
   "requiredFeatures": [
     "scene-document-v1",

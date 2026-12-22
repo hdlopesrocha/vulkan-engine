@@ -25,7 +25,7 @@
 //
 // `minimumCellSize()` reports the coarsest pixel footprint (metres per pixel,
 // max of the two axes). It is the smallest octree leaf that does not
-// undersample the image, so scene loaders use it as their `tileSize`.
+// undersample the image, so scene builders use it as their `tileSize`.
 class RasterHeightFunction : public HeightFunction {
 public:
     // Loads and decodes `imagePath`, trying the usual runtime locations

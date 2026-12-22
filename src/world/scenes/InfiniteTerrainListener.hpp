@@ -48,7 +48,7 @@ public:
 
     // The host rebuilds its change collectors on a tab switch. The listener
     // captures the current collector lambdas, so it must be rebound before it
-    // is re-subscribed (see SceneLoaderCallback::rebindEventHandlers).
+    // is re-subscribed (see SceneContentBuilder::rebindEventHandlers).
     void setLayerHandlers(Octree::OctreeNodeDataHandler updateHandler,
                           Octree::OctreeNodeDataHandler deleteHandler) {
         updateHandler_ = std::move(updateHandler);
@@ -85,7 +85,7 @@ private:
     BoundingSphere mapBoundingVolume_;
     float tileSize_;
 
-    // Same terrain function/parameters as MainSceneLoader's initial map.
+    // Same terrain function/parameters as HeightmapIslandTerrain's initial map.
     // Declaration order matters: HeightMap references heightSurface_ and the
     // distance function references heightMap_.
     GradientPerlinSurface heightSurface_;

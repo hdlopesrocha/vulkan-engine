@@ -538,15 +538,15 @@ struct ProgramRunResult {
     std::vector<size_t> nodeCounts;
     std::vector<size_t> updateHandlerCounts;
     std::vector<std::set<int>> brushes;
-    std::vector<SceneLoaderCallback::LayerImpostorBinding> bindings;
+    std::vector<SceneContentBuilder::LayerImpostorBinding> bindings;
     std::vector<LayerImpostorInstance> instances;
     std::shared_ptr<const LayerImpostorAtlas> atlas;
     float impostorDistance = 0.0f;
 };
 
-std::vector<SceneLoaderCallback::SceneLayerInfo> makeLayerInfo(
+std::vector<SceneContentBuilder::SceneLayerInfo> makeLayerInfo(
     const std::vector<std::string>& names) {
-    std::vector<SceneLoaderCallback::SceneLayerInfo> info;
+    std::vector<SceneContentBuilder::SceneLayerInfo> info;
     for (size_t i = 0; i < names.size(); ++i) {
         info.push_back({static_cast<Layer::Id>(i), names[i]});
     }
@@ -556,7 +556,7 @@ std::vector<SceneLoaderCallback::SceneLayerInfo> makeLayerInfo(
 ProgramRunResult runLoadedScene(
     SceneProgramScene& scene, const std::vector<std::string>& layerNames) {
     ProgramRunResult result;
-    std::vector<SceneLoaderCallback::SceneLayerInfo> info = makeLayerInfo(layerNames);
+    std::vector<SceneContentBuilder::SceneLayerInfo> info = makeLayerInfo(layerNames);
     scene.setSceneLayers(info);
 
     std::vector<std::unique_ptr<Octree>> trees;

@@ -2,8 +2,7 @@
 
 Vulkan-free `.vkscene` scene program compiler/runner. A document with a
 `sceneConfiguration.program` object is executed generically by
-`SceneProgramScene` through `SceneLoaderFactory`; per-scene C++ loaders remain
-for scenes without a program. The program replaces enumerated object lists with
+`SceneProgramScene` through the generic `SceneDocumentScene` builder. The program replaces enumerated object lists with
 compact expressions, user functions, loops/conditionals, materials, generic
 composite brushes, shapes, finite repetition, impostor definitions/instances
 and a root/layer reset policy. The full Football Stadium scene is authored this
@@ -13,7 +12,7 @@ brush catalog).
 | File | Role |
 |------|------|
 | `SceneProgram.hpp/.cpp` | Parses/validates a program object into immutable static config; accessors for `graphicsPolicy()`, `graphicsPolicyValue()`, `proceduralMaterialBases()`, `materialBaseHsv()`; parses/validates `BrushEntry` JSON via `brushEntryFromJson` + composite compile check. |
-| `SceneProgramScene.hpp/.cpp` | `SceneLoaderCallback` subclass. Reads `sceneConfiguration.program` from the attached `SceneDocument` or an explicit `setProgram()/setProgramJson()`, resets layers, executes steps/functions, stamps SDFs, emits impostor instances, bakes SDF-model atlases and returns `LayerImpostorBinding`s ordered by positional layer index. |
+| `SceneProgramScene.hpp/.cpp` | `SceneContentBuilder` subclass. Reads `sceneConfiguration.program` from the attached `SceneDocument` or an explicit `setProgram()/setProgramJson()`, resets layers, executes steps/functions, stamps SDFs, emits impostor instances, bakes SDF-model atlases and returns `LayerImpostorBinding`s ordered by positional layer index. |
 | `detail/SceneProgramData.hpp` | Internal parsed program data shared by parser and runner only. |
 
 ## Program schema (`sceneConfiguration.program`)

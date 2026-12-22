@@ -108,7 +108,7 @@ public:
 } // namespace
 
 int main() {
-    // Same root and box coordinates as MainSceneLoader's coarse test box.
+    // Same root and box coordinates as HeightmapIslandTerrain's coarse test box.
     Octree tree(BoundingCube(glm::vec3(-10230.0f), 15360.0f), 1024.0f);
     const Simplifier simplifier(0.0f);
     const TriplanarMappingPainter painter;

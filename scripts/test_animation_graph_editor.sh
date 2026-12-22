@@ -10,6 +10,7 @@
 #     render-client tests via Node's built-in test runner.
 # With --build: also run `npm run build` for the existing Vue app.
 set -euo pipefail
+SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/scenes/document/SceneJson.cpp"
 cd "$(dirname "$0")/.."
 
 RUN_BUILD=0
@@ -59,6 +60,7 @@ CORE_SRCS=(
 )
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
+    $SETTINGS_DOC_SRCS \
     tests/animation_editor_api_test.cpp \
     "${CORE_SRCS[@]}" \
     src/geometry/sdf/composition/BrushEntryJson.cpp \

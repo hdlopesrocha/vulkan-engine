@@ -34,6 +34,7 @@
 #include "src/geometry/sdf/composition/CompositeBrushCompiler.hpp"
 #include "src/geometry/sdf/core/SignedDistanceFunction.hpp"
 #include "src/geometry/sdf/operations/AddSignedDistanceOperation.hpp"
+#include "src/geometry/sdf/operations/DeleteSignedDistanceOperation.hpp"
 #include "src/geometry/sdf/operations/FiniteRepetitionDistanceFunction.hpp"
 #include "src/geometry/sdf/operations/MultiUnionDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
@@ -311,13 +312,13 @@ class ProgramExecutor {
 public:
     ProgramExecutor(
         const SceneProgramData& data,
-        const std::vector<SceneLoaderCallback::SceneLayerInfo>& layers,
+        const std::vector<SceneContentBuilder::SceneLayerInfo>& layers,
         std::vector<Octree*>& octrees,
         std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
         std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers);
 
     bool run();
-    std::vector<SceneLoaderCallback::LayerImpostorBinding> takeBindings();
+    std::vector<SceneContentBuilder::LayerImpostorBinding> takeBindings();
     const std::string& error() const { return error_; }
 
 private:
@@ -432,7 +433,7 @@ private:
     bool bakeImpostors(std::string& error);
 
     const SceneProgramData& data_;
-    const std::vector<SceneLoaderCallback::SceneLayerInfo>& layers_;
+    const std::vector<SceneContentBuilder::SceneLayerInfo>& layers_;
     std::vector<Octree*>& octrees_;
     std::vector<Octree::OctreeNodeDataHandler>& updateHandlers_;
     std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers_;
@@ -449,7 +450,7 @@ private:
 
     std::vector<bool> impostorUsed_;
     std::vector<std::vector<LayerImpostorInstance>> impostorInstances_;
-    std::vector<SceneLoaderCallback::LayerImpostorBinding> bindings_;
+    std::vector<SceneContentBuilder::LayerImpostorBinding> bindings_;
 
     std::map<std::string, std::size_t> labelCounts_;
     std::size_t stamps_ = 0;
@@ -460,7 +461,7 @@ private:
 
 ProgramExecutor::ProgramExecutor(
     const SceneProgramData& data,
-    const std::vector<SceneLoaderCallback::SceneLayerInfo>& layers,
+    const std::vector<SceneContentBuilder::SceneLayerInfo>& layers,
     std::vector<Octree*>& octrees,
     std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
     std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers)
@@ -2250,6 +2251,22 @@ bool ProgramExecutor::executeStamp(const geojson::Value& payload,
         error = context + ": resolved minSize is not positive/finite";
         return false;
     }
+    bool removeGeometry = false;
+    if (const geojson::Value* operationNode = member(payload, "operation")) {
+        std::string operation;
+        if (operationNode->type == geojson::Value::Type::String)
+            operation = operationNode->string;
+        else if (!evalStringLiteral(*operationNode, context + ".operation",
+                                    operation, error))
+            return false;
+        if (operation == "delete" || operation == "subtract" ||
+            operation == "remove") {
+            removeGeometry = true;
+        } else if (operation != "add" && !operation.empty()) {
+            error = context + ".operation must be 'add' or 'delete'";
+            return false;
+        }
+    }
     Octree* treePtr = octrees_[static_cast<std::size_t>(layerIndex)];
     SimpleBrush brush(
         material.procedural ? makeProceduralBrush(material.base) : material.base,
@@ -2257,9 +2274,15 @@ bool ProgramExecutor::executeStamp(const geojson::Value& payload,
     TriplanarMappingPainter painter(
         glm::vec2(static_cast<float>(data_.painterScale)));
     Simplifier simplifier(static_cast<float>(simplifierTolerance));
-    treePtr->apply(AddSignedDistanceOperation(), *tree.root, brush, painter,
-                   static_cast<float>(minSize), simplifier,
-                   updateHandlerFor(layerIndex), deleteHandlerFor(layerIndex));
+    if (removeGeometry) {
+        treePtr->apply(DeleteSignedDistanceOperation(), *tree.root, brush,
+                       painter, static_cast<float>(minSize), simplifier,
+                       updateHandlerFor(layerIndex), deleteHandlerFor(layerIndex));
+    } else {
+        treePtr->apply(AddSignedDistanceOperation(), *tree.root, brush, painter,
+                       static_cast<float>(minSize), simplifier,
+                       updateHandlerFor(layerIndex), deleteHandlerFor(layerIndex));
+    }
     ++stamps_;
     ++layerStampCounts_[static_cast<std::size_t>(layerIndex)];
     if (!label.empty()) ++labelCounts_[label];
@@ -2527,6 +2550,22 @@ bool ProgramExecutor::executeRepeat(const geojson::Value& payload,
         error = context + ": resolved minSize is not positive/finite";
         return false;
     }
+    bool removeGeometry = false;
+    if (const geojson::Value* operationNode = member(payload, "operation")) {
+        std::string operation;
+        if (operationNode->type == geojson::Value::Type::String)
+            operation = operationNode->string;
+        else if (!evalStringLiteral(*operationNode, context + ".operation",
+                                    operation, error))
+            return false;
+        if (operation == "delete" || operation == "subtract" ||
+            operation == "remove") {
+            removeGeometry = true;
+        } else if (operation != "add" && !operation.empty()) {
+            error = context + ".operation must be 'add' or 'delete'";
+            return false;
+        }
+    }
     Octree* treePtr = octrees_[static_cast<std::size_t>(layerIndex)];
     SimpleBrush brush(
         material.procedural ? makeProceduralBrush(material.base) : material.base,
@@ -2534,9 +2573,15 @@ bool ProgramExecutor::executeRepeat(const geojson::Value& payload,
     TriplanarMappingPainter painter(
         glm::vec2(static_cast<float>(data_.painterScale)));
     Simplifier simplifier(static_cast<float>(simplifierTolerance));
-    treePtr->apply(AddSignedDistanceOperation(), *tree.root, brush, painter,
-                   static_cast<float>(minSize), simplifier,
-                   updateHandlerFor(layerIndex), deleteHandlerFor(layerIndex));
+    if (removeGeometry) {
+        treePtr->apply(DeleteSignedDistanceOperation(), *tree.root, brush,
+                       painter, static_cast<float>(minSize), simplifier,
+                       updateHandlerFor(layerIndex), deleteHandlerFor(layerIndex));
+    } else {
+        treePtr->apply(AddSignedDistanceOperation(), *tree.root, brush, painter,
+                       static_cast<float>(minSize), simplifier,
+                       updateHandlerFor(layerIndex), deleteHandlerFor(layerIndex));
+    }
     ++stamps_;
     ++layerStampCounts_[static_cast<std::size_t>(layerIndex)];
     if (!label.empty()) ++labelCounts_[label];
@@ -3148,8 +3193,8 @@ bool ProgramExecutor::bakeImpostors(std::string& error) {
              std::shared_ptr<const LayerImpostor>(asset)});
     }
     std::sort(bindings_.begin(), bindings_.end(),
-              [](const SceneLoaderCallback::LayerImpostorBinding& a,
-                 const SceneLoaderCallback::LayerImpostorBinding& b) {
+              [](const SceneContentBuilder::LayerImpostorBinding& a,
+                 const SceneContentBuilder::LayerImpostorBinding& b) {
                   return a.layerIndex < b.layerIndex;
               });
     return true;
@@ -3231,7 +3276,7 @@ bool ProgramExecutor::run() {
     return true;
 }
 
-std::vector<SceneLoaderCallback::LayerImpostorBinding>
+std::vector<SceneContentBuilder::LayerImpostorBinding>
 ProgramExecutor::takeBindings() {
     return std::move(bindings_);
 }
@@ -3239,10 +3284,10 @@ ProgramExecutor::takeBindings() {
 } // namespace
 
 struct SceneProgramScene::Impl {
-    std::vector<SceneLoaderCallback::SceneLayerInfo> layers;
+    std::vector<SceneContentBuilder::SceneLayerInfo> layers;
     bool hasExplicitProgram = false;
     SceneProgram program;
-    std::vector<SceneLoaderCallback::LayerImpostorBinding> bindings;
+    std::vector<SceneContentBuilder::LayerImpostorBinding> bindings;
     std::string error;
     bool succeeded = false;
 };
@@ -3285,7 +3330,7 @@ const SceneProgram& SceneProgramScene::program() const {
 }
 
 void SceneProgramScene::setSceneLayers(
-    const std::vector<SceneLoaderCallback::SceneLayerInfo>& layers) {
+    const std::vector<SceneContentBuilder::SceneLayerInfo>& layers) {
     impl_->layers = layers;
 }
 
@@ -3339,7 +3384,7 @@ void SceneProgramScene::loadScene(
     impl_->succeeded = true;
 }
 
-std::vector<SceneLoaderCallback::LayerImpostorBinding>
+std::vector<SceneContentBuilder::LayerImpostorBinding>
 SceneProgramScene::layerImpostors() const {
     return impl_->bindings;
 }

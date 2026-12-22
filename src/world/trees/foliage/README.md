@@ -138,7 +138,7 @@ is unchanged on purpose.
    the renderer and can trigger a rebuild through its changed callback.
 
 `BiomeForestBuilder` builds one shared card template per family×generation
-layer; `MainSceneLoader`/`MyApp` attach the layer assets and `MyApp` uploads
+layer; the generic builder/`MyApp` attach the layer assets and `MyApp` uploads
 the shared card sets plus one transform per tree, then draws them in the solid
 pass. The exact wiring is listed in
 [../../../vulkan/renderer/foliage/API.md](../../../vulkan/renderer/foliage/API.md).

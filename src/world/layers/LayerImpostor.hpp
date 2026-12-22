@@ -37,7 +37,7 @@ constexpr uint64_t mipChainBytes(uint32_t width, uint32_t height) {
 // A layer that supports impostors bakes its renderable content into a small
 // billboard atlas (view cells laid out in a grid), its mip chain, plus the
 // world placements that sample it. The Vulkan side mirrors this asset on the
-// GPU; keeping the asset here means scene loaders stay Vulkan-free and an
+// GPU; keeping the asset here means scene builders stay Vulkan-free and an
 // impostor survives the loader object (it is attached to the live Layer by
 // LocalScene::loadScene).
 //

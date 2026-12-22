@@ -5,26 +5,13 @@
 #include <utility>
 
 #include "src/world/scenes/SceneCameraPose.hpp"
-#include "src/world/scenes/SceneLoaderCallback.hpp"
-#include "src/world/scenes/SceneLoaderFactory.hpp"
+#include "src/world/scenes/SceneContentBuilder.hpp"
+#include "src/world/scenes/document/SceneDocumentScene.hpp"
 #include "src/world/scenes/SceneType.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
-#include "src/world/scenes/document/SceneDocumentCamera.hpp"
 #include "src/world/scenes/document/SceneDocumentLibrary.hpp"
 
 namespace scene {
-namespace {
-
-SceneCameraPose poseFromDocument(const SceneDocumentCamera& camera) {
-    if (!camera.valid) return {};
-    SceneCameraPose pose = makeSceneCameraPose(
-        camera.position, camera.yawDeg, camera.pitchDeg, camera.rollDeg);
-    pose.farPlane = camera.farPlane;
-    return pose;
-}
-
-} // namespace
-
 void SceneTypeRegistry::add(SceneType type) {
     if (type.id.empty()) {
         throw std::invalid_argument("SceneType::id must not be empty");
@@ -54,10 +41,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
     SceneTypeRegistry registry;
     for (const SceneDocument& source : library.documents()) {
         const std::string typeId = source.sceneType;
-        if (!SceneLoaderFactory::isKnownType(typeId)) {
-            throw std::runtime_error(
-                "SceneTypeRegistry: unknown scene builder '" + typeId + "'");
-        }
+
         SceneType type;
         type.id = typeId;
         type.displayName = source.displayName.empty()
@@ -72,21 +56,17 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         type.document = std::make_shared<const SceneDocument>(source);
 
         if (typeId != kEmptyType) {
-            type.makeLoader = [typeId](const LoadOptions& options) {
-                return SceneLoaderFactory::create(typeId, options);
+            type.makeBuilder = [](const LoadOptions& options) {
+                auto builder = std::make_unique<SceneDocumentScene>(options);
+                builder->setSceneDocument(options.document);
+                return builder;
             };
         }
-        if (SceneLoaderFactory::hasDynamicCamera(typeId)) {
-            type.cameraPose = [typeId](const LoadOptions& options) {
-                auto loader = SceneLoaderFactory::create(typeId, options);
-                return loader ? loader->cameraPose() : SceneCameraPose{};
-            };
-        } else if (source.camera.valid) {
-            const SceneDocumentCamera camera = source.camera;
-            type.cameraPose = [camera](const LoadOptions&) {
-                return poseFromDocument(camera);
-            };
-        }
+        type.cameraPose = [](const LoadOptions& options) {
+            SceneDocumentScene builder(options);
+            builder.setSceneDocument(options.document);
+            return builder.cameraPose();
+        };
         registry.add(std::move(type));
     }
     return registry;

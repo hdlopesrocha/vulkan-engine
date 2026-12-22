@@ -1,24 +1,17 @@
 # `src/world/landmarks/statues/`
 
-Statue and monument compositions. They are Vulkan-free and follow the
-`stamp` + `impostorSolids` contract in [../README.md](../README.md).
+Statue and monument landmark data note. Cristo Rei and Padrão dos
+Descobrimentos are `.vkmodel` documents in
+[`assets/models/`](../../../../assets/models/README.md); there are no C++ model
+classes here. Both are placed by `assets/scenes/lisbon.vkscene`
+(`sceneConfiguration.models`) through the generic `ModelDocument` interpreter.
 
 **API reference:** [API.md](API.md)
 
-## Files
-
-| File | Role |
+| Document | Content |
 |---|---|
-| `CristoReiModel.hpp/.cpp` | Sanctuary of Christ the King: 25 m square four-arch pedestal, 82 m statue platform and 28 m Christ figure with a 28 m arm span, chapel and terrace. |
-| `PadraoDescobrimentosModel.hpp/.cpp` | Monument of the Discoveries: 46 x 20 m ship-prow ensemble rising to the 52 m roof terrace, 33 figures (Henry the Navigator plus 32 lateral figures), sails, north facade and the 50 m compass rose. The quay apron is an explicit site estimate. |
+| `cristo-rei.vkmodel` | 25 m square four-arch pedestal, chapel, 82 m statue platform, 28 m Christ figure with 28 m arm span and terrace/plaza. |
+| `padrao-descobrimentos.vkmodel` | 46 × 20 m caravel ensemble, 52 m roof terrace, 33 figures, sails, north facade and 50 m compass rose. |
 
-## Notes
-
-- Both models expose documented dimensions as `static constexpr` fields and
-  list their sources at the top of the header; estimated dimensions are marked
-  as such.
-- The far billboard is baked from `impostorSolids()` with `sway = 0`; it is a
-  static landmark, not a tree.
-- Materials use the shared scene slots: `Wall_Stone_010` (0),
-  `Stone_Floor_002` (14), `Concrete_Blocks_013` (12) and
-  `Metal_Pattern_008` (5).
+The far billboard is baked from each document's `impostor.solids`; materials
+and dimensions are stored in the `.vkmodel` files.

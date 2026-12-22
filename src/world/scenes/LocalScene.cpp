@@ -1591,7 +1591,7 @@ glm::vec3 LocalScene::lodRootMin(const Layer& layer) const {
     return tree->getMin();
 }
 
-void LocalScene::loadScene(SceneLoaderCallback& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) {
+void LocalScene::loadScene(SceneContentBuilder& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) {
     std::cout << "LocalScene::loadScene() layers=" << layerCount() << std::endl;
     // A forest build from a previous load must not stamp into octrees this load
     // (or its loader) is about to reset.
@@ -1599,7 +1599,7 @@ void LocalScene::loadScene(SceneLoaderCallback& callback, std::vector<Octree::Oc
     clearPendingEnvironment();
     auto startTime = std::chrono::steady_clock::now();
     std::vector<Octree*> octrees;
-    std::vector<SceneLoaderCallback::SceneLayerInfo> layerInfos;
+    std::vector<SceneContentBuilder::SceneLayerInfo> layerInfos;
     {
         std::lock_guard<std::mutex> lock(layersMutex_);
         octrees.reserve(layers_.size());

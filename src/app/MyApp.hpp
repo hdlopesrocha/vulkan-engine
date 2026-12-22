@@ -2,6 +2,8 @@
 
 // Standard library includes first
 #include <iostream>
+#include "src/core/settings/document/SettingsDocument.hpp"
+#include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include <memory>
 #include <optional>
 #include <vector>
@@ -75,7 +77,7 @@
 #include "src/geometry/materials/SceneMaterialTable.hpp"
 #include "src/geometry/materials/SurfaceEffectStore.hpp"
 #include "src/geometry/materials/SurfaceEffectPreset.hpp"
-#include "src/world/scenes/SurfaceEffectsLabLoader.hpp"
+#include "src/geometry/materials/SurfaceEffectLabSetup.hpp"
 #include "src/world/scenes/SceneMaterialGroups.hpp"
 #include "src/world/scenes/SceneVegetationRules.hpp"
 #include "src/core/math/NoiseFieldCpu.hpp"
@@ -399,6 +401,9 @@ public:
     std::atomic<bool> sceneDispatchRunning_{false};
     std::atomic<uint32_t> contentChunksExpected_{0};
     Settings settings;
+    // Complete active `.vksettings` document loaded at boot (directories,
+    // defaults, graphics mode and every Settings field).
+    SettingsDocument activeSettingsDocument_;
     // Last grass mode applied to the renderers; the mode selector only
     // pushes on change so the Grass/Impostors widget toggles are not
     // overridden every frame.
@@ -622,7 +627,7 @@ public:
     bool animationAutoTestWallSceneRequested_ = false;
     int animationAutoTestReadyFrames_ = 0;
     int animationAutoTestCancelAfter_ = -1;
-    FilePicker scenePicker_{"Scene File Picker", ".vkscene"};
+    FilePicker scenePicker_{"Scene File Picker", settingsDocumentKindExtension(SettingsDocumentKind::Scene)};
     FilePicker blenderPicker_{"Blender Export Picker", ".blend"};
     char blenderExportBuf_[512] = "octree.blend";
     // Snapshot shown by the result modal (the controller clears its pending
@@ -1143,7 +1148,7 @@ public:
         // Reserve material slots for Video-kind materials plus one extra demo
         // material: video materials sample the video array through textureIndex
         // instead of a material texture layer, so they need no layer in the five
-        // material arrays. MainSceneLoader's cubes paint with these slots.
+        // material arrays. HeightmapIslandTerrain's cubes paint with these slots.
         const size_t kVideoMaterialCount = kSceneVideoMaterialCount;
         const size_t kExtraMaterialCount = kSceneExtraMaterialCount;
         // Fourteen dedicated secondary-SDF pattern materials (two scale
@@ -1973,8 +1978,17 @@ public:
     // (VegetationRenderer's WindSettings). Both remain editable in their
     // weather widgets, so a checkbox can still override the active preset.
     void applyGraphicsPreset(GraphicsQuality quality) {
-        GraphicsSettingsCommand command(quality);
-        command.execute(settings);
+        applyGraphicsPreset(quality, true);
+    }
+
+    void applyGraphicsPreset(GraphicsQuality quality, bool applyProfileSettings) {
+        if (applyProfileSettings) {
+            GraphicsSettingsCommand command(quality);
+            command.execute(settings);
+            activeSettingsDocument_.settings = settings;
+            activeSettingsDocument_.graphicsMode =
+                quality == GraphicsQuality::Maximum ? "maximum" : "minimal";
+        }
         // Headless gates win over the preset (applySetupEnvOverrides runs
         // before the boot preset; these must also override Maximum for
         // reproducible headless A/Bs).
@@ -2347,6 +2361,25 @@ public:
     }
 
     void applySetupEnvOverrides() {
+        // Load the complete active `.vksettings` document first (including
+        // every runtime Settings field and the graphics mode); explicit
+        // headless environment overrides below remain authoritative.
+        {
+            std::string settingsError;
+            bool loadedFromFile = false;
+            activeSettingsDocument_ =
+                SettingsDocument::loadActive(&settingsError, &loadedFromFile);
+            activeSettingsDocument_.applyTo(settings);
+            std::cout << "[Settings] "
+                      << (loadedFromFile
+                              ? activeSettingsDocument_.sourcePath
+                              : std::string("<built-in defaults>"))
+                      << " graphicsMode=" << activeSettingsDocument_.graphicsMode
+                      << " loaded" << std::endl;
+            if (!settingsError.empty())
+                std::cerr << "[Settings] load error: " << settingsError
+                          << std::endl;
+        }
         // Headless droplet bring-up (validation/diagnostics): VULKAN_DROPLETS=1
         // enables the simulation + rendering and the counter readback — the
         // same state the Droplets widget produces.
@@ -2420,7 +2453,7 @@ public:
             settings.vegetationEnabled = false;
             settings.cloudsEnabled = false;
             // Camera pose comes from the selected loader in
-            // applySceneLoaderCamera() (VULKAN_CAMERA still overrides it).
+            // builder camera pose application (VULKAN_CAMERA still overrides it).
         }
         // Clean TestScene capture: isolate the selected shape on the sky.
         if (std::getenv("VULKAN_TEST_SCENE_CLEAN") != nullptr) {
@@ -2676,11 +2709,20 @@ public:
         // it. VULKAN_GRAPHICS_QUALITY=maximum|minimal selects the preset for
         // headless runs; the headless gate overrides parsed in
         // applySetupEnvOverrides are re-asserted by applyGraphicsPreset.
-        GraphicsQuality bootQuality = GraphicsQuality::Minimal;
-        headlessGraphicsQuality(bootQuality);
-        applyGraphicsPreset(bootQuality);
+        GraphicsQuality bootQuality =
+            activeSettingsDocument_.graphicsMode == "maximum"
+                ? GraphicsQuality::Maximum
+                : GraphicsQuality::Minimal;
+        const bool envQuality = headlessGraphicsQuality(bootQuality);
+        // When the active `.vksettings` supplied complete Settings values, keep
+        // them; an explicit VULKAN_GRAPHICS_QUALITY override (or a document
+        // without a settings block) applies the matching profile settings.
+        const bool applyProfile =
+            envQuality || !activeSettingsDocument_.hasSettings;
+        applyGraphicsPreset(bootQuality, applyProfile);
         std::cout << "[MyApp] graphics quality preset: "
                   << (bootQuality == GraphicsQuality::Maximum ? "maximum" : "minimal")
+                  << " (source=" << (envQuality ? "env" : "vksettings") << ")"
                   << std::endl;
         applyAtmosphereEnvOverrides();
         applyCloudEnvOverrides();
@@ -2746,8 +2788,9 @@ public:
         // Vulkan GPU uploads happen on the main thread via processPendingMeshes().
         scenePicker_.addBookmark(
             reinterpret_cast<const char*>(u8"\uf07c##scene_bm_scenes"),
-            "Go to project scenes folder",
-            std::filesystem::path("assets/scenes"));
+            "Go to configured scenes folder",
+            std::filesystem::path(SettingsDocument::loadActive().resolveDirectory(
+                SettingsDocumentKind::Scene)));
         scenePicker_.addCompatibleExtension(".scene");
 
         // Scene tabs: tab 0 owns its own World (octrees + ChunkManager) and
@@ -2963,7 +3006,7 @@ public:
         // The starter entries are authoring probes; keep them hidden from the
         // scene until the user enables Render Brush for an entry.
         for (BrushEntry& e : entries) e.renderEnabled = false;
-        // minSize = tessellation frontier (MainSceneLoader default 30); the
+        // minSize = tessellation frontier (HeightmapIslandTerrain default 30); the
         // octree walk emits cells at every ladder level (chunkLod 1..5) and
         // the GPU cull keeps the level matching the camera distance.
         // build() creates the {onAdded, onDeleted} renderer lambdas for each
@@ -3126,7 +3169,7 @@ public:
         settingsWidget = std::make_shared<SettingsWidget>(
             settings, &sceneRenderer->getAtmosphereSettings(),
             &sceneRenderer->getCloudSettings(), &sceneRenderer->getSkySettings(),
-            surfaceMappingManager_.get());
+            surfaceMappingManager_.get(), &activeSettingsDocument_);
         sdfCompressionWidget = std::make_shared<SdfCompressionWidget>(
             [this]() -> Scene* { return world ? &world->activeScene() : nullptr; });
         // One weather window with tabs for the light/sky/stars/clouds/
@@ -3346,7 +3389,7 @@ public:
         if (materials.size() < static_cast<size_t>(kSurfaceEffectLabMaterialBase) +
                                    static_cast<size_t>(kSurfaceEffectLabMaterialCount))
             return;
-        SurfaceEffectsLabLoader::configureLabMaterials(materials, brushMap.entries);
+        SurfaceEffectLabSetup::configureLabMaterials(materials, brushMap.entries);
         for (uint32_t slot = 0; slot < kSurfaceEffectLabMaterialCount; ++slot) {
             const size_t index = static_cast<size_t>(kSurfaceEffectLabMaterialBase) + slot;
             if (index < materials.size())
@@ -3459,7 +3502,7 @@ public:
         if (std::getenv("VULKAN_SURFACE_EFFECT_DISABLE") != nullptr) {
             for (auto& stack : surfaceEffectStore.stacks) stack.clear();
         } else {
-            SurfaceEffectsLabLoader::configureStacks(surfaceEffectStore);
+            SurfaceEffectLabSetup::configureStacks(surfaceEffectStore);
             applySurfaceEffectBenchmarkProfile(kSurfaceEffectLabMaterialBase,
                                                kSurfaceEffectLabMaterialCount);
         }
@@ -3510,7 +3553,7 @@ public:
         // create/load a second tab and switch back (see postSubmit).
         if (std::getenv("VULKAN_TAB_TEST") != nullptr) tabTestPhase_ = 0;
 
-        // Headless deterministic tests keep their explicit loaders without
+        // Headless deterministic tests keep their explicit scene documents without
         // changing the interactive default (which stays empty). Requests flow
         // through SceneManager exactly like the File menu.
         if (const char* scenePath = std::getenv("VULKAN_SCENE")) {
@@ -3818,7 +3861,6 @@ public:
     // Abril, Castelo de São Jorge, Aqueduto das Águas Livres, Padrão dos
     // Descobrimentos) when a Lisbon type is about to be generated. Idempotent
     // by name.
-    void ensureLisbonLayers(Scene& scene);
     void ensureSceneForestLayers(Scene& scene);
     // Adds the eight scene-local desert plant layers (four families x two
     // generations, reserved ids 17..24) before a Desert content load.
@@ -6367,7 +6409,15 @@ public:
     }
 
     void renderImGui() override {
-        static char sceneFolderBuf[512] = "default.vkscene";
+        static char sceneFolderBuf[512] = {};
+        static const bool sceneFolderInitialized = [] {
+            const std::string path = SettingsDocument::loadActive()
+                .defaultDocumentPath(SettingsDocumentKind::Scene);
+            std::snprintf(sceneFolderBuf, sizeof(sceneFolderBuf), "%s",
+                          path.c_str());
+            return true;
+        }();
+        (void)sceneFolderInitialized;
 
         // VULKAN_HIDE_UI=1: skip the widget/menu UI entirely (headless captures
         // for diagnostics: the ImGui windows otherwise cover the 3D view).
@@ -6801,7 +6851,7 @@ public:
                     // rendering remotely would destroy data: refuse.
                     if (world && !useRemote) {
                         if (std::filesystem::path(sceneFolderBuf).extension() ==
-                            ".vkscene") {
+                            settingsDocumentKindExtension(SettingsDocumentKind::Scene)) {
                             saveActiveSceneDocument(sceneFolderBuf);
                         } else {
                             if (auto* localScene =

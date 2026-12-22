@@ -10,7 +10,7 @@
 class JsonWriter;
 
 // Deterministic JSON helpers shared by the `.vkscene` document codec, the
-// Open World terrain configuration codec and document-driven loaders. They
+// Open World terrain configuration codec and document-driven components. They
 // mirror the `.vkanim` helper surface while keeping the scene helpers
 // independent of the animation helper translation unit (the scene document
 // still shares the portable AnimationAssetManifest contract).

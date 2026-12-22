@@ -8,10 +8,10 @@
 
 #include "src/core/expr/ExpressionValue.hpp"
 #include "src/core/io/GeoJsonValue.hpp"
-#include "src/world/scenes/SceneLoaderCallback.hpp"
+#include "src/world/scenes/SceneContentBuilder.hpp"
 #include "src/world/scenes/program/SceneProgram.hpp"
 
-// Generic `.vkscene` scene program runner exposed as a SceneLoaderCallback.
+// Generic `.vkscene` scene program runner exposed as a SceneContentBuilder.
 //
 // The document supplies a JSON program under sceneConfiguration.program (or
 // setProgram()/setProgramJson()). The program describes the root lattice,
@@ -52,7 +52,7 @@
 // their root set to SpaceType::Empty with DISCARD_BRUSH_INDEX. Targeted layers
 // stay usable. Impostor definitions are baked after steps and returned through
 // layerImpostors() as LayerImpostorBinding entries ordered by layer index.
-class SceneProgramScene : public SceneLoaderCallback {
+class SceneProgramScene : public SceneContentBuilder {
 public:
     SceneProgramScene();
     explicit SceneProgramScene(SceneProgram program);
@@ -63,7 +63,7 @@ public:
     bool setProgramJson(const std::string& json, std::string* error = nullptr);
     const SceneProgram& program() const;
 
-    void setSceneLayers(const std::vector<SceneLoaderCallback::SceneLayerInfo>& layers) override;
+    void setSceneLayers(const std::vector<SceneContentBuilder::SceneLayerInfo>& layers) override;
 
     void loadScene(
         std::vector<Octree*>& octrees,

@@ -94,9 +94,9 @@
 #include "src/geometry/brushes/textureCoordinates/ProjectionZMappingPainter.hpp"
 #include "src/geometry/brushes/textureCoordinates/AngularMappingPainter.hpp"
 
-// Catalogue of procedural test objects shared by MainSceneLoader (full
-// catalogue grid) and TestSceneLoader (one selected shape at the origin).
-// It is a data/helper base, not a SceneLoaderCallback.
+// Catalogue of procedural test objects shared by HeightmapIslandTerrain (full
+// catalogue grid) and the Test scene document (one selected shape at the origin).
+// It is a data/helper base, not a SceneContentBuilder.
 class TestObjectCatalog {
 public:
     // Identity effect parameters: brightness/contrast are passed explicitly so
@@ -1039,7 +1039,7 @@ public:
     }
 
     // Clear the target layer(s) and stamp exactly one catalogue shape at the
-    // world origin. Used by TestSceneLoader's single-shape mode.
+    // world origin. Used by the Test scene document's single-shape mode.
     void applySelectedShape(
         TestShape shape,
         Octree& opaqueLayer,

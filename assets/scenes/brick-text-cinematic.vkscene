@@ -91,14 +91,3610 @@
     "cellHeight": 1.34,
     "brickDepth": 0.95,
     "mortarDepth": 0.58,
-    "waterLevel": 0
+    "waterLevel": 0,
+    "painterScale": 0.02
   },
   "terrainConfiguration": {},
   "initialEnvironment": {},
   "proceduralSeeds": {},
   "materials": {},
   "dynamicLayers": [],
-  "objects": [],
+  "objects": [
+    {
+      "id": "lake-bed",
+      "shape": "box",
+      "center": [
+        0,
+        -44,
+        0
+      ],
+      "halfExtents": [
+        240,
+        30,
+        240
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 8
+      },
+      "tileSize": 16,
+      "simplifier": 0.035,
+      "label": "lake bed"
+    },
+    {
+      "id": "grass-island",
+      "shape": "box",
+      "center": [
+        0,
+        2.75,
+        -16
+      ],
+      "halfExtents": [
+        70,
+        2.75,
+        24
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 4,
+      "simplifier": 0.035,
+      "label": "grass island"
+    },
+    {
+      "id": "sand-spit-west",
+      "shape": "sphere",
+      "center": [
+        -67,
+        0.8,
+        2
+      ],
+      "radii": [
+        18,
+        5.2,
+        13
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 8
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "sand-spit-east",
+      "shape": "sphere",
+      "center": [
+        66,
+        0.6,
+        0
+      ],
+      "radii": [
+        20,
+        5,
+        14
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 8
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "sand-beach-front",
+      "shape": "sphere",
+      "center": [
+        0,
+        0.2,
+        10.5
+      ],
+      "radii": [
+        44,
+        4.8,
+        7
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 8
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "plinth-base",
+      "shape": "box",
+      "center": [
+        0,
+        4.25,
+        -1.5
+      ],
+      "halfExtents": [
+        30,
+        0.95,
+        4.4
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "plinth-slab",
+      "shape": "box",
+      "center": [
+        0,
+        5.55,
+        -1.5
+      ],
+      "halfExtents": [
+        28,
+        0.55,
+        3.5
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 14
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "west-turf-pad",
+      "shape": "box",
+      "center": [
+        -44,
+        5.35,
+        1.5
+      ],
+      "halfExtents": [
+        18,
+        0.45,
+        5.5
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 22
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "east-turf-pad",
+      "shape": "box",
+      "center": [
+        45,
+        5.35,
+        1.0
+      ],
+      "halfExtents": [
+        17,
+        0.45,
+        5.0
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "shore-boulder",
+      "shape": "sphere",
+      "center": [
+        -56,
+        2.6,
+        7
+      ],
+      "radii": [
+        8,
+        4.4,
+        7
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "shore-block",
+      "shape": "sphere",
+      "center": [
+        57,
+        2.2,
+        5
+      ],
+      "radii": [
+        7,
+        3.8,
+        6
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 57
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "beach-rock-1",
+      "shape": "sphere",
+      "center": [
+        -24,
+        1,
+        13
+      ],
+      "radii": [
+        4.5,
+        2.6,
+        4
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 14
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "beach-rock-2",
+      "shape": "sphere",
+      "center": [
+        28,
+        0.8,
+        14
+      ],
+      "radii": [
+        4,
+        2.2,
+        3.6
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-trunk",
+      "shape": "taperedCapsule",
+      "a": [
+        -37,
+        5.1,
+        -14
+      ],
+      "b": [
+        -36.2364180959516,
+        23.1,
+        -13.589737420941361
+      ],
+      "radiusA": 1.1,
+      "radiusB": 0.484,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.2,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-limb-0",
+      "shape": "taperedCapsule",
+      "a": [
+        -36.679295600299675,
+        12.66,
+        -13.827689716795371
+      ],
+      "b": [
+        -35.670080012051955,
+        13.870000000000001,
+        -8.869354926118383
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-limb-1",
+      "shape": "taperedCapsule",
+      "a": [
+        -36.59911950037459,
+        14.55,
+        -13.784612145994215
+      ],
+      "b": [
+        -41.10089341242255,
+        15.760000000000002,
+        -13.096900255153006
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-limb-2",
+      "shape": "taperedCapsule",
+      "a": [
+        -36.51894340044951,
+        16.439999999999998,
+        -13.741534575193057
+      ],
+      "b": [
+        -36.93269018858008,
+        17.65,
+        -17.768334495143346
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-limb-3",
+      "shape": "taperedCapsule",
+      "a": [
+        -36.438767300524425,
+        18.33,
+        -13.698457004391901
+      ],
+      "b": [
+        -32.90177570655008,
+        19.54,
+        -13.886750562844776
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-tier-0",
+      "shape": "sphere",
+      "center": [
+        -37.0,
+        15.620000000000001,
+        -14.0
+      ],
+      "radii": [
+        5.051200000000001,
+        1.54,
+        4.8708
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-lobe-0",
+      "shape": "sphere",
+      "center": [
+        -35.44586698242623,
+        15.081000000000001,
+        -12.493006435419499
+      ],
+      "radii": [
+        3.2472,
+        1.2628,
+        3.1569999999999996
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-tier-1",
+      "shape": "sphere",
+      "center": [
+        -36.8091045239879,
+        18.480000000000004,
+        -13.89743435523534
+      ],
+      "radii": [
+        4.0964,
+        1.2925000000000002,
+        3.9501
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-lobe-1",
+      "shape": "sphere",
+      "center": [
+        -38.50035276624534,
+        18.027625000000004,
+        -13.426466476223304
+      ],
+      "radii": [
+        2.6333999999999995,
+        1.0598500000000002,
+        2.5602499999999995
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-tier-2",
+      "shape": "sphere",
+      "center": [
+        -36.618209047975796,
+        21.34,
+        -13.79486871047068
+      ],
+      "radii": [
+        3.1416000000000004,
+        1.0450000000000002,
+        3.0294000000000003
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-lobe-2",
+      "shape": "sphere",
+      "center": [
+        -36.27518519345677,
+        20.97425,
+        -15.096839368830887
+      ],
+      "radii": [
+        2.0196,
+        0.8569000000000001,
+        1.9635
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-tier-3",
+      "shape": "sphere",
+      "center": [
+        -36.4273135719637,
+        24.200000000000003,
+        -13.692303065706021
+      ],
+      "radii": [
+        2.1868000000000003,
+        0.7975000000000001,
+        2.1087000000000002
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-lobe-3",
+      "shape": "sphere",
+      "center": [
+        -35.76555249591621,
+        23.920875000000002,
+        -13.028664520842577
+      ],
+      "radii": [
+        1.4058,
+        0.65395,
+        1.36675
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-0-tier-4",
+      "shape": "sphere",
+      "center": [
+        -36.2364180959516,
+        27.06,
+        -13.589737420941361
+      ],
+      "radii": [
+        1.2319999999999998,
+        0.5500000000000002,
+        1.1879999999999997
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-trunk",
+      "shape": "taperedCapsule",
+      "a": [
+        -52,
+        5.1,
+        -26
+      ],
+      "b": [
+        -52.24148634141535,
+        27.1,
+        -26.184033696701402
+      ],
+      "radiusA": 1.35,
+      "radiusB": 0.594,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.2,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-limb-0",
+      "shape": "taperedCapsule",
+      "a": [
+        -52.10142426339445,
+        14.34,
+        -26.077294152614588
+      ],
+      "b": [
+        -57.81735428861581,
+        15.825,
+        -23.6498996756552
+      ],
+      "radiusA": 0.486,
+      "radiusB": 0.162,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-limb-1",
+      "shape": "taperedCapsule",
+      "a": [
+        -52.12678032924306,
+        16.65,
+        -26.096617690768237
+      ],
+      "b": [
+        -54.05577320950178,
+        18.134999999999998,
+        -31.342178429899107
+      ],
+      "radiusA": 0.486,
+      "radiusB": 0.162,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-limb-2",
+      "shape": "taperedCapsule",
+      "a": [
+        -52.152136395091674,
+        18.96,
+        -26.115941228921884
+      ],
+      "b": [
+        -47.410725277498855,
+        20.445,
+        -27.599195965630056
+      ],
+      "radiusA": 0.486,
+      "radiusB": 0.162,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-limb-3",
+      "shape": "taperedCapsule",
+      "a": [
+        -52.177492460940286,
+        21.269999999999996,
+        -26.13526476707553
+      ],
+      "b": [
+        -51.08526592523523,
+        22.754999999999995,
+        -21.92771795275466
+      ],
+      "radiusA": 0.486,
+      "radiusB": 0.162,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-tier-0",
+      "shape": "sphere",
+      "center": [
+        -52.0,
+        17.92,
+        -26.0
+      ],
+      "radii": [
+        6.199199999999999,
+        1.8900000000000001,
+        5.977799999999999
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-lobe-0",
+      "shape": "sphere",
+      "center": [
+        -51.918193251509706,
+        17.2585,
+        -23.344459773247365
+      ],
+      "radii": [
+        3.9851999999999994,
+        1.5498,
+        3.8744999999999994
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-tier-1",
+      "shape": "sphere",
+      "center": [
+        -52.06037158535384,
+        21.43,
+        -26.04600842417535
+      ],
+      "radii": [
+        5.0274,
+        1.5862500000000004,
+        4.84785
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-lobe-1",
+      "shape": "sphere",
+      "center": [
+        -53.95285373820927,
+        20.8748125,
+        -27.07596592869856
+      ],
+      "radii": [
+        3.2318999999999996,
+        1.3007250000000001,
+        3.1421249999999996
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-tier-2",
+      "shape": "sphere",
+      "center": [
+        -52.12074317070768,
+        24.939999999999998,
+        -26.0920168483507
+      ],
+      "radii": [
+        3.8556000000000004,
+        1.2825000000000002,
+        3.7179
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-lobe-2",
+      "shape": "sphere",
+      "center": [
+        -50.7061786352118,
+        24.491124999999997,
+        -26.94608530867301
+      ],
+      "radii": [
+        2.4785999999999997,
+        1.0516500000000002,
+        2.40975
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-tier-3",
+      "shape": "sphere",
+      "center": [
+        -52.18111475606152,
+        28.450000000000003,
+        -26.13802527252605
+      ],
+      "radii": [
+        2.6838,
+        0.9787500000000001,
+        2.5879499999999998
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-lobe-3",
+      "shape": "sphere",
+      "center": [
+        -52.16503360461625,
+        28.107437500000003,
+        -24.98793769474417
+      ],
+      "radii": [
+        1.7252999999999998,
+        0.802575,
+        1.6773749999999998
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-1-tier-4",
+      "shape": "sphere",
+      "center": [
+        -52.24148634141535,
+        31.96,
+        -26.184033696701402
+      ],
+      "radii": [
+        1.5119999999999998,
+        0.6750000000000003,
+        1.4579999999999997
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-trunk",
+      "shape": "taperedCapsule",
+      "a": [
+        38,
+        5.1,
+        -12
+      ],
+      "b": [
+        37.25471918072618,
+        23.900000000000002,
+        -12.623809777991772
+      ],
+      "radiusA": 1.1500000000000001,
+      "radiusB": 0.506,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.2,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-limb-0",
+      "shape": "taperedCapsule",
+      "a": [
+        37.68698205590499,
+        12.996000000000002,
+        -12.262000106756544
+      ],
+      "b": [
+        34.689601556142115,
+        14.261000000000003,
+        -16.620877271766044
+      ],
+      "radiusA": 0.414,
+      "radiusB": 0.138,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-limb-1",
+      "shape": "taperedCapsule",
+      "a": [
+        37.608727569881246,
+        14.970000000000002,
+        -12.32750013344568
+      ],
+      "b": [
+        41.659649560633085,
+        16.235000000000003,
+        -14.828930129436607
+      ],
+      "radiusA": 0.414,
+      "radiusB": 0.138,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-limb-2",
+      "shape": "taperedCapsule",
+      "a": [
+        37.530473083857494,
+        16.944000000000003,
+        -12.393000160134816
+      ],
+      "b": [
+        39.57417334894542,
+        18.209000000000003,
+        -8.687178628209736
+      ],
+      "radiusA": 0.414,
+      "radiusB": 0.138,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-limb-3",
+      "shape": "taperedCapsule",
+      "a": [
+        37.45221859783374,
+        18.918000000000003,
+        -12.458500186823953
+      ],
+      "b": [
+        34.125596761618596,
+        20.183000000000003,
+        -10.831909839251281
+      ],
+      "radiusA": 0.414,
+      "radiusB": 0.138,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-tier-0",
+      "shape": "sphere",
+      "center": [
+        38.0,
+        16.08,
+        -12.0
+      ],
+      "radii": [
+        5.2808,
+        1.61,
+        5.0922
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-lobe-0",
+      "shape": "sphere",
+      "center": [
+        36.47528298472239,
+        15.516499999999999,
+        -10.327483254695807
+      ],
+      "radii": [
+        3.3947999999999996,
+        1.3202,
+        3.3004999999999995
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-tier-1",
+      "shape": "sphere",
+      "center": [
+        37.81367979518154,
+        19.07,
+        -12.155952444497943
+      ],
+      "radii": [
+        4.2825999999999995,
+        1.3512500000000003,
+        4.12965
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-lobe-1",
+      "shape": "sphere",
+      "center": [
+        37.267094662696145,
+        18.5970625,
+        -13.908076256603104
+      ],
+      "radii": [
+        2.7530999999999994,
+        1.1080250000000003,
+        2.6766249999999996
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-tier-2",
+      "shape": "sphere",
+      "center": [
+        37.627359590363085,
+        22.06,
+        -12.311904888995887
+      ],
+      "radii": [
+        3.2844000000000007,
+        1.0925000000000002,
+        3.1671000000000005
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-lobe-2",
+      "shape": "sphere",
+      "center": [
+        38.99890762218809,
+        21.677625,
+        -11.995370915468635
+      ],
+      "radii": [
+        2.1114,
+        0.8958500000000001,
+        2.05275
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-tier-3",
+      "shape": "sphere",
+      "center": [
+        37.441039385544634,
+        25.05,
+        -12.467857333493829
+      ],
+      "radii": [
+        2.2862,
+        0.8337500000000001,
+        2.20455
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-lobe-3",
+      "shape": "sphere",
+      "center": [
+        36.76886723055999,
+        24.758187500000002,
+        -11.754981022999994
+      ],
+      "radii": [
+        1.4696999999999998,
+        0.683675,
+        1.4288749999999997
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-2-tier-4",
+      "shape": "sphere",
+      "center": [
+        37.25471918072618,
+        28.04,
+        -12.623809777991772
+      ],
+      "radii": [
+        1.2879999999999998,
+        0.5750000000000002,
+        1.2419999999999998
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-trunk",
+      "shape": "taperedCapsule",
+      "a": [
+        54,
+        5.1,
+        -24
+      ],
+      "b": [
+        54.484231084115834,
+        27.900000000000002,
+        -24.753277069720685
+      ],
+      "radiusA": 1.4000000000000001,
+      "radiusB": 0.616,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.2,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-limb-0",
+      "shape": "taperedCapsule",
+      "a": [
+        54.20337705532865,
+        14.676000000000002,
+        -24.316376369282686
+      ],
+      "b": [
+        58.6754301297052,
+        16.216,
+        -28.950417942246755
+      ],
+      "radiusA": 0.504,
+      "radiusB": 0.168,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-limb-1",
+      "shape": "taperedCapsule",
+      "a": [
+        54.25422131916081,
+        17.07,
+        -24.39547046160336
+      ],
+      "b": [
+        58.22185379786332,
+        18.61,
+        -20.17036590503378
+      ],
+      "radiusA": 0.504,
+      "radiusB": 0.168,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-limb-2",
+      "shape": "taperedCapsule",
+      "a": [
+        54.305065582992974,
+        19.464000000000002,
+        -24.474564553924033
+      ],
+      "b": [
+        50.3805016492635,
+        21.004,
+        -21.136765589026677
+      ],
+      "radiusA": 0.504,
+      "radiusB": 0.168,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-limb-3",
+      "shape": "taperedCapsule",
+      "a": [
+        54.355909846825135,
+        21.858000000000004,
+        -24.553658646244703
+      ],
+      "b": [
+        51.60776731831378,
+        23.398000000000003,
+        -28.127141071413078
+      ],
+      "radiusA": 0.504,
+      "radiusB": 0.168,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-tier-0",
+      "shape": "sphere",
+      "center": [
+        54.0,
+        18.380000000000003,
+        -24.0
+      ],
+      "radii": [
+        6.4288,
+        1.9600000000000002,
+        6.199199999999999
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-lobe-0",
+      "shape": "sphere",
+      "center": [
+        51.250024487123454,
+        17.694000000000003,
+        -23.830407197737102
+      ],
+      "radii": [
+        4.1328,
+        1.6072,
+        4.017999999999999
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-tier-1",
+      "shape": "sphere",
+      "center": [
+        54.12105777102896,
+        22.020000000000003,
+        -24.18831926743017
+      ],
+      "radii": [
+        5.2136,
+        1.6450000000000002,
+        5.027399999999999
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-lobe-1",
+      "shape": "sphere",
+      "center": [
+        55.12822486791203,
+        21.444250000000004,
+        -26.18285124234462
+      ],
+      "radii": [
+        3.3515999999999995,
+        1.3489000000000002,
+        3.2584999999999993
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-tier-2",
+      "shape": "sphere",
+      "center": [
+        54.24211554205792,
+        25.66,
+        -24.37663853486034
+      ],
+      "radii": [
+        3.9984000000000006,
+        1.3300000000000003,
+        3.8556000000000004
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-lobe-2",
+      "shape": "sphere",
+      "center": [
+        55.1725659053887,
+        25.1945,
+        -22.937650320392407
+      ],
+      "radii": [
+        2.5704000000000002,
+        1.0906000000000002,
+        2.499
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-tier-3",
+      "shape": "sphere",
+      "center": [
+        54.363173313086875,
+        29.300000000000004,
+        -24.56495780229051
+      ],
+      "radii": [
+        2.7832000000000003,
+        1.0150000000000001,
+        2.6838
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-lobe-3",
+      "shape": "sphere",
+      "center": [
+        53.1715689345175,
+        28.944750000000003,
+        -24.511564497707454
+      ],
+      "radii": [
+        1.7892,
+        0.8323,
+        1.7394999999999998
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-3-tier-4",
+      "shape": "sphere",
+      "center": [
+        54.484231084115834,
+        32.94,
+        -24.753277069720685
+      ],
+      "radii": [
+        1.5679999999999998,
+        0.7000000000000002,
+        1.5119999999999998
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-trunk",
+      "shape": "taperedCapsule",
+      "a": [
+        -24,
+        5.1,
+        -33
+      ],
+      "b": [
+        -23.329270825396268,
+        24.700000000000003,
+        -33.15177297559016
+      ],
+      "radiusA": 1.2000000000000002,
+      "radiusB": 0.528,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.2,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-limb-0",
+      "shape": "taperedCapsule",
+      "a": [
+        -23.718293746666433,
+        13.332,
+        -33.06374464974787
+      ],
+      "b": [
+        -19.061535661945396,
+        14.652000000000001,
+        -30.099793884234842
+      ],
+      "radiusA": 0.43199999999999994,
+      "radiusB": 0.14400000000000002,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-limb-1",
+      "shape": "taperedCapsule",
+      "a": [
+        -23.64786718333304,
+        15.39,
+        -33.07968081218483
+      ],
+      "b": [
+        -26.51832788990712,
+        16.71,
+        -29.024871404578324
+      ],
+      "radiusA": 0.43199999999999994,
+      "radiusB": 0.14400000000000002,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-limb-2",
+      "shape": "taperedCapsule",
+      "a": [
+        -23.57744061999965,
+        17.448,
+        -33.095616974621805
+      ],
+      "b": [
+        -27.051860015414235,
+        18.768,
+        -35.82132162934266
+      ],
+      "radiusA": 0.43199999999999994,
+      "radiusB": 0.14400000000000002,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-limb-3",
+      "shape": "taperedCapsule",
+      "a": [
+        -23.507014056666257,
+        19.506,
+        -33.11155313705877
+      ],
+      "b": [
+        -20.97538436371002,
+        20.826,
+        -36.030687785844655
+      ],
+      "radiusA": 0.43199999999999994,
+      "radiusB": 0.14400000000000002,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-tier-0",
+      "shape": "sphere",
+      "center": [
+        -24.0,
+        16.54,
+        -33.0
+      ],
+      "radii": [
+        5.510400000000001,
+        1.6800000000000002,
+        5.3136
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-lobe-0",
+      "shape": "sphere",
+      "center": [
+        -25.79339681805914,
+        15.952,
+        -34.5365163236931
+      ],
+      "radii": [
+        3.5423999999999998,
+        1.3776000000000002,
+        3.444
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-tier-1",
+      "shape": "sphere",
+      "center": [
+        -23.832317706349066,
+        19.660000000000004,
+        -33.03794324389754
+      ],
+      "radii": [
+        4.4688,
+        1.4100000000000001,
+        4.3092
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-lobe-1",
+      "shape": "sphere",
+      "center": [
+        -22.022443423000155,
+        19.166500000000003,
+        -33.664318625336065
+      ],
+      "radii": [
+        2.8727999999999994,
+        1.1562000000000001,
+        2.7929999999999993
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-tier-2",
+      "shape": "sphere",
+      "center": [
+        -23.664635412698136,
+        22.78,
+        -33.07588648779508
+      ],
+      "radii": [
+        3.4272000000000005,
+        1.1400000000000001,
+        3.3048
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-lobe-2",
+      "shape": "sphere",
+      "center": [
+        -23.950706978997026,
+        22.381,
+        -31.635214249235837
+      ],
+      "radii": [
+        2.2032,
+        0.9348000000000001,
+        2.142
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-tier-3",
+      "shape": "sphere",
+      "center": [
+        -23.496953119047202,
+        25.900000000000002,
+        -33.11382973169262
+      ],
+      "radii": [
+        2.3856,
+        0.8700000000000001,
+        2.3004000000000002
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-lobe-3",
+      "shape": "sphere",
+      "center": [
+        -24.262068368896145,
+        25.5955,
+        -33.79198931058876
+      ],
+      "radii": [
+        1.5335999999999999,
+        0.7134,
+        1.4909999999999999
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-4-tier-4",
+      "shape": "sphere",
+      "center": [
+        -23.329270825396268,
+        29.02,
+        -33.15177297559016
+      ],
+      "radii": [
+        1.3439999999999999,
+        0.6000000000000002,
+        1.2959999999999998
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-trunk",
+      "shape": "taperedCapsule",
+      "a": [
+        22,
+        5.1,
+        -35
+      ],
+      "b": [
+        21.461096490552972,
+        23.1,
+        -34.58110270187786
+      ],
+      "radiusA": 1.1,
+      "radiusB": 0.484,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.2,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-limb-0",
+      "shape": "taperedCapsule",
+      "a": [
+        21.77366052603225,
+        12.66,
+        -34.8240631347887
+      ],
+      "b": [
+        19.962684557065245,
+        13.870000000000001,
+        -30.099238689391388
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-limb-1",
+      "shape": "taperedCapsule",
+      "a": [
+        21.71707565754031,
+        14.55,
+        -34.78007891848588
+      ],
+      "b": [
+        17.550043728948495,
+        15.760000000000002,
+        -36.61713115130245
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-limb-2",
+      "shape": "taperedCapsule",
+      "a": [
+        21.66049078904837,
+        16.439999999999998,
+        -34.73609470218305
+      ],
+      "b": [
+        23.473628108731347,
+        17.65,
+        -38.35532625873934
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-limb-3",
+      "shape": "taperedCapsule",
+      "a": [
+        21.603905920556436,
+        18.33,
+        -34.69211048588023
+      ],
+      "b": [
+        24.68887096359048,
+        19.54,
+        -32.95177871197677
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-tier-0",
+      "shape": "sphere",
+      "center": [
+        22.0,
+        15.620000000000001,
+        -35.0
+      ],
+      "radii": [
+        5.051200000000001,
+        1.54,
+        4.8708
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-lobe-0",
+      "shape": "sphere",
+      "center": [
+        21.800280743191458,
+        15.081000000000001,
+        -37.15556750264515
+      ],
+      "radii": [
+        3.2472,
+        1.2628,
+        3.1569999999999996
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-tier-1",
+      "shape": "sphere",
+      "center": [
+        21.865274122638244,
+        18.480000000000004,
+        -34.89527567546946
+      ],
+      "radii": [
+        4.0964,
+        1.2925000000000002,
+        3.9501
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-lobe-1",
+      "shape": "sphere",
+      "center": [
+        23.45602998741201,
+        18.027625000000004,
+        -34.15255962024521
+      ],
+      "radii": [
+        2.6333999999999995,
+        1.0598500000000002,
+        2.5602499999999995
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-tier-2",
+      "shape": "sphere",
+      "center": [
+        21.730548245276488,
+        21.34,
+        -34.790551350938934
+      ],
+      "radii": [
+        3.1416000000000004,
+        1.0450000000000002,
+        3.0294000000000003
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-lobe-2",
+      "shape": "sphere",
+      "center": [
+        20.62296141484258,
+        20.97425,
+        -34.025016000318615
+      ],
+      "radii": [
+        2.0196,
+        0.8569000000000001,
+        1.9635
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-tier-3",
+      "shape": "sphere",
+      "center": [
+        21.595822367914728,
+        24.200000000000003,
+        -34.6858270264084
+      ],
+      "radii": [
+        2.1868000000000003,
+        0.7975000000000001,
+        2.1087000000000002
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-lobe-3",
+      "shape": "sphere",
+      "center": [
+        21.525061548603947,
+        23.920875000000002,
+        -35.62035190379287
+      ],
+      "radii": [
+        1.4058,
+        0.65395,
+        1.36675
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-5-tier-4",
+      "shape": "sphere",
+      "center": [
+        21.461096490552972,
+        27.06,
+        -34.58110270187786
+      ],
+      "radii": [
+        1.2319999999999998,
+        0.5500000000000002,
+        1.1879999999999997
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-trunk",
+      "shape": "taperedCapsule",
+      "a": [
+        -60,
+        3.2,
+        -4
+      ],
+      "b": [
+        -60.45433077749422,
+        20.400000000000002,
+        -3.3700890590784485
+      ],
+      "radiusA": 1.05,
+      "radiusB": 0.46199999999999997,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.2,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-limb-0",
+      "shape": "taperedCapsule",
+      "a": [
+        -60.19081892654757,
+        10.424000000000001,
+        -3.7354374048129486
+      ],
+      "b": [
+        -64.95504331309841,
+        11.579,
+        -4.529834027788012
+      ],
+      "radiusA": 0.37799999999999995,
+      "radiusB": 0.126,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-limb-1",
+      "shape": "taperedCapsule",
+      "a": [
+        -60.23852365818446,
+        12.23,
+        -3.6692967560161853
+      ],
+      "b": [
+        -59.31354149142832,
+        13.385,
+        -7.916745047777146
+      ],
+      "radiusA": 0.37799999999999995,
+      "radiusB": 0.126,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-limb-2",
+      "shape": "taperedCapsule",
+      "a": [
+        -60.28622838982136,
+        14.036000000000001,
+        -3.6031561072194225
+      ],
+      "b": [
+        -56.55572738398249,
+        15.191,
+        -2.596250825956494
+      ],
+      "radiusA": 0.37799999999999995,
+      "radiusB": 0.126,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-limb-3",
+      "shape": "taperedCapsule",
+      "a": [
+        -60.33393312145825,
+        15.842000000000002,
+        -3.5370154584226596
+      ],
+      "b": [
+        -61.37445421556509,
+        16.997000000000003,
+        -0.3201106023974285
+      ],
+      "radiusA": 0.37799999999999995,
+      "radiusB": 0.126,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-tier-0",
+      "shape": "sphere",
+      "center": [
+        -60.0,
+        13.26,
+        -4.0
+      ],
+      "radii": [
+        4.8216,
+        1.4700000000000002,
+        4.6494
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-lobe-0",
+      "shape": "sphere",
+      "center": [
+        -58.70450435630571,
+        12.7455,
+        -5.60987577072553
+      ],
+      "radii": [
+        3.0995999999999997,
+        1.2054,
+        3.0134999999999996
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-tier-1",
+      "shape": "sphere",
+      "center": [
+        -60.113582694373555,
+        15.990000000000002,
+        -3.8425222647696122
+      ],
+      "radii": [
+        3.9101999999999997,
+        1.2337500000000001,
+        3.7705499999999996
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-lobe-1",
+      "shape": "sphere",
+      "center": [
+        -59.51700153144816,
+        15.558187500000003,
+        -2.2765093158951215
+      ],
+      "radii": [
+        2.5136999999999996,
+        1.011675,
+        2.4438749999999994
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-tier-2",
+      "shape": "sphere",
+      "center": [
+        -60.22716538874711,
+        18.72,
+        -3.6850445295392245
+      ],
+      "radii": [
+        2.9988000000000006,
+        0.9975000000000002,
+        2.8917000000000006
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-lobe-2",
+      "shape": "sphere",
+      "center": [
+        -61.494863355951075,
+        18.370874999999998,
+        -3.8964231092178063
+      ],
+      "radii": [
+        1.9278000000000002,
+        0.8179500000000001,
+        1.87425
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-tier-3",
+      "shape": "sphere",
+      "center": [
+        -60.340748083120666,
+        21.450000000000003,
+        -3.5275667943088362
+      ],
+      "radii": [
+        2.0874,
+        0.7612500000000001,
+        2.0128500000000003
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-lobe-3",
+      "shape": "sphere",
+      "center": [
+        -59.7682539568343,
+        21.183562500000004,
+        -4.214996525530588
+      ],
+      "radii": [
+        1.3418999999999999,
+        0.624225,
+        1.304625
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-6-tier-4",
+      "shape": "sphere",
+      "center": [
+        -60.45433077749422,
+        24.18,
+        -3.3700890590784485
+      ],
+      "radii": [
+        1.176,
+        0.5250000000000001,
+        1.134
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-trunk",
+      "shape": "taperedCapsule",
+      "a": [
+        61,
+        3.2,
+        -6
+      ],
+      "b": [
+        61.54127194335959,
+        18.0,
+        -5.671490290152582
+      ],
+      "radiusA": 0.9,
+      "radiusB": 0.39599999999999996,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.2,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-limb-0",
+      "shape": "taperedCapsule",
+      "a": [
+        61.22733421621103,
+        9.416,
+        -5.862025921864085
+      ],
+      "b": [
+        61.080087727754204,
+        10.406,
+        -9.999406551155658
+      ],
+      "radiusA": 0.32399999999999995,
+      "radiusB": 0.108,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-limb-1",
+      "shape": "taperedCapsule",
+      "a": [
+        61.284167770263785,
+        10.97,
+        -5.827532402330106
+      ],
+      "b": [
+        65.009821704456,
+        11.96,
+        -5.7767508836635635
+      ],
+      "radiusA": 0.32399999999999995,
+      "radiusB": 0.108,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-limb-2",
+      "shape": "taperedCapsule",
+      "a": [
+        61.341001324316544,
+        12.524000000000001,
+        -5.793038882796127
+      ],
+      "b": [
+        61.13303513799198,
+        13.514000000000001,
+        -2.4875746089995365
+      ],
+      "radiusA": 0.32399999999999995,
+      "radiusB": 0.108,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-limb-3",
+      "shape": "taperedCapsule",
+      "a": [
+        61.397834878369295,
+        14.078,
+        -5.758545363262148
+      ],
+      "b": [
+        58.51800404144086,
+        15.068,
+        -6.082548990828401
+      ],
+      "radiusA": 0.32399999999999995,
+      "radiusB": 0.108,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-tier-0",
+      "shape": "sphere",
+      "center": [
+        61.0,
+        11.88,
+        -6.0
+      ],
+      "radii": [
+        4.1328000000000005,
+        1.2600000000000002,
+        3.9852000000000003
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-lobe-0",
+      "shape": "sphere",
+      "center": [
+        62.75777834187747,
+        11.439,
+        -6.217634420132722
+      ],
+      "radii": [
+        2.6568,
+        1.0332000000000001,
+        2.5829999999999997
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-tier-1",
+      "shape": "sphere",
+      "center": [
+        61.1353179858399,
+        14.22,
+        -5.917872572538146
+      ],
+      "radii": [
+        3.3516,
+        1.0575,
+        3.2319
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-lobe-1",
+      "shape": "sphere",
+      "center": [
+        60.56800528666399,
+        13.849875,
+        -4.59825093685853
+      ],
+      "radii": [
+        2.1546,
+        0.8671500000000001,
+        2.09475
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-tier-2",
+      "shape": "sphere",
+      "center": [
+        61.270635971679795,
+        16.56,
+        -5.835745145076292
+      ],
+      "radii": [
+        2.5704000000000002,
+        0.8550000000000001,
+        2.4786
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-lobe-2",
+      "shape": "sphere",
+      "center": [
+        60.616682412970164,
+        16.260749999999998,
+        -6.7222367147209265
+      ],
+      "radii": [
+        1.6523999999999999,
+        0.7011000000000001,
+        1.6064999999999998
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-tier-3",
+      "shape": "sphere",
+      "center": [
+        61.40595395751969,
+        18.900000000000002,
+        -5.7536177176144365
+      ],
+      "radii": [
+        1.7892000000000001,
+        0.6525000000000001,
+        1.7253
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-lobe-3",
+      "shape": "sphere",
+      "center": [
+        62.168419987406125,
+        18.671625000000002,
+        -5.835028977703088
+      ],
+      "radii": [
+        1.1502,
+        0.53505,
+        1.11825
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-7-tier-4",
+      "shape": "sphere",
+      "center": [
+        61.54127194335959,
+        21.240000000000002,
+        -5.671490290152582
+      ],
+      "radii": [
+        1.0079999999999998,
+        0.4500000000000002,
+        0.9719999999999999
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-trunk",
+      "shape": "taperedCapsule",
+      "a": [
+        -90,
+        10.6,
+        -78
+      ],
+      "b": [
+        -89.72228159880856,
+        27.0,
+        -78.14612649224148
+      ],
+      "radiusA": 1.0,
+      "radiusB": 0.43999999999999995,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.2,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-limb-0",
+      "shape": "taperedCapsule",
+      "a": [
+        -89.8833582714996,
+        17.488,
+        -78.06137312674142
+      ],
+      "b": [
+        -85.41126453741438,
+        18.588,
+        -79.13858138587969
+      ],
+      "radiusA": 0.36,
+      "radiusB": 0.12,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-limb-1",
+      "shape": "taperedCapsule",
+      "a": [
+        -89.85419783937449,
+        19.21,
+        -78.07671640842678
+      ],
+      "b": [
+        -89.08384293026701,
+        20.310000000000002,
+        -74.00902009306424
+      ],
+      "radiusA": 0.36,
+      "radiusB": 0.12,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-limb-2",
+      "shape": "taperedCapsule",
+      "a": [
+        -89.8250374072494,
+        20.932,
+        -78.09205969011214
+      ],
+      "b": [
+        -93.47007061435802,
+        22.032,
+        -77.58596392933613
+      ],
+      "radiusA": 0.36,
+      "radiusB": 0.12,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-limb-3",
+      "shape": "taperedCapsule",
+      "a": [
+        -89.7958769751243,
+        22.653999999999996,
+        -78.10740297179748
+      ],
+      "b": [
+        -90.08130774220321,
+        23.753999999999998,
+        -81.31472728923168
+      ],
+      "radiusA": 0.36,
+      "radiusB": 0.12,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-tier-0",
+      "shape": "sphere",
+      "center": [
+        -90.0,
+        20.200000000000003,
+        -78.0
+      ],
+      "radii": [
+        4.592,
+        1.4000000000000001,
+        4.428
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-lobe-0",
+      "shape": "sphere",
+      "center": [
+        -88.42952131618057,
+        19.710000000000004,
+        -76.81398958534555
+      ],
+      "radii": [
+        2.9519999999999995,
+        1.1480000000000001,
+        2.8699999999999997
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-tier-1",
+      "shape": "sphere",
+      "center": [
+        -89.93057039970215,
+        22.8,
+        -78.03653162306037
+      ],
+      "radii": [
+        3.724,
+        1.1750000000000003,
+        3.5909999999999997
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-lobe-1",
+      "shape": "sphere",
+      "center": [
+        -91.40380924636418,
+        22.38875,
+        -77.42270485540848
+      ],
+      "radii": [
+        2.3939999999999997,
+        0.9635000000000001,
+        2.3274999999999997
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-tier-2",
+      "shape": "sphere",
+      "center": [
+        -89.86114079940428,
+        25.4,
+        -78.07306324612074
+      ],
+      "radii": [
+        2.856,
+        0.9500000000000002,
+        2.754
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-lobe-2",
+      "shape": "sphere",
+      "center": [
+        -89.69709881812871,
+        25.0675,
+        -79.28602088280027
+      ],
+      "radii": [
+        1.8359999999999999,
+        0.7790000000000001,
+        1.7849999999999997
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-tier-3",
+      "shape": "sphere",
+      "center": [
+        -89.79171119910643,
+        28.0,
+        -78.10959486918111
+      ],
+      "radii": [
+        1.988,
+        0.7250000000000001,
+        1.917
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-lobe-3",
+      "shape": "sphere",
+      "center": [
+        -89.12053814906184,
+        27.74625,
+        -77.58477991427429
+      ],
+      "radii": [
+        1.2779999999999998,
+        0.5945,
+        1.2425
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-8-tier-4",
+      "shape": "sphere",
+      "center": [
+        -89.72228159880856,
+        30.6,
+        -78.14612649224148
+      ],
+      "radii": [
+        1.1199999999999999,
+        0.5000000000000002,
+        1.0799999999999998
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-trunk",
+      "shape": "taperedCapsule",
+      "a": [
+        84,
+        9.6,
+        -82
+      ],
+      "b": [
+        83.25972393125274,
+        27.6,
+        -82.60134597284389
+      ],
+      "radiusA": 1.1,
+      "radiusB": 0.484,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.2,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-limb-0",
+      "shape": "taperedCapsule",
+      "a": [
+        83.68908405112614,
+        17.16,
+        -82.25256530859443
+      ],
+      "b": [
+        85.8313592460465,
+        18.37,
+        -77.66843431251361
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-limb-1",
+      "shape": "taperedCapsule",
+      "a": [
+        83.61135506390768,
+        19.05,
+        -82.31570663574304
+      ],
+      "b": [
+        79.39580159094763,
+        20.26,
+        -80.59291096689127
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-limb-2",
+      "shape": "taperedCapsule",
+      "a": [
+        83.53362607668923,
+        20.939999999999998,
+        -82.37884796289165
+      ],
+      "b": [
+        82.18840508747958,
+        22.15,
+        -86.19679040486086
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-limb-3",
+      "shape": "taperedCapsule",
+      "a": [
+        83.45589708947077,
+        22.83,
+        -82.44198929004025
+      ],
+      "b": [
+        86.85044634351789,
+        24.04,
+        -83.45332472492233
+      ],
+      "radiusA": 0.39599999999999996,
+      "radiusB": 0.132,
+      "brush": {
+        "kind": "simple",
+        "index": 31
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-tier-0",
+      "shape": "sphere",
+      "center": [
+        84.0,
+        20.12,
+        -82.0
+      ],
+      "radii": [
+        5.051200000000001,
+        1.54,
+        4.8708
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-lobe-0",
+      "shape": "sphere",
+      "center": [
+        84.33202373653957,
+        19.581,
+        -79.86081340730307
+      ],
+      "radii": [
+        3.2472,
+        1.2628,
+        3.1569999999999996
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-tier-1",
+      "shape": "sphere",
+      "center": [
+        83.81493098281318,
+        22.980000000000004,
+        -82.15033649321097
+      ],
+      "radii": [
+        4.0964,
+        1.2925000000000002,
+        3.9501
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-lobe-1",
+      "shape": "sphere",
+      "center": [
+        82.18147461950608,
+        22.527625000000004,
+        -82.79372725252566
+      ],
+      "radii": [
+        2.6333999999999995,
+        1.0598500000000002,
+        2.5602499999999995
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-tier-2",
+      "shape": "sphere",
+      "center": [
+        83.62986196562638,
+        25.84,
+        -82.30067298642194
+      ],
+      "radii": [
+        3.1416000000000004,
+        1.0450000000000002,
+        3.0294000000000003
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-lobe-2",
+      "shape": "sphere",
+      "center": [
+        84.68822701235067,
+        25.47425,
+        -83.13293279433789
+      ],
+      "radii": [
+        2.0196,
+        0.8569000000000001,
+        1.9635
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-tier-3",
+      "shape": "sphere",
+      "center": [
+        83.44479294843956,
+        28.700000000000003,
+        -82.45100947963292
+      ],
+      "radii": [
+        2.1868000000000003,
+        0.7975000000000001,
+        2.1087000000000002
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-lobe-3",
+      "shape": "sphere",
+      "center": [
+        83.57294306934394,
+        28.420875000000002,
+        -81.52261226587568
+      ],
+      "radii": [
+        1.4058,
+        0.65395,
+        1.36675
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "tree-9-tier-4",
+      "shape": "sphere",
+      "center": [
+        83.25972393125274,
+        31.56,
+        -82.60134597284389
+      ],
+      "radii": [
+        1.2319999999999998,
+        0.5500000000000002,
+        1.1879999999999997
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 1.6,
+      "simplifier": 0.035
+    },
+    {
+      "id": "cloud-0",
+      "shape": "sphere",
+      "center": [
+        -168,
+        84,
+        -182
+      ],
+      "radii": [
+        34,
+        11,
+        17
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 9
+      },
+      "tileSize": 6.0,
+      "simplifier": 0.035,
+      "label": "cloud bank"
+    },
+    {
+      "id": "cloud-1",
+      "shape": "sphere",
+      "center": [
+        -134,
+        88,
+        -186
+      ],
+      "radii": [
+        26,
+        10,
+        15
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 9
+      },
+      "tileSize": 6.0,
+      "simplifier": 0.035,
+      "label": "cloud bank"
+    },
+    {
+      "id": "cloud-2",
+      "shape": "sphere",
+      "center": [
+        -192,
+        78,
+        -176
+      ],
+      "radii": [
+        23,
+        9,
+        14
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 9
+      },
+      "tileSize": 6.0,
+      "simplifier": 0.035,
+      "label": "cloud bank"
+    },
+    {
+      "id": "cloud-3",
+      "shape": "sphere",
+      "center": [
+        142,
+        90,
+        -176
+      ],
+      "radii": [
+        30,
+        11,
+        15
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 9
+      },
+      "tileSize": 6.0,
+      "simplifier": 0.035,
+      "label": "cloud bank"
+    },
+    {
+      "id": "cloud-4",
+      "shape": "sphere",
+      "center": [
+        175,
+        80,
+        -170
+      ],
+      "radii": [
+        27,
+        10,
+        15
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 9
+      },
+      "tileSize": 6.0,
+      "simplifier": 0.035,
+      "label": "cloud bank"
+    },
+    {
+      "id": "cloud-5",
+      "shape": "sphere",
+      "center": [
+        112,
+        86,
+        -186
+      ],
+      "radii": [
+        24,
+        9,
+        14
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 9
+      },
+      "tileSize": 6.0,
+      "simplifier": 0.035,
+      "label": "cloud bank"
+    },
+    {
+      "id": "west-mountain",
+      "shape": "sphere",
+      "center": [
+        -108,
+        24,
+        -155
+      ],
+      "radii": [
+        52,
+        44,
+        40
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 8,
+      "simplifier": 0.035
+    },
+    {
+      "id": "west-snow-cap",
+      "shape": "sphere",
+      "center": [
+        -108,
+        54,
+        -155
+      ],
+      "radii": [
+        25,
+        19,
+        21
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 9
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "central-mountain",
+      "shape": "sphere",
+      "center": [
+        -8,
+        36,
+        -175
+      ],
+      "radii": [
+        66,
+        58,
+        46
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 8,
+      "simplifier": 0.035
+    },
+    {
+      "id": "central-snow-cap",
+      "shape": "sphere",
+      "center": [
+        -8,
+        78,
+        -175
+      ],
+      "radii": [
+        32,
+        25,
+        24
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 9
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "east-mountain",
+      "shape": "sphere",
+      "center": [
+        98,
+        30,
+        -160
+      ],
+      "radii": [
+        55,
+        49,
+        42
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 8,
+      "simplifier": 0.035
+    },
+    {
+      "id": "east-snow-cap",
+      "shape": "sphere",
+      "center": [
+        98,
+        64,
+        -160
+      ],
+      "radii": [
+        27,
+        21,
+        22
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 9
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "far-west-ridge",
+      "shape": "sphere",
+      "center": [
+        -190,
+        14,
+        -185
+      ],
+      "radii": [
+        60,
+        34,
+        38
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 57
+      },
+      "tileSize": 8,
+      "simplifier": 0.035
+    },
+    {
+      "id": "far-east-ridge",
+      "shape": "sphere",
+      "center": [
+        185,
+        16,
+        -195
+      ],
+      "radii": [
+        64,
+        38,
+        40
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 8,
+      "simplifier": 0.035
+    },
+    {
+      "id": "west-foothill",
+      "shape": "sphere",
+      "center": [
+        -58,
+        9,
+        -100
+      ],
+      "radii": [
+        38,
+        18,
+        24
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 22
+      },
+      "tileSize": 8,
+      "simplifier": 0.035
+    },
+    {
+      "id": "east-foothill",
+      "shape": "sphere",
+      "center": [
+        56,
+        8,
+        -104
+      ],
+      "radii": [
+        34,
+        16,
+        22
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 3
+      },
+      "tileSize": 8,
+      "simplifier": 0.035
+    },
+    {
+      "id": "west-rock-spire",
+      "shape": "box",
+      "center": [
+        -150,
+        10,
+        -135
+      ],
+      "halfExtents": [
+        18,
+        24,
+        16
+      ],
+      "rotationDeg": [
+        22,
+        0,
+        8
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 57
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "east-rock-spire",
+      "shape": "box",
+      "center": [
+        148,
+        12,
+        -138
+      ],
+      "halfExtents": [
+        20,
+        27,
+        17
+      ],
+      "rotationDeg": [
+        -18,
+        0,
+        -7
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 4,
+      "simplifier": 0.035
+    },
+    {
+      "id": "lake-water",
+      "shape": "box",
+      "center": [
+        0,
+        -50,
+        0
+      ],
+      "halfExtents": [
+        224,
+        50,
+        224
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "brush": {
+        "kind": "normal"
+      },
+      "tileSize": 16,
+      "simplifier": 0.035,
+      "layer": 1,
+      "label": "lake water"
+    }
+  ],
   "assets": [],
   "requiredFeatures": [
     "scene-document-v1",

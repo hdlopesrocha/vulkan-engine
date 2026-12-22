@@ -83,7 +83,44 @@
   "proceduralSeeds": {},
   "materials": {},
   "dynamicLayers": [],
-  "objects": [],
+  "objects": [
+    {
+      "id": "slab",
+      "label": "displaced slab",
+      "shape": "box",
+      "center": [
+        0,
+        0,
+        0
+      ],
+      "halfExtents": [
+        256,
+        32,
+        256
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 32
+    },
+    {
+      "id": "sphere",
+      "label": "displaced sphere",
+      "shape": "sphere",
+      "center": [
+        0,
+        160,
+        0
+      ],
+      "radius": 128,
+      "brush": {
+        "kind": "simple",
+        "index": 7
+      },
+      "tileSize": 32
+    }
+  ],
   "assets": [],
   "requiredFeatures": [
     "scene-document-v1",

@@ -14,7 +14,7 @@
 // never leaves the process.
 //
 // How it feeds the renderer:
-//   - loadScene() ignores the SceneLoaderCallback (there is no local octree
+//   - loadScene() ignores the SceneContentBuilder (there is no local octree
 //     to build), downloads the snapshot (START/META/BATCH.../END) and replays
 //     every chunk record into the given update handlers with a locally-owned
 //     stub OctreeNode, then starts the receiver thread for live batches.
@@ -77,7 +77,7 @@ public:
     lighting::LightCollection lights_;
     SceneEnvironment environment_;
     // Dynamic layers: handlers are indexed by Layer (vector position).
-    void loadScene(SceneLoaderCallback& callback,
+    void loadScene(SceneContentBuilder& callback,
                    std::vector<Octree::OctreeNodeDataHandler> updateHandlers,
                    std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) override;
     void reemitLayer(Layer& layer, const Octree::OctreeNodeDataHandler& updateHandler) override;

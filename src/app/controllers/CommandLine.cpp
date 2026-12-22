@@ -50,6 +50,8 @@ void applyCommandLineToEnvironment(const CommandLineOptions& options) {
     }
     if (!options.scenePath.empty())
         setenv("VULKAN_SCENE", options.scenePath.c_str(), 1);
+    if (!options.settingsPath.empty())
+        setenv("VULKAN_SETTINGS", options.settingsPath.c_str(), 1);
 }
 
 } // namespace app

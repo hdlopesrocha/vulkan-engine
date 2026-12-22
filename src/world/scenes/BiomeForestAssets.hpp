@@ -16,7 +16,7 @@ inline constexpr size_t kLayerCount =
 
 // CPU assets produced by one biome-forest build. The caller attaches the
 // impostors and leaf-card assets to its own Layer objects (GlobalTrees) or
-// returns them as SceneLoaderCallback bindings (scene loaders).
+// returns them as SceneContentBuilder bindings (scene builders).
 struct Assets {
     std::array<std::shared_ptr<LayerImpostor>, kLayerCount> impostors{};
     std::array<std::shared_ptr<LayerFoliage>, kLayerCount> foliage{};
