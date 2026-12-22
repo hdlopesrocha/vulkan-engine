@@ -14,6 +14,7 @@ Snow and Dust layouts and wraps the twelve shared panels in
 | `WeatherWidget.hpp/.cpp` | Window shell: owns the shared sub-panels, builds the `weather_ui::Context` and draws the tab bar. Rebinds the whole editor to the active scene's own `WeatherSystem` and light collection on a scene switch. |
 | `Context.hpp` | `weather_ui::Context`: borrowed references the window assembles for the tab draw functions. |
 | `WeatherTabs.hpp/.cpp` | Tab content: look selection, editable season palette, dynamic-snow and procedural-dust editors and the thin wrappers that call each shared panel's `renderContent()`. |
+| `VolumetricLightingWidget.hpp/.cpp` | Dedicated **Volumetric Lighting** panel (`WidgetCategory::World`, also available from `Environment > Atmosphere > Volumetric Lighting`) editing `Settings::volumetricSunlight`: preset selector (Disabled, Subtle Clear Atmosphere, Bright Sunlight, Forest Sunbeams, Indoor Window Rays, Misty Morning, Dense Fog, Cinematic God Rays), enable/crepuscular toggles, intensity/scattering/distance/density/resolution/samples/early-out, sun/shadow/shaft controls, Rayleigh/Mie/anisotropy/forward/backward/colour, height/fog/scale-height/local density, cloud shadows, temporal controls and the six volumetric debug views. |
 | `components/` | The twelve weather component panels owned by the window: Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Atmospheric SDF, Water, Wind and Wind Trails. See [components/README.md](components/README.md). |
 
 ## Tabs

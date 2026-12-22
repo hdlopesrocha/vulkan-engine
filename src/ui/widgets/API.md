@@ -24,6 +24,9 @@
 `RadioField`, `SelectionMenuField`, `FieldLabel`, `SeparatorField`,
 `TooltipOnHover`.
 
+### Volumetric Lighting panel (`weather/VolumetricLightingWidget.hpp`)
+- `explicit VolumetricLightingWidget(VolumetricSunlightSettings& settings)` — dedicated panel editing the persisted `Settings::volumetricSunlight` block; `renderContent()` exposes eight presets, enable/crepuscular, intensity/scattering/distance/density/resolution/samples/early-out, sun/shadow/shaft controls, Rayleigh/Mie/anisotropy/forward/backward/colour, height/homogeneous/scale-height/local density, cloud shadows, temporal history/disocclusion and the six volumetric debug views.
+
 ### Weather pages (`weather/WeatherPage.hpp`)
 - `enum class WeatherPage` from `Overview` through `WindTrails`; names via `WeatherWidget::pageName(WeatherPage)`.
 - `WeatherWidget::page()`, `WeatherWidget::setPage(WeatherPage)` — sections are chosen via `SelectionMenuField` or the main `Environment` menu, not tabs.

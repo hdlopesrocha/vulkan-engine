@@ -49,7 +49,7 @@ and scene helpers. Include the owning header directly.
 - `SceneCameraPose` (`SceneCameraPose.hpp`): `valid`, `position`,
   `orientation`, `farPlane`; `makeSceneCameraPose(position, yawDeg, pitchDeg,
   rollDeg)`.
-- `SceneType` (`SceneType.hpp`): id/display/category/presentation flags,
+- `SceneType` (`SceneType.hpp`): id/display/category/presentation flags (including `kVolumetricSunlightType = "volumetric-sunlight"`),
   `makeBuilder(const LoadOptions&)`, `cameraPose(const LoadOptions&)`,
   authoritative `SceneDocument`.
 - `SceneEnvironment` (`SceneEnvironment.hpp`): per-scene sky/cloud/atmosphere/

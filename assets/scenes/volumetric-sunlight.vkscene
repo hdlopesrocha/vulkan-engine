@@ -1,0 +1,342 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Volumetric Sunlight",
+    "description": "Validation scene for shadow-aware volumetric sunlight: an indoor room with a window opening plus an outdoor cluster of building blocks, all stamped as SDF primitives for deterministic indoor-window, building-shaft and night-transition captures.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-22T00:00:00Z"
+  },
+  "sceneType": "volumetric-sunlight",
+  "sceneName": "Volumetric Sunlight",
+  "worldSize": 128,
+  "chunkSize": 8,
+  "seed": "0",
+  "presentation": {
+    "displayName": "Volumetric Sunlight",
+    "category": "Test & Tools",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      -32.8,
+      2.0,
+      3.0
+    ],
+    "yawDeg": -35.0,
+    "pitchDeg": -3.0,
+    "rollDeg": 0,
+    "farPlane": 512
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Window Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.93,
+        0.82
+      ],
+      "intensity": 1.25,
+      "direction": [
+        0.235,
+        -0.423,
+        0.875
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "lighting-test",
+    "rootHalfExtent": 64,
+    "tileSize": 0.25,
+    "groundTileSize": 2,
+    "objects": [
+      {
+        "id": "ground",
+        "shape": "box",
+        "min": [
+          -60.125,
+          -2.125,
+          -60.125
+        ],
+        "max": [
+          60.125,
+          0.125,
+          60.125
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 8
+        },
+        "tileSize": 1.0
+      },
+      {
+        "id": "room-left-wall",
+        "shape": "box",
+        "min": [
+          -34.125,
+          0.375,
+          -4.125
+        ],
+        "max": [
+          -33.625,
+          4.875,
+          4.125
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 13
+        },
+        "tileSize": 0.25
+      },
+      {
+        "id": "room-right-wall",
+        "shape": "box",
+        "min": [
+          -26.125,
+          0.375,
+          -4.125
+        ],
+        "max": [
+          -25.625,
+          4.875,
+          4.125
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 13
+        },
+        "tileSize": 0.25
+      },
+      {
+        "id": "room-back-wall",
+        "shape": "box",
+        "min": [
+          -34.125,
+          0.375,
+          3.625
+        ],
+        "max": [
+          -25.625,
+          4.875,
+          4.125
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 13
+        },
+        "tileSize": 0.25
+      },
+      {
+        "id": "room-ceiling",
+        "shape": "box",
+        "min": [
+          -34.125,
+          4.875,
+          -4.125
+        ],
+        "max": [
+          -25.625,
+          5.375,
+          4.125
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 13
+        },
+        "tileSize": 0.25
+      },
+      {
+        "id": "window-wall-left",
+        "shape": "box",
+        "min": [
+          -34.125,
+          0.375,
+          -4.125
+        ],
+        "max": [
+          -31.625,
+          4.875,
+          -3.625
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 13
+        },
+        "tileSize": 0.25
+      },
+      {
+        "id": "window-wall-right",
+        "shape": "box",
+        "min": [
+          -28.625,
+          0.375,
+          -4.125
+        ],
+        "max": [
+          -25.625,
+          4.875,
+          -3.625
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 13
+        },
+        "tileSize": 0.25
+      },
+      {
+        "id": "window-wall-sill",
+        "shape": "box",
+        "min": [
+          -31.625,
+          0.375,
+          -4.125
+        ],
+        "max": [
+          -28.625,
+          1.625,
+          -3.625
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 13
+        },
+        "tileSize": 0.25
+      },
+      {
+        "id": "window-wall-lintel",
+        "shape": "box",
+        "min": [
+          -31.625,
+          3.625,
+          -4.125
+        ],
+        "max": [
+          -28.625,
+          4.875,
+          -3.625
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 13
+        },
+        "tileSize": 0.25
+      },
+      {
+        "id": "room-floor",
+        "shape": "box",
+        "min": [
+          -34.125,
+          -0.125,
+          -4.125
+        ],
+        "max": [
+          -25.625,
+          0.375,
+          4.125
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 11
+        },
+        "tileSize": 0.25
+      },
+      {
+        "id": "building-a",
+        "shape": "box",
+        "center": [
+          22.125,
+          8.125,
+          0.125
+        ],
+        "halfExtents": [
+          3,
+          8,
+          3
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 10
+        },
+        "tileSize": 0.5
+      },
+      {
+        "id": "building-b",
+        "shape": "box",
+        "center": [
+          29.625,
+          6.125,
+          -5.625
+        ],
+        "halfExtents": [
+          2.5,
+          6,
+          2.5
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 11
+        },
+        "tileSize": 0.5
+      },
+      {
+        "id": "building-c",
+        "shape": "box",
+        "center": [
+          29.875,
+          9.125,
+          8.125
+        ],
+        "halfExtents": [
+          3,
+          9,
+          3
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 13
+        },
+        "tileSize": 0.5
+      },
+      {
+        "id": "building-d",
+        "shape": "box",
+        "center": [
+          38.125,
+          5.125,
+          2.125
+        ],
+        "halfExtents": [
+          2,
+          5,
+          2
+        ],
+        "brush": {
+          "kind": "simple",
+          "index": 11
+        },
+        "tileSize": 0.5
+      }
+    ]
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "lighting-test"
+  ],
+  "dependencyVersions": {}
+}

@@ -51,6 +51,7 @@
 #include "src/render/passes/indirect/IndirectRenderer.hpp"
 #include "src/render/passes/post/PostProcessRenderer.hpp"
 #include "src/render/passes/post/PostProcessSurfaceResources.hpp"
+#include "src/render/passes/volumetric/VolumetricSunlightRenderer.hpp"
 #include "src/render/passes/sdf/SdfRenderer.hpp"
 #include "src/render/passes/sky/SkyRenderer.hpp"
 #include "src/render/passes/solid/SolidRenderer.hpp"
@@ -99,6 +100,7 @@
 #include "src/world/weather/WeatherSystem.hpp"
 #include "src/world/weather/document/WeatherDocumentLibrary.hpp"
 #include "src/ui/widgets/weather/WeatherWidget.hpp"
+#include "src/ui/widgets/weather/VolumetricLightingWidget.hpp"
 #include "src/ui/widgets/PhysicsWidget.hpp"
 #include "src/ui/widgets/GraphicsQualityWidget.hpp"
 #include "src/ui/widgets/RenderTargetsWidget.hpp"
@@ -581,6 +583,7 @@ public:
     std::shared_ptr<HumanCharacterStudioWidget> humanCharacterStudioWidget;
     std::unique_ptr<SurfaceMappingManager> surfaceMappingManager_;
     std::shared_ptr<WeatherWidget> weatherWidget;
+    std::shared_ptr<VolumetricLightingWidget> volumetricLightingWidget;
     std::shared_ptr<GraphicsQualityWidget> graphicsQualityWidget;
     std::shared_ptr<RenderTargetsWidget> renderTargetsWidget;
     std::shared_ptr<ImpostorService> impostorService;
@@ -765,6 +768,14 @@ public:
     float mainTime = 0.0f;
     // Last frame delta, forwarded to postSubmit for the per-frame brush rebuild
     float lastFrameDelta = 0.0f;
+    // Optional headless moving-sun validation (VULKAN_SUN_DRIFT=deg/s): rotates
+    // the primary directional light around its base pose over wall/frame time.
+    bool sunDriftActive_ = false;
+    bool sunDriftCaptured_ = false;
+    float sunDriftRate_ = 0.0f;
+    float sunDriftClock_ = 0.0f;
+    float sunDriftBaseAzimuth_ = 0.0f;
+    float sunDriftBaseElevation_ = 0.0f;
     // Animation Studio deterministic mode: scene time comes from AnimationClock
     // instead of wall-clock accumulation; brush phase and camera FOV follow the
     // evaluated animation state.
@@ -1966,6 +1977,149 @@ public:
                   << " atmSdfMaskScale=" << sdf.maskMinScale << std::endl;
     }
 
+    // Headless overrides for volumetric sunlight (tests / benchmarks).
+    // Mirrors the Volumetric Lighting panel: a named preset selects a complete
+    // state, then individual knobs override fields for focused A/B runs.
+    //   VULKAN_VOLUMETRIC=0|1                 master gate
+    //   VULKAN_VOLUMETRIC_PRESET=<name|0..7>  preset name/index
+    //   VULKAN_VOLUMETRIC_DEBUG=<name|0..6>   debug view selector
+    //   VULKAN_VOLUMETRIC_{INTENSITY,SCATTERING,DISTANCE,DENSITY,RESOLUTION,
+    //     SAMPLES,SUN_SCATTERING,SHADOW_DISTANCE,SHADOW_SOFTNESS,SHADOW_STEPS,
+    //     SHADOW_CELL,SHAFT_INTENSITY,SHAFT_CONTRAST,SHAFT_ANISOTROPY,RAYLEIGH,
+    //     MIE,MIE_G,FORWARD,BACKWARD,HOMOGENEOUS_FOG,SCALE_HEIGHT,
+    //     REFERENCE_ALTITUDE,LOCAL_DENSITY,LOCAL_RANGE,CLOUD_STRENGTH,
+    //     TEMPORAL_HISTORY,DEPTH_REJECTION} = numeric field overrides
+    //   VULKAN_VOLUMETRIC_{CREPUSCULAR,SUN_SHADOWS,CLOUD_SHADOWS,TEMPORAL}
+    //     = 0|1 toggles
+    //   VULKAN_VOLUMETRIC_COLOR=r,g,b
+    void applyVolumetricEnvOverrides() {
+        VolumetricSunlightSettings& s = settings.volumetricSunlight;
+        auto parsePreset = [](const char* text, VolumetricSunlightPreset& out) {
+            if (!text || !*text) return false;
+            std::string value(text);
+            for (char& c : value) c = static_cast<char>(std::tolower(
+                static_cast<unsigned char>(c)));
+            for (int i = 0; i < kVolumetricSunlightPresetCount; ++i) {
+                const auto preset = static_cast<VolumetricSunlightPreset>(i);
+                if (value == volumetricSunlightPresetName(preset) ||
+                    value == std::to_string(i)) {
+                    out = preset;
+                    return true;
+                }
+            }
+            if (value == "subtle") out = VolumetricSunlightPreset::SubtleClearAtmosphere;
+            else if (value == "bright") out = VolumetricSunlightPreset::BrightSunlight;
+            else if (value == "forest") out = VolumetricSunlightPreset::ForestSunbeams;
+            else if (value == "indoor") out = VolumetricSunlightPreset::IndoorWindowRays;
+            else if (value == "mist" || value == "misty")
+                out = VolumetricSunlightPreset::MistyMorning;
+            else if (value == "dense") out = VolumetricSunlightPreset::DenseFog;
+            else if (value == "cinematic")
+                out = VolumetricSunlightPreset::CinematicGodRays;
+            else if (value == "off") out = VolumetricSunlightPreset::Disabled;
+            else return false;
+            return true;
+        };
+        if (const char* env = std::getenv("VULKAN_VOLUMETRIC_PRESET")) {
+            VolumetricSunlightPreset preset = VolumetricSunlightPreset::Disabled;
+            if (parsePreset(env, preset))
+                applyVolumetricSunlightPreset(s, preset);
+            else
+                std::cerr << "[MyApp] unknown VULKAN_VOLUMETRIC_PRESET='" << env
+                          << "'" << std::endl;
+        }
+        if (const char* env = std::getenv("VULKAN_VOLUMETRIC")) {
+            if (env[0] == '0') {
+                s.enabled = false;
+            } else {
+                if (!s.enabled && std::getenv("VULKAN_VOLUMETRIC_PRESET") == nullptr) {
+                    applyVolumetricSunlightPreset(
+                        s, VolumetricSunlightPreset::SubtleClearAtmosphere);
+                }
+                s.enabled = true;
+            }
+        }
+        if (const char* env = std::getenv("VULKAN_VOLUMETRIC_DEBUG")) {
+            bool parsed = false;
+            std::string value(env);
+            for (char& c : value) c = static_cast<char>(std::tolower(
+                static_cast<unsigned char>(c)));
+            for (int i = 0; i < kVolumetricDebugViewCount; ++i) {
+                const auto view = static_cast<VolumetricDebugView>(i);
+                if (value == volumetricDebugViewName(view) ||
+                    value == std::to_string(i)) {
+                    s.debugView = view;
+                    parsed = true;
+                    break;
+                }
+            }
+            if (!parsed && !value.empty()) {
+                s.debugView = static_cast<VolumetricDebugView>(
+                    std::clamp(std::atoi(env), 0, kVolumetricDebugViewCount - 1));
+            }
+        }
+        auto envFloat = [](const char* name, float& out) {
+            if (const char* v = std::getenv(name))
+                out = static_cast<float>(std::atof(v));
+        };
+        auto envInt = [](const char* name, int& out) {
+            if (const char* v = std::getenv(name)) out = std::atoi(v);
+        };
+        auto envBool = [](const char* name, bool& out) {
+            if (const char* v = std::getenv(name)) out = v[0] != '0';
+        };
+        envFloat("VULKAN_VOLUMETRIC_INTENSITY", s.intensity);
+        envFloat("VULKAN_VOLUMETRIC_SCATTERING", s.scattering);
+        envFloat("VULKAN_VOLUMETRIC_DISTANCE", s.maxDistance);
+        envFloat("VULKAN_VOLUMETRIC_DENSITY", s.density);
+        envFloat("VULKAN_VOLUMETRIC_RESOLUTION", s.resolutionScale);
+        envInt("VULKAN_VOLUMETRIC_SAMPLES", s.samples);
+        envFloat("VULKAN_VOLUMETRIC_EARLY_OUT", s.earlyOutTransmittance);
+        envFloat("VULKAN_VOLUMETRIC_SUN_SCATTERING", s.sunScattering);
+        envBool("VULKAN_VOLUMETRIC_SUN_SHADOWS", s.sunShadows);
+        envFloat("VULKAN_VOLUMETRIC_SHADOW_DISTANCE", s.shadowMaxDistance);
+        envFloat("VULKAN_VOLUMETRIC_SHADOW_SOFTNESS", s.shadowSoftness);
+        envInt("VULKAN_VOLUMETRIC_SHADOW_STEPS", s.shadowSteps);
+        envFloat("VULKAN_VOLUMETRIC_SHADOW_CELL", s.shadowCellSize);
+        envFloat("VULKAN_VOLUMETRIC_SHAFT_INTENSITY", s.shaftIntensity);
+        envFloat("VULKAN_VOLUMETRIC_SHAFT_CONTRAST", s.shaftContrast);
+        envFloat("VULKAN_VOLUMETRIC_SHAFT_ANISOTROPY", s.shaftAnisotropy);
+        envFloat("VULKAN_VOLUMETRIC_RAYLEIGH", s.rayleigh);
+        envFloat("VULKAN_VOLUMETRIC_MIE", s.mie);
+        envFloat("VULKAN_VOLUMETRIC_MIE_G", s.mieAnisotropy);
+        envFloat("VULKAN_VOLUMETRIC_FORWARD", s.forwardScattering);
+        envFloat("VULKAN_VOLUMETRIC_BACKWARD", s.backwardScattering);
+        if (const char* env = std::getenv("VULKAN_VOLUMETRIC_COLOR")) {
+            float r = 1.0f, g = 1.0f, b = 1.0f;
+            if (std::sscanf(env, "%f,%f,%f", &r, &g, &b) == 3)
+                s.color = glm::vec3(r, g, b);
+        }
+        envFloat("VULKAN_VOLUMETRIC_HOMOGENEOUS_FOG", s.homogeneousFog);
+        envFloat("VULKAN_VOLUMETRIC_SCALE_HEIGHT", s.scaleHeight);
+        envFloat("VULKAN_VOLUMETRIC_REFERENCE_ALTITUDE", s.referenceAltitude);
+        envFloat("VULKAN_VOLUMETRIC_LOCAL_DENSITY", s.localDensity);
+        envFloat("VULKAN_VOLUMETRIC_LOCAL_RANGE", s.localRange);
+        envBool("VULKAN_VOLUMETRIC_CREPUSCULAR", s.crepuscular);
+        envBool("VULKAN_VOLUMETRIC_CLOUD_SHADOWS", s.cloudShadows);
+        envFloat("VULKAN_VOLUMETRIC_CLOUD_STRENGTH", s.cloudShadowStrength);
+        envBool("VULKAN_VOLUMETRIC_TEMPORAL", s.temporalEnabled);
+        envFloat("VULKAN_VOLUMETRIC_TEMPORAL_HISTORY", s.temporalHistory);
+        envFloat("VULKAN_VOLUMETRIC_DEPTH_REJECTION", s.depthRejection);
+        sanitizeVolumetricSunlightSettings(s);
+        std::cout << "[MyApp] volumetric sunlight: enabled=" << (s.enabled ? 1 : 0)
+                  << " crepuscular=" << (s.crepuscular ? 1 : 0)
+                  << " intensity=" << s.intensity
+                  << " scattering=" << s.scattering
+                  << " distance=" << s.maxDistance
+                  << " density=" << s.density
+                  << " resolution=" << s.resolutionScale
+                  << " samples=" << s.samples
+                  << " sunShadows=" << (s.sunShadows ? 1 : 0)
+                  << " shaft=" << s.shaftIntensity << "/" << s.shaftContrast
+                  << " debug=" << volumetricDebugViewName(s.debugView)
+                  << std::endl;
+    }
+
     // Headless boot preset selector: VULKAN_GRAPHICS_QUALITY=maximum|minimal.
     // Returns false when unset (the interactive default stays Minimal).
     static bool headlessGraphicsQuality(GraphicsQuality& quality) {
@@ -2140,6 +2294,12 @@ public:
                         primary->setIntensity(std::max(intensity, 0.0f));
                 }
             }
+        }
+        if (const char* drift = std::getenv("VULKAN_SUN_DRIFT")) {
+            sunDriftRate_ = static_cast<float>(std::atof(drift));
+            sunDriftActive_ = std::fabs(sunDriftRate_) > 1.0e-6f;
+            sunDriftCaptured_ = false;
+            sunDriftClock_ = 0.0f;
         }
     }
 
@@ -2732,6 +2892,7 @@ public:
         applyAtmosphereEnvOverrides();
         applyCloudEnvOverrides();
         applySkyEnvOverrides();
+        applyVolumetricEnvOverrides();
         // Initialize application-owned water params with two default elements
         {
             // First (default) water material: shore waves enabled. All other
@@ -2944,6 +3105,9 @@ public:
             } else if (kind == "surface-effects-lab" || kind == "surface-effects" ||
                        kind == "surfaceeffectslab") {
                 sceneManager_->requestGenerate(scene::kSurfaceEffectsLabType, {});
+            } else if (kind == "volumetric" || kind == "volumetric-sunlight" ||
+                       kind == "volumetricsunlight") {
+                sceneManager_->requestGenerate(scene::kVolumetricSunlightType, {});
             } else if (kind == "surface-mapping" || kind == "mapping" ||
                        kind == "surfacemapping") {
                 scene::LoadOptions options;
@@ -3168,6 +3332,7 @@ public:
         applyAtmosphereEnvOverrides();
         applyCloudEnvOverrides();
         applySkyEnvOverrides();
+        applyVolumetricEnvOverrides();
         applySunEnvOverride();
         // Seed the initial scene document with the look it is actually showing.
         captureLiveEnvironment(activeEnvironment());
@@ -3191,6 +3356,8 @@ public:
             sceneRenderer->getAtmosphereSettings(),
             sceneRenderer->waterRenderer.get(), &waterParams,
             sceneRenderer->vegetationRenderer.get(), &settings);
+        volumetricLightingWidget = std::make_shared<VolumetricLightingWidget>(
+            settings.volumetricSunlight);
 
         // Right-aligned main-UI preset buttons (publishes SetGraphicsQualityEvent).
         graphicsQualityWidget = std::make_shared<GraphicsQualityWidget>(&commandManager);
@@ -3318,6 +3485,7 @@ public:
         widgetManager.addWidget(profilingWidget);
         widgetManager.addWidget(statsWidget);
         widgetManager.addWidget(weatherWidget);
+        widgetManager.addWidget(volumetricLightingWidget);
         widgetManager.addWidget(renderTargetsWidget);
         widgetManager.addWidget(vulkanResourcesManagerWidget);
         widgetManager.addWidget(queueTimelineWidget);
@@ -4538,6 +4706,18 @@ public:
             sceneRenderer->setVegetationRenderScale(settings.vegetationRenderScale);
             sceneRenderer->recreateVegetationTargets(this, getWidth(), getHeight());
         }
+        // Volumetric sunlight resolution scale: resize the scaled HDR targets
+        // on change (idle-guarded; the volumetric pass runs on the solid queue,
+        // so a graphics wait alone would not cover all in-flight work).
+        if (sceneRenderer && sceneRenderer->volumetricSunlightRenderer) {
+            const float wantedScale = std::clamp(
+                settings.volumetricSunlight.resolutionScale, 0.25f, 1.0f);
+            if (std::fabs(sceneRenderer->volumetricSunlightRenderer->resolutionScale() -
+                          wantedScale) > 1.0e-4f) {
+                vkDeviceWaitIdle(getDevice());
+                sceneRenderer->recreateVolumetricTargets(this, wantedScale);
+            }
+        }
         // C1 (perf report 23): a texture-array resolution change rebuilds the
         // five material arrays (device idle, full re-upload, mixer refresh).
         // Layer indices are resolution-independent, so every consumer binding
@@ -4679,6 +4859,20 @@ public:
             }
         }
         uboStatic.viewPosition = camera.getPosition();
+        // Optional moving-sun validation path (headless VULKAN_SUN_DRIFT).
+        if (sunDriftActive_) {
+            if (lighting::DirectionalLight* primary = activeDirectionalLight()) {
+                if (!sunDriftCaptured_) {
+                    primary->getSpherical(sunDriftBaseAzimuth_,
+                                          sunDriftBaseElevation_);
+                    sunDriftCaptured_ = true;
+                }
+                sunDriftClock_ += std::clamp(lastFrameDelta, 0.0f, 0.1f);
+                primary->setFromSpherical(
+                    sunDriftBaseAzimuth_ + sunDriftRate_ * sunDriftClock_,
+                    sunDriftBaseElevation_);
+            }
+        }
         // Scene-owned lighting: only the active scene's collection is packed.
         // The first enabled directional also fills the legacy single-sun
         // fields used by the sky, raster, water and GI paths.
@@ -5052,6 +5246,21 @@ public:
         // view-projection and node-table slot; the shared scene settings are
         // copied from uboStatic.
         prepareSceneViewFrame(frameIdx);
+        // Volumetric sunlight UBO/history preparation. Runs after the scene
+        // UBO is final (sun/colour/proj) and before the async solid task is
+        // launched; the pass itself is recorded in that solid task after the
+        // opaque depth target is published.
+        if (sceneRenderer && sceneRenderer->volumetricSunlightRenderer) {
+            glm::vec3 volSunDir = -uboStatic.lightDirection;
+            const float volSunLen = glm::length(volSunDir);
+            volSunDir = volSunLen > 1.0e-6f ? volSunDir / volSunLen
+                                            : glm::vec3(0.0f, 1.0f, 0.0f);
+            const float volDay = glm::smoothstep(
+                -0.2f, 0.2f, -uboStatic.lightDirection.y);
+            sceneRenderer->volumetricSunlightRenderer->prepareFrame(
+                this, frameIdx, settings.volumetricSunlight, viewProj,
+                uboStatic.viewPosition, volSunDir, uboStatic.lightColor, volDay);
+        }
         // T6 ubo bucket: projection rebuild + uboStatic field build + upload +
         // per-window UBO/table refresh above.
         profiler_.times().cpuRecordUbo = cpuRecordMsSince(cpuRecordT0);
@@ -5965,6 +6174,21 @@ public:
                         setImageLayoutTracked(solidDepthImg, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, 1);
                 }
 
+                // Shadow-aware volumetric sunlight pass: runs after the solid
+                // depth is in SHADER_READ_ONLY_OPTIMAL and before the solid
+                // timeline signal, so the main composite's existing tlSolid
+                // wait publishes the volumetric output too.
+                if (sceneRenderer->volumetricSunlightRenderer &&
+                    sceneRenderer->octreeRaymarchRenderer) {
+                    VkDescriptorSet volBrushSet = sceneRenderer->brushRenderer
+                        ? sceneRenderer->brushRenderer->getParamsDescriptorSet(frameIdx)
+                        : VK_NULL_HANDLE;
+                    sceneRenderer->volumetricSunlightRenderer->recordPass(
+                        shadeCmd, frameIdx, solidW, solidH,
+                        getMainDescriptorSet(), volBrushSet,
+                        *sceneRenderer->octreeRaymarchRenderer);
+                }
+
                 // Submit the shading half to the dedicated solid queue. It
                 // waits on this frame's traversal timeline (which transitively
                 // carries cull/aurora/previous-solid ordering) and signals
@@ -6613,6 +6837,13 @@ public:
                         this->openWeatherPage(WeatherPage::Atmosphere);
                     if (ImGui::MenuItem("Atmospheric SDF"))
                         this->openWeatherPage(WeatherPage::AtmosphericSdf);
+                    if (ImGui::MenuItem("Volumetric Lighting",
+                                        nullptr,
+                                        volumetricLightingWidget &&
+                                            volumetricLightingWidget->isVisible())) {
+                        if (volumetricLightingWidget)
+                            volumetricLightingWidget->show();
+                    }
                     if (ImGui::MenuItem("Aurora"))
                         this->openWeatherPage(WeatherPage::Aurora);
                     ImGui::EndMenu();
@@ -7374,7 +7605,14 @@ public:
                 treeEmitter.enabled ? treeEmitter.color : glm::vec3(0.0f),
                 treeEmitter.enabled ? treeEmitter.glow : 0.0f,
                 treeEmitter.enabled ? treeEmitter.glowRadius : 0.0f,
-                weatherRain, weatherSnow, weatherFlash);
+                weatherRain, weatherSnow, weatherFlash,
+                sceneRenderer->volumetricSunlightRenderer
+                    ? sceneRenderer->volumetricSunlightRenderer->outputView(frameIdx)
+                    : VK_NULL_HANDLE,
+                sceneRenderer->volumetricSunlightRenderer &&
+                    sceneRenderer->volumetricSunlightRenderer->isActive(),
+                settings.volumetricSunlight.enabled &&
+                    settings.volumetricSunlight.debugView != VolumetricDebugView::Off);
             profiler_.markBottom(commandBuffer, frameIdx, 17);
         }
 

@@ -2994,6 +2994,7 @@ void MyApp::applyPersistentEnvOverrides() {
     applyAtmosphereEnvOverrides();
     applyCloudEnvOverrides();
     applySkyEnvOverrides();
+    applyVolumetricEnvOverrides();
     applySunEnvOverride();
 }
 
@@ -4384,6 +4385,11 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
             settings.serveScenePort = std::clamp(std::atoi(env), 1024, 65535);
         }
     }
+    // Volumetric sunlight is stored in the runtime Settings aggregate; a
+    // scene load can restore its authored Settings snapshot, so re-assert the
+    // headless volumetric overrides here after the load (same contract as the
+    // environment overrides re-applied above for weather/sky).
+    applyVolumetricEnvOverrides();
     // Subscribe the loader's live listener only for the tab the renderer is
     // actually displaying. The loader is kept alive by SceneTab.
     if (sceneManager_ && sceneManager_->tabAt(sceneManager_->activeIndex()) == &tab) {
@@ -4427,6 +4433,9 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     GraphicsQuality headlessQuality;
     if (headlessGraphicsQuality(headlessQuality)) {
         applyGraphicsPreset(headlessQuality);
+        // Graphics profiles are complete Settings snapshots; keep explicit
+        // headless volumetric overrides authoritative after the profile load.
+        applyVolumetricEnvOverrides();
     }
     // Data-driven scene programs can author presentation/render gates in
     // `graphicsPolicy`. Apply them after the headless preset and keep explicit

@@ -37,6 +37,7 @@ Files:
 | `displacement-test.vkscene` | Flat slab and sphere true-displacement test |
 | `visibility-test.vkscene` | Alpha/opacity stack and optional water continuation |
 | `lighting-test.vkscene` | Ground plus six solids with six authored lights |
+| `volumetric-sunlight.vkscene` | Validation scene for shadow-aware volumetric sunlight: indoor room with window opening plus block-building cluster |
 | `surface-mapping.vkscene` | Five mapping test objects sharing one material |
 | `sdf-materials.vkscene` | Nine procedural SDF material pads |
 | `realism.vkscene` | Visual-realism shoreline, snow, masonry and pillars |

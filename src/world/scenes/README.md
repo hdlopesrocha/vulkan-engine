@@ -48,10 +48,11 @@ live in `src/app/scenes/`.
 ## Scene definitions
 
 Every built-in scene is a `.vkscene` file:
-- object/list scenes (lighting, visibility, sdf-materials, realism, music,
-  surface-mapping, blend-test, pattern-test, displacement-test,
-  wall-destruction, surface-effects-lab, brick-text-cinematic,
-  procedural-biome-text) author all geometry in `objects` or a `program`;
+- object/list scenes (lighting, volumetric-sunlight, visibility,
+  sdf-materials, realism, music, surface-mapping, blend-test, pattern-test,
+  displacement-test, wall-destruction, surface-effects-lab,
+  brick-text-cinematic, procedural-biome-text) author all geometry in
+  `objects` or a `program`;
 - football-stadium is a complete `sceneConfiguration.program` document;
 - world scenes author terrain/water/forest/rock/plant/model placements and
   runtime recipes in `sceneConfiguration`; satellite-DEM scenes reference

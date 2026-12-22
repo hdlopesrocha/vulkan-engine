@@ -56,6 +56,15 @@ Single weather editor window.
 - `void setWeatherLibrary(const WeatherDocumentLibrary*)` — installs the borrowed built-in/installed `.vkweather` library for profile selection and import/export UI.
 - `void render() override` — draws the Overview, Climate & Simulation, Season, Snow, Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Atmospheric SDF, Dust, Water, Wind and Wind Trails sections.
 
+### `VolumetricLightingWidget` (`VolumetricLightingWidget.hpp`)
+
+Dedicated shadow-aware volumetric sunlight/crepuscular-ray editor panel.
+
+- `explicit VolumetricLightingWidget(VolumetricSunlightSettings& settings)` — binds the live `Settings::volumetricSunlight` block (World category, sun icon).
+- `void render() override` — draws the sectioned panel window.
+- `void renderContent()` — presets/debug selector, master/crepuscular gates, illumination/integration/temporal, sun/shadow/shaft, Rayleigh/Mie phase/colour, height/fog/local density and cloud-shadow controls; applies presets deterministically and sanitises after edits.
+- `const VolumetricSunlightSettings& currentSettings() const`.
+
 ## Free functions
 
 ```cpp
