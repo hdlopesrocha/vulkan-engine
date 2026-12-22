@@ -158,6 +158,8 @@
 #include "src/app/controllers/SceneMaterialOverrides.hpp"
 #include "src/app/controllers/AnimationStudioController.hpp"
 #include "src/app/controllers/BrickTextRuntime.hpp"
+#include "src/app/controllers/MatrixSphereRuntime.hpp"
+#include "src/render/passes/matrix/MatrixSphereRenderer.hpp"
 #include "src/app/controllers/HumanCharacterStudioController.hpp"
 #include "src/app/controllers/ProceduralBiomeTextRuntime.hpp"
 #include "src/app/controllers/VegetationSampler.hpp"
@@ -668,6 +670,7 @@ public:
     ProceduralTextureLabState biomeTextLabState_;
     ProceduralBiomeTextRuntime biomeTextRuntime_;
     BrickTextRuntime brickTextRuntime_;
+    MatrixSphereRuntime matrixSphereRuntime_;
     HumanCharacterStudioController humanCharacterController_;
     bool humanCharacterStudioAutoShown_ = false;
     bool brickTextRuntimeConfigured_ = false;
@@ -3122,6 +3125,9 @@ public:
                        kind == "human_character" ||
                        kind == "human" || kind == "character") {
                 sceneManager_->requestGenerate(scene::kHumanCharacterType, {});
+            } else if (kind == "matrix-sphere" || kind == "matrix_sphere" ||
+                       kind == "matrix") {
+                sceneManager_->requestGenerate(scene::kMatrixSphereType, {});
             }
             std::cout << "[MyApp] headless scene generation requested: "
                       << kind << std::endl;
@@ -3972,6 +3978,7 @@ public:
     bool activeSceneIsLab() const;
     bool activeSceneIsOpenWorld() const;
     bool activeSceneIsBrickText() const;
+    bool activeSceneIsMatrixSphere() const;
     bool activeSceneIsHumanCharacter() const;
     bool activeSceneIsBiomeText() const;
     void syncCinematicSceneRuntime(float sceneTimeSeconds);
@@ -5261,6 +5268,28 @@ public:
                 this, frameIdx, settings.volumetricSunlight, viewProj,
                 uboStatic.viewPosition, volSunDir, uboStatic.lightColor, volDay);
         }
+        // Matrix Digital Rain Sphere per-frame UBO/stream preparation and lazy
+        // renderer initialization. Runs on the main thread before the async
+        // solid task is launched; the pass itself is recorded in that task.
+        if (sceneRenderer && sceneRenderer->matrixSphereRenderer &&
+            activeSceneIsMatrixSphere()) {
+            MatrixSphereRenderer* matrixRenderer =
+                sceneRenderer->matrixSphereRenderer.get();
+            if (!matrixRenderer->ready())
+                matrixRenderer->init(this);
+            if (matrixRenderer->ready()) {
+                const uint32_t solidW =
+                    sceneRenderer->solidRenderer->getRenderWidth();
+                const uint32_t solidH =
+                    sceneRenderer->solidRenderer->getRenderHeight();
+                matrixRenderer->prepareFrame(
+                    this, frameIdx, matrixSphereRuntime_.settings(),
+                    matrixSphereRuntime_.rain(), uboStatic.viewProjection,
+                    uboStatic.invViewProjection, uboStatic.viewPosition,
+                    static_cast<float>(matrixSphereRuntime_.timeSeconds()),
+                    solidW, solidH);
+            }
+        }
         // T6 ubo bucket: projection rebuild + uboStatic field build + upload +
         // per-window UBO/table refresh above.
         profiler_.times().cpuRecordUbo = cpuRecordMsSince(cpuRecordT0);
@@ -5873,6 +5902,9 @@ public:
                 // watchdog on integrated GPUs even at 1920x1080 Maximum.
                 VkCommandBuffer shadeCmd = app->beginAsyncTask("solid-shade");
                 if (shadeCmd == VK_NULL_HANDLE) return;
+                const bool matrixActive = app->activeSceneIsMatrixSphere() &&
+                    this->sceneRenderer->matrixSphereRenderer &&
+                    this->sceneRenderer->matrixSphereRenderer->ready();
 
                 // Own command-buffer state (see cull task).
                 CommandBufferState taskState;
@@ -5968,7 +6000,9 @@ public:
                     // revision. Must happen before vkCmdBeginRendering: HOST
                     // is not a framebuffer-space stage and the compute
                     // dispatch is illegal inside a dynamic rendering scope.
-                    this->sceneRenderer->octreeRaymarchRenderer->recordDerive(solidCmd, frameIdx);
+                    if (!matrixActive) {
+                        this->sceneRenderer->octreeRaymarchRenderer->recordDerive(solidCmd, frameIdx);
+                    }
 
                     // ── R1 pass 1: traversal (march -> hit record + depth) ──
                     // Its own dynamic-rendering scope (three record attachments
@@ -5986,7 +6020,7 @@ public:
                         octreeRenderer &&
                         OctreeRaymarchRenderer::needsMarchTelemetry(settings.debugMode);
                     bool octreeSplit = false;
-                    if (octreeRenderer && !octreeTelemetry) {
+                    if (octreeRenderer && !octreeTelemetry && !matrixActive) {
                         octreeSplit = octreeRenderer->recordTraversalPass(
                             solidCmd, this, frameIdx, solidW, solidH, solidDepthView,
                             getMainDescriptorSet(), brushParamsSet, settings.debugMode);
@@ -6014,6 +6048,10 @@ public:
                             traversalWaits, false, {}, traversalValues, v, {}, false);
                     }
 
+                    if (matrixActive) {
+                        this->sceneRenderer->matrixSphereRenderer->recordPrepass(
+                            shadeCmd, frameIdx, solidW, solidH);
+                    }
                     // CLEAR + STORE colour; pass 1 already cleared and wrote the
                     // depth, so the shading scope LOADs it (telemetry views and
                     // unavailable-split frames clear both here).
@@ -6028,7 +6066,7 @@ public:
                     }
 
                     profiler_.markTop(shadeCmd, frameIdx, 8);
-                    if (this->sceneRenderer->skyRenderer) {
+                    if (this->sceneRenderer->skyRenderer && !matrixActive) {
                         SkySettings::Mode skyMode = this->sceneRenderer->getSkySettings().mode;
                         this->sceneRenderer->skyRenderer->render(this, shadeCmd, getMainDescriptorSet(), skyMode);
                     }
@@ -6074,7 +6112,7 @@ public:
                     // only - no table rebuild). A full-impostor layer
                     // (Render off, Impostor on) is pushed with a near-zero
                     // cull distance, so it covers the near range too.
-                    if (this->sceneRenderer->treeImpostorRenderer) {
+                    if (this->sceneRenderer->treeImpostorRenderer && !matrixActive) {
                         profiler_.markTop(shadeCmd, frameIdx, 30);
                         this->sceneRenderer->treeImpostorRenderer->draw(
                             this, shadeCmd, frameIdx, getMainDescriptorSet(),
@@ -6084,7 +6122,7 @@ public:
                     // Instanced leaf cards for the same trees. Alpha-cutout
                     // opaque cards, same colour+depth scope, drawn after the
                     // billboards so they win the depth tie at the trunk.
-                    if (this->sceneRenderer->foliageRenderer) {
+                    if (this->sceneRenderer->foliageRenderer && !matrixActive) {
                         profiler_.markTop(shadeCmd, frameIdx, 28);
                         this->sceneRenderer->foliageRenderer->draw(
                             this, shadeCmd, frameIdx, getMainDescriptorSet());
@@ -6102,7 +6140,7 @@ public:
                     // after the opaque geometry (depth test against the
                     // solid depth, no depth write, premultiplied coverage
                     // blend). Reads the state the dispatches above wrote.
-                    {
+                    if (!matrixActive) {
                         VkImageView skyView = this->sceneRenderer->skyRenderer
                             ? this->sceneRenderer->skyRenderer->getSkyView(frameIdx)
                             : VK_NULL_HANDLE;
@@ -6111,6 +6149,14 @@ public:
                     }
 
                     profiler_.markBottom(shadeCmd, frameIdx, 11);
+
+                    // Matrix Digital Rain Sphere: background/back shell, glyph
+                    // volume and front translucent shell. Recorded after the
+                    // generic scene draws so it fully owns the isolated stage.
+                    if (matrixActive) {
+                        this->sceneRenderer->matrixSphereRenderer->drawScene(
+                            shadeCmd, frameIdx, solidW, solidH);
+                    }
 
                     // Debug overlays on top
                     const bool showOctreeDebug = octreeExplorerWidget && octreeExplorerWidget->getShowDebugCubes();
@@ -7293,6 +7339,15 @@ public:
         videoTextureService->setVisible(kind != VideoRenderer::VideoTestShapeKind::None);
     }
 
+    // Synchronizes the Matrix Digital Rain Sphere logical settings and exact
+    // animation time. The runtime is a pure function of these values; no
+    // per-glyph CPU state or wall-clock dependence exists.
+    void syncMatrixSphereRuntime(const MatrixSphereSettings& matrixSettings,
+                                 double localTimeSeconds) {
+        if (!activeSceneIsMatrixSphere()) return;
+        matrixSphereRuntime_.applySettings(matrixSettings, localTimeSeconds);
+    }
+
     // Deterministic offline particle reset/step helpers. The simulation state
     // is persistent GPU memory, so offline renders reset it before pre-roll and
     // advance it exactly once per output frame (pre-roll, skipped manifest
@@ -7537,6 +7592,31 @@ public:
             }
             profiler_.markTop(commandBuffer, frameIdx, 16);
             const TreeLightEmitter treeEmitter = activeTreeLightEmitter();
+            MatrixLensFlareUniform matrixFlare{};
+            VkImageView matrixSourceMask = VK_NULL_HANDLE;
+            const bool matrixRenderActive = activeSceneIsMatrixSphere() &&
+                sceneRenderer->matrixSphereRenderer &&
+                sceneRenderer->matrixSphereRenderer->ready();
+            if (matrixRenderActive) {
+                const MatrixSphereSettings& ms = matrixSphereRuntime_.settings();
+                matrixFlare.sphereCenterRadius =
+                    glm::vec4(0.0f, 0.0f, 0.0f, ms.sphereRadius);
+                matrixFlare.emissionColorIntensity = glm::vec4(
+                    ms.sphereEmissionColor, ms.lensFlareIntensity);
+                matrixFlare.flareShape0 = glm::vec4(
+                    ms.lensFlareThreshold, ms.lensFlareHaloRadius,
+                    ms.lensFlareStreakIntensity, ms.lensFlareStreakLength);
+                matrixFlare.flareShape1 = glm::vec4(
+                    ms.lensFlareGhostIntensity,
+                    static_cast<float>(ms.lensFlareGhostCount),
+                    ms.lensFlareChromaticStrength,
+                    ms.lensFlareStarburstIntensity);
+                matrixFlare.flareFlags = glm::vec4(
+                    ms.lensFlareEnabled ? 1.0f : 0.0f,
+                    ms.lensFlareOcclusionStrength, 1.0f, 0.0f);
+                matrixSourceMask =
+                    sceneRenderer->matrixSphereRenderer->sourceMaskView(frameIdx);
+            }
             float weatherRain = 0.0f, weatherSnow = 0.0f, weatherFlash = 0.0f;
             if (activeWeather_ && activeWeather_->hasWeatherProfile()) {
                 const WeatherClimateSnapshot& climate =
@@ -7612,7 +7692,9 @@ public:
                 sceneRenderer->volumetricSunlightRenderer &&
                     sceneRenderer->volumetricSunlightRenderer->isActive(),
                 settings.volumetricSunlight.enabled &&
-                    settings.volumetricSunlight.debugView != VolumetricDebugView::Off);
+                    settings.volumetricSunlight.debugView != VolumetricDebugView::Off,
+                matrixFlare,
+                matrixSourceMask);
             profiler_.markBottom(commandBuffer, frameIdx, 17);
         }
 

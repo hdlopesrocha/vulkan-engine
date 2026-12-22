@@ -48,6 +48,7 @@ class DebugSDFRenderer;
 class IndirectRenderer;
 class MaterialManager;
 class MaterialMixManager;
+class MatrixSphereRenderer;
 class Octree;
 class OctreeRaymarchRenderer;
 class PostProcessRenderer;
@@ -111,6 +112,9 @@ public:
     // and history targets; recorded in the solid-shade command buffer after
     // opaque depth is published, composited by PostProcessRenderer).
     std::unique_ptr<VolumetricSunlightRenderer> volumetricSunlightRenderer;
+    // Matrix Digital Rain Sphere scene renderer (lazily initialized by MyApp
+    // only while the matrix-sphere scene is active).
+    std::unique_ptr<MatrixSphereRenderer> matrixSphereRenderer;
     std::unique_ptr<SolidRenderer> solidRenderer;
     std::unique_ptr<WaterRenderer> waterRenderer;
     // Video layer (MaterialKind::Video geometry): rendered after solid/water

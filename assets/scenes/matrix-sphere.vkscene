@@ -1,0 +1,123 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Matrix Digital Rain Sphere",
+    "description": "Isolated night cinematic: one pure analytic SDF sphere shell with translucent green emission, thousands of deterministic world-vertical 3D glyphs, real alpha-tested glyph shadows and a sphere-sourced lens flare.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-22T00:00:00Z"
+  },
+  "sceneType": "matrix-sphere",
+  "sceneName": "Matrix Digital Rain Sphere",
+  "worldSize": 16,
+  "chunkSize": 4,
+  "seed": "196883",
+  "presentation": {
+    "displayName": "Matrix Digital Rain Sphere",
+    "category": "Cinematics",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": false,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [-0.42, 0.08, 6.48],
+    "yawDeg": -3.7,
+    "pitchDeg": -0.7,
+    "rollDeg": 0.0,
+    "farPlane": 100.0
+  },
+  "lights": [
+    {
+      "type": "point",
+      "name": "Matrix Green Interior Light",
+      "enabled": true,
+      "castShadows": true,
+      "color": [0.10, 0.95, 0.28],
+      "intensity": 2.4,
+      "position": [0.0, 0.0, 0.0],
+      "attenuation": [1.0, 0.05, 0.02],
+      "range": 12.0
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "matrix-sphere",
+    "rootHalfExtent": 4.0,
+    "tileSize": 0.5,
+    "matrixSphere": {
+      "sphereRadius": 1.5,
+      "sphereTransparency": 0.72,
+      "sphereEmissionIntensity": 1.15,
+      "sphereEmissionColor": [0.08, 0.90, 0.24],
+      "sphereRimIntensity": 0.85,
+      "sphereInternalIllumination": 1.0,
+      "sphereColor": [0.008, 0.055, 0.020],
+      "rainDepthDistribution": 0.5,
+      "rainDensity": 1.0,
+      "rainStreamCount": 260,
+      "rainCharsPerStream": 26,
+      "rainSpeed": 1.05,
+      "rainSpeedVariation": 0.45,
+      "rainStreamLength": 3.2,
+      "rainChangeInterval": 0.14,
+      "rainGlyphSize": 0.115,
+      "rainBrightness": 1.35,
+      "rainSeed": 196883,
+      "rainTrailIntensity": 1.0,
+      "glyphShadowsEnabled": true,
+      "glyphShadowIntensity": 1.0,
+      "glyphShadowSoftness": 0.55,
+      "glyphShadowBias": 0.006,
+      "glyphShadowResolution": 512,
+      "glyphShadowOpacity": 0.82,
+      "glyphShadowDistance": 3.5,
+      "glyphShadowReceiverStrength": 1.0,
+      "glyphShadowOnShell": true,
+      "glyphShadowBetweenSymbols": true,
+      "lensFlareEnabled": true,
+      "lensFlareIntensity": 1.0,
+      "lensFlareThreshold": 0.35,
+      "lensFlareHaloRadius": 0.16,
+      "lensFlareStreakIntensity": 0.55,
+      "lensFlareStreakLength": 0.30,
+      "lensFlareGhostIntensity": 0.25,
+      "lensFlareGhostCount": 4,
+      "lensFlareChromaticStrength": 0.20,
+      "lensFlareStarburstIntensity": 0.12,
+      "lensFlareOcclusionStrength": 0.8,
+      "cameraDistance": 6.5,
+      "cameraOrbitDegrees": 5.0,
+      "cameraPushIn": 0.7,
+      "cameraFovDegrees": 42.0
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [
+    {
+      "id": "matrix-sphere",
+      "shape": "sphere",
+      "center": [0.0, 0.0, 0.0],
+      "radius": 1.5,
+      "brush": { "kind": "simple", "index": 0 },
+      "tileSize": 0.5,
+      "simplifier": 0.02
+    }
+  ],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "sdf-geometry",
+    "matrix-rain-sphere",
+    "glyph-shadows",
+    "lens-flare",
+    "cinematic-camera"
+  ],
+  "dependencyVersions": {}
+}

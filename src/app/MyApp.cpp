@@ -3594,6 +3594,12 @@ bool MyApp::activeSceneIsBrickText() const {
     return type != nullptr && type->id == scene::kBrickTextCinematicType;
 }
 
+bool MyApp::activeSceneIsMatrixSphere() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    return type != nullptr && type->id == scene::kMatrixSphereType;
+}
+
 bool MyApp::activeSceneIsHumanCharacter() const {
     if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
     const scene::SceneType* type = sceneManager_->activeType();
@@ -3627,6 +3633,19 @@ void MyApp::syncCinematicSceneRuntime(float sceneTimeSeconds) {
                 cinematicSavedBillboardScale_;
             cinematicGrassScaleSaved_ = false;
         }
+    }
+    if (activeSceneIsMatrixSphere()) {
+        const scene::SceneType* activeType =
+            sceneManager_ ? sceneManager_->activeType() : nullptr;
+        const SceneDocument* document =
+            activeType && activeType->document ? activeType->document.get()
+                                               : nullptr;
+        if (!matrixSphereRuntime_.configured() ||
+            (matrixSphereRuntime_.configuredDocument() != nullptr &&
+             matrixSphereRuntime_.configuredDocument() != document)) {
+            matrixSphereRuntime_.configure(document);
+        }
+        matrixSphereRuntime_.update(sceneTimeSeconds);
     }
     if (activeSceneIsHumanCharacter()) {
         const scene::SceneType* activeType =
@@ -4926,6 +4945,8 @@ void MyApp::checkAnimationAutoTest() {
         if (mode == "wall_destruction") wantedType = scene::kWallDestructionType;
         else if (mode == "brick_text") wantedType = scene::kBrickTextCinematicType;
         else if (mode == "procedural_biomes") wantedType = scene::kProceduralBiomeTextType;
+        else if (mode == "matrix_sphere" || mode == "matrix-sphere")
+            wantedType = scene::kMatrixSphereType;
         else if (mode == "football_stadium" || mode == "football-stadium" ||
                  mode == "football_stadium_night" || mode == "football-stadium-night")
             wantedType = scene::kFootballStadiumType;
@@ -5009,7 +5030,8 @@ void MyApp::startPendingAnimationAutoTest() {
     const uint32_t height = static_cast<uint32_t>(std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 180)));
     const std::string outDir = envStr("VULKAN_ANIMATION_OUTPUT",
         (mode == "wall_destruction" || mode == "brick_text" ||
-         mode == "procedural_biomes" || mode == "football_stadium" ||
+         mode == "procedural_biomes" || mode == "matrix_sphere" ||
+         mode == "matrix-sphere" || mode == "football_stadium" ||
          mode == "football-stadium" || mode == "football_stadium_night" ||
          mode == "football-stadium-night" || mode == "human_walk" ||
          mode == "human-walk" || mode == "human_character_walk" ||
@@ -5599,6 +5621,213 @@ void MyApp::startPendingAnimationAutoTest() {
         animationAutoTestPendingStart_ = false;
         if (!animationStudio_->startRender()) {
             std::cout << "[AnimationStudioTest] procedural_biomes startRender failed: "
+                      << animationStudio_->lastErrorMessage() << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+        }
+        return;
+    }
+    if (mode == "matrix_sphere" || mode == "matrix-sphere") {
+        AnimationProject& project = animationStudio_->project();
+        project = AnimationProject{};
+        project.name = "Matrix Digital Rain Sphere";
+        project.description =
+            "4 s isolated-night cinematic: pure analytic SDF sphere with a "
+            "translucent green emissive shell, thousands of deterministic "
+            "world-vertical 3D glyphs, real alpha-tested glyph shadows and a "
+            "sphere-sourced cinematic lens flare (120 frames at 30 FPS).";
+        project.sceneRecipe.sceneType = "referenced";
+        project.sceneRecipe.sceneName = "Matrix Digital Rain Sphere";
+        project.setSceneReference(
+            SettingsDocument::loadActive().documentPath(
+                SettingsDocumentKind::Scene, "matrix-sphere.vkscene"),
+            "Matrix Digital Rain Sphere");
+        project.sceneRecipe.requiredFeatures =
+            {"scene-document-v1", "sdf-geometry", "matrix-rain-sphere",
+             "glyph-shadows", "lens-flare", "cinematic-camera"};
+        project.setFrameRate(30.0);
+        project.durationSeconds = 4.0;
+        project.ensureDefaultSequence();
+        AnimationSequence& seq = project.sequences[0];
+        seq.name = "Matrix Digital Rain Sphere";
+        seq.durationSeconds = 4.0;
+        seq.transition.type = SequenceTransition::Type::Cut;
+        seq.overlayLayers.clear();
+
+        const uint32_t w = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_WIDTH", 1280)));
+        const uint32_t h = static_cast<uint32_t>(
+            std::max(16, envInt("VULKAN_ANIMATION_HEIGHT", 720)));
+        RenderSettings rs = makeCinematicRenderSettings(
+            "matrix_sphere.mp4", outDir, w, h);
+        applyPreviewOverride(rs);
+        seq.renderSettings = rs;
+        project.renderSettings = rs;
+
+        MatrixSphereSettings ms;
+        if (envInt("VULKAN_MATRIX_DISABLE_SHADOWS", 0) != 0)
+            ms.glyphShadowsEnabled = false;
+        if (envInt("VULKAN_MATRIX_DISABLE_FLARE", 0) != 0)
+            ms.lensFlareEnabled = false;
+        if (envInt("VULKAN_MATRIX_DISABLE_GLYPHS", 0) != 0) {
+            ms.rainBrightness = 0.0f;
+            ms.glyphShadowsEnabled = false;
+            ms.glyphShadowBetweenSymbols = false;
+        }
+        ms.clamp();
+        seq.matrixSphere = ms;
+        seq.camera.up = glm::vec3(0.0f, 1.0f, 0.0f);
+        seq.camera.lookAtTargetActive = true;
+        seq.camera.autoOrientAlongSpline = false;
+        seq.camera.bankInTurns = false;
+        seq.camera.defaultFovDegrees = ms.cameraFovDegrees;
+        seq.camera.useFocalLength = false;
+
+        const float orbit = glm::radians(ms.cameraOrbitDegrees);
+        const float d0 = ms.cameraDistance;
+        const float dEnd = std::max(0.5f, d0 - ms.cameraPushIn);
+        auto orbitPosition = [&](float distance, float angle) {
+            return glm::vec3(std::sin(angle) * distance, 0.10f,
+                             std::cos(angle) * distance);
+        };
+        AnimationTrack& pos = seq.ensureTrack("camera.position",
+                                              InterpolationMode::CatmullRom);
+        pos.displayName = "Camera Position";
+        pos.addKeyframe(0.0, AnimationValue::fromVec3(
+                                 orbitPosition(d0, -orbit)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(2.0, AnimationValue::fromVec3(
+                                 orbitPosition((d0 + dEnd) * 0.5f, 0.0f)),
+                        InterpolationMode::CatmullRom);
+        pos.addKeyframe(4.0, AnimationValue::fromVec3(
+                                 orbitPosition(dEnd, orbit)),
+                        InterpolationMode::CatmullRom);
+        AnimationTrack& target = seq.ensureTrack("camera.target",
+                                                 InterpolationMode::CatmullRom);
+        target.displayName = "Camera Target";
+        target.addKeyframe(0.0, AnimationValue::fromVec3(glm::vec3(0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(2.0, AnimationValue::fromVec3(glm::vec3(0.0f)),
+                           InterpolationMode::CatmullRom);
+        target.addKeyframe(4.0, AnimationValue::fromVec3(glm::vec3(0.0f)),
+                           InterpolationMode::CatmullRom);
+        AnimationTrack& fov = seq.ensureTrack("camera.fov",
+                                              InterpolationMode::Linear);
+        fov.displayName = "Camera FOV";
+        fov.addKeyframe(0.0, AnimationValue::fromFloat(ms.cameraFovDegrees));
+        fov.addKeyframe(4.0, AnimationValue::fromFloat(ms.cameraFovDegrees - 0.5f));
+        AnimationTrack& roll = seq.ensureTrack("camera.roll",
+                                               InterpolationMode::Constant);
+        roll.displayName = "Camera Roll";
+        roll.addKeyframe(0.0, AnimationValue::fromFloat(0.0f),
+                         InterpolationMode::Constant);
+
+        // Editable Matrix Sphere property tracks (all constant logical values;
+        // falling glyphs, character changes, shadows, silhouette and flare are
+        // functions of absolute time/camera through these properties).
+        auto addFloatTrack = [&](const char* leaf, const char* name, float value) {
+            AnimationTrack& t = seq.ensureTrack(
+                std::string("matrixSphere.") + leaf,
+                InterpolationMode::Constant);
+            t.displayName = name;
+            t.valueType = AnimationValueType::Float;
+            t.addKeyframe(0.0, AnimationValue::fromFloat(value),
+                          InterpolationMode::Constant);
+        };
+        auto addIntTrack = [&](const char* leaf, const char* name, int value) {
+            AnimationTrack& t = seq.ensureTrack(
+                std::string("matrixSphere.") + leaf,
+                InterpolationMode::Constant);
+            t.displayName = name;
+            t.valueType = AnimationValueType::Int;
+            t.addKeyframe(0.0, AnimationValue::fromInt(value),
+                          InterpolationMode::Constant);
+        };
+        auto addBoolTrack = [&](const char* leaf, const char* name, bool value) {
+            AnimationTrack& t = seq.ensureTrack(
+                std::string("matrixSphere.") + leaf,
+                InterpolationMode::Constant);
+            t.displayName = name;
+            t.valueType = AnimationValueType::Bool;
+            t.addKeyframe(0.0, AnimationValue::fromBool(value),
+                          InterpolationMode::Constant);
+        };
+        auto addColorTrack = [&](const char* leaf, const char* name,
+                                 const glm::vec3& value) {
+            AnimationTrack& t = seq.ensureTrack(
+                std::string("matrixSphere.") + leaf,
+                InterpolationMode::Constant);
+            t.displayName = name;
+            t.valueType = AnimationValueType::Color;
+            t.addKeyframe(0.0, AnimationValue::fromColor(value, 1.0f),
+                          InterpolationMode::Constant);
+        };
+        addFloatTrack("sphereRadius", "Sphere Radius", ms.sphereRadius);
+        addFloatTrack("sphereTransparency", "Shell Transparency", ms.sphereTransparency);
+        addFloatTrack("sphereEmissionIntensity", "Shell Emission Intensity", ms.sphereEmissionIntensity);
+        addColorTrack("sphereEmissionColor", "Shell Emission Colour", ms.sphereEmissionColor);
+        addFloatTrack("sphereRimIntensity", "Shell Rim Intensity", ms.sphereRimIntensity);
+        addFloatTrack("sphereInternalIllumination", "Sphere Internal Illumination", ms.sphereInternalIllumination);
+        addColorTrack("sphereColor", "Shell Base Colour", ms.sphereColor);
+        addFloatTrack("rainDepthDistribution", "Rain Depth Distribution", ms.rainDepthDistribution);
+        addFloatTrack("rainDensity", "Rain Volume Density", ms.rainDensity);
+        addIntTrack("rainStreamCount", "Rain Stream Count", ms.rainStreamCount);
+        addIntTrack("rainCharsPerStream", "Chars Per Stream", ms.rainCharsPerStream);
+        addFloatTrack("rainSpeed", "Rain Speed", ms.rainSpeed);
+        addFloatTrack("rainSpeedVariation", "Rain Speed Variation", ms.rainSpeedVariation);
+        addFloatTrack("rainStreamLength", "Rain Stream Length", ms.rainStreamLength);
+        addFloatTrack("rainChangeInterval", "Glyph Change Interval", ms.rainChangeInterval);
+        addFloatTrack("rainGlyphSize", "Glyph Size", ms.rainGlyphSize);
+        addFloatTrack("rainBrightness", "Glyph Brightness", ms.rainBrightness);
+        addIntTrack("rainSeed", "Rain Seed", static_cast<int>(ms.rainSeed));
+        addFloatTrack("rainTrailIntensity", "Rain Trail Intensity", ms.rainTrailIntensity);
+        addBoolTrack("glyphShadowsEnabled", "Glyph Shadows Enabled", ms.glyphShadowsEnabled);
+        addFloatTrack("glyphShadowIntensity", "Glyph Shadow Intensity", ms.glyphShadowIntensity);
+        addFloatTrack("glyphShadowSoftness", "Glyph Shadow Softness", ms.glyphShadowSoftness);
+        addFloatTrack("glyphShadowBias", "Glyph Shadow Bias", ms.glyphShadowBias);
+        addIntTrack("glyphShadowResolution", "Glyph Shadow Resolution", ms.glyphShadowResolution);
+        addFloatTrack("glyphShadowOpacity", "Glyph Shadow Opacity", ms.glyphShadowOpacity);
+        addFloatTrack("glyphShadowDistance", "Glyph Shadow Distance", ms.glyphShadowDistance);
+        addFloatTrack("glyphShadowReceiverStrength", "Glyph Shadow Receiver Strength", ms.glyphShadowReceiverStrength);
+        addBoolTrack("glyphShadowOnShell", "Glyph Shadows On Shell", ms.glyphShadowOnShell);
+        addBoolTrack("glyphShadowBetweenSymbols", "Glyph Shadows Between Symbols", ms.glyphShadowBetweenSymbols);
+        addBoolTrack("lensFlareEnabled", "Lens Flare Enabled", ms.lensFlareEnabled);
+        addFloatTrack("lensFlareIntensity", "Lens Flare Intensity", ms.lensFlareIntensity);
+        addFloatTrack("lensFlareThreshold", "Lens Flare Threshold", ms.lensFlareThreshold);
+        addFloatTrack("lensFlareHaloRadius", "Lens Flare Halo Radius", ms.lensFlareHaloRadius);
+        addFloatTrack("lensFlareStreakIntensity", "Lens Flare Streak Intensity", ms.lensFlareStreakIntensity);
+        addFloatTrack("lensFlareStreakLength", "Lens Flare Streak Length", ms.lensFlareStreakLength);
+        addFloatTrack("lensFlareGhostIntensity", "Lens Flare Ghost Intensity", ms.lensFlareGhostIntensity);
+        addIntTrack("lensFlareGhostCount", "Lens Flare Ghost Count", ms.lensFlareGhostCount);
+        addFloatTrack("lensFlareChromaticStrength", "Lens Flare Chromatic Strength", ms.lensFlareChromaticStrength);
+        addFloatTrack("lensFlareStarburstIntensity", "Lens Flare Starburst Intensity", ms.lensFlareStarburstIntensity);
+        addFloatTrack("lensFlareOcclusionStrength", "Lens Flare Occlusion Strength", ms.lensFlareOcclusionStrength);
+        addFloatTrack("cameraDistance", "Matrix Camera Distance", ms.cameraDistance);
+        addFloatTrack("cameraOrbitDegrees", "Matrix Camera Orbit", ms.cameraOrbitDegrees);
+        addFloatTrack("cameraPushIn", "Matrix Camera Push-In", ms.cameraPushIn);
+        addFloatTrack("cameraFovDegrees", "Matrix Camera FOV", ms.cameraFovDegrees);
+
+        project.activeSequenceIndex = 0;
+        animationStudio_->configureClockForActiveSequence();
+        animationStudio_->clock().setFrame(0);
+        std::error_code ec;
+        std::filesystem::create_directories(outDir, ec);
+        std::string saveErr;
+        std::string savedProjectPath;
+        if (!saveAnimationAutoTestProject(project, "matrix_sphere.vkanim",
+                                          &savedProjectPath, &saveErr)) {
+            std::cout << "[AnimationStudioTest] matrix_sphere save failed: "
+                      << saveErr << std::endl;
+            animationAutoTestEnabled_ = false;
+            requestClose();
+            return;
+        }
+        std::cout << "[AnimationStudioTest] saved project: "
+                  << savedProjectPath << std::endl;
+        animationAutoTestStarted_ = true;
+        animationAutoTestPendingStart_ = false;
+        if (!animationStudio_->startRender()) {
+            std::cout << "[AnimationStudioTest] matrix_sphere startRender failed: "
                       << animationStudio_->lastErrorMessage() << std::endl;
             animationAutoTestEnabled_ = false;
             requestClose();

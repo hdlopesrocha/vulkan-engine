@@ -33,6 +33,9 @@ void PostProcessRenderer::init(VulkanApp* app) {
     uniformBuffer = app->createBuffer(sizeof(WaterUBO),
         uboUsage,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    matrixFlareBuffer = app->createBuffer(sizeof(MatrixLensFlareUniform),
+        uboUsage,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
     createPipeline(app);
     if (app->useDescriptorBuffer())
@@ -44,6 +47,7 @@ void PostProcessRenderer::init(VulkanApp* app) {
 void PostProcessRenderer::cleanup(VulkanApp* app) {
     destroyDescriptorBuffers(app);
     uniformBuffer = {};
+    matrixFlareBuffer = {};
 }
 
 void PostProcessRenderer::setRenderSize(uint32_t width, uint32_t height) {
@@ -74,7 +78,7 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
     // was removed with the brush octree: the solid shader tests
     // brushDistance() directly instead of sampling a rasterized
     // front/back depth pair.
-    std::array<VkDescriptorSetLayoutBinding, 31> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 33> bindings{};
 
     for (int i = 0; i < 6; ++i) {
         bindings[i].binding = i;
@@ -215,6 +219,18 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
     bindings[30].descriptorCount = 1;
     bindings[30].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
+    // Matrix cinematic lens flare: sphere source-view block (42) and
+    // sphere-only emissive source mask (43). Both are consumed by the optional
+    // matrix post path inside this same composite pass.
+    bindings[31].binding = 42;
+    bindings[31].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[31].descriptorCount = 1;
+    bindings[31].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[32].binding = 43;
+    bindings[32].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[32].descriptorCount = 1;
+    bindings[32].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
     DescriptorAllocator descAlloc{device, app};
     // Descriptor-buffer path: the layout must carry DESCRIPTOR_BUFFER_BIT_EXT
     // (VUID-requires it for vkGetDescriptorSetLayoutSizeEXT /
@@ -282,8 +298,8 @@ void PostProcessRenderer::createDescriptorSets(VulkanApp* app) {
     DescriptorAllocator descAlloc{app->getDevice(), app};
 
     VkDescriptorPoolSize poolSizesDesc[] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 26 * FRAMES_IN_FLIGHT},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4 * FRAMES_IN_FLIGHT},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 27 * FRAMES_IN_FLIGHT},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 5 * FRAMES_IN_FLIGHT},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * FRAMES_IN_FLIGHT}
     };
     descriptorPool = descAlloc.createPool(
@@ -363,6 +379,12 @@ void PostProcessRenderer::createDescriptorBuffers(VulkanApp* app) {
         app->fpGetDescriptorSetLayoutBindingOffsetEXT(device, descriptorSetLayout, binding, &off);
         descBindingOffsets_[binding] = off;
     }
+    // Matrix lens-flare block (42) and source mask (43).
+    for (uint32_t binding = 42; binding <= 43; ++binding) {
+        VkDeviceSize off = 0;
+        app->fpGetDescriptorSetLayoutBindingOffsetEXT(device, descriptorSetLayout, binding, &off);
+        descBindingOffsets_[binding] = off;
+    }
     descSetSize_ = setSize;
     descReady_ = true;
     printf("[PostProcessRenderer] descriptor buffers: %u frames x %llu bytes\n",
@@ -401,7 +423,9 @@ bool PostProcessRenderer::writeSlotToDescriptorBuffer(VulkanApp* app, uint32_t s
                                     const VkDescriptorBufferInfo& bufferInfo,
                                     const VkDescriptorBufferInfo& windBufferInfo,
                                     const VkDescriptorBufferInfo& skyBufferInfo,
-                                    const PostProcessSurfaceResources& surfaceResources) {
+                                    const PostProcessSurfaceResources& surfaceResources,
+                                    const VkDescriptorImageInfo& matrixMaskInfo,
+                                    const VkDescriptorBufferInfo& matrixFlareInfo) {
     if (!app || !descReady_ || slot >= FRAMES_IN_FLIGHT) return false;
     if (!app->fpGetDescriptorEXT) return false;
     Buffer& dst = descBuffers_[slot];
@@ -502,6 +526,16 @@ bool PostProcessRenderer::writeSlotToDescriptorBuffer(VulkanApp* app, uint32_t s
                               surfaceBuffers[i], 0, surfaceSizes[i]))
             ok = false;
     }
+    // Matrix lens-flare block (42) and sphere source mask (43).
+    if (matrixFlareInfo.buffer != VK_NULL_HANDLE &&
+        matrixFlareInfo.range != 0 && matrixFlareInfo.range != VK_WHOLE_SIZE) {
+        if (!view.writeBuffer(static_cast<size_t>(descBindingOffsets_[42]),
+                              uboSize, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                              matrixFlareInfo.buffer, matrixFlareInfo.offset,
+                              matrixFlareInfo.range))
+            ok = false;
+    }
+    wImg(43, matrixMaskInfo);
     return ok;
 }
 
@@ -540,7 +574,9 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
                                    float lightningFlash,
                                    VkImageView volumetricView,
                                    bool volumetricActive,
-                                   bool volumetricDebugView) {
+                                   bool volumetricDebugView,
+                                   const MatrixLensFlareUniform& matrixFlare,
+                                   VkImageView matrixSourceMaskView) {
     assert(skyView != VK_NULL_HANDLE);
     if (pipeline == VK_NULL_HANDLE) {
         std::cerr << "[PostProcessRenderer::render] pipeline is VK_NULL_HANDLE, skipping." << std::endl;
@@ -573,6 +609,11 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     data = uniformBuffer.map(0);
     memcpy(data, &ubo, sizeof(WaterUBO));
     uniformBuffer.unmap(); // VMA persistent mapping
+    if (matrixFlareBuffer.mappedData != nullptr) {
+        memcpy(matrixFlareBuffer.mappedData, &matrixFlare,
+               sizeof(MatrixLensFlareUniform));
+        matrixFlareBuffer.unmap();
+    }
 
     // Prepare image infos and only write descriptors for valid image views
     std::array<VkDescriptorImageInfo, 22> imageInfos{};
@@ -658,6 +699,17 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     skyImageInfo.imageView = skyView;
     skyImageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
+    // Post binding 43: Matrix sphere-only lens-flare source mask. A non-matrix
+    // frame binds sceneColorView as a valid unused fallback; the shader gates
+    // sampling on matrixFlare.flareFlags.z.
+    VkDescriptorImageInfo matrixMaskInfo{};
+    matrixMaskInfo.sampler = linearSampler;
+    matrixMaskInfo.imageView = matrixSourceMaskView != VK_NULL_HANDLE
+        ? matrixSourceMaskView : sceneColorView;
+    matrixMaskInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkDescriptorBufferInfo matrixFlareInfo{
+        matrixFlareBuffer.buffer, 0, sizeof(MatrixLensFlareUniform)};
+
     const uint32_t slot = frameIdx % FRAMES_IN_FLIGHT;
     const bool useDescBuf = app->useDescriptorBuffer() && descReady_;
 
@@ -680,6 +732,9 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     sig.uboRange = bufferInfo.range;
     sig.windBuffer = windFieldBuffer;
     sig.skyBuffer = skyBuffer;
+    sig.matrixMaskSampler = matrixMaskInfo.sampler;
+    sig.matrixMaskView = matrixMaskInfo.imageView;
+    sig.matrixMaskLayout = matrixMaskInfo.imageLayout;
     for (int i = 0; i < 4; ++i) {
         sig.surfaceSamplers[i] = surfaceImageInfos[i].sampler;
         sig.surfaceViews[i] = surfaceImageInfos[i].imageView;
@@ -704,7 +759,8 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
             cached.valid = true;
             if (!writeSlotToDescriptorBuffer(app, slot, imageInfos, skyImageInfo,
                                              bufferInfo, windBufferInfo,
-                                             skyBufferInfo, surfaceResources)) {
+                                             skyBufferInfo, surfaceResources,
+                                             matrixMaskInfo, matrixFlareInfo)) {
                 std::cerr << "[PostProcessRenderer] descriptor-buffer write failed for slot "
                           << slot << std::endl;
             }
@@ -862,6 +918,19 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
             writer.writeBuffer(currentDs, 39u + i,
                                VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                                surfaceBuffers[i], 0, surfaceSizes[i]);
+        }
+        // Matrix lens-flare block (42) + sphere-only source mask (43).
+        if (matrixFlareInfo.buffer != VK_NULL_HANDLE) {
+            writer.writeBuffer(currentDs, 42, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                               matrixFlareInfo.buffer, 0,
+                               sizeof(MatrixLensFlareUniform));
+        }
+        if (matrixMaskInfo.imageView != VK_NULL_HANDLE &&
+            matrixMaskInfo.sampler != VK_NULL_HANDLE) {
+            writer.writeImage(currentDs, 43,
+                              VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                              matrixMaskInfo.sampler, matrixMaskInfo.imageView,
+                              matrixMaskInfo.imageLayout);
         }
 
         writer.flush();

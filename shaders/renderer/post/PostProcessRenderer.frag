@@ -8,6 +8,7 @@
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/weather/WindField.glsl"
 #include "../../ubo/SkyUniform.glsl"
+#include "../../ubo/MatrixLensFlareUniform.glsl"
 
 // Wind debug clock (mainTime, seconds) + the atmosphere inputs and optional
 // tree-emitter halo that the composite needs but the WaterUBO does not carry.
@@ -77,6 +78,13 @@ layout(set = 0, binding = 20) uniform sampler2D videoDepthTex;
 // Shadow-aware volumetric sunlight output (RGB linear in-scatter, A luminance
 // transmittance; debug views write their diagnostic colour into RGB).
 layout(set = 0, binding = 22) uniform sampler2D volumetricTex;
+// Matrix cinematic lens flare: sphere-only emissive source block + mask. The
+// mask is rendered without glyphs so glyph pixels can never become flare
+// sources; all flare terms are evaluated by this existing composite shader.
+layout(std140, set = 0, binding = 42) uniform MatrixLensFlareBlock {
+    MatrixLensFlareUniform matrixFlare;
+};
+layout(set = 0, binding = 43) uniform sampler2D matrixSourceMaskTex;
 
 // ── Atmosphere ──────────────────────────────────────────────────────────────
 // The canonical sky/cloud/atmosphere block, bound a second time here (same
@@ -185,6 +193,149 @@ float atmosphereNoiseFactor(vec3 p) {
     if (s <= 0.001) return 1.0;
     float n = sdfNoise(p * (1.0 / 900.0));
     return 1.0 + (n * 2.0 - 1.0) * s;
+}
+
+// ── Matrix sphere-sourced cinematic lens flare ──────────────────────────────
+// Deterministic optical layout evaluated in screen space from the projected
+// sphere centre, the sphere-only source mask and the current camera. Ghosts
+// lie on the source -> image-centre axis (mirrored through the centre), the
+// anamorphic streak is horizontal, circular halos/starburst are restrained and
+// weak chromatic dispersion offsets the R/B channels slightly. Never uses the
+// sky sun-flare path and never samples glyphs.
+float matrixFlareGlow(vec2 d, float haloR) {
+    float r2 = dot(d, d);
+    float hr2 = max(haloR * haloR, 1.0e-6);
+    float core = exp(-r2 / (2.0 * hr2));
+    float halo = 0.16 * exp(-r2 / (4.5 * hr2));
+    return core + halo;
+}
+
+float matrixFlareStreak(vec2 d, float haloR, float streakLen) {
+    float thickness = max(haloR * 0.042, 0.0010);
+    float length = max(streakLen, 0.02);
+    return exp(-abs(d.y) / thickness) * exp(-abs(d.x) / length);
+}
+
+float matrixFlareRing(vec2 d, float radius, float thickness) {
+    float r = length(d);
+    float rr = max(radius, 0.003);
+    float ring = exp(-pow((r - rr) / max(thickness, 0.001), 2.0));
+    float soft = exp(-r * r / (2.0 * rr * rr));
+    return ring * 0.55 + soft * 0.45;
+}
+
+vec3 applyMatrixLensFlare(vec2 uv, vec3 finalColor, float sceneDepth) {
+    if (matrixFlare.flareFlags.x < 0.5 || matrixFlare.flareFlags.z < 0.5)
+        return finalColor;
+
+    vec3 center = matrixFlare.sphereCenterRadius.xyz;
+    float radius = max(matrixFlare.sphereCenterRadius.w, 0.001);
+    vec4 clip = ubo.viewProjection * vec4(center, 1.0);
+    if (clip.w <= 1.0e-4) return finalColor;
+    vec2 srcUv = clip.xy / clip.w * 0.5 + 0.5;
+    if (srcUv.x < 0.0 || srcUv.x > 1.0 || srcUv.y < 0.0 || srcUv.y > 1.0)
+        return finalColor;
+
+    // Occlusion against the scene: reconstruct the sphere front-shell depth
+    // along the source ray and compare with the composed scene depth. If the
+    // source is occluded by something closer, the configured strength attenuates
+    // the flare.
+    vec2 srcNdc = srcUv * 2.0 - 1.0;
+    vec4 farPoint = ubo.invViewProjection * vec4(srcNdc, 1.0, 1.0);
+    vec3 ro = ubo.viewPosition;
+    vec3 rd = normalize(farPoint.xyz / farPoint.w - ro);
+    vec3 oc = ro - center;
+    float rb = dot(oc, rd);
+    float rc = dot(oc, oc) - radius * radius;
+    float rh = rb * rb - rc;
+    if (rh < 0.0) return finalColor;
+    float tFront = -rb - sqrt(max(rh, 0.0));
+    if (tFront <= 0.0) return finalColor;
+    vec3 frontPoint = ro + rd * tFront;
+    vec4 frontClip = ubo.viewProjection * vec4(frontPoint, 1.0);
+    float frontDepth = frontClip.z / max(frontClip.w, 1.0e-4);
+    float occluded = (sceneDepth < frontDepth - 0.006) ? 1.0 : 0.0;
+    float occlusion = 1.0 - clamp(matrixFlare.flareFlags.y, 0.0, 1.0) * occluded;
+
+    float projRadius = clamp(radius * abs(ubo.viewProjection[1][1]) /
+                             max(clip.w, 1.0e-4) * 0.5, 0.004, 0.5);
+    // Perspective/distance response: closer or longer-lens cameras enlarge the
+    // projected sphere source and scale the optical halo/streak/ghosts.
+    float perspective = clamp(projRadius / 0.30, 0.5, 2.0);
+    float sampleStep = min(projRadius * 0.35, 0.05);
+    float sourceMask = 0.0;
+    sourceMask = max(sourceMask, texture(matrixSourceMaskTex, clamp(srcUv, vec2(0.0), vec2(1.0))).r);
+    sourceMask = max(sourceMask, texture(matrixSourceMaskTex, clamp(srcUv + vec2(sampleStep, 0.0), vec2(0.0), vec2(1.0))).r);
+    sourceMask = max(sourceMask, texture(matrixSourceMaskTex, clamp(srcUv - vec2(sampleStep, 0.0), vec2(0.0), vec2(1.0))).r);
+    sourceMask = max(sourceMask, texture(matrixSourceMaskTex, clamp(srcUv + vec2(0.0, sampleStep), vec2(0.0), vec2(1.0))).r);
+    sourceMask = max(sourceMask, texture(matrixSourceMaskTex, clamp(srcUv - vec2(0.0, sampleStep), vec2(0.0), vec2(1.0))).r);
+
+    float threshold = clamp(matrixFlare.flareShape0.x, 0.0, 0.999);
+    float energy = clamp((sourceMask - threshold) / max(1.0 - threshold, 1.0e-3), 0.0, 1.0);
+    if (energy <= 1.0e-4) return finalColor;
+
+    float intensity = max(matrixFlare.emissionColorIntensity.w, 0.0) *
+                      max(matrixFlare.flareFlags.z > 0.5 ? 1.0 : 0.0, 0.0);
+    intensity = max(intensity, 0.0) * clamp(perspective, 0.75, 1.25);
+    float haloR = max(matrixFlare.flareShape0.y * perspective, 0.005);
+    float streakIntensity = max(matrixFlare.flareShape0.z, 0.0);
+    float streakLength = max(matrixFlare.flareShape0.w * perspective, 0.02);
+    float ghostIntensity = max(matrixFlare.flareShape1.x, 0.0);
+    int ghostCount = clamp(int(matrixFlare.flareShape1.y + 0.5), 0, 8);
+    float chroma = clamp(matrixFlare.flareShape1.z, 0.0, 2.0);
+    float starburst = max(matrixFlare.flareShape1.w, 0.0);
+
+    vec3 flareTint = matrixFlare.emissionColorIntensity.rgb;
+    float aspect = ubo.screenSize.x / max(ubo.screenSize.y, 1.0);
+    vec2 d = (uv - srcUv) * vec2(aspect, 1.0);
+    vec2 ca = vec2(chroma * haloR * 0.12, 0.0);
+
+    float glowR = matrixFlareGlow(d + ca, haloR);
+    float glowG = matrixFlareGlow(d, haloR);
+    float glowB = matrixFlareGlow(d - ca, haloR);
+    vec3 flare = flareTint * vec3(glowR, glowG, glowB) * 0.44;
+
+    float streakR = matrixFlareStreak(d + ca, haloR, streakLength);
+    float streakG = matrixFlareStreak(d, haloR, streakLength);
+    float streakB = matrixFlareStreak(d - ca, haloR, streakLength);
+    vec3 streakTint = mix(flareTint, vec3(0.58, 1.0, 0.68), 0.35);
+    flare += streakTint * vec3(streakR, streakG, streakB) * (streakIntensity * 0.60);
+
+    float ringR = matrixFlareRing(d + ca, haloR * 1.18, haloR * 0.16);
+    float ringG = matrixFlareRing(d, haloR * 1.18, haloR * 0.16);
+    float ringB = matrixFlareRing(d - ca, haloR * 1.18, haloR * 0.16);
+    flare += flareTint * vec3(ringR, ringG, ringB) * 0.18;
+
+    float angle = atan(d.y, d.x);
+    float spikes = pow(abs(cos(angle * 4.0 + 0.3927)), 30.0) +
+                   0.55 * pow(abs(cos(angle * 8.0 + 0.1963)), 44.0);
+    float star = spikes * exp(-length(d) / max(haloR * 1.35, 0.01));
+    flare += mix(flareTint, vec3(0.86, 1.0, 0.90), 0.35) *
+             star * (starburst * 0.35);
+
+    vec2 imageCentre = vec2(0.5);
+    for (int i = 0; i < 8; ++i) {
+        if (i >= ghostCount) break;
+        float fi = float(i);
+        float t = (fi + 1.0) / (float(ghostCount) + 1.0);
+        vec2 ghostUv = mix(srcUv, 2.0 * imageCentre - srcUv, t);
+        vec2 dg = (uv - ghostUv) * vec2(aspect, 1.0);
+        float gr = haloR * (0.20 + 0.24 * fract(fi * 0.6180339 + 0.17));
+        vec2 cg = vec2(chroma * gr * 0.10, 0.0);
+        float gR = matrixFlareRing(dg + cg, gr, gr * 0.28) +
+                   0.35 * exp(-dot(dg + cg, dg + cg) / (2.0 * gr * gr));
+        float gG = matrixFlareRing(dg, gr, gr * 0.28) +
+                   0.35 * exp(-dot(dg, dg) / (2.0 * gr * gr));
+        float gB = matrixFlareRing(dg - cg, gr, gr * 0.28) +
+                   0.35 * exp(-dot(dg - cg, dg - cg) / (2.0 * gr * gr));
+        vec3 ghostTint = mix(vec3(0.28, 1.0, 0.46), vec3(0.18, 0.80, 1.0),
+                             fract(fi * 0.431 + 0.21));
+        ghostTint *= 0.70 + 0.30 * max(flareTint.g, 0.5);
+        flare += ghostTint * vec3(gR, gG, gB) * (ghostIntensity * 0.42);
+    }
+
+    flare *= intensity * energy * occlusion;
+    return finalColor + max(flare, vec3(0.0));
 }
 
 void main() {
@@ -645,6 +796,12 @@ void main() {
         }
     }
 
+    // 7.8 Matrix cinematic lens flare (sphere-only source mask, screen-space
+    // optical components, integrated in this composite pass).
+    if (matrixFlare.flareFlags.z > 0.5) {
+        finalColor = applyMatrixLensFlare(uv, finalColor, sceneDepth);
+    }
+
     // 8. Atmosphere: aerial perspective + cloud-shadowed volumetric in-scatter.
     // Applied exactly ONCE, here, on the fully composed scene colour (solid +
     // vegetation + brush + water + overlays, including the atmospheric SDF,
@@ -666,7 +823,11 @@ void main() {
     float mediumUsedSteps = 0.0;
     float mediumTransmittance = 1.0;
     const bool volumetricActive = windPush.volumetricParams.x > 0.5;
-    if (volumetricActive) {
+    if (matrixFlare.flareFlags.z > 0.5) {
+        // Matrix stage is isolated: background/shell/glyphs are composed in the
+        // solid target and the sphere flare is added above; skip the analytic /
+        // volumetric atmosphere so no sky, horizon or fog appears.
+    } else if (volumetricActive) {
         // Shadow-aware volumetric pass: its in-scatter already includes the
         // atmosphere ambient/fog terms and scene/cloud-shadowed sunlight, so
         // it replaces the analytic step 8 (no double-counted fog). Its

@@ -39,6 +39,7 @@ inline constexpr const char* kProceduralBiomeTextType = "procedural-biome-text";
 inline constexpr const char* kFootballStadiumType = "football-stadium";
 inline constexpr const char* kHumanCharacterType = "human-character";
 inline constexpr const char* kVolumetricSunlightType = "volumetric-sunlight";
+inline constexpr const char* kMatrixSphereType = "matrix-sphere";
 
 // One registered procedural scene type. A type is a factory + presentation
 // metadata, not a class hierarchy: new scenes are added by registering a

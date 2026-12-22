@@ -4,6 +4,7 @@
 #include "src/render/gpu/core/VulkanApp.hpp"
 #include "src/render/gpu/core/TrackedHandle.hpp"
 #include "src/render/passes/post/PostProcessSurfaceResources.hpp"
+#include "src/render/gpu/ubo/MatrixLensFlareUniform.hpp"
 #include <glm/glm.hpp>
 #include <array>
 #include "src/render/scene/CommandBufferState.hpp"
@@ -79,7 +80,9 @@ public:
                 float lightningFlash = 0.0f,
                 VkImageView volumetricView = VK_NULL_HANDLE,
                 bool volumetricActive = false,
-                bool volumetricDebugView = false);
+                bool volumetricDebugView = false,
+                const MatrixLensFlareUniform& matrixFlare = MatrixLensFlareUniform{},
+                VkImageView matrixSourceMaskView = VK_NULL_HANDLE);
 
     VkSampler getLinearSampler() const { return linearSampler; }
 
@@ -101,7 +104,9 @@ private:
                                      const VkDescriptorBufferInfo& bufferInfo,
                                      const VkDescriptorBufferInfo& windBufferInfo,
                                      const VkDescriptorBufferInfo& skyBufferInfo,
-                                     const PostProcessSurfaceResources& surfaceResources);
+                                     const PostProcessSurfaceResources& surfaceResources,
+                                     const VkDescriptorImageInfo& matrixMaskInfo,
+                                     const VkDescriptorBufferInfo& matrixFlareInfo);
 
     TrackedHandle<VkPipeline> pipeline;
     TrackedHandle<VkPipelineLayout> pipelineLayout;
@@ -115,7 +120,7 @@ private:
     std::array<Buffer, FRAMES_IN_FLIGHT> descBuffers_{};
     std::array<VkDeviceAddress, FRAMES_IN_FLIGHT> descAddresses_{};
     VkDeviceSize descSetSize_ = 0;
-    std::array<VkDeviceSize, 42> descBindingOffsets_{};
+    std::array<VkDeviceSize, 44> descBindingOffsets_{};
     bool descReady_ = false;
 
     // Per-frame-slot cache of the last descriptor contents written by render().
@@ -139,6 +144,10 @@ private:
         VkDeviceSize uboRange = 0;
         VkBuffer windBuffer = VK_NULL_HANDLE;
         VkBuffer skyBuffer = VK_NULL_HANDLE;
+        // Matrix lens-flare sphere source mask (post binding 43).
+        VkSampler matrixMaskSampler = VK_NULL_HANDLE;
+        VkImageView matrixMaskView = VK_NULL_HANDLE;
+        VkImageLayout matrixMaskLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         // Atmospheric SDF surface resources (post bindings 34-41).
         std::array<VkSampler, 4> surfaceSamplers{};
         std::array<VkImageView, 4> surfaceViews{};
@@ -155,6 +164,9 @@ private:
             return samplers == o.samplers && views == o.views && layouts == o.layouts &&
                    uboBuffer == o.uboBuffer && uboOffset == o.uboOffset && uboRange == o.uboRange &&
                    windBuffer == o.windBuffer && skyBuffer == o.skyBuffer &&
+                   matrixMaskSampler == o.matrixMaskSampler &&
+                   matrixMaskView == o.matrixMaskView &&
+                   matrixMaskLayout == o.matrixMaskLayout &&
                    surfaceSamplers == o.surfaceSamplers &&
                    surfaceViews == o.surfaceViews &&
                    surfaceSceneUbo == o.surfaceSceneUbo &&
@@ -170,6 +182,7 @@ private:
     std::array<FrameDescriptorSignature, FRAMES_IN_FLIGHT> descriptorWriteCache;
 
     Buffer uniformBuffer;
+    Buffer matrixFlareBuffer;
     TrackedHandle<VkSampler> linearSampler;
 
     uint32_t renderWidth = 0;
