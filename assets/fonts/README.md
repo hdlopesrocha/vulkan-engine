@@ -12,7 +12,7 @@ load any other font path available to the process.
 | `Rajdhani-Medium.ttf` | Rajdhani Medium body font used by the default futuristic editor theme. |
 | `Rajdhani-SemiBold.ttf` | Rajdhani SemiBold heading font used for the boot title and emphasised section text. |
 | `fa-solid-900.ttf` | Font Awesome 6 Solid TTF; glyphs in `0xF000`-`0xF8FF` are merged into every ImGui font family. |
-| `RussoOne-Regular.ttf` | Russo One bold rounded display font used by `scripts/generate_branding_banner.py` for the smooth rounded 3D "developed by: hdlopesrocha" wordmark. |
+| `RussoOne-Regular.ttf` | Russo One bold rounded display font used by `scripts/generate_branding_banner.py` for the smooth rounded 3D "developed by" / "hdlopesrocha" wordmark. |
 | `OFL-Rajdhani.txt` | SIL Open Font License 1.1 for the Rajdhani files. |
 | `OFL-RussoOne.txt` | SIL Open Font License 1.1 for `RussoOne-Regular.ttf`. |
 

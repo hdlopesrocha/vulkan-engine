@@ -22,7 +22,7 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
   with warm halo + white-hot node glints (`text_ray_paths`,
   `octree_ray_light_field`).
 * **Real smoothed 3D SDF wordmark with procedural volumetric material and
-  octree cubes** - "developed by:" and "hdlopesrocha" use the smooth rounded
+  octree cubes** - "developed by" and "hdlopesrocha" use the smooth rounded
   Russo One font (no drop shadow, no dark keyline, no stacked slices). Each
   frame warps the exact 2D glyph SDF (Felzenszwalb EDT) with a column wave and
   travelling metaball bulges, converts it into a rounded-extrusion 3D SDF and
@@ -32,19 +32,18 @@ chroma-key field. Bottom-left holds the engine branding as an actual 3D scene:
   filaments integrated through the glyph depth with a soft glow bloom.
   Adaptive cube lattices rebuilt from the warped text SDF deform along its
   gradient and surround/overlay the glyphs with the logo's octree cube style.
-* **Ray animation** - intense comet-like plasma rays are emitted across the
-  "hdlopesrocha" wordmark glyphs (cool-white source glints, white-hot cores
-  and amber/cyan curved trails) and stream into a luminous orb accumulating at
-  the SDF-centre focus inside the soft carved hole; there is no standalone
-  beam. Rays arc in from above and below into the orb while a deterministic
-  per-spark arrival pulse makes the orb radius, core, bloom and flare swell as
-  they are absorbed, looping seamlessly. The orb carries an emissive lens flare
-  (inner core, warm bloom, anamorphic streaks, star needles and chromatic halo
-  rings, plus larger ghost discs along the optic axis from the logo scene)
-  while the tunnel walls glow emissive. Where these rays cross the adaptive
-  octree they illuminate its cubes and nodes. Around the surface hole the
-  carved rim keeps its pulsing flare, radial energy spikes and orbiting plasma
-  embers.
+* **Ray animation** - intense comet-like plasma rays are emitted from behind
+  the "hdlopesrocha" wordmark glyphs (cool-white source glints, white-hot cores
+  and amber/cyan curved trails) and stream into the SDF-centre focus inside
+  the soft carved hole; there is no standalone beam and no orb. The wordmark
+  is composited on top so the rays emerge from the back of the letters. A
+  deterministic per-spark arrival pulse (`focus_pulse`) gently modulates the
+  subtle emissive lens flare at the focus (inner core, warm bloom, anamorphic
+  streaks, star needles, chromatic halo rings and lens ghosts along the optic
+  axis) while the tunnel walls glow emissive. Where these rays cross the
+  adaptive octree they illuminate its cubes and nodes. Around the surface hole
+  the carved rim keeps its pulsing flare, radial energy spikes and orbiting
+  plasma embers.
 
 Animation Studio's Video overlay layer composites this clip over final frames
 with chroma-key enabled, removing the green backdrop in exported animations.
@@ -147,12 +146,12 @@ ORB_SPARK_COUNT = 26
 
 
 @lru_cache(maxsize=256)
-def orb_energy(ph_key: float) -> float:
-    """Periodic accumulated energy of the SDF-centre orb as text rays arrive.
+def focus_pulse(ph_key: float) -> float:
+    """Periodic pulse of wordmark ray arrivals at the SDF-centre focus.
 
     Sums a soft arrival pulse for every text-emitted spark (the same schedule
-    used by add_sphere_traced_ray), plus carve/harmonic breathing, so the orb
-    swells and brightens as rays flow into it while looping seamlessly.
+    used by text_ray_paths), plus carve/harmonic breathing. Modulates the
+    subtle focus lens flare and convergence spread while looping seamlessly.
     """
     ph = float(ph_key)
     carve = carve_progress(ph)
@@ -277,7 +276,7 @@ def ray_state(ph_key: float) -> dict:
     tunnel_front = (hit_world - ray_dir * 0.60).astype(np.float32)
     tunnel_back = (hit_world + ray_dir * 2.50).astype(np.float32)
     # Point along the active carve ray closest to the SDF blob centre (the
-    # accumulating orb focus: text-emitted plasma rays converge here).
+    # focus where text-emitted plasma rays converge at the subtle lens flare).
     t_center = float(np.clip(-np.dot(hit_world, ray_dir), 0.18, 1.25))
     center_world = (hit_world + ray_dir * t_center).astype(np.float32)
     csx, csy, _ = project_points(center_world[None, :])
@@ -308,24 +307,24 @@ def quad_bezier_xy(sx: float, sy: float, bx: float, by: float, jx: float, jy: fl
 
 
 @lru_cache(maxsize=256)
-def text_ray_paths(ph_key: float) -> tuple[float, tuple]:
-    """Geometry of the wordmark plasma rays and the orb radius for this frame.
+def text_ray_paths(ph_key: float) -> tuple:
+    """Geometry of the wordmark plasma rays for this frame.
 
     Shared by the ray renderer, the text emission glints and the octree
     illumination pass so all three agree on every ray's curve and intensity.
+    Rays converge on a tiny focus around the SDF-centre lens flare (no orb).
     """
     ph = float(ph_key)
     state = ray_state(round(ph, 9))
     cx, cy = state["center_screen"]
-    energy = orb_energy(round(ph, 9))
-    orb_r = max(10.0 + 7.0 * energy + 1.4 * math.sin(ph * 3.0 + 0.4), 8.0)
+    focus_r = 2.0 + 1.3 * focus_pulse(round(ph, 9))
     flow_t = (ph / (2.0 * math.pi)) % 1.0
     n_sparks = ORB_SPARK_COUNT
     src_xs = np.linspace(348.0, 842.0, n_sparks).astype(np.float32)
     rays = []
     for i in range(n_sparks):
-        jx = cx + orb_r * 0.68 * math.cos(i * 2.399963 + ph * 0.9)
-        jy = cy + orb_r * 0.68 * math.sin(i * 2.399963 + ph * 0.9)
+        jx = cx + focus_r * math.cos(i * 2.399963 + ph * 0.9)
+        jy = cy + focus_r * math.sin(i * 2.399963 + ph * 0.9)
         sx = float(src_xs[i]) + 6.0 * math.sin(ph * 2.0 + i * 2.1)
         sy = 245.0 + 15.0 * math.sin(i * 1.9 + 0.4) + 5.0 * math.sin(ph * 2.0 + i * 1.3)
         dirx, diry = jx - sx, jy - sy
@@ -339,7 +338,7 @@ def text_ray_paths(ph_key: float) -> tuple[float, tuple]:
         uhead = (flow_t * speed + i / n_sparks + 0.05 * math.sin(ph * 2.0 + i * 1.1)) % 1.0
         env = (smoothstep_scalar(0.0, 0.12, uhead) ** 0.50) * (1.0 - smoothstep_scalar(0.78, 0.995, uhead))
         rays.append((sx, sy, beat_x, beat_y, jx, jy, uhead, env))
-    return orb_r, tuple(rays)
+    return tuple(rays)
 
 
 def octree_ray_light_field(ph: float) -> np.ndarray:
@@ -349,7 +348,7 @@ def octree_ray_light_field(ph: float) -> np.ndarray:
     so octree cubes and nodes crossed by the rays light up and cool down as
     the rays sweep past.
     """
-    _, rays = text_ray_paths(round(float(ph), 9))
+    rays = text_ray_paths(round(float(ph), 9))
     yy, xx = np.mgrid[0:LOGO_H, 0:LOGO_W].astype(np.float32)
     pts = np.stack((xx + 0.5, yy + 0.5), axis=-1)
     field = np.zeros((LOGO_H, LOGO_W), dtype=np.float32)
@@ -763,7 +762,7 @@ def render_logo_scene(ph):
     dxf = FX - fx
     dyf = FY - fy
     rf = np.hypot(dxf, dyf)
-    flare_energy = 0.28 + 0.92 * orb_energy(round(float(ph), 9))
+    flare_energy = 0.16 + 0.58 * focus_pulse(round(float(ph), 9))
     flare = np.zeros_like(base)
 
     def add_flare(color, alpha):
@@ -776,8 +775,8 @@ def render_logo_scene(ph):
     # Soft chromatic halo rings around the inner emissive point.
     halo1 = np.exp(-((rf - (15.0 + 11.0 * flare_carve)) / 1.9) ** 2)
     halo2 = np.exp(-((rf - (28.0 + 17.0 * flare_carve)) / 2.8) ** 2)
-    add_flare(np.array([0.42, 0.80, 1.00], dtype=np.float32), halo1 * (0.42 * flare_energy))
-    add_flare(np.array([0.64, 0.52, 1.00], dtype=np.float32), halo2 * (0.32 * flare_energy))
+    add_flare(np.array([0.42, 0.80, 1.00], dtype=np.float32), halo1 * (0.26 * flare_energy))
+    add_flare(np.array([0.64, 0.52, 1.00], dtype=np.float32), halo2 * (0.19 * flare_energy))
 
     # Ghost reflections along the flare-centre -> optic-centre axis.
     axis_x = fx - LOGO_CX
@@ -791,7 +790,7 @@ def render_logo_scene(ph):
         gy = LOGO_CY - k * axis_y
         rg = np.hypot(FX - gx, FY - gy)
         ghost = np.exp(-((rg / rad) ** 4)) * 0.22 + np.exp(-((rg - rad) / 1.5) ** 2) * 0.25
-        add_flare(col, ghost * flare_energy)
+        add_flare(col, ghost * (0.65 * flare_energy))
 
     # Anamorphic lens streaks crossing the hole (slightly rotated).
     ca, sa = math.cos(0.09), math.sin(0.09)
@@ -799,8 +798,8 @@ def render_logo_scene(ph):
     sv = -dxf * sa + dyf * ca
     streak_h = np.exp(-(np.abs(su) / (58.0 * (0.62 + 0.58 * flare_carve))) ** 1.5) * np.exp(-((sv / 1.7) ** 2))
     streak_v = np.exp(-(np.abs(sv) / (30.0 * (0.55 + 0.45 * flare_carve))) ** 1.6) * np.exp(-((su / 1.5) ** 2))
-    add_flare(np.array([1.00, 0.86, 0.58], dtype=np.float32), streak_h * (0.56 * flare_energy))
-    add_flare(np.array([0.72, 0.90, 1.00], dtype=np.float32), streak_v * (0.30 * flare_energy))
+    add_flare(np.array([1.00, 0.86, 0.58], dtype=np.float32), streak_h * (0.34 * flare_energy))
+    add_flare(np.array([0.72, 0.90, 1.00], dtype=np.float32), streak_v * (0.18 * flare_energy))
 
     # Star needles and warm/white inner bloom from inside the SDF.
     theta_f = np.arctan2(dyf, dxf)
@@ -810,11 +809,11 @@ def render_logo_scene(ph):
         dth = np.arctan2(np.sin(theta_f - ang), np.cos(theta_f - ang))
         star += np.exp(-((dth / (0.026 + 0.016 * flare_carve)) ** 2))
     star_r = np.exp(-((rf / (22.0 * (0.50 + 0.55 * flare_carve))) ** 1.35)) * (rf > 1.2)
-    add_flare(np.array([0.90, 0.98, 1.00], dtype=np.float32), star * star_r * (0.42 * flare_energy))
-    bloom_inner = np.exp(-((rf / (27.0 + 16.0 * flare_carve)) ** 2)) * 0.34
-    add_flare(np.array([1.00, 0.68, 0.30], dtype=np.float32), bloom_inner * (0.58 + 0.42 * flare_carve) * (0.75 + 0.25 * math.sin(ph * 4.0)))
-    core_inner = np.exp(-((rf / (6.2 + 3.2 * flare_carve)) ** 2))
-    add_flare(np.array([1.00, 0.95, 0.82], dtype=np.float32), core_inner * (0.55 + 0.45 * flare_carve))
+    add_flare(np.array([0.90, 0.98, 1.00], dtype=np.float32), star * star_r * (0.25 * flare_energy))
+    bloom_inner = np.exp(-((rf / (25.0 + 13.0 * flare_carve)) ** 2)) * 0.30
+    add_flare(np.array([1.00, 0.68, 0.30], dtype=np.float32), bloom_inner * (0.24 + 0.18 * flare_carve) * (0.80 + 0.20 * math.sin(ph * 4.0)))
+    core_inner = np.exp(-((rf / (5.2 + 2.4 * flare_carve)) ** 2))
+    add_flare(np.array([1.00, 0.95, 0.82], dtype=np.float32), core_inner * (0.28 + 0.20 * flare_carve))
     base = over_layer(base, flare)
 
     # Expanding SDF-like iso-contour rings around the octree cluster.
@@ -1287,7 +1286,7 @@ TEXT_BIG = dict(
 )
 
 TEXT_SMALL = dict(
-    text="developed by:",
+    text="developed by",
     font_path=FONT_SMALL,
     size=40,
     stroke=0,
@@ -1516,39 +1515,20 @@ def render_text_3d(cfg, sdf_base: np.ndarray, ph: float, t: float) -> np.ndarray
 
 
 def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
-    """Intense plasma rays from the wordmark accumulate in a glowing orb.
+    """Intense plasma rays from behind the wordmark streaming to the focus.
 
-    The standalone beam is gone: a swarm of comet-like rays leaves the
-    "hdlopesrocha" glyphs and streams into a luminous orb at the SDF-centre
-    focus, swelling its accumulated energy. The orb carries its own lens flare
-    (core, bloom, anamorphic streaks, star needles, chromatic halo rings)
-    while the surface hole keeps its carved-wall burst, spikes and embers.
+    The standalone beam and the glowing orb are gone: comet-like plasma rays
+    leave the "hdlopesrocha" glyphs and stream into the SDF-centre focus where
+    a subtle lens flare shines from inside the carved hole. This layer is
+    composited behind the wordmark so the text sits on top of the rays.
     """
     state = ray_state(round(float(ph), 9))
     tx, ty = state["hit_screen"]
-    cx, cy = state["center_screen"]
     carve = state["carve"]
     hole_px = state["radius"] * LOGO_SCALE
-    energy = orb_energy(round(float(ph), 9))
     warm_col = AMBER * 0.50 + WARM_WHITE * 0.50
     cool_col = CYAN * 0.48 + ICE * 0.52
-
-    # Orb geometry: radius swells with accumulated ray energy.
-    orb_r, rays = text_ray_paths(round(float(ph), 9))
-    dxo = X - cx
-    dyo = Y - cy
-    r_o = np.hypot(dxo, dyo)
-
-    # --- Soft outer aura of the accumulating orb (behind rays and hole) ---
-    aura_w = orb_r * (3.6 + 1.7 * energy)
-    aura_a = np.clip(
-        np.exp(-((r_o / aura_w) ** 2)) * (0.26 + 0.26 * energy)
-        + np.exp(-((r_o / (orb_r * 1.85)) ** 2)) * (0.34 + 0.24 * energy),
-        0.0,
-        1.0,
-    )
-    aura_col = AMBER[None, None, :] * (0.62 + 0.20 * energy) + CYAN[None, None, :] * (0.14 + 0.10 * (1.0 - energy))
-    canvas.over(np.clip(aura_col, 0.0, 1.0).astype(np.float32), aura_a.astype(np.float32))
+    rays = text_ray_paths(round(float(ph), 9))
 
     # --- Hit burst on the octree SDF surface, energized around the hole ---
     hx = X - tx
@@ -1613,7 +1593,7 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
         embers_rgb = ICE[None, None, :] * 0.56 + AMBER[None, None, :] * 0.44
         canvas.over(np.clip(embers_rgb, 0.0, 1.0).astype(np.float32), embers_a.astype(np.float32))
 
-    # --- Intense plasma rays streaming from "hdlopesrocha" into the orb ---
+    # --- Intense plasma rays streaming from "hdlopesrocha" to the focus ---
     spark_w = np.zeros_like(X)
     spark_prem = np.zeros((X.shape[0], X.shape[1], 3), dtype=np.float32)
     PTS = np.stack((X, Y), axis=-1)
@@ -1668,104 +1648,11 @@ def add_sphere_traced_ray(canvas: Canvas, X, Y, ph, t, target):
         alpha_sp = 1.0 - np.exp(-spark_w * 1.52)
         canvas.over(col_sp.astype(np.float32), np.clip(alpha_sp, 0.0, 1.0).astype(np.float32))
 
-    # --- Accumulating orb body (glass shell over golden plasma core) ---
-    radial = r_o / orb_r
-    inside = np.clip(1.0 - radial * radial, 0.0, 1.0)
-    nz = np.sqrt(inside)
-    ang_o = np.arctan2(dyo, dxo)
-    swirl = 0.5 + 0.5 * np.sin(ang_o * 3.0 - ph * 2.4 + radial * 8.5)
-    swirl2 = 0.5 + 0.5 * np.sin(ang_o * 5.0 + ph * 3.0 - radial * 11.0)
-    orb_deep = np.array([0.72, 0.24, 0.04], dtype=np.float32)
-    orb_rim = np.array([0.32, 0.84, 1.00], dtype=np.float32)
-    violet = np.array([0.66, 0.52, 1.00], dtype=np.float32)
-
-    inner_glow = np.exp(-((radial / 0.52) ** 2))
-    shell = np.exp(-((radial - 0.83) / 0.12) ** 2)
-    edge_soft = 1.0 - smoothstep(0.93, 1.04, radial)
-    body_rgb = (
-        (orb_deep * 0.46 + AMBER * 0.54)[None, None, :] * (0.54 + 0.36 * nz[:, :, None])
-        + AMBER[None, None, :] * (0.38 * swirl[:, :, None] * (0.55 + 0.45 * nz[:, :, None]))
-        + WARM_WHITE[None, None, :] * (0.76 * inner_glow[:, :, None] * (0.84 + 0.26 * energy))
-        + orb_rim[None, None, :] * ((0.52 * shell + 0.22 * (1.0 - nz) ** 2)[:, :, None] * (0.75 + 0.35 * energy))
-        + violet[None, None, :] * (0.14 * swirl2[:, :, None] * (1.0 - inner_glow[:, :, None]))
-    )
-    body_a = np.clip(edge_soft * (0.90 + 0.08 * energy), 0.0, 0.97)
-    canvas.over(np.clip(body_rgb, 0.0, 1.0).astype(np.float32), body_a.astype(np.float32))
-
-    # Internal plasma filaments wrapping the orb.
-    filament = np.exp(-(((swirl2 - 0.5) / 0.15) ** 2)) * (1.0 - smoothstep(0.85, 1.02, radial))
-    canvas.over(
-        np.clip(CYAN * 0.40 + WARM_WHITE * 0.60, 0.0, 1.0).astype(np.float32),
-        np.clip(filament * (0.16 + 0.18 * energy), 0.0, 1.0).astype(np.float32),
-    )
-
-    # Warm inner bloom and white-hot core.
-    bloom_r = orb_r * (1.9 + 0.9 * energy)
-    bloom_a = np.clip(np.exp(-((r_o / bloom_r) ** 2)) * (0.36 + 0.30 * energy), 0.0, 1.0)
-    canvas.over(np.clip(AMBER * 0.55 + WARM_WHITE * 0.45, 0.0, 1.0).astype(np.float32), bloom_a.astype(np.float32))
-    core_r = orb_r * (0.40 + 0.12 * energy)
-    core_a = np.clip(np.exp(-((r_o / core_r) ** 2)) * (0.80 + 0.20 * energy), 0.0, 1.0)
-    canvas.over(np.clip(WARM_WHITE, 0.0, 1.0).astype(np.float32), core_a.astype(np.float32))
-
-    # Glassy specular highlight on the orb shell.
-    hx_spec = cx - orb_r * 0.34
-    hy_spec = cy - orb_r * 0.36
-    spec_r = np.hypot(X - hx_spec, Y - hy_spec)
-    spec_a = np.clip(np.exp(-((spec_r / (orb_r * 0.16 + 1.0)) ** 2)) * 0.78, 0.0, 1.0)
-    canvas.over(np.clip(ICE, 0.0, 1.0).astype(np.float32), spec_a.astype(np.float32))
-
-    # --- Lens flare from the orb: anamorphic streaks, star needles, halos ---
-    ey = 1.3 + 0.7 * energy
-    streak_h = np.exp(-(np.abs(dxo) / (54.0 * (0.72 + 0.55 * energy))) ** 1.55) * np.exp(-((dyo / ey) ** 2))
-    streak_v = np.exp(-(np.abs(dyo) / (27.0 * (0.68 + 0.42 * energy))) ** 1.6) * np.exp(-((dxo / (ey * 0.9)) ** 2))
-    canvas.over(
-        np.clip(AMBER * 0.28 + WARM_WHITE * 0.72, 0.0, 1.0).astype(np.float32),
-        np.clip(streak_h * (0.48 + 0.34 * energy), 0.0, 1.0).astype(np.float32),
-    )
-    canvas.over(
-        np.clip(CYAN * 0.55 + ICE * 0.45, 0.0, 1.0).astype(np.float32),
-        np.clip(streak_v * (0.26 + 0.20 * energy), 0.0, 1.0).astype(np.float32),
-    )
-
-    theta_o = np.arctan2(dyo, dxo)
-    star = np.zeros_like(r_o)
-    for k in range(6):
-        ang = k * math.pi / 3.0 + 0.28 * ph + 0.35 * math.sin(k * 1.7)
-        dth = np.arctan2(np.sin(theta_o - ang), np.cos(theta_o - ang))
-        star += np.exp(-((dth / (0.022 + 0.014 * energy)) ** 2))
-    star_r = np.exp(-((r_o / (17.0 + 13.0 * energy)) ** 1.38)) * (r_o > 1.0)
-    canvas.over(
-        np.clip(WARM_WHITE * 0.55 + ICE * 0.45, 0.0, 1.0).astype(np.float32),
-        np.clip(star * star_r * (0.38 + 0.34 * energy), 0.0, 1.0).astype(np.float32),
-    )
-
-    ring1_r = orb_r * (1.55 + 0.16 * math.sin(ph * 2.0 + 0.3))
-    ring2_r = orb_r * (2.30 + 0.20 * math.sin(ph * 2.0 + 1.7))
-    ring1 = np.exp(-((r_o - ring1_r) / (1.5 + 0.6 * energy)) ** 2)
-    ring2 = np.exp(-((r_o - ring2_r) / (2.2 + 0.8 * energy)) ** 2)
-    canvas.over(
-        np.clip(CYAN * 0.72 + ICE * 0.28, 0.0, 1.0).astype(np.float32),
-        np.clip(ring1 * (0.20 + 0.20 * energy), 0.0, 1.0).astype(np.float32),
-    )
-    canvas.over(
-        np.clip(violet * 0.75 + CYAN * 0.25, 0.0, 1.0).astype(np.float32),
-        np.clip(ring2 * (0.14 + 0.14 * energy), 0.0, 1.0).astype(np.float32),
-    )
-
-    # Orbiting sparks fed back into the orb's gravitational glow.
-    for k in range(6):
-        ang = ph * (1.0 + (k % 2)) + k * 2.399963
-        rad_orb = orb_r * (1.18 + 0.34 * math.sin(ph * 2.0 + k * 1.4))
-        oxp = cx + rad_orb * math.cos(ang)
-        oyp = cy + rad_orb * math.sin(ang) * 0.72
-        ro = np.hypot(X - oxp, Y - oyp)
-        oa = np.clip(np.exp(-((ro / 1.8) ** 2)) + 0.30 * np.exp(-((ro / 4.2) ** 2)), 0.0, 1.0) * (0.35 + 0.30 * energy)
-        canvas.over(np.clip(ICE * 0.6 + WARM_WHITE * 0.4, 0.0, 1.0).astype(np.float32), oa.astype(np.float32))
 
 
 def add_text_spark_glints(canvas: Canvas, X, Y, ph):
     """Tiny bright emission glints across the wordmark glyphs feeding the rays."""
-    _, paths = text_ray_paths(round(float(ph), 9))
+    paths = text_ray_paths(round(float(ph), 9))
     glint_a = np.zeros_like(X)
     for i, (sx, sy, *_rest) in enumerate(paths):
         rg = np.hypot(X - sx, Y - sy)
@@ -1828,16 +1715,16 @@ def render_frame(index: int) -> Image.Image:
     logo = render_logo_scene(ph)
     canvas.over_image(logo, 0, 0)
 
+    # Intense plasma rays and source glints sit behind the wordmark: rays
+    # emerge from the back of the glyphs, with the text composited on top.
+    ray_layer = Canvas(ROI_W, ROI_H)
+    add_sphere_traced_ray(ray_layer, X, Y, ph, t, hit)
+    add_text_spark_glints(ray_layer, X, Y, ph)
+    canvas.over(ray_layer.rgb, ray_layer.a)
+
     for cfg, sdf in ((TEXT_BIG, _G["big_sdf"]), (TEXT_SMALL, _G["small_sdf"])):
         patch = render_text_3d(cfg, sdf, ph, t)
         canvas.over_image(patch, cfg["box"][0], cfg["box"][1])
-
-    # Intense plasma rays stream from the wordmark into the accumulating orb
-    # at the SDF centre; glints sit on the glyphs that emit them.
-    ray_layer = Canvas(ROI_W, ROI_H)
-    add_sphere_traced_ray(ray_layer, X, Y, ph, t, hit)
-    canvas.over(ray_layer.rgb, ray_layer.a)
-    add_text_spark_glints(canvas, X, Y, ph)
 
     roi_rgb = composite_over_green(canvas.rgb, canvas.a)
     frame = np.empty((HEIGHT, WIDTH, 3), dtype=np.uint8)

@@ -13,7 +13,7 @@ branding.
 |---|---|
 | `logo.png` | Production logo: 512x512 RGBA PNG with a transparent background, translucent cube/glow artwork, an organically feathered outer alpha and a tightly cropped emblem that fills the frame edge-to-edge vertically; also used by the README and image overlay layers. |
 | `logo-master.webp` | 1600x1600 RGB AI-generated master image (`opencode/muse-image-2.0`), preserved as the source for deterministic post-processing. The master carries the emblem on a navy backdrop; the final logo removes it. |
-| `developed-by-banner.mp4` | Animated 3D branding banner: 1280x720, 30 FPS, 120 frames / 4 s seamless H.264 loop on a pure green `#00FF00` chroma-key field. Bottom-left shows a smooth wobbly 3D sphere-traced SDF blob as blue frosted glass with reflections, a surface-following plasma Voronoi texture and camera-view-generated plasma pulse lines, an extra-soft wide ray-carved tunnel healed over the loop, an accumulating glowing orb at the SDF-centre focus fed by intense plasma rays from the wordmark, an emissive lens flare shining from that orb inside the hole, and an intensified radial burst/spike/ember burst around it; a morphing adaptive octree whose nodes subdivide/deform with the carved SDF, retract around the tunnel, and warm/light up at cube edges and vertices crossed by the wordmark rays (warm ray-light glow plus haloed white-hot node glints); a bold rounded Russo One raymarched 3D SDF wordmark "developed by: hdlopesrocha" with smooth rounded-extrusion normals, procedural volumetric material, raymarched volumetric lightning and adaptive octree cubes on the text, plus SDF contour rings and intense comet-like plasma rays emitted across "hdlopesrocha" that arc into the accumulating SDF-centre orb and its lens flare. Animation Studio's default overlay is this Video layer with the green key enabled (similarity 0.60, smoothness 0.20), so final exports ignore the green. |
+| `developed-by-banner.mp4` | Animated 3D branding banner: 1280x720, 30 FPS, 120 frames / 4 s seamless H.264 loop on a pure green `#00FF00` chroma-key field. Bottom-left shows a smooth wobbly 3D sphere-traced SDF blob as blue frosted glass with reflections, a surface-following plasma Voronoi texture and camera-view-generated plasma pulse lines, an extra-soft wide ray-carved tunnel healed over the loop, a subtle emissive lens flare at the SDF-centre focus modulated by text-ray arrival pulses, and an intensified radial burst/spike/ember burst around it; a morphing adaptive octree whose nodes subdivide/deform with the carved SDF, retract around the tunnel, and warm/light up at cube edges and vertices crossed by the wordmark rays (warm ray-light glow plus haloed white-hot node glints); a bold rounded Russo One raymarched 3D SDF wordmark "developed by" / "hdlopesrocha" with smooth rounded-extrusion normals, procedural volumetric material, raymarched volumetric lightning and adaptive octree cubes on the text, plus SDF contour rings and intense comet-like plasma rays emitted from behind "hdlopesrocha" that arc into the subtle SDF-centre lens flare with the wordmark composited on top. Animation Studio's default overlay is this Video layer with the green key enabled (similarity 0.60, smoothness 0.20), so final exports ignore the green. |
 
 ## Design
 
@@ -123,7 +123,7 @@ frame rendering):
   SDF gradient, and nodes along the current laser tunnel shrink/retract or
   disappear according to the local removal amount.
 - **Real smoothed 3D SDF text with procedural volumetric material** —
-  "developed by:" and "hdlopesrocha" use the smooth rounded Russo One font
+  "developed by" and "hdlopesrocha" use the smooth rounded Russo One font
   (no drop shadow, no dark keyline, no stacked slices): each frame's exact 2D
   glyph SDF (Felzenszwalb EDT, warped by a column wave and travelling metaball
   bulges so the letters blob-animate) is turned into a rounded-extrusion 3D SDF
@@ -136,20 +136,19 @@ frame rendering):
   applied to the text: quadtree-like cubes are rebuilt each frame from the
   warped text SDF, deform along its gradient, and surround/overlay the glyphs
   with matching faces and wireframes.
-- **Ray animation** — the standalone laser beam is gone. 26 intense
-  comet-like plasma rays are emitted across the "hdlopesrocha" wordmark glyphs
-  (cool-white source glints, white-hot cores with amber/cyan curved trails) and
-  arc in from above and below into a luminous glowing orb accumulating at the
-  SDF-centre focus inside the soft carved hole. A deterministic per-spark
-  arrival pulse (`orb_energy`) drives the orb's radius, white-hot core, warm
-  bloom, internal plasma swirl, glass shell highlight and lens flare, so it
-  swells and brightens as rays are absorbed and loops seamlessly. The orb's
-  **emissive lens flare** includes an inner core, warm bloom, anamorphic
-  horizontal/vertical streaks, six-point star needles, cyan/violet halo rings,
-  orbiting sparks and larger ghost discs along the optic axis from the logo
-  scene; the tunnel walls glow emissive. Where the wordmark rays cross the
-  adaptive **octree**, they illuminate its cube edges/faces and node vertices:
-  the shared `text_ray_paths` geometry feeds `octree_ray_light_field`, a warm
+- **Ray animation** — the standalone laser beam and the glowing orb are both
+  gone. 26 intense comet-like plasma rays are emitted from behind the
+  "hdlopesrocha" wordmark glyphs (cool-white source glints, white-hot cores
+  with amber/cyan curved trails) and stream into the SDF-centre focus inside
+  the soft carved hole. The text is composited on top of the ray/glint layer,
+  so rays emerge from the back of the letters and the wordmark stays crisp.
+  A deterministic per-spark arrival pulse (`focus_pulse`) gently modulates the
+  **subtle emissive lens flare** at the focus (reduced-strength inner core,
+  warm bloom, anamorphic horizontal/vertical streaks, six-point star needles,
+  cyan/violet halo rings and ghost discs along the optic axis) while the
+  tunnel walls glow emissive. Where the wordmark rays cross the adaptive
+  **octree**, they illuminate its cube edges/faces and node vertices: the
+  shared `text_ray_paths` geometry feeds `octree_ray_light_field`, a warm
   per-pixel light halo along every active ray trail that brightens/warms
   crossed octree pixels and strengthens their alpha, while projected cube
   vertices near a ray get warm haloed white-hot node glints. Around the

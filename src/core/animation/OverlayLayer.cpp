@@ -66,7 +66,7 @@ bool OverlayLayer::validate(std::string* error) const {
 
 std::vector<OverlayLayer> OverlayLayer::brandingDefaults() {
     std::vector<OverlayLayer> layers;
-    // Animated 3D octree/SDF logo + "developed by: hdlopesrocha" banner on a
+    // Animated 3D octree/SDF logo + "developed by" / "hdlopesrocha" banner on a
     // green screen; the chroma key removes the backdrop in final exports.
     OverlayLayer banner;
     banner.id = "branding-banner";

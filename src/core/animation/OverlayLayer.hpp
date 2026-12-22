@@ -56,8 +56,8 @@ struct OverlayLayer {
     bool validate(std::string* error = nullptr) const;
 
     // Default branding overlay added to every new/legacy animation sequence:
-    // the animated green-screen banner video (logo + "developed by:
-    // hdlopesrocha") composited with its green backdrop keyed out. The clip is
+    // the animated green-screen banner video (logo + "developed by" /
+    // "hdlopesrocha") composited with its green backdrop keyed out. The clip is
     // 1280x720 with width/height 0 (intrinsic size) anchored at the origin.
     static std::vector<OverlayLayer> brandingDefaults();
 };
