@@ -1,0 +1,333 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Madeira River Cinematic",
+    "description": "112 x 88 km Copernicus GLO-30 DSM of Madeira, Desertas and Porto Santo (UTM 28N, 200 m), Atlantic ocean slab, OSM woodland and inland water, warm humid subtropical Atlantic afternoon, and a tropical foreground vegetation overlay around the Ribeira da Janela river valley (laurel/mahogany/til canopy, banana plants and riparian trees). Companion 8 s / 30 FPS cinematic project: assets/animations/madeira_river_cinematic.vkanim.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2026-12-23T00:00:00Z"
+  },
+  "sceneType": "madeira-river-cinematic",
+  "sceneName": "Madeira River Cinematic",
+  "worldSize": 262144,
+  "chunkSize": 200,
+  "seed": "20261223",
+  "presentation": {
+    "displayName": "Madeira River Cinematic",
+    "category": "Cinematics",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": true,
+    "globalForest": false,
+    "sceneForest": true
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      -25000,
+      7600,
+      31500
+    ],
+    "yawDeg": 10.01,
+    "pitchDeg": -11.63,
+    "rollDeg": 0,
+    "farPlane": 180000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Subtropical Afternoon Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.95,
+        0.85
+      ],
+      "intensity": 1.35,
+      "direction": [
+        -0.47314679,
+        -0.74314483,
+        -0.47314679
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "satellite-dem",
+    "site": "Madeira",
+    "painterScale": 1.0,
+    "georeference": "assets/geo/madeira.vkgeo",
+    "forest": {
+      "enabled": true,
+      "treesPerFamily": 13100
+    },
+    "madeiraCinematic": {
+      "enabled": true,
+      "riverName": "Ribeira da Janela",
+      "corridorStartKm": 6.0,
+      "corridorEndKm": 13.2,
+      "focusStartKm": 10.0,
+      "focusEndKm": 13.0,
+      "tropicalTrees": 72,
+      "bananaPlants": 48,
+      "riparianTrees": 36,
+      "minOffsetMeters": 34.0,
+      "maxOffsetMeters": 150.0,
+      "seed": 20261223
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {
+    "weather": {
+      "preset": "PartlyCloudy",
+      "season": "Summer",
+      "timeOfDay": "Afternoon",
+      "enabled": true
+    },
+    "snow": {
+      "enabled": false,
+      "amount": 0.0
+    },
+    "sky": {
+      "horizonColor": [
+        0.58,
+        0.8,
+        0.94
+      ],
+      "zenithColor": [
+        0.05,
+        0.2,
+        0.5
+      ],
+      "warmth": 0.12,
+      "exponent": 1.05,
+      "sunFlare": 0.85
+    },
+    "clouds": {
+      "enabled": true,
+      "lowCoverage": 0.48,
+      "midCoverage": 0.38,
+      "highCoverage": 0.26,
+      "densityScale": 1.0,
+      "timeScale": 0.42,
+      "windResponse": 2.8,
+      "exposure": 1.02,
+      "shadowStrength": 0.68,
+      "cloudTint": [
+        1.0,
+        0.985,
+        0.95
+      ],
+      "raymarchSteps": 24,
+      "lightSteps": 5,
+      "lowBaseHeight": 900.0,
+      "lowThickness": 420.0,
+      "midBaseHeight": 2600.0,
+      "midThickness": 650.0,
+      "highBaseHeight": 7200.0,
+      "highThickness": 900.0
+    },
+    "atmosphere": {
+      "enabled": true,
+      "raysEnabled": true,
+      "density": 6.5e-05,
+      "distanceDensity": 8e-06,
+      "scatteringScale": 1.08,
+      "sunScattering": 0.35,
+      "ambientTinting": 0.62,
+      "noiseStrength": 0.18,
+      "color": [
+        0.6,
+        0.78,
+        0.92
+      ]
+    },
+    "wind": {
+      "enabled": true,
+      "speed": 0.85,
+      "fbmAmplitude": 11.5,
+      "strength": 3.4,
+      "fbmFrequency": 0.002,
+      "fbmSeed": 28.0,
+      "gustStrength": 0.48,
+      "turbulence": 0.58
+    },
+    "water": {
+      "waterColor": [
+        0.035,
+        0.3,
+        0.44
+      ],
+      "waveAmplitude": 7.8,
+      "waveSpeed": 31.0,
+      "wavePeriod": 480.0,
+      "reflectionStrength": 0.38,
+      "transparency": 0.72,
+      "fresnelPower": 5.0,
+      "tintShoreFadeDepth": 0.8
+    },
+    "sun": {
+      "azimuthDeg": 225.0,
+      "elevationDeg": 48.0,
+      "intensity": 1.35,
+      "color": [
+        1.0,
+        0.95,
+        0.85
+      ]
+    }
+  },
+  "proceduralSeeds": {
+    "madeiraRiverCinematic": "20261223"
+  },
+  "materials": {},
+  "weatherSimulation": {
+    "dayDurationMinutes": 24.0,
+    "simulationSpeed": 1.0,
+    "seed": 20261223,
+    "startYear": 2026,
+    "startMonth": 6,
+    "startDay": 21,
+    "startHour": 15.0
+  },
+  "dynamicLayers": [
+    {
+      "id": 12,
+      "name": "Madeira Tropical Canopy",
+      "renderer": "solid",
+      "role": "vegetation",
+      "enabled": true,
+      "kind": "tropical-canopy",
+      "preferredSpecies": "canary-laurel,madeira-mahogany,madeira-til"
+    },
+    {
+      "id": 13,
+      "name": "Madeira Banana Plants",
+      "renderer": "solid",
+      "role": "vegetation",
+      "enabled": true,
+      "kind": "banana-plants",
+      "preferredSpecies": "banana-plant"
+    },
+    {
+      "id": 14,
+      "name": "Madeira Riverbank Trees",
+      "renderer": "solid",
+      "role": "vegetation",
+      "enabled": true,
+      "kind": "riparian-trees",
+      "preferredSpecies": "madeira-til,madeira-heather,madeira-juniper,white-willow"
+    },
+    {
+      "id": 3,
+      "name": "Cork Oak - Young",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true,
+      "tree": "assets/trees/cork-oak-young.vktree",
+      "model": "assets/models/trees/cork-oak-young.vkmodel"
+    },
+    {
+      "id": 4,
+      "name": "Cork Oak - Middle-Aged",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true,
+      "tree": "assets/trees/cork-oak-middle-aged.vktree",
+      "model": "assets/models/trees/cork-oak-middle-aged.vkmodel"
+    },
+    {
+      "id": 5,
+      "name": "Cork Oak - Old",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true,
+      "tree": "assets/trees/cork-oak-old.vktree",
+      "model": "assets/models/trees/cork-oak-old.vkmodel"
+    },
+    {
+      "id": 6,
+      "name": "Eucalyptus - Young",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true,
+      "tree": "assets/trees/eucalyptus-young.vktree",
+      "model": "assets/models/trees/eucalyptus-young.vkmodel"
+    },
+    {
+      "id": 7,
+      "name": "Eucalyptus - Mature",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true,
+      "tree": "assets/trees/eucalyptus-mature.vktree",
+      "model": "assets/models/trees/eucalyptus-mature.vkmodel"
+    },
+    {
+      "id": 8,
+      "name": "Eucalyptus - Old",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true,
+      "tree": "assets/trees/eucalyptus-old.vktree",
+      "model": "assets/models/trees/eucalyptus-old.vkmodel"
+    },
+    {
+      "id": 9,
+      "name": "Pine - Young",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true,
+      "tree": "assets/trees/pine-young.vktree",
+      "model": "assets/models/trees/pine-young.vkmodel"
+    },
+    {
+      "id": 10,
+      "name": "Pine - Mature",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true,
+      "tree": "assets/trees/pine-mature.vktree",
+      "model": "assets/models/trees/pine-mature.vkmodel"
+    },
+    {
+      "id": 11,
+      "name": "Pine - Old",
+      "renderer": "solid",
+      "role": "scene-forest",
+      "enabled": true,
+      "tree": "assets/trees/pine-old.vktree",
+      "model": "assets/models/trees/pine-old.vkmodel"
+    }
+  ],
+  "objects": [],
+  "assets": [
+    {
+      "key": "madeira_forest",
+      "type": "osm-forest",
+      "path": "assets/osm/forest/madeira_forest.geojson",
+      "hash": "",
+      "size": 0,
+      "required": false
+    },
+    {
+      "key": "madeira_water",
+      "type": "osm-water",
+      "path": "assets/osm/water/madeira_water.geojson",
+      "hash": "",
+      "size": 0,
+      "required": false
+    }
+  ],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "gdal-satellite-dem",
+    "osm-forest",
+    "osm-water",
+    "scene-forest",
+    "madeira-cinematic-vegetation",
+    "cinematic-camera"
+  ],
+  "dependencyVersions": {}
+}
